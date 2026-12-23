@@ -43,7 +43,7 @@ function Done({ entry, steps, cwd, output }) {
     <Box className="h5-chat-panel-done" sx={{ px: 1.5, pb: 1 }}>
       {steps.map(step => (
         <Box key={step.key} sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 24, fontSize: 13, color: 'text.secondary' }}>
-          <Box component="span" sx={{ flex: '0 0 auto' }}>{toolKind(step.name).verb ? t(toolKind(step.name).verb) : toolLabel(step.name)}</Box>
+          <Box component="span" sx={{ flex: '0 0 auto' }}>{toolKind(step.name).verb ? t(toolKind(step.name).verb) : keep(toolLabel(step.name))}</Box>
           <Box component="code" translate="no" sx={{ typography: 'chatMono', ...ELLIPSIS }}>{toolSummary(step.name, step.input, cwd).text}</Box>
         </Box>
       ))}

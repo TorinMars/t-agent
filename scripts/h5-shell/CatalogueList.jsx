@@ -69,6 +69,12 @@ function Row({ item, tab, busy, locked, pluginLocked, onOpen, onSwitch, onTurnOn
   );
 }
 
+// What an empty list says when nothing is searched for: not that a search found nothing.
+const emptyWords = (tab, kind) => {
+  if (tab === 'available') return kind ? 'Nothing of this kind is left to install' : 'Everything is installed already';
+  return kind ? 'Nothing of this kind is installed' : 'Nothing is installed yet';
+};
+
 export function CatalogueList({
   items, loaded, loading, opened, tab, setTab, kind, setKind, query, setQuery, kept, onRefresh, lockLine, appsFailed, busy, locked, pluginLocked,
   onOpen, onSwitch, onTurnOn, onInstall, errors, tools, notes, feedback,
@@ -76,7 +82,7 @@ export function CatalogueList({
   const counts = catalogueCounts(items);
   const shown = tabItems(items, { tab, kind, q: query, kept });
   const other = tab === 'installed' ? 'available' : 'installed';
-  const elsewhere = shown.length ? 0 : tabItems(items, { tab: other, kind, q: query }).length;
+  const elsewhere = shown.length || !query.trim() ? 0 : tabItems(items, { tab: other, kind, q: query }).length;
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0, containerType: 'inline-size' }}>
       <TextField
@@ -112,7 +118,7 @@ export function CatalogueList({
             </Box>
             {!shown.length ? (
               <Box id="h5-catalog-empty" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
-                <Hint>{t('No apps or plugins match the search')}</Hint>
+                <Hint>{t(query.trim() ? 'No apps or plugins match the search' : emptyWords(tab, kind))}</Hint>
                 {elsewhere ? <Button size="small" id="h5-catalog-elsewhere" onClick={() => setTab(other)} sx={CONTROL_SX}>{t(other === 'installed' ? `${elsewhere} in Installed` : `${elsewhere} in Available`)}</Button> : null}
               </Box>
             ) : null}

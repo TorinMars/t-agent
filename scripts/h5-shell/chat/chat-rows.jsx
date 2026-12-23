@@ -11,7 +11,7 @@ import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
 import Paper from '@mui/material/Paper';
 import Popper from '@mui/material/Popper';
-import { named, t, tfill } from '../common.jsx';
+import { keep, named, t, tfill } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
 import { PREVIEW_LINES, agentType, clip, clockTime, duration, money, relativePath, resultNote, stepsSpan, tokens, toolDetail, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
@@ -153,7 +153,7 @@ function Part({ part, more, onMore }) {
     case 'output': return <Box sx={{ mt: 0.5 }}><Output text={part.text} expanded={more.has('out')} onMore={() => onMore('out')} color={part.error ? 'error.light' : undefined} /></Box>;
     case 'options': return (
       <Box className="h5-chat-options" sx={{ typography: 'chat', color: 'text.secondary', overflowWrap: 'anywhere' }}>
-        {part.items.map(item => (item.raw ? item.raw : item.arg === undefined ? t(item.words) : tfill(item.words, item.arg))).join(' \u00B7 ')}
+        {part.items.map(item => (item.raw ? keep(item.raw) : item.arg === undefined ? t(item.words) : tfill(item.words, keep(item.arg)))).join(' \u00B7 ')}
       </Box>
     );
     case 'todos': return part.todos.map((todo, index) => (
@@ -191,7 +191,8 @@ function ResultRow({ row, ctx }) {
 }
 
 const NOTE = { lines: '{1} lines', files: '{1} files' };
-const kindWords = name => (toolKind(name).verb ? t(toolKind(name).verb) : toolLabel(name));
+// A tool without a verb of its own is named by its own name (an MCP server's): kept as it is in every language.
+const kindWords = name => (toolKind(name).verb ? t(toolKind(name).verb) : keep(toolLabel(name)));
 function ToolRow({ row, ctx }) {
   const tool = row.item;
   const summary = toolSummary(tool.name, tool.input, ctx.cwd);
@@ -251,7 +252,7 @@ function ToolRow({ row, ctx }) {
         ) : null}
       </Box>
       {!row.open && note && failed ? (
-        <Box className="h5-chat-note-line" sx={{ pl: 3, typography: 'chatMono', color: 'error.light', ...ELLIPSIS }}>
+        <Box className="h5-chat-note-line" translate="no" sx={{ pl: 3, typography: 'chatMono', color: 'error.light', ...ELLIPSIS }}>
           {note.kind === 'exit' ? `${tfill('exit {1}', note.count)}: ${note.text}` : note.text}
         </Box>
       ) : null}
@@ -468,7 +469,7 @@ function Changes({ row, ctx }) {
       {open ? (
         <Box sx={{ borderTop: 1, borderColor: 'divider' }}>
           {data.files.map(file => (
-            <ButtonBase key={file.path} className="h5-chat-changed" title={file.path} onClick={() => ctx.openChange(file.path)} sx={{ ...LINE, ...HOVER, borderRadius: 0, px: 1.5, justifyContent: 'space-between' }}>
+            <ButtonBase key={file.path} className="h5-chat-changed" translate="no" title={file.path} onClick={() => ctx.openChange(file.path)} sx={{ ...LINE, ...HOVER, borderRadius: 0, px: 1.5, justifyContent: 'space-between' }}>
               {/* The end of a long path says more than its start. */}
               <Box component="span" translate="no" sx={{ typography: 'chatMono', color: 'primary.light', ...ELLIPSIS, direction: 'rtl' }}><bdi>{relativePath(file.path, ctx.cwd)}</bdi></Box>
               {counts(file.plus, file.minus)}

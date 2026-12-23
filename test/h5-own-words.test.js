@@ -40,7 +40,7 @@ function files(dir) {
 
 test('no translated sentence of the sources quotes a name or a title without keep()', () => {
   const found = [];
-  for (const file of [...files(path.join(root, 'scripts', 'h5-shell')), ...files(path.join(root, 'scripts', 'mindmap')), path.join(root, 'public', 'js', 'h5.js')]) {
+  for (const file of [...files(path.join(root, 'scripts', 'h5-shell')), ...files(path.join(root, 'scripts', 'h5-shell', 'chat')), ...files(path.join(root, 'scripts', 'mindmap')), path.join(root, 'public', 'js', 'h5.js')]) {
     const source = fs.readFileSync(file, 'utf8');
     const ast = parse(source, { sourceType: 'unambiguous', plugins: ['jsx'] });
     (function walk(node) {
@@ -52,6 +52,13 @@ test('no translated sentence of the sources quotes a name or a title without kee
           const own = (expression.type === 'MemberExpression' && !expression.computed && OWN_PROPERTY.test(expression.property.name))
             || (expression.type === 'Identifier' && OWN_NAME.test(expression.name));
           if (own) found.push(`${path.basename(file)}: ${text}`);
+        }
+      }
+      // A tool's own name (an MCP server's) and a folder, put into a counted sentence (the chat view).
+      if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'tfill') {
+        for (const argument of node.arguments.slice(1)) {
+          const text = source.slice(argument.start, argument.end);
+          if (/\b(toolLabel|folderLabel|folderName)\(/.test(text) && !/\bkeep\(/.test(text)) found.push(`${path.basename(file)}: ${text}`);
         }
       }
       for (const [field, child] of Object.entries(node)) {

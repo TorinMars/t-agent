@@ -731,7 +731,7 @@ export function BottomArea({ ui }) {
 function ChatImages({ images, ui }) {
   if (!images || !images.length) return null;
   return (
-    <Box id="h5-chat-images" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, px: 1, pt: 1, flex: '1 0 100%' }}>
+    <Box id="h5-chat-images" sx={{ order: -2, display: 'flex', flexWrap: 'wrap', gap: 1, px: 1, pt: 1, flex: '1 0 100%' }}>
       {images.map(image => (
         <Box key={image.id} className="h5-chat-image" sx={{ position: 'relative', width: 48, height: 48 }}>
           <Box component="img" src={image.url} alt={keep(image.name)} sx={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 1, display: 'block' }} />
@@ -1056,11 +1056,15 @@ const CHAT_BOX = theme => ({
   position: 'relative', mb: 0.5, display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', width: '100%', maxWidth: theme.chat.column, boxSizing: 'border-box', px: 0.5,
   bgcolor: theme.chat.code, border: 1, borderColor: theme.chat.line, borderRadius: `${theme.chat.radius.composer}px`, boxShadow: theme.chat.shadow,
   [TOUCH]: { borderRadius: `${theme.chat.radius.composerTouch}px` }, '&:focus-within': { borderColor: theme.chat.lineFocus },
+  // A touch screen with two lines of text or more (`data-multi`, set by h5.js `autosize`): the text takes the box's whole width, and the plus stands at the
+  // left and the microphone, Stop and Send at the right of a row under it.
+  '&[data-multi]': { '& > #h5-translate': { order: -1, flexBasis: '100%' }, '& #h5-translate textarea': { px: '8px' }, '& #h5-chat-plus': { order: 1, marginRight: 'auto' } },
 });
 // One line when empty: 44px with the border.
 const CHAT_INPUT = {
-  width: '100%', alignItems: 'flex-end', p: 0, bgcolor: 'transparent', fontSize: 15, [TOUCH]: { fontSize: 16, my: '-1px' },
-  '& textarea': { px: '6px', py: '9px', lineHeight: '24px', minHeight: 24, [TOUCH]: { px: '4px', py: '10px' } },
+  width: '100%', alignItems: 'flex-end', p: 0, bgcolor: 'transparent', fontSize: 15, [TOUCH]: { fontSize: 16, my: '-1px', py: '10px' },
+  // The space above and below the text belongs to the field, not to the textarea: a box that scrolls then clips at the edge of a line, never through one.
+  py: '9px', '& textarea': { px: '6px', py: 0, lineHeight: '24px', minHeight: 24, [TOUCH]: { px: '4px' } },
   '&&& fieldset': { border: 'none' }, // the composer's own border is the only one
 };
 // The toolbar's buttons stand in the composer's own row, around the box.
@@ -1122,6 +1126,31 @@ function useFitted(text) {
   }, [text]);
   return fitted;
 }
+// The first of two placeholders when the empty box has room for it on one line, else the second. Measured when the text or the box's width changes, not
+// while the person types.
+function useShortIfCut(long, short) {
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const input = long ? document.getElementById('h5-translate-input') : null;
+    if (!input) return undefined;
+    let width = -1;
+    const fit = () => {
+      if (input.clientWidth === width) return;
+      width = input.clientWidth;
+      const style = getComputedStyle(input);
+      const context = document.createElement('canvas').getContext('2d');
+      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const room = width - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+      setCut(width > 0 && context.measureText(long).width > room);
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(fit);
+    observer.observe(input);
+    return () => observer.disconnect();
+  }, [long]);
+  return cut ? short : long;
+}
 // The draft box. The textarea is the plain DOM one that voice-input.js and h5.js read and write directly (value, height; `autosize()` in h5.js grows it to
 // show all its text); Material UI draws around it.
 // Touch: the box is hidden by default: it has no height at all (`COLLAPSED`) and sits ABOVE the two rows. The "Draft keyboard" key focuses the textarea;
@@ -1154,7 +1183,8 @@ export function TranslateBar({ state, pointer = false, single = false, ui = null
         : suggestion || t('Message Claude');
   // In a chat's one-line box every placeholder is cut to what it shows.
   const fitted = useFitted(state.chat ? words : '');
-  const placeholder = fitted || words;
+  const draftWords = useShortIfCut(state.chat ? '' : words, t('Chinese → English'));
+  const placeholder = state.chat ? fitted || words : draftWords;
   const input = (
     <OutlinedInput
       id="h5-translate-input" className={`h5-translate-input${state.translating ? ' translating' : ''}`} fullWidth size="small" inputComponent="textarea"

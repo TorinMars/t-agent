@@ -53,7 +53,7 @@ const Hello = () => (
 function Queue({ items, takeBack }) {
   if (!items.length) return null;
   return (
-    <Box className="h5-chat-queue" sx={theme => ({ ...column(theme), display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5, pb: 1, maxHeight: '30%', overflow: 'auto' })}>
+    <Box className="h5-chat-queue" sx={theme => ({ ...column(theme), display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5, pb: 1, [TOUCH]: { ...column(theme)[TOUCH], pb: 2 }, maxHeight: '30%', overflow: 'auto' })}>
       {items.map(item => (
         <Box key={item.id} className="h5-chat-queued" sx={theme => ({ display: 'flex', alignItems: 'center', gap: 1, maxWidth: '100%', minHeight: 32, pl: 1.5, borderRadius: `${theme.chat.radius.card + 4}px`, bgcolor: theme.chat.bubble, fontSize: 13, [TOUCH]: { minHeight: 44, borderRadius: '22px' } })}>
           <Box component="span" sx={{ flex: '0 0 auto', color: 'primary.main', fontWeight: 600 }}>{t('Queued')}</Box>

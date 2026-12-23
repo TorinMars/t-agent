@@ -5245,6 +5245,11 @@
   function autosize() {
     const input = translateInput;
     publishDraft();
+    // A chat's composer on a touch screen: whether the text takes two lines is measured in the one-row layout (the attribute off), so the wider layout
+    // that follows cannot turn itself off again ("The composer" in docs/design/claude-chat-page.md). Its scroll is kept over the measuring.
+    const composer = translateForm.closest('.h5-composer');
+    const scrolled = input.scrollTop;
+    composer?.removeAttribute('data-multi');
     input.style.height = '';
     input.style.overflowY = 'hidden';
     oneLineInput = input.offsetHeight; // rows=1 with no height set: the one-line box (the resting line that a computer's layout keeps room for)
@@ -5252,6 +5257,7 @@
     // A pressed bar button (data-hold) keeps the current size so the button does not move under the finger.
     const resting = document.activeElement !== input && !translateForm.hasAttribute('data-hold');
     if (!input.value || resting) { if (resting) input.scrollTop = 0; syncBar(); return; } // the natural height of rows=1
+    if (composer && chat && !pointerMode() && input.scrollHeight > oneLineInput + 1) composer.setAttribute('data-multi', '');
     const style = getComputedStyle(input);
     const lineHeight = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) || 15) * 1.4375;
     const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
@@ -5264,6 +5270,7 @@
     const wanted = Math.min(input.scrollHeight, cap);
     input.style.height = `${style.boxSizing === 'border-box' ? wanted + border : wanted - padding}px`;
     input.style.overflowY = input.scrollHeight > cap + 1 ? 'auto' : 'hidden';
+    if (chat && document.activeElement === input) { input.scrollTop = scrolled; revealCaret(input); } // the caret's line stays in view
     syncBar(); // the bar grows over the terminal; the terminal is moved, not resized
   }
   // The TRANSLATION (machine output the user has not seen) keeps its line breaks only when the program in the terminal reads a paste as one paste (bracketed paste

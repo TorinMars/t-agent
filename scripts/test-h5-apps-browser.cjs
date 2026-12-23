@@ -3,7 +3,7 @@
 // the rules of services/apps-enabled.js: the pins are one list in the order of their pin time, a full list (three) refuses a pin unless `replace` names the pin to drop.
 //   - phone 390x844 (touch, real CDP touches), also with reduced motion: "All apps ›" of the search bar opens the page full screen; the grid holds the apps that are on (no core
 //     tile) with the Pinned mark on the pinned one and the hint; touch and hold opens the tile's menu; Pin to bar replaces the bar's app with an Undo capsule that puts it back;
-//     Unpin runs at once with Undo; Add apps lists the app that is off and Turn on adds its tile; an app with no page (Browser extension) opens its settings; Back closes;
+//     Unpin runs at once with Undo; Add or manage opens the Available tab, where Turn on adds its tile; an app with no page (Browser extension) opens its settings; Back closes;
 //     in the search bar a result row has a menu (long press) and the empty state has Jump back to and the suggestion;
 //   - computer 1440x900 (mouse): Ctrl+K, "All apps ›", a dialog; right click and the ⋯ button open the menu (Pin to rail); pinning with three pins replaces the oldest with
 //     `replace` and Undo puts the three back; Cmd or Ctrl+P on a selected result opens its menu; Pin and Turn off from a result.
@@ -214,13 +214,13 @@ async function phoneChecks(browser, reduced) {
   await waitBarClosed(page);
   await waitAll(page);
 
-  // The sheet: at half height over the bottom bar, the apps that are on (no core tile), the Pinned mark, the hint and Add apps.
+  // The sheet: at half height over the bottom bar, the apps that are on (no core tile), the Pinned mark, the hint and Add or manage.
   const sheet = await page.locator('#h5-all-apps [data-sheet-body]').boundingBox();
   assert.ok(sheet.width >= 389 && Math.abs(sheet.y - 844 * 0.4) < 4, `a bottom sheet at half height: ${JSON.stringify(sheet)}`);
   assert.equal(await page.locator('#h5-all-apps [data-sheet-body]').getAttribute('data-stop'), 'half');
   assert.equal((await page.locator('#h5-all-apps-title').textContent()).trim(), 'All apps');
   assert.deepEqual(await tileIds(page), ['maps', 'protos', 'learn', 'mail', 'browser', 'memories', 'engine-proxy', 'editor'], 'the apps that are on, no core entry; Usage time is off');
-  assert.ok(await page.locator('#h5-all-apps-add').isVisible(), 'the Add apps tile');
+  assert.ok(await page.locator('#h5-all-apps-add').isVisible(), 'the Add or manage tile');
   assert.deepEqual(await pinnedIds(page), ['learn']);
   assert.equal((await page.locator('#h5-all-apps-hint').textContent()).trim(), 'Pinned apps are first on the rail; the phone bar shows the first one');
   assert.equal((await page.locator('#h5-all-apps-how').textContent()).trim(), 'Touch and hold an app for its menu');
@@ -266,7 +266,7 @@ async function phoneChecks(browser, reduced) {
   await waitPins(page, db, ['learn']);
   await page.waitForFunction(() => document.querySelector('.h5-all-apps-tile[data-id="learn"]').dataset.pinned === 'true');
 
-  // Turn off from the menu: at once, with Undo; the tile goes and Add apps counts it.
+  // Turn off from the menu: at once, with Undo; the tile goes and Add or manage counts it.
   await finger.hold(page.locator('.h5-all-apps-tile[data-id="mail"] .h5-all-apps-open'));
   await waitMenu(page);
   await pickItem(page, 'off');
@@ -276,19 +276,21 @@ async function phoneChecks(browser, reduced) {
   await page.locator('.h5-all-apps-tile[data-id="mail"]').waitFor();
   assert.ok(!db.off.has('mail'));
 
-  // Add apps: the app that is off, Turn on (the same call as Manage apps), and its tile joins the grid.
+  // Add or manage: the Available tab of "Apps and plugins"; Turn on (the same call as the app's switch), and its tile joins the grid.
   await page.locator('#h5-all-apps-add').tap();
-  await page.locator('#h5-add-apps-list').waitFor({ state: 'visible' });
-  assert.deepEqual(await page.locator('#h5-add-apps-list .h5-add-apps-row').evaluateAll(nodes => nodes.map(node => node.dataset.id)), ['usage-time', 'mesh', 'clipboard']);
-  assert.ok(await page.locator('#h5-add-apps-market').isVisible(), 'a way to the plugin market');
+  await waitAllClosed(page);
+  await page.locator('#h5-market-list .h5-catalog-row').first().waitFor();
+  assert.deepEqual(await page.locator('#h5-market-list .h5-catalog-row[data-type="app"]').evaluateAll(nodes => nodes.map(node => node.dataset.id).sort()), ['clipboard', 'mesh', 'usage-time']);
   await page.waitForTimeout(400);
   await shot(page, `phone-add-apps${tag}`);
   calls.length = 0;
-  await page.locator('.h5-add-apps-row[data-id="usage-time"] .h5-add-apps-on').tap();
-  await page.waitForFunction(() => document.querySelector('.h5-add-apps-row[data-id="usage-time"]') === null && document.querySelector('.h5-add-apps-row[data-id="mesh"]') !== null);
+  await page.locator('#h5-market-list .h5-catalog-row[data-id="usage-time"] .h5-catalog-on').tap();
+  await page.waitForFunction(() => !document.querySelector('#h5-market-list .h5-catalog-row[data-id="usage-time"]'));
   assert.deepEqual(puts(calls), [['usage-time', { on: true }]]);
-  await page.locator('#h5-add-apps-close').tap();
-  await page.locator('#h5-add-apps').waitFor({ state: 'detached' });
+  await page.evaluate(() => window.H5UI.set({ settingsOpen: false }));
+  await page.locator('#h5-settings').waitFor({ state: 'detached' });
+  await page.evaluate(() => window.H5UI.actions.openAllApps());
+  await page.locator('#h5-all-apps-grid').waitFor({ state: 'visible' });
   await page.locator('.h5-all-apps-tile[data-id="usage-time"]').waitFor();
 
   // An app with no page of its own opens its settings page (the page that is open goes away first).
@@ -540,7 +542,7 @@ async function staleChecks(browser) {
   await capsule(page, 'Mind maps turned off').waitFor({ state: 'visible' });
   assert.deepEqual(puts(calls), [['maps', { on: false }]]);
   assert.equal(db.off.has('maps'), true);
-  assert.equal((await tileIds(page)).includes('maps'), false, 'its tile leaves the grid (it is in Add apps now)');
+  assert.equal((await tileIds(page)).includes('maps'), false, 'its tile leaves the grid (it is under Available now)');
   await undo(page, 'Mind maps turned off');
   await page.waitForFunction(() => document.querySelector('#h5-all-apps-grid .h5-all-apps-tile[data-id="maps"][data-stale="true"]'));
   assert.equal(db.off.has('maps'), false, 'Undo turned it on again');

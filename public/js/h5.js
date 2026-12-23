@@ -1440,13 +1440,14 @@
     if (!entry) { if (Array.isArray(rows)) changeRecent({ from, taskId: item.id }, row.id, null); return; } // gone meanwhile
     if (anchor && anchor.isConnected && !ui.get().menu) openOtherMenu(from, item, entry, anchor, { recent: true });
   };
-  ui.actions.openSwitcher = () => {
+  // `finger`: a finger on a chat's composer pulls the sheet up (ComposerGestures.jsx) and places it itself.
+  ui.actions.openSwitcher = ({ finger = false } = {}) => {
     if (ui.get().switcher) return;
     // The keyboards close first: the switcher covers the key row and the draft box.
     if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === 'function') document.activeElement.blur();
     setOsk(false);
     publishRecent();
-    ui.set({ switcher: { seq: ++switcherSeq, press: 0 } });
+    ui.set({ switcher: { seq: ++switcherSeq, press: 0, ...(finger ? { finger } : {}) } });
   };
   ui.actions.closeSwitcher = () => { if (ui.get().switcher) ui.set({ switcher: null }); };
   // The switch button: the first press opens the sheet; a press while it is open switches to its selected row (Switcher.jsx watches `press`).
@@ -2935,7 +2936,9 @@
       document.documentElement.style.removeProperty('--h5-map-height');
     };
     const leave = () => {
-      const fade = window.TAMotion && window.TAMotion.layerOut ? window.TAMotion.layerOut(mindmapView) : null;
+      // A computer: the panel's fade; a phone: the layer goes back up.
+      const out = window.TAMotion && (isWide() ? window.TAMotion.panelOut : window.TAMotion.layerOut);
+      const fade = out ? out(mindmapView) : null;
       if (fade) { mindmapView.inert = true; mindmapLeaving = finish; fade.onfinish = fade.oncancel = () => { if (mindmapLeaving === finish) finish(); }; } else finish();
     };
     mindmapView.inert = true;
@@ -2966,10 +2969,10 @@
     mindmap = MindMap.mount(mindmapView, { onClose: closeMindmaps, notify: (message, kind, options) => (options ? ui.notify(message, kind || 'info', options) : tell(message, kind)), onLayers: layers => ui.set({ mindmapLayers: layers }), sources: list, tasks: ui.mapTasks, sessions: ui.mapSessions });
     openApp('maps');
     fitMindmapView();
-    // In the panel that was open already only the content fades in; from the session page the view slides down.
+    // In the panel that was open already only the content fades in; from the session page a computer's panel fades in and a phone's layer slides down.
     const switching = isWide() && ui.panelSwitching && ui.panelSwitching();
     if (switching && window.TAMotion && window.TAMotion.pageIn) window.TAMotion.pageIn(mindmapView, { scale: false });
-    else if (window.TAMotion && window.TAMotion.layerIn) window.TAMotion.layerIn(mindmapView);
+    else if (window.TAMotion && window.TAMotion.layerIn) (isWide() ? window.TAMotion.panelIn : window.TAMotion.layerIn)(mindmapView);
   }
   ui.actions.openMindmaps = openMindmaps;
   // A map opened at a topic (the way back of a task, and the link ?map=<instance>|<mapId>&topic=<topicId>; "Opening a map at a topic" in
@@ -3109,6 +3112,7 @@
     mine.ready = ui.loadChat().then(module => {
       if (chat !== mine) return null;
       mine.view = module.createChatView(el, {
+        ui,
         base,
         notify: message => tell(message, 'error'),
         openFile: path => openChatFile(mine, path),
@@ -3148,10 +3152,12 @@
     fresh: () => refreshTerminals(),
     ready: () => listReady && startState !== 'waiting',
     status: target => {
+      if (!snapshotOf(target.from)) return 'unknown';
       const state = (((ui.get().terminalActivity || {})[target.from.key] || {})[target.taskId] || {})[target.terminalId];
       return !state || state === 'done' ? 'idle' : state === 'running' ? 'running' : 'waiting';
     },
     capable: from => from.key === 'local' || !Array.isArray(from.capabilities) || from.capabilities.includes('terminal:claude-chat-switch'),
+    gated: from => from.key === 'local' || (Array.isArray(from.capabilities) && from.capabilities.includes('terminal:claude-chat-switch-gate')),
     engineName: from => sourceName(from),
     phone: () => !isWide(),
     say: message => tell(message, 'error'),
@@ -3459,6 +3465,7 @@
   // terminal is fitted (a new session, another one shown, a font size change, the input mode) and when the drawn screen changes size (`s.cellObserver`), never by a timer.
   function publishCell(s) {
     if (s.disposed || s !== session) return;
+    readPromptRow(s);
     const screen = s.el.querySelector('.xterm-screen');
     const high = screen && !s.el.hidden ? screen.getBoundingClientRect().height : 0;
     const cell = high > 0 && s.term.rows > 0 ? high / s.term.rows : 0;
@@ -3470,6 +3477,23 @@
       ui.set({ terminalLook: { background: theme.background, foreground: theme.foreground, font: fontFamily, size: fontSize } });
     }
   }
+  // Where Claude's prompt row is on the shown terminal's screen, as the rows under it (`state.terminalPromptRow`), for the input line that follows it. Only while the
+  // line mode is on (the shell then gives its finder, `ui.actions.findPromptRow`), after a redraw of the screen (xterm's `onRender`, at most once a frame, so the line
+  // moves in the frame that shows the new rows); null while scrolled back or when there is no prompt. Only the bottom rows are read.
+  function readPromptRow(s) {
+    const find = ui.actions.findPromptRow;
+    if (!find || s.disposed || s !== session) return;
+    const buffer = s.term.buffer.active;
+    let row = null;
+    if (buffer.viewportY === buffer.baseY) {
+      const rows = [];
+      for (let y = Math.max(0, s.term.rows - 80); y < s.term.rows; y += 1) rows.push(buffer.getLine(buffer.viewportY + y)?.translateToString(true) || '');
+      const at = find(rows);
+      if (at !== null) row = rows.length - 1 - at;
+    }
+    if (ui.get().terminalPromptRow !== row) ui.set({ terminalPromptRow: row });
+  }
+  ui.actions.readPromptRow = () => { if (session) readPromptRow(session); };
   function refit(s) { // a hidden one has no size
     if (s.disposed || s !== session || !usableBox(s)) return;
     if (s.sync) { if (!s.paused) sendResize(s); } // the xterm follows the PTY (`resized`), it is not fitted ahead of it
@@ -3650,6 +3674,7 @@
     TerminalIme.attach(term, data => s.imePairs.forward(data)); // the Apple Chinese keyboard's spaces and punctuation, which xterm drops
     term.onResize(() => { if (!s.paused && !s.sync) sendResize(s); requestAnimationFrame(() => layoutWide(s)); }); // only the shown one (sendResize)
     term.onWriteParsed(() => { if (s.follow && session === s) followCursor(s); }); // the wide terminal keeps the cursor in view
+    term.onRender(() => readPromptRow(s)); // the input line follows Claude's prompt row
     let cursorFrame = 0;
     term.onCursorMove(() => { // the cursor decides how far the terminal is shifted while the keyboard is open
       if (!keyboardOpen || cursorFrame) return;
@@ -4604,7 +4629,10 @@
   function sendKey(key, modifiers) {
     const data = TerminalKeys.encode(key, modifiers);
     clearMods();
-    if (data !== null && !send(session, data)) notSent();
+    if (data === null) return false;
+    const sent = send(session, data);
+    if (!sent) notSent();
+    return sent;
   }
   // A key combination of the saved commands list ("Keys", scripts/h5-shell/commands.mjs): its exact bytes, or a list of byte strings sent one after another
   // KEY_GAP ms apart, so "Esc Esc" reaches the program as two presses and not as one Alt+Esc. The entry already is the whole key, so a latched Ctrl / Alt / Shift
@@ -4631,8 +4659,33 @@
       const textarea = session && session.term && session.term.textarea;
       if (textarea) { noScreenKeyboard(session.term); if (document.activeElement === textarea) textarea.blur(); }
     }
+    oskTyped = 0;
+    oskHidePending = false;
     ui.set({ osk: open });
   }
+  // The keyboard folds away after a message typed with it was sent ("Hiding after a send" in docs/design/page-terminal-and-bottom-bar.md;
+  // osk-hide.mjs). `oskTyped`: what was typed on the line of the session `oskSession` since the keyboard was shown or since the last Enter.
+  let oskTyped = 0;
+  let oskSession = null;
+  let oskHidePending = false; // its Enter is still held down
+  const typedOnLine = () => (oskSession === session ? oskTyped : 0);
+  // A key of the terminal's keyboard or of row 1 that reached the terminal.
+  function noteOskKey(item, { ctrl, alt }) {
+    if (!ui.get().osk) return;
+    const next = ui.oskHide.afterKey(typedOnLine(), { key: item.key, fromKeyboard: Boolean(item.osk), ctrl, alt, agent: ui.get().terminalAgent });
+    oskTyped = next.typed;
+    oskSession = session;
+    // Its own Enter is sent on pointerdown: the keyboard goes when the key is released (`oskReleased`), so the rest of the tap lands on nothing else.
+    if (next.hide && item.osk) oskHidePending = true;
+    else if (next.hide) setOsk(false);
+    else oskHidePending = false;
+  }
+  function noteOskPaste(target, text) {
+    if (!ui.get().osk || target !== session) return;
+    oskTyped = ui.oskHide.afterPaste(typedOnLine(), text);
+    oskSession = session;
+  }
+  ui.actions.oskReleased = () => { if (oskHidePending) setOsk(false); };
   function toggleKeyboard() {
     if (!ui.get().osk && !session) return; // nothing to type into
     setOsk(!ui.get().osk);
@@ -4677,6 +4730,7 @@
     if (!connected(target)) { notSent(); return false; }
     target.clipboard?.gesture();
     target.term.paste(text);
+    noteOskPaste(target, text);
     return true;
   }
   // `files`: one File or an array of them (a paste can carry several); upload takes them all in order.
@@ -4817,7 +4871,7 @@
   };
 
   // No long press on the terminal body any more (removed on 2026-11-27 at the user's request: it opened the copy view by accident while holding the mouse
-  // ball or the mouse handle). The copy view stays in the terminal actions menu, "Copy text". `lastPointerTouch` tells the double tap that the last
+  // ball or the mouse handle). The copy view stays in the terminal actions menu, "Copy text" behind "More". `lastPointerTouch` tells the double tap that the last
   // press was a finger.
   let lastPointerTouch = false;
   terminalHost.addEventListener('pointerdown', event => {
@@ -5116,6 +5170,7 @@
     if (!connected(session)) { notSent(); return false; }
     session.clipboard?.gesture();
     session.term.paste(command);
+    noteOskPaste(session, command);
     return true;
   };
   // The text blocks behind the pasted-text markers of the box (public/js/terminal-paste-fold.js; "Pasted text in the text box" in
@@ -5149,6 +5204,7 @@
     target.clipboard?.gesture();
     if (!sendTyped(target, command)) return false;
     setTimeout(() => send(target, '\r'), SUBMIT_DELAY_MS);
+    oskTyped = 0; // the line went with its Enter
     return true;
   };
   ui.actions.key = item => {
@@ -5162,7 +5218,10 @@
     else if (item.action === 'image') pickImage();
     else if (item.send) sendBytes(item.send);
     else if (item.shortcut === 'ctrl-c') sendKey('c', { ctrl: true });
-    else if (item.key) sendKey(item.key, mods);
+    else if (item.key) {
+      const latched = { ctrl: Boolean(mods.ctrl), alt: Boolean(mods.alt) }; // before the send drops them
+      if (sendKey(item.key, mods)) noteOskKey(item, latched);
+    }
   };
 
   // ── Translate and send ──
@@ -5367,6 +5426,8 @@
         translateInput.blur();
         if (closeKeyboard) hideAppKeyboard();
       }
+      // The terminal's own keyboard folds away with them (it can have been opened while the translation ran).
+      if (ui.oskHide.hidesAfterDraftSend({ sent: true, closeKeyboard, sameSession: target === (mine ? chat : session) })) setOsk(false);
       autosize();
       relayoutBar();
     } catch (error) {
@@ -5947,7 +6008,7 @@
     const text = urls.join(' ');
     // An image pasted or dropped into the text box: the link goes into the box at the caret (insertIntoDraft), nothing is typed into the terminal.
     if (intoBox && ui.actions.insertIntoDraft(text)) return;
-    if (connected(target)) target.term.paste(`${text} `);
+    if (connected(target)) { target.term.paste(`${text} `); noteOskPaste(target, `${text} `); }
     else retain(text);
   }
 

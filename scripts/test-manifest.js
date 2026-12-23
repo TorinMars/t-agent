@@ -203,14 +203,14 @@ module.exports = {
     },
     {
       name: 'prototypes',
-      sources: [H + 'Prototype*.jsx', H + 'prototypes-model.mjs', H + 'prototype-canvas.mjs', H + 'prototype-handles.mjs', H + 'prototype-layers.mjs', H + 'prototype-properties.mjs', H + 'prototype-swipe.mjs', H + 'prototype-icons.mjs', H + 'prototype-words.mjs', H + 'prototype-edit-model.mjs', H + 'screen-prototypes.jsx', 'lib/prototype-doc.js', 'lib/prototype-diff.js', 'lib/prototype-edit.js', 'services/prototype*.js', 'routes/prototype.js',
+      sources: [H + 'Prototype*.jsx', H + 'prototypes-model.mjs', H + 'prototype-canvas.mjs', H + 'prototype-handles.mjs', H + 'prototype-layers.mjs', H + 'prototype-properties.mjs', H + 'prototype-swipe.mjs', H + 'prototype-zoom.mjs', H + 'prototype-icons.mjs', H + 'prototype-words.mjs', H + 'prototype-edit-model.mjs', H + 'screen-prototypes.jsx', H + 'dense-rows.mjs', 'lib/prototype-doc.js', 'lib/prototype-diff.js', 'lib/prototype-edit.js', 'services/prototype*.js', 'routes/prototype.js',
         'routes/tcli-prototype.js', 'scripts/tcli-proto.js'],
-      tests: ['scripts/test-h5-prototypes-browser.cjs', 'scripts/test-h5-prototype-versions-browser.cjs', 'scripts/test-h5-prototype-swipe-browser.cjs', 'scripts/test-h5-prototype-canvas-browser.cjs', 'scripts/test-h5-prototype-handles-browser.cjs', 'scripts/test-h5-prototype-multi-browser.cjs', 'scripts/test-h5-prototype-props-browser.cjs', 'scripts/test-h5-prototype-layers-browser.cjs'],
+      tests: ['scripts/test-h5-prototypes-browser.cjs', 'scripts/test-h5-prototype-versions-browser.cjs', 'scripts/test-h5-prototype-swipe-browser.cjs', 'scripts/test-h5-prototype-zoom-browser.cjs', 'scripts/test-h5-prototype-canvas-browser.cjs', 'scripts/test-h5-prototype-handles-browser.cjs', 'scripts/test-h5-prototype-multi-browser.cjs', 'scripts/test-h5-prototype-props-browser.cjs', 'scripts/test-h5-prototype-layers-browser.cjs', 'scripts/test-h5-dense-lists-browser.cjs'],
     },
     {
       name: 'mail',
-      sources: [H + 'Mail*.jsx', H + 'mail-*.mjs', H + 'screen-mail.jsx', 'lib/mail-*.js', 'services/mail*.js', 'routes/mail.js', 'routes/tcli-mail.js', 'scripts/tcli-mail.js', 'test-support/fake-imap.js'],
-      tests: ['scripts/test-h5-mail-browser.cjs'],
+      sources: [H + 'Mail*.jsx', H + 'mail-*.mjs', H + 'screen-mail.jsx', H + 'dense-rows.mjs', 'lib/mail-*.js', 'services/mail*.js', 'routes/mail.js', 'routes/tcli-mail.js', 'scripts/tcli-mail.js', 'test-support/fake-imap.js'],
+      tests: ['scripts/test-h5-mail-browser.cjs', 'scripts/test-h5-dense-lists-browser.cjs'],
     },
     {
       name: 'learn-and-listen',
@@ -228,7 +228,7 @@ module.exports = {
     {
       name: 'engines-and-updates',
       sources: [H + 'Engines.jsx', H + 'engine-errors.mjs', H + 'link-paste.mjs', H + 'LinkedUpdates.jsx', H + 'Update*.jsx', H + 'VersionSkew.jsx', H + 'Restart.jsx', H + 'restart-wait.mjs', H + 'update-check-failure.mjs', H + 'update-source-text.mjs', H + 'UpdateSourceSetting.jsx', 'lib/update-check-error.js',
-        'services/update-source.js', 'services/update-serve.js', 'routes/update-source.js', 'services/release-store.js', 'services/release-asset.js', 'routes/release-store.js', 'services/archive-updater.js', 'scripts/release-publish.js',
+        'services/update-source.js', 'services/update-serve.js', 'routes/update-source.js', 'services/release-store.js', 'services/release-asset.js', 'routes/release-store.js', 'services/archive-updater.js', 'scripts/release-publish.js', 'scripts/build-record.js',
         H + 'EnvironmentCompare.jsx', H + 'environment-compare.mjs', H + 'PairingDialog.jsx', H + 'PeerFs.jsx', H + 'EngineExec.jsx', H + 'RemoteAccess.jsx',
         H + 'ServiceLinks.jsx', H + 'service-links-read.mjs', H + 'SignInHandover.jsx', H + 'sign-in-handover.mjs', H + 'PublicAddress.jsx', H + 'public-address.mjs', 'services/public-address.js', 'routes/public-address.js', 'lib/public-address.js', H + 'Passkeys.jsx', H + 'passkeys.mjs',
         H + 'passkey-codec.mjs', H + 'AccessLog.jsx', H + 'screen-update.jsx', H + 'screen-updated.jsx', H + 'screen-skew.jsx', 'services/update-manager.js', 'services/update-when-idle.js', 'services/service-links.js',
@@ -244,7 +244,7 @@ module.exports = {
     },
     {
       name: 'plugins-and-tools',
-      sources: [H + 'Plugin*.jsx', H + 'plugin*.mjs', H + 'AppsManage.jsx', H + 'AppPage.jsx', H + 'apps-manage.mjs', 'services/apps-enabled.js', 'routes/apps.js', H + 'DevicePlugins.jsx', 'services/plugins-everywhere.js', 'routes/plugin-market.js', H + 'MarketDialogs.jsx', H + 'market-model.mjs', H + 'VscodeInstall.jsx', H + 'vscode-install-model.mjs', H + 'NotifierSettings.jsx', H + 'BrowserExtSettings.jsx',
+      sources: [H + 'Plugin*.jsx', H + 'plugin*.mjs', H + 'CatalogueList.jsx', H + 'catalogue-*.mjs', H + 'AppPage.jsx', 'services/apps-enabled.js', 'routes/apps.js', H + 'DevicePlugins.jsx', 'services/plugins-everywhere.js', 'routes/plugin-market.js', H + 'MarketDialogs.jsx', H + 'market-model.mjs', H + 'VscodeInstall.jsx', H + 'vscode-install-model.mjs', H + 'NotifierSettings.jsx', H + 'BrowserExtSettings.jsx',
         H + 'browser-ext-model.mjs', H + 'BrowserAppSettings.jsx', H + 'BrowserSites.jsx', H + 'AgentSkillsSettings.jsx', H + 'WantedSkills.jsx', H + 'wanted-skills.mjs', H + 'ClaudeCodeSettings.jsx', H + 'SharedRules.jsx', H + 'RestartContinueSettings.jsx', H + 'MacApp.jsx', H + 'IphoneApp.jsx', H + 'AndroidApp.jsx', H + 'AppsGroup.jsx', H + 'PhoneAppGate.jsx', H + 'phone-apps.mjs', 'middleware/phone-apps-main-only.js', 'services/vpn.js', 'routes/vpn.js', 'services/vpn-core*.js', 'lib/engine-proxy.js', 'routes/vpn-engine-core.js', 'services/vpn-log.js', 'routes/vpn-log.js', 'scripts/tcli-vpn.js', 'scripts/tcli-adb.js', 'lib/remote-adb-frames.js', 'scripts/vpn-core.json', 'services/android-skip-rules.js', 'routes/android-skip-rules.js', 'lib/skip-rules*.js', 'lib/safe-fetch.js', H + 'AndroidPhones.jsx', H + 'android-phones-model.mjs', 'services/android-notices.js', 'routes/android-notices.js', 'services/engine-events.js', H + 'AppPairing.jsx',
         H + 'MouseBall.jsx', H + 'mouse-ball-model.mjs', H + 'screen-mouse-ball.jsx', H + 'HandleFan.jsx', H + 'FanButtons.jsx', H + 'idle-fade.mjs', H + 'fan-*.mjs', H + 'handle-options.mjs', H + 'StudyBubble.jsx', H + 'StudyHandle.jsx', H + 'study-*.mjs', H + 'input-block*.mjs', H + 'InputLine.jsx', 'services/browser-*.js', 'routes/browser-*.js', 'services/agent-skills.js', 'services/agent-skills-wanted.js',
         'routes/agent-skills.js', 'services/shared-rules.js', 'routes/shared-rules.js', 'routes/claude-code.js', 'lib/claude-managed.js', 'services/vscode-*.js', 'routes/vscode-gone.js', 'services/mac-app-autobuild.js', 'plugins/**', 'apps/macos/**', 'apps/ios/**', 'scripts/ios-app/**', 'apps/android/**', 'scripts/android-app/**', 'services/android-apk.js', 'services/app-pairing.js', 'public/js/app-pair.js', 'public/app-pair.html'],
@@ -260,9 +260,9 @@ module.exports = {
     },
     {
       name: 'usage',
-      sources: [H + 'Usage*.jsx', H + 'Memories*.jsx', H + 'AppSheet.jsx', H + 'screen-usage-time.jsx', H + 'screen-memories.jsx', H + 'usage-*.mjs', H + 'PlanUsage.jsx', H + 'plan-usage*.mjs', 'services/usage-*.js', 'routes/usage-*.js', 'routes/agent-usage.js',
+      sources: [H + 'Usage*.jsx', H + 'Memories*.jsx', H + 'AppSheet.jsx', H + 'screen-usage-time.jsx', H + 'screen-memories.jsx', H + 'dense-rows.mjs', H + 'usage-*.mjs', H + 'PlanUsage.jsx', H + 'plan-usage*.mjs', 'services/usage-*.js', 'routes/usage-*.js', 'routes/agent-usage.js',
         'services/agent-usage.js', 'lib/claude-sdk.js', 'lib/agent-*.js', 'lib/usage-events.js', 'routes/ui-events*.js', 'services/ui-events*.js'],
-      tests: ['scripts/test-h5-usage-*-browser.cjs', 'scripts/test-h5-plan-usage-browser.cjs'],
+      tests: ['scripts/test-h5-usage-*-browser.cjs', 'scripts/test-h5-plan-usage-browser.cjs', 'scripts/test-h5-dense-lists-browser.cjs'],
     },
     {
       name: 'engine-proxy',
@@ -276,8 +276,8 @@ module.exports = {
     },
     {
       name: 'clipboard',
-      sources: [H + 'Clipboard*.jsx', H + 'clipboard*.mjs', H + 'screen-clipboard.jsx', 'apps/clipboard-macos/**'],
-      tests: ['scripts/test-h5-clipboard-browser.cjs'],
+      sources: [H + 'Clipboard*.jsx', H + 'clipboard*.mjs', H + 'screen-clipboard.jsx', H + 'dense-rows.mjs', 'apps/clipboard-macos/**'],
+      tests: ['scripts/test-h5-clipboard-browser.cjs', 'scripts/test-h5-dense-lists-browser.cjs'],
     },
     {
       name: 'mind-maps',
@@ -291,8 +291,8 @@ module.exports = {
     },
     {
       name: 'claude-chat',
-      sources: ['scripts/h5-shell/chat/**', 'scripts/h5-shell/session-kind.mjs', 'scripts/h5-shell/ChatComposer.jsx', 'scripts/h5-shell/ViewSwitch.jsx', 'scripts/h5-shell/screen-view-switch.jsx', 'scripts/h5-shell/view-switch.mjs', 'scripts/h5-shell/SessionViewSettings.jsx', 'scripts/h5-shell/ClaudeChatLimit.jsx', 'services/claude-chat*.js', 'routes/claude-chat*.js', 'test-support/claude-chat-fixtures.js', 'test-support/fake-claude-person.js', 'test-support/fake-claude-sdk.js', 'lib/own-link.js'],
-      tests: ['scripts/test-h5-claude-chat-browser.cjs', 'scripts/test-h5-claude-chat-e2e-browser.cjs', 'scripts/test-h5-claude-chat-scroll-browser.cjs', 'scripts/test-h5-view-switch-browser.cjs'],
+      sources: ['scripts/h5-shell/chat/**', 'scripts/h5-shell/session-kind.mjs', 'scripts/h5-shell/ChatComposer.jsx', 'scripts/h5-shell/ViewSwitch.jsx', 'scripts/h5-shell/screen-view-switch.jsx', 'scripts/h5-shell/view-switch.mjs', 'scripts/h5-shell/SessionViewSettings.jsx', 'scripts/h5-shell/ClaudeChatLimit.jsx', 'scripts/h5-shell/ComposerGestures.jsx', 'scripts/h5-shell/composer-swipe*.mjs', 'scripts/h5-shell/sheet-pull.mjs', 'scripts/h5-shell/Switcher.jsx', 'services/claude-chat*.js', 'routes/claude-chat*.js', 'test-support/claude-chat-fixtures.js', 'test-support/fake-claude-person.js', 'test-support/fake-claude-sdk.js', 'lib/own-link.js'],
+      tests: ['scripts/test-h5-claude-chat-browser.cjs', 'scripts/test-h5-claude-chat-e2e-browser.cjs', 'scripts/test-h5-claude-chat-scroll-browser.cjs', 'scripts/test-h5-view-switch-browser.cjs', 'scripts/test-h5-chat-swipe-recent-browser.cjs'],
     },
     {
       name: 'login-page',
@@ -301,7 +301,7 @@ module.exports = {
     },
     {
       name: 'terminal-and-bottom-bar',
-      sources: [H + 'Terminal.jsx', H + 'InputLine.jsx', H + 'upload-model.mjs', H + 'TermMenu.jsx', H + 'terminal-box.mjs', H + 'Osk.jsx', H + 'commands.mjs', H + 'start-commands.mjs', H + 'command-recency.mjs',
+      sources: [H + 'Terminal.jsx', H + 'InputLine.jsx', H + 'upload-model.mjs', H + 'TermMenu.jsx', H + 'terminal-box.mjs', H + 'Osk.jsx', H + 'osk-hide.mjs', H + 'commands.mjs', H + 'cut-title.mjs', H + 'start-commands.mjs', H + 'command-recency.mjs',
         H + 'copy-text.mjs', H + 'shared-draft.mjs', H + 'screen-start-command.jsx', H + 'screen-name-ask.jsx', 'public/js/terminal-*.js', 'public/js/restart-recover.js', H + 'RestartList.jsx', H + 'screen-restart.jsx', 'services/restart-reminder.js', 'public/js/continue-drafts.js', 'public/js/open-link.js', 'lib/own-link.js', 'services/own-addresses.js', 'public/js/toast.js',
         'public/js/voice-*.js', 'public/js/word-translate.js', 'scripts/clipboard-shims/**', 'lib/terminal-*.js', 'lib/clipboard-shims.js', 'services/terminal-*.js',
         'routes/terminal.js', 'services/claude-chat*.js', 'routes/claude-chat*.js', 'lib/chat-*.js', 'lib/git-branch.js', 'lib/claude-transcript.js', 'test-support/fake-claude-sdk.js', 'routes/open-link.js', 'routes/translate.js', 'services/translator.js'],
@@ -339,10 +339,10 @@ module.exports = {
     },
     {
       name: 'navigation-and-dialogs',
-      sources: [H + 'BottomNav.jsx', H + 'NavRail.jsx', H + 'TopLayer.jsx', H + 'Panel*.jsx', H + 'panels.mjs', H + 'top-sheet.jsx', H + 'MindmapLayer.jsx', H + 'layers-*.mjs', H + 'layer-subs.mjs', H + 'nav-model.mjs', H + 'apps-registry.mjs', 'lib/apps-registry.mjs', H + 'apps-screens.jsx', H + 'Notice.jsx', H + 'notices-model.mjs', H + 'screen-dialogs.jsx', H + 'Engines.jsx', H + 'Header.jsx', H + 'CommandBar.jsx', H + 'CommandGestures.jsx', H + 'command-index.mjs', H + 'command-pull.mjs', H + 'apps-recent.mjs', H + 'apps-nav.mjs', H + 'apps-usage-model.mjs', H + 'app-doors.mjs', H + 'screen-command.jsx', H + 'AllApps.jsx', H + 'AppMenu.jsx', H + 'all-apps-model.mjs', H + 'apps-actions.mjs', H + 'app-open.mjs', H + 'android-apps.mjs', H + 'screen-all-apps.jsx', 'public/offline.html', 'public/js/offline.js', 'services/page-*.js', 'routes/page-state.js',
+      sources: [H + 'BottomNav.jsx', H + 'NavRail.jsx', H + 'TopLayer.jsx', H + 'Panel*.jsx', H + 'panels.mjs', H + 'top-sheet.jsx', H + 'MindmapLayer.jsx', H + 'layers-*.mjs', H + 'layer-subs.mjs', H + 'nav-model.mjs', H + 'apps-registry.mjs', 'lib/apps-registry.mjs', H + 'apps-screens.jsx', H + 'Notice.jsx', H + 'notices-model.mjs', H + 'screen-dialogs.jsx', H + 'Engines.jsx', H + 'Header.jsx', H + 'CommandBar.jsx', H + 'cut-title.mjs', H + 'CommandGestures.jsx', H + 'command-index.mjs', H + 'command-pull.mjs', H + 'apps-recent.mjs', H + 'apps-nav.mjs', H + 'apps-usage-model.mjs', H + 'app-doors.mjs', H + 'screen-command.jsx', H + 'AllApps.jsx', H + 'AppMenu.jsx', H + 'all-apps-model.mjs', H + 'apps-actions.mjs', H + 'app-open.mjs', H + 'android-apps.mjs', H + 'screen-all-apps.jsx', 'public/offline.html', 'public/js/offline.js', 'services/page-*.js', 'routes/page-state.js',
         'lib/access-gate.js'],
       tests: ['scripts/test-h5-bottom-nav-browser.cjs', 'scripts/test-h5-nav-rail-browser.cjs', 'scripts/test-h5-compact-browser.cjs', 'scripts/test-h5-phone-header-browser.cjs', 'scripts/test-h5-notices-browser.cjs',
-        'scripts/test-h5-lazy-screens-browser.cjs', 'scripts/test-h5-touch-targets-browser.cjs', 'scripts/test-h5-phone-targets-browser.cjs', 'scripts/test-h5-dialog-pattern-browser.cjs', 'scripts/test-h5-create-dialogs-browser.cjs',
+        'scripts/test-h5-lazy-screens-browser.cjs', 'scripts/test-h5-touch-targets-browser.cjs', 'scripts/test-h5-phone-targets-browser.cjs', 'scripts/test-h5-dialog-pattern-browser.cjs', 'scripts/test-h5-dense-theme-browser.cjs', 'scripts/test-h5-create-dialogs-browser.cjs',
         'scripts/test-h5-browser.cjs', 'scripts/test-h5-pc-browser.cjs', 'scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs', 'scripts/test-h5-load-browser.cjs',
         'scripts/test-h5-render-count-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-offline-view-browser.cjs', 'scripts/test-session-redirect-browser.cjs',
         'scripts/test-h5-updated-notice-browser.cjs', 'scripts/test-h5-assets-browser.cjs', 'scripts/test-h5-entry-same-browser.cjs',
@@ -367,8 +367,8 @@ module.exports = {
       // The Needs you sheet ("The Needs you sheet" in docs/design/page-attention.md): the swipe on the phone's bottom bar, the two-stop bottom sheet, the side sheet of the
       // wide layout, the one-time tip, and the row buttons it shares with the T-Attention panel (BottomSheet.jsx and sheet-drag.mjs are in motion-and-sheets too).
       name: 'needs-sheet',
-      sources: [H + 'NeedsSheet.jsx', H + 'NeedsList.jsx', H + 'BarGestures.jsx', H + 'needs-model.mjs', H + 'needs-sheet-state.mjs', H + 'attention-actions.jsx', H + 'screen-needs.jsx', H + 'BottomSheet.jsx', H + 'sheet-drag.mjs'],
-      tests: ['scripts/test-h5-needs-sheet-browser.cjs', 'scripts/test-h5-motion-sheets-browser.cjs', 'scripts/test-h5-bottom-nav-browser.cjs', 'scripts/test-h5-attention-browser.cjs'],
+      sources: [H + 'NeedsSheet.jsx', H + 'NeedsList.jsx', H + 'BarGestures.jsx', H + 'sheet-pull.mjs', H + 'needs-model.mjs', H + 'needs-sheet-state.mjs', H + 'attention-actions.jsx', H + 'screen-needs.jsx', H + 'BottomSheet.jsx', H + 'sheet-drag.mjs', H + 'attention-dense-sizes.mjs'],
+      tests: ['scripts/test-h5-needs-sheet-browser.cjs', 'scripts/test-h5-attention-dense-browser.cjs', 'scripts/test-h5-motion-sheets-browser.cjs', 'scripts/test-h5-bottom-nav-browser.cjs', 'scripts/test-h5-attention-browser.cjs'],
     },
     {
       // The page's motion ("Motion" in docs/design/page-motion.md): the list motion and the lists that use it; motion.mjs is in shellWide.

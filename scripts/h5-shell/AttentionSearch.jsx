@@ -16,6 +16,8 @@ import { SEARCH_FILTERS, dateBlock, highlightParts, searchItems } from './calend
 import { KindDot } from './CalendarParts.jsx';
 import { Words, lunarText } from './AttentionDialogs.jsx';
 import { TOUCH } from './theme.mjs';
+import { DENSE } from './attention-dense-sizes.mjs';
+import { StateChip, scheduleText } from './AttentionDense.jsx';
 
 // The search of T-Attention ("Search" in docs/design/page-attention-calendar.md), opened by the magnifier of the panel's header in the list and in
 // the calendar: a field, filter chips (All, Schedules, Birthdays, Anniversaries, To do; Include finished) and the results of every engine's items
@@ -43,20 +45,47 @@ function resultLine(result, thisYear) {
   if (rule && rule.freq === 'yearly' && rule.calendar === 'lunar') parts.push(lunarText({ month: rule.month, day: rule.day, leap: Boolean(rule.leap) }));
   return { parts, schedule, yearly: Boolean(rule && rule.freq === 'yearly') };
 }
-function ResultRow({ result, query, tag, thisYear, onOpen }) {
+function ResultRow({ result, query, tag, thisYear, onOpen, dense }) {
   const occasion = occasionText(result.kind, result.years);
   const block = dateBlock(result.date);
   const line = resultLine(result, thisYear);
   const month = block ? t(MONTHS[Number(result.date.slice(5, 7)) - 1].long) : '';
+  const monthShort = block ? (month !== MONTHS[Number(result.date.slice(5, 7)) - 1].long ? month : block.month.toUpperCase()) : '';
+  const words = (
+    <>
+      {line.parts.join(' · ')}{line.parts.length ? ' · ' : ''}
+      {line.yearly ? t('Every year') : line.schedule ? <Words tokens={ruleTokens(line.schedule)} /> : t(result.kind === 'todo' ? 'To do' : 'No date')}
+    </>
+  );
+  const name = (
+    <>
+      <Marked text={String(result.item.title || '')} query={query} />{occasion ? ` · ${t(occasion)}` : ''}
+    </>
+  );
+  const rowProps = { role: 'listitem', className: 'h5-search-result', 'data-key': result.key, 'data-kind': result.kind, 'data-date': result.date || undefined, onClick: () => onOpen(result.key) };
+  // With a pointer one line: the date, the status, the title and when (the rule), all of it in the tooltip.
+  if (dense) {
+    const tooltip = [String(result.item.title || ''), ...line.parts, line.yearly ? t('Every year') : line.schedule ? scheduleText({ parts: [ruleTokens(line.schedule)] }) : ''].filter(Boolean).join('\n');
+    return (
+      <ListItemButton {...rowProps} title={tooltip} sx={{ gap: 1, minHeight: DENSE.row, height: DENSE.row, py: 0, px: 2, borderBottom: 1, borderColor: 'divider' }}>
+        <Box className="h5-search-date" aria-hidden="true" sx={{ flex: '0 0 auto', width: 52, typography: 'caption', color: block ? 'text.secondary' : 'text.disabled', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{block ? `${monthShort} ${block.day}` : '–'}</Box>
+        <KindDot kind={result.kind} size={8} />
+        <StateChip status={result.item.status} />
+        {tag ? <Box component="span" sx={{ flex: '0 0 auto', display: 'inline-flex' }}><DeviceTag device={tag} /></Box> : null}
+        <Box className="h5-search-title" sx={{ flex: '1 1 0', minWidth: 0, typography: 'body2', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</Box>
+        <Box className="h5-search-line" sx={{ flex: '0 1 auto', minWidth: 0, maxWidth: '55%', typography: 'caption', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{words}</Box>
+      </ListItemButton>
+    );
+  }
   return (
     <ListItemButton
-      role="listitem" className="h5-search-result" data-key={result.key} data-kind={result.kind} data-date={result.date || undefined} onClick={() => onOpen(result.key)}
+      {...rowProps}
       sx={{ gap: 1.5, minHeight: 64, px: 2, borderBottom: 1, borderColor: 'divider' }}
     >
       <Box className="h5-search-date" aria-hidden="true" sx={{ flex: '0 0 auto', width: 44, textAlign: 'center' }}>
         {block ? (
           <>
-            <Box sx={{ typography: 'caption', color: 'text.secondary', lineHeight: 1.3 }}>{month !== MONTHS[Number(result.date.slice(5, 7)) - 1].long ? month : block.month.toUpperCase()}</Box>
+            <Box sx={{ typography: 'caption', color: 'text.secondary', lineHeight: 1.3 }}>{monthShort}</Box>
             <Box sx={{ typography: 'h6', lineHeight: 1.2, fontWeight: 400 }}>{block.day}</Box>
           </>
         ) : <Box sx={{ typography: 'h6', color: 'text.disabled' }}>–</Box>}
@@ -66,12 +95,11 @@ function ResultRow({ result, query, tag, thisYear, onOpen }) {
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
           {tag ? <Box component="span" sx={{ flex: '0 0 auto', display: 'inline-flex' }}><DeviceTag device={tag} /></Box> : null}
           <Box className="h5-search-title" sx={{ minWidth: 0, typography: 'body1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            <Marked text={String(result.item.title || '')} query={query} />{occasion ? ` · ${t(occasion)}` : ''}
+            {name}
           </Box>
         </Box>
         <Box className="h5-search-line" sx={{ typography: 'body2', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {line.parts.join(' · ')}{line.parts.length ? ' · ' : ''}
-          {line.yearly ? t('Every year') : line.schedule ? <Words tokens={ruleTokens(line.schedule)} /> : t(result.kind === 'todo' ? 'To do' : 'No date')}
+          {words}
         </Box>
       </Box>
     </ListItemButton>
@@ -79,7 +107,7 @@ function ResultRow({ result, query, tag, thisYear, onOpen }) {
 }
 
 const CHIP_SX = theme => ({ height: 32, minWidth: 44, borderRadius: '16px', [TOUCH]: { height: 44, borderRadius: '22px' }, '&.h5-on': { bgcolor: alpha(theme.palette.primary.main, 0.16), borderColor: theme.palette.primary.main, color: theme.palette.primary.light } });
-export function AttentionSearch({ items, wide, tagOf, onOpen, onClose }) {
+export function AttentionSearch({ items, dense, wide, tagOf, onOpen, onClose }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [finished, setFinished] = useState(false);
@@ -118,7 +146,7 @@ export function AttentionSearch({ items, wide, tagOf, onOpen, onClose }) {
           <Box key={group.key} component="section" className="h5-search-group" data-group={group.key} aria-labelledby={`h5-search-group-${group.key}`}>
             <Typography id={`h5-search-group-${group.key}`} variant="overline" component="h3" color="text.secondary" sx={{ display: 'block', px: 2, pt: 1, lineHeight: 2.5 }}>{t(group.title)}</Typography>
             <Box role="list" aria-labelledby={`h5-search-group-${group.key}`}>
-              {group.results.map(result => <ResultRow key={result.key} result={result} query={query} tag={tagOf(engineOf(result.item))} thisYear={thisYear} onOpen={onOpen} />)}
+              {group.results.map(result => <ResultRow key={result.key} dense={dense} result={result} query={query} tag={tagOf(engineOf(result.item))} thisYear={thisYear} onOpen={onOpen} />)}
             </Box>
           </Box>
         ))}

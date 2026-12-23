@@ -24,7 +24,7 @@ export function enabledApps(data, usage = {}) {
 }
 
 // The line under an app's name in the home and on its page: "On · Pinned to the bar" / "On · Pinned to the rail" / "On" / "Off". The first pin is the one on the phone's bar, the
-// others are on the rail (as Manage apps says it, `pinLabel` of apps-manage.mjs).
+// others are on the rail (the registry's `pins.bar` of GET /api/apps).
 export function statusOf(app, { order = [] } = {}) {
   if (!app.on) return 'Off';
   if (!app.pinned) return 'On';
@@ -33,7 +33,7 @@ export function statusOf(app, { order = [] } = {}) {
 
 // The rows of the four sections: [{ id, title, rows: [{ key, type, ... }] }]. A row is one of
 //   group     { id }                   a group page of the Settings page (settings-groups.mjs)
-//   page      { id, page }             T-Attention, Manage apps: a page that opens over the home
+//   page      { id, page }             T-Attention: a page that opens over the home
 //   app       { id, page, icon, title, summary, status }   an app that is on (at most MAX_APP_ROWS)
 //   all-apps  { count }                "All apps (n)", only when more apps are on than rows are shown
 //   android   {}                       the line "Android-only apps", only on an Android phone's list
@@ -45,12 +45,12 @@ export function homeSections({ data = null, usage = {}, android = false } = {}) 
   return SECTIONS.map(section => {
     const rows = [];
     for (const group of GROUPS.filter(item => item.section === section.id)) {
+      rows.push({ key: group.id, type: group.type, id: group.id, page: group.page || '', title: group.title, summary: group.summary });
       if (group.id === 'plugins') {
         for (const app of shown) rows.push({ key: `app-${app.id}`, type: 'app', id: app.id, page: appPageId(app.id), icon: app.icon, title: app.title, summary: app.summary, status: statusOf(app, { order }) });
         if (on.length > shown.length) rows.push({ key: 'all-apps', type: 'all-apps', count: on.length });
         if (android) rows.push({ key: 'android', type: 'android' });
       }
-      rows.push({ key: group.id, type: group.type, id: group.id, page: group.page || '', title: group.title, summary: group.summary });
     }
     return { id: section.id, title: section.title, rows };
   });

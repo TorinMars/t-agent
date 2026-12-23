@@ -91,7 +91,7 @@ function mockServer({ scopes, initial, peers }) {
   };
 }
 
-// Since step 8 the Shared / device tab row is not at the top of the sheet: it is inside Engines, Account and security, Plugins and market and Connection details.
+// Since step 8 the Shared / device tab row is not at the top of the sheet: it is inside Engines, Account and security and Connection details.
 const { openGroup: openGroupOf } = require('./settings-test-helper.cjs');
 async function openEngines(page) {
   await openGroupOf(page, 'engines');

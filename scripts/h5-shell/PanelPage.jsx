@@ -9,7 +9,7 @@ import { Icon } from './Icons.jsx';
 import { PageScope } from './page-scope.mjs';
 import { PANEL_CONTENT_WIDTH, TopLayer } from './TopLayer.jsx';
 
-// A page over the Settings home (an app's page, a plugin's page, Manage apps; "The panel" in docs/design/page-navigation.md). On a computer it is the panel every app
+// A page over the Settings home (an app's page, a plugin's page; "The panel" in docs/design/page-navigation.md). On a computer it is the panel every app
 // has, with the close button at the top right going back one page; on a phone a full-screen dialog with a back arrow.
 export function PanelPage({ wide, page, titleId, title, translate, onBack, bodyClass, children }) {
   const body = (

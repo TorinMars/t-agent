@@ -1,5 +1,5 @@
 // Browser test of the Shared / device tab row (scripts/h5-shell/SettingsTabs.jsx, DeviceTarget.jsx, settings-tabs.mjs, Form.jsx) in real Chromium, with the server mocked. Since step 8
-// of layout C the row is drawn inside the pages that hold parts of both kinds (Engines, Account and security, Plugins and market, Connection details), not at the top of the sheet.
+// of layout C the row is drawn inside the pages that hold parts of both kinds (Engines, Account and security, Connection details), not at the top of the sheet.
 // Reading and saving through a linked device's tab is scripts/test-h5-device-settings-browser.cjs; the pills inside the tabs are scripts/test-h5-settings-scope-browser.cjs.
 // - phone 390: the tabs are Shared, this device, K01, an older device (disabled), an offline unknown device (disabled) and an offline one with the feature (enabled, the line says so);
 //   Engines draws the shared parts in Shared (main engine, settings sync) and the per-device ones in a device tab; a page with parts of one kind only says so in a tab of the other kind.
@@ -96,7 +96,7 @@ function mockServer({ scopes, devices, syncOff }) {
   };
 }
 
-// Since step 8 the Shared / device tab row is not at the top of the sheet: it is inside Engines, Account and security, Plugins and market and Connection details.
+// Since step 8 the Shared / device tab row is not at the top of the sheet: it is inside Engines, Account and security and Connection details.
 const { openGroup: openGroupOf } = require('./settings-test-helper.cjs');
 async function openEngines(page) {
   await openGroupOf(page, 'engines');

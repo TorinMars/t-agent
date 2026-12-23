@@ -1385,11 +1385,9 @@ function chatSwitch() {
     terminalState(taskId, id) {
       const s = liveSession(taskId, id);
       if (!s) return null;
-      const row = db.prepare('SELECT agent_session_id FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), id);
-      const waiting = Boolean(s.activity && s.activity.awaitingAnswer());
-      const running = Boolean(s.activity && s.activity.state() === 'running');
-      // `inTurn`: something a switch would cut off, by a hook or Claude's own words, not by output that only looks busy.
-      return { busy: waiting || running, inTurn: waiting || (running && s.activity.hooked()) || showsTurn(s), waiting, sessionId: liveAgentSessionId(s, row.agent_session_id) };
+      const row = db.prepare('SELECT agent_session_id, work_dir FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), id);
+      const sessionId = liveAgentSessionId(s, row.agent_session_id);
+      return { ...terminalSwitchState(s, sessionId, row.work_dir), sessionId };
     },
     isBackground: row => Boolean(backgroundAttach('claude', row.agent_session_id)),
     hasTranscript: (taskId, id, sessionId) => agentSessionExists('claude', terminalWorkDir(db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(taskId)), id) || os.homedir(), sessionHome('claude'), sessionId),
@@ -1409,6 +1407,33 @@ function chatSwitch() {
     continueTurn: continueAfterSwitch,
   });
   return chatSwitchService;
+}
+// What a switch to the chat would end in a live terminal ("What counts as busy" in docs/design/claude-chat.md). `state`: 'waiting' | 'running' |
+// 'background' (the turn is over, its sub-agents, commands or monitors still run) | 'unknown' (it cannot be read) | null (idle); `busy` is any of the
+// first four. `inTurn`: something a switch would cut off, by a hook or Claude's own words, not by output that only looks busy.
+function terminalSwitchState(s, sessionId, rowWorkDir) {
+  const waiting = Boolean(s.activity && s.activity.awaitingAnswer());
+  const running = Boolean(s.activity && s.activity.state() === 'running');
+  let unknown = !s.activity;
+  let turn = false;
+  let inTurn = waiting || (running && s.activity.hooked());
+  let counts = null;
+  try {
+    const names = foregroundCommand(s.pty);
+    const atShell = names.length > 0 && isShellForeground(names, s.shellName);
+    const shows = showsTurn(s);
+    inTurn = inTurn || shows;
+    // At the shell prompt Claude is gone and took its turn and its background work with it; words left on the screen say nothing.
+    if (!atShell) {
+      turn = shows;
+      counts = runningBackground(s.startDir || rowWorkDir, sessionId, undefined, Date.now(), { claudeAlive: true });
+    }
+  } catch (error) {
+    console.warn(`[terminal] ${s.taskId}:${s.terminalId} could not be read before a switch: ${error.message}`);
+    unknown = true;
+  }
+  const state = waiting ? 'waiting' : running || turn ? 'running' : counts && counts.total ? 'background' : unknown ? 'unknown' : null;
+  return { busy: state !== null, state, inTurn, waiting, ...(counts && counts.total ? { subagents: counts.subagents, shells: counts.shells, background: counts.total } : {}) };
 }
 // POST …/terminals/:terminalId/chat/switch { ui, force? } (async: it waits for the old way's processes to end).
 const switchSessionUi = (taskId, id, body) => chatSwitch().run(taskId, id, body);

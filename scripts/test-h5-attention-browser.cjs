@@ -657,13 +657,13 @@ const editLayout = page => page.evaluate(() => {
       assert.equal(await page.locator('#h5-attention-summary-provider').inputValue(), 'deepseek', 'the saved provider is shown again (an id, not a list index)');
       assert.equal(await page.locator('#h5-attention-summary-enabled').isChecked(), true, 'the saved setting is shown again');
       assert.equal(await page.locator('#h5-attention-tokens .h5-attention-token').count(), 1);
-      // Plugins: Plugins and market lists them (the built-in features are apps now, with their own pages), each row opens its page; T-Attention's page has the
+      // Plugins: Apps and plugins lists them (the built-in features are apps now, with their own pages), each row opens its page; T-Attention's page has the
       // notifiers, one compact row each, with the rules row; no forms, steps or per-plugin reads on the lists.
       await closePluginPages(page);
       await openGroup(page, 'plugins');
       await page.locator('#h5-plugins-installed .h5-catalog-row').first().waitFor();
-      assert.deepEqual(await page.locator('#h5-plugins-installed .h5-catalog-row').evaluateAll(nodes => nodes.map(node => node.dataset.id)),
-        ['claude', 'telegram', 'broken', 'hookbox'], 'an older server without the status: the overview names what is installed');
+      assert.deepEqual(await page.locator('#h5-plugins-installed .h5-catalog-row[data-type="plugin"]').evaluateAll(nodes => nodes.map(node => node.dataset.id)),
+        ['broken', 'claude', 'hookbox', 'telegram'], 'an older server without the status: the overview names what is installed');
       const attention = await openNotifierSettings(page);
       const listRow = name => attention.locator(`#h5-plugins-notifiers .h5-plugin-notifier[data-name="${name}"]`);
       const chipsOf = name => listRow(name).locator('.h5-plugin-chip').allTextContents();
@@ -782,10 +782,10 @@ const editLayout = page => page.evaluate(() => {
       await closePluginPages(page);
       assert.equal(await page.locator('#h5-plugins-refresh').getAttribute('aria-label'), 'Refresh');
       assert.equal(await page.locator('#h5-plugins-refresh').getAttribute('title'), 'Refresh');
-      await page.waitForFunction(() => document.getElementById('h5-plugins-panel-installed').getAttribute('aria-busy') === 'false');
+      await page.waitForFunction(() => document.getElementById('h5-plugins-panel').getAttribute('aria-busy') === 'false');
       const beforeRefresh = pluginReads();
       await page.locator('#h5-plugins-refresh').tap();
-      await page.waitForFunction(() => document.getElementById('h5-plugins-panel-installed').getAttribute('aria-busy') === 'false');
+      await page.waitForFunction(() => document.getElementById('h5-plugins-panel').getAttribute('aria-busy') === 'false');
       assert.equal(pluginReads(), beforeRefresh + 1, 'Refresh reads the list again');
       // Easy install: claude's page says that T-Agent terminals connect by themselves; its hooks are an older version, so "Update the hooks".
       await openPluginPage(page, 'claude');
@@ -1182,7 +1182,11 @@ const editLayout = page => page.evaluate(() => {
       assert.ok(await page.locator('#h5-design').isVisible(), 'the bottom row stays the wide one (Docs keeps its button)');
       await page.locator('#h5-attention-sheet .h5-attention-row').first().waitFor();
       // The same panel as the phone: header, sections with their counts, rows, statuses, detail lines and row buttons; only the way out differs.
-      assert.deepEqual(await panelLayout(page), phoneLayout, 'the side panel shows what the phone shows');
+      // The same content; a mouse has the dense rows, whose titles are body2 (scripts/test-h5-attention-dense-browser.cjs).
+      const plain = layout => ({ ...layout, rows: layout.rows.map(({ titleSize, ...rest }) => rest) });
+      const computerLayout = await panelLayout(page);
+      assert.deepEqual(plain(computerLayout), plain(phoneLayout), 'the side panel shows what the phone shows');
+      assert.deepEqual([...new Set(computerLayout.rows.map(entry => entry.titleSize))], ['14px']);
       assert.equal(await page.locator('#h5-attention-close').getAttribute('aria-label'), 'Close', 'a close button on the side panel');
       assert.equal(await page.evaluate(() => document.querySelector('.h5-attention-panel .h5-layer-bar').lastElementChild.id), 'h5-attention-close', 'the close button comes last');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-attention.png') });
@@ -1222,7 +1226,8 @@ const editLayout = page => page.evaluate(() => {
       await panel.waitFor({ state: 'visible' });
       await page.locator('#h5-attention-close').click();
       await panel.waitFor({ state: 'hidden' });
-      assert.equal(await focused(), 'xterm-helper-textarea');
+      // With reduced motion the panel is gone at once, a moment before the late focus return (panels.mjs): waited for.
+      await page.waitForFunction(() => document.activeElement && document.activeElement.className === 'xterm-helper-textarea');
       // The rail's Attention button opens it and closes it with one press each (no double toggle).
       await page.locator('#h5-nav-attention').click();
       await panel.waitFor({ state: 'visible' });
@@ -1275,7 +1280,7 @@ const editLayout = page => page.evaluate(() => {
       // Settings › Plugin market on a computer: the same rows and pages.
       await openPluginSettings(page);
       assert.deepEqual(await pluginsFit(page), []);
-      assert.equal(await page.locator('#h5-plugins-installed .h5-catalog-row').count(), 4, 'the built-in plugins and the others (the features are apps now)');
+      assert.equal(await page.locator('#h5-plugins-installed .h5-catalog-row[data-type="plugin"]').count(), 4, 'the built-in plugins and the others (the features are apps now)');
       const attentionPage = await openNotifierSettings(page);
       assert.equal(await attentionPage.locator('#h5-plugins-notifiers .h5-plugin').count(), 2, 'the notifiers');
       // On a computer the plugin's page is the panel every app has, over the Settings page, and the rows and its close button work with the mouse.

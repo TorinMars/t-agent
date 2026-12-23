@@ -51,7 +51,7 @@ async function openPage(browser, { viewport, touch, zh = false }) {
       await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
       await page.locator('#h5-settings').waitFor({ state: 'visible' });
       assert.ok(chunks.includes('screen-settings'), 'the Settings chunk is fetched when Settings opens');
-      assert.deepEqual(await listedTitles(page), ['New sessions', 'Translation and voice input', 'Touch, sound and vibration', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Plugins and market', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates']);
+      assert.deepEqual(await listedTitles(page), ['New sessions', 'Translation and voice input', 'Touch, sound and vibration', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Apps and plugins', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates']);
       // The Plugin market and a plugin's page are in the Settings chunk.
       const plugin = await openPluginPage(page, 'feature:attention');
       await plugin.locator('#h5-sec-attention-summary, #h5-sec-notifier-plugins').first().waitFor({ state: 'attached' });
@@ -127,7 +127,7 @@ async function openPage(browser, { viewport, touch, zh = false }) {
       const again = await openPage(browser, { viewport: { width: 390, height: 800 }, touch: true, zh: true }); // the reload
       await again.page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
       await again.page.locator('#h5-settings').waitFor({ state: 'visible' });
-      assert.equal(await again.page.locator('.h5-setting-group').count(), 13); // every group of the home (settings-groups.mjs: the 15 entries less T-Attention and Manage apps, which are pages)
+      assert.equal(await again.page.locator('.h5-setting-group').count(), 13); // every group of the home (settings-groups.mjs: the 15 entries less T-Attention and Apps and plugins, which are pages)
       assert.equal(await again.page.locator('#h5-settings-groups .h5-settings-group-item').count(), 13);
       await again.context.close();
     }

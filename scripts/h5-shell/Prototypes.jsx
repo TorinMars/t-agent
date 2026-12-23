@@ -36,10 +36,12 @@ import './prototype-icons.mjs';
 import { LayerSub, TopLayer } from './TopLayer.jsx';
 import { overlay } from './overlay.mjs';
 import TextField from './TextField.jsx';
-import { TOUCH } from './theme.mjs';
+import { TOUCH, DIALOG_SIDE } from './theme.mjs';
+import { DENSE_ROW, POINTER } from './dense-rows.mjs';
 import { BottomSheet } from './BottomSheet.jsx';
 import { DeviceFrame, useSize } from './PrototypeFrame.jsx';
 import { useScreenSwipe } from './PrototypeSwipe.jsx';
+import { ZoomChip, useProtoZoom } from './PrototypeZoom.jsx';
 import { keyStep, neighbourOf, readKey, swipeAllowed, usesArrows } from './prototype-swipe.mjs';
 import { agoText, screensText, tf } from './prototype-words.mjs';
 import { CompareView } from './PrototypeCompare.jsx';
@@ -77,6 +79,17 @@ const DEVICE_WORD = { phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop' };
 const SCREEN_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
 const editedText = iso => tf('Edited {1}', agoText(iso));
+
+// With a pointer a prototype is one line (dense-rows.mjs): the device, the name, its details at the right end, the open comments and "Made in". The
+// grid of cards of a wide page is a plain list then; in touch input mode it stays as it is.
+const ROW_ITEM = { [POINTER]: { display: 'flex', alignItems: 'center', minHeight: DENSE_ROW.line, border: 0, borderRadius: 0, borderBottom: 1, borderColor: 'divider', overflow: 'visible' } };
+const ROW_TEXT = {
+  [POINTER]: {
+    display: 'flex', alignItems: 'baseline', gap: 1, my: 0, minWidth: 0,
+    '& .MuiListItemText-primary': { typography: 'body2', flex: '0 1 auto', minWidth: 0 },
+    '& .MuiListItemText-secondary': { typography: 'caption', flex: '1 1 0', minWidth: 0, textAlign: 'right' },
+  },
+};
 
 // A destination: it fades through in, and once closed it stays drawn (inert) for its short fade out ("The page's own motion" in docs/design/page-motion.md).
 export function PrototypesPage({ state, ui }) {
@@ -180,7 +193,7 @@ function ProtoList({ ui, state, list, sessions, phone, onOpen, onClose, onMadeIn
   return (
     <>
       <Box id="h5-protos-scroll" sx={{ flex: '1 1 auto', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
-        <Box sx={{ maxWidth: phone ? 720 : 'none', mx: 'auto', py: phone ? 1 : 2 }}>
+        <Box sx={{ maxWidth: phone ? 720 : 'none', mx: 'auto', py: phone ? 1 : 2, [POINTER]: { py: 0.5 } }}>
           {error ? (
             <Alert id="h5-protos-error" severity="error" sx={{ mx: 2, my: 1 }} action={<Button color="inherit" size="small" onClick={() => void list.reload()}>{t('Retry')}</Button>}>{error}</Alert>
           ) : null}
@@ -193,26 +206,26 @@ function ProtoList({ ui, state, list, sessions, phone, onOpen, onClose, onMadeIn
             </Box>
           ) : null}
           {items && items.length ? (
-            <List id="h5-protos-list" ref={rows} disablePadding sx={phone ? null : { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 2, px: 2 }}>
+            <List id="h5-protos-list" ref={rows} disablePadding sx={phone ? null : { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 2, px: 2, [POINTER]: { display: 'block', px: 0 } }}>
               {items.map(item => {
                 const session = sessionFor(item.createdBy, sessions);
                 return (
-                  <Box key={item.id} component="li" className="h5-proto-row" data-id={item.id} sx={{ listStyle: 'none', ...(phone ? {} : { minWidth: 0, border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }) }}>
-                    <ListItemButton id={`h5-proto-row-${item.id}`} onClick={() => onOpen(item.id)} sx={{ gap: 2, px: 2, minHeight: 64, [TOUCH]: { minHeight: 64 } }}>
-                      <ListItemIcon sx={{ minWidth: 0, color: 'text.secondary' }}><Icon name={DEVICE_ICON[item.device] || 'devicePhone'} size={24} /></ListItemIcon>
-                      <ListItemText primary={item.title} secondary={`${screensText(item.screens)} · ${editedText(item.updatedAt)}`} slotProps={{ primary: { variant: 'subtitle1', noWrap: true }, secondary: { variant: 'body2', noWrap: true } }} />
+                  <Box key={item.id} component="li" className="h5-proto-row" data-id={item.id} sx={{ listStyle: 'none', ...(phone ? {} : { minWidth: 0, border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }), ...ROW_ITEM }}>
+                    <ListItemButton id={`h5-proto-row-${item.id}`} onClick={() => onOpen(item.id)} sx={{ gap: 2, px: 2, minHeight: 64, [TOUCH]: { minHeight: 64 }, [POINTER]: { gap: 1, py: 0, minHeight: DENSE_ROW.line - 1, minWidth: 0 } }}>
+                      <ListItemIcon sx={{ minWidth: 0, color: 'text.secondary', [POINTER]: { width: DENSE_ROW.tile, justifyContent: 'center', '& svg': { width: 18, height: 18 } } }}><Icon name={DEVICE_ICON[item.device] || 'devicePhone'} size={24} /></ListItemIcon>
+                      <ListItemText primary={item.title} secondary={`${screensText(item.screens)} · ${editedText(item.updatedAt)}`} sx={ROW_TEXT} slotProps={{ primary: { variant: 'subtitle1', noWrap: true }, secondary: { variant: 'body2', noWrap: true } }} />
                       {item.comments.open ? (
-                        <PulseBadge className="h5-proto-count" badgeContent={item.comments.open} max={99} color="error" overlap="circular" sx={{ mr: 1, '& .MuiBadge-badge': { typography: 'caption', fontWeight: 500 } }}>
+                        <PulseBadge className="h5-proto-count" badgeContent={item.comments.open} max={99} color="error" overlap="circular" sx={{ mr: 1, '& .MuiBadge-badge': { typography: 'caption', fontWeight: 500 }, [POINTER]: { mr: 0.5, '& svg': { width: 18, height: 18 }, '& .MuiBadge-badge': { minWidth: 14, height: 14, px: 0.25, fontSize: 10, lineHeight: 1 } } }}>
                           <Box component="span" role="img" aria-label={item.comments.open === 1 ? t('1 open comment') : tf('{1} open comments', item.comments.open)} sx={{ display: 'inline-flex', color: 'text.secondary' }}><Icon name="comment" size={24} /></Box>
                         </PulseBadge>
                       ) : null}
                     </ListItemButton>
                     {session ? (
-                      <Box sx={{ pl: 7, pr: 2, pb: 1.25, mt: -0.5 }}>
-                        <Chip className="h5-proto-madein" size="small" variant="outlined" clickable onClick={() => onMadeIn(session)} label={tf('Made in {1}', sessionName(session))} sx={{ maxWidth: '100%' }} />
+                      <Box sx={{ pl: 7, pr: 2, pb: 1.25, mt: -0.5, [POINTER]: { display: 'flex', flex: '0 1 auto', minWidth: 0, maxWidth: '30%', pl: 0, pr: 1, pb: 0, mt: 0 } }}>
+                        <Chip className="h5-proto-madein" size="small" variant="outlined" clickable onClick={() => onMadeIn(session)} label={tf('Made in {1}', sessionName(session))} sx={{ maxWidth: '100%', [POINTER]: { height: 22 } }} />
                       </Box>
                     ) : null}
-                    {phone ? <Divider component="div" /> : null}
+                    {phone ? <Divider component="div" sx={{ [POINTER]: { display: 'none' } }} /> : null}
                   </Box>
                 );
               })}
@@ -268,6 +281,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   const [stageEl, setStageEl] = useState(null); // the same element, for the swipe's own touch listeners
   const stageRefs = useCallback(el => { stageRef.current = el; setStageEl(el); }, []);
   const swipeNode = useRef(null); // the wrapper of the device frame: what a swipe moves
+  const zoomNode = useRef(null); // around it: what zoom and move scale
   const stage = useSize(stageRef);
   const flowRef = useRef(flow);
   flowRef.current = flow;
@@ -367,14 +381,23 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     setFlow(current => stepTo(current, next));
     setPending(null);
   }, []);
+  // Zoom and move ("Zoom and move" in docs/design/prototypes.md): a touch device's, on the single screen.
+  const zoomable = state.input !== 'pointer' && !edit.editing && !onCanvas && !overviewShown && Boolean(screen);
+  const swipeCancel = useRef(null);
+  const { zoom, zoomed, touchAction } = useProtoZoom({
+    stage: stageEl, nodeRef: zoomNode, enabled: zoomable, fit: scale, gap, frames: () => [frameRef.current],
+    doubleTap: () => !commenting, onMulti: () => { if (swipeCancel.current) swipeCancel.current(); },
+  });
+  useEffect(() => { zoom.reset(); }, [device, rotated, old && old.n]); // eslint-disable-line react-hooks/exhaustive-deps -- `zoom` is one object
   const swipe = useScreenSwipe({
-    stage: stageEl, nodeRef: swipeNode, enabled: swiping, current: flow.current, width: frame.width * scale,
+    stage: stageEl, nodeRef: swipeNode, enabled: swiping && !zoomed, current: flow.current, width: frame.width * scale,
     links: { previous: neighbourOf(screens, flow.current, -1), next: neighbourOf(screens, flow.current, 1) }, onStep: swipeTo,
   });
   const swipeRef = useRef(swipe);
   swipeRef.current = swipe;
-  const stepRef = useRef({ stepBy, swiping });
-  stepRef.current = { stepBy, swiping };
+  swipeCancel.current = swipe.cancel;
+  const stepRef = useRef({ stepBy, swiping, zoomed });
+  stepRef.current = { stepBy, swiping, zoomed };
   const pick = next => { // a chip or an overview card: a jump, not a step of the flow
     if (!screens.some(item => item.id === next)) return;
     setDirection('forward');
@@ -414,7 +437,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
       else if (data.type === 'tagent-proto-back') back();
       else if (data.type.startsWith('tagent-proto-edit-')) editRef.current.handle(data);
       else if (data.type.startsWith('tagent-proto-canvas-')) { if (canvasRef.current) canvasRef.current.message(data); } // the live screen of the canvas
-      else if (data.type === 'tagent-proto-swipe') { if (stepRef.current.swiping) swipeRef.current.handle(data); } // a drag inside the screen ("Swipe between screens")
+      else if (data.type === 'tagent-proto-swipe') { if (stepRef.current.swiping && !stepRef.current.zoomed) swipeRef.current.handle(data); } // a drag inside the screen ("Swipe between screens")
+      else if (data.type === 'tagent-proto-touch') zoom.message(shown, data); // the fingers inside the screen ("Zoom and move")
       else if (data.type === 'tagent-proto-key') { const delta = readKey(data); if (delta && stepRef.current.swiping) stepRef.current.stepBy(delta); }
       else if (data.type === 'tagent-proto-meta') {
         const number = value => (Number.isFinite(value) ? value : 0);
@@ -425,7 +449,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [go, back]);
+  }, [go, back, zoom]);
   const tellMode = useCallback(() => {
     const shown = frameRef.current;
     if (shown && shown.contentWindow) shown.contentWindow.postMessage({ type: 'tagent-proto-mode', comment: commenting, swipe: swiping, edit: edit.editing, design: edit.editing && edit.mode === 'design', canvas: onCanvas, handles }, '*');
@@ -660,7 +684,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   ) : null;
 
   if (compare) {
-    return <CompareView id={id} a={compare.a} b={compare.b} mode={compare.mode} phone={phone} frame={frame} deviceControls={deviceControls} onMode={mode => setCompare(current => ({ ...current, mode }))} onBack={() => setCompare(null)} />;
+    return <CompareView id={id} a={compare.a} b={compare.b} mode={compare.mode} phone={phone} touch={state.input !== 'pointer'} frame={frame} deviceControls={deviceControls} onMode={mode => setCompare(current => ({ ...current, mode }))} onBack={() => setCompare(null)} />;
   }
 
   return (
@@ -698,6 +722,17 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
                 <ListItemIcon><Icon name="overview" size={20} /></ListItemIcon><ListItemText primary={overview ? t('Back to the screen') : t('Overview')} />
               </MenuItem>
             )}
+            {zoomable ? [
+              <MenuItem key="in" id="h5-proto-zoom-in" onClick={() => { setMoreMenu(null); zoom.zoomIn(); }}>
+                <ListItemIcon><Icon name="zoomIn" size={20} /></ListItemIcon><ListItemText primary={t('Zoom in')} />
+              </MenuItem>,
+              <MenuItem key="out" id="h5-proto-zoom-out" disabled={!zoomed} onClick={() => { setMoreMenu(null); zoom.zoomOut(); }}>
+                <ListItemIcon><Icon name="zoomOut" size={20} /></ListItemIcon><ListItemText primary={t('Zoom out')} />
+              </MenuItem>,
+              <MenuItem key="fit" id="h5-proto-zoom-fit" disabled={!zoomed} onClick={() => { setMoreMenu(null); zoom.reset(true); }}>
+                <ListItemIcon><Icon name="fitWindow" size={20} /></ListItemIcon><ListItemText primary={t('Fit to screen')} />
+              </MenuItem>,
+            ] : null}
             <MenuItem id="h5-proto-versions" disabled={!proto} selected={versionsOpen} onClick={() => { setMoreMenu(null); toggleVersions(); }}>
               <ListItemIcon><Icon name="clockCircle" size={20} /></ListItemIcon><ListItemText primary={t('Versions')} />
             </MenuItem>
@@ -756,11 +791,12 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
                   onBackground={() => { if (edit.editing && edit.eid) edit.select(0); }} apiRef={canvasRef} />
               ) : (
               <Box ref={stageRefs} id="h5-proto-stage" data-commenting={commenting ? '' : undefined}
-                data-editing={edit.editing ? '' : undefined} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', p: `${gap}px`, pb: `${gap + covered}px`, position: 'relative', bgcolor: theme => alpha(theme.palette.common.black, 0.2) }}>
-                <ScreenFrame frame={frame} scale={scale} screen={screen} srcdoc={srcdoc} draw={edit.editing ? edit.epoch : 0} frameRef={frameRef} swipeRef={swipeNode} onLoad={() => { tellMode(); edit.loaded(); }} direction={direction} meta={meta}
+                data-editing={edit.editing ? '' : undefined} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: zoomable ? 'clip' : 'hidden', touchAction, p: `${gap}px`, pb: `${gap + covered}px`, position: 'relative', bgcolor: theme => alpha(theme.palette.common.black, 0.2) }}>
+                <ScreenFrame frame={frame} scale={scale} screen={screen} srcdoc={srcdoc} draw={edit.editing ? edit.epoch : 0} frameRef={frameRef} swipeRef={swipeNode} onLoad={() => { tellMode(); zoom.tell(frameRef.current); edit.loaded(); }} direction={direction} zoomRef={zoomNode} meta={meta}
                   pins={old ? (oldComments ? comments.filter(comment => comment.screen === screen.id && comment.version === old.n) : []) : commenting ? comments.filter(comment => comment.screen === screen.id) : []}
                   pending={commenting ? pending : null} focus={focus}
                   onPin={(comment, anchor) => { if (old) { setPinNote({ comment, anchor }); return; } setFocus(comment.id); if (phone) setSheet(true); }} />
+                {zoomed ? <ZoomChip zoom={zoom} /> : null}
                 {commenting && phone ? (
                   <Button id="h5-proto-comments-open" variant="contained" size="small" onClick={() => setSheet(true)} startIcon={<Icon name="comment" size={18} />}
                     sx={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)', boxShadow: 3, [TOUCH]: { minHeight: 44 } }}>{open ? tf('Comments ({1} open)', open) : t('Comments')}</Button>
@@ -835,10 +871,11 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
 
 // ---- The screen in its device frame, scaled to fit, with the pins of the comments over it ----
 const SHIFT = 24;
-function ScreenFrame({ frame, scale, screen, srcdoc, draw, frameRef, swipeRef, onLoad, direction, meta, pins, pending, focus, onPin }) {
+function ScreenFrame({ frame, scale, screen, srcdoc, draw, frameRef, swipeRef, zoomRef, onLoad, direction, meta, pins, pending, focus, onPin }) {
   const reduced = useReducedMotion();
   const animation = direction === 'none' || reduced ? 'none' : `${direction === 'back' ? 'h5ProtoBack' : 'h5ProtoForward'} 220ms cubic-bezier(0.4, 0, 0.2, 1)`;
   return (
+    <Box ref={zoomRef} className="h5-proto-zoom" sx={{ display: 'flex', flex: '0 0 auto' }}>
     <Box ref={swipeRef} className="h5-proto-swipe" sx={{ display: 'flex', flex: '0 0 auto' }}>
       <DeviceFrame frame={frame} scale={scale} name={screen.name}
         boxSx={{ '@keyframes h5ProtoForward': { from: { opacity: 0, transform: `translateX(${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } },
@@ -856,16 +893,17 @@ function ScreenFrame({ frame, scale, screen, srcdoc, draw, frameRef, swipeRef, o
         </Box>
       </DeviceFrame>
     </Box>
+    </Box>
   );
 }
 
-// A numbered pin. It lives inside the scaled frame, so it is scaled back to a constant size.
+// A numbered pin. It lives inside the scaled frame (and inside the zoomed wrapper: `--h5-proto-zoom`), so it is scaled back to a constant size.
 function Pin({ comment, left, top, scale, focused = false, pending = false, onClick }) {
   const open = pending || (comment && comment.status === 'open');
   return (
     <ButtonBase className={`h5-proto-pin${pending ? ' h5-proto-pin-pending' : ''}`} data-comment={comment ? comment.id : undefined} disabled={pending} onClick={onClick}
       aria-label={pending ? t('New comment') : tf('Comment {1}', comment.n)} title={pending ? t('New comment') : tf('Comment {1}', comment.n)}
-      sx={theme => ({ position: 'absolute', left, top, width: 28, height: 28, borderRadius: '50%', pointerEvents: pending ? 'none' : 'auto', transform: `translate(-50%, -50%) scale(${1 / scale})`,
+      sx={theme => ({ position: 'absolute', left, top, width: 28, height: 28, borderRadius: '50%', pointerEvents: pending ? 'none' : 'auto', transform: `translate(-50%, -50%) scale(calc(${1 / scale} / var(--h5-proto-zoom, 1)))`,
         bgcolor: open ? theme.palette.primary.main : theme.palette.grey[600], color: theme.palette.getContrastText(open ? theme.palette.primary.main : theme.palette.grey[600]),
         font: '600 13px/1 system-ui, sans-serif', border: '2px solid #fff', boxShadow: focused ? `0 0 0 4px ${alpha(theme.palette.primary.main, 0.5)}, 0 2px 6px rgba(0,0,0,0.5)` : '0 2px 6px rgba(0,0,0,0.5)',
         '&::after': { content: '""', position: 'absolute', inset: -8 } })}>
@@ -1041,7 +1079,7 @@ function SessionPicker({ open, sessions, onClose, onChoose }) {
     <Dialog id="h5-proto-picker" open={open} onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="h5-proto-picker-title">
       <DialogTitle id="h5-proto-picker-title">{t('Choose a session')}</DialogTitle>
       <DialogContent dividers sx={{ px: 0 }}>
-        <DialogContentText variant="body2" sx={{ px: 3, pb: 1 }}>{t('This prototype was not made in a session that is open now. Choose the session that should read the comments and revise it.')}</DialogContentText>
+        <DialogContentText variant="body2" sx={{ ...DIALOG_SIDE, pb: 1 }}>{t('This prototype was not made in a session that is open now. Choose the session that should read the comments and revise it.')}</DialogContentText>
         {list.length ? (
           <List disablePadding>
             {list.map(session => (
@@ -1051,7 +1089,7 @@ function SessionPicker({ open, sessions, onClose, onChoose }) {
               </ListItemButton>
             ))}
           </List>
-        ) : <Typography variant="body2" color="text.secondary" sx={{ px: 3, py: 2 }}>{t('No agent session is open.')}</Typography>}
+        ) : <Typography variant="body2" color="text.secondary" sx={{ ...DIALOG_SIDE, py: 2 }}>{t('No agent session is open.')}</Typography>}
       </DialogContent>
       <DialogActions>
         <Button id="h5-proto-picker-cancel" onClick={onClose}>{t('Cancel')}</Button>

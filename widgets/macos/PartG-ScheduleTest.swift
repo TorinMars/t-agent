@@ -23,7 +23,7 @@ func scheduleSampleAnswer(_ request: URLRequest) -> (Data, Int)? {
 }
 
 /// --render-sample, Part G: the panel with Scheduled and Recurring, the form (Repeats with a prompt and with a script, Every
-/// week, Once, scrolled), the four bubbles and the capsule, as widget-sched-*.png.
+/// week, Once, scrolled), the four bubbles and the line, as widget-sched-*.png.
 func renderScheduleSamples(_ controller: WidgetController, dir: String, save: (String, Bool) -> Void) {
     let clock = scheduleClock
     let zone = scheduleZone
@@ -50,7 +50,7 @@ func renderScheduleSamples(_ controller: WidgetController, dir: String, save: (S
         save("widget-sched-panel-\(suffix).png", controller.renderPanel(path("widget-sched-panel-\(suffix).png"), dark: dark))
         controller.loadForTest(sampleScheduleList(), scroll: 300)
         save("widget-sched-panel-end-\(suffix).png", controller.renderPanel(path("widget-sched-panel-end-\(suffix).png"), dark: dark))
-        save("widget-sched-capsule-\(suffix).png", controller.renderWidget(path("widget-sched-capsule-\(suffix).png"), dark: dark))
+        save("widget-sched-line-\(suffix).png", controller.renderWidget(path("widget-sched-line-\(suffix).png"), dark: dark))
     }
     let forms: [(String, String, (ScheduleEditorView) -> Void)] = [
         ("prompt", "remote:7:47", { _ in }),
@@ -211,7 +211,7 @@ func runScheduleSelfTest(_ check: (String, Bool) -> Void) {
     window.loadForTest(ItemList(items: list.items.filter { !$0.timing.waiting }, engines: list.engines, failed: []))
     check("panel: no empty Scheduled or Recurring header", !window.testLines.contains("Scheduled") && !window.testLines.contains("Recurring"))
     window.loadForTest(list)
-    check("panel: the capsule counts as before", window.testCount == "6" && window.testBadge == "3")
+    check("panel: the line counts as before", window.testCount == "6" && window.testBadge == "3")
     check("rows: the rule and next time on the second line", window.testSecondLine("local:46")?.stringValue == "Weekdays 09:30 \u{00B7} next tomorrow \u{00B7} done 09:41"
           && window.testSecondLine("local:43")?.stringValue == "Every Monday 09:00 \u{00B7} due now")
     check("rows: Needs you shows why first", window.testSecondLine("remote:7:41")?.stringValue == "The session was busy at 02:00; the prompt was not sent")

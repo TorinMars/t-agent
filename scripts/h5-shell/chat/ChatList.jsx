@@ -17,9 +17,9 @@ const NEAR_TOP = 600;
 const NATIVE = () => typeof CSS !== 'undefined' && CSS.supports('overflow-anchor', 'auto');
 
 // The reading column: at most `theme.chat.column` wide, in the middle, with the chat's side room.
-export const column = theme => ({ boxSizing: 'border-box', width: '100%', maxWidth: theme.chat.column, mx: 'auto', px: `${theme.chat.gutter}px` });
+export const column = theme => ({ boxSizing: 'border-box', width: '100%', maxWidth: theme.chat.column, mx: 'auto', px: `${theme.chat.gutter}px`, [TOUCH]: { px: `${theme.chat.gutterTouch}px` } });
 
-export function ChatList({ rows, renderRow, onReachTop, footer, sends = 0 }) {
+export function ChatList({ rows, renderRow, onReachTop, sends = 0 }) {
   const box = useRef(null);
   const content = useRef(null);
   const follow = useRef(true);
@@ -136,11 +136,11 @@ export function ChatList({ rows, renderRow, onReachTop, footer, sends = 0 }) {
   return (
     <Box sx={{ position: 'relative', flex: '1 1 0', minHeight: 48, display: 'flex' }}>
       <Box ref={box} className="h5-chat-scroll" onScroll={note} onClickCapture={hold} tabIndex={0} aria-label={t('Conversation')} role="log"
-        sx={{ flex: '1 1 auto', minWidth: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', outline: 'none' }}>
-        <Box ref={content} sx={theme => ({ position: 'relative', display: 'flow-root', ...column(theme), pt: 1 })} data-rows={rows.length}>
+        // Its own stacking context: nothing raised inside the conversation (a message's actions) paints over "Jump to latest" or takes its tap.
+        sx={{ isolation: 'isolate', flex: '1 1 auto', minWidth: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', outline: 'none' }}>
+        <Box ref={content} sx={theme => ({ position: 'relative', display: 'flow-root', ...column(theme), pt: 1, pb: 1.5 })} data-rows={rows.length}>
           {rows.slice(start).map(row => <Box key={row.key} data-key={row.key} sx={{ display: 'flow-root' }}>{renderRow(row)}</Box>)}
         </Box>
-        <Box sx={theme => ({ overflowAnchor: 'none', ...column(theme) })}>{footer}</Box>
       </Box>
       {away ? (
         <Button size="small" variant="contained" color="inherit" className="h5-chat-latest" onClick={jump} startIcon={<Icon name="arrowDown" size={16} />} data-count={fresh || undefined}

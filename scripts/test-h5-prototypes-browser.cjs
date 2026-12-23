@@ -889,7 +889,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
         const extra = (await call(api, 'POST', '', { title, device: 'phone', createdBy: ME })).body;
         await call(api, 'PUT', `/${extra.id}`, { screens: sampleScreens(), css: sampleCss(), start: 'home', message: 'first draft' });
       }
-      for (const [width, height, columns] of [[1440, 900, 4], [1024, 768, 2], [1920, 1080, 5]]) {
+      for (const [width, height] of [[1440, 900], [1024, 768], [1920, 1080]]) {
         const big = await openPage(browser, api, { viewport: { width, height } });
         const at = `${width}x${height}`;
         const shots = width === 1440;
@@ -906,9 +906,9 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
         await big.page.locator(`#h5-proto-row-${made.id}`).waitFor({ state: 'visible' });
         await big.page.waitForTimeout(500);
         await full('list');
-        const cards = await big.page.locator('#h5-protos-list .h5-proto-row').evaluateAll(list => list.map(el => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x), w: Math.round(r.width) }; }));
-        assert.equal(new Set(cards.map(card => card.x)).size, columns, `${at}: ${columns} columns of cards (${JSON.stringify(cards)})`);
-        assert.ok(cards.every(card => card.w >= 320 && card.w <= 500), `${at}: cards do not become huge (${JSON.stringify(cards)})`);
+        // With a pointer the list is one column of one-line rows over the whole width ("Dense rows" in docs/design/prototypes.md).
+        const rows = await big.page.locator('#h5-protos-list .h5-proto-row').evaluateAll(list => list.map(el => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x), w: Math.round(r.width), h: Math.round(r.height) }; }));
+        assert.ok(rows.every(row => row.x === 72 && row.w === width - 72 && row.h === 32), `${at}: one-line rows (${JSON.stringify(rows)})`);
         if (shots) await shot(big.page, 'proto-list');
         await big.page.locator(`#h5-proto-row-${made.id}`).click();
         await big.page.locator('iframe.h5-proto-screen').waitFor({ state: 'visible' });

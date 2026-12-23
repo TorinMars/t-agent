@@ -67,7 +67,7 @@ export function createSessionPanel({ sessions, el, tr, say, openDialog, openMenu
         : sendEntry('mm-session-send', `${tr('Send to')} ${name}\u2026`, 'topic');
       return [entry, clear, bind('Bind a session\u2026')].filter(Boolean);
     }
-    const info = { id: 'mm-session-info', raw: true, disabled: true, label: resolved && resolved.state === 'missing' ? tr('Session not found') : name, hint: stateText(resolved, tr) };
+    const info = { id: 'mm-session-info', info: true, raw: true, disabled: true, label: resolved && resolved.state === 'missing' ? tr('Session not found') : name, hint: stateText(resolved, tr) };
     const change = bind('Change session\u2026');
     const unbind = { id: 'mm-session-unbind', label: 'Unbind session', run: () => { void state.editor.setSession(topicId, null); } };
     if (resolved && resolved.state === 'missing') return [info, change, unbind, clear].filter(Boolean);

@@ -1,6 +1,7 @@
 // The Material UI shell of the phone page (/h5). It is drawn at once, while the page is still being parsed (flushSync), so that the scripts after it
 // (voice-input.js, h5.js ...) find #h5-translate-input, #h5-voice and the rest where they have always been.
 import { BOUND_LIMIT_MS, PAUSE_REASON, boundPath, boundQuestion, mergeBound, pausedNote, sessionKey, taskKey } from './bound-schedules.mjs';
+import { afterKey, afterPaste, hidesAfterDraftSend } from './osk-hide.mjs';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.jsx';
@@ -11,6 +12,7 @@ import { startAttentionFeed } from './attention-feed.mjs';
 import { createMapTaskLinks } from './map-task-links.mjs';
 import { createMapSessionLinks } from './map-session-links.mjs';
 import { startNeeds } from './needs-sheet-state.mjs';
+import { startComposerTip } from './composer-swipe-state.mjs';
 import { settingAnswerBase, startBrowserRequests } from './attention-browser-requests.mjs';
 import { startPlanUsage } from './plan-usage-feed.mjs';
 import { api, errorText, t } from './common.jsx';
@@ -73,6 +75,7 @@ ui.uploads = { createQueue: createUploadQueue, imageFilesOf }; // one upload at 
 ui.orderDevices = orderDevices; // the one order of devices on every page (device-order.mjs): h5.js sorts its services with it
 // The recent sessions of the session switcher (recent-sessions.mjs), for h5.js, which notes every session it shows.
 ui.settingAnswerBase = settingAnswerBase; // where a request of `tcli settings` is answered (h5.js `publishActivity`)
+ui.oskHide = { afterKey, afterPaste, hidesAfterDraftSend }; // when a send folds away the terminal's keyboard (h5.js)
 ui.waiting = { track: trackWaiting }; // when each waiting session was first seen waiting (h5.js `publishActivity`)
 // The rules of the Switch backend dialog (agent-backend.mjs; "Switch backend" in docs/design/agent-backends.md), for h5.js `openBackendSwitch` and `backendSwitchGo`.
 ui.backendSwitch = { errorCode: backendErrorCode, failureText: backendFailure, keyMissingBackend: backendKeyMissing, pairRuns, switchRuns, forkRuns, forkDefault, switchView };
@@ -260,6 +263,8 @@ ui.mapTasks = createMapTaskLinks(ui, { t, api });
 ui.mapSessions = createMapSessionLinks(ui, { t, api });
 // The Needs you sheet (needs-sheet-state.mjs): its open and close actions, the shortcut Cmd or Ctrl+Shift+Y and the one-time tip "Swipe up on the bar for what needs you".
 startNeeds(ui, { t, apple: /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '') });
+// The one-time tip of the swipe up on a chat's composer (composer-swipe-state.mjs).
+startComposerTip(ui, { t });
 // Browser requests that wait for the person: one event notice per request, answered from the notice or from its card in T-Attention ("Browser
 // requests" in docs/design/page-attention.md)..
 const tf = (template, ...values) => t(template).replace(/\{(\d)\}/g, (all, number) => String(values[Number(number) - 1]));

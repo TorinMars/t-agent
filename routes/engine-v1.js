@@ -235,6 +235,9 @@ function infoHandler(req, res) {
       // background tasks in the snapshot and as events.
       'terminal:claude-chat-switch', 'terminal:claude-chat-commands', 'terminal:claude-chat-search', 'terminal:claude-chat-export',
       'terminal:claude-chat-files', 'terminal:claude-chat-progress',
+      // .../chat/switch without `force` is refused for every busy session, background work and an unreadable state included; a page asks on its own
+      // before it switches a session of an Engine without this.
+      'terminal:claude-chat-switch-gate',
       // .../chat/tasks/:id/stop stops one running sub-agent or background command.
       'terminal:claude-chat-stop-task',
       // terminal:claude-backend: POST /v1/tasks/:id/terminals takes `backend: 'deepseek'` for agent 'claude' (a Claude terminal that runs the Claude Code CLI on DeepSeek's

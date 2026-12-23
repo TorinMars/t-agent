@@ -5,7 +5,7 @@ import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import { named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
-import { MotionSlide, DIALOG_RADIUS } from './theme.mjs';
+import { MotionSlide, PanelFade, PANEL_DURATION, DIALOG_RADIUS, dense, DENSE_SIZES } from './theme.mjs';
 import { SHEET_HEADER_SX, SheetHandle, useSwipeUp } from './top-sheet.jsx';
 import { trackSub } from './layer-subs.mjs';
 import { pageIn } from './motion.mjs';
@@ -16,7 +16,8 @@ import { isSwitching } from './panels.mjs';
 // resize, so the terminal keeps its size and keeps running, and the draft is untouched.
 //
 // Computer (`wide`): THE panel every app has, T-Attention, Settings and the pages over it included: the whole height and the whole width right of the rail (the rail
-// stays usable), square corners, a 56px title row with the close button at the top right, no grip. There is no other size: an app's screen uses this frame and draws
+// stays usable), square corners, a title row with the close button at the top right (40px with a pointer, 56px in touch input mode), no grip. It only fades, in and
+// out (theme.mjs `PanelFade`): it is a destination that covers the session page, not a sheet that travels. There is no other size: an app's screen uses this frame and draws
 // none of its own (test/app-frame.test.js). Mind maps has the same rectangle with its own frame (MindmapLayer.jsx). One panel taking another's place does not slide:
 // the frame stays and the content fades in (panels.mjs).
 // Phone (Settings, Prototypes and Learn): 88dvh high over the full width, with the title row and the grip at the bottom edge (a swipe up on the header or the grip
@@ -50,6 +51,9 @@ const PAPER_SX = {
 
 // The panel of a computer: it fills its root (which starts right of the rail and ends above the Listen mini bar), and keeps clear of a tablet's safe areas.
 const PANEL_SX = { height: '100%', maxWidth: 'none', borderRadius: 0, boxShadow: 'none', pr: 'env(safe-area-inset-right)', pb: 'env(safe-area-inset-bottom)' };
+
+// The panel's title row with a pointer: 40px, the title in subtitle1, 32px icon buttons with their icons as they are.
+const PANEL_BAR_SX = dense({ minHeight: DENSE_SIZES.titleRow, paddingTop: 0, paddingBottom: 0, '& .MuiIconButton-root': { width: DENSE_SIZES.field, height: DENSE_SIZES.field, padding: 0 } });
 
 // A sub-page reads whether the layer around it is a phone's (`wide` false), so its own header keeps the bar's look.
 const LayerContext = createContext({ wide: false });
@@ -93,18 +97,20 @@ export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = 
   return (
     <Drawer
       anchor="top" id={id} {...rootProps} data-surface={surface} data-layer={surface} data-layout={wide ? 'wide' : undefined} open={open} onClose={handle} sx={[ROOT_SX, zIndex ? { zIndex: theme => theme.zIndex.drawer + zIndex } : null]}
-      {...(switching ? { transitionDuration: 0 } : {})}
+      {...(wide ? { slots: { transition: PanelFade }, transitionDuration: switching ? 0 : PANEL_DURATION } : {})}
       ModalProps={{ disableScrollLock: true, closeAfterTransition: false, ...(wide ? { disableEnforceFocus: true, disableRestoreFocus: !restoreFocus } : {}) }}
       slotProps={{
         transition: { onExited },
+        // The panel covers all the scrim would dim: none is drawn, so its fade is from and to the session page itself.
+        ...(wide ? { backdrop: { invisible: true } } : {}),
         paper: { className: `h5-layer ${paperClassName}`.trim(), role: 'dialog', 'aria-modal': 'true', ...(bar ? { 'aria-labelledby': titleId } : { 'aria-label': label || title }), ...(wide ? { 'data-full': '' } : {}), ...paperProps, ...swipe, sx: [PAPER_SX, wide && PANEL_SX].filter(Boolean) },
       }}
     >
       <LayerContext.Provider value={context}>
         <Box ref={entered} className="h5-layer-body" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden' }}>
           {bar ? (
-            <Box className="h5-layer-bar" data-layer-bar sx={SHEET_HEADER_SX}>
-              <Typography id={titleId} className={titleClass} variant="h6" component="h1" noWrap translate={translate} sx={{ flex: '1 1 auto', minWidth: 0 }}>{title}</Typography>
+            <Box className="h5-layer-bar" data-layer-bar sx={[SHEET_HEADER_SX, wide && PANEL_BAR_SX]}>
+              <Typography id={titleId} className={titleClass} variant="h6" component="h1" noWrap translate={translate} sx={[{ flex: '1 1 auto', minWidth: 0 }, wide && dense({ typography: 'subtitle1' })]}>{title}</Typography>
               {extra}
               <IconButton id={closeId} className={closeClass} onClick={() => onClose()} {...named(t('Close'))}><Icon name="close" size={22} /></IconButton>
             </Box>

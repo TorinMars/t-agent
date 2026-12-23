@@ -1,10 +1,9 @@
-// The view of a Claude chat session ("The view" in docs/design/claude-chat-page.md): the transcript in its reading column, the running line, what
-// waits in the queue, the request that waits for the person, the empty state and the side panel. The composer is the page's own input box (h5.js;
+// The view of a Claude chat session ("The view" in docs/design/claude-chat-page.md): the transcript in its reading column, what waits in the
+// queue, the status line, the request that waits for the person, the empty state and the side panel. The composer is the page's own input box (h5.js;
 // Terminal.jsx `BottomArea`). Mounted by `createChatView` (chat/chat-mount.jsx) into the terminal area.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import ButtonBase from '@mui/material/ButtonBase';
 import IconButton from '@mui/material/IconButton';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { named, t, tfill } from '../common.jsx';
@@ -13,61 +12,12 @@ import { TOUCH } from '../theme.mjs';
 import { ChatList, column } from './ChatList.jsx';
 import { ChatPanel } from './ChatPanel.jsx';
 import { ChatRequest } from './ChatRequest.jsx';
-import { ChatRow, Spinner } from './chat-rows.jsx';
-import { Since } from './Since.jsx';
-import { currentTool, isActive, queuedMessages, toRows } from './chat-state.mjs';
-import { AGENT_TOOLS, taskList, toolLabel, toolSummary, workingWords } from './chat-format.mjs';
-import { errorSentence } from './chat-api.mjs';
+import { ChatRow } from './chat-rows.jsx';
+import { ChatStatusRow } from './ChatStatusRow.jsx';
+import { isActive, queuedMessages, toRows } from './chat-state.mjs';
+import { useStore } from '../use-store.mjs';
 
-const LINE = { display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 1, width: '100%', minWidth: 0, minHeight: 32, textAlign: 'left', fontSize: 14, lineHeight: '20px', color: 'text.secondary', borderRadius: 1, [TOUCH]: { minHeight: 44 } };
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
-const DOING = { Bash: 'Running {1}', Read: 'Reading {1}', Edit: 'Editing {1}', MultiEdit: 'Editing {1}', Write: 'Writing {1}', NotebookEdit: 'Editing {1}', Grep: 'Searching {1}', Glob: 'Searching {1}', WebFetch: 'Reading {1}', WebSearch: 'Searching {1}', Agent: 'Sub-agent: {1}', Task: 'Sub-agent: {1}' };
-const WAITING = { permission: 'Waiting for your permission', question: 'Waiting for your answer', plan: 'Waiting for you to approve the plan' };
-const Waiting = () => <Box component="span" aria-hidden="true" sx={{ flex: '0 0 auto', width: 10, height: 10, mx: '3px', borderRadius: '50%', bgcolor: 'notice.main' }} />;
-
-// The one line above the composer: what goes on now (the running step, the sub-agents and background tasks at work), or why it stopped. A tap opens
-// the panel while such tasks run; on a phone at any time.
-function RunningLine({ chat, view, cwd, phone, onPanel }) {
-  if (view.unsupported || view.failed) return null;
-  if (chat.state === 'error' && chat.error) {
-    const signedOut = chat.error.code === 'CHAT_SIGNED_OUT';
-    return (
-      <Box className="h5-chat-status" role="status" data-state="error" sx={{ ...LINE, color: 'error.main' }}>
-        <span>{signedOut ? t('Claude is signed out. Open a Claude terminal session and run /login') : t(chat.error.message || errorSentence(chat.error))}{chat.error.detail ? <span translate="no">{` · ${chat.error.detail}`}</span> : null}</span>
-      </Box>
-    );
-  }
-  const running = taskList(chat.items, chat.tasks).filter(entry => entry.state === 'running');
-  const working = workingWords(running).map(([words, count]) => tfill(words, count)).join(' \u00B7 ');
-  const current = currentTool(chat);
-  // A sub-agent is said by the count of the ones at work.
-  const tool = current && !AGENT_TOOLS.has(current.name) ? current : null;
-  let body = null;
-  let state = chat.state;
-  if (!view.loading && !view.connected) body = <span>{t('Reconnecting…')}</span>;
-  else if (chat.state === 'starting') body = <><Spinner /><span>{t('Starting…')}</span></>;
-  else if (chat.state === 'running') {
-    const subject = tool ? toolSummary(tool.name, tool.input, cwd).text : '';
-    const words = [tool ? tfill(DOING[tool.name] || 'Using {1}', subject || toolLabel(tool.name)) : '', working].filter(Boolean).join(' \u00B7 ');
-    body = (
-      <>
-        <Spinner />
-        <Box component="span" sx={ELLIPSIS}>{words ? <span translate="no">{words}</span> : t('Working…')}</Box>
-        <Since at={(tool && tool.startedAt) || (working ? running[0].startedAt : chat.turnStartedAt)} />
-      </>
-    );
-  } else if (chat.state === 'waiting') body = <><Waiting /><span>{t(WAITING[chat.pending[0] && chat.pending[0].kind] || 'Waiting for you')}</span></>;
-  else if (chat.state === 'stopped') {
-    body = <><span>{t('Stopped')}</span><Button size="small" className="h5-chat-continue" onClick={() => document.getElementById('h5-translate-input')?.focus()} sx={{ minHeight: 24, py: 0, px: 0.5, [TOUCH]: { minHeight: 44 } }}>{t('Continue')}</Button></>;
-  } else if (working) { body = <><Spinner /><Box component="span" translate="no" sx={ELLIPSIS}>{working}</Box></>; state = 'background'; }
-  if (!body) return null;
-  const tap = (phone || running.length > 0) && chat.state !== 'stopped';
-  return (
-    <Box component={tap ? ButtonBase : 'div'} className="h5-chat-status" role="status" data-state={state} {...(tap ? { component: ButtonBase, onClick: onPanel, 'aria-haspopup': 'dialog' } : {})} sx={LINE}>
-      {body}
-    </Box>
-  );
-}
 
 // A line of the view's own with Retry: the history that could not be read, or a session that was switched to the terminal.
 function Line({ name, text, retry }) {
@@ -115,7 +65,8 @@ function Queue({ items, takeBack }) {
   );
 }
 
-export function ChatView({ controller, openFile, openChange, openLink, onStatus, edit, panel }) {
+export function ChatView({ ui, controller, openFile, openChange, openLink, onStatus, edit, panel }) {
+  const touch = useStore(ui, state => state.input === 'touch');
   const view = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const panelOpen = useSyncExternalStore(panel.subscribe, panel.get);
   const panelFocus = useSyncExternalStore(panel.subscribe, panel.focus);
@@ -143,12 +94,11 @@ export function ChatView({ controller, openFile, openChange, openLink, onStatus,
   const showMore = useCallback((key, part) => setMore(was => new Map(was).set(key, new Set([...(was.get(key) || []), part]))), []);
   const cwd = (info && info.cwd) || '';
   const retry = useCallback(text => { controller.send({ text }).catch(error => controller.notify(error.message)); }, [controller]);
-  const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry, openChange, panel]);
+  const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch]);
   const stopTask = useCallback(id => { void controller.stopTask(id); }, [controller]);
   const output = useCallback(id => controller.api.output(id), [controller]);
   const older = useCallback(() => { void controller.older(); }, [controller]);
   const renderRow = useCallback(row => <ChatRow row={row} ctx={ctx} />, [ctx]);
-  const footer = <Box sx={{ pb: 1.5 }}><RunningLine chat={chat} view={view} cwd={cwd} phone={phone} onPanel={panel.toggle} /></Box>;
   // One handler for every link drawn in the chat (the request card and the side panel included): h5.js decides, as for the terminal.
   const click = event => {
     const link = event.target.closest && event.target.closest('a[href]');
@@ -159,8 +109,9 @@ export function ChatView({ controller, openFile, openChange, openLink, onStatus,
       <Loading view={view} retry={() => controller.retry()} />
       {view.olderFailed ? <Line name="h5-chat-history-failed" text={view.olderFailed} retry={() => { void controller.retryOlder(); }} /> : null}
       {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
-      {empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} footer={footer} />}
+      {empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} />}
       <Queue items={queued} takeBack={id => controller.takeBack(id)} />
+      {view.unsupported || view.failed ? null : <ChatStatusRow ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />}
       <ChatRequest pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />
       <ChatPanel open={panelOpen} phone={phone} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
     </Box>

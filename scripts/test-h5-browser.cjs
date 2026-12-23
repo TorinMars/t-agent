@@ -619,6 +619,8 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       assert.deepEqual(await page.locator('.h5-add-menu .h5-add-menu-head').allTextContents(), ['Start an agent'], 'a plain terminal shows the shell list');
       const commands = await page.locator('.h5-add-menu .h5-add-menu-command').allTextContents();
       assert.deepEqual(commands, ['claude', 'claude --continue', 'claude --resume', 'git status'], 'the menu lists the commands that start an agent');
+      const heights = await page.locator('.h5-add-menu .h5-add-menu-row').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().height)));
+      assert.ok(heights.every(height => height >= 48), `touch: a command stays two lines: ${heights}`);
       const pencils = await page.locator('.h5-add-menu .h5-add-menu-edit').evaluateAll(nodes => nodes.map(node => { const r = node.getBoundingClientRect(); return { label: node.getAttribute('aria-label'), title: node.title, opacity: getComputedStyle(node).opacity, w: r.width, h: r.height }; }));
       assert.equal(pencils.length, commands.length, 'every command row has a pencil');
       assert.ok(pencils.every(p => p.label === 'Edit before sending' && p.title === 'Edit before sending' && p.opacity === '1' && p.w >= 44 && p.h >= 44), `touch: the pencil is always shown, 44px: ${JSON.stringify(pencils[0])}`);
@@ -1552,6 +1554,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     const openCopyFromMenu = async () => {
       await page.locator('#h5-open-tasks').tap();
       await page.locator('#h5-tasks .h5-terminal-main[aria-current="true"]').locator('xpath=..').locator('.h5-terminal-more').tap();
+      await page.locator('#h5-session-menu [aria-haspopup="menu"]').tap(); // behind "More"
       await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Copy text' }).tap();
       await page.locator('#h5-copy').waitFor({ state: 'visible' });
     };
@@ -1657,7 +1660,12 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     const more = page.locator('#h5-tasks .h5-terminal-row').nth(1).locator('.h5-terminal-more');
     await more.tap();
     await page.locator('#h5-session-menu').waitFor({ state: 'visible' });
-    assert.deepEqual(await page.locator('#h5-session-menu [role="menuitem"]').allTextContents(), ['Copy text', 'Rename', 'Start command…', 'Remember this', 'Reopen', 'Move up', 'Restart in the working directory', 'Delete session'], 'the open plain terminal offers Copy text and Start command, and the last terminal can move up');
+    assert.deepEqual(await page.locator('#h5-session-menu [role="menuitem"]').allTextContents(), ['Rename', 'More', 'Delete session'], 'the first level of the open plain terminal');
+    await page.locator('#h5-session-menu [aria-haspopup="menu"]').tap();
+    const menuBack = page.locator('#h5-session-menu [data-track-detail="Back"]');
+    await menuBack.waitFor();
+    assert.deepEqual(await page.locator('#h5-session-menu [role="menuitem"]').allTextContents(), ['Back', 'Copy text', 'Remember this', 'Start command…', 'Reopen', 'Move up', 'Restart in the working directory'], 'behind More: Copy text and Start command, and the last terminal can move up');
+    await menuBack.tap();
     await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Rename' }).tap();
     await page.locator('#h5-term-rename-input').fill('Build logs');
     await page.locator('#h5-term-rename button').tap(); // the field is in place of the row (the popup closed at "Rename"); Save does not blur it

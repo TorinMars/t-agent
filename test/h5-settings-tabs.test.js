@@ -23,11 +23,11 @@ test('every part is in a group of the Settings home; the groups with the tab row
     assert.ok(info, `${id}: its group ${group} is a page of the home`);
     assert.ok(['shared', 'device', 'telegram', 'all'].includes(scope), `${id}: ${scope}`);
     // A page without the tab row says which kind it holds: its parts are of that kind (or `all`, drawn whatever the tab).
-    if (!info.tabs && group !== 'plugins') assert.ok(scope === 'all' || (info.kind === 'shared' ? ['shared', 'telegram'] : ['device']).includes(scope), `${id} (${scope}) in ${group}, a ${info.kind} page`);
+    if (!info.tabs) assert.ok(scope === 'all' || (info.kind === 'shared' ? ['shared', 'telegram'] : ['device']).includes(scope), `${id} (${scope}) in ${group}, a ${info.kind} page`);
   }
   for (const group of GROUPS.filter(item => item.type === 'group')) assert.ok(Object.values(PARTS).some(([of]) => of === group.id), `${group.id} has a part`);
-  // The groups that draw the tab row are those that have parts of both kinds: Engines, Account and security, Plugins and market, Connection details.
-  assert.deepEqual(GROUPS.filter(group => group.tabs).map(group => group.id), ['engines', 'account-security', 'plugins', 'connection-details']);
+  // The groups that draw the tab row are those that have parts of both kinds: Engines, Account and security, Connection details.
+  assert.deepEqual(GROUPS.filter(group => group.tabs).map(group => group.id), ['engines', 'account-security', 'connection-details']);
   for (const group of GROUPS.filter(item => item.tabs)) assert.equal(groupHasTabs(group.id), true, group.id);
   assert.equal(groupHasTabs('keys-storage'), false);
   assert.equal(groupHasTabs('app:learn'), false);
@@ -36,10 +36,10 @@ test('every part is in a group of the Settings home; the groups with the tab row
   for (const entry of REGISTRY.filter(item => item.kind === 'app')) for (const part of [...entry.settings.parts, ...entry.settings.device]) assert.equal(PARTS[part][0], `app:${entry.id}`, part);
   const inTab = (group, scope) => Object.keys(PARTS).filter(id => PARTS[id][0] === group && partShown(id, scope));
   assert.deepEqual(inTab('engines', 'shared'), ['main-engine', 'settings-sync']);
-  assert.deepEqual(inTab('engines', 'device'), ['engine-name', 'link', 'peer-fs', 'engine-exec', 'sign-in', 'device-info', 'task-list-devices', 'workdir', 'claude-code', 'claude-chat-limit']);
+  assert.deepEqual(inTab('engines', 'device'), ['engine-name', 'link', 'peer-fs', 'engine-exec', 'sign-in', 'device-plugins', 'device-info', 'task-list-devices', 'workdir', 'claude-code', 'claude-chat-limit']);
   assert.deepEqual(inTab('account-security', 'shared'), ['access-alerts', 'linked-answers']);
   assert.deepEqual(inTab('plugins', 'shared'), ['plugin-market', 'telegram', 'widget-language', 'widget-enabled', 'listeners']);
-  assert.deepEqual(inTab('plugins', 'device'), ['device-plugins']);
+  assert.deepEqual(inTab('plugins', 'device'), []);
   assert.equal(Object.keys(PARTS).filter(id => partShown(id, null)).length, Object.keys(PARTS).length, 'without tabs every part is drawn');
   assert.equal(partShown('something-new', 'shared'), true, 'an unknown part is never lost');
   // A tab with nothing of a group says so: the group has no part of that kind.
@@ -66,7 +66,7 @@ test('opening a part from code moves to the tab that holds it, only in a page th
   assert.equal(at('access-alerts', '7'), 'shared');
   assert.equal(at('access-devices', 'shared'), 'local', 'the access log is this device\'s own');
   assert.equal(at('device-plugins', 'shared'), 'local', 'Plugins on this device is in the device tab');
-  assert.equal(at('plugin-market', '7'), 'shared');
+  assert.equal(at('plugin-market', '7'), '7', 'Apps and plugins has no tab row');
   assert.equal(at('devices', '7'), '7', 'the Engines group stays on the chosen device');
   assert.equal(at('devices', 'shared'), 'shared', 'and on Shared');
   assert.equal(at('account', 'shared'), 'shared', 'Account and security holds a shared part');

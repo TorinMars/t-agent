@@ -369,6 +369,23 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       assert.deepEqual(claude.head, ['Claude Code commands', 'Keys']);
       assert.deepEqual(claude.keys, ['Shift+Tab', 'Esc', 'Esc Esc', 'Ctrl+C', 'Ctrl+R', 'Ctrl+O', 'Ctrl+G', 'Ctrl+J'], 'a Claude terminal lists its key combinations after the commands');
       assert.deepEqual(claude.commands, ['/clear', '/compact', '/resume', '/model', '/context', '/usage', '/diff', '/rewind', '/review', '/init', '/memory', '/mcp'], 'a Claude terminal lists Claude Code slash commands');
+      // With a pointer every row is one line of 32px, the headers 24 to 28px, the list 560px; the whole text is a tooltip only while the row is cut.
+      const dense = await page.evaluate(() => {
+        const list = document.querySelector('.h5-add-menu');
+        const height = node => Math.round(node.getBoundingClientRect().height);
+        return { width: Math.round(list.getBoundingClientRect().width), rows: [...new Set([...list.querySelectorAll('[role="menuitem"]:not(.h5-add-menu-edit)')].map(height))], heads: [...list.querySelectorAll('.h5-add-menu-head')].map(height) };
+      });
+      assert.equal(dense.width, 560, 'pointer: the list is 560px wide');
+      assert.deepEqual(dense.rows, [32], 'pointer: one-line rows');
+      assert.ok(dense.heads.every(height => height >= 24 && height <= 28), `pointer: short headers: ${dense.heads}`);
+      const clearRow = page.locator('.h5-add-menu [role="menuitem"]', { hasText: '/clear' });
+      await clearRow.hover();
+      assert.equal(await clearRow.getAttribute('title'), null, 'a row that is not cut has no tooltip');
+      await clearRow.evaluate(node => { node.style.maxWidth = '120px'; });
+      await page.mouse.move(5, 5);
+      await clearRow.hover();
+      assert.equal(await clearRow.getAttribute('title'), '/clear \u2014 Start a new conversation', 'a cut row has its whole text as a tooltip');
+      await clearRow.evaluate(node => { node.style.maxWidth = ''; });
       // With a mouse the pencil is hidden (opacity, no layout shift) until its row is hovered or holds the keyboard focus.
       const opacity = text => page.locator('.h5-add-menu-row', { hasText: text }).locator('.h5-add-menu-edit').evaluate(node => getComputedStyle(node).opacity);
       const opaque = text => page.waitForFunction(want => getComputedStyle([...document.querySelectorAll('.h5-add-menu-row')].find(row => row.querySelector('.h5-add-menu-command').textContent === want).querySelector('.h5-add-menu-edit')).opacity === '1', text);

@@ -1089,12 +1089,12 @@ function Panel({ ui, wide }) {
             anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
           >
             {/* Opening and closing the tasks' session lists has nothing to do on the Recent tab. */}
-            <MenuItem id="h5-expand-all" disabled={recent} onClick={option(() => ui.actions.expandAll())} sx={{ typography: 'body2', minHeight: 36 }}>{t('Expand all')}</MenuItem>
-            <MenuItem id="h5-collapse-all" disabled={recent} onClick={option(() => ui.actions.collapseAll())} sx={{ typography: 'body2', minHeight: 36 }}>{t('Collapse all')}</MenuItem>
+            <MenuItem id="h5-expand-all" disabled={recent} onClick={option(() => ui.actions.expandAll())} sx={{ typography: 'body2', [TOUCH]: { minHeight: 36 } }}>{t('Expand all')}</MenuItem>
+            <MenuItem id="h5-collapse-all" disabled={recent} onClick={option(() => ui.actions.collapseAll())} sx={{ typography: 'body2', [TOUCH]: { minHeight: 36 } }}>{t('Collapse all')}</MenuItem>
             {/* While the last restart left sessions that are not settled ("The list and the reminder" in docs/design/terminals.md). */}
             {/* A computer has no caption line over the Recent list: "Clear list" is here (h5.js `clearRecent`; a capsule offers Undo). */}
-            {compact && recent ? <MenuItem id="h5-recent-clear" disabled={!switcherCards(ui.get().recent, ui.get().shownTarget).some(card => !card.current)} onClick={option(() => ui.actions.clearRecent())} sx={{ typography: 'body2', minHeight: 36 }}>{t('Clear list')}</MenuItem> : null}
-            {state.restartPending ? <MenuItem id="h5-restart-menu" onClick={option(() => ui.actions.openRestartList())} sx={{ typography: 'body2', minHeight: 36 }}>{t('Interrupted by the restart')}</MenuItem> : null}
+            {compact && recent ? <MenuItem id="h5-recent-clear" disabled={!switcherCards(ui.get().recent, ui.get().shownTarget).some(card => !card.current)} onClick={option(() => ui.actions.clearRecent())} sx={{ typography: 'body2', [TOUCH]: { minHeight: 36 } }}>{t('Clear list')}</MenuItem> : null}
+            {state.restartPending ? <MenuItem id="h5-restart-menu" onClick={option(() => ui.actions.openRestartList())} sx={{ typography: 'body2', [TOUCH]: { minHeight: 36 } }}>{t('Interrupted by the restart')}</MenuItem> : null}
           </Menu>
         </Box>
         {!recent && showCaption({ wide, focused: searchFocused, text: query }) ? (

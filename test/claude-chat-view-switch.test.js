@@ -290,3 +290,82 @@ test('switching back before the prompt was typed: nothing is typed and the chat 
   await wait(80);
   assert.equal(typedContinues(shell), 0);
 });
+
+// The gate: without `force` nothing of a session that is, or may be, at work is ended; with it everything goes as before.
+const SESSION = 'c1a0de00-0000-4000-8000-000000000000';
+function gate({ ui = 'terminal', terminalState = () => null, chatState = () => null }) {
+  const ended = [];
+  const switcher = createClaudeChatSwitch({
+    row: () => ({ agent: 'claude', agent_session_id: SESSION, ui: ui === 'chat' ? null : 'chat' }),
+    terminalState, chatState, isBackground: () => false, endTerminal: async () => { ended.push('terminal'); }, openChat() {}, changed() {},
+    releaseChat: async () => { ended.push('chat'); return { dropped: 0 }; }, setUi() {}, startTerminal() {},
+  });
+  return { ended, run: force => switcher.run(1, 'g', { ui, ...(force ? { force: true } : {}) }) };
+}
+const broken = () => { throw new Error('unreadable'); };
+
+for (const [name, live, expected] of [
+  ['running', { busy: true, state: 'running' }, { state: 'running', queued: 0 }],
+  ['waiting', { busy: true, state: 'waiting', waiting: true }, { state: 'waiting', queued: 0 }],
+  ['background', { busy: true, state: 'background', subagents: 1, shells: 2, background: 3 }, { state: 'background', queued: 0, subagents: 1, shells: 2, background: 3 }],
+  ['unknown', { busy: true, state: 'unknown' }, { state: 'unknown', queued: 0 }],
+  ['unreadable', broken, { state: 'unknown', queued: 0 }],
+]) {
+  test(`the gate to the chat refuses a terminal that is ${name} until it is forced`, async t => {
+    t.mock.method(console, 'warn', () => {});
+    const one = gate({ ui: 'chat', terminalState: typeof live === 'function' ? live : () => live });
+    assert.deepEqual(await refusal(() => one.run(false)), { code: 'CHAT_SESSION_BUSY', ...expected });
+    assert.deepEqual(one.ended, [], 'nothing was ended');
+    assert.equal((await one.run(true)).changed, true);
+    assert.deepEqual(one.ended, ['terminal']);
+  });
+}
+
+for (const [name, chat, expected] of [
+  ['running', { busy: true, turn: true, queued: 0 }, { state: 'running', queued: 0 }],
+  ['waiting', { busy: true, turn: true, waiting: true, queued: 0 }, { state: 'waiting', queued: 0 }],
+  ['background', { busy: true, turn: false, queued: 0, subagents: 1, shells: 0, background: 1 }, { state: 'background', queued: 0, subagents: 1, shells: 0, background: 1 }],
+  ['in the background with a waiting message', { busy: true, turn: false, queued: 1, returnable: 1, subagents: 0, shells: 1, background: 1 }, { state: 'background', queued: 1, subagents: 0, shells: 1, background: 1 }],
+  ['unreadable', broken, { state: 'unknown', queued: 0 }],
+]) {
+  test(`the gate to the terminal refuses a chat that is ${name} until it is forced`, async t => {
+    t.mock.method(console, 'warn', () => {});
+    const one = gate({ ui: 'terminal', chatState: typeof chat === 'function' ? chat : () => chat });
+    assert.deepEqual(await refusal(() => one.run(false)), { code: 'CHAT_SESSION_BUSY', ...expected });
+    assert.deepEqual(one.ended, []);
+    assert.equal((await one.run(true)).changed, true);
+    assert.deepEqual(one.ended, ['chat']);
+  });
+}
+
+test('the gate switches an idle session without force, both ways', async () => {
+  for (const [ui, ended] of [['chat', 'terminal'], ['terminal', 'chat']]) {
+    const one = gate({ ui, terminalState: () => ({ busy: false, state: null }), chatState: () => ({ busy: false }) });
+    assert.equal((await one.run(false)).changed, true);
+    assert.deepEqual(one.ended, [ended]);
+  }
+});
+
+test('terminal to chat: background work after the turn ended is busy, and a shell prompt has none', async () => {
+  const id = terminal.createTerminal(task.id, { agent: 'claude' }).terminal_id;
+  const sessionId = row(id).agent_session_id;
+  transcript(sessionId);
+  const file = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', work.replace(/[^A-Za-z0-9]/g, '-'), `${sessionId}.jsonl`);
+  const started = toolUseResult => `${JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { content: [{ type: 'tool_result', content: 'started' }] }, toolUseResult })}\n`;
+  fs.appendFileSync(file, started({ stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bshell001' }));
+  const pty = await openTerminal(id, [['start'], ['stop']]);
+  assert.deepEqual(await refusal(() => terminal.switchSessionUi(task.id, id, { ui: 'chat' })), { code: 'CHAT_SESSION_BUSY', state: 'background', queued: 0, subagents: 0, shells: 1, background: 1 });
+  assert.equal(row(id).ui, null, 'still a terminal');
+  pty.process = path.basename(pty.shell || '/bin/zsh'); // Claude has gone, and its command with it
+  assert.equal((await terminal.switchSessionUi(task.id, id, { ui: 'chat', force: true })).changed, true);
+  host.stop(task.id, id);
+});
+
+test('terminal to chat: a turn that the screen shows is busy although the activity says it is over', async () => {
+  const id = terminal.createTerminal(task.id, { agent: 'claude' }).terminal_id;
+  transcript(row(id).agent_session_id);
+  const pty = await openTerminal(id, [['start'], ['stop']]);
+  pty.say(`${CLEAR} working (esc to interrupt)\r\n`);
+  await wait(40);
+  assert.deepEqual(await refusal(() => terminal.switchSessionUi(task.id, id, { ui: 'chat' })), { code: 'CHAT_SESSION_BUSY', state: 'running', queued: 0 });
+});

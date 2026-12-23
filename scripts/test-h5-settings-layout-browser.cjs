@@ -116,7 +116,8 @@ async function assertFits(page, label) {
     const inner = document.documentElement.clientWidth;
     const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
     const all = surfaces.flatMap(surface => [...surface.querySelectorAll('*')]);
-    const outside = all.filter(visible).filter(el => !el.closest('.MuiTouchRipple-root')).filter(el => { const r = el.getBoundingClientRect(); return r.right > inner + 0.5 || r.left < -0.5; }).map(el => el.id || String(el.className).slice(0, 60) || el.tagName);
+    // The kind chips of "Apps and plugins" scroll sideways in their own row, which must fit itself.
+    const outside = all.filter(visible).filter(el => !el.closest('.MuiTouchRipple-root') && !(el.parentElement && el.parentElement.closest('#h5-market-kinds'))).filter(el => { const r = el.getBoundingClientRect(); return r.right > inner + 0.5 || r.left < -0.5; }).map(el => el.id || String(el.className).slice(0, 60) || el.tagName);
     const small = all.filter(el => el.matches('button, [role="button"], .h5-switch-row')).filter(visible).filter(el => !el.closest('.MuiSwitch-root, .MuiCheckbox-root, .MuiRadio-root'))
       .map(el => ({ id: el.id || el.textContent.trim().slice(0, 40) || String(el.className).slice(0, 40), height: el.getBoundingClientRect().height })).filter(item => item.height < 43.5);
     return { outside, small, scroll: document.documentElement.scrollWidth - innerWidth, input: document.documentElement.dataset.input, surfaces: surfaces.length };
@@ -129,7 +130,7 @@ async function assertFits(page, label) {
 }
 
 const SECTION_TITLES = ['General', 'Account and engines', 'Apps', 'Advanced'];
-const GROUP_TITLES = ['New sessions', 'Translation and voice input', 'Touch, sound and vibration', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Plugins and market', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates'];
+const GROUP_TITLES = ['New sessions', 'Translation and voice input', 'Touch, sound and vibration', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Apps and plugins', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates'];
 const ZH_SECTIONS = ['\u5e38\u89c4', '\u8d26\u53f7\u4e0e\u5f15\u64ce', '\u5e94\u7528', '\u9ad8\u7ea7'];
 
 // The rows of the home in order (their ids): the four sections, each with its subheader first.
@@ -137,7 +138,7 @@ const homeRows = page => page.evaluate(() => [...document.querySelectorAll('#h5-
 const EXPECTED_ROWS = [
   '# General', 'h5-settings-group-new-sessions', 'h5-settings-group-translation', 'h5-settings-group-sound-vibration', 'h5-settings-page-t-attention',
   '# Account and engines', 'h5-settings-group-engines', 'h5-settings-group-keys-storage', 'h5-settings-group-account-security', 'h5-settings-group-phone-mac-apps',
-  '# Apps', 'h5-settings-page-manage-apps', 'h5-settings-app-learn', 'h5-settings-app-maps', 'h5-settings-app-mail', 'h5-settings-app-browser', 'h5-settings-app-usage-time', 'h5-settings-all-apps', 'h5-settings-group-plugins',
+  '# Apps', 'h5-settings-group-plugins', 'h5-settings-app-learn', 'h5-settings-app-maps', 'h5-settings-app-mail', 'h5-settings-app-browser', 'h5-settings-app-usage-time', 'h5-settings-all-apps',
   '# Advanced', 'h5-settings-group-connection-details', 'h5-settings-group-environment', 'h5-settings-group-usage-recording', 'h5-settings-group-agent-changes', 'h5-settings-group-version-updates',
 ];
 
@@ -152,7 +153,11 @@ async function testHome(browser, width, height) {
   // Learn is pinned, so it comes first; Prototypes is off and has no row; the rows say what they are.
   const learn = page.locator('#h5-settings-app-learn');
   assert.match(await learn.textContent(), /Learn/);
-  assert.match(await learn.textContent(), /On · Pinned to the (bar|rail)/);
+  if (wide) {
+    // A computer with a pointer: one line, the short state at the right, the whole state in the row's title.
+    assert.equal(await learn.locator('.h5-settings-row-state').textContent(), 'On');
+    assert.match(await learn.getAttribute('title'), /On · Pinned to the (bar|rail)/);
+  } else assert.match(await learn.textContent(), /On · Pinned to the (bar|rail)/);
   assert.match(await page.locator('#h5-settings-all-apps').textContent(), /All apps \(7\)/);
   assert.equal(await page.locator('#h5-settings-android-only').count(), 0, 'the Android-only apps line is for the Android app');
   if (!wide) await assertFits(page, `${width} home`);
@@ -231,15 +236,13 @@ async function testAppPages(browser, width, height) {
   assert.equal(await browserPage.locator('#h5-sec-browser-skill, #h5-sec-browser-sites, #h5-sec-browser-workflows').count() >= 1, true);
   await browserPage.locator('.h5-plugin-page-back').click();
   await page.waitForFunction(() => !document.querySelector('.h5-app-page'));
-  // T-Attention's page opens from its row; Manage apps from its.
+  // T-Attention's page opens from its row; Apps and plugins from its.
   await page.locator('#h5-settings-page-t-attention').click();
   await page.locator('.h5-plugin-page[data-page="feature:attention"]').waitFor({ state: 'visible' });
   await page.locator('.h5-plugin-page-back').last().click();
   await page.waitForFunction(() => !document.querySelector('.h5-plugin-page'));
-  await page.locator('#h5-settings-page-manage-apps').click();
-  await page.locator('.h5-plugin-page[data-page="apps"]').waitFor({ state: 'visible' });
-  await page.locator('.h5-plugin-page-back').last().click();
-  await page.waitForFunction(() => !document.querySelector('.h5-plugin-page'));
+  await page.locator('#h5-settings-group-plugins').click();
+  await page.locator('#h5-plugins-installed').waitFor({ state: 'visible' });
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -275,6 +278,45 @@ async function testChinese(browser) {
   await context.close();
 }
 
+// A computer's panel ("The panel" in docs/design/page-navigation.md): with a pointer the title row is 40px and Settings is dense; in touch input mode on
+// the same wide layout the title row is 56px and every row and field is a 44px target.
+const heights = (page, selector) => page.locator(selector).evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().height > 0).map(node => Math.round(node.getBoundingClientRect().height)));
+async function testDense(browser) {
+  const { context, page, errors } = await openPage(browser, { width: 1440, height: 900, touch: false });
+  await openSheet(page);
+  assert.deepEqual(await heights(page, '#h5-settings .h5-layer-bar'), [40], 'the title row');
+  assert.equal(await page.locator('#h5-settings-title').evaluate(el => getComputedStyle(el).fontSize), '16px', 'subtitle1');
+  assert.deepEqual(await heights(page, '#h5-close-settings'), [32]);
+  assert.deepEqual(await heights(page, '#h5-settings .h5-settings-list .MuiOutlinedInput-root'), [32], 'the search field');
+  const edges = await page.evaluate(() => { const top = selector => document.querySelector(selector).getBoundingClientRect(); return [Math.round(top('#h5-settings .h5-settings-list .MuiOutlinedInput-root').top - top('#h5-settings .h5-layer-bar').bottom), Math.round(top('#h5-set-new-sessions-title').top - top('#h5-settings .h5-layer-bar').bottom)]; });
+  assert.deepEqual(edges, [8, 12], 'the search field and the page title sit right under the title row');
+  assert.ok((await heights(page, '.h5-settings-section')).every(height => height === 28), 'group labels');
+  assert.deepEqual([...new Set(await heights(page, '#h5-settings-groups .h5-settings-row:not(#h5-settings-group-plugins), #h5-settings .h5-settings-list .h5-setting-row'))], [32], 'every row of the left column is one line of 32px');
+  assert.ok((await heights(page, '#h5-settings-group-plugins'))[0] <= 44, 'the plugins row keeps its counts on a second caption line');
+  assert.equal(await page.locator('#h5-set-new-sessions-title').evaluate(el => getComputedStyle(el).fontSize), '20px', 'the page title is h6');
+  const card = page.locator('#h5-sec-agent-config');
+  assert.equal(await card.evaluate(el => getComputedStyle(el).padding), '12px 16px');
+  assert.equal(await page.locator('#h5-sec-agent-config-title').evaluate(el => getComputedStyle(el).fontSize), '14px', 'subtitle2');
+  assert.ok((await heights(page, '#h5-set-new-sessions .MuiOutlinedInput-root')).every(height => height === 40), 'small fields');
+  const smallest = await page.locator('#h5-settings .h5-layer').evaluate(paper => Math.min(...[...paper.querySelectorAll('*')].filter(el => el.getClientRects().length && [...el.childNodes].some(node => node.nodeType === 3 && node.textContent.trim())).map(el => parseFloat(getComputedStyle(el).fontSize))));
+  assert.ok(smallest >= 12, `nothing under 12px (${smallest})`);
+  await openGroup(page, 'sound-vibration');
+  const switches = await heights(page, '#h5-set-sound-vibration .h5-switch-row');
+  assert.ok(switches.length && switches.every(height => height >= 36), `switch rows: ${switches}`);
+  assert.equal(await page.locator('#h5-set-sound-vibration .MuiSwitch-sizeSmall').count() > 0, true, 'small switches');
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'settings-dense-switches-1440.png') });
+  assert.deepEqual(errors, []);
+  await context.close();
+
+  const touch = await openPage(browser, { width: 1440, height: 900, touch: true });
+  await openSheet(touch.page);
+  assert.equal(await touch.page.locator('#h5-settings').getAttribute('data-layout'), 'wide');
+  assert.deepEqual(await heights(touch.page, '#h5-settings .h5-layer-bar'), [56], 'touch keeps the title row');
+  await assertTouch(touch.page, '#h5-close-settings, #h5-settings-groups .h5-settings-row, #h5-settings .h5-settings-list .h5-setting-row, #h5-settings .MuiOutlinedInput-root, #h5-set-new-sessions .MuiButton-root', 'touch on the wide layout');
+  assert.deepEqual(touch.errors, []);
+  await touch.context.close();
+}
+
 async function takeShots(browser) {
   for (const [width, height, scale] of [[390, 844, 3], [1440, 900, 1]]) {
     const { context, page } = await openPage(browser, { width, height, scale, touch: width < 900 });
@@ -290,6 +332,7 @@ async function takeShots(browser) {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
     await testHome(browser, 1440, 900);
+    await testDense(browser);
     await testHome(browser, 390, 800);
     await testHome(browser, 320, 700);
     await testAppPages(browser, 1440, 900);

@@ -11,6 +11,7 @@ const crypto = require('node:crypto');
 const { spawn, execFileSync } = require('node:child_process');
 const Database = require('better-sqlite3');
 const { serverEnv } = require('../test-support/agent-homes');
+const { inputDigest, writeRecord } = require('../scripts/build-record');
 
 const ROOT = path.resolve(__dirname, '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'release-publish.js');
@@ -63,6 +64,9 @@ function build(version) {
     fs.writeFileSync(path.join(mesh, name), files[name]);
     fs.writeFileSync(path.join(mesh, `${name}.sha256`), files[`${name}.sha256`]);
   }
+  // The records of the builds, so the script takes them as made from these sources.
+  writeRecord(tree, 'android', inputDigest(tree, 'android'), ['t-agent.apk', 't-agent.json', `mapping/t-agent-${version}-mapping.txt.gz`]);
+  writeRecord(tree, 'mesh', inputDigest(tree, 'mesh'), ['tagent-mesh-darwin-arm64', 'tagent-mesh-darwin-arm64.sha256', 'tagent-mesh-darwin-amd64', 'tagent-mesh-darwin-amd64.sha256']);
   return files;
 }
 

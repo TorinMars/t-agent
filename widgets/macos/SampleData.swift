@@ -189,8 +189,108 @@ func renderSample(_ dir: String) -> Never {
     controller.loadForTest(nil)
     save("unreachable-panel.png", controller.renderPanel((dir as NSString).appendingPathComponent("unreachable-panel.png"), dark: dark))
     save("unreachable-widget.png", controller.renderWidget((dir as NSString).appendingPathComponent("unreachable-widget.png"), dark: dark))
+    renderLineSamples(controller, dir: dir, save: save)
     renderActivitySample(controller, dir: dir, save: save)  // Part C
     renderLookSamples(controller, dir: dir, save: save)  // Part F
     renderScheduleSamples(controller, dir: dir, save: save)  // Part G
     exit(controller.testOnScreen || written.isEmpty ? 1 : 0)
+}
+
+/// The count combinations whose lines differ: every mix of zero and not zero, and no list.
+let sampleLineCounts: [(String, LineCounts)] = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 0), (1, 0, 1), (0, 1, 1), (1, 1, 1)]
+    .map { ("\($0.0)\($0.1)\($0.2)", LineCounts(open: $0.0, needs: $0.1, running: $0.2)) }
+    + [("no list", LineCounts(open: nil, needs: nil, running: 0))]
+
+/// Every look of the line on a white window and on a dark terminal, at the left and the right edge: the real size (2x)
+/// beside the same drawing four times larger. `zoom` 1 leaves out the large one.
+func renderLineSheet(_ path: String, dark: Bool, zoom: CGFloat) -> Bool {
+    let box = NSSize(width: LineMetrics.boxWidth, height: LineMetrics.boxHeight)
+    let scale: CGFloat = 2, gap: CGFloat = 12, patch: CGFloat = 40, label: CGFloat = 14
+    let small = patch, large = zoom > 1 ? patch * zoom : 0
+    let cell = NSSize(width: small + large + gap * 2, height: max(box.height * max(zoom, 1), box.height) + label)
+    let columns = 5
+    let edges: [LineEdge] = [.left, .right]
+    let rows = (sampleLineCounts.count + columns - 1) / columns
+    let size = NSSize(width: cell.width * CGFloat(columns) + gap, height: (cell.height + gap) * CGFloat(rows * edges.count) + gap)
+    guard let out = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
+                                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                     colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+          let context = NSGraphicsContext(bitmapImageRep: out) else { return false }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = context
+    let base = NSAffineTransform()
+    base.scale(by: scale)
+    base.concat()
+    NSColor(white: 0.5, alpha: 1).setFill()
+    NSRect(origin: .zero, size: size).fill()
+    let ground = dark ? NSColor(srgbRed: 0.07, green: 0.08, blue: 0.09, alpha: 1) : NSColor.white
+    let ink = dark ? NSColor(white: 0.75, alpha: 1) : NSColor(white: 0.15, alpha: 1)
+    /// A piece of a window at the screen's edge with its text, and the line over it, `factor` times larger.
+    func draw(_ counts: LineCounts, _ edge: LineEdge, at origin: NSPoint, width: CGFloat, factor: CGFloat) {
+        NSGraphicsContext.saveGraphicsState()
+        let move = NSAffineTransform()
+        move.translateX(by: origin.x, yBy: origin.y)
+        move.scale(by: factor)
+        move.concat()
+        let area = NSRect(x: 0, y: 0, width: width / factor, height: box.height)
+        NSBezierPath(rect: area).addClip()
+        ground.setFill()
+        area.fill()
+        for line in 0..<6 {
+            NSAttributedString(string: "$ npm run test:quick ok 312", attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: 7, weight: .regular), .foregroundColor: ink,
+            ]).draw(at: NSPoint(x: edge == .left ? 0 : -60, y: 3 + CGFloat(line) * 10))
+        }
+        let frame = NSRect(x: edge == .left ? 0 : area.width - box.width, y: 0, width: box.width, height: box.height)
+        let paint = { drawLineSegments(lineSegments(counts), edge: edge, in: frame) }
+        if #available(macOS 11.0, *), let appearance = NSAppearance(named: dark ? .darkAqua : .aqua) {
+            appearance.performAsCurrentDrawingAppearance(paint)
+        } else {
+            paint()
+        }
+        NSGraphicsContext.restoreGraphicsState()
+    }
+    var row = 0
+    for edge in edges {
+        for start in stride(from: 0, to: sampleLineCounts.count, by: columns) {
+            let y = size.height - CGFloat(row + 1) * (cell.height + gap)
+            for (column, entry) in sampleLineCounts[start..<min(start + columns, sampleLineCounts.count)].enumerated() {
+                let x = gap + CGFloat(column) * cell.width
+                draw(entry.1, edge, at: NSPoint(x: x, y: y + (cell.height - label - box.height) / 2), width: small, factor: 1)
+                if zoom > 1 { draw(entry.1, edge, at: NSPoint(x: x + small + gap, y: y), width: large, factor: zoom) }
+                NSAttributedString(string: "\(entry.0) \(edge.rawValue)", attributes: [
+                    .font: NSFont.systemFont(ofSize: 9), .foregroundColor: NSColor.white,
+                ]).draw(at: NSPoint(x: x, y: y + cell.height - label + 2))
+            }
+            row += 1
+        }
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    guard let png = out.representation(using: .png, properties: [:]) else { return false }
+    return (try? png.write(to: URL(fileURLWithPath: path))) != nil
+}
+
+/// --render-sample: line-sheet-*.png (every look, enlarged 4x beside the real size), line-real-*.png (the real size
+/// alone), and the line with the panel open and with a notice bubble, at both edges.
+func renderLineSamples(_ controller: WidgetController, dir: String, save: (String, Bool) -> Void) {
+    func path(_ name: String) -> String { (dir as NSString).appendingPathComponent(name) }
+    for dark in [false, true] {
+        let suffix = dark ? "dark" : "light"
+        save("line-sheet-\(suffix).png", renderLineSheet(path("line-sheet-\(suffix).png"), dark: dark, zoom: 4))
+        save("line-real-\(suffix).png", renderLineSheet(path("line-real-\(suffix).png"), dark: dark, zoom: 1))
+        controller.setAppearance(dark: dark)
+        for right in [true, false] {
+            let edge = right ? "right" : "left"
+            controller.testClearNotices()
+            controller.loadForTest(sampleList())
+            controller.testPlaceWidget(right: right)
+            controller.positionDetail()
+            let panel = "line-panel-\(edge)-\(suffix).png"
+            save(panel, controller.renderBubbleScene(path(panel), dark: dark, panel: true, bubble: false))
+            controller.testShowNotices(sampleNotices()[0].2)
+            let bubble = "line-bubble-\(edge)-\(suffix).png"
+            save(bubble, controller.renderBubbleScene(path(bubble), dark: dark))
+        }
+    }
+    controller.testClearNotices()
 }

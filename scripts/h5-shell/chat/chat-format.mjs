@@ -177,19 +177,17 @@ export function duration(ms, translate = text => text) {
 
 // What a call did, for its line: the verb and the icon. A tool this page does not know keeps its name.
 const KINDS = {
-  Bash: ['Run', 'chatRun', 'ran'], Read: ['Read', 'file', 'read'], Edit: ['Edit', 'edit', 'edited'], MultiEdit: ['Edit', 'edit', 'edited'],
-  Write: ['Write', 'edit', 'edited'], NotebookEdit: ['Edit', 'edit', 'edited'], Grep: ['Search', 'search', 'searched'], Glob: ['Find files', 'search', 'searched'],
-  WebFetch: ['Fetch', 'globe', 'other'], WebSearch: ['Web search', 'globe', 'other'], Agent: ['Sub-agent', 'chatAgent', 'other'], Task: ['Sub-agent', 'chatAgent', 'other'],
-  TodoWrite: ['To-dos', 'chatList', 'other'], AskUserQuestion: ['Question', 'chatSession', 'other'], ExitPlanMode: ['Plan', 'chatList', 'other'],
+  Bash: ['Run', 'chatRun'], Read: ['Read', 'file'], Edit: ['Edit', 'edit'], MultiEdit: ['Edit', 'edit'],
+  Write: ['Write', 'edit'], NotebookEdit: ['Edit', 'edit'], Grep: ['Search', 'search'], Glob: ['Find files', 'search'],
+  WebFetch: ['Fetch', 'globe'], WebSearch: ['Web search', 'globe'], Agent: ['Sub-agent', 'chatAgent'], Task: ['Sub-agent', 'chatAgent'],
+  TodoWrite: ['To-dos', 'chatList'], AskUserQuestion: ['Question', 'chatSession'], ExitPlanMode: ['Plan', 'chatList'],
 };
-export const toolKind = name => (KINDS[name] ? { verb: KINDS[name][0], icon: KINDS[name][1], group: KINDS[name][2] } : { verb: null, icon: 'code', group: 'other' });
-// The sentence of a folded run: "Ran {1} commands", "read {1} files", ...; a run of one kind of other tools, or too mixed to say, is "Ran {1} tools".
-const GROUPS = [['ran', 'Ran {1} commands', 'Ran 1 command'], ['edited', 'Edited {1} files', 'Edited 1 file'], ['read', 'Read {1} files', 'Read 1 file'], ['searched', 'Searched {1} times', 'Searched once']];
-export function groupWords(tools) {
-  const counts = new Map();
-  for (const tool of tools) counts.set(toolKind(tool.name).group, (counts.get(toolKind(tool.name).group) || 0) + 1);
-  if (counts.has('other')) return [{ words: 'Ran {1} tools', count: tools.length }];
-  return GROUPS.filter(([id]) => counts.has(id)).map(([id, many, one]) => ({ words: counts.get(id) === 1 ? one : many, count: counts.get(id) }));
+export const toolKind = name => (KINDS[name] ? { verb: KINDS[name][0], icon: KINDS[name][1] } : { verb: null, icon: 'code' });
+// How long the steps of a folded line took, from the first one's start to the last one's end (a thought has `at` and `doneAt`); 0 when not known.
+export function stepsSpan(steps) {
+  const starts = steps.map(step => step.startedAt || step.at).filter(Boolean);
+  const ends = steps.map(step => step.endedAt || step.doneAt).filter(Boolean);
+  return starts.length && ends.length ? Math.max(0, Math.max(...ends) - Math.min(...starts)) : 0;
 }
 export const tokens = count => (count >= 1000 ? `${(count / 1000).toFixed(1).replace(/\.0$/, '')}k` : String(count));
 export const money = value => (value > 0 ? `$${value < 0.01 ? '<0.01' : value.toFixed(2)}`.replace('$<', '<$') : '');
@@ -304,7 +302,7 @@ export const contextPercent = info => (info && info.context && info.context.tota
 export const statusShape = width => ({
   folder: width >= 520 ? 'full' : 'short',
   branch: width >= 460 ? 'name' : 'icon',
-  model: width >= 360 ? 'full' : 'short',
+  model: width >= 520 ? 'full' : 'short',
   mode: width >= 300 ? 'name' : 'icon',
 });
 

@@ -1,5 +1,5 @@
 'use strict';
-// The catalogue of the Plugin market (scripts/h5-shell/plugin-catalog.mjs; "The Plugin market" in docs/design/plugin-market.md).
+// "Apps and plugins": the plugins (scripts/h5-shell/plugin-catalog.mjs) and the one list of apps and plugins (catalogue-model.mjs); "Apps and plugins" in docs/design/plugin-market.md.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -25,7 +25,7 @@ const MARKET = { plugins: [
 ] };
 
 test('the catalogue lists the built-in features, then the built-in plugins, then the market by title, with their state', async () => {
-  const { catalogEntries, installedRows, marketRows } = await load('plugin-catalog.mjs');
+  const { catalogEntries } = await load('plugin-catalog.mjs');
   const entries = catalogEntries({ local: LOCAL, market: MARKET, list: LIST, learn: false });
   assert.deepEqual(entries.map(entry => entry.id), ['feature:browser', 'feature:attention', 'feature:mail', 'feature:learn', 'claude', 'widget', 'telegram', 'my-dev', 'old-one', 'pager', 'word-count']);
   const by = id => entries.find(entry => entry.id === id);
@@ -39,14 +39,49 @@ test('the catalogue lists the built-in features, then the built-in plugins, then
   assert.deepEqual(by('my-dev').chips.map(chip => chip.key), ['local']);
   assert.equal(by('old-one').installed, false, 'a tombstone is not installed');
   assert.equal(by('pager').installed, false);
-  // The Installed tab, and the Market tab with its actions, its kind filter and its search.
-  assert.deepEqual(installedRows(entries).map(entry => entry.id), ['feature:browser', 'feature:attention', 'feature:mail', 'claude', 'widget', 'telegram', 'my-dev', 'word-count']);
-  const market = marketRows(entries);
-  assert.equal(market.find(entry => entry.id === 'pager').action, 'install');
-  assert.equal(market.find(entry => entry.id === 'feature:learn').action, 'install');
-  assert.equal(market.find(entry => entry.id === 'word-count').action, 'open');
-  assert.deepEqual(marketRows(entries, { kind: 'feature' }).map(entry => entry.id), ['feature:browser', 'feature:attention', 'feature:mail', 'feature:learn']);
-  assert.deepEqual(marketRows(entries, { q: 'pages YOU' }).map(entry => entry.id), ['pager']);
+});
+
+test('the one list: apps and plugins by name, installed or available, with their counts, the kind chips and the search', async () => {
+  const { catalogEntries } = await load('plugin-catalog.mjs');
+  const { catalogueItems, catalogueCounts, tabItems, CATALOGUE_KINDS, olderEngines } = await load('catalogue-model.mjs');
+  const entries = catalogEntries({ local: LOCAL, market: MARKET, list: LIST });
+  const data = { apps: [{ id: 'maps', on: true, pinned: true }, { id: 'learn', on: false }, { id: 'clipboard', on: false }], pins: { bar: 'maps' } };
+  const items = catalogueItems({ data, entries });
+  assert.deepEqual(items.map(item => item.title), [...items.map(item => item.title)].sort((a, b) => a.localeCompare(b)), 'one list by name');
+  const by = id => items.find(item => (item.app ? item.app.id : item.entry.id) === id);
+  // The features of the market are not rows (they are apps, or T-Attention in General); Learn is one row, the app; the core entries and Android-only apps are not there.
+  assert.equal(items.filter(item => item.title === 'Learn' || item.title === 'English learning').length, 1);
+  for (const id of ['feature:learn', 'feature:attention', 'attention', 'sessions', 'settings', 'music', 'vpn']) assert.equal(by(id), undefined, id);
+  assert.deepEqual(by('maps').chips.map(chip => chip.label), ['Pinned app']);
+  assert.equal(by('learn').installed, false);
+  assert.equal(by('learn').page, 'app:learn');
+  // A row's chips say something or are not there: no "Built in" or "Installed" chip.
+  assert.deepEqual(by('claude').chips, []);
+  assert.deepEqual(by('word-count').chips, []);
+  assert.deepEqual(by('my-dev').chips.map(chip => chip.key), ['local']);
+  assert.equal(by('pager').installable, true);
+  assert.equal(by('word-count').installable, false);
+  const counts = catalogueCounts(items);
+  assert.equal(counts.installed + counts.available, items.length);
+  const ids = rows => rows.map(item => (item.app ? item.app.id : item.entry.id));
+  assert.deepEqual(ids(tabItems(items, { tab: 'available' })).sort(), ['clipboard', 'engine-proxy', 'learn', 'mesh', 'old-one', 'pager'].filter(id => by(id) && !by(id).installed).sort());
+  assert.deepEqual(ids(tabItems(items, { tab: 'installed', kind: 'listener' })), ['claude', 'word-count']);
+  assert.deepEqual(ids(tabItems(items, { tab: 'available', q: 'pages YOU' })), ['pager']);
+  assert.deepEqual(ids(tabItems(items, { tab: 'installed', q: 'pages YOU' })), []);
+  // An app switched off on this visit stays in its place in Installed.
+  assert.ok(ids(tabItems(items, { tab: 'installed', kept: new Set(['app:learn']) })).includes('learn'));
+  assert.ok(!ids(tabItems(items, { tab: 'installed' })).includes('learn'));
+  assert.deepEqual(CATALOGUE_KINDS.map(kind => kind.label), ['All', 'Apps', 'Listeners', 'Notifiers', 'VS Code extensions']);
+  // While the apps are not read, no state is made up.
+  assert.equal(catalogueItems({ data: null, entries }).some(item => item.type === 'app'), false);
+  assert.deepEqual(olderEngines([{ name: 'W01', old: true }, { name: 'K01', old: false }, { name: 'A01', old: true }]), ['A01', 'W01']);
+});
+
+test('the Settings home has one row "Apps and plugins" above the apps', async () => {
+  const { homeSections } = await load('settings-home-model.mjs');
+  const rows = homeSections({ data: null }).find(section => section.id === 'apps').rows;
+  assert.deepEqual([rows[0].id, rows[0].type, rows[0].title], ['plugins', 'group', 'Apps and plugins']);
+  assert.equal(rows.filter(row => row.type === 'group' || row.type === 'page').length, 1);
 });
 
 test('an older server without the status route: the built-in plugins come from the overview', async () => {
@@ -94,17 +129,16 @@ test('a page has its sections: features without Every device, built-in ones that
   assert.equal(pageSections(null), null);
   // Every moved part names its page, and the page names agree with settings-tabs.mjs.
   const { PARTS } = await load('settings-tabs.mjs');
-  // The parts of the plugins are in the group Plugins and market, those of T-Attention in its page of General, those of an app in the app's page of the Settings home.
+  // The parts of the plugins are in the group Apps and plugins, those of T-Attention in its page of General, those of an app in the app's page of the Settings home.
   for (const [id, [group, , page]] of Object.entries(PARTS)) {
     if (!page) continue;
-    if (page.startsWith('app:')) { assert.equal(group, page, id); assert.ok(pageOfPart(id) === page || ['usage-time', 'usage-memories', 'usage-digest', 'engine-proxy', 'mesh', 'clipboard', 'editor'].includes(id), id); } else if (page === 'feature:attention') { assert.equal(group, 't-attention', id); assert.equal(pageOfPart(id), page, id); } else if (page === 'apps') assert.equal(group, 'manage-apps', id);
+    if (page.startsWith('app:')) { assert.equal(group, page, id); assert.ok(pageOfPart(id) === page || ['usage-time', 'usage-memories', 'usage-digest', 'engine-proxy', 'mesh', 'clipboard', 'editor'].includes(id), id); } else if (page === 'feature:attention') { assert.equal(group, 't-attention', id); assert.equal(pageOfPart(id), page, id); }
     else { assert.equal(group, 'plugins', id); assert.equal(pageOfPart(id), page, id); }
   }
   assert.equal(pageOfPart('learn-enabled'), 'app:learn');
   assert.equal(pageOfPart('browser-ext'), 'app:browser');
   assert.equal(pageOfPart('workdir'), '');
   assert.deepEqual(pageTitle('rules'), { text: 'Message and call rules', translate: true });
-  assert.deepEqual(pageTitle('apps'), { text: 'Manage apps', translate: true }, 'Manage apps is a page of the group like the rules');
   assert.deepEqual(pageTitle('app:learn'), { text: 'Learn', translate: true }, 'the page of an app has the app\'s title');
   assert.deepEqual(pageTitle('word-count'), { text: 'word-count', translate: false });
 });

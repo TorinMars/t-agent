@@ -702,6 +702,19 @@ const termReady = async page => {
       assert.equal(await page.locator('#h5-learn-listen-continue').count(), 0, 'the button goes once it plays');
       await context.close();
     }
+    // ── 1440x900 touch: the title row keeps its touch height, and the side panel starts under it ──
+    {
+      const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: true, sets: [{ id: 's1', days: 7, created_at: new Date().toISOString() }] });
+      await page.locator('#h5-nav-learn').click();
+      await page.locator('#h5-learn-due').waitFor();
+      await page.locator('#h5-learn-mode-listen').click();
+      await page.locator('#h5-learn-listen[data-layout="side"]').waitFor();
+      const side = await page.locator('#h5-learn-listen').boundingBox();
+      const bar = await page.locator('#h5-learn [data-layer-bar]').boundingBox();
+      assert.equal(side.y, bar.y + bar.height, 'under the title row of the panel, touch input mode');
+      await context.close();
+    }
+
     // ── 1440x900: the side panel, the keys, the word popover, the mini bar, Escape, ?learn=listen ──
     {
       const { context, page, mock } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false, sets: [{ id: 's1', days: 7, created_at: new Date().toISOString() }] });
@@ -712,7 +725,8 @@ const termReady = async page => {
       await page.locator('#h5-learn-listen-tracks .h5-learn-listen-track').first().waitFor();
       assert.equal(mock.asked('make').length, 0);
       const side = await page.locator('#h5-learn-listen').boundingBox();
-      assert.deepEqual([side.x, side.y, side.width, side.height], [1040, 56, 400, 844], 'under the title row of the panel');
+      const titleRow = await page.locator('#h5-learn [data-layer-bar]').boundingBox();
+      assert.deepEqual([side.x, side.y, side.width, side.height], [1040, titleRow.y + titleRow.height, 400, 900 - titleRow.y - titleRow.height], 'under the title row of the panel');
       const learn = await page.locator('#h5-learn .h5-layer-body > :not(.h5-layer-bar)').first().boundingBox();
       assert.ok(learn.x + learn.width <= 1040, 'what is in the Learn panel moves beside the side panel');
       // The keys: Space play / pause, Left / Right the line, Shift the track, R the repeat mode.

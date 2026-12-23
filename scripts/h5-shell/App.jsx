@@ -10,6 +10,7 @@ import { NavRail } from './NavRail.jsx';
 import { BottomNav } from './BottomNav.jsx';
 import { DrawerGestures } from './DrawerGestures.jsx';
 import { BarGestures } from './BarGestures.jsx';
+import { ComposerGestures } from './ComposerGestures.jsx';
 import { CommandGestures } from './CommandGestures.jsx';
 import { MindmapLayer } from './MindmapLayer.jsx';
 import { ListenDock } from './ListenDock.jsx';
@@ -52,10 +53,10 @@ const SHEET_KEYS = ['files', 'design', 'wide'];
 const DESIGN_KEYS = [...SHEET_KEYS, 'shownTarget']; // the file viewer's More menu inserts a path into the shown session (Design.jsx)
 // shownTarget: the row of the shown session is marked (Attention.jsx); sources: what each linked engine can do (`attention:yearly`, `attention:duration`,
 // `attention:runs`; attention-schedule.mjs, attention-runs.mjs); browserRequests: the cards of the browser requests at the top of "Needs you".
-const ATTENTION_KEYS = ['attention', 'taskList', 'wide', 'shownTarget', 'sources', 'browserRequests'];
+const ATTENTION_KEYS = ['attention', 'taskList', 'wide', 'input', 'shownTarget', 'sources', 'browserRequests'];
 const LATER_KEYS = ['attentionLater'];
 // The Needs you sheet (NeedsSheet.jsx): its open flag, the layout (a bottom sheet or a side sheet), the tasks and the sessions it can open.
-const NEEDS_KEYS = ['needsOpen', 'wide', 'attention', 'taskList', 'sources', 'browserRequests'];
+const NEEDS_KEYS = ['needsOpen', 'wide', 'input', 'attention', 'taskList', 'sources', 'browserRequests'];
 const RESTART_KEYS = ['restartList', 'wide'];
 const RETAIN_KEYS = ['retainUrl'];
 const PASTE_KEYS = ['pasteSheet'];
@@ -160,6 +161,8 @@ export function App({ ui }) {
       <DrawerGestures ui={ui} />
       {/* The finger on the phone's bottom bar: a swipe up from it opens the Needs you sheet (BarGestures.jsx). */}
       <BarGestures ui={ui} />
+      {/* The finger on a chat's composer: a swipe up from it opens the Recent sessions sheet (ComposerGestures.jsx). */}
+      <ComposerGestures ui={ui} />
       {/* The pull down on the session header that opens the search and command bar (CommandGestures.jsx). */}
       <CommandGestures ui={ui} />
       {/* The navigation rail of the wide layout, (NavRail.jsx). */}
@@ -199,7 +202,7 @@ export function App({ ui }) {
       <Lazy open={open.switcher}><Part ui={ui} keys={SWITCHER_KEYS} part={SwitcherScreen} /></Lazy>
       {/* The search and command bar (CommandBar.jsx; the header's search icon, Ctrl or Cmd+K, the pull down of a phone). */}
       <Lazy open={open.commandBar}><Part ui={ui} keys={COMMAND_KEYS} part={CommandBarScreen} /></Lazy>
-      {/* The list of the apps (AllApps.jsx): the panel beside the rail or the phone's sheet, with pin and unpin; the Apps button, "All apps ›" of the search and command bar, the row of Manage apps. */}
+      {/* The list of the apps (AllApps.jsx): the panel beside the rail or the phone's sheet, with pin and unpin; the Apps button, "All apps ›" of the search and command bar. */}
       <Lazy open={open.allApps}><Part ui={ui} keys={ALL_APPS_KEYS} part={AllAppsScreen} /></Lazy>
       {/* The mouse handle and ball over the terminal, in both input modes (lazy-screens.jsx `MouseBallScreen`); its chunk is asked for when the first terminal is shown, not at start. */}
       <Lazy open={open.ball}><Part ui={ui} keys={BALL_KEYS} part={MouseBallScreen} /></Lazy>

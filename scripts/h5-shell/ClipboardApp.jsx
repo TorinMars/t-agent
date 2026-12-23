@@ -11,6 +11,7 @@ import { Actions, Hint, Section, SwitchRow } from './Form.jsx';
 import { AppSheet } from './AppSheet.jsx';
 import { Icon } from './Icons.jsx';
 import { copyText } from './copy-text.mjs';
+import { DENSE_FIELD, DENSE_ROW, POINTER, ROW_BUTTON, ROW_META } from './dense-rows.mjs';
 import { isApp } from './store.mjs';
 import { CLIPBOARD_URL, changed, changesUrl, deviceUrl, entryUrl, imageUrl, listUrl, sourceName, stateText } from './clipboard-model.mjs';
 
@@ -183,28 +184,31 @@ export function ClipboardHistory({ ui, active }) {
 
   if (!data) return <Section id="clipboard-history"><Hint>{t('Loading…')}</Hint></Section>;
   return (
-    <Section id="clipboard-history" title="History">
+    <Section id="clipboard-history" title="History" sx={{ [POINTER]: { p: 1, gap: 0.5 } }}>
       {data.failed ? <Hint id="h5-clip-failed">{data.failed}</Hint> : null}
-      <TextField id="h5-clip-search" label={t('Search')} value={query} onChange={event => { setQuery(event.target.value); setLimit(50); }} fullWidth size="small" />
-      <Actions>
-        <Button id="h5-clip-add" onClick={() => void addFromDevice()}>{t('Add from this device')}</Button>
-      </Actions>
+      {/* With a pointer the search and the button share one line; in touch input mode the box is not there for the layout. */}
+      <Box sx={{ display: 'contents', [POINTER]: { display: 'flex', alignItems: 'center', gap: 1, py: 0.5 } }}>
+        <TextField id="h5-clip-search" label={t('Search')} value={query} onChange={event => { setQuery(event.target.value); setLimit(50); }} fullWidth size="small" sx={DENSE_FIELD} />
+        <Actions sx={{ flex: '0 0 auto' }}>
+          <Button id="h5-clip-add" onClick={() => void addFromDevice()}>{t('Add from this device')}</Button>
+        </Actions>
+      </Box>
       {data.entries.length ? (
         <List id="h5-clip-list" disablePadding>
           {data.entries.map(entry => (
-            <ListItem key={entry.id} className="h5-clip-entry" data-id={entry.id} disableGutters divider sx={{ alignItems: 'flex-start', gap: 1 }}>
-              <Box sx={{ flex: '1 1 auto', minWidth: 0, py: 0.5 }}>
+            <ListItem key={entry.id} className="h5-clip-entry" data-id={entry.id} disableGutters divider sx={{ alignItems: 'flex-start', gap: 1, [POINTER]: { alignItems: 'center', gap: 0.5, py: 0, minHeight: DENSE_ROW.line } }}>
+              <Box sx={{ flex: '1 1 auto', minWidth: 0, py: 0.5, [POINTER]: { display: 'flex', alignItems: 'center', gap: 1, py: '1px' } }}>
                 {entry.kind === 'image' ? (
-                  <Box component="img" className="h5-clip-image" src={imageUrl(entry.id)} alt={t('Copied image')} loading="lazy" sx={{ display: 'block', maxWidth: '100%', maxHeight: 120, borderRadius: 1 }} />
+                  <Box component="img" className="h5-clip-image" src={imageUrl(entry.id)} alt={t('Copied image')} loading="lazy" sx={{ display: 'block', maxWidth: '100%', maxHeight: 120, borderRadius: 1, [POINTER]: { maxHeight: 40, minWidth: 0, mr: 'auto' } }} />
                 ) : (
-                  <Typography className="h5-clip-text" variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 3, overflow: 'hidden' }}>{entry.text.slice(0, 600)}</Typography>
+                  <Typography className="h5-clip-text" variant="body2" translate="no" title={entry.text.slice(0, 600)} sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 3, overflow: 'hidden', [POINTER]: { flex: '1 1 0', minWidth: 0, lineHeight: DENSE_ROW.text, WebkitLineClamp: 2 } }}>{entry.text.slice(0, 600)}</Typography>
                 )}
-                <Typography className="h5-clip-meta" variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere' }}>
+                <Typography className="h5-clip-meta" variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere', ...ROW_META }}>
                   {t(sourceName(entry, devices))} · {new Date(entry.created_at).toLocaleString()}
                 </Typography>
               </Box>
-              <IconButton className="h5-clip-copy" onClick={() => void copy(entry)} {...named(t('Copy'))}><Icon name="copy" size={22} /></IconButton>
-              <IconButton className="h5-clip-delete" onClick={() => void remove(entry)} {...named(t('Delete'))}><Icon name="delete" size={22} /></IconButton>
+              <IconButton className="h5-clip-copy" onClick={() => void copy(entry)} sx={ROW_BUTTON} {...named(t('Copy'))}><Icon name="copy" size={22} /></IconButton>
+              <IconButton className="h5-clip-delete" onClick={() => void remove(entry)} sx={ROW_BUTTON} {...named(t('Delete'))}><Icon name="delete" size={22} /></IconButton>
             </ListItem>
           ))}
         </List>

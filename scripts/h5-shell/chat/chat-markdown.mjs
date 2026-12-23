@@ -47,6 +47,11 @@ export function splitAddresses(text, { pagesOnly = false } = {}) {
   return parts;
 }
 
+// Inline code longer than this gets a line of its own on a narrow screen, which scrolls sideways, instead of wrapping raggedly (chat-rows.jsx). The
+// comma or full stop after it is wrapped too, so that it can be left out there rather than start the next line alone.
+export const LONG_CODE = 36;
+const AFTER_LONG = /(<code class="h5-chat-long">[^<]*<\/code>)([\u3001\u3002\uff0c\uff1b\uff1a\uff01\uff1f,;.:!?])/g;
+
 const anchor = (href, inner) => `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
 
 export function renderChatMarkdown(source, highlight, copyLabel) {
@@ -65,6 +70,7 @@ export function renderChatMarkdown(source, highlight, copyLabel) {
         const label = escapeHtml(text || href || '');
         return HTTP.test(href || '') ? anchor(href, label) : label;
       },
+      codespan({ text }) { return text.length > LONG_CODE ? `<code class="h5-chat-long">${escapeHtml(text)}</code>` : false; },
       code({ text, lang }) {
         const language = String(lang || '').trim().split(/\s+/)[0];
         const painted = highlight ? highlight(text, language) : null;
@@ -72,7 +78,7 @@ export function renderChatMarkdown(source, highlight, copyLabel) {
       },
     },
   });
-  return marked.parse(String(source), { gfm: true });
+  return marked.parse(String(source), { gfm: true }).replace(AFTER_LONG, '$1<span class="h5-chat-after">$2</span>');
 }
 
 // The highlighter once it is there: null until then (the text shows as it is).

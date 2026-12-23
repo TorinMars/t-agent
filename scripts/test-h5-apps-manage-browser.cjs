@@ -1,14 +1,15 @@
-// Manage apps on the MUI page (Settings › Shared › Plugin market › "Manage apps": scripts/h5-shell/AppsManage.jsx, apps-manage.mjs, PluginPage.jsx;
-// "Migration" step 3 in docs/design/apps-and-navigation.md) in real Chromium, with the API stubbed by Playwright routes:
-// - phone 390x844 (touch): the row "Manage apps" above the tabs of the Plugin market opens the page; one row per app of the registry that has a screen on the
-//   page (icon, name, one line, a switch), the pinned app shows its mark read only, a switch sends PUT /api/apps/<id> { on } and shows the answer, Learn's
-//   switch also takes Learn from the bar at once, a refusal from the server is said, an engine that answers 404 is named as one that ignores the list, the
-//   deep link ?settings=apps-manage opens the page, and the rows are touch targets of 44px that fit the width.
-// - computer 1440x900 (mouse): the page is a dialog with the same rows; a switch is changed with the mouse.
-// - the main engine cannot be reached: the list is read only with the line that says why.
+// The apps in "Apps and plugins" on the MUI page (Settings: scripts/h5-shell/PluginMarketGroup.jsx, CatalogueList.jsx, catalogue-model.mjs, AllApps.jsx;
+// "Apps and plugins" in docs/design/plugin-market.md) in real Chromium, with the API stubbed by Playwright routes (scripts/test-h5-market-browser.cjs covers the
+// plugin flows):
+// - phone 390x844 (touch): the row "Apps and plugins" of the Settings home with its counts; apps and plugins in one list by name, both tabs and their counts; an
+//   app's switch sends PUT /api/apps/<id> { on } with the Undo capsule and its row stays, greyed, until the tab is left; Turn on; Learn's switch takes Learn from the
+//   page at once; a refusal is said; an engine that answers 404 is named; a row opens its page; the old ids; the tile "Add or manage" of All apps; the command bar
+//   finds a plugin and an app; 48px rows that fit the width.
+// - computer 1440x900 (mouse): the same page in the Settings panel; a switch is changed with the mouse.
+// - the main engine cannot be reached: the switches are disabled with the line that says why.
 // H5_SHOT_DIR=<dir> saves screenshots (phones at 3x).
 const { chromium } = require('playwright');
-const { openGroup: openSettingsGroup, pluginPage } = require('./settings-test-helper.cjs');
+const { openGroup, pluginPage, closePluginPage } = require('./settings-test-helper.cjs');
 const { settled } = require('./browser-test-wait.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -27,6 +28,10 @@ const WEB_APPS = [
   ['settings', 'Settings', 'Devices, accounts, keys and plugins', 'core', 'setting'], ['mail', 'Mail', 'Read your mailboxes; agents read them with tcli mail', 'app', 'mail'],
   ['browser', 'Browser extension', 'Lets agent sessions use your Chrome', 'app', 'globe'], ['usage-time', 'Usage time', 'Where your time goes', 'app', 'clockCircle'],
   ['memories', 'Memories', 'Notes to remember and the weekly digest', 'app', 'designDoc'],
+  ['engine-proxy', 'Engine proxy', 'Send this engine\u2019s traffic and its terminals through a proxy', 'app', 'desktop'],
+  ['mesh', 'Private network', 'Reach this computer and its home network from your other devices', 'app', 'link'],
+  ['clipboard', 'Shared clipboard', 'What you copy on one device is on the others', 'app', 'copy'],
+  ['editor', 'Editor', "Edit the files of a session's folder", 'app', 'code'],
 ];
 const PINNABLE = new Set(['maps', 'protos', 'learn', 'mail']);
 
@@ -36,7 +41,7 @@ async function openPage(browser, { viewport, touch = true, mainLocked = false })
   const page = await context.newPage();
   const errors = [];
   const calls = []; // { method, path, body } of every /api/apps request
-  const db = { off: new Set(), pinned: ['learn'], refuse: null, learn: true };
+  const db = { off: new Set(['engine-proxy', 'mesh', 'clipboard']), pinned: ['learn'], refuse: null, learn: true };
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
     window.sockets = [];
@@ -71,10 +76,16 @@ async function openPage(browser, { viewport, touch = true, mainLocked = false })
     if (p === '/api/tasks/1/terminals') return json([{ terminal_id: 't1', title: 'Terminal 1' }]);
     if (p === '/api/device-settings/devices') return json({ devices: [{ id: 2, name: 'K01', online: true, supported: true }, { id: 3, name: 'Old Mac', online: true, supported: true }] });
     if (p === '/api/learn/enabled' && method === 'GET') return json({ enabled: db.learn });
+    // The lock is that of the shared settings: it applies only where the settings sync shares with a linked engine.
+    if (p === '/api/settings-sync' && mainLocked) return json({ supported: true, scopes: {}, keys: [], peers: [{ name: 'K01', online: false, supported: true, last_sync_at: null, last_error: null }] });
     if (p === '/api/main-engine' && method === 'GET' && mainLocked) {
       return json({ main: { instance_id: 'i-k01', name: 'K01', self: false, linked: true, online: false, supported: true }, candidates: [] });
     }
     const body = request.postData() ? JSON.parse(request.postData()) : undefined;
+    if (p === '/api/plugin-market/status') return json({ supported: true, instance_id: 'i-home', name: 'Home Mac', plugins: [{ name: 'claude', kind: 'listener', builtIn: true, installed: true, version: '1.0.0', state: 'builtin' }, { name: 'telegram', kind: 'notifier', builtIn: true, installed: true, version: '1.0.0', state: 'builtin' }] });
+    if (p === '/api/plugin-market/installed') return json({ configured: true, plugins: {} });
+    if (p === '/api/attention/plugins') return json({ listeners: [{ name: 'claude', version: '1.0.0', description: 'Claude Code hooks', local: {} }], notifiers: [{ name: 'telegram', version: '1.0.0', description: 'Telegram message or call', loaded: true, enabled: true, configured: true }] });
+    if (p === '/api/attention/market') return json({ plugins: [{ name: 'slack', kind: 'notifier', description: 'Slack channel messages', version: '0.3.0', builtIn: false, installed: false, dev: false }], installed: [], sources: [] });
     if (p.startsWith('/api/apps') || p.startsWith('/api/device-settings/')) {
       calls.push({ method, path: p + url.search, body });
       if (p === '/api/apps' && method === 'GET') return json(view());
@@ -107,28 +118,22 @@ async function openPage(browser, { viewport, touch = true, mainLocked = false })
   return { context, page, how, errors, calls, db };
 }
 
-// Settings, then the page Manage apps from its row of the Apps section.
-async function openManage(page, how) {
+// Settings, then "Apps and plugins".
+async function openCatalogue(page) {
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
-  // Manage apps is a row of the home's Apps section (the page over the home).
-  await page.locator('#h5-settings-page-manage-apps').waitFor({ state: 'visible' });
-  await page.locator('#h5-settings-page-manage-apps').scrollIntoViewIfNeeded();
-  await page.locator('#h5-settings-page-manage-apps')[how]();
-  await pluginPage(page, 'apps').waitFor({ state: 'visible' });
-  await page.locator('#h5-apps-list .h5-app-row').first().waitFor();
+  await openGroup(page, 'plugins');
+  await page.locator('#h5-plugins-installed .h5-catalog-row[data-type="app"]').first().waitFor();
   await settled(page);
 }
-const rowIds = page => page.locator('#h5-apps-list .h5-app-row').evaluateAll(nodes => nodes.map(node => node.dataset.id));
-const rowOn = (page, id) => page.locator(`#h5-apps-list .h5-app-row[data-id="${id}"]`).getAttribute('data-on');
+const rows = (page, list = '#h5-plugins-installed') => page.locator(`${list} .h5-catalog-row`).evaluateAll(nodes => nodes.map(node => node.dataset.id));
+const appRow = (page, id, list = '#h5-plugins-installed') => page.locator(`${list} .h5-catalog-row[data-type="app"][data-id="${id}"]`);
+const tabText = (page, tab) => page.locator(`#h5-plugins-tab-${tab}`).textContent();
 const puts = calls => calls.filter(call => call.method === 'PUT').map(call => [call.path, call.body]);
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); };
-// Nothing in the page is wider than the viewport.
-const overflow = page => page.evaluate(() => [...document.querySelectorAll('.h5-plugin-page, .h5-plugin-page *')]
-  .filter(node => !node.closest('.MuiTouchRipple-root') && node.getBoundingClientRect().width && node.getBoundingClientRect().right > innerWidth + 0.5)
+const overflow = page => page.evaluate(() => [...document.querySelectorAll('#h5-sec-plugin-market *')]
+  .filter(node => !node.closest('.MuiTouchRipple-root') && !node.closest('#h5-market-kinds') && !node.closest('.MuiTabs-scroller') && node.getBoundingClientRect().width && node.getBoundingClientRect().right > innerWidth + 0.5)
   .map(node => `${node.tagName}.${node.id || String(node.className).slice(0, 60)}`));
-// The rows and their switches are touch targets of at least 44px (the switch is the row's control: its label covers the row).
-const smallRows = page => page.evaluate(() => [...document.querySelectorAll('#h5-apps-list .h5-app-row label')].map(node => node.getBoundingClientRect()).filter(r => r.height < 44 || r.width < 44).length);
 
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
@@ -136,91 +141,134 @@ const smallRows = page => page.evaluate(() => [...document.querySelectorAll('#h5
     // ── Phone 390x844, touch ──
     {
       const { context, page, how, errors, calls, db } = await openPage(browser, { viewport: { width: 390, height: 844 } });
-      await openManage(page, how);
-      assert.equal((await page.locator('.h5-plugin-page-title').last().textContent()).trim(), 'Manage apps');
-      // The apps, not the core entries, in the registry's order, each with its icon, name and one line.
-      assert.deepEqual(await rowIds(page), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories']);
-      for (const id of await rowIds(page)) {
-        const row = page.locator(`#h5-apps-list .h5-app-row[data-id="${id}"]`);
-        assert.ok(await row.locator('svg').first().isVisible(), `${id}: an icon`);
-        assert.ok((await row.locator('.h5-app-title').textContent()).trim().length > 0, `${id}: a name`);
-        assert.ok((await row.locator('.h5-app-summary').textContent()).trim().length > 0, `${id}: one line`);
-        assert.equal(await row.locator('input.h5-app-switch').isChecked(), true, `${id}: on by default`);
-      }
-      assert.equal(await page.locator('#h5-apps-list .h5-app-pinned').count(), 1, 'only the pinned app has the mark');
-      assert.equal((await page.locator('#h5-apps-list .h5-app-row[data-id="learn"] .h5-app-pinned').textContent()).trim(), 'Pinned to the bar');
-      assert.equal(await page.locator('#h5-apps-list .h5-app-row[data-id="learn"]').getAttribute('data-pinned'), 'true');
-      assert.equal(await smallRows(page), 0, 'every row is a touch target');
+      // The Settings home: one row with what is installed and what can be added (8 apps on and 2 plugins; 3 apps and 1 plugin to add).
+      await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
+      await page.locator('#h5-settings-group-plugins', { hasText: '10 installed · 4 available' }).waitFor();
+      assert.equal(await page.locator('#h5-settings-page-manage-apps').count(), 0);
+      await page.locator('#h5-settings-group-plugins').scrollIntoViewIfNeeded();
+      await shot(page, 'catalogue-home-390');
+      await openCatalogue(page);
+      assert.equal(await page.locator('#h5-settings-page-title').textContent(), 'Apps and plugins');
+      // One list by name, apps and plugins together; the core entries are not there.
+      assert.deepEqual(await rows(page), ['browser', 'claude', 'editor', 'learn', 'mail', 'memories', 'maps', 'protos', 'telegram', 'usage-time']);
+      assert.equal(await tabText(page, 'installed'), 'Installed (10)');
+      assert.equal(await tabText(page, 'available'), 'Available (4)');
+      assert.equal((await appRow(page, 'learn').locator('.h5-plugin-chip').textContent()).trim(), 'Pinned app');
+      assert.equal(await appRow(page, 'maps').locator('input.h5-app-switch').isChecked(), true);
+      assert.ok((await appRow(page, 'maps').boundingBox()).height >= 48, '48px rows');
       assert.deepEqual(await overflow(page), [], 'nothing is wider than the phone');
-      await shot(page, 'manage-apps-390');
-      // A switch sends the choice and shows the answer; the other rows stay.
-      await page.locator('#h5-apps-list .h5-app-row[data-id="maps"] label').click();
-      await page.waitForFunction(() => document.querySelector('#h5-apps-list .h5-app-row[data-id="maps"]').dataset.on === 'false');
+      await shot(page, 'catalogue-installed-390');
+      // A switch turns the app off at once, with Undo; the row stays in its place, greyed.
+      await appRow(page, 'maps').locator('input.h5-app-switch').click();
+      await page.waitForFunction(() => document.querySelector('#h5-plugins-installed [data-id="maps"]').dataset.installed === 'false');
       assert.deepEqual(puts(calls), [['/api/apps/maps', { on: false }]]);
-      assert.equal(await rowOn(page, 'protos'), 'true');
-      await page.locator('#h5-apps-list .h5-app-row[data-id="maps"] label').click();
-      await page.waitForFunction(() => document.querySelector('#h5-apps-list .h5-app-row[data-id="maps"]').dataset.on === 'true');
-      assert.deepEqual(puts(calls).at(-1), ['/api/apps/maps', { on: true }]);
-      // Learn is the switch "English learning": off takes Learn from the bar at once, and its pinned mark goes with it.
-      assert.ok(await page.evaluate(() => window.H5UI.get().learnEnabled !== false), 'Learn is on');
-      await page.locator('#h5-apps-list .h5-app-row[data-id="learn"] label').click();
-      await page.waitForFunction(() => document.querySelector('#h5-apps-list .h5-app-row[data-id="learn"]').dataset.on === 'false');
-      assert.equal(await page.evaluate(() => window.H5UI.get().learnEnabled), false, 'the page follows Learn\'s switch');
-      assert.equal(await page.locator('#h5-apps-list .h5-app-pinned').count(), 0, 'an app that is off is not pinned');
+      assert.deepEqual(await rows(page), ['browser', 'claude', 'editor', 'learn', 'mail', 'memories', 'maps', 'protos', 'telegram', 'usage-time']);
+      assert.equal(await tabText(page, 'installed'), 'Installed (9)');
+      await page.getByRole('button', { name: 'Undo', exact: true }).tap();
+      await page.waitForFunction(() => document.querySelector('#h5-plugins-installed [data-id="maps"]').dataset.installed === 'true');
+      // Leaving the tab drops the greyed row; Turn on in Available brings it back.
+      await appRow(page, 'protos').locator('input.h5-app-switch').click();
+      await page.waitForFunction(() => document.querySelector('#h5-plugins-installed [data-id="protos"]').dataset.installed === 'false');
+      await page.locator('#h5-plugins-tab-available').tap();
+      assert.deepEqual(await rows(page, '#h5-market-list'), ['engine-proxy', 'mesh', 'protos', 'clipboard', 'slack']);
+      await page.locator('#h5-plugins-tab-installed').tap();
+      assert.equal(await appRow(page, 'protos').count(), 0);
+      await page.locator('#h5-plugins-tab-available').tap();
+      await shot(page, 'catalogue-available-390');
+      await appRow(page, 'protos', '#h5-market-list').locator('.h5-catalog-on').tap();
+      await appRow(page, 'protos', '#h5-market-list').waitFor({ state: 'detached' });
+      assert.deepEqual(puts(calls).at(-1), ['/api/apps/protos', { on: true }]);
+      await page.locator('#h5-plugins-tab-installed').tap();
+      // The Apps chip.
+      await page.locator('.h5-market-kind-filter[data-kind="app"]').tap();
+      assert.deepEqual(await rows(page), ['browser', 'editor', 'learn', 'mail', 'memories', 'maps', 'protos', 'usage-time']);
+      await page.locator('.h5-market-kind-filter[data-kind="vscode"]').tap();
+      await page.locator('#h5-catalog-empty').waitFor();
+      await page.locator('.h5-market-kind-filter[data-kind=""]').tap();
+      // Learn is the switch "English learning": off takes Learn from the page at once.
+      await appRow(page, 'learn').locator('input.h5-app-switch').click();
+      await page.waitForFunction(() => window.H5UI.get().learnEnabled === false);
       assert.deepEqual(puts(calls).at(-1), ['/api/apps/learn', { on: false }]);
-      await shot(page, 'manage-apps-390-learn-off');
-      await page.locator('#h5-apps-list .h5-app-row[data-id="learn"] label').click();
-      await page.waitForFunction(() => document.querySelector('#h5-apps-list .h5-app-row[data-id="learn"]').dataset.on === 'true');
-      assert.equal(await page.evaluate(() => window.H5UI.get().learnEnabled), true);
+      await appRow(page, 'learn').locator('input.h5-app-switch').click();
+      await page.waitForFunction(() => window.H5UI.get().learnEnabled === true);
       // The server refuses: the page says so and keeps the row as the server has it.
       db.refuse = { code: 'APP_CORE', message: 'This app is part of T-Agent and cannot be turned off', status: 400 };
-      await page.locator('#h5-apps-list .h5-app-row[data-id="mail"] label').click();
-      await page.locator('#h5-apps-manage-feedback').getByText('This app is part of T-Agent and cannot be turned off').waitFor();
-      assert.equal(await rowOn(page, 'mail'), 'true');
+      await appRow(page, 'mail').locator('input.h5-app-switch').click();
+      await page.getByText('This app is part of T-Agent and cannot be turned off').first().waitFor();
+      await page.waitForFunction(() => document.querySelector('#h5-plugins-installed [data-id="mail"]').dataset.installed === 'true');
       db.refuse = null;
       // An engine that answers 404 is named as one that ignores the list; the one that answers is not.
       const old = (await page.locator('#h5-apps-manage-old').textContent()).trim();
       assert.match(old, /^Old Mac: runs an older version that does not know this list yet, so it ignores this choice\.$/);
-      assert.ok(!old.includes('K01'));
-      assert.ok(calls.some(call => call.path === '/api/device-settings/3/apps' && call.method === 'GET'));
       assert.ok(calls.every(call => call.method === 'GET' || call.path.startsWith('/api/apps/')), 'a switch writes only through /api/apps');
-      // The page is the part `apps-manage` of the Plugin market: the deep link opens it too.
-      await page.locator('.h5-plugin-page .h5-plugin-page-back').last().click();
-      await page.locator('.h5-plugin-page').waitFor({ state: 'detached' });
-      await page.evaluate(() => window.H5UI.actions.openSettings('apps-manage'));
-      await pluginPage(page, 'apps').waitFor({ state: 'visible' });
-      await page.locator('#h5-apps-list .h5-app-row').first().waitFor();
-      // The row "All apps" opens the All apps page (pin and unpin are done there; the list here only shows the pins).
-      assert.equal((await page.locator('#h5-apps-manage-all').textContent()).trim(), 'All apps');
-      assert.ok((await page.locator('#h5-apps-manage-all').boundingBox()).height >= 44, 'the row is a touch target');
+      // A row opens its page.
+      await appRow(page, 'mail').locator('.h5-catalog-open').tap();
+      await pluginPage(page, 'app:mail').waitFor({ state: 'visible' });
+      await closePluginPage(page);
+      // The old ids of "Manage apps" open the page on the apps.
+      for (const id of ['apps-manage', 'manage-apps', 'plugin:apps']) {
+        await page.locator('.h5-market-kind-filter[data-kind=""]').tap();
+        await page.evaluate(wanted => window.H5UI.actions.openSettings(wanted), id);
+        await page.waitForFunction(() => document.querySelector('.h5-market-kind-filter[data-kind="app"]').getAttribute('aria-pressed') === 'true');
+        assert.equal(await page.locator('.h5-plugin-page').count(), 0, `${id}: no page over the list`);
+      }
+      // The row "All apps" (pin and unpin are done there), then its tile "Add or manage" opens the page on Available.
       await page.locator('#h5-apps-manage-all').scrollIntoViewIfNeeded();
-      await page.locator('#h5-apps-manage-all')[how]();
+      await page.locator('#h5-apps-manage-all').tap();
       await page.locator('#h5-all-apps-grid').waitFor({ state: 'visible' });
-      assert.ok(await page.evaluate(() => Boolean(window.H5UI.get().allApps)), 'All apps is open over Settings');
-      assert.ok(await page.locator('.h5-all-apps-tile[data-id="learn"][data-pinned="true"]').count(), 'the pinned app has its mark');
-      await page.locator('#h5-all-apps-close')[how]();
+      await page.locator('#h5-all-apps-add .h5-all-apps-count', { hasText: '4' }).waitFor();
+      assert.equal((await page.locator('#h5-all-apps-add').innerText()).includes('Add or manage'), true);
+      await shot(page, 'catalogue-all-apps-390');
+      await page.locator('#h5-all-apps-add').tap();
       await page.waitForFunction(() => !window.H5UI.get().allApps);
+      await page.waitForFunction(() => document.getElementById('h5-plugins-tab-available').getAttribute('aria-selected') === 'true');
+      // The command bar finds a plugin and opens its page.
+      await page.evaluate(() => { window.H5UI.actions.closeSettings({ confirmed: true }); });
+      await page.locator('#h5-settings').waitFor({ state: 'detached' });
+      await page.evaluate(() => window.H5UI.actions.openCommandBar());
+      await page.locator('#h5-command-input').fill('slack');
+      await page.locator('.h5-command-row, [role="option"]', { hasText: 'slack' }).first().tap();
+      await pluginPage(page, 'slack').waitFor({ state: 'visible' });
       assert.deepEqual(errors, [], 'no page errors');
       await context.close();
     }
     // ── Computer 1440x900, mouse ──
     {
       const { context, page, how, errors, calls } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false });
-      await openManage(page, how);
-      assert.deepEqual(await rowIds(page), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories']);
-      const box = await page.locator('.h5-plugin-page .h5-layer').boundingBox();
-      assert.deepEqual([box.x, box.y, box.width, box.height], [48, 0, 1392, 900], 'the panel on a computer');
+      await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
+      await page.locator('#h5-settings-group-plugins', { hasText: '10 installed · 4 available' }).waitFor();
+      await shot(page, 'catalogue-home-1440');
+      await openCatalogue(page);
+      assert.ok((await appRow(page, 'maps').boundingBox()).height <= 41, '40px rows with a pointer');
+      assert.ok(await appRow(page, 'maps').locator('.h5-catalog-desc').isVisible(), 'a description where there is room');
       assert.deepEqual(await overflow(page), []);
-      await shot(page, 'manage-apps-1440');
-      await page.locator('#h5-apps-list .h5-app-row[data-id="protos"] label').click();
-      await page.waitForFunction(() => document.querySelector('#h5-apps-list .h5-app-row[data-id="protos"]').dataset.on === 'false');
+      await shot(page, 'catalogue-installed-1440');
+      await appRow(page, 'protos').locator('input.h5-app-switch').click();
+      await page.waitForFunction(() => document.querySelector('#h5-plugins-installed [data-id="protos"]').dataset.installed === 'false');
       assert.deepEqual(puts(calls), [['/api/apps/protos', { on: false }]]);
-      assert.equal(await page.locator('#h5-apps-list .h5-app-row[data-id="protos"] input.h5-app-switch').isChecked(), false);
+      await page.locator('#h5-plugins-tab-available').click();
+      await shot(page, 'catalogue-available-1440');
+      await page.evaluate(() => window.H5UI.actions.openAllApps());
+      await page.locator('#h5-all-apps-grid').waitFor({ state: 'visible' });
+      await page.locator('#h5-all-apps-add .h5-all-apps-count', { hasText: '5' }).waitFor();
+      await shot(page, 'catalogue-all-apps-1440');
       assert.deepEqual(errors, [], 'no page errors');
+      await context.close();
+    }
+    // ── The main engine cannot be reached ──
+    {
+      const { context, page, errors } = await openPage(browser, { viewport: { width: 390, height: 844 }, mainLocked: true });
+      await openCatalogue(page);
+      await page.locator('#h5-plugins-locked').waitFor();
+      assert.ok(await appRow(page, 'maps').locator('input.h5-app-switch').isDisabled());
+      await page.locator('#h5-plugins-tab-available').tap();
+      assert.ok(await page.locator('#h5-market-list .h5-catalog-install').isDisabled());
+      assert.ok(await page.locator('#h5-market-list .h5-catalog-on').first().isDisabled());
+      assert.deepEqual(errors, []);
       await context.close();
     }
   } finally {
     await browser.close();
   }
-  console.log('Manage apps browser checks passed');
+  console.log('Apps and plugins: apps browser checks passed');
 })().catch(error => { console.error(error); process.exit(1); });

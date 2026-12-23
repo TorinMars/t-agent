@@ -41,7 +41,7 @@ function useModel(ui, tickMs = 0) {
   return { slice, usage, model: usageModel({ readings: usage.readings, sources: slice.sources, shownKey: slice.shownKey, now: Date.now() }) };
 }
 
-function Mark({ agent, size }) {
+export function Mark({ agent, size }) {
   return (
     <Box component="span" aria-hidden="true" className={`h5-usage-mark ${agent}`}
       sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: size, height: size, fontSize: size, lineHeight: 1, flex: '0 0 auto',
@@ -86,8 +86,16 @@ function Figure({ figure, phone }) {
   );
 }
 
+// The window of Claude closest to its limit on the shown engine (the header's figure), or null when nothing was read: for a chat on a phone, whose
+// header has no meter (its status line and More menu say it).
+export function usePlanFigure(ui) {
+  const { model } = useModel(ui);
+  const view = model && model.inBars.find(item => item.agent === 'claude' && item.figure);
+  return view ? view.figure : null;
+}
+
 // `compact`: the phone's button on a computer whose header has no room for the numbers (the details stay the computer's popover).
-export function PlanUsageButton({ ui, phone, compact = false }) {
+export function PlanUsageButton({ ui, phone, compact = false, hidden = false }) {
   const small = phone || compact;
   const anchor = useRef(null);
   const { slice, usage, model } = useModel(ui);
@@ -103,7 +111,7 @@ export function PlanUsageButton({ ui, phone, compact = false }) {
         sx={theme => ({
           // Phone: one 48px column, an agent per row (an agent left out leaves its row out, so one agent is one centred row).
           flex: '0 0 auto', height: small ? 44 : 36, minWidth: 44, ...(small ? { width: 48, px: 0, flexDirection: 'column', justifyContent: 'center', gap: '3px' } : { px: 1, gap: 1 }),
-          borderRadius: 1, display: 'inline-flex', alignItems: 'center',
+          borderRadius: 1, display: hidden ? 'none' : 'inline-flex', alignItems: 'center',
           bgcolor: small ? 'transparent' : alpha('#fff', 0.06), opacity: model.offline ? 0.38 : 1,
           [TOUCH]: { minHeight: 44 },
           '@media (hover: hover)': { '&:hover': { bgcolor: alpha('#fff', small ? 0.06 : 0.1) } },

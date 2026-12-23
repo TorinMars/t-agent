@@ -96,6 +96,22 @@ test('T-Agent Browser skeleton: tabs, navigation, window.open policy, process mo
       assert.equal(await windowCount(), 1);
     });
 
+    await t.test('the UI subscribes to its events without a listener warning, after a reload and after tabs and windows came and went', async () => {
+      const warnings = [];
+      const onConsole = message => { if (/MaxListenersExceededWarning/.test(message.text())) warnings.push(message.text()); };
+      ui.on('console', onConsole);
+      await ui.reload();
+      await ui.waitForSelector('.tab');
+      for (let round = 0; round < 3; round += 1) {
+        await ui.evaluate(async () => { const tab = await window.tagentBrowser.tabs.create(''); await window.tagentBrowser.tabs.close(tab.id); });
+      }
+      await until(list, s => s.tabs.length === 1, 'the extra tabs to close');
+      // The warning is printed on the next tick of the preload: give it time to arrive.
+      await new Promise(resolve => setTimeout(resolve, 500));
+      ui.off('console', onConsole);
+      assert.deepEqual(warnings, []);
+    });
+
     await t.test('the UI window exposes only its own groups of window.tagentBrowser, with no Node', async () => {
       assert.deepEqual((await ui.evaluate(() => Object.keys(window.tagentBrowser))).sort(), ['bookmarks', 'chrome', 'data', 'downloads', 'extensions', 'gate', 'history', 'importChrome', 'menus', 'page', 'tabs']);
       assert.deepEqual(await ui.evaluate(() => Object.keys(window.tagentBrowser.extensions).sort()),

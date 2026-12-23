@@ -77,7 +77,7 @@ export const DesignSheet = screen(() => import('./screen-design.jsx'), 'DesignSh
 export const FileTreeSheet = screen(() => import('./screen-files.jsx'), 'FileTreeSheet', state => Boolean(state.files && state.files.open), ui => ui.actions.closeFiles && ui.actions.closeFiles());
 // The search and command bar (CommandBar.jsx), opened by the header's search icon, Ctrl or Cmd+K and the pull down of a phone.
 export const CommandBarScreen = screen(() => import('./screen-command.jsx'), 'CommandBar', state => Boolean(state.commandBar), ui => ui.actions.closeCommandBar && ui.actions.closeCommandBar());
-// The list of the apps (AllApps.jsx): the Apps button of the rail and the bar, "All apps ›" of the search and command bar and the row of Manage apps open it.
+// The list of the apps (AllApps.jsx): the Apps button of the rail and the bar, "All apps ›" of the search and command bar open it.
 export const AllAppsScreen = screen(() => import('./screen-all-apps.jsx'), 'AllApps', state => Boolean(state.allApps), ui => ui.actions.closeAllApps && ui.actions.closeAllApps());
 export const SwitcherScreen = screen(() => import('./screen-switcher.jsx'), 'Switcher', state => Boolean(state.switcher), ui => ui.actions.closeSwitcher && ui.actions.closeSwitcher());
 // The Recent tab of the task list (TaskDrawer.jsx draws it only while the tab is chosen); nothing to close after a failed load.
@@ -119,7 +119,6 @@ export const MouseBallScreen = screen(() => import('./screen-mouse-ball.jsx'), '
 
 // The parts of a Claude chat's composer (ChatComposer.jsx): drawn only while one is shown.
 export const ChatToolsScreen = screen(() => import('./ChatComposer.jsx'), 'ChatTools', state => Boolean(state.chatView), () => {});
-export const ChatStatusScreen = screen(() => import('./ChatComposer.jsx'), 'ChatStatusRow', state => Boolean(state.chat), () => {});
 export const ChatSuggestionsScreen = screen(() => import('./ChatComposer.jsx'), 'ChatSuggestions', state => Boolean(state.chat), () => {});
 
 // "Terminal" and "Chat" of a Claude session (ViewSwitch.jsx), one chunk: the header's control, the bar and switching state over the terminal, and the
@@ -149,7 +148,7 @@ const OPENERS = [
   ['#h5-bnav, #h5-nav-attention', NeedsScreen],
   ['#h5-design, #h5-commands-docs, #h5-files-design', DesignSheet],
   ['#h5-design-files', FileTreeSheet],
-  ['#h5-cycle', SwitcherScreen],
+  ['#h5-cycle, #h5-bottom[data-chat] .h5-composer, .h5-chat-statusrow', SwitcherScreen],
   ['#h5-search', CommandBarScreen],
   ['#h5-command-all, .h5-command-tile[data-kind="all-apps"], #h5-apps-manage-all, #h5-nav-apps, #h5-bnav-apps', AllAppsScreen],
   ['#h5-tab-recent', RecentScreen],

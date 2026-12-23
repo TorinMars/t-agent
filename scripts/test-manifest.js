@@ -71,6 +71,12 @@ module.exports = {
       inputs: ['apps/browser/**', 'test/fixtures/browser-extensions/**'],
       toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
     },
+    // The chrome.* behaviour of extensions in the real app: offscreen document, event listeners, webRequest and the windows they open.
+    {
+      file: 'test/browser-app-extension-api-electron.test.js',
+      inputs: ['apps/browser/**', 'test/fixtures/browser-extensions/**'],
+      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
+    },
     // The toolbar and daily use of the app: completion, suggestions, downloads, the New Tab page, the language, gestures.
     {
       file: 'test/browser-app-toolbar-electron.test.js',

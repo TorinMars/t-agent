@@ -201,8 +201,8 @@ func TestCloseWhileInboundFlowsAreSending(t *testing.T) {
 	closeWithin(t, "Close of the server member while 4 inbound flows are sending", server.Close)
 }
 
-// sendingOnClose is a stack side that behaves like the netstack device: a packet goes out through an
-// unbuffered channel, and Close still sends packets (the last segments of open flows) before it returns.
+// sendingOnClose is a stack side that sends like the netstack device: a packet goes out through an
+// unbuffered channel, and Close does not return before the packets being sent were read.
 type sendingOnClose struct {
 	*fakeTun
 	packets chan []byte

@@ -74,6 +74,13 @@ func newNode(cfg Config, dialOut func(network, target string) (net.Conn, error))
 		tdev.Close()
 		return nil, err
 	}
+	// From here on the device is only used and closed through the gate (gate.go).
+	gated, err := gateNetTun(tdev)
+	if err != nil {
+		tdev.Close()
+		return nil, err
+	}
+	tdev = gated
 	n := &Node{dialOut: dialOut, cfg: cfg, self: self, tnet: tnet, stk: stk, started: time.Now(), deny: map[int]bool{}}
 	for _, p := range cfg.DenyPorts {
 		n.deny[p] = true
@@ -275,6 +282,17 @@ func (n *Node) Status() Status {
 	return s
 }
 
+// Close stops the member. The order:
+//  1. the proxy stops accepting;
+//  2. device.Close closes the tun device first: the split device (when there are gateway routes) stops
+//     handing packets to WireGuard but goes on reading stack A, closes stack B, then closes the gate
+//     of stack A, which waits for the sends that are running and lets no new one start, and only then
+//     closes stack A (without gateway routes WireGuard closes the gate itself and its tun reader
+//     goes on reading meanwhile);
+//  3. WireGuard stops its peers and waits for its goroutines.
+//
+// Forwarded flows, pings and timers of the stack may still be running all the way: the gate (gate.go)
+// is what makes it safe that they send while the member closes.
 func (n *Node) Close() {
 	n.mu.Lock()
 	if n.closed {

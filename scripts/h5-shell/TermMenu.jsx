@@ -14,6 +14,7 @@ import { t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { MotionFade, TOUCH } from './theme.mjs';
 import { menuDetail } from './usage-track.mjs';
+import { trackSub } from './layer-subs.mjs';
 
 const POPUP_MARGIN = 8; // the popup keeps this far from the edges of what can be seen
 const SUBMENU_ROOM = 240; // the submenu opens beside the popup only where a side has this much room; else its items take the popup's place
@@ -56,7 +57,8 @@ const submenuModifiers = () => {
 //
 // A session row's menu has two levels (`sessionMenu` in h5.js): the items with `level` 1 are behind the "More" row. With a pointer they open in a submenu
 // beside the popup (on hover, a click, ArrowRight or Enter; ArrowLeft or Escape closes only it). With touch input, or where neither side has room, they
-// take the popup's place under a "Back" row. The submenu is a Popper inside the popup's paper, so it is one modal with one focus trap.
+// take the popup's place under a "Back" row. The submenu is a Popper inside the popup's paper, so it is one modal with one focus trap. The system's Back
+// (back.mjs) takes the same one step as Escape: the second level counts as a sub-page (layer-subs.mjs), so it has a history entry of its own.
 function SessionPopup({ menu, ui, keepFocus }) {
   const anchor = menu ? menu.anchor : null;
   const open = Boolean(menu);
@@ -72,6 +74,8 @@ function SessionPopup({ menu, ui, keepFocus }) {
   const level = second && second.anchor === anchor ? second : null;
   const beside = Boolean(level && level.beside);
   const within = Boolean(level && !level.beside);
+  const deeper = Boolean(level);
+  useLayoutEffect(() => (deeper ? trackSub() : undefined), [deeper]);
   const measure = useCallback(paper => {
     paperRef.current = paper;
     if (!paper || !anchor) return;
@@ -156,14 +160,25 @@ function SessionPopup({ menu, ui, keepFocus }) {
   const first = entries.filter(item => !item.level);
   const rare = entries.filter(item => item.level);
   const moreKeys = event => { if (event.key === 'ArrowRight') { event.preventDefault(); openSecond(true); } };
+  // One step back from the second level; the focus goes to "More".
+  const stepBack = () => {
+    if (within) { back(true); return; }
+    moreNode?.focus();
+    closeSubmenu();
+  };
+  // The modal's own close: a tap beside it, or Escape that no row took (back.mjs sends one to the modal for the system's Back). On the second level that
+  // Escape is a step, not the end: `h5Step` tells back.mjs that the menu stays.
+  const close = (event, reason) => {
+    if (reason !== 'escapeKeyDown' || !level) { ui.actions.menuCancel(); return; }
+    (event.nativeEvent || event).h5Step = true;
+    stepBack();
+  };
   // ArrowLeft and Escape leave the second level only, wherever the focus is in the popup (a resting pointer opens the submenu and leaves the focus).
   const popupKeys = event => {
     if (!level || (event.key !== 'ArrowLeft' && event.key !== 'Escape')) return;
     event.preventDefault();
     event.stopPropagation();
-    if (within) { back(true); return; }
-    moreNode?.focus();
-    closeSubmenu();
+    stepBack();
   };
   // Keys inside the submenu are its own: the popup's list behind it must not move, and Escape must not close both. Tab leaves the menu as always.
   const submenuKeys = event => {
@@ -189,7 +204,7 @@ function SessionPopup({ menu, ui, keepFocus }) {
   };
   return (
     <Menu
-      id="h5-session-menu" anchorEl={anchor} open={open} onClose={() => ui.actions.menuCancel()} marginThreshold={POPUP_MARGIN} action={positionRef}
+      id="h5-session-menu" anchorEl={anchor} open={open} onClose={close} marginThreshold={POPUP_MARGIN} action={positionRef}
       anchorOrigin={{ vertical: place.flip ? 'top' : 'bottom', horizontal: 'right' }}
       transformOrigin={{ vertical: place.flip ? 'bottom' : 'top', horizontal: 'right' }}
       // It fades in and does not grow (Menu's default): an item that moves under a pointer gets the mouse-down while the next item gets the mouse-up, and the

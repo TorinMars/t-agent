@@ -730,6 +730,15 @@ test('sendDirect sends through every notifier with direct: true, with the messag
   assert.ok(!logs.join('\n').includes('Line 1'), 'the text is never logged');
 });
 
+test('sendDirect: keep reaches each notifier with the message, and does not change the dedupe', async () => {
+  const { service, fake, mail } = directSetup();
+  await service.sendDirect({ text: 'kept', keep: true });
+  for (const { calls } of [fake, mail]) assert.deepEqual(calls[0].message, { title: '', text: 'kept', from: '', keep: true });
+  assert.deepEqual((await service.sendDirect({ text: 'kept' })).results.map(result => result.outcome), ['duplicate', 'duplicate']);
+  await service.sendDirect({ text: 'plain', keep: false });
+  assert.deepEqual(fake.calls[1].message, { title: '', text: 'plain', from: '' });
+});
+
 test('sendDirect: via selects notifiers, and the input limits are checked', async () => {
   const { service, fake, mail } = directSetup();
   assert.deepEqual((await service.sendDirect({ text: 'one', via: ['mail'] })).results.map(result => result.notifier), ['mail']);

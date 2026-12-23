@@ -4,7 +4,7 @@
 // start the window, with the window switched on and running (services/attention-widget.js state()); otherwise skipped like any notifier that is
 // not set up. It is local to each Mac: services/attention-relay.js relays Telegram only, so a linked device never sends a bubble for another one.
 // A bubble cannot ring, so the manifest allows only "message" and "off", and a call that still arrives falls back to a message.
-// Settings (manifest.json): `seconds`, how long a bubble stays ('0': until it is closed).
+// Settings (manifest.json): `seconds`, how long a bubble stays ('0': until it is closed). A direct message with `keep` stays until it is closed.
 
 const STATUS_LABELS = { waiting_user: 'Needs you', review: 'Review', failed: 'Failed', working: 'Working', todo: 'To do', done: 'Done', cancelled: 'Cancelled' };
 const DIRECT_TITLE = 'Message from an agent';
@@ -105,7 +105,7 @@ function createWidgetNotifier(options = {}) {
       status: null,
       key: null,
       target: directTarget(link),
-      seconds,
+      seconds: message.keep === true ? 0 : seconds,
     };
   }
 

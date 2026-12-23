@@ -32,6 +32,11 @@ Options
                            (default: the T-Agent
                            page, when its address
                            is set in the rules)
+  --keep                   the message stays
+                           on screen until it
+                           is closed (the
+                           desktop window's
+                           bubble)
   --json                   print the JSON answer
 
 The text is at most ${TEXT_MAX} characters. The
@@ -66,6 +71,8 @@ Examples
     the old API or remove it? I stopped until
     you answer."
   tcli notify --via telegram --file ./summary.md
+  tcli notify --via widget,android --keep
+    "Release 1.2.3 is out."
 
 Rules
   Never put secrets or private data in a
@@ -168,11 +175,11 @@ function createNotifyGroup({ parseArgs, callJson, usage, EXIT }) {
   }
 
   async function send(ctx, argv) {
-    const { flags, positional } = parseArgs(argv, { values: ['file', 'title', 'via', 'link'] });
+    const { flags, positional } = parseArgs(argv, { values: ['file', 'title', 'via', 'link'], bools: ['keep'] });
     if (flags.help) { ctx.stdout.write(HELP); return EXIT.ok; }
     const fromStdin = positional.length === 1 && positional[0] === '-';
     const sources = [flags.file !== undefined, fromStdin, positional.length > 0 && !fromStdin].filter(Boolean).length;
-    if (sources === 0) throw usage('Usage: tcli notify <text...> | - | --file F [--title T] [--via telegram,email,widget,android] [--link URL]');
+    if (sources === 0) throw usage('Usage: tcli notify <text...> | - | --file F [--title T] [--via telegram,email,widget,android] [--link URL] [--keep]');
     if (sources > 1) throw usage('Give the text one way: as arguments, - for stdin, or --file F');
     let text;
     if (flags.file === '-' || fromStdin) text = await readStdin(ctx.stdin, usage);
@@ -186,7 +193,7 @@ function createNotifyGroup({ parseArgs, callJson, usage, EXIT }) {
     const via = parseVia(flags.via, usage);
     // The relay is read only now: a usage error is reported first, also outside a T-Agent terminal.
     const relay = ctx.relay();
-    const body = { text, ...(flags.title !== undefined ? { title: flags.title } : {}), ...(via !== undefined ? { via } : {}), ...(flags.link !== undefined ? { link: flags.link } : {}) };
+    const body = { text, ...(flags.title !== undefined ? { title: flags.title } : {}), ...(via !== undefined ? { via } : {}), ...(flags.link !== undefined ? { link: flags.link } : {}), ...(flags.keep ? { keep: true } : {}) };
     const answer = await callJson(relay, 'POST', '/notify', { body, timeoutMs: SEND_TIMEOUT_MS });
     const results = Array.isArray(answer && answer.results) ? answer.results : [];
     if (flags.json) ctx.out(JSON.stringify(answer, null, 2));

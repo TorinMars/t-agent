@@ -169,7 +169,10 @@ class MihomoVpnService : VpnService() {
                     else -> VpnRestore.Event.TURNED_ON
                 }
                 store.wantedOn = VpnRestore.next(store.wantedOn, event)
-                if (restore == null) restoreOver()
+                if (restore == null) {
+                    restoreOver()
+                    MeshRestorer.personChoseVpn(this) // this VPN was chosen: the private network does not come back over it
+                }
                 if (!foreground(restore)) return START_NOT_STICKY
                 commands.execute {
                     if (!VpnRestore.startNeeded(pid > 0, VpnRuntime.running)) showNotification() else { restoring = restore; stopCore(); startCore() }

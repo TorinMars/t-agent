@@ -179,7 +179,10 @@ object MeshReason {
     const val START_REFUSED = "start-refused"
     const val HELPER_FAILED = "helper-failed"
     const val NO_HELPER = "no-helper"
-    val ALL = listOf(IDLE, PERSON, REVOKED, REMOVED, ESTABLISH_FAILED, START_REFUSED, HELPER_FAILED, NO_HELPER)
+    /** Not why a tunnel ended: it is up again after an update, a restart or the end of the app's process (the report `up`). */
+    const val RESTORED = "restored"
+    const val RESTORE_TOO_OFTEN = "restore-too-often"
+    val ALL = listOf(IDLE, PERSON, REVOKED, REMOVED, ESTABLISH_FAILED, START_REFUSED, HELPER_FAILED, NO_HELPER, RESTORED, RESTORE_TOO_OFTEN)
 }
 
 /** Another VPN that is on now: none, this app's own VPN (T-Agent VPN) or another app's (Clash and the like). Our tunnel's network is never counted. */

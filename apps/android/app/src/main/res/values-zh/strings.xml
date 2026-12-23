@@ -959,6 +959,12 @@
     <string name="mesh_replace_other">这会顶替当前开着的 VPN（例如 Clash），直到私有网络停止。之后会有通知提醒你把它重新打开。</string>
     <string name="mesh_replace_tagent">这会顶替 T-Agent VPN，直到私有网络停止。之后会有通知提醒你把它重新打开。</string>
     <string name="mesh_replace_action">顶替</string>
+    <string name="mesh_comes_back">重启手机和更新后会自动恢复。</string>
+    <string name="mesh_came_back">已自动重新开启：应用更新、被关闭或手机重启前它是开着的。</string>
+    <string name="notify_mesh_restore">点按重新开启私有网络</string>
+    <string name="mesh_restore_consent">Android 不再允许 T-Agent 的 VPN：可能被其他 VPN 应用接管了。</string>
+    <string name="mesh_restore_other_vpn">当前开着另一个 VPN，私有网络不会自行顶替它。</string>
+    <string name="mesh_restore_too_often">T-Agent 连续多次被关闭，所以私有网络没有自动重新开启。</string>
     <string name="mesh_vpn_back_title">请重新打开你的 VPN</string>
     <string name="mesh_vpn_back_text">私有网络已停止，被它顶替的 VPN 仍是关闭的。点按以打开 Android 的 VPN 设置。</string>
 

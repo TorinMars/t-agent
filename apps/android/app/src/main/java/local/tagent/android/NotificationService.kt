@@ -24,6 +24,7 @@ import local.tagent.android.core.NoticeLimits
 import local.tagent.android.core.NoticeSeq
 import local.tagent.android.core.Notices
 import local.tagent.android.core.LastFailure
+import local.tagent.android.core.MeshRestore
 import local.tagent.android.core.NotifyConnection
 import local.tagent.android.core.NotifyPolicy
 import local.tagent.android.core.PollAnswer
@@ -227,6 +228,8 @@ class NotificationService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        // The app is in the foreground now: the private network can come back also where an earlier start was refused, or after the process ended.
+        MeshRestorer.restore(this, MeshRestore.Reason.APP)
         if (worker == null) {
             stopped = false
             publish(NotifyConnection.CONNECTING)

@@ -1614,6 +1614,8 @@ I18n.add({
   "The phone is busy with another VPN and is set not to replace it": "手机正被另一个 VPN 占用，并且设置为不顶替它",
   "The phone is not registered as a member": "手机还没有注册为成员",
   "Stopped after the idle time": "空闲时间已到，已停止",
+  "Came back by itself after an update, a restart or the app being closed": "应用更新、重启或被关闭后已自动恢复",
+  "Did not come back: the app was closed several times in a row": "没有自动恢复：应用连续多次被关闭",
   "Turned off on the phone": "已在手机上关闭",
   "Another VPN took over on the phone": "手机上另一个 VPN 接管了",
   "Removed from the network": "已从网络中移除",

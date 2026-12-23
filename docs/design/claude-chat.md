@@ -197,7 +197,10 @@ without `force` even when no process runs). The answer comes after the old way h
   WebSocket is closed with **4011 `SWITCHED_TO_CHAT`** (the page shows the chat and does not reconnect), the shell ends the documented way of closing a
   terminal, and the switch waits until it and what ran in it are gone. Then `ui` is `chat`, with the conversation id the terminal last had; the next
   message resumes it. No process starts before that message.
-- **Going on after a forced switch.** When `force` cut off a running turn or a waiting request, the new view is told once to go on
+- **What counts as busy in a terminal.** A turn reported by the hooks, a waiting request, or Claude's own "esc to interrupt". Before a terminal's Claude
+  has reported a turn (just started or resumed), what it draws is not work: it is idle for the switch, the session list and `tcli session list`
+  (`drawingOnly` of `lib/terminal-activity.js`). Without that, the drawing of a resumed conversation read as a turn for some seconds.
+- **Going on after a forced switch.** When `force` cut off a running turn or a waiting request (never output that only looks busy), the new view is told once to go on
   (`SWITCH_CONTINUE_TEXT`, `continued: true`): the chat gets it as a message (source `switch`), the terminal gets it typed by the rules of the continue
   after a restart (only into Claude's input box, never a shell or a question of its start, at most once; "Continuing an interrupted turn" in
   terminals.md). A folder used only from chat was never trusted in a terminal, so Claude may ask about it first: the person answers, and the text

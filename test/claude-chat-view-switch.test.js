@@ -15,6 +15,7 @@ fs.mkdirSync(process.env.HOME, { recursive: true });
 for (const name of ['TA_HOOK_URL', 'TA_HOOK_TOKEN', 'TA_ATTENTION_URL', 'TA_ATTENTION_TOKEN', 'TA_CLAUDE_BIN']) delete process.env[name];
 require('../test-support/agent-homes').useTemporaryAgentHomes();
 
+const { createClaudeChatSwitch } = require('../services/claude-chat-switch');
 const { installFakePty, INPUT_BOX } = require('../test-support/fake-pty');
 const fakePty = installFakePty();
 const db = require('../db');
@@ -154,6 +155,50 @@ test('nothing of T-Agent counts a Claude at a start question as idle; a plain sh
   shell.say(CLEAR + TRUST); // words on a shell's screen change nothing
   await wait(40);
   assert.deepEqual([terminal.promptState(task.id, plain), terminal.takesInput(task.id, plain)], ['idle', true]);
+});
+
+// The screen a resumed Claude draws: the conversation in several bursts, then its input box. No turn of it has been reported.
+async function resumeDraws(pty) {
+  for (let at = 0; at < 8; at += 1) { pty.say(`\x1b[2J\x1b[H pineapple ${at}\r\n`); await wait(20); }
+  pty.say(CLEAR + INPUT_BOX);
+}
+const shown = id => (terminal.activitySnapshot([task.id])[task.id] || {})[id] || 'idle';
+
+test('a just resumed Claude is idle: not running in the lists, and it switches back without a force', async () => {
+  const id = newChat();
+  const query = await say(id, 'work');
+  query.result({});
+  query.state('idle');
+  await until(() => host.snapshot(task.id, id).state === 'idle', 'idle');
+  transcript(row(id).agent_session_id);
+  assert.equal((await terminal.switchSessionUi(task.id, id, { ui: 'terminal' })).changed, true);
+  const pty = fakePty.made.at(-1); // the switch started the shell; its page attaches
+  page(id);
+  await wait(20);
+  pty.process = 'claude';
+  await resumeDraws(pty);
+  for (let i = 0; i < 25; i += 1) { assert.notEqual(shown(id), 'running'); await wait(100); } // past the trackers' slow poll
+  assert.equal(terminal.promptState(task.id, id), 'idle');
+  const answer = await terminal.switchSessionUi(task.id, id, { ui: 'chat' });
+  assert.deepEqual([answer.ui, answer.continued], ['chat', undefined]);
+});
+
+test('before the first hook, a turn is one that Claude says is under way', async () => {
+  const id = terminal.createTerminal(task.id, { agent: 'claude' }).terminal_id;
+  const pty = await openTerminal(id);
+  const busy = setInterval(() => pty.say('\x1b[2J\x1b[H working (esc to interrupt)\r\n'), 30);
+  try { await until(() => shown(id) === 'running', 'running'); } finally { clearInterval(busy); }
+});
+
+test('a forced switch that cut off nothing types no continue prompt, even when the terminal reads as busy', async () => {
+  const typed = [];
+  const switcher = inTurn => createClaudeChatSwitch({
+    row: () => ({ agent: 'claude', agent_session_id: 'c1a0de00-0000-4000-8000-000000000000' }), terminalState: () => ({ busy: true, inTurn, waiting: false }),
+    isBackground: () => false, endTerminal: async () => {}, openChat() {}, changed() {}, continueTurn: (...args) => { typed.push(args); return true; },
+  });
+  assert.equal((await switcher(false).run(1, 'h', { ui: 'chat', force: true })).continued, undefined);
+  assert.equal(typed.length, 0);
+  assert.equal((await switcher(true).run(1, 'h', { ui: 'chat', force: true })).continued, true);
 });
 
 test('a waiting message with an attachment: the refusal and the answer say that it is not kept', async () => {

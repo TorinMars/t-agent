@@ -1387,7 +1387,9 @@ function chatSwitch() {
       if (!s) return null;
       const row = db.prepare('SELECT agent_session_id FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), id);
       const waiting = Boolean(s.activity && s.activity.awaitingAnswer());
-      return { busy: waiting || Boolean(s.activity && s.activity.state() === 'running'), waiting, sessionId: liveAgentSessionId(s, row.agent_session_id) };
+      const running = Boolean(s.activity && s.activity.state() === 'running');
+      // `inTurn`: something a switch would cut off, by a hook or Claude's own words, not by output that only looks busy.
+      return { busy: waiting || running, inTurn: waiting || (running && s.activity.hooked()) || showsTurn(s), waiting, sessionId: liveAgentSessionId(s, row.agent_session_id) };
     },
     isBackground: row => Boolean(backgroundAttach('claude', row.agent_session_id)),
     hasTranscript: (taskId, id, sessionId) => agentSessionExists('claude', terminalWorkDir(db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(taskId)), id) || os.homedir(), sessionHome('claude'), sessionId),
@@ -1812,7 +1814,8 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
     agentRenames.poke(taskId); // a rename that waits for a permission question to be answered
     if (s.activity) turnEnd(s.activity.state()); // the plan usage bars read the agent's plan after its turn (services/agent-usage.js)
     noteTurn(s); // a restart continues a turn that was cut off (live_turns_v1)
-  });
+    // A Claude of T-Agent reports its turns by its hooks: before the first report, only its own words for a turn under way make drawing count as work.
+  }, { drawingOnly: names => s.claude && names.includes('claude') && !showsTurn(s) });
   // Every input to this terminal is also heard by onTerminalInput (the usage time's session clocks: a wait for the person ends with it).
   const noteInput = s.activity.noteInput;
   s.activity.noteInput = () => { noteInput(); s.touched = true; s.lastUsed = Date.now(); terminalInputHeard(ownerTaskId, id); };
@@ -2610,19 +2613,15 @@ function promptState(taskId, requestedTerminalId) {
   }
   const s = liveSession(id, requestedTerminalId);
   if (!s) return 'stopped';
-  if (s.activity && (looksWorking(s, agent) || s.activity.awaitingAnswer())) return 'busy';
+  if (s.activity && (s.activity.state() === 'running' || s.activity.awaitingAnswer())) return 'busy';
   const names = foregroundCommand(s.pty);
   if (agent ? !names.includes(agent) : !isShellForeground(names, s.shellName)) return 'busy';
   // Claude takes typed text only at its input box: at a question of its start the text's Enter would answer it.
   if (agent === 'claude' && inputState(s).kind !== 'input') return 'busy';
   return 'idle';
 }
-// Claude reports its turns by its hooks. Before the first report, output that looks busy may be its welcome animation: then only its own words for a
-// turn under way count.
-function looksWorking(s, agent) {
-  if (s.activity.state() !== 'running') return false;
-  return agent !== 'claude' || s.activity.hooked() || s.snapshot.screenLines().rows.some(row => /esc to interrupt/i.test(row));
-}
+// Whether Claude's screen says that a turn is under way.
+const showsTurn = s => s.snapshot.screenLines().rows.some(row => /esc to interrupt/i.test(row));
 // False only for a running Claude terminal whose screen is not at the input box: nothing of T-Agent types a text with Enter there.
 function takesInput(taskId, requestedTerminalId) {
   const id = Number(taskId);
@@ -2635,7 +2634,7 @@ function takesInput(taskId, requestedTerminalId) {
 function promptNotReady(taskId, requestedTerminalId) {
   if (takesInput(taskId, requestedTerminalId)) return null;
   const s = liveSession(Number(taskId), requestedTerminalId);
-  if (s.activity && (looksWorking(s, 'claude') || s.activity.awaitingAnswer())) return null;
+  if (s.activity && (s.activity.state() === 'running' || s.activity.awaitingAnswer())) return null;
   return foregroundCommand(s.pty).includes('claude') ? inputState(s).kind : null;
 }
 // Whether the session waits at a question of the agent (a permission prompt or a choice): a message would not be read until the person answers there.

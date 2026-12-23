@@ -39,7 +39,7 @@ function createClaudeChatSwitch(deps) {
     deps.cancelContinue?.(taskId, id);
     await deps.endTerminal(taskId, id);
     deps.openChat(taskId, id, sessionId);
-    return { ui: 'chat', changed: true, dropped: 0, cut: Boolean(live && live.busy) };
+    return { ui: 'chat', changed: true, dropped: 0, cut: Boolean(live && live.inTurn) };
   }
 
   async function run(taskId, id, body) {

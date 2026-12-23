@@ -7,7 +7,6 @@
 const BASE = '/api/mindmap-sessions';
 const REREAD_GAP_MS = 5000;
 const RUN_WAIT_S = 25;
-const WAITING = new Set(['waiting', 'select', 'accept']);
 
 const validRef = ref => Boolean(ref) && typeof ref.instance === 'string' && ref.instance !== '' && Number.isSafeInteger(ref.task) && ref.task > 0 && typeof ref.terminal === 'string' && ref.terminal !== '';
 const sameRef = (a, b) => a.instance === b.instance && a.task === b.task && a.terminal === b.terminal;
@@ -31,7 +30,8 @@ export function sessionView(entry, live) {
   return {
     ref: { instance: entry.instance, task: entry.task, terminal: entry.terminal }, title: String(entry.task_title || ''), name: String(entry.title || entry.task_title || ''),
     kind: 'claude', view: entry.ui === 'chat' ? 'chat' : 'terminal', engineName: String(entry.engine || ''),
-    activity: WAITING.has(state) || asking ? 'needs' : state === 'running' ? 'working' : 'idle', asking,
+    // 'waiting' is a finished turn not looked at yet: the session is free, so it is not "Needs you".
+    activity: asking ? 'needs' : state === 'running' ? 'working' : 'idle', asking,
     running: entry.state !== 'stopped' || state === 'running' || asking,
   };
 }
@@ -154,18 +154,19 @@ export function createMapSessionLinks(ui, { api, t = text => text, now = () => D
     const done = follow(answer.run_id).then(run => {
       if (run.state === 'sent') sentNotice(ref);
       else if (run.state !== 'unknown') failedNotice(ref, run);
+      if (run.state !== 'sent') void refresh(); // it may have been deleted or its engine gone
       return run;
     });
     return { state: 'waiting', done };
   }
 
   // What names a session in the page: the tasks, their open lists and the engines. Activity alone only redraws.
-  const names = () => JSON.stringify([rowsNow().map(row => [row.source, row.id, row.title, row.sessions && Array.isArray(row.sessions.rows) ? row.sessions.rows.map(entry => [entry.id, entry.title]) : null]), sourcesNow().map(item => [item.key, item.offline, item.instanceId])]);
+  const names = () => JSON.stringify([rowsNow().map(row => [row.source, row.id, row.title, row.sessions && Array.isArray(row.sessions.rows) ? row.sessions.rows.map(entry => [entry.id, entry.title]) : null]), sourcesNow().map(item => [item.key, item.offline, item.instanceId]), (ui.get().recent || []).map(entry => [entry.sourceKey, entry.taskId, entry.terminalId]).sort()]);
   let seen = [];
   let named = '';
   ui.subscribe(() => {
     if (!listeners.size) return;
-    const next = [ui.get().taskList, ui.get().sources];
+    const next = [ui.get().taskList, ui.get().sources, ui.get().recent];
     if (next.every((value, index) => value === seen[index])) return;
     seen = next;
     const text = names();
@@ -173,7 +174,7 @@ export function createMapSessionLinks(ui, { api, t = text => text, now = () => D
     emit();
   });
   function subscribe(listener) {
-    if (!listeners.size) { seen = [ui.get().taskList, ui.get().sources]; named = names(); if (data && now() - readAt > REREAD_GAP_MS) void refresh(); }
+    if (!listeners.size) { seen = [ui.get().taskList, ui.get().sources, ui.get().recent]; named = names(); if (data && now() - readAt > REREAD_GAP_MS) void refresh(); }
     listeners.add(listener);
     return () => { listeners.delete(listener); };
   }

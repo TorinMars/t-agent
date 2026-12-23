@@ -133,9 +133,12 @@ async function openMap(page) {
   await page.evaluate(() => window.H5UI.actions.openMindmaps());
   const row = page.locator(`.mm-row[data-id="${map}"] .mm-row-open`);
   const canvas = page.locator('.mm-canvas .me-tpc').first();
-  await row.or(canvas).first().waitFor();
-  if (await row.isVisible()) await row.click();
-  await canvas.waitFor();
+  // A view that remembers a map draws the list first and opens that map when the service answered.
+  await until(async () => {
+    if (await canvas.isVisible()) return true;
+    if (await row.isVisible()) await row.click({ timeout: 1000 }).catch(() => {});
+    return false;
+  }, 'the open map');
   await settled(page);
 }
 const shot = async (page, name) => {
@@ -318,6 +321,8 @@ async function phone(browser, { zh }) {
   // With the keyboard up the window is about half as tall: the text field and Send stay on screen, at both widths.
   for (const width of [390, 360]) {
     await page.setViewportSize({ width, height: 470 });
+    // The page takes the new height a moment after the window does.
+    await page.waitForFunction(() => document.getElementById('mm-send-go').getBoundingClientRect().bottom <= window.innerHeight, null, WAIT);
     await settled(page);
     for (const id of ['mm-send-text', 'mm-send-go']) {
       const box = await page.locator(`#${id}`).boundingBox();
@@ -353,8 +358,8 @@ async function phone(browser, { zh }) {
     browser = await chromium.launch();
     await computer(browser, release, docs);
     await states(browser, release);
-    await phone(browser, { zh: true });
     await phone(browser, { zh: false });
+    await phone(browser, { zh: true }); // last: the chosen language is kept by the server for every page
     assert.deepEqual(errors, []);
     console.log('mind map session link browser checks passed');
   } catch (error) {

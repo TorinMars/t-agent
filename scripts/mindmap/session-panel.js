@@ -102,10 +102,11 @@ export function createSessionPanel({ sessions, el, tr, say, openDialog, openMenu
       let all = [];
       try { all = sessions.list() || []; } catch { all = []; }
       shown = filterSessions(all, input.value);
+      const engines = new Set(all.map(item => item.ref.instance)).size; // one engine needs no name tag
       const focused = list.contains(document.activeElement) ? document.activeElement.dataset.ref : null;
       list.replaceChildren(...(shown.length ? shown.map(item => el('button', { type: 'button', class: 'mm-menu-item mm-menu-item2 mm-task-pick mm-session-pick', translate: 'no', 'data-ref': `${item.ref.instance}|${item.ref.task}|${item.ref.terminal}`, onClick: () => pick(item) },
         el('span', { class: 'mm-menu-label', text: item.name || item.title }),
-        el('span', { class: 'mm-session-meta' }, item.engineName ? tag(item) : null,
+        el('span', { class: 'mm-session-meta' }, engines > 1 && item.engineName ? tag(item) : null,
           el('span', { class: 'mm-menu-hint', text: [item.title, stateText({ state: 'ok', item }, tr)].filter(Boolean).join(' \u00b7 ') }))))
         : [el('p', { class: 'mm-dialog-caption', role: 'status', text: tr(loading && !all.length ? 'Loading...' : all.length ? 'No matching sessions' : 'No agent sessions') })]));
       if (focused) { const again = [...list.children].find(node => node.dataset.ref === focused); if (again) again.focus(); }

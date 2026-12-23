@@ -108,7 +108,7 @@ test('the page: the live activity and the state of a reference', async () => {
   const entry = { ...REF, engine: 'A', task_title: 'Work', title: '', state: 'stopped', ui: 'chat', asking: false };
   assert.deepEqual([sessionView(entry, null).activity, sessionView(entry, null).running, sessionView(entry, null).name, sessionView(entry, null).view], ['idle', false, 'Work', 'chat']);
   assert.deepEqual([sessionView(entry, 'running').activity, sessionView(entry, 'running').running], ['working', true]);
-  assert.deepEqual([sessionView(entry, 'waiting').activity, sessionView(entry, 'waiting').asking], ['needs', false], 'a finished turn takes a message');
+  assert.deepEqual([sessionView(entry, 'waiting').activity, sessionView(entry, 'waiting').asking], ['idle', false], 'a finished turn is free');
   assert.deepEqual([sessionView(entry, 'accept').activity, sessionView(entry, 'accept').asking], ['needs', true]);
   const data = { engines: [{ instance_id: 'engine-a', online: true }, { instance_id: 'engine-b', online: false, error: 'ENGINE_OFFLINE' }, { instance_id: 'engine-c', online: true, error: 'ENGINE_NEEDS_UPDATE' }], sessions: [{ ...REF }] };
   assert.equal(lookup(REF, null).state, 'loading');

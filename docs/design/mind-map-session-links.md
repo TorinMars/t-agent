@@ -32,7 +32,7 @@ The prompt host takes 21 000 characters (20 000 and the origin line); `tcli sess
 
 ## The page: `options.sessions`
 
-`public/js/h5.js` mounts the mind map view with `sessions: ui.mapSessions` (`scripts/h5-shell/map-session-links.mjs`, made in `entry.jsx`). The editor never calls the session service itself: `available`, `resolve(ref)` (`ok`, `loading`, `offline`, `missing`, `unsupported`, with title, name, view, activity `idle` / `working` / `needs`, engine), `subscribe`, `list()` (newest use first), `refresh`, `open(ref)`, `send(ref, text)` (rejects when nothing was sent; else `{ state, done }`). The list is read when something asks and when the task list's names change (at most every 5 s), never on a timer; the activity is the one the task list shows.
+`public/js/h5.js` mounts the mind map view with `sessions: ui.mapSessions` (`scripts/h5-shell/map-session-links.mjs`, made in `entry.jsx`). The editor never calls the session service itself: `available`, `resolve(ref)` (`ok`, `loading`, `offline`, `missing`, `unsupported`, with title, name, view, activity `idle` / `working` / `needs`, engine), `subscribe`, `list()` (newest use first), `refresh`, `open(ref)`, `send(ref, text)` (rejects when nothing was sent; else `{ state, done }`). The list is read when something asks and when the task list's names change (at most every 5 s), never on a timer; the activity is the one the task list shows. "Needs you" means a question or a permission request is open; a finished turn that was not looked at yet counts as idle.
 
 ## The editor
 

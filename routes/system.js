@@ -112,6 +112,12 @@ const runningVersion = () => {
   if (info && info.version) return info.version;
   try { return updates.readLocalManifest().app_version || null; } catch { return null; }
 };
+// The addresses the page counts as its own engines' (services/own-addresses.js; "Links to this T-Agent's own pages open in place" in docs/design/open-links.md).
+router.get('/own-addresses', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(require('../services/own-addresses').ownAddresses());
+});
+
 router.get('/app-info', async (req, res) => {
   const appInfo = require('../services/app-info');
   const rebuild = require('../services/mac-app-autobuild').sharedAutobuild();

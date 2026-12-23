@@ -42,6 +42,8 @@ Design
                          link opens the T-Agent app
                          on an Android phone, else the
                          page; --web never does)
+                         Tapped in a terminal here,
+                         either opens in the page.
 
 History
   versions <prototype>   the kept versions (newest 30)

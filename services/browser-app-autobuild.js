@@ -30,6 +30,7 @@ const INSTALL_TIMEOUT_MS = 10 * 60 * 1000;
 const NICENESS = 10;
 const OUTPUT_KEEP = 16 * 1024;
 const EXIT_APP_RUNNING = 3; // scripts/build-browser-app.js --only-if-closed
+const STAGING = /^\.build-browser-([1-9]\d*)$/; // the build script's staging folder in dist/, named after its pid
 const STATES = ['idle', 'waiting', 'installing_tools', 'building', 'ready', 'updated', 'failed', 'skipped'];
 const PROXY_NAMES = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'];
 const HAND_COMMAND = 'npm run build:browser-app -- --install';
@@ -115,6 +116,7 @@ function createBrowserAppAutobuild({
   let timer = null;
   let child = null;
   let stopped = false;
+  let buildPid = null; // the running build script, whose staging folder goes when it is ended
   let running = null; // the promise of the step in progress
   let ownLock = false;
 
@@ -279,8 +281,29 @@ function createBrowserAppAutobuild({
     return !signatureProblem(await signatureOf(bundle()), await signatureOf(distBundle));
   }
 
+  // Removes a staging folder of the build in dist/: only a real folder of that exact name, never through a link.
+  function removeStaging(name) {
+    const dist = path.dirname(distBundle);
+    try {
+      if (!STAGING.test(name) || !fs.lstatSync(dist).isDirectory() || !fs.lstatSync(path.join(dist, name)).isDirectory()) return;
+      fs.rmSync(path.join(dist, name), { recursive: true, force: true });
+    } catch (error) {
+      if (error.code !== 'ENOENT') log(`[browser-app] could not remove dist/${name}: ${scrub(error.message)}`);
+    }
+  }
+  // What a build that was killed left behind (a few hundred MB): the folders whose process is gone.
+  function removeLeftovers() {
+    let names = [];
+    try { names = fs.readdirSync(path.dirname(distBundle)); } catch { return; }
+    for (const name of names) {
+      const match = STAGING.exec(name);
+      if (match && !isAlive(Number(match[1]))) removeStaging(name);
+    }
+  }
+
   // npm ci when needed, then the build. Returns false when it ended in another state.
   async function build(buildArch) {
+    removeLeftovers();
     if (!toolsReady()) {
       setState({ state: 'installing_tools' }, { persist: true });
       log('[browser-app] installing the build tools in apps/browser (npm ci)');
@@ -296,8 +319,12 @@ function createBrowserAppAutobuild({
     }
     setState({ state: 'building' }, { persist: true });
     log(`[browser-app] building ${BUNDLE_NAME} ${version || ''} for ${buildArch}: its sources changed`);
-    const result = await runChild([execPath, buildScript, '--arch', buildArch], { cwd: root, limitMs: timeoutMs });
+    const ending = runChild([execPath, buildScript, '--arch', buildArch], { cwd: root, limitMs: timeoutMs });
+    buildPid = child ? child.pid : null; // nice execs node: the same pid
+    const result = await ending;
     if (stopped) return false;
+    if (result.timedOut && buildPid) removeStaging(`.build-browser-${buildPid}`);
+    buildPid = null;
     if (!result.ok) {
       fail(result.timedOut ? `The build took longer than ${Math.round(timeoutMs / 60000)} minutes` : whyOf(result), result.output);
       return false;
@@ -400,6 +427,8 @@ function createBrowserAppAutobuild({
       const ending = child;
       child = null;
       try { killGroup(ending.pid, 'SIGTERM'); } catch { try { ending.kill('SIGTERM'); } catch { /* gone */ } }
+      // When it is still writing, the sweep before the next build removes the rest.
+      if (ending.pid === buildPid) removeStaging(`.build-browser-${buildPid}`);
     }
     releaseLock();
     if (['waiting', 'installing_tools', 'building'].includes(current.state)) current = { ...current, state: 'skipped', reason: 'The server stopped first' };

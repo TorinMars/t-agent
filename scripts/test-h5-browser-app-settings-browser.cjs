@@ -221,6 +221,30 @@ const shot = async (page, name) => {
           }
         }
       }
+      // The longest reason at 360px: it wraps inside the card, and the command box and its Copy button stay on it, below the line.
+      for (const zh of [false, true]) {
+        const long = { state: 'failed', at, install_dir: '/Users/a-rather-long-account-name/.t-agent/installations/t-agent-application', reason: 'The new build is not signed like the installed app (the local signing key could not be used by the service), so it was not installed. Run npm run build:browser-app -- --install in a terminal once' };
+        const { page, errors, open } = await openPage(browser, { browsers: [APP], update: long, zh, viewport: { width: 360, height: 780 } });
+        await open();
+        await page.locator('#h5-browser-app-update-command').waitFor();
+        const boxes = await page.evaluate(() => {
+          const rect = id => document.getElementById(id).getBoundingClientRect().toJSON();
+          return { card: rect('h5-sec-browser-app-profile'), text: rect('h5-browser-app-update-text'), command: rect('h5-browser-app-update-command'), copy: rect('h5-browser-app-update-copy') };
+        });
+        for (const name of ['text', 'command', 'copy']) {
+          assert.ok(boxes[name].left >= boxes.card.left && boxes[name].right <= boxes.card.right && boxes[name].bottom <= boxes.card.bottom, `${name} is on the card: ${JSON.stringify(boxes)}`);
+        }
+        assert.ok(boxes.command.top >= boxes.text.bottom, 'the command is below the reason');
+        assert.ok(boxes.command.width >= 180, `the command box keeps a readable width: ${boxes.command.width}`);
+        await assertFits(page, `long reason 360 ${zh ? 'zh' : 'en'}`);
+        if (process.env.SHOT_DIR) {
+          await page.locator('#h5-browser-app-update').scrollIntoViewIfNeeded();
+          await page.waitForTimeout(250);
+          await page.screenshot({ path: path.join(process.env.SHOT_DIR, `browser-update-failed-long-${zh ? 'zh' : 'en'}-360.png`) });
+        }
+        assert.deepEqual(errors, []);
+        await page.close();
+      }
       // No line when there is nothing to say, when the app is not installed, or from an older server; a state that changes is read again.
       for (const options of [{ update: { state: 'idle' } }, { update: null }, { update: { state: 'ready' }, installed: false }]) {
         const { page, open } = await openPage(browser, { browsers: [APP], ...options });

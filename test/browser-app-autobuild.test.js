@@ -346,6 +346,40 @@ test('the time limit of the build ends its process group', async () => {
   assert.equal((await done).reason, 'The build took longer than 20 minutes');
 });
 
+test('staging folders of ended builds are removed, and only those', async () => {
+  const w = world();
+  const dist = path.join(w.root, 'dist');
+  const outside = folder('outside');
+  write(outside, 'keep', 'x');
+  const stage = name => write(dist, `${name}/out/file`, 'x');
+  const left = () => fs.readdirSync(dist).sort();
+  // 9999 is the only live process of the world.
+  for (const name of ['.build-browser-1234', '.build-browser-9999', '.build-browser-12x', '.build-browser-', 'build-browser-1234', '.build-1234']) stage(name);
+  write(dist, '.build-browser-77', 'a file');
+  fs.symlinkSync(outside, path.join(dist, '.build-browser-55'));
+  await w.service.start();
+  const done = w.fire(autobuild.DELAY_MS);
+  await w.spawned(1);
+  const kept = ['.build-1234', '.build-browser-', '.build-browser-12x', '.build-browser-55', '.build-browser-77', '.build-browser-9999', 'build-browser-1234'];
+  assert.deepEqual(left(), kept, 'the dead pid’s folder went before the build');
+  assert.ok(fs.existsSync(path.join(outside, 'keep')));
+  // The time limit: the build's own folder (its pid is the child's) goes.
+  stage('.build-browser-5000');
+  w.pending(autobuild.TIMEOUT_MS).fn();
+  w.spawns[0].child.emit('close', null, 'SIGKILL');
+  await done;
+  assert.deepEqual(left(), kept);
+  // The server's shutdown.
+  const stopped = world();
+  await stopped.service.start();
+  stopped.fire(autobuild.DELAY_MS);
+  await stopped.spawned(1);
+  write(stopped.root, 'dist/.build-browser-5000/out/file', 'x');
+  write(stopped.root, 'dist/.build-browser-9999/out/file', 'x');
+  stopped.service.stop();
+  assert.deepEqual(fs.readdirSync(path.join(stopped.root, 'dist')), ['.build-browser-9999']);
+});
+
 test('the lock: a live one is respected, a stale one taken over', async () => {
   const held = world();
   fs.writeFileSync(held.lock, JSON.stringify({ pid: 9999, at: new Date(held.clock).toISOString() }));

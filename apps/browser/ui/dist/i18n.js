@@ -1243,8 +1243,6 @@ I18n.add({
   "Finished": "\u5df2\u5b8c\u6210",
   "Queued": "\u6392\u961f\u4e2d",
   "Send now": "\u7acb\u5373\u53d1\u9001",
-  "Ran {1} commands": "\u8fd0\u884c\u4e86 {1} \u6761\u547d\u4ee4",
-  "Edited {1} files": "\u4fee\u6539\u4e86 {1} \u4e2a\u6587\u4ef6",
   "Used {1} tools": "\u4f7f\u7528\u4e86 {1} \u4e2a\u5de5\u5177",
   "Running {1}": "\u6b63\u5728\u8fd0\u884c {1}",
   "{1} running \u00b7 {2} finished": "{1} \u4e2a\u8fd0\u884c\u4e2d \u00b7 {2} \u4e2a\u5df2\u5b8c\u6210",
@@ -6015,7 +6013,6 @@ I18n.add({
   "The turn reached its spending limit": "\u672c\u8f6e\u8fbe\u5230\u4e86\u82b1\u8d39\u4e0a\u9650",
   "The turn ended with an error": "\u672c\u8f6e\u51fa\u9519\u7ed3\u675f",
   "Usage limit reached": "\u5df2\u8fbe\u5230\u7528\u91cf\u4e0a\u9650",
-  "Close to the usage limit": "\u63a5\u8fd1\u7528\u91cf\u4e0a\u9650",
   "Sign-in problem": "\u767b\u5f55\u51fa\u9519",
   "Retrying the API request": "\u6b63\u5728\u91cd\u8bd5 API \u8bf7\u6c42",
   "This engine needs an update for chat sessions": "\u8fd9\u53f0\u5f15\u64ce\u9700\u8981\u66f4\u65b0\u540e\u624d\u80fd\u4f7f\u7528\u5bf9\u8bdd\u4f1a\u8bdd",
@@ -6055,13 +6052,6 @@ I18n.add({
   "Web search": "\u7f51\u7edc\u641c\u7d22",
   "Sub-agent": "\u5b50\u4ee3\u7406",
   "To-dos": "\u5f85\u529e",
-  "Ran 1 command": "\u8fd0\u884c\u4e86 1 \u6761\u547d\u4ee4",
-  "Edited 1 file": "\u7f16\u8f91\u4e86 1 \u4e2a\u6587\u4ef6",
-  "Read {1} files": "\u8bfb\u53d6\u4e86 {1} \u4e2a\u6587\u4ef6",
-  "Read 1 file": "\u8bfb\u53d6\u4e86 1 \u4e2a\u6587\u4ef6",
-  "Searched {1} times": "\u641c\u7d22\u4e86 {1} \u6b21",
-  "Searched once": "\u641c\u7d22\u4e86 1 \u6b21",
-  "Ran {1} tools": "\u8fd0\u884c\u4e86 {1} \u4e2a\u5de5\u5177",
   ", ": "\uff0c",
   "Took {1}": "\u7528\u65f6 {1}",
   "Reading {1}": "\u6b63\u5728\u8bfb\u53d6 {1}",
@@ -6345,4 +6335,11 @@ I18n.add({
   "A request of an agent session that waits for you can also be answered on the page of a linked device.": "\u4ee3\u7406\u4f1a\u8bdd\u91cc\u7b49\u4f60\u786e\u8ba4\u7684\u8bf7\u6c42\uff0c\u4e5f\u53ef\u4ee5\u5728\u5df2\u8fde\u63a5\u8bbe\u5907\u7684\u9875\u9762\u4e0a\u56de\u7b54\u3002",
   "That device takes answers on its own page only": "\u8be5\u8bbe\u5907\u53ea\u63a5\u53d7\u5728\u5b83\u81ea\u5df1\u7684\u9875\u9762\u4e0a\u56de\u7b54",
   "This device runs an older version: answer on its own page": "\u6b64\u8bbe\u5907\u7248\u672c\u8f83\u65e7\uff1a\u8bf7\u5728\u5b83\u81ea\u5df1\u7684\u9875\u9762\u4e0a\u56de\u7b54",
+});
+// The status line and the folded steps of a Claude chat ("The status line" in docs/design/claude-chat-page.md).
+I18n.add({
+  "Limit": "\u7528\u91cf",
+  "Limit {1}%": "\u7528\u91cf {1}%",
+  "{1} earlier steps": "\u66f4\u65e9\u7684 {1} \u6b65",
+  "Message actions": "\u6d88\u606f\u64cd\u4f5c",
 });

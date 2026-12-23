@@ -6322,3 +6322,15 @@ I18n.add({
   "The Tencent Cloud account has no speech recognition quota left or is overdue": "\u817e\u8baf\u4e91\u8d26\u53f7\u7684\u8bed\u97f3\u8bc6\u522b\u989d\u5ea6\u5df2\u7528\u5b8c\u6216\u5df2\u6b20\u8d39",
   "Too many speech recognition connections at once; please retry later": "\u8bed\u97f3\u8bc6\u522b\u540c\u65f6\u8fde\u63a5\u6570\u8fc7\u591a\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5",
 });
+// Answering a request of `tcli settings` from a linked engine's page ("Answering from a linked engine" in docs/design/agent-settings.md): the switch and the
+// failed answers.
+I18n.add({
+  "Accept answers to requests from linked devices": "\u63a5\u53d7\u5728\u5df2\u8fde\u63a5\u8bbe\u5907\u4e0a\u56de\u7b54\u8bf7\u6c42",
+  "allow": "\u5141\u8bb8",
+  "deny": "\u62d2\u7edd",
+  "approval": "\u5ba1\u6279",
+  "linked device": "\u5df2\u8fde\u63a5\u8bbe\u5907",
+  "A request of an agent session that waits for you can also be answered on the page of a linked device.": "\u4ee3\u7406\u4f1a\u8bdd\u91cc\u7b49\u4f60\u786e\u8ba4\u7684\u8bf7\u6c42\uff0c\u4e5f\u53ef\u4ee5\u5728\u5df2\u8fde\u63a5\u8bbe\u5907\u7684\u9875\u9762\u4e0a\u56de\u7b54\u3002",
+  "That device takes answers on its own page only": "\u8be5\u8bbe\u5907\u53ea\u63a5\u53d7\u5728\u5b83\u81ea\u5df1\u7684\u9875\u9762\u4e0a\u56de\u7b54",
+  "This device runs an older version: answer on its own page": "\u6b64\u8bbe\u5907\u7248\u672c\u8f83\u65e7\uff1a\u8bf7\u5728\u5b83\u81ea\u5df1\u7684\u9875\u9762\u4e0a\u56de\u7b54",
+});

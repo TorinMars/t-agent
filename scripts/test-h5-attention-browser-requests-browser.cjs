@@ -10,6 +10,8 @@
 // - in the session (Terminal.jsx `SessionRequest`), on a computer and on a phone: with session t2 shown, its request is a card at the bottom of the
 //   terminal (above the bottom bar, inside the window) and a request of another terminal is not; two requests of t2 show the oldest with "1 more after
 //   this one" and raise no notice (the request of the other terminal has one); "Allow" there posts { answer: 'allow_once' } for that request; the snapshot without it takes the card back.
+// - a setting request of a linked engine, on a phone and a computer: without the engine's capability, or with its switch off, no buttons and "Answer on the own
+//   page of K01."; with both, Deny and Allow once, and the press posts to /api/remote-servers/<n>/setting-requests/<id>/answer.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -46,7 +48,7 @@ const remoteRequest = (extra = {}) => actionRequest({
 
 const pageErrors = [];
 
-async function openPage(browser, { viewport, touch = true, zh = false }) {
+async function openPage(browser, { viewport, touch = true, zh = false, capabilities = null }) {
   const context = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}) });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -70,7 +72,7 @@ async function openPage(browser, { viewport, touch = true, zh = false }) {
   }, { chinese: zh });
   await page.addInitScript(activityStreamMock);
   const answers = []; // every answer POST: { path, body }
-  const db = { mode: 'won' }; // what the answer route answers: 'won' | 'lost' | 'gone'
+  const db = { mode: 'won', capabilities }; // what the answer route answers: 'won' | 'lost' | 'gone'; `capabilities`: the linked engine's
   await page.route(`${ORIGIN}/**`, async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -103,7 +105,8 @@ async function openPage(browser, { viewport, touch = true, zh = false }) {
     const remote = p.match(/^\/api\/remote-servers\/(\d+)(\/.*)$/);
     if (remote) {
       const rest = remote[2];
-      if (rest === '/info') return json({ capabilities: ['browser:approvals'] });
+      if (rest === '/info') return json({ capabilities: db.capabilities || ['browser:approvals'] });
+      if (/^\/setting-requests\/.+\/answer$/.test(rest) && method === 'POST') return answer(decodeURIComponent(rest.split('/')[2]));
       if (rest === '/tasks' && method === 'GET') return json(REMOTE_TASKS);
       if (rest === '/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
       if (rest === '/tasks/5/terminals') return json([{ terminal_id: 'r1', title: 'Remote shell' }]);
@@ -334,6 +337,41 @@ async function inSession(browser, { viewport, touch }) {
   await context.close();
 }
 
+// A request about a setting that a linked engine holds: buttons only when that engine offers the answer from here and its switch is on.
+async function linkedSetting(browser, { viewport, touch }) {
+  const settingRequest = linked => ({
+    id: 'sr_1a2b', kind: 'setting', what: 'change', task_id: '5', terminal_id: 'r1', session: { name: 'claude-2', task_title: 'Deploy site', agent: 'claude' },
+    title: 'Main engine', old_text: 'K01', new_text: 'T01', detail: '', engine_label: '', created_at: Date.now(), expires_at: Date.now() + 300000,
+    answers: ['deny', 'allow_once'], linked_answer: linked,
+  });
+  const pushSetting = (page, requests) => page.waitForFunction(([url, list]) => window.activityStream && window.activityStream.push(url, { activity: {}, subagents: {}, waiting_kind: {}, setting_requests: list }), [REMOTE_STREAM, requests], { timeout: 8000 });
+  for (const [name, capabilities, linked] of [['no capability', ['browser:approvals'], true], ['the switch off', ['setting-requests:answer'], false], ['offered', ['setting-requests:answer'], true]]) {
+    const { context, page, answers } = await openPage(browser, { viewport, touch, capabilities });
+    await waitTasks(page, touch);
+    await page.waitForFunction(url => window.activityStream.open(url), REMOTE_STREAM, { timeout: 8000 });
+    await pushSetting(page, [settingRequest(linked)]);
+    if (touch) await openPanel(page, 'tap'); else await openPanel(page, 'click');
+    const card = cardOf(page, 'sr_1a2b');
+    await card.waitFor({ timeout: 8000 });
+    if (name !== 'offered') {
+      await settle(page);
+      assert.match((await cardText(card)).body, /Answer on the own page of K01\./, name);
+      assert.deepEqual(await buttonsOf(card), [], name);
+    } else {
+      await card.locator('.h5-browser-request-button[data-answer="allow_once"]').waitFor({ timeout: 8000 });
+      assert.doesNotMatch((await cardText(card)).body, /own page/);
+      assert.deepEqual((await buttonsOf(card)).map(button => button.answer), ['deny', 'allow_once']);
+      await card.locator('[data-answer="allow_once"]').click();
+      await page.waitForFunction(() => [...document.querySelectorAll('.h5-notice-capsule .h5-notice-message')].some(node => node.textContent.trim() === 'Allowed'), null, { timeout: 5000 });
+      assert.deepEqual(answers.map(answer => [answer.path, answer.body]), [['/api/remote-servers/7/setting-requests/sr_1a2b/answer', { answer: 'allow_once' }]]);
+      await pushEmpty(page, REMOTE_STREAM);
+      await gone(page, `${SHEET} .h5-browser-request[data-request-id="sr_1a2b"]`);
+    }
+    assert.deepEqual(pageErrors, []);
+    await context.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
@@ -342,6 +380,8 @@ async function inSession(browser, { viewport, touch }) {
     await computer(browser);
     await inSession(browser, { viewport: { width: 1440, height: 900 }, touch: false });
     await inSession(browser, { viewport: { width: 390, height: 844 }, touch: true });
+    await linkedSetting(browser, { viewport: { width: 390, height: 844 }, touch: true });
+    await linkedSetting(browser, { viewport: { width: 1440, height: 900 }, touch: false });
     console.log('attention browser requests browser test passed');
   } finally {
     await browser.close();

@@ -11,7 +11,7 @@ import { startAttentionFeed } from './attention-feed.mjs';
 import { createMapTaskLinks } from './map-task-links.mjs';
 import { createMapSessionLinks } from './map-session-links.mjs';
 import { startNeeds } from './needs-sheet-state.mjs';
-import { startBrowserRequests } from './attention-browser-requests.mjs';
+import { settingAnswerBase, startBrowserRequests } from './attention-browser-requests.mjs';
 import { startPlanUsage } from './plan-usage-feed.mjs';
 import { api, errorText, t } from './common.jsx';
 import OwnLink from '../../lib/own-link.js';
@@ -62,6 +62,7 @@ ui.taskOrder = { arrangeTasks, mergeOrder, moveKey, sameOrder, stepTarget };
 ui.uploads = { createQueue: createUploadQueue, imageFilesOf }; // one upload at a time, the next waits (upload-model.mjs; h5.js `upload`)
 ui.orderDevices = orderDevices; // the one order of devices on every page (device-order.mjs): h5.js sorts its services with it
 // The recent sessions of the session switcher (recent-sessions.mjs), for h5.js, which notes every session it shows.
+ui.settingAnswerBase = settingAnswerBase; // where a request of `tcli settings` is answered (h5.js `publishActivity`)
 ui.waiting = { track: trackWaiting }; // when each waiting session was first seen waiting (h5.js `publishActivity`)
 // The rules of the Switch backend dialog (agent-backend.mjs; "Switch backend" in docs/design/agent-backends.md), for h5.js `openBackendSwitch` and `backendSwitchGo`.
 ui.backendSwitch = { errorCode: backendErrorCode, failureText: backendFailure, keyMissingBackend: backendKeyMissing, pairRuns, switchRuns, forkRuns, forkDefault, switchView };

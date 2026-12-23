@@ -51,6 +51,30 @@ test('T-Agent Browser: a click on the own page waits for the person, whatever th
   assert.equal(mouse, 0, 'nothing was clicked');
 });
 
+test('the pages of the linked engines are own pages too: a session must not answer its own request on one of them', async () => {
+  const { sharedOwnOrigins } = require('../services/browser-bridge');
+  const found = sharedOwnOrigins({
+    owner: () => 'local',
+    addresses: ({ ownerId }) => {
+      assert.equal(ownerId, 'local');
+      return { port: 3000, urls: [`${OWN}`, 'https://t01.example.net'], linked: [{ instance_id: 'k', urls: ['https://k01.example.net', 'http://10.8.8.11:3000'] }] };
+    },
+  });
+  assert.deepEqual(found, [OWN, 'https://t01.example.net', 'https://k01.example.net', 'http://10.8.8.11:3000']);
+  // What the bridge tells the browser, and what the browser then asks about.
+  const risk = await import('../extensions/chrome/risk.js');
+  const origins = found.map(url => new URL(url).origin);
+  for (const url of ['https://k01.example.net/h5', 'http://10.8.8.11:3000/']) {
+    assert.equal(risk.classify('input.click', {}, { name: 'Allow once' }, { url, ownOrigins: origins }).kind, 'own_page', url);
+  }
+  // Nothing is cut off at ten: this engine's names come first, the linked engines' after them.
+  const gates = await import('../extensions/chrome/gate.js');
+  const { siteOf } = await import('../extensions/chrome/site.js');
+  const gate = gates.createGate({ now: () => 0, siteOf, inSites: () => true, emit() {} });
+  gate.configure({ features: ['session.bind', 'approval'], own_origins: Array.from({ length: 20 }, (_, i) => `https://e${i}.example.net`), engine: { instance_id: 'eng' } });
+  assert.equal(gate.conn.ownOrigins.length, 20);
+});
+
 test('the server never keeps an "Always allow" for the own page', () => {
   const source = require('node:fs').readFileSync(require.resolve('../services/browser-approvals'), 'utf8');
   assert.match(source, /NEVER_ALWAYS = new Set\(\[[^\]]*'own_page'/);

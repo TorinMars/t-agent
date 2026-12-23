@@ -6,7 +6,8 @@
 // The relay (/api/tcli/agent/*): the terminal's hook token (lib/terminal-relay-auth.js), from this machine only; a scheduled script's grant is refused.
 // The work is services/agent-settings.js; the operations on apps, the system, tasks and sessions are requests to the page's own routes, run through it.
 // The page router (/api/agent-changes, behind the login and same-origin gate of /api): GET / -> { changes }, POST /:id/undo, and
-// POST /requests/:id/answer { answer: 'allow_once' | 'deny' }. No terminal token, attention token or engine link reaches it: it is not under /v1,
+// POST /requests/:id/answer { answer: 'allow_once' | 'deny' }. No terminal token, attention token or engine link reaches it (the page of a linked engine
+// has its own way, routes/setting-requests.js): it is not under /v1,
 // not on the device-settings allowlist, and not one of the routes the app below runs.
 const express = require('express');
 const { INTERNAL } = require('../lib/internal-request');
@@ -51,9 +52,9 @@ function createOperations(service, { terminal = () => require('./terminal') } = 
   // process, so it stays `started`.
   async function operate(caller, { title, subject = '', engine = null, confirm = false, ends = false, run }) {
     const base = { kind: 'operation', title, subject, engine, ...service.who(caller), level: confirm ? 'confirm' : 'normal', undoable: false };
-    const done = async () => {
+    const done = async extra => {
       // Recorded first: a restart or update can end this process before anything comes back.
-      const change = service.record({ ...base, result: 'started' });
+      const change = service.record({ ...base, ...extra, result: 'started' });
       let result;
       try { result = await run(); }
       catch (error) { service.outcome(change.id, 'failed'); throw error; }
@@ -61,7 +62,7 @@ function createOperations(service, { terminal = () => require('./terminal') } = 
       return { done: true, change_id: change.id, ...(result === undefined ? {} : { result }) };
     };
     if (!confirm) return done();
-    return { request: service.ask(caller, { what: 'operation', title, new_text: subject, engine_label: engine || '', run: done, refused: result => service.record({ ...base, result }) }) };
+    return { request: service.ask(caller, { what: 'operation', title, new_text: subject, engine_label: engine || '', run: done, refused: (result, extra) => service.record({ ...base, result, ...extra }) }) };
   }
 
   // ---- Apps ----

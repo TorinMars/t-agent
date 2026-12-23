@@ -609,3 +609,8 @@ I18n.add({
   "The download from {1} is too large. Nothing was changed.": "来自 {1} 的下载内容过大。未做任何改动。",
   "{1} could not give the update. See the log of that engine.": "{1} 无法提供更新。请查看该引擎的日志。",
 });
+// Where a change of an agent session was answered (Settings, Changes by agent sessions; AgentChanges.jsx).
+I18n.add({
+  'Allowed on {1}': '在 {1} 上允许',
+  'Denied on {1}': '在 {1} 上拒绝',
+});

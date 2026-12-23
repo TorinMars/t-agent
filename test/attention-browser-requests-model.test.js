@@ -286,3 +286,22 @@ test('a request about a setting of T-Agent: the sentences, Deny and Allow once, 
   assert.equal(model.titleOf({ ...request, what: 'operation', title: 'Stop a running session' }), 'Allow Claude: Stop a running session?');
   assert.equal(model.feedbackOf('allow_once', { won: true, outcome: 'stale' }), 'The value changed meanwhile: nothing was changed');
 });
+
+test('where a request of tcli settings is answered: this engine at its route, a linked one only with the capability and its switch on', async () => {
+  const { settingAnswerBase, LINKED_ANSWERS, buttonsOf, errorOf } = await import('../scripts/h5-shell/attention-browser-requests.mjs');
+  assert.equal(LINKED_ANSWERS, require('../services/linked-answers').CAPABILITY);
+  const linked = { key: 'remote:7', activityBase: '/api/remote-servers/7', capabilities: [LINKED_ANSWERS] };
+  const request = { kind: 'setting', linked_answer: true };
+  assert.equal(settingAnswerBase({ kind: 'setting' }, { key: 'local' }), '/api/agent-changes/requests');
+  assert.equal(settingAnswerBase(request, linked), '/api/remote-servers/7/setting-requests');
+  for (const [name, asked, source] of [
+    ['the switch is off', { ...request, linked_answer: false }, linked],
+    ['an older holding engine says nothing', { kind: 'setting' }, linked],
+    ['no capability (a plain connection)', request, { ...linked, capabilities: ['browser:approvals'] }],
+    ['not read yet', request, { ...linked, capabilities: undefined }],
+  ]) assert.equal(settingAnswerBase(asked, source), null, name);
+  assert.deepEqual(buttonsOf({ ...request, answer_base: settingAnswerBase(request, linked) }).map(button => button.answer), ['deny', 'allow_once']);
+  assert.deepEqual(buttonsOf({ ...request, answer_base: null }), []);
+  assert.equal(errorOf('LINKED_ANSWERS_OFF'), 'That device takes answers on its own page only');
+  assert.equal(errorOf('SETTING_REQUESTS_UNSUPPORTED'), 'This device runs an older version: answer on its own page');
+});

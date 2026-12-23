@@ -5,7 +5,8 @@
 // (services/main-engine.js `forward`); a device setting of a linked engine goes through the page's own /device-settings proxy and its allowlist.
 //
 // Levels are enforced here: 'page' is refused, 'confirm' is kept as a request (memory only) until the signed-in person answers it on a page
-// (routes/tcli-settings.js, /api/agent-changes/requests/:id/answer; no terminal token, attention token or engine link reaches that route), 'normal' is
+// (routes/tcli-settings.js, /api/agent-changes/requests/:id/answer; no terminal token, attention token or engine link reaches that route), or on the page
+// of a linked engine, whose server hands the answer on (routes/setting-requests.js, "Answering from a linked engine"). 'normal' is
 // applied at once. Every change is recorded in system_state `agent_changes_v1` (device scope: what the sessions of this engine did; newest first, at
 // most 200). Secrets are never read (the registry answers 'set' / 'not set'), so they are never in an answer, an error or the record.
 const crypto = require('node:crypto');
@@ -78,6 +79,7 @@ function createAgentSettings({
   describe = context => require('./browser-sessions').describeSession(context),
   terminal = () => require('../routes/terminal'),
   selfName = () => require('./engine-name').engineNameState(db).name,
+  linkedAnswers = () => require('./linked-answers').enabledNow(),
   now = Date.now,
   ttlMs = TTL_MS,
   idleMs = IDLE_MS,
@@ -237,6 +239,7 @@ function createAgentSettings({
       ...(raw.length <= MAX_RAW ? { old, new: after } : {}),
       undoable: meta.level === 'normal' && raw.length <= MAX_RAW && entry.type !== 'map' && old !== undefined && old !== null,
       ...(meta.undo_of ? { undo_of: meta.undo_of } : {}),
+      ...(meta.answered_on ? { answered_on: meta.answered_on } : {}),
     });
     if (meta.undo_of) markUndone(meta.undo_of);
     return { changed: true, id: entry.id, old, value: after, change_id: change.id, undoable: change.undoable };
@@ -258,8 +261,8 @@ function createAgentSettings({
         ...(isLong(old) || isLong(value) ? { detail: changeDetail(old, value) } : { old_text: words(old), new_text: words(value) }),
         engine_label: device ? device.name : '',
         stillValid: async () => same(valueOf(entry, await readNow(entry, device), value), old),
-        run: () => apply(entry, value, device, meta),
-        refused: result => record({ kind: 'setting', setting: entry.id, title: entry.title, engine: device ? device.name : null, ...meta.who, level, result, old_text: words(old), new_text: words(value), undoable: false }),
+        run: extra => apply(entry, value, device, { ...meta, ...extra }),
+        refused: (result, extra) => record({ kind: 'setting', setting: entry.id, title: entry.title, engine: device ? device.name : null, ...meta.who, level, result, old_text: words(old), new_text: words(value), undoable: false, ...extra }),
       }),
     };
   }
@@ -310,9 +313,10 @@ function createAgentSettings({
     announce();
     return view(item);
   }
-  function end(item, state, more = {}) {
+  // `extra`: what the record says besides (the linked engine the answer was given on).
+  function end(item, state, more = {}, extra = {}) {
     Object.assign(item, { state, ended_at: now() }, more);
-    if (['denied', 'expired', 'cancelled', 'stale'].includes(state) && item.refused) { try { item.refused(state); } catch { /* the record is best effort */ } }
+    if (['denied', 'expired', 'cancelled', 'stale'].includes(state) && item.refused) { try { item.refused(state, extra); } catch { /* the record is best effort */ } }
     item.run = item.stillValid = item.refused = null;
     for (const wake of [...item.waiters]) wake();
     announce();
@@ -336,27 +340,32 @@ function createAgentSettings({
   function pending(taskIds) {
     sweep();
     const wanted = new Set((taskIds || []).map(Number));
+    // Whether the page of a linked engine may answer now (it also needs this engine's capability, routes/engine-v1.js).
+    let linked = false;
+    try { linked = linkedAnswers() === true; } catch { linked = false; }
     return open().filter(item => wanted.has(item.task_id)).map(item => ({
       id: item.id, kind: 'setting', what: item.what, task_id: String(item.task_id), terminal_id: item.terminal_id, session: item.session,
       title: item.title, old_text: item.old_text, new_text: item.new_text, detail: item.detail, engine_label: item.engine_label,
-      created_at: item.created_at, expires_at: item.expires_at, answers: ['deny', 'allow_once'],
+      created_at: item.created_at, expires_at: item.expires_at, answers: ['deny', 'allow_once'], linked_answer: linked,
     }));
   }
   const taskOf = id => { const item = requests.get(String(id)); return item ? item.task_id : null; };
-  // The person's answer (the page's route only). -> { id, outcome, scope, by, won, state }
-  async function answer(id, given) {
+  // The person's answer (the page's route, or the route a linked engine's server hands it to). `from`: { name, instance_id } of that engine, kept in the
+  // record. -> { id, outcome, scope, by, won, state }
+  async function answer(id, given, { from = null } = {}) {
+    const extra = from ? { answered_on: from } : {};
     sweep();
     const item = requests.get(String(id));
     if (!item) throw fail('APPROVAL_NOT_FOUND', 'There is no such request', 404);
     if (given !== 'allow_once' && given !== 'deny') throw fail('BAD_ANSWER', 'This request cannot be answered with that', 400);
     const done = state => ({ id: item.id, outcome: state === 'applied' ? 'allowed' : state, scope: null, by: 'page', state, won: false });
     if (item.state !== 'waiting') return done(item.state);
-    if (given === 'deny') { end(item, 'denied'); return { ...done('denied'), won: true }; }
+    if (given === 'deny') { end(item, 'denied', {}, extra); return { ...done('denied'), won: true }; }
     const { run, stillValid } = item;
     item.state = 'applying';
     try {
-      if (stillValid && !(await stillValid())) { end(item, 'stale'); return { ...done('stale'), won: true }; }
-      const result = await run();
+      if (stillValid && !(await stillValid())) { end(item, 'stale', {}, extra); return { ...done('stale'), won: true }; }
+      const result = await run(extra);
       end(item, 'applied', { result });
       return { ...done('applied'), scope: 'once', won: true };
     } catch (error) {

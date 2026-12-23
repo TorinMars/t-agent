@@ -167,6 +167,14 @@ test('a direct message and the Settings test', async () => {
   assert.equal(queue.latestSeq(), 3);
 });
 
+test('a direct message with keep stays until it is closed, whatever the setting says', async () => {
+  const queue = notices.createWidgetNotices();
+  const plugin = widget.createWidgetNotifier({ notices: queue, widgetState: () => ({ ...ON }) });
+  const secondsOfMessage = async message => { await plugin.notify({ reason: 'direct', mode: 'message', item: null, message, link: '', values: { seconds: '15' } }); return queue.list({ after: queue.latestSeq() - 1 }).notices[0].seconds; };
+  assert.equal(await secondsOfMessage({ text: 'kept', keep: true }), 0);
+  assert.equal(await secondsOfMessage({ text: 'plain' }), 15);
+});
+
 test('through the notify service: loaded from the folder, message-only, quietly skipped when not ready, the Settings test says why', async t => {
   const scanned = notify.scanNotifiers(undefined, () => {});
   const entry = scanned.loaded.find(loaded => loaded.plugin.name === 'widget');

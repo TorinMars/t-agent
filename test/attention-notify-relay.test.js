@@ -568,6 +568,23 @@ test('a direct message of a device that is not the sender is relayed with reason
   assert.equal(b.timers.count(), 0, 'a direct message is never retried later');
 });
 
+test('keep travels with a relayed direct message, and a message without it has the same payload as before', async t => {
+  const a = await makeDevice(t, 'A', { ready: true });
+  const b = await makeDevice(t, 'B');
+  link(a, b);
+  const answer = await b.service.sendDirect({ text: 'kept', keep: true });
+  assert.deepEqual(answer, { results: [{ notifier: 'telegram', outcome: 'relayed', detail: 'sent', via: 'A' }] });
+  assert.equal(JSON.parse(relayPosts(a).at(-1).raw).message.keep, true);
+  assert.equal(a.calls.at(-1).message.keep, true);
+  await b.service.sendDirect({ text: 'plain' });
+  assert.deepEqual(Object.keys(JSON.parse(relayPosts(a).at(-1).raw).message).sort(), ['from', 'text', 'title']);
+  assert.equal('keep' in a.calls.at(-1).message, false);
+  // Only true counts on the wire.
+  const linkB = a.links.find(entry => entry.name === 'B');
+  await a.relay.accept(linkB, { notifier: 'telegram', mode: 'message', reason: 'direct', message: { text: 'odd', keep: 'yes' }, link: '' });
+  assert.equal('keep' in a.calls.at(-1).message, false);
+});
+
 test('a direct message through an older sender, an offline sender, and malformed direct relays', async t => {
   const a = await makeDevice(t, 'A', { ready: true });
   const b = await makeDevice(t, 'B');

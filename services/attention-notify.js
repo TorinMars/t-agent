@@ -1059,6 +1059,8 @@ function createAttentionNotify(options) {
     return { plugin, enabled, target, ready };
   }
   // Sends on this device (also for a direct message relayed here: `origin`). The plugin gets { reason: 'direct', mode: 'message', item: null, message }.
+  // `message.keep` (only when true, `tcli notify --keep`): the message stays until it is closed; a plugin it means nothing to ignores it.
+  const wireMessage = message => ({ title: message.title, text: message.text, from: message.from, ...(message.keep === true ? { keep: true } : {}) });
   async function directLocal({ plugin, owner, rules, message, origin = null }) {
     const base = directBase(plugin, origin ? { origin: origin.name } : {});
     const config = store(plugin.name).read(owner);
@@ -1066,7 +1068,7 @@ function createAttentionNotify(options) {
     if (!allow(plugin.name, 'message', rules)) return remember({ ...base, outcome: 'rate_limited' });
     try {
       await plugin.notify({
-        reason: 'direct', mode: 'message', item: null, message: { title: message.title, text: message.text, from: message.from }, link: message.link || '',
+        reason: 'direct', mode: 'message', item: null, message: wireMessage(message), link: message.link || '',
         config, values: effectiveValues(schemaOf(plugin.name), readSettings(plugin.name, owner).values), log: (level, text) => log(level, `${plugin.name}: ${text}`),
         origin: origin ? { name: origin.name } : null, owner,
       });
@@ -1077,7 +1079,7 @@ function createAttentionNotify(options) {
   }
   async function directRelay({ plugin, message, target }) {
     const base = directBase(plugin, { via: target.name });
-    const payload = { notifier: plugin.name, mode: 'message', reason: 'direct', message: { title: message.title, text: message.text, from: message.from }, link: message.link || '' };
+    const payload = { notifier: plugin.name, mode: 'message', reason: 'direct', message: wireMessage(message), link: message.link || '' };
     try {
       const answer = await relay.send(target.peer, payload);
       if (answer.outcome === 'error') return remember({ ...base, outcome: 'relay_failed', detail: answer.detail || 'the sender could not send' });
@@ -1105,10 +1107,10 @@ function createAttentionNotify(options) {
     return entry;
   }
   const directAnswer = entry => ({ notifier: entry.notifier, outcome: entry.outcome, ...(entry.detail ? { detail: String(entry.detail).slice(0, 300) } : {}), ...(entry.via ? { via: entry.via } : {}) });
-  // { owner, title, text, from, link, via } -> { results: [{ notifier, outcome, detail?, via? }] }. Throws NotifyError with `code`: 400 for bad input,
+  // { owner, title, text, from, link, via, keep } -> { results: [{ notifier, outcome, detail?, via? }] }. Throws NotifyError with `code`: 400 for bad input,
   // 403 NOTIFY_AGENT_ACCESS_OFF when the rules switch agent messages off, 409 NOTIFY_NOT_CONFIGURED when no selected notifier can send.
-  async function sendDirect({ owner = getOwner(), title, text, from, link, via } = {}) {
-    const message = normalizeDirect({ title, text, from, link });
+  async function sendDirect({ owner = getOwner(), title, text, from, link, via, keep } = {}) {
+    const message = { ...normalizeDirect({ title, text, from, link }), ...(keep === true ? { keep: true } : {}) };
     const chosen = selectVia(via);
     const rules = getRules(owner);
     if (rules.agentMessages === false) throw directError('NOTIFY_AGENT_ACCESS_OFF', 'Agent messages are turned off in Settings → Plugin market → T-Attention → Rules for all notifiers', 403);

@@ -1,7 +1,7 @@
 'use strict';
 // The relay of `tcli notify` (scripts/tcli-notify.js; "tcli (agent command line)" in docs/design/tcli.md and "Direct messages" under "T-Attention notifiers" in docs/design/attention-notifiers.md):
 // an agent session in a T-Agent terminal tells the user something on the configured notifiers (Telegram, email ... every plugin with `direct: true`).
-//  - POST /api/tcli/notify { text, title?, via?: [names] | 'all', link? } -> 200 { results: [{ notifier, outcome, detail?, via? }] }
+//  - POST /api/tcli/notify { text, title?, via?: [names] | 'all', link?, keep? } -> 200 { results: [{ notifier, outcome, detail?, via? }] }
 //  - GET  /api/tcli/notify/status -> { agentMessages, quietHours: { enabled, start, end, timeZone, active }, notifiers: [{ name, label, enabled, ready, via? }] }
 // The credential is the terminal's hook token (lib/terminal-relay-auth.js), taken only from this machine; a request without the X-T-Agent-* headers
 // is passed on untouched. server.js mounts it with the other tcli relays, before the body parsers, the session and the gates.
@@ -83,6 +83,7 @@ function createNotifyRelayRouter({
   routes.post('/', async (req, res) => {
     try {
       const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+      if (body.keep !== undefined && typeof body.keep !== 'boolean') throw Object.assign(new Error('keep must be true or false'), { statusCode: 400, code: 'VALIDATION_FAILED' });
       const notifier = service();
       const who = owner();
       const from = req.tcliTerminal.schedule !== undefined
@@ -93,7 +94,7 @@ function createNotifyRelayRouter({
         const base = (notifier.rules(who) || {}).publicUrl;
         link = base ? `${base}/` : '';
       }
-      const answer = await notifier.sendDirect({ owner: who, title: body.title, text: body.text, from, link, via: body.via });
+      const answer = await notifier.sendDirect({ owner: who, title: body.title, text: body.text, from, link, via: body.via, keep: body.keep });
       res.set('Cache-Control', 'no-store').json(answer);
     } catch (error) { sendError(res, error); }
   });

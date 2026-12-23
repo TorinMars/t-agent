@@ -83,13 +83,13 @@ function relayItem(item) {
     context: clean,
   };
 }
-// A direct message on the wire: { title, text, from }, cleaned and cut like attention-notify.js normalizeDirect; null when there is no text.
+// A direct message on the wire: { title, text, from, keep? }, cleaned and cut like attention-notify.js normalizeDirect; null when there is no text.
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
 const oneLine = (value, max) => (typeof value === 'string' ? value.replace(CONTROL, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '');
 function relayMessage(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.text !== 'string') return null;
   const body = value.text.replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(CONTROL, '').trim().slice(0, 3000);
-  return body ? { title: oneLine(value.title, 200), text: body, from: oneLine(value.from, 200) } : null;
+  return body ? { title: oneLine(value.title, 200), text: body, from: oneLine(value.from, 200), ...(value.keep === true ? { keep: true } : {}) } : null;
 }
 const cleanLink = value => {
   if (typeof value !== 'string' || !value || value.length > 2000) return '';

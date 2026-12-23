@@ -181,6 +181,26 @@ test('CLI: the text from arguments, stdin and a file; one line per notifier; exi
   assert.equal(calls.at(-1).message.text, 'status');
 });
 
+test('--keep: sent as keep true, only a boolean is taken, and the help names it', async () => {
+  const sent = await run(['notify', 'Released', '--keep', '--via', 'fake']);
+  assert.equal(sent.code, 0, sent.err);
+  assert.equal(calls.at(-1).message.keep, true);
+  assert.equal(calls.at(-1).message.text, 'Released', '--keep takes no value');
+  await run(['notify', 'Plain', '--via', 'fake']);
+  assert.equal('keep' in calls.at(-1).message, false);
+  assert.equal((await call('POST', '/notify', { body: { text: 'no', keep: false, via: ['fake'] } })).status, 200);
+  assert.equal('keep' in calls.at(-1).message, false);
+  const count = calls.length;
+  for (const keep of ['true', 1, null]) {
+    assert.deepEqual(await call('POST', '/notify', { body: { text: 'bad', keep } }), { status: 400, body: { error: 'VALIDATION_FAILED', message: 'keep must be true or false' } });
+  }
+  assert.equal(calls.length, count);
+  assert.equal((await run(['notify', 'x', '--keep=yes'])).code, 1);
+  const help = (await run(['notify', 'help'])).out;
+  assert.match(help, /--keep +the message stays/);
+  assert.match(help, /tcli notify --via widget,android --keep/);
+});
+
 test('CLI: skipped by the rules exits 1 and says why; a failure exits 4; mixed with a send exits 0', async () => {
   service.saveRules('owner', { quietHours: { enabled: true, start: '00:00', end: '23:59', timeZone: 'UTC' } });
   const quiet = await run(['notify', 'at night']);

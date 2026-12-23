@@ -275,10 +275,9 @@ Commands
                           contains, ask, then install
                           (git-url: https://... or
                           git@host:path, #ref:folder)
-  plugins install-vscode <name> [--target T]
+  plugins install-vscode <name>
                           put a vscode plugin into the
                           VS Code of the server's machine
-                          (T: desktop, web or both)
   plugins update [name] [--yes]
                           install newer commits
   plugins remove <name> [--purge]
@@ -1139,7 +1138,7 @@ async function marketCommand(sub, args, flags, env, io) {
   if (sub === 'install-vscode') {
     only(flags, ['target'], 'plugins install-vscode');
     if (args.length !== 1) throw new UsageError('plugins install-vscode needs one plugin name');
-    if (flags.target !== undefined && !['desktop', 'web', 'both'].includes(flags.target)) throw new UsageError('--target must be desktop, web or both');
+    if (flags.target !== undefined && !['desktop', 'both'].includes(flags.target)) throw new UsageError('--target must be desktop (VS Code in the browser was removed)');
     const api = marketClient(flags, env);
     const route = `/market/plugins/${encodeURIComponent(args[0])}/vscode`;
     const result = (await api.request('POST', route, { body: flags.target ? { target: flags.target } : {} })).body;

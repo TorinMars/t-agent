@@ -179,7 +179,10 @@ object MeshReason {
     const val START_REFUSED = "start-refused"
     const val HELPER_FAILED = "helper-failed"
     const val NO_HELPER = "no-helper"
-    val ALL = listOf(IDLE, PERSON, REVOKED, REMOVED, ESTABLISH_FAILED, START_REFUSED, HELPER_FAILED, NO_HELPER)
+    /** Not why a tunnel ended: it is up again after an update, a restart or the end of the app's process (the report `up`). */
+    const val RESTORED = "restored"
+    const val RESTORE_TOO_OFTEN = "restore-too-often"
+    val ALL = listOf(IDLE, PERSON, REVOKED, REMOVED, ESTABLISH_FAILED, START_REFUSED, HELPER_FAILED, NO_HELPER, RESTORED, RESTORE_TOO_OFTEN)
 }
 
 /** Another VPN that is on now: none, this app's own VPN (T-Agent VPN) or another app's (Clash and the like). Our tunnel's network is never counted. */
@@ -203,20 +206,24 @@ sealed class MeshStart {
 
 object MeshPolicy {
     /**
-     * The start rules ("Another VPN on the phone" in docs/design/private-network.md): a phone with no registration says so; a tunnel that is up stays up; without Android's
-     * consent only the person can go on (a remote wake says "needs consent"); with another VPN on, the person is asked and a remote wake is refused ("busy with another VPN")
-     * unless the setting "Allow waking over another VPN" is on.
+     * The start rules ("Another VPN on the phone" in docs/design/private-network.md): a phone with no registration says so; a tunnel that is up stays up; with another VPN
+     * on, the person is asked and a remote wake is refused ("busy with another VPN") unless the setting "Allow waking over another VPN" is on ([VpnSlot]); without
+     * Android's consent only the person can go on (a remote wake says "needs consent"). [consent] calls VpnService.prepare, which takes the VPN slot, so it is asked
+     * only after the other VPN's rule allowed the start. [agreed]: the person said "Replace".
      */
-    fun decide(source: MeshSource, registered: Boolean, up: Boolean, consent: Boolean, other: OtherVpn, allowWakeOverVpn: Boolean): MeshStart = when {
-        !registered && source == MeshSource.REMOTE -> MeshStart.Refuse(MeshReport.NOT_REGISTERED, null)
-        up -> MeshStart.AlreadyUp
-        !consent -> if (source == MeshSource.PERSON) MeshStart.AskConsent else MeshStart.Refuse(MeshReport.NEEDS_CONSENT, null)
-        other != OtherVpn.NONE -> when {
-            source == MeshSource.PERSON -> MeshStart.AskReplace(other)
-            allowWakeOverVpn -> MeshStart.Start(replacing = true)
-            else -> MeshStart.Refuse(MeshReport.BUSY_VPN, null)
+    fun decide(source: MeshSource, registered: Boolean, up: Boolean, other: OtherVpn, allowWakeOverVpn: Boolean, agreed: Boolean = false, consent: () -> Boolean): MeshStart {
+        if (!registered && source == MeshSource.REMOTE) return MeshStart.Refuse(MeshReport.NOT_REGISTERED, null)
+        if (up) return MeshStart.AlreadyUp
+        val path = if (source == MeshSource.PERSON) VpnPath.MESH_SWITCH else VpnPath.MESH_WAKE
+        return when (VpnSlot.step(path, other, if (source == MeshSource.PERSON) agreed else allowWakeOverVpn)) {
+            SlotStep.ASK_PERSON -> MeshStart.AskReplace(other)
+            SlotStep.LEAVE -> MeshStart.Refuse(MeshReport.BUSY_VPN, null)
+            SlotStep.PREPARE -> when {
+                consent() -> MeshStart.Start(replacing = other != OtherVpn.NONE)
+                source == MeshSource.PERSON -> MeshStart.AskConsent
+                else -> MeshStart.Refuse(MeshReport.NEEDS_CONSENT, null)
+            }
         }
-        else -> MeshStart.Start(replacing = false)
     }
 }
 

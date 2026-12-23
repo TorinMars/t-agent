@@ -5,6 +5,8 @@ import java.security.SecureRandom
 import local.tagent.android.core.Curve25519
 import local.tagent.android.core.MeshIdle
 import local.tagent.android.core.MeshRegistration
+import local.tagent.android.core.MeshRestore
+import local.tagent.android.core.VpnRestore
 
 /**
  * What the phone keeps for the private network ("The phone as a member" in docs/design/private-network.md), in the app's own preferences file `tagent_mesh`
@@ -30,8 +32,29 @@ class MeshStore(context: Context) {
         get() = prefs.getString(KEY_REGISTRATION)?.let { MeshRegistration.parse(it) }
         set(value) = if (value == null) prefs.remove(KEY_REGISTRATION) else prefs.putString(KEY_REGISTRATION, value.toJson())
 
+    /**
+     * The tunnel was up and no orderly stop ended it: a restore brings it back ([MeshRestore]). Per phone on purpose, not shared: it describes this phone's tunnel.
+     */
+    var wasUp: Boolean
+        get() = MeshRestore.wanted(prefs.getString(KEY_WAS_UP)?.let { it == "on" }, helperPid)
+        set(value) = prefs.putString(KEY_WAS_UP, if (value) "on" else "off")
+
+    /** The recent restores that count against the limit (wall clock). */
+    var restartTimes: List<Long>
+        get() = VpnRestore.decodeTimes(prefs.getString(KEY_RESTARTS))
+        set(value) = if (value.isEmpty()) prefs.remove(KEY_RESTARTS) else prefs.putString(KEY_RESTARTS, VpnRestore.encodeTimes(value))
+
+    /** "Tap to turn the private network back on" was posted and the tunnel has not been up since. */
+    var askedBack: Boolean
+        get() = prefs.getBoolean(KEY_ASKED, false)
+        set(value) = prefs.putBoolean(KEY_ASKED, value)
+
     /** Forgets the registration and the key pair (the engine removed this phone): a later join makes a new pair. */
     fun forget() {
+        prefs.remove(KEY_WAS_UP)
+        prefs.remove(KEY_PID)
+        prefs.remove(KEY_RESTARTS)
+        prefs.remove(KEY_ASKED)
         prefs.remove(KEY_REGISTRATION)
         prefs.remove(KEY_PRIVATE)
     }
@@ -71,5 +94,8 @@ class MeshStore(context: Context) {
         const val KEY_REPLACED = "replaced_vpn"
         const val KEY_PID = "helper_pid"
         const val KEY_REQUEST = "last_request"
+        const val KEY_WAS_UP = "was_up"
+        const val KEY_RESTARTS = "restart_times"
+        const val KEY_ASKED = "asked_back"
     }
 }

@@ -22,6 +22,9 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.switchmaterial.SwitchMaterial
+import local.tagent.android.core.SlotStep
+import local.tagent.android.core.VpnPath
+import local.tagent.android.core.VpnSlot
 import local.tagent.android.core.LogTail
 import local.tagent.android.core.EngineFiles
 import local.tagent.android.core.EngineMode
@@ -889,15 +892,35 @@ class VpnActivity : AppCompatActivity() {
 
     // ---- Start ----
 
-    private fun turnOn() {
+    private fun turnOn(replaceAgreed: Boolean = false) {
         if (store.profile == null) {
             Toast.makeText(this, R.string.vpn_error_no_profile, Toast.LENGTH_LONG).show()
             update()
             build()
             return
         }
+        // prepare() takes the VPN slot: with another app's VPN on, the person says so first (VpnSlot).
+        if (VpnSlot.step(VpnPath.VPN_SWITCH, MeshController.otherVpn(this), replaceAgreed) == SlotStep.ASK_PERSON) {
+            askReplace()
+            return
+        }
         val prepare = VpnService.prepare(this)
         if (prepare != null) consent.launch(prepare) else MihomoVpnService.start(this)
+    }
+
+    /** MD2 dialog: the VPN that is on goes away. The switch shows the real state again when the person says no. */
+    private fun askReplace() {
+        val back = {
+            update()
+            build()
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.mesh_replace_title)
+            .setMessage(R.string.vpn_replace_other)
+            .setNegativeButton(android.R.string.cancel) { _, _ -> back() }
+            .setOnCancelListener { back() }
+            .setPositiveButton(R.string.mesh_replace_action) { _, _ -> turnOn(replaceAgreed = true) }
+            .show()
     }
 
     // ---- Traffic, groups, log ----

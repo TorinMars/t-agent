@@ -43,6 +43,8 @@ const STOP_REASONS = Object.freeze({
   'start-refused': 'Android did not let the app start the VPN in the background',
   'helper-failed': 'The network program on the phone stopped',
   'no-helper': 'The network program is missing from the phone\u2019s app',
+  restored: 'Came back by itself after an update, a restart or the app being closed',
+  'restore-too-often': 'Did not come back: the app was closed several times in a row',
 });
 
 function createMeshPhone({

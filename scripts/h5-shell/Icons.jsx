@@ -202,10 +202,10 @@ export const DRAWN = {
   // Floating ball (an Android-only app): the ball, a ring with a smaller ring inside. `mouseBall` is the page's mouse pointer, not this ball.
   floatBall: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0z',
   notebook: 'M9 3h6 M10 3v6.2L4.8 18.4A1.8 1.8 0 0 0 6.4 21h11.2a1.8 1.8 0 0 0 1.6-2.6L14 9.2V3 M7.2 15h9.6',
-  // Open in VS Code: "</>". The library's code icon is the boxed prompt already used for the terminal keyboard.
+  // VS Code and the Editor: "</>". The library's code icon is the boxed prompt already used for the terminal keyboard.
   code: 'M8 7l-5 5 5 5 M16 7l5 5-5 5 M13.5 4.5l-3 15',
-  // Install into VS Code (VscodeInstall.jsx): the person's VS Code on a machine (a monitor on a stand) and the VS Code in the browser (a globe with
-  // a meridian and an equator). The library has no recognisable monitor or globe in this style.
+  // A monitor on a stand (Install into VS Code, VscodeInstall.jsx; the prototype devices) and a globe with a meridian and an equator (the Browser
+  // extension app). The library has no recognisable monitor or globe in this style.
   desktop: 'M4 4.5h16a1 1 0 0 1 1 1V15a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1z M9 20h6 M12 16v4',
   globe: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M3 12h18 M12 3c2.5 2.5 3.8 5.5 3.8 9S14.5 18.5 12 21c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z',
   // Apps (the Apps button of the rail and the bottom navigation): a grid of nine dots. The library's grid (appstore) is four squares, which is the Prototypes icon.

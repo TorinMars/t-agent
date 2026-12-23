@@ -13,6 +13,7 @@ import { startNeeds } from './needs-sheet-state.mjs';
 import { startBrowserRequests } from './attention-browser-requests.mjs';
 import { startPlanUsage } from './plan-usage-feed.mjs';
 import { api, errorText, t } from './common.jsx';
+import OwnLink from '../../lib/own-link.js';
 import { createUndoableDeletes } from './undoable-delete.mjs';
 import { onShared, readShared, writeShared } from './shared-store.mjs';
 import { localForget, localGet, localSet } from './local-keys.mjs';
@@ -79,7 +80,7 @@ let notices = 0;
 // card on a computer; `ui.notifyEvent({ title, message, ... })` is the same call spelled for an event. Returns the id of the notice (0 for an empty one).
 // Options: `action` ({ label, run }, an English label, a function) or `actions` (several, in that order); `lead` (English words before the message, which is
 // then a name in bold, never translated), `detail` (a second line), `close` (a close button) for the "Continue <session>" hint; `ms`: how long it stays.
-// A notice a caller takes back with `ui.dismissNotice(id)` (the VS Code launcher's "Starting…").
+// A notice a caller takes back with `ui.dismissNotice(id)`.
 // `key`: a string naming the CONDITION the notice describes (a state that can end, e.g. `terminal-offline:<instance>|<task>|<terminal>`). A new notice with the key
 // of a live one replaces it (one copy, its timer restarted), and `ui.dismissNotices(match)` takes back every live notice whose key matches: `match` is a key
 // (exact) or a function of the key (`key => key.startsWith('terminal-offline:')`); it returns how many went. Use it when the condition has ended, never for
@@ -139,6 +140,7 @@ ui.undoableDelete = createUndoableDeletes({
 // (unsaved-cards.mjs). `group` limits it to the cards of one group.
 ui.settingsLeave = (options = {}) => leaveSettings({ ...options, t, confirm: ui.confirm });
 window.H5UI = ui;
+window.TAOwnLink = OwnLink; // links to this T-Agent's own pages (lib/own-link.js; h5.js reads them)
 // Voice input turned off (voice-input.js owns the setting, but runs after the first paint can happen): the microphone button must not show and then vanish.
 if (localGet('voice-enabled') === '0') document.documentElement.setAttribute('data-voice-off', ''); // storage blocked: on
 // The multi-column view is gone: the keys it kept for each column (`pane:<id>:...`) are forgotten, once per browser (the marker `h5-pane-keys-purged`).

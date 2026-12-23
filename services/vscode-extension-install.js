@@ -1,20 +1,19 @@
 // Puts a plugin of kind `vscode` (a VS Code extension, lib/vsix.js) into VS Code on this machine ("Installing into VS Code" in
-// docs/design/attention-cli-and-listener.md, "Extensions" in docs/design/vscode-web.md).
+// docs/design/attention-cli-and-listener.md).
 //
-//   installExtension({ plugin, target })  builds the .vsix into a temp file and runs `code --install-extension <file> --force`:
-//       target 'desktop'  the VS Code of the person on this machine (its own extensions folder),
-//       target 'web'      the VS Code in the browser of this engine (`code serve-web`, "Open in VS Code"): `--extensions-dir <home>/server/extensions`,
-//       target 'both'     (default) both; one that fails does not stop the other.
-//   status({ plugin })    `code --list-extensions --show-versions` for the same targets: what is installed, and whether it is this version.
+//   installExtension({ plugin, target })  builds the .vsix into a temp file and runs `code --install-extension <file> --force` for the desktop VS Code
+//       of the person on this machine (its own extensions folder). `target` is 'desktop' (the default); 'both', which older pages send, means
+//       the same. 'web' (the VS Code in the browser, removed with that feature) is refused.
+//   status({ plugin })    `code --list-extensions --show-versions`: what is installed, and whether it is this version.
 //
 // Code: an extension with `main` is accepted only from the plugins that are part of this repository (decided by the folder it comes from,
 // never by its name or anything the plugin says). Installed and linked plugins stay declarative.
 //
-// `code` is found like services/vscode-web.js finds it (VSCODE_CLI_PATH, PATH, the Mac app) and runs as the terminal user with the same
-// environment. Always execFile with an argument array, never a shell; no secrets are involved (nothing is put on a command line but paths).
+// `code` is found on VSCODE_CLI_PATH, then PATH, then the Mac app, and runs as the terminal user with that user's environment. Always execFile
+// with an argument array, never a shell; no secrets are involved (nothing is put on a command line but paths).
 // Errors (`error.code`, `error.statusCode`): VSCODE_NOT_INSTALLED (409, no `code` program), VSCODE_PLUGIN_NOT_FOUND (404), VSCODE_PLUGIN_KIND (400,
-// not a vscode plugin), VSCODE_EXTENSION_INVALID (400), VSCODE_INVALID_TARGET (400), VSCODE_INSTALL_FAILED (502, every target failed; the
-// per-target results are in `error.results`).
+// not a vscode plugin), VSCODE_EXTENSION_INVALID (400), VSCODE_INVALID_TARGET (400), VSCODE_INSTALL_FAILED (502; the results are in
+// `error.results`).
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -24,7 +23,7 @@ const vsix = require('../lib/vsix');
 
 // Listed in /v1/info for the linked engines (routes/engine-v1.js): GET|POST /v1/attention/market/plugins/:name/vscode.
 const CAPABILITY = 'attention:vscode-install';
-const TARGETS = Object.freeze(['desktop', 'web']);
+const TARGETS = Object.freeze(['desktop']);
 const INSTALL_TIMEOUT_MS = 120_000;
 const LIST_TIMEOUT_MS = 30_000;
 const OUTPUT_LIMIT = 1024;
@@ -39,13 +38,31 @@ class VscodeInstallError extends Error {
   }
 }
 
+// Where `code` is (null: not installed), and the environment and user it runs with.
+function defaultCliContext({ env = process.env } = {}) {
+  let finder = null;
+  return async () => {
+    const programs = require('../lib/find-program');
+    if (!finder) finder = programs.makeFinder('code', { envVar: 'VSCODE_CLI_PATH' });
+    const inApps = 'Visual Studio Code.app/Contents/Resources/app/bin/code';
+    const cli = (await finder.find(env)) || [path.join('/Applications', inApps), path.join(env.HOME || os.homedir(), 'Applications', inApps)]
+      .find(file => programs.isExecutable(file)) || null;
+    const terminalUser = require('../lib/terminal-user');
+    const user = terminalUser.resolveTerminalUser().user || null;
+    const base = { ...env };
+    delete base.SESSION_SECRET;
+    delete base.VSCODE_IPC_HOOK_CLI; // a CLI started inside another VS Code would talk to that one
+    return { cli, env: user ? terminalUser.terminalEnvFor(user, base) : base, user };
+  };
+}
+
 // The tail of a command's output, one line of plain text.
 const tail = text => String(text || '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(-OUTPUT_LIMIT);
 
 function createVscodeExtensionInstaller({
   dataDir = null,
   builtInDir = store.BUILTIN_DIR,
-  vscode = () => require('./vscode-web').getVscodeWeb(),
+  cliContext = defaultCliContext(),
   execFileImpl = execFile,
   tmpRoot = null,
   installTimeoutMs = INSTALL_TIMEOUT_MS,
@@ -83,9 +100,8 @@ function createVscodeExtensionInstaller({
   }
 
   function targetsOf(target) {
-    if (target === undefined || target === null || target === '' || target === 'both') return [...TARGETS];
-    if (TARGETS.includes(target)) return [target];
-    throw new VscodeInstallError('VSCODE_INVALID_TARGET', 'target must be desktop, web or both', 400);
+    if (target === undefined || target === null || target === '' || target === 'both' || TARGETS.includes(target)) return [...TARGETS];
+    throw new VscodeInstallError('VSCODE_INVALID_TARGET', 'target must be desktop', 400);
   }
 
   // Runs `code` with the argument array; resolves { ok, stdout, stderr, error }.
@@ -98,12 +114,10 @@ function createVscodeExtensionInstaller({
   }
 
   async function context() {
-    const found = await vscode().cliContext();
+    const found = await cliContext();
     if (!found.cli) throw new VscodeInstallError('VSCODE_NOT_INSTALLED', 'VS Code is not installed on this machine: the `code` command was not found (set VSCODE_CLI_PATH or install VS Code)', 409);
     return found;
   }
-
-  const extensionArgs = target => (target === 'web' ? ['--extensions-dir', vscode().webExtensionsDir()] : []);
 
   // `publisher.name@version` lines to a map of lower-case id -> version.
   function parseList(text) {
@@ -116,7 +130,7 @@ function createVscodeExtensionInstaller({
   }
 
   async function installedIn(ctx, target, id) {
-    const result = await runCode(ctx, [...extensionArgs(target), '--list-extensions', '--show-versions'], listTimeoutMs);
+    const result = await runCode(ctx, ['--list-extensions', '--show-versions'], listTimeoutMs);
     if (!result.ok) return { ok: false, error: 'VSCODE_LIST_FAILED', detail: tail(result.stderr || result.stdout || result.error.message) };
     const version = parseList(result.stdout).get(id.toLowerCase()) || null;
     return { ok: true, installed: Boolean(version), version };
@@ -126,7 +140,7 @@ function createVscodeExtensionInstaller({
   async function status({ plugin }) {
     const info = resolvePlugin(plugin);
     const out = { plugin: info.name, extension: { id: info.id, version: info.version }, cli: { found: false }, targets: {} };
-    const found = await vscode().cliContext();
+    const found = await cliContext();
     if (!found.cli) return out;
     out.cli = { found: true };
     for (const target of TARGETS) {
@@ -161,12 +175,7 @@ function createVscodeExtensionInstaller({
       fs.writeFileSync(file, built.buffer, { mode: ctx.user ? 0o644 : 0o600 });
       const results = [];
       for (const one of targets) {
-        let args;
-        try { args = [...extensionArgs(one), '--install-extension', file, '--force']; } catch (error) {
-          results.push({ target: one, ok: false, error: 'VSCODE_INSTALL_FAILED', detail: tail(error.message) });
-          continue;
-        }
-        const result = await runCode(ctx, args, installTimeoutMs);
+        const result = await runCode(ctx, ['--install-extension', file, '--force'], installTimeoutMs);
         if (result.ok) {
           const state = await installedIn(ctx, one, info.id);
           results.push({ target: one, ok: true, version: state.ok ? state.version : null, detail: tail(result.stdout) });
@@ -219,4 +228,4 @@ function createHandlers(getInstaller = getVscodeExtensionInstaller) {
   };
 }
 
-module.exports = { CAPABILITY, TARGETS, VscodeInstallError, createVscodeExtensionInstaller, getVscodeExtensionInstaller, createHandlers };
+module.exports = { CAPABILITY, TARGETS, defaultCliContext, VscodeInstallError, createVscodeExtensionInstaller, getVscodeExtensionInstaller, createHandlers };

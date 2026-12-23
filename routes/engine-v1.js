@@ -25,8 +25,6 @@ const { createOssFilesEngineRouter, CAPABILITY: OSS_FILES } = require('./tcli');
 const documents = require('../services/task-documents');
 const { resolveAsset, validateMdPath } = require('../services/task-assets');
 const { serveFileWatch } = require('../lib/file-watch-sse');
-const { getVscodeWeb } = require('../services/vscode-web');
-const vscodeWebEngine = require('./vscode-web-engine');
 
 const versionSkew = require('../services/version-skew');
 const MINDMAPS = 'mindmaps';
@@ -99,7 +97,7 @@ const engineAttention = require('./attention').createEngineAttentionRouter({
 router.use('/attention/notify-relay', require('../services/attention-relay').createEngineRouter());
 // attention:vscode-install: GET|POST /v1/attention/market/plugins/:name/vscode, putting a plugin of kind vscode into the VS Code of this engine
 // (services/vscode-extension-install.js, "Installing into VS Code" in docs/design/attention-cli-and-listener.md). Host administration, so the scope is
-// engine:admin like the VS Code settings. server.js keeps the body parsers off /v1/attention, so the body is read here.
+// engine:admin. server.js keeps the body parsers off /v1/attention, so the body is read here.
 const vscodeInstallHandlers = require('../services/vscode-extension-install').createHandlers();
 router.get('/attention/market/plugins/:name/vscode', requireEngineAuth('engine:admin'), vscodeInstallHandlers.status);
 router.post('/attention/market/plugins/:name/vscode', requireEngineAuth('engine:admin'), express.json({ limit: '4kb' }), vscodeInstallHandlers.install);
@@ -414,10 +412,6 @@ function infoHandler(req, res) {
       // auth:passkey: this engine's login page offers "Sign in with a passkey" beside the code, and its page lists, adds, renames and removes passkeys
       // at /auth/passkeys (services/passkeys.js, docs/design/passkey-login.md). Passkeys stay with each engine's own address: nothing on /v1.
       require('../services/passkeys').CAPABILITY,
-      // vscode:web: "Open in VS Code" (docs/design/vscode-web.md): GET|POST /v1/tasks/:id/terminals/:terminalId/vscode (+ /accept-license),
-      // POST /v1/vscode/stop, GET|PUT /v1/vscode/settings and the proxied VS Code at /v1/vscode/web/<hostB64>/... (HTTP and WebSocket). Listed
-      // whether or not the VS Code CLI is installed: the status answers VSCODE_NOT_INSTALLED then.
-      require('../services/vscode-web').CAPABILITY,
       // attention:vscode-install: GET|POST /v1/attention/market/plugins/:name/vscode (engine:admin), a vscode plugin into this engine's VS Code.
       require('../services/vscode-extension-install').CAPABILITY,
       // browser:approvals: the activity snapshot carries `browser_requests`, and GET /v1/browser/approvals and POST /v1/browser/approvals/:id/answer exist
@@ -734,42 +728,6 @@ router.get('/tasks/:id/terminals/:terminalId/cwd', requireEngineAuth('terminal:e
   try { res.json(await terminal.terminalCwd(task, req.params.terminalId)); }
   catch (error) { errorResponse(res, error); }
 });
-
-// "Open in VS Code" (docs/design/vscode-web.md, Contract A). GET reads the status, POST `{ host, proto }` starts VS Code; the folder is the
-// terminal's own directory, else the task folder (routes/vscode-web-engine.js resolveFolder), never one the client names. Under /tasks/:id, so the
-// visibility guard answers TASK_NOT_FOUND for a hidden task.
-const vscodeAnswer = start => async (req, res) => {
-  const task = tasks.ownedTask(principal(req), req.params.id);
-  if (!task) return res.status(404).json({ error: 'TASK_NOT_FOUND' });
-  res.set('Cache-Control', 'no-store');
-  try { res.json(await vscodeWebEngine.vscodeTerminalAnswer({ task, terminalId: req.params.terminalId, start, body: req.body || {} })); }
-  catch (error) { errorResponse(res, error); }
-};
-router.get('/tasks/:id/terminals/:terminalId/vscode', requireEngineAuth('terminal:execute'), vscodeAnswer(false));
-router.post('/tasks/:id/terminals/:terminalId/vscode', requireEngineAuth('terminal:execute'), vscodeAnswer(true));
-// The one-time confirmation of the VS Code Server license for this engine (vscode_license_accepted).
-router.post('/tasks/:id/terminals/:terminalId/vscode/accept-license', requireEngineAuth('terminal:execute'), (req, res) => {
-  const task = tasks.ownedTask(principal(req), req.params.id);
-  if (!task) return res.status(404).json({ error: 'TASK_NOT_FOUND' });
-  try { vscodeWebEngine.resolveFolder(task, req.params.terminalId); res.json(getVscodeWeb().acceptLicense()); }
-  catch (error) { errorResponse(res, error); }
-});
-router.post('/vscode/stop', requireEngineAuth('terminal:execute'), async (req, res) => {
-  try { res.json(await getVscodeWeb().stop()); }
-  catch (error) { errorResponse(res, error); }
-});
-// The switch and the idle minutes of VS Code on this engine: `{ enabled?, idle_minutes? }` -> `{ enabled, idle_minutes, license_accepted }`. Host
-// administration, like the other per-engine settings. server.js keeps the body parsers off /v1/vscode/, so the body is read here.
-router.get('/vscode/settings', requireEngineAuth('engine:admin'), (req, res) => {
-  try { res.json(getVscodeWeb().settings()); }
-  catch (error) { errorResponse(res, error); }
-});
-router.put('/vscode/settings', requireEngineAuth('engine:admin'), express.json({ limit: '16kb' }), async (req, res) => {
-  try { res.json(await getVscodeWeb().setSettings(req.body)); }
-  catch (error) { errorResponse(res, error); }
-});
-// The proxied VS Code (Contract B); its WebSocket upgrade is in server.js.
-router.use('/vscode/web', vscodeWebEngine.createVscodeWebEngineRouter());
 
 // The sessions of this engine for `tcli session` on a linked engine ("tcli session" in docs/design/tcli.md; services/session-directory.js): the tasks of the token's
 // principal that the link may see, their terminals with agent, state and last activity; `all=1` adds archived tasks and deleted agent terminals, `task=<id>` one task.

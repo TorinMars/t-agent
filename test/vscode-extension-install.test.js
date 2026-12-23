@@ -24,43 +24,39 @@ let count = 0;
 const newDir = name => { const dir = path.join(tmp, `${name}-${count += 1}`); fs.mkdirSync(dir, { recursive: true }); return dir; };
 const shim = writeCodeShim(path.join(tmp, 'bin'));
 
-// The installer over a fake VS Code manager: where `code` is (null: not installed), the environment and the extensions folder of the browser VS Code.
-function setUp({ cli = shim, fail = null, listFail = false, user = null } = {}) {
+// The installer over a fake context: where `code` is (null: not installed), its environment and user.
+function setUp({ cli = shim, fail = false, listFail = false, user = null } = {}) {
   const state = newDir('state');
   const dataDir = newDir('data');
-  const webDir = path.join(newDir('web'), 'server', 'extensions');
   const executions = [];
-  const env = { PATH: process.env.PATH, FAKE_CODE_DIR: state, ...(fail ? { FAKE_CODE_FAIL: fail } : {}), ...(listFail ? { FAKE_CODE_LIST_FAIL: '1' } : {}) };
-  const vscode = { cliContext: async () => ({ cli, env, user }), webExtensionsDir: () => { fs.mkdirSync(webDir, { recursive: true }); return webDir; } };
+  const env = { PATH: process.env.PATH, FAKE_CODE_DIR: state, ...(fail ? { FAKE_CODE_FAIL: '1' } : {}), ...(listFail ? { FAKE_CODE_LIST_FAIL: '1' } : {}) };
+  const cliContext = async () => ({ cli, env, user });
   const execFileImpl = (file, args, options, callback) => {
     executions.push({ file, args, options });
     return require('node:child_process').execFile(file, args, options, callback);
   };
   const tmpRoot = newDir('tmproot');
-  const installer = createVscodeExtensionInstaller({ dataDir, vscode: () => vscode, execFileImpl, tmpRoot, log: { warn() {} } });
+  const installer = createVscodeExtensionInstaller({ dataDir, cliContext, execFileImpl, tmpRoot, log: { warn() {} } });
   const calls = () => (fs.existsSync(path.join(state, 'calls.jsonl')) ? fs.readFileSync(path.join(state, 'calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []);
-  return { installer, state, dataDir, webDir, executions, calls, tmpRoot };
+  return { installer, state, dataDir, executions, calls, tmpRoot };
 }
 const rejectsCode = async (promise, code) => assert.rejects(promise, error => { assert.equal(error.code, code, error.message); return true; });
 const PLUGIN = 't-agent-vscode';
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'plugins', 'vscode', PLUGIN, 'package.json'), 'utf8'));
 
-test('install puts the built-in plugin into the desktop VS Code and the browser VS Code, with argument arrays and no shell', async () => {
+test('install puts the built-in plugin into the desktop VS Code, with argument arrays and no shell', async () => {
   const s = setUp();
   const answer = await s.installer.installExtension({ plugin: PLUGIN });
   assert.equal(answer.ok, true);
   assert.deepEqual(answer.extension, { id: 't-agent.t-agent-vscode', version: PKG.version });
-  assert.deepEqual(answer.results.map(item => [item.target, item.ok, item.version]), [['desktop', true, PKG.version], ['web', true, PKG.version]]);
+  assert.deepEqual(answer.results.map(item => [item.target, item.ok, item.version]), [['desktop', true, PKG.version]]);
 
   const installs = s.executions.filter(item => item.args.includes('--install-extension'));
-  assert.equal(installs.length, 2);
-  const [desktop, web] = installs.map(item => item.args);
+  assert.equal(installs.length, 1);
+  const [desktop] = installs.map(item => item.args);
   assert.deepEqual(desktop.slice(0, 1), ['--install-extension']);
   assert.match(desktop[1], new RegExp(`${path.basename(s.tmpRoot)}/tagent-vsix-[^/]+/t-agent-vscode-${PKG.version}\\.vsix$`));
   assert.deepEqual(desktop.slice(2), ['--force']);
-  assert.deepEqual(web.slice(0, 2), ['--extensions-dir', s.webDir]);
-  assert.deepEqual(web.slice(2, 3), ['--install-extension']);
-  assert.equal(web[4], '--force');
   for (const run of s.executions) {
     assert.ok(Array.isArray(run.args), 'an argument array');
     assert.equal(run.file, shim);
@@ -72,18 +68,16 @@ test('install puts the built-in plugin into the desktop VS Code and the browser 
   assert.deepEqual(Object.keys(packed).slice(0, 2), ['[Content_Types].xml', 'extension.vsixmanifest']);
   assert.equal(JSON.parse(packed['extension/package.json']).name, PLUGIN);
   assert.deepEqual(fs.readdirSync(s.tmpRoot), []);
-  assert.ok(fs.statSync(s.webDir).isDirectory(), 'the extensions folder of the browser VS Code exists');
 });
 
-test('status reads what each VS Code has; a missing `code` is an answer, not an error', async () => {
+test('status reads what VS Code has; a missing `code` is an answer, not an error', async () => {
   const s = setUp();
   const before = await s.installer.status({ plugin: PLUGIN });
   assert.deepEqual(before, { plugin: PLUGIN, extension: { id: 't-agent.t-agent-vscode', version: PKG.version }, cli: { found: true }, targets: {
-    desktop: { installed: false, version: null, up_to_date: false }, web: { installed: false, version: null, up_to_date: false } } });
-  await s.installer.installExtension({ plugin: PLUGIN, target: 'web' });
+    desktop: { installed: false, version: null, up_to_date: false } } });
+  await s.installer.installExtension({ plugin: PLUGIN });
   const after = await s.installer.status({ plugin: PLUGIN });
-  assert.deepEqual(after.targets.desktop, { installed: false, version: null, up_to_date: false });
-  assert.deepEqual(after.targets.web, { installed: true, version: PKG.version, up_to_date: true });
+  assert.deepEqual(after.targets, { desktop: { installed: true, version: PKG.version, up_to_date: true } });
   assert.ok(s.executions.some(item => item.args.includes('--list-extensions') && item.args.includes('--show-versions')));
 
   const none = setUp({ cli: null });
@@ -94,13 +88,15 @@ test('status reads what each VS Code has; a missing `code` is an answer, not an 
   assert.equal(state.targets.desktop.error, 'VSCODE_LIST_FAILED');
 });
 
-test('one target can be chosen; a bad target, an unknown plugin and a plugin of another kind are refused before anything runs', async () => {
+test('`desktop` and the `both` of an older page mean the desktop VS Code; `web` and other targets, an unknown plugin and a plugin of another kind are refused before anything runs', async () => {
   const s = setUp();
-  const desktopOnly = await s.installer.installExtension({ plugin: PLUGIN, target: 'desktop' });
-  assert.deepEqual(desktopOnly.results.map(item => item.target), ['desktop']);
+  for (const target of ['desktop', 'both']) {
+    const answer = await s.installer.installExtension({ plugin: PLUGIN, target });
+    assert.deepEqual(answer.results.map(item => item.target), ['desktop']);
+  }
   assert.equal(s.executions.filter(item => item.args.includes('--extensions-dir')).length, 0);
   const before = s.executions.length;
-  await rejectsCode(s.installer.installExtension({ plugin: PLUGIN, target: 'cloud' }), 'VSCODE_INVALID_TARGET');
+  for (const target of ['web', 'cloud']) await rejectsCode(s.installer.installExtension({ plugin: PLUGIN, target }), 'VSCODE_INVALID_TARGET');
   await rejectsCode(s.installer.installExtension({ plugin: 'nothing-here' }), 'VSCODE_PLUGIN_NOT_FOUND');
   await rejectsCode(s.installer.installExtension({ plugin: '../etc' }), 'VSCODE_PLUGIN_NOT_FOUND');
   await rejectsCode(s.installer.installExtension({ plugin: 'email' }), 'VSCODE_PLUGIN_KIND');
@@ -119,18 +115,12 @@ test('without the `code` program the error is VSCODE_NOT_INSTALLED (409) and not
   assert.deepEqual(fs.readdirSync(s.tmpRoot), []);
 });
 
-test('a target that fails does not stop the other; when every target fails the error is VSCODE_INSTALL_FAILED (502) with the results', async () => {
-  const half = setUp({ fail: 'web' });
-  const answer = await half.installer.installExtension({ plugin: PLUGIN });
-  assert.equal(answer.ok, true);
-  assert.deepEqual(answer.results.map(item => [item.target, item.ok]), [['desktop', true], ['web', false]]);
-  assert.equal(answer.results[1].error, 'VSCODE_INSTALL_FAILED');
-  assert.match(answer.results[1].detail, /Failed Installing Extensions/);
-
-  const all = setUp({ fail: 'all' });
+test('a failed install is VSCODE_INSTALL_FAILED (502) with the results', async () => {
+  const all = setUp({ fail: true });
   await assert.rejects(all.installer.installExtension({ plugin: PLUGIN }), error => {
     assert.deepEqual([error.code, error.statusCode], ['VSCODE_INSTALL_FAILED', 502]);
-    assert.deepEqual(error.results.map(item => [item.target, item.ok]), [['desktop', false], ['web', false]]);
+    assert.deepEqual(error.results.map(item => [item.target, item.ok]), [['desktop', false]]);
+    assert.match(error.results[0].detail, /Failed Installing Extensions/);
     return true;
   });
   assert.deepEqual(fs.readdirSync(all.tmpRoot), [], 'the temp folder is removed after a failure too');
@@ -169,7 +159,7 @@ test('installs run one at a time', async () => {
   let overlap = false;
   const slow = createVscodeExtensionInstaller({
     dataDir: s.dataDir, tmpRoot: s.tmpRoot, log: { warn() {} },
-    vscode: () => ({ cliContext: async () => ({ cli: shim, env: { PATH: process.env.PATH, FAKE_CODE_DIR: s.state }, user: null }), webExtensionsDir: () => s.webDir }),
+    cliContext: async () => ({ cli: shim, env: { PATH: process.env.PATH, FAKE_CODE_DIR: s.state }, user: null }),
     execFileImpl: (file, args, options, callback) => {
       running += 1;
       if (running > 1) overlap = true;
@@ -209,11 +199,11 @@ test('routes: GET the state and POST the install; the rules of the other market 
   assert.equal(state.status, 200);
   assert.equal(state.cache, 'no-store');
   assert.equal(state.body.cli.found, true);
-  const done = await call(url, { method: 'POST', body: { target: 'web' } });
+  const done = await call(url, { method: 'POST', body: { target: 'desktop' } });
   assert.equal(done.status, 200);
-  assert.deepEqual(done.body.results.map(item => [item.target, item.ok]), [['web', true]]);
-  assert.equal((await call(url)).body.targets.web.up_to_date, true);
-  assert.equal((await call(url, { method: 'POST' })).status, 200, 'no body: both targets');
+  assert.deepEqual(done.body.results.map(item => [item.target, item.ok]), [['desktop', true]]);
+  assert.equal((await call(url)).body.targets.desktop.up_to_date, true);
+  assert.equal((await call(url, { method: 'POST' })).status, 200, 'no body: the desktop VS Code');
   assert.deepEqual([(await call(url, { method: 'POST', body: { target: 'x' } })).status, (await call(url, { method: 'POST', body: { target: 'x' } })).body.error], [400, 'VSCODE_INVALID_TARGET']);
   assert.equal((await call(`${s.base}/market/plugins/nothing/vscode`)).status, 404);
   assert.deepEqual((await call(`${s.base}/market/plugins/email/vscode`, { method: 'POST' })).body.error, 'VSCODE_PLUGIN_KIND');
@@ -235,10 +225,10 @@ test('routes: a missing `code` is 409 VSCODE_NOT_INSTALLED, a failed install is 
   assert.equal((await call(url)).body.cli.found, false);
   const refused = await call(url, { method: 'POST' });
   assert.deepEqual([refused.status, refused.body.error], [409, 'VSCODE_NOT_INSTALLED']);
-  const failing = await httpSetUp(t, { fail: 'all' });
+  const failing = await httpSetUp(t, { fail: true });
   const failed = await call(`${failing.base}/market/plugins/${PLUGIN}/vscode`, { method: 'POST' });
   assert.deepEqual([failed.status, failed.body.error], [502, 'VSCODE_INSTALL_FAILED']);
-  assert.deepEqual(failed.body.results.map(item => item.ok), [false, false]);
+  assert.deepEqual(failed.body.results.map(item => item.ok), [false]);
 });
 
 function runCli(args, { env } = {}) {
@@ -252,15 +242,15 @@ function runCli(args, { env } = {}) {
   });
 }
 
-test('CLI: plugins install-vscode <name> [--target T]', async t => {
+test('CLI: plugins install-vscode <name>', async t => {
   const s = await httpSetUp(t);
   const env = { TA_ATTENTION_URL: s.origin, TA_ATTENTION_TOKEN: s.service.createToken({ name: 'cli', market: true }).token };
   const both = await runCli(['plugins', 'install-vscode', PLUGIN], { env });
   assert.equal(both.code, 0, both.stderr);
-  assert.match(both.stdout, new RegExp(`Installed t-agent\\.t-agent-vscode ${PKG.version.replace(/\./g, '\\.')} into VS Code\\ndesktop: installed ${PKG.version.replace(/\./g, '\\.')}\\nweb: installed`));
-  const json = await runCli(['plugins', 'install-vscode', PLUGIN, '--target', 'web', '--json'], { env });
-  assert.deepEqual(JSON.parse(json.stdout).results.map(item => item.target), ['web']);
-  assert.equal((await runCli(['plugins', 'install-vscode', PLUGIN, '--target', 'cloud'], { env })).code, 1, 'usage error');
+  assert.match(both.stdout, new RegExp(`Installed t-agent\\.t-agent-vscode ${PKG.version.replace(/\./g, '\\.')} into VS Code\\ndesktop: installed ${PKG.version.replace(/\./g, '\\.')}`));
+  const json = await runCli(['plugins', 'install-vscode', PLUGIN, '--target', 'desktop', '--json'], { env });
+  assert.deepEqual(JSON.parse(json.stdout).results.map(item => item.target), ['desktop']);
+  assert.equal((await runCli(['plugins', 'install-vscode', PLUGIN, '--target', 'web'], { env })).code, 1, 'usage error');
   assert.equal((await runCli(['plugins', 'install-vscode'], { env })).code, 1);
   assert.equal((await runCli(['plugins', 'install-vscode', 'email'], { env })).code === 0, false);
   const denied = await runCli(['plugins', 'install-vscode', PLUGIN], { env: { ...env, TA_ATTENTION_TOKEN: s.service.createToken({ name: 'plain' }).token } });
@@ -303,7 +293,7 @@ test('the built-in plugin may have code; a plugin that is installed or linked ma
     write(folder, PLUGIN);
     if (how === 'linked') store.writeLinks(dataDir, [{ name: PLUGIN, kind: 'vscode', path: folder }]);
     const calls = [];
-    const installer = createVscodeExtensionInstaller({ dataDir, builtInDir: newDir('builtin'), execFileImpl: (...a) => calls.push(a), vscode: () => ({ cliContext: async () => ({ cli: shim, env: {}, user: null }) }) });
+    const installer = createVscodeExtensionInstaller({ dataDir, builtInDir: newDir('builtin'), execFileImpl: (...a) => calls.push(a), cliContext: async () => ({ cli: shim, env: {}, user: null }) });
     await rejectsCode(installer.installExtension({ plugin: PLUGIN }), 'VSCODE_EXTENSION_INVALID');
     assert.equal(calls.length, 0, how);
   }
@@ -313,7 +303,7 @@ test('the built-in plugin may have code; a plugin that is installed or linked ma
   write(elsewhere, 'linked-in');
   fs.mkdirSync(path.join(builtInDir, 'vscode'));
   fs.symlinkSync(elsewhere, path.join(builtInDir, 'vscode', 'linked-in'));
-  const installer = createVscodeExtensionInstaller({ dataDir: newDir('data'), builtInDir, vscode: () => ({ cliContext: async () => ({ cli: null }) }) });
+  const installer = createVscodeExtensionInstaller({ dataDir: newDir('data'), builtInDir, cliContext: async () => ({ cli: null }) });
   await rejectsCode(installer.status({ plugin: 'linked-in' }), 'VSCODE_EXTENSION_INVALID');
 });
 
@@ -325,9 +315,16 @@ test('an installed 0.1.0 shows as having an update', async () => {
   fs.writeFileSync(path.join(old, 'manifest.json'), JSON.stringify({ name: PLUGIN, version: '0.1.0', kind: 'vscode', description: 'x' }));
   fs.writeFileSync(path.join(old, 'package.json'), JSON.stringify({ name: PLUGIN, publisher: 't-agent', version: '0.1.0', engines: { vscode: '^1.60.0' } }));
   const env = { PATH: process.env.PATH, FAKE_CODE_DIR: s.state };
-  const vscode = () => ({ cliContext: async () => ({ cli: shim, env, user: null }), webExtensionsDir: () => s.webDir });
-  await createVscodeExtensionInstaller({ dataDir: s.dataDir, builtInDir: builtInDir, vscode }).installExtension({ plugin: PLUGIN });
+  const cliContext = async () => ({ cli: shim, env, user: null });
+  await createVscodeExtensionInstaller({ dataDir: s.dataDir, builtInDir: builtInDir, cliContext }).installExtension({ plugin: PLUGIN });
   const state = await s.installer.status({ plugin: PLUGIN });
   assert.deepEqual(state.targets.desktop, { installed: true, version: '0.1.0', up_to_date: false });
-  assert.deepEqual(state.targets.web, { installed: true, version: '0.1.0', up_to_date: false });
+});
+
+test('`code` is looked for with the environment of the terminal user, without the session secret or the IPC hook of another VS Code', async () => {
+  const env = { PATH: '', HOME: newDir('home'), VSCODE_CLI_PATH: shim, SESSION_SECRET: 'x', VSCODE_IPC_HOOK_CLI: '/tmp/x' };
+  const context = await installModule.defaultCliContext({ env })();
+  assert.equal(context.cli, shim);
+  assert.equal(context.env.SESSION_SECRET, undefined);
+  assert.equal(context.env.VSCODE_IPC_HOOK_CLI, undefined);
 });

@@ -323,7 +323,10 @@ was given is never written to: one without the listener hooks gets them for that
 | 19 close | closing leaves no `claude` process |
 
 Step 17 alone (`--only views`, four turns) opens the terminal as the page does (`scripts/claude-chat-real-check-terminal.js`). With a real Claude it
-answers the question whether the temporary task folder is trusted, and names the model to the terminal's Claude with `ANTHROPIC_MODEL`.
+answers the question whether the temporary task folder is trusted, waits for Claude's input box, and names the model in the server's defaults for new
+sessions. The turns' ends are the hooks that come with every T-Agent terminal, so the Claude home needs none. `--verbose` prints each part with its
+time; a failure writes the terminal's last lines to `<json>.terminal.txt` (or a file in the temporary folder), and prints the kinds of the
+transcript's entries and the server's last messages.
 
 ### The page mode
 

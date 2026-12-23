@@ -143,8 +143,6 @@ async function main() {
     UPDATE_CHECK_ENABLED: 'false', SETTINGS_SYNC_ENABLED: 'false', TA_WIDGET_DISABLED: '1', TA_MAC_APP_AUTOBUILD: '0',
     TA_CLAUDE_HOME_UNTOUCHED: '1', TA_CHAT_CHECK: '1', TA_CHAT_CHECK_FAKE: args.fake ? '1' : '0', TA_CHAT_CHECK_BIN: bin,
     TA_CHAT_CHECK_LISTENER: listener === 'added for this run' ? '1' : '0',
-    // The Claude of a terminal session takes no model from the chat's settings.
-    ...(args.real ? { ANTHROPIC_MODEL: args.model } : {}),
     ...fakeVariables,
   }, env);
 
@@ -296,6 +294,27 @@ async function main() {
   const answerRequest = (id, body) => call('POST', `${chat()}/requests/${id}`, body);
   const item = async sessionId => (await call('GET', `/api/attention/by-ref/${encodeURIComponent(`claude:${sessionId}`)}`))?.item || null;
   const hooks = () => messages.filter(message => message.type === 'hook' && message.terminal === terminal);
+
+  // What a failure of the step `views` shows: what the terminal drew (in a file), what its conversation holds (kinds only) and the server's last messages.
+  function report(shell, conversation) {
+    if (shell) {
+      const file = args.json ? `${path.resolve(args.json)}.terminal.txt` : path.join(os.tmpdir(), `ta-chat-terminal-${process.pid}.txt`);
+      const drawn = shell.screen().split(temp).join('<tmp>').split(os.homedir()).join('~')
+        .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '<email>').replace(/[A-Za-z0-9_+=]{40,}/g, '<x>');
+      fs.writeFileSync(file, `${drawn}\n`, { mode: 0o600 });
+      console.log(`  the terminal's last lines: ${file}`);
+    }
+    if (conversation) {
+      let entries = null;
+      try {
+        entries = fs.readFileSync(path.join(home, 'projects', projectName(fs.realpathSync(work)), `${conversation}.jsonl`), 'utf8').trim().split('\n')
+          .map(line => JSON.parse(line)).map(entry => [entry.type, entry.message?.stop_reason].filter(Boolean).join(':'));
+      } catch { /* no transcript */ }
+      console.log(`  the conversation's transcript: ${entries ? `${entries.length} entries, last ${entries.slice(-8).join(', ')}` : 'none'}`);
+    }
+    const fields = ['type', 'event', 'kind', 'via', 'status', 'state', 'entry', 'resume', 'found'];
+    for (const message of messages.slice(-20)) console.log(`  server: ${JSON.stringify(Object.fromEntries(fields.filter(name => message[name] !== undefined && message[name] !== '').map(name => [name, message[name]])))}`);
+  }
 
   let opened = null; // the first turn, shared by the steps that need a conversation
   async function open() {
@@ -550,12 +569,20 @@ async function main() {
     async views() {
       const before = { terminal, lastSeq };
       let shell = null;
+      const began = Date.now();
+      const log = text => { if (args.verbose) console.log(`  +${((Date.now() - began) / 1000).toFixed(1)}s views: ${text}`); };
+      let conversation = null;
+      // A terminal's Claude takes its model from the defaults for new sessions, not from a chat's settings.
+      const defaults = model => call('PUT', '/api/agent-config/defaults', { tool: 'claude', values: model ? { model } : {} });
+      await defaults(args.model);
       const made = await call('POST', `/api/tasks/${task}/terminals`, { agent: 'claude', title: 'Views check' });
       terminal = made.terminal_id;
       try {
-        const attach = async () => { shell = await openCheckTerminal({ base, task, terminal, server, messages, fake: args.fake, until }); };
+        const attach = async () => { shell = await openCheckTerminal({ base, task, terminal, server, messages, fake: args.fake, until, log }); log('attached to the terminal'); };
         const view = async (ui, force = false) => {
+          log(`switching to the ${ui} view${force ? ', forced' : ''}`);
           const answer = await call('POST', `${chat()}/switch`, { ui, ...(force ? { force: true } : {}) });
+          log(`switched to the ${ui} view`);
           must(answer.ui === ui && answer.changed, `not switched to the ${ui} view`);
           shell?.close();
           shell = null;
@@ -581,7 +608,8 @@ async function main() {
         const has = (list, type, text) => list.some(message => message.type === type && words(message).toLowerCase().includes(text.toLowerCase()));
 
         await attach();
-        const sessionId = await shell.started();
+        const sessionId = conversation = await shell.started();
+        log(`started with session id ${sessionId}`);
         await shell.ready();
         const first = 'Read note.txt in this folder and reply with its first word only.';
         await shell.prompt(first, () => transcript(sessionId, first, WORD));
@@ -612,7 +640,11 @@ async function main() {
         must(all.slice(at + 1).some(message => message.type === 'assistant'), 'nothing was answered after the continue text');
         must((await snapshot()).session_id === sessionId, 'the conversation id changed');
         return 'terminal, chat, terminal and a forced switch; one conversation, continued once';
+      } catch (error) {
+        report(shell, conversation);
+        throw error;
       } finally {
+        await defaults(null).catch(() => {});
         shell?.close();
         stream?.abort();
         await call('POST', `/api/tasks/${task}/terminal/control`, { action: 'close', terminal_id: terminal }).catch(() => {});

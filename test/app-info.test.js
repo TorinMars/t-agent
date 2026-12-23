@@ -253,7 +253,9 @@ function stub(name, exports) {
 test('GET /api/system/app-info: the addresses of app.json, the installed app and the server, behind the login', async t => {
   const world = { loggedIn: true };
   stub('../services/update-manager', { readLocalManifest: () => ({ app_version: '2.133.1' }) });
-  stub('../middleware/auth', (req, res, next) => (world.loggedIn ? next() : res.status(401).json({ error: 'AUTH_REQUIRED' })));
+  stub('../middleware/auth', (req, res, next) => (world.loggedIn ? (req.session = { user: { login: 'local' } }, next()) : res.status(401).json({ error: 'AUTH_REQUIRED' })));
+  const asked = [];
+  stub('../services/own-addresses', { ownAddresses: options => { asked.push(options); return { port: 3999, urls: [], linked: [] }; } });
   stub('../db', { prepare: () => ({ get: () => null }) });
   stub('../services/engine-name', { engineNameState: () => ({ name: 'test' }) });
   const router = require('../routes/system');
@@ -309,6 +311,17 @@ test('GET /api/system/app-info: the addresses of app.json, the installed app and
 
   world.loggedIn = false;
   assert.equal((await get()).status, 401);
+
+  // The page's own addresses (services/own-addresses.js): behind the same login, asked for the person who is signed in.
+  const own = base.replace(/app-info$/, 'own-addresses');
+  world.loggedIn = false;
+  assert.equal((await fetch(own)).status, 401);
+  assert.equal(asked.length, 0);
+  world.loggedIn = true;
+  const listed = await fetch(own);
+  assert.equal(listed.status, 200);
+  assert.equal(listed.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(asked, [{ ownerId: 'local' }]);
 });
 
 // The real server writes app.json in its data folder once it listens (NODE_ENV=test keeps the desktop window off).

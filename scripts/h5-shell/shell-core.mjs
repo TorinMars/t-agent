@@ -39,3 +39,4 @@ import './backend-switch.mjs';
 import './bound-schedules.mjs';
 import './layers-model.mjs';
 import './layer-subs.mjs';
+import '../../lib/own-link.js';

@@ -14,6 +14,7 @@ import { startNeeds } from './needs-sheet-state.mjs';
 import { startBrowserRequests } from './attention-browser-requests.mjs';
 import { startPlanUsage } from './plan-usage-feed.mjs';
 import { api, errorText, t } from './common.jsx';
+import OwnLink from '../../lib/own-link.js';
 import { createUndoableDeletes } from './undoable-delete.mjs';
 import { onShared, readShared, writeShared } from './shared-store.mjs';
 import { localForget, localGet, localSet } from './local-keys.mjs';
@@ -137,6 +138,7 @@ ui.undoableDelete = createUndoableDeletes({
 // (unsaved-cards.mjs). `group` limits it to the cards of one group.
 ui.settingsLeave = (options = {}) => leaveSettings({ ...options, t, confirm: ui.confirm });
 window.H5UI = ui;
+window.TAOwnLink = OwnLink; // links to this T-Agent's own pages (lib/own-link.js; h5.js reads them)
 // Voice input turned off (voice-input.js owns the setting, but runs after the first paint can happen): the microphone button must not show and then vanish.
 if (localGet('voice-enabled') === '0') document.documentElement.setAttribute('data-voice-off', ''); // storage blocked: on
 // The multi-column view is gone: the keys it kept for each column (`pane:<id>:...`) are forgotten, once per browser (the marker `h5-pane-keys-purged`).

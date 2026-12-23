@@ -1129,13 +1129,11 @@ const CASES = {
         { id: 'b', topic: 'Beta', children: [] }, { id: 'c', topic: 'Gamma', children: [] }] },
       { id: 'd', topic: 'Finished', expanded: false, children: [{ id: 'd1', topic: 'Old', children: [] }] },
       { id: 'o', topic: 'Other', children: [{ id: 'o1', topic: 'Inner', children: [] }] }] }, arrows: [], summaries: [], direction: 1 });
-    const open = async () => {
-      await openView(page, false);
-      if (!(await page.locator('.mm-canvas .me-tpc').count())) await page.locator('.mm-row-open').first().click();
-      await topicEl(page, 'Pending').waitFor();
-      await settled(page);
-    };
-    await open();
+    const shown = async () => { await topicEl(page, 'Pending').waitFor(); await settled(page); };
+    await instanceKnown(page, server); // the map opened below is only kept as the last one once the engine's id is known
+    await openView(page, false);
+    await page.locator('.mm-row-open').first().click();
+    await shown();
     const stored = () => server.maps.get(map.id).data.nodeData;
     const under = id => (function find(node) { return node.id === id ? node : (node.children || []).map(find).find(Boolean); })(stored());
     const kids = id => (under(id).children || []).map(node => node.id).join();
@@ -1231,8 +1229,13 @@ const CASES = {
     check((await marks()).length === 1, 'one mark after moving the role');
     await waitSaved(page);
 
+    const asked = server.control.versionAsks;
     await page.reload();
-    await open();
+    await page.waitForFunction(() => window.sockets.length > 0);
+    await instanceKnown(page, server, asked);
+    // Mind maps reopens the map left open, after showing the list for a moment: no row to press (a press there races with it).
+    await openView(page, false);
+    await shown();
     check((await marks()).join().startsWith('Other|'), `a reload keeps the group: ${await marks()}`);
     await context.close();
   },

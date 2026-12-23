@@ -1,7 +1,8 @@
 // The document format of a mind map, and the rules that make any document (from the server, a .xmind file, the clipboard) safe to draw.
 // A document is what the editor library (mind-elixir) reads: { nodeData, arrows, summaries, direction }. The server stores it as opaque JSON.
 // Extra topic fields: `note` (Markdown text; a note written before was plain text, which is Markdown too), `markers` (XMind marker ids, kept for the round trip),
-// `task` ({ instance, id }: the T-Attention task the topic is linked to, docs/design/mind-map-task-links.md).
+// `task` ({ instance, id }: the T-Attention task the topic is linked to, docs/design/mind-map-task-links.md), `session` ({ instance, task, terminal }: the
+// agent session the topic is bound to) and `sent` ({ at }: when the topic was sent to a session; both docs/design/mind-map-session-links.md).
 import { safeImage } from './image.mjs';
 export const LIMITS = { topics: 20000, depth: 200, text: 20000, note: 20000, label: 200 }; // `note`: characters of a topic's Markdown note
 export const RIGHT_ONLY = 1; // the library's value for a tree that grows to the right of the root: the one layout of every map
@@ -28,8 +29,27 @@ export function taskLink(value) {
   return typeof instance === 'string' && INSTANCE.test(instance) && Number.isSafeInteger(id) && id > 0 ? { instance, id } : null;
 }
 
-// A copy of a topic and its branch without task links: a pasted, duplicated or imported topic is not the linked one.
-export function withoutTaskLinks({ task, ...node }) {
+// The session a topic is bound to: the engine's instance id, the task id and the terminal id there. Anything else is no binding.
+const TERMINAL = /^[A-Za-z0-9_-]{1,64}$/;
+export function sessionRef(value) {
+  if (!value || typeof value !== 'object') return null;
+  const { instance, task, terminal } = value;
+  return typeof instance === 'string' && INSTANCE.test(instance) && Number.isSafeInteger(task) && task > 0 && typeof terminal === 'string' && TERMINAL.test(terminal)
+    ? { instance, task, terminal } : null;
+}
+
+// The mark of a topic that was sent to a session: when (an ISO time).
+const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d{1,3})?)?(Z|[+-]\d\d:\d\d)$/;
+export function sentMark(value) {
+  const at = value && typeof value === 'object' ? value.at : null;
+  return typeof at === 'string' && ISO.test(at) && !Number.isNaN(Date.parse(at)) ? { at } : null;
+}
+
+// The fields of a topic that point outside the map, and the check of each.
+export const LINK_FIELDS = { task: taskLink, session: sessionRef, sent: sentMark };
+
+// A copy of a topic and its branch without task links, session bindings and sent marks: a pasted, duplicated or imported topic is not the linked one.
+export function withoutTaskLinks({ task, session, sent, ...node }) {
   return Array.isArray(node.children) ? { ...node, children: node.children.map(withoutTaskLinks) } : node;
 }
 
@@ -55,8 +75,10 @@ function cleanTopic(raw, depth, state) {
   if (note) node.note = note;
   const link = safeLink(raw.hyperLink);
   if (link) node.hyperLink = link;
-  const task = taskLink(raw.task);
-  if (task) node.task = task;
+  for (const [field, check] of Object.entries(LINK_FIELDS)) {
+    const value = check(raw[field]);
+    if (value) node[field] = value;
+  }
   if (Array.isArray(raw.tags)) {
     const tags = raw.tags.map(tag => clip(typeof tag === 'string' ? tag : tag && tag.text, LIMITS.label).trim()).filter(Boolean).slice(0, 50);
     if (tags.length) node.tags = tags;

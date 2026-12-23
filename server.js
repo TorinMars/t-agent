@@ -332,6 +332,11 @@ app.use('/api/attention', attentionRoutes.router);
 // The same service instance as /v1/mindmaps (routes/engine-v1.js), so writes of one map run one at a time whichever path they come in by.
 // The page's list, reads and writes go through the sync (services/mindmap-sync.js): a company computer reads through its home; off, the service alone.
 app.use('/api/mindmaps', require('./routes/mindmap').createMindmapRouter({ service: require('./services/mindmap').getMindmapService(), sync: mindmapSyncOf }));
+// The sessions of mind map topics and the sending of a topic into one (routes/mindmap-sessions.js).
+app.use('/api/mindmap-sessions', require('./routes/mindmap-sessions').createMindmapSessionRouter({
+  person: true,
+  caller: () => ({ owner: require('./services/single-user').ensureSingleUser().login, task_id: 0, terminal_id: 'page' }),
+}));
 // The prototypes (routes/prototype.js): the main engine's folder, or through it (services/prototype-home.js); /sessions and /:id/revise send a message into a session.
 app.use('/api/prototypes', require('./routes/prototype').createPrototypeRouter({
   getBackend: () => require('./services/prototype-home').getPrototypeBackend(),

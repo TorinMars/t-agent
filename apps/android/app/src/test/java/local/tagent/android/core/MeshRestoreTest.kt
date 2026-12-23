@@ -80,13 +80,13 @@ class MeshRestoreTest {
         for (meshWasUp in listOf(false, true)) {
             for (vpnWanted in listOf(false, true)) {
                 val mesh = decide(wasUp = meshWasUp).action == MeshRestore.Action.START
-                val vpn = VpnRestore.decide(vpnWanted, consentGranted = true, hasProfile = true, coreInstalled = true, alreadyRunning = false, meshComingBack = mesh).action == VpnRestore.Action.START
+                val vpn = VpnRestore.decide(vpnWanted, hasProfile = true, coreInstalled = true, alreadyRunning = false, meshComingBack = mesh) { true }.action == VpnRestore.Action.START
                 assertEquals("mesh $meshWasUp vpn $vpnWanted", meshWasUp, mesh)
                 assertEquals("mesh $meshWasUp vpn $vpnWanted", vpnWanted && !meshWasUp, vpn)
             }
         }
         // A tunnel that cannot come back by itself leaves the VPN to its own rules.
         assertEquals(MeshRestore.Action.ASK, decide(consent = false).action)
-        assertEquals(VpnRestore.Action.START, VpnRestore.decide(true, consentGranted = true, hasProfile = true, coreInstalled = true, alreadyRunning = false).action)
+        assertEquals(VpnRestore.Action.START, VpnRestore.decide(true, hasProfile = true, coreInstalled = true, alreadyRunning = false) { true }.action)
     }
 }

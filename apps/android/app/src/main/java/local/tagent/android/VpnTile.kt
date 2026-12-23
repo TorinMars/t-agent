@@ -7,6 +7,9 @@ import android.net.VpnService
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import local.tagent.android.core.SlotStep
+import local.tagent.android.core.VpnPath
+import local.tagent.android.core.VpnSlot
 
 /**
  * The Quick Settings tile of the VPN ("The tile" in docs/design/android-vpn.md): tap to turn the VPN on or off. When Android's consent for this app's VPN is not given
@@ -33,8 +36,9 @@ class VpnTile : TileService() {
         when (VpnRuntime.status) {
             VpnRuntime.Status.ON, VpnRuntime.Status.STARTING -> MihomoVpnService.stop(this)
             VpnRuntime.Status.STOPPING -> Unit
-            // Android may refuse a foreground service started from the panel; the screen starts it then.
-            VpnRuntime.Status.OFF -> if (!MihomoVpnService.core(this).isFile || VpnService.prepare(this) != null || VpnStore(this).profile == null || !MihomoVpnService.start(this)) openScreen()
+            // Android may refuse a foreground service started from the panel; the screen starts it then. With another app's VPN on, the screen asks first:
+            // prepare() would take its slot (VpnSlot).
+            VpnRuntime.Status.OFF -> if (!MihomoVpnService.core(this).isFile || VpnSlot.step(VpnPath.VPN_SWITCH, MeshController.otherVpn(this), false) != SlotStep.PREPARE || VpnService.prepare(this) != null || VpnStore(this).profile == null || !MihomoVpnService.start(this)) openScreen()
         }
     }
 

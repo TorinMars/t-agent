@@ -29,12 +29,12 @@ object VpnRestorer {
         val mesh = MeshRestorer.comingBack(context)
         return VpnRestore.decide(
             wantedOn = store.wantedOn,
-            consentGranted = !mesh && consentGranted(context),
             hasProfile = store.hasProfile,
             coreInstalled = MihomoVpnService.core(context).isFile,
             alreadyRunning = VpnRuntime.running,
             meshComingBack = mesh,
-        )
+            other = MeshController.otherVpn(context),
+        ) { consentGranted(context) }
     }
 
     /**
@@ -70,12 +70,16 @@ object VpnRestorer {
     private fun missingText(missing: VpnRestore.Missing): Int = when (missing) {
         VpnRestore.Missing.CORE -> R.string.vpn_error_no_core
         VpnRestore.Missing.PROFILE -> R.string.vpn_error_no_profile
+        VpnRestore.Missing.OTHER_VPN -> R.string.vpn_restore_other_vpn
         VpnRestore.Missing.CONSENT -> R.string.vpn_restore_consent
         VpnRestore.Missing.REFUSED -> R.string.vpn_restore_refused
         VpnRestore.Missing.TOO_OFTEN -> R.string.vpn_restore_too_often
     }
 
-    /** Whether Android's consent for this app's VPN is still given (VpnService.prepare answers null then; another VPN app taking over withdraws it). */
+    /**
+     * Whether Android's consent for this app's VPN is given (VpnService.prepare answers null then). Not only a question: prepare() takes the VPN slot from the
+     * VPN that is on, so a caller first looks for another VPN ([local.tagent.android.core.VpnSlot]).
+     */
     fun consentGranted(context: Context): Boolean = try {
         VpnService.prepare(context) == null
     } catch (e: RuntimeException) {

@@ -11,6 +11,7 @@
 // the main engine's when there is one.
 const express = require('express');
 const { createMindmapRouter } = require('./mindmap');
+const { createMindmapSessionRouter } = require('./mindmap-sessions');
 const { cleanMapRef, withMapRef, withoutMapRef, parseTaskArg } = require('../lib/map-task-link');
 const { fromThisMachine, isTerminalRequest, verifyTerminalRequest, refusal } = require('../lib/terminal-relay-auth');
 
@@ -22,6 +23,7 @@ function createMindmapRelayRouter({
   getService = () => require('../services/mindmap').getMindmapService(),
   sync = () => null,
   grants = undefined,
+  messages = undefined,
   // { owner(): the instance id of the engine that owns this machine's tasks, self(): this engine's own, get(id), update(id, body) }.
   tasks = () => defaultTasks(),
 } = {}) {
@@ -85,6 +87,22 @@ function createMindmapRelayRouter({
       const message = (error && error.data && error.data.message) || (error && error.name === 'AttentionError' ? error.message : 'the task could not be changed');
       return fail(res, 502, 'MINDMAP_TASK_FAILED', message);
     }
+  });
+
+  // `topic bind` and `topic send` (routes/mindmap-sessions.js). The gate of `tcli session`: a scheduled script's grant cannot reach a session.
+  const sessionGate = (req, res, next) => {
+    if (!isTerminalRequest(req, isLocal)) return next('router');
+    const checked = verifyTerminalRequest(req, { db, verifyToken, relay: 'session', scope: null, what: 'tcli mindmap topic send', grants });
+    if (checked.error) {
+      const { status, code, message } = refusal(checked);
+      if (!req.complete) res.set('Connection', 'close');
+      return res.status(status).json({ error: code, message });
+    }
+    req.tcliCaller = { owner: checked.task.user_id, task_id: Number(checked.task.id), terminal_id: String(checked.terminalId) };
+    return next();
+  };
+  router.use('/mindmap-sessions', sessionGate, createMindmapSessionRouter({ messages, caller: req => req.tcliCaller }), (req, res) => {
+    res.status(404).json({ error: 'UNKNOWN_ROUTE', message: 'tcli has no such mind map route; update tcli or T-Agent' });
   });
 
   router.use('/mindmaps', gate, createMindmapRouter({ service, getService, sync }), (req, res) => {

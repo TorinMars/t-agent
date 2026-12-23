@@ -35,7 +35,7 @@ object MeshRestore {
     fun decide(wasUp: Boolean, registered: Boolean, running: Boolean, helperInstalled: Boolean, other: OtherVpn, tooOften: Boolean, consent: () -> Boolean): Decision = when {
         !wasUp || !registered || running -> Decision(Action.NOTHING)
         !helperInstalled -> Decision(Action.ASK, MeshReason.NO_HELPER)
-        other != OtherVpn.NONE -> Decision(Action.ASK, OTHER_VPN)
+        VpnSlot.step(VpnPath.MESH_RESTORE, other, false) != SlotStep.PREPARE -> Decision(Action.ASK, OTHER_VPN)
         !consent() -> Decision(Action.ASK, NEEDS_CONSENT)
         tooOften -> Decision(Action.ASK, MeshReason.RESTORE_TOO_OFTEN)
         else -> Decision(Action.START)

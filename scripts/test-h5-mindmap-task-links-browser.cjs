@@ -176,7 +176,7 @@ const cases = {
     await page.locator('#input-box').waitFor();
     await page.keyboard.press('Enter');
     const body = await saved(server, find => find('t2').children.length === 1, 'the new subtopic');
-    same(body && body.features, ['task'], 'the feature mark');
+    same(body && body.features, ['task', 'session'], 'the feature mark');
     same(body && body.data.nodeData.children[1].task, ref(2), 'the link is kept');
     await context.close();
   },
@@ -223,7 +223,7 @@ const cases = {
     await page.waitForFunction(() => document.querySelector('.me-tpc[data-nodeid="mea"] .mm-task'));
     same(await calls(page), [['create', { title: 'Bold plan', notes: 'Some notes', map: { instance: INSTANCE, map: 'm1', topic: 'a', title: 'Plan' } }]], 'the create call');
     const body = await saved(server, find => find('a').task, 'the link');
-    same(body && [body.features, body.data.nodeData.children[0].task], [['task'], ref(100)], 'the saved body');
+    same(body && [body.features, body.data.nodeData.children[0].task], [['task', 'session'], ref(100)], 'the saved body');
     await page.getByRole('button', { name: 'Open', exact: true }).click();
     same(await calls(page), [['open', ref(100)]], 'the notice action opens the task');
     await page.locator('#mm-action-undo').click();

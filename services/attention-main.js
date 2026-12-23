@@ -597,6 +597,8 @@ function remotePrompts({ serviceLinks, request, instance, log = console, retryMs
         } catch (error) {
           log.warn(`[attention-main] a prompt for another engine was not delivered (${codeOf(error)})`);
           if (error && (error.statusCode === 404 || error.statusCode === 405 || error.message === 'ATTENTION_ON_MAIN')) return end(sendNow(action) ? { state: 'sent', old_engine: true } : { state: 'failed', reason: 'unreachable', old_engine: true });
+          // An engine that is older than long messages refuses one over 4000 characters.
+          if (error && error.statusCode === 400 && String(action.text).length > 4000) return end({ state: 'failed', reason: 'text_too_long' });
           return end({ state: 'failed', reason: 'unreachable' });
         }
         if (!remoteId) return end({ state: 'failed', reason: 'unreachable' });

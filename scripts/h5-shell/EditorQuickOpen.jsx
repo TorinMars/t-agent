@@ -16,6 +16,7 @@ export function EditorQuickOpen({ ws, onPick, onClose }) {
   const [found, setFound] = useState(null); // { query, paths, local, truncated }
   const [at, setAt] = useState(0);
   const input = useRef(null);
+  const enterWaits = useRef(false); // Enter came before the answer for what is typed
   const { query, line, column } = parseQuery(text);
   const local = useMemo(() => [...new Set([...ws.recentOpened, ...ws.model.tabs.map(tab => tab.path), ...ws.files.known])], [ws, ws.version]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { input.current?.focus(); }, []);
@@ -34,14 +35,21 @@ export function EditorQuickOpen({ ws, onPick, onClose }) {
     }, query ? 120 : 0);
     return () => { off = true; clearTimeout(timer); };
   }, [query, ws, local]);
-  useEffect(() => { setAt(0); }, [found]);
-  const paths = found && found.query === query ? found.paths : (found ? found.paths : []);
+  // Until the answer for the typed query is here, the list shows the earlier one: Enter is kept, and opens the first result of the typed query.
+  const current = Boolean(found) && found.query === query;
+  const paths = found ? found.paths : [];
   const pick = path => onPick(path, line, column);
+  useEffect(() => {
+    setAt(0);
+    if (!enterWaits.current || !current) return;
+    enterWaits.current = false;
+    if (found.paths[0]) pick(found.paths[0]);
+  }, [found]); // eslint-disable-line react-hooks/exhaustive-deps
   const onKeyDown = event => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'ArrowDown') { event.preventDefault(); setAt(value => Math.min(paths.length - 1, value + 1)); }
     else if (event.key === 'ArrowUp') { event.preventDefault(); setAt(value => Math.max(0, value - 1)); }
-    else if (event.key === 'Enter') { event.preventDefault(); if (paths[at]) pick(paths[at]); }
+    else if (event.key === 'Enter') { event.preventDefault(); if (!current) enterWaits.current = true; else if (paths[at]) pick(paths[at]); }
     else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
   };
   useEffect(() => { document.getElementById(`h5-editor-quick-${at}`)?.scrollIntoView({ block: 'nearest' }); }, [at]);
@@ -49,7 +57,7 @@ export function EditorQuickOpen({ ws, onPick, onClose }) {
     <Box sx={{ position: 'absolute', inset: 0, zIndex: 4 }} onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
       <Paper id="h5-editor-quick" elevation={8} sx={{ mx: 'auto', mt: 1, width: 'min(600px, calc(100% - 16px))', maxHeight: '70%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <InputBase
-          inputRef={input} value={text} onChange={event => setText(event.target.value)} onKeyDown={onKeyDown} placeholder={t('Search files by name, add :line to go to a line')}
+          inputRef={input} value={text} onChange={event => { enterWaits.current = false; setText(event.target.value); }} onKeyDown={onKeyDown} placeholder={t('Search files by name, add :line to go to a line')}
           inputProps={{ id: 'h5-editor-quick-input', 'aria-label': t('Go to file'), 'aria-controls': 'h5-editor-quick-list', 'aria-activedescendant': paths[at] ? `h5-editor-quick-${at}` : undefined, autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false }}
           sx={{ px: 2, py: 1, borderBottom: 1, borderColor: 'divider', fontSize: 14, [TOUCH]: { fontSize: 16, minHeight: 48 } }}
         />

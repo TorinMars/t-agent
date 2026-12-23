@@ -869,7 +869,7 @@ const CASES = {
     await page.locator('#mm-topic-copy-path').waitFor();
     check((await selected(page)).join() === 'Section 1.2', `the topic is selected: ${await selected(page)}`);
     const ids = await page.evaluate(() => [...document.querySelectorAll('.mm-popmenu .mm-menu-item')].map(item => item.id));
-    check(JSON.stringify(ids) === JSON.stringify(['mm-task-create', 'mm-task-link', 'mm-topic-note', 'mm-topic-copy-path', 'mm-topic-copy-md', 'mm-topic-copy-txt', 'mm-topic-export-xmind', 'mm-topic-export-md', 'mm-topic-export-opml', 'mm-topic-export-mm', 'mm-topic-export-txt']), `the menu items: ${ids}`);
+    check(JSON.stringify(ids) === JSON.stringify(['mm-task-create', 'mm-task-link', 'mm-session-bind', 'mm-topic-note', 'mm-topic-copy-path', 'mm-topic-copy-md', 'mm-topic-copy-txt', 'mm-topic-export-xmind', 'mm-topic-export-md', 'mm-topic-export-opml', 'mm-topic-export-mm', 'mm-topic-export-txt']), `the menu items: ${ids}`);
     await page.locator('#mm-topic-copy-path').click();
     await page.locator('#mm-topic-copy-path').waitFor({ state: 'detached' });
     check(JSON.stringify(await copied()) === JSON.stringify(['Root/Chapter 1/Section 1.2']), `Copy path: ${JSON.stringify(await copied())}`);
@@ -974,7 +974,7 @@ const CASES = {
     check(await menuOpen(), 'the menu stays open after the finger is lifted');
     check((await selected(page)).join() === 'Alpha', `the held topic is selected: ${await selected(page)}`);
     check(!(await editing(page)), 'lifting the finger does not open the editor');
-    check(await page.evaluate(() => document.querySelectorAll('.mm-sheet .mm-menu-item').length) === 11, 'the sheet has the eleven entries');
+    check(await page.evaluate(() => document.querySelectorAll('.mm-sheet .mm-menu-item').length) === 12, 'the sheet has the twelve entries');
     await page.locator('#mm-topic-copy-path').tap();
     await page.locator('.mm-sheet').waitFor({ state: 'detached' });
     check(JSON.stringify(await page.evaluate(() => window.copied)) === JSON.stringify(['Root/Alpha']), `Copy path: ${JSON.stringify(await page.evaluate(() => window.copied))}`);

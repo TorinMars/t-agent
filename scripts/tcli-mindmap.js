@@ -55,6 +55,15 @@ Topics
                          old root text
   topic mv <map> <topic> <new parent>
     --before T | --after T
+  topic bind <map> <topic> <session>
+                         bind an agent session
+                         (tcli session list)
+  topic unbind <map> <topic>
+  topic send <map> <topic> --yes
+                         send the topic to the
+                         nearest bound session
+    --with-subtopics     with what is under it
+    --text T             send this text instead
   topic rm <map> <topic> --yes
                          the topic and its branch
 
@@ -65,7 +74,9 @@ An open page shows a change within 10 seconds.
 A save that meets a newer revision is read and
 applied again once; a second clash is an error.
 Ask the user before rm and topic rm: they
-delete for good and need --yes.
+delete for good and need --yes. Ask before
+topic send too: it writes into a session;
+without --yes it only shows what it would send.
 
 Exit codes: 0 ok, 1 usage or refused (several
 matches too), 2 not in a T-Agent terminal, 3 not
@@ -142,7 +153,9 @@ function renderTree(doc, { depth = Infinity } = {}) {
     const link = typeof node.hyperLink === 'string' && node.hyperLink ? ` ${node.hyperLink}` : '';
     const hidden = level >= depth && (node.children || []).length ? ` (+${(node.children || []).reduce((sum, child) => sum + countTopics(child), 0)} below)` : '';
     const task = node.task && node.task.id ? ` task:${node.task.id}` : '';
-    lines.push(`${pad}- ${oneLine(node.topic)}  [${node.id}]${isRoot ? ' (root)' : ''}${link}${task}${hidden}`);
+    const bound = node.session ? ` session:${node.session.instance}/${node.session.task}:${node.session.terminal}` : '';
+    const sent = node.sent ? ` sent:${node.sent.at.slice(0, 16)}Z` : '';
+    lines.push(`${pad}- ${oneLine(node.topic)}  [${node.id}]${isRoot ? ' (root)' : ''}${link}${task}${bound}${sent}${hidden}`);
     if (node.note) for (const line of String(node.note).split(/\r\n|\r|\n/)) lines.push(line.trim() ? `${pad}  > ${line.trim()}` : `${pad}  >`);
     if (level < depth) (node.children || []).forEach(child => walk(child, level + 1, false));
   };
@@ -174,8 +187,8 @@ function createMindmapGroup({ parseArgs, callJson, usage, EXIT, CliError, humanS
   const modules = () => {
     if (!loaded) {
       const dir = path.join(__dirname, 'mindmap');
-      loaded = Promise.all([import(pathToFileURL(path.join(dir, 'doc.mjs')).href), import(pathToFileURL(path.join(dir, 'text-formats.mjs')).href)])
-        .then(([doc, formats]) => ({ doc, formats }), error => { throw new CliError(`Cannot load the mind map converters from ${dir}: ${error.message}`, EXIT.server); });
+      loaded = Promise.all(['doc.mjs', 'text-formats.mjs', 'session-send.mjs'].map(name => import(pathToFileURL(path.join(dir, name)).href)))
+        .then(([doc, formats, send]) => ({ doc, formats, send }), error => { throw new CliError(`Cannot load the mind map converters from ${dir}: ${error.message}`, EXIT.server); });
     }
     return loaded;
   };
@@ -259,7 +272,7 @@ function createMindmapGroup({ parseArgs, callJson, usage, EXIT, CliError, humanS
       const result = change(doc, record, mods);
       const data = storable(mods, doc);
       try {
-        const saved = await callJson(relay, 'PUT', `/mindmaps/${encodeURIComponent(id)}`, { body: { revision: record.revision, data, features: ['task'] } });
+        const saved = await callJson(relay, 'PUT', `/mindmaps/${encodeURIComponent(id)}`, { body: { revision: record.revision, data, features: ['task', 'session'] } });
         return { result, saved, record };
       } catch (error) {
         const clash = error instanceof CliError && error.body && error.body.error === 'MINDMAP_CONFLICT';
@@ -557,7 +570,95 @@ function createMindmapGroup({ parseArgs, callJson, usage, EXIT, CliError, humanS
     return done(ctx, flags, { map: id, ...result, revision: saved.revision }, `Removed [${result.id}]${result.removed > 1 ? ` and ${result.removed - 1} below it` : ''}`);
   }
 
-  const TOPIC_COMMANDS = { add: topicAdd, edit: topicEdit, mv: topicMove, rm: topicRemove };
+  // ---- Sessions (docs/design/mind-map-session-links.md) ----
+
+  async function topicBind(ctx, argv) {
+    const { flags, positional } = parseArgs(argv);
+    if (positional.length !== 3) throw usage('Usage: tcli mindmap topic bind <map> <topic> <session> [--json]');
+    const relay = ctx.relay();
+    const { id } = await resolveMap(relay, positional[0]);
+    const found = await callJson(relay, 'GET', '/mindmap-sessions/resolve', { query: { target: positional[2] } });
+    const session = { instance: found.instance, task: found.task, terminal: found.terminal };
+    const { saved, result } = await edit(relay, id, doc => {
+      const entry = find(entriesOf(doc), positional[1]);
+      entry.node.session = session;
+      return entry.node.id;
+    });
+    const name = [found.task_title, found.name].filter(Boolean).join(' / ');
+    return done(ctx, flags, { map: id, id: result, session, revision: saved.revision }, `Bound [${result}] to ${found.engine}/${found.task}:${found.terminal}${name ? ` (${oneLine(name)})` : ''}`);
+  }
+
+  async function topicUnbind(ctx, argv) {
+    const { flags, positional } = parseArgs(argv);
+    if (positional.length !== 2) throw usage('Usage: tcli mindmap topic unbind <map> <topic> [--json]');
+    const relay = ctx.relay();
+    const { id } = await resolveMap(relay, positional[0]);
+    const { saved, result } = await edit(relay, id, doc => {
+      const entry = find(entriesOf(doc), positional[1]);
+      if (!entry.node.session) throw usage('That topic has no session of its own');
+      delete entry.node.session;
+      return entry.node.id;
+    });
+    return done(ctx, flags, { map: id, id: result, revision: saved.revision }, `Unbound [${result}]`);
+  }
+
+  // The topics from the root to `node`.
+  function pathOf(doc, node) {
+    const walk = (at, above) => {
+      if (at === node) return [...above, at];
+      for (const child of at.children || []) { const found = walk(child, [...above, at]); if (found) return found; }
+      return null;
+    };
+    return walk(doc.nodeData, []);
+  }
+
+  // Sets or clears sent marks. `marks`: a Map of topic id -> { at } | null; `onlyAt`: only a mark of that send is changed.
+  async function setSent(relay, id, marks, onlyAt = null) {
+    await edit(relay, id, doc => {
+      for (const { node } of entriesOf(doc)) {
+        if (!marks.has(node.id) || (onlyAt && (!node.sent || node.sent.at !== onlyAt))) continue;
+        if (marks.get(node.id)) node.sent = marks.get(node.id); else delete node.sent;
+      }
+    });
+  }
+
+  async function topicSend(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, { values: ['text'], bools: ['with-subtopics', 'yes'] });
+    if (positional.length !== 2) throw usage('Usage: tcli mindmap topic send <map> <topic> [--with-subtopics] [--text T] --yes');
+    const relay = ctx.relay();
+    const { id } = await resolveMap(relay, positional[0]);
+    const mods = await modules();
+    const record = await readMap(relay, id);
+    const doc = docOf(mods, record);
+    const entry = find(entriesOf(doc), positional[1]);
+    const bound = mods.send.boundTopic(pathOf(doc, entry.node));
+    if (!bound) throw usage('No session is bound to this topic or above it (tcli mindmap topic bind)');
+    const built = mods.send.buildMessage(entry.node, { mode: 'topic', subtopics: Boolean(flags['with-subtopics']) });
+    const text = flags.text === undefined ? built.text : String(flags.text);
+    if (!text.trim()) throw usage('There is nothing to send: the message is empty');
+    if (text.length > mods.send.SEND_MAX) throw usage(`The message is ${text.length} characters; at most ${mods.send.SEND_MAX}`);
+    const ref = bound.session;
+    const target = `${ref.instance}/${ref.task}:${ref.terminal}`;
+    if (!flags.yes) throw usage(`Not sent. It would send to ${target}, bound to "${oneLine(bound.topic)}":\n\n${text}\n\nAdd --yes after the user said yes.`);
+    let run = await callJson(relay, 'POST', '/mindmap-sessions/send', { body: { target: ref, text, map_title: record.title, topic_text: oneLine(bound.topic) } });
+    const notSent = () => new CliError(`Not sent to ${target}: ${run.reason || run.state}`, EXIT.server, { error: 'SESSION_NOT_SENT', message: run.reason || run.state });
+    if (run.state === 'failed' || run.state === 'cancelled') throw notSent();
+    // The marks are set once the message is accepted, and taken back when its delivery fails.
+    const at = new Date().toISOString();
+    const previous = new Map();
+    for (const { node } of entriesOf(doc)) if (built.ids.includes(node.id)) previous.set(node.id, node.sent || null);
+    await setSent(relay, id, new Map(built.ids.map(topic => [topic, { at }])));
+    const runId = run.run_id || run.id;
+    if (run.state === 'waiting') ctx.stderr.write('Waiting for the session to be free...\n');
+    while (run.state === 'waiting') run = await callJson(relay, 'GET', `/mindmap-sessions/runs/${encodeURIComponent(runId)}`, { query: { wait: '25' }, timeoutMs: 40_000 });
+    if (run.state !== 'sent') {
+      await setSent(relay, id, previous, at);
+      throw notSent();
+    }
+    return done(ctx, flags, { map: id, id: entry.node.id, state: 'sent', target, marked: built.ids }, `Sent to ${target}`);
+  }
+
+  const TOPIC_COMMANDS = { add: topicAdd, edit: topicEdit, mv: topicMove, rm: topicRemove, bind: topicBind, unbind: topicUnbind, send: topicSend };
   const COMMANDS = { list, show, create, rename, rm: remove, export: exportMap };
 
   async function run(commandName, rest, ctx) {

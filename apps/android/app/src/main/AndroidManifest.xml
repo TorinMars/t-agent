@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- The Bluetooth battery reminder (BluetoothBatteryMonitor.kt): the connected devices and their battery reports. "Nearby devices" (BLUETOOTH_CONNECT,
+         Android 12 and later) is asked when the person turns it on; before that the install-time BLUETOOTH is enough. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- Downloads of the page go to the public Downloads folder; before Android 10 that needs this permission. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!-- The app's own updates from the engine (Updater.kt): installs with the PackageInstaller, without asking on Android 12 and later once the
@@ -153,6 +157,10 @@
 
         <!-- The shared clipboard (docs/design/shared-clipboard.md): the settings screen; the windowless activity of the one-tap send (tile, notification,
              floating ball: not exported); the share sheet's "Shared clipboard" (exported, text and pictures only); and the Quick Settings tile. -->
+        <activity
+            android:name=".BluetoothBatteryActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
         <activity
             android:name=".ClipboardActivity"
             android:exported="false"

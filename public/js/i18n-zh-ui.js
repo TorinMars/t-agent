@@ -4410,6 +4410,8 @@ I18n.add({
   "Skip ads": "跳过广告",
   "Skips the opening ads of other apps": "跳过其他应用的开屏广告",
   "Remote ADB": "远程 ADB",
+  "Bluetooth battery": "蓝牙电量",
+  "A reminder when a Bluetooth device runs low": "蓝牙设备电量低时提醒",
   "Use adb on this phone from a computer over the internet": "让电脑通过互联网对这部手机使用 adb",
   "Floating ball": "悬浮球",
   "A ball over other apps for quick actions": "浮在其他应用上方的快捷操作球",

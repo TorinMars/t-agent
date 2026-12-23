@@ -124,7 +124,7 @@ test('AndroidManifest.xml: the pairing link, cleartext traffic, permissions, no 
   assert.match(manifest, /android\.intent\.category\.LAUNCHER/);
   assert.match(manifest, /android:usesCleartextTraffic="true"/);
   assert.match(manifest, /android:allowBackup="false"/);
-  for (const permission of ['INTERNET', 'ACCESS_NETWORK_STATE', 'CAMERA', 'RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS', 'VIBRATE', 'USE_BIOMETRIC', 'REQUEST_INSTALL_PACKAGES']) {
+  for (const permission of ['INTERNET', 'ACCESS_NETWORK_STATE', 'CAMERA', 'RECORD_AUDIO', 'MODIFY_AUDIO_SETTINGS', 'VIBRATE', 'USE_BIOMETRIC', 'REQUEST_INSTALL_PACKAGES', 'BLUETOOTH_CONNECT']) {
     assert.ok(manifest.includes(`<uses-permission android:name="android.permission.${permission}" />`), `no ${permission} permission`);
   }
   assert.match(manifest, /android:name="\.MainActivity"[\s\S]*?android:launchMode="singleTask"/);
@@ -384,7 +384,7 @@ test('notifications: a foreground service of the type remoteMessaging keeps a lo
   for (const text of ['ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'isIgnoringBatteryOptimizations', 'ACTION_APP_NOTIFICATION_SETTINGS', 'OemHint.needed', 'Notices.testUrl(base)']) {
     assert.ok(settings.includes(text), `NotificationsActivity.kt lacks ${text}`);
   }
-  assert.match(activity, /ACTION_OPEN_SETTINGS\) openAppSettings\(SettingsItem\.NOTIFICATIONS\)/);
+  assert.match(activity, /ACTION_OPEN_SETTINGS -> openAppSettings\(SettingsItem\.NOTIFICATIONS\)/);
 });
 
 test('calls: a strong alert rings like an incoming call, on its own channel, with a call screen over the lock screen, and asks for no Do Not Disturb access', () => {
@@ -1417,7 +1417,7 @@ test('the phone\'s own voice for the page: the tagentSpeech listener, the engine
   // The engines are found through a package query (Android 11 and later), and nothing else was added for it: no permission, no service of ours.
   assert.match(code, /<queries>[\s\S]*<action android:name="android\.intent\.action\.TTS_SERVICE" \/>[\s\S]*<\/queries>/);
   assert.doesNotMatch(code, /QUERY_ALL_PACKAGES/);
-  assert.equal([...code.matchAll(/<uses-permission/g)].length, 20, 'the phone\'s own voice needs no permission');
+  assert.equal([...code.matchAll(/<uses-permission/g)].length, 22, 'the phone\'s own voice needs no permission');
   // The listener is registered like the others: the same restricted origin rule, never addJavascriptInterface.
   const page = read(path.join(KOTLIN, 'WebPage.kt'));
   assert.doesNotMatch(page, /addJavascriptInterface/);
@@ -1456,4 +1456,15 @@ test('no drawable XML uses a theme attribute as a child drawable', () => {
       assert.doesNotMatch(read(path.join(res, dir, file)), /android:drawable\s*=\s*"\?/, `${dir}/${file} uses a theme attribute as a drawable (crashed T-Music rows in 2.276.0)`);
     }
   }
+});
+
+test('the Bluetooth battery reminder: its receiver, its notification tap, and a made-up device only in debug builds', () => {
+  const monitor = read(path.join(KOTLIN, 'BluetoothBatteryMonitor.kt'));
+  assert.match(monitor, /ContextCompat\.RECEIVER_EXPORTED/, 'the Bluetooth process is not the system user');
+  assert.doesNotMatch(monitor + read(path.join(KOTLIN, 'BluetoothBatteryActivity.kt')), /\bLog\.|CrashRecord/, 'no device name or address is written anywhere');
+  assert.match(read(path.join(KOTLIN, 'TAgentApp.kt')), /BluetoothBatteryMonitor\.sync\(this\)/);
+  assert.match(read(path.join(KOTLIN, 'MainActivity.kt')), /ACTION_OPEN_BLUETOOTH_BATTERY -> openAppSettings\(SettingsItem\.BLUETOOTH_BATTERY, direct = true\)/);
+  assert.match(read(path.join(MAIN, 'AndroidManifest.xml')), /<uses-permission android:name="android\.permission\.BLUETOOTH" android:maxSdkVersion="30" \/>/);
+  assert.doesNotMatch(read(path.join(MAIN, 'AndroidManifest.xml')), /BluetoothBatteryDebugReceiver/, 'the release build has no made-up devices');
+  assert.match(read(path.join(MAIN, '..', 'debug', 'AndroidManifest.xml')), /\.BluetoothBatteryDebugReceiver"\s+android:exported="true"\s+android:permission="android\.permission\.DUMP"/);
 });

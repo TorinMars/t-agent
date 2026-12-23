@@ -18,7 +18,7 @@ class AppSettingsTest {
     @Test
     fun theItemsInTheirOrder() {
         assertEquals(
-            listOf(SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.REMOTE_ADB, SettingsItem.MESH, SettingsItem.CLIPBOARD, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT, SettingsItem.SERVICE, SettingsItem.ABOUT),
+            listOf(SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.REMOTE_ADB, SettingsItem.BLUETOOTH_BATTERY, SettingsItem.MESH, SettingsItem.CLIPBOARD, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT, SettingsItem.SERVICE, SettingsItem.ABOUT),
             AppSettings.ITEMS,
         )
         assertEquals(SettingsItem.entries.toSet(), AppSettings.ITEMS.toSet())
@@ -53,6 +53,9 @@ class AppSettingsTest {
         assertEquals(Summary(SummaryKey.BALL_OFF), line(SettingsItem.FLOAT_BALL, base.copy(ballServiceOn = false)))
         // T-Music: not allowed yet, the number of songs, or the song playing.
         assertEquals(Summary(SummaryKey.ADB_OFF), line(SettingsItem.REMOTE_ADB))
+        assertEquals(Summary(SummaryKey.BT_BATTERY_OFF), line(SettingsItem.BLUETOOTH_BATTERY))
+        assertEquals(Summary(SummaryKey.BT_BATTERY_NOT_ALLOWED), line(SettingsItem.BLUETOOTH_BATTERY, base.copy(batteryOn = true, batteryAllowed = false)))
+        assertEquals(Summary(SummaryKey.BT_BATTERY_ON, listOf("30")), line(SettingsItem.BLUETOOTH_BATTERY, base.copy(batteryOn = true, batteryThreshold = 30)))
         assertEquals(Summary(SummaryKey.ADB_WAITING), line(SettingsItem.REMOTE_ADB, base.copy(adbOn = true)))
         assertEquals(Summary(SummaryKey.ADB_ON), line(SettingsItem.REMOTE_ADB, base.copy(adbOn = true, adbDebuggingFound = true)))
         assertEquals(Summary(SummaryKey.MESH_NOT_JOINED), line(SettingsItem.MESH))

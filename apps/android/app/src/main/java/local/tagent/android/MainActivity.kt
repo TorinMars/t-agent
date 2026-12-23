@@ -69,6 +69,9 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         /** "Turn off" on the permanent notification: App settings. */
         const val ACTION_OPEN_SETTINGS = "local.tagent.android.OPEN_SETTINGS"
 
+        /** A tap on the Bluetooth battery reminder: that screen of App settings. */
+        const val ACTION_OPEN_BLUETOOTH_BATTERY = "local.tagent.android.OPEN_BLUETOOTH_BATTERY"
+
         /** "Open" on a call (the notification's answer button or the call screen): the same as a tap on a notice, and the ringing stops. */
         const val ACTION_ANSWER_CALL = "local.tagent.android.ANSWER_CALL"
         const val EXTRA_NOTICE_TARGET = "local.tagent.android.NOTICE_TARGET"
@@ -398,7 +401,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
 
     private fun handleIntent(intent: Intent?) {
         when (intent?.action) {
-            ACTION_OPEN_NOTICE, ACTION_OPEN_SETTINGS, ACTION_ANSWER_CALL -> {
+            ACTION_OPEN_NOTICE, ACTION_OPEN_SETTINGS, ACTION_OPEN_BLUETOOTH_BATTERY, ACTION_ANSWER_CALL -> {
                 val action = intent.action
                 if (action == ACTION_ANSWER_CALL) CallRinger.dismiss(this)
                 val target = intent.getStringExtra(EXTRA_NOTICE_TARGET)
@@ -406,7 +409,13 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
                 intent.action = null
                 intent.removeExtra(EXTRA_NOTICE_TARGET)
                 // "Turn off" of the permanent notification opens App settings › Notifications.
-                val run = { if (action == ACTION_OPEN_SETTINGS) openAppSettings(SettingsItem.NOTIFICATIONS) else openNotice(target) }
+                val run = {
+                    when (action) {
+                        ACTION_OPEN_SETTINGS -> openAppSettings(SettingsItem.NOTIFICATIONS)
+                        ACTION_OPEN_BLUETOOTH_BATTERY -> openAppSettings(SettingsItem.BLUETOOTH_BATTERY, direct = true)
+                        else -> openNotice(target)
+                    }
+                }
                 if (lockView.visibility == View.VISIBLE) deferredAction = run else run()
                 return
             }

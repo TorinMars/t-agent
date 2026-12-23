@@ -24,7 +24,7 @@ Each new feature has asked for its own place:
 ## Core and apps (the rule)
 
 - **Core: three things, fixed.** Sessions (tasks, terminals, the header, the drawer, the bottom area, the switcher, the Docs and Files sheets), T-Attention (list, calendar, schedules, notifiers) and Settings. Only they always have a place in the bar and the rail.
-- **Everything else is an app:** a feature with a screen of its own that a person can leave out. Today Mind maps, Prototypes, Learn, Browser extension, Usage time, Memories and, on an Android phone, T-Music, VPN, Skip ads, Floating ball and Remote ADB (off until turned on). An app can be turned on or off, pinned, and has one settings page.
+- **Everything else is an app:** a feature with a screen of its own that a person can leave out. Today Mind maps, Prototypes, Learn, Browser extension, Usage time, Memories and, on an Android phone, T-Music, VPN, Skip ads, Floating ball, Remote ADB and Bluetooth battery (the last two off until turned on). An app can be turned on or off, pinned, and has one settings page.
 - **Not an app:** a part of a core feature (terminal width, plan usage, notebooks, chat sessions, saved commands, task move, agent backends), a service with no screen (cloud keys, translation, the main engine, access) and a plugin with no screen (listeners, notifiers, the VS Code extension).
 - **An app is a unit of presence, a plugin a unit of installation.** "Installed means installed on every engine" (task 301) stays; "enabled" is a second flag, also the same on every engine. An app that is installed and off is hidden everywhere and keeps its data and its tcli group.
 
@@ -58,6 +58,7 @@ Read from `scripts/h5-shell/` (`nav-model.mjs`, `BottomNav.jsx`, `NavRail.jsx`, 
 | 23 | **Skip ads** | none | Android Settings › Skip ads | native | none | native | **android app** |
 | 24 | **Floating ball** | none | Android Settings › Floating ball | native | none | native | **android app** |
 | 24a | **Remote ADB** (off by default) | none | Android Settings › Remote ADB | native | adb | native | **android app** ([android-remote-adb.md](android-remote-adb.md)) |
+| 24b | **Bluetooth battery** (off by default) | none | Android Settings › Bluetooth battery | native | none | native | **android app** ([android-bluetooth-battery.md](android-bluetooth-battery.md)) |
 | 25 | Notifications and calls (Android) | none | Android Settings › Notifications | native, notifier `android` | notify | native | part (T-Attention) |
 | 26 | Desktop window (macOS) | Mac menu bar | none | Plugin market › Desktop window | notify | none | part (T-Attention) |
 | 27 | Telegram, email, Claude listener, VS Code extension | Settings only | Settings only | Plugin market pages | notify | none | settings |

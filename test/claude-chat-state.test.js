@@ -378,6 +378,44 @@ test('the model in the list and the effort levels offered for it', async () => {
   assert.equal(shortModel({ models, model: 'default' }), 'Default');
 });
 
+test('the name of a model carries its version', async () => {
+  const { modelName, modelLabel, shortModel } = await import('../scripts/h5-shell/chat/chat-format.mjs');
+  const opus = { id: 'opus', name: 'Opus' };
+  // From the full id it stands for, its own id, the id the process reports (the current entry only), the description, in this order.
+  assert.equal(modelName({ ...opus, resolved: 'claude-opus-5-6', description: 'Opus 5.5 \u00b7 Most capable' }, 'claude-opus-5-4'), 'Opus 5.6');
+  assert.equal(modelName({ id: 'claude-opus-5-5', name: 'Opus' }), 'Opus 5.5');
+  assert.equal(modelName({ ...opus, description: 'Opus 5.5' }, 'claude-opus-5-6'), 'Opus 5.6');
+  assert.equal(modelName(opus, 'claude-sonnet-5-6'), 'Opus', 'the version of another family is not taken');
+  assert.equal(modelName({ ...opus, description: 'opus 5.6 \u00b7 Most capable' }), 'Opus 5.6');
+  assert.equal(modelName({ ...opus, description: 'Opus 200k context' }), 'Opus');
+  assert.equal(modelName(opus, 'opus'), 'Opus', 'not known: no version');
+  assert.equal(modelName({ id: 'claude-3-5-sonnet-20241022', name: 'Sonnet' }), 'Sonnet', 'an id of another form');
+  // A date is no part of the version.
+  assert.equal(modelName({ ...opus, resolved: 'claude-opus-5-20260101' }), 'Opus 5');
+  assert.equal(modelLabel({ model: 'claude-opus-5-20260101' }), 'Opus 5');
+  // Where it stands in the name, and the names that stay.
+  const long = { id: 'sonnet[1m]', name: 'Sonnet (1M context)', resolved: 'claude-sonnet-5-6[1m]' };
+  assert.equal(modelName(long), 'Sonnet 5.6 (1M context)');
+  assert.equal(modelName({ id: 'opus', name: 'Opus 9', resolved: 'claude-opus-5-6' }), 'Opus 9');
+  assert.equal(modelName({ id: 'glm-9', name: 'Big model', resolved: 'glm-9' }), 'Big model');
+  assert.equal(modelName({ id: 'glm-9' }), 'glm-9');
+  // The button, on a wide and on a narrow row.
+  assert.equal(modelLabel({ models: [long], model: 'sonnet[1m]' }), 'Sonnet 5.6 (1M context)');
+  assert.equal(shortModel({ models: [long], model: 'sonnet[1m]' }), 'Sonnet 5.6');
+  assert.equal(modelLabel({ models: [opus], model: 'opus' }), 'Opus');
+  assert.equal(modelLabel({ models: [opus], model: 'claude-opus-5-6' }), 'Opus 5.6');
+  // "default" on the button is the model it stands for; its row keeps its name.
+  const usual = { id: 'default', name: 'Default (recommended)' };
+  const known = { ...usual, resolved: 'claude-opus-5-6' };
+  assert.equal(modelLabel({ models: [known], model: 'default' }), 'Opus 5.6');
+  assert.equal(modelLabel({ models: [known] }), 'Opus 5.6', 'none chosen');
+  assert.equal(modelLabel({ models: [known], model: 'claude-opus-5-6-20261101' }), 'Opus 5.6');
+  assert.equal(modelLabel({ models: [usual], model: 'claude-opus-5-6' }), 'Opus 5.6');
+  assert.equal(modelLabel({ models: [usual], model: 'default' }), 'Default (recommended)');
+  assert.equal(modelLabel({ models: [usual] }), '');
+  assert.equal(modelName(known, 'claude-opus-5-6'), 'Default (recommended)');
+});
+
 test('the rows of the selector menu: one model per family, the rest under More models', async () => {
   const { modelMenu, modelEntry, modelLabel, effortsOf } = await import('../scripts/h5-shell/chat/chat-format.mjs');
   const all = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -435,8 +473,8 @@ test('the status row, the time of a message, what runs behind the answer, and th
   assert.deepEqual(statusShape(760), { folder: 'full', branch: 'name', model: 'full', mode: 'name' });
   assert.deepEqual(statusShape(500), { folder: 'short', branch: 'name', model: 'full', mode: 'name' });
   assert.deepEqual(statusShape(370), { folder: 'short', branch: 'icon', model: 'full', mode: 'name' });
-  assert.deepEqual(statusShape(340), { folder: 'short', branch: 'icon', model: 'family', mode: 'name' });
-  assert.deepEqual(statusShape(299), { folder: 'short', branch: 'icon', model: 'family', mode: 'icon' });
+  assert.deepEqual(statusShape(340), { folder: 'short', branch: 'icon', model: 'short', mode: 'name' });
+  assert.deepEqual(statusShape(299), { folder: 'short', branch: 'icon', model: 'short', mode: 'icon' });
 
   const now = new Date(2026, 4, 3, 15, 0).getTime();
   assert.equal(clockTime(new Date(2026, 4, 3, 9, 5).getTime(), 'en', now), '09:05');

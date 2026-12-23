@@ -216,14 +216,35 @@ export const modeLabel = mode => { const hit = MODES.find(([id]) => id === mode)
 // Skip permissions is offered only when the session says it is allowed (or is in it already).
 export const allowsBypass = info => Boolean(info && info.allow_bypass === true);
 export const modesOf = info => MODES.filter(([id]) => id !== 'bypassPermissions' || allowsBypass(info));
-// "claude-sonnet-5-6-20260101" -> "Sonnet 5.6", when the list of models does not name it.
+// A full id's family and version: "claude-opus-5-6-20260101" -> { family: 'opus', version: '5.6' }. A date is no part of the version; an alias or
+// an id of another form gives null.
+function parseModelId(id) {
+  const hit = /^claude-([a-z]+)-(\d{1,2})(?!\d)(?:-(\d{1,2})(?!\d))?/.exec(str(id));
+  return hit ? { family: hit[1], version: hit[3] ? `${hit[2]}.${hit[3]}` : hit[2] } : null;
+}
+const idLabel = id => { const full = parseModelId(id); return full ? `${full.family[0].toUpperCase()}${full.family.slice(1)} ${full.version}` : ''; };
+// The shown name of an entry of the model list, with its version after the family word: "Sonnet (1M context)" -> "Sonnet 5.6 (1M context)". The
+// version is that of the full id the entry stands for, else of `current` (the session's model, given for its current entry only), else the one
+// the description names. A name with a version, one without the family word, "default", and an entry whose version is not known stay as they are.
+export function modelName(entry, current = '') {
+  const name = entry.name || entry.id;
+  if (entry.id === 'default') return name;
+  const family = modelFamily(entry.id);
+  const reported = parseModelId(current);
+  const full = parseModelId(entry.resolved) || parseModelId(entry.id) || (reported && reported.family === family ? reported : null);
+  const word = full ? full.family : family;
+  if (!/^[a-z]+$/.test(word)) return name;
+  const version = full ? full.version : (new RegExp(`\\b${word}\\s+(\\d{1,2}(?:\\.\\d{1,2})?)\\b`, 'i').exec(str(entry.description)) || [])[1];
+  return version ? name.replace(new RegExp(`\\b${word}\\b(?![\\s-]*v?\\d)`, 'i'), `$& ${version}`) : name;
+}
+// The name of the session's model, with its version. "default" is named by the full id it stands for, when that is known; a model the list does
+// not name by its own id ("claude-sonnet-5-6-20260101" -> "Sonnet 5.6").
 export function modelLabel(info) {
   const id = str(info && info.model);
-  if (!id) return '';
+  if (!id) return idLabel(modelEntry(info)?.resolved);
   const listed = listedModel(info && info.models, id);
-  if (listed && listed.name) return listed.name;
-  const hit = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?/.exec(id);
-  return hit ? `${hit[1][0].toUpperCase()}${hit[1].slice(1)} ${hit[2]}${hit[3] ? `.${hit[3]}` : ''}` : id;
+  if (listed && listed.id === 'default') return idLabel(listed.resolved) || idLabel(id) || listed.name || id;
+  return listed && listed.name ? modelName(listed, id) : idLabel(id) || id;
 }
 export const EFFORTS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high'], ['max', 'Max']];
 export const effortLabel = level => { const hit = EFFORTS.find(([id]) => id === level); return hit ? hit[1] : 'Default'; };
@@ -274,17 +295,16 @@ export function effortsOf(info) {
   const levels = entry && Array.isArray(entry.efforts) ? entry.efforts : EFFORTS.map(([id]) => id);
   return { levels, reason: levels.length ? null : 'This model has no effort levels' };
 }
-// The short name for the phone's chip.
-// The short name for the phone's chip, which has little room: the family, without version and remarks ("Sonnet 5.6 (1M)" -> "Sonnet").
-export const shortModel = info => modelLabel(info).replace(/\s*\(.*\)$/, '').replace(/\s+[\d.]+$/, '');
+// The short name for a narrow row: with the version, without the remark in brackets ("Sonnet 5.6 (1M context)" -> "Sonnet 5.6").
+export const shortModel = info => modelLabel(info).replace(/\s*\(.*\)$/, '');
 export const contextPercent = info => (info && info.context && info.context.total > 0 ? Math.round((info.context.used / info.context.total) * 100) : null);
 
 // ── The status row under the composer ──
-// What the row shortens in `width` px, in this order: the folder's name, the branch's name to its icon, the model to its family, the mode to an icon.
+// What the row shortens in `width` px, in this order: the folder's name, the branch's name to its icon, the model to its name without the remark, the mode to an icon.
 export const statusShape = width => ({
   folder: width >= 520 ? 'full' : 'short',
   branch: width >= 460 ? 'name' : 'icon',
-  model: width >= 360 ? 'full' : 'family',
+  model: width >= 360 ? 'full' : 'short',
   mode: width >= 300 ? 'name' : 'icon',
 });
 

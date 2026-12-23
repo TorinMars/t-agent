@@ -531,6 +531,22 @@ async function proxyAgentUsage(req, res, suffix) {
   try { res.json(cleanAnswer(await request(target.row.base_url, `/v1/agent-usage${suffix}`, target.token, { method, ...(suffix ? { body: {}, timeoutMs: 30_000 } : {}) }))); }
   catch (error) { res.status(error.statusCode || 502).json({ error: safeError(error) }); }
 }
+// The sessions a restart of an Engine interrupted ('terminal:restart-report'; "The list and the reminder" in docs/design/terminals.md). An older Engine: 501.
+async function proxyRestartReport(req, res, suffix, method) {
+  const target = remoteTarget(req, res);
+  if (!target) return;
+  const supported = await remoteHas(target, res, require('./restart-continue').REPORT_CAPABILITY);
+  if (supported === null) return;
+  if (!supported) return res.status(501).json({ error: 'RESTART_REPORT_UNSUPPORTED' });
+  res.set('Cache-Control', 'no-store');
+  try { res.json(await request(target.row.base_url, `/v1/restart-report${suffix}`, target.token, { method, ...(method === 'POST' ? { body: req.body ?? {} } : {}) })); }
+  catch (error) {
+    const code = error.peerBody && typeof error.peerBody.error === 'string' && /^[A-Z_]{1,40}$/.test(error.peerBody.error) ? error.peerBody.error : safeError(error);
+    res.status(error.statusCode || 502).json({ error: code });
+  }
+}
+router.get('/:id/restart-report', (req, res) => proxyRestartReport(req, res, '', 'GET'));
+router.post('/:id/restart-report/continue', (req, res) => proxyRestartReport(req, res, '/continue', 'POST'));
 router.get('/:id/agent-usage', (req, res) => proxyAgentUsage(req, res, ''));
 router.post('/:id/agent-usage/refresh', (req, res) => proxyAgentUsage(req, res, '/refresh'));
 

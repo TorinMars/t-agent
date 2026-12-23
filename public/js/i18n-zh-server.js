@@ -731,6 +731,11 @@ I18n.add({
   // T-Attention (services/attention.js, routes/attention.js)
   "A task with this external_ref already exists": "已有使用该 external_ref 的任务",
   "Task not found": "任务不存在",
+  // The task of a restart that left sessions waiting (services/restart-reminder.js)
+  "Service restarted: 1 session needs you": "服务已重启：1 个会话需要你",
+  "Service restarted: {1} sessions need you": "服务已重启：{1} 个会话需要你",
+  "All sessions were opened or continued": "所有会话都已打开或继续",
+  "Replaced by a newer restart": "已由更新的一次重启接替",
   // T-Attention tree and manual order (schema 11)
   "Unknown parent": "上级任务不存在",
   "Parent cycle": "上级任务不能是它自己或它的下级任务",

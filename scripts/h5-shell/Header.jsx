@@ -25,7 +25,6 @@ import { waitingCount } from './waiting.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore } from './use-store.mjs';
 import { blockEnabled, setBlockEnabled, subscribe as subscribeBlock } from './input-block-state.mjs';
-import { ChatChipsScreen } from './lazy-screens.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { backendSwitchOpen } from './BackendSwitch.jsx';
 
@@ -160,8 +159,12 @@ export function Header({ ui }) {
           </>
         ) : null}
         {wide && state.terminalWidth ? <WidthButton width={state.terminalWidth} ui={ui} /> : null}
-        {/* A chat has its model and mode here; on a phone they take the search icon's room (the pull down on the header is still there). */}
-        {state.chat && !collapsed ? <ChatChipsScreen state={state} ui={ui} chat={state.chat} phone={!wide} /> : null}
+        {/* A computer's chat has its side panel (to-dos, sub-agents, background tasks) here; its model and mode are in the composer. */}
+        {state.chat && wide ? (
+          <IconButton id="h5-chat-panel-button" {...named(t('Activity panel'))} aria-pressed={state.chat.panel} onClick={() => ui.actions.chatPanel()} sx={{ color: state.chat.panel ? 'primary.main' : 'text.secondary', bgcolor: state.chat.panel ? 'action.selected' : 'transparent' }}>
+            <Icon name="sidePanel" size={22} />
+          </IconButton>
+        ) : null}
         <NewSessionButton ui={ui} touch={state.touch} />
         {state.chat && !wide ? null : <SearchButton ui={ui} />}
         <PlanUsageButton ui={ui} phone={!wide} />

@@ -50,7 +50,7 @@ test('a tool call gets its result by id, and a tool result is never a user messa
   h.sdk(fx.userResult('t2', 'Error: Exit code 1\nboom', { error: true }));
   assert.equal(h.state.items[1].status, 'error');
   assert.equal(h.F.resultNote(h.state.items[1]).kind, 'exit');
-  assert.deepEqual(h.types(), ['tool', 'tool']);
+  assert.deepEqual(h.types(), ['fold']);
 });
 
 test('sub-agent messages are indented under their call', async () => {
@@ -67,19 +67,51 @@ test('sub-agent messages are indented under their call', async () => {
   assert.deepEqual(h.rows(new Set([h.rows()[0].key])).map(row => [row.type, row.depth]), [['tool', 0], ['tool', 1], ['result', 1]]);
 });
 
-test('three finished calls in a row fold into one line; the run in progress stays open', async () => {
+test('two or more finished calls in a row fold into one line that says what they did; a running one stays a line', async () => {
   const h = await harness();
   h.status('running');
-  for (const n of [1, 2, 3, 4]) {
-    h.sdk(fx.assistant(`m${n}`, [fx.toolUse(`t${n}`, n < 4 ? 'Read' : 'Grep', {})]));
+  for (const n of [1, 2, 3]) {
+    h.sdk(fx.assistant(`m${n}`, [fx.toolUse(`t${n}`, n < 3 ? 'Read' : 'Bash', {})]));
     h.sdk(fx.userResult(`t${n}`, 'x'));
   }
-  assert.deepEqual(h.types(), ['tool', 'tool', 'tool', 'tool']);
-  h.sdk(fx.assistant('m9', [fx.text('Done.')]));
-  assert.deepEqual(h.types(), ['fold', 'text']);
+  h.sdk(fx.assistant('m4', [fx.toolUse('t4', 'Bash', { command: 'npm test' })]));
+  assert.deepEqual(h.types(), ['fold'], 'the call that runs now is the running line, not a row');
+  h.status('waiting');
+  assert.deepEqual(h.types(), ['fold', 'tool']);
   const fold = h.rows()[0];
-  assert.equal(h.F.foldSummary(fold.tools), 'Read 3, Grep 1');
-  assert.deepEqual(h.types(new Set([fold.key])), ['fold', 'tool', 'tool', 'tool', 'tool', 'text']);
+  assert.deepEqual(h.F.groupWords(fold.tools), [{ words: 'Ran 1 command', count: 1 }, { words: 'Read {1} files', count: 2 }]);
+  assert.deepEqual(h.F.groupWords([{ name: 'Read' }, { name: 'mcp__a__b' }]), [{ words: 'Ran {1} tools', count: 2 }]);
+  assert.deepEqual(h.rows(new Set([fold.key])).map(row => [row.type, row.depth]), [['fold', 0], ['tool', 1], ['tool', 1], ['tool', 1], ['tool', 0]]);
+});
+
+test('the to-do calls of a turn are one card at the first of them; the newest card shows the session list', async () => {
+  const h = await harness();
+  const todos = (first, second) => [{ content: 'a', status: first }, { content: 'b', status: second }];
+  h.event({ type: 'user', id: 'u1', text: 'go' });
+  h.sdk(fx.assistant('m1', [fx.toolUse('w1', 'TodoWrite', { todos: todos('in_progress', 'pending') })]));
+  h.sdk(fx.userResult('w1', 'ok'));
+  h.sdk(fx.assistant('m2', [fx.text('Working.')]));
+  h.sdk(fx.assistant('m3', [fx.toolUse('w2', 'TodoWrite', { todos: todos('completed', 'in_progress') })]));
+  h.sdk(fx.userResult('w2', 'ok'));
+  assert.deepEqual(h.types(), ['user', 'todos', 'text']);
+  assert.deepEqual(JSON.parse(h.rows()[1].todos), [['completed', 'a'], ['in_progress', 'b']]);
+  h.event({ type: 'todos', todos: [{ id: '1', content: 'a', status: 'completed' }, { id: '2', content: 'b', status: 'completed' }] });
+  assert.deepEqual(JSON.parse(h.rows()[1].todos), [['completed', 'a'], ['completed', 'b']]);
+});
+
+test('a finished turn has its foot under the last answer: copy, and on the newest one retry and what it took', async () => {
+  const h = await harness();
+  h.status('running');
+  h.event({ type: 'user', id: 'u1', text: 'first' });
+  h.sdk(fx.assistant('m1', [fx.text('One.')]));
+  h.event({ type: 'user', id: 'u2', text: 'second' });
+  h.sdk(fx.assistant('m2', [fx.text('Two.')]));
+  h.sdk(fx.assistant('m3', [fx.text('Three.')]));
+  const feet = () => h.rows().filter(row => row.type === 'text').map(row => [row.foot, row.retry, row.spent]);
+  assert.deepEqual(feet(), [['One.', undefined, undefined], [undefined, undefined, undefined], [undefined, undefined, undefined]], 'none while the turn runs');
+  h.event({ type: 'usage', usage: { last_turn: { duration_ms: 34000, input_tokens: 100, output_tokens: 20, cost_usd: 0.09 } } });
+  h.status('idle');
+  assert.deepEqual(feet().at(-1), ['Two.\n\nThree.', 'second', '34000 120 0.09']);
 });
 
 test('requests wait in order and leave when resolved, here or elsewhere', async () => {
@@ -94,19 +126,21 @@ test('requests wait in order and leave when resolved, here or elsewhere', async 
   assert.equal(h.state.pending.length, 0);
 });
 
-test('a sent message waits as a queued row until Claude is handed it, or is taken back', async () => {
+test('a sent message is a message until the server queues it; then it waits above the composer until Claude is handed it, or is taken back', async () => {
   const h = await harness();
   h.status('running');
   h.do({ type: 'send', id: 'u1', text: 'first' });
   h.do({ type: 'send', id: 'u2', text: 'second' });
   h.do({ type: 'sent', id: 'u1' });
-  assert.deepEqual(h.types(), ['queued', 'queued']);
+  assert.deepEqual(h.types(), ['user', 'user']);
   h.event({ type: 'queue', items: [{ id: 'u1', text: 'first' }, { id: 'u2', text: 'second' }, { id: 'u9', text: 'from the phone' }] });
-  assert.deepEqual(h.rows().map(row => [row.item.text, row.removable]), [['first', true], ['second', true], ['from the phone', true]]);
+  assert.deepEqual(h.types(), []);
+  assert.deepEqual(h.S.queuedMessages(h.state).map(entry => entry.text), ['first', 'second', 'from the phone']);
   h.do({ type: 'takenBack', id: 'u2' });
   h.event({ type: 'queue', items: [{ id: 'u9', text: 'from the phone' }] });
   h.event({ type: 'user', id: 'u1', text: 'first', images: 0, source: 'page' });
-  assert.deepEqual(h.rows().map(row => [row.type, row.item.text]), [['user', 'first'], ['queued', 'from the phone']]);
+  assert.deepEqual(h.rows().map(row => [row.type, row.item.text]), [['user', 'first']]);
+  assert.deepEqual(h.S.queuedMessages(h.state).map(entry => entry.text), ['from the phone']);
   h.status('idle');
   h.do({ type: 'send', id: 'u3', text: 'third' });
   h.event({ type: 'user', id: 'u3', text: 'third' });
@@ -239,7 +273,7 @@ test('a sub-agent message of the history is never a message of the conversation,
   h.do({ type: 'history', messages: [prompt, child], next: 'older' });
   assert.deepEqual(h.rows(), []);
   h.do({ type: 'history', messages: [{ uuid: 'p-1', type: 'assistant', parent_tool_use_id: null, timestamp: fx.at(1), message: { id: 'm1', role: 'assistant', content: [fx.toolUse('a1', 'Agent', { description: 'Search' })] } }], next: null });
-  assert.deepEqual(h.rows().map(row => [row.type, row.depth, row.children]), [['tool', 0, 1]]);
+  assert.deepEqual(h.rows().map(row => [row.type, row.depth, row.children]), [['tool', 0, 0]]); // only tool calls are steps
 });
 
 // A fetch of the controller: a snapshot, a history that answers `history()`, and a stream that gives `events` and ends.

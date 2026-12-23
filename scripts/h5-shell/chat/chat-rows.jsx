@@ -1,51 +1,59 @@
-// The rows of the transcript of a Claude chat ("The look" in docs/design/claude-chat-page.md): no bubbles, no avatars, no times. A message has a `>` in
-// a 16px gutter, an answer a small dot, a tool call one line. The sizes are the theme's `chat` and `chatMono` variants.
+// The rows of the transcript of a Claude chat ("The look" in docs/design/claude-chat-page.md): the person's message in a rounded block on the right,
+// answers as plain text, and everything Claude did in one-line summaries that open in place. Sizes and colours are the theme's `chat` variants and
+// `theme.chat`.
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
-import { t, tfill } from '../common.jsx';
+import CircularProgress from '@mui/material/CircularProgress';
+import IconButton from '@mui/material/IconButton';
+import LinearProgress from '@mui/material/LinearProgress';
+import { named, t, tfill } from '../common.jsx';
+import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
-import { PREVIEW_LINES, agentType, clip, duration, foldSummary, resultNote, toolDetail, toolLabel, toolSummary } from './chat-format.mjs';
+import { PREVIEW_LINES, agentType, clip, duration, groupWords, money, resultNote, tokens, toolDetail, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
 import { copyText, renderChatMarkdown, useMarkdown } from './chat-markdown.mjs';
 
-const GUTTER = 2; // 16px
 const WRAP = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
-const ROW_X = { px: { xs: 1, sm: 1.5 } };
-// What stands under a tool line: in touch input mode it moves up into the free lower part of the 44px line, which stays the thing that is tapped.
-const UNDER = { [TOUCH]: { mt: -1.25, position: 'relative', pointerEvents: 'none' } };
-// A line that is tapped: 24px on a computer, 44px in touch input mode (the text keeps its size).
-const LINE = { display: 'flex', alignItems: 'center', justifyContent: 'flex-start', width: '100%', minWidth: 0, minHeight: 24, textAlign: 'left', [TOUCH]: { minHeight: 44 } };
 const HOVER = { '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } }, '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main', outlineOffset: -2 } };
-const Gutter = ({ children, color = 'text.secondary', line = 20 }) => (
-  <Box component="span" aria-hidden="true" sx={{ flex: `0 0 ${GUTTER * 8}px`, height: line, display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-start', color }}>{children}</Box>
-);
-export const Dot = ({ color }) => <Box component="span" sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: color }} />;
+// A line that is tapped: the fold of a summary (32px, 44px in touch input mode) and a single step (30px).
+const LINE = { display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 1, width: '100%', minWidth: 0, minHeight: 32, borderRadius: 1, textAlign: 'left', [TOUCH]: { minHeight: 44 } };
+const WORDS = { fontSize: 14, lineHeight: '20px', color: 'text.secondary' };
+const STEP = { ...LINE, minHeight: 30, fontSize: 13, lineHeight: '20px', color: 'text.secondary' };
+const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+const RIGHT = { ml: 'auto', flex: '0 0 auto', pl: 1, fontSize: 12, color: 'text.disabled' };
+const Chevron = ({ open }) => <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', color: 'text.disabled', transform: open ? 'none' : 'rotate(-90deg)' }}><Icon name="down" size={14} /></Box>;
+const Mark = ({ name, color = 'text.disabled' }) => <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', color }}><Icon name={name} size={16} /></Box>;
+// The quiet progress mark of what runs now.
+export const Spinner = () => <CircularProgress size={14} thickness={5} aria-label={t('Running')} sx={{ flex: '0 0 auto', mx: '1px' }} />;
+// The box of output, diffs and prompts.
+export const BOXED = theme => ({ bgcolor: theme.chat.code, border: 1, borderColor: 'divider', borderRadius: `${theme.chat.radius.inner}px`, px: 1.5, py: 1, my: 0.5, overflow: 'auto' });
 
 // The Markdown of an answer. Headings at most 15px bold, paragraphs 4px apart, tight lists, tables that wrap; a code block scrolls inside itself.
-export const MARKDOWN_SX = {
-  typography: 'chat', minWidth: 0, overflowWrap: 'anywhere',
+export const MARKDOWN_SX = theme => ({
+  ...theme.typography.chat, color: theme.chat.body, minWidth: 0, overflowWrap: 'anywhere',
   '& > :first-of-type': { mt: 0 }, '& > :last-child': { mb: 0 },
-  '& p, & ul, & ol, & blockquote, & pre, & table, & .h5-chat-code': { my: 0.5 },
-  '& h1, & h2, & h3, & h4, & h5, & h6': { fontSize: '14px', lineHeight: '20px', fontWeight: 700, mt: 1, mb: 0.5 },
-  '& h1': { fontSize: '15px' },
-  '& ul, & ol': { pl: 2.5 }, '& li': { my: 0 }, '& li > p': { my: 0 },
-  '& a': { color: 'primary.main' },
-  '& blockquote': { mx: 0, pl: 1, borderLeft: 2, borderColor: 'divider', color: 'text.secondary' },
-  '& hr': { border: 0, borderTop: 1, borderColor: 'divider', my: 1 },
-  '& code': { typography: 'chatMono', bgcolor: 'action.hover', borderRadius: 0.5, px: 0.5 },
-  '& pre': { m: 0, p: 1, bgcolor: 'action.hover', borderRadius: 1, overflow: 'auto', typography: 'chatMono' },
-  '& pre code': { bgcolor: 'transparent', p: 0 },
-  // A wide table scrolls inside itself; words are not broken to squeeze it into a phone.
-  '& table': { display: 'block', width: 'max-content', maxWidth: '100%', overflowX: 'auto', borderCollapse: 'collapse', typography: 'chat' },
-  '& th, & td': { border: 1, borderColor: 'divider', px: 1, py: 0.25, textAlign: 'left', verticalAlign: 'top', overflowWrap: 'normal', wordBreak: 'normal' },
-  '& th': { whiteSpace: 'nowrap' },
-  '& .h5-chat-code': { position: 'relative' },
+  '& p, & ul, & ol, & blockquote, & table, & .h5-chat-code': { mt: 0, mb: 1.5 },
+  '& h1, & h2, & h3, & h4, & h5, & h6': { fontSize: '17px', lineHeight: 1.4, fontWeight: 600, color: theme.palette.text.primary, mt: 2.5, mb: 1 },
+  '& h1': { fontSize: '19px' },
+  '& ul, & ol': { pl: 2.75 }, '& li': { my: 0.25 }, '& li > p': { my: 0 },
+  '& a': { color: theme.palette.primary.main },
+  '& blockquote': { mx: 0, pl: 1.5, borderLeft: 2, borderColor: 'divider', color: 'text.secondary' },
+  '& hr': { border: 0, borderTop: 1, borderColor: 'divider', my: 2 },
+  '& code': { ...theme.typography.chatMono, fontSize: '13px', bgcolor: theme.chat.bubble, borderRadius: '4px', px: '5px', py: '1px' },
+  '& pre': { m: 0, px: 1.75, py: 1.25, overflow: 'auto', ...theme.typography.chatMono },
+  '& pre code': { bgcolor: 'transparent', p: 0, fontSize: '12.5px' },
+  // A wide table scrolls inside itself; words are not broken to squeeze it into a phone. Rows are parted by lines only.
+  '& table': { display: 'block', width: 'max-content', minWidth: '100%', maxWidth: '100%', overflowX: 'auto', borderCollapse: 'collapse', fontSize: '14px', [theme.breakpoints.down('sm')]: { fontSize: '13px' } },
+  '& th, & td': { borderBottom: 1, borderColor: 'divider', px: 1, py: 0.75, textAlign: 'left', verticalAlign: 'top', overflowWrap: 'normal', wordBreak: 'normal' },
+  '& th': { whiteSpace: 'nowrap', fontWeight: 500, color: 'text.secondary' },
+  // A code block: a card with a header (the language and Copy).
+  '& .h5-chat-code': { bgcolor: theme.chat.code, border: 1, borderColor: 'divider', borderRadius: `${theme.chat.radius.card}px`, overflow: 'hidden' },
+  '& .h5-chat-code-head': { display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 36, pl: 1.75, pr: 0.5, borderBottom: 1, borderColor: 'divider', ...theme.typography.caption, color: 'text.secondary' },
   '& .h5-chat-copy': {
-    position: 'absolute', top: 2, right: 2, border: 0, borderRadius: 1, px: 1, minHeight: 20, cursor: 'pointer', color: 'text.secondary', bgcolor: 'background.paper',
-    typography: 'caption', opacity: 0, [TOUCH]: { opacity: 0.9, minHeight: 32, minWidth: 44 },
+    border: 0, borderRadius: '8px', px: 1.25, minHeight: 28, cursor: 'pointer', color: 'text.secondary', bgcolor: 'transparent', font: 'inherit', ...theme.typography.caption,
+    '@media (hover: hover)': { '&:hover': { bgcolor: theme.palette.action.hover } }, [TOUCH]: { minHeight: 44, minWidth: 44 },
   },
-  '& .h5-chat-code:hover .h5-chat-copy, & .h5-chat-copy:focus-visible': { opacity: 1 },
   '& :is(.hljs-comment, .hljs-quote)': { color: '#a0afc4', fontStyle: 'italic' },
   '& :is(.hljs-keyword, .hljs-selector-tag, .hljs-literal)': { color: '#c5a5ff' },
   '& :is(.hljs-string, .hljs-regexp, .hljs-addition)': { color: '#a6d9a0' },
@@ -53,7 +61,7 @@ export const MARKDOWN_SX = {
   '& :is(.hljs-title, .hljs-section)': { color: '#91caff' },
   '& :is(.hljs-built_in, .hljs-type, .hljs-meta)': { color: '#80d4d4' },
   '& :is(.hljs-tag, .hljs-name, .hljs-deletion)': { color: '#f29da8' },
-};
+});
 
 export const Markdown = memo(function Markdown({ text }) {
   const highlight = useMarkdown();
@@ -61,12 +69,12 @@ export const Markdown = memo(function Markdown({ text }) {
   const click = event => {
     const button = event.target.closest && event.target.closest('.h5-chat-copy');
     if (!button) return;
-    void copyText(button.nextElementSibling.textContent).then(ok => {
+    void copyText(button.closest('.h5-chat-code').querySelector('pre code').textContent).then(ok => {
       button.textContent = t(ok ? 'Copied' : 'Copy failed');
       setTimeout(() => { button.textContent = t('Copy'); }, 1500);
     });
   };
-  if (html === null) return <Box className="h5-chat-md" translate="no" sx={{ typography: 'chat', ...WRAP }}>{text}</Box>;
+  if (html === null) return <Box className="h5-chat-md" translate="no" sx={{ typography: 'chat', color: theme => theme.chat.body, ...WRAP }}>{text}</Box>;
   // eslint-disable-next-line react/no-danger
   return <Box className="h5-chat-md" translate="no" onClick={click} sx={MARKDOWN_SX} dangerouslySetInnerHTML={{ __html: html }} />;
 });
@@ -158,56 +166,70 @@ function ResultRow({ row, ctx }) {
   const result = row.item.result;
   const more = ctx.more.get(row.key) || EMPTY;
   return (
-    <Box className="h5-chat-agent-result" sx={{ ...ROW_X }}>
-      <Box sx={{ pl: GUTTER }}><Output text={result.text} expanded={more.has('out')} onMore={() => ctx.showMore(row.key, 'out')} color={result.error ? 'error.light' : undefined} /></Box>
+    <Box className="h5-chat-agent-result" sx={BOXED}>
+      <Output text={result.text} expanded={more.has('out')} onMore={() => ctx.showMore(row.key, 'out')} color={result.error ? 'error.light' : undefined} />
     </Box>
   );
 }
 
-const statusColor = tool => (tool.status === 'done' ? 'success.main' : tool.status === 'error' ? 'error.main' : 'text.disabled');
 const NOTE = { lines: '{1} lines', files: '{1} files' };
+const kindWords = name => (toolKind(name).verb ? t(toolKind(name).verb) : toolLabel(name));
 function ToolRow({ row, ctx }) {
   const tool = row.item;
   const summary = toolSummary(tool.name, tool.input, ctx.cwd);
   const note = resultNote(tool);
-  const took = tool.startedAt && tool.endedAt ? duration(tool.endedAt - tool.startedAt) : '';
+  const took = tool.startedAt && tool.endedAt && tool.endedAt - tool.startedAt >= 1000 ? duration(tool.endedAt - tool.startedAt) : '';
+  const top = !row.depth; // a call of the conversation itself is as large as a fold; a step behind a line is smaller
   const toggle = () => ctx.toggle(row.key);
-  // A failed call shows its first lines without being opened: what follows the line the note already says.
-  const failed = !row.open && tool.status === 'error' && tool.result ? tool.result.text.replace(/^(?:Error: )?Exit code \d+\n/, '').split('\n').slice(0, 3) : [];
+  const agent = tool.name === 'Agent' || tool.name === 'Task';
+  const failed = tool.status === 'error';
+  const running = tool.status === 'running';
+  // A failed call shows its first lines without being opened.
+  const lines = !row.open && failed && tool.result ? tool.result.text.replace(/^(?:Error: )?Exit code \d+\n/, '').split('\n').slice(0, 3) : [];
+  const right = [note && !failed ? tfill(NOTE[note.kind] || '{1}', note.count) : '', took].filter(Boolean).join(' · ');
+  const meta = agent ? [agentType(tool.name, tool.input), summary.text].filter(Boolean) : [];
   return (
-    <Box className="h5-chat-tool" data-status={tool.status} data-open={row.open || undefined} sx={{ ...ROW_X }}>
+    <Box className="h5-chat-tool" data-status={tool.status} data-open={row.open || undefined} data-agent={agent || undefined}>
       <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
-        <ButtonBase className="h5-chat-tool-line" aria-expanded={row.open} onClick={toggle} sx={{ ...LINE, ...HOVER, flex: summary.path ? '0 0 auto' : '1 1 auto', width: 'auto', gap: 0 }}>
-          <Gutter><Dot color={statusColor(tool)} /></Gutter>
-          <Box component="span" translate="no" sx={{ typography: 'chatMono', fontWeight: 700, flex: '0 0 auto', mr: 1 }}>{toolLabel(tool.name)}</Box>
-          {agentType(tool.name, tool.input) ? <Box component="span" className="h5-chat-agent-type" translate="no" sx={{ typography: 'caption', color: 'text.secondary', flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', mr: 1, ml: -0.5 }}>{`\u00B7 ${agentType(tool.name, tool.input)}`}</Box> : null}
-          {summary.path ? null : <Box component="span" className="h5-chat-summary" translate="no" sx={{ typography: 'chatMono', color: 'text.secondary', flex: '1 1 0', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{summary.text}</Box>}
+        <ButtonBase className="h5-chat-tool-line" aria-expanded={row.open} onClick={toggle} sx={{ ...(agent || top ? { ...LINE, ...WORDS } : STEP), ...HOVER, flex: summary.path ? '0 0 auto' : '1 1 auto', width: 'auto' }}>
+          {running ? <Spinner /> : <Mark name={toolKind(tool.name).icon} color={failed ? 'error.light' : 'text.disabled'} />}
+          <Box component="span" sx={{ flex: '0 0 auto', color: failed ? 'error.light' : 'inherit' }}>{kindWords(tool.name)}</Box>
+          {agent ? (
+            <Box component="span" translate="no" sx={ELLIPSIS}>
+              {meta[0] && agentType(tool.name, tool.input) ? <Box component="span" className="h5-chat-agent-type">{`· ${agentType(tool.name, tool.input)}`}</Box> : null}
+              <Box component="span" className="h5-chat-summary">{summary.text ? `${agentType(tool.name, tool.input) ? ': ' : '· '}${summary.text}` : ''}</Box>
+              {row.children || took ? <Box component="span" className="h5-chat-steps" sx={{ color: 'text.disabled' }}>{` · ${[row.children ? tfill('{1} steps', row.children) : '', took].filter(Boolean).join(', ')}`}</Box> : null}
+            </Box>
+          ) : summary.path ? null : <Box component="span" className="h5-chat-summary" translate="no" sx={{ typography: 'chatMono', flex: '0 1 auto', ...ELLIPSIS }}>{summary.text}</Box>}
+          {agent || (top && !summary.path) ? <Chevron open={row.open} /> : null}
+          {!agent && !summary.path && right ? <Box component="span" className="h5-chat-took" sx={RIGHT}>{right}</Box> : null}
         </ButtonBase>
-        {summary.path ? (
+        {!agent && summary.path ? (
           <>
             <ButtonBase className="h5-chat-path" title={summary.path} translate="no" onClick={() => ctx.openFile(summary.path)}
-              sx={{ ...LINE, ...HOVER, width: 'auto', flex: '0 1 auto', typography: 'chatMono', color: 'primary.light', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', display: 'block', lineHeight: '24px', [TOUCH]: { minHeight: 44, lineHeight: '44px' }, direction: 'ltr' }}>
+              sx={{ ...HOVER, flex: '0 1 auto', ...ELLIPSIS, display: 'block', ml: 0.75, typography: 'chatMono', color: 'primary.light', lineHeight: '30px', borderRadius: 0.5, textAlign: 'left', [TOUCH]: { minHeight: 44, lineHeight: '44px' } }}>
               {summary.text}
             </ButtonBase>
-            <ButtonBase aria-hidden="true" tabIndex={-1} onClick={toggle} sx={{ flex: '1 1 0', minWidth: 8, alignSelf: 'stretch' }} />
+            {summary.plus || summary.minus ? (
+              <Box component="span" sx={{ typography: 'chatMono', flex: '0 0 auto', ml: 1 }}>
+                <Box component="span" sx={{ color: 'success.light' }}>+{summary.plus}</Box> <Box component="span" sx={{ color: 'error.light' }}>-{summary.minus}</Box>
+              </Box>
+            ) : null}
+            <ButtonBase aria-hidden="true" tabIndex={-1} onClick={toggle} sx={{ flex: '1 1 0', minWidth: 8, alignSelf: 'stretch', justifyContent: 'flex-start', gap: 1, pl: 1 }}>
+              {top ? <Chevron open={row.open} /> : null}
+              {right ? <Box component="span" className="h5-chat-took" sx={RIGHT}>{right}</Box> : null}
+            </ButtonBase>
           </>
         ) : null}
-        {summary.plus || summary.minus ? (
-          <Box component="span" sx={{ typography: 'chatMono', flex: '0 0 auto', ml: 1 }}>
-            <Box component="span" sx={{ color: 'success.light' }}>+{summary.plus}</Box> <Box component="span" sx={{ color: 'error.light' }}>-{summary.minus}</Box>
-          </Box>
-        ) : null}
-        {took ? <Box component="span" className="h5-chat-took" sx={{ typography: 'chatMono', color: 'text.disabled', flex: '0 0 auto', ml: 1 }}>{took}</Box> : null}
       </Box>
-      {!row.open && note ? (
-        <Box className="h5-chat-note-line" sx={{ ...UNDER, pl: GUTTER, typography: 'chatMono', color: note.kind === 'error' || note.kind === 'exit' ? 'error.light' : 'text.secondary', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
-          {'⎿ '}{note.kind === 'exit' ? `${tfill('exit {1}', note.count)}: ${note.text}` : note.kind === 'error' ? note.text : tfill(NOTE[note.kind], note.count)}
+      {!row.open && note && failed ? (
+        <Box className="h5-chat-note-line" sx={{ pl: 3, typography: 'chatMono', color: 'error.light', ...ELLIPSIS }}>
+          {note.kind === 'exit' ? `${tfill('exit {1}', note.count)}: ${note.text}` : note.text}
         </Box>
       ) : null}
-      {failed.length > 1 ? <Mono sx={{ pl: GUTTER, color: 'text.secondary', pointerEvents: 'none' }}>{failed.slice(1).join('\n')}</Mono> : null}
-      {row.children && !row.open && tool.status !== 'running' ? <Box sx={{ pl: GUTTER, typography: 'chatMono', color: 'text.secondary' }}>{'⎿ '}{tfill('{1} steps of the sub-agent', row.children)}</Box> : null}
+      {lines.length > 1 ? <Mono sx={{ pl: 3, color: 'text.secondary' }}>{lines.slice(1).join('\n')}</Mono> : null}
       {row.open ? (
-        <Box className="h5-chat-detail" sx={{ pl: GUTTER, pb: 0.5 }}>
+        <Box className="h5-chat-detail" sx={BOXED}>
           <ToolDetail name={tool.name} input={tool.input} result={tool.result} more={ctx.more.get(row.key) || EMPTY} onMore={part => ctx.showMore(row.key, part)} />
         </Box>
       ) : null}
@@ -216,16 +238,19 @@ function ToolRow({ row, ctx }) {
 }
 const EMPTY = new Set();
 
+// A folded run of calls: "Ran 1 command, read 2 files".
 function FoldRow({ row, ctx }) {
+  const words = groupWords(row.tools).map((part, index) => {
+    const text = tfill(part.words, part.count);
+    return index ? text.charAt(0).toLowerCase() + text.slice(1) : text;
+  }).reduce((all, part) => tfill('{1}, {2}', all, part));
+  const failed = row.tools.some(tool => tool.status === 'error');
   return (
-    <Box sx={ROW_X}>
-      <ButtonBase className="h5-chat-fold" aria-expanded={row.open} onClick={() => ctx.toggle(row.key)} sx={{ ...LINE, ...HOVER }}>
-        <Gutter><Dot color="success.main" /></Gutter>
-        <Box component="span" sx={{ typography: 'chatMono', color: 'text.secondary', minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
-          {`${tfill('{1} tool calls', row.tools.length)} · ${foldSummary(row.tools)}`}
-        </Box>
-      </ButtonBase>
-    </Box>
+    <ButtonBase className="h5-chat-fold" aria-expanded={row.open} data-failed={failed || undefined} onClick={() => ctx.toggle(row.key)} sx={{ ...LINE, ...WORDS, ...HOVER }}>
+      <Mark name="chatRun" color={failed ? 'error.light' : 'text.disabled'} />
+      <Box component="span" sx={ELLIPSIS}>{words}</Box>
+      <Chevron open={row.open} />
+    </ButtonBase>
   );
 }
 
@@ -233,32 +258,100 @@ function ThinkingRow({ row, ctx }) {
   const item = row.item;
   const label = item.streaming ? t('Thinking…') : item.at && item.doneAt && item.doneAt - item.at >= 1000 ? tfill('Thought for {1}', duration(item.doneAt - item.at)) : t('Thought');
   return (
-    <Box sx={ROW_X}>
-      <ButtonBase className="h5-chat-thinking" aria-expanded={row.open} onClick={() => ctx.toggle(row.key)} sx={{ ...LINE, ...HOVER }}>
-        <Gutter color="text.disabled">✻</Gutter>
-        <Box component="span" sx={{ typography: 'chat', color: 'text.disabled', fontStyle: 'italic' }}>{label}</Box>
+    <Box>
+      <ButtonBase className="h5-chat-thinking" aria-expanded={row.open} onClick={() => ctx.toggle(row.key)} sx={{ ...LINE, ...WORDS, ...HOVER }}>
+        {item.streaming ? <Spinner /> : <Mark name="chatThought" />}
+        <Box component="span" sx={ELLIPSIS}>{label}</Box>
+        <Chevron open={row.open} />
       </ButtonBase>
-      {row.open && item.text ? <Box translate="no" sx={{ pl: GUTTER, typography: 'chat', color: 'text.secondary', ...WRAP }}>{item.text}</Box> : null}
+      {row.open && item.text ? <Box translate="no" sx={{ ml: 1, pl: 2, borderLeft: 1, borderColor: 'divider', fontSize: 13, lineHeight: 1.6, color: 'text.secondary', ...WRAP }}>{item.text}</Box> : null}
     </Box>
   );
 }
 
+// The to-do list of a turn: a card with how far it is, collapsed to the item being worked on.
+const TODO_ICONS = { completed: ['check', 'success.light', 'Done'], in_progress: [null, 'primary.main', 'In progress'], pending: [null, 'text.disabled', 'To do'] };
+export function TodoItem({ status, text }) {
+  const [icon, color, label] = TODO_ICONS[status] || TODO_ICONS.pending;
+  return (
+    <Box className="h5-chat-todo" data-status={status} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, py: 0.25, fontSize: 14, lineHeight: '22px', color: status === 'completed' ? 'text.disabled' : status === 'in_progress' ? 'text.primary' : 'text.secondary' }}>
+      <Box component="span" role="img" aria-label={t(label)} title={t(label)} sx={{ flex: '0 0 16px', height: 22, display: 'inline-flex', alignItems: 'center', color }}>
+        {icon ? <Icon name={icon} size={16} /> : <Box sx={{ width: '10px', height: '10px', mx: '3px', boxSizing: 'border-box', borderRadius: '50%', border: '2px solid currentColor', bgcolor: status === 'in_progress' ? 'currentColor' : 'transparent' }} />}
+      </Box>
+      <Box component="span" translate="no" sx={{ minWidth: 0, textDecoration: status === 'completed' ? 'line-through' : 'none', ...WRAP }}>{text}</Box>
+    </Box>
+  );
+}
+function TodosRow({ row, ctx }) {
+  const todos = useMemo(() => JSON.parse(row.todos), [row.todos]);
+  const done = todos.filter(([status]) => status === 'completed').length;
+  const current = todos.find(([status]) => status === 'in_progress') || todos.find(([status]) => status === 'pending');
+  return (
+    <Box className="h5-chat-todos" sx={theme => ({ border: 1, borderColor: 'divider', borderRadius: `${theme.chat.radius.card}px`, mt: 0.5, mb: 1, px: 1.5, pb: row.open || current ? 0.75 : 0 })}>
+      <ButtonBase className="h5-chat-todos-head" aria-expanded={row.open} onClick={() => ctx.toggle(row.key)} sx={{ ...LINE, minHeight: 44, fontSize: 14 }}>
+        <Mark name="chatList" />
+        <Box component="span" sx={{ flex: '0 0 auto' }}>{`${t('To-dos')} ${done}/${todos.length}`}</Box>
+        <Box component="span" sx={{ flex: '1 1 auto', display: 'flex', justifyContent: 'flex-end' }}>
+          <LinearProgress variant="determinate" value={(done / todos.length) * 100} aria-label={tfill('{1} of {2}', done, todos.length)} sx={{ width: '100%', maxWidth: 160, height: 4, borderRadius: 2 }} />
+        </Box>
+        <Chevron open={row.open} />
+      </ButtonBase>
+      {row.open ? todos.map(([status, text], index) => <TodoItem key={index} status={status} text={text} />) // eslint-disable-line react/no-array-index-key
+        : current ? <Box className="h5-chat-todo-current" sx={ELLIPSIS}><TodoItem status={current[0]} text={current[1]} /></Box> : null}
+    </Box>
+  );
+}
+
+// A button that copies and shows a tick for a moment.
+function CopyButton({ text, className }) {
+  const [done, setDone] = useState(false);
+  return (
+    <IconButton size="small" className={className} {...named(t(done ? 'Copied' : 'Copy'))} sx={{ color: 'text.secondary' }}
+      onClick={() => { void copyText(text).then(ok => { if (ok) { setDone(true); setTimeout(() => setDone(false), 1500); } }); }}>
+      <Icon name={done ? 'check' : 'copy'} size={17} />
+    </IconButton>
+  );
+}
+// The row of actions under a message or an answer: shown on hover with a mouse, always in touch input mode.
+const ACTS = { display: 'flex', alignItems: 'center', gap: 0.5, opacity: 0, '&:focus-within': { opacity: 1 }, [TOUCH]: { opacity: 1 } };
+const SHOW_ACTS = { '@media (hover: hover)': { '&:hover .h5-chat-acts': { opacity: 1 } } };
+
 function UserRow({ row, ctx }) {
   const item = row.item;
-  const queued = row.type === 'queued';
   return (
-    <Box className={queued ? 'h5-chat-queued' : 'h5-chat-user'} data-pending={item.pending || undefined} sx={{ ...ROW_X }}>
-      <Box sx={{ display: 'flex', alignItems: 'flex-start', bgcolor: 'action.hover', borderRadius: 1, mx: -0.5, px: 0.5, py: 0.25, opacity: queued ? 0.6 : 1 }}>
-        <Gutter>{'>'}</Gutter>
-        <Box sx={{ flex: '1 1 auto', minWidth: 0, typography: 'chat' }}>
-          <Box component="span" translate="no" sx={{ display: 'block', ...WRAP }}>{item.text}</Box>
-          {item.images ? <Box component="span" sx={{ display: 'block', color: 'text.secondary' }}>{tfill('{1} images', item.images)}</Box> : null}
-          {queued ? <Box component="span" sx={{ typography: 'caption', color: 'text.secondary' }}>{t('Queued')}</Box> : null}
-        </Box>
-        {queued && row.removable ? (
-          <Button size="small" className="h5-chat-take-back" onClick={() => ctx.takeBack(item.id)} sx={{ flex: '0 0 auto', minHeight: 20, py: 0, px: 0.5, typography: 'caption', [TOUCH]: { minHeight: 44 } }}>{t('Take back')}</Button>
-        ) : null}
+    <Box className="h5-chat-user" data-pending={item.pending || undefined} sx={{ display: 'flex', flexDirection: 'row-reverse', alignItems: 'center', gap: 0.5, ...SHOW_ACTS, [TOUCH]: { flexDirection: 'column', alignItems: 'flex-end', gap: 0 } }}>
+      <Box className="h5-chat-bubble" sx={theme => ({ maxWidth: '85%', minWidth: 0, px: 2, py: 1.25, borderRadius: `${theme.chat.radius.message}px`, bgcolor: theme.chat.bubble, typography: 'chat', lineHeight: 1.6 })}>
+        <Box component="span" translate="no" sx={{ display: 'block', ...WRAP }}>{item.text}</Box>
+        {item.images ? <Box component="span" sx={{ display: 'block', color: 'text.secondary' }}>{tfill('{1} images', item.images)}</Box> : null}
       </Box>
+      <Box className="h5-chat-acts" sx={{ ...ACTS, flex: '0 0 auto', [TOUCH]: { opacity: 1, mr: -0.75 } }}>
+        {item.text ? <IconButton size="small" className="h5-chat-edit" {...named(t('Edit'))} onClick={() => ctx.edit(item.text)} sx={{ color: 'text.secondary' }}><Icon name="edit" size={17} /></IconButton> : null}
+        {item.text ? <CopyButton className="h5-chat-copy-message" text={item.text} /> : null}
+      </Box>
+    </Box>
+  );
+}
+
+// "34s · 12.4k tokens · $0.09" of the last turn, when the server gave it.
+const spentWords = spent => {
+  const [time, used, cost] = String(spent).split(' ').map(Number);
+  return [time ? tfill('Took {1}', duration(time)) : '', used ? tfill('{1} tokens', tokens(used)) : '', money(cost)].filter(Boolean).join(' · ');
+};
+
+function AnswerRow({ row, ctx }) {
+  const item = row.item;
+  return (
+    <Box className="h5-chat-answer" data-streaming={item.streaming || undefined} sx={{ minWidth: 0, ...SHOW_ACTS }}>
+      <Markdown text={item.text} />
+      {row.foot !== undefined ? (
+        <Box className="h5-chat-foot" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ml: -0.75, mt: 0.25, minHeight: 32, [TOUCH]: { minHeight: 44, ml: -1.5 } }}>
+          <Box className="h5-chat-acts" sx={ACTS}>
+            <CopyButton className="h5-chat-copy-answer" text={row.foot} />
+            {row.retry ? <IconButton size="small" className="h5-chat-retry" {...named(t('Retry'))} onClick={() => ctx.retry(row.retry)} sx={{ color: 'text.secondary' }}><Icon name="reload" size={17} /></IconButton> : null}
+          </Box>
+          {row.spent ? <Box component="span" className="h5-chat-spent" sx={{ typography: 'caption', color: 'text.disabled', ml: 0.5, ...ELLIPSIS }}>{spentWords(row.spent)}</Box> : null}
+        </Box>
+      ) : null}
     </Box>
   );
 }
@@ -266,27 +359,20 @@ function UserRow({ row, ctx }) {
 function RowBody({ row, ctx }) {
   const item = row.item;
   switch (row.type) {
-    case 'user': case 'queued': return <UserRow row={row} ctx={ctx} />;
-    case 'text': return (
-      <Box className="h5-chat-answer" data-streaming={item.streaming || undefined} sx={{ ...ROW_X, display: 'flex', alignItems: 'flex-start' }}>
-        <Gutter color="text.primary"><Dot color="text.primary" /></Gutter>
-        <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
-          <Markdown text={item.text} />
-        </Box>
-      </Box>
-    );
+    case 'user': return <UserRow row={row} ctx={ctx} />;
+    case 'text': return <AnswerRow row={row} ctx={ctx} />;
     case 'tool': return <ToolRow row={row} ctx={ctx} />;
     case 'fold': return <FoldRow row={row} ctx={ctx} />;
+    case 'todos': return <TodosRow row={row} ctx={ctx} />;
     case 'result': return <ResultRow row={row} ctx={ctx} />;
     case 'thinking': return <ThinkingRow row={row} ctx={ctx} />;
     case 'note': return (
-      <Box className="h5-chat-note" sx={{ ...ROW_X, display: 'flex', typography: 'chat', color: item.tone === 'error' ? 'error.main' : 'text.secondary' }}>
-        <Gutter color="inherit">·</Gutter>
-        <Box sx={{ minWidth: 0, ...WRAP }}>{t(item.text)}{item.detail ? <Box component="span" translate="no">{` · ${item.detail}`}</Box> : null}</Box>
+      <Box className="h5-chat-note" sx={{ fontSize: 13, lineHeight: '20px', py: 0.5, color: item.tone === 'error' ? 'error.main' : 'text.secondary', ...WRAP }}>
+        {t(item.text)}{item.detail ? <Box component="span" translate="no">{` · ${item.detail}`}</Box> : null}
       </Box>
     );
     case 'divider': return (
-      <Box className="h5-chat-divider" sx={{ ...ROW_X, display: 'flex', alignItems: 'center', gap: 1, typography: 'caption', color: 'text.disabled', '&::before, &::after': { content: '""', flex: 1, borderTop: 1, borderColor: 'divider' } }}>
+      <Box className="h5-chat-divider" sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 1, typography: 'caption', color: 'text.disabled', '&::before, &::after': { content: '""', flex: 1, borderTop: 1, borderColor: 'divider' } }}>
         {t(item.text)}
       </Box>
     );
@@ -294,12 +380,12 @@ function RowBody({ row, ctx }) {
   }
 }
 
-// One row with its spacing inside (the list measures the box): 8px before a new turn, 2px between the rows of one; sub-agent rows 16px further in.
-// Drawn again only when something of it changed (toRows makes new row objects each time): an answer that streams redraws its own row, not the list.
+// One row with its spacing inside (the list measures the box): more room where a new turn starts; what belongs to a sub-agent or an opened run stands
+// behind a line. Drawn again only when something of it changed (toRows makes new row objects each time): an answer that streams redraws its own row.
 const sameRow = (a, b) => a.ctx === b.ctx && Object.keys(b.row).length === Object.keys(a.row).length && Object.entries(b.row).every(([key, value]) => (key === 'tools' ? value.length === a.row.tools.length && value.every((tool, i) => tool === a.row.tools[i]) : value === a.row[key]));
 export const ChatRow = memo(function ChatRow({ row, ctx }) {
   return (
-    <Box sx={{ pt: row.turn ? 1 : 0.25, pl: row.depth * GUTTER }} data-row={row.key} data-depth={row.depth || undefined}>
+    <Box sx={{ pt: row.turn ? 2.5 : row.type === 'text' && !row.depth ? 1 : 0.25, pb: row.type === 'text' ? 0.75 : 0, ml: row.depth ? `${8 + (row.depth - 1) * 16}px` : 0, ...(row.depth ? { pl: 2, borderLeft: 1, borderColor: 'divider' } : null) }} data-row={row.key} data-depth={row.depth || undefined}>
       <RowBody row={row} ctx={ctx} />
     </Box>
   );

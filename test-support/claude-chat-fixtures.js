@@ -50,6 +50,27 @@ function historyMessages(cwd = '/work/demo') {
   ];
 }
 
+// A turn with what folds: a to-do list, a sub-agent with its steps, and an answer.
+function workMessages(cwd = '/work/demo') {
+  const entry = (n, type, message, parent = null) => ({ uuid: uuid(100 + n), type, message, parent_tool_use_id: parent, timestamp: new Date(at(100 + n)).toISOString() });
+  const call = (n, id, name, input, output, parent = null) => [
+    entry(n, 'assistant', { id: `msg_w${n}`, role: 'assistant', content: [toolUse(id, name, input)] }, parent),
+    entry(n + 1, 'user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: output }] }, parent),
+  ];
+  const agent = call(10, 'toolu_wa', 'Agent', { description: 'Find the sorting code', subagent_type: 'Explore', prompt: 'Find where the sessions are sorted.' }, 'Sorting is in lib/session-list.js.');
+  const todos = [{ content: 'Reproduce the failure', status: 'completed' }, { content: 'Find the cause', status: 'completed' }, { content: 'Fix the sort', status: 'in_progress' }, { content: 'Run the tests', status: 'pending' }];
+  return [
+    entry(1, 'user', { role: 'user', content: 'One test fails. Find out why.' }),
+    entry(2, 'assistant', { id: 'msg_w2', role: 'assistant', content: [{ type: 'thinking', thinking: 'Run that test first.' }] }),
+    ...call(3, 'toolu_wt', 'TodoWrite', { todos }, 'Todos updated.'),
+    agent[0],
+    ...call(12, 'toolu_wg', 'Grep', { pattern: 'sortSessions', path: `${cwd}/lib` }, 'lib/session-list.js', 'toolu_wa'),
+    ...call(14, 'toolu_wr', 'Read', { file_path: `${cwd}/lib/session-list.js` }, '1\tsort', 'toolu_wa'),
+    agent[1],
+    entry(20, 'assistant', { id: 'msg_w20', role: 'assistant', content: [text('## Cause\n\nTwo sessions have the same time.')] }),
+  ];
+}
+
 const INFO = {
   session_id: 'sess-1', model: 'claude-sonnet-5-6', permission_mode: 'default', effort: 'medium', cwd: '/work/demo', backend: null,
   claude_code_version: '3.0.0', commands: [], tools: [], mcp_servers: [], cost_usd: 0.12,
@@ -68,6 +89,7 @@ const PLAN = { id: 'req-3', kind: 'plan', tool_name: 'ExitPlanMode', tool_use_id
 function createChatStub({ history = historyMessages(), info = INFO, state = 'idle', pageSize = 100 } = {}) {
   const chat = {
     seq: 0, events: [], streams: new Set(), calls: [], history, info: { ...info }, state, pending: [], queue: [], opened: 0, unsupported: false, turnStartedAt: null,
+    todos: [], tasks: [], usage: null, commands: [{ name: 'review', description: 'Review the change', argument_hint: '' }, { name: 'test', description: 'Run the tests', argument_hint: '' }],
     push(event) {
       const full = { seq: (chat.seq += 1), at: event.at || Date.now(), ...event };
       chat.events.push(full);
@@ -92,7 +114,8 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
     mount(app, path, express) {
       const json = express.json({ limit: '60mb' });
       const note = (req, extra) => chat.calls.push({ method: req.method, path: req.path, body: req.body, ...extra });
-      app.get(path, (req, res) => (chat.unsupported ? res.status(501).json({ error: 'CHAT_UNSUPPORTED' }) : res.json({ ui: 'chat', session_id: chat.info.session_id, live: true, state: chat.state, turn_started_at: chat.turnStartedAt, info: chat.info, pending: chat.pending, queue: chat.queue, first_seq: chat.seq + 1, last_seq: chat.seq })));
+      app.get(path, (req, res) => (chat.unsupported ? res.status(501).json({ error: 'CHAT_UNSUPPORTED' }) : res.json({ ui: 'chat', session_id: chat.info.session_id, live: true, state: chat.state, turn_started_at: chat.turnStartedAt, info: chat.info, pending: chat.pending, queue: chat.queue, todos: chat.todos, tasks: chat.tasks, usage: chat.usage, first_seq: chat.seq + 1, last_seq: chat.seq })));
+      app.get(`${path}/commands`, (req, res) => { note(req); res.json({ commands: chat.commands, known: 'session' }); });
       app.get(`${path}/history`, (req, res) => {
         note(req, { before: req.query.before || null });
         const found = req.query.before ? chat.history.findIndex(entry => entry.uuid === req.query.before) : chat.history.length;
@@ -138,4 +161,4 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
   return chat;
 }
 
-module.exports = { ANSWER, INFO, PERMISSION, PLAN, QUESTION, assistant, at, createChatStub, historyMessages, text, toolUse, userResult, uuid };
+module.exports = { ANSWER, INFO, PERMISSION, PLAN, QUESTION, assistant, at, createChatStub, historyMessages, text, toolUse, userResult, uuid, workMessages };

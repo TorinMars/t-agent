@@ -147,6 +147,8 @@ html[data-listen-bar][data-bnav] #h5-attention-sheet { bottom: calc(var(--h5-bna
 @media (min-width: 900px) {
   html[data-nav-rail] { --h5-nav-width: 72px; }
   .h5-app { inset: 0 0 auto calc(var(--h5-nav-width) + var(--h5-sidebar-width)); width: auto; }
+  /* A chat's side panel (chat/ChatPanel.jsx): the session area gets narrower by its width (theme.chat.side). */
+  html[data-chat-panel] .h5-app { right: 320px; }
   .h5-notebook { left: calc(var(--h5-nav-width) + var(--h5-sidebar-width)); width: auto; }
   /* The mind maps are a top layer right of the rail, the full width and height of the rest of the window, like Prototypes (the user's
      decisions, 2026-12-16 and 2026-12-22; Settings and Learn keep the 840px cap of `TopLayer.jsx`), the rail usable. `!important`: mindmap.js puts the

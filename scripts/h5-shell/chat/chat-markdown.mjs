@@ -44,7 +44,7 @@ export function renderChatMarkdown(source, highlight, copyLabel) {
       code({ text, lang }) {
         const language = String(lang || '').trim().split(/\s+/)[0];
         const painted = highlight ? highlight(text, language) : null;
-        return `<div class="h5-chat-code"><button type="button" class="h5-chat-copy">${escapeHtml(copyLabel)}</button><pre><code>${painted === null || painted === undefined ? escapeHtml(text) : painted}</code></pre></div>`;
+        return `<div class="h5-chat-code"><div class="h5-chat-code-head"><span>${escapeHtml(language)}</span><button type="button" class="h5-chat-copy">${escapeHtml(copyLabel)}</button></div><pre><code>${painted === null || painted === undefined ? escapeHtml(text) : painted}</code></pre></div>`;
       },
     },
   });

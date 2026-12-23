@@ -1,6 +1,5 @@
 // The parts of a Claude chat's composer that are not the page's own input box ("The composer" in docs/design/claude-chat-page.md): plus (the input
-// tools), the slash menu, the working folder, the context ring and the selector "<model> · <effort>", whose menu holds the models, the effort, the
-// permission mode and the context use. Also the suggestion chips under an empty chat's composer. A lazy part (lazy-screens.jsx). shell-core.mjs is
+// tools), the slash menu, the working folder, the context ring and the selector (ChatModelMenu.jsx). Also the suggestion chips under an empty chat's composer. A lazy part (lazy-screens.jsx). shell-core.mjs is
 // imported only to keep the first screen's modules in one shared chunk.
 import './shell-core.mjs';
 import { useState } from 'react';
@@ -13,37 +12,26 @@ import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
-import MenuList from '@mui/material/MenuList';
-import Popover from '@mui/material/Popover';
-import ToggleButton from '@mui/material/ToggleButton';
-import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { named, t, tfill } from './common.jsx';
-import { BottomSheet } from './BottomSheet.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
 import { commandsFor } from './commands.mjs';
 import { orderCommands, usesFor } from './command-recency.mjs';
-import { contextPercent, effortLabel, effortsOf, folderLabel, folderName, modeLabel, modelEntry, modelLabel, modesOf, shortModel, tokens } from './chat/chat-format.mjs';
+import { contextPercent, folderLabel, folderName, tokens } from './chat/chat-format.mjs';
+import { Selector } from './chat/ChatModelMenu.jsx';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 const TOOL = { flex: '0 0 auto', width: 36, height: 36, color: 'text.secondary', [TOUCH]: { width: 44, height: 44 } };
 const ITEM = { minHeight: 36, fontSize: 14, [TOUCH]: { minHeight: 48 } };
-const HEAD = { display: 'flex', justifyContent: 'space-between', gap: 2, px: 2, pt: 1.25, pb: 0.5, fontSize: 12, letterSpacing: '0.4px', color: 'text.secondary' };
 const NOTE = { px: 2, pb: 0.75, fontSize: 12, lineHeight: '18px', color: 'text.disabled' };
-const MODE_NOTES = {
-  default: 'Claude asks before it changes files or runs commands', acceptEdits: 'File edits need no permission', plan: 'Claude plans and changes nothing',
-  auto: 'Claude decides what needs your permission', bypassPermissions: 'Nothing asks for permission', dontAsk: 'What is not allowed already is refused',
-};
-// Under 380px the label is the model's family; under 340px an icon.
-const NARROW = '@media (max-width: 379.98px)';
-const TINY = '@media (max-width: 339.98px)';
 const SLIM = '@media (max-width: 419.98px)'; // a phone: the folder is its icon, so that the model keeps its words
 
-function Tools({ ui, state, onMenu }) {
+function Tools({ ui, state, info, onMenu }) {
   const [anchor, setAnchor] = useState(null);
   const close = () => setAnchor(null);
   const run = action => () => { close(); setTimeout(action, 0); };
   const pointer = state.input === 'pointer';
+  const percent = contextPercent(info);
   const item = (id, icon, label, props) => (
     <MenuItem key={id} id={id} sx={ITEM} {...props}>
       <ListItemIcon><Icon name={icon} size={20} /></ListItemIcon><ListItemText>{t(label)}</ListItemText>
@@ -64,6 +52,11 @@ function Tools({ ui, state, onMenu }) {
         {pointer ? item('h5-attention', 'attention', 'Attention', { 'data-action': 'attention', onClick: run(() => ui.actions.toggleAttention()) }) : null}
         <Divider />
         {item('h5-translate-send', 'keyEnter', 'Send as typed, without translating', { disabled: state.translating, onClick: run(() => document.getElementById('h5-translate')?.requestSubmit()) })}
+        <Divider />
+        <Box component="li" role="none" className="h5-chat-context-line" sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, px: 2, py: 0.5, typography: 'caption', color: 'text.secondary' }}>
+          <span>{t('Context')}</span>
+          <span>{percent === null ? t('Not known yet') : `${tfill('{1} used', `${percent}%`)} · ${tokens(info.context.used)} / ${tokens(info.context.total)}`}</span>
+        </Box>
       </Menu>
     </>
   );
@@ -126,103 +119,15 @@ function ContextRing({ info, crowded }) {
   );
 }
 
-// What the selector's menu holds, in this order: models, effort, permission mode, context.
-function Settings({ ui, chat }) {
-  const info = chat.info || {};
-  const models = Array.isArray(info.models) ? info.models : [];
-  const current = modelEntry(info);
-  const { levels, reason } = effortsOf(info);
-  const mode = info.permission_mode || 'default';
-  const percent = contextPercent(info);
-  const choose = change => ui.actions.chatSettings(change);
-  const group = { px: 2, pb: 0.5, width: '100%', boxSizing: 'border-box', flexWrap: 'wrap' };
-  const button = { flex: '1 1 0', py: 0.5, px: 0.5, fontSize: 13, lineHeight: '20px', whiteSpace: 'nowrap', color: 'text.secondary', [TOUCH]: { minHeight: 44 } };
-  return (
-    <Box className="h5-chat-settings-menu" sx={{ pb: 0.5 }}>
-      {chat.running ? <Box className="h5-chat-next" sx={{ ...NOTE, pt: 1, pb: 0 }}>{t('Applies from the next answer')}</Box> : null}
-      <Box id="h5-chat-model" role="group" aria-label={t('Model')}>
-        <Box sx={HEAD}>{t('Model')}</Box>
-        {!models.length ? <Box sx={NOTE}>{t('This provider chooses its model itself')}</Box> : null}
-        <MenuList dense={false} aria-label={t('Model')} sx={{ py: 0 }}>
-        {models.map(model => {
-          const on = Boolean(current) && model.id === current.id;
-          return (
-            <MenuItem key={model.id} data-model={model.id} selected={on} aria-checked={on} role="menuitemradio" onClick={() => choose({ model: model.id })} sx={{ ...ITEM, justifyContent: 'space-between', gap: 2 }}>
-              <Box component="span" translate="no" sx={ELLIPSIS}>{model.name || model.id}</Box>
-              {on ? <Box component="span" sx={{ display: 'inline-flex', color: 'primary.main' }}><Icon name="check" size={18} /></Box> : null}
-            </MenuItem>
-          );
-        })}
-        </MenuList>
-      </Box>
-      <Divider sx={{ my: 0.5 }} />
-      <Box id="h5-chat-effort">
-        <Box sx={HEAD}>{t('Effort')}</Box>
-        {reason ? <Box sx={NOTE}>{t(reason)}</Box> : (
-          <ToggleButtonGroup exclusive size="small" aria-label={t('Effort')} value={levels.includes(info.effort) ? info.effort : null} onChange={(_, level) => choose({ effort: level })} sx={group}>
-            {levels.map(level => <ToggleButton key={level} value={level} data-effort={level} sx={button}>{t(effortLabel(level))}</ToggleButton>)}
-          </ToggleButtonGroup>
-        )}
-      </Box>
-      <Divider sx={{ my: 0.5 }} />
-      <Box id="h5-chat-mode">
-        <Box sx={HEAD}>{t('Permission mode')}</Box>
-        <ToggleButtonGroup exclusive size="small" aria-label={t('Permission mode')} value={mode} onChange={(_, next) => { if (next) choose({ permission_mode: next }); }} sx={group}>
-          {modesOf(info).map(([id, label]) => <ToggleButton key={id} value={id} data-mode={id} sx={[button, id === 'bypassPermissions' && { color: 'error.main', '&.Mui-selected': { color: 'error.main' } }]}>{t(label)}</ToggleButton>)}
-        </ToggleButtonGroup>
-        <Box sx={NOTE}>{`${t(modeLabel(mode))}: ${t(MODE_NOTES[mode] || MODE_NOTES.default)}`}</Box>
-      </Box>
-      <Divider sx={{ my: 0.5 }} />
-      <Box id="h5-chat-context" sx={{ ...HEAD, pb: 1.25 }}>
-        <span>{t('Context')}</span>
-        <span>{percent === null ? t('Not known yet') : `${tfill('{1} used', `${percent}%`)} · ${tokens(info.context.used)} / ${tokens(info.context.total)}`}</span>
-      </Box>
-    </Box>
-  );
-}
-
-function Selector({ ui, chat, phone }) {
-  const [anchor, setAnchor] = useState(null);
-  const info = chat.info || {};
-  const { levels } = effortsOf(info);
-  const effort = levels.includes(info.effort) ? t(effortLabel(info.effort)) : '';
-  const model = modelLabel(info) || t('Model');
-  const label = [model, effort].filter(Boolean).join(' · ');
-  const bypass = info.permission_mode === 'bypassPermissions';
-  return (
-    <>
-      <ButtonBase id="h5-chat-selector" className="h5-chat-selector" aria-haspopup="dialog" aria-expanded={Boolean(anchor)} aria-label={`${t('Model and mode')}: ${label}`} title={label} data-mode={info.permission_mode || 'default'}
-        onClick={event => setAnchor(event.currentTarget)}
-        sx={theme => ({ order: 6, flex: '0 1 auto', minWidth: 36, whiteSpace: 'nowrap', height: 36, px: 1, gap: 0.5, borderRadius: `${theme.chat.radius.inner}px`, fontSize: 13, color: bypass ? 'error.main' : 'text.secondary', bgcolor: anchor ? 'action.selected' : 'transparent', [TOUCH]: { minWidth: 44, height: 44, px: 0.5 }, '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } } })}>
-        <Box component="span" translate="no" sx={{ ...ELLIPSIS, [NARROW]: { display: 'none' } }}>{model}</Box>
-        <Box component="span" translate="no" sx={{ display: 'none', ...ELLIPSIS, [NARROW]: { display: 'inline' }, [TINY]: { display: 'none' } }}>{shortModel(info) || t('Model')}</Box>
-        {effort ? <Box component="span" sx={{ flex: '0 0 auto', [NARROW]: { display: 'none' } }}>{`· ${effort}`}</Box> : null}
-        <Box component="span" sx={{ display: 'none', [TINY]: { display: 'inline-flex' } }}><Icon name="setting" size={20} /></Box>
-        <Box component="span" sx={{ display: 'inline-flex', [TINY]: { display: 'none' } }}><Icon name="down" size={12} /></Box>
-      </ButtonBase>
-      {phone ? (
-        <BottomSheet open={Boolean(anchor)} onClose={() => setAnchor(null)} slotProps={{ paper: { id: 'h5-chat-settings', 'aria-label': t('Model and mode'), sx: { maxHeight: '85dvh', overflowY: 'auto', backgroundImage: 'none' } } }}>
-          <Settings ui={ui} chat={chat} />
-        </BottomSheet>
-      ) : (
-        <Popover open={Boolean(anchor)} anchorEl={anchor} onClose={() => setAnchor(null)} anchorOrigin={{ vertical: 'top', horizontal: 'right' }} transformOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-          slotProps={{ paper: { id: 'h5-chat-settings', role: 'dialog', 'aria-label': t('Model and mode'), sx: { width: 360, maxHeight: '80vh', overflowY: 'auto' } } }}>
-          <Settings ui={ui} chat={chat} />
-        </Popover>
-      )}
-    </>
-  );
-}
-
 export function ChatTools({ ui, state, onMenu }) {
   const chat = state.chatView;
   if (!chat) return null;
   const phone = !state.wide;
   return (
     <>
-      <Tools ui={ui} state={state} onMenu={onMenu} />
+      <Tools ui={ui} state={state} info={chat.info || {}} onMenu={onMenu} />
       <Slash ui={ui} />
-      {/* With Stop and Send side by side a narrow phone has no room for the folder and the ring (both are in the plus menu and the selector's menu). */}
+      {/* With Stop and Send side by side a narrow phone has no room for the folder and the ring (both are in the plus menu). */}
       <Folder ui={ui} cwd={chat.info && chat.info.cwd} crowded={phone && state.chatRunning && state.draftHeld} />
       {chat.info ? <ContextRing info={chat.info} crowded={phone && state.chatRunning && state.draftHeld} /> : null}
       <Selector ui={ui} chat={chat} phone={phone} />

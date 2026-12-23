@@ -219,6 +219,7 @@ async function restartPending(browser, wide) {
   await expand(opened, 'SELF-TAGENT', ['review', 'main dev', 'notes'], `${label}: expanded`);
   await taskBox(page, 'SELF-TAGENT').locator('.h5-terminal-row', { hasText: 'main dev' }).locator('.h5-terminal-more')[how]();
   state.holdControl = true;
+  await page.locator('#h5-session-menu [aria-haspopup="menu"]')[how]();
   await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Restart in the working directory' })[how]();
   const deadline = Date.now() + 3000;
   while (!state.heldControls.length && Date.now() < deadline) await page.waitForTimeout(20);

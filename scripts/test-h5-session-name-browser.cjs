@@ -112,7 +112,14 @@ async function checkOtherTask({ page, requests, size, press, list, shown, base, 
     await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Rename' }).waitFor();
     // The first row of a task of this machine can move down (session order); the mocked remote Engine does not say 'terminals:order'.
     const moves = base === '/api/tasks' && index === 0 ? ['Move down'] : [];
-    assert.deepEqual(await page.locator('#h5-session-menu [role="menuitem"]').allTextContents(), index === 4 ? ['Rename', 'Start command…', 'Remember this', 'Open', 'Delete session'] : ['Rename', 'Start command…', 'Remember this', 'Open', ...moves, 'Restart in the working directory', 'Delete session'], `${size}: what can be done from another task`);
+    const menuTexts = selector => page.locator(selector).allTextContents();
+    assert.deepEqual(await menuTexts('#h5-session-menu-actions > [role="menuitem"]'), ['Rename', 'More', 'Delete session'], `${size}: what can be done from another task`);
+    await press(page.locator('#h5-session-menu [aria-haspopup="menu"]'));
+    const back = page.locator('#h5-session-menu [data-track-detail="Back"]');
+    await page.locator('#h5-session-submenu, #h5-session-menu [data-track-detail="Back"]').waitFor();
+    const inPlace = await back.count();
+    assert.deepEqual(await menuTexts(inPlace ? '#h5-session-menu-actions > [role="menuitem"]:not([data-track-detail="Back"])' : '#h5-session-submenu > [role="menuitem"]'), index === 4 ? ['Remember this', 'Start command…'] : ['Remember this', 'Start command…', ...moves, 'Restart in the working directory'], `${size}: and behind More`);
+    if (inPlace) await press(back);
     await press(page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Rename' }));
     await page.locator('#h5-term-rename-input').waitFor();
     await page.locator('#h5-session-menu').waitFor({ state: 'detached' });
@@ -341,12 +348,11 @@ async function checkOtherTask({ page, requests, size, press, list, shown, base, 
         }
         await page.setViewportSize({ width: 390, height: 844 });
       }
-      // Open is the other action: it goes to that session of that task, as a tap on the row does.
+      // A press on the row goes to that session of that task (the menu has no "Open").
       await page.locator('#h5-tasks .h5-terminal-list[aria-label="Task 3"] .h5-terminal-row').nth(1).locator('.h5-terminal-more').waitFor();
-      await press(page.locator('#h5-tasks .h5-terminal-list[aria-label="Task 3"] .h5-terminal-row').nth(1).locator('.h5-terminal-more'));
-      await press(page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Open' }));
+      await press(page.locator('#h5-tasks .h5-terminal-list[aria-label="Task 3"] .h5-terminal-row').nth(1).locator('.h5-terminal-main'));
       await page.waitForFunction(() => document.querySelector('.h5-xterm:not([hidden])')?.dataset.terminalId === 't3-2');
-      assert.equal(await page.locator('#h5-task-name').textContent(), 'Task 3', `${size}: Open goes to that task`);
+      assert.equal(await page.locator('#h5-task-name').textContent(), 'Task 3', `${size}: the row goes to that task`);
 
       // ── A session made without a name is called "<task name> <today's date>"; a typed name is kept ("The default name of a new session" in docs/design/page-task-list.md) ──
       const today = await page.evaluate(() => { const now = new Date(); const two = value => String(value).padStart(2, '0'); return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`; });

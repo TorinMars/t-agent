@@ -3439,6 +3439,7 @@
   // terminal is fitted (a new session, another one shown, a font size change, the input mode) and when the drawn screen changes size (`s.cellObserver`), never by a timer.
   function publishCell(s) {
     if (s.disposed || s !== session) return;
+    readPromptRow(s);
     const screen = s.el.querySelector('.xterm-screen');
     const high = screen && !s.el.hidden ? screen.getBoundingClientRect().height : 0;
     const cell = high > 0 && s.term.rows > 0 ? high / s.term.rows : 0;
@@ -3450,6 +3451,23 @@
       ui.set({ terminalLook: { background: theme.background, foreground: theme.foreground, font: fontFamily, size: fontSize } });
     }
   }
+  // Where Claude's prompt row is on the shown terminal's screen, as the rows under it (`state.terminalPromptRow`), for the input line that follows it. Only while the
+  // line mode is on (the shell then gives its finder, `ui.actions.findPromptRow`), after a redraw of the screen (xterm's `onRender`, at most once a frame, so the line
+  // moves in the frame that shows the new rows); null while scrolled back or when there is no prompt. Only the bottom rows are read.
+  function readPromptRow(s) {
+    const find = ui.actions.findPromptRow;
+    if (!find || s.disposed || s !== session) return;
+    const buffer = s.term.buffer.active;
+    let row = null;
+    if (buffer.viewportY === buffer.baseY) {
+      const rows = [];
+      for (let y = Math.max(0, s.term.rows - 80); y < s.term.rows; y += 1) rows.push(buffer.getLine(buffer.viewportY + y)?.translateToString(true) || '');
+      const at = find(rows);
+      if (at !== null) row = rows.length - 1 - at;
+    }
+    if (ui.get().terminalPromptRow !== row) ui.set({ terminalPromptRow: row });
+  }
+  ui.actions.readPromptRow = () => { if (session) readPromptRow(session); };
   function refit(s) { // a hidden one has no size
     if (s.disposed || s !== session || !usableBox(s)) return;
     if (s.sync) { if (!s.paused) sendResize(s); } // the xterm follows the PTY (`resized`), it is not fitted ahead of it
@@ -3630,6 +3648,7 @@
     TerminalIme.attach(term, data => s.imePairs.forward(data)); // the Apple Chinese keyboard's spaces and punctuation, which xterm drops
     term.onResize(() => { if (!s.paused && !s.sync) sendResize(s); requestAnimationFrame(() => layoutWide(s)); }); // only the shown one (sendResize)
     term.onWriteParsed(() => { if (s.follow && session === s) followCursor(s); }); // the wide terminal keeps the cursor in view
+    term.onRender(() => readPromptRow(s)); // the input line follows Claude's prompt row
     let cursorFrame = 0;
     term.onCursorMove(() => { // the cursor decides how far the terminal is shifted while the keyboard is open
       if (!keyboardOpen || cursorFrame) return;

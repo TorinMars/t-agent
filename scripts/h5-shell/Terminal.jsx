@@ -30,9 +30,9 @@ import { REPEAT_DELAY_MS, REPEAT_EVERY_MS, TerminalKeyboard, keyTick } from './O
 import { TOUCH } from './theme.mjs';
 import { columnStatus } from './session-state.mjs';
 import { EASING, play } from './motion.mjs';
-import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, bottomText, dragBottom, dragStarts, inputBlockOn, isOpenShortcut, parseBottom, requestPlace, rightInset, shownBottom, QUESTION_SETTLE_MS, reopenAfterQuestion } from './input-block.mjs';
+import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, bottomText, dragBottom, dragStarts, inputBlockOn, isOpenShortcut, parseBottom, requestPlace, rightInset, shownBottom, QUESTION_SETTLE_MS, reopenAfterQuestion, clampBottom, findPromptRow, followWanted } from './input-block.mjs';
 import { LineEnd, LineHandle, focusBox, inBar, useLineVoice } from './InputLine.jsx';
-import { blockEnabled, blockOpen, boxRange, handleBox, setBlockOpen, setBoxRange, subscribe as subscribeBlock, subscribeHandle, subscribeRange } from './input-block-state.mjs';
+import { blockEnabled, blockFollow, blockOpen, boxRange, handleBox, setBlockFollow, setBlockOpen, setBoxRange, subscribe as subscribeBlock, subscribeHandle, subscribeRange } from './input-block-state.mjs';
 import { localGet, localSet } from './local-keys.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
@@ -273,7 +273,7 @@ const CLIPBOARD_CANCEL = { color: 'notice.contrastText', px: 1.5, '&:hover': { b
 // draft row sits flush on the keyboard and the freed height goes to the terminal ("Draft box" in docs/design/page-terminal-and-bottom-bar.md).
 const TYPING_HIDES_ROWS = { '&[data-typing] #h5-keys, &[data-typing] #h5-actions': { display: 'none' } };
 const BOTTOM = state => ({
-  input: state.input, terminalAgent: state.terminalAgent, terminalCell: state.terminalCell, translating: state.translating, osk: state.osk, mods: state.mods, keyboard: state.keyboard,
+  input: state.input, terminalAgent: state.terminalAgent, terminalCell: state.terminalCell, terminalPromptRow: state.terminalPromptRow, translating: state.translating, osk: state.osk, mods: state.mods, keyboard: state.keyboard,
   softKeyboard: Boolean(state.softKeyboard), draftHeld: Boolean(state.draftHeld), terminalLook: state.terminalLook,
   shown: state.shownTarget ? [state.shownTarget.sourceKey, state.shownTarget.taskId, state.shownTarget.terminalId].join('/') : '',
   wide: state.wide, viewSwitch: state.viewSwitch, viewBusy: state.viewBusy, chat: Boolean(state.chat), chatRunning: Boolean(state.chat && state.chat.running), chatImages: state.chatImages,
@@ -347,15 +347,20 @@ function readBoxes() {
   return { area: { left: a.left, top: a.top, right: a.right, bottom: a.bottom }, app: { left: p.left, right: p.right, bottom: p.bottom } };
 }
 const PLACE_KEY = 'h5-input-block-place'; // per device (public/js/local-keys.js): the distance in px from the terminal area's bottom, one integer
+const drawnScreen = () => document.querySelector('#h5-terminal .h5-xterm:not([hidden]) .xterm-screen');
 // The terminal's row grid as distances from the area's bottom (input-block.mjs `snapBottom`), or null while the cell height is not known.
 function rowGrid(area, cell) {
-  const screen = cell > 0 ? document.querySelector('#h5-terminal .h5-xterm:not([hidden]) .xterm-screen') : null;
+  const screen = cell > 0 ? drawnScreen() : null;
   return screen ? { base: area.bottom - screen.getBoundingClientRect().top, cell } : null;
 }
 
-function useBlockPlace(root, on, mode, cell) {
+// `promptRow`: the rows under Claude's prompt row (h5.js `readPromptRow`), null while it is not known. `follow`: the line stands on that row (input-block.mjs `followWanted`).
+function useBlockPlace(root, on, mode, cell, promptRow, follow) {
   const rows = useRef(cell);
   rows.current = cell;
+  const prompt = useRef(promptRow);
+  prompt.current = promptRow;
+  const followed = useRef(null); // the distance last followed: kept while the prompt row is not known
   const stored = useRef(null);
   if (stored.current === null) stored.current = parseBottom(localGet(PLACE_KEY));
   const shown = useRef(stored.current); // the distance drawn now
@@ -369,7 +374,16 @@ function useBlockPlace(root, on, mode, cell) {
     const { area, app } = boxes;
     const height = node.offsetHeight || BLOCK.ROW_FALLBACK;
     const handle = handleBox();
-    const bottom = drag.current ? drag.current.shown : shownBottom(stored.current, { area, handle, height, previous: shown.current, grid: rowGrid(area, rows.current) });
+    let bottom;
+    if (drag.current) bottom = drag.current.shown;
+    else {
+      const screen = drawnScreen();
+      const gap = screen ? area.bottom - screen.getBoundingClientRect().bottom : NaN;
+      const wanted = followWanted({ follow: blockFollow(), row: prompt.current, cell: rows.current, gap, last: followed.current });
+      // Followed, the line covers the prompt row itself, so only the area limits it (not the mouse handle's clearance, which would move it off the row).
+      if (wanted !== null) { followed.current = wanted; bottom = clampBottom(wanted, height, area); }
+      else bottom = shownBottom(stored.current, { area, handle, height, previous: shown.current, grid: rowGrid(area, rows.current) });
+    }
     shown.current = bottom;
     const open = node.getAttribute('data-block') === 'open';
     node.style.left = `${Math.round(area.left - app.left)}px`;
@@ -391,6 +405,8 @@ function useBlockPlace(root, on, mode, cell) {
     const stop = subscribeHandle(apply);
     return () => { if (observer) observer.disconnect(); window.removeEventListener('resize', apply); stop(); setBoxRange(null); };
   }, [on, mode, cell, apply, root]);
+  // The prompt row moved, or following was turned on or off: placed again in this commit, with no transition.
+  useLayoutEffect(() => { if (on) apply(); }, [on, promptRow, follow, apply]);
   const settle = () => { document.documentElement.style.userSelect = ''; if (root.current) root.current.removeAttribute('data-dragging'); };
   const finish = useCallback(save => {
     const p = press.current;
@@ -398,7 +414,8 @@ function useBlockPlace(root, on, mode, cell) {
     press.current = null;
     document.removeEventListener('keydown', escapeRef.current, true);
     if (!p.dragging) return;
-    if (save && drag.current) { stored.current = drag.current.shown; localSet(PLACE_KEY, bottomText(stored.current)); }
+    // Placed by hand: it stays there on this device, until "Follow Claude's prompt row" is turned on again.
+    if (save && drag.current) { stored.current = drag.current.shown; localSet(PLACE_KEY, bottomText(stored.current)); followed.current = null; setBlockFollow(false); }
     drag.current = null;
     settle();
     apply();
@@ -529,7 +546,15 @@ export function BottomArea({ ui }) {
   const opening = useRef(null);
   const exiting = useBlockMotion(root, block, boxOpen, opening);
   const mode = block ? (boxOpen || exiting ? 'open' : 'collapsed') : undefined;
-  const handlers = useBlockPlace(root, block, mode, state.terminalCell);
+  const follow = useSyncExternalStore(subscribeBlock, blockFollow, () => true);
+  const handlers = useBlockPlace(root, block, mode, state.terminalCell, state.terminalPromptRow, follow);
+  // While the line mode is on h5.js looks for Claude's prompt row after each redraw of the terminal; the finder is handed to it here.
+  useLayoutEffect(() => {
+    if (!block) return undefined;
+    ui.actions.findPromptRow = findPromptRow;
+    if (ui.actions.readPromptRow) ui.actions.readPromptRow();
+    return () => { delete ui.actions.findPromptRow; };
+  }, [ui, block]);
   // The open line is one terminal row in the terminal's own look (h5.js measures the cell and publishes the colours and font): the variables of `BLOCK_SURFACE`.
   const size = boxSize(state.terminalCell);
   const look = state.terminalLook;
@@ -692,7 +717,7 @@ export function BottomArea({ ui }) {
         <TranslateBar state={state} pointer={pointer} single={pointer} ui={ui} end={mode === 'open' ? <LineEnd ui={ui} voice={voice} translating={state.translating} /> : null} />
         {pointer || state.chat ? null : <KeyBar state={state} ui={ui} />}
         <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={pointer ? 'single' : 'phone'} narrowBy={block ? false : null}
-          line={block ? { at: lineMenu, close: () => setLineMenu(null), recording: voice.state === 'listening' || voice.state === 'connecting', voice: () => { focusBox(); voice.toggle(); }, collapse: closeBox } : null} />
+          line={block ? { at: lineMenu, close: () => setLineMenu(null), recording: voice.state === 'listening' || voice.state === 'connecting', voice: () => { focusBox(); voice.toggle(); }, follow, toggleFollow: () => { setBlockFollow(!follow); focusBox(); }, collapse: closeBox } : null} />
       </Box>
       {state.chat ? <ChatStatusScreen state={state} ui={ui} /> : null}
       {/* An empty chat: the composer stands in the middle of the column, the suggestions under it. */}
@@ -913,6 +938,11 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
     >
       <ListItemIcon><Icon name="send" size={20} /></ListItemIcon><ListItemText>{t('Send as typed, without translating')}</ListItemText>
       {line ? null : <Box component="span" aria-hidden="true" sx={{ ml: 3, color: 'text.secondary', typography: 'body2' }}>{SEND_KEYS.trim().replace(/^\(|\)$/g, '')}</Box>}
+    </MenuItem>,
+  );
+  if (line) menuItems.push(
+    <MenuItem key="follow" {...lineItem} id="h5-line-follow" role="menuitemcheckbox" aria-checked={line.follow} onClick={choose(line.toggleFollow)}>
+      <ListItemIcon>{line.follow ? <Icon name="check" size={20} /> : null}</ListItemIcon><ListItemText>{t("Follow Claude's prompt row")}</ListItemText>
     </MenuItem>,
   );
   if (line) menuItems.push(lineRow('h5-line-collapse', 'chevronLeft', t('Collapse the input box'), line.collapse, hint('Esc')));

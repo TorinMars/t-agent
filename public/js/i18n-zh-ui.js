@@ -2096,6 +2096,7 @@ I18n.add({
   "Off: the input bar stays at the bottom. On: in a Claude terminal it is a small block on the left edge.": "关:输入条留在底部。开:在 Claude 终端里,它是左边缘的一个小块。",
   "Show the input box": "显示输入框",
   "Show the input box (draft kept)": "显示输入框(草稿已保留)",
+  "Follow Claude's prompt row": "跟随 Claude 的提示符行",
   "Collapse the input box": "收起输入框",
   "Hear the sentence": "听这句话",
   "Show first letter": "显示首字母",

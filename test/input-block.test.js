@@ -302,3 +302,76 @@ test('a line the question folded comes back only when nothing else happened', as
     assert.deepEqual(reopenAfterQuestion({ ...base, ...change }), { open: false, focus: false }, JSON.stringify(change));
   }
 });
+
+// ── Following Claude's prompt row: the finder and the placement ──
+const rule = cols => '\u2500'.repeat(cols);
+// The footer as Claude Code 2.1.357 draws it (captured from the CLI at 100 and 60 columns); agent rows as with running background agents.
+const footer = ({ cols = 100, prompt = ['\u276f\u00a0'], agents = 0, label = '' } = {}) => [
+  label ? `${rule(cols - label.length - 4)} ${label} ${rule(2)}` : rule(cols),
+  ...prompt,
+  rule(cols),
+  '  F5.2 H \u2022 55%',
+  `  \u23f5\u23f5 auto mode on${agents ? ` \u00b7 ${agents} background tasks \u00b7 \u2193 to manage` : ' (shift+tab to cycle) \u00b7 \u2190 for agents'}`,
+  ...(agents ? ['', '  \u25cf main', ...Array.from({ length: agents }, () => '  \u25cb general-purpose  Reading test helpers      2m 15s \u00b7 \u2193 315.2k tokens')] : []),
+];
+const transcript = ['\u276f The service restarted and the list is empty.', '', '\u23fa I looked at the logs.', '\u276f\u00a0again please', '', '                                          \u25cf high \u00b7 /effort'];
+const promptAt = (find, rows) => { const at = find(rows); return at === null ? null : rows[at]; };
+
+test('the prompt row is found under the rule, with any number of agents under it', async () => {
+  const { findPromptRow } = await load();
+  for (const agents of [0, 1, 6]) {
+    const rows = [...transcript, ...footer({ agents })];
+    assert.equal(findPromptRow(rows), transcript.length + 1, `${agents} agents`);
+  }
+});
+
+test('a labelled rule, typed and wrapped text, a narrow terminal, wide characters and shell mode are all found', async () => {
+  const { findPromptRow } = await load();
+  const cases = {
+    label: footer({ label: 'Layout tidy-up' }),
+    typed: footer({ prompt: ['\u276f\u00a0fix the list'] }),
+    wrapped: footer({ cols: 60, prompt: ['\u276f\u00a0a very long draft that has to wrap onto a second row of', '  the prompt because it is wider than sixty columns', '  \u4e2d\u6587\u5bbd\u5b57\u7b26\u4e5f\u8981\u6362\u884c', '', '  fourth'] }),
+    narrow: footer({ cols: 60, agents: 2, label: 'A rather long session name here' }),
+    wide: footer({ prompt: ['\u276f\u00a0\u4e2d\u6587\u8f93\u5165 \ud83d\ude00'] }),
+    plainSpace: footer({ prompt: ['\u276f text'] }),
+    trimmed: footer({ prompt: ['\u276f'] }),
+    shellMode: footer({ prompt: ['!\u00a0ls'] }),
+  };
+  for (const [name, rows] of Object.entries(cases)) assert.equal(findPromptRow([...transcript, ...rows]), transcript.length + 1, name);
+});
+
+test('no prompt row without a footer', async () => {
+  const { findPromptRow } = await load();
+  const cases = {
+    empty: [],
+    blank: ['', '', ''],
+    shell: ['$ ls', 'README.md', '$ '],
+    transcriptOnly: transcript,
+    // Dialogs and lists in place of the prompt: their rows are not directly under a rule, or have no rule below.
+    trust: [rule(100), ' Trust this folder?', '', ' \u276f No, exit', '   Yes, I trust this folder'],
+    permission: [...transcript, rule(100), ' Bash command', '', ' Do you want to proceed?', '\u276f 1. Yes', '  2. No', '', ' Esc to cancel'],
+    ruleAboveOnly: [rule(100), '\u276f 1. Yes', '  2. No', 'Esc to cancel', rule(100)],
+    markdownRule: [rule(100), '\u276f quoted line', 'more text'],
+    topRow: ['\u276f\u00a0', rule(100)],
+  };
+  for (const [name, rows] of Object.entries(cases)) assert.equal(promptAt(findPromptRow, rows), null, name);
+});
+
+test('the lowest prompt that fits wins, and only the bottom of the screen is looked at', async () => {
+  const { findPromptRow, PROMPT_SCAN_ROWS } = await load();
+  const rows = [...footer({ prompt: ['\u276f\u00a0old'] }), ...transcript, ...footer({ prompt: ['\u276f\u00a0new'] })];
+  assert.equal(promptAt(findPromptRow, rows), '\u276f\u00a0new');
+  assert.equal(findPromptRow([...footer(), ...Array.from({ length: PROMPT_SCAN_ROWS }, () => 'x')]), null);
+});
+
+test('following places the line on the prompt row, keeps the last place while the row is unknown, and is off when turned off', async () => {
+  const { followWanted } = await load();
+  assert.equal(followWanted({ row: 4, cell: 17, gap: 3 }), 71);
+  assert.equal(followWanted({ row: 0, cell: 17, gap: 3, last: 200 }), 3);
+  assert.equal(followWanted({ row: null, cell: 17, gap: 3, last: 71 }), 71, 'unknown: where it was drawn last');
+  assert.equal(followWanted({ row: null, cell: 17, gap: 3 }), null, 'never known: the stored place');
+  assert.equal(followWanted({ row: 4, cell: 0, gap: 3 }), null, 'no cell height');
+  assert.equal(followWanted({ row: 4, cell: 17, gap: NaN, last: 9 }), 9, 'no drawn screen');
+  assert.equal(followWanted({ follow: false, row: 4, cell: 17, gap: 3, last: 71 }), null, 'off: the stored place');
+  assert.equal(followWanted(), null);
+});

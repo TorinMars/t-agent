@@ -95,7 +95,7 @@ export function usePlanFigure(ui) {
 }
 
 // `compact`: the phone's button on a computer whose header has no room for the numbers (the details stay the computer's popover).
-export function PlanUsageButton({ ui, phone, compact = false }) {
+export function PlanUsageButton({ ui, phone, compact = false, hidden = false }) {
   const small = phone || compact;
   const anchor = useRef(null);
   const { slice, usage, model } = useModel(ui);
@@ -111,7 +111,7 @@ export function PlanUsageButton({ ui, phone, compact = false }) {
         sx={theme => ({
           // Phone: one 48px column, an agent per row (an agent left out leaves its row out, so one agent is one centred row).
           flex: '0 0 auto', height: small ? 44 : 36, minWidth: 44, ...(small ? { width: 48, px: 0, flexDirection: 'column', justifyContent: 'center', gap: '3px' } : { px: 1, gap: 1 }),
-          borderRadius: 1, display: 'inline-flex', alignItems: 'center',
+          borderRadius: 1, display: hidden ? 'none' : 'inline-flex', alignItems: 'center',
           bgcolor: small ? 'transparent' : alpha('#fff', 0.06), opacity: model.offline ? 0.38 : 1,
           [TOUCH]: { minHeight: 44 },
           '@media (hover: hover)': { '&:hover': { bgcolor: alpha('#fff', small ? 0.06 : 0.1) } },

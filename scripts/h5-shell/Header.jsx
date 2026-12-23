@@ -253,7 +253,7 @@ export function Header({ ui }) {
         <NewSessionButton ui={ui} touch={state.touch} />
         {(state.chat && !wide) || narrowBar ? null : <SearchButton ui={ui} />}
         {/* A phone's chat has no meter in the header: it stays in the page, hidden, for its details sheet (opened from More and the status line). */}
-        <Box sx={{ display: chatPhone ? 'none' : 'contents' }}><PlanUsageButton ui={ui} phone={!wide} compact={narrowBar} /></Box>
+        <PlanUsageButton ui={ui} phone={!wide} compact={narrowBar} hidden={chatPhone} />
         <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : state.terminalWidth} remember={state.hasTarget} chat={Boolean(state.chat)}
           about={chatPhone ? [taskName, state.sessionName].filter(Boolean).join(' · ') : ''} />
       </Toolbar>

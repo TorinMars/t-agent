@@ -179,7 +179,7 @@ async function narrowHeader(browser) {
       await sleep(400);
       const found = await measure();
       console.log(`# header ${size} ${name}: ${JSON.stringify(found)}`);
-      // The long name of the session keeps about 160px; the switch shows icons where its words would take that room.
+      // The long name of the session keeps about 160px (the task's name gives way first); the switch shows icons where its words would take that room.
       assert.ok(found.session >= 150, `the session name has ${found.session}px at ${size} in the ${name} view`);
       assert.equal(found.words === '', name === 'chat' || size === 1024, `${size} ${name}: ${found.words}`);
       await shot(view, `header-computer-${size}-${name}.png`);

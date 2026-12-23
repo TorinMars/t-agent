@@ -63,9 +63,6 @@ function InputBlockRow({ ui, remember }) {
 // widths of the bar the Terminal and Chat switch shows icons, and in a chat the model, effort and mode chips fold into the one chip of a phone.
 const ICONS_BELOW = { chat: 1000, terminal: 720 };
 const ONE_CHIP_BELOW = 760;
-// A long session name keeps this much (the name itself about 160px) before the task's name gives way; a short one is never cut for it.
-const SESSION_ROOM = 'min(174px, 100%)';
-const isLongName = name => [...String(name)].reduce((length, letter) => length + (letter.codePointAt(0) > 0x2e7f ? 2 : 1), 0) > 20;
 function useBarWidth() {
   const [width, setWidth] = useState(Infinity);
   const [node, setNode] = useState(null);
@@ -99,7 +96,8 @@ export function Header({ ui }) {
   const claude = wide && Boolean(state.viewSwitch || state.chat);
   const iconSwitch = claude && barWidth < ICONS_BELOW[state.chat ? 'chat' : 'terminal'];
   const oneChip = claude && barWidth < ONE_CHIP_BELOW;
-  const sessionRoom = claude && state.sessionName ? (isLongName(state.sessionName) ? { flex: '0 1 auto', minWidth: SESSION_ROOM } : { flex: '0 0 auto' }) : null;
+  // A Claude session's name keeps its room: the task's name gives way first. The narrowest header also leaves the device tag to the sidebar.
+  const nameFirst = claude ? { task: { flex: '0 100 auto' }, session: { flex: '0 1 auto' } } : null;
   const docked = wide && !state.sidebarCollapsed; // the permanent sidebar is shown, so the task name opens nothing
   const fold = state.sidebarCollapsed ? 'Expand the sidebar' : 'Collapse the sidebar';
   const tag = state.tag;
@@ -139,16 +137,16 @@ export function Header({ ui }) {
           <ButtonBase
             id="h5-open-tasks" className="h5-task-button" aria-expanded={state.tasksOpen && !state.sidebarCollapsed} aria-haspopup="dialog" aria-controls="h5-tasks"
             onClick={() => ui.actions.openTasks()} tabIndex={docked ? -1 : 0}
-            sx={theme => ({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', height: 36, justifyContent: 'flex-start', gap: 1, px: 1, borderRadius: 1, textAlign: 'left', pointerEvents: docked ? 'none' : 'auto',
+            sx={theme => ({ flex: '0 1 auto', minWidth: 0, height: 36, justifyContent: 'flex-start', gap: 1, px: 1, borderRadius: 1, textAlign: 'left', pointerEvents: docked ? 'none' : 'auto',
               '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } }, '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } })}
           >
             {state.hasTarget ? <StateDot ui={ui} /> : null}
-            {device}
+            {oneChip && docked ? null : device}
             <BackendBadge backend={state.backend} onClick={state.backendSwitch ? () => ui.actions.openBackendSwitch() : undefined} />
             <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="span" noWrap translate={state.taskName ? 'no' : undefined}
-              sx={{ flex: '0 1 auto', minWidth: 0, fontWeight: 500 }}>{taskName}</Typography>
+              sx={{ flex: '0 1 auto', minWidth: 0, fontWeight: 500, ...nameFirst?.task }}>{taskName}</Typography>
             {state.sessionName ? (
-              <Typography className="h5-task-subline" variant="body2" component="span" color="text.secondary" noWrap sx={{ flex: '0 100 auto', minWidth: 0, display: 'flex', gap: 0.5, ...sessionRoom }}>
+              <Typography className="h5-task-subline" variant="body2" component="span" color="text.secondary" noWrap sx={{ flex: '0 100 auto', minWidth: 0, display: 'flex', gap: 0.5, ...nameFirst?.session }}>
                 <span aria-hidden="true">·</span>
                 <Box id="h5-session-name" className="h5-session-name" component="span" translate="no" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{state.sessionName}</Box>
               </Typography>

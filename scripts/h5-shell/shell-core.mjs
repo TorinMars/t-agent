@@ -38,6 +38,7 @@ import './new-session-backend.mjs';
 import './session-default-name.mjs';
 import './backend-switch.mjs';
 import './bound-schedules.mjs';
+import './osk-hide.mjs';
 import './layers-model.mjs';
 import './layer-subs.mjs';
 import '../../lib/own-link.js';

@@ -4604,7 +4604,10 @@
   function sendKey(key, modifiers) {
     const data = TerminalKeys.encode(key, modifiers);
     clearMods();
-    if (data !== null && !send(session, data)) notSent();
+    if (data === null) return false;
+    const sent = send(session, data);
+    if (!sent) notSent();
+    return sent;
   }
   // A key combination of the saved commands list ("Keys", scripts/h5-shell/commands.mjs): its exact bytes, or a list of byte strings sent one after another
   // KEY_GAP ms apart, so "Esc Esc" reaches the program as two presses and not as one Alt+Esc. The entry already is the whole key, so a latched Ctrl / Alt / Shift
@@ -4631,8 +4634,33 @@
       const textarea = session && session.term && session.term.textarea;
       if (textarea) { noScreenKeyboard(session.term); if (document.activeElement === textarea) textarea.blur(); }
     }
+    oskTyped = 0;
+    oskHidePending = false;
     ui.set({ osk: open });
   }
+  // The keyboard folds away after a message typed with it was sent ("Hiding after a send" in docs/design/page-terminal-and-bottom-bar.md;
+  // osk-hide.mjs). `oskTyped`: what was typed on the line of the session `oskSession` since the keyboard was shown or since the last Enter.
+  let oskTyped = 0;
+  let oskSession = null;
+  let oskHidePending = false; // its Enter is still held down
+  const typedOnLine = () => (oskSession === session ? oskTyped : 0);
+  // A key of the terminal's keyboard or of row 1 that reached the terminal.
+  function noteOskKey(item, { ctrl, alt }) {
+    if (!ui.get().osk) return;
+    const next = ui.oskHide.afterKey(typedOnLine(), { key: item.key, fromKeyboard: Boolean(item.osk), ctrl, alt, agent: ui.get().terminalAgent });
+    oskTyped = next.typed;
+    oskSession = session;
+    // Its own Enter is sent on pointerdown: the keyboard goes when the key is released (`oskReleased`), so the rest of the tap lands on nothing else.
+    if (next.hide && item.osk) oskHidePending = true;
+    else if (next.hide) setOsk(false);
+    else oskHidePending = false;
+  }
+  function noteOskPaste(target, text) {
+    if (!ui.get().osk || target !== session) return;
+    oskTyped = ui.oskHide.afterPaste(typedOnLine(), text);
+    oskSession = session;
+  }
+  ui.actions.oskReleased = () => { if (oskHidePending) setOsk(false); };
   function toggleKeyboard() {
     if (!ui.get().osk && !session) return; // nothing to type into
     setOsk(!ui.get().osk);
@@ -4677,6 +4705,7 @@
     if (!connected(target)) { notSent(); return false; }
     target.clipboard?.gesture();
     target.term.paste(text);
+    noteOskPaste(target, text);
     return true;
   }
   // `files`: one File or an array of them (a paste can carry several); upload takes them all in order.
@@ -5116,6 +5145,7 @@
     if (!connected(session)) { notSent(); return false; }
     session.clipboard?.gesture();
     session.term.paste(command);
+    noteOskPaste(session, command);
     return true;
   };
   // The text blocks behind the pasted-text markers of the box (public/js/terminal-paste-fold.js; "Pasted text in the text box" in
@@ -5149,6 +5179,7 @@
     target.clipboard?.gesture();
     if (!sendTyped(target, command)) return false;
     setTimeout(() => send(target, '\r'), SUBMIT_DELAY_MS);
+    oskTyped = 0; // the line went with its Enter
     return true;
   };
   ui.actions.key = item => {
@@ -5162,7 +5193,10 @@
     else if (item.action === 'image') pickImage();
     else if (item.send) sendBytes(item.send);
     else if (item.shortcut === 'ctrl-c') sendKey('c', { ctrl: true });
-    else if (item.key) sendKey(item.key, mods);
+    else if (item.key) {
+      const latched = { ctrl: Boolean(mods.ctrl), alt: Boolean(mods.alt) }; // before the send drops them
+      if (sendKey(item.key, mods)) noteOskKey(item, latched);
+    }
   };
 
   // ── Translate and send ──
@@ -5367,6 +5401,8 @@
         translateInput.blur();
         if (closeKeyboard) hideAppKeyboard();
       }
+      // The terminal's own keyboard folds away with them (it can have been opened while the translation ran).
+      if (ui.oskHide.hidesAfterDraftSend({ sent: true, closeKeyboard, sameSession: target === (mine ? chat : session) })) setOsk(false);
       autosize();
       relayoutBar();
     } catch (error) {
@@ -5947,7 +5983,7 @@
     const text = urls.join(' ');
     // An image pasted or dropped into the text box: the link goes into the box at the caret (insertIntoDraft), nothing is typed into the terminal.
     if (intoBox && ui.actions.insertIntoDraft(text)) return;
-    if (connected(target)) target.term.paste(`${text} `);
+    if (connected(target)) { target.term.paste(`${text} `); noteOskPaste(target, `${text} `); }
     else retain(text);
   }
 

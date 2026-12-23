@@ -32,3 +32,47 @@ export function sourceNote(status, tf) {
   if (status.source_note === 'MAIN_CANNOT_SERVE') return tf('{1} cannot give updates yet (an older version, or not a Git install), so this engine uses GitHub.', status.source_engine);
   return '';
 }
+
+// Whether version `a` is higher than `b` (release numbers only, as VERSION.json has them).
+function higher(a, b) {
+  const left = String(a || '').split(/[.+-]/);
+  const right = String(b || '').split(/[.+-]/);
+  for (let index = 0; index < 3; index += 1) {
+    const difference = (Number(left[index]) || 0) - (Number(right[index]) || 0);
+    if (difference) return difference > 0;
+  }
+  return false;
+}
+// The phases of a row of the Engines list in which `target` is a version that engine has not installed yet. Not `done` (it has it), not
+// `checking` or `check_failed` (it is not known or not reachable).
+const NOT_INSTALLED = new Set(['ready', 'asking', 'starting', 'accepted', 'updating', 'waiting', 'failed', 'timeout', 'unavailable']);
+
+// The main engine's own row of the Engines list (`rows`, with `instance_id`), or null.
+export function mainRowOf(status, rows) {
+  if (!status || status.source !== 'main' || !status.source_engine_id) return null;
+  return (rows || []).find(row => row.instance_id === status.source_engine_id) || null;
+}
+
+// { name, version } when this engine has all the main engine gives now, but the main engine itself has a newer version still to install: this engine
+// can take it only after that. null in every other case (then the usual texts stay).
+export function mainAhead(status, rows) {
+  if (!status || (status.status !== 'current' && status.status !== 'local_newer')) return null;
+  const row = mainRowOf(status, rows);
+  if (!row || !NOT_INSTALLED.has(row.phase) || !row.target) return null;
+  if (!higher(row.target, row.current) || !higher(row.target, status.local_version) || !higher(row.target, status.remote_version)) return null;
+  return { name: status.source_engine || row.name, version: row.target };
+}
+
+// Why "Update all" would not update an engine with an update at once: `update_when_idle.blocked_by` of its status ([{ code, count }]). The first
+// reason is the one said (the next one appears when it clears); '' when nothing is in the way or the engine does not say.
+export function blockedText(blocked, tf) {
+  const first = Array.isArray(blocked) ? blocked[0] : null;
+  if (!first) return '';
+  if (first.code === 'terminal_running') {
+    const count = Math.max(1, Number(first.count) || 1);
+    return count === 1 ? tf('Update all waits for 1 terminal to be idle') : tf('Update all waits for {1} terminals to be idle', count);
+  }
+  if (first.code === 'terminal_program') return tf('Update all waits for an open program such as vim or ssh to close');
+  if (first.code === 'recent_input') return tf('Update all waits until typing has stopped');
+  return '';
+}

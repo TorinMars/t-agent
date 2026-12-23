@@ -152,8 +152,12 @@ function createExtensionHost({ session, browser, store, settings, saveSettings, 
     }
     const known = extensions.ctx.store; // LIBRARY INTERNAL
     if (details.type !== 'popup' && details.type !== 'panel') {
-      const win = await api.createExtensionPageWindow(target.href);
+      const { win, contents } = await api.createExtensionPageWindow(target.href);
+      if (!contents) throw new Error('The window was closed');
       known.addWindow(win);
+      await pageLoaded(contents);
+      extensions.api.tabs.onUpdated(contents.id); // LIBRARY INTERNAL: the address and title of the loaded page
+      known.windowDetailsCache.clear();
       return windows.getWindowDetails(win);
     }
     const { win, loaded } = popups.open({ extensionId: event.extension.id, url: target.href, details, near: api.frontWindow() });
@@ -164,6 +168,12 @@ function createExtensionHost({ session, browser, store, settings, saveSettings, 
     extensions.api.tabs.onUpdated(contents.id); // LIBRARY INTERNAL: the address and title of the loaded page
     return windows.getWindowDetails(win);
   }
+
+  const pageLoaded = contents => new Promise(resolve => {
+    if (contents.isDestroyed() || !contents.isLoading()) { resolve(); return; }
+    contents.once('did-stop-loading', () => resolve());
+    contents.once('destroyed', () => resolve());
+  });
 
   // LIBRARY INTERNAL: what the library's windows and tabs calls get wrong for the windows above.
   function patchWindows() {

@@ -266,11 +266,11 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     closeTab(contents) { const shell = shellOfContents(contents); const tab = shell && shell.tabs.tabOf(contents); return Boolean(tab) && shell.tabs.close(tab.id); },
     // chrome.windows.create: a new window whose first tab is `url`. Returns the BrowserWindow.
     createWindow({ url = '' } = {}) { return openWindow({ startUrl: url }).win; },
-    // The same for a page of the calling extension; resolves once that tab exists.
+    // The same for a page of the calling extension; resolves once that tab exists, with its web contents (null when the window closed first).
     async createExtensionPageWindow(url) {
       const shell = openWindow({ startUrl: url, extensionPage: true });
       await shell.ready;
-      return shell.win;
+      return { win: shell.win, contents: shell.win.isDestroyed() ? null : shell.tabs.activeContents() };
     },
     frontWindow: () => { const shell = browserFront(); return shell ? shell.win : null; },
     closeWindow(win) { if (win && !win.isDestroyed()) win.close(); },

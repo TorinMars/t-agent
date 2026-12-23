@@ -96,6 +96,8 @@ test('Extension API in the real app: offscreen document, event listeners, webReq
     await t.test('chrome.offscreen: the preload loads and the document\'s script runs', async () => {
       const opened = await send({ cmd: 'offscreen-open' });
       assert.deepEqual(opened, { before: false, open: true, answer: { pong: '/offscreen.html' } });
+      // Electron's own offscreen document is another kind of web contents ('remote'): this one is the app's view, so the preload works.
+      assert.deepEqual(await app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().endsWith('/offscreen.html')).map(c => c.getType())), ['window']);
       assert.deepEqual(await send({ cmd: 'offscreen-close' }), { open: false });
     });
 
@@ -170,8 +172,9 @@ test('Extension API in the real app: offscreen document, event listeners, webReq
     });
 
     await t.test('webRequest events reach the extension, also onHeadersReceived', async () => {
-      await run('/control.html', `Promise.all([
-        fetch('/redirect?wr=start'), fetch('http://127.0.0.1:1/?wr=error'), fetch('/auth?wr=auth'),
+      // The 401 makes the app ask for a name and password, so that fetch is left waiting (and ends with the page).
+      await run('/control.html', `fetch('/auth?wr=auth').catch(() => null); Promise.all([
+        fetch('/redirect?wr=start'), fetch('http://127.0.0.1:1/?wr=error'),
       ].map(each => each.catch(() => null))).then(() => 0)`);
       const { requests } = await until(() => send({ cmd: 'requests' }), r => ['onHeadersReceived', 'onResponseStarted', 'onCompleted', 'onBeforeRedirect', 'onErrorOccurred', 'onSendHeaders'].every(name => r.requests[name]), 'the webRequest events', 8000);
       assert.ok(requests.onHeadersReceived.includes('start') && requests.onHeadersReceived.includes('redirected'), JSON.stringify(requests));

@@ -2084,8 +2084,16 @@
     closeWarm(item => item.source === from && item.task.id === taskId);
     showEmpty('This task has no terminal yet', { create: true });
   }
-  // The dialog lies over the page: neither the phone's task sheet nor a folded sidebar is opened for it.
-  ui.actions.newSessionFromEmpty = () => { if (task) ui.actions.addSession(taskRef(source, task.id)); };
+  // The dialog lies over the page: neither the phone's task sheet nor a folded sidebar is opened for it. With no session open (no task shown) it is the
+  // dialog of the task of the last used session, else of the first task of the list; with no task at all, New task.
+  ui.actions.newSessionFromEmpty = () => {
+    if (task) { ui.actions.addSession(taskRef(source, task.id)); return; }
+    const last = PageState ? PageState.recentForPage(PageState.recent(), pageSources()).find(startUsable) : null;
+    const from = last ? sources.find(item => item.key === last.sourceKey) : null;
+    const next = last ? { from, item: findTask(from, last.taskId) } : orderedTasks().find(row => row.from.status === 'ready');
+    if (next) ui.actions.addSession(taskRef(next.from, next.item.id));
+    else ui.actions.openNewTask();
+  };
 
   // The list of the selected task could not be read: the next open of the list reads it again.
   function retryTerminals() { if (task && terminalsState === 'error') terminalsLoaded = loadTerminals(); }
@@ -2103,7 +2111,7 @@
     terminalsAt = carried ? knownAt : 0;
     terminalsState = carried ? 'ready' : 'loading';
     const seq = (terminalsSeq += 1);
-    if (!task) { renderTabs(); showEmpty('Choose a task to open its phone terminal'); return; }
+    if (!task) { renderTabs(); showEmpty('Choose a session', { create: true }); return; }
     const current = task;
     const from = source;
     const savedKey = `terminal:${from.key}:${current.id}`;

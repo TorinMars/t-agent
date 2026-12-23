@@ -363,7 +363,7 @@ function checkLine(g, label, { words = true } = {}) {
       const touch = viewport.width < 600;
       const { context, page, press } = await openPage(browser, { viewport, touch, pick: false });
       if (touch) { await page.keyboard.press('Escape'); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); }
-      assert.equal(await page.locator('#h5-task-name').textContent(), 'Choose a task');
+      assert.equal(await page.locator('#h5-task-name').textContent(), 'Choose a session');
       await press(page.locator('#h5-header-new-session'));
       await page.locator('#h5-new-task-title').waitFor();
       assert.equal(await page.locator('#h5-new-session').count(), 0, `${viewport.width}: New task, not New session`);

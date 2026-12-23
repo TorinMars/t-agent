@@ -279,7 +279,7 @@ async function testTwoServices(browser, wide) {
   await page.locator('#h5-task-dialog').waitFor({ state: 'detached' });
   assert.ok(lastWrite(world, 'DELETE', '/api/remote-servers/7/tasks/1'), `${label}: delete went to the row's service`);
   assert.equal(lastWrite(world, 'DELETE', '/api/tasks/1'), undefined, `${label}: not to this machine`);
-  await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Choose a task');
+  await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Choose a session');
   assert.deepEqual(world.pageErrors, [], `${label}: no page errors`);
   await context.close();
 }
@@ -363,11 +363,22 @@ async function testListLook(browser, wide) {
     return row && (row.dataset.waiting || null) === want && (row.querySelector('.h5-terminal-state') || row.querySelector('.h5-terminal-sub'))?.textContent === text;
   }, [kind, words]);
   await pushActivity(page, REMOTE_STREAM, { activity: { 2: { b1: 'done' } }, subagents: { 2: { b1: 1 } }, waiting_kind: { 2: { b1: 'select' } } });
-  await kindLine('select', 'Needs selection');
-  assert.deepEqual(await state('remote:7', 'b1'), { status: 'waiting', line: 'Needs selection', color: 'rgb(255, 183, 77)', look: 'need' }, `${label}: a question to answer says Needs selection in orange, over a running sub-agent`);
+  await kindLine('select', 'Needs you');
+  assert.deepEqual(await state('remote:7', 'b1'), { status: 'waiting', line: 'Needs you', color: 'rgb(255, 183, 77)', look: 'need' }, `${label}: a question to answer says Needs you in orange, over a running sub-agent`);
+  // The words are never cut: the name gives way, however long it is.
+  const fits = await sessionRow('remote:7', 'b1').evaluate(node => {
+    const name = node.querySelector('.h5-terminal-name');
+    const word = node.querySelector('.h5-terminal-state');
+    const before = name.textContent;
+    name.textContent = 'A session with a very long name that cannot fit beside anything else at all';
+    const answer = { word: word.scrollWidth <= word.clientWidth + 1 && word.getBoundingClientRect().right <= node.getBoundingClientRect().right, name: name.scrollWidth > name.clientWidth };
+    name.textContent = before;
+    return answer;
+  });
+  assert.deepEqual(fits, { word: true, name: true }, `${label}: "Needs you" is whole and the long name is cut`);
   await pushActivity(page, REMOTE_STREAM, { activity: { 2: { b1: 'done' } }, subagents: {}, waiting_kind: { 2: { b1: 'accept' } } });
-  await kindLine('accept', 'Needs acceptance');
-  assert.equal((await state('remote:7', 'b1')).color, 'rgb(255, 183, 77)', `${label}: an approval says Needs acceptance in the same orange`);
+  await kindLine('accept', 'Needs you');
+  assert.equal((await state('remote:7', 'b1')).color, 'rgb(255, 183, 77)', `${label}: an approval says Needs you in the same orange`);
   await pushActivity(page, REMOTE_STREAM, { activity: { 2: { b1: 'done' } }, subagents: {} }); // an older Engine: no kinds, plain Needs you
   await kindLine(null, 'Needs you');
   await pushActivity(page, LOCAL_STREAM, { activity: {}, subagents: {} });

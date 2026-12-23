@@ -691,7 +691,6 @@ I18n.add({
   "You must bind an authenticator before using this.": "必须先绑定身份验证器才能使用。",
   // The page (/ and /h5)
   "Choose a task": "选择任务",
-  "Choose a task to open its phone terminal": "选择一个任务，打开它的手机终端",
   "Could not create the task: {1}": "创建任务失败：{1}",
   "Could not create the terminal: {1}": "创建终端失败：{1}",
   "Could not load tasks: {1}": "加载任务失败：{1}",

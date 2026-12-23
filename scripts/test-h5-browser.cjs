@@ -161,7 +161,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     await page.locator('#h5-tasks .h5-terminal-list[aria-label="Fix login"] .h5-terminal-main', { hasText: 'Terminal 1' }).waitFor();
     assert.equal(await page.locator('#h5-tasks').isVisible(), true, 'the sheet stays open');
     assert.equal(await page.locator('.h5-task-item', { hasText: 'Fix login' }).getAttribute('aria-expanded'), 'true');
-    assert.equal(await page.locator('#h5-task-name').textContent(), 'Choose a task', 'the task is not selected yet');
+    assert.equal(await page.locator('#h5-task-name').textContent(), 'Choose a session', 'the task is not selected yet');
     assert.equal(await page.evaluate(() => window.sockets.length), 0, 'no terminal is opened by the tap on the task');
     await page.locator('.h5-task-item', { hasText: 'Fix login' }).tap();
     await page.locator('#h5-tasks .h5-terminal-list[aria-label="Fix login"]').waitFor({ state: 'detached' });

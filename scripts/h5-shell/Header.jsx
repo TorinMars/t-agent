@@ -132,7 +132,7 @@ export function Header({ ui }) {
   const wide = state.wide;
   const claude = wide && Boolean(state.viewSwitch || state.chat);
   const [iconSwitch, narrowBar, barRef, spareRef] = useIconSwitch(wide && Boolean(state.viewSwitch));
-  const taskName = state.taskName || t('Choose a task');
+  const taskName = state.taskName || t('Choose a session');
   const tight = claude && narrowBar; // the two names need the gaps too
   const [taskMin, taskSizer] = useHeadWidth(claude);
   const [sessionMin, sessionSizer] = useHeadWidth(claude && Boolean(state.sessionName));

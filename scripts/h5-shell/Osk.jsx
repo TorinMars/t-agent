@@ -31,6 +31,7 @@ const SHIFT_SLOT = {
 const DOUBLE_TAP_MS = 350; // a second Shift tap within this time turns on caps lock
 export const REPEAT_DELAY_MS = 400; // also the function key row's (Terminal.jsx `KeyBar`)
 export const REPEAT_EVERY_MS = 60;
+const RELEASE_WAIT_MS = 400; // a released key whose click does not come (the finger slid off it) still counts as released
 // The haptic tick and the key bubble (key-feedback.mjs, a chunk loaded at the first press): on pointerdown (`d` true; not on a held key's repeats) and
 // on release. Once the chunk is loaded it is called at once, inside the press, so iOS still counts the tick as part of the person's tap.
 let fx;
@@ -77,12 +78,13 @@ export const KEY = {
 };
 
 export function TerminalKeyboard({ ui }) {
-  return <Keyboard className="h5-osk" id="h5-osk" aria-label={t('Terminal on-screen keyboard')} rows={rowsFor} onKey={key => ui.actions.key({ key })} />;
+  return <Keyboard className="h5-osk" id="h5-osk" aria-label={t('Terminal on-screen keyboard')} rows={rowsFor} onKey={key => ui.actions.key({ key, osk: true })} onRelease={() => ui.actions.oskReleased()} />;
 }
 
 // `rows(layer)`: the rows of keys of a layer; `onKey(key)`: called with each key (the latest `onKey` is used, also by a held Backspace); the other
-// props (id, className, aria-label, sx) go to the box.
-export function Keyboard({ rows, onKey, sx, ...props }) {
+// props (id, className, aria-label, sx) go to the box. `onRelease()` (optional): a key with a `send` name was let go, after its click, so a keyboard
+// taken away then does not let the rest of the tap land on what lies under it.
+export function Keyboard({ rows, onKey, onRelease, sx, ...props }) {
   const keyRef = useRef(onKey);
   keyRef.current = onKey;
   const [layer, setLayer] = useState('abc');
@@ -92,7 +94,12 @@ export function Keyboard({ rows, onKey, sx, ...props }) {
   const repeat = useRef(0);
   const setShift = value => { shiftRef.current = value; setShiftState(value); };
   const stopRepeat = () => { clearTimeout(repeat.current); repeat.current = 0; };
-  useEffect(() => stopRepeat, []);
+  const releaseRef = useRef(onRelease);
+  releaseRef.current = onRelease;
+  const held = useRef(false); // a `send` key was pressed and its release has not been told
+  const releaseTimer = useRef(0);
+  const released = () => { clearTimeout(releaseTimer.current); held.current = false; releaseRef.current?.(); };
+  useEffect(() => () => { stopRepeat(); clearTimeout(releaseTimer.current); }, []);
 
   const press = item => {
     if (item.shift) {
@@ -118,13 +125,24 @@ export function Keyboard({ rows, onKey, sx, ...props }) {
     stopRepeat();
     if (item.click) return; // pressed on click (Hide): a key that takes the keyboard away must not let the rest of the tap land on what lies under it
     press(item);
+    if (item.send) { clearTimeout(releaseTimer.current); held.current = true; }
     if (!item.repeat) return;
     const again = () => { press(item); repeat.current = setTimeout(again, REPEAT_EVERY_MS); };
     repeat.current = setTimeout(again, REPEAT_DELAY_MS);
   };
-  const up = event => { event.currentTarget.removeAttribute('data-down'); feel(0, 0); stopRepeat(); };
+  const up = event => {
+    event.currentTarget.removeAttribute('data-down');
+    feel(0, 0);
+    stopRepeat();
+    if (!held.current) return;
+    clearTimeout(releaseTimer.current);
+    releaseTimer.current = setTimeout(released, RELEASE_WAIT_MS);
+  };
   // A click without a pointer before it (a screen reader, a switch device; `detail` is 0) presses the key too.
-  const click = (event, item) => { if (event.detail === 0 || item.click) press(item); };
+  const click = (event, item) => {
+    if (event.detail === 0 || item.click) press(item);
+    if (item.send) released();
+  };
 
   const upper = layer === 'abc' && shift !== 'off';
   return (

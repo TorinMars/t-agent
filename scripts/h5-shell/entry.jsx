@@ -1,6 +1,7 @@
 // The Material UI shell of the phone page (/h5). It is drawn at once, while the page is still being parsed (flushSync), so that the scripts after it
 // (voice-input.js, h5.js ...) find #h5-translate-input, #h5-voice and the rest where they have always been.
 import { BOUND_LIMIT_MS, PAUSE_REASON, boundPath, boundQuestion, mergeBound, pausedNote, sessionKey, taskKey } from './bound-schedules.mjs';
+import { afterKey, afterPaste, hidesAfterDraftSend } from './osk-hide.mjs';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.jsx';
@@ -63,6 +64,7 @@ ui.uploads = { createQueue: createUploadQueue, imageFilesOf }; // one upload at 
 ui.orderDevices = orderDevices; // the one order of devices on every page (device-order.mjs): h5.js sorts its services with it
 // The recent sessions of the session switcher (recent-sessions.mjs), for h5.js, which notes every session it shows.
 ui.settingAnswerBase = settingAnswerBase; // where a request of `tcli settings` is answered (h5.js `publishActivity`)
+ui.oskHide = { afterKey, afterPaste, hidesAfterDraftSend }; // when a send folds away the terminal's keyboard (h5.js)
 ui.waiting = { track: trackWaiting }; // when each waiting session was first seen waiting (h5.js `publishActivity`)
 // The rules of the Switch backend dialog (agent-backend.mjs; "Switch backend" in docs/design/agent-backends.md), for h5.js `openBackendSwitch` and `backendSwitchGo`.
 ui.backendSwitch = { errorCode: backendErrorCode, failureText: backendFailure, keyMissingBackend: backendKeyMissing, pairRuns, switchRuns, forkRuns, forkDefault, switchView };

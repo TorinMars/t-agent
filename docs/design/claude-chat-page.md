@@ -124,7 +124,7 @@ On a computer the header's panel button, the line above the composer or a sub-ag
 
 The list is plain: rows in normal flow, so every height is exact and scrolling is the browser's own (`ChatList.jsx` holds all of it; the rows' look is
 `chat-rows.jsx`). At most 400 rows from the end are drawn while the end is followed; reading up adds 200 at a time, then asks for older history.
-A step up leaves the end at once and coming down to it takes it up again; opening or closing a line keeps what is on the screen where it is, also at the end; scrolled up, a "Jump to latest" pill stands in the middle above the composer, with the number of messages that came since. The row at the top of the view stays
+A step up leaves the end at once and coming down to it takes it up again; opening or closing a line keeps what is on the screen where it is, also at the end; scrolled up, a "Jump to latest" pill stands in the middle above the composer, with the number of messages that came since. The pill is over everything in the conversation and always takes its tap (the list is a stacking context of its own: a message's actions, with the date before the time on another day, pass under it). The row at the top of the view stays
 put when something above it changes: by the browser's scroll anchoring where it has it, else (WebKit) by one correction before the paint. The position
 is never written during a finger or a fling otherwise. `scripts/test-h5-claude-chat-scroll-browser.cjs` measures all of this on about 500 rows.
 

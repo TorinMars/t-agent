@@ -343,10 +343,10 @@ func runSelfTest() -> Never {
     mouse.loadForTest(board)
     check("panel: the order of the board", mouse.testOrder == "needs[local:1 local:2 local:3 remote:7:1] "
           + "working[local:4 local:5 local:6 local:7 remote:7:2 remote:7:3] todo[local:8 local:9 local:10] done 3")
-    check("capsule: open, Needs you and running", mouse.testCount == "13" && mouse.testBadge == "4" && mouse.testRunning == "0")
-    check("capsule: the tooltip and VoiceOver label read the three numbers",
+    check("line: open, Needs you and running", mouse.testCount == "13" && mouse.testBadge == "4" && mouse.testRunning == "0")
+    check("line: the tooltip and VoiceOver label read the three numbers",
           mouse.testTooltip == "13 open · 4 need you · 0 running" && mouse.widgetRoot?.accessibilityLabel() == mouse.testTooltip)
-    runCapsuleChecks(check)
+    runLineChecks(check)
     check("panel: section titles, the Finished header and the failed engine", mouse.testLines.contains("Needs you")
           && mouse.testLines.contains("Working") && mouse.testLines.contains("To do")
           && mouse.testLines.contains("Finished") && mouse.testLines.contains("Could not load K02"))
@@ -585,8 +585,8 @@ func runSelfTest() -> Never {
 
     // Unreachable, the token refused, and the language table.
     mouse.testApply(nil)
-    check("unreachable: open and Needs you are dashes, the rows stay", mouse.testCount == "\u{2013}" && mouse.testBadge == "\u{2013}"
-          && mouse.testRunning == "0" && mouse.testWidgetWidth == widgetWidth && mouse.testWidgetHeight == widgetHeight)
+    check("unreachable: open and Needs you are dashed segments, running is off, the window keeps its size", mouse.testLooks == [.unknown, .unknown, .off]
+          && mouse.testWidgetWidth == widgetWidth && mouse.testWidgetHeight == widgetHeight)
     check("unreachable: the tooltip says why", mouse.testTooltip == "Could not reach T-Agent")
     check("unreachable: the panel says so", mouse.testLines == ["Could not reach T-Agent"])
     answers["GET /api/attention/widget/items"] = (Data("{\"error\":\"UNAUTHORIZED\"}".utf8), 401)
@@ -876,21 +876,21 @@ func runSelfTest() -> Never {
     // The place: toward the middle of the screen, top level with the window, inside the visible frame.
     let screen = NSRect(x: 0, y: 0, width: 1440, height: 875)
     let bubbleSize = NSSize(width: bubbleWidth, height: 90)
-    let rightPill = NSRect(x: 1386, y: 769, width: widgetWidth, height: widgetHeight)
-    let leftPill = NSRect(x: 16, y: 769, width: widgetWidth, height: widgetHeight)
-    let atRight = bubbleFrame(size: bubbleSize, pill: rightPill, anchor: rightPill, visible: screen)
-    let atLeft = bubbleFrame(size: bubbleSize, pill: leftPill, anchor: leftPill, visible: screen)
-    check("place: a window in the right half gets the bubble on its left", atRight.toLeft && atRight.frame.maxX == rightPill.minX - panelGap
-          && atRight.frame.maxY == rightPill.maxY)
-    check("place: a window in the left half gets it on its right", !atLeft.toLeft && atLeft.frame.minX == leftPill.maxX + panelGap
-          && atLeft.frame.maxY == leftPill.maxY)
-    let lowPill = NSRect(x: 16, y: 0, width: widgetWidth, height: widgetHeight)
-    let low = bubbleFrame(size: bubbleSize, pill: lowPill, anchor: lowPill, visible: screen)
-    let narrow = bubbleFrame(size: bubbleSize, pill: NSRect(x: 250, y: 500, width: widgetWidth, height: widgetHeight),
+    let rightLine = NSRect(x: 1424, y: 769, width: widgetWidth, height: widgetHeight)
+    let leftLine = NSRect(x: 0, y: 769, width: widgetWidth, height: widgetHeight)
+    let atRight = bubbleFrame(size: bubbleSize, line: rightLine, anchor: rightLine, visible: screen)
+    let atLeft = bubbleFrame(size: bubbleSize, line: leftLine, anchor: leftLine, visible: screen)
+    check("place: a window in the right half gets the bubble on its left", atRight.toLeft && atRight.frame.maxX == rightLine.minX - panelGap
+          && atRight.frame.maxY == rightLine.maxY)
+    check("place: a window in the left half gets it on its right", !atLeft.toLeft && atLeft.frame.minX == leftLine.maxX + panelGap
+          && atLeft.frame.maxY == leftLine.maxY)
+    let lowLine = NSRect(x: 16, y: 0, width: widgetWidth, height: widgetHeight)
+    let low = bubbleFrame(size: bubbleSize, line: lowLine, anchor: lowLine, visible: screen)
+    let narrow = bubbleFrame(size: bubbleSize, line: NSRect(x: 250, y: 500, width: widgetWidth, height: widgetHeight),
                              anchor: NSRect(x: 250, y: 500, width: widgetWidth, height: widgetHeight), visible: NSRect(x: 0, y: 0, width: 400, height: 875))
     check("place: kept inside the visible frame", low.frame.minY == screen.minY + screenMargin && narrow.toLeft
           && narrow.frame.minX == screenMargin)
-    let withPanel = bubbleFrame(size: bubbleSize, pill: NSRect(x: 900, y: 769, width: widgetWidth, height: widgetHeight),
+    let withPanel = bubbleFrame(size: bubbleSize, line: NSRect(x: 900, y: 769, width: widgetWidth, height: widgetHeight),
                                 anchor: NSRect(x: 900, y: 600, width: 334, height: 259), visible: screen)
     check("place: beside the open panel, never over it", withPanel.toLeft && withPanel.frame.maxX == 900 - panelGap)
     let shown = NSRect(x: 100, y: 100, width: 280, height: 90)
@@ -900,7 +900,7 @@ func runSelfTest() -> Never {
     bubbles.testPlaceWidget(right: true)
     check("place: the bubble sits left of a window at the right", bubbles.testBubbleFrame.maxX <= bubbles.testWidgetFrame.minX
           && abs(bubbles.testBubbleFrame.maxY - bubbles.testWidgetFrame.maxY) < 0.5)
-    let leftOrigin = NSPoint(x: (NSScreen.main?.visibleFrame.minX ?? 0) + 40, y: bubbles.testWidgetFrame.minY - 100)
+    let leftOrigin = NSPoint(x: (NSScreen.screens.first?.visibleFrame.minX ?? 0), y: bubbles.testWidgetFrame.minY - 100)
     bubbles.testDragWidget(to: leftOrigin)
     check("place: the bubble follows a drag to the other side", bubbles.testBubbleFrame.minX >= bubbles.testWidgetFrame.maxX
           && abs(bubbles.testBubbleFrame.maxY - bubbles.testWidgetFrame.maxY) < 0.5)
@@ -1004,9 +1004,8 @@ func runSelfTest() -> Never {
     exit(failures == 0 ? 0 : 1)
 }
 
-/// The capsule: its fixed size, the three rows, the dim zero, "99+", the merged Needs you count, the running count, the
-/// tooltip, the panel that keeps its place, and an old saved spot clamped with the new size.
-func runCapsuleChecks(_ check: (String, Bool) -> Void) {
+/// The line: its segments and label, the merged Needs you count, the panel beside it, and the rules of its place.
+func runLineChecks(_ check: (String, Bool) -> Void) {
     func item(_ key: String, _ status: String, session: (String, String, String)? = nil) -> WidgetItem {
         let cut = key.range(of: ":", options: .backwards)!
         var out = WidgetItem(key: key, engine: String(key[..<cut.lowerBound]), id: String(key[cut.upperBound...]), title: key, status: status)
@@ -1030,15 +1029,29 @@ func runCapsuleChecks(_ check: (String, Bool) -> Void) {
     check("needs: an item without a session takes none, a terminal listed twice counts once",
           needsYouCount([item("local:3", "waiting_user")], terminals: [terminal("9", "t1", .waiting), terminal("9", "t1", .waiting)]) == 2)
 
-    // Text and sizes.
-    check("capsule: 99+ above 99, a dash without a number", capsuleText(0) == "0" && capsuleText(99) == "99" && capsuleText(100) == "99+"
-          && capsuleText(128) == "99+" && capsuleText(nil) == "\u{2013}")
-    let room = widgetWidth - capsuleTextInset * 2
-    check("capsule: two digits at 13 pt (12 pt at most less) and 99+ at 10 pt (or 9) fit with 3 pt each side",
-          ["88", "99+", "\u{2013}", "0"].allSatisfy { capsuleTextWidth($0, size: capsuleFontSize($0)) <= room }
-          && [13, 12].contains(capsuleFontSize("88")) && [10, 9].contains(capsuleFontSize("99+")))
-    print("capsule fonts: 88 at \(capsuleFontSize("88")) pt (\(capsuleTextWidth("88", size: capsuleFontSize("88"))) pt wide), "
-          + "99+ at \(capsuleFontSize("99+")) pt (\(capsuleTextWidth("99+", size: capsuleFontSize("99+"))) pt wide), room \(room) pt")
+    // The segments, for every mix of zero and not zero, and without a list.
+    var looks = true
+    for open in [0, 7] {
+        for needs in [0, 2] {
+            for running in [0, 3] {
+                looks = looks && lineSegments(LineCounts(open: open, needs: needs, running: running))
+                    == [open > 0 ? .open : .off, needs > 0 ? .needs : .off, running > 0 ? .running : .off]
+            }
+        }
+    }
+    check("line: each segment is on for its own count and off at zero, all 8 combinations", looks)
+    check("line: without a list the first two segments are unknown, running follows its number",
+          lineSegments(LineCounts(open: nil, needs: nil, running: 0)) == [.unknown, .unknown, .off]
+          && lineSegments(LineCounts(open: nil, needs: nil, running: 1)) == [.unknown, .unknown, .running])
+    for edge in [LineEdge.left, .right] {
+        let box = NSRect(x: 0, y: 0, width: widgetWidth, height: widgetHeight)
+        let rects = lineSegmentRects(edge: edge, in: box)
+        check("line: at the \(edge.rawValue) edge three 4 x 12 segments, 2 apart, 40 in all, 2 in from the edge, centred",
+              rects.count == 3 && rects.allSatisfy { $0.width == 4 && $0.height == 12 } && rects[0].minY - rects[1].maxY == 2
+              && rects[1].minY - rects[2].maxY == 2 && rects[0].maxY - rects[2].minY == 40 && rects[1].midY == box.midY
+              && (edge == .left ? rects[0].minX == 2 : box.maxX - rects[0].maxX == 2))
+    }
+    check("line: the box is 16 x 64", widgetSize == NSSize(width: 16, height: 64))
 
     var options = WidgetOptions()
     options.persistPosition = false
@@ -1046,46 +1059,34 @@ func runCapsuleChecks(_ check: (String, Bool) -> Void) {
     let window = WidgetController(api: WidgetAPI(base: "http://127.0.0.1:1", token: "t"), parentPID: nil, options: options)
     window.requestHook = { _, _ in }
     window.announce = { _ in }
+    let main = NSRect(x: 0, y: 0, width: 1440, height: 875)
+    var screens = [LineScreen(key: "uuid:A", frame: NSRect(x: 0, y: 0, width: 1440, height: 900), visible: main)]
+    window.lineScreens = { screens }
     /// A list with `open` unfinished tasks, `needs` of them waiting for the person, and `running` running terminals.
     func show(_ open: Int, _ needs: Int, _ running: Int) {
         let items = (0..<open).map { item("local:\($0 + 1)", $0 < needs ? "waiting_user" : "working") } + [item("local:999", "done")]
         window.loadForTest(ItemList(items: items, engines: [EngineInfo(key: "local", name: "MacBook", local: true, colorIndex: 0)], failed: []))
         window.testSetActivity((0..<running).map { terminal(String(500 + $0), "t1", .running) })
     }
-    let rows = window.testCapsule.rows
-    func alpha(_ index: Int) -> CGFloat { rows[index].alphaValue }
-    let chinese = "{1} \u{9879}\u{672A}\u{5B8C}\u{6210} \u{00B7} {2} \u{9879}\u{9700}\u{8981}\u{4F60} \u{00B7} {3} \u{4E2A}\u{8FD0}\u{884C}\u{4E2D}"
-    var sizes: [Bool] = []
-    for table in [[:], ["{1} open · {2} need you · {3} running": chinese]] {
-        stringTable = table
-        window.testStringsChanged()
-        for (open, needs, running) in [(0, 0, 0), (9, 1, 0), (12, 6, 1), (128, 14, 3)] {
-            show(open, needs, running)
-            sizes.append(window.testWidgetWidth == widgetWidth && window.testWidgetHeight == widgetHeight
-                         && window.testCapsule.frame.size == widgetSize && rows.allSatisfy { !$0.isHidden && $0.superview != nil })
-        }
+    window.testPlaceWidget(right: true)
+    var sizes = Set<String>()
+    for (open, needs, running) in [(0, 0, 0), (9, 1, 0), (12, 6, 1), (128, 14, 3)] {
+        show(open, needs, running)
+        sizes.insert(NSStringFromRect(window.testWidgetFrame) + NSStringFromRect(window.testLineView.frame))
     }
-    check("capsule: exactly 32 x 90 with all three rows for 0/0/0, 9/1/0, 12/6/1 and 128/14/3, in both languages",
-          sizes.count == 8 && !sizes.contains(false) && widgetSize == NSSize(width: 32, height: 90))
-    check("capsule: the tooltip in the loaded language, with the exact numbers", window.testTooltip == "128 \u{9879}\u{672A}\u{5B8C}\u{6210} \u{00B7} 14 "
+    check("line: the window neither moves nor changes size with the numbers", sizes.count == 1)
+    check("line: the accessibility label and tooltip carry the exact numbers, the label is exposed",
+          window.testTooltip == "128 open \u{00B7} 14 need you \u{00B7} 3 running" && window.widgetRoot?.accessibilityLabel() == window.testTooltip
+          && window.widgetRoot?.isAccessibilityElement() == true)
+    let chinese = "{1} \u{9879}\u{672A}\u{5B8C}\u{6210} \u{00B7} {2} \u{9879}\u{9700}\u{8981}\u{4F60} \u{00B7} {3} \u{4E2A}\u{8FD0}\u{884C}\u{4E2D}"
+    stringTable = ["{1} open · {2} need you · {3} running": chinese]
+    window.testStringsChanged()
+    check("line: the label in the loaded language", window.testTooltip == "128 \u{9879}\u{672A}\u{5B8C}\u{6210} \u{00B7} 14 "
           + "\u{9879}\u{9700}\u{8981}\u{4F60} \u{00B7} 3 \u{4E2A}\u{8FD0}\u{884C}\u{4E2D}")
     stringTable = [:]
     window.testStringsChanged()
-    show(128, 14, 3)
-    check("capsule: 99+ in a smaller size, the other rows at the full size", window.testCount == "99+" && window.testBadge == "14"
-          && window.testRunning == "3" && (rows[0].font?.pointSize ?? 0) < 11 && rows[1].font?.pointSize == capsuleFontSize("14")
-          && rows[1].font?.pointSize ?? 0 >= 12)
-    check("capsule: rows top to bottom, inside the capsule, about 26 pt apart", rows[0].frame.minY > rows[1].frame.minY
-          && rows[1].frame.minY > rows[2].frame.minY && abs((rows[0].frame.midY - rows[2].frame.midY) - capsuleRowHeight * 2) <= 1
-          && rows.allSatisfy { $0.frame.minY >= 0 && $0.frame.maxY <= widgetHeight && $0.frame.width == widgetWidth })
-    show(3, 0, 0)
-    check("capsule: a zero stays as a dim 0", window.testBadge == "0" && window.testRunning == "0" && alpha(0) == 1
-          && abs(alpha(1) - capsuleZeroAlpha) < 0.01 && abs(alpha(2) - capsuleZeroAlpha) < 0.01)
-    check("capsule: the colours tell the rows apart: label, the badge red, the activity teal",
-          CapsuleView.colors[0] == NSColor.labelColor && CapsuleView.colors[1] == NSColor.systemRed && CapsuleView.colors[2] === capsuleTeal
-          && rows.indices.allSatisfy { rows[$0].textColor === CapsuleView.colors[$0] })
-    show(12, 6, 1)
-    check("capsule: the tooltip", window.testTooltip == "12 open · 6 need you · 1 running" && alpha(1) == 1 && alpha(2) == 1)
+    check("line: the window has no shadow and takes the pointer on its clear part",
+          window.widgetRoot?.window?.hasShadow == false && window.widgetRoot?.window?.ignoresMouseEvents == false)
 
     // The merge in the window: the item's own waiting terminal once, another waiting terminal on top, review counted.
     let list = ItemList(items: [item("local:1", "waiting_user", session: ("local", "5", "t1")), item("local:2", "review"),
@@ -1093,36 +1094,121 @@ func runCapsuleChecks(_ check: (String, Bool) -> Void) {
                         engines: [EngineInfo(key: "local", name: "MacBook", local: true, colorIndex: 0)], failed: [])
     window.loadForTest(list)
     window.testSetActivity([terminal("5", "t1", .waiting), terminal("6", "t1", .waiting), terminal("7", "t1", .running)])
-    check("capsule: Needs you merges the waiting terminals, each thing once", window.testCount == "3" && window.testBadge == "3"
+    check("line: Needs you merges the waiting terminals, each thing once", window.testCount == "3" && window.testBadge == "3"
           && window.testRunning == "1")
     window.showActivity = false
-    check("capsule: with the activity off, no running count and no waiting terminals", window.testBadge == "2" && window.testRunning == "0")
+    check("line: with the activity off, no running segment and no waiting terminals", window.testBadge == "2"
+          && window.testLooks == [.open, .needs, .off])
     window.showActivity = true
     window.testSetActivity([])
 
-    // The panel keeps its place while the numbers change.
-    window.testPlaceWidget(right: true)
-    show(9, 1, 0)
-    let before = window.testDetailFrame
-    let capsuleBefore = window.testWidgetFrame
-    show(128, 14, 3)
-    let after = window.testDetailFrame
-    check("capsule: the panel's x stays when the numbers change, its top level with the capsule's",
-          before.minX == after.minX && window.testWidgetFrame == capsuleBefore && after.maxX <= capsuleBefore.minX
-          && abs(after.maxY - capsuleBefore.maxY) < 0.5 && abs(before.maxY - capsuleBefore.maxY) < 0.5)
-
-    // A spot saved by the older pill (26 pt high) right under the top edge: clamped with the capsule's size.
-    if let visible = NSScreen.main?.visibleFrame {
-        let old = NSPoint(x: visible.maxX - 38, y: visible.maxY - 26 - 2)
-        let kept = window.keptOnScreen(NSRect(origin: old, size: widgetSize))
-        let fromSpot = NSRect(origin: absoluteOrigin(relativeSpot(old, size: NSSize(width: 38, height: 26), in: visible), size: widgetSize,
-                                                     in: visible), size: widgetSize)
-        check("position: an old saved spot is clamped on screen with the new size", visible.contains(kept) && visible.contains(fromSpot)
-              && kept.maxY == visible.maxY && fromSpot.maxX == visible.maxX)
-    } else {
-        check("position: an old saved spot is clamped on screen with the new size (no screen, pure check)",
-              absoluteOrigin(NSPoint(x: 1, y: 1), size: widgetSize, in: NSRect(x: 0, y: 0, width: 1440, height: 875))
-              == NSPoint(x: 1440 - widgetWidth, y: 875 - widgetHeight))
+    // The panel: toward the middle of the screen, its top level with the window's top, inside the usable area.
+    for right in [true, false] {
+        window.testPlaceWidget(right: right)
+        show(9, 1, 0)
+        window.positionDetail()
+        let panel = window.testDetailFrame
+        let line = window.testWidgetFrame
+        check("panel: beside a line at the \(right ? "right" : "left") edge, on the inner side, the tops level",
+              (right ? line.maxX == main.maxX && panel.maxX == line.minX - panelGap : line.minX == main.minX && panel.minX == line.maxX + panelGap)
+              && abs(panel.maxY - line.maxY) < 0.5 && main.contains(panel) && window.testLineEdge == (right ? .right : .left))
+        let size = NSSize(width: bubbleWidth, height: 90)
+        let alone = bubbleFrame(size: size, line: line, anchor: line, visible: main)
+        let beside = bubbleFrame(size: size, line: line, anchor: line.union(panel), visible: main)
+        check("bubble: beside a line at the \(right ? "right" : "left") edge on the inner side, and beyond the open panel",
+              alone.toLeft == right && (right ? alone.frame.maxX == line.minX - panelGap && beside.frame.maxX == panel.minX - panelGap
+                                              : alone.frame.minX == line.maxX + panelGap && beside.frame.minX == panel.maxX + panelGap))
     }
-    check("capsule: no window was put on screen", !window.testOnScreen)
+    runLinePlaceChecks(check, window: window) { screens = $0 }
+    check("line: no window was put on screen", !window.testOnScreen)
+}
+
+/// Only at the left or right edge of a display: snapping, clamping, a changed usable area, a display that is gone, the
+/// stored place and the capsule's old position.
+func runLinePlaceChecks(_ check: (String, Bool) -> Void, window: WidgetController, use: ([LineScreen]) -> Void) {
+    let main = LineScreen(key: "uuid:A", frame: NSRect(x: 0, y: 0, width: 1440, height: 900), visible: NSRect(x: 0, y: 0, width: 1440, height: 875))
+    let side = LineScreen(key: "uuid:B", frame: NSRect(x: 1440, y: 0, width: 1920, height: 1080),
+                          visible: NSRect(x: 1440, y: 0, width: 1920, height: 1055))
+    let both = [main, side]
+    func drop(_ x: CGFloat, _ y: CGFloat, _ screens: [LineScreen] = both) -> LinePlace {
+        droppedPlace(pointer: NSPoint(x: x, y: y), centreY: y, screens: screens)!
+    }
+    check("snap: released left of the middle goes to the left edge, right of it to the right one", drop(300, 400).edge == .left
+          && drop(900, 400).edge == .right && drop(719, 400).edge == .left && drop(720, 400).edge == .right)
+    check("snap: never the top or the bottom edge, the released height is kept", drop(700, 870).edge == .left
+          && lineFrame(drop(700, 400), in: main.visible) == NSRect(x: 0, y: 368, width: 16, height: 64))
+    check("snap: on the display the pointer is on", drop(1500, 500).display == "uuid:B" && drop(1500, 500).edge == .left
+          && lineFrame(drop(3000, 500), in: side.visible).maxX == 3360)
+    check("snap: a pointer outside every display takes the nearest", drop(5000, 500).display == "uuid:B")
+    check("clamp: above and below the usable area stays inside it", lineFrame(drop(10, 2000), in: main.visible).maxY == 875
+          && lineFrame(drop(10, -500), in: main.visible).minY == 0 && lineFrame(LinePlace(display: nil, edge: .left, height: 1), in: main.visible).minY == 0
+          && lineFrame(LinePlace(display: nil, edge: .left, height: 0), in: main.visible).maxY == 875)
+    let place = LinePlace(display: "uuid:A", edge: .right, height: 0.25)
+    let smaller = NSRect(x: 0, y: 70, width: 1440, height: 605)
+    check("fraction: it survives a change of the usable area", abs(lineFrame(place, in: main.visible).midY - (875 - 875 * 0.25)) <= 1
+          && abs(lineFrame(place, in: smaller).midY - (675 - 605 * 0.25)) <= 1)
+    let dockRight = NSRect(x: 0, y: 0, width: 1370, height: 875)
+    let dockLeft = NSRect(x: 70, y: 0, width: 1370, height: 875)
+    check("dock: at the right the line sits beside it, not under it", lineFrame(place, in: dockRight).maxX == 1370)
+    check("dock: at the left likewise", lineFrame(LinePlace(display: nil, edge: .left, height: 0.25), in: dockLeft).minX == 70)
+    let away = LinePlace(display: "uuid:B", edge: .left, height: 0.5)
+    check("display gone: the main one, same edge and height", lineScreen(away, in: [main])?.key == "uuid:A"
+          && lineScreen(away, in: both)?.key == "uuid:B")
+
+    // Through the controller: the displays change, the stored place stays.
+    use(both)
+    window.testDropWidget(pointer: NSPoint(x: 3300, y: window.testWidgetFrame.midY))
+    let onSide = window.testWidgetFrame
+    check("drop: to the right edge of the second display", onSide.maxX == 3360 && window.linePlace?.display == "uuid:B" && window.testLineEdge == .right)
+    use([main])
+    window.placeLine()
+    check("displays changed: the line comes to the main display's right edge", window.testWidgetFrame.maxX == 1440
+          && main.visible.contains(window.testWidgetFrame) && window.linePlace?.display == "uuid:B")
+    use(both)
+    window.placeLine()
+    check("displays changed: and goes back when its display does", window.testWidgetFrame == onSide)
+    use([LineScreen(key: "uuid:B", frame: side.frame, visible: NSRect(x: 1440, y: 0, width: 1850, height: 1055))])
+    window.placeLine()
+    check("displays changed: the Dock moved to that side, the line stays on the visible edge", window.testWidgetFrame.maxX == 3290)
+
+    // The stored place.
+    final class Store: PlaceStore {
+        var values: [String: Any] = [:]
+        var writes = 0
+        func object(forKey key: String) -> Any? { values[key] }
+        func set(_ value: Any?, forKey key: String) { values[key] = value; writes += 1 }
+        func removeObject(forKey key: String) { values[key] = nil }
+    }
+    let empty = Store()
+    check("store: nothing kept, nothing read", loadLinePlace(from: empty, screens: both) == nil && empty.writes == 0)
+    check("store: before any drag the right edge 16 under the top, without a store the left one 16 over the bottom",
+          lineFrame(defaultLinePlace(persist: true, screens: both), in: main.visible) == NSRect(x: 1424, y: 795, width: 16, height: 64)
+          && lineFrame(defaultLinePlace(persist: false, screens: both), in: main.visible) == NSRect(x: 0, y: 16, width: 16, height: 64))
+    saveLinePlace(away, to: empty)
+    check("store: the edge, the height and the display come back", loadLinePlace(from: empty, screens: both) == away)
+
+    // The capsule's free position (32 x 90, fractions of the room beside it) becomes a line, once.
+    let old = Store()
+    old.values = ["display_positions": ["uuid:A": ["x": 0.2, "y": 1.0], "uuid:B": ["x": 0.9, "y": 0.0]], "display_last": "uuid:B", "x": 5.0, "y": 5.0]
+    let moved = loadLinePlace(from: old, screens: both)
+    check("migration: the display of the last drag, its nearer edge, the same height", moved?.display == "uuid:B" && moved?.edge == .right
+          && abs(lineFrame(moved!, in: side.visible).midY - 45) <= 1)
+    check("migration: the old keys are gone and the new ones kept", oldPlaceKeys.allSatisfy { old.values[$0] == nil } && old.values["line_edge"] as? String == "right")
+    let writes = old.writes
+    check("migration: only once", loadLinePlace(from: old, screens: both) == moved && old.writes == writes)
+    let top = Store()
+    top.values = ["display_positions": ["uuid:A": ["x": 0.49, "y": 1.0]], "display_last": "uuid:A"]
+    let atTop = loadLinePlace(from: top, screens: both)
+    check("migration: near the top and left of the middle goes to the left edge at that height", atTop?.edge == .left
+          && abs(lineFrame(atTop!, in: main.visible).midY - (875 - 45)) <= 1)
+    let gone = Store()
+    gone.values = ["display_positions": ["uuid:Z": ["x": 0.0, "y": 0.5]], "display_last": "uuid:Z"]
+    let kept = loadLinePlace(from: gone, screens: both)
+    check("migration: a display that is gone keeps its key and shows on the main one", kept?.display == "uuid:Z" && kept?.edge == .left
+          && lineScreen(kept!, in: both)?.key == "uuid:A")
+    let older = Store()
+    older.values = ["x": 3000.0, "y": 300.0]
+    let fromOlder = loadLinePlace(from: older, screens: both)
+    check("migration: the older x and y", fromOlder?.display == "uuid:B" && fromOlder?.edge == .right
+          && abs(lineFrame(fromOlder!, in: side.visible).midY - 345) <= 1)
 }

@@ -4,9 +4,9 @@ import AppKit
 // MARK: - Part C: live activity
 
 // GET {TA_WIDGET_URL}/api/attention/widget/activity on the 5 s tick (one request at a time): the agent terminals of this
-// machine that run, wait for a permission answer, or have just finished. The capsule's teal number is the running count
-// and its red number takes in the waiting ones (needsYouCount); the panel lists them under "Working now", and a click
-// on a row opens that terminal on the T-Agent page. A 404 (an older server) hides it and
+// machine that run, wait for a permission answer, or have just finished. The line's teal segment is on while the running
+// count is above 0 and its red one counts the waiting ones (needsYouCount); the panel lists them under "Working now", and
+// a click on a row opens that terminal on the T-Agent page. A 404 (an older server) hides it and
 // asks again after 5 minutes. WidgetController.showActivity (show_activity of GET /prefs) turns all of it off.
 
 let activityRetryDelay: TimeInterval = 300  // after a 404 (an older server), the next try
@@ -155,7 +155,7 @@ func activityAgentLabel(_ terminal: ActivityTerminal) -> String {
     }
 }
 
-/// The running terminals (the capsule's teal number) and the waiting ones (they need the person, like Needs you).
+/// The running terminals (the line's teal segment) and the waiting ones (they need the person, like Needs you).
 struct ActivityCounts: Equatable {
     var running = 0
     var waiting = 0
@@ -350,7 +350,7 @@ extension WidgetController {
         activityChanged()
     }
 
-    /// The capsule at once; the panel unless a row is pressed or dragged (then on the next tick).
+    /// The line at once; the panel unless a row is pressed or dragged (then on the next tick).
     func activityChanged() {
         updateCollapsed()
         if refreshPaused || rowDragActive {
@@ -431,8 +431,7 @@ func sampleActivity(now: Date) -> [ActivityTerminal] {
     ])
 }
 
-/// Renders the capsule and the panel with live activity, light and dark, into DIR, and the capsule in the states of the
-/// mockup side by side (capsule-states-*.png: 12 / 6 / 1, 3 / 0 / 0, 128 / 14 / 3, and no list).
+/// Renders the line and the panel with live activity, light and dark, into DIR.
 func renderActivitySample(_ controller: WidgetController, dir: String, save: (String, Bool) -> Void) {
     let clock = Date(timeIntervalSince1970: 1_800_000_000)
     controller.now = { clock }
@@ -446,12 +445,8 @@ func renderActivitySample(_ controller: WidgetController, dir: String, save: (St
             let path = (dir as NSString).appendingPathComponent(name)
             save(name, name.hasPrefix("widget") ? controller.renderWidget(path, dark: dark) : controller.renderPanel(path, dark: dark))
         }
-        print("capsule with activity (\(suffix)): \(controller.testWidgetWidth) x \(controller.testWidgetHeight), "
+        print("line with activity (\(suffix)): \(controller.testWidgetWidth) x \(controller.testWidgetHeight), "
               + controller.testTooltip)
-        let states = [CapsuleCounts(open: 12, needs: 6, running: 1), CapsuleCounts(open: 3, needs: 0, running: 0),
-                      CapsuleCounts(open: 128, needs: 14, running: 3), CapsuleCounts(open: nil, needs: nil, running: 0)]
-        let name = "capsule-states-\(suffix).png"
-        save(name, controller.renderCapsuleStates((dir as NSString).appendingPathComponent(name), states, dark: dark))
     }
     controller.testSetActivity([])
 }
@@ -570,11 +565,11 @@ func runActivitySelfTest(_ check: (String, Bool) -> Void) {
                    notes: "", sortOrder: Double(index), link: "", linkLabel: "")
     }, engines: [EngineInfo(key: "local", name: "MacBook", local: true, colorIndex: 0)], failed: [])
     controller.loadForTest(items)
-    func capsule(_ open: String, _ needs: String, _ running: String) -> Bool {
+    func line(_ open: String, _ needs: String, _ running: String) -> Bool {
         controller.testCount == open && controller.testBadge == needs && controller.testRunning == running
             && controller.testWidgetWidth == widgetWidth && controller.testWidgetHeight == widgetHeight
     }
-    check("capsule: no activity, 0 running", capsule("12", "3", "0") && controller.testActivityRows.isEmpty
+    check("line: no activity, 0 running", line("12", "3", "0") && controller.testActivityRows.isEmpty
           && controller.testLines.first?.contains("Needs you") == true)
     controller.pollActivity()
     let request = requests.first
@@ -584,9 +579,9 @@ func runActivitySelfTest(_ check: (String, Bool) -> Void) {
     controller.pollActivity()
     check("poll: the window sends one activity request at a time", requests.count == 1)
     reply(answer)
-    check("capsule: the running count, and the waiting terminal (no item of its own) joins Needs you, same size",
-          capsule("12", "4", "2"))
-    check("capsule: the tooltip and VoiceOver label read the three numbers", controller.testTooltip == "12 open \u{00B7} 4 need you \u{00B7} 2 running")
+    check("line: the running count, and the waiting terminal (no item of its own) joins Needs you",
+          line("12", "4", "2"))
+    check("line: the tooltip and VoiceOver label read the three numbers", controller.testTooltip == "12 open \u{00B7} 4 need you \u{00B7} 2 running")
     let lines = controller.testLines
     check("panel: Working now comes first with its rows", lines.first?.contains("Working now") == true
           && lines.count > 5 && lines[1] == "Fix the login  Claude" && lines[2] == "Terminal" && lines[3] == "Claude"
@@ -618,10 +613,10 @@ func runActivitySelfTest(_ check: (String, Bool) -> Void) {
     reply(try! JSONSerialization.data(withJSONObject: ["terminals": sevenTerminals.map { ["task_id": $0.taskID, "task_title": $0.taskTitle,
                                                                                           "state": "running", "open_path": $0.openPath] }]))
     check("panel: five rows and +2 more", controller.testActivityRows.count == 5 && controller.testLines.contains("+2 more")
-          && capsule("12", "3", "7"))
+          && line("12", "3", "7"))
     controller.pollActivity()
     reply(Data("{\"error\":\"NOT_FOUND\"}".utf8), 404)
-    check("poll: a 404 hides the activity", capsule("12", "3", "0") && controller.testActivityRows.isEmpty
+    check("poll: a 404 hides the activity", line("12", "3", "0") && controller.testActivityRows.isEmpty
           && controller.testLines.first?.contains("Working now") == false)
     let at404 = requests.count
     clock = clock.addingTimeInterval(activityRetryDelay - 1)
@@ -634,27 +629,27 @@ func runActivitySelfTest(_ check: (String, Bool) -> Void) {
     check("poll: an answer after the pause shows it again", controller.testActivityRows.count == 4)
     controller.pollActivity()
     reply(Data(), 500)
-    check("poll: a failed answer hides it", capsule("12", "3", "0") && controller.testActivityRows.isEmpty)
+    check("poll: a failed answer hides it", line("12", "3", "0") && controller.testActivityRows.isEmpty)
     controller.pollActivity()
     reply(answer)
     controller.showActivity = false
     let offCount = requests.count
     check("prefs: showActivity off shows 0 running, leaves the waiting terminal out of Needs you and hides the section",
-          capsule("12", "3", "0") && controller.testActivityRows.isEmpty)
+          line("12", "3", "0") && controller.testActivityRows.isEmpty)
     controller.pollActivity()
     check("prefs: and stops asking", requests.count == offCount)
     controller.showActivity = true
     check("prefs: turning it on asks at once", requests.count == offCount + 1)
     reply(answer)
-    check("prefs: and shows it again", controller.testActivityRows.count == 4 && capsule("12", "4", "2"))
+    check("prefs: and shows it again", controller.testActivityRows.count == 4 && line("12", "4", "2"))
     controller.pollActivity()
     controller.showActivity = false
     reply(answer)
-    check("prefs: an answer that arrives after turning it off is ignored", capsule("12", "3", "0")
+    check("prefs: an answer that arrives after turning it off is ignored", line("12", "3", "0")
           && controller.testActivityRows.isEmpty && controller.testActivityPoll.due(clock))
     controller.showActivity = true
     reply(Data("{\"terminals\":[]}".utf8))
-    check("panel: no terminals, no section", controller.testActivityRows.isEmpty && capsule("12", "3", "0")
+    check("panel: no terminals, no section", controller.testActivityRows.isEmpty && line("12", "3", "0")
           && controller.testLines.first?.contains("Working now") == false)
     check("activity: no window was put on screen", !controller.testOnScreen)
 }

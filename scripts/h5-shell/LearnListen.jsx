@@ -554,7 +554,7 @@ function WordSheet({ word, anchor, play, set, phone, hear, onClose }) {
             <IconButton id="h5-learn-listen-sheet-close" onClick={onClose} {...named(t('Close'))}><Icon name="close" size={20} /></IconButton>
           </Box>
           {/* The sheet's grip sits here, between the player and the word (BottomSheet's own grip is left out). */}
-          <Box aria-hidden="true" data-sheet-grip="" sx={{ width: 32, height: 4, borderRadius: 2, bgcolor: 'divider', mx: 'auto', my: 1.5 }} />
+          <Box className="h5-learn-listen-grip" aria-hidden="true" data-sheet-grip="" sx={{ display: 'none', width: 32, height: 4, borderRadius: 2, bgcolor: 'divider', mx: 'auto', my: 1.5, [TOUCH]: { display: 'block' } }} />
         </>
       ) : null}
       <Typography id="h5-learn-listen-word-title" variant="h5" component="h3" translate="no">{info.word}</Typography>

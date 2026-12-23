@@ -175,7 +175,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       assert.deepEqual(box.radius, ['8px', '8px', '0px'], '8px top corners');
       assert.equal(box.scrim, 'rgba(0, 0, 0, 0.32)', 'the drawer strength');
       assert.ok(Math.abs(box.scrimBox.bottom - box.edge) <= 1 && box.scrimBox.top <= 1, 'the scrim covers the page down to the tool row');
-      assert.equal(await page.locator('#h5-switcher .h5-switcher-handle').count(), 1, 'a drag handle');
+      assert.equal(await page.locator('#h5-switcher .h5-switcher-handle').isVisible(), true, 'a drag handle');
       assert.equal(await page.locator('#h5-switcher h2').textContent(), 'Recent sessions');
       assert.equal(await page.locator('#h5-switcher-clear').textContent(), 'Clear list');
       assert.equal(await page.locator('#h5-switcher .h5-switcher-keys').count(), 0, 'no key line on a phone');
@@ -413,6 +413,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       assert.ok(Math.abs(box.bottom - box.edge) <= 1, 'above the bottom row');
       assert.ok(Math.abs(box.scrimBox.top - area.top) <= 1, 'the scrim covers the terminal area');
       assert.equal(await page.locator('#h5-switcher .h5-switcher-keys').textContent(), FOOTER, 'the key line is on a computer');
+      assert.equal(await page.locator('#h5-switcher .h5-switcher-handle').isVisible(), false, 'no grip with a pointer');
       let list = await rows(page);
       assert.deepEqual(keysOf(list), ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default']);
       assert.equal(list[1].selected, true);

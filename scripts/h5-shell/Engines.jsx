@@ -691,7 +691,7 @@ export function DeviceGroups({ state, ui, request = null, detailsRequest = null,
   const rename = () => setRenaming(infoServer ? { kind: 'remote', server: infoServer } : { kind: 'local', current: localName });
   const checkUpdate = () => (infoServer ? setUpdating(infoServer) : ui.actions.openUpdate && ui.actions.openUpdate());
   const info = tabDevice && !infoServer ? <span id="h5-sec-device-info" hidden /> : (
-    <Section id="device-info">
+    <Section id="device-info" title={infoServer ? 'Device details' : 'This device'}>
       <Box className="h5-info-device" data-engine={infoKey} sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, minWidth: 0 }}>
         <Box component="strong" sx={NAME}>{infoName}</Box>
         {infoServer ? <Pill className="h5-info-status" tone={statusColor(infoServer.status)} label={t(statusLabel(infoServer.status))} /> : <Pill tone="success" label={t('Local')} sx={{ flexShrink: 0 }} />}
@@ -728,7 +728,7 @@ export function DeviceGroups({ state, ui, request = null, detailsRequest = null,
         {switches ? <InTab part="task-list-devices"><ShownDevices placed={placed.filter(entry => entry.key === infoKey)} localName={localName} showProps={showProps}>{status}</ShownDevices></InTab> : status}
         {/* The device list: one card, one row per device (by name), each with its "more" menu. */}
         <InTab part="engine-name">
-          <Section id="engine-name">
+          <Section id="engine-name" title="All devices">
             <Hint>{t('The machines whose tasks and terminals this page shows, by name. To add one, link it below.')}</Hint>
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, '&:empty': { display: 'none' } }}>
               <ScopeLabel id="engine-name" subject="Device names" follow={false} />

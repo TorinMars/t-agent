@@ -254,6 +254,8 @@ function Learn({ state, ui }) {
   // An engine without the coach keeps the home. Until that is known (one request per page load) the page waits.
   const coachSupport = useCoachSupport();
   const coachOnly = coachSupport === true;
+  // Where the coach puts her More button: the end of the panel's title row (a computer with the coach has that one row only).
+  const [barSlot, setBarSlot] = useState(null);
   const coachOnlyRef = useRef(coachOnly);
   coachOnlyRef.current = coachOnly;
   const shown = coachOnly ? view || COACH_HOME : view;
@@ -340,13 +342,14 @@ function Learn({ state, ui }) {
     return (
       <LearnInput.Provider value={input}>
       {listenNode}
-      <TopLayer id="h5-learn" surface="learn" open={page.open} wide onClose={close} onStep={shown.kind !== 'chat' ? leaveView : undefined} onExited={page.done} title={t('Learn English')} titleId="h5-learn-title" closeId="h5-learn-close" paperClassName="h5-learn-page" rootProps={{ 'data-coach': 'only' }}>
+      <TopLayer id="h5-learn" surface="learn" open={page.open} wide onClose={close} onStep={shown.kind !== 'chat' ? leaveView : undefined} onExited={page.done} title={t('Learn English')} titleId="h5-learn-title" closeId="h5-learn-close" paperClassName="h5-learn-page" rootProps={{ 'data-coach': 'only' }}
+        extra={<Box component="span" id="h5-learn-bar-slot" ref={setBarSlot} sx={{ display: 'flex', flex: '0 0 auto' }} />}>
         <Box ref={root} role="region" aria-label={t('Learn English')} data-layout="wide" data-coach="only" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex' }}>
           {chat ? (
             <Box className="h5-learn-pane" sx={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex' }}>
               {shown.kind === 'oldchat' ? <ChatView key={shown.seq} view={shown} readOnly framed {...common} />
                 : shown.kind === 'chats' ? <ChatView key={shown.seq} view={shown.parent || { kind: 'chat' }} framed {...common} />
-                  : <CoachView key={shown.seq} view={shown} {...common} back={close} framed />}
+                  : <CoachView key={shown.seq} view={shown} {...common} back={close} framed barSlot={barSlot} />}
             </Box>
           ) : (
             <Box className="h5-learn-pane" sx={{ flex: '1 1 auto', minWidth: 0, overflowY: 'auto', px: 3, py: 2 }}>

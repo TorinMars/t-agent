@@ -106,7 +106,7 @@ function RememberDialog({ dialog, ui, close }) {
           <DialogContentText id="h5-remember-caption" variant="body2">{t('Saves a note with the time and this task and session. The terminal text is not saved.')}</DialogContentText>
           {where ? <Typography id="h5-remember-where" variant="caption" component="p" color="text.secondary" translate="no" sx={{ mt: 0.5, overflowWrap: 'anywhere' }}>{dialog.service ? `${where} \u00B7 ${dialog.service}` : where}</Typography> : null}
           <TextField
-            id="h5-remember-text" autoFocus fullWidth multiline minRows={3} label={t('Note')} value={text} onChange={event => setText(event.target.value.slice(0, NOTE_MAX))}
+            id="h5-remember-text" autoFocus fullWidth multiline minRows={3} label={t('Your note')} value={text} onChange={event => setText(event.target.value.slice(0, NOTE_MAX))}
             helperText={`${text.length} / ${NOTE_MAX}`} sx={{ mt: 2 }} slotProps={{ htmlInput: { maxLength: NOTE_MAX } }}
           />
           {dialog.error ? <DialogError id="h5-task-dialog-error">{dialog.error}</DialogError> : null}

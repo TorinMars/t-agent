@@ -7,10 +7,10 @@ import { api, errorText, t } from './common.jsx';
 import { Actions, Hint, Section, SwitchRow } from './Form.jsx';
 import { AppSheet } from './AppSheet.jsx';
 import { isApp } from './store.mjs';
-import { APP_URL, MESH_URL, NOT_DONE, STATE_TEXT, WAKE_URL, agoText, memberUrl, normalizeMesh, parseRoutes, phoneText, pollDelay, wakeText } from './mesh-model.mjs';
+import { APP_URL, MESH_URL, STATE_TEXT, WAKE_URL, agoText, memberUrl, normalizeMesh, parseRoutes, phoneText, pollDelay, wakeText } from './mesh-model.mjs';
 
 // The Private network app ("The page" in docs/design/private-network.md): the switch, the state of this computer's member, the subnet and the hub, its address, the members with
-// their last handshake, the gateway routes and the local proxy address, and what is not done yet. It reads GET /api/mesh while `active` (every 3 s while the helper starts, every 15 s
+// their last handshake, the gateway routes and the local proxy address. It reads GET /api/mesh while `active` (every 3 s while the helper starts, every 15 s
 // otherwise, nothing while the page is hidden) and sends PUT /api/mesh for the routes and PUT /api/apps/mesh for the switch.
 function useMesh(active) {
   const [mesh, setMesh] = useState(null);
@@ -72,9 +72,9 @@ export function MeshSection({ ui, active }) {
   };
   const state = mesh.state === 'error' && mesh.error ? mesh.error : STATE_TEXT[mesh.state];
   return (
-    <Section id="mesh" title="Private network">
+    <Section id="mesh">
       <SwitchRow
-        id="h5-mesh-switch-row" inputId="h5-mesh-switch" label={t('Private network')} secondary={t('Join the mesh of your devices through the hub on your server')}
+        id="h5-mesh-switch-row" inputId="h5-mesh-switch" label={t('Connect this computer')} secondary={t('Join the mesh of your devices through the hub on your server')}
         checked={mesh.enabled} disabled={busy} onChange={on => void toggle(on)}
       />
       <Typography id="h5-mesh-state" role="status" aria-live="polite" variant="body2" color={mesh.state === 'error' || mesh.state === 'needs-key' ? 'error' : 'text.secondary'} sx={{ overflowWrap: 'anywhere' }}>{t(state)}</Typography>
@@ -116,8 +116,6 @@ export function MeshSection({ ui, active }) {
       <Actions>
         <Button id="h5-mesh-routes-save" variant="contained" disabled={busy || !editing} onClick={() => void saveRoutes()}>{t('Save')}</Button>
       </Actions>
-      <Typography variant="subtitle2" component="div">{t('Not done yet')}</Typography>
-      {NOT_DONE.map(line => <Hint key={line}>{t(line)}</Hint>)}
     </Section>
   );
 }

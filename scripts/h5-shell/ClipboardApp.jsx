@@ -9,6 +9,7 @@ import TextField from './TextField.jsx';
 import { api, errorText, named, t, tfill } from './common.jsx';
 import { Actions, Hint, Section, SwitchRow } from './Form.jsx';
 import { AppSheet } from './AppSheet.jsx';
+import { agoWords } from './ago.mjs';
 import { Icon } from './Icons.jsx';
 import { copyText } from './copy-text.mjs';
 import { DENSE_FIELD, DENSE_ROW, POINTER, ROW_BUTTON, ROW_META } from './dense-rows.mjs';
@@ -204,7 +205,7 @@ export function ClipboardHistory({ ui, active }) {
                   <Typography className="h5-clip-text" variant="body2" translate="no" title={entry.text.slice(0, 600)} sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 3, overflow: 'hidden', [POINTER]: { flex: '1 1 0', minWidth: 0, lineHeight: DENSE_ROW.text, WebkitLineClamp: 2 } }}>{entry.text.slice(0, 600)}</Typography>
                 )}
                 <Typography className="h5-clip-meta" variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere', ...ROW_META }}>
-                  {t(sourceName(entry, devices))} · {new Date(entry.created_at).toLocaleString()}
+                  {t(sourceName(entry, devices))} · {agoWords(new Date(entry.created_at).toISOString(), t)}
                 </Typography>
               </Box>
               <IconButton className="h5-clip-copy" onClick={() => void copy(entry)} sx={ROW_BUTTON} {...named(t('Copy'))}><Icon name="copy" size={22} /></IconButton>

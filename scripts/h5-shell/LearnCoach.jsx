@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Alert from '@mui/material/Alert';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
@@ -122,7 +123,7 @@ export function CoachView(props) {
 // One practice result is posted once, also when the view is drawn again (`view.seq`).
 const posted = new Set();
 
-function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech, covered = false, framed = false }) {
+function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech, covered = false, framed = false, barSlot = null }) {
   const [messages, setMessages] = useState([]);
   const [hasMore, setHasMore] = useState(false);
   const [loaded, setLoaded] = useState({ state: 'loading', error: '' });
@@ -452,7 +453,7 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
   };
   const earlier = () => { setMenu(null); open(phone ? { kind: 'chats', readOnly: true, parent: { kind: 'chat' } } : { kind: 'oldchat', parent: { kind: 'chat' } }); };
   const learnSettings = () => { setMenu(null); open({ kind: 'settings', parent: { kind: 'chat' } }); };
-  // Listen, the recent-words radio (LearnListen.jsx): the coach's page has no home, so her menu opens it.
+  // Listen, the recent-words radio (LearnListen.jsx): the button under the title row opens it (and only that: it is not in the menu too).
   const listenOpen = () => { setMenu(null); open({ kind: 'listen' }); };
   // The two buttons under the app bar: Review and Listen at once, no model call.
   const reviewOpen = () => { const next = screenView('review', speech || {}); if (next) open({ ...next, parent: { kind: 'chat' } }); };
@@ -575,7 +576,6 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
     <Menu id="h5-learn-coach-menu" anchorEl={menu} open={Boolean(menu)} onClose={() => setMenu(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
       <MenuItem id="h5-learn-coach-reset" onClick={resetSummary}>{t('Reset the summary')}</MenuItem>
       <MenuItem id="h5-learn-coach-earlier" onClick={earlier}>{t('Earlier chats')}</MenuItem>
-      <MenuItem id="h5-learn-coach-listen" onClick={listenOpen}>{t('Listen')}</MenuItem>
       <MenuItem id="h5-learn-coach-settings-open" onClick={learnSettings}>{t('Learn settings')}</MenuItem>
     </Menu>
   );
@@ -595,13 +595,16 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
       </>
     );
   }
+  // As the page itself (`framed`, on a computer) her More button sits in the panel's title row ("Learn English"): no second title row.
   return (
     <Box id="h5-learn-coach" data-surface="learn:coach" data-layout="wide" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pl: framed ? 2 : 3, pr: framed ? 1 : 2, pt: framed ? 1 : 3, pb: 1, minHeight: 40 }}>
-        <Typography id="h5-learn-view-title" variant={framed ? 'subtitle1' : 'h6'} component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0, ...(framed ? { fontWeight: 500 } : {}) }}>{t('English chat')}</Typography>
-        {moreButton}
-        {framed ? null : <IconButton id="h5-learn-back" size="small" onClick={back} {...named(t('Close'))}><Icon name="close" size={20} /></IconButton>}
-      </Box>
+      {framed ? (barSlot ? createPortal(moreButton, barSlot) : null) : (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pl: 3, pr: 2, pt: 3, pb: 1, minHeight: 40 }}>
+          <Typography id="h5-learn-view-title" variant="h6" component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('English chat')}</Typography>
+          {moreButton}
+          <IconButton id="h5-learn-back" size="small" onClick={back} {...named(t('Close'))}><Icon name="close" size={20} /></IconButton>
+        </Box>
+      )}
       {conversation}
       {menuNode}
     </Box>

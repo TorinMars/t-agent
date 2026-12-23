@@ -27,7 +27,7 @@ The owner's decision of 2026-12-22 (the person uses more and more apps): the rai
 - **One list** (`AllApps.jsx`, `state.allApps`, `openAllApps` / `toggleAllApps`): a computer draws it as a panel right of the rail (440px, the full height, a MUI Dialog, so Escape, a click beside it and the focus trap are its own; arrow keys move as a grid, `gridMove`), a phone as a `BottomSheet` with two stops (60dvh, then nearly full) above the bottom bar. A Recent row (up to four, `h5-apps-recent`), the enabled apps, Add or manage (since 2026-12-23; before, Add apps). The search's "All apps ›", Apps and plugins and the notices open the same one.
 - **Layers button.** The header's Layers button and its launcher are removed; the pull tab under the header was removed too (the owner's decision, 2026-12-22): the bar's Apps item does the same.
 - **Pins.** `services/apps-enabled.js` has no limit any more (`APP_PINS_FULL` is gone); `replace`, which an older page sends, still drops that pin. `pins.rail` is the whole list and `max_rail` is null. The merge of the shared page state is unchanged, so an older engine shows the first three.
-- **Labels.** `nav.short` of the registry: Usage, Proxy, Network, Clipboard.
+- **Labels.** `nav.short` of the registry: Usage, Proxy, Network, Clipboard. The label under the icon and the title of the app's panel are one name: the short label is a word of the title, and in Chinese it is the title's own translation ("Network" keeps the word inside it, because the environment check uses that key too). `test/apps-registry.test.js` checks it. T-Attention is the one exception: it is the product name of the panel, and "Attention" (with its own Chinese word in the dictionary) is its short navigation label.
 
 ### Built in step 7
 

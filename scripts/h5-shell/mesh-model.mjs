@@ -78,9 +78,3 @@ export const phoneText = member => (member && member.kind === 'phone' ? PHONE_ST
 export const wakeText = answer => (answer && answer.ok ? 'The phone is on' : (answer && answer.reason) || 'The phone did not answer');
 export const WAKE_URL = '/api/mesh/wake';
 export const memberUrl = id => `/api/mesh/members/${encodeURIComponent(id)}`;
-
-export const NOT_DONE = [
-  'Every flow goes through the hub; devices never connect to each other directly.',
-  'The phone joins from the T-Agent app (Settings > Private network) and sleeps until a device asks for it: wake it here or with tcli mesh wake.',
-  'Only the main engine and the phone can be members for now.',
-];

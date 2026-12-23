@@ -102,7 +102,7 @@ const APPS = [
   { key: 'protos', open: ['openPrototypes'], root: '#h5-protos', title: '#h5-protos-title', close: '#h5-protos-close' },
   { key: 'maps', open: ['openMindmaps'], root: '#h5-mindmap', title: '.mm-list .mm-heading', close: '#mm-close' },
   { key: 'attention', open: ['openAttention'], root: '#h5-attention-sheet', title: '#h5-attention-title', close: '#h5-attention-close' },
-  { key: 'browser', open: ['openSettings', 'app:browser'], root: '#h5-page-app-browser', title: '.h5-plugin-page-title', close: '#h5-page-app-browser .h5-plugin-page-back' },
+  { key: 'browser', open: ['openSettings', 'app:browser'], root: '#h5-page-app-browser', title: '.h5-plugin-page-title', close: '#h5-page-app-browser .h5-plugin-page-close', back: '#h5-page-app-browser .h5-plugin-page-back' },
 ];
 const byKey = key => APPS.find(app => app.key === key);
 const openApp = (page, app) => page.evaluate(([name, arg]) => window.H5UI.actions[name](arg), app.open);
@@ -198,7 +198,9 @@ async function computer(browser, viewport, shots) {
     if (shots && SHOTS) await page.screenshot({ path: path.join(SHOTS, `panel-${app.key}.png`) });
     assert.deepEqual(got.paper, { x: 72, y: 0, w: viewport.width - 72, h: viewport.height, right: viewport.width, bottom: viewport.height }, `${size} ${app.key}: the whole height and width right of the rail`);
     first = first || got;
-    for (const key of ['titleX', 'titleY', 'closeX', 'closeY']) assert.ok(Math.abs(got[key] - first[key]) <= 2, `${size} ${app.key}: ${key} is ${got[key]}, as ${first[key]} of Settings`);
+    // A page over Settings has its way back before the title, so its title starts further right.
+    if (app.back) assert.ok((await rect(page, app.back)).x < got.titleX, `${size} ${app.key}: the back arrow is before the title`);
+    for (const key of app.back ? ['titleY', 'closeX', 'closeY'] : ['titleX', 'titleY', 'closeX', 'closeY']) assert.ok(Math.abs(got[key] - first[key]) <= 2, `${size} ${app.key}: ${key} is ${got[key]}, as ${first[key]} of Settings`);
     assert.equal(await terminalSize(page), terminal, `${size} ${app.key}: the terminal keeps its size`);
     await closeAll(page);
     assert.ok(await inTerminal(page), `${size} ${app.key}: the focus is back in the terminal`);

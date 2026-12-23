@@ -202,8 +202,23 @@ async function testAppPages(browser, width, height) {
   assert.equal(await learn.locator('#h5-sec-app-stale').count(), 0, 'Learn was opened: no mark');
   if (!wide) await assertFits(page, `${width} Learn page`);
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `settings-home-learn-${width}.png`) });
-  await learn.locator('.h5-plugin-page-back').click();
-  await page.waitForFunction(() => !document.querySelector('.h5-app-page'));
+  // A back arrow at the left of the title row; on a computer the close button at the right closes the whole panel.
+  const backBox = await learn.locator('.h5-plugin-page-back').boundingBox();
+  const titleBox = await learn.locator('.h5-plugin-page-title').boundingBox();
+  assert.ok(backBox.x + backBox.width <= titleBox.x + 1, 'the back arrow is before the title');
+  assert.equal(await learn.locator('.h5-plugin-page-back').getAttribute('aria-label'), 'Back');
+  assert.equal(await learn.locator('.h5-plugin-page-close').count(), wide ? 1 : 0);
+  if (wide) {
+    await learn.locator('.h5-plugin-page-close').click();
+    await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !document.querySelector('.h5-app-page'));
+    await page.evaluate(() => window.H5UI.actions.openSettings());
+    await page.locator('#h5-settings-app-mail').waitFor();
+  } else {
+    // The phone's Back goes the same step as the arrow: to the Settings home.
+    await page.goBack();
+    await page.waitForFunction(() => !document.querySelector('.h5-app-page'));
+    assert.equal(await page.evaluate(() => window.H5UI.get().settingsOpen), true, 'back is one step: Settings stays');
+  }
   // Mail: the shared On switch of every other app, Pin off, its settings.
   const mail = await appPage(page, '#h5-settings-app-mail');
   assert.equal(await mail.locator('#h5-app-on').isChecked(), true, 'the On switch');

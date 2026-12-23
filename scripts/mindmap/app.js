@@ -16,6 +16,7 @@ import { createSessionPanel } from './session-panel.js';
 import { createPathRow } from './path-row.mjs';
 import { LAST_KEY, VIEWS_KEY, formatLast, parseLast, parseViews, rememberView, resolveLast, viewOf } from './view-memory.mjs';
 import mapTitle from '../../lib/mindmap-title.js';
+import { agoWords } from '../h5-shell/ago.mjs';
 
 const tr = text => (typeof I18n !== 'undefined' ? I18n.t(text) : text);
 // The services whose maps are listed (`sources` of the mount options, in the one order of devices, by name): { key, label, base, online, instanceId }.
@@ -145,10 +146,6 @@ function parseTime(value) {
   const text = String(value);
   const date = new Date(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(text) ? `${text.replace(' ', 'T')}Z` : text); // SQLite's UTC format, which older Safari cannot parse
   return Number.isNaN(date.getTime()) ? null : date;
-}
-function sizeText(bytes) {
-  const n = Number(bytes) || 0;
-  return n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 102.4) / 10} KB` : `${Math.round(n / 104857.6) / 10} MB`;
 }
 const { clipTitle, titleAfterRootEdit } = mapTitle; // the service takes 1 to 200 characters on one line; the title follows the root topic (lib/mindmap-title.js)
 const safeFileName = (title, ext = 'xmind') => `${String(title || 'Mind map').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 120).trim() || 'Mind map'}.${ext}`;
@@ -374,7 +371,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       const hint = entry.hint ? words(entry.hint) : '';
       const label = el('span', { class: 'mm-menu-label', text: words(entry.label) });
       const shown = hint && (sheet || entry.info) ? el('span', { class: 'mm-menu-hint', text: hint }) : null;
-      const props = { type: 'button', class: 'mm-menu-item mm-menu-item2', role: 'menuitem', id: entry.id, disabled: Boolean(entry.disabled), translate: entry.raw ? 'no' : false,
+      const props = { type: 'button', class: `mm-menu-item mm-menu-item2${entry.danger ? ' mm-menu-danger' : ''}`, role: 'menuitem', id: entry.id, disabled: Boolean(entry.disabled), translate: entry.raw ? 'no' : false,
         title: !sheet && hint ? (entry.info ? `${label.textContent}\n${hint}` : hint) : false };
       if (entry.sub) {
         const trigger = el('button', { ...props, 'aria-haspopup': 'menu', 'aria-expanded': 'false', onClick: () => openSub(trigger, true),
@@ -599,15 +596,21 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   }
   function mapRow(src, map, tagged = false) {
     const when = parseTime(map.updated_at);
-    const meta = [when ? when.toLocaleString() : '', sizeText(map.size)].filter(Boolean).join(' · ');
+    const meta = when ? tr('Edited {1}').replace('{1}', agoWords(when.toISOString(), tr)) : '';
     const ref = `${src.key}|${map.id}`;
     const tag = !tagged ? null : src.local && syncOn() ? editedTag(map) : tagOf(src);
     return el('div', { class: 'mm-row', role: 'listitem', 'data-source': src.key, 'data-id': map.id, 'data-ref': ref },
       el('button', { type: 'button', class: 'mm-row-open', 'data-part': 'open', onClick: () => { void openMap(src, map.id); } },
         el('span', { class: 'mm-row-title', translate: 'no', title: map.title || tr('Untitled map'), text: map.title || tr('Untitled map') }),
         el('span', { class: 'mm-row-line' }, tag, el('span', { class: 'mm-row-meta', translate: 'no', text: meta }))),
-      iconButton('draftKeyboard', 'Rename', () => renameMap(src, map), { 'data-part': 'rename' }),
-      iconButton('delete', 'Delete', () => deleteMap(src, map), { 'data-part': 'delete' }));
+      iconButton('taskMore', `More actions for ${map.title || tr('Untitled map')}`, e => rowMenu(e.currentTarget, src, map), { 'data-part': 'more', 'aria-haspopup': 'menu' }));
+  }
+  // One "more" button per row, so Delete is not one stray tap away.
+  function rowMenu(anchor, src, map) {
+    openMenu(anchor, map.title || tr('Untitled map'), [
+      { id: 'mm-row-rename', label: 'Rename', run: () => renameMap(src, map) },
+      { id: 'mm-row-delete', label: 'Delete', danger: true, run: () => deleteMap(src, map) },
+    ]);
   }
   const note = (text, extra = '') => el('p', { class: `mm-note${extra}`, text });
   const retry = src => el('button', { type: 'button', class: 'mm-btn mm-retry', text: tr('Try again'), onClick: () => { void loadSource(src); } });
@@ -1361,15 +1364,32 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
         return el('button', { type: 'button', class: 'mm-menu-item mm-size-item', role: 'menuitemradio', 'aria-checked': String(size.current), 'data-size': size.key,
           onClick: () => { dialog.close(); void editor.setPictureSize(size.key); } }, mark, el('span', { text: tr(size.label) }));
       })) : null;
+    // The task and session entries are the topic menu's own, in its order (tasks, sessions, then Note), so both menus use the same words. With no
+    // topic selected they are listed disabled.
+    const tpc = editor.selected();
+    const taskOn = Boolean(tasks && tasks.available);
+    const sessionOn = Boolean(sessions && sessions.available);
+    const linked = tpc ? [
+      ...taskEntries(current, tpc.nodeObj.id),
+      ...(sessionOn ? sessionPanel.entries(current, tpc.nodeObj.id) : []),
+    ] : [
+      ...(taskOn ? [{ label: 'Create task', disabled: true }, { label: 'Link to a task\u2026', disabled: true }] : []),
+      ...(sessionOn ? [{ label: 'Bind a session\u2026', disabled: true }] : []),
+    ];
+    const linkedItem = entry => {
+      const words = text => (entry.raw ? text : tr(text));
+      const info = entry.info && entry.hint ? el('span', { class: 'mm-menu-hint', text: words(entry.hint) }) : null;
+      return el('button', { type: 'button', class: `mm-menu-item${info ? ' mm-menu-item2' : ''}`, id: entry.id || false, disabled: Boolean(entry.disabled), translate: entry.raw ? 'no' : false,
+        title: entry.hint && !info ? words(entry.hint) : false, onClick: () => { dialog.close(); entry.run(); } }, el('span', { class: 'mm-menu-label', text: words(entry.label) }), info);
+    };
     const list = el('div', { class: 'mm-menu' },
-      item('Add parent topic', () => act('addParent'), !hasSel),
+      ...linked.map(linkedItem),
+      linked.length ? el('div', { class: 'mm-menu-divider', role: 'separator' }) : null,
       item('Note', () => act('note'), !hasSel),
       item('Labels', () => act('label'), !hasSel),
       item('Link', () => act('link'), !hasSel),
       item('Picture\u2026', () => pictureInput.click(), !hasSel),
-      // The keyboard's way to the task entries of the topic menu.
-      tasks && tasks.available ? item('Task\u2026', () => { const tpc = editor.selected(); if (tpc && current) openTaskMenu(current, moreButton, tpc.nodeObj.id); }, !hasSel) : null,
-      sessions && sessions.available ? item('Session\u2026', () => { const tpc = editor.selected(); if (tpc && current) sessionPanel.menu(current, moreButton, tpc.nodeObj.id); }, !hasSel) : null,
+      item('Add parent topic', () => act('addParent'), !hasSel),
       editor.hasPicture() ? item('Remove picture', () => { void editor.removePicture(); }) : null,
       sizeGroup,
       item('Copy topic', () => act('copyTopics'), !hasSel),

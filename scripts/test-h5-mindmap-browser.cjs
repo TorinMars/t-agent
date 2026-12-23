@@ -684,7 +684,7 @@ const CASES = {
       }),
     }));
     check(list.head === 40, `the list's title row is 40px: ${list.head}`);
-    check(list.rows.every(row => row.height === 32 && row.size === '13px' && row.buttons.join() === '28,28'), `32px rows with 13px names and 28px buttons: ${JSON.stringify(list.rows)}`);
+    check(list.rows.every(row => row.height === 32 && row.size === '13px' && row.buttons.join() === '28'), `32px rows with 13px names and one 28px button: ${JSON.stringify(list.rows)}`);
     const first = list.rows.find(row => row.title === long);
     const second = list.rows.find(row => row.title === 'Short');
     check(first.title === long && first.cut && !first.metaShown, `a long name is cut, whole in its title, and the time gives way: ${JSON.stringify(first)}`);
@@ -699,7 +699,7 @@ const CASES = {
     check(bars.top === 40 && bars.bottom === 40 && bars.buttons.every(size => size === '32,32,24'), `40px bars with 32px buttons, icons as they were: ${JSON.stringify(bars)}`);
     await page.locator('#mm-more').click();
     const more = await page.evaluate(() => ({ height: document.querySelector('.mm-more').offsetHeight, rows: [...document.querySelectorAll('.mm-more .mm-menu-item')].map(n => n.offsetHeight) }));
-    check(more.rows.every(h => h === 28) && more.height <= 440, `More has 28px rows: ${JSON.stringify(more)}`);
+    check(more.rows.every(h => h === 28) && more.height <= 460, `More has 28px rows: ${JSON.stringify(more)}`);
     await context.close();
   },
 
@@ -709,17 +709,21 @@ const CASES = {
     server.make('Two', null);
     await openView(page, false);
     await page.locator('.mm-row').nth(1).waitFor();
+    // One "more" button on a row, and no Rename or Delete button one tap away; the short time, without the file's size.
+    check(await page.locator('.mm-row .mm-icon').evaluateAll(list => list.map(n => n.dataset.part).join()) === 'more,more', 'one button on a row');
+    for (const meta of await page.locator('.mm-row-meta').allTextContents()) check(/^Edited (just now|\d+ (min|h) ago|\d+ days? ago|[A-Z][a-z]{2} \d+)$/.test(meta), `the short time: ${meta}`);
+    const rowMenu = async (title, id) => { await page.locator('.mm-row', { hasText: title }).locator('[data-part="more"]').click(); await page.locator(`#mm-row-${id}`).click(); };
     // Rename
-    await page.locator('.mm-row', { hasText: 'Two' }).locator('[aria-label="Rename"]').click();
+    await rowMenu('Two', 'rename');
     await page.locator('.mm-dialog input').fill('Renamed');
     await page.keyboard.press('Enter');
     await page.locator('.mm-row', { hasText: 'Renamed' }).waitFor();
     // Delete needs a confirmation
-    await page.locator('.mm-row', { hasText: 'One' }).locator('[aria-label="Delete"]').click();
+    await rowMenu('One', 'delete');
     await page.locator('.mm-dialog', { hasText: 'Delete this map' }).waitFor();
     await page.locator('.mm-dialog .mm-btn').first().click(); // Cancel
     check(await page.locator('.mm-row', { hasText: 'One' }).count() === 1, 'Cancel keeps the map');
-    await page.locator('.mm-row', { hasText: 'One' }).locator('[aria-label="Delete"]').click();
+    await rowMenu('One', 'delete');
     await page.locator('.mm-dialog .mm-btn-danger').click();
     await page.locator('.mm-row', { hasText: 'One' }).waitFor({ state: 'detached' });
     check(server.maps.size === 1, 'the map is deleted on the service');

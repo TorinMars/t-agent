@@ -1,4 +1,4 @@
-// The model of the "Public address" card (PublicAddress.jsx; "Public address" in docs/design/vscode-web-proxy.md). Pure, so test/h5-public-address.test.js runs it in
+// The model of the "Public address" card (PublicAddress.jsx; "Public address" in docs/design/public-address.md). Pure, so test/h5-public-address.test.js runs it in
 // Node. The validation is the server's own (lib/public-address.js), so the card and the route never disagree.
 import address from '../../lib/public-address.js';
 
@@ -16,5 +16,5 @@ export function addressState({ text = '', saved = '', own = '' }) {
   return { valid: done.ok, normalized, changed: done.ok && done.address !== saved, links, usesOwn: !links || links === own };
 }
 
-// The path shown after the origin in the helper line: `/vscode/<name>/…`.
-export const linkExample = (origin, name) => `${origin}/vscode/${name || 'engine'}/…`;
+// The link shown in the helper line: a prototype's page address at that origin.
+export const linkExample = origin => `${origin}/h5?proto=…`;

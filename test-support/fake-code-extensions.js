@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 // A fake `code` CLI for the tests of the VS Code extension install (services/vscode-extension-install.js). No test ever runs a real VS Code.
 // It understands what the installer runs:
-//   code [--extensions-dir D] --install-extension <file.vsix> --force
-//   code [--extensions-dir D] --list-extensions --show-versions
+//   code --install-extension <file.vsix> --force
+//   code --list-extensions --show-versions
 // State lives in FAKE_CODE_DIR: calls.jsonl (one { args, cwd } per call), last.vsix (a copy of the package it was given) and
-// ext-<default|hash of D>.json (the installed ids and versions per extensions folder, read from the package.json inside the .vsix).
-// Switches: FAKE_CODE_FAIL=all|web|desktop (the install exits 1 with a message for those targets), FAKE_CODE_LIST_FAIL=1 (the list exits 1).
+// ext.json (the installed ids and versions, read from the package.json inside the .vsix).
+// Switches: FAKE_CODE_FAIL=1 (the install exits 1 with a message), FAKE_CODE_LIST_FAIL=1 (the list exits 1).
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const zlib = require('zlib');
 
 // The shim `code` that runs this file with the node of the test; returns its path.
@@ -48,9 +47,7 @@ function run() {
   fs.mkdirSync(state, { recursive: true });
   fs.appendFileSync(path.join(state, 'calls.jsonl'), `${JSON.stringify({ args: argv, cwd: process.cwd() })}\n`);
   const value = flag => { const at = argv.indexOf(flag); return at === -1 ? null : argv[at + 1]; };
-  const extDir = value('--extensions-dir');
-  const target = extDir ? 'web' : 'desktop';
-  const stateFile = path.join(state, `ext-${extDir ? crypto.createHash('sha1').update(extDir).digest('hex').slice(0, 8) : 'default'}.json`);
+  const stateFile = path.join(state, 'ext.json');
   const installed = (() => { try { return JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { return {}; } })();
 
   if (argv.includes('--list-extensions')) {
@@ -60,8 +57,7 @@ function run() {
   }
   const file = value('--install-extension');
   if (file) {
-    const fail = process.env.FAKE_CODE_FAIL;
-    if (fail === 'all' || fail === target) { process.stderr.write(`Failed Installing Extensions: ${file} (${target})\n`); process.exit(1); }
+    if (process.env.FAKE_CODE_FAIL) { process.stderr.write(`Failed Installing Extensions: ${file}\n`); process.exit(1); }
     if (!argv.includes('--force')) { process.stderr.write('missing --force\n'); process.exit(2); }
     const buffer = fs.readFileSync(file);
     fs.copyFileSync(file, path.join(state, 'last.vsix'));

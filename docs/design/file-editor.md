@@ -3,8 +3,8 @@
 Part of the T-Agent design; the index is `DESIGN.md`.
 
 **Why this shape.** The owner's decision (2026-12-23) is to stop relying on VS Code in the browser and have an editor of our own inside the page. The editing
-core is CodeMirror 6 (MIT, `devDependencies`, a lazy chunk); the screens are ours (MUI 9, MD2). The VS Code extension in `vscode-extension/` stays, and
-the "Open in VS Code" item of the session header is gone (2026-12-23).
+core is CodeMirror 6 (MIT, `devDependencies`, a lazy chunk); the screens are ours (MUI 9, MD2). The VS Code extension (`plugins/vscode/t-agent-vscode/`) stays; VS Code
+in the browser is removed (2026-12-23), and its old addresses answer 410 (`routes/vscode-gone.js`).
 
 ## The app and the gate
 

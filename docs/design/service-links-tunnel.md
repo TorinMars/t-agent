@@ -31,12 +31,12 @@ Health: both sides ping about every 20 s and close a tunnel silent for two inter
 B's side is the security boundary. A stream runs only as a loopback request to `127.0.0.1:<localPort>`, and is refused with a stream error, without any request, when:
 
 - the method is not GET, HEAD, POST, PUT, PATCH or DELETE;
-- the target is not a plain path under `/v1/` (refused: `..` and `.` segments, empty segments except one trailing slash (the root of VS Code in the browser is `<base>/`), `%2e`, `%2f`, `%5c`, `%25`, backslashes, absolute URLs or a host in the path, control characters, any byte outside printable ASCII, and any path character `encodeURIComponent` would not leave);
+- the target is not a plain path under `/v1/` (refused: `..` and `.` segments, empty segments, `%2e`, `%2f`, `%5c`, `%25`, backslashes, absolute URLs or a host in the path, control characters, any byte outside printable ASCII, and any path character `encodeURIComponent` would not leave);
 - the path is `/v1/pair`, `/v1/service-links` or `/v1/file-sync/pair` (the file sync of an older engine; the feature is gone here, the refusal stays) or below them, in any case;
 - a header is not on the allowlist `authorization` (Bearer only), `content-type`, `accept`, `range`, `if-none-match`, `last-event-id`. A disallowed header refuses the request instead of being dropped.
 
 `/v1/exec` (a command, answered as NDJSON lines) and `/v1/files` (a copy) of [engine-exec.md](engine-exec.md) are plain `/v1/` paths and pass without any change to these rules; the tunnel drops `Content-Length`, so an upload names its size in `?size=` as well.
 
-Every request still carries the Engine token A was given, so `/v1` authorisation applies and the tunnel adds no authority. Only the headers `remote-stream.js` forwards cross back, and `location` for the redirects of VS Code in the browser (`services/vscode-proxy.js` rewrites it to a path on the page's origin, see docs/design/vscode-web-proxy.md); never `set-cookie`.
+Every request still carries the Engine token A was given, so `/v1` authorisation applies and the tunnel adds no authority. Only the headers `remote-stream.js` forwards cross back; never `set-cookie`.
 
 A tunnelled request reaches B as a plain loopback request (loopback socket, `Host: 127.0.0.1:<port>`, no forwarded headers), so `isLocalInitialization` is true: the access gate and `upgradeAllowed` let it through in the `local` and `unset` modes, and in `local` mode the gate marks a session of that request as trusted. That session is never usable, because the cookie does not cross back and `/api`, the login routes and the pages cannot be reached through the tunnel.

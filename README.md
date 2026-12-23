@@ -303,14 +303,9 @@ Agent sessions in T-Agent terminals can work on the maps with `tcli mindmap` (`n
 
 The **Editor** app (in the navigation and the Apps sheet, "Open editor" in the session header's More menu, or Edit in the file viewer) edits the files of the shown session's working directory: a file tree with new, rename, move and delete, tabs, syntax colours, find and replace, quick open (Ctrl or Cmd+P), and a warning with a compare view when a file changed on disk. It also searches and replaces in the whole folder, lists the files git reports as changed with a diff for each, and jumps to the definition of a Java name within the folder's sources. It works on this machine and on linked engines, on a computer and on a phone. See `docs/design/file-editor.md`.
 
-## Open in VS Code
+## VS Code extension
 
-A terminal's folder can be opened in VS Code for the browser, served by the machine that has the folder (`code serve-web`) and shown on the T-Agent page under `/vscode/<engine id>/`. The machine needs the VS Code command line tool `code`, version 1.86 or later (`code serve-web --help` must list `--server-base-path`):
-
-- **With VS Code desktop installed**: on a Mac, run "Shell Command: Install 'code' command in PATH" from the command palette (or T-Agent finds the CLI inside `/Applications/Visual Studio Code.app`); on Linux and Windows the installer puts `code` on the PATH.
-- **On a server without a desktop**: download the standalone "CLI" build for your system and architecture from https://code.visualstudio.com/Download (for example "CLI Linux x64"), unpack it and put the `code` binary in `~/.local/bin` (or anywhere on the PATH of the service), or point `VSCODE_CLI_PATH` at it in `.env`.
-
-The first start of VS Code on a machine asks once to accept the VS Code Server license, then downloads the server (about 60 to 100 MB, so the machine needs internet once). VS Code runs as the terminal user, keeps its data under `<data folder>/vscode/`, and stops after 30 idle minutes (an engine setting; it can also be turned off per engine). Use HTTPS (or `localhost`) for the page: some parts of VS Code need a secure context. See `docs/design/vscode-web.md`.
+The built-in plugin `t-agent-vscode` (Java Go to Definition, `.proto` highlighting) can be put into the desktop VS Code of a machine from the plugin marketplace ("Install into VS Code") or with `t-attention plugins install-vscode t-agent-vscode`. The machine needs the VS Code command line tool `code` (on a Mac: "Shell Command: Install 'code' command in PATH"; or set `VSCODE_CLI_PATH`). See `docs/design/vscode-extension-plugin.md`. T-Agent no longer runs VS Code in the browser; use the Editor. After an update, the server that feature had downloaded is deleted from the data folder; `<data folder>/vscode/server` (its extensions and settings) stays and may be deleted by hand.
 
 ## Mac app
 

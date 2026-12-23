@@ -122,21 +122,6 @@ export const ChatChipsScreen = screen(() => import('./ChatChips.jsx'), 'ChatChip
 // chunk asks for the notice, waits until the page is free and draws the dialog in a root of its own. A chunk that cannot be loaded shows nothing.
 export const showUpdatedNotice = ui => import('./screen-updated.jsx').then(module => module.showUpdatedNotice(ui), () => {});
 
-// "Open in VS Code" (`ui.actions.openVscode` in Header.jsx; no button calls it; "Page" in docs/design/vscode-web-proxy.md). What has to happen inside the click happens here: one launch at a
-// time per session (a second tap meanwhile does nothing), and the blank tab a browser allows only inside the click. None in the Mac app (it opens
-// links itself, without a click) or a Home Screen app on an iPhone (a link opens Safari, public/js/open-link.js). The launch is its own chunk.
-const vscodeRuns = new Set();
-const vscodeTab = () => (typeof OpenLink === 'undefined' || OpenLink.target(location.href, OpenLink.environment()).how === 'window' ? window.open('', '_blank') : null);
-export function openVscode(ui) {
-  const shown = ui.get().shownTarget;
-  const key = shown && `${shown.sourceKey}|${shown.taskId}|${shown.terminalId}`;
-  if (!key || vscodeRuns.has(key)) return;
-  vscodeRuns.add(key);
-  const tab = vscodeTab();
-  import('./screen-vscode.jsx').then(module => module.runVscode(ui, shown, tab, vscodeTab), () => { if (tab) tab.close(); ui.notify(t(FAILED), 'error'); })
-    .finally(() => vscodeRuns.delete(key));
-}
-
 // The Run dialog of a browser workflow ("Run from the page" in docs/design/browser-workflows.md): Settings opens it with `{ workflow }` (a workflow or its
 // id; the session is chosen), `{ session }` (`ui.get().shownTarget`; the workflow is chosen) has no button on the page now. Its own chunk
 // (screen-workflow-run.jsx, loaded the first time it opens); one dialog at a time.

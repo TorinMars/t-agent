@@ -25,7 +25,7 @@ Each new feature has asked for its own place:
 
 - **Core: three things, fixed.** Sessions (tasks, terminals, the header, the drawer, the bottom area, the switcher, the Docs and Files sheets), T-Attention (list, calendar, schedules, notifiers) and Settings. Only they always have a place in the bar and the rail.
 - **Everything else is an app:** a feature with a screen of its own that a person can leave out. Today Mind maps, Prototypes, Learn, Browser extension, Usage time, Memories and, on an Android phone, T-Music, VPN, Skip ads, Floating ball and Remote ADB (off until turned on). An app can be turned on or off, pinned, and has one settings page.
-- **Not an app:** a part of a core feature (terminal width, VS Code, plan usage, notebooks, chat sessions, saved commands, task move, agent backends), a service with no screen (cloud keys, translation, the main engine, access) and a plugin with no screen (listeners, notifiers, the VS Code extension).
+- **Not an app:** a part of a core feature (terminal width, plan usage, notebooks, chat sessions, saved commands, task move, agent backends), a service with no screen (cloud keys, translation, the main engine, access) and a plugin with no screen (listeners, notifiers, the VS Code extension).
 - **An app is a unit of presence, a plugin a unit of installation.** "Installed means installed on every engine" (task 301) stays; "enabled" is a second flag, also the same on every engine. An app that is installed and off is hidden everywhere and keeps its data and its tcli group.
 
 ## The inventory
@@ -42,7 +42,6 @@ Read from `scripts/h5-shell/` (`nav-model.mjs`, `BottomNav.jsx`, `NavRail.jsx`, 
 | 6 | Task menus: move, archive, visibility, Remember this | task rows | task rows | none | none | task-dialog | part (Sessions) |
 | 7 | Docs sheet, Files sheet, viewer | Docs tool | Docs tool | none | none | design, files | part (Sessions) |
 | 8 | Shell notebook | New session | New session | none | none | notebook-ui bundle | part (Sessions) |
-| 9 | Open in VS Code | none (no entry on the page) | none | Plugin market › VS Code extension | none | vscode | part (Sessions) |
 | 10 | Upload, voice, translate, saved commands, mouse handle | bottom row | tool row | Translation, Touch, sound and vibration | none | mouse-ball, dialogs | part (Sessions) |
 | 11 | Plan usage bars | header | header | none | none | none | part (Sessions) |
 | 12 | Agent backends (DeepSeek, GLM) | New session, session menu | same | DeepSeek, GLM | none | none | part (Sessions) |

@@ -5,6 +5,7 @@
 //   the side panel and the phone's sheet with their running and finished tasks; the running step's time, the message actions, the suggested next
 //   message and "View changes"; "Jump to latest" with its count; reset, a dropped stream, 2,000 entries of which the last 400 are drawn;
 //   1440x900 with a mouse, 390x844 and 360 wide with touch (also with the keyboard's room taken), English and Chinese;
+// - a chat of an earlier day on a phone (390, 360 and 320 wide, English and Chinese): a message's dated time under "Jump to latest" never takes its tap;
 // - links to T-Agent pages (an answer, a bare address in a Chinese sentence, the person's message; this engine's and a linked engine's private-network
 //   address; a chat of this engine and of a linked one; a browser and the Mac app) open in place; every other link is as before.
 // SCREENSHOTS=<dir> saves the pictures.
@@ -1009,6 +1010,47 @@ async function ownLinks(browser, { wide, app = false, linkedSession = false }) {
   server.close();
 }
 
+// A chat last written on an earlier day: the person's message shows the date before the time, and that row of actions is wide enough to reach the
+// middle of a phone. With the message scrolled to the height of "Jump to latest", the button is over it and gets the tap.
+async function dated(browser, base, engine, { width, zh }) {
+  const name = `${width}${zh ? '-zh' : ''}`;
+  const long = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of a long answer.`).join('\n\n');
+  const entry = (n, type, message) => ({ uuid: fx.uuid(950 + n), type, parent_tool_use_id: null, timestamp: new Date(fx.at(n) - 3 * 86400000).toISOString(), message });
+  const answer = n => entry(n, 'assistant', { id: `d${n}`, role: 'assistant', content: [fx.text(long)] });
+  Object.assign(engine.chat, { history: [answer(1), entry(2, 'user', { role: 'user', content: 'Older question.' }), answer(3)], events: [], pending: [], queue: [], todos: [], tasks: [],
+    usage: null, state: 'idle', info: { ...fx.INFO, cwd: CWD } });
+  const t = await openPage(browser, base, false, { viewport: { width, height: 844 }, ...(zh ? { locale: 'zh-CN' } : {}) });
+  const { page } = t;
+  await openChat(t);
+  const user = page.locator('.h5-chat-user');
+  const time = user.locator('.h5-chat-time');
+  assert.match(await time.textContent(), zh ? /^\d+\u6708\d+\u65e5 \d\d:\d\d$/ : /^\d+ \w+ \d\d:\d\d$/);
+  const latest = page.locator('.h5-chat-latest');
+  await page.locator('.h5-chat-scroll').evaluate(node => { node.scrollTop = 0; });
+  await latest.waitFor(WAIT);
+  await settled(page);
+  await user.evaluate(node => {
+    const middle = element => { const r = element.getBoundingClientRect(); return r.top + r.height / 2; };
+    node.closest('.h5-chat-scroll').scrollTop += middle(node.querySelector('.h5-chat-time')) - middle(document.querySelector('.h5-chat-latest'));
+  });
+  await settled(page);
+  const hit = await latest.evaluate(button => {
+    const r = button.getBoundingClientRect();
+    const a = document.querySelector('.h5-chat-user .h5-chat-time').getBoundingClientRect();
+    const [left, right] = [Math.max(a.left, r.left), Math.min(a.right, r.right)];
+    const y = r.top + r.height / 2;
+    return { under: right > left && a.top < r.bottom && a.bottom > r.top, at: { x: (left + right) / 2 - r.left, y: y - r.top },
+      taken: [4, r.width / 2, (left + right) / 2 - r.left, r.width - 4].every(x => button.contains(document.elementFromPoint(r.left + x, y))) };
+  });
+  assert.ok(hit.under, `the dated time lies under the button (${name})`);
+  await shot(page, `dated-${name}.png`);
+  assert.ok(hit.taken, `the button is over the message (${name})`);
+  await latest.tap({ position: hit.at });
+  await latest.waitFor({ state: 'detached', ...WAIT });
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+}
+
 (async () => {
   const engine = createEngine();
   const server = await new Promise(resolve => { const s = engine.app.listen(0, '127.0.0.1', () => resolve(s)); });
@@ -1028,6 +1070,7 @@ async function ownLinks(browser, { wide, app = false, linkedSession = false }) {
     await row(browser, base, engine, { wide: true, zh: true });
     await row(browser, base, engine, { wide: false, width: 390, zh: true });
     await row(browser, base, engine, { wide: false, width: 360, zh: true });
+    for (const zh of [false, true]) for (const width of [390, 360, 320]) await dated(browser, base, engine, { width, zh });
     await ownLinks(browser, { wide: true });
     await ownLinks(browser, { wide: false });
     await ownLinks(browser, { wide: true, app: true });

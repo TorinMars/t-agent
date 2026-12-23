@@ -3,7 +3,9 @@
 // test/claude-chat-state.test.js and scripts/test-h5-claude-chat-browser.cjs. Nothing here starts Claude.
 
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const at = seconds => Date.parse('2026-12-23T02:00:00Z') + seconds * 1000;
+// Times are of today: the page puts the date before a time of another day, so a fixed date would draw it differently on another day.
+const BASE = Math.max(new Date().setHours(0, 0, 0, 0), Date.now() - 3600000);
+const at = seconds => BASE + seconds * 1000;
 
 const assistant = (id, content, extra = {}) => ({ type: 'assistant', uuid: uuid(Math.floor(Math.random() * 1e9)), parent_tool_use_id: null, message: { id, type: 'message', role: 'assistant', model: 'claude-sonnet-5-6', content, stop_reason: null }, ...extra });
 const userResult = (toolUseId, content, extra = {}) => ({ type: 'user', uuid: uuid(Math.floor(Math.random() * 1e9)), parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId, content, ...(extra.error ? { is_error: true } : {}) }] }, ...(extra.parent ? { parent_tool_use_id: extra.parent } : {}) });

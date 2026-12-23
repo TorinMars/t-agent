@@ -41,8 +41,9 @@ type splitDevice struct {
 func newSplitDevice(a tun.Device, gateway []netip.Prefix, b *gatewayStack) *splitDevice {
 	d := &splitDevice{a: a, gateway: gateway, b: b, out: make(chan []byte, 256), done: make(chan struct{})}
 	// Packets that stack A sends toward WireGuard. This reads until stack A itself is closed, not only
-	// until the split device is: closing stack A still sends the last segments of its open flows, through
-	// an unbuffered channel and while holding their locks, so without a reader Close never returns.
+	// until the split device is: stack A sends through an unbuffered channel, while holding the locks of
+	// its flows, and its Close waits for the sends that are running (gate.go), so without a reader Close
+	// never returns.
 	go func() {
 		bufs := [][]byte{make([]byte, 2048)}
 		sizes := []int{0}

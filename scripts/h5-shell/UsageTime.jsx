@@ -191,7 +191,7 @@ export function UsageTime({ ui, opened, shown, only = 'both' }) {
           />
           <Menu id="h5-usage-device-menu" anchorEl={deviceMenu} open={Boolean(deviceMenu)} onClose={() => setDeviceMenu(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
             {choices.map(choice => (
-              <MenuItem key={choice.id} className="h5-usage-device-choice" data-device={choice.id} disabled={choice.old} selected={choice.id === device} onClick={() => pickDevice(choice.id)} sx={{ minHeight: 44, flexDirection: 'column', alignItems: 'flex-start' }}>
+              <MenuItem key={choice.id} className="h5-usage-device-choice" data-device={choice.id} disabled={choice.old} selected={choice.id === device} onClick={() => pickDevice(choice.id)} sx={{ [TOUCH]: { minHeight: 44 }, flexDirection: 'column', alignItems: 'flex-start' }}>
                 <Box component="span" translate={choice.id === 'all' ? undefined : 'no'}>{choice.name}</Box>
                 {choice.old ? <Typography variant="caption" color="text.secondary">{t('needs an update first')}</Typography> : null}
               </MenuItem>

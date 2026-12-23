@@ -12,6 +12,23 @@ export const TOUCH = 'html[data-input="touch"] &';
 // The one-line rows of the task list and of the Recent list (TaskDrawer.jsx, RecentRow.jsx): their height with a pointer and in touch input mode,
 // and the kind tile at their start ("Task list look" in docs/design/page-task-list.md).
 export const ONE_LINE_ROW = { height: 32, touchHeight: 44, tile: 20 };
+// The sizes of the dense layout of a computer's pointer (the owner's decision, 2026-12-24; "The dense theme" in docs/design/page-dialogs.md), in one
+// place, also read as `theme.dense`. `row` / `twoLines`: a list row of one line and of two; `menuItem`, `menuPad`: a line of a menu and the space above
+// and below its list; `titleRow`: the panel's title row; `dialogRow`: a dialog's title row and actions row; `field`: a small field or button over a
+// list; `settingsField`: a field of the dense Settings; `icon`, `rowIcon`: the icon of a menu or popup row and of a row's button; `button`: an icon
+// button or small button of a row.
+export const DENSE_SIZES = Object.freeze({
+  row: ONE_LINE_ROW.height, twoLines: 44, menuItem: 30, menuPad: 4, titleRow: 40, dialogRow: 44, field: 32, settingsField: 40, icon: 20, rowIcon: 18, button: 28,
+});
+// Theme styles of the pointer input mode. Menus: these win over a menu item's plain `sx`, so every menu of the page is dense; an item sets a finger
+// size under TOUCH.
+const POINTER_STYLE = 'html[data-input="pointer"] &';
+// Dialogs, inside one that is not full screen (a full-screen form keeps its sizes; a bottom sheet is no dialog). `:where` adds no specificity: a
+// dialog's own `sx` (a row with no padding, a title beside its close button) still wins. The `*` keeps emotion from reading a selector that
+// starts with `:` as a pseudo-class of the element itself.
+export const DENSE_DIALOG = '*:where(html[data-input="pointer"] .MuiDialog-paper:not(.MuiDialog-paperFullScreen)) &';
+// The sides of a row of its own inside a dialog, level with the title and the content: 24px, 16px with a pointer.
+export const DIALOG_SIDE = { px: 3, [DENSE_DIALOG]: { px: 2 } };
 // Caption text beside a body2 name on one line: half a pixel lower, so the two sit on one baseline.
 export const ON_ROW_CAPTION = { position: 'relative', top: '0.5px' };
 // The part of a row that is cut first: `slot` takes what the others leave, `text` is cut with an ellipsis, and is not drawn at all when the slot is
@@ -53,6 +70,8 @@ const TEXT_COLORS = [
 // (MUI's defaults), an 8px corner radius (a theming choice, like the buttons; MD2's default is 4px), and on a phone (under 600px) 16px margins instead of
 // 32px, so a centred dialog keeps most of the width. A full-screen dialog keeps no margin and no radius. The kinds and the order of the buttons are set
 // where each dialog is drawn: text buttons, the dismissive one first, a contained primary one only to create or save, a destructive one in the error colour.
+// With a pointer (DENSE_DIALOG) a centred dialog is dense: a 44px title row with a 16px title, 16px at the sides, 14px text and a 44px actions row with
+// small buttons. Touch input mode and a full-screen form keep the sizes above.
 const PHONE = '@media (max-width: 599.95px)';
 const PHONE_WIDTH = { [PHONE]: { maxWidth: 'calc(100% - 32px)' } };
 export const DIALOG_RADIUS = 8;
@@ -70,8 +89,64 @@ const DIALOGS = {
   },
   // The close button at the end of a title (`edge="end"`, -12px) reached 4px past a title with `pr: 1` and the paper cut that part off its target:
   // -8px keeps the whole 44px inside the paper.
-  MuiDialogTitle: { styleOverrides: { root: { overflowWrap: 'anywhere', '& > .MuiIconButton-edgeEnd': { marginRight: -8 } } } },
-  MuiDialogContentText: { styleOverrides: { root: { overflowWrap: 'anywhere' } } },
+  MuiDialogTitle: {
+    styleOverrides: {
+      root: {
+        overflowWrap: 'anywhere', '& > .MuiIconButton-edgeEnd': { marginRight: -8 },
+        [DENSE_DIALOG]: {
+          boxSizing: 'border-box', minHeight: DENSE_SIZES.dialogRow, paddingTop: 10, paddingBottom: 10, paddingLeft: 16, paddingRight: 16, fontSize: '1rem', lineHeight: '24px',
+          '& .MuiTypography-h6': { fontSize: '1rem', lineHeight: '24px' },
+          // A close button in the title row stays 32px and does not make the row taller.
+          '& > .MuiIconButton-root': { padding: 4, marginTop: -4, marginBottom: -4 },
+        },
+      },
+    },
+  },
+  MuiDialogContent: { styleOverrides: { root: { [DENSE_DIALOG]: { paddingLeft: 16, paddingRight: 16, fontSize: '0.875rem', '& .MuiTypography-body1': { fontSize: '0.875rem' } } } } },
+  MuiDialogContentText: { styleOverrides: { root: { overflowWrap: 'anywhere', [DENSE_DIALOG]: { fontSize: '0.875rem', lineHeight: 1.43 } } } },
+  MuiDialogActions: {
+    styleOverrides: {
+      root: {
+        [DENSE_DIALOG]: {
+          boxSizing: 'border-box', minHeight: DENSE_SIZES.dialogRow, paddingTop: 8, paddingBottom: 8,
+          '& .MuiButton-root': { minHeight: DENSE_SIZES.button, paddingTop: 4, paddingBottom: 4, fontSize: '0.8125rem', lineHeight: '20px' },
+          '& .MuiButton-outlined': { paddingTop: 3, paddingBottom: 3 },
+        },
+      },
+    },
+  },
+};
+
+// Menus (every MUI Menu and MenuItem): with a pointer an item is one line of 30px with 14px text and a 20px icon (a second line makes it taller), the
+// list has 4px above and below, and a divider 4px. Touch input mode keeps MUI's sizes.
+const MENU_DIVIDER = { marginTop: DENSE_SIZES.menuPad, marginBottom: DENSE_SIZES.menuPad };
+const MENU_TEXT = { fontSize: '0.875rem', lineHeight: '20px' };
+const MENUS = {
+  MuiMenu: {
+    styleOverrides: {
+      root: {
+        // `[role="menu"]`: a submenu drawn inside the menu (TermMenu.jsx).
+        [POINTER_STYLE]: {
+          '& .MuiMenu-list, & [role="menu"]': { paddingTop: DENSE_SIZES.menuPad, paddingBottom: DENSE_SIZES.menuPad },
+          '& .MuiMenu-list > .MuiDivider-root, & [role="menu"] > .MuiDivider-root': MENU_DIVIDER,
+        },
+      },
+    },
+  },
+  MuiMenuItem: {
+    styleOverrides: {
+      root: {
+        [POINTER_STYLE]: {
+          minHeight: DENSE_SIZES.menuItem, paddingTop: 4, paddingBottom: 4, ...MENU_TEXT,
+          '& .MuiListItemText-root': { marginTop: 0, marginBottom: 0 },
+          '& .MuiListItemText-primary': MENU_TEXT,
+          '& .MuiListItemIcon-root': { minWidth: 32 },
+          '& > .MuiSvgIcon-root, & .MuiListItemIcon-root .MuiSvgIcon-root': { width: DENSE_SIZES.icon, height: DENSE_SIZES.icon },
+          '& + .MuiDivider-root': MENU_DIVIDER,
+        },
+      },
+    },
+  },
 };
 
 // In-app notices (Notice.jsx; "In-app notices" in docs/design/toast.md): the platform's notification look instead of the MD2 snackbar (a choice of this
@@ -136,12 +211,14 @@ const OPTIONS = {
   palette,
   sessionState: SESSION_STATE,
   typography: CHAT_TYPE,
+  dense: DENSE_SIZES,
   notices: NOTICES,
   chat: CHAT,
   mouseHandle: MOUSE_HANDLE,
   handleFan: HANDLE_FAN,
   components: {
     ...DIALOGS,
+    ...MENUS,
     MuiCssBaseline: { styleOverrides: { ':root': { '--h5-open': SESSION_STATE.open, '--h5-run-tail': SESSION_STATE.runTail, '--h5-run-mid': SESSION_STATE.runMid, '--h5-run-head': SESSION_STATE.runHead, '--h5-run-still': SESSION_STATE.runStill, '--h5-need': SESSION_STATE.need } } },
     MuiTypography: { variants: TEXT_COLORS },
     // A disabled button is grey whatever its colour was (the study bubble's "I don't know" after a reveal looked blue), and a ripple a tap left on it is gone at once.
@@ -219,7 +296,7 @@ function makeReducedTheme() {
       ...components,
       MuiDialog: { ...components.MuiDialog, ...FADING },
       MuiPopover: FADING,
-      MuiMenu: FADING, // Menu hands its own `slots.transition` (unset) to Popover, which would hide Popover's default
+      MuiMenu: { ...components.MuiMenu, ...FADING }, // Menu hands its own `slots.transition` (unset) to Popover, which would hide Popover's default
       MuiDrawer: FADING,
       MuiBackdrop: FADING,
       MuiSnackbar: FADING,
@@ -260,7 +337,7 @@ export function denseTheme(outer) {
     denseThemes.set(outer, createTheme(outer, {
       typography: { h5: h6, subtitle1: subtitle2, body1: body2 },
       // The small field keeps MUI's 40px with the 14px text too.
-      components: { MuiButton: small, MuiSwitch: small, MuiFormControl: small, MuiTextField: small, MuiOutlinedInput: { styleOverrides: { root: { minHeight: 40 } } } },
+      components: { MuiButton: small, MuiSwitch: small, MuiFormControl: small, MuiTextField: small, MuiOutlinedInput: { styleOverrides: { root: { minHeight: DENSE_SIZES.settingsField } } } },
     }));
   }
   return denseThemes.get(outer);

@@ -5,7 +5,7 @@ import IconButton from '@mui/material/IconButton';
 import Typography from '@mui/material/Typography';
 import { named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
-import { MotionSlide, PanelFade, PANEL_DURATION, DIALOG_RADIUS, dense } from './theme.mjs';
+import { MotionSlide, PanelFade, PANEL_DURATION, DIALOG_RADIUS, dense, DENSE_SIZES } from './theme.mjs';
 import { SHEET_HEADER_SX, SheetHandle, useSwipeUp } from './top-sheet.jsx';
 import { trackSub } from './layer-subs.mjs';
 import { pageIn } from './motion.mjs';
@@ -53,7 +53,7 @@ const PAPER_SX = {
 const PANEL_SX = { height: '100%', maxWidth: 'none', borderRadius: 0, boxShadow: 'none', pr: 'env(safe-area-inset-right)', pb: 'env(safe-area-inset-bottom)' };
 
 // The panel's title row with a pointer: 40px, the title in subtitle1, 32px icon buttons with their icons as they are.
-const PANEL_BAR_SX = dense({ minHeight: 40, paddingTop: 0, paddingBottom: 0, '& .MuiIconButton-root': { width: 32, height: 32, padding: 0 } });
+const PANEL_BAR_SX = dense({ minHeight: DENSE_SIZES.titleRow, paddingTop: 0, paddingBottom: 0, '& .MuiIconButton-root': { width: DENSE_SIZES.field, height: DENSE_SIZES.field, padding: 0 } });
 
 // A sub-page reads whether the layer around it is a phone's (`wide` false), so its own header keeps the bar's look.
 const LayerContext = createContext({ wide: false });

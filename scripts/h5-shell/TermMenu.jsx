@@ -12,7 +12,7 @@ import Popper from '@mui/material/Popper';
 import Typography from '@mui/material/Typography';
 import { t } from './common.jsx';
 import { Icon } from './Icons.jsx';
-import { MotionFade, TOUCH } from './theme.mjs';
+import { MotionFade, TOUCH, DENSE_SIZES } from './theme.mjs';
 import { menuDetail } from './usage-track.mjs';
 import { trackSub } from './layer-subs.mjs';
 
@@ -37,15 +37,15 @@ function popupPlace(anchor, height) {
   return { flip, maxHeight: Math.max(flip ? above : below, 0) };
 }
 
-const ROW = { minHeight: 36, px: 1.5, fontSize: 14, whiteSpace: 'normal', overflowWrap: 'anywhere', [TOUCH]: { minHeight: 44 } };
+const ROW = { px: 1.5, fontSize: 14, whiteSpace: 'normal', overflowWrap: 'anywhere', [TOUCH]: { minHeight: 44 } };
 const CHEVRON_END = { display: 'inline-flex', ml: 'auto', pl: 2, color: 'text.secondary' };
-// The submenu's first item is level with "More" (the list's 8px padding), and it turns to the left where the right has no room.
+// The submenu's first item is level with "More" (the list's 4px padding with a pointer), and it turns to the left where the right has no room.
 const SUBMENU_PLACE = { strategy: 'fixed' };
 // The boundary is the window: the popup's paper, which the submenu is drawn in, clips nothing of it (the submenu is fixed).
 const submenuModifiers = () => {
   const inWindow = { boundary: document.documentElement, padding: POPUP_MARGIN };
   return [
-    { name: 'offset', options: { offset: [-8, 0] } },
+    { name: 'offset', options: { offset: [-DENSE_SIZES.menuPad, 0] } },
     { name: 'flip', options: { ...inWindow, fallbackPlacements: ['left-start'] } },
     { name: 'preventOverflow', options: inWindow },
   ];

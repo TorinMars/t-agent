@@ -13,6 +13,7 @@ import { DialogError, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { AGENTS, switchRuns } from './agent-backend.mjs';
 import { switchView } from './backend-switch.mjs';
+import { DIALOG_SIDE } from './theme.mjs';
 
 // "Switch backend" ("Switch backend" in docs/design/page-dialogs.md; the rules in docs/design/agent-backends.md): a running Claude session continues on
 // Official, DeepSeek or GLM. Two parts. The entries "Switch backend…" and "Fork to another backend…" of the session row's menu in the task list (h5.js; the session
@@ -55,7 +56,7 @@ function noteOf(option, engine, blocked) {
 
 function Note({ id, tone = 'info', icon, children }) {
   return (
-    <Box id={id} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, px: 3, pt: 1.25, color: tone === 'warn' ? 'warning.main' : 'text.secondary' }}>
+    <Box id={id} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, ...DIALOG_SIDE, pt: 1.25, color: tone === 'warn' ? 'warning.main' : 'text.secondary' }}>
       <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', mt: '1px', flex: '0 0 auto' }}><Icon name={icon} size={16} /></Box>
       <Typography variant="body2" component="span" color="inherit" sx={{ fontSize: 13, lineHeight: '18px' }}>{children}</Typography>
     </Box>
@@ -86,17 +87,17 @@ export function BackendSwitchDialog({ state, ui }) {
   return (
     <Dialog id="h5-backend-switch" open={Boolean(dialog)} onClose={close} fullWidth maxWidth="xs" aria-labelledby="h5-backend-switch-title" aria-busy={busy || undefined}>
       <DialogTitle id="h5-backend-switch-title" sx={{ pb: 0.5 }}>{t(fork ? 'Fork session' : 'Switch backend')}</DialogTitle>
-      <Typography id="h5-backend-switch-sub" variant="body2" color="text.secondary" component="div" sx={{ px: 3, pb: 1.25, fontSize: 13, lineHeight: '18px' }}>
+      <Typography id="h5-backend-switch-sub" variant="body2" color="text.secondary" component="div" sx={{ ...DIALOG_SIDE, pb: 1.25, fontSize: 13, lineHeight: '18px' }}>
         <span translate="no">{shown.name}</span>
         {shown.taskTitle ? <>{' · '}<span translate="no">{t(`in ${shown.taskTitle}`)}</span></> : null}
         {engine ? <>{' · '}<span translate="no">{t(`on ${engine}`)}</span></> : null}
       </Typography>
       {!info && !shown.loadError ? (
-        <Box id="h5-backend-switch-loading" sx={{ display: 'flex', alignItems: 'center', gap: 1.25, px: 3, py: 2, color: 'text.secondary' }}>
+        <Box id="h5-backend-switch-loading" sx={{ display: 'flex', alignItems: 'center', gap: 1.25, ...DIALOG_SIDE, py: 2, color: 'text.secondary' }}>
           <CircularProgress size={20} /><Typography variant="body2">{t('Loading…')}</Typography>
         </Box>
       ) : null}
-      {shown.loadError ? <Box sx={{ px: 3 }}><DialogError id="h5-backend-switch-error" sx={{ mt: 0 }}>{shown.loadError}</DialogError></Box> : null}
+      {shown.loadError ? <Box sx={DIALOG_SIDE}><DialogError id="h5-backend-switch-error" sx={{ mt: 0 }}>{shown.loadError}</DialogError></Box> : null}
       {info ? (
         <RadioGroup role="radiogroup" aria-label={t('Backend')} value={picked || ''}
           onChange={event => ui.actions.backendSwitchPick(event.target.value)}>
@@ -143,11 +144,11 @@ export function BackendSwitchDialog({ state, ui }) {
         </Note>
       ) : null}
       {busy ? (
-        <Box id="h5-backend-switch-busy" role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1.25, px: 3, pt: 1.5, color: 'text.primary' }}>
+        <Box id="h5-backend-switch-busy" role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1.25, ...DIALOG_SIDE, pt: 1.5, color: 'text.primary' }}>
           <CircularProgress size={20} /><Typography variant="body2">{t(fork ? `Forking to ${shown.busy}…` : `Restarting on ${shown.busy}…`)}</Typography>
         </Box>
       ) : null}
-      {shown.error ? <Box sx={{ px: 3 }}><DialogError id="h5-backend-switch-error">{shown.error}</DialogError></Box> : null}
+      {shown.error ? <Box sx={DIALOG_SIDE}><DialogError id="h5-backend-switch-error">{shown.error}</DialogError></Box> : null}
       <DialogActions sx={{ flexWrap: 'wrap', gap: 0.5 }}>
         <Button id="h5-backend-switch-cancel" disabled={busy} onClick={close}>{t('Cancel')}</Button>
         <Button id="h5-backend-switch-go" color={decision.working && !fork ? 'error' : 'primary'} disabled={busy || !decision.canSwitch}

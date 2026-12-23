@@ -8,7 +8,7 @@ import Typography from '@mui/material/Typography';
 import { Pill, api, errorText, named, t, useShared } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs'; // adds the envelope icons of the Mail app to the registry's icons ("UI icons" in docs/design/page-ui-icons.md)
-import { MotionFade, MotionSlide, TOUCH } from './theme.mjs';
+import { DENSE_SIZES, MotionFade, MotionSlide, TOUCH } from './theme.mjs';
 import { useStoreKeys } from './use-store.mjs';
 import { APPS_RECENT_KEY, cleanRecent, noteAppOpened } from './apps-recent.mjs';
 import { actionOf, appRows, emptyState, moveRow, searchCommands, sessionEntries } from './command-index.mjs';
@@ -27,7 +27,7 @@ import { cutTitleProps } from './cut-title.mjs';
 // that is off is turned on first (PUT /api/apps/<id>, the same call as the switch of "Apps and plugins"); a session or a task opens through `ui.actions.openRow`; a setting through
 // `ui.actions.openSettings(id)`. Arrow keys move the selection, Enter opens it. Typing never animates (a search changes the list at once).
 // With a pointer (not touch input mode) a result is one line, 32px (the name, then what is under it in touch mode, cut with an ellipsis and in a tooltip while cut), the
-// headings are 28px and the computer dialog is 760px instead of 640px. These sizes are of this popup only, to be folded into the theme with the page's menu items.
+// headings are 28px and the computer dialog is 760px instead of 640px. The row, icon and button sizes are the theme's (`DENSE_SIZES`); the widths and headings are this popup's own.
 
 const BAR_KEYS = ['commandBar', 'wide', 'input'];
 const LIVE_KEYS = ['taskList', 'recent', 'wide', 'input', 'terminalActivity', 'shownTarget'];
@@ -221,7 +221,7 @@ const ROW_SX = theme => ({
   '&[aria-selected="true"]': { bgcolor: theme.palette.action.selected, boxShadow: `inset 3px 0 0 ${theme.palette.primary.main}` },
   '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 },
 });
-const DENSE_ROW_SX = theme => ({ ...ROW_SX(theme), minHeight: 32, py: 0, gap: 1.5 });
+const DENSE_ROW_SX = theme => ({ ...ROW_SX(theme), minHeight: DENSE_SIZES.row, py: 0, gap: 1.5 });
 const rowSx = touch => (touch ? ROW_SX : DENSE_ROW_SX);
 const DENSE_ICON_BOX = { ...ICON_BOX, width: 24, height: 24 };
 // The name and the line under it (touch), or both on one line (a pointer): the name keeps its width up to 70% of the line.
@@ -235,7 +235,7 @@ function RowText({ title, sub, off = false, touch }) {
 }
 const rowTip = (title, sub) => cutTitleProps(sub ? `${title} \u2014 ${sub}` : title);
 const rowIcon = (icon, touch, color) => (
-  <Box component="span" aria-hidden="true" sx={{ ...(touch ? ICON_BOX : DENSE_ICON_BOX), ...(color ? { color } : null) }}><Icon name={icon} size={touch ? 24 : 20} /></Box>
+  <Box component="span" aria-hidden="true" sx={{ ...(touch ? ICON_BOX : DENSE_ICON_BOX), ...(color ? { color } : null) }}><Icon name={icon} size={touch ? 24 : DENSE_SIZES.icon} /></Box>
 );
 
 // The ⋯ button of an app's row or tile (a mouse and the keyboard; hidden in touch mode, where touch and hold opens the menu). It sits beside the row, not inside it.
@@ -360,7 +360,7 @@ function EmptyState({ model, active, onPick, onMenu, touch }) {
       <Box role="group" aria-label={t('All apps')} className="h5-command-group" data-group="all">
         <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', pr: 1 }}>
           <Typography variant="overline" component="div" color="text.secondary" sx={headingSx(touch)}>{t('All apps')}</Typography>
-          <ButtonBase id="h5-command-all" className="h5-command-all-link" onClick={() => onPick(model.allTile)} sx={{ typography: 'caption', color: 'primary.light', px: 1, minHeight: touch ? 32 : 28, borderRadius: 1, [TOUCH]: { minHeight: 44 } }}>{`${t('All apps')} \u203a`}</ButtonBase>
+          <ButtonBase id="h5-command-all" className="h5-command-all-link" onClick={() => onPick(model.allTile)} sx={{ typography: 'caption', color: 'primary.light', px: 1, minHeight: touch ? 32 : DENSE_SIZES.button, borderRadius: 1, [TOUCH]: { minHeight: 44 } }}>{`${t('All apps')} \u203a`}</ButtonBase>
         </Box>
         <Box sx={grid}>
           {model.all.map((item, at) => <Tile key={item.key} item={item} at={allAt + at} active={active} onPick={onPick} onMenu={onMenu} group="all" touch={touch} />)}

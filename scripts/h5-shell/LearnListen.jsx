@@ -22,7 +22,7 @@ import { api, errorText, named, t, useShared } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './learn-icons.mjs';
 import { readShared } from './shared-store.mjs';
-import { MotionSlide, TOUCH, dense } from './theme.mjs';
+import { MotionSlide, TOUCH, dense, DENSE_SIZES } from './theme.mjs';
 import { BottomSheet } from './BottomSheet.jsx';
 import {
   MAX_WORDS, POSITION_KEY, RANGES, continueParts, decodePosition, formatTime, fromWhen, isToday, lineParts, makingText, mixSummary, nextIndex, normalizeSet,
@@ -287,7 +287,7 @@ export function ListenPlayer({ phone, settings, setSettings, hush = false, onClo
   return (
     <>
       <Box id="h5-learn-listen" data-surface="learn:listen" role="region" aria-labelledby="h5-learn-listen-title" data-layout="side"
-        sx={{ position: 'fixed', top: 56, ...dense({ top: 40 }), right: 0, bottom: 'var(--h5-listen-bar, 0px)', width: SIDE_WIDTH, zIndex: 1256, display: 'flex', flexDirection: 'column', bgcolor: 'background.default', color: 'text.primary', borderLeft: 1, borderColor: 'divider' }}>
+        sx={{ position: 'fixed', top: 56, ...dense({ top: DENSE_SIZES.titleRow }), right: 0, bottom: 'var(--h5-listen-bar, 0px)', width: SIDE_WIDTH, zIndex: 1256, display: 'flex', flexDirection: 'column', bgcolor: 'background.default', color: 'text.primary', borderLeft: 1, borderColor: 'divider' }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 64, pl: 3, pr: 1.5, flexShrink: 0 }}>
           <Typography id="h5-learn-listen-title" variant="h6" component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{title}</Typography>
           <IconButton id="h5-learn-listen-close" onClick={leave} {...named(t('Close Listen'))}><Icon name="close" size={20} /></IconButton>

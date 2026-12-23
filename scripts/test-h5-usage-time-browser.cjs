@@ -469,6 +469,7 @@ async function checkRemember(page, server, { touch }) {
   await tasks();
   let note = await remember(page, server, touch, async () => {
     await press(page, touch, page.locator('.h5-terminal-row[data-session="c1"] .h5-terminal-more'));
+    await press(page, touch, page.locator('#h5-session-menu [aria-haspopup="menu"]'));
     await press(page, touch, page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Remember this' }));
   }, 'Night build: the flaky test is the clock');
   assert.deepEqual(note, { text: 'Night build: the flaky test is the clock', task: 'inst-home|1', session: 'inst-home|1|c1' });
@@ -491,6 +492,7 @@ async function checkRemember(page, server, { touch }) {
   const count = server.notes.length;
   await tasks();
   await press(page, touch, page.locator('.h5-terminal-row[data-session="c1"] .h5-terminal-more'));
+  await press(page, touch, page.locator('#h5-session-menu [aria-haspopup="menu"]'));
   await press(page, touch, page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Remember this' }));
   await page.locator('#h5-task-dialog.h5-remember-dialog').waitFor({ state: 'visible' });
   await page.locator('#h5-remember-text').fill('not this one');

@@ -96,7 +96,29 @@ function helpers({ page, wide }) {
   const actions = page.locator('#h5-session-menu [role="menuitem"]');
   const action = label => page.locator('#h5-session-menu [role="menuitem"]', { hasText: label });
   const openMenu = async (name, title) => { await press(row(name, title).locator('.h5-terminal-more')); await actions.first().waitFor(); };
-  const closeMenu = async () => { await page.keyboard.press('Escape'); await actions.first().waitFor({ state: 'detached' }); };
+  // What is behind "More" (a submenu on the computer, in the popup's place on a phone) is opened first.
+  const pick = async label => {
+    if (!(await action(label).count())) await press(page.locator('#h5-session-menu [aria-haspopup="menu"]'));
+    await press(action(label));
+  };
+  // Both levels, each as [label, danger]; the menu is left on its first level.
+  const levels = async () => {
+    const read = selector => page.locator(selector).evaluateAll(nodes => nodes.map(node => [node.textContent, node.classList.contains('danger')]));
+    const first = await read('#h5-session-menu-actions > [role="menuitem"]');
+    await press(page.locator('#h5-session-menu [aria-haspopup="menu"]'));
+    const under = wide ? '#h5-session-submenu > [role="menuitem"]' : '#h5-session-menu-actions > [role="menuitem"]:not([data-track-detail="Back"])';
+    await page.locator(wide ? under : '#h5-session-menu [data-track-detail="Back"]').first().waitFor();
+    const second = await read(under);
+    if (!wide) await press(page.locator('#h5-session-menu [data-track-detail="Back"]'));
+    return { first: first.map(item => item[0]), second: second.map(item => item[0]), danger: [...first, ...second].filter(item => item[1]).map(item => item[0]) };
+  };
+  // Escape leaves an open second level first.
+  const closeMenu = async () => {
+    const sub = page.locator('#h5-session-submenu');
+    if (await sub.count()) { await page.keyboard.press('Escape'); await sub.waitFor({ state: 'detached' }); }
+    await page.keyboard.press('Escape');
+    await actions.first().waitFor({ state: 'detached' });
+  };
   const openSheet = async () => { if (!wide && !(await page.locator('#h5-tasks').isVisible())) await page.locator('#h5-open-tasks').tap(); await page.locator('#h5-tasks .h5-task-item').first().waitFor(); };
   // That terminal is on the page; on a phone the sheet has finished closing (a sheet still sliding away would count as open).
   const shown = async (taskId, id) => {
@@ -116,7 +138,7 @@ function helpers({ page, wide }) {
     return { task: document.getElementById('h5-task-name').textContent, session: document.getElementById('h5-session-name').textContent, shownTask: el && el.dataset.taskId, shownTerminal: el && el.dataset.terminalId, sockets: window.wsAll.length, open: window.wsAll.filter(ws => ws.readyState === 1).length };
   });
   const toast = text => page.locator('.h5-notice', { hasText: text }).waitFor({ timeout: 5000 });
-  return { press, list, row, names, item, actions, action, openMenu, closeMenu, openSheet, shown, reread, views, socket, state, toast };
+  return { press, list, row, names, item, actions, action, openMenu, pick, levels, closeMenu, openSheet, shown, reread, views, socket, state, toast };
 }
 
 // Task Beta opened on two terminals (they stay warm, hidden), then task Alpha opened on its `default`; the sheet is open with the sessions of Beta and Gamma listed.
@@ -170,8 +192,7 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
   await h.openMenu('Beta', 'Terminal 1');
   // This machine sorts sessions (Move up / Move down where the row can go); the mocked remote Engine does not say 'terminals:order'.
   const moves = steps => (remote ? [] : steps);
-  assert.deepEqual(await h.actions.allTextContents(), ['Rename', 'Start command…', 'Remember this', 'Open', ...moves(['Move down']), RESTART, 'Delete session'], `${label}: terminal actions`);
-  assert.deepEqual(await h.actions.evaluateAll(nodes => nodes.map(node => node.classList.contains('danger'))), [false, false, false, false, ...moves([false]), true, true], `${label}: only restart and delete use the danger style`);
+  assert.deepEqual(await h.levels(), { first: ['Rename', 'More', 'Delete session'], second: ['Remember this', 'Start command…', ...moves(['Move down']), RESTART], danger: ['Delete session', RESTART] }, `${label}: terminal actions; only restart and delete use the danger style`);
   await h.closeMenu();
 
   // ── Cancel in the confirmation sends nothing and names the session and the task ──
@@ -179,7 +200,7 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
   for (const [title, name, words] of [...(remote ? [['Terminal 1', 'Delete session', 'Delete this session']] : []), ['Terminal 1', RESTART, 'clears its history']]) {
     await h.openMenu('Beta', title);
     const seen = (await confirmTexts(page)).length;
-    await h.press(h.action(name));
+    await h.pick(name);
     // The delete asks the scheduled tasks bound to the session first (a mocked answer), so the question comes a moment later.
     await page.waitForFunction(count => (window.__confirmSeen || []).length > count, seen);
     const asked = await lastQuestion();
@@ -193,7 +214,7 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
 
   // ── Restart of Beta's `default`: the request goes to Beta, its warm view is closed, the selected task's `default` is not ──
   await h.openMenu('Beta', 'Terminal 1');
-  await h.press(h.action(RESTART));
+  await h.pick(RESTART);
   await h.actions.first().waitFor({ state: 'detached' });
   await page.waitForFunction(([task]) => !document.querySelector(`.h5-xterm[data-task-id="${task}"][data-terminal-id="default"]`), [beta]);
   assert.deepEqual(server.writes, [['POST', control, { action: 'restart-workdir', terminal_id: 'default' }]], `${label}: restart of that task's default`);
@@ -210,7 +231,7 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
   assert.ok((await h.names('Beta')).includes('Terminal 4'), `${label}: the row stays after an error`);
   server.fail = 'control';
   await h.openMenu('Beta', 'Terminal 4');
-  await h.press(h.action(RESTART));
+  await h.pick(RESTART);
   await h.toast('Could not restart the terminal');
   await untouched('errors');
   server.writes.length = 0;
@@ -268,8 +289,8 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
 
   // ── The selected task's own actions behave as before ──
   await h.openMenu('Phone terminals', 'Terminal 3');
-  assert.deepEqual(await h.actions.allTextContents(), ['Rename', 'Start command…', 'Remember this', 'Reopen', ...moves(['Move up', 'Move down']), RESTART, 'Delete session'], `${label}: own terminal actions`);
-  await h.press(h.action(RESTART));
+  assert.deepEqual(await h.levels(), { first: ['Rename', 'More', 'Delete session'], second: ['Remember this', 'Start command…', 'Reopen', ...moves(['Move up', 'Move down']), RESTART], danger: ['Delete session', RESTART] }, `${label}: own terminal actions`);
+  await h.pick(RESTART);
   await h.shown(alpha, `t${alpha}-3`);
   assert.deepEqual(server.writes, [['POST', `${base}/${alpha}/terminal/control`, { action: 'restart-workdir', terminal_id: `t${alpha}-3` }]], `${label}: own restart`);
   assert.ok(!(await lastQuestion()).includes('Alpha'), `${label}: the selected task's question is unchanged (${await lastQuestion()})`);
@@ -321,7 +342,7 @@ async function checkOtherTask(env, h, { wide, remote, label }) {
     const h = helpers({ page: env.page, wide: true });
     await setup(env, h, { remote: true });
     await h.openMenu('Beta', 'Terminal 1');
-    assert.deepEqual(await h.actions.allTextContents(), ['Rename', 'This computer needs an update first', 'Remember this', 'Open'], 'no Restart or Delete without terminal:control');
+    assert.deepEqual(await h.levels(), { first: ['Rename', 'More'], second: ['Remember this', 'This computer needs an update first'], danger: [] }, 'no Restart or Delete without terminal:control');
     await env.context.close();
   } finally {
     await browser.close();

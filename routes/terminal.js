@@ -910,7 +910,7 @@ const chatAdapter = {
     const key = sessionKey(taskId, id);
     if (stopping) return;
     if (state) {
-      if (state === 'running') clearRestartMark(key);
+      if (state === 'running') clearRestartMark(key, { turn: true });
       setTurn(key, state);
       return;
     }
@@ -1573,10 +1573,11 @@ function turnsChanged() {
   if (Date.now() - turnsSavedAt >= LIVE_FLUSH_MS) saveTurns();
 }
 // state: 'running' | 'waiting'. A change of state starts a new entry (the earlier `continued` belonged to the earlier turn).
-function setTurn(key, state, at = Date.now()) {
+// `subagents`: the main turn is over, sub-agents or background work still ran when the service stopped.
+function setTurn(key, state, at = Date.now(), { subagents = false } = {}) {
   const had = turnMap().get(key);
-  if (had && had.state === state && !had.continued) { if (at > had.at) { had.at = at; turnsDirty = true; } return; }
-  turnMap().set(key, { state, at });
+  if (had && had.state === state && !had.continued && Boolean(had.subagents) === subagents) { if (at > had.at) { had.at = at; turnsDirty = true; } return; }
+  turnMap().set(key, { state, at, ...(subagents ? { subagents: true } : {}) });
   turnsChanged();
 }
 function dropTurn(key) {
@@ -1606,7 +1607,9 @@ const turnStateNow = s => terminalRestore.turnStateOf({ agent: turnAgent(s), sta
 function noteTurn(s) {
   if (!s.remember || !s.activity) return;
   const key = sessionKey(s.taskId, s.terminalId);
-  if (s.activity.state() === 'running') { s.newTurn = true; clearRestartMark(key); }
+  // A turn, not output that only looks busy: a restored Claude draws its screen again after `--resume` (and again when a page connects and resizes it),
+  // which is neither a new turn nor a use of the session. Its activity hooks report the real turns.
+  if (s.activity.state() === 'running' && (!s.restored || s.activity.hooked())) { s.newTurn = true; clearRestartMark(key, { turn: true }); }
   if (s.turnLocked || turnHold.has(key)) return;
   const next = turnStateNow(s);
   if (next) { setTurn(key, next); return; }
@@ -1626,11 +1629,13 @@ function refreshTurnsAtStop() {
   try { subagents = subagentSnapshot(null); } catch { /* the sub-agent logs could not be read */ }
   for (const [key, s] of sessions) {
     if (!s.remember || s.exiting || s.turnLocked || !s.activity) continue;
-    const state = turnStateNow(s) || (turnAgent(s) === 'claude' && subagents[s.taskId] && subagents[s.taskId][s.terminalId] > 0 ? 'running' : null);
-    if (state) setTurn(key, state, now);
+    const own = turnStateNow(s);
+    // Sub-agents and background work end with the service and do not come back by themselves, whether the main turn was still running or over.
+    const behind = turnAgent(s) === 'claude' && Boolean(subagents[s.taskId] && subagents[s.taskId][s.terminalId] > 0);
+    if (own || behind) setTurn(key, own || 'running', now, { subagents: behind });
   }
   for (const item of chatHost ? chatHost.sessions() : []) {
-    if (item.turn) setTurn(sessionKey(item.taskId, item.terminalId), item.waiting ? 'waiting' : 'running', now);
+    if (item.turn || item.background) setTurn(sessionKey(item.taskId, item.terminalId), item.waiting ? 'waiting' : 'running', now, { subagents: Boolean(item.background) });
   }
   refreshTurnTimes();
   saveTurns();
@@ -1808,7 +1813,7 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
     s.snapshot.enqueue(() => {
       if (sessions.get(taskId) !== s) return;
       sessions.delete(taskId);
-      clearRestartMark(taskId);
+      clearRestartMark(taskId, { quiet: true });
       if (s.remember) forgetLiveLater(taskId, s); // the shell ended by itself (exit, a crash of the shell): forgotten after a short delay, unless the service stops
       endAttentionToken(ownerTaskId, id);
       terminalEnded(ownerTaskId, id);
@@ -3079,13 +3084,96 @@ let continueDelivery = null;
 const releaseTurn = key => { turnHold.delete(key); };
 const continueEnabled = () => { try { return require('../services/restart-continue').enabledNow(); } catch { return true; } };
 
-function clearRestartMark(key) {
-  if (restartReport && restartReport.clear(key)) notifyActivity();
+// The unsettled sessions are kept on the server, so the next restart lists them too ("Sessions of an earlier restart" in docs/design/terminals.md).
+const UNSETTLED_KEY = 'restart_unsettled_v1';
+function sessionExists(taskId, terminalId) {
+  const task = prepared('SELECT archived_at FROM tasks WHERE id = ?').get(taskId);
+  return Boolean(task && !task.archived_at && isListedTerminal(taskId, terminalId));
+}
+function readStoredUnsettled(now) {
+  try {
+    const row = prepared('SELECT value FROM system_state WHERE key = ?').get(UNSETTLED_KEY);
+    return terminalRestore.readUnsettled(row ? row.value : null, now).filter(entry => { const cut = entry.key.indexOf(':'); return sessionExists(Number(entry.key.slice(0, cut)), entry.key.slice(cut + 1)); });
+  } catch { return []; }
+}
+function saveUnsettled() {
+  if (stopping || !restartReport) return; // while the service stops its shells end: that settles nothing
+  try {
+    const rows = restartReport.stored().filter(row => sessionExists(Number(row.task), row.terminal));
+    if (!rows.length) { prepared('DELETE FROM system_state WHERE key = ?').run(UNSETTLED_KEY); return; }
+    prepared(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(UNSETTLED_KEY, JSON.stringify(terminalRestore.writeUnsettled(rows)));
+  } catch (error) { console.warn(`[terminal] the unsettled sessions of the restart could not be saved: ${error.message}`); }
+}
+// `how.quiet`: the shell ended by itself. A stop signal can end the shells before the server's handler runs, so this is stored only after the same delay
+// as forgetting the terminal, and not at all when the service stops meanwhile.
+function clearRestartMark(key, how) {
+  if (!restartReport || !restartReport.clear(key, how)) return;
+  notifyActivity();
+  if (!how || !how.quiet) { restartChanged(); return; }
+  const timer = forgetTimer.setTimer(() => { if (stopping) return; saveUnsettled(); restartChanged(); }, forgetTimer.delayMs);
+  if (timer && timer.unref) timer.unref();
 }
 const restartMarkers = taskIds => (restartReport ? restartReport.markers(taskIds) : {});
 // What the person is told about the last restart of this process, or null when no session was interrupted ({ boot_id, at, enabled, done, interrupted,
 // continued, waiting }). It rides on GET /api/system/version and GET /v1/info.
 const restartReportView = () => (restartReport ? restartReport.view() : null);
+
+// "The list and the reminder" in docs/design/terminals.md: the interrupted sessions of this boot with their names, for the page and the reminder task. A
+// session whose task or terminal is gone or archived is settled.
+function restartRows() {
+  if (!restartReport) return [];
+  restartReport.expire();
+  return restartReport.rows().map(row => {
+    const taskId = Number(row.task);
+    const task = prepared('SELECT title, archived_at FROM tasks WHERE id = ?').get(taskId);
+    const listed = task && !task.archived_at && isListedTerminal(taskId, row.terminal) ? listedTerminal(taskId, row.terminal) : null;
+    const title = listed ? (listed.follows && currentSessionNames(taskId).get(row.terminal)) || listed.title || '' : '';
+    return {
+      task_id: taskId, task_title: (task && task.title) || '', terminal_id: row.terminal, title, kind: row.kind, outcome: row.outcome, reason: row.reason,
+      at: row.at, subagents: row.subagents, earlier: Boolean(row.earlier), settled: row.settled || !listed,
+    };
+  });
+}
+// `taskIds`: the tasks the asking linked engine may see; null: all.
+function restartDetail(taskIds = null) {
+  const wanted = taskIds ? new Set([...taskIds].map(String)) : null;
+  const view = restartReportView();
+  return { boot_id: bootId, done: view ? view.done : true, sessions: restartRows().filter(row => !wanted || wanted.has(String(row.task_id))) };
+}
+let restartReminder = null; // the T-Attention task of this boot (services/restart-reminder.js)
+const reminderName = row => (row.title && !/^(Claude|Terminal) \d+$/.test(row.title) ? row.title : [row.task_title, row.title].filter(Boolean).join(' \u00B7 '));
+function restartChanged() {
+  if (stopping || !restartReminder || !restartReport) return;
+  const view = restartReport.view();
+  if (!view || !view.done) return;
+  try { restartReminder.update(bootId, restartRows().map(row => ({ outcome: row.outcome, settled: row.settled, name: reminderName(row) }))); }
+  catch (error) { console.warn(`[terminal] the reminder of the restart could not be updated: ${error.message}`); }
+}
+// The person's Continue for a session that was not continued: the same prompt by the same delivery (sendPrompt), and only into an agent that is ready for it.
+// Answers { ok: true } or { ok: false, code }.
+function continueInterrupted(requestedTaskId, requestedTerminalId) {
+  const taskId = Number(requestedTaskId);
+  const refuse = code => ({ ok: false, code });
+  if (!Number.isSafeInteger(taskId) || taskId < 1 || typeof requestedTerminalId !== 'string' || !restartReport) return refuse('NOT_INTERRUPTED');
+  const key = sessionKey(taskId, requestedTerminalId);
+  const row = restartReport.rows().find(item => item.key === key);
+  if (!row || row.settled || !['not_continued', 'off'].includes(row.outcome)) return refuse('NOT_INTERRUPTED');
+  const state = promptState(taskId, requestedTerminalId);
+  if (state === 'gone') return refuse('GONE');
+  if (state === 'stopped') return refuse('NOT_RUNNING');
+  if (!isChatRow(taskId, requestedTerminalId)) {
+    const s = liveSession(taskId, requestedTerminalId);
+    if (!s) return refuse('NOT_RUNNING');
+    if (!foregroundCommand(s.pty).includes('claude')) return refuse('SHELL_PROMPT'); // never typed into a shell prompt
+    if (runsInBackground(s)) return refuse('BUSY');
+  }
+  if (state !== 'idle') return refuse('BUSY');
+  if (!sendPrompt(taskId, requestedTerminalId, terminalRestore.CONTINUE_TEXT, 'restart')) return refuse('NOT_RUNNING');
+  restartReport.set(key, 'continued');
+  clearRestartMark(key);
+  return { ok: true };
+}
 
 // The prompt delivery of services/prompt-delivery.js over this machine's terminals, with two more conditions before it types: the resumed agent has drawn
 // nothing for a moment (it is ready for input) and the last continue was typed CONTINUE_INTERVAL_MS ago at least. A shell the person typed to meanwhile, or whose
@@ -3098,7 +3186,7 @@ const continueSessions = {
     const pending = continues.get(key);
     const s = pending && sessions.get(key) === pending.s ? pending.s : null;
     if (!s) return info;
-    if (s.inputs > 0 || s.newTurn) { pending.used = true; pending.handle.cancel(); return { ...info, state: 'busy' }; }
+    if (s.inputs > 0 || s.newTurn) { pending.used = s.inputs > 0 ? 'typed' : 'turn'; pending.handle.cancel(); return { ...info, state: 'busy' }; }
     // Claude Code refused to resume (a background session): the shell prompt is showing, and a prompt typed there would run as a command.
     if (terminalRestore.resumeRefused(String(s.buffer).slice(-4000))) { pending.refused = true; pending.handle.cancel(); return { ...info, state: 'busy' }; }
     if (info.state !== 'idle') return info;
@@ -3135,14 +3223,17 @@ function finishContinue(s, key, pending, result) {
     const entry = turnMap().get(key);
     if (entry) { entry.continued = Date.now(); turnsChanged(); } // typed: a second restart right after does not type it again
     if (restartReport) restartReport.set(key, 'continued');
+    console.log(`[terminal] ${key} was continued after the restart`);
     noteTurn(s);
   } else {
     dropTurn(key);
-    const reason = pending.refused ? 'the agent did not start (the shell prompt is showing)' : pending.used ? 'the session was used meanwhile' : result.reason === 'cancelled' ? 'the service stopped' : 'the agent was not ready in time';
+    const reason = pending.refused ? 'the agent did not start (the shell prompt is showing)' : pending.used === 'typed' ? 'the session was used meanwhile' : pending.used ? 'a new turn had started already' : result.reason === 'cancelled' ? 'the service stopped' : 'the agent was not ready in time';
     if (restartReport) restartReport.set(key, 'not_continued', reason);
+    if (pending.used === 'turn') clearRestartMark(key); // its next turn has started
     console.log(`[terminal] ${key} was not continued after the restart: ${reason}`);
   }
   notifyActivity();
+  restartChanged();
 }
 
 // The shell of a restored terminal exists (or could not start: s is null): decide what its remembered turn does.
@@ -3163,15 +3254,17 @@ function settleRestoredTurn(key, s, failure = null) {
   if (s && !failure && runsInBackground(s)) { dropTurn(key); return; }
   const decision = failure ? { outcome: entry.state ? 'not_continued' : null, reason: failure } : terminalRestore.decideContinue(entry, { now: Date.now(), enabled: restartReport.enabled, resumable: agentResumable(s, 'claude') });
   if (!decision.outcome) return;
+  const about = { at: entry.at, subagents: Boolean(entry.subagents) };
   if (decision.outcome === 'continue' && s) {
-    restartReport.add(key, 'pending');
+    restartReport.add(key, 'pending', null, about);
     s.turnLocked = true;
     startContinue(s, key);
   } else {
-    restartReport.add(key, decision.outcome, decision.reason || null);
+    restartReport.add(key, decision.outcome, decision.reason || null, about);
     dropTurn(key);
   }
   notifyActivity();
+  restartChanged();
 }
 
 // The Claude chats whose turn the restart cut off, decided by the rules of the terminals: the session says "The server restarted" and, when the turn is to be
@@ -3192,7 +3285,7 @@ function continueChats(turns, { now, intervalMs = terminalRestore.CONTINUE_INTER
       if (decision.outcome === 'continue' && wanted.length >= terminalRestore.MAX_RESTORED) decision = { outcome: 'not_continued', reason: 'too many sessions were working' };
       dropTurn(key); // never tried twice; a turn that starts is remembered anew
       if (!decision.outcome) continue;
-      restartReport.add(key, decision.outcome === 'continue' ? 'pending' : decision.outcome, decision.reason || null);
+      restartReport.add(key, decision.outcome === 'continue' ? 'pending' : decision.outcome, decision.reason || null, { kind: 'chat', at: entry.at, subagents: Boolean(entry.subagents) });
       if (decision.outcome === 'continue') wanted.push({ key, taskId, id });
     } catch (error) { console.warn(`[terminal] the Claude chat ${key} could not be continued: ${error.message}`); }
   }
@@ -3220,6 +3313,7 @@ function continueChats(turns, { now, intervalMs = terminalRestore.CONTINUE_INTER
     } catch (error) { failure = String(error.message).slice(0, 200); }
     restartReport.set(key, failure ? 'not_continued' : 'continued', failure);
     notifyActivity();
+    restartChanged();
   };
   return [...queued, ...wanted].reduce((previous, item, index) => previous.then(() => new Promise(resolve => {
     const timer = setTimer(() => { give(item); resolve(); }, index ? intervalMs : 0);
@@ -3249,7 +3343,10 @@ function restoreSessions(options = {}) {
     if (plan.forget.length) { for (const key of plan.forget) { liveMap().delete(key); pruneTurn(key); } saveLive(); }
     // The remembered turns: only those of remembered terminals count; the terminals over the limit are reported without a shell.
     if (options.continues) continueTuning = { ...continueTuning, ...options.continues };
-    restartReport = terminalRestore.createRestartReport({ bootId, now, enabled: options.enabled ?? continueEnabled() });
+    restartReport = terminalRestore.createRestartReport({ bootId, now, enabled: options.enabled ?? continueEnabled(), carried: readStoredUnsettled(now), onChange: saveUnsettled });
+    // The reminder task: the one of an earlier boot is closed now, this boot's is made when the restore has ended.
+    restartReminder = options.reminder === undefined ? require('../services/restart-reminder').createRestartReminder() : options.reminder;
+    if (restartReminder) restartReminder.replaceOlder(bootId);
     // The turns of Claude chats have no shell: they are decided on their own.
     const chatTurns = [...turnMap()].filter(([key]) => { const cut = key.indexOf(':'); return isChatRow(Number(key.slice(0, cut)), key.slice(cut + 1)); });
     const chatKeys = new Set(chatTurns.map(([key]) => key));
@@ -3257,14 +3354,15 @@ function restoreSessions(options = {}) {
     for (const entry of plan.over) {
       const decision = terminalRestore.decideContinue(turnMap().get(entry.key), { now, enabled: restartReport.enabled, resumable: false });
       if (!decision.outcome) continue;
-      restartReport.add(entry.key, decision.outcome, decision.reason || 'left for a page to open');
+      const left = turnMap().get(entry.key);
+      restartReport.add(entry.key, decision.outcome, decision.reason || 'left for a page to open', { at: left.at, subagents: Boolean(left.subagents) });
       pruneTurn(entry.key);
     }
     for (const entry of plan.restore) if (turnMap().has(entry.key)) turnHold.add(entry.key);
     if (pruned) turnsChanged();
     restoring = terminalRestore.runRestore(plan.restore, startRestored, { intervalMs: options.intervalMs, setTimer: options.setTimer, clearTimer: options.clearTimer, log: line => console.warn(line) });
     const chatsDone = continueChats(chatTurns, { ...options, now });
-    Promise.all([restoring.done, chatsDone]).then(() => { for (const key of [...turnHold]) releaseTurn(key); if (restartReport) restartReport.finish(); notifyActivity(); }, () => {});
+    Promise.all([restoring.done, chatsDone]).then(() => { for (const key of [...turnHold]) releaseTurn(key); if (restartReport) restartReport.finish(); saveUnsettled(); notifyActivity(); restartChanged(); }, () => {});
     const skipped = Object.entries(plan.skipped).map(([reason, count]) => `${count} ${reason}`).join(', ');
     log(`[terminal] restore: ${entries.length} remembered, ${plan.restore.length} to restore (newest first, one every ${(options.intervalMs ?? terminalRestore.START_INTERVAL_MS) / 1000} s), ${plan.waiting} left for a page to open (over the limit of ${options.limit ?? terminalRestore.MAX_RESTORED})${skipped ? `, skipped: ${skipped}` : ''}`);
     restoreSummary = { remembered: entries.length, restoring: plan.restore.length, waiting: plan.waiting, skipped: plan.skipped, done: restoring.done, chats: chatsDone };
@@ -3302,4 +3400,4 @@ function shutdownTerminals() {
   try { require('../services/background-script').getBackgroundRuns().killAll(); } catch {}
 }
 
-module.exports = { reportChatPresence, chats, setChatHost, chatAdapter, isChatRow, claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, namingSnapshot, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchSessionUi, switchBackend, restartReportView };
+module.exports = { reportChatPresence, chats, setChatHost, chatAdapter, isChatRow, claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, namingSnapshot, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, sendPrompt, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchSessionUi, switchBackend, restartReportView, restartDetail, continueInterrupted };

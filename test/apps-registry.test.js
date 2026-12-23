@@ -421,7 +421,7 @@ test('the gate: no app has a Settings group, a place on the bar or a screen outs
     .filter(match => ['LearnScreen', 'PrototypesScreen', 'MailScreen', 'UsageTimeScreen', 'MemoriesScreen', 'EngineProxyScreen', 'MeshScreen', 'ClipboardScreen', 'AttentionPanel', 'SettingsDrawer', 'EditorScreen'].includes(match[1])).map(match => match[2]));
   assert.ok(appChunks.size >= 8 && appFiles.size === 11, `the screen files of the registry's lazy entries are found: ${[...appFiles]}`);
   const OF_THE_PAGE = ['screen-all-apps.jsx', 'screen-command.jsx', 'screen-design.jsx', 'screen-dialogs.jsx', 'screen-files.jsx', 'screen-learn-listen.jsx', 'screen-mouse-ball.jsx',
-    'screen-name-ask.jsx', 'screen-needs.jsx', 'screen-recent.jsx', 'screen-skew.jsx', 'screen-start-command.jsx', 'screen-switcher.jsx', 'screen-task-dialog.jsx', 'screen-update.jsx', 'screen-updated.jsx',
+    'screen-name-ask.jsx', 'screen-needs.jsx', 'screen-recent.jsx', 'screen-restart.jsx', 'screen-skew.jsx', 'screen-start-command.jsx', 'screen-switcher.jsx', 'screen-task-dialog.jsx', 'screen-update.jsx', 'screen-updated.jsx',
     'screen-workflow-run.jsx'];
   const files = fs.readdirSync(SHELL).filter(name => /^screen-.*\.jsx$/.test(name));
   const unnamed = files.filter(name => !appFiles.has(name) && !OF_THE_PAGE.includes(name));

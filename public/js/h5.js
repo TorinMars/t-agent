@@ -3863,8 +3863,84 @@
     }
     if (verdict !== 'show') return;
     LocalKeys.set('h5-restart-noticed', JSON.stringify({ ...noticed, [from.key]: report.boot_id }));
+    void tellRestart(from, report);
+  }
+  // The notice names the sessions that need the person, from the list of interrupted sessions; an engine that cannot say (an older one) gets the counts only.
+  async function tellRestart(from, report) {
+    const detail = await readRestartDetail(from);
+    const need = TARestart.needNames(detail);
+    const stopped = TARestart.stoppedNames(detail);
     const where = from === LOCAL ? '' : ` \u00B7 ${from.label}`;
-    ui.notifyEvent({ title: `${tr(TARestart.REPORT_TITLE)}${where}`, message: TARestart.reportSentences(report).map(sentence => tr(sentence)).join(' '), kind: 'session', key: `restart-report:${from.key}:${report.boot_id}` });
+    ui.notifyEvent({
+      title: `${tr(TARestart.REPORT_TITLE)}${where}`, message: TARestart.reportSentences(report, need, stopped).map(sentence => tr(sentence)).join(' '), kind: 'session', key: `restart-report:${from.key}:${report.boot_id}`,
+      ...(need.length || stopped.length ? { open: () => ui.actions.openRestartList(), actions: [{ label: 'Show', run: () => ui.actions.openRestartList() }], ms: 30000 } : null),
+    });
+  }
+  // ── The list "Interrupted by the restart" ("The list and the reminder" in docs/design/terminals.md; RestartList.jsx) ──
+  const restartApi = from => (from === LOCAL ? '/api/restart-continue/report' : `${from.tasksBase.replace(/\/tasks$/, '')}/restart-report`);
+  // The engine's detail, or null when it cannot be read (offline, an older engine).
+  const readRestartDetail = from => api('GET', restartApi(from)).catch(() => null);
+  const restartList = () => ui.get().restartList;
+  const setRestartList = change => { const now = restartList(); if (now) ui.set({ restartList: { ...now, ...change(now) } }); };
+  let restartSeq = 0;
+  async function loadRestartList() {
+    const seq = ++restartSeq;
+    const asked = listedSources().filter(from => from.status !== 'offline');
+    const answers = await Promise.all(asked.map(async from => {
+      try { return { from, detail: await api('GET', restartApi(from)) }; }
+      catch (error) { return { from, error }; }
+    }));
+    if (seq !== restartSeq || !restartList() || !restartList().open) return;
+    const previous = new Map(restartList().rows.map(row => [row.key, row]));
+    const rows = [];
+    const problems = [];
+    for (const { from, detail, error } of answers) {
+      const marked = from !== LOCAL && Object.keys((snapshotOf(from) || {}).restart_marks || {}).length > 0;
+      if (error && (from === LOCAL || marked)) problems.push(`The interrupted sessions of ${from === LOCAL ? 'this machine' : from.label} could not be read.`);
+      for (const row of TARestart.openRows(detail)) {
+        const key = `${from.key}:${row.task_id}:${row.terminal_id}`;
+        const before = previous.get(key);
+        rows.push({ ...row, key, sourceKey: from.key, engine: from === LOCAL ? '' : from.label, ...(before && before.error ? { error: before.error } : {}), ...(before && before.busy ? { busy: true } : {}) });
+      }
+    }
+    setRestartList(() => ({ loading: false, rows, problems }));
+  }
+  const restartRow = key => (restartList() ? restartList().rows.find(row => row.key === key) : null);
+  const patchRestartRow = (key, change) => setRestartList(now => ({ rows: now.rows.map(row => (row.key === key ? { ...row, ...change } : row)) }));
+  ui.actions.openRestartList = () => {
+    ui.set({ restartList: { open: true, loading: true, rows: [], problems: [] } });
+    void listsKnown.then(loadRestartList);
+  };
+  ui.actions.closeRestartList = () => setRestartList(() => ({ open: false }));
+  ui.actions.restartOpen = key => {
+    const row = restartRow(key);
+    if (!row) return;
+    ui.actions.closeRestartList();
+    void ui.actions.openTerminalLink({ sourceKey: row.sourceKey, taskId: row.task_id, terminalId: row.terminal_id });
+  };
+  ui.actions.restartContinue = async key => {
+    const row = restartRow(key);
+    const from = row && sources.find(item => item.key === row.sourceKey);
+    if (!from || row.busy) return;
+    patchRestartRow(key, { busy: true, error: '' });
+    try {
+      await api('POST', `${restartApi(from)}/continue`, { task_id: row.task_id, terminal_id: row.terminal_id });
+      setRestartList(now => ({ rows: now.rows.filter(item => item.key !== key) }));
+    } catch (error) { patchRestartRow(key, { busy: false, error: TARestart.refusalWords(error.message) }); }
+  };
+  ui.actions.restartContinueAll = async () => {
+    const keys = (restartList() ? restartList().rows : []).filter(row => TARestart.canContinue(row) && !row.busy).map(row => row.key);
+    for (const key of keys) await ui.actions.restartContinue(key);
+  };
+  // The marks of the feeds are the unsettled sessions: the menu entry follows them, and an open list reads again when they change.
+  let restartMarksSeen = '';
+  function syncRestartMarks() {
+    const marks = listedSources().map(from => [from.key, (snapshotOf(from) || {}).restart_marks || {}]).filter(([, value]) => Object.keys(value).length);
+    const text = JSON.stringify(marks);
+    if (text === restartMarksSeen) return;
+    restartMarksSeen = text;
+    ui.set({ restartPending: marks.length > 0 });
+    if (restartList() && restartList().open) void loadRestartList();
   }
   async function recheckRestartReport(from, tries) {
     if (document.visibilityState !== 'visible') return;
@@ -4173,6 +4249,7 @@
     const changed = JSON.stringify(next) !== JSON.stringify(f.snapshot);
     f.snapshot = next;
     publishActivity();
+    if (changed) syncRestartMarks();
     if (changed) renderTasks(); // the Running and Pending filters
     // The shown terminal finished while the person is looking at it: it is seen (a question stays until it is answered; the server keeps it).
     const s = shownTerminal();
@@ -5713,6 +5790,13 @@
       query.delete('openAttention');
       const rest = query.toString();
       try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
+    }
+    // Or with the link of the T-Attention task of a restart (?restartList=<instance id>): the list of interrupted sessions opens.
+    if (query.has('restartList')) {
+      query.delete('restartList');
+      const rest = query.toString();
+      try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
+      setTimeout(() => ui.actions.openRestartList(), 0);
     }
     // Or with a link to a topic of a mind map (?map=<instance>|<mapId>&topic=<topicId>): Mind maps opens on it once the services are known. Taken out of
     // the address at once, like openTerminal; a value that is not such a link opens nothing.

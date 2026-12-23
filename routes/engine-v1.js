@@ -246,6 +246,9 @@ function infoHandler(req, res) {
       // of this answer and `restart_marks` of the activity feed say what was interrupted ("Continuing an interrupted turn" in docs/design/terminals.md). An older
       // engine only brings the sessions back, so the page names it as out of step (a shared capability).
       require('../services/restart-continue').CAPABILITY,
+      // terminal:restart-report: GET /v1/restart-report lists the sessions the last restart interrupted, with names, and POST /v1/restart-report/continue
+      // continues one of them ("The list and the reminder" in docs/design/terminals.md).
+      require('./restart-continue').REPORT_CAPABILITY,
       'terminal:start-command', // persisted and editable ("Initial command" in docs/design/terminal-initial-command.md)
       // fs:read-any: GET /v1/fs/content and /v1/fs/image read a file at any path (read only, as the terminal user).
       'fs:read-any',
@@ -752,6 +755,18 @@ router.get('/terminal-subagents', requireEngineAuth('terminal:execute'), (req, r
 });
 // A base line of Release 2 (browser requests).
 require('./browser-approvals').mountEngineRoutes(router, { requireEngineAuth, visibleTo, activeTaskIds: req => taskArchive.activeTaskIds(db, principal(req)) });
+
+// The sessions the last restart interrupted, for a linked engine's page: only those of the tasks it may see.
+const restartReport = require('./restart-continue').reportHandlers(() => terminal);
+router.get('/restart-report', requireEngineAuth('terminal:execute'), (req, res) => {
+  req.restartTaskIds = visibleTo(req, taskArchive.activeTaskIds(db, principal(req)));
+  restartReport.detail(req, res);
+});
+router.post('/restart-report/continue', requireEngineAuth('terminal:execute'), express.json({ limit: '4kb' }), (req, res) => {
+  const ids = visibleTo(req, taskArchive.activeTaskIds(db, principal(req))).map(String);
+  if (!ids.includes(String(req.body && req.body.task_id))) return res.status(404).json({ error: 'TASK_NOT_FOUND' });
+  restartReport.resume(req, res);
+});
 
 router.post('/tasks/:id/terminal/ack', requireEngineAuth('terminal:execute'), (req, res) => {
   const task = tasks.ownedTask(principal(req), req.params.id);

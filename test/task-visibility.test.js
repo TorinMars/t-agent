@@ -198,7 +198,7 @@ const REVIEWED_ROUTES = new Set([
   // The VS Code extension of a marketplace plugin (docs/design/vscode-extension-plugin.md): the state and the install of an extension, no task in the answer.
   'GET /attention/market/plugins/:name/vscode', 'POST /attention/market/plugins/:name/vscode',
   // Filtered with visibleTo / hiddenFrom / withVisibleCounts.
-  'GET /tasks', 'GET /task-groups', 'PUT /task-groups/:id', 'GET /terminal-activity', 'GET /terminal-activity/stream', 'GET /terminal-subagents',
+  'GET /tasks', 'GET /task-groups', 'PUT /task-groups/:id', 'GET /terminal-activity', 'GET /terminal-activity/stream', 'GET /terminal-subagents', 'GET /restart-report', 'POST /restart-report/continue',
   // The sessions for `tcli session` on a linked engine (services/session-directory.js engineSessionsHandler): the task rows are filtered with visibleTo
   // before their terminals are read, also for ?task=<id> (a task the link may not see lists nothing).
   'GET /tcli/sessions',

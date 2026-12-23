@@ -26,7 +26,7 @@ const TITLES = { effort: 'Effort', more: 'More models' };
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 // The current choice is told by its check, not by a tint; the keyboard's focus keeps one.
 const ROW = {
-  minHeight: 40, px: 2, py: 0.75, gap: 2, fontSize: 14, lineHeight: '20px', whiteSpace: 'normal', [TOUCH]: { minHeight: 48 },
+  px: 2, gap: 2, fontSize: 14, lineHeight: '20px', whiteSpace: 'normal', [TOUCH]: { minHeight: 48, py: 0.75 }, // with a pointer the theme's dense rows
   '&.Mui-selected': { bgcolor: 'transparent' }, '&.Mui-selected.Mui-focusVisible': { bgcolor: 'action.focus' },
   '@media (hover: hover)': { '&.Mui-selected:hover': { bgcolor: 'action.hover' } },
 };

@@ -25,7 +25,7 @@ import { ModeMenu } from './chat/ChatModelMenu.jsx';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 const TOOL = { flex: '0 0 auto', width: 36, height: 36, mb: '3px', color: 'text.secondary', [TOUCH]: { width: 44, height: 44, my: '-1px' } };
-const ITEM = { minHeight: 36, fontSize: 14, [TOUCH]: { minHeight: 48 } };
+const ITEM = { fontSize: 14, [TOUCH]: { minHeight: 48 } }; // with a pointer the theme's dense rows
 const NOTE = { px: 2, pb: 0.75, fontSize: 12, lineHeight: '18px', color: 'text.disabled' };
 function Tools({ ui, state, info, onMenu }) {
   const [anchor, setAnchor] = useState(null);

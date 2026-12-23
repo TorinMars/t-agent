@@ -111,7 +111,11 @@ function instrument() {
     assert.equal(await page.locator('#h5-tasks .h5-task').count(), 20, 'the search keeps every task');
     await page.locator('#h5-task-search-input').fill('');
 
-    // (c) Typing in the draft box (always shown on a computer).
+    // (c) Typing in the draft box (always shown on a computer while a session is open).
+    await page.evaluate(() => window.H5UI.actions.openRow('local|2', { kind: 'terminal', id: 'default' }));
+    await page.locator('#h5-translate-input').waitFor();
+    await settle();
+    await page.waitForTimeout(300);
     await page.locator('#h5-translate-input').click();
     await settle();
     await reset();

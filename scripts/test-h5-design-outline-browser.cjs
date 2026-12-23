@@ -106,6 +106,12 @@ const waitAtTop = (page, id) => page.waitForFunction(target => {
   const atEnd = body.scrollTop + body.clientHeight >= body.scrollHeight - 1;
   return (top >= 4 && top <= 12) || (atEnd && top >= 0 && top < body.clientHeight);
 }, id, { timeout: 5000 });
+// A scroll the test asked for (a wheel, a swipe) is applied later than the call returns: first wait until the document has left `from`, then until it rests.
+const scrollTopOf = page => page.evaluate(() => document.getElementById('h5-design-body').scrollTop);
+const waitScrolled = async (page, from) => {
+  await page.waitForFunction(before => document.getElementById('h5-design-body').scrollTop !== before, from, { timeout: 5000 });
+  await page.waitForFunction(() => { const b = document.getElementById('h5-design-body'); const t = b.scrollTop; return new Promise(resolve => setTimeout(() => resolve(b.scrollTop === t), 150)); });
+};
 // The heading the page should mark: the last one whose top has reached 40px (the SECTION_LINE of Design.jsx), else the first.
 const expectedCurrent = page => page.evaluate(() => {
   const body = document.getElementById('h5-design-body');
@@ -210,8 +216,9 @@ async function checkIds(page) {
       // Scrolling by hand moves the mark: a touch swipe up on the document, then the mark is the section being read.
       const body = await page.locator('#h5-design-body').boundingBox();
       const cdp = await context.newCDPSession(page);
+      const from = await scrollTopOf(page);
       await cdp.send('Input.synthesizeScrollGesture', { x: Math.round(body.x + body.width / 2), y: Math.round(body.y + body.height * 0.7), yDistance: -1400, speed: 4000, gestureSourceType: 'touch' });
-      await page.waitForFunction(() => { const b = document.getElementById('h5-design-body'); const t = b.scrollTop; return new Promise(resolve => setTimeout(() => resolve(b.scrollTop === t), 150)); });
+      await waitScrolled(page, from);
       const want = await expectedCurrent(page);
       assert.notEqual(want, 'h5-doc-notes-1', 'the swipe moved to another section');
       await button.tap();
@@ -503,8 +510,9 @@ async function checkIds(page) {
       // The wheel over the document moves the mark.
       const body = await page.locator('#h5-design-body').boundingBox();
       await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2);
+      const from = await scrollTopOf(page);
       await page.mouse.wheel(0, -900);
-      await page.waitForFunction(() => { const b = document.getElementById('h5-design-body'); const t = b.scrollTop; return new Promise(resolve => setTimeout(() => resolve(b.scrollTop === t), 150)); });
+      await waitScrolled(page, from);
       const want = await expectedCurrent(page);
       assert.notEqual(want, 'h5-doc-step-20');
       await page.waitForFunction(target => document.querySelector('#h5-design-outline-list [aria-current="location"]')?.dataset.target === target, want, { timeout: 3000 });

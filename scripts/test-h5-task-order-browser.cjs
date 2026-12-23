@@ -142,10 +142,18 @@ function tools(page, wide) {
     await press(row(title).locator('.h5-task-more'));
     await page.locator('#h5-session-menu-actions').first().waitFor();
     await settle();
+    // The groups and the steps are behind "Move to".
+    await press(page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: /^Move to$/ }));
+    await page.locator('#h5-session-menu-actions [role="menuitemradio"]').first().waitFor();
+    await settle();
   };
   // The "⋯" of a task opens a menu under it (TermMenu.jsx `SessionPopup`), which lists only the moves the task can make.
-  const item = text => page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: text });
-  const closeMenu = async () => { await page.keyboard.press('Escape'); await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached' }); };
+  const item = text => page.locator('#h5-session-menu-actions [role^="menuitem"]', { hasText: text });
+  const closeMenu = async () => {
+    if (await page.locator('#h5-session-menu-actions [role="menuitemradio"]').count()) { await page.keyboard.press('Escape'); await settle(); } // first out of "Move to"
+    await page.keyboard.press('Escape');
+    await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached' });
+  };
   const notice = wanted => page.waitForFunction(text => ((window.H5UI.get().notice || {}).message || '').startsWith(text), wanted);
   // A mouse drag that starts on the line of the row `from` (its main button: on a computer "+" and "⋯" take the tag's place under the pointer) and goes to the upper part of `to` (before it), or to its
   // lower part (after it).
@@ -612,7 +620,7 @@ async function testMenu(browser, wide) {
   assert.equal(await t.item('Move to top').count(), 0, `${label}: the first cannot go up`);
   assert.equal(await t.item('Move up').count(), 0);
   assert.equal(await t.item('Move down').count(), 1);
-  assert.ok(await t.item('Move to “To do”').count(), `${label}: the group moves stay`);
+  assert.ok(await t.item('To do').count(), `${label}: the group moves stay`);
   await t.press(t.item('Move down'));
   await t.waitTitles(['Echo', 'Beta', 'Alpha', 'Delta', 'Gamma']);
   assert.deepEqual(t.lastPut(world)[2], { order: [V(2), L(2), L(1), HIDDEN_KEY, V(1), L(3)] }, `${label}: Move down`);
@@ -689,7 +697,7 @@ async function testGroups(browser, wide) {
   await t.waitTitles(FIRST);
   assert.equal(await page.locator('#h5-task-list h3, #h5-task-list [role="heading"]').count(), 0, `${label}: no group titles, as before`);
   await t.menu('Alpha');
-  await t.press(t.item('Move to “Ideas”'));
+  await t.press(t.item('Ideas'));
   await page.waitForFunction(() => document.querySelectorAll('#h5-session-menu-actions [role="menuitem"]').length === 0);
   await page.waitForFunction(() => window.H5UI.get().taskList.groups.some(group => group.key === 'g-ideas' && group.tasks.length === 2));
   await t.waitTitles(FIRST);

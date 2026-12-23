@@ -156,7 +156,7 @@ function helpers(page, server, wide, label) {
   const checked = () => page.locator('.h5-visibility-row').evaluateAll(rows => rows.map(entry => [entry.dataset.link, entry.querySelector('input').checked]).sort((a, b) => a[0].localeCompare(b[0])));
   // The list must be open: a closed sheet of a phone has no rows at all, and the check would pass without looking.
   const gone = async title => { await sheet(); await row(title).waitFor({ state: 'detached', timeout: 3000 }).catch(() => assert.fail(`${label}: ${title} leaves the list`)); };
-  const empty = () => page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Choose a task', null, { timeout: 3000 }).catch(() => assert.fail(`${label}: no task is shown`));
+  const empty = () => page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Choose a session', null, { timeout: 3000 }).catch(() => assert.fail(`${label}: no task is shown`));
   const lastNotice = () => page.evaluate(() => (window.H5UI.get().notice || {}).message || '');
   // Every notice from now on.
   const recordNotices = () => page.evaluate(() => {
@@ -388,7 +388,7 @@ async function hiddenElsewhere(browser, wide) {
   await h.empty();
   await h.gone('Remote one');
   await noRetry(70, 1);
-  await page.locator('#h5-empty', { hasText: 'Choose a task to open its phone terminal' }).waitFor();
+  await page.locator('#h5-empty', { hasText: 'Choose a session' }).waitFor();
   assert.equal(await page.locator('.h5-xterm').count(), 0, `${label}: no terminal is left`);
   assert.deepEqual(await h.notices(), [], `${label}: not a word`);
   await others();
@@ -455,7 +455,7 @@ async function hiddenElsewhere(browser, wide) {
   server.hide(75);
   await h.press(session);
   await h.gone('Remote six');
-  await page.locator('#h5-empty', { hasText: 'Choose a task to open its phone terminal' }).waitFor({ timeout: 3000 }).catch(() => assert.fail(`${label}: no error about its terminals`));
+  await page.locator('#h5-empty', { hasText: 'Choose a session' }).waitFor({ timeout: 3000 }).catch(() => assert.fail(`${label}: no error about its terminals`));
   assert.deepEqual(await h.socketState(75), [3], `${label}: the socket opened at the tap is closed`);
   await noRetry(75, 1);
   assert.deepEqual(await h.notices(), [], `${label}: not a word`);

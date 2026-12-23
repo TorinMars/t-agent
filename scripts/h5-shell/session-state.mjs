@@ -34,8 +34,9 @@ const pendingText = item => {
 };
 // The English words of a tile's state (the page translates them): the label of the tile is "<name>, <agent> <state>".
 export const STATE_WORDS = { running: 'running', waiting: 'needs you', idle: 'idle' };
-// A wait at a question says which kind it is, in the same colour: "Needs selection" (the agent asks the person to choose or enter something) or
-// "Needs acceptance" (it waits for an approval); "Needs you" stays for a finished turn not seen yet and a T-Attention task.
+// In the session header a wait at a question says which kind it is, in the same colour: "Needs selection" (the agent asks the person to choose or enter
+// something) or "Needs acceptance" (it waits for an approval); "Needs you" stays for a finished turn not seen yet and a T-Attention task. The lists
+// (task list, Recent, command bar) say "Needs you" for every wait ("Two waiting kinds" in docs/design/terminals.md).
 export const WAITING_WORDS = { select: 'Needs selection', accept: 'Needs acceptance' };
 // The words of a state from one of the word tables (capitalized like TaskDrawer.jsx `STATE_WORDS`, or lower case like the ones here), with the kind.
 export const stateWord = (words, state, kind) => {

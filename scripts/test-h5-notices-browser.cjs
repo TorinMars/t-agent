@@ -78,8 +78,10 @@ async function phone(browser) {
   const banner = '.h5-notice-banner';
   const composer = '#h5-translate-input';
   await page.waitForSelector(composer, { state: 'attached' });
-  // A phone starts with the task sheet open (no session is chosen): close it, so that the draft box can take the focus.
-  await page.keyboard.press('Escape');
+  // A phone starts with the task sheet open (no session is chosen, and no draft box then): open the session, so that the draft box can take the focus.
+  await page.locator('.h5-task-item', { hasText: 'Fix login' }).tap();
+  await page.locator('#h5-tasks .h5-terminal-list[aria-label="Fix login"] .h5-terminal-main').first().tap();
+  await page.locator(composer).waitFor();
   await page.waitForFunction(() => !document.getElementById('h5-app').inert, null, { timeout: 5000 });
 
   // A banner: under the top edge with 8px side margins, 22px corners, the blurred material, a 38px icon tile, the title in semibold, the text, the time.
@@ -197,13 +199,13 @@ async function phone(browser) {
   assert.equal(await page.locator(`${banner} .h5-notice-title`).textContent(), 'Third event');
   assert.equal(await page.locator('.h5-notice-edge').count(), 2);
   assert.equal(await page.locator('.h5-notice-more').textContent(), '2 more');
-  assert.equal(await page.locator('[role="status"]').count(), 1, 'the edges are silent');
+  assert.equal(await page.locator('.h5-notices [role="status"]').count(), 1, 'the edges are silent');
   await page.locator('.h5-notice-more').tap();
   await page.locator('.h5-notice-less').waitFor();
   await settle(page);
   await shot(page, 'phone-list');
   assert.deepEqual(await page.locator(`${banner} .h5-notice-title`).allTextContents(), ['Third event', 'Second event', 'First event']);
-  assert.equal(await page.locator('[role="status"]').count(), 0, 'the list does not announce them again');
+  assert.equal(await page.locator('.h5-notices [role="status"]').count(), 0, 'the list does not announce them again');
   // Each banner of the list has its own swipe (aside) and tap.
   at = await rect(page, banner, 1);
   await drag(page, cdp, { x: 120, y: at.y + 30 }, { x: 320, y: at.y + 30 });

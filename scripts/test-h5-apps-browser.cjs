@@ -204,7 +204,7 @@ async function phoneChecks(browser, reduced) {
   await waitBar(page);
   await page.locator('#h5-command-list [data-group="jump"] .h5-command-row').waitFor();
   assert.deepEqual(await page.locator('#h5-command-list [data-group="jump"] .h5-command-row').evaluateAll(nodes => nodes.map(node => node.querySelector('.MuiTypography-body1').textContent)), ['Docs shell'], 'Jump back to: the session that waits');
-  assert.match(await page.locator('#h5-command-list [data-group="jump"] .h5-command-sub').first().textContent(), /^Waiting for you/);
+  assert.match(await page.locator('#h5-command-list [data-group="jump"] .h5-command-sub').first().textContent(), /^Needs you/);
   assert.ok(await page.locator('#h5-command-list [data-group="suggestions"] .h5-command-row[data-id]').count(), 'a suggestion');
   assert.ok(await page.locator('.h5-command-tile[data-kind="all-apps"]').isVisible(), 'the All apps tile');
   assert.equal(await page.locator('.h5-command-tile[data-id="learn"][data-pinned="true"] .h5-command-pinned').count(), 1, 'the pinned app has its mark in the bar too');

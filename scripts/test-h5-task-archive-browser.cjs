@@ -221,8 +221,9 @@ async function run(browser, wide) {
   await h.askArchive('Alpha');
   await h.confirm();
   await h.gone('Alpha');
-  await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Choose a task');
-  await page.locator('#h5-empty', { hasText: 'Choose a task to open its phone terminal' }).waitFor();
+  await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Choose a session');
+  await page.locator('#h5-empty', { hasText: 'Choose a session' }).waitFor();
+  assert.equal(await page.locator('#h5-bottom').isVisible(), false, `${label}: no input row while no session is open`);
   assert.deepEqual(await h.socketState(1), [3], `${label}: the socket of the shown task is closed`);
   assert.equal(await page.locator('.h5-xterm').count(), 0, `${label}: no terminal is left`);
 
@@ -286,7 +287,7 @@ async function stale(browser) {
   await page.evaluate(() => window.taskSockets(1)[0].serverClose(1008, 'TASK_ARCHIVED'));
   await h.toast('This task was archived on another device');
   await h.gone('Alpha');
-  await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Choose a task');
+  await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Choose a session');
   await stillWaits(1, 1);
   assert.equal(await page.locator('.xterm').count(), 0, `${label}: no terminal is left`);
 
@@ -316,7 +317,10 @@ async function stale(browser) {
   await h.gone('Gamma');
   await page.locator('#h5-new-session').waitFor({ state: 'detached' }); // the New session dialog of a task that left the list closes, with no error in it
   assert.doesNotMatch(await h.lastNotice(), /Could not create/, `${label}: no create error`);
-  await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Choose a task');
+  await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Choose a session');
+  // Nothing is open: "New session" opens the New session dialog of a task of the list (the last used one's, else the first).
+  await page.locator('#h5-empty-new').click();
+  await page.locator('#h5-new-session').waitFor();
 
   await context.close();
   assert.deepEqual(server.pageErrors, [], `${label}: no page errors`);

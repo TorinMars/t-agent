@@ -1082,7 +1082,6 @@ I18n.add({
   "You must bind an authenticator before using this.": "\u5fc5\u987b\u5148\u7ed1\u5b9a\u8eab\u4efd\u9a8c\u8bc1\u5668\u624d\u80fd\u4f7f\u7528\u3002",
   // The page (/ and /h5)
   "Choose a task": "\u9009\u62e9\u4efb\u52a1",
-  "Choose a task to open its phone terminal": "\u9009\u62e9\u4e00\u4e2a\u4efb\u52a1\uff0c\u6253\u5f00\u5b83\u7684\u624b\u673a\u7ec8\u7aef",
   "Could not create the task: {1}": "\u521b\u5efa\u4efb\u52a1\u5931\u8d25\uff1a{1}",
   "Could not create the terminal: {1}": "\u521b\u5efa\u7ec8\u7aef\u5931\u8d25\uff1a{1}",
   "Could not load tasks: {1}": "\u52a0\u8f7d\u4efb\u52a1\u5931\u8d25\uff1a{1}",

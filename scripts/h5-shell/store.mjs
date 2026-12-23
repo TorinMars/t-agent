@@ -121,7 +121,7 @@ export const initialState = () => ({
   appsOn: null, // the apps that are on and have a screen of the page (apps-nav.mjs), for the wide rail; null while not known
   allApps: null,
   protoViewer: false, // a prototype is open in the viewer over the list (Prototypes.jsx): the back button closes it before it closes the page
-  taskName: '', // empty: "Choose a task"
+  taskName: '', // empty: "Choose a session"
   sessionName: '',
   terminalBackend: null, // 'deepseek' or 'glm' when the current Claude session runs on that backend (the blue tag of the header), else null
   backendSwitch: null, // the open Switch backend dialog (BackendSwitch.jsx; h5.js `openBackendSwitch`), else null
@@ -157,8 +157,8 @@ export const initialState = () => ({
   menu: null,
   startCommandDialog: null, // the terminal endpoint being edited by StartCommandDialog
   nameAsk: null, // { key, sourceKey, taskId, terminalId, taskTitle, engine } while the "Name this session" dialog (screen-name-ask.jsx) asks after a /clear (h5.js `syncNaming`)
-  empty: 'Choose a task to open its phone terminal', // what the terminal area says when there is no terminal; null when one is shown
-  emptyCreate: false, // the terminal area also offers a button that opens the task's New session dialog (the task has no terminal)
+  empty: 'Choose a session', // what the terminal area says when there is no terminal; null when one is shown
+  emptyCreate: false, // the terminal area also offers a "New session" button (no session is open, or the task has no terminal; h5.js decides); with no task chosen the bottom bar is not shown
   mods: {},
   osk: false, // the terminal on-screen keyboard (Osk.jsx) is shown; the "Terminal keyboard" button of row 2 toggles it (h5.js `toggleKeyboard`)
   learnKeys: false, // the Learn page's own keyboard (Learn.jsx `useLearnKeys`) is shown: the phone's bottom navigation steps aside

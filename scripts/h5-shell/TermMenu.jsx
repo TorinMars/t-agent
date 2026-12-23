@@ -39,6 +39,8 @@ function popupPlace(anchor, height) {
 
 const ROW = { px: 1.5, fontSize: 14, whiteSpace: 'normal', overflowWrap: 'anywhere', [TOUCH]: { minHeight: 44 } };
 const CHEVRON_END = { display: 'inline-flex', ml: 'auto', pl: 2, color: 'text.secondary' };
+// The place of the tick, kept by every item of a level that has choices to tick, so their words line up.
+const TICK_SLOT = { display: 'inline-flex', flex: '0 0 auto', width: 18, mr: 1.5, color: 'primary.main' };
 // The submenu's first item is level with "More" (the list's 4px padding with a pointer), and it turns to the left where the right has no room.
 const SUBMENU_PLACE = { strategy: 'fixed' };
 // The boundary is the window: the popup's paper, which the submenu is drawn in, clips nothing of it (the submenu is fixed).
@@ -55,7 +57,8 @@ const submenuModifiers = () => {
 // a modal menu, so the back button (back.mjs) and a tap beside it close it like any other layer. Nothing behind it moves, so a scroll or a drag can only
 // mean the person has moved on: it closes then too, and when its row has gone.
 //
-// A session row's menu has two levels (`sessionMenu` in h5.js): the items with `level` 1 are behind the "More" row. With a pointer they open in a submenu
+// A session row's menu has two levels (`sessionMenu` in h5.js): the items with `level` 1 are behind the "More" row. A task's menu (h5.js `taskMore`) has
+// the same two, its level behind "Move to": the groups, the current one ticked (`checked`, a radio item), then the steps in the order. With a pointer they open in a submenu
 // beside the popup (on hover, a click, ArrowRight or Enter; ArrowLeft or Escape closes only it). With touch input, or where neither side has room, they
 // take the popup's place under a "Back" row. The submenu is a Popper inside the popup's paper, so it is one modal with one focus trap. The system's Back
 // (back.mjs) takes the same one step as Escape: the second level counts as a sub-page (layer-subs.mjs), so it has a history entry of its own.
@@ -136,7 +139,7 @@ function SessionPopup({ menu, ui, keepFocus }) {
   useEffect(() => () => clearTimeout(timer.current), [open]);
   useEffect(() => { if (!open) { setSecond(null); setReturned(null); } }, [open]);
   useEffect(() => {
-    if (beside && level.focus) subRef.current?.querySelector('[role="menuitem"]:not([aria-disabled="true"])')?.focus();
+    if (beside && level.focus) subRef.current?.querySelector('[role^="menuitem"]:not([aria-disabled="true"])')?.focus();
   }, [beside, level]);
   // In place, the list changed: the popup takes its new height and side, and the focus its new row (the list itself after a tap or a click, so no row
   // looks chosen).
@@ -159,6 +162,8 @@ function SessionPopup({ menu, ui, keepFocus }) {
   const entries = menu ? menu.items.map((item, index) => ({ ...item, index })) : [];
   const first = entries.filter(item => !item.level);
   const rare = entries.filter(item => item.level);
+  const moreItem = first.find(item => item.kind === 'more');
+  const moreLabel = moreItem ? t(moreItem.label) : undefined;
   const moreKeys = event => { if (event.key === 'ArrowRight') { event.preventDefault(); openSecond(true); } };
   // One step back from the second level; the focus goes to "More".
   const stepBack = () => {
@@ -188,15 +193,19 @@ function SessionPopup({ menu, ui, keepFocus }) {
   };
   const row = (item, list, at, inFirst) => {
     const isMore = item.kind === 'more';
+    const choice = item.checked !== null;
+    const ticks = list.some(other => other.checked !== null);
     return (
       <MenuItem
         key={`${item.index}:${item.label}`} ref={isMore ? setMoreNode : undefined} className={item.kind === 'danger' ? 'danger' : undefined} divider={ruledAfter(list, at)} disabled={item.disabled}
         onClick={isMore ? event => openSecond(byKeyboard(event)) : () => run(item.index)} onKeyDown={isMore ? moreKeys : undefined}
         onMouseEnter={inFirst ? () => hover(item) : undefined} onFocus={inFirst && !isMore ? () => { if (beside) setSecond(null); } : undefined}
         aria-haspopup={isMore ? 'menu' : undefined} aria-expanded={isMore ? beside : undefined} selected={isMore && beside}
+        role={choice ? 'menuitemradio' : 'menuitem'} aria-checked={choice ? item.checked : undefined}
         data-track="h5-menu-action" data-track-detail={menuDetail(item)}
         sx={[ROW, { color: item.kind === 'danger' ? 'error.main' : undefined }]}
       >
+        {ticks ? <Box component="span" aria-hidden="true" sx={TICK_SLOT}>{item.checked ? <Icon name="check" size={18} /> : null}</Box> : null}
         {item.kind === 'raw' ? <span translate="no">{item.label}</span> : t(item.label)}
         {isMore ? <Box component="span" aria-hidden="true" sx={CHEVRON_END}><Icon name="treeChevron" size={12} /></Box> : null}
       </MenuItem>
@@ -232,7 +241,7 @@ function SessionPopup({ menu, ui, keepFocus }) {
             {({ TransitionProps }) => (
               <MotionFade {...TransitionProps} timeout={{ enter: 120, exit: 0 }}>
                 <Paper ref={subRef} elevation={8} className="h5-session-submenu-paper" sx={{ minWidth: 160, maxWidth: SUBMENU_ROOM + 40, maxHeight: `calc(100vh - ${POPUP_MARGIN * 2}px)`, overflowY: 'auto' }}>
-                  <MenuList id="h5-session-submenu" aria-label={t('More')}>{rare.map((item, at, list) => row(item, list, at, false))}</MenuList>
+                  <MenuList id="h5-session-submenu" aria-label={moreLabel}>{rare.map((item, at, list) => row(item, list, at, false))}</MenuList>
                 </Paper>
               </MotionFade>
             )}

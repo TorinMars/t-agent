@@ -40,9 +40,9 @@ A shell notebook is a session of a task after Claude and New Terminal: cells of 
 
 `NotebookHeader` (Header.jsx), while `state.notebook` is set:
 
-- Computer: the sidebar toggle, then (in the task name's button) the flask, the notebook's name over "task · notebooks/x.ipynb · Saved" ("Saving…", "Not saved, retrying…", "Reconnecting…" while the stream is down), the shell's chip ("zsh · Running cell 3" green, "zsh · Idle", "Shell stopped" grey, "zsh · Starting", "zsh · Waiting for input"), and "Notebook menu".
+- Computer: the sidebar toggle, then (in the task name's button) one line like every session's header: the flask, "task · notebook name", with the file's path and the saved state ("notebooks/x.ipynb · Saved") as its tooltip; "Saving…", "Not saved, retrying…" and "Reconnecting…" (while the stream is down) are also said at the end of the line (`#h5-notebook-sub`, hidden when saved). Then the shell's chip ("zsh · Running cell 3" green, "zsh · Idle", "Shell stopped" grey, "zsh · Starting", "zsh · Waiting for input"), and "Notebook menu".
 - Phone: the Tasks button, the name over the shell's state in its colour, and the menu.
-- The menu: Rename, Download .ipynb, Clear outputs, Stop shell, Restart shell, a divider, Refresh the page (and Update on a phone). An action runs once the menu has closed, so the focus it gives back cannot leave the restart dialog.
+- The menu: Rename, Download .ipynb, Clear outputs, Stop shell, Restart shell, a divider, Refresh the page (and Update on a phone). Below 360px the menu starts with New session and Search, which the bar does not show. An action runs once the menu has closed, so the focus it gives back cannot leave the restart dialog.
 
 ## Task list line
 

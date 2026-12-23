@@ -280,7 +280,11 @@ async function computer(browser, base, engine) {
   await cellsOf(page).first().waitFor(WAIT);
   assert.equal(await page.locator('#h5-notebook').isVisible(), true);
   assert.equal(await page.locator('.h5-header-notebook #h5-session-name').textContent(), 'Notebook 1', `${label}: the header names the notebook`);
-  await page.waitForFunction(() => (document.getElementById('h5-notebook-sub') || {}).textContent === 'SELF-TAGENT · notebooks/notebook.ipynb · Saved', null, WAIT);
+  // One line: the task and the notebook's name; the path and "Saved" are its tooltip.
+  await page.waitForFunction(() => (document.querySelector('.h5-header-notebook #h5-open-tasks') || {}).title === 'notebooks/notebook.ipynb · Saved', null, WAIT);
+  assert.equal(await page.locator('.h5-header-notebook #h5-task-name').textContent(), 'SELF-TAGENT');
+  assert.equal(await page.locator('#h5-notebook-sub').isVisible(), false, `${label}: "Saved" is not on the line`);
+  assert.equal(await page.locator('.h5-header-notebook #h5-open-tasks').evaluate(node => { const [a, b] = ['#h5-task-name', '#h5-session-name'].map(id => node.querySelector(id).getBoundingClientRect()); return Math.abs((a.top + a.bottom) - (b.top + b.bottom)) < 4 && b.left > a.right; }), true, `${label}: the header is one line`);
   assert.equal(await page.locator('#h5-notebook-chip').textContent(), 'Shell stopped');
   assert.equal(await page.locator('.h5-header-notebook svg path[stroke-width="1.5"]').count() >= 1, true, `${label}: the flask in the header`);
   assert.equal(await page.locator('#h5-term-width').count(), 0, `${label}: no Wide terminal for a notebook`);

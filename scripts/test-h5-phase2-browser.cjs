@@ -396,9 +396,36 @@ async function checkTasks(page, label, touch) {
 
   // Move to a group.
   await taskMenu(page, 'Fix login');
-  assert.deepEqual(await page.locator('#h5-session-menu-actions [role="menuitem"]').allTextContents(), [...(touch ? ['New session'] : []), '✓ Move to “In progress”', 'Move to “To do”', 'Move to “Done”', 'Rename', 'Remember this', 'Edit working directory', 'Archive', 'Delete']);
+  assert.deepEqual(await page.locator('#h5-session-menu-actions [role="menuitem"]').allTextContents(), [...(touch ? ['New session'] : []), 'Move to', 'Rename', 'Remember this', 'Edit working directory', 'Archive', 'Delete']);
   await shot(page, `${label}-task-menu`);
-  await menuItem(page, 'Done').click();
+  // Level two: the groups, the current one ticked; with a pointer a submenu beside the menu, on a touch screen in its place under "Back".
+  await menuItem(page, 'Move to').click();
+  const groups = page.locator(`${touch ? '#h5-session-menu-actions' : '#h5-session-submenu'} [role="menuitemradio"]`);
+  await groups.first().waitFor();
+  assert.deepEqual(await groups.evaluateAll(list => list.map(el => [el.textContent, el.getAttribute('aria-checked'), Boolean(el.querySelector('svg'))])), [['In progress', 'true', true], ['To do', 'false', false], ['Done', 'false', false]]);
+  await shot(page, `${label}-task-menu-move`);
+  if (touch) {
+    await menuItem(page, 'Back').click();
+    await menuItem(page, 'Move to').waitFor();
+  } else {
+    await page.keyboard.press('Escape'); // one step back: the submenu closes, the menu stays
+    await page.locator('#h5-session-submenu').waitFor({ state: 'detached' });
+  }
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached' });
+  // The keys: ArrowRight opens the level and moves into it, ArrowLeft leaves only it, Enter chooses.
+  if (touch) await openSidebar(page, touch);
+  await taskMenu(page, 'Fix login');
+  await menuItem(page, 'Move to').focus();
+  await page.keyboard.press('ArrowRight');
+  await groups.first().waitFor();
+  await page.waitForFunction(() => /menuitem/.test(document.activeElement?.getAttribute('role') || ''));
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Move to');
+  await page.keyboard.press('ArrowRight');
+  await groups.first().waitFor();
+  await groups.filter({ hasText: 'Done' }).focus();
+  await page.keyboard.press('Enter');
   await until(() => callsTo('PUT', '/api/tasks/1').length === 1, 'move PUT');
   assert.deepEqual(callsTo('PUT', '/api/tasks/1')[0].body, { status: 'done' });
 

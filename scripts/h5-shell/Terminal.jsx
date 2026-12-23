@@ -275,6 +275,7 @@ const CLIPBOARD_CANCEL = { color: 'notice.contrastText', px: 1.5, '&:hover': { b
 const TYPING_HIDES_ROWS = { '&[data-typing] #h5-keys, &[data-typing] #h5-actions': { display: 'none' } };
 const BOTTOM = state => ({
   input: state.input, terminalAgent: state.terminalAgent, terminalCell: state.terminalCell, terminalPromptRow: state.terminalPromptRow, translating: state.translating, osk: state.osk, mods: state.mods, keyboard: state.keyboard,
+  idle: Boolean(state.empty && state.emptyCreate && !state.taskName), // nothing is chosen: the bar is not shown (a task without a terminal keeps it)
   softKeyboard: Boolean(state.softKeyboard), draftHeld: Boolean(state.draftHeld), terminalLook: state.terminalLook,
   shown: state.shownTarget ? [state.shownTarget.sourceKey, state.shownTarget.taskId, state.shownTarget.terminalId].join('/') : '',
   wide: state.wide, viewSwitch: state.viewSwitch, viewBusy: state.viewBusy, chat: Boolean(state.chat), chatRunning: Boolean(state.chat && state.chat.running), chatImages: state.chatImages,
@@ -704,6 +705,9 @@ export function BottomArea({ ui }) {
     <Paper
       ref={root} square elevation={state.chat || block ? 0 : 1} className="h5-bottom" id="h5-bottom" data-single={pointer ? '' : undefined} data-typing={typing ? '' : undefined}
       data-block={mode} onKeyDown={boxKey} onContextMenu={openLineMenu} style={lineVars}
+      // Nothing is open to receive what is typed (no session, or a task without a terminal): the bar is not shown. It stays in the tree (h5.js and
+      // voice-input.js hold its elements).
+      data-idle={state.idle ? '' : undefined}
       data-chat={state.chat ? '' : undefined}
       // A chat's bar is its composer: a rounded field in the middle of the column (`CHAT_BAR`).
       sx={block ? [BAR_SURFACE, BLOCK_SURFACE] : state.chat ? [CHAT_BAR, { pt: state.chatView && state.chatView.request ? 0 : 0.5, pb: pointer || state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)' }] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', ...DRAFT_ON, ...TYPING_HIDES_ROWS }}

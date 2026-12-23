@@ -1367,6 +1367,9 @@ function cardKit(page, server) {
       const row = sw.page.locator('#h5-input-block');
       assert.equal(await row.getAttribute('aria-checked'), 'true', 'on by default');
       assert.match(await row.innerText(), /Input block on the left edge/);
+      assert.equal((await row.innerText()).trim(), 'Input block on the left edge', 'one line, without the explanation');
+      assert.match(await row.getAttribute('title'), /^Off: the input bar stays at the bottom\./, 'the explanation is the tooltip');
+      assert.equal(await row.evaluate(node => node.offsetHeight), 30, 'a dense menu row with a pointer');
       await row.click();
       await sw.page.waitForFunction(() => !document.getElementById('h5-bottom').hasAttribute('data-block'));
       assert.equal(await row.getAttribute('aria-checked'), 'false');

@@ -77,6 +77,7 @@ html[data-input="touch"] .h5-terminal:has(#h5-view-bar) .h5-chat { top: 66px; }
 .h5-scroll-indicator.shown { opacity: 1; transition-duration: .08s; }
 @media (prefers-reduced-motion: reduce) { .h5-scroll-indicator { transition: none; } }
 .h5-empty { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: center; padding: 24px; color: var(--h5-muted); text-align: center; }
+#h5-bottom[data-idle] { display: none !important; } /* nothing is chosen: nothing can receive what is typed (Terminal.jsx `BottomArea`) */
 
 /* The translate box and the microphone (the box is a plain textarea that voice-input.js and h5.js write to). */
 /* While a translation is made (the box) and while the microphone listens: a glow that pulses. The glow is drawn once on a pseudo element and only its

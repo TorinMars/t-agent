@@ -258,7 +258,7 @@ test('the empty state: Jump back to lists the sessions that wait or run, waiting
   const rows = jumpBack({ activity, sessions, shown: null });
   assert.deepEqual(rows.map(row => row.title), ['docs pass', 'old chat', 'release train'], 'waiting (a question, then finished) first, then running; a session without a title is not a row');
   assert.deepEqual(rows.map(row => row.status), ['waiting', 'waiting', 'running']);
-  assert.equal(rows[0].subtitle, 'Waiting for you · SELF-TAGENT');
+  assert.equal(rows[0].subtitle, 'Needs you · SELF-TAGENT');
   assert.equal(rows[2].subtitle, 'Running · SELF-TAGENT');
   assert.deepEqual(actionOf(rows[0]), { type: 'session', ref: 'local|1', row: { kind: 'terminal', id: 't2' } });
   assert.deepEqual(jumpBack({ activity, sessions, shown: { sourceKey: 'local', taskId: '1', terminalId: 't2' } }).map(row => row.title), ['old chat', 'release train'], 'the shown session is not offered');

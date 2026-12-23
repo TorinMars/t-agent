@@ -1519,10 +1519,11 @@
   const dialogFor = (kind, from, item, extra = {}) => ({ kind, sourceKey: from.key, service: serviceOf(from), id: item.id, title: item.title, workDir: item.work_dir || '', error: '', busy: false, ...extra });
   const dialogSource = dialog => (dialog ? sources.find(item => item.key === dialog.sourceKey) : null);
   // anchor: the "⋯" it was opened from: the actions are a popup under it, like those of a session row (TermMenu.jsx `SessionPopup`), which lists only
-  // what can be done (no disabled items). On a touch screen the row has no "+", so the popup starts with New session. Without an anchor: the sheet.
-  ui.actions.taskMore = (ref, anchor = null) => {
+  // what can be done (no disabled items). On a touch screen the row has no "+", so the popup starts with New session. It has two levels: "Move to" holds
+  // the groups (the current one ticked) and, below a divider, the steps in the shared order.
+  ui.actions.taskMore = (ref, anchor) => {
     const hit = resolveRef(ref);
-    if (!hit) return;
+    if (!hit || !anchor) return;
     const { from, item } = hit;
     menuRow = null;
     menuTask = taskRef(from, item.id); // so that the task leaving the list closes this sheet too (`leaveTask`)
@@ -1538,10 +1539,12 @@
       const target = to && orderedTasks().find(row => row.key === to.target);
       if (target) reorderTask(taskRef(from, item.id), taskRef(target.from, target.item.id), to.after);
     };
+    const groups = ordered.map(group => [tr(group.name), () => void moveTask(from, item, group.key), 'raw', false, null, false, { level: 1, checked: item.status === group.key }]);
+    const moves = steps.filter(([, step]) => ui.taskOrder.stepTarget(display, key, step))
+      .map(([label, step], at) => [label, () => moveStep(step), null, false, null, false, { level: 1, rule: at === 0 && groups.length > 0 }]);
     const items = [
-      ...(anchor && !pointerMode() ? [['New session', () => { closeTerminalMenu(); ui.actions.addSession(taskRef(from, item.id)); }]] : []),
-      ...steps.map(([label, step]) => [label, () => moveStep(step), null, null, null, !ui.taskOrder.stepTarget(display, key, step)]),
-      ...ordered.map(group => [`${item.status === group.key ? '\u2713 ' : ''}${tr('Move to')} \u201C${tr(group.name)}\u201D`, () => void moveTask(from, item, group.key), 'raw']),
+      ...(!pointerMode() ? [['New session', () => { closeTerminalMenu(); ui.actions.addSession(taskRef(from, item.id)); }]] : []),
+      ...(groups.length || moves.length ? [['Move to', null, 'more'], ...groups, ...moves] : []),
       ['Rename', () => void askTaskRename(from, item)],
       ['Remember this', () => askRemember(from, item, null, '')],
       ['Edit working directory', () => { closeTerminalMenu(); ui.set({ taskDialog: dialogFor('workdir', from, item) }); }],
@@ -1550,7 +1553,7 @@
       ...(archives(from) ? [['Archive', () => void askArchive(from, item)]] : []),
       ['Delete', () => { closeTerminalMenu(); ui.set({ taskDialog: dialogFor('delete', from, item) }); }, 'danger'],
     ];
-    showMenu(keep(serviceOf(from) ? `${item.title} \u00B7 ${serviceOf(from)}` : item.title), anchor ? items.filter(entry => !entry[5]) : items, { anchor });
+    showMenu(keep(serviceOf(from) ? `${item.title} \u00B7 ${serviceOf(from)}` : item.title), items, { anchor });
   };
   async function moveTask(from, item, status) {
     closeTerminalMenu();
@@ -2084,8 +2087,16 @@
     closeWarm(item => item.source === from && item.task.id === taskId);
     showEmpty('This task has no terminal yet', { create: true });
   }
-  // The dialog lies over the page: neither the phone's task sheet nor a folded sidebar is opened for it.
-  ui.actions.newSessionFromEmpty = () => { if (task) ui.actions.addSession(taskRef(source, task.id)); };
+  // The dialog lies over the page: neither the phone's task sheet nor a folded sidebar is opened for it. With no session open (no task shown) it is the
+  // dialog of the task of the last used session, else of the first task of the list; with no task at all, New task.
+  ui.actions.newSessionFromEmpty = () => {
+    if (task) { ui.actions.addSession(taskRef(source, task.id)); return; }
+    const last = PageState ? PageState.recentForPage(PageState.recent(), pageSources()).find(startUsable) : null;
+    const from = last ? sources.find(item => item.key === last.sourceKey) : null;
+    const next = last ? { from, item: findTask(from, last.taskId) } : orderedTasks().find(row => row.from.status === 'ready');
+    if (next) ui.actions.addSession(taskRef(next.from, next.item.id));
+    else ui.actions.openNewTask();
+  };
 
   // The list of the selected task could not be read: the next open of the list reads it again.
   function retryTerminals() { if (task && terminalsState === 'error') terminalsLoaded = loadTerminals(); }
@@ -2103,7 +2114,7 @@
     terminalsAt = carried ? knownAt : 0;
     terminalsState = carried ? 'ready' : 'loading';
     const seq = (terminalsSeq += 1);
-    if (!task) { renderTabs(); showEmpty('Choose a task to open its phone terminal'); return; }
+    if (!task) { renderTabs(); showEmpty('Choose a session', { create: true }); return; }
     const current = task;
     const from = source;
     const savedKey = `terminal:${from.key}:${current.id}`;
@@ -2231,7 +2242,8 @@
   // items: [label, run, kind, create, quick, disabled, look]; kind 'danger' is drawn as a warning, 'raw' is a name that is not translated; create: Enter in the name field runs it;
   // quick: the item is a choice of the keyboard list (`pick` in the state), and Enter on it runs `quick` instead of `run`; look: in the New session dialog
   // { icon, note }, the mark at the start of the row ('claude', 'shell', 'notebook' or 'back') and a second line already in the page's language; in the popup
-  // { level: 1 } an item behind the 'more' row (`sessionMenu`) and { rule: true } a divider above the item.
+  // { level: 1 } an item behind the 'more' row (`sessionMenu`, the task's "Move to"), { rule: true } a divider above the item and { checked } one choice of
+  // a set, ticked when true.
   // naming: the New session dialog of the task `menuTask`, with the optional name field above the choices; `extra` adds its own fields (the task's title and service,
   // the sub-list shown, busy and error).
   // anchor: the "⋯" of a session row: the actions are a popup under it instead of the sheet from the bottom.
@@ -2239,7 +2251,7 @@
     menuRuns = items.map(item => (item[5] ? null : item[1])); // item[5]: disabled
     menuCreate = items.findIndex(item => item[3]);
     menuQuick = items.map(item => item[4] || null);
-    ui.set({ menu: { title, items: items.map(([label, , kind, , quick, disabled, look]) => ({ label, kind: kind || null, pick: Boolean(quick), disabled: Boolean(disabled), icon: (look && look.icon) || null, note: (look && look.note) || '', more: Boolean(look && look.more), backend: (look && look.backend) || null, level: (look && look.level) || 0, rule: Boolean(look && look.rule) })), rename: null, renameValue: '', naming, task: naming ? menuTask : null, name: newName, anchor, ...extra } });
+    ui.set({ menu: { title, items: items.map(([label, , kind, , quick, disabled, look]) => ({ label, kind: kind || null, pick: Boolean(quick), disabled: Boolean(disabled), icon: (look && look.icon) || null, note: (look && look.note) || '', more: Boolean(look && look.more), backend: (look && look.backend) || null, level: (look && look.level) || 0, rule: Boolean(look && look.rule), checked: look && look.checked !== undefined ? Boolean(look.checked) : null })), rename: null, renameValue: '', naming, task: naming ? menuTask : null, name: newName, anchor, ...extra } });
   }
   // The rename field takes the place of the row in the task list ({ kind, id, task } of the row, `task` being its ref: `default` is a terminal id in every task); the sheet of
   // actions goes away.
@@ -6232,6 +6244,7 @@
       if (!choice || from !== assumed) dropEarlySocket(); // the remembered task is gone, hidden or offline
       if (choice) selectTask(from, item, choice.entry.terminalId ? { terminal: choice.entry.terminalId } : null, { remember: choice.via === 'recent' || from === ownFrom });
     }
+    if (!task) showEmpty('Choose a session', { create: true }); // nothing to bring back: "New session" instead of an input row
     startReady = true;
     evaluateStart();
     // A wide screen always has the sidebar. A phone opens the sheet only when no task is shown, and not over Settings opened meanwhile.

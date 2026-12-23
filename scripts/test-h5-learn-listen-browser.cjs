@@ -804,7 +804,8 @@ const termReady = async page => {
       assert.equal(await page.locator('#h5-listen-dock').isVisible(), true);
       const app = await page.locator('.h5-app').boundingBox();
       const barNow = await page.locator('#h5-listen-dock').boundingBox();
-      assert.ok(app.y + app.height <= 900 + 1 && (await page.locator('#h5-bottom').boundingBox()).y + (await page.locator('#h5-bottom').boundingBox()).height <= barNow.y + 1, 'the terminal page ends above the bar');
+      const bottom = await page.locator('#h5-bottom').boundingBox(); // no box while no session is open (no input row)
+      assert.ok(app.y + app.height <= 900 + 1 && (!bottom || bottom.y + bottom.height <= barNow.y + 1), 'the terminal page ends above the bar');
       // Settings and the T-Attention panel leave room for the bar too (they once ran under its bottom 56px).
       await page.evaluate(() => window.H5UI.actions.openSettings());
       await page.locator('#h5-settings').waitFor({ state: 'visible' });

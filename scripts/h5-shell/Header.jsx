@@ -12,13 +12,15 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import SystemUpdateAltIcon from '@mui/icons-material/SystemUpdateAlt';
 import { alpha } from '@mui/material/styles';
 import { Pill, PulseBadge, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { HeaderTile, useShownKind, useShownOpen, useShownState } from './StateDot.jsx';
+import { keep } from './keep.mjs';
 import { overlay } from './overlay.mjs';
-import { COMPACT, isCompact } from './theme.mjs';
+import { COMPACT, TOUCH, isCompact } from './theme.mjs';
 import { AGENT_NAMES, STATE_WORDS, WAITING_WORDS, stateWord } from './session-state.mjs';
 import { DeviceTag, NEW_SESSION_KEYS } from './TaskDrawer.jsx';
 import { Mark as AgentMark, PlanUsageButton, usePlanFigure } from './PlanUsage.jsx';
@@ -34,6 +36,8 @@ import { backendSwitchOpen } from './BackendSwitch.jsx';
 // device is listed), drawn by the same DeviceTag in its closed look. Without a tag (one device and no sorting, or a task its list does not show) the
 // header names a remote device in plain text, as before, and this machine not at all. Only the tag is taken from the list (h5.js keeps an unchanged
 // tag the same object, store.mjs `share`), so a change of another row does not draw the header.
+// The menus' rows: 44px on a touch screen; with a pointer the theme's dense rows ("The dense theme" in docs/design/page-dialogs.md).
+const TOUCH_ROW = { [TOUCH]: { minHeight: 44 } };
 const HEADER = state => {
   const shown = state.taskList && Array.isArray(state.taskList.tasks) ? state.taskList.tasks.find(row => row.selected && row.device) : null;
   return {
@@ -52,9 +56,11 @@ function InputBlockRow({ ui, remember }) {
   const on = useSyncExternalStore(subscribeBlock, blockEnabled, () => true);
   if (!remember || !pointer) return null;
   return (
-    <MenuItem id="h5-input-block" role="menuitemcheckbox" aria-checked={on} sx={SWITCH_ROW} onClick={() => setBlockEnabled(!on)}>
+    <MenuItem id="h5-input-block" role="menuitemcheckbox" aria-checked={on} sx={TOUCH_ROW} onClick={() => setBlockEnabled(!on)}
+      // One line in the menu; what it does is the tooltip (there is no row for it in Settings, and it is shown only with a mouse).
+      title={t('Off: the input bar stays at the bottom. On: in a Claude terminal it is a small block on the left edge.')}>
       <ListItemIcon><Icon name="treeChevron" size={20} /></ListItemIcon>
-      <ListItemText primary={t('Input block on the left edge')} secondary={t('Off: the input bar stays at the bottom. On: in a Claude terminal it is a small block on the left edge.')} />
+      <ListItemText primary={t('Input block on the left edge')} />
       <Box component="span" aria-hidden="true" data-on={on || undefined} sx={SWITCH} />
     </MenuItem>
   );
@@ -130,9 +136,10 @@ export function Header({ ui }) {
   const state = useStore(ui, HEADER, shallowEqual);
   countRender('Header');
   const wide = state.wide;
+  const tiny = useMediaQuery(TINY_QUERY, { noSsr: true }); // below 360px the bar has no New session and Search: More offers them
   const claude = wide && Boolean(state.viewSwitch || state.chat);
   const [iconSwitch, narrowBar, barRef, spareRef] = useIconSwitch(wide && Boolean(state.viewSwitch));
-  const taskName = state.taskName || t('Choose a task');
+  const taskName = state.taskName || t('Choose a session');
   const tight = claude && narrowBar; // the two names need the gaps too
   const [taskMin, taskSizer] = useHeadWidth(claude);
   const [sessionMin, sessionSizer] = useHeadWidth(claude && Boolean(state.sessionName));
@@ -153,7 +160,7 @@ export function Header({ ui }) {
       sx={{ flex: '0 1 auto', maxWidth: '40%', fontWeight: 500 }}>{state.sourceLabel}</Typography>
   ) : null;
   const nb = state.notebook;
-  if (nb) return <NotebookHeader ui={ui} state={state} wide={wide} docked={docked} fold={fold} device={device} />;
+  if (nb) return <NotebookHeader ui={ui} state={state} wide={wide} docked={docked} fold={fold} device={device} tiny={tiny} />;
   // A phone's chat has one line: the tile, the name and the device; the session's name and the plan usage are in More ("The header" in
   // docs/design/claude-chat-page.md). It stays the same with the keyboard up.
   const chatPhone = !wide && Boolean(state.chat);
@@ -256,6 +263,7 @@ export function Header({ ui }) {
         {/* A phone's chat has no meter in the header: it stays in the page, hidden, for its details sheet (opened from More and the status line). */}
         <PlanUsageButton ui={ui} phone={!wide} compact={narrowBar} hidden={chatPhone} />
         <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : state.terminalWidth} remember={state.hasTarget} chat={Boolean(state.chat)}
+          offerNew={!wide && tiny} offerSearch={(state.chat && !wide) || narrowBar || (!wide && tiny)}
           about={chatPhone ? [taskName, state.sessionName].filter(Boolean).join(' · ') : ''} />
       </Toolbar>
     </AppBar>
@@ -274,6 +282,9 @@ const WAITING_BADGE_SX = { '& .MuiBadge-badge': { typography: 'caption', fontSiz
 // The collapsed phone header keeps Plan usage mounted (its details may be anchored to it) and only hides it; New session and the search icon go with it (they are back when the keyboard is).
 const COLLAPSED_HEADER = { '& #h5-usage, & #h5-search, & #h5-header-new-session': { display: 'none' } };
 
+// Below this width the header has no room for New session and Search; More has them.
+const TINY_QUERY = '(max-width: 359.98px)';
+const HIDDEN_WHEN_TINY = { [`@media ${TINY_QUERY}`]: { display: 'none' } };
 // On a phone 360 to 429px wide the four buttons leave the status line little room for both the session name and "· running" / "· needs you": the words step
 // aside (the coloured dot before the tag says the state). Below 360px New session and Search are hidden and the words are back.
 const NARROW_SUBLINE = { '@media (min-width: 360px) and (max-width: 429.98px)': { '& .h5-header-state': { display: 'none' } } };
@@ -281,12 +292,13 @@ const NARROW_SUBLINE = { '@media (min-width: 360px) and (max-width: 429.98px)': 
 // "New session" (`#h5-header-new-session`; `#h5-new-session` is the dialog): the dialog of the task shown, the same one its row's "+" and Cmd/Ctrl+Shift+O open
 // (h5.js `newSessionFromEmpty`, which also serves a task without a session yet); "New task" while no task is shown. The row's "+" is missing only for a task of
 // an offline engine known from an earlier read, which cannot be shown, so the button is never disabled. Below 360px it steps aside, as Search does.
+const newSession = ui => (ui.get().taskName ? ui.actions.newSessionFromEmpty() : ui.actions.openNewTask());
 function NewSessionButton({ ui, touch }) {
   const label = t('New session');
   return (
     <IconButton id="h5-header-new-session" aria-label={label} title={touch ? label : label + NEW_SESSION_KEYS} aria-haspopup="dialog"
-      onClick={() => (ui.get().taskName ? ui.actions.newSessionFromEmpty() : ui.actions.openNewTask())}
-      sx={{ color: 'text.secondary', '@media (max-width: 359.98px)': { display: 'none' } }}>
+      onClick={() => newSession(ui)}
+      sx={{ color: 'text.secondary', ...HIDDEN_WHEN_TINY }}>
       <Icon name="add" size={22} />
     </IconButton>
   );
@@ -298,7 +310,7 @@ function NewSessionButton({ ui, touch }) {
 function SearchButton({ ui }) {
   const label = t('Search');
   return (
-    <IconButton id="h5-search" {...named(label)} aria-haspopup="dialog" onClick={() => ui.actions.openCommandBar && ui.actions.openCommandBar({ how: 'icon' })} sx={{ color: 'text.secondary', '@media (max-width: 359.98px)': { display: 'none' } }}>
+    <IconButton id="h5-search" {...named(label)} aria-haspopup="dialog" onClick={() => ui.actions.openCommandBar && ui.actions.openCommandBar({ how: 'icon' })} sx={{ color: 'text.secondary', ...HIDDEN_WHEN_TINY }}>
       <Icon name="search" size={22} />
     </IconButton>
   );
@@ -306,11 +318,11 @@ function SearchButton({ ui }) {
 
 // The session header of a shell notebook (see `Header`). The kernel's words come from the view (scripts/notebook/model.mjs `kernelStatus`).
 const KERNEL_TEXT = { running: 'success.light', starting: 'primary.light', idle: 'text.secondary', stopped: 'text.secondary' };
-function NotebookHeader({ ui, state, wide, docked, fold, device }) {
+function NotebookHeader({ ui, state, wide, docked, fold, device, tiny }) {
   const nb = state.notebook;
   const kernel = nb.kernel;
   const name = state.sessionName || t('Shell notebook');
-  const sub = [state.taskName, nb.path, nb.saved ? t(nb.live ? nb.saved : 'Reconnecting…') : ''].filter(Boolean).join(' · ');
+  const saved = nb.saved ? t(nb.live ? nb.saved : 'Reconnecting…') : '';
   const mark = <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', flex: '0 0 auto' }}><Icon name="notebook" size={20} /></Box>;
   return (
     <AppBar position="static" color="default" elevation={0} className="h5-header h5-header-notebook" data-layout={wide ? 'wide' : 'phone'}
@@ -326,17 +338,22 @@ function NotebookHeader({ ui, state, wide, docked, fold, device }) {
           </IconButton>
         )}
         {wide ? (
+          // One line, as every session's header: the task, then the notebook's name. The file's path (and "Saved") is the tooltip; "Saving…",
+          // "Not saved, retrying…" and "Reconnecting…" are also said on the line.
           <ButtonBase
             id="h5-open-tasks" className="h5-task-button" aria-expanded={state.tasksOpen && !state.sidebarCollapsed} aria-haspopup="dialog" aria-controls="h5-tasks"
-            onClick={() => ui.actions.openTasks()} tabIndex={docked ? -1 : 0}
-            sx={theme => ({ flex: '0 1 auto', minWidth: 0, height: 40, justifyContent: 'flex-start', gap: 1.25, px: 1, borderRadius: 1, textAlign: 'left', pointerEvents: docked ? 'none' : 'auto',
-              '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } }, '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } })}
+            onClick={() => { if (!docked) ui.actions.openTasks(); }} tabIndex={docked ? -1 : 0} disableRipple={docked}
+            title={[nb.path && keep(nb.path), saved].filter(Boolean).join(' · ')}
+            sx={theme => ({ flex: '0 1 auto', minWidth: 0, height: state.compact ? COMPACT.button : 36, justifyContent: 'flex-start', gap: 1, px: 1, borderRadius: 1, textAlign: 'left', overflow: 'hidden', cursor: docked ? 'default' : 'pointer',
+              '@media (hover: hover)': { '&:hover': { bgcolor: docked ? 'transparent' : 'action.hover' } }, '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } })}
           >
             {mark}
-            <Box component="span" sx={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-              <Typography id="h5-session-name" className="h5-session-name h5-notebook-title" variant="subtitle2" component="span" noWrap translate="no" sx={{ fontSize: 15, lineHeight: '20px' }}>{name}</Typography>
-              <Typography id="h5-notebook-sub" className="h5-notebook-sub" variant="caption" component="span" color="text.secondary" noWrap translate="no" sx={{ lineHeight: '16px' }}>{sub}</Typography>
-            </Box>
+            <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="span" noWrap translate="no" sx={{ flex: '0 1 auto', minWidth: 0, fontWeight: 500 }}>{state.taskName}</Typography>
+            <Typography className="h5-task-subline" variant="body2" component="span" color="text.secondary" noWrap sx={{ flex: '0 100 auto', minWidth: 0, display: 'flex', gap: 0.5 }}>
+              <span aria-hidden="true">·</span>
+              <Box id="h5-session-name" className="h5-session-name h5-notebook-title" component="span" translate="no" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</Box>
+            </Typography>
+            <Typography id="h5-notebook-sub" className="h5-notebook-sub" variant="caption" component="span" color="text.secondary" noWrap sx={{ flex: '0 0 auto', ...(nb.live && nb.saved === 'Saved' ? { display: 'none' } : null) }}>{saved}</Typography>
           </ButtonBase>
         ) : (
           <Box sx={{ flex: '1 1 auto', minWidth: 0, pl: 0.5 }}>
@@ -354,7 +371,7 @@ function NotebookHeader({ ui, state, wide, docked, fold, device }) {
         <NewSessionButton ui={ui} touch={state.touch} />
         <SearchButton ui={ui} />
         <PlanUsageButton ui={ui} phone={!wide} />
-        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} notebook />
+        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} notebook offerNew={!wide && tiny} offerSearch={!wide && tiny} />
       </Toolbar>
     </AppBar>
   );
@@ -419,7 +436,7 @@ function StateWord({ ui }) {
 // Settings, "Mouse handle" (MouseHandleSettings.jsx), not here.
 // The session's own actions (Rename, Copy text, Restart, Switch backend, Fork, Remember this, Delete session) are not here: they are in the session row's
 // menu in the task list, on a phone and on a computer ("Session actions" in docs/design/page-terminal-and-bottom-bar.md).
-function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, chat = false, about = '' }) {
+function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, chat = false, about = '', offerNew = false, offerSearch = false }) {
   const figure = usePlanFigure(ui);
   const terminalRows = remember && !chat; // the input block belongs to a terminal screen
   const anchor = useRef(null);
@@ -446,15 +463,28 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
           <Box component="li" role="none" id="h5-header-about" translate="no" sx={{ px: 2, py: 0.5, maxWidth: 320, typography: 'caption', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{about}</Box>
         ) : null}
         {about ? (
-          <MenuItem id="h5-header-usage" aria-haspopup="dialog" onClick={() => { setOpen(false); ui.actions.openPlanUsage(); }} sx={{ minHeight: 44 }}>
+          <MenuItem id="h5-header-usage" aria-haspopup="dialog" onClick={() => { setOpen(false); ui.actions.openPlanUsage(); }} sx={TOUCH_ROW}>
             <ListItemIcon><AgentMark agent="claude" size={18} /></ListItemIcon>
             <ListItemText>{t('Plan usage')}</ListItemText>
             {figure ? <Box component="span" sx={{ ml: 2, typography: 'caption', color: figure.level === 'normal' ? 'text.secondary' : figure.level === 'error' ? 'error.light' : 'warning.light' }}>{`${figure.short} ${figure.used}%`}</Box> : null}
           </MenuItem>
         ) : null}
+        {/* What the bar does not show: a phone narrower than 360px (New session, Search), a phone's chat and a narrow computer window (Search). */}
+        {offerNew ? (
+          <MenuItem id="h5-header-more-new" aria-haspopup="dialog" onClick={() => { setOpen(false); newSession(ui); }} sx={TOUCH_ROW}>
+            <ListItemIcon><Icon name="add" size={20} /></ListItemIcon>
+            <ListItemText>{t('New session')}</ListItemText>
+          </MenuItem>
+        ) : null}
+        {offerSearch ? (
+          <MenuItem id="h5-header-more-search" aria-haspopup="dialog" onClick={() => { setOpen(false); if (ui.actions.openCommandBar) ui.actions.openCommandBar({ how: 'icon' }); }} sx={TOUCH_ROW}>
+            <ListItemIcon><Icon name="search" size={20} /></ListItemIcon>
+            <ListItemText>{t('Search')}</ListItemText>
+          </MenuItem>
+        ) : null}
         {widthItem ? (
           <MenuItem id="h5-term-width" aria-haspopup="menu" data-mode={widthItem.mode} data-cols={wideNow ? widthItem.cols : undefined}
-            onClick={() => { setOpen(false); setWidthOpen(true); }} sx={{ minHeight: 44 }}>
+            onClick={() => { setOpen(false); setWidthOpen(true); }} sx={TOUCH_ROW}>
             <ListItemIcon sx={wideNow ? { color: 'primary.light' } : undefined}><Icon name="columnWidth" size={20} /></ListItemIcon>
             <ListItemText>{widthLabel(widthItem)}</ListItemText>
             <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', ml: 2 }}><Icon name="treeChevron" size={16} /></Box>
@@ -462,25 +492,25 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
         ) : null}
         <InputBlockRow ui={ui} remember={terminalRows} />
         {remember ? (
-          <MenuItem id="h5-header-editor" onClick={() => { setOpen(false); ui.actions.openEditor(); }} sx={{ minHeight: 44 }}>
+          <MenuItem id="h5-header-editor" onClick={() => { setOpen(false); ui.actions.openEditor(); }} sx={TOUCH_ROW}>
             <ListItemIcon><Icon name="edit" size={20} /></ListItemIcon>
             <ListItemText>{t('Open editor')}</ListItemText>
           </MenuItem>
         ) : null}
         {notebook ? NOTEBOOK_ITEMS.map(([name, text, iconName]) => (
-          <MenuItem key={name} className="h5-notebook-action" data-action={name} onClick={() => { chosen.current = name; setOpen(false); }} sx={{ minHeight: 44 }}>
+          <MenuItem key={name} className="h5-notebook-action" data-action={name} onClick={() => { chosen.current = name; setOpen(false); }} sx={TOUCH_ROW}>
             <ListItemIcon><Icon name={iconName} size={20} /></ListItemIcon>
             <ListItemText>{t(text)}</ListItemText>
           </MenuItem>
         )) : null}
         {notebook ? <Divider /> : null}
-        <MenuItem id="h5-refresh" onClick={() => { setOpen(false); ui.actions.refresh(); }} sx={{ minHeight: 44 }}>
+        <MenuItem id="h5-refresh" onClick={() => { setOpen(false); ui.actions.refresh(); }} sx={TOUCH_ROW}>
           <ListItemIcon><Icon name="reload" size={20} /></ListItemIcon>
           <ListItemText>{t('Refresh the page')}</ListItemText>
         </MenuItem>
         {phone ? (
           <MenuItem id="h5-header-update" data-attention={updateDot ? 'true' : undefined} aria-haspopup="dialog"
-            onClick={() => { setOpen(false); if (ui.actions.openUpdate) ui.actions.openUpdate(anchor.current); }} sx={{ minHeight: 44 }}>
+            onClick={() => { setOpen(false); if (ui.actions.openUpdate) ui.actions.openUpdate(anchor.current); }} sx={TOUCH_ROW}>
             <ListItemIcon><Badge variant="dot" color="error" invisible={!updateDot} overlap="circular"><SystemUpdateAltIcon sx={{ fontSize: 20 }} /></Badge></ListItemIcon>
             <ListItemText>{t('Update')}</ListItemText>
           </MenuItem>
@@ -494,8 +524,6 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
   );
 }
 
-// A menu row with a helper line wraps within the menu (MenuItem keeps one line by default).
-const SWITCH_ROW = { minHeight: 44, maxWidth: 320, whiteSpace: 'normal', alignItems: 'center' };
 // The look of an MD2 switch (a 34 x 14 track, a 20px thumb; on: the primary colour) drawn by one span: MUI's Switch is not in the first screen.
 const SWITCH = theme => ({
   position: 'relative', flex: '0 0 auto', ml: 2, width: 34, height: 14, borderRadius: 7, bgcolor: alpha(theme.palette.common.white, 0.3),
@@ -511,7 +539,7 @@ function WidthMenu({ anchorEl, open, width, ui, onClose, onBack = null, ...posit
   const wide = width.mode === 'wide';
   const pick = choice => { onClose(); ui.actions.setTerminalWidth(choice === 'fit' ? { mode: 'fit' } : { mode: 'wide', cols: choice }); };
   const choice = (key, current, text, cols) => (
-    <MenuItem key={key} role="menuitemradio" aria-checked={current} selected={current} data-cols={cols} onClick={() => pick(cols || 'fit')} sx={{ minHeight: 44 }}>
+    <MenuItem key={key} role="menuitemradio" aria-checked={current} selected={current} data-cols={cols} onClick={() => pick(cols || 'fit')} sx={TOUCH_ROW}>
       <ListItemIcon>{current ? <Icon name="check" size={20} /> : null}</ListItemIcon>
       <ListItemText>{text}</ListItemText>
     </MenuItem>
@@ -519,7 +547,7 @@ function WidthMenu({ anchorEl, open, width, ui, onClose, onBack = null, ...posit
   return (
     <Menu id="h5-term-width-menu" anchorEl={anchorEl} open={open} onClose={onClose} slotProps={{ list: { 'aria-label': t('Wide terminal') } }} {...position}>
       {onBack ? (
-        <MenuItem id="h5-term-width-back" onClick={onBack} sx={{ minHeight: 44 }}>
+        <MenuItem id="h5-term-width-back" onClick={onBack} sx={TOUCH_ROW}>
           <ListItemIcon><Icon name="back" size={20} /></ListItemIcon>
           <ListItemText>{t('Back')}</ListItemText>
         </MenuItem>

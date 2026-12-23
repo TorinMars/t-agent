@@ -24,7 +24,7 @@
 import { localGet, localSet } from './local-keys.mjs';
 import { MAIN_CAPABILITY, SNOOZE_CAPABILITY, applyChange, attentionEngines, descendantsOf, engineHas, engineOf, itemKey, keyOf, needsCount, parseKey, reminderFor, showsNotice, tagItem, whenText, NEEDS_NOTICE, isShownChatRequest, needsNoticeOver } from './attention-model.mjs';
 import { donePlan, doneText, rejectUndo } from './attention-undo.mjs';
-import { keep } from './keep.mjs';
+import { itemWords, keep } from './keep.mjs';
 
 export const BASE = '/api/attention';
 // The API of an engine's T-Attention: this machine's own, or a connected service's through this Client's proxy (h5.js names it 'remote:<id>').
@@ -276,7 +276,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     const engines = entries.size + copyEngines.size;
     // It is an EVENT notice (a banner on a phone, a card on a computer; "In-app notices" in docs/design/toast.md): "<Status> · <title>" with the reason as its
     // text, and a tap opens the task in the T-Attention panel.
-    const head = `${t(note.label)} · ${keep(note.title)}${engines > 1 ? ` (${keep(engineName(engineOf(change.item)) || nameOf(entry))})` : ''}`;
+    const head = `${t(note.label)} · ${itemWords(change.item, note.title, t)}${engines > 1 ? ` (${keep(engineName(engineOf(change.item)) || nameOf(entry))})` : ''}`;
     if (showsNotice(change) && !isShownChatRequest(change.item, ui.get(), pageVisible())) {
       const actions = note.due ? dueActions(change.item, change.copy === true) : [];
       const key = keyOf(change.item);

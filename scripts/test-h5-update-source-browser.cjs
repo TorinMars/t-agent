@@ -9,6 +9,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { openGroup } = require('./settings-test-helper.cjs');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
+const { unmarked } = require('./browser-test-text.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -177,8 +178,8 @@ async function waitingForMain(browser, width, zh) {
   release();
   const state = page.locator('#h5-update-state');
   const line = zh ? '\u6709\u65b0\u7248\u672c 2.324.0\u3002Home \u66f4\u65b0\u540e\uff0c\u672c\u673a\u624d\u80fd\u66f4\u65b0\u3002' : '2.324.0 is available. This engine can update after Home has updated.';
-  await page.waitForFunction(want => document.getElementById('h5-update-state')?.textContent === want, line, { timeout: 8000 });
-  const text = await page.locator('#h5-update-dialog [role="dialog"]').innerText();
+  await page.waitForFunction(want => document.getElementById('h5-update-state')?.textContent.replace(/\u2063/g, '') === want, line, { timeout: 8000 });
+  const text = unmarked(await page.locator('#h5-update-dialog [role="dialog"]').innerText());
   if (zh) {
     assert.match(text, /\u7b49\u5f85 Home/);
     assert.match(text, /2\.324\.0\uff08Home \u66f4\u65b0\u540e\uff09/);

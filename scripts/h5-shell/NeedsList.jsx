@@ -12,6 +12,7 @@ import { NEEDS_LABELS, rowButtons } from './needs-model.mjs';
 import { DeviceTag } from './TaskDrawer.jsx';
 import { DENSE_BUTTON_SX } from './attention-dense-sizes.mjs';
 import { TOUCH } from './theme.mjs';
+import { itemText, itemWords } from './keep.mjs';
 
 // The list of the Needs you sheet, one component for the phone's bottom sheet and the wide layout's side sheet ("The Needs you sheet" in
 // docs/design/page-attention-needs.md): the browser requests that wait for an answer (the same cards as T-Attention), then a row for each task that needs the
@@ -56,14 +57,14 @@ function NeedsRow({ row, session, tag, busy, actions, onAction, onDetails, dense
   );
   // With a pointer two lines: the title with its caption, then what is waited for with the buttons at its right (under it when the row is too narrow).
   if (dense) {
-    const tooltip = [keep(item.title), detailText, caption].filter(Boolean).join('\n');
+    const tooltip = [itemWords(item, item.title, t), detailText, caption].filter(Boolean).join('\n');
     const cut = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
     return (
       <Box component="li" className="h5-needs-row" data-key={row.key} data-kind={row.kind} data-status={item.status} sx={{ listStyle: 'none', borderBottom: 1, borderColor: 'divider', py: 0.5, px: 2 }}>
         <ButtonBase className="h5-needs-open" title={tooltip} onClick={() => onDetails(row.key)} sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%', minHeight: 22, textAlign: 'left' }}>
           <Box component="span" aria-hidden="true" className="h5-needs-dot" sx={{ flex: '0 0 auto', width: 8, height: 8, borderRadius: '50%', bgcolor: DOT[row.kind] }} />
           {tag ? <Box component="span" className="h5-needs-engine" sx={{ flex: '0 0 auto', display: 'inline-flex' }}><DeviceTag device={tag} /></Box> : null}
-          <Typography className="h5-needs-title" translate="no" variant="body2" component="span" sx={{ ...cut, flex: '1 1 0', fontWeight: 500 }}>{item.title}</Typography>
+          <Typography className="h5-needs-title" translate="no" variant="body2" component="span" sx={{ ...cut, flex: '1 1 0', fontWeight: 500 }}>{itemText(item, item.title, t)}</Typography>
           <Typography className="h5-needs-caption" variant="caption" component="span" color="text.secondary" sx={{ flex: '0 1 auto', minWidth: 0, maxWidth: '45%', display: 'flex', whiteSpace: 'nowrap' }}>
             <Box component="span" sx={cut}>{lead}</Box>
             {time ? <Box component="span" sx={{ flex: '0 0 auto', whiteSpace: 'pre', fontVariantNumeric: 'tabular-nums' }}>{` · ${time}`}</Box> : null}
@@ -87,7 +88,7 @@ function NeedsRow({ row, session, tag, busy, actions, onAction, onDetails, dense
         <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, minWidth: 0 }}>
           <Box component="span" aria-hidden="true" className="h5-needs-dot" sx={{ flex: '0 0 auto', mt: '9px', width: 8, height: 8, borderRadius: '50%', bgcolor: DOT[row.kind] }} />
           {tag ? <Box component="span" className="h5-needs-engine" sx={{ flex: '0 0 auto', display: 'inline-flex', mt: '3px' }}><DeviceTag device={tag} /></Box> : null}
-          <Typography className="h5-needs-title" translate="no" variant="subtitle1" component="span" sx={{ flex: '1 1 auto', minWidth: 0, fontWeight: 500, lineHeight: 1.4, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.title}</Typography>
+          <Typography className="h5-needs-title" translate="no" variant="subtitle1" component="span" sx={{ flex: '1 1 auto', minWidth: 0, fontWeight: 500, lineHeight: 1.4, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{itemText(item, item.title, t)}</Typography>
         </Box>
         {detail ? (
           <Typography className="h5-needs-detail" variant="body2" component="div" sx={{ pl: 2, mt: 0.5, color: REASON_COLOR[item.status] || 'text.primary', overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>

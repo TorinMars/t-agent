@@ -200,7 +200,7 @@ async function openPage(browser, world, { phone = false } = {}) {
 
 async function showSession(page, title, phone = false, covered = false) {
   const press = locator => (covered ? locator.dispatchEvent('click') : phone ? locator.tap() : locator.click());
-  const row = page.locator(`#h5-tasks .h5-terminal-list[aria-label="${title}"] .h5-terminal-main`).first();
+  const row = page.locator('#h5-tasks .h5-task', { has: page.locator('.h5-task-item', { hasText: title }) }).locator('.h5-terminal-list .h5-terminal-main').first();
   if (phone && !(await page.locator('#h5-tasks').isVisible())) await page.locator('#h5-open-tasks').tap();
   await page.locator('.h5-task-item', { hasText: title }).first().waitFor(WAIT);
   // A fresh load opens the session last looked at: nothing to choose then.

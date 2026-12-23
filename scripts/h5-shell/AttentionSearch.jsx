@@ -18,6 +18,7 @@ import { Words, lunarText } from './AttentionDialogs.jsx';
 import { TOUCH } from './theme.mjs';
 import { DENSE } from './attention-dense-sizes.mjs';
 import { StateChip, scheduleText } from './AttentionDense.jsx';
+import { itemText, itemWords } from './keep.mjs';
 
 // The search of T-Attention ("Search" in docs/design/page-attention-calendar.md), opened by the magnifier of the panel's header in the list and in
 // the calendar: a field, filter chips (All, Schedules, Birthdays, Anniversaries, To do; Include finished) and the results of every engine's items
@@ -59,13 +60,13 @@ function ResultRow({ result, query, tag, thisYear, onOpen, dense }) {
   );
   const name = (
     <>
-      <span translate="no"><Marked text={String(result.item.title || '')} query={query} /></span>{occasion ? ` · ${t(occasion)}` : ''}
+      <span translate="no"><Marked text={itemText(result.item, String(result.item.title || ''), t)} query={query} /></span>{occasion ? ` · ${t(occasion)}` : ''}
     </>
   );
   const rowProps = { role: 'listitem', className: 'h5-search-result', 'data-key': result.key, 'data-kind': result.kind, 'data-date': result.date || undefined, onClick: () => onOpen(result.key) };
   // With a pointer one line: the date, the status, the title and when (the rule), all of it in the tooltip.
   if (dense) {
-    const tooltip = [keep(String(result.item.title || '')), ...line.parts, line.yearly ? t('Every year') : line.schedule ? scheduleText({ parts: [ruleTokens(line.schedule)] }) : ''].filter(Boolean).join('\n');
+    const tooltip = [itemWords(result.item, String(result.item.title || ''), t), ...line.parts, line.yearly ? t('Every year') : line.schedule ? scheduleText({ parts: [ruleTokens(line.schedule)] }) : ''].filter(Boolean).join('\n');
     return (
       <ListItemButton {...rowProps} title={tooltip} sx={{ gap: 1, minHeight: DENSE.row, height: DENSE.row, py: 0, px: 2, borderBottom: 1, borderColor: 'divider' }}>
         <Box className="h5-search-date" aria-hidden="true" sx={{ flex: '0 0 auto', width: 52, typography: 'caption', color: block ? 'text.secondary' : 'text.disabled', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{block ? `${monthShort} ${block.day}` : '–'}</Box>

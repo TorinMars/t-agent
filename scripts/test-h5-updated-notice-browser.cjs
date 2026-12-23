@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
+const { unmarked } = require('./browser-test-text.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -238,8 +239,8 @@ const SCENARIOS = {
     await dialog(page).waitFor();
     await settled(page);
     assert.equal(await page.locator('#h5-updated-title').textContent(), '\u5df2\u66f4\u65b0\u5230 v2.144.0');
-    assert.match(await page.locator('#h5-updated-body').textContent(), /^T01 \u4e0a\u7684 T-Agent \u5df2\u4e8e .+ \u4ece v2\.143\.0 \u66f4\u65b0\u3002$/);
-    assert.deepEqual(await page.locator('.h5-updated-linked').allTextContents(), ['K01 \u4e5f\u5df2\u66f4\u65b0\u5230 v2.144.0\u3002']);
+    assert.match(unmarked(await page.locator('#h5-updated-body').textContent()), /^T01 \u4e0a\u7684 T-Agent \u5df2\u4e8e .+ \u4ece v2\.143\.0 \u66f4\u65b0\u3002$/);
+    assert.deepEqual((await page.locator('.h5-updated-linked').allTextContents()).map(unmarked), ['K01 \u4e5f\u5df2\u66f4\u65b0\u5230 v2.144.0\u3002']);
     assert.equal(await page.locator('#h5-updated-dialog h3').textContent(), '\u66f4\u65b0\u5185\u5bb9');
     assert.equal(await page.locator('#h5-updated-close').textContent(), '\u5173\u95ed');
     // The release notes stay in English, as written.

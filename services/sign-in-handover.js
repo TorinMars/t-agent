@@ -207,9 +207,11 @@ function createSignInHandover(options) {
   }
 
   // For app.json (the Mac app): every linked engine's remembered addresses, live links only.
-  function linkedAddresses() {
+  // `ownerId`: only the links that person made (GET /api/system/own-addresses).
+  function linkedAddresses(ownerId) {
     const known = remembered();
-    return livePeers().filter(peer => peer.instanceId && known[peer.instanceId]).map(peer => ({
+    const theirs = peer => { if (ownerId === undefined) return true; const link = linkOf(peer); return Boolean(link) && link.owner_id === ownerId; };
+    return livePeers().filter(peer => peer.instanceId && known[peer.instanceId] && theirs(peer)).map(peer => ({
       name: peer.name, instance_id: peer.instanceId, urls: cleanAddresses(known[peer.instanceId].addresses),
     })).filter(entry => entry.urls.length);
   }

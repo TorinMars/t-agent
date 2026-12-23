@@ -5,6 +5,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const ui = window.H5UI;
+  const OwnLink = window.TAOwnLink; // lib/own-link.js, in the shell bundle
   // Input mode, decided by the shell from media queries (scripts/h5-shell/entry.jsx; never from the user agent): 'pointer' on a computer with a mouse or
   // trackpad and no touch screen, 'touch' otherwise. The on-screen keyboard handling below runs only in touch mode.
   const pointerMode = () => ui.get().input === 'pointer';
@@ -365,6 +366,7 @@
       const kept = before.get(`remote:${server.id}`);
       const from = kept ? Object.assign(kept, { label: server.name }) : remoteSource(server.id, server.name);
       from.instanceId = instanceIdOf(server.instance_id);
+      from.baseUrl = server.base_url || ''; // its own links are told apart by it (ownLinkOf)
       if (!kept && server.status === 'offline') from.status = 'offline'; // the first read of its tasks says for sure
       return from;
     })]);
@@ -1105,7 +1107,7 @@
   ui.actions.openPrototypes = target => {
     const id = target && typeof target === 'object' && /^pr-[a-z0-9]{10}$/.test(target.id) ? target.id : '';
     const screen = id && typeof target.screen === 'string' && /^[a-z0-9][a-z0-9_-]{0,39}$/.test(target.screen) ? target.screen : '';
-    openApp('protos', id ? { id, screen, seq: ++protoSeq } : null);
+    openApp('protos', id ? { id, screen, link: target.link === true, seq: ++protoSeq } : null); // `link`: tapped over a terminal, so Back returns to it
   };
   // The inbox of the Mail plugin (scripts/h5-shell/Mail.jsx; "The inbox page" in docs/design/mail.md): a dialog, not a destination of the rail. `target`: { id }
   // opens that message (the link /h5?mail=<message id>); Mail clears the target of `state.app`.
@@ -3461,9 +3463,7 @@
       linkHandler: {
         allowNonHttpProtocols: false,
         activate(event, uri) {
-          if (!/^https?:\/\//i.test(uri)) return;
-          // Where the person is: the Mac app's default browser, Safari / the default browser from a Home Screen app (open-link.js).
-          void ui.confirm({ title: tr('Open this link?'), body: [{ raw: uri }], confirmLabel: tr('Open') }).then(open => { if (open) OpenLink.open(uri); });
+          if (/^https?:\/\//i.test(uri)) void activateLink(event, uri, s);
         },
       },
     });
@@ -3478,6 +3478,7 @@
     const own = terminals.find(row => row.terminal_id === terminalId);
     const s = { term, fit, el, ws: null, timer: null, attempts: 0, paused: false, disposed: false, task, terminalId, source, key, workDir: (own && own.work_dir) || null };
     session = s;
+    refreshOwnAddresses(); // a link of this terminal is told apart by them
     warm = [s, ...warm];
     while (warm.length > WARM_MAX) disposeSession(warm[warm.length - 1]);
     // Both input modes (terminal-clipboard.js), one rule: copy on select. A finished mouse selection, Cmd+C / Ctrl+Shift+C, the double / triple tap
@@ -3485,6 +3486,7 @@
     // shows the bar with a preview first (`state.clipboard`). Only the shown terminal may copy.
     if (typeof TerminalClipboard !== 'undefined') s.clipboard = TerminalClipboard.attach(term, el, { isActive: () => session === s && !s.disposed && !s.el.hidden, foreground: () => foregroundOf(s) });
     attachFileLinks(s);
+    attachOwnAddresses(s);
     attachGestures(s); // a sideways pan moves the wide terminal; vertical scrolling is xterm's and the mouse handle's
     // Pasted images or files (long-press paste in the xterm textarea, files copied in the file manager) are uploaded like picked ones, all of them
     // in order (at most UPLOAD_MAX_FILES, checked by upload); plain text keeps xterm's own paste.
@@ -4752,6 +4754,105 @@
       gesture: () => s.clipboard?.gesture(),
     };
   };
+  // ── Links to this T-Agent's own pages open in place ("Links to this T-Agent's own pages open in place" in docs/design/open-links.md; lib/own-link.js) ──
+  // The engines' addresses (GET /api/system/own-addresses, and each service's base URL), read at the first terminal and again when a link comes, at most
+  // every OWN_ADDRESSES_MS; a tap is decided with what was read (the page's own address always counts).
+  const OWN_ADDRESSES_MS = 30_000;
+  let ownAddresses = null;
+  let ownAddressesAt = 0;
+  function refreshOwnAddresses() {
+    if (Date.now() - ownAddressesAt < OWN_ADDRESSES_MS) return;
+    ownAddressesAt = Date.now();
+    void api('GET', '/api/system/own-addresses').then(answer => { if (answer && Array.isArray(answer.urls)) ownAddresses = answer; }, () => {});
+  }
+  function ownLinkOf(url, s) {
+    const known = ownAddresses || { urls: [], linked: [] };
+    const engines = { local: { port: known.port || null, urls: known.urls } };
+    for (const from of sources) {
+      if (from === LOCAL) continue;
+      const told = (known.linked || []).find(entry => from.instanceId && entry.instance_id === from.instanceId);
+      engines[from.key] = { urls: [...(told ? told.urls : []), ...(from.baseUrl ? [from.baseUrl] : [])] };
+    }
+    const own = OwnLink.recognise(url, { session: s.source.key, pageOrigin: location.origin, engines });
+    return own && canOpenOwnLink(own) ? own : null;
+  }
+  // Addresses written as plain text (no OSC 8, as in an agent's sentence) are links too, but only those of an own page; every other one stays text.
+  // Soft-wrapped rows are joined. A tap waits out the double-tap time like a file link, so a double tap still selects.
+  function attachOwnAddresses(s) {
+    if (typeof TerminalFileLinks === 'undefined') return;
+    s.term.registerLinkProvider({
+      provideLinks(line, callback) {
+        const row = line - 1;
+        const { text, cells } = TerminalFileLinks.softGroup(s.term.buffer.active, row);
+        const found = [];
+        for (const { index, url } of OwnLink.findAddresses(text)) {
+          const start = cells[index];
+          const end = cells[index + url.length - 1];
+          if (!start || !end || row < start.y || row > end.y) continue;
+          const own = ownLinkOf(url, s);
+          if (!own || !OwnLink.wholeTarget(own)) continue;
+          found.push({
+            range: { start: { x: start.x + 1, y: start.y + 1 }, end: { x: end.x + end.width, y: end.y + 1 } },
+            text: url,
+            decorations: { pointerCursor: true, underline: true },
+            activate: event => {
+              cancelPendingLink();
+              if (session !== s || s.disposed || ui.get().copyText !== null || s.gestures?.recentlyPanned()) return;
+              if (event.metaKey || event.ctrlKey) { void activateLink(event, url, s); return; } // a new tab needs the click itself
+              pendingLink = setTimeout(() => { pendingLink = 0; if (session === s && !s.disposed && ui.get().copyText === null) void activateLink(event, url, s); }, MULTI_TAP_MS);
+            },
+          });
+        }
+        callback(found.length ? found : undefined);
+      },
+    });
+  }
+  // What this page can show: everything of its own engine; of a linked engine only what is not the engine's own (Learn, the person's; mind maps, named by
+  // the instance; prototypes, when this page's Prototypes has that id: ownLinkThere).
+  function canOpenOwnLink({ engine, kind, value }) {
+    if (engine !== 'local' && !['proto', 'map', 'learn'].includes(kind)) return false;
+    if (kind === 'learn') return LEARN_VIEWS.test(value) && ui.get().learnEnabled !== false;
+    if (kind === 'attention') return Boolean(ui.actions.openAttention);
+    if (kind === 'restart') return Boolean(ui.actions.openRestartList);
+    return true;
+  }
+  async function ownLinkThere({ engine, kind, value }) {
+    if (engine === 'local' || kind !== 'proto') return true;
+    if (!/^pr-[a-z0-9]{10}$/.test(value.id)) return false;
+    try { await api('GET', `/api/prototypes/${value.id}/head`); return true; } catch { return false; }
+  }
+  // The address last opened here by a tap. A program that has the mouse gets the same tap and may open the address itself, which comes back as an
+  // offered link (offerLink): that one is taken and nothing more happens.
+  const TAPPED_MS = 5000;
+  let tapped = { url: '', s: null, at: 0 };
+  function openOwnLink({ kind, value }) {
+    if (kind === 'proto') ui.actions.openPrototypes({ ...value, link: true });
+    else if (kind === 'map') void ui.actions.openMindmap(value);
+    else if (kind === 'attention') ui.actions.openAttention({ item: value });
+    else if (kind === 'terminal') void ui.actions.openTerminalLink(value);
+    else if (kind === 'learn') ui.actions.openLearn(value === 'coach' ? 'chat' : value);
+    else if (kind === 'mail') ui.actions.openMail(value);
+    else if (kind === 'restart') ui.actions.openRestartList();
+    else if (value === 'service') ui.actions.openServiceSettings();
+    else ui.actions.openSettings(value);
+  }
+  // A tap or click on a link of the terminal `s` (the OSC 8 linkHandler). A link to an own page opens in place without a question; a browser's Cmd / Ctrl
+  // click still opens a new tab. Any other link is asked about and opens where the person is (the Mac app's default browser, Safari or the default browser
+  // from a Home Screen app: open-link.js).
+  async function activateLink(event, uri, s) {
+    const ask = () => void ui.confirm({ title: tr('Open this link?'), body: [{ raw: uri }], confirmLabel: tr('Open') }).then(open => { if (open) OpenLink.open(uri); });
+    refreshOwnAddresses();
+    const own = ownLinkOf(uri, s);
+    if (!own) return ask();
+    if (s.gestures?.recentlyPanned()) return; // a pan is not a tap
+    const env = OpenLink.environment();
+    if ((event.metaKey || event.ctrlKey) && !env.app) { OpenLink.open(uri, env); return; }
+    if (!await ownLinkThere(own)) return ask();
+    if (session !== s || s.disposed) return;
+    tapped = { url: uri, s, at: Date.now() };
+    openOwnLink(own);
+  }
+
   // ── Links opened by programs (docs/design/open-links.md; routes/open-link.js and offerLink in routes/terminal.js) ──
   // A program in a terminal opened a web link; the server offers it to this page as { type: 'open-link', id, url, agent }. The page takes it
   // only when that terminal is in the foreground (the one shown, the page visible and used lately: the presence rule) and answers
@@ -4777,20 +4878,27 @@
     links = links.filter(item => item.s !== s);
     showLinks();
   }
-  function offerLink(s, ws, message) {
-    const shown = typeof OpenLink !== 'undefined' && OpenLink.valid(message.url) && foregroundOf(s);
-    try { TerminalProtocol.send(ws, { type: 'open-link-result', id: message.id, shown }); } catch { /* closing */ }
-    if (!shown) return;
+  async function offerLink(s, ws, message) {
+    const answer = shown => { try { TerminalProtocol.send(ws, { type: 'open-link-result', id: message.id, shown }); } catch { /* closing */ } };
+    if (typeof OpenLink === 'undefined' || !OpenLink.valid(message.url)) return answer(false);
+    if (tapped.s === s && tapped.url === message.url && Date.now() - tapped.at < TAPPED_MS) return answer(true); // the tap opened it already
+    if (!foregroundOf(s)) return answer(false);
+    refreshOwnAddresses();
+    let own = ownLinkOf(message.url, s);
+    if (own && own.engine !== 'local') { if (!await ownLinkThere(own)) own = null; if (!foregroundOf(s)) return answer(false); }
+    // A loopback link that cannot open in place here only works on its engine: refused, so the engine opens it.
+    if (!own && OwnLink.isLoopbackLink(message.url)) return answer(false);
+    answer(true);
     const env = OpenLink.environment();
-    if (env.app) { OpenLink.open(message.url, env); return; }
-    links = [...links, { id: ++linkIds, s, url: message.url, program: OpenLink.programName(message.agent) }].slice(-LINK_QUEUE_MAX);
+    if (env.app) { if (own) openOwnLink(own); else OpenLink.open(message.url, env); return; }
+    links = [...links, { id: ++linkIds, s, own, url: message.url, program: OpenLink.programName(message.agent) }].slice(-LINK_QUEUE_MAX);
     showLinks();
   }
   // Open on the bar: inside this click's user activation.
   ui.actions.openLinkOpen = () => {
     const item = links[0];
     dropLink(item);
-    if (item && item.s === session && !item.s.disposed) OpenLink.open(item.url);
+    if (item && item.s === session && !item.s.disposed) { if (item.own) openOwnLink(item.own); else OpenLink.open(item.url); }
   };
   ui.actions.openLinkCopy = () => {
     const item = links[0];
@@ -5772,84 +5880,36 @@
   };
   (async () => {
     // Or with a link to a terminal (openTerminalFromLink). It is taken out of the address at once, so a reload shows the page as usual and does not open it again.
+    // The parameters of the address that ask for a page of the app (lib/own-link.js, the same reader as a tapped link's) are taken out of it at once, so a
+    // reload shows the page as usual and does not open them again.
     const query = new URLSearchParams(location.search);
-    const terminalAsked = query.has('openTerminal');
-    const terminalLink = /^(local|remote:[1-9]\d*):([1-9]\d*):([A-Za-z0-9_-]{1,64})$/.exec(query.get('openTerminal') || '');
-    if (terminalAsked) {
-      query.delete('openTerminal');
+    const asked = OwnLink.readPageLink(query);
+    for (const kind of Object.keys(asked)) for (const name of OwnLink.PARAMS[kind]) query.delete(name);
+    if (Object.keys(asked).length) {
       const rest = query.toString();
       try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays; nothing else changes */ }
     }
-    // Or with a link to the details of a T-Attention task (?openAttention=<engine>:<id>, the desktop window's click on a task when no page took it): the
-    // T-Attention panel opens with that task's edit view once the lists are known (`openAttention({ item })`; Attention.jsx waits for a task that is not
-    // listed yet, and a task that is not there, or a value that is not a key, leaves the panel shown). Taken out of the address at once, like openTerminal;
-    // the page goes on underneath as without it.
-    const attentionAsked = query.has('openAttention');
-    const attentionLink = /^(local|remote:[1-9]\d{0,14}):[1-9]\d{0,14}$/.exec(query.get('openAttention') || '');
-    if (query.has('openAttention')) {
-      query.delete('openAttention');
-      const rest = query.toString();
-      try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
-    }
-    // Or with the link of the T-Attention task of a restart (?restartList=<instance id>): the list of interrupted sessions opens.
-    if (query.has('restartList')) {
-      query.delete('restartList');
-      const rest = query.toString();
-      try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
-      setTimeout(() => ui.actions.openRestartList(), 0);
-    }
-    // Or with a link to a topic of a mind map (?map=<instance>|<mapId>&topic=<topicId>): Mind maps opens on it once the services are known. Taken out of
-    // the address at once, like openTerminal; a value that is not such a link opens nothing.
-    const mapAsked = query.has('map');
-    const mapLink = /^([\w.-]{1,64})\|([\w-]{1,64})$/.exec(query.get('map') || '');
-    const mapTopic = /^[\w-]{1,64}$/.exec(query.get('topic') || '');
-    if (mapAsked) {
-      query.delete('map');
-      query.delete('topic');
-      const rest = query.toString();
-      try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
-    }
-    // Or with a link into Learn (?learn=coach, the coach's reminder in T-Attention; ?learn=mistakes, progress … a screen of Learn, LEARN_VIEWS):
-    // Learn opens on it. Taken out of the address at once, like openTerminal.
-    if (query.has('learn')) {
-      const learnView = query.get('learn') || '';
-      query.delete('learn');
-      const rest = query.toString();
-      try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
-      // Once the switch is known: a link into Learn opens Sessions (the page as it is) while English learning is off.
-      if (LEARN_VIEWS.test(learnView)) void learnEnabledFirst.then(() => ui.actions.openLearn(learnView === 'coach' ? 'chat' : learnView));
-    }
-    // Or with a link to a prototype (?proto=pr-xxxxxxxxxx&screen=cart, the link `tcli proto` prints): the Prototypes page opens on it. Taken out of the address at
-    // once, like openTerminal; an id that is not one opens the list.
-    if (query.has('proto')) {
-      const protoId = query.get('proto') || '';
-      const protoScreen = query.get('screen') || '';
-      query.delete('proto');
-      query.delete('screen');
-      const rest = query.toString();
-      try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
-      setTimeout(() => ui.actions.openPrototypes({ id: protoId, screen: protoScreen }), 0);
-    }
-    // Or with a link to the inbox (?mail=1) or to a message of it (?mail=<message id>, ma-xxxxxxxx.<folder>.<uidvalidity>.<uid>): the Mail page opens. Taken out of the
-    // address at once, like openTerminal; a value that is not an id opens the inbox.
-    if (query.has('mail')) {
-      const mailId = query.get('mail') || '';
-      query.delete('mail');
-      const rest = query.toString();
-      try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
-      setTimeout(() => ui.actions.openMail({ id: mailId }), 0);
-    }
-    // Or with a link to a part of Settings (?settings=android-app): the settings sheet opens on that group or part (openSettings; an id it does not know shows the
-    // sheet as it is). ?settings=service is the phone apps' "Service settings" when they load the page: the sheet as it is, also inside the app. Taken out of the
-    // address at once, like openTerminal.
-    if (query.has('settings')) {
-      const settingsId = query.get('settings') || '';
-      query.delete('settings');
-      const rest = query.toString();
-      try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* the address stays */ }
-      if (settingsId === 'service') setTimeout(() => ui.actions.openServiceSettings(), 0);
-      else if (/^[a-z][a-z0-9-]{0,39}$/.test(settingsId)) setTimeout(() => ui.actions.openSettings(settingsId), 0);
-    }
+    // A link to a terminal (?openTerminal=, openTerminalFromLink), to the details of a T-Attention task (?openAttention=<engine>:<id>, the desktop window's
+    // click on a task when no page took it: the panel opens with that task's edit view once the lists are known; Attention.jsx waits for a task that is not
+    // listed yet, and a value that is not a key leaves the panel shown) and to a topic of a mind map (?map=<instance>|<mapId>&topic=<topicId>) wait for
+    // the services; a value that is not such a link opens nothing.
+    const terminalAsked = 'terminal' in asked;
+    const terminalLink = asked.terminal;
+    const attentionAsked = 'attention' in asked;
+    const mapAsked = 'map' in asked;
+    // The link of the T-Attention task of a restart (?restartList=<instance id>): the list of interrupted sessions opens.
+    if ('restart' in asked) setTimeout(() => ui.actions.openRestartList(), 0);
+    // A link into Learn (?learn=coach, the coach's reminder in T-Attention; ?learn=mistakes, progress … a screen of Learn, LEARN_VIEWS). Once the switch is
+    // known: it opens Sessions (the page as it is) while English learning is off.
+    if (LEARN_VIEWS.test(asked.learn || '')) void learnEnabledFirst.then(() => ui.actions.openLearn(asked.learn === 'coach' ? 'chat' : asked.learn));
+    // A link to a prototype (?proto=pr-xxxxxxxxxx&screen=cart, the link `tcli proto` prints): the Prototypes page opens on it; an id that is not one opens the list.
+    if (asked.proto) setTimeout(() => ui.actions.openPrototypes(asked.proto), 0);
+    // A link to the inbox (?mail=1) or to a message of it (?mail=<message id>): the Mail page opens; a value that is not an id opens the inbox.
+    if (asked.mail) setTimeout(() => ui.actions.openMail(asked.mail), 0);
+    // A link to a part of Settings (?settings=android-app): the sheet opens on that group or part (an id it does not know shows the sheet as it is).
+    // ?settings=service is the phone apps' "Service settings" when they load the page: the sheet as it is, also inside the app.
+    if (asked.settings === 'service') setTimeout(() => ui.actions.openServiceSettings(), 0);
+    else if (asked.settings) setTimeout(() => ui.actions.openSettings(asked.settings), 0);
     // The session to open: the first of the cached shared Recent list (the server's list may change it once, `evaluateStart`), else what this window showed
     // last. The remembered service is assumed until the list of services says otherwise: its tasks are asked for at the same time as that list. Its object is put
     // in `sources` so that loadSources keeps it; without a name it is not listed yet.
@@ -5883,14 +5943,13 @@
     for (const from of listedSources()) if (!reads.has(from)) reads.set(from, loadSource(from));
     renderTasks();
     syncFeeds();
-    if (attentionAsked && ui.actions.openAttention) ui.actions.openAttention({ item: attentionLink ? attentionLink[0] : null });
-    if (mapLink && mapTopic) void ui.actions.openMindmap({ instance: mapLink[1], map: mapLink[2], topic: mapTopic[0] });
+    if (attentionAsked && ui.actions.openAttention) ui.actions.openAttention({ item: asked.attention });
+    if (asked.map) void ui.actions.openMindmap(asked.map);
     // A terminal link that cannot be followed says so, and the page goes on as without it (the remembered task below).
     let linked = false;
     if (terminalAsked) {
-      const sourceKey = terminalLink && terminalLink[1];
-      linked = Boolean(terminalLink) && await openTerminalFromLink({ sourceKey, taskId: Number(terminalLink[2]), terminalId: terminalLink[3] },
-        reads.get(sources.find(item => item.key === sourceKey)) || null).catch(() => false);
+      linked = Boolean(terminalLink) && await openTerminalFromLink(terminalLink,
+        reads.get(sources.find(item => item.key === terminalLink.sourceKey)) || null).catch(() => false);
       if (!linked) tell('That terminal is not available any more');
     }
     // The first usable session of the Recent list (the session last looked at anywhere); else the remembered service and task when it is listed and answers in time;

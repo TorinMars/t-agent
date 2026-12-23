@@ -210,6 +210,13 @@ function createMesh({
     });
   }
 
+  // This computer's address in the private network, or null (no file or network access besides the kept state).
+  function selfAddress() {
+    const me = identity();
+    const mine = read().members.find(member => member.id === me.instance_id);
+    return enabled() && mine ? mine.address : null;
+  }
+
   async function status() {
     const state = read();
     const me = identity();
@@ -258,7 +265,7 @@ function createMesh({
   // The program must not outlive the engine.
   const shutdownSync = () => { if (run.child) { run.stopping = true; try { run.child.kill('SIGTERM'); } catch { /* gone */ } } };
 
-  return { start, tick, status, configure, ping, shutdown, shutdownSync, join, files, hub, get state() { return run.state; } };
+  return { start, tick, status, selfAddress, configure, ping, shutdown, shutdownSync, join, files, hub, get state() { return run.state; } };
 }
 
 let shared = null;

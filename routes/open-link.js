@@ -11,29 +11,24 @@
 // Links are never logged.
 const express = require('express');
 const { fromThisMachine, isTerminalRequest, verifyTerminalRequest, refusal } = require('../lib/terminal-relay-auth');
+const { loopbackHost, recognise } = require('../lib/own-link');
 
 const MAX_URL = 4096;
 const RATE_MAX = 5;
 const RATE_WINDOW_MS = 10_000;
 
-// A host that only means this machine: on another device it would reach that device instead.
-function loopbackHost(hostname) {
-  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
-  return host === 'localhost' || host.endsWith('.localhost') || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
-    || host === '0.0.0.0' || host === '::1' || host === '::' || /^::ffff:127\./.test(host);
-}
-
 // Checks a link: { ok: true, url } or { ok: false, reason }. reason 'invalid' is refused with 400; 'local-only' (the link's own host is this
 // machine, for example a dev server on localhost) and 'local-callback' (a login whose redirect_uri / callback goes back to a server on this
-// machine, as the OAuth login of Claude Code does) are not offered to a page: they only work in the browser of this machine.
-function checkLink(value) {
+// machine, as the OAuth login of Claude Code does) are not offered to a page: they only work in the browser of this machine. Except a link to a
+// page of this very server (`port`): the page that shows the terminal opens it in place ("Links to this T-Agent's own pages open in place").
+function checkLink(value, { port = null } = {}) {
   if (typeof value !== 'string' || !value || value.length > MAX_URL || !/^https?:\/\//i.test(value) || /[\u0000- \u007f-\u009f]/.test(value)) {
     return { ok: false, reason: 'invalid' };
   }
   let url;
   try { url = new URL(value); } catch { return { ok: false, reason: 'invalid' }; }
   if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !url.hostname) return { ok: false, reason: 'invalid' };
-  if (loopbackHost(url.hostname)) return { ok: false, reason: 'local-only' };
+  if (loopbackHost(url.hostname)) return port && recognise(value, { engines: { local: { port, urls: [] } } }) ? { ok: true, url: value } : { ok: false, reason: 'local-only' };
   for (const [name, param] of url.searchParams) {
     if (!/redirect|callback|return/i.test(name) || !/^https?:\/\//i.test(param)) continue;
     try { if (loopbackHost(new URL(param).hostname)) return { ok: false, reason: 'local-callback' }; } catch { /* not a URL */ }
@@ -64,6 +59,7 @@ function createOpenLinkRelayRouter({
   offer = (...args) => require('./terminal').offerLink(...args),
   allow = createRateLimit(),
   grants = undefined,
+  port = () => require('../config').port,
 } = {}) {
   const router = express.Router();
   router.use('/open-link', (req, res, next) => {
@@ -83,7 +79,7 @@ function createOpenLinkRelayRouter({
   routes.use(express.json({ limit: '16kb' }));
   routes.post('/', async (req, res) => {
     const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
-    const link = checkLink(body.url);
+    const link = checkLink(body.url, { port: port() });
     if (!link.ok && link.reason === 'invalid') return res.status(400).json({ error: 'INVALID_URL', message: 'Only one http or https link of at most 4096 characters is accepted' });
     if (!link.ok) return res.json({ delivered: false, reason: link.reason });
     const { taskId, terminalId } = req.linkTerminal;

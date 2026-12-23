@@ -263,6 +263,51 @@ async function computer(browser, viewport, shots) {
   await context.close();
 }
 
+// The panel's motion on a computer: it fades in and out and never moves ("The panel" in docs/design/page-navigation.md), also the first time, while its
+// chunk is on the way, and every time after. With reduced motion both are immediate.
+async function motion(browser, reducedMotion) {
+  const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
+  if (reducedMotion) await page.emulateMedia({ reducedMotion: 'reduce' });
+  // Each frame: the opacity and place of the panel's parts.
+  const watch = () => page.evaluate(() => {
+    window.__frames = [];
+    window.__watching = true;
+    const tick = () => {
+      if (!window.__watching) return;
+      const frame = {};
+      for (const [name, selector] of [['plate', '#h5-panel-plate'], ['paper', '.h5-layer'], ['map', '#h5-mindmap:not([hidden])']]) {
+        const el = document.querySelector(selector);
+        if (!el) continue;
+        const style = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        if (style.visibility !== 'hidden') frame[name] = { opacity: Number(style.opacity), x: Math.round(r.x), y: Math.round(r.y) };
+      }
+      window.__frames.push(frame);
+      requestAnimationFrame(tick);
+    };
+    tick();
+  });
+  const frames = () => page.evaluate(() => { window.__watching = false; return window.__frames; });
+  for (const [key, part] of [['settings', 'paper'], ['settings', 'paper'], ['mail', 'paper'], ['mail', 'paper'], ['maps', 'map'], ['maps', 'map']]) {
+    const app = byKey(key);
+    for (const [step, act] of [['open', () => openApp(page, app)], ['close', () => page.locator(app.close).click()]]) {
+      const label = `${reducedMotion ? 'reduced: ' : ''}${key} ${step}`;
+      await watch();
+      await act();
+      if (step === 'open') await page.locator(app.title).first().waitFor({ state: 'visible' });
+      await settle(page);
+      const seen = await frames();
+      const parts = seen.flatMap(frame => Object.entries(frame));
+      for (const [name, at] of parts) assert.deepEqual([at.x, at.y], [72, 0], `${label}: ${name} does not move`);
+      const partly = seen.filter(frame => frame[part] && frame[part].opacity > 0 && frame[part].opacity < 1).length;
+      if (reducedMotion) assert.equal(parts.filter(([, at]) => at.opacity > 0.01 && at.opacity < 0.99).length, 0, `${label}: immediate`);
+      else assert.ok(partly > 0, `${label}: it is seen to fade (${JSON.stringify(seen.slice(0, 12))})`);
+      assert.equal(Boolean(seen.at(-1)[part]), step === 'open', `${label}: where it ends`);
+    }
+  }
+  await context.close();
+}
+
 async function phone(browser) {
   const { context, page } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
   await openApp(page, byKey('settings'));
@@ -284,6 +329,8 @@ async function phone(browser) {
   try {
     await computer(browser, { width: 1440, height: 900 }, true);
     await computer(browser, { width: 1280, height: 640 }, false);
+    await motion(browser, false);
+    await motion(browser, true);
     await phone(browser);
     assert.deepEqual(pageErrors, []);
     console.log('h5 panel: ok');

@@ -1222,7 +1222,8 @@ const editLayout = page => page.evaluate(() => {
       await panel.waitFor({ state: 'visible' });
       await page.locator('#h5-attention-close').click();
       await panel.waitFor({ state: 'hidden' });
-      assert.equal(await focused(), 'xterm-helper-textarea');
+      // With reduced motion the panel is gone at once, a moment before the late focus return (panels.mjs): waited for.
+      await page.waitForFunction(() => document.activeElement && document.activeElement.className === 'xterm-helper-textarea');
       // The rail's Attention button opens it and closes it with one press each (no double toggle).
       await page.locator('#h5-nav-attention').click();
       await panel.waitFor({ state: 'visible' });

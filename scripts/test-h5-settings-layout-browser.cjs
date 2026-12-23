@@ -152,7 +152,11 @@ async function testHome(browser, width, height) {
   // Learn is pinned, so it comes first; Prototypes is off and has no row; the rows say what they are.
   const learn = page.locator('#h5-settings-app-learn');
   assert.match(await learn.textContent(), /Learn/);
-  assert.match(await learn.textContent(), /On · Pinned to the (bar|rail)/);
+  if (wide) {
+    // A computer with a pointer: one line, the short state at the right, the whole state in the row's title.
+    assert.equal(await learn.locator('.h5-settings-row-state').textContent(), 'On');
+    assert.match(await learn.getAttribute('title'), /On · Pinned to the (bar|rail)/);
+  } else assert.match(await learn.textContent(), /On · Pinned to the (bar|rail)/);
   assert.match(await page.locator('#h5-settings-all-apps').textContent(), /All apps \(7\)/);
   assert.equal(await page.locator('#h5-settings-android-only').count(), 0, 'the Android-only apps line is for the Android app');
   if (!wide) await assertFits(page, `${width} home`);
@@ -275,6 +279,44 @@ async function testChinese(browser) {
   await context.close();
 }
 
+// A computer's panel ("The panel" in docs/design/page-navigation.md): with a pointer the title row is 40px and Settings is dense; in touch input mode on
+// the same wide layout the title row is 56px and every row and field is a 44px target.
+const heights = (page, selector) => page.locator(selector).evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().height > 0).map(node => Math.round(node.getBoundingClientRect().height)));
+async function testDense(browser) {
+  const { context, page, errors } = await openPage(browser, { width: 1440, height: 900, touch: false });
+  await openSheet(page);
+  assert.deepEqual(await heights(page, '#h5-settings .h5-layer-bar'), [40], 'the title row');
+  assert.equal(await page.locator('#h5-settings-title').evaluate(el => getComputedStyle(el).fontSize), '16px', 'subtitle1');
+  assert.deepEqual(await heights(page, '#h5-close-settings'), [32]);
+  assert.deepEqual(await heights(page, '#h5-settings .h5-settings-list .MuiOutlinedInput-root'), [32], 'the search field');
+  const edges = await page.evaluate(() => { const top = selector => document.querySelector(selector).getBoundingClientRect(); return [Math.round(top('#h5-settings .h5-settings-list .MuiOutlinedInput-root').top - top('#h5-settings .h5-layer-bar').bottom), Math.round(top('#h5-set-new-sessions-title').top - top('#h5-settings .h5-layer-bar').bottom)]; });
+  assert.deepEqual(edges, [8, 12], 'the search field and the page title sit right under the title row');
+  assert.ok((await heights(page, '.h5-settings-section')).every(height => height === 28), 'group labels');
+  assert.deepEqual([...new Set(await heights(page, '#h5-settings-groups .h5-settings-row, #h5-settings .h5-settings-list .h5-setting-row'))], [32], 'every row of the left column is one line of 32px');
+  assert.equal(await page.locator('#h5-set-new-sessions-title').evaluate(el => getComputedStyle(el).fontSize), '20px', 'the page title is h6');
+  const card = page.locator('#h5-sec-agent-config');
+  assert.equal(await card.evaluate(el => getComputedStyle(el).padding), '12px 16px');
+  assert.equal(await page.locator('#h5-sec-agent-config-title').evaluate(el => getComputedStyle(el).fontSize), '14px', 'subtitle2');
+  assert.ok((await heights(page, '#h5-set-new-sessions .MuiOutlinedInput-root')).every(height => height === 40), 'small fields');
+  const smallest = await page.locator('#h5-settings .h5-layer').evaluate(paper => Math.min(...[...paper.querySelectorAll('*')].filter(el => el.getClientRects().length && [...el.childNodes].some(node => node.nodeType === 3 && node.textContent.trim())).map(el => parseFloat(getComputedStyle(el).fontSize))));
+  assert.ok(smallest >= 12, `nothing under 12px (${smallest})`);
+  await openGroup(page, 'sound-vibration');
+  const switches = await heights(page, '#h5-set-sound-vibration .h5-switch-row');
+  assert.ok(switches.length && switches.every(height => height >= 36), `switch rows: ${switches}`);
+  assert.equal(await page.locator('#h5-set-sound-vibration .MuiSwitch-sizeSmall').count() > 0, true, 'small switches');
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'settings-dense-switches-1440.png') });
+  assert.deepEqual(errors, []);
+  await context.close();
+
+  const touch = await openPage(browser, { width: 1440, height: 900, touch: true });
+  await openSheet(touch.page);
+  assert.equal(await touch.page.locator('#h5-settings').getAttribute('data-layout'), 'wide');
+  assert.deepEqual(await heights(touch.page, '#h5-settings .h5-layer-bar'), [56], 'touch keeps the title row');
+  await assertTouch(touch.page, '#h5-close-settings, #h5-settings-groups .h5-settings-row, #h5-settings .h5-settings-list .h5-setting-row, #h5-settings .MuiOutlinedInput-root, #h5-set-new-sessions .MuiButton-root', 'touch on the wide layout');
+  assert.deepEqual(touch.errors, []);
+  await touch.context.close();
+}
+
 async function takeShots(browser) {
   for (const [width, height, scale] of [[390, 844, 3], [1440, 900, 1]]) {
     const { context, page } = await openPage(browser, { width, height, scale, touch: width < 900 });
@@ -290,6 +332,7 @@ async function takeShots(browser) {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
     await testHome(browser, 1440, 900);
+    await testDense(browser);
     await testHome(browser, 390, 800);
     await testHome(browser, 320, 700);
     await testAppPages(browser, 1440, 900);

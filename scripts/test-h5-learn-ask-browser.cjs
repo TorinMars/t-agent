@@ -378,8 +378,9 @@ async function tapKeys(page, keys) {
       const box = await panel.boundingBox();
       assert.equal(box.width, 380);
       assert.equal(box.x + box.width, 1440);
-      assert.equal(box.y, 56, 'under the title row of the panel');
-      assert.equal(box.height, 844);
+      const bar = await page.locator('#h5-learn [data-layer-bar]').boundingBox();
+      assert.equal(box.y, bar.y + bar.height, 'under the title row of the panel');
+      assert.equal(box.height, 900 - box.y);
       assert.equal(await page.locator('.MuiBackdrop-root:visible').count(), 1, 'no scrim of the panel: only the layer\'s own, the card stays usable');
       const cardBox = await page.locator('#h5-learn .h5-learn-prompt').boundingBox();
       assert.ok(cardBox.x + cardBox.width <= box.x, 'the card makes room for the panel');
@@ -439,6 +440,21 @@ async function tapKeys(page, keys) {
       assert.equal(await page.locator('#h5-learn-ask-no-translator').count(), 0);
       await page.locator('#h5-learn-ask-close').click();
       await panel.waitFor({ state: 'detached' });
+      await context.close();
+    }
+
+    // \u2500\u2500 1440x900 (touch): the title row keeps its touch height, and the side panel starts under it \u2500\u2500
+    {
+      const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: true });
+      await page.locator('#h5-nav-learn').click();
+      await page.locator(COACH).waitFor();
+      await openScreen(page, 'review');
+      await page.locator('#h5-learn-gap-input').waitFor();
+      await page.locator('#h5-learn-ask-open').click();
+      await page.locator('#h5-learn-ask[data-layout="side"]').waitFor();
+      const box = await page.locator('#h5-learn-ask').boundingBox();
+      const bar = await page.locator('#h5-learn [data-layer-bar]').boundingBox();
+      assert.equal(box.y, bar.y + bar.height, 'under the title row of the panel, touch input mode');
       await context.close();
     }
 

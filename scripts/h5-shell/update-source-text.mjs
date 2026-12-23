@@ -25,6 +25,7 @@ export function mainErrorText(code, name, tf) {
 export function sourceNote(status, tf) {
   if (!status) return '';
   if (status.source === 'main') {
+    if (status.source_note === 'GITHUB_UNREADABLE') return tf('GitHub could not be read, so this engine uses {1}.', status.source_engine);
     if (status.status === 'local_newer') return tf('{1} has not updated yet. A new version appears here after it has.', status.source_engine);
     if (status.status === 'current') return tf('A new version appears here after {1} has it.', status.source_engine);
     return '';

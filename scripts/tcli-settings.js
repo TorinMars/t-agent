@@ -350,7 +350,7 @@ function createSystemGroup(shared) {
       `Version   ${answer.version || update.current_version || update.local_version || '?'}`,
       update.latest_version || update.remote_version ? `Latest    ${update.latest_version || update.remote_version}` : null,
       update.state ? `State     ${update.state}` : null,
-      update.source === 'main' ? `Updates   from the main engine ${update.source_engine || ''}`.trimEnd() : update.source === 'github' ? 'Updates   from GitHub' : null,
+      update.source === 'main' ? `Updates   from the main engine ${update.source_engine || ''}`.trimEnd() + (update.source_note === 'GITHUB_UNREADABLE' ? ' (GitHub could not be read)' : '') : update.source === 'github' ? 'Updates   from GitHub' : null,
       /^UPDATE_MAIN_/.test(update.error || '') ? `Problem   ${update.error === 'UPDATE_MAIN_UNREACHABLE' ? `${update.source_engine || 'The main engine'} cannot be reached` : update.error}` : null,
       update.update_available !== undefined ? `Update    ${update.update_available ? 'available' : 'none'}` : null,
     ].filter(Boolean).join('\n');

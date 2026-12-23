@@ -5738,6 +5738,7 @@ I18n.add({
   "Automatic": "自动",
   "GitHub": "GitHub",
   "Updates come from GitHub.": "更新来自 GitHub。",
+  "Automatic: from GitHub; from the main engine when GitHub cannot be read.": "自动：从 GitHub 获取；无法读取 GitHub 时从主引擎获取。",
   "Updates come from": "更新来源",
 });
 // The note panel of Mind maps (scripts/mindmap/note-panel.js).

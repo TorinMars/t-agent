@@ -513,7 +513,7 @@ The one-line install above and `bootstrap.sh` read the repository without creden
 git clone https://github.com/TorinMars/t-agent.git && cd t-agent && ./install.sh
 ```
 
-Only the **main engine** needs access to the repository: every engine linked to it gets the version check, the code and the release files (the Android app and the private network helper) from the main engine over the link. On such a computer, `./install.sh --update-from main` writes no GitHub version address; it needs a copy of the source once (cloned with credentials, or copied from the main engine). "Get updates from" (Settings → Connection) can force GitHub or the main engine. See "Updates from the main engine" in `docs/design/update-check-and-versions.md`.
+With a private repository only the **main engine** needs access to it: an engine linked to the main engine gets the version check, the code and the release files (the Android app and the private network helper) over the link when GitHub cannot be read. On such a computer, `./install.sh --update-from main` writes no GitHub version address; it needs a copy of the source once (cloned with credentials, or copied from the main engine). "Get updates from" (Settings → Connection): Automatic: from GitHub; from the main engine when GitHub cannot be read. It can also be set to GitHub only, or to the main engine first. See "Updates from the main engine" in `docs/design/update-check-and-versions.md`.
 
 For a private repository that an engine reads from GitHub itself, set `GITHUB_TOKEN` on the server. Never put a GitHub Token or an Engine Token into web code or Nginx configuration, or commit it to Git.
 

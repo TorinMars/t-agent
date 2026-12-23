@@ -56,7 +56,7 @@ const change = (next, previous = null, actor = 'claude') => ({ kind: previous ? 
 
 // One device: its database, notify service with a fake telegram plugin, relay, and an HTTP server with /v1/info and the relay's Engine router.
 // older: a device of a version before the relay (no relay, no routes, no capability).
-async function makeDevice(t, name, { ready = false, older = false, capabilities = older ? ['attention:remote'] : [CAPABILITY], clock = { now: Date.parse('2026-11-12T12:00:00Z') }, isForeground, extraNotifiers = [], manifests } = {}) {
+async function makeDevice(t, name, { ready = false, older = false, capabilities = older ? ['attention:remote'] : [CAPABILITY], clock = { now: Date.parse('2026-11-12T12:00:00Z') }, isForeground, extraNotifiers = [], manifests, mainEngine } = {}) {
   const db = new Database(':memory:');
   db.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
   const bus = fakeBus();
@@ -88,7 +88,7 @@ async function makeDevice(t, name, { ready = false, older = false, capabilities 
   };
   device.requests = [];
   const request = (baseUrl, pathname, token, opts = {}) => { device.requests.push({ pathname, method: opts.method || 'GET', body: opts.body, token }); return realRequest(baseUrl, pathname, token, opts); };
-  device.relay = createAttentionRelay({ db, notify: device.service, serviceLinks: device.serviceLinks, request, identity: () => ({ instance_id: device.instanceId, name }), now: () => clock.now, log });
+  device.relay = createAttentionRelay({ db, notify: device.service, serviceLinks: device.serviceLinks, request, identity: () => ({ instance_id: device.instanceId, name }), ...(mainEngine ? { mainEngine } : {}), now: () => clock.now, log });
   if (!older) { device.service.setRelay(device.relay); device.relay.start(); }
   const app = express();
   app.use((req, res, next) => {
@@ -127,6 +127,8 @@ function link(a, b, { online = true } = {}) {
     from.peersOf.push({ id: `link-${from.name}-${to.name}`, name: to.name, online, remoteServerId: from.peersOf.length + 1, instanceId: to.instanceId, baseUrl: to.url, token });
     to.links.push({ id: `link-${to.name}-${from.name}`, token, peer_instance_id: from.instanceId, name: from.name, revoked: false });
   }
+  // The connected service row behind each link record (the key of its items in this device's window).
+  for (const device of [a, b]) for (const record of device.links) record.remote_server_id = device.peersOf.find(peer => peer.name === record.name).remoteServerId;
 }
 const setOnline = (device, peerName, online) => { device.peersOf.find(peer => peer.name === peerName).online = online; device.serviceLinks.emit(`link-${device.name}-${peerName}`); };
 const relayPosts = device => device.received.filter(entry => entry.method === 'POST' && entry.path === '/v1/attention/notify-relay');
@@ -465,7 +467,7 @@ test('the Engine routes take only link tokens, and the paths go through the tunn
   link(a, b);
   const asB = { Authorization: 'Bearer tae_B-to-A-link-token', 'Content-Type': 'application/json' };
   const status = await (await fetch(`${a.url}/v1/attention/notify-relay/status`, { headers: asB })).json();
-  assert.deepEqual(status, { instance_id: ID.A, notifiers: { telegram: { ready: true }, android: { ready: false } }, sender: { telegram: { instance_id: null, updated_at: 0 } }, effective: { telegram: ID.A } });
+  assert.deepEqual(status, { instance_id: ID.A, notifiers: { telegram: { ready: true }, android: { ready: false }, widget: { ready: false } }, sender: { telegram: { instance_id: null, updated_at: 0 } }, effective: { telegram: ID.A } });
   assert.equal(JSON.stringify(status).includes('session'), false);
   const other = await fetch(`${a.url}/v1/attention/notify-relay/status`, { headers: { Authorization: 'Bearer tae_some-admin-token' } });
   assert.equal(other.status, 403);
@@ -495,38 +497,144 @@ test('without linked devices nothing changes: Telegram sends here, and the page 
   assert.equal(a.requests.length, 0, 'no request to anyone');
 });
 
-// ---- The desktop window bubble (plugins/notifiers/widget): local to each Mac, never relayed ----
-test('the widget notifier is never relayed: a device that relays Telegram still shows its own bubbles, and a relayed widget delivery is refused', async t => {
-  const { createWidgetNotifier } = require('../plugins/notifiers/widget');
-  const { createWidgetNotices } = require('../services/widget-notices');
-  const widgetManifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugins', 'notifiers', 'widget', 'manifest.json'), 'utf8'));
-  const on = { supported: true, blocked: false, enabled: true, running: true };
-  const queueA = createWidgetNotices();
-  const queueB = createWidgetNotices();
-  const a = await makeDevice(t, 'A', { ready: true, manifests: { widget: widgetManifest }, extraNotifiers: [createWidgetNotifier({ notices: queueA, widgetState: () => ({ ...on, url: 'http://127.0.0.1:3001' }) })] });
-  const b = await makeDevice(t, 'B', { manifests: { widget: widgetManifest }, extraNotifiers: [createWidgetNotifier({ notices: queueB, widgetState: () => ({ ...on, url: 'http://127.0.0.1:3002' }) })] });
+// ---- The desktop window bubble (plugins/notifiers/widget): shown by every linked engine ----
+const { createWidgetNotifier } = require('../plugins/notifiers/widget');
+const { createWidgetNotices } = require('../services/widget-notices');
+const widgetManifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugins', 'notifiers', 'widget', 'manifest.json'), 'utf8'));
+const PORTS = { A: 3001, B: 3002, C: 3003 };
+// A device with the widget notifier. device.window is the state of its desktop window; device.bubbles() are the notices of its queue.
+async function makeWindow(t, name, { window = {}, extra = [], ...options } = {}) {
+  const queue = createWidgetNotices();
+  const state = { supported: true, blocked: false, enabled: true, running: true, url: `http://127.0.0.1:${PORTS[name]}`, ...window };
+  const device = await makeDevice(t, name, { ...options, manifests: { widget: widgetManifest }, extraNotifiers: [createWidgetNotifier({ notices: queue, widgetState: () => state }), ...extra] });
+  device.window = state;
+  device.bubbles = () => queue.list({ after: 0 }).notices;
+  return device;
+}
+const widgetPosts = device => relayPosts(device).map(entry => JSON.parse(entry.raw)).filter(body => body.notifier === 'widget');
+const waiting = (id, extra = {}) => change(item(id, 'waiting_user', { context: { pending: { text: 'Approve the command' } }, ...extra }), item(id, 'working'));
+const emit = (device, value) => Promise.all(device.service.handle(value));
+
+test('a direct message reaches the window of every linked engine with its sender; keep stays until closed there too', async t => {
+  const a = await makeWindow(t, 'A');
+  const b = await makeWindow(t, 'B');
   link(a, b);
-  assert.equal(b.relay.handles('widget'), false);
-  const status = await b.service.directStatus('owner');
-  assert.deepEqual(status.notifiers.find(entry => entry.name === 'widget'), { name: 'widget', label: 'Desktop window (macOS)', enabled: true, ready: true });
-  // tcli notify --via widget: shown on B itself, nothing goes to A.
-  const direct = await b.service.sendDirect({ title: 'Build', text: 'The long build finished', from: 'Fix CI', via: ['widget'] });
-  assert.deepEqual(direct.results, [{ notifier: 'widget', outcome: 'sent' }]);
-  assert.equal(relayPosts(a).length, 0);
-  assert.deepEqual(queueB.list({ after: 0 }).notices.map(notice => [notice.kind, notice.title, notice.text, notice.from, notice.target]), [['direct', 'Build', 'The long build finished', 'Fix CI', 'http://127.0.0.1:3002/']]);
-  assert.equal(queueA.latestSeq(), 0);
-  // A status change on B: Telegram goes through A, the bubble stays on B.
-  b.bus.emit(change(item(9, 'waiting_user', { context: { pending: { text: 'Approve the command' } } }), item(9, 'working')));
-  await until(() => a.calls.length === 1 && b.service.recent().some(entry => entry.notifier === 'telegram' && entry.outcome === 'relayed'), 'Telegram relayed');
-  await until(() => queueB.latestSeq() === 2, 'the bubble on B');
-  const posted = relayPosts(a).map(entry => JSON.parse(entry.raw).notifier);
-  assert.deepEqual(posted, ['telegram'], 'only Telegram travels');
-  assert.equal(queueA.latestSeq(), 0, 'A shows no bubble for B');
-  assert.deepEqual(queueB.list({ after: 1 }).notices.map(notice => [notice.kind, notice.key, notice.status, notice.text]), [['item', 'local:9', 'waiting_user', 'Approve the command']]);
-  // The sender refuses a widget delivery that some other device sends anyway.
-  const linkB = a.links.find(entry => entry.name === 'B');
-  await assert.rejects(a.relay.accept(linkB, { notifier: 'widget', mode: 'message', reason: 'direct', message: { text: 'x' }, link: '' }), error => error.statusCode === 400);
-  assert.equal(queueA.latestSeq(), 0);
+  a.service.savePluginConfig('widget', 'owner', { values: { seconds: '30' } });
+  const answer = await b.service.sendDirect({ title: 'Build', text: 'The long build finished', from: 'Fix CI', via: ['widget'] });
+  assert.deepEqual(answer, { results: [{ notifier: 'widget', outcome: 'sent', also_on: ['A'] }] });
+  assert.deepEqual(b.bubbles().map(notice => [notice.kind, notice.from, notice.seconds]), [['direct', 'Fix CI', 8]]);
+  assert.deepEqual(a.bubbles().map(notice => [notice.kind, notice.title, notice.text, notice.from, notice.target, notice.seconds]),
+    [['direct', 'Build', 'The long build finished', 'From device B \u00b7 Fix CI', 'http://127.0.0.1:3001/', 30]], "the receiving engine's own time");
+  await b.service.sendDirect({ text: 'Keep me', via: ['widget'], keep: true });
+  assert.deepEqual([a.bubbles().at(-1).seconds, b.bubbles().at(-1).seconds, a.bubbles().at(-1).from], [0, 0, 'From device B']);
+  assert.equal(widgetPosts(a).at(-1).message.keep, true);
+  assert.equal(widgetPosts(b).length, 0, 'a received notice is not handed back');
+});
+
+test('a task notice reaches every linked engine once, is never handed on again, and names the task as the receiving window lists it', async t => {
+  const a = await makeWindow(t, 'A');
+  const b = await makeWindow(t, 'B');
+  const c = await makeWindow(t, 'C');
+  link(a, b); link(a, c); link(b, c);
+  await emit(b, waiting(7, { result: 'ignored here', link_url: '/h5?task=3' }));
+  assert.deepEqual([a.bubbles().length, b.bubbles().length, c.bubbles().length], [1, 1, 1]);
+  assert.deepEqual(b.bubbles().map(notice => [notice.key, notice.from]), [['local:7', null]]);
+  const rowOfB = a.peersOf.find(peer => peer.name === 'B').remoteServerId;
+  assert.deepEqual(a.bubbles().map(notice => [notice.key, notice.from, notice.text, notice.status, notice.target]),
+    [[`remote:${rowOfB}:7`, 'From device B', 'Approve the command', 'waiting_user', 'http://127.0.0.1:3001/']], 'a page path of B is not opened on A');
+  assert.equal(widgetPosts(a).length + widgetPosts(c).length, 2, 'B handed it to A and C');
+  assert.equal(widgetPosts(b).length, 0, 'and neither handed it on');
+  assert.deepEqual(b.service.recent()[0].also_on.sort(), ['A', 'C']);
+  // The result is the text of a finished task's bubble, there too. A repeated delivery is one bubble.
+  await emit(b, change(item(8, 'review', { result: 'Ready to merge' }), item(8, 'working')));
+  assert.equal(a.bubbles().at(-1).text, 'Ready to merge');
+  const again = await a.relay.accept(a.links.find(entry => entry.name === 'B'), widgetPosts(a).at(-1));
+  assert.equal(again.outcome, 'duplicate');
+  assert.equal(a.bubbles().length, 2);
+});
+
+test('a task of the main engine is local:<id> in the window of an engine that keeps its tasks there', async t => {
+  const a = await makeWindow(t, 'A');
+  const b = await makeWindow(t, 'B', { mainEngine: () => ID.A });
+  link(a, b);
+  await emit(a, waiting(12, { link_url: 'https://docs.example.com/plan' }));
+  assert.deepEqual(b.bubbles().map(notice => [notice.key, notice.target]), [['local:12', 'https://docs.example.com/plan']]);
+  assert.equal(b.bubbles().length, 1);
+});
+
+test('the delayed notice and a due reminder reach the linked windows', async t => {
+  const a = await makeWindow(t, 'A');
+  const b = await makeWindow(t, 'B');
+  link(a, b);
+  b.service.saveRules('owner', { messageDelayMinutes: 3 });
+  await emit(b, waiting(5));
+  assert.equal(a.bubbles().length, 0);
+  b.timers.fire();
+  await until(() => a.bubbles().length === 1, 'the still notice on A');
+  assert.equal(widgetPosts(a)[0].reason, 'still');
+  await emit(b, { kind: 'updated', scheduled_due: true, item: item(6, 'todo', { schedule_state: 'due', last_fired_at: '2026-11-12T12:00:00Z' }), previous: item(6, 'todo'), event: { actor: 'scheduler' } });
+  await until(() => a.bubbles().length === 2, 'the reminder on A');
+});
+
+test('an engine without a window shows nothing itself and still hands the notice on; with nobody to show it, nothing can send', async t => {
+  const a = await makeWindow(t, 'A');
+  const b = await makeWindow(t, 'B', { window: { supported: false } });
+  link(a, b);
+  assert.deepEqual((await b.service.directStatus('owner')).notifiers.find(entry => entry.name === 'widget'), { name: 'widget', label: 'Desktop window (macOS)', enabled: true, ready: true, via: 'A' });
+  const answer = await b.service.sendDirect({ text: 'Done', via: ['widget'] });
+  assert.deepEqual(answer, { results: [{ notifier: 'widget', outcome: 'relayed', detail: 'sent', via: 'A' }] });
+  await emit(b, waiting(2));
+  assert.equal(a.bubbles().length, 2);
+  assert.equal(b.bubbles().length, 0);
+});
+
+test('a receiving engine with the notifier off or no Mac skips the notice; an offline or older engine changes nothing', async t => {
+  const a = await makeWindow(t, 'A');
+  const b = await makeWindow(t, 'B');
+  const c = await makeWindow(t, 'C', { older: true });
+  link(a, b); link(a, c);
+  b.service.savePluginConfig('widget', 'owner', { enabled: false });
+  const linkOfA = b.links.find(entry => entry.name === 'A');
+  const notice = { notifier: 'widget', mode: 'message', reason: 'direct', message: { text: 'x' }, link: '' };
+  assert.deepEqual(await b.relay.accept(linkOfA, notice), { outcome: 'skipped', detail: 'turned off' });
+  assert.deepEqual(await a.service.sendDirect({ text: 'one', via: ['widget'] }), { results: [{ notifier: 'widget', outcome: 'sent' }] });
+  b.service.savePluginConfig('widget', 'owner', { enabled: true });
+  b.window.supported = false;
+  assert.equal((await b.relay.accept(linkOfA, notice)).outcome, 'skipped');
+  assert.deepEqual(await a.service.sendDirect({ text: 'two', via: ['widget'] }), { results: [{ notifier: 'widget', outcome: 'sent' }] });
+  assert.equal(b.bubbles().length, 0);
+  assert.equal(c.received.filter(entry => entry.method === 'POST').length, 0, 'an older engine is told nothing');
+  b.window.supported = true;
+  setOnline(a, 'B', false);
+  const before = widgetPosts(b).length;
+  assert.deepEqual(await a.service.sendDirect({ text: 'three', via: ['widget'] }), { results: [{ notifier: 'widget', outcome: 'sent' }] });
+  await emit(a, waiting(3));
+  assert.equal(widgetPosts(b).length, before);
+  assert.equal(a.timers.count(), 0, 'nothing is tried again');
+  assert.equal(a.bubbles().length, 4);
+});
+
+test('an engine that knows the relay but not the window notifier is left out quietly', async t => {
+  const a = await makeWindow(t, 'A');
+  const b = await makeWindow(t, 'B');
+  const status = b.relay.status;
+  b.relay.status = () => { const answer = status(); delete answer.notifiers.widget; return answer; };
+  link(a, b);
+  assert.deepEqual(await a.service.sendDirect({ text: 'one', via: ['widget'] }), { results: [{ notifier: 'widget', outcome: 'sent' }] });
+  assert.equal(widgetPosts(b).length, 0);
+});
+
+test('a test notice stays on the engine where it was asked for, and a relayed test of the window is refused', async t => {
+  const a = await makeWindow(t, 'A');
+  const b = await makeWindow(t, 'B');
+  link(a, b);
+  assert.equal(a.relay.handles('widget'), false);
+  assert.equal((await a.service.testPlugin('widget', 'owner')).ok, true);
+  assert.equal((await a.call('POST', '/api/attention-notify/widget/test', {})).status, 200);
+  assert.equal(a.bubbles().length, 2);
+  assert.equal(b.bubbles().length, 0);
+  assert.equal(relayPosts(b).length, 0);
+  await assert.rejects(b.relay.acceptTest(b.links.find(entry => entry.name === 'A'), { notifier: 'widget' }), error => error.statusCode === 400);
 });
 
 // ---- Direct messages (tcli notify) ----

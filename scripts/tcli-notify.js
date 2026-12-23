@@ -47,7 +47,8 @@ notifier that is set up and ready is used)
   telegram  a Telegram message
   email     an email
   widget    a bubble of the T-Agent desktop window on
-            the user's Mac
+            every Mac of the user (this one and the
+            linked ones that are online)
   android   a notification in the T-Agent Android
             app; it needs a phone with the app
             connected. When the phone is paired with
@@ -122,8 +123,10 @@ function describe(result) {
   if (outcome === 'skipped') return { text: `skipped: ${detail || 'not set up'}`, sent: false, failed: false };
   if (outcome === 'relay_offline') return { text: `failed: the sender device${result.via ? ` ${result.via}` : ''} is offline`, sent: false, failed: true };
   if (outcome === 'relay_failed') return { text: `failed through ${result.via || 'the sender device'}: ${detail || 'the sender could not send it'}`, sent: false, failed: true };
-  if (outcome === 'error') return { text: `failed: ${detail || 'error'}`, sent: false, failed: true };
-  return { text: OUTCOME_TEXT[outcome] || outcome, sent: outcome === 'sent', failed: false };
+  if (outcome === 'error' && !result.also_on) return { text: `failed: ${detail || 'error'}`, sent: false, failed: true };
+  const also = Array.isArray(result.also_on) ? result.also_on.join(', ') : '';
+  const text = outcome === 'error' ? `failed here: ${detail || 'error'}` : OUTCOME_TEXT[outcome] || outcome;
+  return { text: also ? `${text} (also on ${also})` : text, sent: outcome === 'sent' || Boolean(also), failed: false };
 }
 
 function formatResults(results) {

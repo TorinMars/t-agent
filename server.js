@@ -102,6 +102,8 @@ const attentionNotify = require('./services/attention-notify').start({
 const attentionRelay = require('./services/attention-relay').createAttentionRelay({
   db, notify: attentionNotify, serviceLinks: require('./services/service-links').getServiceLinks(), request: require('./services/remote-client').request,
   identity: () => { const { engine_id: instanceId, name } = require('./services/engine-identity').getEngineIdentity(); return { instance_id: instanceId, name }; },
+  // The main engine this one keeps its tasks on: a task of its desktop window notices is `local:<id>` here.
+  mainEngine: () => { const main = require('./services/attention-main').getAttentionMain(); return main.mode() === 'through' ? main.where().instance_id : null; },
   readInfo: peer => require('./services/remote-info').readRemoteInfo({ baseUrl: peer.baseUrl, token: peer.token, serverId: peer.remoteServerId }, { timeoutMs: 3000 }),
 });
 attentionNotify.setRelay(attentionRelay);

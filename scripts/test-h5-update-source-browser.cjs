@@ -1,6 +1,7 @@
 // "Get updates from" (Settings, Connection, the device's card; scripts/h5-shell/UpdateSourceSetting.jsx) and the Update dialog following it, in real Chromium
 // with the API mocked, at a computer and a phone size: the three choices, saving, the echo after a reload, "Updates come from" and the GitHub version
-// source in the dialog, the line while the main engine cannot be reached, and no row on an engine without another main engine.
+// source in the dialog, the line while the main engine cannot be reached, no row on an engine without another main engine, the reason in the dialog when
+// GitHub could not be read, and "Update all" with GitHub as the source (no wait for the main engine).
 // H5_SHOT_DIR=<dir> saves screenshots of the Settings row at both sizes.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -16,7 +17,8 @@ const pageErrors = [];
 const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
 const world = (over = {}) => ({ setting: 'auto', note: null, error: null, saved: [], ...over });
-const sourceOf = w => (w.note || w.setting === 'github' ? 'github' : 'main');
+const sourceOf = w => (w.note || w.setting !== 'main' ? 'github' : 'main');
+const AUTO = 'Automatic: from GitHub; from the main engine when GitHub cannot be read.';
 const view = w => ({ setting: w.setting, source: sourceOf(w), note: w.setting === 'github' ? 'CHOSEN' : w.note, error: w.error, engine_name: 'Home' });
 const status = w => ({
   status: 'current', local_version: '1.0.0', remote_version: '1.0.0', boot_id: 'b1', install_type: 'git', is_update_admin: true, log: [],
@@ -38,6 +40,7 @@ async function serve(w, route) {
   if (pathname === '/api/system/engine-name') return json(route, { name: 'Laptop', default_name: 'laptop', custom: true });
   if (pathname === '/api/remote-servers') return json(route, w.servers || []);
   if (/^\/api\/remote-servers\/\d+\/check-update$/.test(pathname)) { await w.holdMain; return json(route, w.mainCheck); }
+  if (/update-when-idle$/.test(pathname) && method === 'POST') { w.asked.push(pathname); return json(route, { requested: true, state: 'waiting', waiting_for: [{ code: 'terminal_running', count: 1 }] }); }
   if (pathname === '/api/service-links') return json(route, { supported: true, links: [] });
   if (pathname === '/api/tasks') return json(route, [{ id: 1, title: 'Alpha', status: 'doing' }]);
   if (pathname === '/api/task-groups') return json(route, [{ key: 'doing', name: 'Doing', sort_order: 1 }]);
@@ -104,7 +107,7 @@ async function choosing(browser, width) {
   await select(page).waitFor();
   assert.deepEqual(await select(page).locator('option').allTextContents(), ['Automatic', 'The main engine', 'GitHub']);
   assert.equal(await select(page).inputValue(), 'auto');
-  assert.equal(await helper(page), 'Updates come from Home.');
+  assert.equal(await helper(page), AUTO);
   await select(page).scrollIntoViewIfNeeded();
   if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `update-source-setting-${width}.png`) }); }
   await select(page).selectOption('github');
@@ -128,6 +131,8 @@ async function choosing(browser, width) {
 
   await openSettings(page);
   await select(page).selectOption('auto');
+  await page.waitForFunction(want => document.getElementById('h5-update-source-choice-helper-text').textContent === want, AUTO);
+  await select(page).selectOption('main');
   await page.waitForFunction(() => document.getElementById('h5-update-source-choice-helper-text').textContent === 'Updates come from Home.');
   await page.reload();
   await page.locator('#h5-update').waitFor({ state: 'attached' });
@@ -138,7 +143,7 @@ async function choosing(browser, width) {
 }
 
 async function unreachableAndAlone(browser) {
-  const gone = await open(browser, world({ error: 'UPDATE_MAIN_UNREACHABLE' }), 1440);
+  const gone = await open(browser, world({ setting: 'main', error: 'UPDATE_MAIN_UNREACHABLE' }), 1440);
   await openSettings(gone.page);
   await select(gone.page).waitFor();
   assert.equal(await helper(gone.page), 'Updates come from Home, which cannot be reached now.');
@@ -160,7 +165,7 @@ const AHEAD = {
 };
 async function waitingForMain(browser, width, zh) {
   let release;
-  const { context, page } = await open(browser, world({ ...AHEAD, holdMain: new Promise(resolve => { release = resolve; }) }), width, zh);
+  const { context, page } = await open(browser, world({ ...AHEAD, setting: 'main', holdMain: new Promise(resolve => { release = resolve; }) }), width, zh);
   await openDialog(page, width);
   // The main engine's answer is held: no "Already up to date" that would change a moment later.
   const checking = zh ? '\u68c0\u67e5\u4e2d\u2026' : 'Checking\u2026';
@@ -192,7 +197,7 @@ async function waitingForMain(browser, width, zh) {
   await context.close();
 }
 async function mainAndEqual(browser) {
-  const equal = await open(browser, world({ ...AHEAD, mainCheck: { status: 'current', local_version: '2.320.0', remote_version: '2.320.0', install_type: 'git' } }), 1440);
+  const equal = await open(browser, world({ ...AHEAD, setting: 'main', mainCheck: { status: 'current', local_version: '2.320.0', remote_version: '2.320.0', install_type: 'git' } }), 1440);
   await openDialog(equal.page, 1440);
   await equal.page.locator('.h5-update-linked-row[data-engine="3"][data-state="unavailable"]').waitFor();
   assert.equal(await equal.page.locator('#h5-update-state').innerText(), 'Already up to date');
@@ -208,6 +213,29 @@ async function mainAndEqual(browser) {
   await self.context.close();
 }
 
+// Automatic with GitHub readable: the linked engine waits for nobody, and "Update all" asks both engines at the first press. After GitHub could not be
+// read, the dialog names the main engine and says why.
+async function githubAndFallback(browser, width) {
+  const w = world({ asked: [], ...AHEAD, statusOver: { status: 'available', local_version: '2.320.0', remote_version: '2.324.0', source_engine_id: 'home-id', is_update_admin: true } });
+  const { context, page } = await open(browser, w, width);
+  await openDialog(page, width);
+  await page.locator('.h5-update-linked-row[data-engine="3"][data-state="ready"]').waitFor();
+  assert.equal(await page.locator('#h5-update-from').innerText(), 'GitHub');
+  assert.equal(/Waits for|Waiting for Home|\(after Home\)|first, then/.test(await page.locator('#h5-update-dialog [role="dialog"]').innerText()), false);
+  await page.locator('#h5-update-all').click();
+  await page.waitForFunction(() => !document.querySelector('.h5-update-linked-row[data-state="asking"]'));
+  assert.deepEqual([...w.asked].sort(), ['/api/remote-servers/3/update-when-idle', '/api/system/update-when-idle']);
+  await context.close();
+
+  const fallen = await open(browser, world({ statusOver: { source: 'main', source_note: 'GITHUB_UNREADABLE', source_engine_id: 'home-id', version_url: null } }), width);
+  await openDialog(fallen.page, width);
+  await fallen.page.locator('#h5-update-source-note').waitFor();
+  assert.equal(await fallen.page.locator('#h5-update-source-note').innerText(), 'GitHub could not be read, so this engine uses Home.');
+  assert.equal(await fallen.page.locator('#h5-update-from').innerText(), 'Home (main engine)');
+  if (SHOTS) { await fallen.page.waitForTimeout(500); await fallen.page.screenshot({ path: path.join(SHOTS, `update-github-unreadable-${width}.png`) }); }
+  await fallen.context.close();
+}
+
 (async () => {
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
   try {
@@ -217,6 +245,7 @@ async function mainAndEqual(browser) {
     for (const width of [1440, 390]) await waitingForMain(browser, width, false);
     await waitingForMain(browser, 1440, true);
     await mainAndEqual(browser);
+    for (const width of [1440, 390]) await githubAndFallback(browser, width);
     assert.deepEqual(pageErrors, []);
     console.log('ok: the update source setting');
   } finally { await browser.close(); }

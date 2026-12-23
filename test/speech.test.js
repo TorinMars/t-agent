@@ -1133,3 +1133,209 @@ test('The input line: a refused microphone is told as an event, and the notice s
   await toast.ticks();
   assert.equal(toast.notices.length, 1, 'without a taker the page says it');
 });
+
+// ── Tencent Cloud, the second recognition engine (services/speech-tencent.js) ──
+
+const crypto = require('node:crypto');
+const { WebSocketServer, WebSocket: NodeSocket } = require('ws');
+const tencent = require('../services/speech-tencent');
+const speech = require('../services/speech');
+const { encryptToken } = require('../lib/token-crypto');
+
+const SECRET_KEY = 'fake-tencent-secret-key';
+// The COS settings as services/oss-images.js keeps them, with a made-up key.
+function putCos(db, cos = {}, owner = 'o') {
+  const value = { providers: { cos: { region: 'ap-guangzhou', bucket: 'images-1250000000', accessKeyId: 'AKIDfake', accessKeySecret: SECRET_KEY, prefix: '', publicBaseUrl: '', ...cos } } };
+  db.prepare('INSERT OR REPLACE INTO system_state (key, value) VALUES (?, ?)').run(`oss-images:${owner}`, encryptToken(JSON.stringify(value), SECRET));
+}
+function setupTencent(cos, options = {}) {
+  const db = makeDb();
+  if (cos !== null) putCos(db, cos);
+  const service = createSpeech({ db, sessionSecret: SECRET, env: {}, ...options });
+  service.saveConfig('o', { provider: 'tencent' });
+  return { db, service };
+}
+
+test('A configuration without an engine is Bailian, and switching keeps the fields of both', () => {
+  const { service } = setup();
+  assert.equal(service.getConfig('o').provider, 'bailian');
+  service.saveConfig('o', { apiKey: 'k', region: 'singapore', model: 'my-model', endpoint: 'wss://x.example/a' });
+  const tencentConfig = service.saveConfig('o', { provider: 'tencent', tencentModel: '16k_en', tencentAppId: '1259220000' });
+  assert.deepEqual([tencentConfig.provider, tencentConfig.tencentModel, tencentConfig.effectiveTencentModel, tencentConfig.effectiveTencentAppId], ['tencent', '16k_en', '16k_en', '1259220000']);
+  const back = service.saveConfig('o', { provider: 'bailian' });
+  assert.deepEqual([back.provider, back.region, back.model, back.endpoint, back.tencentModel, back.tencentAppId], ['bailian', 'singapore', 'my-model', 'wss://x.example/a', '16k_en', '1259220000']);
+  assert.throws(() => service.saveConfig('o', { provider: 'other' }), /engine/);
+  assert.throws(() => service.saveConfig('o', { tencentAppId: 'abc' }), /App ID/);
+  assert.throws(() => service.saveConfig('o', { tencentModel: 'a b' }), /model/);
+});
+
+test('The Tencent Cloud key comes from the COS settings and is in no answer; the App ID from the bucket or the field', () => {
+  const { service } = setupTencent({});
+  const config = service.getConfig('o');
+  assert.deepEqual([config.has_key, config.key_from, config.tencentAppId, config.effectiveTencentAppId], [true, 'cos', '', '1250000000']);
+  assert.equal(JSON.stringify(config).includes(SECRET_KEY), false);
+  assert.equal(JSON.stringify(config).includes('AKIDfake'), false);
+  assert.equal(service.saveConfig('o', { tencentAppId: '1259220000' }).effectiveTencentAppId, '1259220000');
+  assert.equal(service.saveConfig('o', { tencentAppId: '' }).effectiveTencentAppId, '1250000000', 'clearing restores the default');
+  const none = setupTencent(null).service.getConfig('o');
+  assert.deepEqual([none.has_key, none.key_from, none.effectiveTencentAppId], [false, null, '']);
+});
+
+test('The language picks the engine type unless one is typed', () => {
+  for (const [language, model] of [['', '16k_zh_en'], ['zh', '16k_zh_en'], ['en', '16k_en'], ['ja', '16k_ja'], ['ko', '16k_ko']]) {
+    assert.equal(tencent.modelFor(language, ''), model, language);
+    assert.equal(tencent.modelFor(language, '16k_zh'), '16k_zh');
+  }
+});
+
+test('Hot words take the service form; entries it cannot take are left out', () => {
+  assert.equal(tencent.hotwordList('T-Agent, Claude Code, a|b, \u4e2d\u6587, ' + 'x'.repeat(31) + ', ' + '\u5b57'.repeat(11)), 'T-Agent|10,\u4e2d\u6587|10');
+  assert.equal(tencent.hotwordList(Array.from({ length: 200 }, (_, i) => `w${i}`).join(', ')).split(',').length, 128);
+});
+
+test('The signed address: parameters sorted by name, HMAC-SHA1 over their raw values, everything URL encoded', () => {
+  const url = tencent.signedUrl({ appId: '1250000000', secretId: 'AKIDfake', secretKey: SECRET_KEY, model: '16k_zh_en', hotwords: 'T-Agent', vocabularyId: 'abc123', noiseThreshold: 0.3, now: 1673408372000, nonce: 1673408372, voiceId: 'c64385ee-3e5c-4fc5-bbfd-7c71addb35b0' });
+  const plain = 'asr.cloud.tencent.com/asr/v2/1250000000?engine_model_type=16k_zh_en&expired=1673408432&hotword_id=abc123&hotword_list=T-Agent|10&needvad=1&noise_threshold=0.3&nonce=1673408372&secretid=AKIDfake&timestamp=1673408372&voice_format=1&voice_id=c64385ee-3e5c-4fc5-bbfd-7c71addb35b0';
+  const signature = crypto.createHmac('sha1', SECRET_KEY).update(plain).digest('base64');
+  assert.equal(url, `wss://${plain.replace('T-Agent|10', 'T-Agent%7C10')}&signature=${encodeURIComponent(signature)}`);
+  assert.equal(url.includes(SECRET_KEY), false);
+  assert.equal(tencent.signedUrl({ appId: '1', secretId: 'a', secretKey: 'b', model: 'm', vocabularyId: 'vocab-abc' }).includes('hotword_id'), false, 'a Bailian list ID is not sent');
+});
+
+test('The Tencent token is a signed address made here; without a key or App ID it says what is missing', async () => {
+  const { service } = setupTencent({}, { now: () => 1673408372000, fetchImpl: () => { throw new Error('no request to make'); } });
+  const grant = await service.createToken('o');
+  assert.deepEqual(Object.keys(grant).sort(), ['model', 'provider', 'url']);
+  assert.match(grant.url, /^wss:\/\/asr\.cloud\.tencent\.com\/asr\/v2\/1250000000\?/);
+  assert.match(grant.url, /expired=1673408432&/);
+  assert.equal(JSON.stringify(grant).includes(SECRET_KEY), false);
+  for (const [cos, pattern] of [[null, /Tencent Cloud key/], [{ bucket: 'nodigits' }, /App ID/]]) {
+    const { service: bare } = setupTencent(cos);
+    assert.equal(bare.isConfigured('o'), false);
+    await assert.rejects(bare.createToken('o'), error => error.statusCode === 409 && /not configured/.test(error.message) && pattern.test(error.message) && !error.message.includes(SECRET_KEY));
+    await assert.rejects(bare.test('o'), pattern);
+  }
+  const off = setupTencent({}).service;
+  off.saveConfig('o', { enabled: false });
+  await assert.rejects(off.createToken('o'), /^SpeechError: Voice input not configured yet$/);
+});
+
+test('An engine that knows only the Alibaba protocol gets a Bailian token, or "not configured"', async () => {
+  const { db, service, calls } = setup();
+  putCos(db);
+  service.saveConfig('o', { provider: 'tencent' });
+  await assert.rejects(service.createToken('o', { acceptsTencent: false }), /not configured/);
+  service.saveConfig('o', { apiKey: 'sk-real' });
+  assert.equal((await service.createToken('o', { acceptsTencent: false })).token, 'st-temp');
+  assert.equal(calls.length, 1);
+});
+
+test('A value saved by an engine of an earlier version keeps the engine choice kept here', async () => {
+  const { db, service } = setupTencent({});
+  service.saveConfig('o', { tencentModel: '16k_zh', tencentAppId: '1259220000' });
+  speech.importFromSync({ db, sessionSecret: SECRET }, 'o', { enabled: true, apiKey: '', region: 'singapore', model: 'fun-asr-realtime', language: 'en' });
+  const kept = service.getConfig('o');
+  assert.deepEqual([kept.provider, kept.tencentModel, kept.tencentAppId, kept.region, kept.language], ['tencent', '16k_zh', '1259220000', 'singapore', 'en']);
+  speech.importFromSync({ db, sessionSecret: SECRET }, 'o', { provider: 'bailian', tencentModel: '', tencentAppId: '', enabled: true, region: 'beijing', language: 'zh' });
+  assert.equal(service.getConfig('o').provider, 'bailian', 'a value of this version wins as it is');
+  speech.importFromSync({ db, sessionSecret: SECRET }, 'o', null);
+  assert.equal(service.getConfig('o').saved, undefined);
+});
+
+// A local stand-in for the service: `answer` is what it says first. The client is pointed at it instead of asr.cloud.tencent.com.
+async function fakeTencent(answer) {
+  const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  const seen = [];
+  server.on('connection', (socket, request) => { seen.push(request.url); if (answer) socket.send(JSON.stringify(answer)); });
+  await new Promise(resolve => server.on('listening', resolve));
+  class Local extends NodeSocket { constructor(url) { super(url.replace('wss://asr.cloud.tencent.com', `ws://127.0.0.1:${server.address().port}`)); } }
+  return { seen, Local, close: () => new Promise(resolve => { for (const socket of server.clients) socket.terminate(); server.close(resolve); }) };
+}
+
+test('The check opens the signed address, reads the first answer and names what is wrong', async () => {
+  const cases = [
+    [0, 'success', null], [4002, 'auth failed', /refused the key/], [4002, 'no permission (CAM)', /no permission/], [4003, 'x', /not enabled/],
+    [4004, 'x', /quota/], [4005, 'x', /overdue/], [4006, 'x', /Too many/], [4001, 'bad engine_model_type', /^Speech recognition failed: bad engine_model_type$/],
+  ];
+  for (const [code, message, pattern] of cases) {
+    const fake = await fakeTencent({ code, message });
+    const { service } = setupTencent({}, { WebSocketImpl: fake.Local });
+    try {
+      if (!pattern) assert.deepEqual(await service.test('o'), { ok: true });
+      else await assert.rejects(service.test('o'), error => error.statusCode === 502 && pattern.test(error.message));
+      assert.match(fake.seen[0], /^\/asr\/v2\/1250000000\?.*signature=/);
+      assert.equal(VoiceInput.tencentError(code, message), tencent.errorMessage(code, message), 'the page and the server say the same');
+    } finally { await fake.close(); }
+  }
+  const unreachable = setupTencent({}, { WebSocketImpl: class extends NodeSocket { constructor() { super('ws://127.0.0.1:1'); } } });
+  await assert.rejects(unreachable.service.test('o'), /Cannot reach/);
+});
+
+test('The check of Bailian asks for a token, and the route serves it', async () => {
+  const good = setup();
+  good.service.saveConfig('o', { apiKey: 'k' });
+  assert.deepEqual(await good.service.test('o'), { ok: true });
+  const bad = setup(() => reply(401, {}));
+  bad.service.saveConfig('owner', { apiKey: 'k' });
+  const app = express();
+  app.use('/api/speech', createSpeechRouter({ service: bad.service, requireAuth: (req, res, next) => { req.session = { user: { login: 'owner' } }; next(); } }));
+  const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/speech/test`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, body: '{}' });
+    assert.equal(response.status, 502);
+    assert.match((await response.json()).error, /invalid or lacks permission/);
+  } finally { server.close(); }
+});
+
+function tencentRecognizer() {
+  const made = recognizer({ provider: 'tencent', url: 'wss://asr.cloud.tencent.com/asr/v2/1?signature=s' });
+  return { ...made, answer: (result, extra = {}) => made.socket.receive({ code: 0, message: 'success', ...(result ? { result } : {}), ...extra }) };
+}
+const sentence = (text, slice, index = 0) => ({ voice_text_str: text, slice_type: slice, index });
+
+test('Tencent in the browser: the signed address as it is, audio after the first answer, then end and the last result', async () => {
+  const { instance, log, socket, answer } = tencentRecognizer();
+  assert.equal(socket.url, 'wss://asr.cloud.tencent.com/asr/v2/1?signature=s');
+  instance.sendAudio(new ArrayBuffer(3200));
+  instance.sendAudio(new ArrayBuffer(3200));
+  socket.onopen();
+  assert.equal(socket.sent.length, 0, 'nothing before the service accepts');
+  answer(null);
+  assert.equal(log.ready, 1);
+  assert.equal(socket.sent.length, 1, 'what waited goes out at a limited pace');
+  instance.sendAudio(new ArrayBuffer(3200));
+  answer(sentence('Hello', 0));
+  answer(sentence('Hello.', 2));
+  answer(sentence('Next', 1, 1));
+  instance.finish();
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(socket.sent.length, 4, 'three blocks, then the end');
+  assert.deepEqual(JSON.parse(socket.sent[3]), { type: 'end' });
+  assert.equal(log.done, 0, 'not finished until the service says so');
+  answer(sentence('Next one.', 2, 1), { final: 1 });
+  assert.deepEqual(log.results.map(r => [r.text, r.final]), [['Hello', false], ['Hello.', true], [' Next', false], [' Next one.', true]]);
+  assert.equal(log.done, 1);
+  assert.equal(socket.closed, true);
+  assert.deepEqual(log.errors, []);
+});
+
+test('Tencent in the browser: a finish before the first answer waits for it; errors are said once', async () => {
+  const waiting = tencentRecognizer();
+  waiting.socket.onopen();
+  waiting.instance.sendAudio(new ArrayBuffer(100));
+  waiting.instance.finish();
+  waiting.answer(null);
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(waiting.socket.sent[0].byteLength, 100);
+  assert.deepEqual(JSON.parse(waiting.socket.sent[1]), { type: 'end' });
+  waiting.instance.close();
+  const refused = tencentRecognizer();
+  refused.socket.onopen();
+  refused.socket.receive({ code: 4003, message: 'AppID not enabled' });
+  refused.socket.onclose();
+  assert.equal(refused.log.errors.length, 1);
+  assert.match(refused.log.errors[0], /not enabled/);
+  const dropped = tencentRecognizer();
+  dropped.socket.onclose();
+  assert.deepEqual(dropped.log.errors, ['The speech recognition connection closed unexpectedly']);
+});

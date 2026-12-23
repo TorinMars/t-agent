@@ -711,9 +711,42 @@ function createAttentionNotify(options) {
     }
   }
 
+  // The desktop window bubble is shown by every linked engine (services/attention-relay.js everywhere()): this one queues its own notice as always and
+  // then hands the same notice to the others. Only a delivery decided here is handed on, never a received one.
+  const broadcasts = name => Boolean(relay && typeof relay.broadcasts === 'function' && relay.broadcasts(name));
+  async function linkedWindows(name) {
+    try { return await relay.everywhere(name); } catch (error) { log('warn', `${name}: the linked devices are not known: ${safeError(error)}`); return []; }
+  }
+  const alsoOn = (entry, names) => {
+    if (!names.length) return;
+    entry.also_on = names;
+    log('info', `${entry.notifier}: also shown on ${names.join(', ')}`);
+  };
+  async function deliverEverywhere(input) {
+    const { plugin, owner, rules, item, reason } = input;
+    const targets = await linkedWindows(plugin.name);
+    const here = safeReady(plugin.name);
+    if (!targets.length || (!here && !targets.some(target => target.ready))) return deliverHere(input);
+    const send = () => {
+      const card = require('./attention-relay').relayItem(item);
+      if (typeof item.result === 'string' && item.result) card.result = item.result.slice(0, 500);
+      return relay.broadcast(targets, { notifier: plugin.name, mode: 'message', reason, item: card, link: absoluteLink(item, rules.publicUrl) });
+    };
+    if (here) {
+      const entry = await deliverHere(input);
+      if (entry.outcome !== 'rate_limited') alsoOn(entry, await send());
+      return entry;
+    }
+    const base = { notifier: plugin.name, item_id: item.id, status: item.status, mode: 'message' };
+    if (!allow(plugin.name, 'message', rules)) return remember({ ...base, outcome: 'rate_limited' });
+    const names = await send();
+    return remember(names.length ? { ...base, outcome: 'relayed', detail: 'sent', via: names.join(', ') } : { ...base, outcome: 'skipped', detail: 'not set up' });
+  }
+  const deliver = input => (!input.origin && broadcasts(input.plugin.name) ? deliverEverywhere(input) : deliverHere(input));
+
   // One delivery through one notifier. A failed or refused call falls back to a message. A notifier another linked device sends for this one is
   // relayed there (relayOut). `origin` (a delivery relayed TO this device: { instance_id, name }) and `link` come from services/attention-relay.js.
-  async function deliver({ plugin, owner, rules, item, previous, mode, reason, origin = null, link: givenLink, attempt = 0 }) {
+  async function deliverHere({ plugin, owner, rules, item, previous, mode, reason, origin = null, link: givenLink, attempt = 0 }) {
     if (!origin && relay && relay.handles(plugin.name)) {
       let target = null;
       try { target = await relay.target(plugin.name); } catch (error) { log('warn', `${plugin.name}: the sender is not known: ${safeError(error)}`); }
@@ -725,7 +758,8 @@ function createAttentionNotify(options) {
     const link = origin ? (givenLink || '') : absoluteLink(item, rules.publicUrl);
     const pluginLog = (level, message) => log(level, `${plugin.name}: ${message}`);
     const values = effectiveValues(schemaOf(plugin.name), readSettings(plugin.name, owner).values);
-    const from = origin ? { origin: { name: origin.name } } : {};
+    // `key` (broadcast notifiers only): the item's key in this device's window, null when it has none.
+    const from = origin ? { origin: { name: origin.name, ...(origin.key !== undefined ? { key: origin.key } : {}) } } : {};
     const send = async (kind, why, extra = {}) => plugin.notify({ item, previous, reason: why, mode: kind, config, values, log: pluginLog, link, owner, ...from, ...extra });
     const message = async (why, extra) => {
       if (!allow(plugin.name, 'message', rules)) return remember({ ...base, mode: 'message', outcome: 'rate_limited' });
@@ -972,7 +1006,7 @@ function createAttentionNotify(options) {
   const safeReady = name => { try { return localReady(name); } catch { return false; } };
   // A notifier that can send now, here or through a linked device (relay.canReach: Telegram's sender is looked up when the time comes, so it always counts;
   // the Android app counts when this engine or a linked one has an app connected, as far as it is known). Not this: nothing is recorded for it at all.
-  const reachable = name => safeReady(name) || Boolean(relay && relay.handles(name) && (typeof relay.canReach !== 'function' || relay.canReach(name)));
+  const reachable = name => safeReady(name) || Boolean(relay && (relay.handles(name) || broadcasts(name)) && (typeof relay.canReach !== 'function' || relay.canReach(name)));
   function localReady(name) {
     const plugin = byName.get(name);
     if (!plugin) return false;
@@ -1056,7 +1090,10 @@ function createAttentionNotify(options) {
         ready = typeof plugin.ready === 'function' ? plugin.ready(store(plugin.name).read(owner)) === true : requiredSet(schemaOf(plugin.name), readSettings(plugin.name, owner).values);
       } catch { ready = false; }
     }
-    return { plugin, enabled, target, ready };
+    // The desktop window: this device's own, and those of the linked devices.
+    const here = ready;
+    const others = enabled && broadcasts(plugin.name) ? await linkedWindows(plugin.name) : [];
+    return { plugin, enabled, target, here, others, ready: here || others.some(other => other.ready) };
   }
   // Sends on this device (also for a direct message relayed here: `origin`). The plugin gets { reason: 'direct', mode: 'message', item: null, message }.
   // `message.keep` (only when true, `tcli notify --keep`): the message stays until it is closed; a plugin it means nothing to ignores it.
@@ -1092,6 +1129,19 @@ function createAttentionNotify(options) {
       return remember({ ...base, outcome: offline ? 'relay_offline' : 'relay_failed', detail: older ? 'The sender device needs a T-Agent update' : code });
     }
   }
+  async function directEverywhere({ route, owner, rules, message }) {
+    const { plugin, here, others } = route;
+    const send = () => relay.broadcast(others, { notifier: plugin.name, mode: 'message', reason: 'direct', message: wireMessage(message), link: message.link || '' });
+    if (here) {
+      const entry = await directLocal({ plugin, owner, rules, message });
+      if (entry.outcome !== 'rate_limited') alsoOn(entry, await send());
+      return entry;
+    }
+    const base = directBase(plugin);
+    if (!allow(plugin.name, 'message', rules)) return remember({ ...base, outcome: 'rate_limited' });
+    const names = await send();
+    return remember(names.length ? { ...base, outcome: 'relayed', detail: 'sent', via: names.join(', ') } : { ...base, outcome: 'skipped', detail: 'not set up' });
+  }
   async function directOne({ route, owner, rules, message, quiet }) {
     const { plugin } = route;
     const base = directBase(plugin);
@@ -1101,13 +1151,15 @@ function createAttentionNotify(options) {
     const key = directKey(plugin.name, message);
     if (directSent.has(key) && now() - directSent.get(key) < DIRECT_DEDUPE_MS) return remember({ ...base, outcome: 'duplicate' });
     directSent.set(key, now()); // before the send, so the same message sent twice at once goes out once
-    const entry = route.target ? await directRelay({ plugin, message, target: route.target }) : await directLocal({ plugin, owner, rules, message });
-    const delivered = entry.outcome === 'sent' || (entry.outcome === 'relayed' && entry.detail === 'sent');
+    let entry;
+    if (route.target) entry = await directRelay({ plugin, message, target: route.target });
+    else entry = route.others.length ? await directEverywhere({ route, owner, rules, message }) : await directLocal({ plugin, owner, rules, message });
+    const delivered = entry.outcome === 'sent' || (entry.outcome === 'relayed' && entry.detail === 'sent') || Boolean(entry.also_on);
     if (!delivered) directSent.delete(key); // what was not sent may be sent again at once
     return entry;
   }
-  const directAnswer = entry => ({ notifier: entry.notifier, outcome: entry.outcome, ...(entry.detail ? { detail: String(entry.detail).slice(0, 300) } : {}), ...(entry.via ? { via: entry.via } : {}) });
-  // { owner, title, text, from, link, via, keep } -> { results: [{ notifier, outcome, detail?, via? }] }. Throws NotifyError with `code`: 400 for bad input,
+  const directAnswer = entry => ({ notifier: entry.notifier, outcome: entry.outcome, ...(entry.detail ? { detail: String(entry.detail).slice(0, 300) } : {}), ...(entry.via ? { via: entry.via } : {}), ...(entry.also_on ? { also_on: entry.also_on } : {}) });
+  // { owner, title, text, from, link, via, keep } -> { results: [{ notifier, outcome, detail?, via?, also_on? }] }. Throws NotifyError with `code`: 400 for bad input,
   // 403 NOTIFY_AGENT_ACCESS_OFF when the rules switch agent messages off, 409 NOTIFY_NOT_CONFIGURED when no selected notifier can send.
   async function sendDirect({ owner = getOwner(), title, text, from, link, via, keep } = {}) {
     const message = { ...normalizeDirect({ title, text, from, link }), ...(keep === true ? { keep: true } : {}) };
@@ -1138,7 +1190,7 @@ function createAttentionNotify(options) {
     return {
       agentMessages: rules.agentMessages !== false,
       quietHours: { enabled: Boolean(quiet.enabled), start: quiet.start, end: quiet.end, timeZone: quiet.timeZone || '', active: inQuietHours(quiet, new Date(now())) },
-      notifiers: routes.map(route => ({ name: route.plugin.name, label: route.plugin.label || route.plugin.name, enabled: route.enabled, ready: route.ready, ...(route.target ? { via: route.target.name } : {}) })),
+      notifiers: routes.map(route => ({ name: route.plugin.name, label: route.plugin.label || route.plugin.name, enabled: route.enabled, ready: route.ready, ...(route.target ? { via: route.target.name } : !route.here && route.ready ? { via: route.others.filter(other => other.ready).map(other => other.name).join(', ') } : {}) })),
     };
   }
 

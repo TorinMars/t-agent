@@ -1666,4 +1666,8 @@ I18n.add({
   "Updates come from {1}": "更新来自 {1}",
   "There is no link to {1}": "没有与 {1} 互联",
   "Check the main engine and the link to it under Settings → Connection, or choose GitHub in “Get updates from”": "请在设置 → 连接中检查主引擎以及与它的互联，或在“从哪里获取更新”中选择 GitHub",
+  "Voice input not configured yet: enter the Tencent Cloud key in Settings, Keys and storage, Tencent Cloud COS": "语音输入尚未配置：请在“设置 › 密钥和存储 › 腾讯云 COS”中填写腾讯云密钥",
+  "Voice input not configured yet: enter the Tencent Cloud App ID in the voice input settings, or a bucket name ending with it in Tencent Cloud COS": "语音输入尚未配置：请在语音输入设置中填写腾讯云 App ID，或在腾讯云 COS 中填写以它结尾的存储桶名称",
+  "Unsupported recognition engine": "不支持的识别引擎",
+  "The App ID must be a number": "App ID 必须是数字",
 });

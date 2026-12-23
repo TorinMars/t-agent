@@ -1,5 +1,5 @@
-// Voice input for the text box above the terminal. The microphone is captured in the browser, resampled to 16 kHz mono 16-bit PCM and streamed over the browser's own WebSocket straight to Alibaba Cloud real-time speech recognition (Fun-ASR), so the audio uses no bandwidth of the Client server.
-// The server only keeps the settings and mints a short-lived token (POST /api/speech/token); the real API key never reaches the browser.
+// Voice input for the text box above the terminal. The microphone is captured in the browser, resampled to 16 kHz mono 16-bit PCM and streamed over the browser's own WebSocket straight to the recognition engine of the settings, Alibaba Cloud real-time speech recognition (Fun-ASR) or Tencent Cloud real-time speech recognition, so the audio uses no bandwidth of the Client server.
+// The server only keeps the settings and mints a short-lived token or signed address (POST /api/speech/token); the real key never reaches the browser.
 // The recognized text is typed into the box (live while speaking); the user reads it and presses Enter as usual, so nothing is translated or sent to the terminal without a review.
 const VoiceInput = (() => {
   const TARGET_RATE = 16000;
@@ -62,9 +62,103 @@ const VoiceInput = (() => {
     return { start: Math.max(0, current.length - Math.min(suffix, shown.length - start - length)), length: 0, inside: true };
   }
 
+  // The message of a failed Tencent Cloud answer (`code` not 0); the same table as services/speech-tencent.js.
+  function tencentError(code, message) {
+    const reason = String(message || '').slice(0, 200);
+    if (code === 4002 && /permission|unauthorized|\bCAM\b|\u6743\u9650|\u672a\u6388\u6743/i.test(reason)) return 'The Tencent Cloud key has no permission for speech recognition: allow it in Tencent Cloud access management (a key limited to storage cannot use it)';
+    if (code === 4002) return 'Tencent Cloud refused the key: check the SecretId, SecretKey and App ID';
+    if (code === 4003) return 'Speech recognition is not enabled for this Tencent Cloud account: turn it on in the Tencent Cloud console';
+    if (code === 4004 || code === 4005) return 'The Tencent Cloud account has no speech recognition quota left or is overdue';
+    if (code === 4006) return 'Too many speech recognition connections at once; please retry later';
+    return `Speech recognition failed: ${reason || `error ${code}`}`;
+  }
+
+  // One connection to Tencent Cloud (signed address → first answer with code 0 → audio → {"type":"end"} → final: 1). Same callbacks and methods as
+  // createRecognizer. The service refuses audio that comes much faster than it was spoken, so what waited for the connection goes out at twice real time.
+  function createTencentRecognizer({ url, WebSocketImpl, callbacks }) {
+    let state = 'connecting'; // connecting → starting → ready → finishing → closed
+    let queue = [];
+    let queuedBytes = 0;
+    let pace = null; // the timer that sends the next waiting block
+    let finishRequested = false;
+    let finishTimer;
+    let lastFinal = ''; // the last finished sentence, to put a space between two English ones
+    const ws = new WebSocketImpl(url);
+    ws.binaryType = 'arraybuffer';
+
+    function close() {
+      if (state === 'closed') return;
+      state = 'closed';
+      clearTimeout(finishTimer);
+      clearTimeout(pace);
+      queue = [];
+      try { ws.close(); } catch { /* already closed */ }
+    }
+    function fail(message) {
+      if (state === 'closed') return;
+      close();
+      callbacks.onError(message);
+    }
+    function pump() {
+      pace = null;
+      if (state !== 'ready') return;
+      const chunk = queue.shift();
+      if (chunk) {
+        queuedBytes -= chunk.byteLength;
+        ws.send(chunk);
+        pace = setTimeout(pump, queue.length || finishRequested ? chunk.byteLength / (TARGET_RATE * 2) * 500 : 0);
+      } else if (finishRequested) {
+        state = 'finishing';
+        ws.send(JSON.stringify({ type: 'end' }));
+        finishTimer = setTimeout(() => fail('Speech recognition did not finish in time'), FINISH_TIMEOUT_MS);
+      }
+    }
+
+    ws.onopen = () => { if (state === 'connecting') state = 'starting'; };
+    ws.onmessage = event => {
+      if (typeof event.data !== 'string' || state === 'closed') return;
+      let message;
+      try { message = JSON.parse(event.data); } catch { return; }
+      if (!message || typeof message.code !== 'number') return;
+      if (message.code !== 0) { fail(tencentError(message.code, message.message)); return; }
+      if (state === 'connecting' || state === 'starting') {
+        state = 'ready';
+        callbacks.onReady();
+        pump();
+      }
+      const result = message.result;
+      if (result && typeof result.voice_text_str === 'string' && result.voice_text_str) {
+        const space = /[A-Za-z0-9.,!?]$/.test(lastFinal) && /^[A-Za-z0-9]/.test(result.voice_text_str) ? ' ' : '';
+        const final = result.slice_type === 2;
+        callbacks.onResult({ text: space + result.voice_text_str, sentenceId: result.index, final });
+        if (final) lastFinal = result.voice_text_str;
+      }
+      if (message.final === 1) { close(); callbacks.onDone(); }
+    };
+    ws.onerror = () => fail('Cannot reach the speech recognition service; check the network');
+    ws.onclose = () => fail('The speech recognition connection closed unexpectedly');
+
+    return {
+      sendAudio(chunk) {
+        if (state === 'closed' || state === 'finishing' || finishRequested || queuedBytes + chunk.byteLength > MAX_PENDING_BYTES) return;
+        if (state === 'ready' && !pace && !queue.length) { ws.send(chunk); return; }
+        queue.push(chunk);
+        queuedBytes += chunk.byteLength;
+        if (state === 'ready' && !pace) pump();
+      },
+      finish() {
+        if (finishRequested || state === 'closed') return;
+        finishRequested = true;
+        if (state === 'ready' && !pace) pump();
+      },
+      close,
+    };
+  }
+
   // One recognition task on the speech service (run-task → task-started → audio → finish-task → task-finished).
   // callbacks: onReady(), onResult({ text, sentenceId, final }), onDone(), onError(message). Returns { sendAudio, finish, close }.
-  function createRecognizer({ url, token, model, language, noiseThreshold, vocabularyId, hotwords, WebSocketImpl = WebSocket, callbacks }) {
+  function createRecognizer({ provider, url, token, model, language, noiseThreshold, vocabularyId, hotwords, WebSocketImpl = WebSocket, callbacks }) {
+    if (provider === 'tencent') return createTencentRecognizer({ url, WebSocketImpl, callbacks }); // the settings are part of the signed address
     const taskId = crypto.randomUUID();
     const frame = (action, payload) => JSON.stringify({ header: { action, task_id: taskId, streaming: 'duplex' }, payload });
     let state = 'connecting'; // connecting → starting → ready → finishing → closed
@@ -146,7 +240,7 @@ const VoiceInput = (() => {
     };
   }
 
-  if (typeof document === 'undefined') return { createResampler, createRecognizer, compose, follow };
+  if (typeof document === 'undefined') return { createResampler, createRecognizer, tencentError, compose, follow };
 
   const tell = (message, type) => (typeof notify === 'function' ? notify(message, type) : (typeof alert === 'function' ? alert(message) : undefined));
   // The page has no shared API helper, so the recording asks for its token with its own request.
@@ -554,7 +648,7 @@ const VoiceInput = (() => {
         const grant = Date.now() - tokenAt > 40000 ? await requestToken() : await tokenRequest;
         if (mine !== run) return;
         recognizer = createRecognizer({
-          url: grant.url, token: grant.token, model: grant.model, language: grant.language, noiseThreshold: grant.noiseThreshold, vocabularyId: grant.vocabularyId, hotwords: grant.hotwords,
+          provider: grant.provider, url: grant.url, token: grant.token, model: grant.model, language: grant.language, noiseThreshold: grant.noiseThreshold, vocabularyId: grant.vocabularyId, hotwords: grant.hotwords,
           callbacks: {
             onReady() { if (mine === run) { if (state === 'connecting') state = 'listening'; recognizerReady = true; render(); announce(); } },
             onResult(result) {
@@ -662,7 +756,7 @@ const VoiceInput = (() => {
     onSend: () => { const form = document.getElementById('h5-translate'); if (form && form.requestSubmit) form.requestSubmit(); } });
 
   return {
-    attach, createResampler, createRecognizer, compose, follow,
+    attach, createResampler, createRecognizer, tencentError, compose, follow,
     // Keeping the microphone ready: a switch reads and sets it; `onKeepWarm` follows changes.
     setKeepWarm, get keepWarm() { return warm.wanted; }, canKeepWarm: warmAvailable,
     onKeepWarm(listener) { warm.listeners.add(listener); return () => warm.listeners.delete(listener); },

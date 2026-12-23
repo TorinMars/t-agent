@@ -158,6 +158,69 @@ export function micFar(point, rect) {
 }
 export const micShort = (heldMs, heard) => heldMs < MIC.SHORT_MS && !heard;
 
+// The choice bubbles of the held mic: what a release does with the spoken text ("Voice input" in docs/design/page-terminal-and-bottom-bar.md). An outcome is
+// '<translate|spoken>-<box|send>': translated or as spoken, left in the input box or sent.
+
+// What the bubbles need of GET /api/translate/config: is a translator there (this engine's, or a linked engine's: `shared_from`), and does Translate only fill
+// the box ("Review before sending"). null while the answer is not known (still asked, or the read failed): then there are no bubbles.
+export function voiceTranslation(config) {
+  if (!config || typeof config !== 'object') return null;
+  return { translate: Boolean(config.shared_from) || Boolean(config.enabled && config.hasApiKey), review: config.review_before_send === true };
+}
+
+// The bubbles, in reading order. With a translator a 2 x 2 group (the row is the translation, the column the destination), else one row of two. `default` marks
+// what a release on the mic itself does.
+export function voiceBubbles(translation) {
+  if (!translation) return [];
+  const bubble = (id, standard) => ({ id, label: id.endsWith('-box') ? 'To input box' : 'Send', default: id === standard });
+  if (!translation.translate) return ['spoken-box', 'spoken-send'].map(id => bubble(id, 'spoken-send'));
+  return ['translate-box', 'translate-send', 'spoken-box', 'spoken-send'].map(id => bubble(id, translation.review ? 'translate-box' : 'translate-send'));
+}
+
+// What a release on the mic does when no bubble was chosen: 'spoken-send' without a translator, else 'default', the Translate action as it is set up (it reads
+// "Review before sending" itself, so it follows the setting as it is at that moment).
+export const plainRelease = translation => (translation && !translation.translate ? 'spoken-send' : 'default');
+
+const distance = (point, rect) => Math.hypot(Math.max(rect.left - point.x, 0, point.x - rect.right), Math.max(rect.top - point.y, 0, point.y - rect.bottom));
+
+// Where the pointer of the held mic is: a bubble's id (under the pointer, else the nearest within NEAR_PX), 'mic' (on the mic, or near it and near no bubble),
+// or 'far'. Off both, the nearer of the two wins. `bubbles`: [{ id, left, top, right, bottom }] as drawn, [] while none is shown.
+export const BUBBLE = Object.freeze({ NEAR_PX: 12, GAP: 6, EDGE: 4 });
+export function voicePoint(point, mic, bubbles = []) {
+  const under = bubbles.find(rect => distance(point, rect) === 0);
+  if (under) return under.id;
+  if (distance(point, mic) === 0) return 'mic';
+  let best = null;
+  for (const rect of bubbles) {
+    const away = distance(point, rect);
+    if (away <= BUBBLE.NEAR_PX && (!best || away < best.away)) best = { id: rect.id, away };
+  }
+  if (best && best.away < distance(point, mic)) return best.id; // as near as the mic: the mic's plain release
+  return micFar(point, mic) ? 'far' : 'mic';
+}
+
+// Where the group goes, in page coordinates: its right edge on the mic's, above `top` (the top of the line: the draft is not covered), below the mic when the
+// terminal area has no room above, and always inside the area.
+export function bubblePlace({ mic, top = mic.top, area, width, height }) {
+  const inside = (value, low, high) => Math.max(low, Math.min(high, value));
+  const above = Math.min(top, mic.top) - BUBBLE.GAP - height;
+  const y = above >= area.top + BUBBLE.EDGE ? above : mic.bottom + BUBBLE.GAP;
+  return {
+    left: inside(mic.right - width, area.left + BUBBLE.EDGE, area.right - BUBBLE.EDGE - width),
+    top: inside(y, area.top + BUBBLE.EDGE, area.bottom - BUBBLE.EDGE - height),
+  };
+}
+
+// An open line that Claude's question folded comes back when the question is over (Terminal.jsx). `folded`: what was remembered when the question folded it
+// ({ session }), null when the line was not open then; `touched`: the person opened (or folded) it meanwhile, their choice wins; `session`: the one shown now;
+// `on`: the block mode; `question`: a new question came; `focusInside`: the focus is in the terminal area, the bar or nowhere (else it stays where it is).
+// -> { open, focus }.
+export const QUESTION_SETTLE_MS = 150; // a second question that follows at once keeps the line folded
+export function reopenAfterQuestion({ folded = null, touched = false, session, on, question, focusInside = false } = {}) {
+  const open = Boolean(folded && !touched && !question && on && folded.session === session);
+  return { open, focus: open && Boolean(focusInside) };
+}
+
 // "0:07", the time a recording runs.
 export function clockText(ms) {
   const seconds = Math.max(0, Math.floor(ms / 1000));

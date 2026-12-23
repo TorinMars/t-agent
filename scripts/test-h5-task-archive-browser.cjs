@@ -223,12 +223,7 @@ async function run(browser, wide) {
   await h.gone('Alpha');
   await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Choose a session');
   await page.locator('#h5-empty', { hasText: 'Choose a session' }).waitFor();
-  // Nothing is open: no input row, and "New session" opens the New session dialog of a task of the list.
-  assert.equal(await page.locator('#h5-bottom').isVisible(), false, 'no input row while no session is open');
-  await page.locator('#h5-empty-new').click();
-  await page.locator('#h5-new-session').waitFor();
-  await page.keyboard.press('Escape');
-  await page.locator('#h5-new-session').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('#h5-bottom').isVisible(), false, `${label}: no input row while no session is open`);
   assert.deepEqual(await h.socketState(1), [3], `${label}: the socket of the shown task is closed`);
   assert.equal(await page.locator('.h5-xterm').count(), 0, `${label}: no terminal is left`);
 
@@ -323,6 +318,9 @@ async function stale(browser) {
   await page.locator('#h5-new-session').waitFor({ state: 'detached' }); // the New session dialog of a task that left the list closes, with no error in it
   assert.doesNotMatch(await h.lastNotice(), /Could not create/, `${label}: no create error`);
   await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Choose a session');
+  // Nothing is open: "New session" opens the New session dialog of a task of the list (the last used one's, else the first).
+  await page.locator('#h5-empty-new').click();
+  await page.locator('#h5-new-session').waitFor();
 
   await context.close();
   assert.deepEqual(server.pageErrors, [], `${label}: no page errors`);

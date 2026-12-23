@@ -149,7 +149,11 @@ function tools(page, wide) {
   };
   // The "⋯" of a task opens a menu under it (TermMenu.jsx `SessionPopup`), which lists only the moves the task can make.
   const item = text => page.locator('#h5-session-menu-actions [role^="menuitem"]', { hasText: text });
-  const closeMenu = async () => { await page.keyboard.press('Escape'); await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached' }); };
+  const closeMenu = async () => {
+    if (await page.locator('#h5-session-menu-actions [role="menuitemradio"]').count()) { await page.keyboard.press('Escape'); await settle(); } // first out of "Move to"
+    await page.keyboard.press('Escape');
+    await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached' });
+  };
   const notice = wanted => page.waitForFunction(text => ((window.H5UI.get().notice || {}).message || '').startsWith(text), wanted);
   // A mouse drag that starts on the line of the row `from` (its main button: on a computer "+" and "⋯" take the tag's place under the pointer) and goes to the upper part of `to` (before it), or to its
   // lower part (after it).

@@ -407,6 +407,9 @@ async function checkTasks(page, label, touch) {
   if (touch) {
     await menuItem(page, 'Back').click();
     await menuItem(page, 'Move to').waitFor();
+  } else {
+    await page.keyboard.press('Escape'); // one step back: the submenu closes, the menu stays
+    await page.locator('#h5-session-submenu').waitFor({ state: 'detached' });
   }
   await page.keyboard.press('Escape');
   await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached' });

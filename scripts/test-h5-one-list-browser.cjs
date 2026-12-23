@@ -226,7 +226,8 @@ async function testTwoServices(browser, wide) {
 
   // The shown task is on VPS; actions on a row of this machine go to this machine.
   await t.taskMenu('local', 'Beta');
-  await t.press(t.menuItem('To do'));
+  await t.press(t.menuItem('Move to'));
+  await t.press(page.locator('#h5-session-menu-actions [role="menuitemradio"]', { hasText: 'To do' }));
   await page.waitForFunction(() => document.querySelectorAll('#h5-session-menu-actions [role="menuitem"]').length === 0);
   await page.waitForFunction(() => window.H5UI.get().taskList.tasks.length === 4);
   await page.waitForTimeout(100);

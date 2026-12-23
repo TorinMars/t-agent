@@ -99,6 +99,17 @@ html[data-input="touch"] .mm-select { min-height: 44px; }
 .mm-canvas .mm-drop-after { box-shadow: 0 3px 0 #90caf9; }
 .mm-ghost { position: absolute; z-index: 5; pointer-events: none; transform: translate(-50%, -130%); max-width: 220px; padding: 4px 10px; font-size: 14px; color: #fff; background: rgba(25, 118, 210, .9); border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+.mm-path { position: absolute; left: 8px; bottom: 4px; z-index: 4; display: flex; align-items: center; width: max-content; height: 24px; box-sizing: border-box; padding: 0 4px; font-size: 12px; line-height: 16px; letter-spacing: .033em; white-space: nowrap; color: rgba(255, 255, 255, .6); background: rgba(33, 33, 33, .88); border-radius: 4px; pointer-events: none; }
+.mm-path[hidden] { display: none; }
+.mm-path-part { position: relative; display: flex; align-items: center; min-width: 14px; height: 100%; margin: 0; padding: 0 4px; font: inherit; letter-spacing: inherit; color: inherit; background: transparent; border: 0; border-radius: 4px; }
+.mm-path-part > span { overflow: hidden; text-overflow: ellipsis; }
+button.mm-path-part { cursor: pointer; pointer-events: auto; }
+button.mm-path-part:hover { color: #fff; background: rgba(255, 255, 255, .08); }
+button.mm-path-part:focus-visible { outline: 2px solid #90caf9; outline-offset: -2px; }
+.mm-path-more { flex: none; justify-content: center; min-width: 24px; }
+.mm-path-current { color: #fff; }
+.mm-path-sep { flex: none; }
+@media (pointer: coarse) { .mm-path { height: 32px; } button.mm-path-part::before { content: ''; position: absolute; inset: -8px 0 -4px; } .mm-path-more { min-width: 32px; } }
 .mm-bar { flex: none; display: flex; align-items: center; justify-content: space-around; gap: 0; padding: 2px 2px calc(2px + env(safe-area-inset-bottom)); background: #212121; border-top: 1px solid rgba(255, 255, 255, .12); }
 #h5-mindmap[data-keyboard] .mm-bar { padding-bottom: 2px; }
 @media (min-width: 720px) and (pointer: fine) { .mm-bar { justify-content: center; gap: 6px; } }

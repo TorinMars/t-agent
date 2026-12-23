@@ -43,6 +43,7 @@ const { encryptToken } = require('../lib/token-crypto');
 const engineTasks = require('../services/engine-tasks');
 const terminal = require('../routes/terminal');
 const { CLEAR_PROMPT } = require('../lib/agent-rename');
+const { INPUT_BOX } = require('../test-support/fake-pty');
 
 terminal.setHookEndpoint('http://127.0.0.1:4567/hooks/terminal-activity');
 const servers = [];
@@ -88,6 +89,7 @@ function open(taskId, terminalId, foreground) {
   terminal.handleWs(new Socket(), { url: `/terminal/ws?taskId=${taskId}&terminalId=${terminalId}&clientId=test` }, { login: 'owner' });
   const pty = shells[shells.length - 1];
   pty.process = foreground;
+  if (foreground === 'claude') pty.data(INPUT_BOX); // Claude at its input box: the rename is typed only there
   const report = event => assert.equal(terminal.reportHook(taskId, terminalId, pty.options.env.TA_HOOK_TOKEN, event), 204);
   return { pty, report, mark: pty.input.length };
 }
@@ -106,6 +108,7 @@ test('idle Claude: the rename is typed at once, Enter on its own; the answer and
   const claude = terminal.createTerminal(task.id, { agent: 'claude' });
   const session = open(task.id, claude.terminal_id, 'claude');
   session.report('start');
+  await sleep(200); // the drawn box is parsed
   session.report('stop'); // finished its turn: back at the prompt
   await sleep(600); // the settle time of that activity change passes with nothing pending
   session.mark = session.pty.input.length;
@@ -125,6 +128,7 @@ test('running Claude: typed at once; at a permission question it waits, the newe
   const claude = terminal.createTerminal(task.id, { agent: 'claude' });
   const session = open(task.id, claude.terminal_id, 'claude');
   session.report('start');
+  await sleep(200); // the drawn box is parsed
   await rename(`${local}/api/tasks`, task.id, claude.terminal_id, 'While working');
   await sleep(300);
   assert.deepEqual(typedSince(session), expected('While working'));

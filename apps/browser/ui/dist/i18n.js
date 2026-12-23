@@ -6189,6 +6189,8 @@ I18n.add({
   "Duplicate Tab": "\u590d\u5236\u6807\u7b7e\u9875",
   "Pin or Unpin Tab": "\u56fa\u5b9a\u6216\u53d6\u6d88\u56fa\u5b9a\u6807\u7b7e\u9875",
   "Mute or Unmute Tab": "\u5c06\u6807\u7b7e\u9875\u9759\u97f3\u6216\u53d6\u6d88\u9759\u97f3",
+  // The path of the selected topic of a mind map (docs/design/mind-maps.md).
+  "Show the hidden topics": "\u663e\u793a\u9690\u85cf\u7684\u4e3b\u9898",
   // Mind map topics bound to sessions (docs/design/mind-map-session-links.md).
   "Session not found": "\u627e\u4e0d\u5230\u4f1a\u8bdd",
   "Bind a session\u2026": "\u7ed1\u5b9a\u4f1a\u8bdd\u2026",

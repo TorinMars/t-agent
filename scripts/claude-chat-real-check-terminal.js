@@ -32,12 +32,28 @@ function createScreen(reply = () => {}, cols = COLS, rows = ROWS) {
 
 // Brings Claude to its input box. The question about the folder (this check's own temporary one) is answered with "Yes": the pointer is moved onto
 // that row, read again there, and only then Enter. Any other question fails the check. `read`: the visible rows; `send`: keys.
-async function reachInputBox({ read, send, quiet, log = () => {}, pause = sleep, rounds = 600 }) {
+async function reachInputBox({ read, send, quiet, log = () => {}, keep = () => {}, pause = sleep, rounds = 600, now = Date.now, slowMs = 20_000 }) {
+  const since = now();
+  let shown = null;   // the last line said about the screen
+  let slow = false;
+  let before = read();
   let moves = 0;
   let answered = false;
   let unknown = 0;
   for (let round = 0; round < rounds; round += 1) {
-    const state = readClaudeScreen(read());
+    const rows = read();
+    const state = readClaudeScreen(rows);
+    const still = quiet();
+    const waited = `${((now() - since) / 1000).toFixed(1)} s`;
+    const line = `waiting for the input box: the screen is ${state.kind}${still ? ', quiet' : ', still drawing'}`;
+    if (line !== shown) { shown = line; log(line); }
+    // A long wait is kept: the screen, and the rows that differ from the look before (what goes on drawing).
+    if (!slow && now() - since > slowMs) {
+      slow = true;
+      const changed = rows.map((row, at) => (row === before[at] ? null : `${at}: ${row}`)).filter(Boolean);
+      keep(`still waiting after ${waited}: ${state.kind}${still ? ', quiet' : ', still drawing'}`, `${rows.join('\n').trimEnd()}\n-- rows that just changed --\n${changed.join('\n')}`);
+    }
+    before = rows;
     if (state.kind === 'refused') throw new Error('Claude did not start: the folder was not trusted');
     unknown = state.kind === 'question' ? unknown + 1 : 0;
     if (unknown > 10) throw new Error('the terminal asks a question this check does not know'); // stayed for a few seconds: not a half drawn one
@@ -49,13 +65,16 @@ async function reachInputBox({ read, send, quiet, log = () => {}, pause = sleep,
         log('the folder question was answered with yes');
       }
     }
-    if (state.kind === 'input' && quiet()) return;
+    if (state.kind === 'input' && still) {
+      if (slow) keep(`ready after ${waited}`, rows.join('\n').trimEnd());
+      return;
+    }
     await pause(500);
   }
   throw new Error('no input box of Claude in the terminal in time');
 }
 
-async function openCheckTerminal({ base, task, terminal, server, messages, fake, until, log = () => {} }) {
+async function openCheckTerminal({ base, task, terminal, server, messages, fake, until, log = () => {}, keep = () => {} }) {
   // The terminal is for a signed-in page: on this computer the first request of one gets its session.
   const cookie = ((await fetch(`${base}/h5`)).headers.get('set-cookie') || '').split(';')[0];
   const socket = new WebSocket(`${base.replace(/^http/, 'ws')}/terminal/ws?taskId=${task}&terminalId=${encodeURIComponent(terminal)}&clientId=real-check&takeover=1&proto=2`, { headers: { Origin: base, ...(cookie ? { Cookie: cookie } : {}) } });
@@ -105,7 +124,7 @@ async function openCheckTerminal({ base, task, terminal, server, messages, fake,
         await shell({ foreground: 'claude' });
         return;
       }
-      await reachInputBox({ read: screen.rows, send: keys => socket.send(keys), quiet: () => Date.now() - drawnAt > 5000, log });
+      await reachInputBox({ read: screen.rows, send: keys => socket.send(keys), quiet: () => Date.now() - drawnAt > 5000, log, keep });
       log('the input box is there');
     },
     // Types a prompt and waits for the end of its turn.
@@ -136,7 +155,7 @@ async function openCheckTerminal({ base, task, terminal, server, messages, fake,
         await turnOfStandIn(write);
       } else {
         // The folder may be asked about again; then the server types, and Claude draws what it was given. An earlier stop was not of this turn.
-        await reachInputBox({ read: screen.rows, send: keys => socket.send(keys), quiet: () => true, log });
+        await reachInputBox({ read: screen.rows, send: keys => socket.send(keys), quiet: () => true, log, keep });
         await until(() => bare(screen.joined()).includes(bare(text.slice(0, 30))), 'continue text in the terminal', 200_000);
         count = stops();
       }

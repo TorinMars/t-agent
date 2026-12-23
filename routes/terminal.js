@@ -1177,6 +1177,7 @@ const agentRenames = createAgentRenamer({
       state: s.activity ? s.activity.state() : 'idle',
       awaiting: Boolean(s.activity && s.activity.awaitingAnswer()),
       foreground: foregroundCommand(s.pty),
+      ready: claudeScreen(s).kind === 'input',
     };
   },
   write(key, token, data) {
@@ -2609,7 +2610,24 @@ function promptState(taskId, requestedTerminalId) {
   if (s.activity && (s.activity.state() === 'running' || s.activity.awaitingAnswer())) return 'busy';
   const names = foregroundCommand(s.pty);
   if (agent ? !names.includes(agent) : !isShellForeground(names, s.shellName)) return 'busy';
+  // Claude takes typed text only at its input box: at a question of its start the text's Enter would answer it.
+  if (agent === 'claude' && claudeScreen(s).kind !== 'input') return 'busy';
   return 'idle';
+}
+// False only for a running Claude terminal whose screen is not at the input box: nothing of T-Agent types a text with Enter there.
+function takesInput(taskId, requestedTerminalId) {
+  const id = Number(taskId);
+  if (isChatRow(id, requestedTerminalId)) return true;
+  const row = requestedTerminalId === 'default' ? null : prepared('SELECT agent FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(id, requestedTerminalId);
+  const s = row && row.agent === 'claude' ? liveSession(id, requestedTerminalId) : null;
+  return !s || claudeScreen(s).kind === 'input';
+}
+// What a Claude terminal shows instead of its input box while that is the only thing a text waits for ('trust', 'question', 'other', ...), else null.
+function promptNotReady(taskId, requestedTerminalId) {
+  if (takesInput(taskId, requestedTerminalId)) return null;
+  const s = liveSession(Number(taskId), requestedTerminalId);
+  if (s.activity && (s.activity.state() === 'running' || s.activity.awaitingAnswer())) return null;
+  return foregroundCommand(s.pty).includes('claude') ? claudeScreen(s).kind : null;
 }
 // Whether the session waits at a question of the agent (a permission prompt or a choice): a message would not be read until the person answers there.
 function awaitingAnswer(taskId, requestedTerminalId) {
@@ -2651,7 +2669,8 @@ const deliverySessions = {
   inspect(taskId, terminalId) {
     const state = promptState(taskId, terminalId);
     const row = terminalId === 'default' ? null : prepared('SELECT agent FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), String(terminalId));
-    return { state, agent: row && KNOWN_AGENTS.has(row.agent) ? row.agent : null, ...(state === 'gone' && chatClosed(taskId, terminalId) ? { closed: true } : {}) };
+    const notReady = state === 'busy' ? promptNotReady(taskId, terminalId) : null;
+    return { state, agent: row && KNOWN_AGENTS.has(row.agent) ? row.agent : null, ...(state === 'gone' && chatClosed(taskId, terminalId) ? { closed: true } : {}), ...(notReady ? { notReady } : {}) };
   },
   // Whether the transcript of the conversation is still there, in the task's folder, where a session of the task is started.
   conversationExists(taskId, conversationId) {
@@ -3189,7 +3208,6 @@ function continueInterrupted(requestedTaskId, requestedTerminalId) {
     if (!s) return refuse('NOT_RUNNING');
     if (!foregroundCommand(s.pty).includes('claude')) return refuse('SHELL_PROMPT'); // never typed into a shell prompt
     if (runsInBackground(s)) return refuse('BUSY');
-    if (claudeScreen(s).kind !== 'input') return refuse('BUSY'); // Claude may be asking something: the Enter would answer it
   }
   if (state !== 'idle') return refuse('BUSY');
   if (!sendPrompt(taskId, requestedTerminalId, terminalRestore.CONTINUE_TEXT, 'restart')) return refuse('NOT_RUNNING');
@@ -3222,8 +3240,8 @@ const continueSessions = {
     if (info.state !== 'idle') return info;
     const now = Date.now();
     const ready = terminalRestore.continueReady({ now, startedAt: s.startedAt, lastOutputAt: s.lastOutputAt, minAgeMs: continueTuning.minAgeMs, quietMs: continueTuning.quietMs }) && now >= continueNextAt;
-    // Quiet output is no proof that Claude takes input: a question of its start is quiet too, and the text's Enter would answer it.
-    return ready && claudeScreen(s).kind === 'input' ? info : { ...info, state: 'busy' };
+    // (`info` is busy above while Claude's input box is not on the screen: quiet output is no proof that it takes input.)
+    return ready ? info : { ...info, state: 'busy', ...(continueNextAt <= now ? { waits: 'still drawing' } : {}) };
   },
   send(taskId, terminalId, text) {
     // Never type into a shell prompt: the agent must hold the foreground at this very moment.
@@ -3456,4 +3474,4 @@ function shutdownTerminals() {
   try { require('../services/background-script').getBackgroundRuns().killAll(); } catch {}
 }
 
-module.exports = { reportChatPresence, chats, setChatHost, chatAdapter, isChatRow, claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, namingSnapshot, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, awaitingAnswer, sendPrompt, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchSessionUi, switchBackend, restartReportView, restartDetail, continueInterrupted };
+module.exports = { reportChatPresence, chats, setChatHost, chatAdapter, isChatRow, claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, namingSnapshot, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, awaitingAnswer, sendPrompt, takesInput, promptNotReady, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchSessionUi, switchBackend, restartReportView, restartDetail, continueInterrupted };

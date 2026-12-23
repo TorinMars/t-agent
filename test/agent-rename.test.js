@@ -48,6 +48,7 @@ test('decide: sends to a known agent in the foreground, idle or running; waits o
   assert.equal(decide({ ...idle, agent: null }), 'drop');
   assert.equal(decide({ ...idle, agent: 'gemini' }), 'drop');
   assert.equal(decide(null), 'drop'); // no live shell
+  assert.equal(decide({ ...idle, ready: false }), 'wait'); // no input box: a question of Claude's start, and Enter would answer it
 });
 
 test('idle Claude: clears the prompt, types the command, then Enter on its own', () => {

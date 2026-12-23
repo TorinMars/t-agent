@@ -138,6 +138,23 @@ test('a session used before Claude took input is not typed into, and its page is
   assert.equal(later.controls.find(message => message.type === 'history').continue_skipped, true);
 });
 
+test('nothing of T-Agent counts a Claude at a start question as idle; a plain shell is as before', async () => {
+  const id = terminal.createTerminal(task.id, { agent: 'claude' }).terminal_id;
+  const pty = await openTerminal(id);
+  pty.say(CLEAR + TRUST);
+  await wait(40);
+  assert.deepEqual([terminal.promptState(task.id, id), terminal.takesInput(task.id, id), terminal.promptNotReady(task.id, id)], ['busy', false, 'trust']);
+  assert.equal(terminal.deliverySessions.inspect(task.id, id).notReady, 'trust');
+  pty.say(CLEAR + INPUT_BOX);
+  await wait(40);
+  assert.deepEqual([terminal.promptState(task.id, id), terminal.takesInput(task.id, id), terminal.promptNotReady(task.id, id)], ['idle', true, null]);
+  const plain = terminal.createTerminal(task.id, {}).terminal_id;
+  const shell = await openTerminal(plain, [], 'zsh');
+  shell.say(CLEAR + TRUST); // words on a shell's screen change nothing
+  await wait(40);
+  assert.deepEqual([terminal.promptState(task.id, plain), terminal.takesInput(task.id, plain)], ['idle', true]);
+});
+
 test('a waiting message with an attachment: the refusal and the answer say that it is not kept', async () => {
   const id = newChat();
   await say(id, 'work');

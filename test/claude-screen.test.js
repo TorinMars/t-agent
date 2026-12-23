@@ -74,3 +74,15 @@ test('an unknown question or a refusal fails the check, and no Enter is sent', a
   await assert.rejects(reach(stuck), /no "Yes" row/);
   assert.ok(!stuck.sent.includes('\r'));
 });
+
+test('the check says what it waits for when the screen changes, and keeps the screen of a long wait', async () => {
+  const screens = [[' Loading 1'], [' Loading 2'], [' Loading 3'], READY];
+  const said = [];
+  const kept = [];
+  let at = -1;
+  await reachInputBox({ read: () => screens[Math.min(Math.max(at, 0), 3)], send() {}, quiet: () => at >= 3, log: text => said.push(text), keep: (label, text) => kept.push([label, text]),
+    pause: async () => { at += 1; }, now: () => Math.max(at, 0) * 15_000, rounds: 20 });
+  assert.deepEqual(said, ['waiting for the input box: the screen is other, still drawing', 'waiting for the input box: the screen is input, quiet']);
+  assert.deepEqual(kept.map(([label]) => label), ['still waiting after 30.0 s: other, still drawing', 'ready after 45.0 s']);
+  assert.match(kept[0][1], /Loading 3\n-- rows that just changed --\n0:  Loading 3/);
+});

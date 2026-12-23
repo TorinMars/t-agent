@@ -77,6 +77,8 @@ Opening
   idle      the text is typed and sent at once.
   busy      it waits until the session is idle
             (--wait). Typed only when idle.
+            A Claude that starts or shows a
+            question is not idle (NOT_READY).
   stopped   an agent session is started again;
             it resumes its conversation.
   deleted   a new terminal in the same task
@@ -139,6 +141,7 @@ const STATE_TEXT = { idle: 'idle', busy: 'busy', stopped: 'stopped' };
 const REASONS = {
   busy: ['The session is busy and --wait is 0: the message was not sent', CODES.notNow],
   busy_timeout: ['The session stayed busy: the message was not sent. Try later or with a longer --wait', CODES.notNow],
+  not_ready: ['Claude in that session is not ready for input (it is starting or shows a question): the message was not sent', CODES.notNow],
   not_open: ['The session is not running and --no-open was given: the message was not sent', CODES.notNow],
   not_running: ['The session is not running and could not be started: the message was not sent', CODES.notNow],
   not_found: ['The session is gone and its conversation is not known: the message was not sent', CODES.notFound],

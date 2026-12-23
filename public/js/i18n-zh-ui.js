@@ -5850,6 +5850,8 @@ I18n.add({
   "Claude sessions on this device open in": "Claude 会话在本设备上打开为",
   "No preference": "不指定",
   "A session you switched here before opens the way you chose for it.": "在这里切换过的会话，按你当时为它选的方式打开。",
+  // The path of the selected topic of a mind map (docs/design/mind-maps.md).
+  "Show the hidden topics": "显示隐藏的主题",
   // Mind map topics bound to sessions (docs/design/mind-map-session-links.md).
   "Session not found": "找不到会话",
   "Bind a session…": "绑定会话…",

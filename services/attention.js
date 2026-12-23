@@ -52,6 +52,7 @@ const PROMPT_NOTES = {
   stopped: time => `The session was not running at ${time}; the prompt was not sent`,
   gone: time => `The session was not found at ${time}; the prompt was not sent`,
   // A delivery that waited, or could not continue the conversation ("Delivering a prompt" in docs/design/attention-prompt-schedules.md).
+  not_ready: time => `The session was not ready for input at ${time}; the prompt was not sent`,
   busyTimeout: (minutes, time) => `The session stayed busy for ${minutes} min; the prompt was not sent at ${time}`,
   taskGone: time => `The task of this prompt was deleted; the prompt was not sent at ${time}`,
   taskArchived: time => `The task of this prompt was archived; the prompt was not sent at ${time}`,
@@ -76,7 +77,7 @@ const GRANT_REASONS = {
   moved: 'The script moved to another engine',
 };
 // A note of a firing (cleared again when a later run goes well or the run is done).
-const PROMPT_NOTE = /^(The session was (busy|not running|not found) at \d\d:\d\d; the prompt was not sent|The session stayed busy for \d+ min; the prompt was not sent at \d\d:\d\d|The task of this prompt was (deleted|archived); the prompt was not sent at \d\d:\d\d|The conversation could not be continued at \d\d:\d\d; the prompt was not sent|Waiting was stopped at \d\d:\d\d; the prompt was not sent|The device of the session could not be reached at \d\d:\d\d; the prompt was not sent|Script (failed \(exit \d+\)|stopped after \d+ min|stopped|could not start) at \d\d:\d\d|tcli was refused at \d\d:\d\d: [^\n]*)$/;
+const PROMPT_NOTE = /^(The session was (busy|not ready for input|not running|not found) at \d\d:\d\d; the prompt was not sent|The session stayed busy for \d+ min; the prompt was not sent at \d\d:\d\d|The task of this prompt was (deleted|archived); the prompt was not sent at \d\d:\d\d|The conversation could not be continued at \d\d:\d\d; the prompt was not sent|Waiting was stopped at \d\d:\d\d; the prompt was not sent|The device of the session could not be reached at \d\d:\d\d; the prompt was not sent|Script (failed \(exit \d+\)|stopped after \d+ min|stopped|could not start) at \d\d:\d\d|tcli was refused at \d\d:\d\d: [^\n]*)$/;
 // The script runs one item keeps an entry for (older ones go when a run starts).
 const SCRIPT_RUNS_KEPT = 5;
 // The key of a script run entry: its run id (a run in the background) or its terminal id (a run in a terminal, older versions and older engines).
@@ -87,6 +88,7 @@ const RUN_SUMMARIES = {
   remind: () => 'Reminder fired',
   sent: target => `Prompt sent to ${target}`,
   busy: () => 'Prompt not sent: the session is busy',
+  not_ready: () => 'Prompt not sent: the session was not ready for input',
   stopped: () => 'Prompt not sent: the session is not running',
   gone: () => 'Prompt not sent: the session was not found',
   skipped: () => 'Skipped: the last run is still running',
@@ -1257,7 +1259,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     fields.status = status;
     if (status !== before.status) fields.completed_at = FINISHED.has(status) ? at : null;
     // A firing that brings the item to the person puts it at the top of its group.
-    if (['remind', 'busy', 'stopped', 'gone'].includes(outcome) && (groupOf(status) !== groupOf(before.status) || before.schedule_state !== 'due')) fields.sort_order = topOrder();
+    if (['remind', 'busy', 'not_ready', 'stopped', 'gone'].includes(outcome) && (groupOf(status) !== groupOf(before.status) || before.schedule_state !== 'due')) fields.sort_order = topOrder();
     fields.updated_at = at;
     writeFields(before.id, fields);
     const item = get(before.id);
@@ -1306,7 +1308,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     let fields;
     if (outcome === 'remind') fields = { outcome: 'ok', summary: RUN_SUMMARIES.remind() };
     else if (outcome === 'sent') fields = { outcome: 'ok', summary: RUN_SUMMARIES.sent(promptTarget(action)) };
-    else if (outcome === 'busy') fields = { outcome: 'busy', summary: RUN_SUMMARIES.busy() };
+    else if (outcome === 'busy' || outcome === 'not_ready') fields = { outcome: 'busy', summary: RUN_SUMMARIES[outcome]() };
     else if (outcome === 'stopped' || outcome === 'gone') fields = { outcome: 'failed', summary: RUN_SUMMARIES[outcome]() };
     else if (outcome === 'skipped') fields = { outcome: 'skipped', summary: pausedNow ? RUN_SUMMARIES.paused() : action && action.kind === 'prompt' ? RUN_SUMMARIES.skippedPrompt() : RUN_SUMMARIES.skipped() };
     else if (outcome === 'waiting') fields = { outcome: 'waiting', summary: RUN_SUMMARIES.waiting(scheduling.clockIn(Date.parse(waitUntil), zoneOf(before))), delivery: { until: waitUntil, task_id: String(action.task_id), terminal_id: action.terminal_id, ...(action.instance ? { instance: action.instance } : {}) } };
@@ -1407,7 +1409,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
     if (state === 'idle') return 'sent';
     if (via !== 'local') return state;
     if (state === 'gone' && !action.agent_session) return state; // nothing to continue
-    if (state === 'busy' && waitMinOf(action) === 0) return state;
+    if (state === 'busy' && waitMinOf(action) === 0) return promptSessions.notReady?.(Number(action.task_id), action.terminal_id) ? 'not_ready' : state;
     return 'waiting';
   }
   // How long the first wait is: the busy wait, and for a session that has to be started (not busy) at least the time an agent needs to get ready.
@@ -1473,6 +1475,7 @@ function createAttentionService({ db, now = () => new Date(), timeZone = schedul
       case 'task_archived': return { note: PROMPT_NOTES.taskArchived(time), outcome: 'failed', summary: RUN_SUMMARIES.taskArchived() };
       case 'busy_timeout': return { note: PROMPT_NOTES.busyTimeout(result.minutes || 0, time), outcome: 'failed', summary: RUN_SUMMARIES.busyTimeout(result.minutes || 0) };
       case 'busy': return { note: PROMPT_NOTES.busy(time), outcome: 'busy', summary: RUN_SUMMARIES.busy() };
+      case 'not_ready': return { note: PROMPT_NOTES.not_ready(time), outcome: 'failed', summary: RUN_SUMMARIES.not_ready() };
       case 'not_running': case 'send_failed': return { note: PROMPT_NOTES.stopped(time), outcome: 'failed', summary: RUN_SUMMARIES.stopped() };
       case 'not_found': return { note: PROMPT_NOTES.gone(time), outcome: 'failed', summary: RUN_SUMMARIES.gone() };
       case 'cancelled': return { note: PROMPT_NOTES.stoppedWaiting(time), outcome: 'stopped', summary: RUN_SUMMARIES.stoppedWaiting() };

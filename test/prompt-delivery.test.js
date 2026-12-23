@@ -220,3 +220,25 @@ test('a started terminal is told in the result; with open: false a stopped or de
   const ended = await waiting.done;
   assert.deepEqual([ended.reason, busy.state.started], ['not_open', []]);
 });
+
+test('a Claude that is not at its input box is waited for; past the limit, or without a wait, the reason is not_ready', async t => {
+  const slow = [];
+  const debug = console.debug;
+  console.debug = text => slow.push(text);
+  t.after(() => { console.debug = debug; });
+  const held = () => fakeSessions({ t1: { state: 'busy', agent: 'claude', notReady: 'trust' } });
+  const sessions = held();
+  const waited = run(sessions, {}, { pollMs: 60_000 }); // no activity report comes when the box shows: it is looked for every second
+  await sleep(30);
+  assert.equal(sessions.state.sent.length, 0);
+  waited.clock.now += 25_000;
+  sessions.state.terminals.set('t1', { state: 'idle', agent: 'claude' });
+  assert.equal((await waited.done).state, 'sent');
+  assert.deepEqual(slow, ["[terminal] 7:t1 waited 25 s for Claude's input box (last: trust; sent)"]);
+  assert.equal((await run(held(), { busy_wait_min: 0 }).done).reason, 'not_ready');
+  const late = run(held(), { busy_wait_min: 5 });
+  await sleep(30);
+  late.clock.now += 6 * 60_000;
+  const result = await late.done;
+  assert.deepEqual([result.state, result.reason, result.minutes], ['failed', 'not_ready', 5]);
+});

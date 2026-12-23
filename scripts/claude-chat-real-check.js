@@ -296,12 +296,18 @@ async function main() {
   const hooks = () => messages.filter(message => message.type === 'hook' && message.terminal === terminal);
 
   // What a failure of the step `views` shows: what the terminal drew (in a file), what its conversation holds (kinds only) and the server's last messages.
+  // The side file of the terminal, without this computer's paths, addresses and long tokens. `keep` adds a screen to it, `report` the last lines of a failure.
+  const sideFile = () => (args.json ? `${path.resolve(args.json)}.terminal.txt` : path.join(os.tmpdir(), `ta-chat-terminal-${process.pid}.txt`));
+  const masked = text => text.split(temp).join('<tmp>').split(os.homedir()).join('~')
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '<email>').replace(/[A-Za-z0-9_+=]{40,}/g, '<x>');
+  function keep(label, text) {
+    fs.appendFileSync(sideFile(), `== ${label} ==\n${masked(text)}\n\n`, { mode: 0o600 });
+    console.log(`The terminal's screen (${label}) is in ${sideFile()}`);
+  }
   function report(shell, conversation) {
     if (shell) {
-      const file = args.json ? `${path.resolve(args.json)}.terminal.txt` : path.join(os.tmpdir(), `ta-chat-terminal-${process.pid}.txt`);
-      const drawn = shell.screen().split(temp).join('<tmp>').split(os.homedir()).join('~')
-        .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '<email>').replace(/[A-Za-z0-9_+=]{40,}/g, '<x>');
-      fs.writeFileSync(file, `${drawn}\n`, { mode: 0o600 });
+      const file = sideFile();
+      fs.appendFileSync(file, `== the last lines at the failure ==\n${masked(shell.screen())}\n`, { mode: 0o600 });
       console.log(`  the terminal's last lines: ${file}`);
     }
     if (conversation) {
@@ -569,6 +575,7 @@ async function main() {
     async views() {
       const before = { terminal, lastSeq };
       let shell = null;
+      fs.rmSync(sideFile(), { force: true }); // of an earlier run
       const began = Date.now();
       const log = text => { if (args.verbose) console.log(`  +${((Date.now() - began) / 1000).toFixed(1)}s views: ${text}`); };
       let conversation = null;
@@ -578,7 +585,7 @@ async function main() {
       const made = await call('POST', `/api/tasks/${task}/terminals`, { agent: 'claude', title: 'Views check' });
       terminal = made.terminal_id;
       try {
-        const attach = async () => { shell = await openCheckTerminal({ base, task, terminal, server, messages, fake: args.fake, until, log }); log('attached to the terminal'); };
+        const attach = async () => { shell = await openCheckTerminal({ base, task, terminal, server, messages, fake: args.fake, until, log, keep }); log('attached to the terminal'); };
         const view = async (ui, force = false) => {
           log(`switching to the ${ui} view${force ? ', forced' : ''}`);
           const answer = await call('POST', `${chat()}/switch`, { ui, ...(force ? { force: true } : {}) });

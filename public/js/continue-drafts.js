@@ -257,6 +257,23 @@
         show({ kind: 'took', client: from, at });
       },
       changed: decide,
+      // Adds `text` to the draft of a session (`target` as `bind` takes it): the bound one through its box, another one in what is kept for it.
+      append(target, text) {
+        const raw = target && target.ident;
+        const nextIdent = raw && typeof raw.instance === 'string' && raw.instance && !raw.instance.startsWith('~')
+          ? { instance: raw.instance, task: String(raw.task), terminal: String(raw.terminal) } : null;
+        const nextId = sessionId(nextIdent);
+        const nextPage = target ? target.pageKey || null : null;
+        const joined = before => (before && before.trim() ? `${before.replace(/\n+$/, '')}\n${text}` : text);
+        if (nextPage === pageKey && nextId === id) { setText(joined(input.value), getPastes()); dirty = true; lastWrite = 0; write(); store.send(); return; }
+        const draft = nextId ? cleanDraft(store.get(draftKey(nextId)), nextId, now()) : null;
+        const kept = local.get(nextId || nextPage);
+        const value = joined(kept !== undefined ? kept.text : draft ? draft.text : '');
+        const pastes = kept !== undefined ? kept.pastes : (draft && draft.pastes) || {};
+        if (!nextId || draftLength(value, pastes) > DRAFT_MAX) { local.set(nextId || nextPage, { text: value, pastes }); return; }
+        store.set(draftKey(nextId), { ...nextIdent, text: value, at: now(), client: kind, device, ...(Object.keys(pastes || {}).length ? { pastes } : {}) });
+        store.send();
+      },
       // Too old drafts, and the oldest beyond DRAFTS_MAX, are cleared (the top page, once its state is read).
       sweep() { for (const name of staleDrafts(store.keys().map(k => [k, store.get(k)]), now(), id ? draftKey(id) : null)) store.set(name, null); },
     };

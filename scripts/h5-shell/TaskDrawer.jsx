@@ -36,7 +36,7 @@ import { useListMotion } from './list-motion.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { menuDetail } from './usage-track.mjs';
-import { kindOfSession } from './session-kind.mjs';
+import { kindName, kindOfSession } from './session-kind.mjs';
 import { START_KEY, offeredStarts, resolveStart, startToStore } from './start-with.mjs';
 import { choiceStep, chipsOf, stepChoice } from './new-session-backend.mjs';
 import { BACKENDS as AGENT_BACKENDS, CHOICE_LABELS } from './agent-backend.mjs';
@@ -55,9 +55,9 @@ export const STATE_WORDS = { running: 'Running', waiting: 'Needs you', idle: 'Id
 export const STATE_DOT = { running: 'success.main', waiting: 'warning.main', idle: 'text.disabled' };
 export const STATE_TEXT = { running: 'success.light', waiting: 'warning.light', idle: 'text.secondary' };
 
-// What a session row is: "Claude terminal", "Claude chat", "Shell notebook" or "Terminal" (the glyph of its tile shows it; screen
+// What a session row is: "Claude · Terminal", "Claude · Chat", "Shell notebook" or "Terminal" (the glyph of its tile shows it; screen
 // readers get the words).
-const kindOf = row => (row.agent === 'notebook' ? 'Shell notebook' : row.ui === 'chat' ? 'Claude chat' : AGENT_NAMES[row.agent] ? `${AGENT_NAMES[row.agent]} terminal` : 'Terminal');
+const kindOf = row => kindName(row) || (AGENT_NAMES[row.agent] ? `${AGENT_NAMES[row.agent]} terminal` : 'Terminal');
 
 // The second line of a session row: its live state ("Running", "Needs you", "Idle", and for a question h5.js names in `row.waiting` "Needs
 // selection" / "Needs acceptance"; what it is while the state is not known), then the folder of a terminal that kept its own directory after the
@@ -351,12 +351,12 @@ function KeyMissingDialog({ backend, ui }) {
 // row's text is only its words.
 function ChoiceMark({ icon }) {
   const glyph = icon === 'shell' || icon === 'claude' ? GLYPHS[icon] : '';
-  const mark = icon === 'back' ? <Icon name="back" size={24} /> : icon === 'claude-chat' ? <Icon name="chatSession" size={22} /> : icon === 'notebook' ? <Icon name="notebook" size={22} /> : glyph ? null : <DomIcon make={terminalMark(icon)} />;
+  const mark = icon === 'back' ? <Icon name="back" size={24} /> : icon === 'notebook' ? <Icon name="notebook" size={22} /> : glyph ? null : <DomIcon make={terminalMark(icon)} />;
   return (
     <ListItemIcon
       className="h5-choice-mark" data-mark={icon} data-glyph={glyph || undefined} aria-hidden="true"
       sx={{
-        minWidth: 40, color: icon === 'claude' || icon === 'claude-chat' ? CLAUDE_COLOR : 'inherit', '&[data-glyph]::before': { content: 'attr(data-glyph)', typography: 'subtitle2', fontFamily: 'monospace', fontSize: icon === 'claude' ? 20 : undefined, lineHeight: 1 },
+        minWidth: 40, color: icon === 'claude' ? CLAUDE_COLOR : 'inherit', '&[data-glyph]::before': { content: 'attr(data-glyph)', typography: 'subtitle2', fontFamily: 'monospace', fontSize: icon === 'claude' ? 20 : undefined, lineHeight: 1 },
       }}
     >
       {mark}

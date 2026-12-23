@@ -432,6 +432,13 @@ async function computer(browser, base, engine) {
   await page.locator('.h5-chat-latest').click();
   await page.getByText('Answer number 1999.').waitFor(WAIT);
 
+  // One kind of Claude session: the chat is a view of it (scripts/test-h5-view-switch-browser.cjs), not a choice of its own.
+  await page.locator('#h5-tasks .h5-task-row:has(.h5-task-title:text-is("SELF-TAGENT")) .h5-task-add').click();
+  await page.locator('#h5-new-session #h5-term-menu-actions button').first().waitFor(WAIT);
+  const labels = await page.locator('#h5-new-session #h5-term-menu-actions button .h5-choice-label').allTextContents();
+  assert.deepEqual(labels.slice(0, 2), ['Claude session', 'New Terminal']);
+  assert.equal(labels.some(label => /chat/i.test(label)), false, 'no chat choice');
+  await page.keyboard.press('Escape');
   assert.deepEqual(t.errors, []);
   await t.context.close();
 }
@@ -711,6 +718,14 @@ async function row(browser, base, engine, { wide, width = 390, zh = false }) {
     assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-translate-input');
     const gap = await page.evaluate(() => document.querySelector('#h5-bnav').getBoundingClientRect().top - document.querySelector('.h5-chat-statusrow').getBoundingClientRect().bottom);
     assert.ok(gap >= 3 && gap <= 9, `the row over the bar (${gap})`);
+    // The system keyboard up (the window gets shorter under the focused box): the bar goes and the row is at the bottom edge; down again, the bar is back.
+    const bar = () => page.evaluate(() => document.documentElement.hasAttribute('data-bnav'));
+    await page.setViewportSize({ width, height: 500 });
+    await until(async () => { const r = await status.boundingBox(); const left = 500 - r.y - r.height; return !(await bar()) && left >= 3 && left <= 9; }, `the row at the bottom over the keyboard (${name})`);
+    await shot(page, `row-${name}-keyboard.png`);
+    await page.setViewportSize({ width, height: 844 });
+    await until(bar, `the bar is back (${name})`);
+    await settled(page);
   }
   // The person's messages: the last one's actions by themselves only to touch, older ones when pointed at or tapped; nothing moves.
   const users = page.locator('.h5-chat-user');

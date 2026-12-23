@@ -214,6 +214,9 @@ test('reply errors: text, a remote item, no session, a terminal that is not runn
   await sleep(250);
   assert.equal(pty.input.length, before + 1, 'no Enter into a shell that ended');
   assert.equal(terminal.sendToTerminal(task.id, shell.terminal_id, 'late'), false);
+  const held = await widgetApp({ sendToTerminal: () => 'not_ready' });
+  const refused = await call('POST', `${held}/items/local:${item.id}/reply`, { text: 'hello' });
+  assert.deepEqual([refused.status, refused.body.error], [409, 'TERMINAL_NOT_READY']);
   assert.equal(terminal.sendToTerminal(task.id, '../x', 'bad id'), false);
   service.remove(item.id, { actor: 'user' });
   service.remove(loose.id, { actor: 'user' });

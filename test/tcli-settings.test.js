@@ -248,6 +248,15 @@ test('settings and operations of an agent session, through the real server', { t
     assert.equal((await answer(again.id, 'allow_once')).data.outcome, 'allowed');
   }
   assert.equal((await agent('/sessions/stop', { body: { target: '999999:none' } })).status, 404);
+  // The view of a Claude session: only terminal or chat, never the caller's own session, and a shell has one view. No model is started.
+  assert.equal((await agent('/sessions/view', { body: { target: shell, ui: 'both' } })).data.error, 'INVALID_SESSION_UI');
+  assert.equal((await agent('/sessions/view', { body: { target: `${taskId}:${terminalId}`, ui: 'chat' } })).data.error, 'SESSION_SELF');
+  const notClaude = await agent('/sessions/view', { body: { target: stillThere ? shell : `${taskId}:${terminalId}`, ui: 'chat' } });
+  assert.ok(['CHAT_SWITCH_UNSUPPORTED', 'SESSION_SELF'].includes(notClaude.data.error), notClaude.text);
+  const usage = await cli('session', 'view', shell);
+  assert.equal(usage.code !== 0 && /tcli session view <task>:<terminal> terminal\|chat/.test(usage.stderr), true, usage.stderr);
+  const viewRefused = await cli('session', 'view', shell, 'chat');
+  assert.notEqual(viewRefused.code, 0, viewRefused.stdout);
   assert.equal((await agent('/system')).status, 200);
   const restart = await agent('/system/restart', { body: {} });
   assert.equal(restart.status, 202, restart.text);

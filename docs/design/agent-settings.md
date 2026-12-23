@@ -2,7 +2,7 @@
 
 Part of [DESIGN.md](../../DESIGN.md).
 
-An agent session reads and changes T-Agent's settings and operates T-Agent for the person with `tcli settings`, `tcli app`, `tcli system`, `tcli task` and `tcli session new|open|rename|stop` (the owner's request, 2026-12-22).
+An agent session reads and changes T-Agent's settings and operates T-Agent for the person with `tcli settings`, `tcli app`, `tcli system`, `tcli task` and `tcli session new|open|rename|stop|view` (the owner's request, 2026-12-22; `view` 2026-12-23).
 
 ## One write path
 
@@ -143,6 +143,7 @@ A write that changes another engine or device through a page route (the shared c
 | `app.skip-ads` | normal | shared | Skip ads app |
 | `app.floating-ball` | normal | shared | Floating ball app |
 | `app.remote-adb` | normal | shared | Remote ADB app |
+| `app.bluetooth-battery` | normal | shared | Bluetooth battery app |
 | `browser.default` | normal | device | Agent sessions use |
 | `browser.paired` | page | device | Paired browsers (Settings, Browser (pairing code)) |
 | `mail.enabled` | normal or confirm | shared | Mail (confirm to turn on) |

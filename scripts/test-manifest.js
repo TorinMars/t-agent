@@ -113,7 +113,7 @@ module.exports = {
     // is not an input: every release changes it and only the version in Info.plist would differ.
     {
       file: 'test/browser-app-build.test.js',
-      inputs: ['apps/browser/**', 'scripts/build-browser-app.js', 'scripts/browser-app-cert.js', 'scripts/browser-app/**'],
+      inputs: ['apps/browser/**', 'scripts/build-browser-app.js', 'scripts/browser-app-cert.js', 'scripts/browser-app/**', 'lib/browser-app-source.js', 'lib/browser-shared/**', 'extensions/chrome/page.js'],
       toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'], timeout: 900,
     },
   ],
@@ -279,8 +279,8 @@ module.exports = {
     },
     {
       name: 'claude-chat',
-      sources: ['scripts/h5-shell/chat/**', 'scripts/h5-shell/session-kind.mjs', 'scripts/h5-shell/ChatComposer.jsx', 'scripts/h5-shell/ClaudeChatLimit.jsx', 'services/claude-chat*.js', 'routes/claude-chat*.js', 'test-support/claude-chat-fixtures.js', 'test-support/fake-claude-person.js', 'test-support/fake-claude-sdk.js'],
-      tests: ['scripts/test-h5-claude-chat-browser.cjs', 'scripts/test-h5-claude-chat-e2e-browser.cjs', 'scripts/test-h5-claude-chat-scroll-browser.cjs'],
+      sources: ['scripts/h5-shell/chat/**', 'scripts/h5-shell/session-kind.mjs', 'scripts/h5-shell/ChatComposer.jsx', 'scripts/h5-shell/ViewSwitch.jsx', 'scripts/h5-shell/screen-view-switch.jsx', 'scripts/h5-shell/view-switch.mjs', 'scripts/h5-shell/SessionViewSettings.jsx', 'scripts/h5-shell/ClaudeChatLimit.jsx', 'services/claude-chat*.js', 'routes/claude-chat*.js', 'test-support/claude-chat-fixtures.js', 'test-support/fake-claude-person.js', 'test-support/fake-claude-sdk.js'],
+      tests: ['scripts/test-h5-claude-chat-browser.cjs', 'scripts/test-h5-claude-chat-e2e-browser.cjs', 'scripts/test-h5-claude-chat-scroll-browser.cjs', 'scripts/test-h5-view-switch-browser.cjs'],
     },
     {
       name: 'login-page',
@@ -368,7 +368,7 @@ module.exports = {
     { name: 'misc-pages', sources: ['routes/system.js', 'lib/update-*.js'], tests: ['scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs'] },
     // T-Agent Browser, the Electron app (docs/design/browser-app.md). It has no page screen: its tests are unit tests of test/ (selected through what they
     // require) and the expensive ones above, so the area names no browser script; it only claims its sources.
-    { name: 'browser-app', sources: ['apps/browser/**', 'scripts/build-browser-app.js', 'scripts/browser-app-cert.js', 'scripts/browser-app/**'], tests: [] },
+    { name: 'browser-app', sources: ['apps/browser/**', 'scripts/build-browser-app.js', 'scripts/browser-app-cert.js', 'scripts/browser-app/**', 'lib/browser-app-source.js', 'services/browser-app-autobuild.js'], tests: [] },
     // Agent backends (docs/design/agent-backends.md). The base branch lists the one page source it adds; the packages extend this block (package A: all planned files).
     {
       name: 'agent-backends',

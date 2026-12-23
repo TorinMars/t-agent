@@ -22,7 +22,7 @@ import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { isApp, shallowEqual } from './store.mjs';
 // Drawn from chunks that are loaded when first opened (lazy-screens.jsx).
 import {
-  AllAppsScreen, AttentionLaterMenu, AttentionPanel, CommandBarScreen, CopyScreen, DesignSheet, MouseBallScreen, NameAskScreen, FileTreeSheet, NeedsScreen, RestartListScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog,
+  AllAppsScreen, AttentionLaterMenu, AttentionPanel, CommandBarScreen, CopyScreen, DesignSheet, MouseBallScreen, NameAskScreen, FileTreeSheet, NeedsScreen, RestartListScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog, ViewDialogScreen,
 } from './lazy-screens.jsx';
 import { appScreen } from './apps-screens.jsx';
 
@@ -87,11 +87,13 @@ const DOCK_KEYS = ['wide', 'learnEnabled']; // the Listen mini bar (ListenDock.j
 const COMMAND_KEYS = ['commandBar', 'wide', 'input']; // the open bar reads the rest itself (CommandBar.jsx)
 const ALL_APPS_KEYS = ['allApps', 'wide', 'input', 'settingsOpen']; // the open page reads the rest itself (AllApps.jsx)
 const SWITCHER_KEYS = ['switcher']; // the open switcher reads the rest itself (Switcher.jsx), so closed it draws nothing on an activity push
+const VIEW_ASK_KEYS = ['viewAsk'];
 // What the page itself needs: the layout flags and which sheets and dialogs are open.
 const OPEN = state => ({
   tasksModal: state.tasksOpen && !state.wide,
   folded: state.wide && state.sidebarCollapsed,
   settings: state.settingsOpen,
+  viewAsk: Boolean(state.viewAsk),
   learn: isApp(state, 'learn'),
   protos: isApp(state, 'protos'),
   mail: isApp(state, 'mail'),
@@ -186,6 +188,7 @@ export function App({ ui }) {
       <Lazy open={open.taskDialog}><Part ui={ui} keys={TASK_DIALOG_KEYS} part={TaskDialogScreen} /></Lazy>
       {/* The Switch backend dialog (BackendSwitch.jsx): over the page, from the session header's menu, its blue tag or a session row's menu. */}
       <Lazy open={open.backendSwitch}><Part ui={ui} keys={BACKEND_SWITCH_KEYS} part={BackendSwitchDialog} /></Lazy>
+      <Lazy open={open.viewAsk}><Part ui={ui} keys={VIEW_ASK_KEYS} part={ViewDialogScreen} /></Lazy>
       {/* The two create dialogs: they lie over the task sheet of a phone, outside it, so it closing after a create does not take them away mid-animation. */}
       <Lazy open={open.naming}><Part ui={ui} keys={NEW_SESSION_KEYS} part={NewSessionDialog} /></Lazy>
       <Lazy open={open.startCommand}><Part ui={ui} keys={START_COMMAND_KEYS} part={StartCommandDialog} /></Lazy>

@@ -14,7 +14,7 @@ class AppDoorsTest {
         assertEquals(SettingsItem.FLOAT_BALL, AppDoors.screenOf("floating-ball"))
         assertEquals(SettingsItem.REMOTE_ADB, AppDoors.screenOf("remote-adb"))
         assertEquals(SettingsItem.MESH, AppDoors.screenOf("mesh"))
-        assertEquals(listOf("mesh", "clipboard", "music", "vpn", "skip-ads", "floating-ball", "remote-adb"), AppDoors.SCREENS.keys.toList())
+        assertEquals(listOf("mesh", "clipboard", "music", "vpn", "skip-ads", "floating-ball", "remote-adb", "bluetooth-battery"), AppDoors.SCREENS.keys.toList())
     }
 
     @Test

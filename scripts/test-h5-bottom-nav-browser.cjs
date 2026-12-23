@@ -124,10 +124,10 @@ const view = page => page.evaluate(() => document.querySelector('#h5-bnav [aria-
       assert.equal(await page.locator('#h5-bnav-sessions .h5-bnav-label').evaluate(el => getComputedStyle(el).color), 'rgb(144, 202, 249)', 'the current one in the primary colour');
       assert.equal((await rect(page, '#h5-app')).h, 844);
       assert.ok((await rect(page, '#h5-bottom')).y + (await rect(page, '#h5-bottom')).h <= 844 - 56 + 0.5, 'the bottom area ends above the bar');
-      // Sessions: the key row (44px) and the seven tools (a 48px row, 44px targets), without T-Attention.
+      // Sessions: the key row (44px) and the tools (a 48px row, 44px targets), without T-Attention: seven, and a Claude session has its view switch first.
       assert.equal((await rect(page, '#h5-keys')).h, 44, 'the key row is 44px');
       const tools = await page.locator('#h5-actions > button, #h5-actions > label').evaluateAll(nodes => nodes.filter(el => getComputedStyle(el).display !== 'none').map(el => ({ id: el.id || el.dataset.action, h: el.getBoundingClientRect().height })));
-      assert.equal(tools.length, 7, `seven tools (${JSON.stringify(tools)})`);
+      assert.deepEqual([tools.length, tools[0].id], [8, 'h5-view-toggle'], `the view switch and seven tools (${JSON.stringify(tools)})`);
       assert.ok(tools.every(tool => tool.h >= 44) && !tools.some(tool => tool.id === 'h5-attention'), 'no T-Attention tool; 44px targets');
       assert.ok(Math.abs((await rect(page, '#h5-actions')).h - 49) <= 1, 'the tool row is 48px (and its 1px divider)');
       // The badge: the same count as the rail's.

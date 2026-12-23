@@ -15,6 +15,7 @@ const childProcess = require('node:child_process');
 const build = require('../scripts/build-browser-app');
 const cert = require('../scripts/browser-app-cert');
 const { ICON_FILES, encodePng, render } = require('../scripts/browser-app/make-icon');
+const { INFO_KEY, browserAppSourceHash, runningPattern } = require('../lib/browser-app-source');
 
 const { buildApp, installApp, main, parseArgs, chooseSigning, extraInfo, devicePlistKeys, defaultBrowserPlistKeys, BUNDLE_ID, IGNORE } = build;
 const ROOT = path.join(__dirname, '..');
@@ -45,10 +46,12 @@ fs.writeFileSync(out, '#!${process.execPath}\\n' + ${JSON.stringify(FAKE_HELPER)
   security: `${RECORD} if (process.env.FAKE_IDENTITY) console.log('  1) ${HASH} "' + process.env.FAKE_IDENTITY + '"\\n     1 valid identities found'); else console.log('     0 valid identities found');`,
   codesign: `${RECORD} if (argv[0] === '--verify' && process.env.FAKE_VERIFY_FAIL) { console.error(argv[argv.length - 1] + ': invalid signature'); process.exit(1); }
 if (argv[0] === '--force' && argv[argv.length - 1].endsWith('.app')) { const dir = path.join(argv[argv.length - 1], 'Contents', '_CodeSignature'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'CodeResources'), 'sealed'); }`,
-  plutil: `${RECORD} if (argv[0] === '-lint') console.log(argv[1] + ': OK'); else if (argv[0] === '-extract') { const m = fs.readFileSync(argv[argv.length - 1], 'utf8').match(/CFBundleIdentifier=(\\S+)/); if (!m) process.exit(1); console.log(m[1]); }`,
+  plutil: `${RECORD} if (argv[0] === '-lint') console.log(argv[1] + ': OK'); else if (argv[0] === '-extract') { const m = fs.readFileSync(argv[argv.length - 1], 'utf8').match(new RegExp(argv[1] + '=(\\\\S+)')); if (!m) process.exit(1); console.log(m[1]); }`,
   iconutil: `${RECORD} const set = argv[2]; if (fs.readdirSync(set).length !== 10) { console.error('Failed to generate ICNS.'); process.exit(1); } fs.writeFileSync(argv[argv.length - 1], 'icns');`,
   lipo: `${RECORD} console.log(process.env.FAKE_ARCHS || 'arm64');`,
   ditto: `${RECORD} fs.cpSync(argv[0], argv[1], { recursive: true, verbatimSymlinks: true }); if (process.env.FAKE_DITTO_FAIL) process.exit(1);`,
+  pgrep: `${RECORD} const count = path.join(path.dirname(process.env.FAKE_LOG), 'pgrep-count'); fs.appendFileSync(count, 'x');
+if (process.env.FAKE_RUNNING_FROM && fs.statSync(count).size >= Number(process.env.FAKE_RUNNING_FROM)) { console.log('777'); process.exit(0); } process.exit(1);`,
   xattr: `${RECORD} console.error('xattr: ' + argv[argv.length - 1] + ': No such xattr: com.apple.quarantine'); process.exit(1);`,
 };
 
@@ -80,7 +83,7 @@ function fixture({ version = '9.8.7' } = {}) {
     const app = path.join(opts.out, `${opts.name}-darwin-${opts.arch}`, `${opts.name}.app`);
     fs.mkdirSync(path.join(app, 'Contents', 'MacOS'), { recursive: true });
     fs.mkdirSync(path.join(app, 'Contents', 'Resources'), { recursive: true });
-    fs.writeFileSync(path.join(app, 'Contents', 'Info.plist'), `CFBundleIdentifier=${opts.appBundleId}\n`);
+    fs.writeFileSync(path.join(app, 'Contents', 'Info.plist'), `CFBundleIdentifier=${opts.appBundleId}\n${opts.extendInfo[INFO_KEY] ? `${INFO_KEY}=${opts.extendInfo[INFO_KEY]}\n` : ''}`);
     fs.writeFileSync(path.join(app, 'Contents', 'MacOS', opts.name), `#!${process.execPath}\n${FAKE_EXE}`);
     fs.chmodSync(path.join(app, 'Contents', 'MacOS', opts.name), 0o755);
     fs.copyFileSync(opts.icon, path.join(app, 'Contents', 'Resources', 'electron.icns'));
@@ -111,7 +114,10 @@ test('a build packages, signs ad hoc without the certificate, checks, self-tests
     assert.equal(pack.asar, true);
     assert.equal(pack.prune, true);
     assert.match(pack.icon, /ta-browser-app-[^/]+\/AppIcon\.icns$/);
-    assert.deepEqual(pack.extendInfo, { LSApplicationCategoryType: 'public.app-category.productivity', ...devicePlistKeys(), ...defaultBrowserPlistKeys() });
+    const sourceHash = browserAppSourceHash({ root: fx.root });
+    assert.match(sourceHash, /^[0-9a-f]{64}$/);
+    assert.equal(result.sourceHash, sourceHash);
+    assert.deepEqual(pack.extendInfo, { LSApplicationCategoryType: 'public.app-category.productivity', ...devicePlistKeys(), ...defaultBrowserPlistKeys(), [INFO_KEY]: sourceHash });
     assert.equal(pack.extraResource.length, 1, 'the default-browser helper goes into Resources');
     assert.match(pack.extraResource[0], /ta-browser-app-[^/]+\/set-default-browser$/);
     assert.ok(IGNORE.some(re => re.test('/spikes/extensions/x.js')) && IGNORE.some(re => re.test('/README.md')) && !IGNORE.some(re => re.test('/main/index.js')) && !IGNORE.some(re => re.test('/ui/index.html')));
@@ -249,7 +255,7 @@ test('install copies with ditto into the chosen folder, replaces only this app, 
 });
 
 test('main: options, --install-dir builds and installs, errors give exit code 1', async () => {
-  assert.deepEqual(parseArgs([]), { arch: process.arch === 'x64' ? 'x64' : process.arch, install: false, installDir: null, selfTest: true, adHoc: false, help: false });
+  assert.deepEqual(parseArgs([]), { arch: process.arch === 'x64' ? 'x64' : process.arch, install: false, installDir: null, selfTest: true, adHoc: false, help: false, installOnly: false, expectHash: null, onlyIfClosed: false });
   assert.equal(parseArgs(['--arch', 'x86_64']).arch, 'x64');
   assert.equal(parseArgs(['--arch=arm64', '--no-self-test', '--ad-hoc']).selfTest, false);
   const withDir = parseArgs(['--install-dir', '/x/y']);
@@ -273,6 +279,42 @@ test('main: options, --install-dir builds and installs, errors give exit code 1'
     assert.match(errors.at(-1), /Unknown option/);
     assert.equal(await main(['--arch', 'arm64'], { env: fx.env, log: () => {}, error: line => errors.push(line), buildOptions: { ...buildOptions, platform: 'linux' } }), 1);
     assert.match(errors.at(-1), /only be built on macOS/);
+  } finally { fx.cleanup(); }
+});
+
+test('--install-only installs the built bundle of the expected source, and with --only-if-closed replaces nothing while the app runs', async () => {
+  const fx = fixture();
+  try {
+    const { sourceHash } = await buildApp(fx.options());
+    const installDir = path.join(fx.dir, 'Applications');
+    const dest = path.join(installDir, 'T-Agent Browser.app');
+    const errors = [];
+    const run = (args, env = {}) => main(['--install-only', '--install-dir', installDir, ...args], {
+      env: { ...fx.env, ...env }, log: () => {}, error: line => errors.push(line), buildOptions: { root: fx.root },
+    });
+    assert.equal(await run(['--expect-hash', 'other']), 1);
+    assert.match(errors.at(-1), /not from the expected source/);
+    assert.ok(!fs.existsSync(dest));
+    assert.equal(await run(['--expect-hash', sourceHash], { FAKE_VERIFY_FAIL: '1' }), 1);
+    assert.match(errors.at(-1), /codesign --verify failed/);
+    fs.writeFileSync(fx.env.FAKE_LOG, '');
+    assert.equal(await run(['--expect-hash', sourceHash, '--only-if-closed']), 0, errors.join('\n'));
+    assert.equal(fx.packs.length, 1, 'nothing is built');
+    assert.equal(fx.calls().filter(call => call.tool === 'pgrep').length, 0, 'nothing is installed yet, nothing can run');
+    fs.writeFileSync(path.join(dest, 'Contents', 'old-marker'), 'old');
+    // Running at the first look (exit code 3).
+    assert.equal(await run(['--only-if-closed'], { FAKE_RUNNING_FROM: '1' }), 3);
+    assert.match(errors.at(-1), /is running; it was not replaced/);
+    assert.deepEqual(fx.calls().find(call => call.tool === 'pgrep').argv, ['-f', runningPattern(dest)]);
+    // Opened while the copy was made: the look right before the rename.
+    fs.rmSync(path.join(fx.dir, 'pgrep-count'));
+    assert.equal(await run(['--only-if-closed'], { FAKE_RUNNING_FROM: '2' }), 3);
+    assert.ok(fs.existsSync(path.join(dest, 'Contents', 'old-marker')), 'the installed app is untouched');
+    assert.deepEqual(fs.readdirSync(installDir), ['T-Agent Browser.app'], 'the copy is removed');
+    fs.rmSync(path.join(fx.dir, 'pgrep-count'));
+    assert.equal(await run(['--only-if-closed']), 0);
+    assert.ok(!fs.existsSync(path.join(dest, 'Contents', 'old-marker')));
+    assert.deepEqual([parseArgs(['--install-only', '--expect-hash=ab']).installOnly, parseArgs(['--expect-hash', 'ab']).expectHash], [true, 'ab']);
   } finally { fx.cleanup(); }
 });
 
@@ -349,7 +391,7 @@ test('the app has --self-test, the package pins its packager, and dist/ is ignor
   assert.match(fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8'), /^dist\/$/m);
   assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts['build:browser-app'], 'node scripts/build-browser-app.js');
   for (const file of ['install.sh', 'bootstrap.sh', 'services/update-manager.js', 'server.js']) {
-    assert.doesNotMatch(fs.readFileSync(path.join(ROOT, file), 'utf8'), /build-browser-app|build:browser-app/, `${file} never builds the app (item 3.3 will)`);
+    assert.doesNotMatch(fs.readFileSync(path.join(ROOT, file), 'utf8'), /build-browser-app|build:browser-app/, `${file} never builds the app itself (services/browser-app-autobuild.js does, after the server started)`);
   }
 });
 
@@ -440,6 +482,7 @@ test('a real ad-hoc build of apps/browser passes codesign --verify and its own -
     childProcess.execFileSync('codesign', ['--verify', '--deep', '--strict', app]);
     const plist = JSON.parse(childProcess.execFileSync('plutil', ['-convert', 'json', '-o', '-', path.join(app, 'Contents', 'Info.plist')], { encoding: 'utf8' }));
     assert.equal(plist.CFBundleIdentifier, 'local.t-agent.browser');
+    assert.equal(plist[INFO_KEY], browserAppSourceHash({ root: ROOT }));
     assert.equal(plist.CFBundleDisplayName || plist.CFBundleName, 'T-Agent Browser');
     assert.equal(plist.CFBundleShortVersionString, require('../VERSION.json').app_version);
     assert.equal(plist.LSApplicationCategoryType, 'public.app-category.productivity');

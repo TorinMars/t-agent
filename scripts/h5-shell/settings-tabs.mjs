@@ -27,6 +27,8 @@ export const PARTS = {
   // ---- General ----
   'agent-config': ['new-sessions', 'shared'], // the model, thinking effort and approval level of a new Claude session (SessionDefaults.jsx)
   'restart-continue': ['new-sessions', 'shared'], // "Continue interrupted sessions after a restart" (RestartContinueSettings.jsx): one choice for every linked engine (settings sync group restart-continue)
+  // "Claude sessions on this device open in" (SessionViewSettings.jsx): kept in this browser. `all`: the page New sessions has no tabs, its pill says "This device".
+  'session-view': ['new-sessions', 'all'],
   'shared-rules': ['new-sessions', 'shared'], // the Claude rules of every device (SharedRules.jsx)
   'agent-skills-wanted': ['new-sessions', 'shared'], // "Skills on every device": which of T-Agent's skills every engine installs (WantedSkills.jsx)
   'agent-skills': ['new-sessions', 'shared'], // the status of the skills on the engine that serves the page, with its manual Install, next to "Skills on every device"

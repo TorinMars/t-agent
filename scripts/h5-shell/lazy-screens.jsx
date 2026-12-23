@@ -122,6 +122,13 @@ export const ChatToolsScreen = screen(() => import('./ChatComposer.jsx'), 'ChatT
 export const ChatStatusScreen = screen(() => import('./ChatComposer.jsx'), 'ChatStatusRow', state => Boolean(state.chat), () => {});
 export const ChatSuggestionsScreen = screen(() => import('./ChatComposer.jsx'), 'ChatSuggestions', state => Boolean(state.chat), () => {});
 
+// "Terminal" and "Chat" of a Claude session (ViewSwitch.jsx), one chunk: the header's control, the bar and switching state over the terminal, and the
+// question before a busy session is switched. Nothing to close after a failed load.
+const viewSwitch = () => import('./screen-view-switch.jsx');
+export const ViewControlScreen = screen(viewSwitch, 'ViewControl', state => Boolean(state.viewSwitch), () => {});
+export const ViewOverlayScreen = screen(viewSwitch, 'ViewOverlay', state => Boolean(state.viewSwitch || state.viewBusy), () => {});
+export const ViewDialogScreen = screen(viewSwitch, 'ViewDialog', state => Boolean(state.viewAsk), ui => ui.set({ viewAsk: null }));
+
 // "Updated to v…" (UpdatedNotice.jsx): no button opens it. The updater calls this when the update status says the person has a notice to see; the
 // chunk asks for the notice, waits until the page is free and draws the dialog in a root of its own. A chunk that cannot be loaded shows nothing.
 export const showUpdatedNotice = ui => import('./screen-updated.jsx').then(module => module.showUpdatedNotice(ui), () => {});

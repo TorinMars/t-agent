@@ -2,7 +2,10 @@
 // "Open as terminal" and "Open as chat" for one Claude session ("Switching between terminal and chat" in docs/design/claude-chat.md). The row stays
 // (id, title, order, T-Attention task, Recent entry); only its `ui` changes. One writer at a time: the old way's processes have ended before the new one
 // may start, and nothing else starts for the row while the switch runs. routes/terminal.js gives the internals as `deps`.
-const fail = (code, statusCode, detail) => Object.assign(new Error(code), { code, statusCode, ...(detail ? { detail } : {}) });
+// A forced switch that cut off a running turn or a waiting request sends SWITCH_CONTINUE_TEXT into the new view, and the answer carries the texts of
+// the messages that still waited (`returned`): the page puts them into the session's draft.
+const fail = (code, statusCode, detail, extra) => Object.assign(new Error(code), { code, statusCode, ...(detail ? { detail } : {}), ...(extra ? { extra } : {}) });
+const SWITCH_CONTINUE_TEXT = 'The view was switched and your last turn was cut off. Check what was already done and continue from where you stopped.';
 const BUSY_CHAT = 'Claude is working or waiting for your answer. Stop it first, or switch anyway: the turn is then stopped.';
 const BUSY_TERMINAL = 'Claude is working or waiting for your answer in the terminal. Wait for it, or switch anyway: the turn is then cut off.';
 
@@ -12,22 +15,31 @@ function createClaudeChatSwitch(deps) {
 
   async function toTerminal(taskId, id, row, force) {
     const chat = deps.chatState(taskId, id);
-    if (chat && chat.busy && !force) throw fail('CHAT_SESSION_BUSY', 409, BUSY_CHAT);
+    // Waiting messages with attachments are asked about even with no process: the switch cannot keep what they carry.
+    const attached = (chat && chat.attached) || 0;
+    if (chat && (chat.busy || attached) && !force) {
+      const queued = chat.returnable ?? chat.queued ?? 0;
+      const state = !chat.busy ? null : chat.waiting ? 'waiting' : chat.turn ? 'running' : queued ? null : 'background';
+      throw fail('CHAT_SESSION_BUSY', 409, BUSY_CHAT, { state, queued, ...(attached ? { attached } : {}) });
+    }
+    deps.cancelContinue?.(taskId, id);
     const saved = await deps.releaseChat(taskId, id);
     deps.setUi(taskId, id, null);
     deps.startTerminal(taskId, id, { ...row, agent_session_id: saved.sessionId || row.agent_session_id }, saved);
-    return { ui: 'terminal', changed: true, dropped: saved.dropped };
+    const returned = saved.returned || [];
+    return { ui: 'terminal', changed: true, dropped: saved.dropped, ...(returned.length ? { returned } : {}), ...(saved.lost ? { lost_attachments: saved.lost } : {}), cut: Boolean(saved.cut) };
   }
 
   async function toChat(taskId, id, row, force) {
     const live = deps.terminalState(taskId, id);
-    if (live && live.busy && !force) throw fail('CHAT_SESSION_BUSY', 409, BUSY_TERMINAL);
+    if (live && live.busy && !force) throw fail('CHAT_SESSION_BUSY', 409, BUSY_TERMINAL, { state: live.waiting ? 'waiting' : 'running', queued: 0 });
     if (deps.isBackground(row)) throw fail('CHAT_SWITCH_BACKGROUND', 409, 'This session runs in the background (claude --bg). Attach to it in the terminal and end it first.');
     if (row.fork_from && !deps.hasTranscript(taskId, id, row.agent_session_id)) throw fail('CHAT_SWITCH_FORK_PENDING', 409, 'This forked session has not started yet. Open it in the terminal first.');
     const sessionId = (live && live.sessionId) || row.agent_session_id;
+    deps.cancelContinue?.(taskId, id);
     await deps.endTerminal(taskId, id);
     deps.openChat(taskId, id, sessionId);
-    return { ui: 'chat', changed: true, dropped: 0 };
+    return { ui: 'chat', changed: true, dropped: 0, cut: Boolean(live && live.inTurn) };
   }
 
   async function run(taskId, id, body) {
@@ -41,16 +53,23 @@ function createClaudeChatSwitch(deps) {
     const key = keyOf(taskId, id);
     if (switching.has(key)) throw fail('CHAT_SWITCHING', 409, 'This session is being switched.');
     switching.add(key);
+    let result;
     try {
-      const result = await (ui === 'terminal' ? toTerminal : toChat)(taskId, id, row, force);
-      return { terminal_id: id, ...result };
+      result = await (ui === 'terminal' ? toTerminal : toChat)(taskId, id, row, force);
     } finally {
       switching.delete(key);
       deps.changed();
     }
+    // Only now: while the switch runs, the host and the terminals take nothing for this session.
+    const { cut, ...answer } = result;
+    let continued = false;
+    if (force && cut && deps.continueTurn) {
+      try { continued = Boolean(deps.continueTurn(taskId, id, ui, SWITCH_CONTINUE_TEXT)); } catch (error) { console.warn(`[terminal] the session ${id} could not be continued after the switch: ${error.message}`); }
+    }
+    return { terminal_id: id, ...answer, ...(continued ? { continued: true } : {}) };
   }
 
   return { run, switching: (taskId, id) => switching.has(keyOf(taskId, id)) };
 }
 
-module.exports = { createClaudeChatSwitch };
+module.exports = { createClaudeChatSwitch, SWITCH_CONTINUE_TEXT };

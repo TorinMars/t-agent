@@ -49,15 +49,18 @@ function createPageSteps(check, { chromium }) {
       if (phone) { await settled(page); await page.waitForTimeout(500); }
       return row.isVisible();
     }, 'the task list');
-    // New session of a task row: its "+" with a mouse; on a touch screen "New session" in its "⋯" menu (the row has no "+").
-    if (phone) {
-      await press(row.locator('.h5-task-more'));
-      await press(page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: 'New session' }));
-    } else await press(row.locator('.h5-task-add'));
-    await press(page.locator('#h5-new-session #h5-term-menu-actions button', { hasText: 'Claude chat' }));
-    await page.locator('#h5-new-session').waitFor({ state: 'detached' });
+    // New session has one Claude kind: the chat is made through the API and opened from the list.
+    const terminal = (await call('POST', `/api/tasks/${check.task()}/terminals`, { agent: 'claude', ui: 'chat', title: `${size} chat` })).terminal_id;
+    await page.reload();
+    const made = page.locator(`#h5-tasks .h5-terminal-row[data-session="${terminal}"]`);
+    await until(async () => {
+      if (phone && !(await made.isVisible())) await press(page.locator('#h5-open-tasks'));
+      if (!(await made.isVisible())) await press(page.locator(`#h5-tasks .h5-task-title:text-is("${check.taskTitle}")`));
+      await made.waitFor({ timeout: 3000 }).catch(() => {});
+      return made.isVisible();
+    }, 'the new chat session in the list');
+    await press(made.locator('.h5-terminal-main'));
     await page.locator('#h5-terminal .h5-chat-root').waitFor();
-    const terminal = await until(async () => (await call('GET', `/api/tasks/${check.task()}/terminals`)).find(item => item.ui === 'chat' && !used.has(item.terminal_id))?.terminal_id, 'the new chat session in the server');
     used.add(terminal);
     await check.adopt(terminal);
     return (views[size] = { page, errors, press, terminal });

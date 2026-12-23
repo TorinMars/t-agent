@@ -420,7 +420,7 @@ async function computer(browser) {
 
   // ── The new session and its rows ──
   await row(view, first).waitFor();
-  assert.match(await row(view, first).textContent(), /Claude chat/);
+  assert.match(await row(view, first).textContent(), /Claude · Chat/);
   // ── Model and effort before the first message ──
   await page.locator('#h5-chat-selector').waitFor();
   await shot3(page, 'computer-header');
@@ -454,7 +454,7 @@ async function computer(browser) {
   assert.equal(shared.recent.find(entry => entry.terminal === first)?.ui, 'chat', 'the shared Recent list keeps the kind');
   await openList(view);
   await page.locator('#h5-tab-recent').click();
-  const recent = page.locator('#h5-recent-list .h5-recent-row', { hasText: 'Claude chat' }).first();
+  const recent = page.locator('#h5-recent-list .h5-recent-row', { hasText: 'Claude · Chat' }).first();
   await recent.waitFor();
   await shot(view, 'real-computer-recent.png');
   await page.locator('#h5-tab-tasks').click();

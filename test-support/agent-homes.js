@@ -27,7 +27,7 @@ const TEST_PASTEBOARD = 't-agent-test';
 
 // The jobs a starting server runs with real programs of the computer, switched off: the plan usage readings (the person's `claude`, with its sign-in),
 // the T-Attention desktop window and the Mac app rebuild (swiftc). NODE_ENV=test turns them off too, but a test of production behaviour does not have it.
-const START_UP_JOBS_OFF = Object.freeze({ AGENT_USAGE_SCHEDULE: 'off', TA_WIDGET_DISABLED: '1', TA_MAC_APP_AUTOBUILD: '0' });
+const START_UP_JOBS_OFF = Object.freeze({ AGENT_USAGE_SCHEDULE: 'off', TA_WIDGET_DISABLED: '1', TA_MAC_APP_AUTOBUILD: '0', TA_BROWSER_APP_AUTOBUILD: '0' });
 
 let own = null;
 function ownHomes() {

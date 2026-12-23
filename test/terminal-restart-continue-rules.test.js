@@ -43,10 +43,9 @@ test('the pacing: not before the agent is ready, at most one every 3 s', () => {
   assert.equal(restore.nextContinueAt({ last: 0, readyAt: 5000 }), 5000);
   assert.equal(restore.nextContinueAt({ last: 10000, readyAt: 5000 }), 13000);
   assert.equal(restore.nextContinueAt({ last: 10000, readyAt: 20000 }), 20000);
-  const ready = (startedAt, lastOutputAt) => restore.continueReady({ now: 100000, startedAt, lastOutputAt });
-  assert.equal(ready(99000, 0), false, 'the shell is too young');
-  assert.equal(ready(90000, 99000), false, 'the agent drew something a moment ago');
-  assert.equal(ready(90000, 97000), true);
+  const ready = startedAt => restore.continueReady({ now: 100000, startedAt });
+  assert.equal(ready(99000), false, 'the shell is too young');
+  assert.equal(ready(90000), true); // that Claude takes input is read from its screen (test/claude-screen.test.js)
 });
 
 test('what is remembered per terminal: the shape, and readable old and broken data', () => {

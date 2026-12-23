@@ -152,6 +152,24 @@ test('busy_wait_min 0 does not wait: busy, Needs you, as before', () => {
   assert.equal(service.runs(item.id).runs[0].outcome, 'busy');
 });
 
+test('a Claude that is not at its input box: not sent, recorded as not ready for input, with and without a wait', async () => {
+  const clock = { now: T0 };
+  const { service, machine, at } = setup({ clock });
+  machine.state.terminals.set('t1', { state: 'busy', agent: 'claude', notReady: 'trust' });
+  machine.sessions.notReady = (task, terminal) => machine.state.terminals.get(terminal).notReady;
+  const now = service.create({ title: 'Now', schedule: daily(), then_action: prompt({ busy_wait_min: 0 }) });
+  const later = service.create({ title: 'Later', schedule: daily(), then_action: prompt({ busy_wait_min: 30 }) });
+  at('2026-11-20T01:00:00.000Z');
+  service.fireDue();
+  assert.equal(service.get(now.id).attention_reason, 'The session was not ready for input at 09:00; the prompt was not sent');
+  assert.deepEqual([service.runs(now.id).runs[0].outcome, service.runs(now.id).runs[0].summary], ['busy', 'Prompt not sent: the session was not ready for input']);
+  await sleep(40);
+  at('2026-11-20T01:31:00.000Z');
+  await waitFor(() => service.get(later.id).status === 'waiting_user', 'timed out');
+  assert.equal(service.get(later.id).attention_reason, 'The session was not ready for input at 09:31; the prompt was not sent');
+  assert.equal(machine.state.sent.length, 0);
+});
+
 test('a deleted session: a new terminal continues the conversation, the schedule is rebound, and the run says so', async () => {
   const { service, machine, at } = setup();
   const item = service.create({ title: 'Nightly', schedule: daily(), then_action: prompt() });

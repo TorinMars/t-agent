@@ -27,6 +27,7 @@ const notebookFormat = require('../lib/notebook-format');
 const { createRunLog } = require('../lib/attention-run-log');
 const { bootId } = require('../lib/boot-id');
 const terminalRestore = require('../lib/terminal-restore');
+const { readClaudeScreen, createBoxWatch, BOX_STABLE_MS, UNKNOWN_SCREEN_MS } = require('../lib/claude-screen');
 const agentBackends = require('../lib/agent-backends');
 const claudeBackground = require('../lib/claude-background');
 
@@ -1176,6 +1177,7 @@ const agentRenames = createAgentRenamer({
       state: s.activity ? s.activity.state() : 'idle',
       awaiting: Boolean(s.activity && s.activity.awaitingAnswer()),
       foreground: foregroundCommand(s.pty),
+      ready: inputState(s).rests, // a rename clears the box itself, so text in it does not hold it back
     };
   },
   write(key, token, data) {
@@ -1384,7 +1386,10 @@ function chatSwitch() {
       const s = liveSession(taskId, id);
       if (!s) return null;
       const row = db.prepare('SELECT agent_session_id FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), id);
-      return { busy: Boolean(s.activity && (s.activity.state() === 'running' || s.activity.awaitingAnswer())), sessionId: liveAgentSessionId(s, row.agent_session_id) };
+      const waiting = Boolean(s.activity && s.activity.awaitingAnswer());
+      const running = Boolean(s.activity && s.activity.state() === 'running');
+      // `inTurn`: something a switch would cut off, by a hook or Claude's own words, not by output that only looks busy.
+      return { busy: waiting || running, inTurn: waiting || (running && s.activity.hooked()) || showsTurn(s), waiting, sessionId: liveAgentSessionId(s, row.agent_session_id) };
     },
     isBackground: row => Boolean(backgroundAttach('claude', row.agent_session_id)),
     hasTranscript: (taskId, id, sessionId) => agentSessionExists('claude', terminalWorkDir(db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(taskId)), id) || os.homedir(), sessionHome('claude'), sessionId),
@@ -1399,6 +1404,9 @@ function chatSwitch() {
       dropTurn(key);
     },
     changed: () => notifyActivity(),
+    // A continue prompt that still waits for the old shell (after a restart or an earlier switch) is not typed any more.
+    cancelContinue(taskId, id) { const pending = continues.get(sessionKey(taskId, id)); if (pending) { pending.used = 'switched'; pending.handle?.cancel(); } },
+    continueTurn: continueAfterSwitch,
   });
   return chatSwitchService;
 }
@@ -1618,7 +1626,7 @@ function noteTurn(s) {
   const key = sessionKey(s.taskId, s.terminalId);
   // A turn, not output that only looks busy: a restored Claude draws its screen again after `--resume` (and again when a page connects and resizes it),
   // which is neither a new turn nor a use of the session. Its activity hooks report the real turns.
-  if (s.activity.state() === 'running' && (!s.restored || s.activity.hooked())) { s.newTurn = true; clearRestartMark(key, { turn: true }); }
+  if (s.activity.state() === 'running' && (!(s.restored || s.switched) || s.activity.hooked())) { s.newTurn = true; clearRestartMark(key, { turn: true }); if (s.continueSkipped) setContinueSkipped(s, false); }
   if (s.turnLocked || turnHold.has(key)) return;
   const next = turnStateNow(s);
   if (next) { setTurn(key, next); return; }
@@ -1757,8 +1765,10 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
     startedAt: Date.now(),  // when this shell started and when it last drew something: the continue of a restart waits until the resumed agent is quiet
     lastOutputAt: 0,
     inputs: 0,              // how many times something was typed to it (a person, a page, a program): a continue never types over that
+    box: createBoxWatch(),  // how long Claude's input box has been the same
   };
   sessions.set(taskId, s);
+  s.claude = terminalAgent(s) === 'claude';
   if (s.remember) rememberLive(taskId, s.lastUsed);
   s.snapshot.write(savedBuffer);
 
@@ -1785,6 +1795,7 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
     if (sessions.get(taskId) !== s) return;
     appendBuffer(taskId, data);
     s.snapshot.write(data, deliver);
+    if (s.claude) watchInputBox(s);
     updateFlow();
   };
   pty.onData(data => {
@@ -1803,7 +1814,8 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
     agentRenames.poke(taskId); // a rename that waits for a permission question to be answered
     if (s.activity) turnEnd(s.activity.state()); // the plan usage bars read the agent's plan after its turn (services/agent-usage.js)
     noteTurn(s); // a restart continues a turn that was cut off (live_turns_v1)
-  });
+    // A Claude of T-Agent reports its turns by its hooks: before the first report, only its own words for a turn under way make drawing count as work.
+  }, { drawingOnly: names => s.claude && names.includes('claude') && !showsTurn(s) });
   // Every input to this terminal is also heard by onTerminalInput (the usage time's session clocks: a wait for the person ends with it).
   const noteInput = s.activity.noteInput;
   s.activity.noteInput = () => { noteInput(); s.touched = true; s.lastUsed = Date.now(); terminalInputHeard(ownerTaskId, id); };
@@ -2132,7 +2144,7 @@ function handleWs(ws, req, sessionUser, requestedTaskId = null, requestedTermina
   s.authorized = authorized;
   s.snapshot.snapshot(snapshot => {
     if (!authorized()) return;
-    sendControl({ type: 'history', ...snapshot, archive: archive.metadata(), boot_id: bootId, ...(binaryControl ? { resize_sync: true } : {}), ...(s.restored ? { restored: true } : {}) });
+    sendControl({ type: 'history', ...snapshot, archive: archive.metadata(), boot_id: bootId, ...(binaryControl ? { resize_sync: true } : {}), ...(s.restored ? { restored: true } : {}), ...(s.continueSkipped ? { continue_skipped: true } : {}) });
     s.ready = true;
   });
 
@@ -2185,7 +2197,7 @@ function handleWs(ws, req, sessionUser, requestedTaskId = null, requestedTermina
     if (!s.exiting) {
       s.activity?.noteInput();
       noteTerminalInput(`local:${key}`);
-      if (terminalRestore.isTyped(str)) s.inputs += 1; // a page's own replies (focus, cursor reports) are not typing
+      if (terminalRestore.isTyped(str) && !answersStartQuestion(s, key)) s.inputs += 1; // a page's own replies (focus, cursor reports) are not typing
       s.pty.write(str);
     }
   });
@@ -2604,7 +2616,26 @@ function promptState(taskId, requestedTerminalId) {
   if (s.activity && (s.activity.state() === 'running' || s.activity.awaitingAnswer())) return 'busy';
   const names = foregroundCommand(s.pty);
   if (agent ? !names.includes(agent) : !isShellForeground(names, s.shellName)) return 'busy';
+  // Claude takes typed text only at its input box: at a question of its start the text's Enter would answer it.
+  if (agent === 'claude' && inputState(s).kind !== 'input') return 'busy';
   return 'idle';
+}
+// Whether Claude's screen says that a turn is under way.
+const showsTurn = s => s.snapshot.screenLines().rows.some(row => /esc to interrupt/i.test(row));
+// False only for a running Claude terminal whose screen is not at the input box: nothing of T-Agent types a text with Enter there.
+function takesInput(taskId, requestedTerminalId) {
+  const id = Number(taskId);
+  if (isChatRow(id, requestedTerminalId)) return true;
+  const row = requestedTerminalId === 'default' ? null : prepared('SELECT agent FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(id, requestedTerminalId);
+  const s = row && row.agent === 'claude' ? liveSession(id, requestedTerminalId) : null;
+  return !s || inputState(s).kind === 'input';
+}
+// What a Claude terminal shows instead of its input box while that is the only thing a text waits for ('trust', 'question', 'other', ...), else null.
+function promptNotReady(taskId, requestedTerminalId) {
+  if (takesInput(taskId, requestedTerminalId)) return null;
+  const s = liveSession(Number(taskId), requestedTerminalId);
+  if (s.activity && (s.activity.state() === 'running' || s.activity.awaitingAnswer())) return null;
+  return foregroundCommand(s.pty).includes('claude') ? inputState(s).kind : null;
 }
 // Whether the session waits at a question of the agent (a permission prompt or a choice): a message would not be read until the person answers there.
 function awaitingAnswer(taskId, requestedTerminalId) {
@@ -2646,7 +2677,8 @@ const deliverySessions = {
   inspect(taskId, terminalId) {
     const state = promptState(taskId, terminalId);
     const row = terminalId === 'default' ? null : prepared('SELECT agent FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), String(terminalId));
-    return { state, agent: row && KNOWN_AGENTS.has(row.agent) ? row.agent : null, ...(state === 'gone' && chatClosed(taskId, terminalId) ? { closed: true } : {}) };
+    const notReady = state === 'busy' ? promptNotReady(taskId, terminalId) : null;
+    return { state, agent: row && KNOWN_AGENTS.has(row.agent) ? row.agent : null, ...(state === 'gone' && chatClosed(taskId, terminalId) ? { closed: true } : {}), ...(notReady ? { notReady } : {}) };
   },
   // Whether the transcript of the conversation is still there, in the task's folder, where a session of the task is started.
   conversationExists(taskId, conversationId) {
@@ -3095,7 +3127,7 @@ function startRestored(entry) {
 let restartReport = null;
 const continues = new Map(); // key -> { handle, s }: continue prompts that wait for their agent to be ready
 const turnHold = new Set();  // keys whose remembered turn is not decided yet: the tracker of their shell does not change it meanwhile
-let continueTuning = { intervalMs: terminalRestore.CONTINUE_INTERVAL_MS, quietMs: terminalRestore.CONTINUE_QUIET_MS, minAgeMs: terminalRestore.CONTINUE_MIN_AGE_MS, pollMs: 1000, setTimer: undefined, clearTimer: undefined };
+let continueTuning = { intervalMs: terminalRestore.CONTINUE_INTERVAL_MS, minAgeMs: terminalRestore.CONTINUE_MIN_AGE_MS, pollMs: 1000, waitMin: terminalRestore.CONTINUE_WAIT_MIN, setTimer: undefined, clearTimer: undefined };
 let continueNextAt = 0; // the earliest time the next continue may be typed
 let continueDelivery = null;
 const releaseTurn = key => { turnHold.delete(key); };
@@ -3192,6 +3224,40 @@ function continueInterrupted(requestedTaskId, requestedTerminalId) {
   return { ok: true };
 }
 
+// What Claude shows on a session's screen (lib/claude-screen.js).
+const claudeScreen = s => { const { rows, solid } = s.snapshot.screenLines(); return readClaudeScreen(rows, solid); };
+// Claude takes a typed prompt only when its empty input box is at rest; otherwise the kind says what is there ('moving': the box is not at rest yet).
+let boxStableMs = BOX_STABLE_MS;
+let unknownScreenMs = UNKNOWN_SCREEN_MS;
+const setInputBoxStableMs = (ms, unknown = UNKNOWN_SCREEN_MS) => { boxStableMs = ms; unknownScreenMs = unknown; };
+// A screen that stays unknown ('other', or a box that never rests) for that long, with no turn under way, is typed to as before the box was read:
+// `fallback`. A question, a refusal and typed text never do.
+function inputState(s) {
+  const now = Date.now();
+  const state = claudeScreen(s);
+  const held = s.box.see(state, now);
+  const kind = state.kind === 'input' && held < boxStableMs ? 'moving' : state.kind;
+  const rests = held >= boxStableMs;
+  if (kind !== 'other' && kind !== 'moving') { s.unknownSince = 0; return { kind, rests }; }
+  if (!s.unknownSince) s.unknownSince = now;
+  if (now - s.unknownSince < unknownScreenMs || showsTurn(s)) return { kind, rests };
+  if (!s.unknownLogged) {
+    s.unknownLogged = true;
+    console.debug(`[terminal] ${s.taskId}:${s.terminalId} Claude's screen has not been recognised for ${Math.round((now - s.unknownSince) / 1000)} s (${kind}); typed to as before`);
+  }
+  return { kind: 'input', rests: true, fallback: true };
+}
+// The box is looked at while the program draws, so it is known how long it has rested when a sender asks.
+const BOX_SAMPLE_MS = 200;
+const FALLBACK_QUIET_MS = 2000;
+function watchInputBox(s) {
+  if (s.boxTimer) return;
+  s.boxTimer = nodeTimers.setTimeout(() => { s.boxTimer = null; if (!s.exited) inputState(s); }, BOX_SAMPLE_MS);
+  s.boxTimer.unref?.();
+}
+// Keys typed while Claude asks its start question answer that question: they are no use of the session, so a continue keeps waiting for the input box.
+const answersStartQuestion = (s, key) => continues.has(key) && claudeScreen(s).kind === 'trust';
+
 // The prompt delivery of services/prompt-delivery.js over this machine's terminals, with two more conditions before it types: the resumed agent has drawn
 // nothing for a moment (it is ready for input) and the last continue was typed CONTINUE_INTERVAL_MS ago at least. A shell the person typed to meanwhile, or whose
 // agent started a turn by itself, is left alone (the delivery is cancelled and the terminal is reported as not continued).
@@ -3201,36 +3267,64 @@ const continueSessions = {
     const info = deliverySessions.inspect(taskId, terminalId);
     const key = sessionKey(taskId, terminalId);
     const pending = continues.get(key);
-    const s = pending && sessions.get(key) === pending.s ? pending.s : null;
+    // The shell the prompt was meant for is gone (switched, closed, restarted): nothing is typed, and no other shell is started for it.
+    if (pending && sessions.get(key) !== pending.s) { pending.handle?.cancel(); return { ...info, state: 'busy' }; }
+    const s = pending ? pending.s : null;
     if (!s) return info;
     if (s.inputs > 0 || s.newTurn) { pending.used = s.inputs > 0 ? 'typed' : 'turn'; pending.handle.cancel(); return { ...info, state: 'busy' }; }
     // Claude Code refused to resume (a background session): the shell prompt is showing, and a prompt typed there would run as a command.
     if (terminalRestore.resumeRefused(String(s.buffer).slice(-4000))) { pending.refused = true; pending.handle.cancel(); return { ...info, state: 'busy' }; }
     if (info.state !== 'idle') return info;
     const now = Date.now();
-    const ready = terminalRestore.continueReady({ now, startedAt: s.startedAt, lastOutputAt: s.lastOutputAt, minAgeMs: continueTuning.minAgeMs, quietMs: continueTuning.quietMs }) && now >= continueNextAt;
-    return ready ? info : { ...info, state: 'busy' };
+    const ready = terminalRestore.continueReady({ now, startedAt: s.startedAt, minAgeMs: continueTuning.minAgeMs }) && now >= continueNextAt;
+    // (`info` is busy above until Claude's empty input box is at rest.) With an unrecognised screen, output must have stopped too, as before.
+    return ready && !(inputState(s).fallback && now - s.lastOutputAt < FALLBACK_QUIET_MS) ? info : { ...info, state: 'busy' };
   },
   send(taskId, terminalId, text) {
     // Never type into a shell prompt: the agent must hold the foreground at this very moment.
     const s = liveSession(taskId, terminalId);
-    if (!s || !foregroundCommand(s.pty).includes('claude') || runsInBackground(s)) return false;
+    if (!s || !foregroundCommand(s.pty).includes('claude') || runsInBackground(s) || inputState(s).kind !== 'input') return false;
     continueNextAt = Date.now() + continueTuning.intervalMs;
     return sendPrompt(taskId, terminalId, text);
   },
   onActivity: undefined, // the delivery asks again every continueTuning.pollMs
 };
 
-function startContinue(s, key) {
+// `how`: { text, onEnd(result, pending) }; without it the prompt of a restart and its bookkeeping.
+function startContinue(s, key, how = null) {
   if (!continueDelivery) {
     continueDelivery = require('../services/prompt-delivery').createPromptDelivery({ sessions: continueSessions, pollMs: continueTuning.pollMs, ...(continueTuning.setTimer ? { setTimer: continueTuning.setTimer, clearTimer: continueTuning.clearTimer } : {}) });
   }
   const pending = { handle: null, s, used: false };
   continues.set(key, pending);
   pending.handle = continueDelivery.start(
-    { task_id: s.taskId, terminal_id: s.terminalId, text: terminalRestore.CONTINUE_TEXT, busy_wait_min: terminalRestore.CONTINUE_WAIT_MIN, open: false },
-    { onEnd: result => finishContinue(s, key, pending, result) },
+    { task_id: s.taskId, terminal_id: s.terminalId, text: how ? how.text : terminalRestore.CONTINUE_TEXT, busy_wait_min: continueTuning.waitMin, open: false },
+    { onEnd: result => (how ? how.onEnd(result, pending) : finishContinue(s, key, pending, result)) },
   );
+}
+// After a forced switch that cut off a turn or a request ("Switching between terminal and chat" in docs/design/claude-chat.md): the chat gets the
+// text as a message of its own; the terminal gets it typed by the restart's delivery (only into Claude's prompt, never into a shell, once).
+function continueAfterSwitch(taskId, id, ui, text) {
+  if (ui === 'chat') { chats().submit(Number(taskId), id, { id: crypto.randomUUID(), text }, 'switch'); return true; }
+  const s = liveSession(taskId, id);
+  if (!s) return false;
+  const key = sessionKey(taskId, id);
+  s.switched = true; // Claude drawing its resumed screen is not a new turn (noteTurn)
+  startContinue(s, key, { text, onEnd(result, pending) {
+    if (continues.get(key) === pending) continues.delete(key);
+    if (result.state === 'sent') { console.log(`[terminal] ${key} was continued after the switch`); return; }
+    if (stopping) return;
+    console.log(`[terminal] ${key} was not continued after the switch: ${result.reason || result.state}`);
+    // The person is told on the page, unless the shell is gone or a turn has started by itself.
+    if (sessions.get(key) === s && pending.used !== 'turn') setContinueSkipped(s, true);
+  } });
+  return true;
+}
+// The cut turn of a switched session was not continued: its page shows this, also when it attaches later, until a turn starts.
+function setContinueSkipped(s, skipped) {
+  s.continueSkipped = skipped;
+  const control = s.linkControl;
+  if (control && control.ws === s.ws && s.ready && control.ws.readyState === 1) control.send({ type: 'continue_skipped', skipped });
 }
 function finishContinue(s, key, pending, result) {
   if (continues.get(key) === pending) continues.delete(key);
@@ -3244,7 +3338,7 @@ function finishContinue(s, key, pending, result) {
     noteTurn(s);
   } else {
     dropTurn(key);
-    const reason = pending.refused ? 'the agent did not start (the shell prompt is showing)' : pending.used === 'typed' ? 'the session was used meanwhile' : pending.used ? 'a new turn had started already' : result.reason === 'cancelled' ? 'the service stopped' : 'the agent was not ready in time';
+    const reason = pending.refused ? 'the agent did not start (the shell prompt is showing)' : pending.used === 'switched' ? 'the view was switched' : pending.used === 'typed' ? 'the session was used meanwhile' : pending.used ? 'a new turn had started already' : result.reason === 'cancelled' ? 'the service stopped' : 'the agent was not ready in time';
     if (restartReport) restartReport.set(key, 'not_continued', reason);
     if (pending.used === 'turn') clearRestartMark(key); // its next turn has started
     console.log(`[terminal] ${key} was not continued after the restart: ${reason}`);
@@ -3417,4 +3511,4 @@ function shutdownTerminals() {
   try { require('../services/background-script').getBackgroundRuns().killAll(); } catch {}
 }
 
-module.exports = { reportChatPresence, chats, setChatHost, chatAdapter, isChatRow, claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, namingSnapshot, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, awaitingAnswer, sendPrompt, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchSessionUi, switchBackend, restartReportView, restartDetail, continueInterrupted };
+module.exports = { reportChatPresence, chats, setChatHost, chatAdapter, isChatRow, claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, namingSnapshot, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, awaitingAnswer, sendPrompt, takesInput, promptNotReady, setInputBoxStableMs, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchSessionUi, switchBackend, restartReportView, restartDetail, continueInterrupted };

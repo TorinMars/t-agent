@@ -6,7 +6,7 @@ const WAIT_DEFAULT = 300;
 const POLL_S = 20;
 const STDIN_MAX = 128 * 1024;
 const CODES = { ok: 0, usage: 1, auth: 2, notFound: 3, server: 4, notNow: 5, refused: 6, limited: 7, cancelled: 130 };
-const CODE_EXITS = { PAGE_ONLY: CODES.refused, NOT_MAIN_ENGINE: CODES.refused, TOO_MANY_REQUESTS: CODES.limited, CHANGED_SINCE: CODES.notNow, NOT_UNDOABLE: CODES.notNow, ENGINE_OFFLINE: CODES.server, ENGINE_NEEDS_UPDATE: CODES.server };
+const CODE_EXITS = { PAGE_ONLY: CODES.refused, NOT_MAIN_ENGINE: CODES.refused, TOO_MANY_REQUESTS: CODES.limited, CHANGED_SINCE: CODES.notNow, NOT_UNDOABLE: CODES.notNow, SESSION_SELF: CODES.refused, ENGINE_OFFLINE: CODES.server, ENGINE_NEEDS_UPDATE: CODES.server };
 
 const RULES = `Rules
   Read before you change (get, list, describe).
@@ -423,6 +423,19 @@ function createSessionCommands(shared) {
       const [target, ...words] = positional;
       if (!target || !words.length) throw usage('Usage: tcli session rename <task>:<terminal> <name...>');
       return post(ctx, flags, 'rename', { target, title: words.join(' ') }, () => 'Renamed');
+    },
+    async view(args, ctx) {
+      const { flags, positional } = parse('session', args, { bools: ['force'] });
+      const [target, view] = positional;
+      if (!target || !['terminal', 'chat'].includes(view) || positional.length !== 2) throw usage('Usage: tcli session view <task>:<terminal> terminal|chat [--force]');
+      return post(ctx, flags, 'view', { target, ui: view, ...(flags.force ? { force: true } : {}) }, answer => {
+        const switched = answer.switched || {};
+        const lines = [switched.changed === false ? `It already runs in the ${view} view` : `Switched to the ${view} view`];
+        if (switched.continued) lines.push('The running turn was cut off; it was told to continue');
+        for (const message of switched.returned || []) lines.push(`Not sent (a waiting message): ${message}`);
+        if (switched.lost_attachments) lines.push(`Attachments not kept, of waiting messages: ${switched.lost_attachments}`);
+        return lines.join('\n');
+      });
     },
     async stop(args, ctx) {
       const { flags, positional } = parse('session', args, { values: ['wait'] });

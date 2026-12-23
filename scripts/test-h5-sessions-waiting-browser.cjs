@@ -280,14 +280,14 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
     await dialog.waitFor({ state: 'visible' });
     assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), '', 'the name field has no focus in touch mode');
     await page.locator('#h5-new-name-input').fill('Review');
-    const claude = dialog.locator('.h5-choice-row', { hasText: 'Claude terminal' });
+    const claude = dialog.locator('.h5-choice-row', { hasText: 'Claude session' });
     await claude.locator('.h5-choice-earlier').tap();
     await dialog.locator('#h5-new-session-sub').waitFor();
     await dialog.locator('.h5-choice-label', { hasText: 'Older Claude work' }).waitFor(); // the list shows "Loading…" until the earlier sessions arrive
-    assert.deepEqual(await dialog.locator('.h5-choice-label').allTextContents(), ['New Claude terminal', 'Older Claude work', 'Back'], 'the chevron opens the earlier sessions');
+    assert.deepEqual(await dialog.locator('.h5-choice-label').allTextContents(), ['New Claude session', 'Older Claude work', 'Back'], 'the chevron opens the earlier sessions');
     await dialog.locator('.h5-choice-label', { hasText: 'Back' }).tap();
     assert.equal(posts.length, 0, 'nothing was started by the chevron');
-    await dialog.locator('button', { hasText: 'Claude terminal' }).first().tap();
+    await dialog.locator('button', { hasText: 'Claude session' }).first().tap();
     await dialog.waitFor({ state: 'detached' });
     assert.deepEqual(posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', title: 'Review' }], 'one tap: a Claude session with the typed name');
     await page.evaluate(() => window.H5UI.actions.addSession('local|1'));

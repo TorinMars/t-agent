@@ -1018,4 +1018,33 @@
     <string name="clip_bubble_other_device">another device</string>
     <string name="clip_bubble_description">Copied on %1$s: %2$s. Double tap to paste or copy.</string>
     <string name="gesture_send_clipboard">Send clipboard</string>
+
+    <!-- App settings › Bluetooth battery and its reminder. -->
+    <string name="bt_battery_title">Bluetooth battery</string>
+    <string name="bt_battery_intro">A notification when a Bluetooth device connected to this phone runs low, in time to charge it.</string>
+    <string name="bt_battery_switch">Bluetooth battery reminder</string>
+    <string name="bt_battery_refused">The reminder stays off: without the “Nearby devices” permission the app cannot see Bluetooth devices. Allow it in the app’s permissions.</string>
+    <string name="bt_battery_app_settings">Open app info</string>
+    <string name="bt_battery_notifications_blocked">Android blocks this app’s notifications, so no reminder can show.</string>
+    <string name="bt_battery_threshold">Remind at</string>
+    <string name="bt_battery_threshold_detail">%1$d%% left, and once more at %2$d%%</string>
+    <string name="bt_battery_percent">%1$d%%</string>
+    <string name="bt_battery_needs_running">Reminders come only while the app is running. To get them after you close it, turn on notifications or the floating ball.</string>
+    <string name="bt_battery_section_devices">Connected devices</string>
+    <string name="bt_battery_devices_off">Turn the reminder on to see the connected devices.</string>
+    <string name="bt_battery_devices_bluetooth_off">Bluetooth is off.</string>
+    <string name="bt_battery_devices_none">No Bluetooth device is connected.</string>
+    <string name="bt_battery_unnamed">Bluetooth device</string>
+    <string name="bt_battery_level">%1$d%%</string>
+    <string name="bt_battery_no_level">Level not reported</string>
+    <string name="bt_battery_no_level_detail">Android passes a level on when the device reports one, which may be a while after it connects. Some devices never report it.</string>
+    <string name="bt_battery_outro">Device names and levels stay on this phone.</string>
+    <string name="bt_battery_channel">Bluetooth battery</string>
+    <string name="bt_battery_channel_detail">A connected Bluetooth device is running low</string>
+    <string name="bt_battery_notice_title">%1$s: %2$d%% battery left</string>
+    <string name="bt_battery_notice_text">Charge it soon.</string>
+    <string name="bt_battery_notice_public">A Bluetooth device is running low</string>
+    <string name="bt_battery_line_off">Off</string>
+    <string name="bt_battery_line_not_allowed">Needs the Nearby devices permission</string>
+    <string name="bt_battery_line_on">Reminds at %1$d%%</string>
 </resources>

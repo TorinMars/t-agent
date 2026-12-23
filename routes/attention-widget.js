@@ -433,7 +433,8 @@ function createAttentionWidgetRoutes({
   // the agents of all its items in one query (see "The kept list").
   terminalInfo = (taskId, terminalId) => require('./terminal').terminalInfo(taskId, terminalId),
   liveTerminals = taskId => require('./terminal').liveTerminalIds(taskId),
-  sendToTerminal = (taskId, terminalId, text) => require('./terminal').sendToTerminal(taskId, terminalId, text),
+  // 'not_ready': Claude is not at its input box, where the reply's Enter would answer whatever it asks.
+  sendToTerminal = (taskId, terminalId, text) => { const terminal = require('./terminal'); return terminal.takesInput(taskId, terminalId) ? terminal.sendToTerminal(taskId, terminalId, text) : 'not_ready'; },
   liveActivity = () => require('./terminal').liveTerminalActivity(),
   now = () => new Date(),
   // Open session (POST /open-terminal): the open pages of this machine (services/page-channel.js) and the browser extension's bridge, which brings
@@ -864,7 +865,9 @@ function createAttentionWidgetRoutes({
     if (item.context && item.context.tagent && item.context.tagent.instance && item.context.tagent.instance !== localInstanceId()) throw new WidgetError('REPLY_REMOTE', 'Replies go only to terminals on this machine', 409);
     const session = sessionOf('local', item, null);
     if (!session) throw new WidgetError('NO_SESSION', 'This task has no agent terminal', 409);
-    if (!sendToTerminal(session.task_id, session.terminal_id, text)) throw new WidgetError('TERMINAL_NOT_RUNNING', "The agent's terminal is not running", 409);
+    const typed = sendToTerminal(session.task_id, session.terminal_id, text);
+    if (typed === 'not_ready') throw new WidgetError('TERMINAL_NOT_READY', 'Claude is not ready for input (it is starting or asks a question); open the session', 409);
+    if (!typed) throw new WidgetError('TERMINAL_NOT_RUNNING', "The agent's terminal is not running", 409);
     await service.update(key.id, { activity: { kind: 'note', text: REPLY_NOTE } }, { actor: 'user' });
     res.json({ ok: true });
   }));

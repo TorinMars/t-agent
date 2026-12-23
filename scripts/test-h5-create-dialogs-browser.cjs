@@ -15,7 +15,7 @@ const { settled } = require('./browser-test-wait.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
-const CHOICES = ['Claude terminal', 'Claude chat', 'New Terminal', 'Shell notebook'];
+const CHOICES = ['Claude session', 'New Terminal', 'Shell notebook'];
 const LOCAL_TASKS = [{ id: 1, title: 'Alpha', status: 'doing' }, { id: 2, title: 'Beta', status: 'doing' }, { id: 3, title: 'Gamma', status: 'doing' }];
 const TODAY = (() => { const now = new Date(); const two = value => String(value).padStart(2, '0'); return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`; })(); // a session made without a name is called "<task> <today>"
 const REMOTE_TASKS = [{ id: 1, title: 'Remote one', status: 'doing' }]; // the same id as Alpha: the id alone does not say which task is meant
@@ -204,14 +204,14 @@ const CASES = [
     assert.equal(await t.page.locator('#h5-new-session-task').textContent(), 'Remote one');
     assert.equal(await t.page.locator('#h5-new-session-service').textContent(), 'VPS', 'the service of the task');
     await t.nameField.fill('Kept');
-    await t.press(t.choices.filter({ hasText: 'Claude terminal' }).locator('xpath=following-sibling::span'));
+    await t.press(t.choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
     await t.choices.filter({ hasText: 'Older session' }).waitFor();
-    assert.deepEqual(await t.choices.locator('.h5-choice-label').allTextContents(), ['New Claude terminal', 'Older session', 'Back'], 'the Claude list');
-    assert.equal(await t.page.locator('#h5-new-session-sub').textContent(), 'Claude terminal', 'the sub-list is named');
+    assert.deepEqual(await t.choices.locator('.h5-choice-label').allTextContents(), ['New Claude session', 'Older session', 'Back'], 'the Claude list');
+    assert.equal(await t.page.locator('#h5-new-session-sub').textContent(), 'Claude session', 'the sub-list is named');
     await t.press(t.choices.filter({ hasText: 'Back' }));
     await t.choices.filter({ hasText: 'New Terminal' }).waitFor();
     assert.equal(await t.nameField.inputValue(), 'Kept', 'the name stays while moving between the lists');
-    await t.press(t.choices.filter({ hasText: 'Claude terminal' }).locator('xpath=following-sibling::span'));
+    await t.press(t.choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
     await t.press(t.choices.filter({ hasText: 'Older session' }));
     await t.gone('after an earlier session');
     await t.shown('Remote one');
@@ -219,14 +219,14 @@ const CASES = [
   }],
   ['Claude session: New Claude session, and Enter in its list runs it', async t => {
     await t.openDialog('Alpha');
-    await t.press(t.choices.filter({ hasText: 'Claude terminal' }).locator('xpath=following-sibling::span'));
-    await t.choices.filter({ hasText: 'New Claude terminal' }).waitFor();
-    await t.press(t.choices.filter({ hasText: 'New Claude terminal' }));
+    await t.press(t.choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
+    await t.choices.filter({ hasText: 'New Claude session' }).waitFor();
+    await t.press(t.choices.filter({ hasText: 'New Claude session' }));
     await t.gone('after New Claude session');
     await t.openSheet();
     await t.openDialog('Alpha');
-    await t.press(t.choices.filter({ hasText: 'Claude terminal' }).locator('xpath=following-sibling::span'));
-    await t.choices.filter({ hasText: 'New Claude terminal' }).waitFor();
+    await t.press(t.choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
+    await t.choices.filter({ hasText: 'New Claude session' }).waitFor();
     await t.nameField.fill('Fix');
     await t.nameField.press('Enter');
     await t.gone('after Enter in the Claude list');

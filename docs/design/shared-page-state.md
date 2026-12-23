@@ -166,6 +166,9 @@ Every localStorage and sessionStorage key of the page and its chunks (`public/js
 | `h5-study-place` | local | hardware | where the study bubble sits on this screen: its top-left as `{ x, y }`, two fractions (0 to 1) of the range it can move in inside the visible terminal; set by a long press and a drag on the bubble, cleared by a double tap on its header; absent is the default place, centred at the top ([study-spelling.md](study-spelling.md)); the best place depends on this screen and the hand that holds it, so it stays on the device |
 | `voice-enabled`, `voice-keep-mic` | local | hardware | this device's microphone and its permission |
 | `h5-key-haptics` | local | hardware | how strongly the page's own keys vibrate (Settings → Touch, sound and vibration, "This device only"): what this device's vibration motor can play; a phone and a tablet want their own |
+| `h5-session-views` | local | device-setting | the view (Terminal or Chat) chosen on this device for a Claude session: each device keeps its own (the owner's decision, 2026-12-23) |
+| `h5-claude-view-default` | local | device-setting | "Claude sessions on this device open in" (scope device), for sessions with no choice of their own |
+| `h5-claude-view-offered` | local | device-setting | the offer to set that default was made on this device, so it is not made again |
 | `h5-attention-sound` | local | device-setting | Settings offers it as "Reminders on this device" (scope device): a phone in a meeting and a computer at home want different sounds |
 | `t-agent.settings-tab`, `t-agent.settings-device` | local | browser | the device whose settings the open form edits, chosen where it is edited, so a save never goes to a machine another device picked (the second is the old name, read once) |
 | `h5-mindmap-draft:<map>` | local | browser | this browser's unsaved edits of a map (a crash copy); the saved map is on its service |

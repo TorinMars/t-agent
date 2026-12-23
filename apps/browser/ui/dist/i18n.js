@@ -6109,6 +6109,7 @@ I18n.add({
   "Automatic": "\u81ea\u52a8",
   "GitHub": "GitHub",
   "Updates come from GitHub.": "\u66f4\u65b0\u6765\u81ea GitHub\u3002",
+  "Automatic: from GitHub; from the main engine when GitHub cannot be read.": "\u81ea\u52a8\uff1a\u4ece GitHub \u83b7\u53d6\uff1b\u65e0\u6cd5\u8bfb\u53d6 GitHub \u65f6\u4ece\u4e3b\u5f15\u64ce\u83b7\u53d6\u3002",
   "Updates come from": "\u66f4\u65b0\u6765\u6e90",
 });
 // The note panel of Mind maps (scripts/mindmap/note-panel.js).

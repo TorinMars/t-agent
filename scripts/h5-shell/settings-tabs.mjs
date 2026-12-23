@@ -54,6 +54,8 @@ export const PARTS = {
   'peer-fs': ['engines', 'device'],
   'engine-exec': ['engines', 'device'], // whether the main engine may run commands here, and the recent runs (EngineExec.jsx)
   'sign-in': ['engines', 'device'], // whether this device accepts sign-in hand-overs from its linked devices (SignInHandover.jsx)
+  // "Plugins on this device" (DevicePlugins.jsx): the plugins of the market on the device of the tab and their state; a row opens the plugin's page.
+  'device-plugins': ['engines', 'device'],
   'device-info': ['engines', 'device'], // the device itself: its name, "Company computer", version, check for updates, Restart (Engines.jsx)
   'task-list-devices': ['engines', 'device'], // "Show in task list" of this device. Its data stays one choice for all linked devices (the label says so), it is drawn in the device's tab
   workdir: ['engines', 'device'],
@@ -80,7 +82,6 @@ export const PARTS = {
   'android-app': ['phone-mac-apps', 'device'], // the T-Agent Android app: its APK from this engine, pairing, or the app's own settings inside the app (AndroidApp.jsx). The
   // rules of skipping ads and the VPN subscription are edited in the app itself now (old links to them: ALIASES of settings-target.mjs)
   // ---- Apps ----
-  'apps-manage': ['manage-apps', 'shared', 'apps'], // Manage apps (AppsManage.jsx): which apps are on, one choice for every linked engine (settings sync group apps-enabled); a page that opens over the home
   // The pages of the apps (AppPage.jsx, `app:<registry id>`): each part keeps its id, and a deep link or a search result opens the page and brings the part into view.
   'browser-skill': ['app:browser', 'shared', 'app:browser'], // the browser skill switch: the same choice as its row of "Skills on every device"
   'browser-workflows': ['app:browser', 'shared', 'app:browser'], // the steps an agent session runs again (BrowserWorkflows.jsx)
@@ -105,11 +106,9 @@ export const PARTS = {
   clipboard: ['app:clipboard', 'all', 'app:clipboard'],
   // The Editor app (EditorSettings.jsx): auto save and word wrap, one choice for every device and engine.
   editor: ['app:editor', 'shared', 'app:editor'],
-  // Plugins and market (PluginMarketGroup.jsx, "The Plugin market" in docs/design/plugin-market.md): the plugins without a screen, installed on every device. The third entry names
-  // the page of the plugin a part is drawn in (plugin-catalog.mjs).
-  'plugin-market': ['plugins', 'shared'], // the two tabs: what is installed on every device, and every plugin of the market
-  // "Plugins on this device" (DevicePlugins.jsx): the plugins of the market on the device of the tab and their state; a row opens the plugin's page.
-  'device-plugins': ['plugins', 'device'],
+  // Apps and plugins (PluginMarketGroup.jsx, "Apps and plugins" in docs/design/plugin-market.md): one list of the apps and the plugins. The third entry names the page
+  // of the plugin a part is drawn in (plugin-catalog.mjs).
+  'plugin-market': ['plugins', 'shared'],
   telegram: ['plugins', 'telegram', 'telegram'],
   'widget-language': ['plugins', 'shared', 'widget'],
   'widget-enabled': ['plugins', 'shared', 'widget'], // This device: the desktop window's switch and preferences (on a Mac)

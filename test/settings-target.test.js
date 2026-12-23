@@ -15,7 +15,7 @@ test('the home has four sections, and every group page of it opens at its top', 
   assert.deepEqual(SETTINGS_GROUPS, [
     'new-sessions', 'translation', 'sound-vibration', 't-attention',
     'engines', 'keys-storage', 'account-security', 'phone-mac-apps',
-    'manage-apps', 'plugins',
+    'plugins',
     'connection-details', 'environment', 'usage-recording', 'agent-changes', 'version-updates',
   ]);
   for (const group of GROUPS) {
@@ -49,7 +49,7 @@ test('the old group ids open the group and part that took their place', async ()
     // the cards of the skip rules and the VPN subscription moved into the Android app: an old link lands on the Android app part, which says so
     'skip-rules': ['phone-mac-apps', 'android-app'], vpn: ['phone-mac-apps', 'android-app'],
     'key-haptics': ['sound-vibration', 'key-haptics'], reminders: ['sound-vibration', 'reminders'], 'mouse-handle': ['sound-vibration', 'mouse-handle'], 'task-list-devices': ['engines', 'task-list-devices'],
-    'device-plugins': ['plugins', 'device-plugins'], 'public-address': ['connection-details', 'public-address'], environment: ['environment', ''], connect: ['connection-details', 'connect'],
+    'device-plugins': ['engines', 'device-plugins'], 'public-address': ['connection-details', 'public-address'], environment: ['environment', ''], connect: ['connection-details', 'connect'],
     'usage-record': ['usage-recording', 'usage-record'], 'usage-top': ['usage-recording', 'usage-top'], 'usage-time-record': ['usage-recording', 'usage-time-record'],
   };
   for (const [id, [group, section]] of Object.entries(cases)) {
@@ -70,7 +70,13 @@ test('the parts of the apps open the page of the app; the parts of T-Attention a
   for (const id of ['attention-guide', 'notifier-plugins', 'notify-rules', 'attention-summary']) assert.deepEqual(settingsTarget(id), { group: 't-attention', section: id, page: 'feature:attention' }, id);
   const plugins = { telegram: 'telegram', 'widget-language': 'widget', 'widget-enabled': 'widget', listeners: 'claude' };
   for (const [id, page] of Object.entries(plugins)) assert.deepEqual(settingsTarget(id), { group: 'plugins', section: id, page }, id);
-  assert.deepEqual(settingsTarget('apps-manage'), { group: 'manage-apps', section: 'apps-manage', page: 'apps' });
+  // "Manage apps" (its group, its part and its page) opens "Apps and plugins" on the apps; "Add or manage" opens it on what can be added.
+  for (const id of ['apps-manage', 'manage-apps', 'plugin:apps']) assert.deepEqual(settingsTarget(id), { group: 'plugins', section: 'apps-manage' }, id);
+  assert.deepEqual(settingsTarget('apps-available'), { group: 'plugins', section: 'apps-available' });
+  assert.deepEqual(settingsTarget('plugins'), { group: 'plugins', section: '' });
+  assert.deepEqual(settingsTarget('plugin-market'), { group: 'plugins', section: 'plugin-market' });
+  // `apps` was the group of the phone and Mac apps before it was the page id of "Manage apps"; the older meaning stays.
+  assert.deepEqual(settingsTarget('apps'), { group: 'phone-mac-apps', section: '' });
   assert.deepEqual(settingsTarget('plugin:word-count'), { group: 'plugins', section: '', page: 'word-count' }, 'a plugin of the market by its name');
   // The older ids of an app (its registry aliases) and the id of its page open the page of the app.
   for (const id of ['plugin:feature:learn', 'feature:learn', 'app:learn']) assert.deepEqual(settingsTarget(id), { group: 'app:learn', section: '', page: 'app:learn' }, id);
@@ -122,7 +128,7 @@ test('every id of an older Settings still resolves to a part that exists', async
 test('the group list of the Settings page has a title, a description and a phone summary for every group, translated', async () => {
   const { GROUPS, SETTINGS_GROUPS, groupInfo } = await load('settings-target.mjs');
   assert.deepEqual(GROUPS.map(group => group.id), SETTINGS_GROUPS);
-  assert.deepEqual(GROUPS.map(group => group.title), ['New sessions', 'Translation and voice input', 'Touch, sound and vibration', 'T-Attention', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Manage apps', 'Plugins and market', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates']);
+  assert.deepEqual(GROUPS.map(group => group.title), ['New sessions', 'Translation and voice input', 'Touch, sound and vibration', 'T-Attention', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Apps and plugins', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates']);
   const zh = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'i18n-zh-ui.js'), 'utf8');
   for (const group of GROUPS) {
     for (const key of ['title', 'description', 'summary']) {

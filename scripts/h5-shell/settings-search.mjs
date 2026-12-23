@@ -55,8 +55,7 @@ export const PART_INFO = {
   reminders: { title: 'Reminders on this device', keywords: ['sound', 'notification', 'alert', 'bell'] },
   'agent-history': { title: 'Changes by agent sessions', keywords: ['tcli', 'undo', 'history'] },
   listeners: { title: 'Claude listener', keywords: ['hooks', 'Claude hooks', 'plugin', 'T-Attention', 'listeners'] },
-  'plugin-market': { title: 'Plugin market', hint: 'Plugins are installed on every device. Open one to see its settings and its state on each device.', keywords: ['market', 'install', 'plugin', 'installed', 'remove', 'marketplace', 'VS Code'] },
-  'apps-manage': { title: 'Manage apps', hint: 'Apps you turn off keep their data, and agent sessions can still use them with tcli. The same choice applies on every linked device.', keywords: ['apps', 'turn off', 'turn on', 'hide', 'pin', 'Mind maps', 'Prototypes', 'Learn', 'Mail'] },
+  'plugin-market': { title: 'Apps and plugins', hint: 'Turn apps on or off and install plugins, on every device.', keywords: ['Manage apps', 'Plugin market', 'Plugins', 'apps', 'market', 'install', 'turn off', 'turn on', 'remove', 'marketplace', 'VS Code'] },
   'device-plugins': { title: 'Plugins on this device', keywords: ['plugin', 'installed', 'failed', 'market'] },
   'mail-accounts': { title: 'Mailboxes', hint: 'Read your mailboxes in T-Agent and, through tcli mail, in agent sessions.', keywords: ['mail', 'email', 'inbox', 'QQ', '163', 'Gmail', 'IMAP', 'authorization code', 'app password', 'tcli mail'] },
   'learn-settings': { title: 'Learn settings', keywords: ['level', 'review plan', 'coach', 'voice', 'English learning', 'study', 'study with the handle', 'spell', 'spelling', 'handle', 'mouse handle', 'bubble', 'wait', 'waiting'] },
@@ -89,7 +88,7 @@ export const PART_INFO = {
 };
 
 const plain = text => text;
-// The place of a part as a result names it: its group (a row of the Settings home, or the app whose page holds it), and for a part of a plugin's page "Plugins and market ›
+// The place of a part as a result names it: its group (a row of the Settings home, or the app whose page holds it), and for a part of a plugin's page "Apps and plugins ›
 // <plugin>". A page named like its group (T-Attention, an app) is said once.
 const placeOf = (id, t) => {
   const page = PARTS[id][2];

@@ -100,7 +100,7 @@ function mockServer({ sync, scopes }) {
   };
 }
 
-// Since step 8 the Shared / device tab row is not at the top of the sheet: it is inside Engines, Account and security, Plugins and market and Connection details.
+// Since step 8 the Shared / device tab row is not at the top of the sheet: it is inside Engines, Account and security and Connection details.
 const { openGroup: openGroupOf } = require('./settings-test-helper.cjs');
 async function openEngines(page) {
   await openGroupOf(page, 'engines');
@@ -291,7 +291,7 @@ async function testLinkedPhone(browser) {
   await openPluginPage(page, 'feature:attention');
   await page.waitForFunction(() => document.querySelector('.h5-plugin-notifier[data-name="telegram"]') && document.getElementById('h5-attention-summary-save'));
   assert.deepEqual(await labelsOf(page, 'plugin:feature:attention'), ATTENTION);
-  for (const id of ['#h5-attention-widget-enabled', '#h5-attention-token-create', '#h5-plugins-tab-market']) assert.equal(await page.locator(`.h5-plugin-page ${id}`).count(), 0, `${id} is not in T-Attention's page`);
+  for (const id of ['#h5-attention-widget-enabled', '#h5-attention-token-create', '#h5-plugins-tab-available']) assert.equal(await page.locator(`.h5-plugin-page ${id}`).count(), 0, `${id} is not in T-Attention's page`);
   assert.equal(await page.locator('.h5-plugin-notifier[data-name="telegram"] .h5-scope').getAttribute('data-scope'), 'telegram');
   await assertFits(page, '390 T-Attention page');
   // The page of the rules, opened from T-Attention's, has no pill that repeats it.
@@ -331,7 +331,7 @@ async function testNarrow(browser) {
     ['apps', APPS, () => document.getElementById('h5-android-app-moved')],
     ['account-security', [], () => document.getElementById('h5-access-title').textContent],
   ]) {
-    // Only the pages that hold parts of both kinds have the tab row (Engines, Account and security, Plugins and market, Connection details).
+    // Only the pages that hold parts of both kinds have the tab row (Engines, Account and security, Connection details).
     if (['main-engine', 'plugins', 'info', 'account-security'].includes(id) && (await page.getAttribute(`#h5-settings-tab-${TAB_OF[id]}`, 'aria-selected', { timeout: 1000 }).catch(() => null)) !== 'true') await chooseTab(page, TAB_OF[id], press);
     await toggleGroup(page, id, press);
     await page.waitForFunction(ready);

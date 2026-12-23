@@ -117,7 +117,7 @@ export const initialState = () => ({
   // `closeCommandBar` (entry.jsx) are the doors: the header's search icon, Ctrl or Cmd+K and the pull down of a phone (CommandGestures.jsx).
   commandBar: null,
   // The All apps page (AllApps.jsx, "Built in step 5" in docs/design/apps-built-steps-1-5.md): `{ seq }` while it is open, else null. `ui.actions.openAllApps` and `closeAllApps` (entry.jsx)
-  // are the doors: "All apps ›" and the tile of the search and command bar, and the row of Manage apps.
+  // are the doors: "All apps ›" and the tile of the search and command bar.
   appsOn: null, // the apps that are on and have a screen of the page (apps-nav.mjs), for the wide rail; null while not known
   allApps: null,
   protoViewer: false, // a prototype is open in the viewer over the list (Prototypes.jsx): the back button closes it before it closes the page

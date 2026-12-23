@@ -1,17 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import IconButton from '@mui/material/IconButton';
-import List from '@mui/material/List';
-import ListItem from '@mui/material/ListItem';
-import ListItemButton from '@mui/material/ListItemButton';
-import ListItemText from '@mui/material/ListItemText';
-import Tab from '@mui/material/Tab';
-import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
-import { Pill, api, errorText, named, t } from './common.jsx';
-import { Feedback, Field, Group, Hint, SettingsCard, useFeedback } from './Form.jsx';
-import { Icon } from './Icons.jsx';
+import { api, errorText, t } from './common.jsx';
+import { Feedback, Group, Hint, useFeedback } from './Form.jsx';
 import { BASE } from './attention-feed.mjs';
 import { InTab, deviceTargets, useDeviceTargets, useMainShared } from './DeviceTarget.jsx';
 import { devicePath } from './device-target.mjs';
@@ -19,16 +11,20 @@ import { setAttentionPluginPageOpener } from './attention-slots.mjs';
 import { normalizePlugins } from './plugins-model.mjs';
 import { applyUpdates, normalizeMarket, updatesSummary } from './market-model.mjs';
 import { ConfirmInstallDialog, GitUrlDialog, LinkDialog, RemoveEverywhereDialog, SourcesDialog } from './MarketDialogs.jsx';
-import { MARKET_KINDS, RULES_PAGE_ID, catalogEntries, engineRows, installedRows, listEntryFor, marketRows } from './plugin-catalog.mjs';
-import { Chevron } from './PluginSettings.jsx';
+import { RULES_PAGE_ID, catalogEntries, engineRows, listEntryFor } from './plugin-catalog.mjs';
+import { CatalogueList } from './CatalogueList.jsx';
+import { catalogueItems, olderEngines } from './catalogue-model.mjs';
+import { useAppActions } from './AppMenu.jsx';
+import { appsUrl } from './android-apps.mjs';
+import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { PluginPage } from './PluginPage.jsx';
-import { DevicePluginsSection } from './DevicePlugins.jsx';
 import { notePagesChanged, pageIdOf, setPluginPageOpener } from './plugin-pages.mjs';
 
-// "Plugin market" (Settings › Shared; "The Plugin market" in docs/design/plugin-market.md): two tabs, Installed (what every device has) and Market (every
-// plugin, installed or not, with Install), and the page of each plugin (PluginPage.jsx), where its settings are. A plugin is installed on every device:
-// Install puts it into the shared list (PUT /api/plugin-market/installed, a core settings group kept on the main engine), and every linked engine installs
-// it itself (services/plugins-everywhere.js). What the group reads each time it opens, and again while a page is open:
+// "Apps and plugins" (Settings › Apps; "Apps and plugins" in docs/design/plugin-market.md): one list of the apps of the registry and the plugins of the Plugin market
+// (CatalogueList.jsx draws it, catalogue-model.mjs makes it), and the page of each (AppPage.jsx, PluginPage.jsx). An app is turned on and off (PUT /api/apps/<id>); a plugin
+// is installed on every device: Install puts it into the shared list (PUT /api/plugin-market/installed, a core settings group kept on the main engine), and every linked
+// engine installs it itself (services/plugins-everywhere.js). What the group reads each time it opens, and again while a page is open:
+//   GET /api/apps                            the apps that are on and pinned
 //   GET /api/plugin-market/status            this engine's plugins and their state (404 on an older server: the overview stands in)
 //   GET /api/plugin-market/installed         the shared list
 //   GET /api/attention/plugins               the listeners and notifiers with their setup (plugins-model.mjs)
@@ -38,38 +34,6 @@ import { notePagesChanged, pageIdOf, setPluginPageOpener } from './plugin-pages.
 
 const POLL_MS = 4000;
 const soft = promise => promise.then(value => value, error => (error && error.status === 404 ? null : Promise.reject(error)));
-
-// One row of either tab: title, chips and one line, opening the plugin's page; in the Market tab a plugin that is not installed has Install.
-function CatalogRow({ entry, action, busy, locked, onOpen, onInstall }) {
-  const install = action === 'install';
-  return (
-    <ListItem
-      disablePadding divider className="h5-catalog-row" data-id={entry.id} data-kind={entry.kind} data-installed={entry.installed ? 'true' : 'false'}
-      secondaryAction={install ? <Button size="small" variant="outlined" className="h5-catalog-install" disabled={busy || locked} onClick={() => onInstall(entry)}>{t('Install')}</Button> : null}
-      sx={{ '& .MuiListItemSecondaryAction-root': { right: 8 } }}
-    >
-      <ListItemButton className="h5-catalog-open" onClick={() => onOpen(entry.id)} sx={{ minHeight: 72, px: 2, pr: install ? 13 : 2, gap: 1 }}>
-        <ListItemText
-          primary={<Box component="span" translate={entry.translate ? undefined : 'no'} sx={{ overflowWrap: 'anywhere' }}>{entry.title}</Box>}
-          secondary={(
-            <Box component="span" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mt: 0.5 }}>
-              {entry.description ? <Box component="span" translate={entry.translate ? undefined : 'no'} sx={{ overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{entry.description}</Box> : null}
-              {entry.chips.length ? <Box component="span" className="h5-plugin-chips" sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>{entry.chips.map(chip => <Pill key={chip.key} className="h5-plugin-chip" data-chip={chip.key} label={chip.label} tone={chip.tone} />)}</Box> : null}
-            </Box>
-          )}
-          slotProps={{ primary: { variant: 'body1' }, secondary: { variant: 'body2', component: 'span' } }}
-        />
-        {install ? null : <Chevron />}
-      </ListItemButton>
-    </ListItem>
-  );
-}
-
-const ListCard = ({ id, label, children }) => (
-  <SettingsCard id={id} sx={{ p: 0, gap: 0, overflow: 'hidden' }}>
-    <List disablePadding aria-label={label} sx={{ '& > li:last-of-type': { borderBottom: 0 } }}>{children}</List>
-  </SettingsCard>
-);
 
 export function PluginsGroup({ state, ui, request, pageRequest = null }) {
   const [opened, setOpened] = useState(0);
@@ -85,6 +49,10 @@ export function PluginsGroup({ state, ui, request, pageRequest = null }) {
   const [loggingIn, setLoggingIn] = useState(false); // a Telegram login was left half way: the row says so
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState('');
+  const [apps, setApps] = useState(null); // GET /api/apps; null until read
+  const [appsFailed, setAppsFailed] = useState(false);
+  const [kept, setKept] = useState(() => new Set()); // apps switched off on this visit of the Installed tab: their rows stay, greyed
+  const [oldEngines, setOldEngines] = useState([]); // names of the linked engines that ignore the list of apps
   const [busy, setBusy] = useState('');
   const [confirming, setConfirming] = useState(null); // the request of ConfirmInstallDialog
   const [removing, setRemoving] = useState(null);
@@ -94,6 +62,8 @@ export function PluginsGroup({ state, ui, request, pageRequest = null }) {
   const updates = useRef(null); // the last answer of GET /market/updates, laid over each listing
   const targets = useDeviceTargets();
   const main = useMainShared();
+  const [synced, track, clearSync] = useSyncAfterSave('apps-enabled');
+  const actionsOfApps = useAppActions(ui, answer => { if (answer) { setApps(answer); setAppsFailed(false); notePagesChanged(); } });
   const localSource = (state.sources || []).find(source => source.key === 'local');
   const localName = (localSource && localSource.name) || (local && typeof local.name === 'string' ? local.name : ''); // the engine that serves the page
 
@@ -111,6 +81,7 @@ export function PluginsGroup({ state, ui, request, pageRequest = null }) {
     const failures = [];
     const take = (promise, set) => promise.then(set, error => { failures.push(errorText(error)); });
     await Promise.all([
+      api('GET', appsUrl()).then(answer => { setApps(answer); setAppsFailed(false); if (ui.actions.setAppsData) ui.actions.setAppsData(answer); }, () => setAppsFailed(true)),
       take(soft(api('GET', '/api/plugin-market/status')), value => { setLocal(value); setStatuses(current => ({ ...current, local: value || { failure: 'old' } })); }),
       take(soft(api('GET', '/api/plugin-market/installed')), setList),
       take(soft(api('GET', `${BASE}/plugins`)).then(data => (data ? normalizePlugins(data) : null)), setOverview),
@@ -121,6 +92,18 @@ export function PluginsGroup({ state, ui, request, pageRequest = null }) {
     if (failures.length) say(`${t('Failed')}: ${failures[0]}`, true);
   };
   useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- read each time the group opens
+  // The engines that are online and have no list of apps (a 404 of the route, or a version without per-device settings at all).
+  useEffect(() => {
+    if (!opened) return undefined;
+    let live = true;
+    const devices = (deviceTargets().devices || []).filter(device => device.online);
+    void Promise.all(devices.map(async device => {
+      if (device.supported === false) return { name: device.name, old: true };
+      try { await api('GET', devicePath(device, '/api/apps')); return { name: device.name, old: false }; }
+      catch (error) { return { name: device.name, old: Boolean(error && error.status === 404) }; }
+    })).then(results => { if (live) setOldEngines(olderEngines(results)); });
+    return () => { live = false; };
+  }, [opened, targets.devices]);
   // While a page is open the states of the engines are read again, so an install that runs elsewhere shows up.
   useEffect(() => {
     if (!pages.length) return undefined;
@@ -130,9 +113,19 @@ export function PluginsGroup({ state, ui, request, pageRequest = null }) {
     }, POLL_MS);
     return () => clearInterval(timer);
   }, [pages.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps -- only whether a page is open
+  // A request for a view of the list (settings-target.mjs): the apps (the old "Manage apps"), what can be added ("Add or manage"), or the list as it is.
+  const viewed = useRef(null);
+  useEffect(() => {
+    if (!request || request.page || viewed.current === request.seq) return;
+    viewed.current = request.seq;
+    setPages([]);
+    if (request.section === 'apps-manage') { setTab('installed'); setKind('app'); setQuery(''); }
+    else if (request.section === 'apps-available') { setTab('available'); setKind(''); setQuery(''); }
+    else if (request.section === 'plugin-market') { setTab('installed'); setKind(''); setQuery(''); }
+  }, [request]);
   // A page lives on top of the sheet: it cannot stay behind when the sheet closes by itself.
   useEffect(() => ui.subscribe(() => { if (!ui.get().settingsOpen) setPages(current => (current.length ? [] : current)); }), [ui]);
-  // A deep link to a part of a page, or to a page itself, opens that page (settings-target.mjs `page`): the page of a plugin, of an app, T-Attention's or Manage apps. The
+  // A deep link to a part of a page, or to a page itself, opens that page (settings-target.mjs `page`): the page of a plugin, of an app or T-Attention's. The
   // request is the one of any group (`pageRequest`), so the pages of the Apps section and of General open through the same stack. A part of the page is brought into view.
   const placed = useRef(null);
   useEffect(() => {
@@ -158,10 +151,10 @@ export function PluginsGroup({ state, ui, request, pageRequest = null }) {
 
   const engines = useMemo(() => engineRows({ localName, devices: targets.devices || [], statuses }), [localName, targets.devices, statuses]);
   const entries = useMemo(() => catalogEntries({ local: local || null, overview, market, list, engines, learn: state.learnEnabled !== false, t }), [local, overview, market, list, engines, state.learnEnabled]);
-  // The features (T-Attention, Browser extension, Mail, Learn) are not plugins to install here: T-Attention is in General, the apps are in the Apps section.
-  const plugins = useMemo(() => entries.filter(entry => !entry.feature), [entries]);
+  const items = useMemo(() => catalogueItems({ data: apps, entries, t }), [apps, entries]);
   const open = id => setPages(current => [...current, id]);
   const back = () => { setPages(current => current.slice(0, -1)); void load(); notePagesChanged(); };
+  const leaveTab = value => { setKept(new Set()); setTab(value); };
 
   // ---- Install, update and remove ----
   const share = async (name, entry) => {
@@ -195,7 +188,7 @@ export function PluginsGroup({ state, ui, request, pageRequest = null }) {
     if (failed) say(`${t('Installed on this device, but the other devices could not be told')}: ${failed}`, true);
     else say(`${request.mode === 'update' ? t('Updated') : t('Installed')}: ${name}${entry && list !== null ? ` · ${t('Every linked device installs it too.')}` : ''}`);
     updates.current = null;
-    void load();
+    void load().then(notePagesChanged);
   };
   const remove = entry => {
     if (entry.id === 'feature:learn') {
@@ -223,61 +216,52 @@ export function PluginsGroup({ state, ui, request, pageRequest = null }) {
   const actions = { install: entry => void install(entry), update: entry => setConfirming({ mode: 'update', name: entry.name }), remove, retry: (entry, key) => void retry(entry, key), busy, locked, lockLine: main.line };
   const ctx = { wide: Boolean(state.wide), ui, opened, entries, overview, market, engines, localName, loaded, reload: () => void load(), loggingIn, setLoggingIn, actions };
 
-  const installedList = installedRows(plugins);
-  const shown = marketRows(plugins, { q: query, kind });
+  // An app's switch and Turn on: at once on the server (apps-actions.mjs); turning off has the Undo capsule.
+  const changeApp = async (item, on) => {
+    setBusy(item.key);
+    clearSync();
+    if (!on) setKept(current => new Set(current).add(item.key));
+    const answer = await (on ? actionsOfApps.turnOn(item.app) : actionsOfApps.turnOff(item.app));
+    setBusy('');
+    if (answer) void track(); else void load();
+  };
+  const tools = (
+    <Box id="h5-market-tools" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+      <Button size="small" id="h5-market-git-open" disabled={locked} onClick={() => setDialog('git')}>{t('Install from Git URL…')}</Button>
+      <Button size="small" id="h5-market-link-open" onClick={() => setDialog('link')}>{t('Link local folder…')}</Button>
+      <Button size="small" id="h5-market-updates" disabled={checking} onClick={() => void checkUpdates()}>{t('Check for updates')}</Button>
+      <Button size="small" id="h5-market-sources-open" onClick={() => setDialog('sources')}>{t('Sources')}</Button>
+    </Box>
+  );
+  const errors = market && market.errors && market.errors.length ? (
+    <Box id="h5-market-source-errors" sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+      {market.errors.map(text => <Typography key={text} variant="body2" color="warning.light" sx={{ overflowWrap: 'anywhere' }}>{t(text)}</Typography>)}
+    </Box>
+  ) : null;
+  // What every engine shares, under the list.
+  const notes = (
+    <Box id="h5-catalog-notes" sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5, pt: 1 }}>
+      <Hint>{t('Installed on every device. Open a plugin for its settings and its state on each device.')}</Hint>
+      <Button size="small" id="h5-apps-manage-all" onClick={() => ui.actions.openAllApps && ui.actions.openAllApps()}>{t('All apps')}</Button>
+      <Hint id="h5-apps-manage-hint">{t('Apps you turn off keep their data, and agent sessions can still use them with tcli. The same choice applies on every linked device.')}</Hint>
+      <ScopeLabel id="apps-enabled" scope="shared" />
+      <SyncNote id="h5-apps-manage-sync" note={synced} />
+      {oldEngines.length ? <Hint id="h5-apps-manage-old">{`${oldEngines.join(', ')}: ${t('runs an older version that does not know this list yet, so it ignores this choice.')}`}</Hint> : null}
+    </Box>
+  );
   return (
     <>
-    <Group id="plugins" title="Plugins and market" onOpen={() => setOpened(count => count + 1)} request={request}>
+    <Group id="plugins" title="Apps and plugins" onOpen={() => { setKept(new Set()); setOpened(count => count + 1); }} request={request}>
       <InTab part="plugin-market">
-        <Box id="h5-sec-plugin-market" sx={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, scrollMarginTop: 24 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, borderBottom: 1, borderColor: 'divider' }}>
-            <Tabs value={tab} onChange={(_, value) => setTab(value)} aria-label={t('Plugins and market')} sx={{ flex: '1 1 auto', minHeight: 48 }}>
-              <Tab value="installed" id="h5-plugins-tab-installed" aria-controls="h5-plugins-panel-installed" label={t('Installed')} />
-              <Tab value="market" id="h5-plugins-tab-market" aria-controls="h5-plugins-panel-market" label={t('Market')} />
-            </Tabs>
-            <IconButton id="h5-plugins-refresh" disabled={loading || !opened} onClick={() => void load()} {...named(t('Refresh'))}><Icon name="reload" size={22} /></IconButton>
-          </Box>
-          {locked ? <Hint id="h5-plugins-locked">{t(main.line)}</Hint> : null}
-          <Feedback id="h5-plugins-feedback" feedback={feedback} />
-          <Box id="h5-plugins-panel-installed" role="tabpanel" aria-labelledby="h5-plugins-tab-installed" hidden={tab !== 'installed'} aria-busy={loading ? 'true' : 'false'} sx={{ display: tab === 'installed' ? 'flex' : 'none', flexDirection: 'column', gap: 1.5 }}>
-            <Hint>{t('Installed on every device. Open a plugin for its settings and its state on each device.')}</Hint>
-            {!loaded ? <Hint id="h5-plugins-loading">{t('Loading…')}</Hint> : (
-              <ListCard id="h5-plugins-installed" label={t('Installed')}>
-                {installedList.map(entry => <CatalogRow key={entry.id} entry={entry} action="open" onOpen={open} />)}
-              </ListCard>
-            )}
-          </Box>
-          <Box id="h5-plugins-panel-market" role="tabpanel" aria-labelledby="h5-plugins-tab-market" hidden={tab !== 'market'} sx={{ display: tab === 'market' ? 'flex' : 'none', flexDirection: 'column', gap: 1.5 }}>
-            <Field id="h5-market-search" label="Search plugins" type="search" value={query} onChange={event => setQuery(event.target.value)} />
-            <Box id="h5-market-kinds" role="group" aria-label={t('Kind')} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-              {MARKET_KINDS.filter(option => option.key !== 'feature').map(option => (
-                <Button
-                  key={option.key || 'all'} size="small" className="h5-market-kind-filter" data-kind={option.key} aria-pressed={kind === option.key ? 'true' : 'false'}
-                  variant={kind === option.key ? 'contained' : 'outlined'} onClick={() => setKind(option.key)} sx={{ borderRadius: 4, minWidth: 44, px: 1.5 }}
-                >{t(option.label)}</Button>
-              ))}
-            </Box>
-            {market && market.errors && market.errors.length ? (
-              <Box id="h5-market-source-errors" sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
-                {market.errors.map(text => <Typography key={text} variant="body2" color="warning.light" sx={{ overflowWrap: 'anywhere' }}>{t(text)}</Typography>)}
-              </Box>
-            ) : null}
-            {!loaded ? <Hint id="h5-market-loading">{t('Loading…')}</Hint> : (
-              <ListCard id="h5-market-list" label={t('Market')}>
-                {shown.map(entry => <CatalogRow key={entry.id} entry={entry} action={entry.action} busy={busy === entry.id} locked={locked && entry.id !== 'feature:learn'} onOpen={open} onInstall={item => void install(item)} />)}
-                {!shown.length ? <ListItem><Hint id="h5-market-empty">{query || kind ? t('No plugins match the search') : t('No plugins in the indexes')}</Hint></ListItem> : null}
-              </ListCard>
-            )}
-            <Box id="h5-market-tools" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-              <Button size="small" id="h5-market-git-open" disabled={locked} onClick={() => setDialog('git')}>{t('Install from Git URL…')}</Button>
-              <Button size="small" id="h5-market-link-open" onClick={() => setDialog('link')}>{t('Link local folder…')}</Button>
-              <Button size="small" id="h5-market-updates" disabled={checking} onClick={() => void checkUpdates()}>{t('Check for updates')}</Button>
-              <Button size="small" id="h5-market-sources-open" onClick={() => setDialog('sources')}>{t('Sources')}</Button>
-            </Box>
-          </Box>
+        <Box id="h5-sec-plugin-market" sx={{ minWidth: 0, scrollMarginTop: 24 }}>
+          <CatalogueList
+            items={items} loaded={loaded} loading={loading} opened={opened} tab={tab} setTab={leaveTab} kind={kind} setKind={setKind} query={query} setQuery={setQuery} kept={kept}
+            onRefresh={() => void load()} lockLine={main.locked ? t(main.line) : ''} appsFailed={appsFailed} busy={busy} locked={main.locked} pluginLocked={locked}
+            onOpen={open} onSwitch={(item, on) => void changeApp(item, on)} onTurnOn={item => void changeApp(item, true)} onInstall={item => void install(item.entry)}
+            errors={errors} tools={tools} notes={notes} feedback={<Feedback id="h5-plugins-feedback" feedback={feedback} />}
+          />
         </Box>
       </InTab>
-      <InTab part="device-plugins"><DevicePluginsSection ui={ui} opened={opened} /></InTab>
     </Group>
       {pages.map((id, index) => <PluginPage key={`${index}:${id}`} id={id} ctx={ctx} onBack={back} onOpen={open} />)}
       <ConfirmInstallDialog request={confirming} onClose={() => setConfirming(null)} onInstalled={(result, request) => void installed(result, request)} />

@@ -128,7 +128,7 @@ const DEVICES = { devices: [{ id: 2, name: 'K01', online: true, supported: true 
 const PEERS = [{ name: 'K01', online: true, supported: true, last_sync_at: new Date().toISOString(), last_error: null }];
 
 // `stored`: the remembered tab; `old`: the device chosen in "Settings for" before the tabs.
-// Since step 8 the Shared / device tab row is not at the top of the sheet: it is inside Engines, Account and security, Plugins and market and Connection details.
+// Since step 8 the Shared / device tab row is not at the top of the sheet: it is inside Engines, Account and security and Connection details.
 const { openGroup: openGroupOf } = require('./settings-test-helper.cjs');
 async function openEngines(page) {
   await openGroupOf(page, 'engines');
@@ -214,15 +214,12 @@ async function testChooseK01(browser) {
   assert.equal((await callsTo(page, '/auth/settings')).length, 0, 'not saved on this device');
   await assertFits(page, 'Info on K01');
   // "Plugins on this device": K01's plugins of the market and their state, read through the link; a row opens the plugin's page in Shared.
-  await toggleGroup(page, 'info');
-  await toggleGroup(page, 'plugins'); // "Plugins on this device" is in Plugins and market since step 8
+  // It is on the Engines page (the group `info` opens), below the device's information.
   await page.locator('#h5-device-plugins-line').waitFor();
   assert.equal(await page.locator('#h5-device-plugins-line').innerText(), '1 plugin installed · 1 failed to install');
   assert.deepEqual(await page.locator('#h5-device-plugins .h5-device-plugin').evaluateAll(rows => rows.map(row => [row.dataset.name, row.dataset.state])), [['word-count', 'installed'], ['pager', 'failed']]);
   assert.ok((await callsTo(page, '/api/device-settings/2/plugin-market/status')).length > 0);
-  // (Plugins and market reads this engine's own status for its Installed list whichever tab is chosen; the K01 rows above come from K01.)
   await shot(page, 'device-settings-info');
-  await toggleGroup(page, 'plugins');
   assert.equal(await page.locator('#h5-set-agent-skills, #h5-set-plugin-management').count(), 0, 'no group of plugins in a device tab');
 
   // Devices: peer file access is K01's; linking and Advanced are changed on K01's own page; device names stay this device's.
@@ -248,7 +245,7 @@ async function testChooseK01(browser) {
   await toggleGroup(page, 'connection');
 
   // The plugins and their pages are in Shared (Plugin market); K01's tab has nothing of them but the line in Info.
-  assert.equal(await page.locator('#h5-attention-widget-language, #h5-attention-widget-enabled, #h5-guide-settings-remote, #h5-plugins-tab-market').count(), 0);
+  assert.equal(await page.locator('#h5-attention-widget-language, #h5-attention-widget-enabled, #h5-guide-settings-remote, #h5-plugins-tab-available').count(), 0);
 
   // Account and security: notes only.
   await toggleGroup(page, 'account-security');

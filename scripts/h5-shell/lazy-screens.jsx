@@ -77,7 +77,7 @@ export const DesignSheet = screen(() => import('./screen-design.jsx'), 'DesignSh
 export const FileTreeSheet = screen(() => import('./screen-files.jsx'), 'FileTreeSheet', state => Boolean(state.files && state.files.open), ui => ui.actions.closeFiles && ui.actions.closeFiles());
 // The search and command bar (CommandBar.jsx), opened by the header's search icon, Ctrl or Cmd+K and the pull down of a phone.
 export const CommandBarScreen = screen(() => import('./screen-command.jsx'), 'CommandBar', state => Boolean(state.commandBar), ui => ui.actions.closeCommandBar && ui.actions.closeCommandBar());
-// The list of the apps (AllApps.jsx): the Apps button of the rail and the bar, "All apps ›" of the search and command bar and the row of Manage apps open it.
+// The list of the apps (AllApps.jsx): the Apps button of the rail and the bar, "All apps ›" of the search and command bar open it.
 export const AllAppsScreen = screen(() => import('./screen-all-apps.jsx'), 'AllApps', state => Boolean(state.allApps), ui => ui.actions.closeAllApps && ui.actions.closeAllApps());
 export const SwitcherScreen = screen(() => import('./screen-switcher.jsx'), 'Switcher', state => Boolean(state.switcher), ui => ui.actions.closeSwitcher && ui.actions.closeSwitcher());
 // The Recent tab of the task list (TaskDrawer.jsx draws it only while the tab is chosen); nothing to close after a failed load.

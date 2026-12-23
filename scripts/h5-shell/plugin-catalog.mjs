@@ -1,5 +1,5 @@
-// The catalogue of the Plugin market (Settings › Shared › Plugin market; "The Plugin market" in docs/design/plugin-market.md): the rows of its two tabs,
-// Installed and Market, the page of each plugin with its sections (About, Settings, Every device, This device), the status of each engine and the line of
+// The plugins of "Apps and plugins" (docs/design/plugin-market.md): every plugin with its state (catalogue-model.mjs puts them in one list with the apps), the page of
+// each plugin with its sections (About, Settings, Every device, This device), the status of each engine and the line of
 // the device tab. Pure functions, no React and no requests (test/plugin-catalog.test.js runs them in Node). The labels are English keys of
 // public/js/i18n-zh-ui.js; plugin names, versions and descriptions from a manifest or an index are plugin content and are not translated.
 //
@@ -35,12 +35,7 @@ export const BUILT_IN = Object.freeze({
   't-agent-vscode': { title: 'VS Code extension', settings: [], device: ['vscode-install'] },
 });
 export const RULES_PAGE_ID = 'rules';
-// The page "Manage apps" (AppsManage.jsx): the apps of the registry with their switches. A page of the Plugin market group like the rules, opened by its row above the tabs.
-export const APPS_PAGE_ID = 'apps';
 export const KIND_TEXT = { feature: 'Built into T-Agent', listener: 'Listener', notifier: 'Notifier', vscode: 'VS Code extension' };
-export const MARKET_KINDS = Object.freeze([
-  { key: '', label: 'All' }, { key: 'feature', label: 'Features' }, { key: 'listener', label: 'Listeners' }, { key: 'notifier', label: 'Notifiers' }, { key: 'vscode', label: 'VS Code extensions' },
-]);
 
 const featureOf = id => FEATURES.find(feature => feature.id === id) || null;
 export const isFeature = id => Boolean(featureOf(id));
@@ -48,7 +43,6 @@ export const isFeature = id => Boolean(featureOf(id));
 // The title of a page: a feature's or a built-in plugin's own words (translated), else the plugin's name (not translated: `translate` false).
 export function pageTitle(id, { t = plain } = {}) {
   if (id === RULES_PAGE_ID) return { text: t('Message and call rules'), translate: true };
-  if (id === APPS_PAGE_ID) return { text: t('Manage apps'), translate: true };
   const app = typeof id === 'string' && id.startsWith('app:') ? appById(id.slice(4)) : null;
   if (app) return { text: t(app.title), translate: true };
   const feature = featureOf(id);
@@ -110,7 +104,7 @@ function engineChips(name, engines, { t = plain } = {}) {
   return chips;
 }
 
-// ---- The rows of the two tabs ----
+// ---- The plugins ----
 
 // The plugins of this engine by name, from its status (or from the overview of an older server, which has no status route).
 function hereByName(local, overview) {
@@ -167,18 +161,6 @@ export function catalogEntries({ local = null, overview = null, market = null, l
   return [...out, ...others];
 }
 
-// The Installed tab: every plugin that is installed (on every device, or on this one only).
-export const installedRows = entries => list(entries).filter(entry => entry.installed);
-
-// The Market tab: every plugin, installed or not, with Install for one that is not, else Open; filtered by kind and by every word of the search.
-export function marketRows(entries, { q = '', kind = '' } = {}) {
-  const words = str(q).toLowerCase().split(/\s+/).filter(Boolean);
-  return list(entries)
-    .filter(entry => !kind || entry.kind === kind)
-    .filter(entry => !words.length || words.every(word => `${entry.title} ${entry.name} ${entry.description}`.toLowerCase().includes(word)))
-    .map(entry => ({ ...entry, action: entry.installed ? 'open' : entry.feature || entry.market ? 'install' : 'open' }));
-}
-
 // ---- One plugin's page ----
 
 // The sections of a page and the parts in each: { about: true, settings: [part], devices: boolean, device: [part], removable, removeShared }.
@@ -199,7 +181,6 @@ export function pageSections(entry) {
 
 // The page a part of settings-tabs.mjs lives in, for a deep link (`ui.actions.openSettings(<part>)`), or '' for a part of no page.
 export function pageOfPart(part) {
-  if (part === 'apps-manage') return APPS_PAGE_ID;
   for (const feature of FEATURES) if (feature.settings.includes(part) || feature.device.includes(part)) return feature.id === 'feature:attention' ? feature.id : feature.id.replace('feature:', 'app:'); // T-Attention keeps its page; the other features are apps now
   for (const [name, page] of Object.entries(BUILT_IN)) if (page.settings.includes(part) || page.device.includes(part)) return name;
   return '';

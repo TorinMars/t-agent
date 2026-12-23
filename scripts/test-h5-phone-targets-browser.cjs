@@ -270,7 +270,7 @@ const SCREENS = [
   ['Settings', async page => toSettings(page)],
   ...['info', 'connection', 'translation', 'sound-vibration', 'alibaba-cloud', 'plugins', 'usage-data'].map(group => [`Settings ${group}`, async page => { await toSettings(page); await openGroup(page, group); }]),
   ['All apps', async page => { await closeTasks(page); await page.evaluate(() => window.H5UI.actions.openAllApps()); await page.locator('#h5-all-apps-grid .h5-all-apps-tile').first().waitFor(); await settled(page); }],
-  ['Add apps', async page => { await closeTasks(page); await page.evaluate(() => window.H5UI.actions.openAllApps()); await tap(page, '#h5-all-apps-add'); await page.locator('#h5-add-apps-list, #h5-add-apps-none').first().waitFor(); await settled(page); }],
+  ['Apps and plugins', async page => { await closeTasks(page); await page.evaluate(() => window.H5UI.actions.openAllApps()); await tap(page, '#h5-all-apps-add'); await page.locator('#h5-market-list, #h5-catalog-empty').first().waitFor(); await settled(page); }],
   ['Usage time', async page => { await closeTasks(page); await page.evaluate(() => window.H5UI.actions.openUsageTime()); await page.locator('#h5-usage-time-page #h5-usage-tiles').waitFor(); await settled(page); }],
   ['Memories', async page => { await closeTasks(page); await page.evaluate(() => window.H5UI.actions.openMemories()); await page.locator('#h5-memories-page #h5-memories-search').waitFor(); await settled(page); }],
   ['search and command bar', async page => { await closeTasks(page); await tap(page, '#h5-search'); await page.locator('#h5-command-list .h5-command-tile').first().waitFor(); await settled(page); }],

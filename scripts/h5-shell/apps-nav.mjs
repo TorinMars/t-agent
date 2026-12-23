@@ -3,7 +3,7 @@
 //   - at once, at start: the shared page state key `h5-apps-pinned` (a flat signed map { <app id>: ±ms }, mirrored in this browser before the server answers);
 //   - then `GET /api/apps` (`pins.order`: only the apps that are on, can be pinned and have a screen), read at start, when the page is shown again and every 60 s, and after every
 //     change of the page state's key (`onShared`: another device pinned or unpinned);
-//   - and at once whenever All apps, the search bar or Manage apps get an answer of the server (`ui.actions.setAppsData`): a pin or an unpin shows on the bar before any read.
+//   - and at once whenever All apps, the search bar or "Apps and plugins" get an answer of the server (`ui.actions.setAppsData`): a pin or an unpin shows on the bar before any read.
 // The second one-time notice, "New app: <name>" ("Built in step 11"): when the registry has an app that this person has not seen yet (compared with the shared page state key
 // `h5-apps-known`), a notice says what is new, with Open (or Turn on for an app that is off). It goes after the Updated capsule and the notice above, never together with another one.
 // Pure parts first (a Node test loads them), then the little that touches the store.

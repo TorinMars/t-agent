@@ -1,10 +1,10 @@
-// The New session dialog with backend chips ("New session" in docs/design/agent-backends.md), in real Chromium with the routes mocked (never a real provider: the
+// The New session dialog with its backend segments (chips in the older words below) ("New session" in docs/design/agent-backends.md), in real Chromium with the routes mocked (never a real provider: the
 // keys are made up), at computer size (1440x900, a mouse) and phone size (390x844, touch):
-// - A row of choice chips (#h5-new-backend, a radiogroup): Official, DeepSeek, GLM. The Claude row carries the tag and the caption of the chip; each chip x
+// - A segmented control on the Claude row (#h5-new-backend, a radiogroup): Official, DeepSeek, GLM. The row has no tag or caption of its own; each one x
 //   Claude sends the right body (no `backend` for Official); a plain Terminal never sends one.
 // - Keyboard (computer): Left and Right in the empty name field and on a chip change the chip; Down and Enter create on it.
 // - A pair the engine cannot run is a greyed row with "<engine> needs an update first"; an engine that lists it creates through its proxy route.
-// - 409 GLM_KEY_MISSING / DEEPSEEK_KEY_MISSING: the dialog "<Backend> key missing", Cancel and Open settings (Agent backends).
+// - 409 GLM_KEY_MISSING / DEEPSEEK_KEY_MISSING: one line "<Backend> key missing" with Open settings in the dialog, cleared by another backend.
 // - The chip is remembered (the shared page state key `new-session-backend`) after a session was created from it, and after a reload; a chip that was only looked at is not.
 // - Earlier sessions: "GLM · time" resumes on its own backend whatever chip is chosen; "New Claude session" uses the chip.
 // SCREENSHOTS=<dir> saves the dialogs.
@@ -124,30 +124,26 @@ async function chipChecks(t) {
   assert.equal(await page.locator('#h5-new-backend').getAttribute('role'), 'radiogroup', `${size}: the chips are a radiogroup`);
   assert.deepEqual(await page.locator('#h5-new-backend [role="radio"]').allTextContents(), ['Official', 'DeepSeek', 'GLM'], `${size}: the three chips, in order`);
   assert.deepEqual(await t.checked(), ['official'], `${size}: the dialog opens on Official`);
-  assert.equal(await page.locator('#h5-new-backend-label').textContent(), 'Backend for Claude');
+  assert.equal(await page.locator('#h5-new-backend').getAttribute('aria-label'), 'Backend for Claude');
   assert.equal(await page.locator('#h5-new-session .h5-backend-badge').count(), 0, `${size}: Official shows no tag`);
   const sizes = await page.evaluate(() => ({
     chip: document.getElementById('h5-new-backend-glm').getBoundingClientRect().height,
     group: document.getElementById('h5-new-backend').getBoundingClientRect().height,
     wide: document.documentElement.scrollWidth <= window.innerWidth,
   }));
-  assert.equal(sizes.chip, 32, `${size}: a chip is 32px tall`);
-  assert.ok(sizes.group >= (wide ? 36 : 44), `${size}: the row of chips is ${wide ? 36 : 44}px or more`);
+  assert.equal(sizes.chip, wide ? 24 : 28, `${size}: a segment is ${wide ? 24 : 28}px tall`);
   assert.equal(sizes.wide, true, `${size}: no horizontal scroll`);
   await shot(page, `${size}-1-official.png`);
   // Official: no backend field. Then each provider chip x Claude.
-  await t.created(() => t.press(t.rowOf('Claude session')), ['/api/tasks/1/terminals', { agent: 'claude', title: `release-notes ${TODAY}` }], `${size}: Official sends no backend (Claude)`);
+  await t.created(() => t.press(t.rowOf('Claude')), ['/api/tasks/1/terminals', { agent: 'claude', title: `release-notes ${TODAY}` }], `${size}: Official sends no backend (Claude)`);
   for (const [id, label] of [['deepseek', 'DeepSeek'], ['glm', 'GLM']]) {
     await t.openDialog('release-notes');
     await t.press(chip(id));
     assert.deepEqual(await t.checked(), [id], `${size}: ${label} is chosen`);
-    const rows = await page.locator('#h5-new-session #h5-term-menu-actions button').evaluateAll(nodes => nodes.map(node => ({
-      label: node.querySelector('.h5-choice-label')?.firstChild?.textContent, tag: node.querySelector('.h5-backend-badge')?.textContent || '', note: node.querySelector('.h5-choice-note')?.textContent || '',
-    })));
-    assert.deepEqual(rows[0], { label: 'Claude session', tag: label, note: `Claude Code through the ${label} API` }, `${size}: the Claude row under ${label}`);
-    assert.equal(rows[1].tag, '', `${size}: New Terminal has no tag`);
+    assert.equal(await page.locator('#h5-new-session .h5-backend-badge').count(), 0, `${size}: the segmented control says the backend, the Claude row has no tag`);
+    assert.equal(await page.locator('#h5-new-session #h5-term-menu-actions button').first().textContent(), 'Claude', `${size}: and no caption under ${label}`);
     if (id === 'glm') await shot(page, `${size}-2-glm.png`);
-    await t.created(() => t.press(t.rowOf('Claude session').first()), ['/api/tasks/1/terminals', { agent: 'claude', backend: id, title: `release-notes ${TODAY}` }], `${size}: Claude on ${label}`);
+    await t.created(() => t.press(t.rowOf('Claude').first()), ['/api/tasks/1/terminals', { agent: 'claude', backend: id, title: `release-notes ${TODAY}` }], `${size}: Claude on ${label}`);
     await t.openDialog('release-notes');
     assert.deepEqual(await t.checked(), [id], `${size}: the chip of the last create is remembered`);
     await t.closeDialog();
@@ -155,12 +151,12 @@ async function chipChecks(t) {
   // A plain terminal never carries a backend, whatever chip is chosen (GLM is the remembered one).
   await t.openDialog('release-notes');
   assert.deepEqual(await t.checked(), ['glm']);
-  await t.created(() => t.press(t.rowOf('New Terminal')), ['/api/tasks/1/terminals', { title: `release-notes ${TODAY}` }], `${size}: a terminal sends no backend`);
+  await t.created(() => t.press(t.rowOf('Terminal')), ['/api/tasks/1/terminals', { title: `release-notes ${TODAY}` }], `${size}: a terminal sends no backend`);
   assert.equal(await stored(page), 'glm', `${size}: a terminal does not change the remembered chip`);
   // Back to Official: the choice is stored too, so every device follows.
   await t.openDialog('release-notes');
   await t.press(chip('official'));
-  await t.created(() => t.press(t.rowOf('Claude session')), ['/api/tasks/1/terminals', { agent: 'claude', title: `release-notes ${TODAY}` }], `${size}: back on Official`);
+  await t.created(() => t.press(t.rowOf('Claude')), ['/api/tasks/1/terminals', { agent: 'claude', title: `release-notes ${TODAY}` }], `${size}: back on Official`);
   assert.equal(await stored(page), 'official', `${size}: Official is remembered`);
   // Only looking at a chip does not remember it.
   await t.openDialog('release-notes');
@@ -176,7 +172,7 @@ async function rememberChecks(t) {
   const size = wide ? 'computer' : 'phone';
   await t.openDialog('release-notes');
   await t.press(chip('deepseek'));
-  await t.created(() => t.press(t.rowOf('Claude session')), ['/api/tasks/1/terminals', { agent: 'claude', backend: 'deepseek', title: `release-notes ${TODAY}` }], `${size}: Claude on DeepSeek`);
+  await t.created(() => t.press(t.rowOf('Claude')), ['/api/tasks/1/terminals', { agent: 'claude', backend: 'deepseek', title: `release-notes ${TODAY}` }], `${size}: Claude on DeepSeek`);
   await page.reload();
   await t.openDialog('release-notes');
   assert.deepEqual(await t.checked(), ['deepseek'], `${size}: the chip is remembered after a reload`);
@@ -187,7 +183,7 @@ async function rememberChecks(t) {
 async function keyChecks(t) {
   const { page, server } = t;
   await t.openDialog('release-notes');
-  assert.match(await page.locator('#h5-new-session-keys').textContent(), /←→ backend/, 'the hint names the backend keys');
+  assert.match(await page.locator('#h5-new-session-keys').textContent(), /\u2190\u2192Backend/, 'the hint names the backend keys');
   await page.keyboard.press('ArrowRight');
   assert.deepEqual(await t.checked(), ['deepseek'], 'Right in the empty name field chooses the next chip');
   await page.keyboard.press('ArrowRight');
@@ -217,7 +213,7 @@ async function engineChecks(t) {
   const { page, server, wide, chip, choices } = t;
   const size = wide ? 'computer' : 'phone';
   await t.openDialog('Remote 7');
-  await page.waitForFunction(() => document.querySelector('#h5-new-session .h5-choice-note'), null, SHORT);
+  await page.waitForFunction(() => [...document.querySelectorAll('#h5-new-session .h5-choice-note')].some(node => node.textContent === 'K01 needs an update first'), null, SHORT);
   const state = () => page.locator('#h5-new-session #h5-term-menu-actions button').evaluateAll(nodes => nodes.slice(0, 1).map(node => [node.disabled, node.querySelector('.h5-choice-note')?.textContent || '']));
   assert.equal((await state())[0][0], false, `${size}: Official runs on K01`);
   await t.press(chip('glm'));
@@ -235,7 +231,7 @@ async function engineChecks(t) {
   await t.press(chip('glm'));
   await page.waitForFunction(() => !document.querySelector('#h5-new-session #h5-term-menu-actions button').disabled, null, SHORT);
   assert.deepEqual((await state()).map(item => item[0]), [false], `${size}: K02 runs Claude on GLM`);
-  await t.created(() => t.press(t.rowOf('Claude session').first()), ['/api/remote-servers/8/tasks/1/terminals', { agent: 'claude', backend: 'glm', title: `Remote 8 ${TODAY}` }], `${size}: K02 creates through the proxy with the backend`);
+  await t.created(() => t.press(t.rowOf('Claude').first()), ['/api/remote-servers/8/tasks/1/terminals', { agent: 'claude', backend: 'glm', title: `Remote 8 ${TODAY}` }], `${size}: K02 creates through the proxy with the backend`);
 }
 
 // No key: the dialog, Cancel and Open settings.
@@ -249,21 +245,21 @@ async function missingChecks(browser, wide) {
     await t.openDialog('release-notes');
     await page.evaluate(() => { const actions = window.H5UI.actions; const original = actions.openSettings; actions.openSettings = part => { window.opened.push(part); return original ? original(part) : undefined; }; });
     await t.press(t.chip(id));
-    await t.press(t.rowOf('Claude session').first());
+    await t.press(t.rowOf('Claude').first());
     await page.locator('#h5-key-missing').waitFor(SHORT);
-    assert.equal(await page.locator('#h5-key-missing-title').textContent(), `${label} key missing`, `${size}: the dialog is named for ${label}`);
-    assert.match(await page.locator('#h5-key-missing-text').textContent(), new RegExp(`Sessions on ${label} need a ${label} (API key or a Coding Plan )?key\\..*Settings → ${label}.*start the session again`), `${size}: it says where to add the key`);
-    assert.match(await page.locator('#h5-key-missing').textContent(), /Nothing was created\./);
+    assert.equal(await page.locator('#h5-key-missing-text').textContent(), `${label} key missing \u00B7 Nothing was created.`, `${size}: one line in the dialog`);
+    assert.equal(await page.locator('#h5-key-missing-settings').textContent(), 'Open settings');
+    assert.equal(await page.locator('.MuiDialog-root').count(), 1, `${size}: no second dialog`);
     assert.equal(await page.locator('#h5-new-session-error').count(), 0, `${size}: not the generic failure line`);
-    assert.deepEqual(await page.locator('#h5-key-missing .MuiDialogActions-root button').allTextContents(), ['Cancel', 'Open settings']);
     assert.equal(server.created, 0, `${size}: no terminal was made`);
-    assert.equal(await stored(page), null, `${size}: a refused create does not remember the chip`);
+    assert.equal(await stored(page), null, `${size}: a refused create does not remember the backend`);
     if (id === 'glm') await shot(page, `${size}-4-key-missing.png`);
-    await t.press(page.locator('#h5-key-missing-cancel'));
+    // Another backend clears the line.
+    await t.press(t.chip('official'));
     await page.locator('#h5-key-missing').waitFor({ state: 'detached', ...SHORT });
-    assert.equal(await page.locator('#h5-new-session').isVisible(), true, `${size}: Cancel keeps the New session dialog`);
-    assert.deepEqual(await t.checked(), [id], `${size}: and its chip`);
-    await t.press(t.rowOf('Claude session').first());
+    assert.deepEqual(await t.checked(), ['official']);
+    await t.press(t.chip(id));
+    await t.press(t.rowOf('Claude').first());
     await page.locator('#h5-key-missing').waitFor(SHORT);
     await t.press(page.locator('#h5-key-missing-settings'));
     await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
@@ -281,30 +277,30 @@ async function earlierChecks(t) {
   const more = text => t.press(choices.filter({ hasText: text }).locator('xpath=following-sibling::span'));
   await t.openDialog('release-notes');
   assert.deepEqual(await t.checked(), ['official']);
-  await more('Claude session');
+  await more('Claude');
   await choices.filter({ hasText: 'Fix the sync merge' }).waitFor(SHORT);
   assert.equal(await page.locator('#h5-new-backend').count(), 0, `${size}: the sub-list has no chips`);
-  assert.deepEqual(await labels(), ['New Claude session', 'Fix the sync merge', 'Official session', 'Back']);
+  assert.deepEqual(await labels(), ['Back', 'New Claude session', 'Fix the sync merge', 'Official session']);
   assert.deepEqual(await page.locator('#h5-new-session .h5-choice-note').allTextContents(), ['GLM · 12-02 10:14', '12-02 10:13'], `${size}: the tags are in the captions`);
   await shot(page, `${size}-5-earlier.png`);
   await t.created(() => t.press(choices.filter({ hasText: 'Fix the sync merge' })), ['/api/tasks/1/terminals', { agent: 'claude', session_id: 's_glm', backend: 'glm' }], `${size}: a GLM session resumes on GLM under the Official chip`);
   await t.openDialog('release-notes');
   await t.press(chip('glm'));
-  await more('Claude session');
+  await more('Claude');
   await choices.filter({ hasText: 'Official session' }).waitFor(SHORT);
   await t.created(() => t.press(choices.filter({ hasText: 'Official session' })), ['/api/tasks/1/terminals', { agent: 'claude', session_id: 's_off' }], `${size}: an Official session resumes without a backend, even under the GLM chip`);
   // Under the DeepSeek chip: New Claude session uses the chip and wears its tag; Back keeps the chip.
   await t.openDialog('release-notes');
   await t.press(chip('deepseek'));
-  await more('Claude session');
+  await more('Claude');
   await choices.filter({ hasText: 'Official session' }).waitFor(SHORT);
-  assert.equal(await choices.first().locator('.h5-backend-badge').textContent(), 'DeepSeek', `${size}: New Claude session wears the chip's tag`);
+  assert.equal(await choices.nth(1).locator('.h5-backend-badge').textContent(), 'DeepSeek', `${size}: New Claude session wears the chip's tag`);
   await t.press(choices.filter({ hasText: 'Back' }));
   await chip('deepseek').waitFor(SHORT);
   assert.deepEqual(await t.checked(), ['deepseek'], `${size}: Back keeps the chip`);
-  await more('Claude session');
+  await more('Claude');
   await choices.filter({ hasText: 'Official session' }).waitFor(SHORT);
-  await t.created(() => t.press(choices.first()), ['/api/tasks/1/terminals', { agent: 'claude', backend: 'deepseek', title: `release-notes ${TODAY}` }], `${size}: New Claude session uses the chip`);
+  await t.created(() => t.press(choices.nth(1)), ['/api/tasks/1/terminals', { agent: 'claude', backend: 'deepseek', title: `release-notes ${TODAY}` }], `${size}: New Claude session uses the chip`);
 }
 
 (async () => {

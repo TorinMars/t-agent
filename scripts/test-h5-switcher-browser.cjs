@@ -556,7 +556,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       const makeTerminal = async fan => {
         await page.evaluate(replace => window.H5UI.actions.addSession('local|1', replace ? { replaceCurrent: true } : undefined), fan);
         await page.locator('#h5-new-session').waitFor();
-        await page.locator('#h5-new-session #h5-term-menu-actions button', { hasText: 'New Terminal' }).click();
+        await page.locator('#h5-new-session #h5-term-menu-actions button', { hasText: 'Terminal' }).click();
       };
       const waitMade = async id => { await waitShown(page, 'Fix login', id); await page.waitForFunction(() => !document.getElementById('h5-new-session')); };
       // The "+" of a row: the session shown before stays in the list.

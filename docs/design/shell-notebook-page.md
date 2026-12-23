@@ -13,8 +13,8 @@ A shell notebook is a session of a task after Claude and New Terminal: cells of 
 
 ## Session kind and the New session dialog
 
-- `SESSION_KINDS` has `['notebook', 'Shell notebook']`, drawn after New Terminal (`AFTER_TERMINAL`), with the caption "Cells of shell commands that share one shell" (`KIND_NOTES`) and the flask mark. `AGENT_CAPABILITY.notebook = 'terminal:notebook'`: an engine whose `/info` does not list it shows the row greyed with "<engine> needs an update first", as for any kind that an older engine lacks. Enter on the highlighted row makes a new notebook at once.
-- Its sub-list reads `GET {tasksBase}/:id/agent-sessions?agent=notebook`: New notebook (`POST …/terminals { agent: 'notebook', title? }`), then each .ipynb file of the task (title, caption "release-check.ipynb · 11-23 14:21"; a press posts `{ agent: 'notebook', session_id: <path> }`), then Back. An answer with `existing: true` (the file already has a row) opens that row instead of listing it twice (`createTerminal`).
+- `SESSION_KINDS` has `['notebook', 'Shell notebook']`, drawn after New Terminal (`AFTER_TERMINAL`; the dialog names the rows Terminal and Notebook), with "cells that share one shell" on its line (`KIND_NOTES`) and the flask mark. `AGENT_CAPABILITY.notebook = 'terminal:notebook'`: an engine whose `/info` does not list it shows the row greyed with "<engine> needs an update first", as for any kind that an older engine lacks. Enter on the highlighted row makes a new notebook at once.
+- Its sub-list reads `GET {tasksBase}/:id/agent-sessions?agent=notebook` (the dialog draws Back first): New notebook (`POST …/terminals { agent: 'notebook', title? }`), then each .ipynb file of the task (title, caption "release-check.ipynb · 11-23 14:21"; a press posts `{ agent: 'notebook', session_id: <path> }`), then Back. An answer with `existing: true` (the file already has a row) opens that row instead of listing it twice (`createTerminal`).
 - Not built: the mockup's "Open a .ipynb file…" row. The list already holds the .ipynb files of `notebooks/` and of the task folder (the server's rule); a file elsewhere is not offered.
 
 ## Mount

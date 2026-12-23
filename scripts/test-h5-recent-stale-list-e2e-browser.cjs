@@ -125,7 +125,7 @@ async function main() {
       const choices = page.locator('#h5-new-session #h5-term-menu-actions button');
       await choices.first().waitFor(WAIT);
       await sleep(600); // the dialog has come to rest (a tap while it opens is lost)
-      await choices.filter({ hasText: 'New Terminal' }).first().tap();
+      await choices.filter({ hasText: 'Terminal' }).first().tap();
       await page.locator('#h5-new-session').waitFor({ state: 'detached', ...WAIT }).catch(async error => {
         if (process.env.SHOT_DIR) await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'new-session-stuck.png') });
         throw error;

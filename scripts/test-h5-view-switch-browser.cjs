@@ -275,7 +275,7 @@ async function switching(browser) {
     await page.locator(`#h5-tasks .h5-task-row:has(.h5-task-title:text-is("${TASK_TITLE}")) .h5-task-add`).click();
     await page.locator('#h5-new-session #h5-term-menu-actions button').first().waitFor();
     const labels = await page.locator('#h5-new-session .h5-choice-label').allTextContents();
-    assert.equal(labels[0], 'Claude session');
+    assert.equal(labels[0], 'Claude');
     assert.equal(labels.some(label => /chat/i.test(label)), false, labels.join());
     await shot(view, 'new-session-computer.png');
     await page.keyboard.press('Escape');

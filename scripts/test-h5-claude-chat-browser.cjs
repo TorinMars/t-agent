@@ -436,7 +436,7 @@ async function computer(browser, base, engine) {
   await page.locator('#h5-tasks .h5-task-row:has(.h5-task-title:text-is("SELF-TAGENT")) .h5-task-add').click();
   await page.locator('#h5-new-session #h5-term-menu-actions button').first().waitFor(WAIT);
   const labels = await page.locator('#h5-new-session #h5-term-menu-actions button .h5-choice-label').allTextContents();
-  assert.deepEqual(labels.slice(0, 2), ['Claude session', 'New Terminal']);
+  assert.deepEqual(labels.slice(0, 2), ['Claude', 'Terminal']);
   assert.equal(labels.some(label => /chat/i.test(label)), false, 'no chat choice');
   await page.keyboard.press('Escape');
   assert.deepEqual(t.errors, []);

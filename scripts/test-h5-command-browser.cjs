@@ -6,7 +6,7 @@
 //     it; arrows wrap, Enter opens, Escape and the back button close; "No results"; a result closes the page that was open (Settings) first; a pull down that starts on the
 //     session header shows the hint, says "Release to search" past 80px and opens the bar on let-go, a short pull sends the hint back, and nothing happens from inside the
 //     terminal, under a sheet, from another page, or on the wide layout;
-//   - computer 1440x900 (mouse): the icon opens a 640px dialog centred under the top edge, Ctrl/Cmd+K opens and closes it, a session whose list is open is found and opened,
+//   - computer 1440x900 (mouse): one-line 32px results with a tooltip while cut; the icon opens a 760px dialog centred under the top edge, Ctrl/Cmd+K opens and closes it, a session whose list is open is found and opened,
 //     the arrow keys move and Enter opens an app;
 //   - reduced motion: the bar and the pull still work, and nothing of ours is left moving.
 // H5_SHOT_DIR=<dir> saves screenshots (phones at 3x).
@@ -197,6 +197,12 @@ async function phoneChecks(browser, reduced) {
   await waitClosed(page);
   await icon.tap();
   await waitOpen(page);
+  // Touch input keeps the two-line rows.
+  await page.locator('#h5-command-input').fill('learn');
+  const tall = page.locator('#h5-command-list .h5-command-row[data-id="learn"]');
+  await tall.waitFor();
+  assert.equal(Math.round((await tall.boundingBox()).height), 60, 'touch: a result stays two lines');
+  await page.locator('#h5-command-input').fill('');
   // The page pushes the history entry of the open bar in a timer after the bar appears (back.mjs): go back only once it exists, or back leaves the page.
   await page.waitForFunction(() => window.history.state && window.history.state.h5Layer >= 1);
   await page.goBack();
@@ -402,12 +408,12 @@ async function phoneChecks(browser, reduced) {
 async function wideChecks(browser) {
   const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false });
   await showTerminal(page, 'click');
-  // The icon opens a dialog of 640px, centred under the top edge; the field is focused.
+  // The icon opens a dialog of 760px with a pointer (640px in touch input mode), centred under the top edge; the field is focused.
   await page.locator('#h5-search').click();
   await waitOpen(page);
   await settled(page);
   const paper = await page.locator('.h5-command-paper').boundingBox();
-  assert.equal(Math.round(paper.width), 640);
+  assert.equal(Math.round(paper.width), 760);
   assert.ok(Math.abs(paper.x + paper.width / 2 - 720) < 2, 'centred');
   assert.ok(paper.y > 40 && paper.y < 200, `under the top edge: ${paper.y}`);
   assert.ok(await page.locator('.h5-command-keys').isVisible(), 'the keys are named');
@@ -428,6 +434,21 @@ async function wideChecks(browser) {
   await page.keyboard.type('docs');
   await page.waitForFunction(() => document.querySelector('#h5-command-list [data-group="sessions"]'));
   await shot(page, 'wide-typing');
+  // One line per result with a pointer: 32px rows and 28px headings, the whole text as a tooltip only while the row is cut.
+  const sizes = () => page.evaluate(() => {
+    const height = node => Math.round(node.getBoundingClientRect().height);
+    const list = document.getElementById('h5-command-list');
+    return { rows: [...new Set([...list.querySelectorAll('.h5-command-row')].map(height))], heads: [...new Set([...list.querySelectorAll('.h5-command-group .MuiTypography-overline')].map(height))] };
+  });
+  assert.deepEqual(await sizes(), { rows: [32], heads: [28] });
+  const first = page.locator('[data-group="sessions"] .h5-command-row').first();
+  await first.hover();
+  assert.equal(await first.getAttribute('title'), null, 'a row that is not cut has no tooltip');
+  await first.evaluate(node => { node.style.width = '100px'; });
+  await page.mouse.move(5, 5);
+  await first.hover();
+  assert.ok((await first.getAttribute('title')).startsWith('Docs shell \u2014 '), 'a cut row has its whole text as a tooltip');
+  await first.evaluate(node => { node.style.width = ''; });
   assert.equal(await page.locator('[data-group="sessions"] .h5-command-row').first().textContent().then(text => text.startsWith('Docs shell')), true);
   await page.keyboard.press('Enter');
   await waitClosed(page);

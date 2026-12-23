@@ -17,6 +17,7 @@ import { readPluginEntries } from './catalogue-read.mjs';
 import { openApp, openAppSettings, showSessions } from './app-open.mjs';
 import { AppMenu, useAppActions, usePressMenu } from './AppMenu.jsx';
 import { PINNED_MARK } from './all-apps-model.mjs';
+import { cutTitleProps } from './cut-title.mjs';
 
 // The search and command bar ("The search and command bar" and "Built in step 4" in docs/design/apps-built-steps-1-5.md): one field that finds apps, sessions, tasks and
 // settings by their names and titles (command-index.mjs), and, while the field is empty, the Recent apps and the grid of the apps that are on. Opened by the search icon
@@ -25,10 +26,13 @@ import { PINNED_MARK } from './all-apps-model.mjs';
 // What a row does: an app opens through its door (`ui.actions.openMindmaps`, `openLearn`, `openPrototypes`, `openMail`; an app with no page of its own, Settings), and an app
 // that is off is turned on first (PUT /api/apps/<id>, the same call as the switch of "Apps and plugins"); a session or a task opens through `ui.actions.openRow`; a setting through
 // `ui.actions.openSettings(id)`. Arrow keys move the selection, Enter opens it. Typing never animates (a search changes the list at once).
+// With a pointer (not touch input mode) a result is one line, 32px (the name, then what is under it in touch mode, cut with an ellipsis and in a tooltip while cut), the
+// headings are 28px and the computer dialog is 760px instead of 640px. These sizes are of this popup only, to be folded into the theme with the page's menu items.
 
 const BAR_KEYS = ['commandBar', 'wide', 'input'];
 const LIVE_KEYS = ['taskList', 'recent', 'wide', 'input', 'terminalActivity', 'shownTarget'];
-const WIDE_WIDTH = 640; // px: the dialog on a computer
+const WIDE_WIDTH = 640; // px: the dialog on a computer, touch input
+const DENSE_WIDTH = 760; // px: the same with a pointer, so a one-line result stays readable (never more than the window less 32px)
 const ROW_ID = index => `h5-cmd-row-${index}`;
 
 export function CommandBar({ state, ui }) {
@@ -39,14 +43,15 @@ export function CommandBar({ state, ui }) {
   if (state.commandBar && seq.current !== state.commandBar.seq) { seq.current = state.commandBar.seq; restore.current = true; }
   const wide = Boolean(state.wide);
   const close = () => ui.actions.closeCommandBar();
+  const touch = state.input !== 'pointer';
   return (
     <Dialog
       id="h5-command-bar" open={open} onClose={close} fullScreen={!wide} maxWidth={false} disableRestoreFocus={!restore.current}
       slots={{ transition: wide ? MotionFade : MotionSlide }}
-      slotProps={{ transition: wide ? {} : { direction: 'down' }, paper: { className: 'h5-command-paper', 'aria-label': t('Search'), sx: wide ? WIDE_PAPER : PHONE_PAPER } }}
+      slotProps={{ transition: wide ? {} : { direction: 'down' }, paper: { className: 'h5-command-paper', 'aria-label': t('Search'), sx: wide ? { ...WIDE_PAPER, width: touch ? WIDE_WIDTH : DENSE_WIDTH } : PHONE_PAPER } }}
       sx={wide ? { '& .MuiDialog-container': { alignItems: 'flex-start' } } : undefined}
     >
-      <Body key={seq.current} ui={ui} wide={wide} touch={state.input !== 'pointer'} close={close} chosen={() => { restore.current = false; }} />
+      <Body key={seq.current} ui={ui} wide={wide} touch={touch} close={close} chosen={() => { restore.current = false; }} />
     </Dialog>
   );
 }
@@ -216,6 +221,22 @@ const ROW_SX = theme => ({
   '&[aria-selected="true"]': { bgcolor: theme.palette.action.selected, boxShadow: `inset 3px 0 0 ${theme.palette.primary.main}` },
   '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 },
 });
+const DENSE_ROW_SX = theme => ({ ...ROW_SX(theme), minHeight: 32, py: 0, gap: 1.5 });
+const rowSx = touch => (touch ? ROW_SX : DENSE_ROW_SX);
+const DENSE_ICON_BOX = { ...ICON_BOX, width: 24, height: 24 };
+// The name and the line under it (touch), or both on one line (a pointer): the name keeps its width up to 70% of the line.
+function RowText({ title, sub, off = false, touch }) {
+  return (
+    <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', ...(touch ? { flexDirection: 'column', alignItems: 'flex-start' } : { alignItems: 'baseline', gap: 1.5 }) }}>
+      <Typography component="span" variant="body1" noWrap className="h5-command-title" sx={{ maxWidth: '100%', color: off ? 'text.secondary' : 'text.primary', ...(touch ? null : { typography: 'body2', flex: '0 1 auto', minWidth: 0, maxWidth: '70%' }) }}>{title}</Typography>
+      {sub ? <Typography component="span" variant="body2" color="text.secondary" noWrap className="h5-command-sub" sx={{ maxWidth: '100%', ...(touch ? null : { typography: 'caption', flex: '1 1 0', minWidth: 0 }) }}>{sub}</Typography> : null}
+    </Box>
+  );
+}
+const rowTip = (title, sub) => cutTitleProps(sub ? `${title} \u2014 ${sub}` : title);
+const rowIcon = (icon, touch, color) => (
+  <Box component="span" aria-hidden="true" sx={{ ...(touch ? ICON_BOX : DENSE_ICON_BOX), ...(color ? { color } : null) }}><Icon name={icon} size={touch ? 24 : 20} /></Box>
+);
 
 // The ⋯ button of an app's row or tile (a mouse and the keyboard; hidden in touch mode, where touch and hold opens the menu). It sits beside the row, not inside it.
 function MoreButton({ item, onMenu, wrap, sx }) {
@@ -235,19 +256,15 @@ function ResultRow({ item, at, active, onPick, onMenu, touch }) {
   const isApp = item.kind === 'app';
   const wrap = useRef(null);
   const press = usePressMenu(element => onMenu(item, element));
+  const sub = item.off ? `${t('Off')} \u00b7 ${t('Enter turns it on')}` : item.subtitle;
   const body = (
     <ButtonBase
       key={item.key} component="div" id={ROW_ID(at)} role="option" aria-selected={at === active} className="h5-command-row" data-kind={item.kind} data-id={item.id || undefined} data-off={item.off ? 'true' : undefined}
-      data-pinned={isApp && item.pinned ? 'true' : undefined} {...(isApp ? press.props : {})}
-      onClick={() => { if (isApp && press.clicked()) return; onPick(item); }} sx={ROW_SX} tabIndex={-1}
+      data-pinned={isApp && item.pinned ? 'true' : undefined} {...(isApp ? press.props : {})} {...(touch ? null : rowTip(item.title, sub))}
+      onClick={() => { if (isApp && press.clicked()) return; onPick(item); }} sx={rowSx(touch)} tabIndex={-1}
     >
-      <Box component="span" aria-hidden="true" sx={{ ...ICON_BOX, color: item.off ? 'text.disabled' : 'text.primary' }}><Icon name={item.icon} size={24} /></Box>
-      <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-        <Typography component="span" variant="body1" noWrap sx={{ maxWidth: '100%', color: item.off ? 'text.secondary' : 'text.primary' }}><Title pieces={item.pieces} /></Typography>
-        <Typography component="span" variant="body2" color="text.secondary" noWrap className="h5-command-sub" sx={{ maxWidth: '100%' }}>
-          {item.off ? `${t('Off')} \u00b7 ${t('Enter turns it on')}` : item.subtitle}
-        </Typography>
-      </Box>
+      {rowIcon(item.icon, touch, item.off ? 'text.disabled' : 'text.primary')}
+      <RowText title={<Title pieces={item.pieces} />} sub={sub} off={item.off} touch={touch} />
       {item.off ? <Pill className="h5-command-off" label={t('Off')} sx={{ flex: '0 0 auto' }} /> : null}
       {isApp && item.pinned ? <Pill className="h5-command-pinned" label={t(PINNED_MARK)} tone="primary" sx={{ flex: '0 0 auto', height: 20, fontSize: 12 }} /> : null}
       {!touch && at === active ? <Box component="span" aria-hidden="true" sx={{ flex: '0 0 auto', display: 'inline-flex', color: 'text.secondary' }}><Icon name="keyEnter" size={20} /></Box> : null}
@@ -263,12 +280,16 @@ function ResultRow({ item, at, active, onPick, onMenu, touch }) {
   );
 }
 
+const HEADING = { px: 2, pt: 2, pb: 0.5, display: 'block' };
+const DENSE_HEADING = { ...HEADING, pt: 0.5, lineHeight: '20px' };
+const headingSx = touch => (touch ? HEADING : DENSE_HEADING);
+
 function Results({ model, active, onPick, onMenu, touch }) {
   if (!model.rows.length) return <Typography id="h5-command-none" variant="body2" color="text.secondary" sx={{ py: 4, px: 2, textAlign: 'center' }}>{t('No results')}</Typography>;
   let index = 0;
   return model.groups.map(group => (
     <Box key={group.id} role="group" aria-label={t(group.title)} className="h5-command-group" data-group={group.id}>
-      <Typography variant="overline" component="div" color="text.secondary" sx={{ px: 2, pt: 2, pb: 0.5, display: 'block' }}>{t(group.title)}</Typography>
+      <Typography variant="overline" component="div" color="text.secondary" sx={headingSx(touch)}>{t(group.title)}</Typography>
       {group.rows.map(item => {
         const at = index;
         index += 1;
@@ -305,19 +326,15 @@ function Tile({ item, at, active, onPick, onMenu, group, touch }) {
   );
 }
 
-const HEADING = { px: 2, pt: 2, pb: 0.5, display: 'block' };
 // A list row of the empty state that is not an app: a session to jump back to, or a suggestion.
 function PlainRow({ item, at, active, onPick, touch }) {
   return (
     <ButtonBase
       component="div" id={ROW_ID(at)} role="option" aria-selected={at === active} className="h5-command-row" data-kind={item.kind} data-id={item.id || undefined} data-status={item.status || undefined}
-      onClick={() => onPick(item)} sx={ROW_SX} tabIndex={-1}
+      {...(touch ? null : rowTip(item.title, item.subtitle))} onClick={() => onPick(item)} sx={rowSx(touch)} tabIndex={-1}
     >
-      <Box component="span" aria-hidden="true" sx={ICON_BOX}><Icon name={item.icon} size={24} /></Box>
-      <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
-        <Typography component="span" variant="body1" noWrap sx={{ maxWidth: '100%' }}>{item.title}</Typography>
-        {item.subtitle ? <Typography component="span" variant="body2" color="text.secondary" noWrap className="h5-command-sub" sx={{ maxWidth: '100%' }}>{item.subtitle}</Typography> : null}
-      </Box>
+      {rowIcon(item.icon, touch)}
+      <RowText title={item.title} sub={item.subtitle} touch={touch} />
       {!touch && at === active ? <Box component="span" aria-hidden="true" sx={{ flex: '0 0 auto', display: 'inline-flex', color: 'text.secondary' }}><Icon name="keyEnter" size={20} /></Box> : null}
     </ButtonBase>
   );
@@ -336,14 +353,14 @@ function EmptyState({ model, active, onPick, onMenu, touch }) {
     <>
       {recentCount ? (
         <Box role="group" aria-label={t('Recent apps')} className="h5-command-group" data-group="recent">
-          <Typography variant="overline" component="div" color="text.secondary" sx={HEADING}>{t('Recent apps')}</Typography>
+          <Typography variant="overline" component="div" color="text.secondary" sx={headingSx(touch)}>{t('Recent apps')}</Typography>
           <Box sx={grid}>{model.recent.map((item, at) => <Tile key={item.key} item={item} at={at} active={active} onPick={onPick} onMenu={onMenu} group="recent" touch={touch} />)}</Box>
         </Box>
       ) : null}
       <Box role="group" aria-label={t('All apps')} className="h5-command-group" data-group="all">
         <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', pr: 1 }}>
-          <Typography variant="overline" component="div" color="text.secondary" sx={HEADING}>{t('All apps')}</Typography>
-          <ButtonBase id="h5-command-all" className="h5-command-all-link" onClick={() => onPick(model.allTile)} sx={{ typography: 'caption', color: 'primary.light', px: 1, minHeight: 32, borderRadius: 1, [TOUCH]: { minHeight: 44 } }}>{`${t('All apps')} \u203a`}</ButtonBase>
+          <Typography variant="overline" component="div" color="text.secondary" sx={headingSx(touch)}>{t('All apps')}</Typography>
+          <ButtonBase id="h5-command-all" className="h5-command-all-link" onClick={() => onPick(model.allTile)} sx={{ typography: 'caption', color: 'primary.light', px: 1, minHeight: touch ? 32 : 28, borderRadius: 1, [TOUCH]: { minHeight: 44 } }}>{`${t('All apps')} \u203a`}</ButtonBase>
         </Box>
         <Box sx={grid}>
           {model.all.map((item, at) => <Tile key={item.key} item={item} at={allAt + at} active={active} onPick={onPick} onMenu={onMenu} group="all" touch={touch} />)}
@@ -353,12 +370,12 @@ function EmptyState({ model, active, onPick, onMenu, touch }) {
       </Box>
       {model.jump.length ? (
         <Box role="group" aria-label={t('Jump back to')} className="h5-command-group" data-group="jump">
-          <Typography variant="overline" component="div" color="text.secondary" sx={HEADING}>{t('Jump back to')}</Typography>
+          <Typography variant="overline" component="div" color="text.secondary" sx={headingSx(touch)}>{t('Jump back to')}</Typography>
           {model.jump.map((item, at) => <PlainRow key={item.key} item={item} at={jumpAt + at} active={active} onPick={onPick} touch={touch} />)}
         </Box>
       ) : null}
       <Box role="group" aria-label={t('Suggestions')} className="h5-command-group" data-group="suggestions">
-        <Typography variant="overline" component="div" color="text.secondary" sx={HEADING}>{t('Suggestions')}</Typography>
+        <Typography variant="overline" component="div" color="text.secondary" sx={headingSx(touch)}>{t('Suggestions')}</Typography>
         {model.suggestions.map((item, at) => <PlainRow key={item.key} item={item} at={ideasAt + at} active={active} onPick={onPick} touch={touch} />)}
       </Box>
     </>

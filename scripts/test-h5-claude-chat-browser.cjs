@@ -4,7 +4,9 @@
 //   Stop, a queued message; the one-line composer, its plus menu and commands, the status row under it with its model and mode menus; permission, question and plan cards; Copy, Retry, Edit; the empty chat;
 //   the side panel and the phone's sheet with their running and finished tasks; the running step's time, the message actions, the suggested next
 //   message and "View changes"; "Jump to latest" with its count; reset, a dropped stream, 2,000 entries of which the last 400 are drawn;
-//   1440x900 with a mouse, 390x844 and 360 wide with touch (also with the keyboard's room taken), English and Chinese.
+//   1440x900 with a mouse, 390x844 and 360 wide with touch (also with the keyboard's room taken), English and Chinese;
+// - links to T-Agent pages (an answer, a bare address in a Chinese sentence, the person's message; this engine's and a linked engine's private-network
+//   address; a chat of this engine and of a linked one; a browser and the Mac app) open in place; every other link is as before.
 // SCREENSHOTS=<dir> saves the pictures.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -14,6 +16,9 @@ const { chromium } = require('playwright');
 const express = require('express');
 const { settled } = require('./browser-test-wait.cjs');
 const fx = require('../test-support/claude-chat-fixtures');
+const { createPrototypeService } = require('../services/prototype');
+const { createPrototypeBackend } = require('../services/prototype-home');
+const { createPrototypeRouter } = require('../routes/prototype');
 
 process.env.T_AGENT_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-chat-browser-'));
 const root = path.resolve(__dirname, '..');
@@ -21,18 +26,22 @@ const SHOTS = process.env.SCREENSHOTS || '';
 const WAIT = { timeout: 10000 };
 const CWD = '/home/t/tasks/self';
 
-function createEngine() {
+function createEngine({ instanceId = '', linkedChat = false } = {}) {
   const chat = fx.createChatStub({ history: fx.historyMessages(CWD), info: { ...fx.INFO, cwd: CWD }, pageSize: 2500 });
-  const state = { gitAsked: 0, terminals: [{ terminal_id: 't1', title: 'Chat one', agent: 'claude', ui: 'chat', session_id: 'sess-1', work_dir: CWD }], posts: [] };
+  const state = { gitAsked: 0, addressesAsked: 0, terminals: [{ terminal_id: 't1', title: 'Chat one', agent: 'claude', ui: 'chat', session_id: 'sess-1', work_dir: CWD }], posts: [] };
   const app = express();
   app.get(['/', '/h5'], (req, res) => res.type('html').sendFile(path.join(root, 'public/h5.html')));
   app.use(express.static(path.join(root, 'public'), { index: false }));
+  const protos = express.Router();
+  app.use('/api/prototypes', protos);
+  app.get('/api/system/own-addresses', (req, res) => { state.addressesAsked += 1; res.json({ port: 3000, urls: ['http://10.8.8.10:3000'], linked: [{ instance_id: 'vps-id', urls: ['http://10.8.8.7:3000'] }] }); });
   app.get('/auth/me', (req, res) => res.json({ effective_work_dir: '/home/t/tasks' }));
-  app.get('/api/remote-servers', (req, res) => res.json([{ id: 7, name: 'VPS', status: 'online', base_url: 'http://10.0.0.7:14002', enabled: true }]));
-  app.get('/api/remote-servers/7/info', (req, res) => res.json({ capabilities: ['tasks:archive', 'terminal:control', 'terminal:notebook'] }));
+  app.get('/api/remote-servers', (req, res) => res.json([{ id: 7, name: 'VPS', status: 'online', base_url: 'http://10.0.0.7:14002', enabled: true, ...(instanceId ? { instance_id: instanceId } : {}) }]));
+  app.get('/api/remote-servers/7/info', (req, res) => res.json({ capabilities: ['tasks:archive', 'terminal:control', 'terminal:notebook', ...(linkedChat ? ['terminal:claude-chat'] : [])] }));
   app.get('/api/remote-servers/7/task-groups', (req, res) => res.json([{ key: 'doing', name: 'Doing', sort_order: 1 }]));
   app.get('/api/remote-servers/7/tasks', (req, res) => res.json([{ id: 2, title: 'ON-VPS', status: 'doing', work_dir: '/srv/vps' }]));
-  app.get('/api/remote-servers/7/tasks/2/terminals', (req, res) => res.json([]));
+  app.get('/api/remote-servers/7/tasks/2/terminals', (req, res) => res.json(linkedChat ? state.terminals : []));
+  app.post('/api/remote-servers/7/tasks/2/terminal/ack', (req, res) => res.json({ success: true }));
   app.get('/api/task-groups', (req, res) => res.json([{ key: 'doing', name: 'Doing', sort_order: 1 }]));
   app.get('/api/tasks', (req, res) => res.json([{ id: 1, title: 'SELF-TAGENT', status: 'doing', work_dir: CWD }]));
   app.get('/api/system/version', (req, res) => res.json({ app_version: '0.0.0', boot_id: 'b1' }));
@@ -48,11 +57,12 @@ function createEngine() {
   app.post('/api/tasks/1/terminal/ack', (req, res) => res.json({ success: true }));
   chat.mount(app, '/api/tasks/1/terminals/t1/chat', express);
   chat.mount(app, '/api/tasks/1/terminals/t2/chat', express);
+  if (linkedChat) chat.mount(app, '/api/remote-servers/7/tasks/2/terminals/t1/chat', express);
   app.use((req, res) => res.status(404).json({ error: 'not mocked' }));
-  return { app, state, chat };
+  return { app, state, chat, protos };
 }
 
-async function openPage(browser, base, wide, extra = {}) {
+async function openPage(browser, base, wide, extra = {}, init = null) {
   const context = await browser.newContext(wide
     ? { viewport: { width: 1440, height: 900 }, ...(SHOTS ? { deviceScaleFactor: 2 } : {}), ...extra }
     : { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, ...(SHOTS ? { deviceScaleFactor: 3 } : {}), ...extra });
@@ -63,6 +73,7 @@ async function openPage(browser, base, wide, extra = {}) {
   page.on('websocket', socket => sockets.push(socket.url()));
   pages.push(page);
   if (extra.locale === 'zh-CN') await context.addInitScript(() => { try { localStorage.setItem('ta-lang', 'zh'); } catch { /* not the page origin */ } });
+  if (init) await context.addInitScript(init);
   await page.goto(`${base}/h5`);
   return { context, page, errors, sockets, wide };
 }
@@ -906,6 +917,98 @@ async function row(browser, base, engine, { wide, width = 390, zh = false }) {
   await t.context.close();
 }
 
+// A link to a T-Agent page in the chat opens in place ("Links to this T-Agent's own pages open in place" in docs/design/open-links.md).
+const OWN = 'http://10.8.8.10:3000';
+const VPS = 'http://10.8.8.7:3000'; // the linked engine's private-network address
+const FOREIGN = 'https://elsewhere.example.com/doc';
+async function ownLinks(browser, { wide, app = false, linkedSession = false }) {
+  const engine = createEngine({ instanceId: 'vps-id', linkedChat: linkedSession });
+  const service = createPrototypeService({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'ta-chat-protos-')), log: () => {} });
+  engine.protos.use(createPrototypeRouter({ backend: createPrototypeBackend({ service }) }));
+  const server = await new Promise(resolve => { const s = engine.app.listen(0, '127.0.0.1', () => resolve(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const made = await (await fetch(`${base}/api/prototypes`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Corner Coffee', device: 'phone' }) })).json();
+  assert.match(made.id, /^pr-[a-z0-9]{10}$/);
+  const t = await openPage(browser, base, wide, {}, app ? () => {
+    window.appOpened = [];
+    window.webkit = { messageHandlers: { tagentOpen: { postMessage: value => window.appOpened.push(value) } } };
+  } : null);
+  const { page, context } = t;
+  const popups = [];
+  context.on('page', other => popups.push(other));
+  await context.route('https://elsewhere.example.com/**', route => route.fulfill({ contentType: 'text/html', body: 'elsewhere' }));
+  if (linkedSession) {
+    // The chat of the linked engine: its task's row, whatever the start opened by itself.
+    const row = page.locator('#h5-tasks .h5-terminal-list[aria-label="ON-VPS"] .h5-terminal-row[data-session="t1"] .h5-terminal-main');
+    const task = page.locator('#h5-tasks .h5-task-title:text-is("ON-VPS")');
+    await page.waitForTimeout(300);
+    if (!wide && !(await page.locator('#h5-tasks').isVisible())) await page.locator('#h5-open-tasks').tap();
+    await task.waitFor(WAIT);
+    await settled(page);
+    if (!(await row.isVisible())) await (wide ? task.click() : task.tap());
+    await row.waitFor(WAIT);
+    await (wide ? row.click() : row.tap());
+    await until(() => page.evaluate(() => Boolean(window.H5UI.get().chat && window.H5UI.get().chat.key.startsWith('remote:7'))), 'the linked chat');
+    await page.locator('#h5-terminal .h5-chat-answer').first().waitFor(WAIT);
+    await settled(page);
+  } else await openChat(t);
+  await until(() => engine.state.addressesAsked > 0, 'the addresses are read');
+  await page.waitForTimeout(300);
+
+  const own = `${OWN}/h5?proto=${made.id}`;
+  const linked = `${VPS}/h5?proto=${made.id}`;
+  const missing = `${VPS}/h5?proto=pr-zzzzzzzzzz`;
+  const inChinese = `${OWN}/open?to=%2Fh5%3Fproto%3D${made.id}`;
+  engine.chat.push({ type: 'user', id: 'u-links', text: `\u770B${own}\u3002`, images: 0, source: 'page' });
+  engine.chat.push({ type: 'sdk', message: fx.assistant('m-links', [fx.text(`\u6253\u5F00${own}\u770B\u770B\u3002\n\n\u89C1 ${inChinese}\uFF0C\u7136\u540E\n\n[linked](${linked}) [missing](${missing}) [web](${FOREIGN})`)]) });
+  const answer = page.locator('.h5-chat-answer', { hasText: 'linked' }).last();
+  await answer.locator('a', { hasText: 'web' }).waitFor(WAIT);
+  // The bare addresses in Chinese sentences end where the terminal ends them.
+  assert.deepEqual(await answer.locator('a').evaluateAll(nodes => nodes.map(node => node.getAttribute('href'))), [own, inChinese, linked, missing, FOREIGN]);
+  const press = locator => (wide ? locator.click() : locator.tap());
+  const opensInPlace = async locator => {
+    await press(locator);
+    await page.locator('#h5-proto-viewer #h5-proto-back').waitFor(WAIT);
+    assert.equal(await page.locator('#h5-confirm-accept').count(), 0, 'no question');
+    await page.waitForTimeout(400);
+    await page.evaluate(() => history.back());
+    await page.waitForFunction(() => !document.querySelector('#h5-protos') && window.H5UI.get().app === null);
+    await answer.waitFor(WAIT);
+    await settled(page);
+    assert.equal(popups.length, 0, 'nothing opens outside');
+    assert.equal(page.url(), `${base}/h5`);
+  };
+  await opensInPlace(answer.locator(`a[href="${own}"]`));
+  await opensInPlace(answer.locator(`a[href="${inChinese}"]`));
+  await opensInPlace(answer.locator(`a[href="${linked}"]`));
+  await opensInPlace(page.locator(`.h5-chat-bubble a[href="${own}"]`).last());
+  if (app) assert.deepEqual(await page.evaluate(() => window.appOpened), [], 'not handed to the app');
+
+  // A prototype the linked engine's address names but this page's Prototypes lacks is left to open outside, like any other link.
+  await press(answer.locator('a', { hasText: 'missing' }));
+  if (app) await until(async () => (await page.evaluate(() => window.appOpened.length)) === 1, 'handed to the app');
+  else {
+    await page.locator('#h5-confirm-accept').waitFor(WAIT);
+    await page.keyboard.press('Escape');
+    await page.locator('#h5-confirm-accept').waitFor({ state: 'detached', ...WAIT });
+  }
+  assert.equal(await page.locator('#h5-protos').count(), 0);
+
+  // An ordinary web link does what it did; a browser's Cmd or Ctrl click on an own link still opens a new tab.
+  await press(answer.locator('a', { hasText: 'web' }));
+  await until(() => popups.length === 1, 'a new tab');
+  assert.equal(await page.locator('#h5-protos').count(), 0);
+  if (wide && !app) {
+    await answer.locator(`a[href="${own}"]`).click({ modifiers: ['ControlOrMeta'] });
+    await until(() => popups.length === 2, 'a new tab for a Cmd or Ctrl click');
+    assert.equal(await page.locator('#h5-protos').count(), 0);
+  }
+  assert.deepEqual(t.errors, []);
+  await context.close();
+  server.closeAllConnections();
+  server.close();
+}
+
 (async () => {
   const engine = createEngine();
   const server = await new Promise(resolve => { const s = engine.app.listen(0, '127.0.0.1', () => resolve(s)); });
@@ -925,6 +1028,11 @@ async function row(browser, base, engine, { wide, width = 390, zh = false }) {
     await row(browser, base, engine, { wide: true, zh: true });
     await row(browser, base, engine, { wide: false, width: 390, zh: true });
     await row(browser, base, engine, { wide: false, width: 360, zh: true });
+    await ownLinks(browser, { wide: true });
+    await ownLinks(browser, { wide: false });
+    await ownLinks(browser, { wide: true, app: true });
+    await ownLinks(browser, { wide: true, linkedSession: true });
+    await ownLinks(browser, { wide: false, linkedSession: true });
     console.log('claude chat browser checks passed');
   } catch (error) {
     const last = pages[pages.length - 1];

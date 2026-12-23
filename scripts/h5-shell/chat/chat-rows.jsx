@@ -12,7 +12,7 @@ import { named, t, tfill } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
 import { PREVIEW_LINES, agentType, clip, clockTime, duration, groupWords, money, relativePath, resultNote, tokens, toolDetail, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
-import { copyText, renderChatMarkdown, useMarkdown } from './chat-markdown.mjs';
+import { copyText, renderChatMarkdown, splitAddresses, useMarkdown } from './chat-markdown.mjs';
 import { Since } from './Since.jsx';
 
 const WRAP = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
@@ -337,7 +337,13 @@ function UserRow({ row, ctx }) {
   return (
     <Box className="h5-chat-user" tabIndex={-1} data-pending={item.pending || undefined} data-last={row.lastUser || undefined} sx={{ position: 'relative', display: 'flex', justifyContent: 'flex-end', ...(row.atEnd ? { mb: 1.5 } : null), ...SHOW_ACTS }}>
       <Box className="h5-chat-bubble" sx={theme => ({ maxWidth: '85%', minWidth: 0, px: 2, py: 1.25, borderRadius: `${theme.chat.radius.message}px`, bgcolor: theme.chat.bubble, typography: 'chat', lineHeight: 1.6 })}>
-        <Box component="span" translate="no" sx={{ display: 'block', ...WRAP }}>{item.text}</Box>
+        <Box component="span" translate="no" sx={{ display: 'block', ...WRAP, '& a': { color: 'primary.main' } }}>
+          {/* The person's own words are plain text; only a link to a T-Agent page is one here. */}
+          {splitAddresses(String(item.text || ''), { pagesOnly: true }).map((part, index) => (part.url
+            // eslint-disable-next-line react/no-array-index-key
+            ? <a key={index} href={part.url} target="_blank" rel="noopener noreferrer">{part.url}</a>
+            : part.text))}
+        </Box>
         {item.images ? <Box component="span" sx={{ display: 'block', color: 'text.secondary' }}>{tfill('{1} images', item.images)}</Box> : null}
       </Box>
       <Box className="h5-chat-acts" sx={{ ...ACTS, position: 'absolute', top: '100%', right: 0, height: 20, zIndex: 1, pointerEvents: 'none', ...(row.lastUser ? { [TOUCH]: { opacity: 1, pointerEvents: 'auto' } } : null) }}>

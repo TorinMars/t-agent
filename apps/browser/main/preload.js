@@ -18,6 +18,29 @@ const EXTENSION_EVENT_NAMES = ['actions', 'changed'];
 const DATA_EVENT_CHANNEL = 'data:event';
 const DATA_EVENT_NAMES = ['downloads', 'history', 'bookmarks', 'settings'];
 
+// One ipcRenderer listener per channel, however many parts of the UI subscribe: an EventEmitter warns of a leak at the eleventh listener, and the
+// UI alone follows eleven tab events. The IPC listener is added with the first subscriber and removed with the last. Returns subscribe(receive),
+// which returns the function that ends that subscription. "Event subscriptions of the preload" in docs/design/browser-app-shell.md.
+function channelHub(channel) {
+  const subscribers = new Set();
+  const dispatch = (_event, message) => {
+    for (const receive of [...subscribers]) {
+      try { receive(message); } catch (error) { console.error(error); } // one failing subscriber does not silence the others
+    }
+  };
+  return receive => {
+    const entry = message => receive(message); // a new function each time: the same callback may subscribe twice
+    if (!subscribers.size) ipcRenderer.on(channel, dispatch);
+    subscribers.add(entry);
+    return () => { if (subscribers.delete(entry) && !subscribers.size) ipcRenderer.removeListener(channel, dispatch); };
+  };
+}
+const onTabEvent = channelHub(EVENT_CHANNEL);
+const onPageCommand = channelHub(COMMAND_CHANNEL);
+const onGate = channelHub('gate:event');
+const onExtensionEvent = channelHub(EXTENSION_EVENT_CHANNEL);
+const onDataEvent = channelHub(DATA_EVENT_CHANNEL);
+
 const ids = value => (Number.isInteger(value) ? value : -1);
 const text = value => String(value ?? '');
 const index = value => (Number.isInteger(value) ? value : null);
@@ -65,9 +88,7 @@ const downloads = Object.freeze({
 // on('bookmarks', callback) -> a function that stops listening; the callback hears that the data changed and asks again.
 function onData(name, callback) {
   if (!DATA_EVENT_NAMES.includes(name) || typeof callback !== 'function') throw new Error(`Unknown data event: ${String(name)}`);
-  const listener = (_event, message) => { if (message && message.name === name) callback(message.payload); };
-  ipcRenderer.on(DATA_EVENT_CHANNEL, listener);
-  return () => { ipcRenderer.removeListener(DATA_EVENT_CHANNEL, listener); };
+  return onDataEvent(message => { if (message && message.name === name) callback(message.payload); });
 }
 
 contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
@@ -89,9 +110,7 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
     // on('title', callback) -> a function that stops listening. The callback gets the payload only, never the IPC event.
     on(name, callback) {
       if (!EVENT_NAMES.includes(name) || typeof callback !== 'function') throw new Error(`Unknown tab event: ${String(name)}`);
-      const listener = (_event, message) => { if (message && message.name === name) callback(message.payload); };
-      ipcRenderer.on(EVENT_CHANNEL, listener);
-      return () => { ipcRenderer.removeListener(EVENT_CHANNEL, listener); };
+      return onTabEvent(message => { if (message && message.name === name) callback(message.payload); });
     },
   }),
   // Tab flags and native menus (main/tab-menus.js, main/bookmark-menus.js).
@@ -114,9 +133,7 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
     resetZoom: () => ipcRenderer.invoke('page:reset-zoom'),
     on(name, callback) {
       if (!COMMAND_NAMES.includes(name) || typeof callback !== 'function') throw new Error(`Unknown page command: ${String(name)}`);
-      const listener = (_event, message) => { if (message && message.name === name) callback(message.payload); };
-      ipcRenderer.on(COMMAND_CHANNEL, listener);
-      return () => { ipcRenderer.removeListener(COMMAND_CHANNEL, listener); };
+      return onPageCommand(message => { if (message && message.name === name) callback(message.payload); });
     },
   }),
   // The chrome UI's own state (item 1.4).
@@ -140,9 +157,7 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
     action: (name, args) => ipcRenderer.invoke('gate:action', text(name), args && typeof args === 'object' ? { ...args } : {}),
     on(callback) {
       if (typeof callback !== 'function') throw new Error('A function is needed');
-      const listener = (_event, state) => callback(state);
-      ipcRenderer.on('gate:event', listener);
-      return () => { ipcRenderer.removeListener('gate:event', listener); };
+      return onGate(state => callback(state));
     },
   }),
   importChrome,
@@ -167,9 +182,7 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
     storeInstall: () => ipcRenderer.invoke('extensions:store-install'),
     on(name, callback) {
       if (!EXTENSION_EVENT_NAMES.includes(name) || typeof callback !== 'function') throw new Error(`Unknown extensions event: ${String(name)}`);
-      const listener = (_event, message) => { if (message && message.name === name) callback(message.payload); };
-      ipcRenderer.on(EXTENSION_EVENT_CHANNEL, listener);
-      return () => { ipcRenderer.removeListener(EXTENSION_EVENT_CHANNEL, listener); };
+      return onExtensionEvent(message => { if (message && message.name === name) callback(message.payload); });
     },
   }),
 }));

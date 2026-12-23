@@ -21,6 +21,7 @@ const { createExtensionHost } = require('./extensions');
 const { registerInternalScheme } = require('./internal-pages');
 const { createDataHost, openInternal } = require('./data-host');
 const { createBridgeHost } = require('./bridge-host'); // item 2.2
+const { createDiagnostics } = require('./diag-host');
 const { createPopup } = require('./popup-menu');
 const { createPageMenu } = require('./context-menu');
 const { createTabMenus, tabMenuHandlers } = require('./tab-menus');
@@ -39,6 +40,12 @@ const headless = process.env.TAGENT_BROWSER_HEADLESS === '1';
 const selfTest = process.argv.includes('--self-test');
 // Item 1.6 (links.js): one instance per profile; a second launch hands its links to this one and exits. The self-test takes no lock.
 const linkInbox = require('./links').createLinkInbox({ app, argv: process.argv.slice(1), takeLock: !selfTest });
+
+// The browser's own errors and the extensions' are recorded and go to the main engine (diag-host.js; the switch is on the Settings page). Made
+// before the app is ready, so an error of the start is in the record too; only by the instance that has the profile.
+const diagnostics = linkInbox.owner ? createDiagnostics({
+  app, userData: app.getPath('userData'), enabled: loadSettings({ fs: require('node:fs'), dir: app.getPath('userData') }).diagnostics.enabled,
+}) : null;
 
 // For now every permission request of a page (camera, microphone, location, notifications, ...) is denied. The per-origin prompt comes in a later item.
 function denyPermissions(target) {
@@ -62,6 +69,7 @@ app.whenReady().then(async () => {
   const userData = app.getPath('userData');
   denyPermissions(session.defaultSession);
   const profile = session.fromPartition(PROFILE_PARTITION);
+  diagnostics.watchSession(profile);
   // A web page is asked about or refused by the site host below (site-host.js); the pages of an installed extension get the clipboard permissions
   // their manifest asks for (permissions.js).
   let extensionHost = null;
@@ -116,6 +124,7 @@ app.whenReady().then(async () => {
       makeDefault,
       openPairing: () => { if (bridge) bridge.openPairing(); },
       zoomChanged: () => { if (zoom) require('./page-actions').applyZoom({ zoom, shells: browser.allShells }); },
+      diagnosticsChanged: on => diagnostics.setEnabled(on),
     },
     saveSettings: next => saveSettings({ fs: require('node:fs'), dir: userData }, next),
     extensionIds: () => extensionStore.list().map(entry => entry.id),
@@ -123,6 +132,7 @@ app.whenReady().then(async () => {
   // Item 2.2: the bridge to the T-Agent engine (agent sessions drive this browser) and its small pairing window; off in a test run.
   bridge = createBridgeHost({ electron: require('electron'), browser, userData, headless, version: app.getVersion(), session: profile, bookmarks: data.stores.bookmarks });
   bridgeRef = bridge; // the site host asks which tabs a session holds
+  diagnostics.connect(bridge.diagnosticsPipe);
   data.onBookmarksChange(() => bridge.bookmarksChanged()); // item E.2: the change goes to the engine
   // The right click menus of pages, tabs and the bookmarks bar (context-menu.js, tab-menus.js, bookmark-menus.js). No menu for a tab an agent session holds.
   const popup = createPopup({ electron: require('electron'), headless });
@@ -155,6 +165,7 @@ app.whenReady().then(async () => {
   };
   // Extensions load before the first window so their content scripts see the restored tabs; a failure here must not stop the browser.
   try { await extensionHost.start(); } catch (error) { console.error('Extension support did not start:', error && error.message); }
+  diagnostics.watchExtensions(extensionHost);
   open();
   if (selfTest) {
     const ok = browser.windowCount() > 0;
@@ -166,7 +177,7 @@ app.whenReady().then(async () => {
   app.on('activate', () => { if (!browser.windowCount()) browser.openWindow({}); });
   bridge.start();
   // The session is written one last time as the app quits, and never again: the windows that close during the quit must not empty it.
-  app.on('before-quit', () => { browser.flushSession(); browser.stopSession(); data.flush(); data.stop(); bridge.stop(); });
+  app.on('before-quit', () => { browser.flushSession(); browser.stopSession(); data.flush(); data.stop(); bridge.stop(); diagnostics.stop(); });
 });
 
 // A Mac browser stays running without windows; elsewhere the app quits with its last window.

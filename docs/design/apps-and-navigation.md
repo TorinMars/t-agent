@@ -190,6 +190,10 @@ And: platforms; default on or off (off for a niche or costly feature); tcli grou
 
 The layer presentation (2026-12-16; "The layers" in [page-navigation.md](page-navigation.md)): (1) **Core or app?** unchanged: Settings is core, Prototypes, Mind maps and Learn are apps; only their presentation changed. (2) **A pinned place?** no new one: the registry field `presentation: 'layer'` says an entry opens as a top layer; the pins, the rail and the bar are as before (the header's Layers button, its launcher and the pull tab under the header were removed on 2026-12-22). (3) **Settings?** each keeps its own page. Platforms, defaults, tcli group and test area are unchanged; its strings left with them.
 
+### Browser diagnostics (the gate, answered)
+
+T-Agent Browser sends its errors and its extensions' errors to the main engine ([browser-app-diagnostics.md](browser-app-diagnostics.md)). (1) **Core or app?** Part of the app T-Agent Browser; no new registry entry and no screen in the page. (2) **A pinned place?** none. (3) **Settings?** one switch on the browser's own settings page, on by default during the test period, for this computer's browser; the server cannot read it (listed with its reason in `lib/settings-registry.js`). Platforms: macOS (the browser). tcli group `browser` (`diag`), no test area of its own (its tests require its files), text in English and Chinese, data on the main engine in files.
+
 ### Engine proxy (the gate, answered)
 
 The Engine proxy (T-Attention task 398; the engine side is "The VPN's twin core on the main engine" in [vpn-engine-core.md](vpn-engine-core.md)) lets the computer an engine runs on use its mihomo core as a local proxy: while the person switches it on, the engine's own requests and the terminals it starts go through it. It is a feature of that computer, so it lives in the page, not in the Android app.

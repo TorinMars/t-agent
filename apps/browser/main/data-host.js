@@ -59,7 +59,7 @@ function createDataApi({ bookmarks, history, downloads, control, chrome = null, 
 }
 
 // The settings a request may set by name: [its place in the settings file, the check of the value].
-const SETTABLE = Object.freeze(['language', 'startup', 'searchSuggestions', 'downloads.askEachTime', 'defaultZoom', 'bookmarksBar']);
+const SETTABLE = Object.freeze(['language', 'startup', 'searchSuggestions', 'downloads.askEachTime', 'defaultZoom', 'bookmarksBar', 'diagnostics.enabled']);
 
 // The functions behind SETTINGS_CHANNELS. `settings` is the object of browser-settings.js that the whole app shares, so a change counts at once
 // for every window; a refused request, or one that cannot be written, leaves the previous choice.
@@ -71,7 +71,7 @@ function createSettingsApi({ settings, saveSettings, changed = () => {}, extra =
     const whole = normalizeSettings(settings);
     return {
       search: whole.search, language: whole.language, startup: whole.startup, searchSuggestions: whole.searchSuggestions,
-      downloads: whole.downloads, defaultZoom: whole.defaultZoom, bookmarksBar: whole.bookmarksBar, ...extra(),
+      downloads: whole.downloads, defaultZoom: whole.defaultZoom, bookmarksBar: whole.bookmarksBar, diagnostics: whole.diagnostics, ...extra(),
     };
   };
   // Writes one setting; false when the file cannot be written (the previous value stays).
@@ -139,7 +139,7 @@ function openInternal(browser, name) {
 // Returns { menuHandlers, stores, flush, stop }; menuHandlers go into createDispatcher({ handlers }).
 //   holds          (webContents) => true when an agent session has that tab: choices of the person are refused from it
 //   isAgentDownload  (item, webContents) => true when an agent session started the download
-//   hooks          { makeDefault(), openPairing(), zoomChanged() }: what the Settings page's buttons and choices do outside this host
+//   hooks          { makeDefault(), openPairing(), zoomChanged(), diagnosticsChanged(on) }: what the Settings page's buttons and choices do outside this host
 function createDataHost({ electron, session, browser, userData, settings, saveSettings, headless = false, now = Date.now, holds = () => false, isAgentDownload = () => false, hooks = {}, extensionIds = () => [] }) {
   const { app, ipcMain, webContents, shell, Notification } = electron;
   const { installInternalPages } = require('./internal-pages');
@@ -243,6 +243,7 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
       bookmarksBar: visible => browser.setBookmarksBar(visible),
       language: choice => i18n.setLanguage(i18n.effectiveLanguage(choice, app.getLocale())),
       defaultZoom: () => { if (hooks.zoomChanged) hooks.zoomChanged(); },
+      'diagnostics.enabled': value => { if (hooks.diagnosticsChanged) hooks.diagnosticsChanged(value); },
     },
     actions: {
       chooseFolder: async event => {

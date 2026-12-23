@@ -601,6 +601,7 @@ function createExtensionHost({ session, browser, store, settings, saveSettings, 
     // The clipboard permissions of the profile session ask this (permissions.js).
     manifestPermissions,
     isRunning: () => running,
+    router: () => (extensions ? extensions.ctx.router : null), // LIBRARY INTERNAL: diag-host.js records the calls that fail
     // For tests and the Extensions page: the web contents of the open popup, if any.
     popupContents: () => {
       const popup = extensions && extensions.api.browserAction.popup;

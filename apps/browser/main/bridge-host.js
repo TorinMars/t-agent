@@ -314,7 +314,14 @@ function createBridgeHost({ electron, browser, userData, headless = false, env =
     if (id !== null) commands?.control.note(id, sentence);
   }
 
-  return { holds, holdsContents, isAgentDownload, enabled, start, stop, agentState, agentNote, bookmarksChanged: () => { if (sync) sync.changed(); }, state: publicState, openPairing, menuHandlers: { openPairing: () => { openPairing(); } }, tabHost, CHANNELS };
+  // The diagnostics go to the engine over the same socket (diag-host.js).
+  const diagnosticsPipe = {
+    isOnline: () => Boolean(bridge && bridge.isOnline()),
+    engineId: () => (bridge && bridge.welcome().engine ? bridge.welcome().engine.instance_id : null),
+    upload: events => bridge.request('diag.upload', { events }),
+  };
+
+  return { diagnosticsPipe, holds, holdsContents, isAgentDownload, enabled, start, stop, agentState, agentNote, bookmarksChanged: () => { if (sync) sync.changed(); }, state: publicState, openPairing, menuHandlers: { openPairing: () => { openPairing(); } }, tabHost, CHANNELS };
 }
 
 module.exports = { createTabHost, createBridgeHost, CHANNELS, SCRIPT_WORLD, INDICATOR_LINGER_MS };

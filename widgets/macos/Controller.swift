@@ -3,10 +3,10 @@ import AppKit
 
 // MARK: - Controller
 
-/// The collapsed window is a vertical capsule of a fixed size with three numbers (CapsuleView): open tasks, Needs you
-/// and agents running now. It never changes size, so the panel and the bubble beside it never move.
-let widgetWidth: CGFloat = 32
-let widgetHeight: CGFloat = 90
+/// The collapsed window is the edge line (Line.swift): three segments for the open tasks, Needs you and the agents
+/// running now, in a clear box of a fixed size at the left or right edge of a display.
+let widgetWidth = LineMetrics.boxWidth
+let widgetHeight = LineMetrics.boxHeight
 let widgetSize = NSSize(width: widgetWidth, height: widgetHeight)
 let detailWidth: CGFloat = 312
 let detailPadding: CGFloat = 10
@@ -53,7 +53,10 @@ final class WidgetController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let detail = makePanel(size: NSSize(width: detailWidth, height: 120))
     var widgetRoot: DragView?
     var detailRoot: HoverView?
-    let capsule = CapsuleView(frame: NSRect(origin: .zero, size: widgetSize))
+    let lineView = LineView(frame: NSRect(origin: .zero, size: widgetSize))
+    var linePlace: LinePlace?  // where the line rests; nil until restoreLine()
+    /// The connected displays; --self-test replaces them.
+    var lineScreens: () -> [LineScreen] = { connectedLineScreens() }
     let scrollView = NSScrollView()
     let documentView = FlippedView()
     let stack = NSStackView()
@@ -92,7 +95,7 @@ final class WidgetController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var toastTimer: Timer?
     var stringsLoaded = false
     var stringsLoading = false
-    let partD = PartDState()  // shortcuts, idle fade, search, Finished group, per-display position (Part D)
+    let partD = PartDState()  // shortcuts, idle fade, search, Finished group, (Part D)
     let ticks = TickState()  // one request per tick (Part E)
     let partG = PartGState()  // scheduled tasks: the firings seen, the form's preview and pop-ups (Part G)
     var moveHook: ((String, MoveSpec, String?) -> Void)?  // for --self-test: takes a drop instead of the server
@@ -131,7 +134,7 @@ final class WidgetController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
-    // Part C: the live agent activity (GET /activity) in the capsule's numbers and at the top of the panel.
+    // Part C: the live agent activity (GET /activity) on the line and at the top of the panel.
     let live = LiveActivity()
     /// Whether the live activity is shown and polled (`show_activity` of GET /prefs; the prefs code sets it).
     var showActivity = true { didSet { if showActivity != oldValue { showActivityChanged() } } }
@@ -152,7 +155,7 @@ final class WidgetController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        widget.setFrameOrigin(initialOrigin())
+        restoreLine()
         orderFront(widget)
         rebuildDetail()
         ticks.enabled = true  // Part E: GET /tick, the four endpoints only for an older T-Agent
@@ -164,7 +167,7 @@ final class WidgetController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
-        widget.setFrame(placedForDisplays() ?? keptOnScreen(widget.frame), display: true)  // Part D: each display's own spot
+        placeLine()  // back on a valid edge of its display, or of the main one
         if detail.isVisible { positionDetail() }
         positionBubble()
     }

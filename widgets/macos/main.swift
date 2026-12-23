@@ -1,10 +1,11 @@
-// T-Attention desktop widget for macOS: a small always-on-top counter of the unfinished T-Attention tasks, with a
+// T-Attention desktop widget for macOS: a thin always-on-top line at the screen's edge for the T-Attention tasks, with a
 // detail panel on hover to act on them. T-Agent builds and starts it (see widgets/macos/README.md). AppKit only, no
 // dependencies. The source is every *.swift file of this folder, compiled together; this file (main.swift) is the entry
 // point, because Swift runs top-level code only from main.swift. The other files hold the sections (one `// MARK: -`
 // section, or part of one, per file; the controller's groups of methods are `extension WidgetController` blocks):
 //
 //   Strings, Model, Notices, Reordering, Requests   the data and the requests
+//   Line                                            the edge line: its look and its place
 //   Views, Views-Forms, Views-Bubble                the views
 //   Controller (the class and its stored state), Controller-Window, Controller-Rows, Controller-Data, Controller-Testing
 //   PartB-Actions, PartC-Activity, PartD-Preferences, PartE-Tick, PartF-Look
@@ -14,7 +15,7 @@
 //   TA_WIDGET_URL=http://127.0.0.1:3000 TA_WIDGET_TOKEN=<token> ./taw [--parent-pid PID] [--no-persist]
 //
 // --parent-pid PID     exit when PID is no longer this process's parent (checked every second)
-// --no-persist         neither read nor write the saved window position
+// --no-persist         neither read nor write the saved place of the line
 // --self-test          run the logic, request, drag and form checks without putting a window on screen and without the
 //                      network; print ok / FAIL lines and exit 0 only when every check passed
 // --render-sample DIR  build the widget and the panel with built-in sample data, render them offscreen into DIR/*.png
@@ -27,8 +28,8 @@
 // Data: GET {TA_WIDGET_URL}/api/attention/widget/items.
 // Notices: GET {TA_WIDGET_URL}/api/attention/widget/notices?after=<seq>; each new one slides out in a bubble beside the
 // window, and a click opens its target.
-// Activity: GET {TA_WIDGET_URL}/api/attention/widget/activity; the running agent terminals are the capsule's teal number,
-// the waiting ones join its red Needs you number, and all are under "Working now" in the panel (see "Part C: live activity").
+// Activity: GET {TA_WIDGET_URL}/api/attention/widget/activity; the running agent terminals are the line's teal segment,
+// the waiting ones count for its red segment, and all are under "Working now" in the panel (see "Part C: live activity").
 // Preferences: GET {TA_WIDGET_URL}/api/attention/widget/prefs (global shortcuts, fading when idle, the working agents
 // section); see "Part D: shortcuts and preferences".
 //

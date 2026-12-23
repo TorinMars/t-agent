@@ -9,7 +9,7 @@ import AppKit
 //   `last_done_at`, `schedule_text` and `then_target` (ItemTiming). Older owners send none of them and nothing below shows.
 // - The panel lists a task that waits for its time (`schedule_state` 'waiting') under Scheduled (once, blue dot) or Recurring
 //   (repeat, purple dot) after To do, soonest first, with its rule and next time on the second line; a due task is in the
-//   section of its status, with its symbol before the title. Waiting tasks are not counted in the capsule or the heading.
+//   section of its status, with its symbol before the title. Waiting tasks are not counted in the line or the heading.
 // - A prompt the busy session did not take (Needs you, `schedule_state` 'due') has Send now, a failed script Run again: both
 //   POST /items/:key/run-now. A script's terminal (the item's `session`, from context.tagent) opens as "Open terminal".
 // - Bubbles: the window compares `last_fired_at` of every item between two lists of /tick. A new firing makes "It is time"

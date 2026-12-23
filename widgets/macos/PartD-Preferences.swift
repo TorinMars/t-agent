@@ -10,15 +10,12 @@ import Carbon  // RegisterEventHotKey: global shortcuts without the Accessibilit
 // - Global shortcuts (Carbon RegisterEventHotKey, no Accessibility permission): Ctrl+Option+T opens the panel and keeps it
 //   open (with the keyboard in the search field) until pressed again, Esc or a click elsewhere; Ctrl+Option+N opens New task.
 //   A shortcut another app holds is reported once on stderr. Never registered with --self-test or --render-sample.
-// - Fade when idle: the capsule goes to idleAlpha after idleFadeDelay without the pointer over the capsule or the panel, without a
-//   new notice and without a rise of the capsule's red Needs you number (at once with Reduce motion).
+// - Fade when idle: the line goes to idleAlpha after idleFadeDelay without the pointer over the line or the panel, without a
+//   new notice and without a rise of the Needs you count (at once with Reduce motion).
 // - Search: a field above the list filters the rows by title, notes and custom status (case, diacritics and width ignored).
 //   Cmd+F focuses it while the panel has the keyboard; Esc clears it, a second Esc closes the panel.
 // - Finished group: done, failed and cancelled rows under a "Finished (N)" header, collapsed by default (kept in UserDefaults);
 //   a search shows the matching finished rows.
-// - Position per display: the capsule's spot is saved for each display (by its UUID, else its name and frame), as fractions of the
-//   free room so a right or bottom edge stays one; when the displays change the capsule goes to the display it was last placed on
-//   (when connected), else to the saved spot of the display it is on now, clamped into the visible frame.
 
 let prefsRetryDelay: TimeInterval = 300
 let idleFadeDelay: TimeInterval = 30
@@ -69,7 +66,7 @@ extension WidgetAPI {
     var prefsRequest: URLRequest { request("GET", "/api/attention/widget/prefs") }
 }
 
-/// The opacity of the capsule: idleAlpha after idleFadeDelay without activity, else 1. `active` is the pointer over the capsule or
+/// The opacity of the line: idleAlpha after idleFadeDelay without activity, else 1. `active` is the pointer over the line or
 /// the panel, the panel or a bubble showing, a drag.
 func idleTargetAlpha(enabled: Bool, active: Bool, lastActivity: Date, now: Date) -> CGFloat {
     guard enabled, !active else { return 1 }
@@ -115,33 +112,6 @@ func displayKey(of screen: NSScreen) -> String {
     var name = "display"
     if #available(macOS 10.15, *) { name = screen.localizedName }
     return displayKey(uuid: uuid, name: name, frame: screen.frame)
-}
-
-/// An origin that keeps a window of `size` inside `visible`.
-func clampedOrigin(_ origin: NSPoint, size: NSSize, in visible: NSRect) -> NSPoint {
-    NSPoint(x: min(max(origin.x, visible.minX), max(visible.minX, visible.maxX - size.width)),
-            y: min(max(origin.y, visible.minY), max(visible.minY, visible.maxY - size.height)))
-}
-
-/// A spot as fractions (0...1) of the room a window of `size` has in `visible`, and back: a window at the right edge stays at
-/// the right edge on a display of another size.
-func relativeSpot(_ origin: NSPoint, size: NSSize, in visible: NSRect) -> NSPoint {
-    let room = NSSize(width: visible.width - size.width, height: visible.height - size.height)
-    func part(_ offset: CGFloat, _ length: CGFloat) -> CGFloat { length > 0 ? min(max(offset / length, 0), 1) : 0 }
-    return NSPoint(x: part(origin.x - visible.minX, room.width), y: part(origin.y - visible.minY, room.height))
-}
-
-func absoluteOrigin(_ spot: NSPoint, size: NSSize, in visible: NSRect) -> NSPoint {
-    let origin = NSPoint(x: visible.minX + spot.x * max(visible.width - size.width, 0),
-                         y: visible.minY + spot.y * max(visible.height - size.height, 0))
-    return clampedOrigin(NSPoint(x: origin.x.rounded(), y: origin.y.rounded()), size: size, in: visible)
-}
-
-/// The display whose saved spot the capsule takes: the one it was last placed on when that is connected and has a spot, else
-/// the one it is on now when that has a spot, else none (the capsule stays where it is, kept on screen).
-func chooseDisplay(preferred: String?, current: String?, connected: [String], saved: Set<String>) -> String? {
-    for key in [preferred, current].compactMap({ $0 }) where connected.contains(key) && saved.contains(key) { return key }
-    return nil
 }
 
 /// The global shortcuts. The raw value is the hot key id.
@@ -578,13 +548,13 @@ extension WidgetController {
     }
 
     func updateIdleFade() {
-        let needs = capsuleCounts().needs ?? 0  // the capsule's red number
+        let needs = lineCounts().needs ?? 0  // the line's red segment
         if let last = partD.lastNeeds, needs > last { partD.lastActivity = now() }  // something new needs you
         partD.lastNeeds = needs
         var active = dragging || partD.pinned || overlay != nil || bubbleView != nil || detail.isVisible
         if !options.offscreen {
             let mouse = NSEvent.mouseLocation
-            active = active || widget.frame.contains(mouse)
+            active = active || lineHolds(mouse)
         }
         if active { partD.lastActivity = now() }
         let target = idleTargetAlpha(enabled: partD.prefs.dimWhenIdle, active: active, lastActivity: partD.lastActivity, now: now())
@@ -597,52 +567,6 @@ extension WidgetController {
                 widget.animator().alphaValue = target
             }
         }
-    }
-
-    // MARK: Position per display
-
-    private func screenFrames() -> [(key: String, visible: NSRect, frame: NSRect)] {
-        NSScreen.screens.map { (displayKey(of: $0), $0.visibleFrame, $0.frame) }
-    }
-
-    private var savedSpots: [String: [String: Double]] {
-        (defaults.dictionary(forKey: "display_positions") as? [String: [String: Double]]) ?? [:]
-    }
-
-    /// Saves the capsule's spot for the display it is on and remembers that display.
-    func saveDisplayPosition() {
-        guard options.persistPosition else { return }
-        let frame = widget.frame
-        func overlap(_ rect: NSRect) -> CGFloat {
-            let common = frame.intersection(rect)
-            return common.isNull ? 0 : common.width * common.height
-        }
-        guard let screen = screenFrames().max(by: { overlap($0.frame) < overlap($1.frame) }), overlap(screen.frame) > 0 else { return }
-        let spot = relativeSpot(frame.origin, size: frame.size, in: screen.visible)
-        var spots = savedSpots
-        spots[screen.key] = ["x": Double(spot.x), "y": Double(spot.y)]
-        defaults.set(spots, forKey: "display_positions")
-        defaults.set(screen.key, forKey: "display_last")
-    }
-
-    /// The frame for the capsule from the spots saved per display (see chooseDisplay), or nil.
-    func placedForDisplays() -> NSRect? {
-        guard options.persistPosition else { return nil }
-        let spots = savedSpots
-        guard !spots.isEmpty else { return nil }
-        let screens = screenFrames()
-        let frame = widget.frame
-        func overlap(_ rect: NSRect) -> CGFloat {
-            let common = frame.intersection(rect)
-            return common.isNull ? 0 : common.width * common.height
-        }
-        let current = screens.filter { overlap($0.frame) > 0 }.max { overlap($0.frame) < overlap($1.frame) }?.key
-        guard let key = chooseDisplay(preferred: defaults.string(forKey: "display_last"), current: current ?? screens.first?.key,
-                                      connected: screens.map { $0.key }, saved: Set(spots.keys)),
-              let screen = screens.first(where: { $0.key == key }), let spot = spots[key],
-              let x = spot["x"], let y = spot["y"] else { return nil }
-        let size = widgetSize  // the capsule's fixed size: a spot saved by the older, smaller pill is clamped with it
-        return NSRect(origin: absoluteOrigin(NSPoint(x: x, y: y), size: size, in: screen.visible), size: size)
     }
 
     // MARK: Offscreen checks
@@ -748,28 +672,6 @@ func partDSelfTest(_ check: (String, Bool) -> Void) {
     check("display key: the UUID first", displayKey(uuid: "ABC-1", name: "Studio Display", frame: wide) == "uuid:ABC-1")
     check("display key: else the name and frame", displayKey(uuid: nil, name: "Studio Display", frame: NSRect(x: -1920, y: 0, width: 1920, height: 1080))
           == "name:Studio Display@-1920,0,1920x1080" && displayKey(uuid: " ", name: "A", frame: wide) == "name:A@0,0,1440x900")
-    let pill = NSSize(width: 60, height: 26)
-    let visible = NSRect(x: 0, y: 0, width: 1440, height: 875)
-    check("clamp: inside stays", clampedOrigin(NSPoint(x: 100, y: 100), size: pill, in: visible) == NSPoint(x: 100, y: 100))
-    check("clamp: past the right top corner comes back", clampedOrigin(NSPoint(x: 2000, y: 2000), size: pill, in: visible)
-          == NSPoint(x: 1380, y: 849))
-    check("clamp: left of a display on the left comes back", clampedOrigin(NSPoint(x: -3000, y: -5), size: pill,
-          in: NSRect(x: -1920, y: 0, width: 1920, height: 1055)) == NSPoint(x: -1920, y: 0))
-    let topRight = relativeSpot(NSPoint(x: 1380, y: 849), size: pill, in: visible)
-    check("spot: the top right corner is (1, 1)", topRight == NSPoint(x: 1, y: 1))
-    check("spot: stays the top right corner on a bigger display", absoluteOrigin(topRight, size: pill, in: NSRect(x: 1440, y: 0, width: 2560, height: 1415))
-          == NSPoint(x: 3940, y: 1389))
-    let middle = relativeSpot(NSPoint(x: 690, y: 424.5), size: pill, in: visible)
-    check("spot: the middle is kept as a fraction", abs(middle.x - 0.5) < 0.001 && abs(middle.y - 0.5) < 0.001
-          && absoluteOrigin(middle, size: pill, in: visible) == NSPoint(x: 690, y: 425))
-    check("spot: out of range is clamped", relativeSpot(NSPoint(x: -50, y: 5000), size: pill, in: visible) == NSPoint(x: 0, y: 1))
-    check("choose: the display it was placed on when connected", chooseDisplay(preferred: "uuid:B", current: "uuid:A",
-          connected: ["uuid:A", "uuid:B"], saved: ["uuid:A", "uuid:B"]) == "uuid:B")
-    check("choose: else the one it is on now", chooseDisplay(preferred: "uuid:B", current: "uuid:A", connected: ["uuid:A"], saved: ["uuid:A", "uuid:B"])
-          == "uuid:A")
-    check("choose: nothing saved there keeps it where it is", chooseDisplay(preferred: "uuid:B", current: "uuid:A", connected: ["uuid:A"],
-          saved: ["uuid:B"]) == nil)
-
     // The controller, offscreen: nothing registered, nothing on screen.
     var options = WidgetOptions()
     options.persistPosition = false

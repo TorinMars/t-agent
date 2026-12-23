@@ -91,6 +91,7 @@ function createSignInHandover(options) {
     clientAuth, // { accessMode(), status(session), authenticated(session) }
     owner = () => require('./single-user').ensureSingleUser().login,
     ownAddresses = () => [], // this engine's web addresses ({ kind, url } of app.json); loopback ones are left out
+    privateAddresses = () => [], // its addresses in the private network, told apart: only for telling own links, never offered to sign in or fail over to
     now = Date.now,
     randomId = () => crypto.randomBytes(16).toString('base64url'),
     log = console,
@@ -137,7 +138,7 @@ function createSignInHandover(options) {
   const remembered = () => { const value = readAddresses(); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; };
   function remember(instanceId, entry) {
     const all = remembered();
-    const next = { name: entry.name, addresses: entry.addresses, accepting: entry.accepting, supported: entry.supported, at: entry.at };
+    const next = { name: entry.name, addresses: entry.addresses, private: entry.private, accepting: entry.accepting, supported: entry.supported, at: entry.at };
     const same = value => JSON.stringify({ ...value, at: null });
     // Written only when something changed (or once an hour, so `at` says when it was last seen): a read of the page does not write every time.
     if (all[instanceId] && same(all[instanceId]) === same(next) && now() - (all[instanceId].at || 0) < 60 * 60_000) return;
@@ -153,8 +154,11 @@ function createSignInHandover(options) {
   // This engine's own addresses for a peer that asks: what app.json lists, without loopback.
   const myAddresses = () => { try { return cleanAddresses(ownAddresses()); } catch { return []; } };
 
+  // The private-network ones are a list of their own: `addresses` is what a browser anywhere may be sent to, in order.
+  const myPrivateAddresses = () => { try { return cleanAddresses(privateAddresses()); } catch { return []; } };
+
   // GET /v1/sign-in-handover from a linked engine.
-  function describeForPeer() { return { accepting: accepting(), addresses: myAddresses() }; }
+  function describeForPeer() { return { accepting: accepting(), addresses: myAddresses(), private_addresses: myPrivateAddresses() }; }
 
   // Asks one online peer (never throws): its capability, its switch and its addresses. The joiner also knows the initiator's address it joined at.
   async function askPeer(peer, link) {
@@ -163,13 +167,15 @@ function createSignInHandover(options) {
     const supported = Boolean(info && Array.isArray(info.capabilities) && info.capabilities.includes(CAPABILITY));
     let accepts = null;
     let addresses = [];
+    let privates = [];
     if (supported) {
       const answer = await call('/v1/sign-in-handover');
       accepts = Boolean(answer && answer.accepting === true);
       addresses = cleanAddresses(answer && answer.addresses);
+      privates = cleanAddresses(answer && answer.private_addresses);
     }
     if (link && link.role === 'joiner' && link.peer_url) addresses = cleanAddresses([...addresses, link.peer_url]);
-    const entry = { name: peer.name, addresses, accepting: accepts, supported, at: now() };
+    const entry = { name: peer.name, addresses, private: privates, accepting: accepts, supported, at: now() };
     if (peer.instanceId) remember(peer.instanceId, entry);
     return entry;
   }
@@ -186,9 +192,18 @@ function createSignInHandover(options) {
     return pending;
   }
 
+  // The live linked engines that person linked.
+  const peersOf = ownerId => livePeers().filter(peer => { const link = linkOf(peer); return link && link.owner_id === ownerId; });
+  // Asks again every online one whose answer is stale (GET /api/system/own-addresses starts it; never throws).
+  async function refreshStale(ownerId) {
+    try {
+      await Promise.all(peersOf(ownerId).filter(peer => peer.online).map(peer => refreshPeer(peer, linkOf(peer))));
+    } catch (error) { log.log(`[sign-in] linked engines' addresses not read again: ${error.message}`); }
+  }
+
   // GET /api/sign-in-handover/peers: this engine and every live linked engine, with what is known of it (online ones are asked when stale).
   async function peersFor(ownerId) {
-    const peers = livePeers().filter(peer => { const link = linkOf(peer); return link && link.owner_id === ownerId; });
+    const peers = peersOf(ownerId);
     await Promise.all(peers.filter(peer => peer.online).map(peer => refreshPeer(peer, linkOf(peer))));
     const known = remembered();
     const me = identity();
@@ -207,12 +222,14 @@ function createSignInHandover(options) {
   }
 
   // For app.json (the Mac app): every linked engine's remembered addresses, live links only.
-  // `ownerId`: only the links that person made (GET /api/system/own-addresses).
-  function linkedAddresses(ownerId) {
+  // `ownerId`: only the links that person made (GET /api/system/own-addresses). `withPrivate`: also the private-network ones, after the others (only
+  // to tell own links; app.json and the main engine's address leave them out).
+  function linkedAddresses(ownerId, { withPrivate = false } = {}) {
     const known = remembered();
     const theirs = peer => { if (ownerId === undefined) return true; const link = linkOf(peer); return Boolean(link) && link.owner_id === ownerId; };
     return livePeers().filter(peer => peer.instanceId && known[peer.instanceId] && theirs(peer)).map(peer => ({
-      name: peer.name, instance_id: peer.instanceId, urls: cleanAddresses(known[peer.instanceId].addresses),
+      name: peer.name, instance_id: peer.instanceId,
+      urls: [...new Set([...cleanAddresses(known[peer.instanceId].addresses), ...(withPrivate ? cleanAddresses(known[peer.instanceId].private) : [])])],
     })).filter(entry => entry.urls.length);
   }
 
@@ -307,7 +324,7 @@ function createSignInHandover(options) {
     return { from: { name: checked.peer.name, instance_id: checked.payload.iss } };
   }
 
-  return { accepting, setAccepting, describeForPeer, peersFor, linkedAddresses, issue, redeem };
+  return { accepting, setAccepting, describeForPeer, peersFor, linkedAddresses, refreshStale, issue, redeem };
 }
 
 let singleton = null;
@@ -325,6 +342,7 @@ function getSignInHandover() {
       const info = publisher && publisher.current();
       return info && Array.isArray(info.addresses) ? info.addresses.filter(entry => entry && entry.kind !== 'local') : [];
     },
+    privateAddresses: () => [require('./own-addresses').privateAddress()],
   });
   return singleton;
 }

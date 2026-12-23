@@ -61,7 +61,7 @@ A peer that did not hear learns from its token failing: a tunnel 401 or a 401 fr
 
 **Shared features on the page.** When `GET /api/translate/config`, `/api/speech/config` or `/api/oss/config` has a non-null `shared_from: { name, online }`, the page treats that feature as available, keeps the Settings form usable and empty under a "Provided by" line, and `I18n.errorOf` turns a `LINKED_PROVIDER_OFFLINE` answer into a sentence that names the provider.
 
-**One login and failover.** `/v1/info` lists `sign-in:handover`; `GET /v1/sign-in-handover` (link tokens only) answers whether this engine accepts sign-in hand-overs and its web addresses. The hand-over key is derived from the link's two token hashes. See [failover-and-one-login.md](failover-and-one-login.md).
+**One login and failover.** `/v1/info` lists `sign-in:handover`; `GET /v1/sign-in-handover` (link tokens only) answers whether this engine accepts sign-in hand-overs, its web addresses, and apart from them (`private_addresses`) its private-network address, used only to tell its own links ([open-links.md](open-links.md)). The hand-over key is derived from the link's two token hashes. See [failover-and-one-login.md](failover-and-one-login.md).
 
 **Joining in the page** is one dialog ("Link a device": Address, Code, Port folded under "More", the full-control warning as text, "Link services"); the address and the code travel as one line `<address> <code>` that the Copy button of the code dialog makes and either field of the dialog understands, and after a join the same dialog lists the next steps ("Settings, Devices and Update" in [page-files-and-settings.md](page-files-and-settings.md)).
 

@@ -3080,6 +3080,7 @@
     terminalHost.append(el);
     const mine = { key, source: from, taskId: current.id, terminalId: row.terminal_id, el, view: null, status: null, ready: null };
     chat = mine;
+    refreshOwnAddresses();
     publishChat();
     publishChatImages();
     const base = `${from.tasksBase}/${current.id}/terminals/${encodeURIComponent(row.terminal_id)}/chat`;
@@ -3090,6 +3091,7 @@
         notify: message => tell(message, 'error'),
         openFile: path => openChatFile(mine, path),
         openChange: path => openChatChange(mine, path),
+        openLink: (event, url) => ui.actions.openChatLink(event, url),
         // "Edit" of an earlier message: its text goes into the box again; nothing of the conversation changes.
         edit: text => { if (chat !== mine) return; setBox(text); translateInput.focus({ preventScroll: true }); },
         // The row was deleted or became a terminal: the list is read again, which shows what is there.
@@ -4875,7 +4877,7 @@
     };
   };
   // ── Links to this T-Agent's own pages open in place ("Links to this T-Agent's own pages open in place" in docs/design/open-links.md; lib/own-link.js) ──
-  // The engines' addresses (GET /api/system/own-addresses, and each service's base URL), read at the first terminal and again when a link comes, at most
+  // The engines' addresses (GET /api/system/own-addresses, and each service's base URL), read at the first terminal or chat and again when a link comes, at most
   // every OWN_ADDRESSES_MS; a tap is decided with what was read (the page's own address always counts).
   const OWN_ADDRESSES_MS = 30_000;
   let ownAddresses = null;
@@ -4959,8 +4961,9 @@
   // A tap or click on a link of the terminal `s` (the OSC 8 linkHandler). A link to an own page opens in place without a question; a browser's Cmd / Ctrl
   // click still opens a new tab. Any other link is asked about and opens where the person is (the Mac app's default browser, Safari or the default browser
   // from a Home Screen app: open-link.js).
+  const askLink = url => void ui.confirm({ title: tr('Open this link?'), body: [{ raw: url }], confirmLabel: tr('Open') }).then(open => { if (open) OpenLink.open(url); });
   async function activateLink(event, uri, s) {
-    const ask = () => void ui.confirm({ title: tr('Open this link?'), body: [{ raw: uri }], confirmLabel: tr('Open') }).then(open => { if (open) OpenLink.open(uri); });
+    const ask = () => askLink(uri);
     refreshOwnAddresses();
     const own = ownLinkOf(uri, s);
     if (!own) return ask();
@@ -4972,6 +4975,24 @@
     tapped = { url: uri, s, at: Date.now() };
     openOwnLink(own);
   }
+
+  // A click or tap on a link of the chat view (ChatView.jsx's one handler): the same rule, for the engine of the shown chat's session. Only an own page
+  // that this page can show is taken (the default is stopped at once); every other link does what its <a target="_blank"> does.
+  ui.actions.openChatLink = (event, url) => {
+    const mine = chat;
+    if (!mine) return;
+    refreshOwnAddresses();
+    const own = ownLinkOf(url, mine);
+    if (!own) return;
+    const env = OpenLink.environment();
+    if ((event.metaKey || event.ctrlKey || event.shiftKey) && !env.app) return; // the browser's own new tab or window
+    event.preventDefault();
+    void ownLinkThere(own).then(there => {
+      // Not there: like any other link. A browser needs a fresh tap to open a window after the request.
+      if (!there) { if (env.app) OpenLink.open(url, env); else askLink(url); return; }
+      if (chat === mine) openOwnLink(own);
+    });
+  };
 
   // ── Links opened by programs (docs/design/open-links.md; routes/open-link.js and offerLink in routes/terminal.js) ──
   // A program in a terminal opened a web link; the server offers it to this page as { type: 'open-link', id, url, agent }. The page takes it
@@ -5903,6 +5924,8 @@
   // the addresses known before. "The page while its engine is down" in docs/design/failover-and-one-login.md.
   setTimeout(() => api('GET', '/api/sign-in-handover/peers').then(answer => {
     if (!answer || !Array.isArray(answer.peers)) return;
+    // The linked engines were just asked: what they told is read again at once ("Links to this T-Agent's own pages" above).
+    if (ownAddressesAt) { ownAddressesAt = 0; refreshOwnAddresses(); }
     let before = [];
     try { before = (JSON.parse(LocalKeys.get('ta-linked-engines') || '{}') || {}).peers || []; } catch { /* written again below */ }
     const peers = answer.peers.filter(peer => peer && peer.instance_id).map(peer => {

@@ -11,6 +11,7 @@ const crypto = require('node:crypto');
 process.env.T_AGENT_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-sign-in-handover-'));
 const Database = require('better-sqlite3');
 const { createSignInHandover, handoverKey, nonceHash, cleanAddresses, CAPABILITY } = require('../services/sign-in-handover');
+const { ownAddresses } = require('../services/own-addresses');
 
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
 const LINK = '11111111-2222-4333-8444-555555555555';
@@ -48,6 +49,7 @@ function engine({ me, peerName, peerInstance, peerToken, issuedToken, role = 'in
     },
     owner: () => 'owner',
     ownAddresses: () => [{ kind: 'local', url: 'http://127.0.0.1:3000' }, { kind: 'lan', url: `http://${me}.lan:3000` }, { kind: 'remote', url: `https://${me}.example.com` }],
+    privateAddresses: () => (me === 'inst-b' ? ['http://10.8.8.20:3000', ''] : []),
     now: () => clock.now,
     log: { log: line => logs.push(line), warn: line => logs.push(line), error: line => logs.push(line) },
   });
@@ -224,6 +226,36 @@ test('the linked engines\' addresses are read while they are online and kept whi
   const back = engine({ me: 'inst-b', peerName: 'A', peerInstance: 'inst-a', peerToken: T_A, issuedToken: T_B, role: 'joiner', clock: { now: T0 }, request: async (base, route) => (route === '/v1/info' ? { capabilities: [CAPABILITY] } : { accepting: true, addresses: ['http://127.0.0.1:3000'] }) });
   assert.deepEqual((await back.service.peersFor('owner')).peers[0].addresses, ['http://peer.lan:3000']);
   assert.equal(b.service.describeForPeer().accepting, true);
+});
+
+test('the private-network address is told apart: it only serves to tell own links, and the hand-over\'s choice is as before', async () => {
+  const { a, b, clock } = pair();
+  assert.deepEqual(b.service.describeForPeer().private_addresses, ['http://10.8.8.20:3000']);
+  const listed = ['http://inst-b.lan:3000', 'https://inst-b.example.com'];
+  assert.deepEqual((await a.service.peersFor('owner')).peers[0].addresses, listed);
+  assert.deepEqual((await issue(a)).addresses, listed);
+  assert.deepEqual(a.service.linkedAddresses()[0].urls, listed, 'app.json and the main engine\'s address');
+  assert.deepEqual(a.service.linkedAddresses('owner', { withPrivate: true })[0].urls, [...listed, 'http://10.8.8.20:3000']);
+  // What GET /api/system/own-addresses answers, kept while B is offline.
+  a.state.online = false;
+  clock.now += 3_600_000;
+  const answer = ownAddresses({ info: () => null, publicAddress: () => '', meshAddress: () => '', configPort: () => 3000,
+    linked: () => a.service.linkedAddresses('owner', { withPrivate: true }), refresh: () => a.service.refreshStale('owner') });
+  assert.deepEqual(answer.linked, [{ instance_id: 'inst-b', urls: [...listed, 'http://10.8.8.20:3000'] }]);
+});
+
+test('stale linked engines are asked again for the address list, not before five minutes and never with a failure', async () => {
+  const { a, clock, calls } = pair();
+  await a.service.refreshStale('owner');
+  assert.deepEqual(calls, ['/v1/info', '/v1/sign-in-handover']);
+  await a.service.refreshStale('owner');
+  assert.equal(calls.length, 2);
+  clock.now += 6 * 60_000;
+  await a.service.refreshStale('owner');
+  assert.equal(calls.length, 4);
+  await a.service.refreshStale('someone-else');
+  assert.equal(calls.length, 4);
+  await assert.doesNotReject(engine({ me: 'x', peerName: 'B', peerInstance: 'inst-b', peerToken: T_B, issuedToken: T_A, clock, request: async () => { throw new Error('unreachable'); } }).service.refreshStale('owner'));
 });
 
 test('addresses: only http(s) addresses another browser can open', () => {

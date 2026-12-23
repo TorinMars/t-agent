@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { recognise, readPageLink, isLoopbackLink, findAddresses, wholeTarget } = require('../lib/own-link');
 const { checkLink } = require('../routes/open-link');
-const { ownAddresses } = require('../services/own-addresses');
+const { ownAddresses, privateAddress } = require('../services/own-addresses');
 
 const ID = 'pr-abcde12345';
 const engines = {
@@ -107,9 +107,31 @@ test('the engine\'s addresses, from what is kept; a part that fails is left out'
     info: () => ({ url: 'http://127.0.0.1:3000', addresses: [{ url: 'http://127.0.0.1:3000' }, { url: 'http://192.168.1.20:3000' }] }),
     publicAddress: () => 'https://tm1.example.com', meshAddress: () => '10.8.8.10',
     linked: () => [{ name: 'K01', instance_id: 'k', urls: ['https://k01.example.com'] }],
+    refresh: () => Promise.reject(new Error('a linked engine that cannot be asked')),
   });
   assert.deepEqual(answer, { port: 3000, urls: ['http://127.0.0.1:3000', 'http://192.168.1.20:3000', 'https://tm1.example.com', 'http://10.8.8.10:3000'],
     linked: [{ instance_id: 'k', urls: ['https://k01.example.com'] }] });
   const fail = () => { throw new Error('no'); };
-  assert.deepEqual(ownAddresses({ info: () => null, publicAddress: fail, meshAddress: fail, linked: fail, configPort: () => 3000 }), { port: 3000, urls: [], linked: [] });
+  assert.deepEqual(ownAddresses({ info: () => null, publicAddress: fail, meshAddress: fail, linked: fail, refresh: fail, configPort: () => 3000 }), { port: 3000, urls: [], linked: [] });
+});
+
+test('the address list asks stale linked engines again without waiting for them', () => {
+  const asked = [];
+  const answer = ownAddresses({ info: () => null, publicAddress: () => '', meshAddress: () => '', linked: () => [], configPort: () => 3000,
+    refresh: () => { asked.push(1); return new Promise(() => {}); } });
+  assert.equal(asked.length, 1);
+  assert.deepEqual(answer.urls, []);
+});
+
+test('the private-network address as a web address', () => {
+  const at = (mesh, url) => privateAddress({ info: () => (url ? { url } : null), meshAddress: () => mesh, configPort: () => 3000 });
+  assert.equal(at('10.8.8.10', 'http://127.0.0.1:3100'), 'http://10.8.8.10:3100');
+  assert.equal(at('10.8.8.10', ''), 'http://10.8.8.10:3000');
+  assert.equal(at(null, ''), '');
+});
+
+test('a linked engine\'s private-network address is one of that engine\'s', () => {
+  const linked = { local: engines.local, 'remote:2': { urls: [...engines['remote:2'].urls, 'http://10.8.8.20:3000'] } };
+  const url = `http://10.8.8.20:3000/h5?proto=${ID}`;
+  assert.deepEqual(recognise(url, { session: 'remote:2', pageOrigin: 'https://page.example.net', engines: linked }), proto('remote:2'));
 });

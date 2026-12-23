@@ -115,7 +115,7 @@ function Queue({ items, takeBack }) {
   );
 }
 
-export function ChatView({ controller, openFile, openChange, onStatus, edit, panel }) {
+export function ChatView({ controller, openFile, openChange, openLink, onStatus, edit, panel }) {
   const view = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const panelOpen = useSyncExternalStore(panel.subscribe, panel.get);
   const panelFocus = useSyncExternalStore(panel.subscribe, panel.focus);
@@ -149,8 +149,13 @@ export function ChatView({ controller, openFile, openChange, onStatus, edit, pan
   const older = useCallback(() => { void controller.older(); }, [controller]);
   const renderRow = useCallback(row => <ChatRow row={row} ctx={ctx} />, [ctx]);
   const footer = <Box sx={{ pb: 1.5 }}><RunningLine chat={chat} view={view} cwd={cwd} phone={phone} onPanel={panel.toggle} /></Box>;
+  // One handler for every link drawn in the chat (the request card and the side panel included): h5.js decides, as for the terminal.
+  const click = event => {
+    const link = event.target.closest && event.target.closest('a[href]');
+    if (link && openLink) openLink(event, link.getAttribute('href'));
+  };
   return (
-    <Box ref={root} className="h5-chat-root" data-state={chat.state} data-empty={empty || undefined} sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, color: 'text.primary' }}>
+    <Box ref={root} onClick={click} className="h5-chat-root" data-state={chat.state} data-empty={empty || undefined} sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, color: 'text.primary' }}>
       <Loading view={view} retry={() => controller.retry()} />
       {view.olderFailed ? <Line name="h5-chat-history-failed" text={view.olderFailed} retry={() => { void controller.retryOlder(); }} /> : null}
       {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}

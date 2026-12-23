@@ -566,6 +566,13 @@ I18n.add({
   '{1} continued by themselves.': '{1} 个已自动继续。',
   '1 is waiting for you.': '1 个在等你。',
   '{1} are waiting for you.': '{1} 个在等你。',
+  'The service restarted.': '服务已重启。',
+  'Sub-agents were running in {1}.': '{1} 的子智能体当时还在运行。',
+  'Sub-agents were running in {1} and {2} more.': '{1} 等的子智能体当时还在运行，另有 {2} 个会话。',
+  '1 session needs you: {1}.': '1 个会话在等你：{1}。',
+  '{1} sessions need you: {2}.': '{1} 个会话在等你：{2}。',
+  '{1} sessions need you: {2} and {3} more.': '{1} 个会话在等你：{2} 等，另有 {3} 个。',
+  'The interrupted sessions of {1} could not be read.': '无法读取 {1} 被打断的会话。',
 });
 // The requests of `tcli settings` on the cards and notices (scripts/h5-shell/attention-browser-requests.mjs, kind "setting").
 I18n.add({

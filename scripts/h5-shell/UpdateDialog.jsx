@@ -23,7 +23,7 @@ import { LinkedList, useLinkedUpdates } from './LinkedUpdates.jsx';
 import { RESTART_GRACE_MS, SLOW_RESTART_MS } from './restart-wait.mjs';
 import { checkFailureKind, checkFailureText, lastCheckedText, withinLimit } from './update-check-failure.mjs';
 import { HIT_44, TOUCH } from './theme.mjs';
-import { mainErrorText, sourceNote } from './update-source-text.mjs';
+import { mainAhead, mainErrorText, mainRowOf, sourceNote } from './update-source-text.mjs';
 
 // The texts of the updater (the same as the old desktop page's, so the Chinese dictionary keeps its translations).
 const STATUS = {
@@ -244,7 +244,15 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
     const free = !active || active === document.body || active.getAttribute('role') === 'dialog' || active.id === lastFocused.current;
     if (node && free) { node.focus({ preventScroll: true }); lastFocused.current = primaryId; }
   }, [open, primaryId]);
-  const here = { name: hereName, error: view.phase === 'error' ? view.kind || 'other' : null, status: shown, updating: view.phase === 'updating', describe: idleStateLine };
+  // A linked engine that has all the main engine gives, while the main engine has not installed the newest version yet.
+  const waiting = view.phase === 'current' ? mainAhead(shown, linked.rows) : null;
+  // The main engine finished its update while the dialog is open: this engine can have the version now, so it is checked once more.
+  const mainRow = mainRowOf(shown, linked.rows);
+  const mainDone = Boolean(mainRow && mainRow.phase === 'done');
+  // Until the main engine's row is read, nobody knows whether this engine is up to date or waits for it: "Checking…", not an answer that may change.
+  const pending = view.phase === 'current' && Boolean(shown && shown.source === 'main' && shown.source_engine_id) && (!linked.rows || Boolean(mainRow && mainRow.phase === 'checking'));
+  useEffect(() => { if (open && mainDone && view.phase === 'current') void check(); }, [mainDone]);
+  const here = { name: hereName, error: view.phase === 'error' ? view.kind || 'other' : null, status: shown, updating: view.phase === 'updating', describe: idleStateLine, waiting, pending };
 
   return (
     <Dialog id="h5-update-dialog" open={open} onClose={close} fullWidth maxWidth="sm" aria-labelledby="h5-update-title" aria-describedby="h5-update-body">
@@ -260,8 +268,8 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
         {shown ? (
           <Box component="dl" id="h5-update-versions" sx={{ m: 0, mb: 2, display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 2, rowGap: 0.5, typography: 'body2', '& dt': { color: 'text.secondary' } }}>
             <Detail label="Current version" id="h5-update-current">{shown.local_version || '?'}</Detail>
-            <Detail label="Latest version" id="h5-update-latest">{shown.remote_version || '?'}</Detail>
-            <Detail label="Status" id="h5-update-status">{t(statusLabel(shown.status))}{shown.status === 'failed' && shown.last_good_status === 'available' ? ` · ${t(statusLabel('available'))}` : ''}</Detail>
+            <Detail label="Latest version" id="h5-update-latest">{waiting ? tfill('{1} (after {2})', waiting.version, waiting.name) : shown.remote_version || '?'}</Detail>
+            <Detail label="Status" id="h5-update-status">{pending ? t('Checking…') : waiting ? tfill('Waiting for {1}', waiting.name) : `${t(statusLabel(shown.status))}${shown.status === 'failed' && shown.last_good_status === 'available' ? ` · ${t(statusLabel('available'))}` : ''}`}</Detail>
             <Detail label="Install type" id="h5-update-install">{t(installLabel(shown.install_type))}</Detail>
             <Detail label="Last checked" id="h5-update-checked">{formatTime(shown.last_checked_at)}</Detail>
             {shown.last_check_failed_at ? <Detail label="Last try failed" id="h5-update-failed-at">{formatTime(shown.last_check_failed_at)}</Detail> : null}
@@ -271,9 +279,9 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
             {published ? <Detail label="Published" id="h5-update-published">{formatTime(published)}</Detail> : null}
           </Box>
         ) : null}
-        {shown && sourceNote(shown, tfill) ? <Typography id="h5-update-source-note" variant="body2" color="text.secondary" sx={{ mb: 1 }}>{sourceNote(shown, tfill)}</Typography> : null}
+        {shown && !waiting && !pending && sourceNote(shown, tfill) ? <Typography id="h5-update-source-note" variant="body2" color="text.secondary" sx={{ mb: 1 }}>{sourceNote(shown, tfill)}</Typography> : null}
         {notes && /^https?:\/\//.test(notes) ? <Typography variant="body2" sx={{ mb: 1, '& > a': { [TOUCH]: HIT_44 } }}><a id="h5-update-notes" href={notes} target="_blank" rel="noopener noreferrer">{t('View GitHub release notes ↗')}</a></Typography> : null}
-        {view.phase === 'current' ? <Typography id="h5-update-state" role="status">{t('Already up to date')}</Typography> : null}
+        {view.phase === 'current' ? <Typography id="h5-update-state" role="status">{pending ? t('Checking…') : waiting ? tfill('{1} is available. This engine can update after {2} has updated.', waiting.version, waiting.name) : t('Already up to date')}</Typography> : null}
         {view.phase === 'restart' ? (
           <Box id="h5-update-restart" role="status" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
             <Typography id="h5-update-state" sx={{ fontWeight: 500 }}>{t(shown.message || 'Code updated; restart the service to apply it')}</Typography>
@@ -318,7 +326,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
         {view.phase === 'error' ? <Typography id="h5-update-state" role="alert" color="error">{t(view.message)}</Typography> : null}
         {view.phase === 'error' && view.kind && shown && shown.last_checked_at ? <Typography id="h5-update-last-good" variant="body2" color="text.secondary">{lastCheckedText(shown.last_checked_at, tfill)}</Typography> : null}
         <LinkedList linked={linked} locked={view.phase === 'updating'} here={here} choose={updateHere} />
-        {offerAll ? <Typography id="h5-update-all-hint" variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t(updateHere && linked.updatable ? 'Update now updates this machine and the ticked engines at once. Update all lets each engine update by itself when its terminals are idle.' : 'Update all lets each engine update by itself when its terminals are idle.')}</Typography> : null}
+        {offerAll ? <Typography id="h5-update-all-hint" variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t(updateHere && linked.updatable ? 'Update now updates this machine and the ticked engines at once. Update all lets each engine update by itself when its terminals are idle.' : 'Update all lets each engine update by itself when its terminals are idle.')}{waiting ? <Box component="span" sx={{ display: 'block' }}>{tfill('{1} first, then update this engine.', waiting.name)}</Box> : null}</Typography> : null}
         {log ? <Paper id="h5-update-log" component="pre" variant="outlined" ref={logNode} aria-label={t('Update log')} aria-live="off" sx={{ ...MONO, m: 0, mt: 2, p: 1, maxHeight: '30vh', overflow: 'auto', whiteSpace: 'pre-wrap' }}>{log}</Paper> : null}
       </DialogContent>
       {/* The one dialog pattern: text buttons at the bottom right, the dismissive Close first, the primary action last and focused ("Update all" when another engine has an update, else "Update now"; a forced update in the warning colour). */}

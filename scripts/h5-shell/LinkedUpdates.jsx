@@ -8,7 +8,7 @@ import { api, t, tfill, Pill } from './common.jsx';
 import { errorLabel as engineErrorLabel } from './engine-errors.mjs';
 import { readLinks } from './service-links-read.mjs';
 import { checkFailureKind, checkFailureText, lastCheckedText, withinLimit } from './update-check-failure.mjs';
-import { mainErrorText } from './update-source-text.mjs';
+import { blockedText, mainErrorText } from './update-source-text.mjs';
 
 // "Also update" in the Update dialog (Update.jsx): the connected services (the rows of /api/remote-servers) updated together with this machine.
 // Each is checked when the dialog opens (`POST /api/remote-servers/:id/check-update`, all at once, apart from this machine's check). A service with an
@@ -51,7 +51,8 @@ export function classify(status) {
   if (!status) return { ...base, phase: 'unavailable', reason: 'Check failed' };
   if (status.status === 'available') {
     if (status.install_type === 'docker') return { ...base, phase: 'unavailable', reason: 'This engine is managed by Docker. Update the image on the host' };
-    return { ...base, phase: 'ready' };
+    const blocked = status.update_when_idle && status.update_when_idle.blocked_by;
+    return { ...base, phase: 'ready', ...(blocked && blocked.length ? { blocked } : {}) };
   }
   if (status.status === 'current') return { ...base, phase: 'unavailable', reason: 'Up to date' };
   if (status.status === 'local_newer') return { ...base, phase: 'unavailable', reason: 'Current version is newer' };
@@ -132,7 +133,7 @@ export function useLinkedUpdates(open = true, describe = () => '') {
     if (!alive.current || gen !== generation.current) return;
     const list = Array.isArray(servers) ? servers.filter(server => server && server.id !== undefined && server.id !== null) : [];
     const linked = new Set((links || []).filter(link => link.state !== 'revoked').map(link => link.remote_server_id));
-    setRows(list.map(server => ({ id: server.id, name: server.name || `#${server.id}`, linked: linked.has(server.id), phase: 'checking', checked: false })));
+    setRows(list.map(server => ({ id: server.id, name: server.name || `#${server.id}`, instance_id: server.instance_id || null, linked: linked.has(server.id), phase: 'checking', checked: false })));
     await Promise.all(list.map(server => checkOne(gen, server.id)));
   };
 
@@ -255,6 +256,7 @@ function progressText(row) {
   if (row.phase === 'asking') return t('Asking it to update when idle…');
   if (row.phase === 'waiting') return row.line;
   if (row.phase === 'done') return t(`Updated to ${row.current || row.target}`);
+  if (row.phase === 'held') return [`${row.current} → ${row.target}`, tfill('Waits for {1} to update first', row.after)].join(' · ');
   if (row.line) return row.line;
   return t(row.reason || 'Remote engine update failed');
 }
@@ -280,7 +282,7 @@ function LinkedRow({ row, locked, choose, onToggle, onRetry }) {
   const last = failed ? [versions, lastCheckedText(row.checkedAt, tfill)].filter(Boolean).join(' · ') : '';
   const line = failed ? checkFailureText(row.kind, row.name, tfill)
     : row.phase === 'checking' ? t('Checking…')
-    : row.phase === 'ready' ? [versions, row.note ? t(row.note) : ''].filter(Boolean).join(' · ')
+    : row.phase === 'ready' ? [versions, row.note ? t(row.note) : blockedText(row.blocked, tfill)].filter(Boolean).join(' · ')
       : greyed ? [pill ? '' : t(row.reason), row.current].filter(Boolean).join(' · ') // the pill already says "Up to date"
         : progressText(row);
   const tone = row.phase === 'done' ? 'success.main' : row.phase === 'failed' || row.phase === 'timeout' || failed ? 'error' : 'text.secondary';
@@ -301,7 +303,7 @@ function LinkedRow({ row, locked, choose, onToggle, onRetry }) {
           <Box component="span" className="h5-update-linked-name" translate="no" title={row.name} sx={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{row.name}</Box>
           {row.linked ? <Typography component="span" variant="caption" color={greyed ? 'text.disabled' : 'text.secondary'} sx={{ flexShrink: 0 }}>{t('Linked')}</Typography> : null}
         </Box>
-        <Typography className="h5-update-linked-state" variant="body2" color={greyed ? 'text.disabled' : tone} sx={{ overflowWrap: 'anywhere' }} translate={row.phase === 'ready' && !row.note ? 'no' : undefined}>{line}</Typography>
+        <Typography className="h5-update-linked-state" variant="body2" color={greyed ? 'text.disabled' : tone} sx={{ overflowWrap: 'anywhere' }} translate={row.phase === 'ready' && !row.note && !row.blocked ? 'no' : undefined}>{line}</Typography>
         {last ? <Typography className="h5-update-linked-last" variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{last}</Typography> : null}
       </Box>
       {failed && onRetry ? <Button className="h5-update-linked-retry" size="small" onClick={() => onRetry(row.id)} sx={{ flexShrink: 0 }}>{t('Try again')}</Button> : null}
@@ -320,11 +322,14 @@ function localRow(here, local) {
   if (!here.status) return { ...base, phase: 'checking' };
   const asked = status.status === 'available' ? idleProgress(status, base.target, here.describe || (() => '')) : null;
   if (asked) return { ...base, ...asked };
+  // The main engine has a newer version than it gives this engine: not "Up to date" (mainAhead of update-source-text.mjs).
+  if (here.pending) return { ...base, phase: 'checking' };
+  if (here.waiting) return { ...base, phase: 'held', target: here.waiting.version, after: here.waiting.name };
   const row = classify(status);
   return { ...base, ...row, current: base.current, target: base.target };
 }
 
-// The list in the dialog; nothing when there is no other service. `here`: { name, status, updating, describe } of this machine, drawn in name order.
+// The list in the dialog; nothing when there is no other service. `here`: { name, status, updating, describe, waiting, pending } of this machine, drawn in name order.
 // `choose`: the rows of services with an update have the checkbox of "Update now".
 export function LinkedList({ linked, locked, here = null, choose = true }) {
   const { rows, toggle, retry } = linked;

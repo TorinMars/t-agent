@@ -33,10 +33,11 @@ async function serve(w, route) {
     if (method === 'PUT') { w.setting = request.postDataJSON().source; w.saved.push(w.setting); }
     return json(route, view(w));
   }
-  if (pathname === '/api/system/update-status' || pathname === '/api/system/check-update') return json(route, status(w));
+  if (pathname === '/api/system/update-status' || pathname === '/api/system/check-update') return json(route, { ...status(w), ...w.statusOver });
   if (pathname === '/api/system/version') return json(route, { app_version: '1.0.0', boot_id: 'b1', engine_name: 'Laptop' });
   if (pathname === '/api/system/engine-name') return json(route, { name: 'Laptop', default_name: 'laptop', custom: true });
-  if (pathname === '/api/remote-servers') return json(route, []);
+  if (pathname === '/api/remote-servers') return json(route, w.servers || []);
+  if (/^\/api\/remote-servers\/\d+\/check-update$/.test(pathname)) { await w.holdMain; return json(route, w.mainCheck); }
   if (pathname === '/api/service-links') return json(route, { supported: true, links: [] });
   if (pathname === '/api/tasks') return json(route, [{ id: 1, title: 'Alpha', status: 'doing' }]);
   if (pathname === '/api/task-groups') return json(route, [{ key: 'doing', name: 'Doing', sort_order: 1 }]);
@@ -52,8 +53,14 @@ const SIZES = {
   390: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true },
 };
 
-async function open(browser, w, width) {
+const openDialog = async (page, width) => {
+  if (width === 390) { await page.locator('#h5-header-more').tap(); await page.locator('#h5-header-update').tap(); }
+  else await page.locator('#h5-update').click();
+  await page.locator('#h5-update-dialog [role="dialog"]').waitFor();
+};
+async function open(browser, w, width, zh = false) {
   const context = await browser.newContext(SIZES[width]);
+  if (zh) await context.addInitScript(() => localStorage.setItem('ta-lang', 'zh'));
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(() => {
@@ -144,12 +151,72 @@ async function unreachableAndAlone(browser) {
   await alone.context.close();
 }
 
+// A linked engine (Laptop) that has all the main engine (Home) gives, while Home has a newer version still to install: it says that it waits, in the
+// status, the version, the line, its own row and the hint. With the main engine at the same version, the texts are the usual ones.
+const AHEAD = {
+  statusOver: { local_version: '2.320.0', remote_version: '2.320.0', source_engine_id: 'home-id' },
+  servers: [{ id: 3, name: 'Home', instance_id: 'home-id', status: 'online' }],
+  mainCheck: { status: 'available', local_version: '2.320.0', remote_version: '2.324.0', install_type: 'git', update_when_idle: { requested: false, state: 'idle', blocked_by: [{ code: 'terminal_running', count: 1 }] } },
+};
+async function waitingForMain(browser, width, zh) {
+  let release;
+  const { context, page } = await open(browser, world({ ...AHEAD, holdMain: new Promise(resolve => { release = resolve; }) }), width, zh);
+  await openDialog(page, width);
+  // The main engine's answer is held: no "Already up to date" that would change a moment later.
+  const checking = zh ? '\u68c0\u67e5\u4e2d\u2026' : 'Checking\u2026';
+  await page.locator('.h5-update-linked-row[data-engine="3"][data-state="checking"]').waitFor();
+  assert.equal(await page.locator('#h5-update-state').innerText(), checking);
+  assert.equal(await page.locator('#h5-update-status').innerText(), checking);
+  assert.equal(await page.locator('#h5-update-source-note').count(), 0);
+  assert.equal(await page.locator('.h5-update-linked-row[data-engine="local"] .h5-update-linked-state').innerText(), checking);
+  release();
+  const state = page.locator('#h5-update-state');
+  const line = zh ? '\u6709\u65b0\u7248\u672c 2.324.0\u3002Home \u66f4\u65b0\u540e\uff0c\u672c\u673a\u624d\u80fd\u66f4\u65b0\u3002' : '2.324.0 is available. This engine can update after Home has updated.';
+  await page.waitForFunction(want => document.getElementById('h5-update-state')?.textContent === want, line, { timeout: 8000 });
+  const text = await page.locator('#h5-update-dialog [role="dialog"]').innerText();
+  if (zh) {
+    assert.match(text, /\u7b49\u5f85 Home/);
+    assert.match(text, /2\.324\.0\uff08Home \u66f4\u65b0\u540e\uff09/);
+  } else {
+    assert.equal(await page.locator('#h5-update-status').innerText(), 'Waiting for Home');
+    assert.equal(await page.locator('#h5-update-latest').innerText(), '2.324.0 (after Home)');
+    assert.equal(text.includes('Already up to date'), false);
+    assert.equal(await page.locator('#h5-update-source-note').count(), 0);
+    assert.equal(await page.locator('.h5-update-linked-row[data-engine="local"] .h5-update-linked-state').innerText(), '2.320.0 \u2192 2.324.0 \u00b7 Waits for Home to update first');
+    assert.equal(await page.locator('.h5-update-linked-row[data-engine="local"] .h5-update-linked-pill').count(), 0);
+    assert.equal(await page.locator('.h5-update-linked-row[data-engine="3"] .h5-update-linked-state').innerText(), '2.320.0 \u2192 2.324.0 \u00b7 Update all waits for 1 terminal to be idle');
+    assert.match(await page.locator('#h5-update-all-hint').innerText(), /Home first, then update this engine\.$/);
+  }
+  assert.equal(await state.count(), 1);
+  if (SHOTS) { await page.waitForTimeout(500); await page.screenshot({ path: path.join(SHOTS, `update-waiting-main-${width}${zh ? '-zh' : ''}.png`) }); }
+  await context.close();
+}
+async function mainAndEqual(browser) {
+  const equal = await open(browser, world({ ...AHEAD, mainCheck: { status: 'current', local_version: '2.320.0', remote_version: '2.320.0', install_type: 'git' } }), 1440);
+  await openDialog(equal.page, 1440);
+  await equal.page.locator('.h5-update-linked-row[data-engine="3"][data-state="unavailable"]').waitFor();
+  assert.equal(await equal.page.locator('#h5-update-state').innerText(), 'Already up to date');
+  assert.equal(await equal.page.locator('#h5-update-status').innerText(), 'Up to date');
+  await equal.context.close();
+  // The main engine's own dialog: it looks at GitHub and keeps the usual texts, whatever a linked engine says.
+  const self = await open(browser, world({ note: 'SELF', statusOver: { local_version: '2.324.0', remote_version: '2.324.0' }, servers: [{ id: 4, name: 'Laptop 2', instance_id: 'other', status: 'online' }], mainCheck: { status: 'available', local_version: '2.320.0', remote_version: '2.324.0', install_type: 'git' } }), 1440);
+  await openDialog(self.page, 1440);
+  await self.page.locator('.h5-update-linked-row[data-engine="4"][data-state="ready"]').waitFor();
+  assert.equal(await self.page.locator('#h5-update-state').innerText(), 'Already up to date');
+  assert.equal(await self.page.locator('#h5-update-status').innerText(), 'Up to date');
+  if (SHOTS) { await self.page.waitForTimeout(500); await self.page.screenshot({ path: path.join(SHOTS, 'update-main-engine-1440.png') }); }
+  await self.context.close();
+}
+
 (async () => {
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
   try {
     await choosing(browser, 1440);
     await choosing(browser, 390);
     await unreachableAndAlone(browser);
+    for (const width of [1440, 390]) await waitingForMain(browser, width, false);
+    await waitingForMain(browser, 1440, true);
+    await mainAndEqual(browser);
     assert.deepEqual(pageErrors, []);
     console.log('ok: the update source setting');
   } finally { await browser.close(); }

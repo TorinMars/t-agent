@@ -67,6 +67,21 @@ test('nothing starts by itself: no timer, no update, however long it waits', asy
   assert.equal(box.timers.length, 0);
 });
 
+test('before anyone asked, the status says what "Update all" would wait for', () => {
+  const box = harness();
+  box.snapshot = () => ({ terminals: [{ state: 'running', subagents: 0, awaiting: false, foreground: ['claude'], shell: 'zsh', agent: 'claude', resumable: true }], inputs: [] });
+  assert.deepEqual(box.state().blocked_by, [{ code: 'terminal_running', count: 1 }]);
+  assert.equal(box.state().state, 'idle', 'asking about it starts nothing');
+  assert.equal(box.timers.length, 0);
+  box.snapshot = () => ({ terminals: [], inputs: [] });
+  assert.equal('blocked_by' in box.state(), false, 'nothing in the way: no field');
+  box.snapshot = () => ({ terminals: [{ state: 'running', foreground: [] }], inputs: [] });
+  box.update = { ...box.update, restart_required: false };
+  assert.equal('blocked_by' in box.state(), false, 'an update without a restart waits for nothing');
+  box.update = { ...box.update, restart_required: true, status: 'current' };
+  assert.equal('blocked_by' in box.state(), false, 'no update, nothing to wait for');
+});
+
 test('a request waits for a whole quiet window, then applies without force', async () => {
   const box = harness();
   assert.equal(await box.ask(), true);

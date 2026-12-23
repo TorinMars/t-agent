@@ -60,6 +60,7 @@ function defaultState() {
     remote_manifest: null,
     source: null, // where the last check looked: 'main' or 'github' (services/update-source.js)
     source_engine: null, // the main engine's name
+    source_engine_id: null, // and its instance id, by which the page finds its row among the linked engines
     source_note: null, // why GitHub: CHOSEN, NO_MAIN, SELF, MAIN_CANNOT_SERVE
     stage: null,
     message: null,
@@ -230,7 +231,7 @@ async function runCheck({ force = false, quiet = false } = {}) {
   const fromMain = from.source === 'main';
   const url = gitInstall || fromMain ? null : configuredVersionUrl();
   saveState({ status: 'checking', stage: gitInstall ? 'fetching' : 'checking_version', error: null, error_cause: null, error_details: null, local_version: local.app_version, message: null,
-    source: from.source, source_engine: from.engine ? from.engine.name : null, source_note: from.note });
+    source: from.source, source_engine: from.engine ? from.engine.name : null, source_engine_id: from.engine ? from.engine.instance_id : null, source_note: from.note });
   if (from.error) throw new Error(from.error);
   checkedSource = { from, commit: null };
   let result;

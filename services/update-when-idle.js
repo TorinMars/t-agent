@@ -269,6 +269,14 @@ function createUpdateWhenIdle({
     return { state: 'idle', action: null, last_error: null, retryAt: 0 };
   }
 
+  // What "Update all" would wait for before it restarts for the available update, said before anyone asked (the Update dialog's rows). Only when
+  // the update needs a restart; nothing when the look gives no answer.
+  function blockedBeforeRequest(update) {
+    if (requested || !probe || update.status !== 'available' || update.restart_required === false) return [];
+    try { return idleBlockers(probe(), { quietMs, now: now() }); }
+    catch { return []; }
+  }
+
   // The `update_when_idle` of the update status. `requested` is false (and the state `idle`) until a person pressed "Update all".
   function publicState() {
     const { supported, unsupported_reason: unsupportedReason } = support();
@@ -279,7 +287,9 @@ function createUpdateWhenIdle({
     else if (applying) { current = 'applying'; action = applyingAction; }
     else if (!requested) { current = 'idle'; action = null; }
     const counting = current === 'waiting' && quietStart !== null && quietAction === action;
+    const blocked = current === 'idle' ? blockedBeforeRequest(updateState()) : [];
     return {
+      ...(blocked.length ? { blocked_by: blocked } : {}),
       requested,
       supported,
       unsupported_reason: unsupportedReason,

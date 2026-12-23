@@ -188,28 +188,63 @@ async function narrowHeader(browser) {
   const measure = page => page.evaluate(() => {
     const width = node => (node ? Math.round(node.getBoundingClientRect().width) : 0);
     const name = document.getElementById('h5-session-name');
-    return { session: width(name), task: width(document.getElementById('h5-task-name')), toggle: width(document.getElementById('h5-view-toggle')), words: (document.getElementById('h5-view-toggle')?.textContent || '').trim(), usage: width(document.getElementById('h5-usage')) };
+    const task = document.getElementById('h5-task-name');
+    const cut = node => Boolean(node) && node.scrollWidth > node.clientWidth + 1;
+    const toggle = document.getElementById('h5-view-toggle');
+    return { session: width(name), task: width(task), taskFull: task?.scrollWidth, taskMin: width(document.querySelector('.h5-task-min')), sessionCut: cut(name), taskCut: cut(task),
+      taskTitle: task?.title === task?.textContent, sessionTitle: name?.title === name?.textContent, toggle: width(toggle), overflow: (button => button.scrollWidth > button.clientWidth + 1)(document.getElementById('h5-open-tasks')), words: (toggle?.textContent || '').trim(), usage: width(document.getElementById('h5-usage')) };
   });
-  const view = await openPage(browser, true);
-  const { page } = view;
-  await select(view, id);
-  await chatShown(view);
-  for (const name of ['chat', 'terminal']) {
-    if (name === 'terminal') { await page.setViewportSize({ width: 1440, height: 900 }); await choose(view, 'terminal'); await terminalShown(view); }
-    for (const size of [1280, 1024, 900]) {
-      await page.setViewportSize({ width: size, height: 800 });
-      await settled(page);
-      await sleep(500);
-      const found = await measure(page);
-      console.log(`# header ${size} ${name}: ${JSON.stringify(found)}`);
-      await shot(view, `header-computer-${size}-${name}.png`);
-      assert.ok(found.toggle > 0 && found.session >= ({ 1280: 160, 1024: 140, 900: 100 })[size], `the session name has ${found.session}px at ${size} in the ${name} view`);
+  const LONG_TASK = 'Rebuild the whole checkout flow for the mobile and desktop clients';
+  const shortId = await newChat('Fix');
+  // The names share the room at every width, with the task list open and closed, long and short, in both languages and views.
+  for (const zh of [false, true]) {
+    const view = await openPage(browser, true, { zh });
+    const { page } = view;
+    for (const [sessionId, sessionKind] of [[id, 'long'], [shortId, 'short']]) {
+      for (const taskKind of ['long', 'short']) {
+        await api('PUT', `/api/tasks/${task}`, { title: taskKind === 'long' ? LONG_TASK : 'Pay' });
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.goto(`${base}/h5`);
+        await page.locator('#h5-sidebar-toggle').waitFor();
+        if (await page.locator('#h5-sidebar-toggle').getAttribute('aria-expanded') !== 'true') await page.locator('#h5-sidebar-toggle').click();
+        await select(view, sessionId);
+        for (const name of ['chat', 'terminal']) {
+          await page.setViewportSize({ width: 1440, height: 900 });
+          await settled(page);
+          if (!(await page.locator(`#h5-view-toggle[data-view="${name}"]`).count())) await choose(view, name);
+          await shown(view, name);
+          for (const list of ['open', 'closed']) {
+            if ((await page.locator('#h5-sidebar-toggle').getAttribute('aria-expanded') === 'true') !== (list === 'open')) await page.locator('#h5-sidebar-toggle').click();
+            for (const size of [1440, 1280, 1024, 900]) {
+              await page.setViewportSize({ width: size, height: 800 });
+              await settled(page);
+              await sleep(400);
+              const found = await measure(page);
+              const what = `${zh ? 'zh' : 'en'} ${taskKind} task, ${sessionKind} session, ${size} list ${list}, ${name}: ${JSON.stringify(found)}`;
+              if (!zh && taskKind === 'long' && sessionKind === 'long') console.log(`# header ${what}`);
+              assert.ok(found.toggle > 0, what);
+              assert.ok(found.task >= Math.min(found.taskFull, found.taskMin) - 1, `the task name keeps its first characters: ${what}`);
+              assert.ok(found.session >= (found.sessionCut ? 30 : 1), `the session name is readable: ${what}`);
+              if (sessionKind === 'short') assert.equal(found.sessionCut, false, what);
+              assert.equal(found.overflow, false, `nothing is clipped: ${what}`);
+              assert.ok(found.taskTitle && found.sessionTitle, `both have their text as title: ${what}`);
+              if (taskKind === 'short') assert.equal(found.taskCut, false, what);
+              if (found.sessionCut || found.taskCut) assert.equal(found.words, '', `icons while a name is cut: ${what}`);
+              if (size >= 1280 && taskKind === 'short' && sessionKind === 'short') assert.ok(found.words, `words while there is room: ${what}`);
+              if (taskKind === 'long' && sessionKind === 'long' && list === 'open' && (size === 1280 || size === 1024 || size === 900)) await shot(view, `header-computer-${size}-${name}${zh ? '-zh' : ''}.png`);
+            }
+            await page.setViewportSize({ width: 1440, height: 900 });
+          }
+          await settled(page);
+        }
+        await choose(view, 'chat');
+        await chatShown(view);
+      }
     }
+    assert.deepEqual(view.errors, [], 'the header settles at every width (words and icons never alternate)');
+    await view.context.close();
   }
-  await choose(view, 'chat');
-  await chatShown(view);
-  assert.deepEqual(view.errors, [], 'the header settles at every width (words and icons never alternate)');
-  await view.context.close();
+  await api('PUT', `/api/tasks/${task}`, { title: LONG_TASK });
   const phone = await openPage(browser, false);
   await select(phone, id);
   await chatShown(phone);

@@ -93,7 +93,7 @@ The block above the composer has a 2px left border in the `notice` colour and sc
 ## The header
 
 Model, thinking effort and permission mode are small chips that open a menu (`POST settings`), with the context use as a percentage. They are there
-from the start, before the first message and while a turn runs; a menu of model or effort opened during a turn says "Applies from the next answer".
+from the start, before the first message and while a turn runs (a chip with nothing chosen is named "Model" or "Effort"); a menu of model or effort opened during a turn says "Applies from the next answer".
 The effort menu offers the levels the chosen model supports (`info.models[].efforts`) and "Default" (`effort: null`); a model without effort, and
 another provider, turn the control off with the reason as its title. Skip permissions is in the error colour and offered only when `info` allows it
 (`allow_bypass`, or it is the current mode). On a phone one chip, named after the model's family, holds the three menus (context use as their first line) and

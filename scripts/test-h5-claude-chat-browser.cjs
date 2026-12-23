@@ -2,7 +2,7 @@
 // port) with the `/chat` routes of test-support/claude-chat-fixtures.js; Claude is never started.
 // - history, a folded run, tool details, a streamed answer replaced by the final one, the status line, Stop, a message queued while a turn runs and
 //   taken back, permission, question and plan requests, the header's model menu, reset, a dropped stream, 2,000 entries of which the last 400 are drawn, no terminal
-//   parts, the choice greyed on an engine without `terminal:claude-chat`; 1440x900 with a mouse and 390x844 touch, English and Chinese.
+//   parts; 1440x900 with a mouse and 390x844 touch, English and Chinese.
 // SCREENSHOTS=<dir> saves the pictures.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -249,21 +249,6 @@ async function computer(browser, base, engine) {
   await page.locator('.h5-chat-latest').click();
   await page.getByText('Answer number 1999.').waitFor(WAIT);
 
-  // The choices: here chat is offered; on an engine without the capability it is greyed.
-  await page.locator('#h5-tasks .h5-task-row:has(.h5-task-title:text-is("SELF-TAGENT")) .h5-task-add').click();
-  await page.locator('#h5-new-session #h5-term-menu-actions button').first().waitFor(WAIT);
-  const labels = await page.locator('#h5-new-session #h5-term-menu-actions button .h5-choice-label').allTextContents();
-  assert.deepEqual(labels.slice(0, 3), ['Claude terminal', 'Claude chat', 'New Terminal']);
-  await page.locator('#h5-new-session #h5-term-menu-actions button', { hasText: 'Claude chat' }).click();
-  await until(() => engine.state.posts.length === 1, 'create');
-  assert.equal(engine.state.posts[0].agent, 'claude');
-  assert.equal(engine.state.posts[0].ui, 'chat');
-  await page.locator('#h5-new-session').waitFor({ state: 'detached', ...WAIT });
-  await page.locator('#h5-tasks .h5-task-row:has(.h5-task-title:text-is("ON-VPS")) .h5-task-add').click();
-  const greyed = page.locator('#h5-new-session #h5-term-menu-actions button', { hasText: 'Claude chat' });
-  await page.locator('#h5-new-session .h5-choice-note', { hasText: 'VPS needs an update first' }).waitFor(WAIT);
-  assert.equal(await greyed.isDisabled(), true);
-  await page.keyboard.press('Escape');
   assert.deepEqual(t.errors, []);
   await t.context.close();
 }

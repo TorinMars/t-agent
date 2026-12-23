@@ -57,8 +57,8 @@ export function ChatChips({ ui, chat, phone }) {
     <>
       {phone ? chip('h5-chat-settings', 'all', shortModel(info) || t('Model'), t('Model'), { maxWidth: 72, overflow: 'hidden', ...bypass }) : (
         <>
-          {chip('h5-chat-model', 'model', modelLabel(info) || t('Default'), t('Model'), {}, noModels)}
-          {chip('h5-chat-effort', 'effort', effort ? t(effortLabel(effort)) : t('Default'), t('Effort'), {}, noEffort)}
+          {chip('h5-chat-model', 'model', modelLabel(info) || t('Model'), t('Model'), {}, noModels)}
+          {chip('h5-chat-effort', 'effort', effort ? t(effortLabel(effort)) : t('Effort'), t('Effort'), {}, noEffort)}
           {chip('h5-chat-mode', 'mode', t(modeLabel(mode)), t('Permission mode'), bypass)}
           {context}
         </>

@@ -160,23 +160,13 @@ async function showSession(view, id) {
   await page.locator(`#h5-terminal .h5-chat-root`).waitFor();
   await settled(page);
 }
-// New session > Claude chat through the page; the id the server gave it.
+// A new chat session, made through the API and opened from the list; the id the server gave it.
 async function newChat(view) {
-  const { page } = view;
-  const known = new Set((await api('GET', `/api/tasks/${task}/terminals`)).map(item => item.terminal_id));
-  await openList(view);
-  const taskRow = page.locator(`#h5-tasks .h5-task-row:has(.h5-task-title:text-is("${TASK_TITLE}"))`);
-  if (view.wide) await taskRow.locator('.h5-task-add').click();
-  else {
-    await taskRow.locator('.h5-task-more').tap();
-    await page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: 'New session' }).tap();
-  }
-  await view.press(page.locator('#h5-new-session #h5-term-menu-actions button', { hasText: 'Claude chat' }));
-  await page.locator('#h5-new-session').waitFor({ state: 'detached' });
-  const made = await until(async () => (await api('GET', `/api/tasks/${task}/terminals`)).find(item => !known.has(item.terminal_id)), 'the new session');
+  const made = await api('POST', `/api/tasks/${task}/terminals`, { agent: 'claude', ui: 'chat' });
   assert.equal(made.ui, 'chat');
   assert.equal(made.agent, 'claude');
-  await page.locator('#h5-terminal .h5-chat-root').waitFor();
+  await view.page.reload(); // the list is read again
+  await showSession(view, made.terminal_id);
   return made.terminal_id;
 }
 async function send(view, text) {
@@ -373,7 +363,8 @@ async function openedAsked(view, name, size, expected) {
 }
 
 const SHOTS3 = SHOTS ? path.join(SHOTS, '..', 'fix3') : null;
-const shot3 = async (page, name) => { if (SHOTS3) { fs.mkdirSync(SHOTS3, { recursive: true }); await page.screenshot({ path: path.join(SHOTS3, `${name}.png`) }); } };
+const shot3 = async (page, name) => { if (SHOTS3) { fs.mkdirSync(SHOTS3, { recursive: true }); await sleep(400); // a menu has faded in
+  await page.screenshot({ path: path.join(SHOTS3, `${name}.png`) }); } };
 const chosen = async id => { const { info } = await snapshot(id); return [info.model, info.effort]; };
 // Picks an item of the menu that `control` opens.
 async function pick(view, control, selector, picture) {

@@ -70,12 +70,21 @@ function useIconSwitch(on) {
   const [narrow, setNarrow] = useState(false);
   const bar = useRef(null);
   const spare = useRef(null);
+  const refused = useRef(''); // where the words cut the name: they are not tried again until the bar or the name changes, so the two never alternate
   const measure = useCallback(() => {
     if (!bar.current || !spare.current) return;
-    const cut = isCut(bar.current.querySelector('#h5-session-name')); // the task's name may be cut: it gives way first
-    const free = spare.current.getBoundingClientRect().width + (bar.current.querySelector('#h5-task-name')?.getBoundingClientRect().width || 0); // the task's name gives way
+    const name = bar.current.querySelector('#h5-session-name'); // the task's name may be cut: it gives way first
+    const at = `${bar.current.clientWidth}:${name ? name.scrollWidth : 0}`;
+    const cut = isCut(name);
+    const free = spare.current.getBoundingClientRect().width + (bar.current.querySelector('#h5-task-name')?.getBoundingClientRect().width || 0);
     setNarrow(bar.current.clientWidth < NARROW_BAR);
-    setIcons(now => (cut ? true : now && free < WORDS_EXTRA));
+    setIcons(now => {
+      if (cut) {
+        if (!now) refused.current = at;
+        return true;
+      }
+      return now && (refused.current === at || free < WORDS_EXTRA);
+    });
   }, []);
   useLayoutEffect(() => { if (on) measure(); });
   useEffect(() => {
@@ -108,7 +117,7 @@ export function Header({ ui }) {
   const claude = wide && Boolean(state.viewSwitch || state.chat);
   const [iconSwitch, narrowBar, barRef, spareRef] = useIconSwitch(wide && Boolean(state.viewSwitch));
   // A Claude session's name keeps its room: the task's name gives way first.
-  const nameFirst = claude ? { task: { flex: '0 100 auto' }, session: { flex: '0 1 auto' } } : null;
+  const nameFirst = claude ? { task: { flex: '0 100000 auto' }, session: { flex: '0 1 auto' } } : null;
   const docked = wide && !state.sidebarCollapsed; // the permanent sidebar is shown, so the task name opens nothing
   const fold = state.sidebarCollapsed ? 'Expand the sidebar' : 'Collapse the sidebar';
   const tag = state.tag;

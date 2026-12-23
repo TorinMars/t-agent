@@ -207,6 +207,7 @@ async function narrowHeader(browser) {
   }
   await choose(view, 'chat');
   await chatShown(view);
+  assert.deepEqual(view.errors, [], 'the header settles at every width (words and icons never alternate)');
   await view.context.close();
   const phone = await openPage(browser, false);
   await select(phone, id);

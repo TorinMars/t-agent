@@ -19,8 +19,9 @@ import { Since } from './Since.jsx';
 import { Spinner } from './chat-rows.jsx';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
-// The reach of a finger around a 28px control of the line: 12px above (over the end of the conversation) and 4px below.
-const REACH = { position: 'relative', [TOUCH]: { minWidth: 44, height: 28, '&::after': { content: '""', position: 'absolute', left: 0, right: 0, top: -12, bottom: -4 } } };
+// The reach of a finger around a 28px control of the line, 44px in all: 16px above (over the end of the conversation) and none below, where the
+// composer or a request card paints over the line.
+const REACH = { position: 'relative', [TOUCH]: { minWidth: 44, height: 28, '&::after': { content: '""', position: 'absolute', left: 0, right: 0, top: -16, bottom: 0 } } };
 const CONTROL = { ...REACH, height: 28, gap: 0.75, px: 0.5, borderRadius: 1, justifyContent: 'flex-start', fontSize: 12, '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } } };
 const WAITING = { permission: 'Waiting for your permission', question: 'Waiting for your answer', plan: 'Waiting for you to approve the plan' };
 const Waiting = () => <Box component="span" aria-hidden="true" sx={{ flex: '0 0 auto', width: 10, height: 10, mx: '2px', borderRadius: '50%', bgcolor: 'notice.main' }} />;

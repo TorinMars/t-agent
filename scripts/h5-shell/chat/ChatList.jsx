@@ -146,7 +146,7 @@ export function ChatList({ rows, renderRow, onReachTop, sends = 0 }) {
         <Button size="small" variant="contained" color="inherit" className="h5-chat-latest" onClick={jump} startIcon={<Icon name="arrowDown" size={16} />} data-count={fresh || undefined}
           sx={theme => ({
             position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 12, height: 36, px: 2, whiteSpace: 'nowrap', borderRadius: `${theme.chat.radius.chip}px`, bgcolor: theme.chat.raised,
-            color: 'text.primary', boxShadow: theme.shadows[4], fontSize: 13, '&:hover': { bgcolor: theme.chat.raised }, [TOUCH]: { height: 44, minHeight: 44, borderRadius: '22px' },
+            color: 'text.primary', boxShadow: theme.shadows[4], fontSize: 13, '&:hover': { bgcolor: theme.chat.raised }, [TOUCH]: { bottom: 16, height: 44, minHeight: 44, borderRadius: '22px' },
           })}>{fresh ? `${t('Jump to latest')} · ${tfill('{1} new', fresh)}` : t('Jump to latest')}</Button>
       ) : null}
     </Box>

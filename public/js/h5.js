@@ -3486,6 +3486,7 @@
     // shows the bar with a preview first (`state.clipboard`). Only the shown terminal may copy.
     if (typeof TerminalClipboard !== 'undefined') s.clipboard = TerminalClipboard.attach(term, el, { isActive: () => session === s && !s.disposed && !s.el.hidden, foreground: () => foregroundOf(s) });
     attachFileLinks(s);
+    attachOwnAddresses(s);
     attachGestures(s); // a sideways pan moves the wide terminal; vertical scrolling is xterm's and the mouse handle's
     // Pasted images or files (long-press paste in the xterm textarea, files copied in the file manager) are uploaded like picked ones, all of them
     // in order (at most UPLOAD_MAX_FILES, checked by upload); plain text keeps xterm's own paste.
@@ -4698,6 +4699,37 @@
     const own = OwnLink.recognise(url, { session: s.source.key, pageOrigin: location.origin, engines });
     return own && canOpenOwnLink(own) ? own : null;
   }
+  // Addresses written as plain text (no OSC 8, as in an agent's sentence) are links too, but only those of an own page; every other one stays text.
+  // Soft-wrapped rows are joined. A tap waits out the double-tap time like a file link, so a double tap still selects.
+  function attachOwnAddresses(s) {
+    if (typeof TerminalFileLinks === 'undefined') return;
+    s.term.registerLinkProvider({
+      provideLinks(line, callback) {
+        const row = line - 1;
+        const { text, cells } = TerminalFileLinks.softGroup(s.term.buffer.active, row);
+        const found = [];
+        for (const { index, url } of OwnLink.findAddresses(text)) {
+          const start = cells[index];
+          const end = cells[index + url.length - 1];
+          if (!start || !end || row < start.y || row > end.y) continue;
+          const own = ownLinkOf(url, s);
+          if (!own || !OwnLink.wholeTarget(own)) continue;
+          found.push({
+            range: { start: { x: start.x + 1, y: start.y + 1 }, end: { x: end.x + end.width, y: end.y + 1 } },
+            text: url,
+            decorations: { pointerCursor: true, underline: true },
+            activate: event => {
+              cancelPendingLink();
+              if (session !== s || s.disposed || ui.get().copyText !== null || s.gestures?.recentlyPanned()) return;
+              if (event.metaKey || event.ctrlKey) { void activateLink(event, url, s); return; } // a new tab needs the click itself
+              pendingLink = setTimeout(() => { pendingLink = 0; if (session === s && !s.disposed && ui.get().copyText === null) void activateLink(event, url, s); }, MULTI_TAP_MS);
+            },
+          });
+        }
+        callback(found.length ? found : undefined);
+      },
+    });
+  }
   // What this page can show: everything of its own engine; of a linked engine only what is not the engine's own (Learn, the person's; mind maps, named by
   // the instance; prototypes, when this page's Prototypes has that id: ownLinkThere).
   function canOpenOwnLink({ engine, kind, value }) {
@@ -4711,6 +4743,10 @@
     if (!/^pr-[a-z0-9]{10}$/.test(value.id)) return false;
     try { await api('GET', `/api/prototypes/${value.id}/head`); return true; } catch { return false; }
   }
+  // The address last opened here by a tap. A program that has the mouse gets the same tap and may open the address itself, which comes back as an
+  // offered link (offerLink): that one is taken and nothing more happens.
+  const TAPPED_MS = 5000;
+  let tapped = { url: '', s: null, at: 0 };
   function openOwnLink({ kind, value }) {
     if (kind === 'proto') ui.actions.openPrototypes({ ...value, link: true });
     else if (kind === 'map') void ui.actions.openMindmap(value);
@@ -4733,7 +4769,9 @@
     const env = OpenLink.environment();
     if ((event.metaKey || event.ctrlKey) && !env.app) { OpenLink.open(uri, env); return; }
     if (!await ownLinkThere(own)) return ask();
-    if (session === s && !s.disposed) openOwnLink(own);
+    if (session !== s || s.disposed) return;
+    tapped = { url: uri, s, at: Date.now() };
+    openOwnLink(own);
   }
 
   // ── Links opened by programs (docs/design/open-links.md; routes/open-link.js and offerLink in routes/terminal.js) ──
@@ -4763,7 +4801,9 @@
   }
   async function offerLink(s, ws, message) {
     const answer = shown => { try { TerminalProtocol.send(ws, { type: 'open-link-result', id: message.id, shown }); } catch { /* closing */ } };
-    if (typeof OpenLink === 'undefined' || !OpenLink.valid(message.url) || !foregroundOf(s)) return answer(false);
+    if (typeof OpenLink === 'undefined' || !OpenLink.valid(message.url)) return answer(false);
+    if (tapped.s === s && tapped.url === message.url && Date.now() - tapped.at < TAPPED_MS) return answer(true); // the tap opened it already
+    if (!foregroundOf(s)) return answer(false);
     refreshOwnAddresses();
     let own = ownLinkOf(message.url, s);
     if (own && own.engine !== 'local') { if (!await ownLinkThere(own)) own = null; if (!foregroundOf(s)) return answer(false); }

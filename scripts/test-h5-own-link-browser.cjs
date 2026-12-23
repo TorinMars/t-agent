@@ -2,6 +2,9 @@
 // activateLink / offerLink), on the real built page in Chromium with the real prototype routes. A terminal prints OSC 8 links to a prototype:
 // - computer (1440 x 900, click) and phone (390 x 844, tap): each form (loopback, the private network's address, /open?to=, the page's own origin with a
 //   screen) opens Prototypes at that prototype in the same page: no question, no window.open, no new page, no navigation; Back returns to the terminal;
+// - the same address written as plain text in a Chinese sentence: a tap or click opens it; a foreign plain address stays text; where the program has
+//   the mouse it gets the tap, the page opens it, and the same address coming back from the program is taken without a second opening;
+// - a linked engine's terminal: a prototype this page's Prototypes has opens in place, one it lacks asks as before;
 // - a prototype that does not exist: the page's "not there any more" with the list, and Back closes it;
 // - a foreign host with the same path asks and opens outside; a browser's Ctrl click opens a new tab;
 // - the link bar (a link a program opened): Open shows the prototype in place; a loopback link that is not an own page is refused (the engine opens it);
@@ -38,7 +41,7 @@ async function startApi() {
   return { server, dir, id: made.id, screen: screens[1], host: `http://127.0.0.1:${server.address().port}` };
 }
 
-async function openPage(browser, api, { touch = false, macApp = false } = {}) {
+async function openPage(browser, api, { touch = false, macApp = false, linked = false } = {}) {
   const viewport = touch ? { width: 390, height: 844 } : { width: 1440, height: 900 };
   const context = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS ? { deviceScaleFactor: touch ? 3 : 1 } : {}) });
   const page = await context.newPage();
@@ -77,7 +80,11 @@ async function openPage(browser, api, { touch = false, macApp = false } = {}) {
       return route.fulfill({ status: res.status, contentType: 'application/json', body: await res.text() });
     }
     if (p === '/api/system/own-addresses') return json({ port: 3000, urls: ['http://127.0.0.1:3000', 'http://10.8.8.10:3000'], linked: [] });
-    if (p === '/api/remote-servers') return json([]);
+    if (p === '/api/remote-servers') return json(linked ? [{ id: 2, name: 'K01', base_url: 'https://k01.example.com', instance_id: 'k', enabled: true, status: 'online' }] : []);
+    if (p === '/api/remote-servers/2/tasks') return json([{ id: 5, title: 'Linked job', status: 'doing', work_dir: '/work/linked' }]);
+    if (p === '/api/remote-servers/2/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
+    if (p === '/api/remote-servers/2/tasks/5/terminals') return json([{ terminal_id: 'claude-9', title: 'Claude: linked', agent: 'claude' }]);
+    if (p === '/api/remote-servers/2/info') return json({ capabilities: [] });
     if (p === '/api/tasks' && method === 'GET') return json([{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }]);
     if (p === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
     if (p === '/api/tasks/1/terminals') return json([{ terminal_id: 'claude-1', title: 'Claude: login fix', agent: 'claude' }]);
@@ -86,9 +93,11 @@ async function openPage(browser, api, { touch = false, macApp = false } = {}) {
   const addresses = page.waitForResponse(response => response.url().includes('/api/system/own-addresses'), { timeout: 30000 });
   await page.goto(`${ORIGIN}/h5`);
   const how = touch ? 'tap' : 'click';
-  if (!touch && !(await page.locator('.h5-task-item', { hasText: 'Fix login' }).isVisible())) await page.locator('#h5-open-tasks')[how]();
-  await page.locator('.h5-task-item', { hasText: 'Fix login' })[how]();
-  await page.locator('#h5-tasks .h5-terminal-list .h5-terminal-main').first()[how]();
+  const title = linked ? 'Linked job' : 'Fix login';
+  await page.locator('.h5-task-item', { hasText: title }).waitFor({ state: 'attached' });
+  if (!touch && !(await page.locator('.h5-task-item', { hasText: title }).isVisible())) await page.locator('#h5-open-tasks')[how]();
+  await page.locator('.h5-task-item', { hasText: title })[how]();
+  await page.locator(`#h5-tasks .h5-terminal-list[aria-label="${title}"] .h5-terminal-main`).first()[how]();
   await page.waitForFunction(() => window.sockets.length === 1 && window.sockets[0].readyState === 1);
   await page.evaluate(() => window.sockets[0].control({ type: 'history', data: '$ ', cols: 80, rows: 24 }));
   await addresses;
@@ -194,6 +203,97 @@ async function run(browser, api, touch) {
   await context.close();
 }
 
+// Writes `text` on the second row and clicks or taps inside the part `target` of it.
+async function tapText(page, text, target, { touch = false } = {}) {
+  await page.evaluate(value => window.sockets[0].emit(`\x1b[2J\x1b[H\r\n${value}\r\n\r\n\r\n$ `), text);
+  await page.waitForFunction(value => document.querySelector('.h5-xterm:not([hidden]) .xterm-rows')?.textContent.replace(/\s/g, '').includes(value), target);
+  await page.waitForTimeout(150);
+  const point = await page.evaluate(part => {
+    for (const row of document.querySelectorAll('.h5-xterm:not([hidden]) .xterm-rows > div')) {
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      for (let node; (node = walker.nextNode());) {
+        const at = node.textContent.indexOf(part.slice(0, 4));
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + 4);
+        const box = range.getBoundingClientRect();
+        return { x: box.right, y: box.top + box.height / 2 };
+      }
+    }
+    return null;
+  }, target);
+  if (touch) { await page.touchscreen.tap(200, 500); await page.waitForTimeout(500); await page.touchscreen.tap(point.x, point.y); return; } // another line first: xterm keeps a line's links while the pointer stays on it
+  await page.mouse.move(600, 600); // xterm asks for a line's links again only after the pointer was on another line
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.move(point.x + 2, point.y);
+  await page.waitForTimeout(150);
+  await page.mouse.click(point.x + 2, point.y);
+}
+const underlined = page => page.evaluate(() => [...document.querySelectorAll('.h5-xterm:not([hidden]) .xterm-rows span')].filter(node => node.style.textDecoration.includes('underline')).map(node => node.textContent).join(''));
+
+async function plain(browser, api, touch) {
+  const mode = touch ? 'phone' : 'computer';
+  const { page, context, errors, popups, how } = await openPage(browser, api, { touch });
+  const link = `http://10.8.8.10:3000/h5?proto=${api.id}`;
+  const sentence = `\u539f\u578b\u5728 ${link}\uff0c\u8bf7\u770b\u3002`; // Chinese text around the address
+  await tapText(page, sentence, 'http', { touch });
+  await viewerOn(page);
+  await page.waitForTimeout(400);
+  await page.locator('#h5-proto-back')[how]();
+  await closed(page);
+  if (!touch) { // hovered: the own address is underlined, a foreign one is not and a click on it does nothing
+    await tapText(page, sentence, 'http', {});
+    await viewerOn(page);
+    await page.locator('#h5-proto-back').click();
+    await closed(page);
+    await tapText(page, `see ${FOREIGN}/h5?proto=${api.id} now`, 'http', {});
+    await page.waitForTimeout(700);
+    assert.equal(await underlined(page), '', 'a foreign plain address is no link');
+    assert.equal(await page.locator('#h5-confirm-accept').count(), 0);
+    assert.equal(await page.locator('#h5-protos').count(), 0);
+  } else {
+    await tapText(page, `see ${FOREIGN}/h5?proto=${api.id} now`, 'http', { touch });
+    await page.waitForTimeout(700);
+    assert.equal(await page.locator('#h5-confirm-accept').count(), 0, 'a foreign plain address is no link');
+    assert.equal(await page.locator('#h5-protos').count(), 0);
+  }
+  // The program has the mouse: it gets the tap (a mouse report), the page opens the address, and the program's own "open" of it is taken quietly.
+  await page.evaluate(() => { window.sockets[0].sent.length = 0; window.sockets[0].emit('\x1b[?1000h\x1b[?1006h'); });
+  await tapText(page, sentence, 'http', { touch });
+  await viewerOn(page);
+  assert.ok(await page.evaluate(() => window.sockets[0].sent.some(data => data.includes('\x1b[<0;'))), `${mode}: the program gets the tap`);
+  await page.evaluate(url => window.sockets[0].control({ type: 'open-link', id: 'echo', url, agent: 'claude' }), link);
+  await page.waitForFunction(() => window.sockets[0].results().some(item => item.id === 'echo'));
+  assert.equal((await page.evaluate(() => window.sockets[0].results())).find(item => item.id === 'echo').shown, true);
+  await page.waitForTimeout(400);
+  await page.locator('#h5-proto-back')[how]();
+  await closed(page);
+  assert.equal(await page.locator('#h5-open-link-bar').count(), 0, 'no second offer');
+  await stayed(page, popups);
+  assert.deepEqual(errors, [], `${mode}: no page errors`);
+  await context.close();
+}
+
+// A terminal of a linked engine that prints its own address.
+async function linkedEngine(browser, api) {
+  const { page, context, errors, popups } = await openPage(browser, api, { linked: true });
+  await tapLink(page, `https://k01.example.com/h5?proto=${api.id}`);
+  await viewerOn(page);
+  await page.waitForTimeout(400);
+  await page.locator('#h5-proto-back').click();
+  await closed(page);
+  const lacking = 'https://k01.example.com/h5?proto=pr-yyyyyyyyyy';
+  await tapLink(page, lacking);
+  await page.locator('#h5-confirm-accept').click();
+  await page.waitForFunction(() => window.opened.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.opened.splice(0)), [lacking]);
+  assert.equal(await page.locator('#h5-protos').count(), 0);
+  assert.deepEqual(popups, []);
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 async function macApp(browser, api) {
   const { page, context, errors } = await openPage(browser, api, { macApp: true });
   await tapLink(page, `http://10.8.8.10:3000/h5?proto=${api.id}`);
@@ -216,8 +316,11 @@ async function macApp(browser, api) {
   try {
     await run(browser, api, false);
     await run(browser, api, true);
+    await plain(browser, api, false);
+    await plain(browser, api, true);
+    await linkedEngine(browser, api);
     await macApp(browser, api);
-    console.log('PASS: links to own pages open in place (computer click, phone tap, link bar, Mac app): no question, no new page, Back to the terminal; a missing prototype says so; a foreign link asks and opens outside; Ctrl click opens a tab; a loopback link to nothing of ours is refused.');
+    console.log('PASS: links to own pages open in place (computer click, phone tap, link bar, Mac app): no question, no new page, Back to the terminal; a missing prototype says so; a foreign link asks and opens outside; Ctrl click opens a tab; a loopback link to nothing of ours is refused; plain addresses in the output, also under mouse reporting; a linked engine\'s prototype.');
   } finally {
     await browser.close();
     api.server.close();

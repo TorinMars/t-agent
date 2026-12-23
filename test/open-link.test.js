@@ -231,6 +231,18 @@ test('the relay checks the link: http(s) only, length, no spaces; links that onl
   assert.deepEqual(checkLink('https://github.com/login?return_to=https%3A%2F%2Fgithub.com%2Fx'), { ok: true, url: 'https://github.com/login?return_to=https%3A%2F%2Fgithub.com%2Fx' });
 });
 
+test('the relay lets a loopback link to a page of this server through; another port or path stays on this machine', async () => {
+  const own = `http://127.0.0.1:${require('../config').port}/h5?proto=pr-abcde12345`;
+  const before = offers.length;
+  answer = () => ({ delivered: true });
+  assert.deepEqual((await post({ url: own })).body, { delivered: true });
+  assert.equal(offers.length, before + 1);
+  for (const url of [own.replace(/:\d+\//, ':1/'), own.replace('/h5?', '/dev?'), own.replace('?proto=pr-abcde12345', ''), own.replace('proto=', 'other=')]) {
+    assert.deepEqual((await post({ url })).body, { delivered: false, reason: 'local-only' }, url);
+  }
+  assert.equal(offers.length, before + 1);
+});
+
 test('the relay answers no viewer when the offer fails, and limits links per terminal', async () => {
   answer = () => { throw new Error('gone'); };
   assert.deepEqual((await post({ url: 'https://example.com/' })).body, { delivered: false, reason: 'no-viewer' });

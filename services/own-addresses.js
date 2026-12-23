@@ -6,10 +6,11 @@
 const attempt = (read, fallback) => { try { const value = read(); return value === undefined || value === null ? fallback : value; } catch { return fallback; } };
 
 function ownAddresses({
+  ownerId,
   info = () => require('./app-info').sharedPublisher()?.current(),
   publicAddress = () => require('./public-address').getPublicAddress().read().address,
   meshAddress = () => require('./mesh').sharedMesh().selfAddress(),
-  linked = () => require('./sign-in-handover').getSignInHandover().linkedAddresses(),
+  linked = () => require('./sign-in-handover').getSignInHandover().linkedAddresses(ownerId),
   configPort = () => require('../config').port,
 } = {}) {
   const current = attempt(info, null);

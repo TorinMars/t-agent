@@ -367,5 +367,5 @@
     };
   }
 
-  return { findFileLinks, toRelative, resolvePath, locatePath, parseOsc7, attach, pathLike, splitPosition, continuesPath, MAX_LINE };
+  return { findFileLinks, toRelative, resolvePath, locatePath, parseOsc7, attach, softGroup, pathLike, splitPosition, continuesPath, MAX_LINE };
 });

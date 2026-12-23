@@ -2,7 +2,7 @@
 // Links to this T-Agent's own pages (lib/own-link.js; "Links to this T-Agent's own pages open in place" in docs/design/open-links.md).
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { recognise, readPageLink, isLoopbackLink } = require('../lib/own-link');
+const { recognise, readPageLink, isLoopbackLink, findAddresses, wholeTarget } = require('../lib/own-link');
 const { checkLink } = require('../routes/open-link');
 const { ownAddresses } = require('../services/own-addresses');
 
@@ -74,6 +74,31 @@ test('a page reached on loopback also counts its port; the relay offers a loopba
     assert.deepEqual(checkLink(url, { port: 3000 }), { ok: false, reason: 'local-only' }, url);
   }
   assert.deepEqual(checkLink(`http://127.0.0.1:3000/h5?proto=${ID}`), { ok: false, reason: 'local-only' });
+});
+
+test('plain addresses in a line: punctuation and brackets left out, Chinese around them, two on a line, one cut short', () => {
+  const link = `http://10.8.8.10:3000/h5?proto=${ID}`;
+  const urls = text => findAddresses(text).map(item => item.url);
+  for (const [before, after] of [['See ', '.'], ['(', ')'], ['[', '],'], ['open ', '!?'], ['**', '**'], ['"', '"'], ['<', '>'], ['\u770b\u8fd9\u91cc\uff1a', '\uff0c\u7136\u540e'], ['\u6253\u5f00', '\u3002'], ['\uff08', '\uff09'], ['', '\u5373\u53ef']]) {
+    assert.deepEqual(findAddresses(`${before}${link}${after}`), [{ index: before.length, url: link }], `${before}|${after}`);
+  }
+  assert.deepEqual(urls(`a ${link}&screen=cart and https://example.com/x(1) end`), [`${link}&screen=cart`, 'https://example.com/x(1)']);
+  assert.deepEqual(urls(`xhttp://10.8.8.10/h5 no address here`), []);
+  const whole = url => { const own = at(url); return Boolean(own) && wholeTarget(own); };
+  assert.equal(whole(link), true);
+  assert.equal(whole(link.slice(0, -3)), false, 'cut by the screen edge');
+});
+
+test('plain addresses across soft-wrapped rows of the terminal', () => {
+  const { softGroup } = require('../public/js/terminal-file-links');
+  const link = `http://10.8.8.10:3000/h5?proto=${ID}`;
+  const rows = [`See ${link}`.slice(0, 20), `See ${link}`.slice(20, 40), `See ${link}.`.slice(40), 'next'];
+  const buffer = { getLine: y => (rows[y] === undefined ? undefined : { isWrapped: y === 1 || y === 2, length: rows[y].length, getCell: x => ({ getWidth: () => 1, getChars: () => rows[y][x] }) }) };
+  for (const row of [0, 1, 2]) {
+    const group = softGroup(buffer, row);
+    assert.deepEqual(findAddresses(group.text).map(item => item.url), [link]);
+    assert.deepEqual(group.cells[4], { x: 4, y: 0, width: 1 });
+  }
 });
 
 test('the engine\'s addresses, from what is kept; a part that fails is left out', () => {

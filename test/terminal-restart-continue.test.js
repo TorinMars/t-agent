@@ -20,6 +20,7 @@ const db = require('../db');
 const tasks = require('../services/engine-tasks');
 const { claudeProjectName } = require('../lib/agent-sessions');
 const restore = require('../lib/terminal-restore');
+const { INPUT_BOX } = require('../test-support/fake-pty');
 require('../services/peer-fs-settings').peerFsSettings().setEnabled(false);
 
 const terminalPath = path.resolve(__dirname, '../routes/terminal.js');
@@ -38,7 +39,7 @@ const REFUSAL = 'That session is running in the background (c1a0de00-1111-4000-8
 // One "process": a fresh copy of the terminal module with its own mock shells. `foreground` names what holds the foreground of the next shells.
 function load({ foreground = 'claude', background = false } = {}) {
   const shells = [];
-  const box = { foreground };
+  const box = { foreground, screen: INPUT_BOX }; // what the shells draw at their start
   const mod = { exports: {} };
   vm.runInNewContext(fs.readFileSync(terminalPath, 'utf8'), {
     module: mod, __dirname: path.dirname(terminalPath), process, console, URL,
@@ -49,7 +50,7 @@ function load({ foreground = 'claude', background = false } = {}) {
       // A Claude session that runs in the background (`claude --bg`): the listing knows it, so the terminal types `claude attach <id>`.
       if (name === '../lib/claude-background' && background) return { ...require('../lib/claude-background'), attachCommand: () => 'claude attach c1a0de00' };
       if (name === 'node-pty') return { spawn(shell, args, options) {
-        const pty = { options, input: [], wrote: [], process: box.foreground, onData(fn) { this.data = fn; }, onExit(fn) { this.exit = fn; },
+        const pty = { options, input: [], wrote: [], process: box.foreground, onData(fn) { this.data = fn; const drawn = box.screen; if (drawn) setImmediate(() => fn(drawn)); }, onExit(fn) { this.exit = fn; },
           write(text) { this.input.push(text); this.wrote.push({ at: Date.now(), text }); }, pause() {}, resume() {}, resize() {}, kill() { this.exit(); } };
         shells.push(pty);
         return pty;

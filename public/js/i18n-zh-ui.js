@@ -5835,6 +5835,7 @@ I18n.add({
   "This session runs in the chat view.": "此会话正以对话视图运行。",
   "Switched to terminal on another device.": "另一台设备已将它切换到终端。",
   "Switched to chat on another device.": "另一台设备已将它切换到对话。",
+  "Your last turn was cut off and was not continued. Tell Claude to continue when it is ready.": "上一轮被中断，未自动继续。等 Claude 就绪后，让它继续即可。",
   "Claude is working in this session. Switching stops this turn; Claude then continues by itself in the chat.": "Claude 正在处理此会话。切换会中断这一轮，之后它会在对话里自行继续。",
   "Claude is working in this session. Switching stops this turn; Claude then continues by itself in the terminal.": "Claude 正在处理此会话。切换会中断这一轮，之后它会在终端里自行继续。",
   "Claude is waiting for your answer. Switching closes that request; Claude asks again in the chat.": "Claude 正在等你回答。切换会关闭这个请求，它会在对话里重新询问。",

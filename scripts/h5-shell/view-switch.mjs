@@ -77,6 +77,7 @@ export function createViewSwitch(deps, memory) {
   let lastStatus = null;
   let arriving = null;     // the key whose row is being read again after the person came to it
   let offering = null;     // the key of the switch after which the device default is offered (kept while the person is asked)
+  const notContinued = new Set(); // sessions whose cut turn the server did not continue after a switch
 
   const publish = () => {
     const target = deps.current();
@@ -84,7 +85,8 @@ export function createViewSwitch(deps, memory) {
     if (target && switchableRow(target.row)) {
       const view = viewOf(target.row);
       const off = !deps.capable(target.from) ? { code: 'CAPABILITY', engine: deps.engineName(target.from) } : refused && refused.key === target.key ? { message: refused.reason } : null;
-      state = { key: target.key, view, off, bar: bar && bar.key === target.key ? { kind: bar.kind, view } : null };
+      const kind = view === 'terminal' && notContinued.has(target.key) ? 'skipped' : bar && bar.key === target.key ? bar.kind : null;
+      state = { key: target.key, view, off, bar: kind ? { kind, view } : null };
     }
     deps.publish({ viewSwitch: state, viewBusy: busy && target && busy.key === target.key ? { to: busy.to } : null, viewAsk: ask ? { to: ask.to, state: ask.state, queued: ask.queued, attached: ask.attached, busy: Boolean(busy) } : null });
   };
@@ -193,7 +195,17 @@ export function createViewSwitch(deps, memory) {
     },
     confirm() { if (ask && !busy) { const { target, to } = ask; void run(target, to, { force: true }); publish(); } },
     cancel() { if (!busy) { ask = null; offering = null; publish(); } },
-    dismiss() { bar = null; publish(); },
+    dismiss() {
+      const target = deps.current();
+      if (!target || !notContinued.delete(target.key)) bar = null;
+      publish();
+    },
+    // The server says whether the cut turn of a switched session was left alone.
+    skipped(key, on) {
+      if (on === notContinued.has(key)) return;
+      if (on) notContinued.add(key); else notContinued.delete(key);
+      publish();
+    },
     switching: key => Boolean(busy && busy.key === key),
   };
 }

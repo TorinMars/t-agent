@@ -13,6 +13,7 @@ const { chromium } = require('playwright');
 const { settled } = require('./browser-test-wait.cjs');
 const { serverEnv } = require('../test-support/agent-homes');
 const { SWITCH_CONTINUE_TEXT } = require('../services/claude-chat-switch');
+const { INPUT_BOX } = require('../test-support/fake-pty');
 
 const root = path.resolve(__dirname, '..');
 const SHOTS = process.env.SCREENSHOTS || '';
@@ -279,7 +280,7 @@ async function switching(browser) {
     await uiIs(first, 'terminal');
     await terminalShown(view);
     await until(async () => (await shell(first)).found, 'the shell');
-    await shell(first, { foreground: 'claude' });
+    await shell(first, { foreground: 'claude', say: INPUT_BOX }); // the server types only into Claude's input box
     await until(async () => (await shell(first)).typed.includes(SWITCH_CONTINUE_TEXT), 'the continue prompt', 30_000);
     await sleep(500);
     assert.equal((await shell(first)).typed.split(SWITCH_CONTINUE_TEXT).length, 2, 'once');

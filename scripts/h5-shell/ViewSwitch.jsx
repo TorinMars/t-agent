@@ -57,6 +57,7 @@ export function ViewControl({ ui, phone = false, icons = false, sx }) {
 const BAR_TEXT = {
   wish: { terminal: 'This session runs in the terminal view.', chat: 'This session runs in the chat view.' },
   elsewhere: { terminal: 'Switched to terminal on another device.', chat: 'Switched to chat on another device.' },
+  skipped: { terminal: 'Your last turn was cut off and was not continued. Tell Claude to continue when it is ready.' },
 };
 
 // Over the top of the terminal area: the slim bar, and while a switch runs, the whole area says so.
@@ -70,7 +71,9 @@ export function ViewOverlay({ ui }) {
         <Box id="h5-view-bar" role="status" data-kind={bar.kind} onMouseDown={event => event.preventDefault()}
           sx={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 6, minHeight: 40, [TOUCH]: { minHeight: 66 }, pl: 1.5, pr: 0.5, display: 'flex', alignItems: 'center', gap: 1, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider' }}>
           <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body2', color: 'text.primary' }}>{t(BAR_TEXT[bar.kind][bar.view])}</Box>
-          <Button id="h5-view-bar-switch" size="small" disabled={Boolean(state.off)} onClick={() => ui.actions.viewSwitch(other(bar.view))} sx={{ flex: '0 0 auto', [TOUCH]: { minHeight: 44 } }}>{t(SWITCH_TO[other(bar.view)])}</Button>
+          {bar.kind === 'skipped' ? null : (
+            <Button id="h5-view-bar-switch" size="small" disabled={Boolean(state.off)} onClick={() => ui.actions.viewSwitch(other(bar.view))} sx={{ flex: '0 0 auto', [TOUCH]: { minHeight: 44 } }}>{t(SWITCH_TO[other(bar.view)])}</Button>
+          )}
           <IconButton id="h5-view-bar-close" size="small" {...named(t('Dismiss'))} onClick={() => ui.actions.viewDismiss()} sx={{ flex: '0 0 auto', color: 'text.secondary', [TOUCH]: { width: 44, height: 44 } }}>
             <Icon name="close" size={18} />
           </IconButton>

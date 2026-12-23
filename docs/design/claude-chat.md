@@ -199,8 +199,11 @@ without `force` even when no process runs). The answer comes after the old way h
   message resumes it. No process starts before that message.
 - **Going on after a forced switch.** When `force` cut off a running turn or a waiting request, the new view is told once to go on
   (`SWITCH_CONTINUE_TEXT`, `continued: true`): the chat gets it as a message (source `switch`), the terminal gets it typed by the rules of the continue
-  after a restart (only into Claude's own prompt, never a shell, at most once; "Continuing an interrupted turn" in terminals.md). Switching back
-  before it was typed cancels it. An idle switch sends nothing.
+  after a restart (only into Claude's input box, never a shell or a question of its start, at most once; "Continuing an interrupted turn" in
+  terminals.md). A folder used only from chat was never trusted in a terminal, so Claude may ask about it first: the person answers, and the text
+  follows. When the input box does not show within 3 minutes, or the person used the session first, nothing is typed and the terminal shows a bar
+  ("Your last turn was cut off and was not continued...", control message `continue_skipped`, also in `history`) until a turn starts. Switching back
+  before it was typed cancels it. An idle switch sends nothing. Waiting messages are never typed: they go back into the page's input box.
 - **The page's events.** `switched` on the chat stream, close code 4011 on the terminal socket. Another page also sees `ui` change in the terminal list.
 - **One writer.** While a switch runs, a message is 409 `CHAT_SWITCHING`, no terminal starts for the row, and a second switch is `CHAT_SWITCHING`.
 - **Refused.** `CHAT_SWITCH_UNSUPPORTED` (not a Claude session with a conversation id, the default terminal), `TASK_ARCHIVED`,
@@ -325,7 +328,9 @@ was given is never written to: one without the listener hooks gets them for that
 | 19 close | closing leaves no `claude` process |
 
 Step 17 alone (`--only views`, four turns) opens the terminal as the page does (`scripts/claude-chat-real-check-terminal.js`). With a real Claude it
-answers the question whether the temporary task folder is trusted, waits for Claude's input box, and names the model in the server's defaults for new
+reads the screen through a terminal emulator (`@xterm/headless`, which also answers the program's queries), answers the question whether the temporary
+task folder is trusted by moving the pointer onto "Yes" and reading it there before Enter (any other question fails the step), types only into
+Claude's input box (`lib/claude-screen.js`, `test/claude-screen.test.js`), and names the model in the server's defaults for new
 sessions. The turns' ends are the hooks that come with every T-Agent terminal, so the Claude home needs none. `--verbose` prints each part with its
 time; a failure writes the terminal's last lines to `<json>.terminal.txt` (or a file in the temporary folder), and prints the kinds of the
 transcript's entries and the server's last messages.

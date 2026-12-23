@@ -3748,7 +3748,9 @@
           if (noteBoot(s.source, message.boot_id)) reconnectEngine(s.source, true); // the service restarted: the terminals it ended come back too
           replay(s, ws, message);
           sendPresence(s, true); // once after every (re)connect
+          viewer?.skipped(warmKey(s.source, s.task.id, s.terminalId), message.continue_skipped === true);
         }
+        else if (message.type === 'continue_skipped') viewer?.skipped(warmKey(s.source, s.task.id, s.terminalId), message.skipped === true);
         else if (message.type === 'resized') resized(s, message);
         else if (message.type === 'open-link') offerLink(s, ws, message);
         return; // history-page, pong

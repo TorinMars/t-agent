@@ -15,7 +15,8 @@ fs.mkdirSync(process.env.HOME, { recursive: true });
 for (const name of ['TA_HOOK_URL', 'TA_HOOK_TOKEN', 'TA_ATTENTION_URL', 'TA_ATTENTION_TOKEN', 'TA_CLAUDE_BIN']) delete process.env[name];
 require('../test-support/agent-homes').useTemporaryAgentHomes();
 
-const fakePty = require('../test-support/fake-pty').installFakePty();
+const { installFakePty, INPUT_BOX } = require('../test-support/fake-pty');
+const fakePty = installFakePty();
 const db = require('../db');
 const terminal = require('../routes/terminal');
 const engineTasks = require('../services/engine-tasks');
@@ -80,9 +81,61 @@ test('chat to terminal: a running turn is typed to go on once, and the waiting m
   assert.ok(query.closed);
   const pty = fakePty.made.at(-1);
   pty.process = 'claude';
+  await wait(60);
+  assert.equal(typedContinues(pty), 0, 'nothing is typed before the input box is there');
+  pty.say(INPUT_BOX);
   await until(() => typedContinues(pty) === 1, 'the continue prompt');
   await wait(60);
   assert.equal(typedContinues(pty), 1, 'once');
+});
+
+// A page's terminal: what it got as control messages, and keys it types.
+function page(id) {
+  const controls = [];
+  let typing = null;
+  const ws = { readyState: 1, OPEN: 1, send(data) { if (Buffer.isBuffer(data)) controls.push(JSON.parse(data.toString())); }, on(event, run) { if (event === 'message') typing = run; }, close() {} };
+  terminal.handleWs(ws, { url: `/terminal/ws?taskId=${task.id}&terminalId=${id}&clientId=a&proto=2` }, { login: 'owner' }, task.id, id);
+  return { controls, type: keys => typing(Buffer.from(keys), false), skipped: () => controls.filter(message => message.type === 'continue_skipped' && message.skipped).length };
+}
+const POINTER = '\u276f';
+const CLEAR = '\x1b[2J\x1b[H';
+const TRUST = ` Trust this folder?\r\n ${POINTER} No, exit\r\n   Yes, I trust this folder\r\n Enter to confirm \u00b7 Esc to cancel\r\n`;
+// A session switched with a running turn, its page attached, Claude in the foreground and `drawn` on the screen.
+async function switchedInto(drawn) {
+  const id = newChat();
+  await say(id, 'work');
+  transcript(row(id).agent_session_id);
+  assert.equal((await terminal.switchSessionUi(task.id, id, { ui: 'terminal', force: true })).continued, true);
+  const pty = fakePty.made.at(-1);
+  const view = page(id);
+  await wait(30);
+  pty.process = 'claude';
+  pty.say(CLEAR + drawn);
+  await wait(80);
+  return { id, pty, view };
+}
+
+test('the question about the folder: nothing is typed, the person answers it, and the continue follows in the input box', async () => {
+  const { pty, view } = await switchedInto(TRUST);
+  assert.equal(typedContinues(pty), 0);
+  view.type('\x1b[B');
+  view.type('\r');
+  await wait(30);
+  pty.say(CLEAR + INPUT_BOX);
+  await until(() => typedContinues(pty) === 1, 'the continue prompt');
+  assert.equal(view.skipped(), 0);
+});
+
+test('a session used before Claude took input is not typed into, and its page is told, also when it attaches later', async () => {
+  const { id, pty, view } = await switchedInto(` Do you want to use this API key?\r\n ${POINTER} No\r\n Esc to cancel\r\n`);
+  view.type('\r');
+  await until(() => view.skipped() === 1, 'the page is told');
+  pty.say(CLEAR + INPUT_BOX);
+  await wait(60);
+  assert.equal(typedContinues(pty), 0);
+  const later = page(id);
+  await until(() => later.controls.some(message => message.type === 'history'), 'the history');
+  assert.equal(later.controls.find(message => message.type === 'history').continue_skipped, true);
 });
 
 test('a waiting message with an attachment: the refusal and the answer say that it is not kept', async () => {

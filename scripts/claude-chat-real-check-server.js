@@ -88,6 +88,7 @@ if (process.env.TA_CHAT_CHECK === '1' && process.send) {
       if (message.type === 'shell' && shells) {
         const pty = [...shells.made].reverse().find(item => !item.ended && String(item.env.TA_HOOK_URL || '').includes(message.terminal));
         if (pty && message.foreground) pty.process = message.foreground;
+        if (pty && message.say) pty.say(message.say);
         const status = pty && message.event ? terminal.reportHook(message.task, message.terminal, pty.env.TA_HOOK_TOKEN, message.event, undefined, message.kind ? { kind: message.kind } : {}) : null;
         tell({ type: 'shell', found: Boolean(pty), typed: pty ? pty.typed : '', status });
       }

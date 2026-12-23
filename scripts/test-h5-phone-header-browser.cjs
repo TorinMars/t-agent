@@ -297,6 +297,19 @@ function checkLine(g, label, { words = true } = {}) {
       assert.match(await page.locator('#h5-usage').getAttribute('aria-label'), /^Plan usage: Claude 100% of the 7-day limit \(5 hours 56% left, 7 days 0% left\)$/, 'the name says which limit the number is of');
       assert.equal(await page.locator('#h5-header-new-session').isVisible(), false, 'below 360px New session steps aside, as Search does');
       await shot(page, 'phone-header-320.png', '.h5-header');
+      // Below 360px the bar has no New session and no Search: More has both.
+      await press(page.locator('#h5-header-more'));
+      await page.locator('#h5-header-more-menu [role="menu"]').waitFor();
+      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => el.id).slice(0, 2)), ['h5-header-more-new', 'h5-header-more-search'], '320px: New session and Search are in More');
+      await press(page.locator('#h5-header-more-new'));
+      await page.locator('#h5-new-session').waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('#h5-new-session').waitFor({ state: 'detached' });
+      await press(page.locator('#h5-header-more'));
+      await press(page.locator('#h5-header-more-search'));
+      await page.locator('#h5-command-input').waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('#h5-command-input').waitFor({ state: 'hidden' });
       await page.setViewportSize({ width: 360, height: 640 });
       await page.waitForTimeout(200);
       const small = await header(page);

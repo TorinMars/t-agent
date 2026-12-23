@@ -12,6 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { serverEnv } = require('../test-support/agent-homes');
+const { learnScreenClosed } = require('../test-support/learn-layers');
 
 if (!process.env.PLAYWRIGHT_BROWSERS_PATH) process.env.PLAYWRIGHT_BROWSERS_PATH = path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright');
 const { chromium } = require('playwright');
@@ -243,6 +244,8 @@ async function openCoachSettings(page, touch) {
 async function backToCoach(page, touch) {
   await press(page, '#h5-learn-back', touch);
   await page.locator('#h5-learn-coach').waitFor(WAIT);
+  // The coach is visible under the screen all along: a navigation right after this would be cancelled by the Back press still on its way.
+  await learnScreenClosed(page, WAIT);
 }
 const settingsNow = async page => (await api(page, 'GET', '/api/learn/settings')).data;
 

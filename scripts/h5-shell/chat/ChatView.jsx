@@ -15,13 +15,13 @@ import { ChatPanel } from './ChatPanel.jsx';
 import { ChatRequest } from './ChatRequest.jsx';
 import { ChatRow, Spinner } from './chat-rows.jsx';
 import { currentTool, isActive, queuedMessages, toRows } from './chat-state.mjs';
-import { elapsed, toolLabel, toolSummary } from './chat-format.mjs';
+import { duration, toolLabel, toolSummary } from './chat-format.mjs';
 import { errorSentence } from './chat-api.mjs';
 
 function Elapsed({ since }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
-  return since ? <Box component="span" sx={{ ml: 'auto', pl: 1, flex: '0 0 auto', fontSize: 12, color: 'text.disabled' }}>{elapsed(now - since)}</Box> : null;
+  return since ? <Box component="span" sx={{ ml: 'auto', pl: 1, flex: '0 0 auto', fontSize: 12, color: 'text.disabled' }}>{duration(Math.max(0, now - since), t)}</Box> : null;
 }
 
 const LINE = { display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 1, width: '100%', minWidth: 0, minHeight: 32, textAlign: 'left', fontSize: 14, lineHeight: '20px', color: 'text.secondary', borderRadius: 1, [TOUCH]: { minHeight: 44 } };

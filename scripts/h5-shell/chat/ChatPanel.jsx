@@ -11,7 +11,7 @@ import { named, t, tfill } from '../common.jsx';
 import { BottomSheet } from '../BottomSheet.jsx';
 import { Icon } from '../Icons.jsx';
 import { subAgents } from './chat-state.mjs';
-import { duration, elapsed, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
+import { duration, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
 import { Spinner, TodoItem } from './chat-rows.jsx';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
@@ -62,7 +62,7 @@ function Body({ chat, cwd }) {
         {tab === 1 ? (
           <>
             {active.map(({ item, steps }) => (
-              <Card key={item.key} running name={toolSummary(item.name, item.input, cwd).text || toolLabel(item.name)} time={item.startedAt ? elapsed(now - item.startedAt) : ''}>
+              <Card key={item.key} running name={toolSummary(item.name, item.input, cwd).text || toolLabel(item.name)} time={item.startedAt ? duration(Math.max(0, now - item.startedAt), t) : ''}>
                 {steps.slice(-3).map(step => (
                   <Box key={step.key} sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 26, fontSize: 13, color: 'text.secondary' }}>
                     <Box component="span">{toolKind(step.name).verb ? t(toolKind(step.name).verb) : toolLabel(step.name)}</Box>
@@ -77,7 +77,7 @@ function Body({ chat, cwd }) {
         ) : null}
         {tab === 2 ? (background.length ? background.map(task => (
           <Card key={task.id} running={task.status === 'running'} failed={task.status === 'failed' || task.status === 'stopped'} name={task.description || task.id}
-            time={task.status === 'running' ? elapsed(now - task.started_at) : task.ended_at ? duration(task.ended_at - task.started_at) : ''}>
+            time={task.status === 'running' ? duration(Math.max(0, now - task.started_at), t) : task.ended_at ? duration(task.ended_at - task.started_at, t) : ''}>
             {task.summary ? <Box translate="no" sx={{ typography: 'chatMono', color: 'text.secondary', overflowWrap: 'anywhere' }}>{task.summary}</Box> : null}
           </Card>
         )) : <Box sx={NOTE}>{t('No background task')}</Box>) : null}

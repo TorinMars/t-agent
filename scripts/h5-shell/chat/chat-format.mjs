@@ -165,14 +165,15 @@ export function resultNote(tool) {
   return null;
 }
 
-export function duration(ms) {
+// Every time span of the chat view: seconds under a minute, then minutes and seconds, then hours and minutes. `translate` is the page's `t`. It gets
+// the text with the numbers in it: the dictionaries match a short template such as "{1}s" only against digits.
+export function duration(ms, translate = text => text) {
+  const say = (template, ...values) => translate(template.replace(/\{(\d)\}/g, (all, number) => String(values[Number(number) - 1])));
   if (!Number.isFinite(ms) || ms < 0) return '';
-  if (ms < 1000) return `${(ms / 1000).toFixed(1)}s`;
-  if (ms < 10000) return `${(Math.floor(ms / 100) / 10).toFixed(1)}s`;
   const seconds = Math.floor(ms / 1000);
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  if (seconds < 60) return say('{1}s', seconds);
+  return seconds < 3600 ? say('{1}m {2}s', Math.floor(seconds / 60), seconds % 60) : say('{1}h {2}m', Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60));
 }
-export const elapsed = ms => { const seconds = Math.max(0, Math.floor(ms / 1000)); return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`; };
 
 // What a call did, for its line: the verb and the icon. A tool this page does not know keeps its name.
 const KINDS = {

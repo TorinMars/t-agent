@@ -377,3 +377,19 @@ test('the model in the list and the effort levels offered for it', async () => {
   assert.equal(effortsOf({ models, backend: 'glm' }).levels.length, 0);
   assert.equal(shortModel({ models, model: 'default' }), 'Default');
 });
+
+test('every time span is worded by one function, in English and in Chinese', async () => {
+  const { duration } = await import('../scripts/h5-shell/chat/chat-format.mjs');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const sandbox = { TALocalKeys: { get: () => 'zh', set() {} } };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  for (const file of ['i18n.js', 'i18n-zh-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/js', file), 'utf8'), sandbox);
+  const chinese = text => sandbox.I18n.t(text); // the page's `t`
+  const spans = [400, 21_000, 627_000, 3_900_000];
+  assert.deepEqual(spans.map(ms => duration(ms)), ['0s', '21s', '10m 27s', '1h 5m']);
+  assert.deepEqual(spans.map(ms => duration(ms, chinese)), ['0 \u79d2', '21 \u79d2', '10 \u5206 27 \u79d2', '1 \u5c0f\u65f6 5 \u5206']);
+  assert.equal(duration(-1), '');
+});

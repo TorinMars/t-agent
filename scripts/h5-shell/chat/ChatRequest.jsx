@@ -15,7 +15,7 @@ import { column } from './ChatList.jsx';
 import { Markdown, ToolDetail } from './chat-rows.jsx';
 import { toolDetail, toolLabel, toolSummary } from './chat-format.mjs';
 
-const BUTTON = { minHeight: 36, py: 0, px: 1.75, fontSize: 14, fontWeight: 500, [TOUCH]: { minHeight: 44, px: 1.5 } };
+const BUTTON = { minHeight: 36, py: 0, px: 1.75, fontSize: 14, fontWeight: 500, [TOUCH]: { minHeight: 44, px: 1.5 }, '@media (max-width: 419.98px)': { px: 1, minWidth: 0 } }; // four buttons of a permission in one row on a narrow phone
 const OUTLINED = { borderColor: theme => theme.chat.line };
 const INPUT = { fontSize: 14, py: 0.5, px: 1.25, [TOUCH]: { minHeight: 44, py: 1 } };
 const Actions = ({ children }) => <Box className="h5-chat-actions" sx={{ flex: '0 0 auto', display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 1, mt: 1.25 }}>{children}</Box>;

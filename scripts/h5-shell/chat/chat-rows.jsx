@@ -178,7 +178,7 @@ function ToolRow({ row, ctx }) {
   const tool = row.item;
   const summary = toolSummary(tool.name, tool.input, ctx.cwd);
   const note = resultNote(tool);
-  const took = tool.startedAt && tool.endedAt && tool.endedAt - tool.startedAt >= 1000 ? duration(tool.endedAt - tool.startedAt) : '';
+  const took = tool.startedAt && tool.endedAt && tool.endedAt - tool.startedAt >= 1000 ? duration(tool.endedAt - tool.startedAt, t) : '';
   const top = !row.depth; // a call of the conversation itself is as large as a fold; a step behind a line is smaller
   const toggle = () => ctx.toggle(row.key);
   const agent = tool.name === 'Agent' || tool.name === 'Task';
@@ -195,10 +195,12 @@ function ToolRow({ row, ctx }) {
           {running ? <Spinner /> : <Mark name={toolKind(tool.name).icon} color={failed ? 'error.light' : 'text.disabled'} />}
           <Box component="span" sx={{ flex: '0 0 auto', color: failed ? 'error.light' : 'inherit' }}>{kindWords(tool.name)}</Box>
           {agent ? (
-            <Box component="span" translate="no" sx={ELLIPSIS}>
+            <Box component="span" translate="no" sx={{ display: 'flex', minWidth: 0, whiteSpace: 'pre' }}>
+              <Box component="span" sx={ELLIPSIS}>
               {meta[0] && agentType(tool.name, tool.input) ? <Box component="span" className="h5-chat-agent-type">{`· ${agentType(tool.name, tool.input)}`}</Box> : null}
               <Box component="span" className="h5-chat-summary">{summary.text ? `${agentType(tool.name, tool.input) ? ': ' : '· '}${summary.text}` : ''}</Box>
-              {row.children || took ? <Box component="span" className="h5-chat-steps" sx={{ color: 'text.disabled' }}>{` · ${[row.children ? tfill('{1} steps', row.children) : '', took].filter(Boolean).join(', ')}`}</Box> : null}
+              </Box>
+              {row.children || took ? <Box component="span" className="h5-chat-steps" sx={{ flex: '0 0 auto', color: 'text.disabled' }}>{` · ${[row.children ? tfill('{1} steps', row.children) : '', took].filter(Boolean).join(' · ')}`}</Box> : null}
             </Box>
           ) : summary.path ? null : <Box component="span" className="h5-chat-summary" translate="no" sx={{ typography: 'chatMono', flex: '0 1 auto', ...ELLIPSIS }}>{summary.text}</Box>}
           {agent || (top && !summary.path) ? <Chevron open={row.open} /> : null}
@@ -243,7 +245,7 @@ function FoldRow({ row, ctx }) {
   const words = groupWords(row.tools).map((part, index) => {
     const text = tfill(part.words, part.count);
     return index ? text.charAt(0).toLowerCase() + text.slice(1) : text;
-  }).reduce((all, part) => tfill('{1}, {2}', all, part));
+  }).join(typeof I18n !== 'undefined' && I18n.get() === 'zh' ? '\uff0c' : ', ');
   const failed = row.tools.some(tool => tool.status === 'error');
   return (
     <ButtonBase className="h5-chat-fold" aria-expanded={row.open} data-failed={failed || undefined} onClick={() => ctx.toggle(row.key)} sx={{ ...LINE, ...WORDS, ...HOVER }}>
@@ -256,7 +258,7 @@ function FoldRow({ row, ctx }) {
 
 function ThinkingRow({ row, ctx }) {
   const item = row.item;
-  const label = item.streaming ? t('Thinking…') : item.at && item.doneAt && item.doneAt - item.at >= 1000 ? tfill('Thought for {1}', duration(item.doneAt - item.at)) : t('Thought');
+  const label = item.streaming ? t('Thinking…') : item.at && item.doneAt && item.doneAt - item.at >= 1000 ? tfill('Thought for {1}', duration(item.doneAt - item.at, t)) : t('Thought');
   return (
     <Box>
       <ButtonBase className="h5-chat-thinking" aria-expanded={row.open} onClick={() => ctx.toggle(row.key)} sx={{ ...LINE, ...WORDS, ...HOVER }}>
@@ -335,7 +337,7 @@ function UserRow({ row, ctx }) {
 // "34s · 12.4k tokens · $0.09" of the last turn, when the server gave it.
 const spentWords = spent => {
   const [time, used, cost] = String(spent).split(' ').map(Number);
-  return [time ? tfill('Took {1}', duration(time)) : '', used ? tfill('{1} tokens', tokens(used)) : '', money(cost)].filter(Boolean).join(' · ');
+  return [time ? tfill('Took {1}', duration(time, t)) : '', used ? tfill('{1} tokens', tokens(used)) : '', money(cost)].filter(Boolean).join(' · ');
 };
 
 function AnswerRow({ row, ctx }) {

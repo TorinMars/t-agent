@@ -58,6 +58,7 @@ The sizes, surfaces and radii are the theme's: the `chat` and `chatMono` type va
 - Opened call: what the input says, in words, then the output (`toolDetail` in chat-format.mjs), in a boxed area; 40 lines, then "Show more". Edit and Write: the removed and added lines. Raw JSON only for a tool the page does not know.
 - The to-do list is a card: "To-dos 2/4", a progress bar, and, closed, the item being worked on.
 - At the end of the transcript one running line says what happens now; the call it names is not drawn a second time as a row (the call that runs and for how long, waiting for permission, an answer or a plan, background tasks, stopped with "Continue", reconnecting, an error).
+- Every time span is worded by one function (`duration` in chat-format.mjs): seconds under a minute, then minutes and seconds, then hours and minutes, translated by the dictionaries.
 - Only new rows at the end fade in; streamed text is appended without motion.
 
 ## The composer

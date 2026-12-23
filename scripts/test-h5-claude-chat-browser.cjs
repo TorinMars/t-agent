@@ -369,6 +369,20 @@ async function chinese(browser, base, engine) {
   engine.chat.setState('waiting');
   await page.locator('.h5-chat-status', { hasText: '\u7b49\u4f60\u56de\u7b54' }).waitFor(WAIT);
   await shot(page, 'chat-phone-zh.png');
+  // Time spans are worded in Chinese, also inside what is not translated by the page's observer.
+  assert.ok(!/\d(s|m \d+s)(\s|$)/.test(await page.locator('.h5-chat-scroll').innerText()), 'no English time span');
+  // At 360 wide the four buttons of a permission and the composer's row fit, in Chinese and nothing cut.
+  engine.chat.pending = [];
+  engine.chat.resolve(fx.QUESTION.id, 'denied');
+  engine.chat.ask(fx.PERMISSION);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.locator('.h5-chat-request[data-kind="permission"] .h5-chat-allow').waitFor(WAIT);
+  await settled(page);
+  const buttons = await page.locator('.h5-chat-actions button, .h5-composer button').evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().width > 1)
+    .map(node => ({ name: node.id || node.textContent, right: node.getBoundingClientRect().right, left: node.getBoundingClientRect().left, cut: Boolean(node.closest('.h5-chat-actions')) && node.scrollWidth > node.clientWidth + 1 })));
+  assert.ok(buttons.length >= 9, `buttons ${buttons.length}`);
+  assert.deepEqual(buttons.filter(button => button.cut || button.left < 0 || button.right > 360), []);
+  await shot(page, 'chat-phone-zh-360.png');
   assert.deepEqual(t.errors, []);
   await t.context.close();
 }

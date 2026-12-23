@@ -35,8 +35,8 @@ const alive = setInterval(() => {}, 1000);
 test.after(() => { clearInterval(alive); terminal.shutdownTerminals(); fakePty.restore(); db.close(); fs.rmSync(root, { recursive: true, force: true }); });
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-async function until(check, what) {
-  for (let i = 0; i < 400; i += 1) { if (check()) return; await wait(5); }
+async function until(check, what, rounds = 400) {
+  for (let i = 0; i < rounds; i += 1) { if (check()) return; await wait(5); }
   assert.fail(`${what} did not happen`);
 }
 const task = engineTasks.createTask('owner', { title: 'Views' });
@@ -66,7 +66,7 @@ async function openTerminal(id, events = [], foreground = 'claude') {
   const pty = fakePty.made.length > before ? fakePty.made.at(-1) : null;
   assert.ok(pty, 'a shell');
   await wait(20); // the shell's first prompt
-  pty.process = foreground;
+  if (foreground) pty.process = foreground; // null: the shell itself, as the server started it
   for (const [event, kind] of events) assert.equal(terminal.reportHook(task.id, id, pty.env.TA_HOOK_TOKEN, event, undefined, kind ? { kind } : {}), 204, event);
   return pty;
 }
@@ -144,14 +144,14 @@ test('nothing of T-Agent counts a Claude at a start question as idle; a plain sh
   const id = terminal.createTerminal(task.id, { agent: 'claude' }).terminal_id;
   const pty = await openTerminal(id);
   pty.say(CLEAR + TRUST);
-  await wait(40);
-  assert.deepEqual([terminal.promptState(task.id, id), terminal.takesInput(task.id, id), terminal.promptNotReady(task.id, id)], ['busy', false, 'trust']);
+  await until(() => terminal.promptNotReady(task.id, id) === 'trust', 'the question on the server\'s screen'); // the output is parsed asynchronously
+  assert.deepEqual([terminal.promptState(task.id, id), terminal.takesInput(task.id, id)], ['busy', false]);
   assert.equal(terminal.deliverySessions.inspect(task.id, id).notReady, 'trust');
   pty.say(CLEAR + INPUT_BOX);
-  await wait(40);
-  assert.deepEqual([terminal.promptState(task.id, id), terminal.takesInput(task.id, id), terminal.promptNotReady(task.id, id)], ['idle', true, null]);
+  await until(() => terminal.takesInput(task.id, id), 'the input box on the server\'s screen');
+  assert.deepEqual([terminal.promptState(task.id, id), terminal.promptNotReady(task.id, id)], ['idle', null]);
   const plain = terminal.createTerminal(task.id, {}).terminal_id;
-  const shell = await openTerminal(plain, [], 'zsh');
+  const shell = await openTerminal(plain, [], null);
   shell.say(CLEAR + TRUST); // words on a shell's screen change nothing
   await wait(40);
   assert.deepEqual([terminal.promptState(task.id, plain), terminal.takesInput(task.id, plain)], ['idle', true]);
@@ -187,7 +187,8 @@ test('before the first hook, a turn is one that Claude says is under way', async
   const id = terminal.createTerminal(task.id, { agent: 'claude' }).terminal_id;
   const pty = await openTerminal(id);
   const busy = setInterval(() => pty.say('\x1b[2J\x1b[H working (esc to interrupt)\r\n'), 30);
-  try { await until(() => shown(id) === 'running', 'running'); } finally { clearInterval(busy); }
+  // The trackers look every 2 s while nobody watches, so the limit is well above that.
+  try { await until(() => shown(id) === 'running', 'running', 2000); } finally { clearInterval(busy); }
 });
 
 test('a forced switch that cut off nothing types no continue prompt, even when the terminal reads as busy', async () => {
@@ -205,20 +206,20 @@ test('a screen that stays unknown is typed to as before; a question and a typed 
   const debug = console.debug;
   const logged = [];
   console.debug = text => logged.push(text);
-  terminal.setInputBoxStableMs(0, 150);
+  terminal.setInputBoxStableMs(0, 3_600_000); // never yet; set to 0 below, so no look at a clock decides
   t.after(() => { console.debug = debug; terminal.setInputBoxStableMs(0); });
   const open = async drawn => {
     const id = terminal.createTerminal(task.id, { agent: 'claude' }).terminal_id;
     const pty = await openTerminal(id);
     pty.say(CLEAR + drawn);
-    await wait(40);
     return id;
   };
   const unknown = await open('> an input box of another shape\r\n');
   const asked = await open(TRUST);
   const typed = await open(`${'\u2500'.repeat(40)}\r\n${POINTER} fix it\r\n${'\u2500'.repeat(40)}\r\n`);
+  await until(() => terminal.promptNotReady(task.id, asked) === 'trust' && terminal.promptNotReady(task.id, typed) === 'typed', 'the screens'); // parsed asynchronously
   assert.equal(terminal.promptState(task.id, unknown), 'busy', 'not at once');
-  await wait(400);
+  terminal.setInputBoxStableMs(0, 0);
   assert.deepEqual([unknown, asked, typed].map(id => terminal.promptState(task.id, id)), ['idle', 'busy', 'busy']);
   assert.equal(logged.filter(line => /has not been recognised/.test(line)).length, 1);
 });

@@ -414,7 +414,7 @@ test('the global save hook reaches a started service; a value written by the syn
 
 test('only the shared groups are in the registry; per-device settings and Telegram never are', () => {
   const keys = defaultRegistry({ db, sessionSecret: SECRET }).map(entry => entry.key);
-  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'browser-bookmarks', 'android-skip-rules', 'vpn', 'agent-reports', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'restart-continue', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'plugins-installed', 'apps-enabled', 'main-engine']);
+  assert.deepEqual(keys, ['translate', 'voice', 'oss', 'oss-agent-access', 'agent-config', 'attention-summary', 'attention-guide', 'notify-rules', 'notifier-plugins', 'widget-language', 'task-list-devices', 'browser-sites', 'browser-workflows', 'browser-bookmarks', 'android-skip-rules', 'vpn', 'agent-reports', 'usage-record', 'usage-time-record', 'usage-memories-digest', 'access-alerts', 'restart-continue', 'linked-answers', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'plugins-installed', 'apps-enabled', 'main-engine']);
   assert.deepEqual(Object.entries(SCOPES).filter(([, scope]) => scope === 'shared').map(([key]) => key), keys);
   for (const key of ['workdir', 'access', 'authenticator', 'engine-name', 'widget-enabled', 'peer-fs', 'restart']) {
     assert.equal(SCOPES[key], 'device', key);
@@ -472,6 +472,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
     require('../services/usage-time').createUsageTime({ db, now: () => 0 }).setSettings({ usage_time_record: false, usage_memories_digest: true });
     require('../services/access-log').createAccessLog({ db, now: () => 0 }).setAlertsEnabled(false);
     require('../services/restart-continue').setEnabled(db, false);
+    require('../services/linked-answers').setEnabled(db, false);
     require('../services/learn-enabled').setEnabled(db, false);
     const voiceKeys = require('../services/learn-voice-keys').createVoiceKeys({ db, sessionSecret: SECRET });
     voiceKeys.saveBailian(owner, { api_key: 'sk-bailian-REGISTRY-6', workspace: 'llm-registry' });
@@ -493,7 +494,7 @@ test('every registry adapter round-trips its setting with the secrets, and the s
         .save({ content: '# Shared\n\nShort sentences.\n', base_revision: require('node:crypto').createHash('sha256').update('').digest('hex') });
     } finally { require('node:fs').rmSync(rulesHome, { recursive: true, force: true }); }
 
-    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'agent-reports', 'android-skip-rules', 'attention-guide', 'attention-summary', 'browser-bookmarks', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'vpn', 'widget-language', 'access-alerts', 'restart-continue', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'plugins-installed', 'apps-enabled'].sort(), 'every save path calls the hook (the switch of Learn tells apps-enabled too: it is the app learn)');
+    assert.deepEqual([...new Set(changed)].sort(), ['agent-config', 'agent-reports', 'android-skip-rules', 'attention-guide', 'attention-summary', 'browser-bookmarks', 'browser-sites', 'browser-workflows', 'notifier-plugins', 'notify-rules', 'oss', 'oss-agent-access', 'translate', 'usage-memories-digest', 'usage-record', 'usage-time-record', 'voice', 'vpn', 'widget-language', 'access-alerts', 'restart-continue', 'linked-answers', 'learn-enabled', 'learn-voice', 'claude-backends', 'agent-backends', 'agent-skills-wanted', 'shared-rules', 'plugins-installed', 'apps-enabled'].sort(), 'every save path calls the hook (the switch of Learn tells apps-enabled too: it is the app learn)');
 
     syncStore.writeState(db, 'main_engine_v1', { instance_id: ID_B, name: 'B01' }); // the mark is set from the page (services/main-engine.js)
     const registry = defaultRegistry({ db, sessionSecret: SECRET });

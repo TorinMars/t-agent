@@ -6,7 +6,7 @@ import Button from '@mui/material/Button';
 import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
 import ListItemText from '@mui/material/ListItemText';
-import { api, t } from './common.jsx';
+import { api, t, tfill } from './common.jsx';
 import { Feedback, Group, Hint, Section, failure, useFeedback, useOnOpen } from './Form.jsx';
 
 const RESULTS = { started: 'Started: how it ended is not recorded', failed: 'Failed', denied: 'Denied', expired: 'No answer in time', cancelled: 'Cancelled', stale: 'The value changed meanwhile: nothing was changed' };
@@ -18,8 +18,11 @@ function lines(change) {
   const what = change.kind === 'setting'
     ? `${t(change.title)}: ${t(change.old_text)} → ${t(change.new_text)}`
     : `${t(change.title)}${change.subject ? `: ${change.subject}` : ''}`;
-  const how = change.undone_at ? t('Undone') : RESULTS[change.result] ? t(RESULTS[change.result]) : '';
-  return [what, [new Date(change.at).toLocaleString(), change.session, change.engine, how].filter(Boolean).join(' · ')];
+  // Where the person answered, when it was on the page of a linked engine ("Answering from a linked engine" in docs/design/agent-settings.md).
+  const where = change.answered_on && change.answered_on.name;
+  const answered = where ? tfill(change.result === 'denied' ? 'Denied on {1}' : 'Allowed on {1}', where) : '';
+  const how = change.undone_at ? t('Undone') : RESULTS[change.result] && !(where && change.result === 'denied') ? t(RESULTS[change.result]) : '';
+  return [what, [new Date(change.at).toLocaleString(), change.session, change.engine, answered, how].filter(Boolean).join(' · ')];
 }
 
 export function AgentChangesGroup({ request }) {

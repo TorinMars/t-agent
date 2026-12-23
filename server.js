@@ -394,6 +394,8 @@ app.use('/api/agent-config', require('./routes/agent-config').createClientRouter
 // The Claude rules shared by every linked engine (services/shared-rules.js, docs/design/shared-rules.md); a core setting of the settings sync.
 app.use('/api/shared-rules', require('./routes/shared-rules').createSharedRulesRouter());
 app.use('/api/restart-continue', require('./routes/restart-continue').createRestartContinueRouter());
+// The switch "Accept answers to requests from linked devices" (routes/setting-requests.js).
+app.use('/api/linked-answers', require('./routes/setting-requests').createLinkedAnswersRouter());
 app.use('/api/claude-chat-settings', require('./routes/claude-chat-settings').createClaudeChatSettingsRouter());
 app.use('/api/remote-servers', require('./routes/remote-servers'));
 app.use('/api/task-list/hidden-devices', require('./routes/task-list-prefs').createTaskListPrefsRouter());
@@ -498,6 +500,7 @@ require('./services/agent-settings').registerApp(require('./routes/tcli-settings
   ['/apps', require('./routes/apps').createAppsRouter()],
   ['/page-state', require('./routes/page-state').createPageStateRouter()],
   ['/restart-continue', require('./routes/restart-continue').createRestartContinueRouter()],
+  ['/linked-answers', require('./routes/setting-requests').createLinkedAnswersRouter()],
   ['/claude-chat-settings', require('./routes/claude-chat-settings').createClaudeChatSettingsRouter()],
   ['/shared-rules', require('./routes/shared-rules').createSharedRulesRouter()],
   ['/agent-skills', require('./routes/agent-skills').createAgentSkillsRouter()],

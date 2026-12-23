@@ -27,6 +27,7 @@ import { VersionUpdatesGroup } from './VersionUpdates.jsx';
 import { AgentChangesGroup } from './AgentChanges.jsx';
 import { AccessAlertsSection, AccessDevicesSection } from './AccessLog.jsx';
 import { PasskeysSection } from './Passkeys.jsx';
+import { LinkedAnswersSection } from './LinkedAnswersSettings.jsx';
 import { TokenList } from './AttentionSettings.jsx';
 import { useVoiceEnabled } from './VoiceSettings.jsx';
 import { KeysStorageGroup, NewSessionsGroup, SoundGroup, TranslationGroup } from './SettingsGroups.jsx';
@@ -87,6 +88,7 @@ function AccountGroup({ ui, request }) {
   return (
     <Group id="account-security" title="Account and security" onOpen={() => { setOpened(count => count + 1); void load(); }} request={request}>
       <InTab part="access-alerts"><AccessAlertsSection opened={opened} /></InTab>
+      <InTab part="linked-answers"><LinkedAnswersSection opened={opened} /></InTab>
       <InTab part="access">
         <Section id="access" title="Access mode" aside={<ScopeLabel id="access" />}>
           <LocalOnly id="h5-access-remote">

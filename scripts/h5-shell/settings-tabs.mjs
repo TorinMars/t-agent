@@ -67,6 +67,7 @@ export const PARTS = {
   glm: ['keys-storage', 'shared'], // the GLM key, region, Coding Plan key and Claude models (AgentBackends.jsx)
   // Account and security: the alerts are shared, how a device signs in is that device's.
   'access-alerts': ['account-security', 'shared'], // one choice for every linked engine (settings sync group access-alerts)
+  'linked-answers': ['account-security', 'shared'], // "Accept answers to requests from linked devices" (LinkedAnswersSettings.jsx): one choice for every linked engine (settings sync group linked-answers)
   access: ['account-security', 'device'],
   authenticator: ['account-security', 'device'],
   passkeys: ['account-security', 'device'], // a passkey belongs to the address (host name) of one server (Passkeys.jsx)

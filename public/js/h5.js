@@ -4249,6 +4249,14 @@
   // The running ('running', also a running sub-agent), waiting ('select' / 'accept': at that kind of question) and finished-not-seen ('done') terminals of
   // every listed service, for the session header, the Recent list and the switcher (session-state.mjs
   // `columnStatus`): `state.terminalActivity` = { sourceKey: { taskId: { terminalId: state } } }. Set only when it changed.
+  // A linked engine that says a request of it can be answered from here, while what is known of it does not list that (not read yet, or updated since):
+  // its info is read once per request and the list is published again.
+  const answeringAsked = new Set();
+  function learnAnswering(from, request) {
+    if (ui.settingAnswerBase(request, from) !== null || answeringAsked.has(`${from.key} ${request.id}`)) return;
+    answeringAsked.add(`${from.key} ${request.id}`);
+    readInfo(from).then(publishActivity, () => { /* an older or offline Engine: no buttons */ });
+  }
   function publishActivity() {
     const all = {};
     for (const from of listedSources()) {
@@ -4282,9 +4290,11 @@
       const listed = new Set(from.tasks.map(item => String(item.id)));
       for (const request of Array.isArray(snap.browser_requests) ? snap.browser_requests : []) {
         if (!request || !listed.has(String(request.task_id))) continue;
-        requests.push({ ...request, source: from.key, engine_name: from.name || from.label, answer_base: request.kind === 'setting'
-          // Only the engine's own page answers a request about its settings: a linked one's is shown without buttons.
-          ? (from.key === 'local' ? '/api/agent-changes/requests' : null)
+        const setting = request.kind === 'setting';
+        // A linked engine's request about its settings has buttons only when that engine takes the answer from here (`ui.settingAnswerBase`).
+        if (setting && from.key !== 'local' && request.linked_answer === true) learnAnswering(from, request);
+        requests.push({ ...request, source: from.key, engine_name: from.name || from.label, answer_base: setting
+          ? ui.settingAnswerBase(request, from)
           : from.key === 'local' ? '/api/browser-approvals' : `${from.activityBase}/browser-approvals` });
       }
     }

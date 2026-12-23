@@ -82,7 +82,7 @@ const TAB_USED_HOW = new Set(['activated', 'input', 'ungrouped', 'take-control']
 const HOST_NAME = /^[A-Za-z0-9.\-_:[\]]{1,253}$/;
 const MAX_TAB_STATES = 500;
 const MAX_SESSION_TIMES = 500;
-const MAX_OWN_ORIGINS = 10;
+const MAX_OWN_ORIGINS = 64; // the loopback names, this engine's addresses and those of the linked engines
 const LOOPBACK_NAMES = Object.freeze(['127.0.0.1', 'localhost', '[::1]', '0.0.0.0']);
 const SESSION_LABEL_MS = 30_000;
 const SESSION_LABEL_CACHE = 200;
@@ -961,12 +961,14 @@ function createBrowserBridge({
 }
 
 let shared = null;
-// The addresses this T-Agent is served from, as the app-info publisher knows them (the local URL, the LAN and the published addresses).
-function sharedOwnOrigins() {
-  const publisher = require('./app-info').sharedPublisher();
-  const current = publisher && publisher.current();
-  if (!current) return [];
-  return [current.url, ...(Array.isArray(current.addresses) ? current.addresses.map(address => address && address.url) : [])].filter(Boolean);
+// The addresses of T-Agent's own pages (services/own-addresses.js): this engine's (local, LAN, public, private network), then those of the linked
+// engines, whose pages answer this engine's requests too ("Answering from a linked engine" in docs/design/agent-settings.md). Asking also makes stale
+// linked engines be asked again, for the next connection of the browser.
+function sharedOwnOrigins({ addresses = require('./own-addresses').ownAddresses, owner = () => require('./single-user').ensureSingleUser().login } = {}) {
+  let ownerId;
+  try { ownerId = owner(); } catch { ownerId = undefined; }
+  const found = addresses({ ownerId });
+  return [...found.urls, ...found.linked.flatMap(entry => entry.urls)].filter(Boolean);
 }
 function getBrowserBridge() {
   if (!shared) {
@@ -974,7 +976,7 @@ function getBrowserBridge() {
       db: require('../db'),
       pairingDir: () => require('../lib/data-home').paths().root,
       engine: () => { const found = require('./engine-identity').getEngineIdentity(); return { instance_id: found.engine_id, name: found.name }; },
-      ownOrigins: sharedOwnOrigins,
+      ownOrigins: () => sharedOwnOrigins(),
       describeSession: context => require('./browser-sessions').describeSession(context),
       rulesFor: key => require('./browser-approvals').getBrowserApprovals().rulesFor(key),
       recordings: require('./browser-recordings').getBrowserRecordings(),
@@ -986,4 +988,4 @@ function getBrowserBridge() {
   return shared;
 }
 
-module.exports = { KINDS, APP_ORIGIN, APP_PAIRING_FILE, DEFAULT_KEY, createBrowserBridge, getBrowserBridge, BridgeError, METHODS, PROTOCOL, CLOSE, PAIR_ALPHABET, TOKEN_PREFIX, MAX_FRAME_BYTES, EXTENSION_STATUS, hashToken, newerVersion, folderVersion };
+module.exports = { KINDS, APP_ORIGIN, APP_PAIRING_FILE, DEFAULT_KEY, createBrowserBridge, getBrowserBridge, BridgeError, METHODS, PROTOCOL, CLOSE, PAIR_ALPHABET, TOKEN_PREFIX, MAX_FRAME_BYTES, EXTENSION_STATUS, hashToken, newerVersion, folderVersion, sharedOwnOrigins };

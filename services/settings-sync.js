@@ -49,7 +49,7 @@ const SCOPES = Object.freeze({
   translate: 'shared', voice: 'shared', oss: 'shared', 'oss-agent-access': 'shared', 'agent-config': 'shared',
   'attention-summary': 'shared', 'attention-guide': 'shared', 'notify-rules': 'shared',
   'notifier-plugins': 'shared', 'widget-language': 'shared', 'task-list-devices': 'shared', 'browser-sites': 'shared', 'browser-workflows': 'shared', 'browser-bookmarks': 'shared', 'android-skip-rules': 'shared', vpn: 'shared', 'agent-reports': 'shared', 'usage-record': 'shared',
-  'usage-time-record': 'shared', 'usage-memories-digest': 'shared', 'access-alerts': 'shared', 'restart-continue': 'shared', 'learn-enabled': 'shared', 'learn-voice': 'shared', 'claude-backends': 'shared', 'agent-backends': 'shared',
+  'usage-time-record': 'shared', 'usage-memories-digest': 'shared', 'access-alerts': 'shared', 'restart-continue': 'shared', 'linked-answers': 'shared', 'learn-enabled': 'shared', 'learn-voice': 'shared', 'claude-backends': 'shared', 'agent-backends': 'shared',
   'agent-skills-wanted': 'shared', 'shared-rules': 'shared', 'plugins-installed': 'shared', 'apps-enabled': 'shared', 'main-engine': 'shared',
   workdir: 'device', access: 'device', authenticator: 'device', 'engine-name': 'device', 'widget-enabled': 'device', 'peer-fs': 'device', 'engine-exec': 'device',
   restart: 'device',
@@ -716,6 +716,8 @@ function defaultRegistry({ db, sessionSecret }) {
     // The switch "Continue interrupted sessions after a restart" (services/restart-continue.js): one choice for every engine; not core (each engine keeps the choice it
     // has and the newer one wins, like the usage switches).
     entry('restart-continue', () => require('./restart-continue')),
+    // The switch "Accept answers to requests from linked devices" (services/linked-answers.js): one choice for every engine; not core, like the one above.
+    entry('linked-answers', () => require('./linked-answers')),
     // The switch "English learning" (services/learn-enabled.js): Learn on or off for every engine and device; the learning data is not in it.
     entry('learn-enabled', () => require('./learn-enabled'), { core: true }),
     // The Bailian key of the Learn voice (services/learn-voice-keys.js), encrypted like the translator's keys; set in Learn settings, not on this page.

@@ -1770,6 +1770,7 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
   sessions.set(taskId, s);
   s.claude = terminalAgent(s) === 'claude';
   if (s.remember) rememberLive(taskId, s.lastUsed);
+  activityStream.notify(); // the terminal has a process now (`live` of the feed)
   s.snapshot.write(savedBuffer);
 
   // Backpressure: bytes the browser socket has not sent yet plus bytes the parser has not consumed.
@@ -2477,6 +2478,10 @@ function clockSnapshot() {
 // before. The service notifies this stream itself (notifyActivity), so a request that opens or closes reaches every stream at once.
 function activityExtra(taskIds) {
   const extra = {};
+  // The terminals whose process runs: { [taskId]: [terminalId] } (left out when there is none, and by an older engine). The page shows the dot of a
+  // session that runs nothing green for these and grey for the others ("The state of a session" in docs/design/page-task-list.md).
+  const live = liveSnapshot(taskIds);
+  if (Object.keys(live).length) extra.live = live;
   try {
     const requests = require('../services/browser-approvals').getBrowserApprovals().list(taskIds);
     if (requests.length) extra.browser_requests = requests;
@@ -2535,6 +2540,19 @@ function liveTerminalIds(taskId) {
   if (notebookKernels) ids.push(...notebookKernels.liveIds(taskId)); // a notebook's shell has the folder open too
   if (chatHost) for (const item of chatHost.sessions()) if (item.live && item.taskId === Number(taskId)) ids.push(item.terminalId);
   return ids;
+}
+
+// The terminals of the given tasks whose process runs now (the same ones as liveTerminalIds), ids sorted so an unchanged set reads the same.
+function liveSnapshot(taskIds) {
+  const wanted = new Set();
+  for (const taskId of taskIds) wanted.add(Number(taskId));
+  const result = {};
+  const add = (taskId, id) => { (result[taskId] ||= []).push(id); };
+  for (const s of sessions.values()) if (wanted.has(s.taskId) && s.pty && !s.startupError && !s.exiting) add(s.taskId, s.terminalId);
+  if (notebookKernels) for (const taskId of wanted) for (const id of notebookKernels.liveIds(taskId)) add(taskId, id);
+  if (chatHost) for (const item of chatHost.sessions()) if (item.live && wanted.has(item.taskId)) add(item.taskId, item.terminalId);
+  for (const taskId of Object.keys(result)) result[taskId] = [...new Set(result[taskId])].sort();
+  return result;
 }
 
 // The T-Attention desktop window (routes/attention-widget.js; "T-Attention desktop window (macOS)" in docs/design/attention-desktop-window.md) reads and writes this machine's

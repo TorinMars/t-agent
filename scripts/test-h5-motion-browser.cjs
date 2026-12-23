@@ -9,7 +9,9 @@
 //   (d) with the CPU slowed 4x (a mid-range phone): every animation of ours runs on the compositor (the trace's Animation events), and of the frames
 //       that only compositor animations drove (the compositor's PipelineReporter events) at most MAX_DROPPED per interaction are dropped. Frames
 //       dropped while the main thread builds the new screen (Settings' first drawing) are the screen's cost, not the motion's, and are printed only;
-//   (e) on a hidden page a change of the list starts no animation.
+//   (e) on a hidden page a change of the list starts no animation;
+//   (f) the two loops of a session's state border (the arc of a running one, the breathing border of one that waits for the person) are the only
+//       animations that stay, change only transform and opacity, and are gone with reduced motion.
 // H5_MOTION_REPORT=1 prints the numbers without the checks; H5_MOTION_PUBLIC=<dir> serves the page from another `public` folder (to measure a build
 // without this motion: the numbers before and after). H5_SHOT_DIR=<dir> only saves a strip of frames of three interactions there (no checks).
 const { chromium } = require('playwright');
@@ -336,6 +338,34 @@ const summary = result => `${result.label}: ${result.made} frames (${result.anim
       }
     }
     await slow.context.close();
+
+    // ── (f) the loops of the session states ──
+    removed.clear();
+    const busy = await openPhone(browser, 'no-preference');
+    await tasksOpen(busy.page);
+    await taskItem(busy.page, 'Task 01').tap();
+    await sessionsShown(busy.page, 'Task 01', true);
+    // The pushed activity: one session runs, one waits for the person, one is open and quiet.
+    const snapshot = { activity: { 1: { default: 'running', c1: 'done' } }, subagents: {}, live: { 1: ['default', 'c1', 'd1'] } };
+    await busy.page.waitForFunction(value => window.activityStream.push('/api/tasks/terminal-activity/stream', value), snapshot);
+    const loops = () => busy.page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running').map(animation => ({
+      name: animation.animationName || animation.id, loops: animation.effect.getTiming().iterations === Infinity,
+      props: [...new Set(animation.effect.getKeyframes().flatMap(frame => Object.keys(frame)))].filter(key => !['offset', 'easing', 'composite', 'computedOffset'].includes(key)),
+    })));
+    await busy.page.locator('#h5-tasks .h5-terminal-row .h5-ind[data-look="need"]').waitFor();
+    await busy.page.waitForTimeout(800); // the rows' own entrance is over
+    const running = await loops();
+    if (!REPORT_ONLY) {
+      assert.deepEqual([...new Set(running.map(animation => animation.name))].sort(), ['h5-ind-breathe', 'h5-ind-turn'], `only the two loops stay: ${JSON.stringify(running)}`);
+      for (const animation of running) {
+        assert.ok(animation.loops, `${animation.name} loops while its state lasts`);
+        assert.deepEqual(animation.props.filter(prop => !ALLOWED.has(prop)), [], `${animation.name} animates only transform and opacity`);
+      }
+    }
+    await busy.page.emulateMedia({ reducedMotion: 'reduce' });
+    await busy.page.waitForTimeout(300);
+    if (!REPORT_ONLY) assert.deepEqual((await loops()).filter(animation => animation.loops), [], 'with reduced motion no border moves');
+    await busy.context.close();
 
     assert.deepEqual(pageErrors, [], 'no browser runtime errors');
     console.log('Page motion: transform and opacity only, finite and short, nothing after it settles or on an idle or hidden page, fades only with reduced motion, smooth at 4x: passed.');

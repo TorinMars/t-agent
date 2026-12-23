@@ -121,7 +121,7 @@ const rows = page => page.evaluate(() => [...document.querySelectorAll('#h5-swit
   return {
     key: row.dataset.key, selected: row.dataset.selected === 'true', current: row.dataset.current === 'true', status: row.dataset.status,
     name: row.querySelector('.h5-recent-name')?.textContent, when: row.querySelector('.h5-recent-when')?.textContent || '', tag: row.querySelector('.h5-device-tag')?.textContent || null,
-    task: row.querySelector('.h5-recent-task')?.textContent || '', state: row.querySelector('.h5-recent-state')?.textContent || '', dotColor: getComputedStyle(row.querySelector('.h5-terminal-dot')).backgroundColor,
+    task: row.querySelector('.h5-recent-task')?.textContent || '', state: row.querySelector('.h5-recent-state')?.textContent || '', look: row.querySelector('.h5-ind')?.dataset.look, border: row.querySelector('.h5-ind') ? getComputedStyle(row.querySelector('.h5-ind')).borderTopColor : null,
     remove: remove ? { label: remove.getAttribute('aria-label'), title: remove.getAttribute('title'), width: Math.round(rb.width), height: Math.round(rb.height), right: Math.round(rb.right) } : null,
     top: Math.round(box.top), bottom: Math.round(box.bottom), left: Math.round(box.left), right: Math.round(box.right), height: Math.round(box.height),
     focused: row.contains(document.activeElement),
@@ -197,7 +197,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       assert.match(list[1].when, /^(just now|\d+ min ago)$/);
       assert.equal(list[2].status, 'waiting');
       assert.equal(list[2].state, 'Needs you');
-      assert.equal(list[2].dotColor, WARNING, `"Needs you" is the dot in the warning colour: ${list[2].dotColor}`);
+      assert.deepEqual([list[2].look, list[2].border], ['need', WARNING], `"Needs you" is the tile's border in the warning colour: ${list[2].border}`);
       for (const row of list.slice(1)) {
         assert.deepEqual([row.remove.label, row.remove.title], ['Remove from Recent', 'Remove from Recent']);
         assert.ok(row.remove.width >= 44 && row.remove.height >= 44, `a 44px target on touch: ${row.remove.width}x${row.remove.height}`);

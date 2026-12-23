@@ -702,6 +702,7 @@ I18n.add({
   "yesterday": "昨天",
   "days ago": "天前",
   "Idle": "空闲",
+  "Session open": "会话已打开",
   "Pending": "待处理",
   "Terminal": "终端",
   "AGENT": "智能体",

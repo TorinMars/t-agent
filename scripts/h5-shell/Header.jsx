@@ -16,7 +16,7 @@ import SystemUpdateAltIcon from '@mui/icons-material/SystemUpdateAlt';
 import { alpha } from '@mui/material/styles';
 import { Pill, PulseBadge, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
-import { Dot, useShownKind, useShownState } from './StateDot.jsx';
+import { HeaderTile, useShownKind, useShownOpen, useShownState } from './StateDot.jsx';
 import { overlay } from './overlay.mjs';
 import { AGENT_NAMES, STATE_WORDS, WAITING_WORDS, stateWord } from './session-state.mjs';
 import { DeviceTag, NEW_SESSION_KEYS } from './TaskDrawer.jsx';
@@ -113,14 +113,14 @@ function useIconSwitch(on) {
 }
 
 // The session header ("Session header" in docs/design/page-navigation.md).
-// Computer (wide layout): a dense 48px bar that reads like a column header: the sidebar fold toggle, the state dot of the
-// session shown, its device tag and "task · session" on one line cut with an ellipsis (a click unfolds a folded sidebar), the agent and its state; at
+// Computer (wide layout): a dense 48px bar that reads like a column header: the sidebar fold toggle, the kind tile of the
+// session shown with its state border, its device tag and "task · session" on one line cut with an ellipsis (a click unfolds a folded sidebar), the agent and its state; at
 // the right "Wide terminal", "Plan usage" (PlanUsage.jsx) and "More" (Refresh the page). Update is in the navigation rail there.
-// Phone: a 56px MD2 top app bar: the menu button (opens the task drawer), the task name over a status line (dot, device tag, session, state), "Plan
+// Phone: a 56px MD2 top app bar: the menu button (opens the task drawer), the task name over a status line (tile, device tag, session, state), "Plan
 // usage" (one 48px button: Claude's bars, without the numbers) and "More" ("Wide terminal" while a terminal is shown, Refresh the page,
 // Update with its red dot), so the names get the rest of the bar (about 230px at 390px).
 // Phone, while the draft box types with the system keyboard up (`typing`, the same rule that hides the bottom rows, Terminal.jsx `BottomArea`): ONE
-// 48px row of the menu button, the state dot, the task name and More; the device tag, the status line and Plan usage come back when the keyboard goes
+// 48px row of the menu button, the state tile, the task name and More; the device tag, the status line and Plan usage come back when the keyboard goes
 // (the terminal is pinned while the keyboard is up, h5.js `holdTerminalSize`, so the 8px it gains only shows more of it and nothing is resized).
 // A shell notebook (`state.notebook`, "Session header" in docs/design/shell-notebook-page.md): the flask and the notebook's name over "task · path ·
 // Saved" (computer) or over its shell's state (phone), the shell's chip (computer), no "Wide terminal", and "Notebook menu" with the notebook's actions
@@ -179,7 +179,7 @@ export function Header({ ui }) {
             sx={theme => ({ flex: '0 1 auto', minWidth: 0, height: 36, justifyContent: 'flex-start', gap: tight ? 0.5 : 1, px: tight ? 0.5 : 1, borderRadius: 1, textAlign: 'left', overflow: 'hidden', cursor: docked ? 'default' : 'pointer',
               '@media (hover: hover)': { '&:hover': { bgcolor: docked ? 'transparent' : 'action.hover' } }, '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } })}
           >
-            {state.hasTarget ? <StateDot ui={ui} /> : null}
+            {state.hasTarget ? <StateTile ui={ui} agent={state.agent} chat={Boolean(state.chat)} /> : null}
             {narrowBar && docked ? null : device}
             <BackendBadge backend={state.backend} onClick={state.backendSwitch ? () => ui.actions.openBackendSwitch() : undefined} />
             <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="span" noWrap translate={state.taskName ? 'no' : undefined}
@@ -193,7 +193,7 @@ export function Header({ ui }) {
           </ButtonBase>
         ) : collapsed ? (
           <Box className="h5-task-line" sx={{ flex: '1 1 auto', minWidth: 0, pl: 0.5, display: 'flex', alignItems: 'center', gap: 1 }}>
-            {state.hasTarget ? <StateDot ui={ui} /> : null}
+            {state.hasTarget ? <StateTile ui={ui} agent={state.agent} chat={Boolean(state.chat)} /> : null}
             <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="div" noWrap translate={state.taskName ? 'no' : undefined}
               sx={{ flex: '0 1 auto', minWidth: 0, fontWeight: 500, lineHeight: '22px' }}>{taskName}</Typography>
           </Box>
@@ -205,7 +205,7 @@ export function Header({ ui }) {
             <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="div" noWrap translate={state.taskName ? 'no' : undefined}
               sx={{ fontWeight: 500, lineHeight: '22px' }}>{taskName}</Typography>
             <Box className="h5-task-subline" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: 20, ...(state.chat ? null : NARROW_SUBLINE) }}>
-              {state.hasTarget ? <StateDot ui={ui} /> : null}
+              {state.hasTarget ? <StateTile ui={ui} agent={state.agent} chat={Boolean(state.chat)} /> : null}
               {/* A chat's header has less room (its chip): the device tag gives way, the session name stays. */}
               {state.chat && device ? <Box sx={{ display: 'flex', flex: '0 1 auto', minWidth: 0, maxWidth: wide ? 64 : 40, overflow: 'hidden', '& > *': { minWidth: 0, maxWidth: '100%' } }}>{device}</Box> : device}
               <BackendBadge backend={state.backend} onClick={state.backendSwitch ? () => ui.actions.openBackendSwitch() : undefined} />
@@ -356,10 +356,11 @@ const NOTEBOOK_ITEMS = [['rename', 'Rename', 'edit'], ['download', 'Download .ip
 // The parts that show the live state of the session (running / needs you / idle, StateDot.jsx `useShownState`) subscribe to it themselves, so an
 // activity push draws them only when that state changes and never the header.
 const becameWaiting = (now, before) => now === 'waiting' && before !== 'waiting';
-function StateDot({ ui }) {
+function StateTile({ ui, agent, chat }) {
   const state = useShownState(ui) || 'idle';
-  usePulse(() => document.querySelector('.h5-header-dot'), state, becameWaiting); // the shown session starts to need the person: one pulse
-  return <Dot state={state} className="h5-header-dot" />;
+  usePulse(() => document.querySelector('.h5-header-tile'), state, becameWaiting); // the shown session starts to need the person: one pulse
+  const open = useShownOpen(ui);
+  return <HeaderTile state={state} open={open} agent={agent} chat={chat} className="h5-header-tile" />;
 }
 // Computer: the agent and "running" in a caption after the names (as a column header shows the agent), or a "Needs you" chip ("Needs selection" /
 // "Needs acceptance" while it waits at that kind of question).

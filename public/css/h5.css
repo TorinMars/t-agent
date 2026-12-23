@@ -85,6 +85,26 @@ html[data-input="touch"] .h5-terminal:has(#h5-view-bar) .h5-chat { top: 66px; }
   box-shadow: 0 0 8px 1px rgba(144, 202, 249, .6); opacity: 0; animation: h5-glow .6s ease-in-out infinite alternate; }
 .h5-voice.listening::after { box-shadow: 0 0 8px 1px rgba(229, 72, 77, .75); }
 @keyframes h5-glow { to { opacity: 1; } }
+/* The state of a session ("The state of a session" in docs/design/page-task-list.md) is the border around its kind tile (or around a small empty
+   tile): none when it is not open, a thin green line when its process runs, an arc that travels around it while it runs something, a breathing orange
+   border while it waits for the person. Only transform and opacity move; the colours come from the theme (`theme.sessionState`), the phase from
+   SessionIndicator.jsx. */
+.h5-ind { position: absolute; inset: -2px; border-radius: 4px; pointer-events: none; box-sizing: border-box; }
+.h5-ind[data-look="open"] { border: 1.5px solid var(--h5-open); }
+.h5-ind[data-look="need"] { border: 2px solid var(--h5-need); animation: h5-ind-breathe 1.8s ease-in-out infinite; animation-delay: var(--h5-phase, 0s); }
+.h5-ind[data-look="run"] { padding: 1.5px; overflow: hidden; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude; }
+.h5-ind[data-look="run"]::before { content: ""; position: absolute; inset: -50%;
+  background: conic-gradient(from 0deg, var(--h5-run-tail) 0 35%, var(--h5-run-mid) 72%, var(--h5-run-head) 100%);
+  animation: h5-ind-turn 1.6s linear infinite; animation-delay: var(--h5-phase, 0s); }
+@keyframes h5-ind-turn { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+@keyframes h5-ind-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .2; } }
+/* Reduced motion: nothing moves. Running is a still three-quarter green arc on its faint track (unlike the whole thin line of an open one); waiting is
+   a still orange border. */
+@media (prefers-reduced-motion: reduce) {
+  .h5-ind[data-look="run"]::before { animation: none; background: conic-gradient(from 0deg, var(--h5-run-still) 0 75%, var(--h5-run-tail) 0); }
+  .h5-ind[data-look="need"] { animation: none; }
+}
 .h5-translate-input textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* the hint stays on one line on a narrow phone */
 .h5-voice { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
 .h5-voice.listening { color: #e5484d; position: relative; }

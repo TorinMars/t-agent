@@ -1,5 +1,5 @@
 import { createElement, forwardRef } from 'react';
-import { createTheme, keyframes } from '@mui/material/styles';
+import { alpha, createTheme, keyframes } from '@mui/material/styles';
 import { blue } from '@mui/material/colors';
 import Fade from '@mui/material/Fade';
 import Slide from '@mui/material/Slide';
@@ -121,8 +121,18 @@ const CHAT = {
   radius: { message: 18, composer: 14, composerTouch: 16, request: 16, card: 12, inner: 8, chip: 18 },
 };
 
+// The state of a session ("The state of a session" in docs/design/page-task-list.md): the colours of its border: the open line, the turning arc (its
+// tail, which is also the faint track, middle and head), the still arc of reduced motion and the breathing orange. MuiCssBaseline hands them to
+// public/css/h5.css as custom properties.
+const SESSION_STATE = {
+  open: base.palette.success.main,
+  runTail: alpha(base.palette.success.main, 0.24), runMid: alpha(base.palette.success.main, 0.65), runHead: '#b9f6ca',
+  runStill: base.palette.success.main, need: base.palette.warning.main,
+};
+
 const OPTIONS = {
   palette,
+  sessionState: SESSION_STATE,
   typography: CHAT_TYPE,
   notices: NOTICES,
   chat: CHAT,
@@ -130,6 +140,7 @@ const OPTIONS = {
   handleFan: HANDLE_FAN,
   components: {
     ...DIALOGS,
+    MuiCssBaseline: { styleOverrides: { ':root': { '--h5-open': SESSION_STATE.open, '--h5-run-tail': SESSION_STATE.runTail, '--h5-run-mid': SESSION_STATE.runMid, '--h5-run-head': SESSION_STATE.runHead, '--h5-run-still': SESSION_STATE.runStill, '--h5-need': SESSION_STATE.need } } },
     MuiTypography: { variants: TEXT_COLORS },
     // A disabled button is grey whatever its colour was (the study bubble's "I don't know" after a reveal looked blue), and a ripple a tap left on it is gone at once.
     MuiButton: {

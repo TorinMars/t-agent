@@ -19,6 +19,7 @@ import Slide from '@mui/material/Slide';
 import Typography from '@mui/material/Typography';
 import { t } from './common.jsx';
 import { columnStatus } from './session-state.mjs';
+import { openIn } from './session-look.mjs';
 import { NextWaiting, RecentRow, useMinute, whenText } from './RecentRow.jsx';
 import { recentRows } from './recent-rows.mjs';
 import { moveSelection, recentKey, removableAt, selectionAfterRemove, startIndex } from './recent-sessions.mjs';
@@ -28,7 +29,7 @@ import { useStoreKeys } from './use-store.mjs';
 import { useReducedMotion } from './motion.mjs';
 import { useSheetDrag } from './BottomSheet.jsx';
 
-const OPEN_KEYS = ['recent', 'shownTarget', 'taskList', 'terminalActivity', 'attention', 'input', 'waitSince', 'waitNames'];
+const OPEN_KEYS = ['recent', 'shownTarget', 'taskList', 'terminalActivity', 'terminalLive', 'attention', 'input', 'waitSince', 'waitNames'];
 const SHEET_WIDE = 560; // the sheet on a computer
 const SHEET_SHARE = 0.6; // at most this part of the screen's height, then the list scrolls
 const NO_TASKS = [];
@@ -98,7 +99,8 @@ function OpenSwitcher({ ui, switcher }) {
     shown: state.shownTarget, tasks,
     statusOf: entry => columnStatus({ target: entry }, { activity: state.terminalActivity, items }).state,
     kindOf: entry => columnStatus({ target: entry }, { activity: state.terminalActivity, items }).kind,
-  }), [entries, state.shownTarget, tasks, state.terminalActivity, items]);
+    openOf: entry => openIn((state.terminalLive || {})[entry.sourceKey], entry.taskId, entry.terminalId),
+  }), [entries, state.shownTarget, tasks, state.terminalActivity, state.terminalLive, items]);
   const count = rows.length;
   const [sel, setSel] = useState(() => startIndex(recentRows(opened, { shown: state.shownTarget })));
   const selRef = useRef(sel);

@@ -1073,6 +1073,7 @@ I18n.add({
   "yesterday": "\u6628\u5929",
   "days ago": "\u5929\u524d",
   "Idle": "\u7a7a\u95f2",
+  "Session open": "\u4f1a\u8bdd\u5df2\u6253\u5f00",
   "Pending": "\u5f85\u5904\u7406",
   "Terminal": "\u7ec8\u7aef",
   "AGENT": "\u667a\u80fd\u4f53",

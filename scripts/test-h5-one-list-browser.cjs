@@ -107,7 +107,7 @@ async function serve(world, route) {
 
 // clock: the page runs on Playwright's clock (time still flows), so a test can jump over the page's slow timers with page.clock.fastForward().
 async function open(browser, world, wide, { storage = {}, scale = 1, clock = false } = {}) {
-  const context = await browser.newContext(wide ? { viewport: { width: 1280, height: 800 } } : { viewport: { width: 390, height: 844 }, deviceScaleFactor: scale, isMobile: true, hasTouch: true });
+  const context = await browser.newContext(wide ? { viewport: { width: 1280, height: 800 }, deviceScaleFactor: scale } : { viewport: { width: 390, height: 844 }, deviceScaleFactor: scale, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   page.on('pageerror', error => world.pageErrors.push(error.message));
   await page.addInitScript(values => {
@@ -351,12 +351,12 @@ async function testListLook(browser, wide) {
   await t.press(t.row('local', 'Alpha').locator('.h5-task-item'));
   await t.press(t.row('remote:7', 'Beta').locator('.h5-task-item'));
   const sessionRow = (key, id) => t.section(key).locator(`.h5-terminal-row[data-session="${id}"]`);
-  const state = async (key, id) => sessionRow(key, id).evaluate(node => ({ status: node.dataset.status, line: node.querySelector('.h5-terminal-sub')?.textContent || '', color: node.querySelector('.h5-terminal-sub') ? getComputedStyle(node.querySelector('.h5-terminal-sub')).color : null, dot: getComputedStyle(node.querySelector('.h5-terminal-dot')).backgroundColor }));
+  const state = async (key, id) => sessionRow(key, id).evaluate(node => ({ status: node.dataset.status, line: node.querySelector('.h5-terminal-sub')?.textContent || '', color: node.querySelector('.h5-terminal-sub') ? getComputedStyle(node.querySelector('.h5-terminal-sub')).color : null, look: node.querySelector('.h5-ind').dataset.look }));
   await sessionRow('local', 'default').waitFor();
   await sessionRow('remote:7', 'b1').waitFor();
-  assert.deepEqual(await state('local', 'default'), { status: 'running', line: 'Running', color: 'rgb(129, 199, 132)', dot: 'rgb(102, 187, 106)' }, `${label}: a running session says so in green (the kind is hidden text)`);
-  assert.deepEqual(await state('remote:7', 'b1'), { status: 'waiting', line: 'Needs you', color: 'rgb(255, 183, 77)', dot: 'rgb(255, 167, 38)' }, `${label}: a finished, unseen session needs the person, in orange`);
-  assert.equal(await t.row('remote:7', 'Beta').locator('.h5-task-dot').getAttribute('data-state'), 'waiting', `${label}: the task row has the orange dot`);
+  assert.deepEqual(await state('local', 'default'), { status: 'running', line: 'Running', color: 'rgb(129, 199, 132)', look: 'run' }, `${label}: a running session says so in green (the kind is hidden text)`);
+  assert.deepEqual(await state('remote:7', 'b1'), { status: 'waiting', line: 'Needs you', color: 'rgb(255, 183, 77)', look: 'need' }, `${label}: a finished, unseen session needs the person, in orange`);
+  assert.equal(await t.row('remote:7', 'Beta').locator('.h5-task-state').getAttribute('data-state'), 'waiting', `${label}: the task row has the waiting square`);
   // A question names its kind ("Two waiting kinds" in docs/design/terminals.md), in the same orange, even while a sub-agent runs; both count as Needs you.
   const kindLine = (kind, words) => page.waitForFunction(([want, text]) => {
     const row = document.querySelector('.h5-task[data-source="remote:7"] .h5-terminal-row[data-session="b1"]');
@@ -364,7 +364,7 @@ async function testListLook(browser, wide) {
   }, [kind, words]);
   await pushActivity(page, REMOTE_STREAM, { activity: { 2: { b1: 'done' } }, subagents: { 2: { b1: 1 } }, waiting_kind: { 2: { b1: 'select' } } });
   await kindLine('select', 'Needs selection');
-  assert.deepEqual(await state('remote:7', 'b1'), { status: 'waiting', line: 'Needs selection', color: 'rgb(255, 183, 77)', dot: 'rgb(255, 167, 38)' }, `${label}: a question to answer says Needs selection in orange, over a running sub-agent`);
+  assert.deepEqual(await state('remote:7', 'b1'), { status: 'waiting', line: 'Needs selection', color: 'rgb(255, 183, 77)', look: 'need' }, `${label}: a question to answer says Needs selection in orange, over a running sub-agent`);
   await pushActivity(page, REMOTE_STREAM, { activity: { 2: { b1: 'done' } }, subagents: {}, waiting_kind: { 2: { b1: 'accept' } } });
   await kindLine('accept', 'Needs acceptance');
   assert.equal((await state('remote:7', 'b1')).color, 'rgb(255, 183, 77)', `${label}: an approval says Needs acceptance in the same orange`);
@@ -382,7 +382,7 @@ async function testListLook(browser, wide) {
   assert.equal(await height(sessionRow('remote:7', 'b1')), rowHeight, `${label}: with a state word too`);
   assert.equal(await height(t.row('local', 'Alpha')), rowHeight, `${label}: a task row is ${rowHeight}px`);
   assert.equal(await height(t.row('local', 'A long task')), rowHeight, `${label}: with a long name too`);
-  assert.equal(await t.row('local', 'Alpha').locator('.h5-task-dot').count(), 0, `${label}: a task with nothing running has no dot`);
+  assert.equal(await t.row('local', 'Alpha').locator('.h5-task-state').count(), 0, `${label}: a task with nothing running has no state square`);
 
   const add = t.row('local', 'Alpha').locator('.h5-task-add');
   const more = t.row('local', 'Alpha').locator('.h5-task-more');
@@ -953,6 +953,109 @@ async function testStartWith(browser, wide) {
   assert.deepEqual(oldWorld.pageErrors, [], `${label}: and is no error`);
   await old.context.close();
 }
+// The four looks of a session ("The state of a session" in docs/design/page-task-list.md) on the task list's tiles, the task row's end square, the header's
+// tile and the Recent rows: no border (no process), a green line (a live, quiet one), a travelling arc (running) and a breathing orange border (needs
+// the person); no dot anywhere; with reduced motion nothing moves and the four still differ. H5_SHOT_DIR saves them at real size and at 4x.
+async function testStateLooks(browser, wide, scale = 1) {
+  const label = `${wide ? 'wide' : 'phone'} looks`;
+  const world = makeWorld({ remote: false });
+  world.local.terminals[1] = [{ terminal_id: 'default', title: 'Old shell' }, { terminal_id: 'c1', title: 'Quiet shell' }, { terminal_id: 'c2', title: 'Build and watch', agent: 'claude' }, { terminal_id: 'c3', title: 'Review changes', agent: 'claude' }];
+  const { context, page } = await open(browser, world, wide, { scale });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const t = tools(page, wide);
+  await t.sheet();
+  await t.press(t.row('local', 'Alpha').locator('.h5-task-item'));
+  const snapshot = { activity: { 1: { c2: 'running', c3: 'done' } }, subagents: {}, live: { 1: ['c1', 'c2', 'c3'] } };
+  await pushActivity(page, LOCAL_STREAM, snapshot);
+  // Each session is opened once (the Recent list is made of them), the running one last.
+  for (const id of ['default', 'c1', 'c3', 'c2']) {
+    await t.sheet();
+    await t.press(t.section('local').locator(`.h5-terminal-row[data-session="${id}"] .h5-terminal-main`));
+    await page.waitForFunction(want => window.H5UI.get().shownTarget?.terminalId === want, id);
+    await pushActivity(page, LOCAL_STREAM, snapshot);
+    if (!wide) await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
+  }
+  const border = scope => page.evaluate(selector => {
+    const node = document.querySelector(selector);
+    const ind = node.querySelector('.h5-ind');
+    const style = getComputedStyle(ind);
+    const arc = getComputedStyle(ind, '::before');
+    return { look: ind.dataset.look, line: parseFloat(style.borderTopWidth) ? `${style.borderTopWidth} ${style.borderTopColor}` : null,
+      motion: [style.animationName, arc.animationName].filter(name => name !== 'none').join() || null, arc: arc.backgroundImage.startsWith('conic-gradient') };
+  }, scope);
+  const headerTile = () => border('.h5-header-tile');
+  if (process.env.H5_SHOT_DIR) {
+    fs.mkdirSync(process.env.H5_SHOT_DIR, { recursive: true });
+    await page.locator('.h5-header').screenshot({ path: path.join(process.env.H5_SHOT_DIR, `looks-header-${wide ? 'wide' : '390'}-${scale}x.png`) });
+  }
+  assert.equal((await headerTile()).motion, 'h5-ind-turn', `${label}: the header tile of a running session has the travelling arc`);
+  assert.equal(await page.locator('.h5-header .h5-header-tile .h5-terminal-icon.claude').count(), 1, `${label}: it is the session's kind tile`);
+  await t.sheet();
+  const LIST = '.h5-terminal-row[data-session="ID"]';
+  const RECENT = '.h5-recent-row[data-key="local|1|ID"]';
+  const looks = async scope => { const out = []; for (const id of ['default', 'c1', 'c2', 'c3']) out.push(await border(scope.replace('ID', id))); return out; };
+  const four = moving => [
+    { look: 'off', line: null, motion: null, arc: false },
+    { look: 'open', line: '1px rgb(102, 187, 106)', // Chromium computes a 1.5px border as 1px
+      motion: null, arc: false },
+    { look: 'run', line: null, motion: moving ? 'h5-ind-turn' : null, arc: true },
+    { look: 'need', line: '2px rgb(255, 167, 38)', motion: moving ? 'h5-ind-breathe' : null, arc: false },
+  ];
+  assert.deepEqual(await looks(LIST), four(true), `${label}: the four borders on the task list`);
+  assert.equal(await page.locator('.h5-terminal-dot, .h5-task-dot, .h5-header-dot').count(), 0, `${label}: no dot is left`);
+  const spoken = id => t.section('local').locator(`.h5-terminal-row[data-session="${id}"] .h5-terminal-main`).textContent();
+  assert.match(await spoken('default'), /Terminal, Idle/, `${label}: grey is read out as Idle`);
+  assert.match(await spoken('c1'), /Terminal, Session open/, `${label}: green has its own word`);
+  const square = await t.row('local', 'Alpha').locator('.h5-task-state').evaluate(node => ({ width: node.getBoundingClientRect().width, look: node.querySelector('.h5-ind').dataset.look, motion: getComputedStyle(node.querySelector('.h5-ind')).animationName }));
+  assert.deepEqual(square, { width: 12, look: 'need', motion: 'h5-ind-breathe' }, `${label}: the task row's end square breathes while a session needs the person`);
+  // The ring lies around the tile and inside the row.
+  const boxes = await page.evaluate(() => {
+    const row = document.querySelector('.h5-terminal-row[data-session="c2"]');
+    const [a, tile, line] = [row.querySelector('.h5-ind'), row.querySelector('.h5-terminal-icon'), row].map(node => node.getBoundingClientRect());
+    return { out: [tile.left - a.left, tile.top - a.top, a.right - tile.right, a.bottom - tile.bottom].map(Math.round), inside: a.top >= line.top && a.bottom <= line.bottom && a.left >= line.left };
+  });
+  assert.deepEqual(boxes, { out: [2, 2, 2, 2], inside: true }, `${label}: the border is 2px around the tile and not cut`);
+  const shot = async name => {
+    if (!process.env.H5_SHOT_DIR) return;
+    fs.mkdirSync(process.env.H5_SHOT_DIR, { recursive: true });
+    await page.screenshot({ path: path.join(process.env.H5_SHOT_DIR, `looks-${name}-${wide ? 'wide' : '390'}-${scale}x.png`), ...(wide ? { clip: { x: 0, y: 0, width: 640, height: 320 } } : {}) });
+  };
+  await page.mouse.move(1000, 700);
+  await shot('list-a');
+  await page.waitForTimeout(400);
+  await shot('list-b');
+  await page.locator('#h5-tab-recent').click();
+  await page.locator(RECENT.replace('ID', 'c3')).waitFor();
+  await page.mouse.move(1000, 700);
+  assert.deepEqual(await looks(RECENT), four(true), `${label}: and on the Recent rows`);
+  await shot('recent');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.deepEqual(await looks(RECENT), four(false), `${label}: with reduced motion nothing moves and the four still differ`);
+  assert.equal((await headerTile()).motion, null, `${label}: the header's arc stands too`);
+  await shot('recent-reduced');
+  if (process.env.H5_SHOT_DIR && scale > 1) {
+    // The four still borders side by side, enlarged.
+    const tiles = [];
+    for (const id of ['default', 'c1', 'c2', 'c3']) tiles.push(await page.locator(`${RECENT.replace('ID', id)} .h5-terminal-icon`).evaluate(node => { const box = node.getBoundingClientRect(); return { x: box.left - 6, y: box.top - 6, width: 32, height: 32 }; }));
+    const shots = [];
+    for (const clip of tiles) shots.push((await page.screenshot({ clip })).toString('base64'));
+    const sheet = await browser.newPage({ viewport: { width: 4 * 176 + 16, height: 216 } });
+    await sheet.setContent(`<body style="margin:0;background:#121212;color:#fff;font:13px system-ui;display:flex;padding:8px">${shots.map((data, at) => `<figure style="margin:0;width:176px;text-align:center"><img src="data:image/png;base64,${data}" style="width:160px;height:160px"><figcaption>${['Not open', 'Open', 'Running', 'Needs you'][at]}</figcaption></figure>`).join('')}</body>`);
+    await sheet.screenshot({ path: path.join(process.env.H5_SHOT_DIR, `looks-reduced-four-${wide ? 'wide' : '390'}.png`) });
+    await sheet.close();
+  }
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.locator('#h5-tab-tasks').click();
+  // The process of the quiet session ends: grey. A waiting one that is seen and ends goes grey too; nothing runs: the task row has no dot.
+  await pushActivity(page, LOCAL_STREAM, { activity: {}, subagents: {}, live: { 1: ['c2'] } });
+  await page.waitForFunction(() => document.querySelector('.h5-terminal-row[data-session="c1"] .h5-ind').dataset.look === 'off');
+  assert.deepEqual((await looks(LIST)).map(item => item.look), ['off', 'off', 'open', 'off'], `${label}: green follows the feed's live terminals`);
+  assert.equal(await t.row('local', 'Alpha').locator('.h5-task-state').count(), 0, `${label}: nothing runs or waits, no end square`);
+  assert.equal((await headerTile()).look, 'open', `${label}: the header tile follows`);
+  assert.deepEqual(world.pageErrors, [], `${label}: no page errors`);
+  await context.close();
+}
+
 async function pollTerminal(world, writes, n) {
   for (let i = 0; i < 100 && writes().length < n; i += 1) await new Promise(resolve => setTimeout(resolve, 50));
   assert.ok(writes().length >= n, 'the session was started');
@@ -977,6 +1080,10 @@ async function pollTerminal(world, writes, n) {
       await testStartWith(browser, wide);
     }
     await testHeaderTag(browser);
+    for (const wide of [true, false]) {
+      await testStateLooks(browser, wide);
+      if (process.env.H5_SHOT_DIR) await testStateLooks(browser, wide, wide ? 4 : 3);
+    }
     console.log('h5 one list: ok');
   } finally {
     await browser.close();

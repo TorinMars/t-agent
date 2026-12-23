@@ -122,3 +122,10 @@ test('the check says what it waits for when the screen changes, and keeps the sc
   assert.deepEqual(kept.map(([label]) => label), ['still waiting after 1.5 s: input, the box not at rest yet', 'ready after 3.0 s']);
   assert.match(kept[0][1], /-- rows that just changed --\n1: /);
 });
+
+test('a box in its bash mode is the person\'s, a menu is a question, and words higher up in the conversation are neither', () => {
+  assert.equal(readClaudeScreen([RULE, '! ', RULE, '  ! for bash mode']).kind, 'typed');
+  assert.equal(readClaudeScreen([' Settings', `   Theme  dark`, ' Esc to close']).kind, 'question');
+  const unknown = ['do you want to know? press enter to continue', ...Array.from({ length: 8 }, (row, at) => `line ${at}`), 'an input of another shape_'];
+  assert.equal(readClaudeScreen(unknown).kind, 'other');
+});

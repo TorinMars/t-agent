@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Builds dist/T-Agent Browser.app, the Electron browser of apps/browser, and optionally installs it (default ~/Applications). Run by the person
-// (`npm run build:browser-app`); item 3.3 will run it from the server after an update. See "Packaging status (item 1.7)" and "Build, signing,
-// notarization, packaging, tests, updates" in docs/design/browser-app.md.
+// (`npm run build:browser-app`), and by services/browser-app-autobuild.js after an update. See "Packaging status (item 1.7)" and "Automatic
+// rebuild after an update" in docs/design/browser-app-updates.md. The bundle's Info.plist carries TAgentBrowserSourceHash, the hash of the build inputs
+// (lib/browser-app-source.js).
 //
 //   npm run build:browser-app                          arm64 (the host architecture) dist/T-Agent Browser.app, signed, self-tested
 //   npm run build:browser-app -- --arch x64            the Intel build instead (the self-test is skipped on an arm64 Mac without Rosetta)
@@ -9,6 +10,9 @@
 //   npm run build:browser-app -- --install --install-dir <folder>    ... into <folder> instead of ~/Applications
 //   npm run build:browser-app -- --ad-hoc             sign ad hoc even when the local certificate exists (tests)
 //   npm run build:browser-app -- --no-self-test        skip the launch check
+//   node scripts/build-browser-app.js --install-only [--expect-hash <hex>] [--only-if-closed]
+//                                                     install the bundle already built in dist/ (services/browser-app-autobuild.js); with
+//                                                     --only-if-closed nothing is replaced while the installed app runs (exit code 3)
 //
 // Steps: @electron/packager (apps/browser/node_modules, the pinned devDependency) copies the Electron runtime of the installed `electron` version
 // and the app (apps/browser, production dependencies only, in an asar archive; apps/browser/ui/ is included when it exists) into a staging folder
@@ -24,6 +28,7 @@ const path = require('node:path');
 const { IDENTITY_NAME, findIdentity, createRunner: createCertRunner } = require('./browser-app-cert');
 const { ICON_FILES } = require('./browser-app/make-icon');
 const { findSwiftToolchain } = require('../lib/swift-toolchain');
+const { INFO_KEY, PACKAGE_IGNORE, SHARED_COPIES, browserAppSourceHash, runningPattern } = require('../lib/browser-app-source');
 
 const ROOT = path.resolve(__dirname, '..');
 const APP_NAME = 'T-Agent Browser';
@@ -39,11 +44,14 @@ const HELPER_SELF_TEST_OK = /^set-default-browser self-test: ok\b/m;
 const MIN_MACOS = '12.0'; // NSWorkspace.setDefaultApplication needs macOS 12
 const COMPILE_TIMEOUT_MS = 5 * 60 * 1000;
 
+const EXIT_APP_RUNNING = 3;
+
 class BuildError extends Error {}
+class AppRunningError extends BuildError {}
 const INSTALL_HINT = 'cd apps/browser && npm install';
 
-// What is left out of the packaged app: paths relative to apps/browser (the regular expressions packager's `ignore` takes).
-const IGNORE = [/^\/spikes($|\/)/, /^\/mac($|\/)/, /^\/README\.md$/, /^\/node_modules\/\.cache($|\/)/, /(^|\/)\.DS_Store$/];
+// What is left out of the packaged app (lib/browser-app-source.js, which hashes the same files).
+const IGNORE = [...PACKAGE_IGNORE];
 
 // Item 1.6, the default-browser role: the http and https URL scheme handlers and the HTML document types. They join the bundle through packager's
 // `extendInfo`. LSHandlerRank "Owner" and the Viewer role are what a browser declares; macOS still asks the person before it changes the default
@@ -77,21 +85,21 @@ function extraInfo() {
 }
 
 // Item 2.2: the bridge commands load the shared modules of lib/browser-shared (ES modules, outside apps/browser). The packager copies only the
-// app folder, so a hook puts them into the package as <app>/shared/ (main/bridge-commands.js looks there first).
+// app folder, so a hook puts them into the package as <app>/shared/ (main/bridge-commands.js looks there first). Item 2.4: recordings run the
+// extension's page recorder (main/recording.js looks for this copy first). The list is SHARED_COPIES of lib/browser-app-source.js.
 function copySharedHook(root) {
   return async ({ buildPath }) => {
-    const from = path.join(root, 'lib', 'browser-shared');
-    if (fs.existsSync(from)) fs.cpSync(from, path.join(buildPath, 'shared'), { recursive: true });
-    // Item 2.4: recordings run the extension's page recorder (main/recording.js looks for this copy first).
-    const recorder = path.join(root, 'extensions', 'chrome', 'page.js');
-    if (fs.existsSync(recorder)) fs.cpSync(recorder, path.join(buildPath, 'shared', 'recorder-page.js'));
+    for (const [source, target] of SHARED_COPIES) {
+      const from = path.join(root, ...source.split('/'));
+      if (fs.existsSync(from)) fs.cpSync(from, path.join(buildPath, ...target.split('/')), { recursive: true });
+    }
   };
 }
 
 const archOf = arch => (arch === 'x86_64' ? 'x64' : arch);
 
 function parseArgs(argv) {
-  const options = { arch: archOf(process.arch), install: false, installDir: null, selfTest: true, adHoc: false, help: false };
+  const options = { arch: archOf(process.arch), install: false, installDir: null, selfTest: true, adHoc: false, help: false, installOnly: false, expectHash: null, onlyIfClosed: false };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     const value = () => {
@@ -103,6 +111,9 @@ function parseArgs(argv) {
     else if (arg === '--install') options.install = true;
     else if (arg === '--no-self-test') options.selfTest = false;
     else if (arg === '--ad-hoc') options.adHoc = true;
+    else if (arg === '--install-only') options.installOnly = true;
+    else if (arg === '--only-if-closed') options.onlyIfClosed = true;
+    else if (arg === '--expect-hash' || arg.startsWith('--expect-hash=')) options.expectHash = value();
     else if (arg === '--arch' || arg.startsWith('--arch=')) {
       const arch = archOf(value());
       if (!ARCHS.includes(arch)) throw new BuildError(`Unknown architecture "${arch}"; use --arch arm64 or --arch x64`);
@@ -119,6 +130,9 @@ const USAGE = `Usage: npm run build:browser-app [-- options]
   --install-dir <folder>  install into <folder> instead of ~/Applications (implies --install)
   --ad-hoc                sign ad hoc even when the local certificate exists
   --no-self-test          do not start the built app to check it
+  --install-only          install the app already built in dist/, without building
+  --expect-hash <hex>     with --install-only: only a bundle with this source hash
+  --only-if-closed        with --install-only: replace nothing while the installed app runs (exit code 3)
 `;
 
 function readVersion(root) {
@@ -220,6 +234,8 @@ async function buildApp({
   if (platform !== 'darwin') throw new BuildError('T-Agent Browser can only be built on macOS');
   if (!ARCHS.includes(arch)) throw new BuildError(`Unknown architecture "${arch}"`);
   const version = readVersion(root);
+  // Read before anything is copied: the files this build packages.
+  const sourceHash = browserAppSourceHash({ root });
   if (!fs.existsSync(path.join(appDir, 'package.json')) || !fs.existsSync(path.join(appDir, 'main', 'index.js'))) {
     throw new BuildError(`No app sources: ${path.relative(root, appDir) || appDir} needs package.json and main/index.js`);
   }
@@ -252,7 +268,7 @@ async function buildApp({
     try {
       outputs = await pack({
         dir: appDir, out: path.join(stagingRoot, 'out'), name: APP_NAME, executableName: APP_NAME, platform: 'darwin', arch, electronVersion: electron,
-        appBundleId: BUNDLE_ID, appVersion: version, buildVersion: version, appCategoryType: CATEGORY, icon: icns, extendInfo: extraInfo(),
+        appBundleId: BUNDLE_ID, appVersion: version, buildVersion: version, appCategoryType: CATEGORY, icon: icns, extendInfo: { ...extraInfo(), ...(sourceHash ? { [INFO_KEY]: sourceHash } : {}) },
         // The checksums of the installed `electron` package (checksums.json) let @electron/get take the zip from its cache without asking GitHub
         // for the SHASUMS file; the download itself (not cached yet) needs ELECTRON_GET_USE_PROXY=1 behind a proxy (apps/browser/README.md).
         download: electronChecksums(appDir),
@@ -297,7 +313,7 @@ async function buildApp({
     fs.renameSync(app, final);
     const seconds = (now() - started) / 1000;
     log(`Built ${final} (${version}, ${found.join(' + ')}, ${signing.kind === 'certificate' ? 'signed with the local certificate' : 'signed ad hoc'}) in ${seconds.toFixed(1)} s; self-test ${testResult}`);
-    return { app: final, version, arch, signing: signing.kind, seconds, selfTest: testResult };
+    return { app: final, version, arch, signing: signing.kind, seconds, selfTest: testResult, sourceHash };
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
     fs.rmSync(stagingRoot, { recursive: true, force: true });
@@ -320,6 +336,7 @@ async function installApp({
   env = process.env,
   pid = process.pid,
   log = message => console.log(message),
+  onlyIfClosed = false,
 } = {}) {
   const run = createRunner(env);
   if (!fs.existsSync(path.join(app, 'Contents', 'Info.plist'))) throw new BuildError(`Nothing to install: ${app} was not built`);
@@ -333,6 +350,13 @@ async function installApp({
       throw new BuildError(`${shown} exists but is not this app (bundle id ${id ? `"${id}"` : 'unknown'}, expected "${BUNDLE_ID}"). Move it away, then install again.`);
     }
   }
+  // Whether the installed app runs; only "no process matches" (pgrep exit code 1) counts as closed.
+  const assertClosed = async () => {
+    if (!onlyIfClosed || !existing) return;
+    const result = await run('pgrep', ['-f', runningPattern(dest)]);
+    if (!(result.error && result.code === 1)) throw new AppRunningError(`${APP_NAME} is running; it was not replaced`);
+  };
+  await assertClosed();
   fs.mkdirSync(installDir, { recursive: true });
   const temporary = path.join(installDir, `.${APP_NAME}.app.install-${pid}`);
   const old = path.join(installDir, `.${APP_NAME}.app.old-${pid}`);
@@ -340,8 +364,13 @@ async function installApp({
   try {
     // ditto keeps symlinks, permissions and extended attributes of the signed bundle as they are.
     await must(run, 'ditto', 'ditto', [app, temporary], { timeout: PACKAGE_TIMEOUT_MS });
+    // Looked at again right before the rename: an Electron app keeps loading files from its bundle.
+    await assertClosed();
     if (existing) fs.renameSync(dest, old);
-    fs.renameSync(temporary, dest);
+    try { fs.renameSync(temporary, dest); } catch (error) {
+      if (existing) fs.renameSync(old, dest);
+      throw error;
+    }
   } finally {
     fs.rmSync(temporary, { recursive: true, force: true });
     fs.rmSync(old, { recursive: true, force: true });
@@ -353,20 +382,39 @@ async function installApp({
   return dest;
 }
 
+// Throws unless the built bundle at `app` is whole (codesign --verify) and carries `expectHash`.
+async function checkBuilt({ app, expectHash, env = process.env }) {
+  const run = createRunner(env);
+  const plist = path.join(app, 'Contents', 'Info.plist');
+  if (!fs.existsSync(plist)) throw new BuildError(`Nothing to install: ${app} was not built`);
+  if (expectHash) {
+    const found = await run('plutil', ['-extract', INFO_KEY, 'raw', '-o', '-', plist]);
+    if (found.error || found.stdout.trim() !== expectHash) throw new BuildError('The built app is not from the expected source; build it again');
+  }
+  await must(run, 'codesign --verify', 'codesign', ['--verify', '--deep', '--strict', app]);
+}
+
 // `buildOptions` and `installOptions` replace paths and tools of buildApp and installApp (tests only).
 async function main(argv = process.argv.slice(2), { env = process.env, log = message => console.log(message), error = message => console.error(message), buildOptions = {}, installOptions = {} } = {}) {
   try {
     const options = parseArgs(argv);
     if (options.help) { log(USAGE.trimEnd()); return 0; }
+    const installDir = options.installDir || env.TA_BROWSER_APP_INSTALL_DIR || path.join(os.homedir(), 'Applications');
+    if (options.installOnly) {
+      const app = path.join(buildOptions.distDir || path.join(buildOptions.root || ROOT, 'dist'), `${APP_NAME}.app`);
+      await checkBuilt({ app, expectHash: options.expectHash, env });
+      await installApp({ app, installDir, env, log, onlyIfClosed: options.onlyIfClosed, ...installOptions });
+      return 0;
+    }
     const built = await buildApp({ ...buildOptions, arch: options.arch, selfTest: options.selfTest, adHoc: options.adHoc, env, log });
-    if (options.install) await installApp({ app: built.app, installDir: options.installDir || env.TA_BROWSER_APP_INSTALL_DIR || path.join(os.homedir(), 'Applications'), env, log, ...installOptions });
+    if (options.install) await installApp({ app: built.app, installDir, env, log, ...installOptions });
     return 0;
   } catch (failure) {
     error(failure instanceof BuildError ? failure.message : (failure && failure.stack) || String(failure));
-    return 1;
+    return failure instanceof AppRunningError ? EXIT_APP_RUNNING : 1;
   }
 }
 
 if (require.main === module) main().then(code => { process.exitCode = code; });
 
-module.exports = { buildApp, installApp, main, parseArgs, chooseSigning, extraInfo, devicePlistKeys, defaultBrowserPlistKeys, BuildError, buildHelper, ARCHS, BUNDLE_ID, APP_NAME, CATEGORY, IGNORE, SELF_TEST_OK, HELPER_NAME };
+module.exports = { buildApp, installApp, main, parseArgs, chooseSigning, extraInfo, devicePlistKeys, defaultBrowserPlistKeys, BuildError, buildHelper, ARCHS, BUNDLE_ID, APP_NAME, CATEGORY, IGNORE, SELF_TEST_OK, HELPER_NAME, AppRunningError, EXIT_APP_RUNNING };

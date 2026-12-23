@@ -312,6 +312,19 @@ const MANY = `<title>Many</title>\n<main style="display:flex;flex-wrap:wrap;gap:
     await until(() => style('b', 'width'), '168px', 'b wider');
     await until(() => style('c', 'width'), '128px', 'c wider');
     await undo();
+    // A size key right after a move, before the screen has said where the moved elements are now, is kept: both keys in one task, so that nothing
+    // can come between them.
+    await pick('b', 'c');
+    await page.evaluate(() => {
+      for (const [key, more] of [['ArrowUp', {}], ['ArrowRight', { ctrlKey: true, shiftKey: true }]]) document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more }));
+    });
+    await until(order, 'b,c,a,d,free', 'moved');
+    await until(() => style('b', 'width'), '168px', 'b wider after the move');
+    await until(() => style('c', 'width'), '128px', 'c wider after the move');
+    await undo();
+    await until(() => style('b', 'width'), '160px', 'the size undone');
+    await undo();
+    await until(order, 'a,b,c,d,free', 'the move undone');
     // Shift+Enter: the parents, once each.
     await pick('b', 'c');
     await page.keyboard.press('Shift+Enter');

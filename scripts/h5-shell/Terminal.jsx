@@ -30,8 +30,8 @@ import { REPEAT_DELAY_MS, REPEAT_EVERY_MS, TerminalKeyboard, keyTick } from './O
 import { TOUCH } from './theme.mjs';
 import { columnStatus } from './session-state.mjs';
 import { EASING, play } from './motion.mjs';
-import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, bottomText, dragBottom, dragStarts, inputBlockOn, isOpenShortcut, parseBottom, requestPlace, rightInset, shownBottom } from './input-block.mjs';
-import { LineEnd, LineHandle, focusBox, useLineVoice } from './InputLine.jsx';
+import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, bottomText, dragBottom, dragStarts, inputBlockOn, isOpenShortcut, parseBottom, requestPlace, rightInset, shownBottom, QUESTION_SETTLE_MS, reopenAfterQuestion } from './input-block.mjs';
+import { LineEnd, LineHandle, focusBox, inBar, useLineVoice } from './InputLine.jsx';
 import { blockEnabled, blockOpen, boxRange, handleBox, setBlockOpen, setBoxRange, subscribe as subscribeBlock, subscribeHandle, subscribeRange } from './input-block-state.mjs';
 import { localGet, localSet } from './local-keys.mjs';
 import { shallowEqual } from './store.mjs';
@@ -453,7 +453,8 @@ function useBlockPlace(root, on, mode, cell) {
 const SLIDE = 24;
 const OPEN_MS = 200;
 const CLOSE_MS = 150;
-function useBlockMotion(root, on, open) {
+// `opening`: how the next opening takes the focus, set by whoever opens it by itself ({ focus, end }: the caret after the draft); null focuses as usual.
+function useBlockMotion(root, on, open, opening) {
   const [exiting, setExiting] = useState(false);
   const was = useRef(false);
   useLayoutEffect(() => {
@@ -464,7 +465,11 @@ function useBlockMotion(root, on, open) {
     const line = node.querySelector('#h5-translate') || node; // the handle stays where it is
     if (open && !before) {
       play(line, 'input-block-open', [{ opacity: 0, transform: `translateX(-${SLIDE}px)` }, { opacity: 1, transform: 'none' }], { duration: OPEN_MS, easing: EASING.standard });
-      focusBox();
+      const how = opening.current;
+      opening.current = null;
+      if (!how || how.focus) focusBox();
+      const field = how && how.end ? document.getElementById('h5-translate-input') : null;
+      if (field) field.setSelectionRange(field.value.length, field.value.length);
     } else if (!open && before) {
       const animation = play(line, 'input-block-close', [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(-${SLIDE}px)` }], { duration: CLOSE_MS, easing: EASING.standard, exit: true });
       if (!animation) return;
@@ -473,7 +478,7 @@ function useBlockMotion(root, on, open) {
       animation.addEventListener('finish', done, { once: true });
       animation.addEventListener('cancel', done, { once: true });
     }
-  }, [on, open, root]);
+  }, [on, open, root, opening]);
   return exiting;
 }
 
@@ -521,7 +526,8 @@ export function BottomArea({ ui }) {
   const open = useSyncExternalStore(subscribeBlock, blockOpen, () => false);
   const block = inputBlockOn({ input: state.input, agent: state.terminalAgent, width: areaWidth, enabled }) && !state.chat; // a chat keeps the bar
   const boxOpen = block && open;
-  const exiting = useBlockMotion(root, block, boxOpen);
+  const opening = useRef(null);
+  const exiting = useBlockMotion(root, block, boxOpen, opening);
   const mode = block ? (boxOpen || exiting ? 'open' : 'collapsed') : undefined;
   const handlers = useBlockPlace(root, block, mode, state.terminalCell);
   // The open line is one terminal row in the terminal's own look (h5.js measures the cell and publishes the colours and font): the variables of `BLOCK_SURFACE`.
@@ -556,11 +562,34 @@ export function BottomArea({ ui }) {
     if (ui.actions.focusTerminal) ui.actions.focusTerminal();
   }, [ui]);
   // Not in block mode (another session, the switch, a narrow area): the box is closed, so the next time it starts as the block. A question of Claude's (a
-  // permission or a choice list) folds an open box at once, so the options are fully visible; it does not open again by itself.
-  useEffect(() => { if (!block) setBlockOpen(false); }, [block]);
+  // permission or a choice list) folds an open box at once, so the options are fully visible, and it opens again when the question is over
+  // (input-block.mjs `reopenAfterQuestion`): not after a change of session or mode, and not when the person opened it meanwhile.
+  const folded = useRef(null); // { session, touched }: the question folded an open box
   const openRef = useRef(boxOpen);
   openRef.current = boxOpen;
-  useEffect(() => { if (block && state.question && openRef.current) closeBox(); }, [block, state.question, closeBox]);
+  const shownNow = useRef({});
+  shownNow.current = { session: state.shown, on: block, question: state.question };
+  useEffect(() => { if (!block) { folded.current = null; setBlockOpen(false); } }, [block]);
+  useEffect(() => { if (folded.current && folded.current.session !== state.shown) folded.current = null; }, [state.shown]); // before the fold below
+  useEffect(() => {
+    if (!block || !state.question || !openRef.current) return;
+    closeBox();
+    folded.current = { session: shownNow.current.session, touched: false }; // after the fold, which is not the person's
+  }, [block, state.question, closeBox]);
+  useEffect(() => subscribeBlock(() => { if (folded.current && blockOpen()) folded.current.touched = true; }), []);
+  useEffect(() => {
+    if (state.question || !folded.current) return undefined;
+    const timer = setTimeout(() => {
+      const memory = folded.current;
+      folded.current = null;
+      if (!memory) return;
+      const next = reopenAfterQuestion({ folded: memory, touched: memory.touched, ...shownNow.current, focusInside: inBar(document.activeElement) });
+      if (!next.open) return;
+      opening.current = { focus: next.focus, end: true };
+      setBlockOpen(true);
+    }, QUESTION_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [state.question]);
   // h5.js folds the box with Esc in the draft field (it also moves the focus to the terminal there).
   useEffect(() => {
     ui.actions.collapseInputBlock = () => setBlockOpen(false);

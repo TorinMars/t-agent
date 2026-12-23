@@ -14,7 +14,7 @@ const { stale } = require('./build-browser-ui.js');
 const DIST = path.resolve(__dirname, '..', 'apps', 'browser', 'ui', 'dist');
 const SHOT_DIR = process.env.BROWSER_PAGES_SHOT || '';
 
-function fakeBrowser({ lang }) {
+function fakeBrowser({ lang, noDiagnostics }) {
   if (lang) { try { localStorage.setItem('ta-lang', lang); } catch { /* blocked */ } }
   const calls = [];
   const listeners = {};
@@ -61,12 +61,13 @@ function fakeBrowser({ lang }) {
     clearData: rec('clearData', () => { window.__visits = []; return { ok: true, history: 130, downloads: 0 }; }),
     settings: (() => {
       const all = { search: { engine: 'google', customUrl: '' }, language: 'system', startup: 'continue', searchSuggestions: true, downloads: { folder: '', askEachTime: false },
-        defaultZoom: 100, bookmarksBar: false, downloadFolder: '/Users/me/Downloads', defaultBrowser: false, pages: ['history', 'settings', 'extensions'], zoomLevels: [90, 100, 125] };
+        diagnostics: { enabled: true }, defaultZoom: 100, bookmarksBar: false, downloadFolder: '/Users/me/Downloads', defaultBrowser: false, pages: ['history', 'settings', 'extensions'], zoomLevels: [90, 100, 125] };
+      if (noDiagnostics) delete all.diagnostics; // a main process older than the switch
       const state = () => JSON.parse(JSON.stringify(all));
       return {
         state: () => Promise.resolve(state()),
         setSearch: rec('setSearch', choice => { all.search = { engine: choice.engine, customUrl: choice.customUrl ?? all.search.customUrl }; return { ok: true, ...state() }; }),
-        set: rec('set', (key, value) => { if (key === 'downloads.askEachTime') all.downloads.askEachTime = value; else all[key] = value; return { ok: true, ...state() }; }),
+        set: rec('set', (key, value) => { if (key === 'downloads.askEachTime') all.downloads.askEachTime = value; else if (key === 'diagnostics.enabled') all.diagnostics.enabled = value; else all[key] = value; return { ok: true, ...state() }; }),
         chooseFolder: rec('chooseFolder', () => { all.downloads.folder = '/Users/me/Books'; all.downloadFolder = '/Users/me/Books'; return { ok: true, ...state() }; }),
         resetFolder: rec('resetFolder', () => { all.downloads.folder = ''; all.downloadFolder = '/Users/me/Downloads'; return { ok: true, ...state() }; }),
         makeDefault: rec('makeDefault', () => ({ ok: true, ...state() })), openPairing: rec('openPairing', () => ({ ok: true, ...state() })),
@@ -108,7 +109,7 @@ function fakeBrowser({ lang }) {
 // The init script runs in the page, so it gets the function's text and its options.
 const initScript = options => `(${fakeBrowser.toString()})(${JSON.stringify(options)})`;
 
-async function open(browser, name, { lang, query = '' } = {}) {
+async function open(browser, name, { lang, query = '', noDiagnostics = false } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: SHOT_DIR ? 2 : 1 });
   await context.route(`http://${name}/**`, route => {
     const url = new URL(route.request().url());
@@ -122,7 +123,7 @@ async function open(browser, name, { lang, query = '' } = {}) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-  await page.addInitScript(initScript({ lang }));
+  await page.addInitScript(initScript({ lang, noDiagnostics }));
   await page.goto(`http://${name}/${query}`);
   return { page, context, errors };
 }
@@ -365,6 +366,13 @@ const shot = (page, name) => (SHOT_DIR ? page.screenshot({ path: path.join(SHOT_
       await page.waitForFunction(text => document.querySelector('#customForm').textContent.includes(text), lang ? '\u5df2\u4fdd\u5b58' : 'Saved');
       assert.deepEqual((await called(page, 'setSearch'))[1], ['setSearch', { engine: 'custom', customUrl: 'https://find.example/?q=%s' }]);
       // The switches and choices take effect at once; the folder comes from the dialog of the app.
+      // Diagnostics: on until the person turns it off; the sentence under it says which.
+      const diagnostics = page.locator('#diagnosticsRow');
+      assert.equal(await diagnostics.locator('input').isChecked(), true);
+      assert.match(await diagnostics.textContent(), lang ? /\u4e3b\u5f15\u64ce/ : /being sent to the main engine/);
+      await page.click('#diagnosticsRow');
+      await page.waitForFunction(() => !document.querySelector('#diagnosticsRow input').checked);
+      assert.match(await diagnostics.textContent(), lang ? /\u4e0d/ : /not recorded and not sent/);
       await page.click('#suggestionsRow');
       await page.click('#askRow');
       await page.click('#chooseFolder');
@@ -376,13 +384,23 @@ const shot = (page, name) => (SHOT_DIR ? page.screenshot({ path: path.join(SHOT_
       await page.waitForFunction(() => window.__calls.some(call => call[0] === 'set' && call[1] === 'language'));
       await page.click('#makeDefault');
       await page.click('#pairingRow');
-      assert.deepEqual((await called(page, 'set')).map(call => call.slice(1)), [['searchSuggestions', false], ['downloads.askEachTime', true], ['language', 'zh']]);
+      assert.deepEqual((await called(page, 'set')).map(call => call.slice(1)), [['diagnostics.enabled', false], ['searchSuggestions', false], ['downloads.askEachTime', true], ['language', 'zh']]);
       assert.equal(await page.locator('#siteSettingsRow').count(), 0, 'a row only for a page that exists');
       assert.equal(await page.locator('#clearDataRow').count(), 1);
       assert.equal(await page.inputValue('#customUrl'), 'https://find.example/?q=%s');
       await shot(page, lang ? 'settings-zh' : 'settings');
       // In Chinese the language door also asks for the dictionary files it has already (404 here, as on the other pages).
       assert.deepEqual(lang ? errors.filter(text => !text.includes('404')) : errors, []);
+      await context.close();
+    }
+
+    // A main process that gives no diagnostics value: the page draws all its other rows, without the switch.
+    {
+      const { page, context, errors } = await open(browser, 'settings', { noDiagnostics: true });
+      await page.waitForSelector('.engine');
+      assert.equal(await page.locator('#diagnosticsRow').count(), 0);
+      assert.equal(await page.locator('#pairingRow').count(), 1);
+      assert.deepEqual(errors, []);
       await context.close();
     }
 

@@ -18,7 +18,7 @@ import {
 } from './vscode-install-model.mjs';
 
 // "Install into VS Code" for a plugin of kind `vscode` ("Installing into VS Code" in docs/design/vscode-extension-plugin.md; the page in "Plugins tabs and
-// Marketplace" in docs/design/page-attention.md). A second, explicit step after the plugin is in place: a status line, one outlined button (the card of the
+// Marketplace" in docs/design/page-attention-settings.md). A second, explicit step after the plugin is in place: a status line, one outlined button (the card of the
 // Marketplace, a row's page in Installed) and a dialog that runs the install. It asks the engine of the open Marketplace: GET|POST
 // /api/attention/market/plugins/:name/vscode, or the page server's proxy /api/remote-servers/:id/attention/market/plugins/:name/vscode for a linked engine
 // (vscode-install-model.mjs vscodeUrl). The status is read when the card is drawn and again after every install (and when `stamp` changes: the list was read

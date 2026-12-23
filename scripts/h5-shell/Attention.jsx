@@ -48,7 +48,7 @@ import { AttentionFab } from './AttentionFab.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
 import { AttentionSearch } from './AttentionSearch.jsx';
 import { normalizeRun, wantLog } from './attention-runs.mjs';
-import { FadeThrough, TOUCH } from './theme.mjs';
+import { DENSE_SIZES, FadeThrough, TOUCH } from './theme.mjs';
 import { REDUCED } from './motion.mjs';
 import { StateSquare } from './SessionIndicator.jsx';
 import { sessionLook } from './session-look.mjs';
@@ -416,7 +416,7 @@ function WhenChip({ at, label, onChange, disabled }) {
 
 // `sheet`: the add sheet of a phone ("Adding on a phone" in docs/design/page-attention.md) draws it as a form in a bottom sheet instead of a row at the
 // top of the list; `draft` ({ title, setTitle, when, setWhen }) keeps what was typed while that sheet is closed, and `onAdded` closes it after an add.
-function QuickAdd({ ui, engines, sources, sheet = false, draft = null, onAdded = null }) {
+function QuickAdd({ ui, engines, sources, line = false, sheet = false, draft = null, onAdded = null }) {
   const [ownTitle, setOwnTitle] = useState('');
   const [ownWhen, setOwnWhen] = useState(null); // { at: Date, label } or null (None)
   const title = draft ? draft.title : ownTitle;
@@ -456,32 +456,35 @@ function QuickAdd({ ui, engines, sources, sheet = false, draft = null, onAdded =
       else if (inputRef.current) inputRef.current.focus(); // the input stays enabled: the keyboard of a phone stays open
     }
   };
+  // With a pointer on the wide layout the field, its button and "When" are one line of the dense field's height ("Dense rows with a pointer").
+  const chip = timed ? <WhenChip at={when && when.at} label={when ? when.label : ''} onChange={setWhen} disabled={busy} /> : null;
   return (
-    <Box id="h5-attention-add-box" sx={sheet ? { flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 1, px: 2, pt: 0.5, pb: 2 } : { flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 0.5, pl: 2, pr: 1, py: 1, borderBottom: 1, borderColor: 'divider' }}>
+    <Box id="h5-attention-add-box" data-line={line ? 'true' : undefined} sx={sheet ? { flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 1, px: 2, pt: 0.5, pb: 2 } : { flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 0.5, pl: 2, pr: 1, py: line ? 0.5 : 1, borderBottom: 1, borderColor: 'divider' }}>
       {sheet ? <Typography id="h5-attention-add-title" variant="h6" component="h2">{t('Add a task')}</Typography> : null}
       <Box component="form" id="h5-attention-add-form" onSubmit={event => void submit(event)} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <OutlinedInput
           id="h5-attention-add-input" size="small" fullWidth value={title} onChange={event => setTitle(event.target.value)} placeholder={t('Add a task')} inputRef={inputRef} autoFocus={sheet}
-          inputProps={{ 'aria-label': t('Add a task'), maxLength: 300, enterKeyHint: 'done' }} sx={{ flex: '1 1 auto', minWidth: 0 }}
+          inputProps={{ 'aria-label': t('Add a task'), maxLength: 300, enterKeyHint: 'done' }} sx={{ flex: '1 1 auto', minWidth: 0, ...(line ? { height: DENSE_SIZES.field } : {}) }}
         />
         {engines.length > 1 ? (
           <NativeSelect
             value={engine} onChange={event => choose(event.target.value)} disabled={busy} disableUnderline
             inputProps={{ id: 'h5-attention-add-on', 'aria-label': t('Add on'), title: deviceText(picked) }}
-            sx={{ flex: '0 0 auto', maxWidth: 120, typography: 'body2', color: 'text.secondary', '& select': { py: 0, minHeight: 44, boxSizing: 'border-box', display: 'flex', alignItems: 'center', textOverflow: 'ellipsis' } }}
+            sx={{ flex: '0 0 auto', maxWidth: 120, typography: 'body2', color: 'text.secondary', '& select': { py: 0, minHeight: line ? DENSE_SIZES.field : 44, boxSizing: 'border-box', display: 'flex', alignItems: 'center', textOverflow: 'ellipsis' } }}
           >
             {engines.map(entry => <option key={entry.key} value={entry.key}>{`${t('on')} ${entry.local && !entry.name ? deviceParts(entry).name : shortName(deviceParts(entry).name, 12)}`}</option>)}
           </NativeSelect>
         ) : null}
-        {sheet ? null : <IconButton id="h5-attention-add" type="submit" {...named(t('Add task'))} disabled={busy || !title.trim()}><Icon name="add" size={22} /></IconButton>}
+        {sheet ? null : <IconButton id="h5-attention-add" type="submit" {...named(t('Add task'))} disabled={busy || !title.trim()} sx={line ? { width: DENSE_SIZES.field, height: DENSE_SIZES.field, p: 0 } : null}><Icon name="add" size={22} /></IconButton>}
+        {line ? chip : null}
       </Box>
       {/* The sheet's row of its own: When on the left, Add at the right (a contained button: the form creates a task). */}
       {sheet ? (
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-          {timed ? <WhenChip at={when && when.at} label={when ? when.label : ''} onChange={setWhen} disabled={busy} /> : <span />}
+          {chip || <span />}
           <Button id="h5-attention-add" type="submit" form="h5-attention-add-form" variant="contained" disabled={busy || !title.trim()} sx={{ minHeight: 44 }}>{t('Add task')}</Button>
         </Box>
-      ) : timed ? <WhenChip at={when && when.at} label={when ? when.label : ''} onChange={setWhen} disabled={busy} /> : null}
+      ) : line ? null : chip}
     </Box>
   );
 }
@@ -553,7 +556,7 @@ const DROP_SX = theme => ({
 const HEAD_SX = { px: 2, gap: 1, minHeight: 44, pt: 1, boxSizing: 'border-box', display: 'flex', alignItems: 'center', typography: 'overline', fontWeight: 500, lineHeight: 1.5, color: 'text.secondary' };
 const DENSE_HEAD_SX = { ...HEAD_SX, minHeight: DENSE.row, pt: 0 };
 const sizeOf = nodes => nodes.reduce((count, node) => count + 1 + sizeOf(node.children), 0);
-function HomeSections({ home, timed, closed, items, movable, showClosed, setShowClosed, requests, onAnswerRequest, busyOf, ctx }) {
+function HomeSections({ needCount, home, timed, closed, items, movable, showClosed, setShowClosed, requests, onAnswerRequest, busyOf, ctx }) {
   const headSx = ctx.dense ? DENSE_HEAD_SX : HEAD_SX;
   const hintOf = key => (movable ? <Box component="span" className="h5-attention-drop-hint" aria-hidden="true" sx={{ ml: 'auto', pl: 1, textTransform: 'none' }}>{`→ ${t(STATUS_LABELS[statusOfGroup(key)])}`}</Box> : null);
   const drawn = new Set();
@@ -569,7 +572,7 @@ function HomeSections({ home, timed, closed, items, movable, showClosed, setShow
           <Box className={movable ? 'h5-attention-group-title h5-attention-drop' : 'h5-attention-group-title'} data-group={section.key} sx={headSx}>
             <Dot section={section.key} />
             <Box component="span" className="h5-attention-group-label" sx={{ minWidth: 0, color: 'text.primary' }}>{t(section.label)}</Box>
-            <Box component="span" className="h5-attention-group-count" sx={{ fontVariantNumeric: 'tabular-nums' }}>{sizeOf(section.nodes)}</Box>
+            <Box component="span" className="h5-attention-group-count" sx={{ fontVariantNumeric: 'tabular-nums' }}>{section.key === 'needs_you' ? needCount : sizeOf(section.nodes)}</Box>
             {hintOf(section.key)}
           </Box>
           {/* Browser requests come first in "Needs you", above its rows (they are not T-Attention items: no row menu, no pill, no drag). */}
@@ -636,7 +639,7 @@ function ListState({ id, icon, title, hint, children }) {
 // The scrolling list of the sections. It is drawn inside the sheet, so the drag (and its touchmove guard) is set up when the list is there.
 const PAGE_TRANSITION = { transition: FadeThrough };
 const ATTENTION_MOTION = { rows: '.h5-attention-node[data-key]', key: el => el.dataset.key, quiet: '' };
-function GroupList({ dense = false, room = false, ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, busy, move, open, requests, onAnswerRequest, busyOf, sessionOf: sessionFor, shownOf, jump, hint }) {
+function GroupList({ needCount, dense = false, room = false, ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, busy, move, open, requests, onAnswerRequest, busyOf, sessionOf: sessionFor, shownOf, jump, hint }) {
   const listRef = useRef(null);
   const hostRef = useRef(null);
   const liveRef = useRef(null);
@@ -691,13 +694,13 @@ function GroupList({ dense = false, room = false, ui, attention, groups, home, t
           <ListState id="h5-attention-empty" icon="attentionDone" title={t('No tasks yet')} hint={t('Tasks that agents report, and the ones you add above, show up here.')} />
         ) : null}
         {items.length || requests.length ? (
-          <HomeSections home={home} timed={timed} closed={groups.find(group => group.key === 'closed')} items={items} movable={movable} showClosed={showClosed} setShowClosed={setShowClosed}
+          <HomeSections needCount={needCount} home={home} timed={timed} closed={groups.find(group => group.key === 'closed')} items={items} movable={movable} showClosed={showClosed} setShowClosed={setShowClosed}
             requests={requests} onAnswerRequest={onAnswerRequest} busyOf={busyOf} ctx={ctx} />
         ) : null}
         {/* The side panel (mouse): how a row of a session works, since its Details button shows only on hover and focus. */}
         {hint ? (
           <Box id="h5-attention-hint" sx={{ mx: 2, my: 1.5, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, typography: 'caption', color: 'text.secondary' }}>
-            {t('Click a row with a session chip to open it')}{' \u00b7 '}
+            {t(dense ? 'Click a row with a session chip to open it' : 'Tap a row with a session chip to open it')}{' \u00b7 '}
             <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex' }}><Icon name="infoCircle" size={14} /></Box>{t('for details')}
           </Box>
         ) : null}
@@ -912,6 +915,18 @@ export function AttentionPanel({ state, ui }) {
   );
   // Search: the same items in both views ("Search" in docs/design/page-attention-calendar.md).
   const searchButton = <IconButton id="h5-attention-search" {...named(t('Search'))} onClick={() => setSearching(true)}><Icon name="search" size={22} /></IconButton>;
+  // List | Calendar: one exclusive toggle. With a pointer on the wide layout it stands in the panel's title row, else in a row of its own under the header.
+  const inTitle = side && dense;
+  const viewToggle = (
+    <ToggleButtonGroup
+      id="h5-attention-view" exclusive size="small" fullWidth={!side} value={calendar ? 'calendar' : 'list'} aria-label={t('View')}
+      onChange={(event, value) => { if (value) writeShared(VIEW_KEY, value); }}
+      sx={inTitle ? { flex: '0 0 auto', width: 180, ml: 1, '& .MuiToggleButton-root': { height: DENSE_SIZES.button, py: 0 } } : side ? { width: 220 } : null}
+    >
+      <ToggleButton value="list" data-value="list" sx={{ flex: '1 1 0' }}>{t('List')}</ToggleButton>
+      <ToggleButton value="calendar" data-value="calendar" sx={{ flex: '1 1 0' }}>{t('Calendar')}</ToggleButton>
+    </ToggleButtonGroup>
+  );
   const contents = (
     <>
       {side ? null : (
@@ -924,18 +939,9 @@ export function AttentionPanel({ state, ui }) {
           {searchButton}
         </Box>
       )}
-      {/* List | Calendar: one exclusive toggle under the header, full width on a phone. */}
-      <Box sx={{ flex: '0 0 auto', px: 2, py: 1, borderBottom: 1, borderColor: 'divider' }}>
-        <ToggleButtonGroup
-          id="h5-attention-view" exclusive size="small" fullWidth={!side} value={calendar ? 'calendar' : 'list'} aria-label={t('View')}
-          onChange={(event, value) => { if (value) writeShared(VIEW_KEY, value); }} sx={side ? { width: 220 } : null}
-        >
-          <ToggleButton value="list" data-value="list" sx={{ flex: '1 1 0' }}>{t('List')}</ToggleButton>
-          <ToggleButton value="calendar" data-value="calendar" sx={{ flex: '1 1 0' }}>{t('Calendar')}</ToggleButton>
-        </ToggleButtonGroup>
-      </Box>
+      {inTitle ? null : <Box sx={{ flex: '0 0 auto', px: 2, py: 1, borderBottom: 1, borderColor: 'divider' }}>{viewToggle}</Box>}
       {/* A new task can go to this machine and to every engine whose list was read. */}
-      {calendar || !side ? null : <Box sx={{ flex: '0 0 auto', width: '100%', maxWidth: PANEL_CONTENT_WIDTH }}><QuickAdd ui={ui} sources={state.sources} engines={engines.filter(engine => engine.key === 'local' || engine.ready)} /></Box>}
+      {calendar || !side ? null : <Box sx={{ flex: '0 0 auto', width: '100%', maxWidth: PANEL_CONTENT_WIDTH }}><QuickAdd ui={ui} line={dense} sources={state.sources} engines={engines.filter(engine => engine.key === 'local' || engine.ready)} /></Box>}
       {attention.status === 'loading' ? <LinearProgress id="h5-attention-loading" aria-label={t('Loading…')} sx={{ flex: '0 0 auto' }} /> : null}
       {calendar ? (
         <AttentionCalendar
@@ -944,7 +950,7 @@ export function AttentionPanel({ state, ui }) {
         />
       ) : null}
       {calendar ? null : <GroupList
-        dense={dense} room={!side} ui={ui} attention={attention} groups={groups} home={home} timed={timed} lineOf={lineOf} laterOf={laterOf} items={items} fieldsOf={fieldsOf} movable={movable} movableOf={movableOf} tagOf={tagOf} nameOf={nameOf} dismiss={dismiss} showClosed={showClosed} setShowClosed={setShowClosed}
+        needCount={needCount} dense={dense} room={!side} ui={ui} attention={attention} groups={groups} home={home} timed={timed} lineOf={lineOf} laterOf={laterOf} items={items} fieldsOf={fieldsOf} movable={movable} movableOf={movableOf} tagOf={tagOf} nameOf={nameOf} dismiss={dismiss} showClosed={showClosed} setShowClosed={setShowClosed}
         collapsed={collapsed} toggleCollapsed={toggleCollapsed} onOpen={setEditing} act={act} busy={busy} move={move} open={open} requests={requests} onAnswerRequest={answerRequest} busyOf={answeringOf}
         sessionOf={sessionFor} shownOf={shownOf} jump={jump} hint={side && items.some(entry => !['done', 'failed', 'cancelled'].includes(entry.status) && sessionFor(entry))}
       />}
@@ -978,7 +984,7 @@ export function AttentionPanel({ state, ui }) {
     return (
       <TopLayer
         id="h5-attention-sheet" surface="attention" open={open} wide onClose={close} title={<span translate="no">T-Attention</span>} titleId="h5-attention-title" closeId="h5-attention-close"
-        extra={<>{countsLine}{searchButton}</>} paperClassName="h5-attention-panel" paperProps={{ 'data-view': calendar ? 'calendar' : 'list' }}
+        afterTitle={inTitle ? viewToggle : null} extra={<>{countsLine}{searchButton}</>} paperClassName="h5-attention-panel" paperProps={{ 'data-view': calendar ? 'calendar' : 'list' }}
       >
         {contents}
       </TopLayer>

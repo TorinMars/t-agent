@@ -59,8 +59,9 @@ const PANEL_BAR_SX = dense({ minHeight: DENSE_SIZES.titleRow, paddingTop: 0, pad
 const LayerContext = createContext({ wide: false });
 export const useLayer = () => useContext(LayerContext);
 
-// `bar`: false leaves the title row to the content (a screen with a title row of its own); `title` / `titleId` / `closeId` name the row it draws; `extra`: nodes before the close button.
-export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = false, title = '', titleId = `${id}-title`, closeId, titleClass, closeClass, translate, label = '', bar = true, extra = null,
+// `bar`: false leaves the title row to the content (a screen with a title row of its own); `title` / `titleId` / `closeId` name the row it draws; `extra`: nodes before the close button;
+// `afterTitle`: nodes right after the title (T-Attention's view toggle), the rest then stands at the end.
+export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = false, title = '', titleId = `${id}-title`, closeId, titleClass, closeClass, translate, label = '', bar = true, extra = null, afterTitle = null,
   sub = null, paperClassName = '', paperProps = null, rootProps = null, zIndex = 0, restoreFocus = false, children }) {
   const swipe = useSwipeUp(() => onClose());
   const context = useMemo(() => ({ wide }), [wide]);
@@ -110,7 +111,8 @@ export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = 
         <Box ref={entered} className="h5-layer-body" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden' }}>
           {bar ? (
             <Box className="h5-layer-bar" data-layer-bar sx={[SHEET_HEADER_SX, wide && PANEL_BAR_SX]}>
-              <Typography id={titleId} className={titleClass} variant="h6" component="h1" noWrap translate={translate} sx={[{ flex: '1 1 auto', minWidth: 0 }, wide && dense({ typography: 'subtitle1' })]}>{title}</Typography>
+              <Typography id={titleId} className={titleClass} variant="h6" component="h1" noWrap translate={translate} sx={[{ flex: afterTitle ? '0 1 auto' : '1 1 auto', minWidth: 0 }, wide && dense({ typography: 'subtitle1' })]}>{title}</Typography>
+              {afterTitle ? <>{afterTitle}<Box sx={{ flex: '1 1 auto' }} /></> : null}
               {extra}
               <IconButton id={closeId} className={closeClass} onClick={() => onClose()} {...named(t('Close'))}><Icon name="close" size={22} /></IconButton>
             </Box>

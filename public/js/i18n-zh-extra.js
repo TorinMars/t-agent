@@ -85,6 +85,7 @@ I18n.add({
   'Switch to chat: {1} needs an update first': '切换到对话：{1} 需要先更新',
   'Switch to terminal: {1} needs an update first': '切换到终端：{1} 需要先更新',
   '{1} messages that wait to be sent are put back into the input box.': '{1} 条待发送的消息会放回输入框。',
+  '{1} messages that wait to be sent are put back into the input box, without their attachments.': '{1} 条待发送的消息会放回输入框，但不含它们的附件。',
   'Fork to another backend: {1} needs an update first': '分叉到其他后端：{1} 需要先更新',
 
   // ---- Usage data (Settings → Usage data, UsageData.jsx) ----

@@ -433,6 +433,7 @@ function createSessionCommands(shared) {
         const lines = [switched.changed === false ? `It already runs in the ${view} view` : `Switched to the ${view} view`];
         if (switched.continued) lines.push('The running turn was cut off; it was told to continue');
         for (const message of switched.returned || []) lines.push(`Not sent (a waiting message): ${message}`);
+        if (switched.lost_attachments) lines.push(`Attachments not kept, of waiting messages: ${switched.lost_attachments}`);
         return lines.join('\n');
       });
     },

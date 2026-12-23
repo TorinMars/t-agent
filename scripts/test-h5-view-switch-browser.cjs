@@ -107,13 +107,15 @@ async function openPage(browser, wide, { zh = false, store = {} } = {}) {
   const page = await context.newPage();
   page.setDefaultTimeout(WAIT.timeout);
   const errors = [];
+  const sockets = []; // the terminal sockets this page opened
+  page.on('websocket', socket => sockets.push(socket.url()));
   // xterm 5.5 reads its own size from a 0ms timer it starts in open(): a terminal that is switched away in the same moment throws there, harmlessly.
   page.on('pageerror', error => { if (!/reading 'dimensions'[\s\S]*syncScrollArea/.test(`${error.message}\n${error.stack}`)) errors.push(error.message); });
   await context.addInitScript(values => {
     try { for (const [key, value] of Object.entries(values)) if (localStorage.getItem(key) === null) localStorage.setItem(key, value); } catch { /* not the page origin */ }
   }, { ...store, ...(zh ? { 'ta-lang': 'zh' } : {}) });
   await page.goto(`${base}/h5`);
-  const view = { context, page, errors, wide, press: locator => (wide ? locator.click() : locator.tap()) };
+  const view = { context, page, errors, sockets, wide, press: locator => (wide ? locator.click() : locator.tap()) };
   pages.push(page);
   return view;
 }
@@ -155,6 +157,37 @@ const ask = view => view.page.locator('#h5-view-ask');
 const bar = view => view.page.locator('#h5-view-bar');
 const foreground = view => view.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 const stored = (view, key) => view.page.evaluate(name => localStorage.getItem(name), key);
+
+// A long task and session name on a narrower computer: the header keeps room for the session's name.
+async function narrowHeader(browser) {
+  const id = await newChat('Move payment settings to the new frame');
+  const view = await openPage(browser, true);
+  const { page } = view;
+  await select(view, id);
+  await chatShown(view);
+  await api('PUT', `/api/tasks/${task}`, { title: 'Rebuild the whole checkout flow for the mobile and desktop clients' });
+  await page.reload();
+  const measure = () => page.evaluate(() => {
+    const width = node => (node ? Math.round(node.getBoundingClientRect().width) : 0);
+    return { header: width(document.getElementById('h5-task-name')?.closest('.MuiToolbar-root')), title: width(document.getElementById('h5-task-name')?.parentElement), device: width(document.getElementById('h5-task-name')?.previousElementSibling), session: width(document.getElementById('h5-session-name')), task: width(document.getElementById('h5-task-name')), toggle: width(document.getElementById('h5-view-toggle')), words: (document.getElementById('h5-view-toggle')?.textContent || '').trim() };
+  });
+  for (const name of ['chat', 'terminal']) {
+    if (name === 'terminal') { await page.setViewportSize({ width: 1440, height: 900 }); await choose(view, 'terminal'); await terminalShown(view); }
+    for (const size of [1280, 1024]) {
+      await page.setViewportSize({ width: size, height: 800 });
+      await settled(page);
+      await sleep(400);
+      const found = await measure();
+      console.log(`# header ${size} ${name}: ${JSON.stringify(found)}`);
+      // The long name of the session keeps about 160px; the switch shows icons where its words would take that room.
+      assert.ok(found.session >= 150, `the session name has ${found.session}px at ${size} in the ${name} view`);
+      assert.equal(found.words === '', name === 'chat' || size === 1024, `${size} ${name}: ${found.words}`);
+      await shot(view, `header-computer-${size}-${name}.png`);
+    }
+  }
+  await api('PUT', `/api/tasks/${task}`, { title: TASK_TITLE });
+  await view.context.close();
+}
 
 // One kind of Claude session: the header switches it, on a computer and on a phone, idle, running and waiting.
 async function switching(browser) {
@@ -282,9 +315,15 @@ async function devices(browser) {
   await test('the phone chooses the chat (one tap), is offered it as this device\'s way; the computer follows', async () => {
     assert.equal(await toggle(phone).getAttribute('data-view'), 'terminal');
     await shot(phone, 'control-phone-390-terminal.png');
-    await choose(phone, 'chat');
+    // The computer holds the terminal: the phone's terminal says so, under the bar. The bar's action wins and the notice goes with the terminal view.
+    const owned = phone.page.locator('.terminal-owner-prompt');
+    await owned.waitFor();
+    await bar(phone).waitFor();
+    await shot(phone, 'bar-phone-owned.png');
+    await phone.page.locator('#h5-view-bar-switch').tap();
     await uiIs(shared, 'chat');
     await chatShown(phone);
+    assert.equal(await owned.count(), 0);
     await shot(phone, 'control-phone-390-chat.png');
     await phone.page.setViewportSize({ width: 360, height: 740 });
     await shot(phone, 'control-phone-360-chat.png');
@@ -312,6 +351,19 @@ async function devices(browser) {
     await uiIs(shared, 'chat');
     await chatShown(computer);
     await stays('chat');
+    // Again by selecting it, with the terminal held by the computer: the phone switches to chat, and never takes the terminal over.
+    await select(computer, other);
+    await chatShown(computer);
+    await select(computer, shared);
+    await uiIs(shared, 'terminal');
+    await terminalShown(computer);
+    await select(phone, other);
+    await chatShown(phone);
+    await select(phone, shared);
+    await uiIs(shared, 'chat');
+    await chatShown(phone);
+    assert.equal(await phone.page.locator('.terminal-owner-prompt').count(), 0);
+    assert.deepEqual(phone.sockets.filter(url => url.includes('takeover=1')), [], 'the page never presses "Use this terminal here"');
   });
 
   await test('a busy session is not forced: the bar says where it runs, and it switches when it is idle', async () => {
@@ -420,6 +472,7 @@ async function test(name, run) {
     browser = await chromium.launch();
     await switching(browser);
     await devices(browser);
+    await narrowHeader(browser);
     await chinese(browser);
     console.log('terminal and chat view browser checks passed');
   } catch (error) {

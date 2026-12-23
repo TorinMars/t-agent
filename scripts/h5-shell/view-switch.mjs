@@ -86,7 +86,7 @@ export function createViewSwitch(deps, memory) {
       const off = !deps.capable(target.from) ? { code: 'CAPABILITY', engine: deps.engineName(target.from) } : refused && refused.key === target.key ? { message: refused.reason } : null;
       state = { key: target.key, view, off, bar: bar && bar.key === target.key ? { kind: bar.kind, view } : null };
     }
-    deps.publish({ viewSwitch: state, viewBusy: busy && target && busy.key === target.key ? { to: busy.to } : null, viewAsk: ask ? { to: ask.to, state: ask.state, queued: ask.queued, busy: Boolean(busy) } : null });
+    deps.publish({ viewSwitch: state, viewBusy: busy && target && busy.key === target.key ? { to: busy.to } : null, viewAsk: ask ? { to: ask.to, state: ask.state, queued: ask.queued, attached: ask.attached, busy: Boolean(busy) } : null });
   };
 
   // One request. `auto`: asked by the page itself (a device's wish), never forced.
@@ -104,7 +104,7 @@ export function createViewSwitch(deps, memory) {
       const code = error && error.data && error.data.error;
       if (code === 'CHAT_SESSION_BUSY' && !force) {
         if (auto) { bar = { key: target.key, kind: 'wish' }; lastStatus = 'running'; } // the next idle the page sees applies the wish
-        else ask = { target, to, state: error.data.state || null, queued: Number(error.data.queued) || 0 };
+        else ask = { target, to, state: error.data.state || null, queued: Number(error.data.queued) || 0, attached: Number(error.data.attached) || 0 };
       } else {
         ask = null;
         const message = (error && error.data && error.data.message) || (error && error.message) || '';

@@ -15,16 +15,19 @@ function createClaudeChatSwitch(deps) {
 
   async function toTerminal(taskId, id, row, force) {
     const chat = deps.chatState(taskId, id);
-    if (chat && chat.busy && !force) {
-      const state = chat.waiting ? 'waiting' : chat.turn ? 'running' : chat.queued ? null : 'background';
-      throw fail('CHAT_SESSION_BUSY', 409, BUSY_CHAT, { state, queued: chat.queued || 0 });
+    // Waiting messages with attachments are asked about even with no process: the switch cannot keep what they carry.
+    const attached = (chat && chat.attached) || 0;
+    if (chat && (chat.busy || attached) && !force) {
+      const queued = chat.returnable ?? chat.queued ?? 0;
+      const state = !chat.busy ? null : chat.waiting ? 'waiting' : chat.turn ? 'running' : queued ? null : 'background';
+      throw fail('CHAT_SESSION_BUSY', 409, BUSY_CHAT, { state, queued, ...(attached ? { attached } : {}) });
     }
     deps.cancelContinue?.(taskId, id);
     const saved = await deps.releaseChat(taskId, id);
     deps.setUi(taskId, id, null);
     deps.startTerminal(taskId, id, { ...row, agent_session_id: saved.sessionId || row.agent_session_id }, saved);
     const returned = saved.returned || [];
-    return { ui: 'terminal', changed: true, dropped: saved.dropped, ...(returned.length ? { returned } : {}), cut: Boolean(saved.cut) };
+    return { ui: 'terminal', changed: true, dropped: saved.dropped, ...(returned.length ? { returned } : {}), ...(saved.lost ? { lost_attachments: saved.lost } : {}), cut: Boolean(saved.cut) };
   }
 
   async function toChat(taskId, id, row, force) {

@@ -85,6 +85,17 @@ test('chat to terminal: a running turn is typed to go on once, and the waiting m
   assert.equal(typedContinues(pty), 1, 'once');
 });
 
+test('a waiting message with an attachment: the refusal and the answer say that it is not kept', async () => {
+  const id = newChat();
+  await say(id, 'work');
+  host.submit(task.id, id, { id: 'p1', text: 'look at this', priority: 'later', images: [{ media_type: 'image/png', data: 'iVBORw0KGgo=' }] });
+  host.submit(task.id, id, { id: 'p2', text: 'and go on', priority: 'later' });
+  assert.deepEqual(await refusal(() => terminal.switchSessionUi(task.id, id, { ui: 'terminal' })), { code: 'CHAT_SESSION_BUSY', state: 'running', queued: 2, attached: 1 });
+  transcript(row(id).agent_session_id);
+  const answer = await terminal.switchSessionUi(task.id, id, { ui: 'terminal', force: true });
+  assert.deepEqual([answer.returned, answer.lost_attachments], [['look at this', 'and go on'], 1]);
+});
+
 test('chat to terminal: the continue prompt is never typed into a shell, and an idle switch types nothing', async () => {
   const id = newChat();
   await say(id, 'work');

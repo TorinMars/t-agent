@@ -182,8 +182,9 @@ the server process, not the session's.
 
 Capability `terminal:claude-chat-switch`. `POST …/chat/switch { ui: 'terminal' | 'chat', force?: boolean }` on any Claude session row, whichever way it
 runs now -> `{ terminal_id, ui, changed, dropped, returned?, continued? }` (`changed: false` when it runs that way already; `dropped` counts waiting
-messages that were not sent, `returned` holds their texts, without attachments, for the page to put back into the input box). A busy refusal also
-carries `state` (`running`, `waiting`, `background` or null) and `queued`. The answer comes after the old way has ended: at most about 10 s. The row keeps its id, title, order, T-Attention task and Recent entry.
+messages that were not sent, `returned` holds their texts, for the page to put back into the input box; `lost_attachments` counts those whose attachments are not kept). A busy
+refusal also carries `state` (`running`, `waiting`, `background` or null), `queued` and `attached` (waiting messages with attachments, which are refused
+without `force` even when no process runs). The answer comes after the old way has ended: at most about 10 s. The row keeps its id, title, order, T-Attention task and Recent entry.
 
 - **To the terminal.** 409 `CHAT_SESSION_BUSY` while a turn runs, a request waits or messages wait on a live process, unless `force` (the turn is
   interrupted, the queue dropped). The host ends the SDK process and waits for the program to exit (SIGKILL after 6 s), sends the event
@@ -317,8 +318,12 @@ was given is never written to: one without the listener hooks gets them for that
 | 14 search | a match with its range |
 | 15 export | both formats |
 | 16 switch | to the terminal and back: the conversation is remembered |
-| 17 restart | a waiting message is delivered after the server is stopped and started |
-| 18 close | closing leaves no `claude` process |
+| 17 views | a session of its own, started in the terminal: a prompt, to the chat (history shows both), a message there, back to the terminal (`--resume`, the same id), and one forced switch during a turn (the continue text once, the turn goes on) |
+| 18 restart | a waiting message is delivered after the server is stopped and started |
+| 19 close | closing leaves no `claude` process |
+
+Step 17 alone (`--only views`, four turns) opens the terminal as the page does (`scripts/claude-chat-real-check-terminal.js`). With a real Claude it
+answers the question whether the temporary task folder is trusted, and names the model to the terminal's Claude with `ANTHROPIC_MODEL`.
 
 ### The page mode
 

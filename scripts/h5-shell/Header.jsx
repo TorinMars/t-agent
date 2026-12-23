@@ -59,6 +59,25 @@ function InputBlockRow({ ui, remember }) {
   );
 }
 
+// A Claude session's computer header gives way in two steps when it is narrow ("Two views of one session" in docs/design/page-navigation.md): below these
+// widths of the bar the Terminal and Chat switch shows icons, and in a chat the model, effort and mode chips fold into the one chip of a phone.
+const ICONS_BELOW = { chat: 1000, terminal: 720 };
+const ONE_CHIP_BELOW = 760;
+// A long session name keeps this much (the name itself about 160px) before the task's name gives way; a short one is never cut for it.
+const SESSION_ROOM = 'min(174px, 100%)';
+const isLongName = name => [...String(name)].reduce((length, letter) => length + (letter.codePointAt(0) > 0x2e7f ? 2 : 1), 0) > 20;
+function useBarWidth() {
+  const [width, setWidth] = useState(Infinity);
+  const [node, setNode] = useState(null);
+  useEffect(() => {
+    if (!node || typeof ResizeObserver !== 'function') return undefined;
+    const observer = new ResizeObserver(() => setWidth(node.clientWidth));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [node]);
+  return [width, setNode];
+}
+
 // The session header ("Session header" in docs/design/page-navigation.md).
 // Computer (wide layout): a dense 48px bar that reads like a column header: the sidebar fold toggle, the state dot of the
 // session shown, its device tag and "task · session" on one line cut with an ellipsis (a click unfolds a folded sidebar), the agent and its state; at
@@ -75,7 +94,12 @@ function InputBlockRow({ ui, remember }) {
 export function Header({ ui }) {
   const state = useStore(ui, HEADER, shallowEqual);
   countRender('Header');
+  const [barWidth, barRef] = useBarWidth();
   const wide = state.wide;
+  const claude = wide && Boolean(state.viewSwitch || state.chat);
+  const iconSwitch = claude && barWidth < ICONS_BELOW[state.chat ? 'chat' : 'terminal'];
+  const oneChip = claude && barWidth < ONE_CHIP_BELOW;
+  const sessionRoom = claude && state.sessionName ? (isLongName(state.sessionName) ? { flex: '0 1 auto', minWidth: SESSION_ROOM } : { flex: '0 0 auto' }) : null;
   const docked = wide && !state.sidebarCollapsed; // the permanent sidebar is shown, so the task name opens nothing
   const fold = state.sidebarCollapsed ? 'Expand the sidebar' : 'Collapse the sidebar';
   const tag = state.tag;
@@ -99,7 +123,7 @@ export function Header({ ui }) {
       sx={{ flex: '0 0 auto', position: 'relative', zIndex: 3, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', ...(collapsed ? COLLAPSED_HEADER : null) }}>
       {/* 47px + the 1px line = 48px on a computer and on a collapsed phone header; 55px + 1px = 56px on a phone (the skeleton in h5.html has the same heights). */}
       {/* A phone chat has one more control (its chip) beside New session: its 44px targets touch, so that the status line keeps room for the state word. */}
-      <Toolbar variant="dense" disableGutters sx={{ minHeight: wide || collapsed ? 47 : 55, px: wide ? 1 : 0.5, gap: wide ? 1 : state.chat ? 0 : 0.5 }}>
+      <Toolbar ref={barRef} variant="dense" disableGutters sx={{ minHeight: wide || collapsed ? 47 : 55, px: wide ? 1 : 0.5, gap: wide ? 1 : state.chat ? 0 : 0.5 }}>
         {wide ? (
           // Wide layout: fold the permanent sidebar away and back (the state is remembered; entry.jsx `toggleSidebar`).
           <IconButton id="h5-sidebar-toggle" {...named(t(fold))} aria-expanded={!state.sidebarCollapsed} aria-controls="h5-tasks" onClick={() => ui.actions.toggleSidebar()} sx={{ color: 'text.secondary' }}>
@@ -115,7 +139,7 @@ export function Header({ ui }) {
           <ButtonBase
             id="h5-open-tasks" className="h5-task-button" aria-expanded={state.tasksOpen && !state.sidebarCollapsed} aria-haspopup="dialog" aria-controls="h5-tasks"
             onClick={() => ui.actions.openTasks()} tabIndex={docked ? -1 : 0}
-            sx={theme => ({ flex: '0 1 auto', minWidth: 0, height: 36, justifyContent: 'flex-start', gap: 1, px: 1, borderRadius: 1, textAlign: 'left', pointerEvents: docked ? 'none' : 'auto',
+            sx={theme => ({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', height: 36, justifyContent: 'flex-start', gap: 1, px: 1, borderRadius: 1, textAlign: 'left', pointerEvents: docked ? 'none' : 'auto',
               '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } }, '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } })}
           >
             {state.hasTarget ? <StateDot ui={ui} /> : null}
@@ -124,7 +148,7 @@ export function Header({ ui }) {
             <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="span" noWrap translate={state.taskName ? 'no' : undefined}
               sx={{ flex: '0 1 auto', minWidth: 0, fontWeight: 500 }}>{taskName}</Typography>
             {state.sessionName ? (
-              <Typography className="h5-task-subline" variant="body2" component="span" color="text.secondary" noWrap sx={{ flex: '0 100 auto', minWidth: 0, display: 'flex', gap: 0.5 }}>
+              <Typography className="h5-task-subline" variant="body2" component="span" color="text.secondary" noWrap sx={{ flex: '0 100 auto', minWidth: 0, display: 'flex', gap: 0.5, ...sessionRoom }}>
                 <span aria-hidden="true">·</span>
                 <Box id="h5-session-name" className="h5-session-name" component="span" translate="no" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{state.sessionName}</Box>
               </Typography>
@@ -161,8 +185,8 @@ export function Header({ ui }) {
         ) : null}
         {wide && state.terminalWidth ? <WidthButton width={state.terminalWidth} ui={ui} /> : null}
         {/* A chat has its model and mode here; on a phone they take the search icon's room (the pull down on the header is still there). */}
-        {state.chat && !collapsed ? <ChatChipsScreen state={state} ui={ui} chat={state.chat} phone={!wide} /> : null}
-        {state.viewSwitch && !collapsed && wide ? <ViewControlScreen state={state} ui={ui} /> : null}
+        {state.chat && !collapsed ? <ChatChipsScreen state={state} ui={ui} chat={state.chat} phone={!wide || oneChip} /> : null}
+        {state.viewSwitch && !collapsed && wide ? <ViewControlScreen state={state} ui={ui} icons={iconSwitch} /> : null}
         <NewSessionButton ui={ui} touch={state.touch} />
         {state.chat && !wide ? null : <SearchButton ui={ui} />}
         <PlanUsageButton ui={ui} phone={!wide} />

@@ -139,6 +139,9 @@ function readMessage(body, workDir = null) {
   if (!text.trim() && !images.length && !files.length) throw fail('CHAT_MESSAGE_INVALID', 400);
   return { id, text, images, files, priority };
 }
+// T-Agent's own continue prompts are not the person's messages.
+const internal = item => item.source === 'restart' || item.source === 'switch';
+const hasAttachments = item => !internal(item) && item.images.length + (item.files?.length || 0) > 0;
 const bytesOf = item => [...item.images, ...(item.files || [])].reduce((total, part) => total + part.data.length, 0);
 
 function createClaudeChatHost({
@@ -867,9 +870,9 @@ function createClaudeChatHost({
     ensureInfo(entry, row);
     const dropped = entry.queue.length;
     // What the switch cuts off (the new view continues it), and the waiting messages that go back to the person (T-Agent's own continue prompts do not).
-    const internal = item => item.source === 'restart' || item.source === 'switch';
     const cut = entry.turnActive || entry.pending.size > 0 || entry.queue.some(internal);
     const returned = entry.queue.filter(item => !internal(item) && item.text).map(item => item.text);
+    const lost = entry.queue.filter(hasAttachments).length; // the input box of a terminal holds no attachment: the person is told
     entry.queue = [];
     queueChanged(entry);
     if (entry.query) await interrupt(taskId, terminalId);
@@ -883,7 +886,7 @@ function createClaudeChatHost({
     note(entry, null, true);
     entry.tracker.report('end');
     emit(entry, { type: 'switched', ui: 'terminal' });
-    const out = { sessionId: entry.info.session_id || row.sessionId, dropped, returned, cut, ...chosen(entry) };
+    const out = { sessionId: entry.info.session_id || row.sessionId, dropped, returned, lost, cut, ...chosen(entry) };
     for (const close of [...entry.closers]) { try { close(); } catch { /* gone */ } }
     entries.delete(entry.key);
     adapter.changed();
@@ -1085,7 +1088,7 @@ function createClaudeChatHost({
       return entry ? {
         activity: entry.tracker, live: Boolean(entry.query || entry.starting), state: entry.state, busy: busy(entry),
         turn: entry.turnActive || entry.starting || entry.pending.size > 0, sessionId: entry.info && entry.info.session_id,
-        waiting: entry.pending.size > 0, queued: entry.queue.length,
+        waiting: entry.pending.size > 0, queued: entry.queue.length, returnable: entry.queue.filter(item => !internal(item)).length, attached: entry.queue.filter(hasAttachments).length,
       } : null;
     },
   };

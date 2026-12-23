@@ -15,12 +15,14 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn, execFileSync } = require('node:child_process');
 const { serverEnv } = require('../test-support/agent-homes');
+const { SWITCH_CONTINUE_TEXT } = require('../services/claude-chat-switch');
+const { openCheckTerminal } = require('./claude-chat-real-check-terminal');
 const { PAGE_STEPS, loadBrowser, createPageSteps } = require('./claude-chat-real-check-page');
 
 const ROOT = path.resolve(__dirname, '..');
 const PREFIX = 'ta-chat-check-';
 const WORD = 'pineapple';
-const STEPS = ['session', 'hooks', 'allow', 'deny', 'question', 'plan', 'queue', 'history', 'resume', 'compact', 'rename', 'commands', 'attach', 'search', 'export', 'switch', 'restart', 'close'];
+const STEPS = ['session', 'hooks', 'allow', 'deny', 'question', 'plan', 'queue', 'history', 'resume', 'compact', 'rename', 'commands', 'attach', 'search', 'export', 'switch', 'views', 'restart', 'close'];
 const USAGE = `Usage: claude-chat-real-check.js (--real --claude-home <absolute path> | --fake) [--model <name>] [--claude-bin <path>] [--only <step,...>] [--keep] [--verbose] [--json <file>] [--page --shots <dir>]\nSteps: ${STEPS.join(', ')}\nSteps of --page: ${PAGE_STEPS.join(', ')}`;
 
 function readArgs(argv) {
@@ -141,6 +143,8 @@ async function main() {
     UPDATE_CHECK_ENABLED: 'false', SETTINGS_SYNC_ENABLED: 'false', TA_WIDGET_DISABLED: '1', TA_MAC_APP_AUTOBUILD: '0',
     TA_CLAUDE_HOME_UNTOUCHED: '1', TA_CHAT_CHECK: '1', TA_CHAT_CHECK_FAKE: args.fake ? '1' : '0', TA_CHAT_CHECK_BIN: bin,
     TA_CHAT_CHECK_LISTENER: listener === 'added for this run' ? '1' : '0',
+    // The Claude of a terminal session takes no model from the chat's settings.
+    ...(args.real ? { ANTHROPIC_MODEL: args.model } : {}),
     ...fakeVariables,
   }, env);
 
@@ -541,6 +545,80 @@ async function main() {
       const mark = await turn('What was the first word of note.txt? Reply with the word only, and use no tools.');
       must(textOf(mark).toLowerCase().includes(WORD), 'the answer does not know the word');
       return `both ways, session id ${(await snapshot()).session_id === sessionId ? 'kept' : 'changed'}`;
+    },
+    // A session of its own that starts in the terminal: terminal, chat, terminal, and one forced switch during a turn (four turns).
+    async views() {
+      const before = { terminal, lastSeq };
+      let shell = null;
+      const made = await call('POST', `/api/tasks/${task}/terminals`, { agent: 'claude', title: 'Views check' });
+      terminal = made.terminal_id;
+      try {
+        const attach = async () => { shell = await openCheckTerminal({ base, task, terminal, server, messages, fake: args.fake, until }); };
+        const view = async (ui, force = false) => {
+          const answer = await call('POST', `${chat()}/switch`, { ui, ...(force ? { force: true } : {}) });
+          must(answer.ui === ui && answer.changed, `not switched to the ${ui} view`);
+          shell?.close();
+          shell = null;
+          if (ui === 'terminal') { stream?.abort(); await attach(); }
+          else { lastSeq = (await snapshot()).last_seq; follow(); }
+          return answer;
+        };
+        // What the stand-in's terminal would have written; a real Claude writes its own.
+        const transcript = (sessionId, prompt, reply) => {
+          const folder = path.join(home, 'projects', projectName(fs.realpathSync(work)));
+          const file = path.join(folder, `${sessionId}.jsonl`);
+          fs.mkdirSync(folder, { recursive: true });
+          let parentUuid = null;
+          try { parentUuid = JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').pop()).uuid || null; } catch { /* a new file */ }
+          for (const [type, content] of [['user', prompt], ['assistant', [{ type: 'text', text: reply }]]]) {
+            const uuid = crypto.randomUUID();
+            fs.appendFileSync(file, `${JSON.stringify({ uuid, parentUuid, type, message: { role: type, content }, cwd: work, sessionId, timestamp: new Date().toISOString() })}\n`);
+            parentUuid = uuid;
+          }
+        };
+        const history = async () => (await call('GET', `${chat()}/history?limit=500`)).messages;
+        const words = message => (typeof message.message.content === 'string' ? message.message.content : message.message.content.filter(block => block.type === 'text').map(block => block.text).join(' '));
+        const has = (list, type, text) => list.some(message => message.type === type && words(message).toLowerCase().includes(text.toLowerCase()));
+
+        await attach();
+        const sessionId = await shell.started();
+        await shell.ready();
+        const first = 'Read note.txt in this folder and reply with its first word only.';
+        await shell.prompt(first, () => transcript(sessionId, first, WORD));
+
+        await view('chat');
+        const read = await history();
+        must(has(read, 'user', first) && has(read, 'assistant', WORD), 'the history of the chat does not show the prompt and the answer of the terminal');
+        const asked = await turn('What was the first word of note.txt? Reply with the word only, and use no tools.');
+        // The stand-in remembers only what it said itself.
+        must(args.fake || textOf(asked).toLowerCase().includes(WORD), 'the chat does not know the word');
+
+        await view('terminal');
+        await shell.resumed(sessionId);
+        await shell.ready();
+        await view('chat');
+        must((await snapshot()).session_id === sessionId, 'the conversation id changed');
+
+        const long = await send('Write the numbers from 1 to 2000, one per line. Use no tools.');
+        await until(() => since(long.mark).some(event => event.type === 'delta'), 'streamed text');
+        const forced = await view('terminal', true);
+        must(forced.continued, 'the cut turn was not told to continue');
+        await shell.resumed(sessionId);
+        await shell.continued(SWITCH_CONTINUE_TEXT, () => transcript(sessionId, SWITCH_CONTINUE_TEXT, 'going on'));
+        await view('chat');
+        const all = await history();
+        const at = all.findIndex(message => message.type === 'user' && words(message).includes(SWITCH_CONTINUE_TEXT));
+        must(all.filter(message => message.type === 'user' && words(message).includes(SWITCH_CONTINUE_TEXT)).length === 1, 'the continue text is not in the conversation exactly once');
+        must(all.slice(at + 1).some(message => message.type === 'assistant'), 'nothing was answered after the continue text');
+        must((await snapshot()).session_id === sessionId, 'the conversation id changed');
+        return 'terminal, chat, terminal and a forced switch; one conversation, continued once';
+      } finally {
+        shell?.close();
+        stream?.abort();
+        await call('POST', `/api/tasks/${task}/terminal/control`, { action: 'close', terminal_id: terminal }).catch(() => {});
+        ({ terminal, lastSeq } = before);
+        if (terminal) follow();
+      }
     },
     async restart() {
       await open();

@@ -25,7 +25,7 @@ const reasonOf = off => (!off ? '' : off.code === 'CAPABILITY' ? t(`${off.engine
 
 // The control. `phone` (the first key of the tool row, drawn with `sx`): one button that shows the view it switches to; else (the header of the wide
 // layout) the two views side by side, the current one selected.
-export function ViewControl({ ui, phone = false, sx }) {
+export function ViewControl({ ui, phone = false, icons = false, sx }) {
   const state = useStore(ui, s => s.viewSwitch);
   const busy = useStore(ui, s => Boolean(s.viewBusy));
   if (!state) return null;
@@ -46,8 +46,9 @@ export function ViewControl({ ui, phone = false, sx }) {
       <ToggleButtonGroup id="h5-view-toggle" data-view={state.view} size="small" exclusive value={state.view} disabled={disabled} aria-label={t('View of this session')}
         onChange={(event, to) => { if (to) ui.actions.viewSwitch(to); }}
         sx={{ '& .MuiToggleButton-root': { height: 28, px: 1.25, py: 0, typography: 'caption', fontWeight: 500, textTransform: 'none', whiteSpace: 'nowrap' } }}>
-        <ToggleButton value="terminal">{t('Terminal')}</ToggleButton>
-        <ToggleButton value="chat">{t('Chat')}</ToggleButton>
+        {[['terminal', 'Terminal', 'terminalKeyboard'], ['chat', 'Chat', 'chatSession']].map(([value, label, icon]) => (
+          <ToggleButton key={value} value={value} {...(icons ? { 'aria-label': t(label), title: t(label) } : {})}>{icons ? <Icon name={icon} size={18} /> : t(label)}</ToggleButton>
+        ))}
       </ToggleButtonGroup>
     </Box>
   );
@@ -76,7 +77,7 @@ export function ViewOverlay({ ui }) {
         </Box>
       ) : null}
       {busy ? (
-        <Box id="h5-view-switching" role="status" sx={{ position: 'absolute', inset: 0, zIndex: 5, bgcolor: 'background.default', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+        <Box id="h5-view-switching" role="status" sx={{ position: 'absolute', inset: 0, zIndex: 6 /* over "This terminal is in use on another device" (z 5) */, bgcolor: 'background.default', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
           <CircularProgress size={32} aria-hidden="true" />
           <Box sx={{ typography: 'body2', color: 'text.secondary' }}>{t(SWITCHING[busy.to])}</Box>
         </Box>
@@ -100,6 +101,12 @@ const CONSEQUENCE = {
   },
 };
 
+// What happens to the messages that wait: back into the input box, which holds no attachment.
+const waitingText = ({ queued, attached }) => {
+  if (queued === 1) return attached ? '1 message that waits to be sent is put back into the input box, without its attachments.' : '1 message that waits to be sent is put back into the input box.';
+  return attached ? `${queued} messages that wait to be sent are put back into the input box, without their attachments.` : `${queued} messages that wait to be sent are put back into the input box.`;
+};
+
 export function ViewDialog({ ui }) {
   const ask = useStore(ui, s => s.viewAsk);
   if (!ask) return null;
@@ -109,9 +116,9 @@ export function ViewDialog({ ui }) {
       <DialogTitle id="h5-view-ask-title">{t(to === 'chat' ? 'Switch to chat now?' : 'Switch to terminal now?')}</DialogTitle>
       <DialogContent>
         {ask.state ? <DialogContentText variant="body2">{t(CONSEQUENCE[ask.state][to])}</DialogContentText> : null}
-        {ask.queued ? (
+        {ask.queued || ask.attached ? (
           <DialogContentText id="h5-view-ask-queued" variant="body2" sx={{ mt: ask.state ? 1 : 0 }}>
-            {t(ask.queued === 1 ? '1 message that waits to be sent is put back into the input box.' : `${ask.queued} messages that wait to be sent are put back into the input box.`)}
+            {t(waitingText(ask))}
           </DialogContentText>
         ) : null}
       </DialogContent>

@@ -9,10 +9,16 @@ import { PRESENCE_MS, createChatController, createId } from './chat-api.mjs';
 
 const CLIENT = createId(); // one per page load: how the server tells this view from another
 
-export function createChatView(host, { base, onStatus, openFile, onGone, onSwitched, notify }) {
+export function createChatView(host, { base, onStatus, openFile, onGone, onSwitched, notify, edit }) {
   const controller = createChatController({ base, client: CLIENT, onGone, onSwitched, notify });
+  controller.notify = notify;
+  // Whether the side panel (a phone's sheet) is open: the header's button and the running line change it.
+  const listeners = new Set();
+  let shownPanel = false;
+  const setPanel = open => { shownPanel = open; for (const listener of [...listeners]) listener(); };
+  const panel = { get: () => shownPanel, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); }, toggle: () => setPanel(!shownPanel), close: () => setPanel(false) };
   const root = createRoot(host);
-  root.render(<PageTheme><ChatView controller={controller} openFile={openFile} onStatus={onStatus} /></PageTheme>);
+  root.render(<PageTheme><ChatView controller={controller} openFile={openFile} onStatus={onStatus} edit={edit} panel={panel} /></PageTheme>);
   // Presence: the notifiers send nothing for a session a page shows. Told when the value changes and again while visible (the server forgets it
   // after 50 s); `keepalive` when the page is left.
   let shown = null;
@@ -42,6 +48,8 @@ export function createChatView(host, { base, onStatus, openFile, onGone, onSwitc
     interrupt: () => controller.interrupt(),
     settings: change => controller.settings(change),
     takeBack: id => controller.takeBack(id),
+    togglePanel: panel.toggle,
+    commands: () => controller.api.commands(),
     // The end of the last answer: the context of a translation.
     context() {
       const items = controller.state.items;
@@ -54,6 +62,7 @@ export function createChatView(host, { base, onStatus, openFile, onGone, onSwitc
       window.removeEventListener('pageshow', back);
       presence(false, true);
       controller.destroy();
+      document.documentElement.removeAttribute('data-chat-panel');
       root.unmount();
     },
   };

@@ -47,6 +47,7 @@ export function createChatApi(base, fetcher = (...args) => fetch(...args)) {
     send: body => call('POST', '/messages', body),
     takeBack: id => call('DELETE', `/queue/${encodeURIComponent(id)}`),
     interrupt: () => call('POST', '/interrupt', {}),
+    commands: () => call('GET', '/commands'),
     respond: (id, body) => call('POST', `/requests/${encodeURIComponent(id)}`, body),
     settings: body => call('POST', '/settings', body),
     presence: (visible, client, keepalive = false) => call('POST', '/presence', client ? { visible, client } : { visible }, keepalive ? { keepalive: true } : {}),

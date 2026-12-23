@@ -117,8 +117,9 @@ export const RetainScreen = screen(dialogs, 'RetainDialog', state => state.retai
 // when the first terminal is shown (App.jsx `Lazy`), not at start. Nothing to close after a failed load.
 export const MouseBallScreen = screen(() => import('./screen-mouse-ball.jsx'), 'MouseBall', () => true, () => {});
 
-// The model and mode chips of a Claude chat in the session header (ChatChips.jsx): drawn only while one is shown.
-export const ChatChipsScreen = screen(() => import('./ChatChips.jsx'), 'ChatChips', state => Boolean(state.chat), () => {});
+// The parts of a Claude chat's composer (ChatComposer.jsx): drawn only while one is shown.
+export const ChatToolsScreen = screen(() => import('./ChatComposer.jsx'), 'ChatTools', state => Boolean(state.chatView), () => {});
+export const ChatSuggestionsScreen = screen(() => import('./ChatComposer.jsx'), 'ChatSuggestions', state => Boolean(state.chat), () => {});
 
 // "Updated to v…" (UpdatedNotice.jsx): no button opens it. The updater calls this when the update status says the person has a notice to see; the
 // chunk asks for the notice, waits until the page is free and draws the dialog in a root of its own. A chunk that cannot be loaded shows nothing.

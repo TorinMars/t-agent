@@ -3060,6 +3060,8 @@
         base,
         notify: message => tell(message, 'error'),
         openFile: path => openChatFile(mine, path),
+        // "Edit" of an earlier message: its text goes into the box again; nothing of the conversation changes.
+        edit: text => { if (chat !== mine) return; setBox(text); translateInput.focus({ preventScroll: true }); },
         // The row was deleted or became a terminal: the list is read again, which shows what is there.
         onGone: () => { if (chat === mine && isShown(from, mine.taskId)) terminalsLoaded = loadTerminals(); },
         onStatus: status => { if (chat !== mine) return; mine.status = status; publishChat(); },
@@ -3095,7 +3097,7 @@
   // What the header and the composer draw of the chat shown.
   function publishChat() {
     const status = chat.status || {};
-    ui.set({ chat: { key: chat.key, state: status.state || 'none', running: Boolean(status.running), info: status.info || null, unsupported: Boolean(status.unsupported) } });
+    ui.set({ chat: { key: chat.key, state: status.state || 'none', running: Boolean(status.running), info: status.info || null, unsupported: Boolean(status.unsupported), empty: Boolean(status.empty), request: Boolean(status.request), panel: Boolean(status.panel) } });
   }
   function ackChat() {
     if (!chat || document.visibilityState !== 'visible') return;
@@ -3103,6 +3105,9 @@
   }
   ui.actions.chatStop = () => { if (chat && chat.view) void chat.view.interrupt(); };
   ui.actions.chatSettings = change => { if (chat && chat.view) void chat.view.settings(change); };
+  ui.actions.chatPanel = () => { if (chat && chat.view) chat.view.togglePanel(); };
+  // The commands of the chat's session for the composer's slash menu; before the first turn the server knows those of the folder.
+  ui.actions.chatCommands = () => (chat && chat.view ? chat.view.commands().then(answer => (answer && answer.commands) || [], () => []) : Promise.resolve([]));
   // A path of a tool line opens in the file viewer: inside the working directory, or anywhere on an Engine that reads any path.
   function openChatFile(mine, path) {
     if (chat !== mine || !task || typeof TerminalFileLinks === 'undefined') return;

@@ -7,6 +7,7 @@ export function createChat() {
     items: [], held: [], queue: [], pending: [], orphans: {}, gone: [],
     state: 'none', error: null, turnStartedAt: null, info: null, sessionId: null,
     lastSeq: 0, historyNext: null, loaded: false, reset: 0,
+    todos: [], tasks: [], usage: null, // the session's to-do list, background tasks and last turn (the server's `todos`, `tasks`, `usage`)
   };
 }
 
@@ -224,6 +225,9 @@ function applyEvent(state, event) {
     case 'request_resolved': return dropRequest(state, event.id);
     case 'state': return setState(state, event);
     case 'queue': return queueEvent(state, event);
+    case 'todos': return { ...state, todos: Array.isArray(event.todos) ? event.todos : [] };
+    case 'tasks': return { ...state, tasks: Array.isArray(event.tasks) ? event.tasks : [] };
+    case 'usage': return { ...state, usage: event.usage || null };
     case 'info': return { ...state, info: { ...state.info, ...event.info }, sessionId: (event.info && event.info.session_id) || state.sessionId };
     default: return state;
   }
@@ -256,7 +260,7 @@ export function reduce(state, action) {
     case 'snapshot': {
       const snap = action.snapshot || {};
       let next = setState(state, snap.state && typeof snap.state === 'object' ? snap.state : { state: snap.state, error: snap.error, turn_started_at: snap.turn_started_at });
-      next = { ...next, info: snap.info || next.info, sessionId: snap.session_id || next.sessionId, lastSeq: Number(snap.last_seq) || 0, pending: Array.isArray(snap.pending) ? snap.pending : [] };
+      next = { ...next, info: snap.info || next.info, sessionId: snap.session_id || next.sessionId, lastSeq: Number(snap.last_seq) || 0, pending: Array.isArray(snap.pending) ? snap.pending : [], todos: Array.isArray(snap.todos) ? snap.todos : [], tasks: Array.isArray(snap.tasks) ? snap.tasks : [], usage: snap.usage || null };
       const queue = Array.isArray(snap.queue) ? snap.queue : [];
       return { ...next, queue, held: queue.map(heldItem) };
     }
@@ -290,8 +294,11 @@ export function reduce(state, action) {
 }
 
 // ── Rows ──
-export const FOLD_MIN = 3;
-const foldable = item => item.kind === 'tool' && item.status === 'done';
+// Two or more finished calls in a row fold into one line.
+export const FOLD_MIN = 2;
+// The calls of the to-do list: drawn as the one card of their turn, not as tool lines.
+export const TODO_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList']);
+const foldable = item => item.kind === 'tool' && item.status !== 'running' && !AGENT_TOOLS.has(item.name) && !TODO_TOOLS.has(item.name) && item.name !== 'AskUserQuestion' && item.name !== 'ExitPlanMode';
 
 // The result of a sub-agent's call gets its own row after the steps, unless the last step already says it (the result holds that text). An error is
 // always shown, and so is the result when the steps are not there (an earlier page of the history, a sub-agent in the background).
@@ -301,8 +308,57 @@ function agentResultDue(item, steps) {
   return item.result.error || !(last && last.kind === 'text' && last.text.trim() && item.result.text.includes(last.text.trim()));
 }
 
+const lastTodoWrite = items => { for (let i = items.length - 1; i >= 0; i -= 1) if (items[i].name === 'TodoWrite' && Array.isArray(items[i].input.todos)) return items[i].input.todos; return null; };
+
+// One card per turn that has to-do calls, at the place of the first of them (so it does not move while the turn goes on): the list the turn ended
+// with; the newest card shows the session's list. A turn whose list cannot be known (only TaskCreate / TaskUpdate in an earlier turn) keeps its lines.
+function todoCards(top, todos) {
+  const turns = [[]];
+  for (const item of top) {
+    if (item.kind === 'user') turns.push([]);
+    if (item.kind === 'tool' && TODO_TOOLS.has(item.name)) turns[turns.length - 1].push(item);
+  }
+  const used = turns.filter(calls => calls.length);
+  const cards = new Map();
+  const hidden = new Set();
+  used.forEach((calls, index) => {
+    const list = (index === used.length - 1 && todos.length ? todos : lastTodoWrite(calls) || []).filter(Boolean);
+    if (!list.length) return;
+    cards.set(calls[0].key, JSON.stringify(list.map(todo => [todo.status, todo.content])));
+    for (const call of calls) hidden.add(call.key);
+  });
+  return { cards, hidden };
+}
+
+const countSteps = steps => (steps ? steps.filter(step => step.kind === 'tool').length : 0);
+
+// The foot of each finished turn (Copy, and on the very last answer Retry and the turn's time and cost) goes under its last answer.
+function feet(rows, state, live) {
+  let prompt = '';
+  let texts = [];
+  let at = -1;
+  const close = last => {
+    if (at >= 0 && !(last && live)) {
+      rows[at].foot = texts.join('\n\n');
+      if (last) {
+        rows[at].lastFoot = true;
+        if (prompt) rows[at].retry = prompt;
+        const turn = state.usage && state.usage.last_turn;
+        if (turn) rows[at].spent = [turn.duration_ms || 0, (turn.input_tokens || 0) + (turn.output_tokens || 0), turn.cost_usd || 0].join(' ');
+      }
+    }
+    texts = [];
+    at = -1;
+  };
+  rows.forEach((row, index) => {
+    if (row.type === 'user') { close(false); prompt = row.item.text; }
+    else if (row.type === 'text' && !row.depth) { texts.push(row.item.text); at = index; }
+  });
+  close(true);
+}
+
 // The rows that are drawn: items in order, sub-agent items indented under their call, runs of finished calls folded into one row.
-// `open`: a Set of the keys of opened folds and calls.
+// `open`: a Set of the keys of opened folds, calls, thoughts and to-do cards.
 export function toRows(state, open = new Set()) {
   const calls = new Set(state.items.filter(item => item.kind === 'tool').map(item => item.id));
   const children = new Map();
@@ -315,42 +371,58 @@ export function toRows(state, open = new Set()) {
       children.get(item.parent).push(item);
     } else top.push(item);
   }
+  const { cards, hidden } = todoCards(top, state.todos || []);
   const rows = [];
   const live = isActive(state.state);
-  const walk = (items, depth, running) => {
+  const walk = (items, depth) => {
     for (let i = 0; i < items.length; i += 1) {
       const item = items[i];
-      if (foldable(item)) {
+      if (!depth && cards.has(item.key)) rows.push({ type: 'todos', key: `todo:${item.key}`, todos: cards.get(item.key), depth, open: open.has(`todo:${item.key}`) });
+      if (!depth && hidden.has(item.key)) continue;
+      if (!depth && foldable(item)) { // the steps of a sub-agent are listed one by one
         let end = i;
         while (end < items.length && foldable(items[end])) end += 1;
-        // The run that is still going on (the last of the transcript while a turn runs) stays unfolded.
-        if (end - i >= FOLD_MIN && !(running && end === items.length)) {
+        if (end - i >= FOLD_MIN) {
           const tools = items.slice(i, end);
           const key = `f:${tools[0].key}`;
           rows.push({ type: 'fold', key, tools, depth, open: open.has(key) });
-          if (open.has(key)) for (const tool of tools) push(tool, depth);
+          if (open.has(key)) for (const tool of tools) push(tool, depth + 1);
           i = end - 1;
           continue;
         }
       }
-      push(item, depth, running);
+      // The call that runs now, last of the conversation, is said by the running line under the transcript.
+      if (!depth && i === items.length - 1 && state.state === 'running' && item.kind === 'tool' && item.status === 'running' && !AGENT_TOOLS.has(item.name)) continue;
+      push(item, depth);
     }
   };
-  const push = (item, depth, running) => {
+  const push = (item, depth) => {
     const own = item.kind === 'tool' ? children.get(item.id) : null;
-    rows.push({ type: item.kind, key: item.key, item, depth, open: open.has(item.key), children: own ? own.length : 0 });
-    if (own && (item.status === 'running' || open.has(item.key))) walk(own, depth + 1, running && item.status === 'running');
+    rows.push({ type: item.kind, key: item.key, item, depth, open: open.has(item.key), children: countSteps(own) });
+    if (own && (item.status === 'running' || open.has(item.key))) walk(own, depth + 1);
     if (item.kind === 'tool' && open.has(item.key) && agentResultDue(item, own)) rows.push({ type: 'result', key: `r:${item.key}`, item, depth: depth + 1 });
   };
-  walk(top, 0, live);
-  for (const item of state.held) rows.push({ type: 'queued', key: `q:${item.id}`, item, depth: 0, removable: state.queue.some(entry => entry.id === item.id) });
-  // 8px before a new turn, 2px between the rows of one.
-  for (let i = 0; i < rows.length; i += 1) rows[i].turn = i > 0 && (rows[i].type === 'user' || rows[i].type === 'queued' || rows[i - 1].type === 'user');
+  walk(top, 0);
+  // What waits in the server's queue is drawn above the composer (ChatView.jsx); what was just sent and is on its way is a message already.
+  const queued = new Set(state.queue.map(entry => entry.id));
+  for (const item of state.held) if (!queued.has(item.id)) rows.push({ type: 'user', key: item.key, item, depth: 0 });
+  feet(rows, state, live);
+  // Where a new turn starts.
+  for (let i = 0; i < rows.length; i += 1) rows[i].turn = i > 0 && (rows[i].type === 'user' || rows[i - 1].type === 'user');
   return rows;
 }
 
-// The tool that runs now, for the status line.
+// What waits in the queue, for the chips above the composer.
+export const queuedMessages = state => state.queue.map(entry => ({ id: entry.id, text: String(entry.text || ''), images: Number(entry.images) || 0 }));
+
+// The call that runs now, for the running line.
 export function currentTool(state) {
   const index = findLastIndex(state.items, item => item.kind === 'tool' && item.status === 'running' && !item.parent);
-  return index >= 0 ? state.items[index].name : '';
+  return index >= 0 ? state.items[index] : null;
+}
+
+// The sub-agents of the conversation with their steps, for the side panel.
+export function subAgents(state) {
+  return state.items.filter(item => item.kind === 'tool' && AGENT_TOOLS.has(item.name))
+    .map(item => ({ item, steps: state.items.filter(step => step.kind === 'tool' && step.parent === item.id) }));
 }

@@ -1,5 +1,5 @@
-// The sub-pages that are open inside a layer (TopLayer.jsx `LayerSub`), counted for the back button (back.mjs): each one is a step of its own, so a quick second Back press finds its
-// history entry still there ("The layers" in docs/design/page-navigation.md). The step itself is taken by the layer (`onStep`: Escape goes to the sub-page first), so a sub-page is a count here, not a closer.
+// The sub-pages that are open inside a layer (TopLayer.jsx `LayerSub`, and the second level of a session row's menu, TermMenu.jsx), counted for the back button (back.mjs): each one is a step of its own, so a quick second Back press finds its
+// history entry still there ("The layers" in docs/design/page-navigation.md). The step itself is taken by the layer (`onStep`, the menu's `onClose`: Escape goes to the sub-page first), so a sub-page is a count here, not a closer.
 let count = 0;
 const listeners = new Set();
 const fire = () => { for (const listener of listeners) listener(); };

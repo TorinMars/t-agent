@@ -4865,7 +4865,7 @@
   };
 
   // No long press on the terminal body any more (removed on 2026-11-27 at the user's request: it opened the copy view by accident while holding the mouse
-  // ball or the mouse handle). The copy view stays in the terminal actions menu, "Copy text". `lastPointerTouch` tells the double tap that the last
+  // ball or the mouse handle). The copy view stays in the terminal actions menu, "Copy text" behind "More". `lastPointerTouch` tells the double tap that the last
   // press was a finger.
   let lastPointerTouch = false;
   terminalHost.addEventListener('pointerdown', event => {

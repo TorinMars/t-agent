@@ -40,7 +40,7 @@ export const FAN_RUN = Object.freeze({
   draft: ui => ui.actions.key({ action: 'draft' }), // the draft keyboard key
   voice: (ui, doc) => { const button = doc.getElementById('h5-voice'); if (button) button.click(); }, // a click without a pointer toggles, as for a keyboard
   paste: ui => ui.actions.key({ action: 'paste' }), // "Paste text" of the saved commands list
-  copy: ui => ui.actions.openCopy(), // the copy view ("Copy text" of the session menu)
+  copy: ui => ui.actions.openCopy(), // the copy view ("Copy text" behind "More" in the session menu)
   width: ui => ui.actions.toggleTerminalWidth(), // Fit to screen and Wide
   esc: ui => ui.actions.key({ key: 'Escape' }), // the Esc key of the key row
   keyboard: ui => ui.actions.key({ action: 'keyboard' }), // the terminal's on-screen keyboard key

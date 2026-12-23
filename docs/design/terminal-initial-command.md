@@ -53,7 +53,7 @@ Empty means exactly the behaviour before this feature.
 
 ## The Start command dialog
 
-The plain terminal's session-row "⋯" menu opens "Start command…" on the phone and the computer. The editor uses the same
+The plain terminal's session-row "⋯" menu opens "Start command…" (behind "More") on the phone and the computer. The editor uses the same
 field as a 2 to 6 row box, with "Typed into the shell every time this session starts, then Enter." as its helper text. It loads the saved value. Cancel
 dismisses it, Save keeps the field, and Remove clears an existing command. An older Engine shows the disabled "This computer needs an update
 first" item. Agent sessions and notebooks have no start command action.

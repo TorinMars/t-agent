@@ -8,6 +8,7 @@
 // - the terminal area left above the row is at least 20% taller than the old layout gave for the same keyboard (BEFORE_TERMINAL, measured with the
 //   old two-row draft box and the two-line header, v2.163.0), and the terminal is not resized while the keyboard is up; it refits once it is down.
 // The server is mocked (no data folder is used).
+const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -128,6 +129,8 @@ const visibleTerminal = state => Math.round(Math.min(state.terminal.bottom, stat
     const visible = visibleTerminal(open);
     console.log(`keyboard ${KEYBOARD}px: page ${open.page}, header ${open.header.height}, form ${Math.round(open.form.top)}-${Math.round(open.form.bottom)}, bottom ${Math.round(open.bottom.top)}-${Math.round(open.bottom.bottom)}, visible terminal ${visible}px`);
     const near = (a, b, margin = 1.5) => Math.abs(a - b) <= margin;
+    // The long hint does not fit beside the two buttons at this width: the short one is shown whole.
+    assert.equal(await page.locator('#h5-translate-input').getAttribute('placeholder'), 'Chinese \u2192 English', 'the short placeholder');
     // ONE row: the field and both buttons share the row's bottom line, the field on the left takes the rest of the width.
     check(near(open.field.bottom, open.send.bottom) && near(open.field.bottom, open.translate.bottom), `the field and the two buttons are on one row (${open.field.bottom}, ${open.send.bottom}, ${open.translate.bottom})`);
     check(open.field.right <= open.send.left && open.send.right <= open.translate.left, 'field, then Send as is, then Send, left to right');

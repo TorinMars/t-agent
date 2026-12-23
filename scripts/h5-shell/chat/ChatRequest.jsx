@@ -8,7 +8,7 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import OutlinedInput from '@mui/material/OutlinedInput';
 import Radio from '@mui/material/Radio';
-import { t, tfill } from '../common.jsx';
+import { keep, t, tfill } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
 import { column } from './ChatList.jsx';
@@ -51,7 +51,7 @@ function Permission({ request, count, respond, cwd }) {
   const allow = remember => respond({ decision: 'allow', remember });
   return (
     <>
-      <Title text={ASKS[request.tool_name] ? t(ASKS[request.tool_name]) : tfill('Allow {1}?', toolLabel(request.tool_name))} count={[toolLabel(request.tool_name), count].filter(Boolean).join(' \u00b7 ')} />
+      <Title text={ASKS[request.tool_name] ? t(ASKS[request.tool_name]) : tfill('Allow {1}?', keep(toolLabel(request.tool_name)))} count={[keep(toolLabel(request.tool_name)), count].filter(Boolean).join(' \u00b7 ')} />
       <Box translate="no" className="h5-chat-request-command" sx={[CODE, { typography: 'chatMono', overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }]}>{summary.text}</Box>
       {!hasDetail ? null : (
         <Button size="small" className="h5-chat-detail-toggle" color="inherit" aria-expanded={detail} onClick={() => setDetail(!detail)} endIcon={<Box component="span" sx={{ display: 'inline-flex', transform: detail ? 'none' : 'rotate(-90deg)' }}><Icon name="down" size={14} /></Box>}
@@ -139,7 +139,7 @@ function Question({ request, count, respond }) {
       <Title text={t(heading ? 'Claude has questions' : 'Claude has a question')} count={count} />
       <Box ref={list} className="h5-chat-questions" sx={{ flex: '1 1 auto', minHeight: 44, overflow: 'auto', overscrollBehavior: 'contain', '&[data-more]': { WebkitMaskImage: MORE_FADE, maskImage: MORE_FADE } }}>
         {questions.map((q, index) => (
-          <Box key={q.question} role={q.multiSelect ? 'group' : 'radiogroup'} aria-label={q.question} sx={{ mt: heading ? 0.5 : 0 }}>
+          <Box key={q.question} role={q.multiSelect ? 'group' : 'radiogroup'} aria-label={keep(q.question)} sx={{ mt: heading ? 0.5 : 0 }}>
             <Box sx={{ typography: 'chat', mb: heading ? 0.75 : 1 }}>
               {heading ? <Box component="span" className="h5-chat-question-number" sx={{ typography: 'caption', color: 'text.secondary', mr: 1 }}>{tfill('{1} of {2}', index + 1, questions.length)}</Box> : null}
               <span translate="no">{q.question}</span>

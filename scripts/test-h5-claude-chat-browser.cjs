@@ -861,20 +861,20 @@ async function row(browser, base, engine, { wide, width = 390, zh = false }) {
   const { models, model } = engine.chat.info;
   setInfo(engine, { models: [listed('sonnet[1m]', 'Sonnet (1M context)', SONNET, 'claude-sonnet-5-6')], model: 'sonnet[1m]' });
   const chip = status.locator('#h5-chat-selector');
-  await until(async () => (await chip.getAttribute('title')).startsWith('Sonnet 5.6 (1M context)'), 'the version in the title');
+  await until(async () => (await chip.getAttribute('title')).replace(/\u2063/g, '').startsWith('Sonnet 5.6 (1M context)'), 'the version in the title');
   const narrow = (await status.getAttribute('data-shape')).split(' ')[2] === 'short';
   assert.ok(wide ? !narrow : narrow || width > 360, `the shape at ${width}`);
   assert.equal(await chip.locator('[translate="no"]').textContent(), narrow ? 'Sonnet 5.6' : 'Sonnet 5.6 (1M context)');
   await shot(page, `row-${name}-model.png`);
   setInfo(engine, { models, model });
   await until(async () => !(await chip.getAttribute('title')).includes('1M'), 'the model again');
-  assert.equal(await page.locator('.h5-chat-branch').getAttribute('aria-label'), `${zh ? 'Git \u5206\u652f' : 'Git branch'} feat/chat-status-row`);
+  assert.equal((await page.locator('.h5-chat-branch').getAttribute('aria-label')).replace(/\u2063/g, ''), `${zh ? 'Git \u5206\u652f' : 'Git branch'} feat/chat-status-row`);
   await shot(page, `row-${name}-idle.png`);
   // A long path: the folder's own name stays whole, what comes before it is cut in the middle, the title has it all.
   const long = '/private/var/folders/vw/j4v6qzld161abcdefgh0000gn/T/ta-chat-check-AbC123/work';
   setInfo(engine, { cwd: long });
   const folder = status.locator('#h5-chat-folder');
-  await until(async () => (await folder.getAttribute('title')) === long, 'the long path');
+  await until(async () => (await folder.getAttribute('title')).replace(/\u2063/g, '') === long, 'the long path');
   await settled(page);
   const fits = locator => locator.evaluate(node => node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().right <= node.closest('button').getBoundingClientRect().right + 0.5);
   const tail = folder.locator('.h5-chat-folder-name');
@@ -883,7 +883,7 @@ async function row(browser, base, engine, { wide, width = 390, zh = false }) {
   if (wide) assert.ok(await folder.locator('.h5-chat-folder-head').evaluate(node => node.clientWidth > 20 && node.scrollWidth > node.clientWidth), 'the start is cut');
   await shot(page, `row-${name}-long-folder.png`);
   setInfo(engine, { cwd: CWD });
-  await until(async () => (await folder.getAttribute('title')) !== long, 'the folder again');
+  await until(async () => (await folder.getAttribute('title')).replace(/\u2063/g, '') !== long, 'the folder again');
   if (!wide) {
     // The box has the focus and there is no system keyboard: the bottom navigation stays, and the row sits right above it, with no empty room.
     assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-translate-input');
@@ -1096,6 +1096,98 @@ async function row(browser, base, engine, { wide, width = 390, zh = false }) {
 const OWN = 'http://10.8.8.10:3000';
 const VPS = 'http://10.8.8.7:3000'; // the linked engine's private-network address
 const FOREIGN = 'https://elsewhere.example.com/doc';
+// The composer with several lines, the four answers of a permission, the reach of the status line's controls and a card with two questions.
+const QUESTIONS = { ...fx.QUESTION, input: { questions: [
+  { question: 'Which package manager should the script use?', multiSelect: false, options: [{ label: 'npm', description: 'the lock file is here' }, { label: 'pnpm' }, { label: 'yarn' }] },
+  { question: 'Which checks should run?', multiSelect: true, options: [{ label: 'Unit tests' }, { label: 'Lint' }] },
+] } };
+async function reviewed(browser, base, engine, { width, height, zh = false }) {
+  engine.chat.pending = [];
+  engine.chat.setState('idle');
+  const wide = width >= 900;
+  const t = await openPage(browser, base, wide, { viewport: { width, height }, ...(zh ? { locale: 'zh-CN' } : {}) });
+  await openChat(t);
+  const { page } = t;
+  const input = page.locator('#h5-translate-input');
+  const box = async selector => page.locator(selector).boundingBox();
+  const composer = () => page.locator('.h5-composer').evaluate(node => {
+    const field = node.querySelector('#h5-translate-input');
+    const r = field.getBoundingClientRect();
+    return { multi: node.hasAttribute('data-multi'), height: node.getBoundingClientRect().height, top: r.top - node.getBoundingClientRect().top, width: r.width, padding: getComputedStyle(field).paddingTop, lines: r.height / 24, scrolled: field.scrollTop / 24, under: node.querySelector('#h5-chat-plus').getBoundingClientRect().top - r.bottom };
+  });
+  await input.click();
+  await input.fill('Hello');
+  const one = await composer();
+  assert.equal(Math.round(one.height), 44, `${width}: one line is 44px`);
+  assert.equal(one.multi, false);
+  await input.fill('Please also check the delivery fee.\nAnd add a rounding test.');
+  const two = await composer();
+  assert.equal(two.multi, !wide, `${width}: two lines take the whole width by touch only`);
+  assert.ok(Math.abs(two.top - one.top) <= 1, `${width}: the first line stays (${one.top} ${two.top})`);
+  if (!wide) {
+    assert.ok(two.width >= width - 40, `${width}: the text has the box's width (${two.width})`);
+    assert.ok(two.under >= -1, `${width}: the buttons are under the text`);
+  }
+  await input.fill(Array.from({ length: wide ? 30 : 7 }, (_, i) => `line ${i + 1}`).join('\n'));
+  await input.press('End');
+  const many = await composer();
+  assert.equal(many.padding, '0px', 'the field, not the textarea, holds the space above the text');
+  for (const [name, value] of [['lines shown', many.lines], ['lines scrolled away', many.scrolled]]) assert.ok(Math.abs(value - Math.round(value)) < 0.05, `${width}: whole ${name} (${value})`);
+  await page.keyboard.type(' typed');
+  const after = await composer();
+  assert.ok(Math.abs(after.scrolled - many.scrolled) < 0.05 && after.scrolled > 0, `${width}: the caret's line stays in view (${many.scrolled} ${after.scrolled})`);
+  await input.fill('');
+  assert.equal((await composer()).multi, false);
+  if (!wide) {
+    // The status line's controls take a finger on 44px, clear of the composer.
+    for (const selector of ['#h5-chat-folder', '#h5-chat-selector']) {
+      const hit = await page.locator(selector).evaluate(node => {
+        const b = node.getBoundingClientRect();
+        let count = 0;
+        for (let y = b.top - 30; y < b.bottom + 30; y += 1) { const found = document.elementFromPoint(b.left + b.width / 2, y); if (found && node.contains(found)) count += 1; }
+        return count;
+      });
+      assert.ok(hit >= 44, `${width}: ${selector} is reached on ${hit}px`);
+    }
+    engine.chat.ask(fx.PERMISSION);
+    engine.chat.setState('waiting');
+    await page.locator('.h5-chat-allow').waitFor(WAIT);
+    await settled(page);
+    const tops = await page.locator('.h5-chat-actions button').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().top)));
+    assert.equal(new Set(tops).size, width >= 360 || zh ? 1 : 2, `${width}${zh ? ' zh' : ''}: the rows of the four answers`);
+    await fingertips(page, 'a permission');
+    await shot(page, `review-permission-${width}${zh ? '-zh' : ''}.png`);
+    engine.chat.resolve(fx.PERMISSION.id);
+    await page.locator('.h5-chat-request').waitFor({ state: 'detached', ...WAIT });
+  }
+  engine.chat.ask(QUESTIONS);
+  engine.chat.setState('waiting');
+  await page.locator('.h5-chat-submit').waitFor(WAIT);
+  await settled(page);
+  assert.equal(await page.locator('.h5-chat-question-number').count(), 2);
+  const missing = page.locator('.h5-chat-missing');
+  assert.equal(await missing.innerText(), zh ? '\u8bf7\u56de\u7b54\u7b2c 1 \u9898' : 'Answer question 1');
+  assert.ok((await box('.h5-chat-request')).y > (await box('.h5-chat-scroll')).y, `${width}x${height}: the card is under the header`);
+  const list = page.locator('.h5-chat-questions');
+  const more = await list.evaluate(node => node.scrollHeight > node.clientHeight + 1);
+  assert.equal(await list.evaluate(node => node.hasAttribute('data-more')), more, 'a fade says there is more');
+  assert.equal(Math.round((await box('.h5-chat-option:nth-of-type(2)')).height), wide ? 32 : 44, `${width}: an option's row`);
+  await shot(page, `review-question-${width}x${height}${zh ? '-zh' : ''}.png`);
+  const submit = await box('.h5-chat-submit');
+  await page.locator('.h5-chat-option', { hasText: 'pnpm' }).click();
+  assert.equal(await missing.innerText(), zh ? '\u8bf7\u56de\u7b54\u7b2c 2 \u9898' : 'Answer question 2');
+  await page.locator('.h5-chat-option', { hasText: 'Lint' }).click();
+  await missing.waitFor({ state: 'hidden', ...WAIT });
+  assert.ok(!(await page.locator('.h5-chat-submit').isDisabled()));
+  assert.ok(Math.abs((await box('.h5-chat-submit')).y - submit.y) <= 1, 'Submit does not move');
+  await list.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await until(async () => !(await list.evaluate(node => node.hasAttribute('data-more'))), 'no fade at the end');
+  engine.chat.resolve(QUESTIONS.id, 'denied');
+  engine.chat.setState('idle');
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+}
+
 async function ownLinks(browser, { wide, app = false, linkedSession = false }) {
   const engine = createEngine({ instanceId: 'vps-id', linkedChat: linkedSession });
   const service = createPrototypeService({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'ta-chat-protos-')), log: () => {} });
@@ -1248,6 +1340,7 @@ async function dated(browser, base, engine, { width, zh }) {
     await row(browser, base, engine, { wide: false, width: 390, zh: true });
     await row(browser, base, engine, { wide: false, width: 360, zh: true });
     for (const zh of [false, true]) for (const width of [390, 360, 320]) await dated(browser, base, engine, { width, zh });
+    for (const [width, height, zh] of [[1440, 900], [1280, 720], [390, 844], [360, 780], [390, 844, true], [360, 780, true], [320, 640]]) await reviewed(browser, base, engine, { width, height, zh });
     await ownLinks(browser, { wide: true });
     await ownLinks(browser, { wide: false });
     await ownLinks(browser, { wide: true, app: true });

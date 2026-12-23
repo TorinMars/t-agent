@@ -14,7 +14,7 @@ global.I18n = I18n;
 for (const name of ['ui', 'server', 'extra']) require(`../public/js/i18n-zh-${name}.js`);
 I18n.set('zh');
 
-const PRESSED = /^(Button|IconButton|ListItemButton|MenuItem|Tab|ToggleButton|Fab|BottomNavigationAction|Switch|Checkbox|Radio|CardActionArea|ButtonBase|button|SwitchRow|Chip|AccordionSummary|Link)$/;
+const PRESSED = /^(CopyButton|Button|IconButton|ListItemButton|MenuItem|Tab|ToggleButton|Fab|BottomNavigationAction|Switch|Checkbox|Radio|CardActionArea|ButtonBase|button|SwitchRow|Chip|AccordionSummary|Link)$/;
 // Product names and key names that read the same in Chinese.
 const SAME = new Set(['HTML', 'CSS', 'VS Code', 'Ctrl+C', 'Ctrl', 'Alt', 'Shift', 'Esc', 'T-Attention', 'iPhone app', 'T-Agent', 'OK', 'Mail', 'VPN']);
 
@@ -29,7 +29,8 @@ function values(node) {
 
 function recorded() {
   const keys = new Map();
-  for (const file of fs.readdirSync(shell).filter(name => /\.(jsx|mjs)$/.test(name))) {
+  const sources = dir => fs.readdirSync(path.join(shell, dir)).filter(name => /\.(jsx|mjs)$/.test(name)).map(name => path.join(dir, name));
+  for (const file of [...sources(''), ...sources('chat')]) {
     const ast = parse(fs.readFileSync(path.join(shell, file), 'utf8'), { sourceType: 'module', plugins: ['jsx'] });
     (function walk(node) {
       if (!node || typeof node.type !== 'string') return;
@@ -55,6 +56,9 @@ function recorded() {
       }
     })(ast.program);
   }
+  // Controls of the chat view that the walk cannot see: a button by its role (a spread), a button drawn as Markdown's HTML, names built from a
+  // value, and the answers of a question (the recorder names them by the row around the radio button or checkbox).
+  for (const key of ['h5-chat-bubble', 'h5-chat-copy', 'h5-chat-pop-edit', 'h5-chat-pop-copy', 'h5-chat-option', 'h5-chat-effort', 'h5-chat-more']) keys.set(key, 'chat');
   return keys;
 }
 

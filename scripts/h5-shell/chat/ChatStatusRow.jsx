@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
-import { t, tfill } from '../common.jsx';
+import { keep, t, tfill } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
 import { usePlanFigure } from '../PlanUsage.jsx';
 import { TOUCH } from '../theme.mjs';
@@ -90,7 +90,7 @@ function Folder({ ui, cwd, short }) {
   // The folder's own name is the useful part: it stays whole while there is room for it, and what comes before it is cut.
   const [head, tail] = short ? ['', folderName(cwd)] : folderSplit(cwd);
   return (
-    <ButtonBase id="h5-chat-folder" className="h5-chat-folder" aria-label={`${t('Working directory')} ${folderLabel(cwd)}`} title={folderLabel(cwd)} onClick={() => ui.actions.openDesign()}
+    <ButtonBase id="h5-chat-folder" className="h5-chat-folder" aria-label={`${t('Working directory')} ${keep(folderLabel(cwd))}`} title={keep(folderLabel(cwd))} onClick={() => ui.actions.openDesign()}
       sx={{ ...CONTROL, flex: '0 1 auto', minWidth: 44, gap: 0.5 }}>
       <Box component="span" sx={{ display: 'inline-flex', flex: '0 0 auto' }}><Icon name="folder" size={14} /></Box>
       <Box component="span" translate="no" sx={{ display: 'flex', minWidth: 0, maxWidth: 220, overflow: 'hidden', whiteSpace: 'nowrap' }}>
@@ -103,7 +103,7 @@ function Folder({ ui, cwd, short }) {
 
 function Branch({ name, icon }) {
   if (!name) return null;
-  const words = `${t('Git branch')} ${name}`;
+  const words = `${t('Git branch')} ${keep(name)}`;
   return (
     <Box component="span" className="h5-chat-branch" role="img" aria-label={words} title={words} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, flex: icon ? '0 0 auto' : '0 1 auto', minWidth: icon ? 14 : 24, px: 0.5 }}>
       <Box component="span" sx={{ display: 'inline-flex', flex: '0 0 auto' }}><Icon name="branch" size={14} /></Box>

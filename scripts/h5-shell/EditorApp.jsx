@@ -322,7 +322,14 @@ export function EditorPage({ state, ui }) {
     // Not before the shown folder is the one of the session: the file belongs to that one, not to the folder shown before.
     if (!wanted || !ws || shownKey !== wantedKey) return;
     clearAppTarget(ui, 'editor');
-    if (wanted.path) void editor.openFile(wanted.path, { line: wanted.line, column: wanted.column });
+    if (!wanted.path) return;
+    const open = () => editor.openFile(wanted.path, { line: wanted.line, column: wanted.column });
+    if (!wanted.diff) { void open(); return; }
+    // With its changes against git, when git reports any.
+    void loadChanges(ws, api).then(() => {
+      const entry = ws.changes?.data?.files.find(file => file.path === wanted.path);
+      if (entry) editor.openDiff(entry); else void open();
+    });
   }, [wanted && wanted.seq, ws, shownKey, wantedKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Tabs ----

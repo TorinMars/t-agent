@@ -362,6 +362,12 @@ async function devices(browser) {
     await uiIs(shared, 'chat');
     await chatShown(phone);
     assert.equal(await owned.count(), 0);
+    // The plus menu's order: the switch, the upload, the commands, the rest; the context line last.
+    const menu = await phone.page.evaluate(() => [...document.querySelectorAll('#h5-chat-plus-menu li[role="menuitem"], #h5-chat-plus-menu label[role="menuitem"], #h5-chat-plus-menu .h5-chat-context-line')].map(node => node.id || node.className.split(' ')[0]));
+    assert.deepEqual(menu.slice(0, 3), ['h5-chat-to-terminal', 'h5-chat-add-image', 'h5-chat-commands']);
+    assert.equal(menu.at(-1), 'h5-chat-context-line');
+    // Every row of the menu has its icon drawn.
+    assert.deepEqual(await phone.page.evaluate(() => [...document.querySelectorAll('#h5-chat-plus-menu [role="menuitem"]')].filter(node => !node.querySelector('svg path')?.getAttribute('d')).map(node => node.id)), []);
     await plusShot(phone, 'control-phone-390-chat.png');
     await phone.page.setViewportSize({ width: 360, height: 740 });
     await plusShot(phone, 'control-phone-360-chat.png');
@@ -483,6 +489,9 @@ async function chinese(browser) {
     await shot(view, 'bar-phone-zh.png');
     await idle(id);
     await plusShot(view, 'plus-phone-zh.png');
+    await page.setViewportSize({ width: 360, height: 740 });
+    await plusShot(view, 'plus-phone-360-zh.png');
+    await page.setViewportSize({ width: 390, height: 844 });
     await listRow(view, id);
     await row(view, id).locator('.h5-terminal-more').tap();
     await page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: '\u5207\u6362\u5230\u7ec8\u7aef' }).waitFor();

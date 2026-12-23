@@ -12,6 +12,7 @@ function createQuery({ prompt, options }, sdk) {
   let failure = null;
   const poke = () => { const run = wake; wake = null; if (run) run(); };
   let messageCount = 0;
+  const running = new Set(); // ids of the tasks that started and have not ended
   const query = {
     options,
     received: [],   // the user messages read from the input, in order
@@ -26,7 +27,16 @@ function createQuery({ prompt, options }, sdk) {
         await new Promise(resolve => { wake = resolve; });
       }
     },
-    async interrupt() { query.calls.push(['interrupt']); },
+    // As the real one: without the per-task stop declared, an interrupt ends the running tasks too.
+    async interrupt() {
+      query.calls.push(['interrupt']);
+      if (!options.perTaskStopAffordance) for (const id of [...running]) query.emit({ type: 'system', subtype: 'task_notification', task_id: id, status: 'stopped', output_file: '', summary: '' });
+    },
+    // As the real one: the task then reports that it stopped.
+    async stopTask(id) {
+      query.calls.push(['stopTask', id]);
+      query.emit({ type: 'system', subtype: 'task_notification', task_id: id, status: 'stopped', output_file: '', summary: '' });
+    },
     async setModel(model) { query.calls.push(['setModel', model]); },
     async setPermissionMode(mode) { query.calls.push(['setPermissionMode', mode]); },
     async applyFlagSettings(settings) { query.calls.push(['applyFlagSettings', settings]); },
@@ -37,7 +47,13 @@ function createQuery({ prompt, options }, sdk) {
     async getContextUsage() { return { totalTokens: 1200, maxTokens: 200000 }; },
     close() { closed = true; poke(); },
 
-    emit(message) { out.push({ uuid: uuid(), session_id: query.sessionId, ...message }); poke(); return message; },
+    emit(message) {
+      if (message.subtype === 'task_started') running.add(message.task_id);
+      if (message.subtype === 'task_notification') running.delete(message.task_id);
+      out.push({ uuid: uuid(), session_id: query.sessionId, ...message });
+      poke();
+      return message;
+    },
     end() { closed = true; poke(); },
     crash(error = new Error('Claude Code process exited with code 1')) { failure = error; poke(); },
     get sessionId() { return options.sessionId || options.resume; },

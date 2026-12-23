@@ -119,6 +119,7 @@ export const MouseBallScreen = screen(() => import('./screen-mouse-ball.jsx'), '
 
 // The parts of a Claude chat's composer (ChatComposer.jsx): drawn only while one is shown.
 export const ChatToolsScreen = screen(() => import('./ChatComposer.jsx'), 'ChatTools', state => Boolean(state.chatView), () => {});
+export const ChatStatusScreen = screen(() => import('./ChatComposer.jsx'), 'ChatStatusRow', state => Boolean(state.chat), () => {});
 export const ChatSuggestionsScreen = screen(() => import('./ChatComposer.jsx'), 'ChatSuggestions', state => Boolean(state.chat), () => {});
 
 // "Terminal" and "Chat" of a Claude session (ViewSwitch.jsx), one chunk: the header's control, the bar and switching state over the terminal, and the

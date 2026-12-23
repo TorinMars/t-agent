@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const { createFakeSdk } = require('./fake-claude-sdk');
 
 const LISTENER = path.join(__dirname, '..', 'plugins', 'listeners', 'claude', 'hook.js');
@@ -140,6 +140,44 @@ function createFakePerson() {
     }
     record(query, 'user', text);
     let out;
+    // A background command: a real process, so that its end can be seen; it is reported as Claude Code reports a background task.
+    if ((out = /^Start a background command:.*`sh ([^`]+)`/.exec(text))) {
+      const input = { command: `sh ${out[1]}`, run_in_background: true };
+      const result = await ask(query, 'Bash', input);
+      if (result.behavior !== 'allow') return say(query, 'You declined the command.');
+      const id = `b${crypto.randomUUID().slice(0, 8)}`;
+      const use = `toolu_${crypto.randomUUID().slice(0, 8)}`;
+      const child = spawn('sh', [out[1]], { stdio: 'ignore', detached: true });
+      child.on('error', () => {});
+      me.tasks.set(id, child);
+      query.toolUse('Bash', input, use);
+      record(query, 'assistant', [{ type: 'tool_use', id: use, name: 'Bash', input }]);
+      emit(query, { type: 'system', subtype: 'task_started', task_id: id, task_type: 'local_bash', description: input.command, tool_use_id: use, is_backgrounded: true });
+      liveTasks(query);
+      const output = `Command running in background with ID: ${id}`;
+      query.toolResult(use, output);
+      record(query, 'user', [{ type: 'tool_result', tool_use_id: use, content: output }]);
+      return say(query, 'started');
+    }
+    if ((out = /^Run the command `(git checkout -b (\S+))`/.exec(text))) {
+      const result = await ask(query, 'Bash', { command: out[1] });
+      if (result.behavior !== 'allow') return say(query, 'You declined the command.');
+      execFileSync('git', ['checkout', '-q', '-b', out[2]], { cwd: query.options.cwd, stdio: 'ignore' });
+      tool(query, 'Bash', { command: out[1] }, `Switched to a new branch '${out[2]}'`);
+      return say(query, 'done');
+    }
+    // A foreground command that takes a while: the call stays open meanwhile.
+    if ((out = /^Run the command `(sleep \d+)`/.exec(text))) {
+      const result = await ask(query, 'Bash', { command: out[1] });
+      if (result.behavior !== 'allow') return say(query, 'You declined the command.');
+      const use = `toolu_${crypto.randomUUID().slice(0, 8)}`;
+      query.toolUse('Bash', { command: out[1] }, use);
+      record(query, 'assistant', [{ type: 'tool_use', id: use, name: 'Bash', input: { command: out[1] } }]);
+      for (let i = 0; i < 50 && !query.closed; i += 1) await sleep(100);
+      query.toolResult(use, 'ok');
+      record(query, 'user', [{ type: 'tool_result', tool_use_id: use, content: 'ok' }]);
+      return say(query, 'done');
+    }
     if ((out = /create a file named (\S+)/i.exec(text))) {
       const file = path.join(query.options.cwd, out[1]);
       const result = await ask(query, 'Write', { file_path: file, content: 'ok' }, { suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }] });
@@ -223,19 +261,37 @@ function createFakePerson() {
     await listener(query, { hook_event_name: 'UserPromptSubmit', prompt: text });
     await reply(query, text);
     query.result({ session_id: me.id, total_cost_usd: 0.01, duration_ms: 100, usage: { input_tokens: 5, output_tokens: 5 }, modelUsage: { fake: { inputTokens: 5 * (me.turns = (me.turns || 0) + 1), outputTokens: 5 * me.turns } } });
+    // The SDK's suggested next message follows the result, only when it was asked for.
+    if (query.options.promptSuggestions && /suggest|what is in the first one/i.test(text)) query.emit({ type: 'prompt_suggestion', session_id: me.id, suggestion: 'Now run the tests too' });
     await hook(query, 'stop');
     await listener(query, { hook_event_name: 'Stop' });
     query.state('idle');
   }
 
+  const liveTasks = query => emit(query, { type: 'system', subtype: 'background_tasks_changed', tasks: [...state.get(query).tasks.keys()].map(id => ({ task_id: id, task_type: 'local_bash', description: 'command' })) });
+  // The process group of one background command ends.
+  function endTask(me, id) {
+    const child = me.tasks.get(id);
+    if (child?.pid && child.exitCode === null && child.signalCode === null) { try { process.kill(-child.pid, 'SIGTERM'); } catch { /* ended */ } }
+    me.tasks.delete(id);
+  }
+
   sdk.onMessage = (query, message) => {
     let me = state.get(query);
     if (!me) {
-      me = { chain: Promise.resolve(), id: query.options.sessionId || query.options.resume, last: null, interrupted: false, started: false };
+      me = { chain: Promise.resolve(), id: query.options.sessionId || query.options.resume, last: null, interrupted: false, started: false, tasks: new Map() };
       try { me.last = JSON.parse(fs.readFileSync(fileOf(query, me.id), 'utf8').trim().split('\n').pop()).uuid || null; } catch { /* no transcript yet */ }
       state.set(query, me);
-      const interrupt = query.interrupt;
-      query.interrupt = async () => { me.interrupted = true; await interrupt(); };
+      const { interrupt, stopTask, close, setPermissionMode } = query;
+      // As the real one: without the per-task stop declared, an interrupt ends the background tasks too.
+      query.interrupt = async () => {
+        me.interrupted = true;
+        if (!query.options.perTaskStopAffordance) for (const id of [...me.tasks.keys()]) endTask(me, id);
+        await interrupt();
+      };
+      query.stopTask = async id => { endTask(me, id); await stopTask(id); liveTasks(query); };
+      query.close = () => { for (const id of [...me.tasks.keys()]) endTask(me, id); close(); };
+      query.setPermissionMode = async mode => { await setPermissionMode(mode); emit(query, { type: 'system', subtype: 'status', status: null, permissionMode: mode }); };
     }
     me.chain = me.chain.then(() => turn(query, message)).catch(error => console.warn(`[fake claude] ${error.message}`));
   };

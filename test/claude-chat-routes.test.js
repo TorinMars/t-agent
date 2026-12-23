@@ -473,12 +473,13 @@ test('the Engine API and the forwarding of the Client; an Engine without the cap
   assert.equal((await call('DELETE', `${proxyBase}/queue/nothing`)).body.error, 'MESSAGE_NOT_QUEUED');
 
   // Phase 2, the same way on the three mounts.
-  for (const capability of ['switch', 'commands', 'search', 'export', 'files', 'progress']) assert.ok(info.capabilities.includes(`terminal:claude-chat-${capability}`), capability);
+  for (const capability of ['switch', 'commands', 'search', 'export', 'files', 'progress', 'stop-task']) assert.ok(info.capabilities.includes(`terminal:claude-chat-${capability}`), capability);
   for (const base of [chatUrl(task.id, id), proxyBase]) {
     assert.equal((await call('GET', `${base}/commands`)).status, 200);
     assert.deepEqual((await call('GET', `${base}/search?q=zzz`)).body, { matches: [], next: null });
     assert.equal((await call('GET', `${base}/search`)).body.error, 'CHAT_SEARCH_INVALID');
     assert.equal((await call('GET', `${base}/tasks/none/output`)).body.error, 'CHAT_TASK_NOT_FOUND');
+    assert.equal((await call('POST', `${base}/tasks/none/stop`, {})).body.error, 'CHAT_TASK_NOT_FOUND');
     const file = await fetch(`${base}/export?format=md`);
     assert.equal(file.status, 200);
     assert.match(file.headers.get('content-disposition'), /^attachment; filename="[^"]+\.md"; filename\*=UTF-8''/);

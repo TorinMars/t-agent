@@ -1,8 +1,9 @@
 // The parts of a Claude chat's composer that are not the page's own input box ("The composer" in docs/design/claude-chat-page.md): plus (the input
-// tools), the slash menu, the working folder, the context ring and the selector (ChatModelMenu.jsx). Also the suggestion chips under an empty chat's composer. A lazy part (lazy-screens.jsx). shell-core.mjs is
+// tools, with the commands), what typing "/" offers, taking the suggested next message, and, under the box, the status row (chat/ChatStatusRow.jsx).
+// Also the suggestion chips under an empty chat's composer. A lazy part (lazy-screens.jsx). shell-core.mjs is
 // imported only to keep the first screen's modules in one shared chunk.
 import './shell-core.mjs';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import Chip from '@mui/material/Chip';
@@ -12,22 +13,23 @@ import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
+import Paper from '@mui/material/Paper';
+import Popper from '@mui/material/Popper';
 import { named, t, tfill } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
 import { commandsFor } from './commands.mjs';
 import { orderCommands, usesFor } from './command-recency.mjs';
-import { contextPercent, folderLabel, folderName, tokens } from './chat/chat-format.mjs';
-import { Selector } from './chat/ChatModelMenu.jsx';
+import { contextPercent, tokens } from './chat/chat-format.mjs';
+export { ChatStatusRow } from './chat/ChatStatusRow.jsx';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
-const TOOL = { flex: '0 0 auto', width: 36, height: 36, color: 'text.secondary', [TOUCH]: { width: 44, height: 44 } };
+const TOOL = { flex: '0 0 auto', width: 36, height: 36, mb: '3px', color: 'text.secondary', [TOUCH]: { width: 44, height: 44, mb: '1px' } };
 const ITEM = { minHeight: 36, fontSize: 14, [TOUCH]: { minHeight: 48 } };
 const NOTE = { px: 2, pb: 0.75, fontSize: 12, lineHeight: '18px', color: 'text.disabled' };
-const SLIM = '@media (max-width: 419.98px)'; // a phone: the folder is its icon, so that the model keeps its words
-
 function Tools({ ui, state, info, onMenu }) {
   const [anchor, setAnchor] = useState(null);
+  const [commands, setCommands] = useState(null); // the element the commands list opens at
   const close = () => setAnchor(null);
   const run = action => () => { close(); setTimeout(action, 0); };
   const pointer = state.input === 'pointer';
@@ -39,7 +41,7 @@ function Tools({ ui, state, info, onMenu }) {
   );
   return (
     <>
-      <IconButton id="h5-chat-plus" {...named(t('Add files and tools'))} aria-haspopup="menu" aria-expanded={anchor ? 'true' : 'false'} onClick={event => setAnchor(event.currentTarget)} sx={{ ...TOOL, order: 1 }}>
+      <IconButton id="h5-chat-plus" {...named(t('Add files and tools'))} aria-haspopup="menu" aria-expanded={anchor ? 'true' : 'false'} onClick={event => setAnchor(event.currentTarget)} sx={{ ...TOOL, order: -1 }}>
         <Icon name="add" size={20} />
       </IconButton>
       <Menu id="h5-chat-plus-menu" keepMounted anchorEl={anchor} open={Boolean(anchor)} onClose={close} anchorOrigin={{ vertical: 'top', horizontal: 'left' }} transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
@@ -48,6 +50,7 @@ function Tools({ ui, state, info, onMenu }) {
         {state.viewSwitch && !state.wide ? item('h5-chat-to-terminal', 'terminalKeyboard', 'Switch to terminal', { disabled: Boolean(state.viewSwitch.off || state.viewBusy), onClick: run(() => ui.actions.viewSwitch('terminal')) }) : null}
         {/* A label of the page's own file input: the finger taps it and the picker opens natively, also in iOS WebKit. */}
         {item('h5-chat-add-image', 'image', 'Upload image or file', { component: 'label', htmlFor: 'h5-image-picker', onClick: close })}
+        {item('h5-chat-commands', 'slash', 'Commands', { onClick: run(() => setCommands(document.getElementById('h5-chat-plus'))) })}
         {item('h5-chat-add-commands', 'commands', 'Saved commands', { onClick: run(() => onMenu(true, document.getElementById('h5-chat-plus'))) })}
         {item('h5-chat-add-docs', 'designDoc', 'Docs', { onClick: run(() => ui.actions.openDesign()) })}
         {item('h5-chat-add-recent', 'cycleSessions', 'Recent sessions', { onClick: run(() => ui.actions.pressSwitcher()) })}
@@ -60,31 +63,28 @@ function Tools({ ui, state, info, onMenu }) {
           <span>{percent === null ? t('Not known yet') : `${tfill('{1} used', `${percent}%`)} · ${tokens(info.context.used)} / ${tokens(info.context.total)}`}</span>
         </Box>
       </Menu>
+      <Commands ui={ui} anchor={commands} onClose={() => setCommands(null)} />
     </>
   );
 }
 
-function Slash({ ui }) {
-  const [menu, setMenu] = useState(null); // { anchor, list: null while it is read }
-  const close = () => setMenu(null);
-  const open = event => {
-    const anchor = event.currentTarget;
-    setMenu({ anchor, list: null });
-    void ui.actions.chatCommands().then(list => setMenu(was => (was ? { ...was, list } : was)));
-  };
-  const insert = text => () => { close(); setTimeout(() => ui.actions.insertIntoDraft(text), 0); };
+function Commands({ ui, anchor, onClose }) {
+  const [list, setList] = useState(null); // null while it is read
+  useEffect(() => {
+    if (!anchor) return;
+    setList(null);
+    void ui.actions.chatCommands().then(setList);
+  }, [anchor, ui]);
+  const insert = text => () => { onClose(); setTimeout(() => ui.actions.insertIntoDraft(text), 0); };
   return (
     <>
-      <IconButton id="h5-chat-slash" {...named(t('Commands and mentions'))} aria-haspopup="menu" onClick={open} sx={{ ...TOOL, order: 2 }}>
-        <Icon name="slash" size={20} />
-      </IconButton>
-      <Menu id="h5-chat-slash-menu" anchorEl={menu && menu.anchor} open={Boolean(menu)} onClose={close} anchorOrigin={{ vertical: 'top', horizontal: 'left' }} transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+      <Menu id="h5-chat-slash-menu" anchorEl={anchor} open={Boolean(anchor)} onClose={onClose} anchorOrigin={{ vertical: 'top', horizontal: 'left' }} transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
         slotProps={{ paper: { sx: { width: 320, maxHeight: '50dvh' } }, list: { dense: true, 'aria-label': t('Commands and mentions') } }}>
         <MenuItem className="h5-chat-mention" onClick={insert('@')} sx={ITEM}>{t('Mention a file (@)')}</MenuItem>
         <Divider />
-        {menu && menu.list === null ? <Box sx={NOTE}>{t('Loading…')}</Box> : null}
-        {menu && menu.list && !menu.list.length ? <Box sx={NOTE}>{t('No commands')}</Box> : null}
-        {((menu && menu.list) || []).map(command => (
+        {list === null ? <Box sx={NOTE}>{t('Loading…')}</Box> : null}
+        {list && !list.length ? <Box sx={NOTE}>{t('No commands')}</Box> : null}
+        {(list || []).map(command => (
           <MenuItem key={command.name} className="h5-chat-command" onClick={insert(`/${command.name} `)} sx={{ ...ITEM, display: 'block' }} translate="no">
             <Box sx={{ typography: 'chatMono', ...ELLIPSIS }}>{`/${command.name}`}</Box>
             {command.description ? <Box sx={{ fontSize: 12, color: 'text.secondary', ...ELLIPSIS }}>{command.description}</Box> : null}
@@ -95,44 +95,108 @@ function Slash({ ui }) {
   );
 }
 
-// The working folder; a tap opens the documents of the folder (and from there its files).
-function Folder({ ui, cwd, crowded }) {
-  if (!cwd) return null;
-  const phone = ui.get().input !== 'pointer';
+const box = () => document.getElementById('h5-translate-input');
+const SLASH = /^\/\S*$/;
+
+// Typing "/" at the start of the box offers the commands that begin like that, above the composer. The focus and the keyboard stay in the box: Up and
+// Down move, Tab takes the marked one (Enter too once it was moved to), Escape puts the list away until the box starts anew.
+function SlashSuggest({ ui }) {
+  const [typed, setTyped] = useState(null); // the box's text while it is a command being typed
+  const [list, setList] = useState([]);
+  const [mark, setMark] = useState(0);
+  const moved = useRef(false);
+  const off = useRef(false);
+  const read = useRef(false);
+  useEffect(() => {
+    const input = box();
+    if (!input) return undefined;
+    const change = () => {
+      const value = input.value;
+      if (!SLASH.test(value)) { off.current = false; read.current = false; setTyped(null); return; }
+      if (!read.current) { read.current = true; void ui.actions.chatCommands().then(setList); }
+      moved.current = false;
+      setMark(0);
+      setTyped(off.current ? null : value);
+    };
+    const leave = () => setTyped(null);
+    input.addEventListener('input', change);
+    input.addEventListener('blur', leave);
+    input.addEventListener('focus', change);
+    return () => { input.removeEventListener('input', change); input.removeEventListener('blur', leave); input.removeEventListener('focus', change); };
+  }, [ui]);
+  const found = typed === null ? [] : list.filter(command => `/${command.name}`.startsWith(typed)).slice(0, 8);
+  const open = found.length > 0;
+  const take = command => {
+    const input = box();
+    input.setSelectionRange(0, input.value.length);
+    ui.actions.insertIntoDraft(`/${command.name} `);
+    setTyped(null);
+  };
+  useEffect(() => {
+    if (!open) return undefined;
+    const key = event => {
+      if (event.target !== box() || event.isComposing) return;
+      const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+      if (step) { moved.current = true; setMark(was => (was + step + found.length) % found.length); }
+      else if ((event.key === 'Tab' && !event.shiftKey) || (event.key === 'Enter' && moved.current)) take(found[Math.min(mark, found.length - 1)]);
+      else if (event.key === 'Escape') { off.current = true; setTyped(null); }
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    document.addEventListener('keydown', key, true);
+    return () => document.removeEventListener('keydown', key, true);
+  });
+  if (!open) return null;
   return (
-    <ButtonBase id="h5-chat-folder" className="h5-chat-folder" aria-label={`${t('Working directory')} ${folderLabel(cwd)}`} title={folderLabel(cwd)} onClick={() => ui.actions.openDesign()}
-      sx={{ order: 3, flex: '0 1 auto', minWidth: 56, height: 36, borderRadius: '14px', [TOUCH]: { minWidth: 44, height: 44 }, [SLIM]: { flex: '0 0 auto', minWidth: 36, ...(crowded ? { display: 'none' } : null), [TOUCH]: { minWidth: 44 } } }}>
-      <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: 28, px: 1.25, border: 1, borderColor: 'divider', borderRadius: '14px', fontSize: 12, color: 'text.secondary', [SLIM]: { border: 0, px: 0.5, '& svg': { width: 20, height: 20 } } }}>
-        <Icon name="folder" size={14} />
-        <Box component="span" translate="no" sx={{ ...ELLIPSIS, maxWidth: 180, [SLIM]: { display: 'none' } }}>{phone ? folderName(cwd) : folderLabel(cwd)}</Box>
-      </Box>
-    </ButtonBase>
+    <Popper open anchorEl={box().closest('.h5-composer')} placement="top-start" sx={{ zIndex: theme => theme.zIndex.modal }}>
+      <Paper id="h5-chat-slash-suggest" role="listbox" aria-label={t('Commands')} elevation={8} onMouseDown={event => event.preventDefault()} sx={theme => ({ width: 320, maxWidth: 'calc(100vw - 16px)', maxHeight: '40dvh', overflowY: 'auto', mb: 0.5, py: 0.5, borderRadius: `${theme.chat.radius.card}px` })}>
+        {found.map((command, index) => (
+          <ButtonBase key={command.name} role="option" aria-selected={index === mark} className="h5-chat-suggest" translate="no" onClick={() => take(command)}
+            sx={{ display: 'block', width: '100%', textAlign: 'left', px: 2, py: 0.5, minHeight: 36, bgcolor: index === mark ? 'action.selected' : 'transparent', [TOUCH]: { minHeight: 44 } }}>
+            <Box sx={{ typography: 'chatMono', ...ELLIPSIS }}>{`/${command.name}`}</Box>
+            {command.description ? <Box sx={{ fontSize: 12, color: 'text.secondary', ...ELLIPSIS }}>{command.description}</Box> : null}
+          </ButtonBase>
+        ))}
+      </Paper>
+    </Popper>
   );
 }
 
-function ContextRing({ info, crowded }) {
-  const percent = contextPercent(info);
-  if (percent === null) return null;
-  const words = tfill('{1} of the context used', `${percent}%`);
-  return (
-    <Box component="span" className="h5-chat-context-ring" role="img" aria-label={words} title={words} data-percent={percent} sx={{ order: 5, flex: '0 0 auto', width: 24, display: 'inline-flex', justifyContent: 'center', ...(crowded ? { [SLIM]: { display: 'none' } } : null) }}>
-      <Box component="span" sx={theme => ({ width: 18, height: 18, borderRadius: '50%', background: `conic-gradient(${percent >= 80 ? theme.palette.warning.light : theme.palette.primary.main} ${percent}%, ${theme.chat.raised} 0)`, mask: 'radial-gradient(circle, transparent 5px, #000 6px)', WebkitMask: 'radial-gradient(circle, transparent 5px, #000 6px)' })} />
-    </Box>
-  );
+// The suggested next message is the empty box's placeholder (Terminal.jsx). Taking it puts it into the box and never sends it: Tab or the Right arrow
+// on a computer, a tap on its words on a touch screen.
+function useSuggestion(ui, suggestion, touch) {
+  useEffect(() => {
+    const input = box();
+    if (!input || !suggestion) return undefined;
+    const take = () => ui.actions.insertIntoDraft(suggestion);
+    const key = event => {
+      if (input.value || event.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || (event.key !== 'Tab' && event.key !== 'ArrowRight')) return;
+      event.preventDefault();
+      take();
+    };
+    // On its words only: a tap beside them puts the caret into the box as usual.
+    const tap = event => {
+      if (input.value || !touch) return;
+      const style = getComputedStyle(input);
+      const context = document.createElement('canvas').getContext('2d');
+      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      if (event.clientX - input.getBoundingClientRect().left <= (parseFloat(style.paddingLeft) || 0) + context.measureText(input.placeholder).width + 8) take();
+    };
+    input.addEventListener('keydown', key);
+    input.addEventListener('click', tap);
+    return () => { input.removeEventListener('keydown', key); input.removeEventListener('click', tap); };
+  }, [ui, suggestion, touch]);
 }
 
 export function ChatTools({ ui, state, onMenu }) {
   const chat = state.chatView;
+  useSuggestion(ui, chat && !chat.request && !chat.running ? (chat.info && chat.info.suggestion) || '' : '', state.input !== 'pointer');
   if (!chat) return null;
-  const phone = !state.wide;
   return (
     <>
       <Tools ui={ui} state={state} info={chat.info || {}} onMenu={onMenu} />
-      <Slash ui={ui} />
-      {/* With Stop and Send side by side a narrow phone has no room for the folder and the ring (both are in the plus menu). */}
-      <Folder ui={ui} cwd={chat.info && chat.info.cwd} crowded={phone && state.chatRunning && state.draftHeld} />
-      {chat.info ? <ContextRing info={chat.info} crowded={phone && state.chatRunning && state.draftHeld} /> : null}
-      <Selector ui={ui} chat={chat} phone={phone} />
+      <SlashSuggest ui={ui} />
     </>
   );
 }

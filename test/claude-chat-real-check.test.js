@@ -30,10 +30,10 @@ test('every step passes against the stand-in, and only what it made is removed',
   const result = run(['--fake', '--claude-home', home, '--json', json], { ...process.env, TMPDIR: temp });
   const lines = result.stdout.trim().split('\n');
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  const names = ['session', 'hooks', 'allow', 'deny', 'question', 'plan', 'queue', 'history', 'resume', 'compact', 'rename', 'commands', 'attach', 'search', 'export', 'switch', 'views', 'restart', 'close'];
+  const names = ['session', 'hooks', 'allow', 'deny', 'question', 'plan', 'queue', 'history', 'resume', 'compact', 'rename', 'commands', 'attach', 'search', 'export', 'switch', 'views', 'restart', 'suggestion', 'stop-task', 'stop-turn-keeps-tasks', 'branch', 'close'];
   assert.match(lines[0], /^Claude chat check \(fake, model haiku, Claude Code \d+\.\d+\.\d+, program /);
   assert.deepEqual(lines.slice(1, -1).map(line => line.replace(/:.*/, '')), names.map((name, i) => `PASS ${i + 1} ${name}`), result.stdout);
-  assert.equal(lines.at(-1), 'Summary: 19 passed, 0 failed, 0 not seen');
+  assert.equal(lines.at(-1), 'Summary: 23 passed, 0 failed, 0 not seen');
   assert.ok(!result.stdout.includes(home) && !result.stdout.includes(temp), 'no paths of the home or the temporary folder');
   const { results } = JSON.parse(fs.readFileSync(json, 'utf8'));
   assert.deepEqual(results.map(item => item.status), names.map(() => 'PASS'));
@@ -53,8 +53,8 @@ test('the page mode: the real page on a computer and a phone creates a chat, sen
   const result = run(['--fake', '--page', '--shots', shots]);
   const lines = result.stdout.trim().split('\n');
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(lines.slice(1, -1).map(line => line.replace(/:.*/, '')), ['PASS 1 page-answer', 'PASS 2 page-request', 'PASS 3 page-phone-answer', 'PASS 4 page-phone-request'], result.stdout);
-  assert.deepEqual(fs.readdirSync(shots).sort(), ['page-answer.png', 'page-done.png', 'page-phone-answer.png', 'page-phone-done.png', 'page-phone-request.png', 'page-request.png']);
+  assert.deepEqual(lines.slice(1, -1).map(line => line.replace(/:.*/, '')), ['PASS 1 page-answer', 'PASS 2 page-request', 'PASS 3 page-phone-answer', 'PASS 4 page-phone-request', 'PASS 5 page-status', 'PASS 6 page-mode', 'PASS 7 page-running'], result.stdout);
+  assert.deepEqual(fs.readdirSync(shots).sort(), ['page-answer.png', 'page-done.png', 'page-mode.png', 'page-phone-answer.png', 'page-phone-done.png', 'page-phone-request.png', 'page-request.png', 'page-running.png', 'page-status.png']);
 });
 
 test('a session that never starts: the cause on one line, the other steps skipped, at once', { timeout: 60_000 }, () => {
@@ -65,8 +65,8 @@ test('a session that never starts: the cause on one line, the other steps skippe
   assert.match(lines[0], /Claude Code not reported/);
   assert.match(lines[1], /^FAIL 1 session: .*state error CHAT_START_FAILED: .*loadSdk is not a function.*server: \[claude-chat\] .*did not start/);
   assert.match(lines[2], /^ {2}events: .*state:error/);
-  assert.deepEqual(lines.slice(3, -1), ['hooks', 'allow', 'deny', 'question', 'plan', 'queue', 'history', 'resume', 'compact', 'rename', 'commands', 'attach', 'search', 'export', 'switch', 'views', 'restart', 'close'].map((name, i) => `SKIPPED ${i + 2} ${name} (the session did not start)`));
-  assert.equal(lines.at(-1), 'Summary: 0 passed, 1 failed, 0 not seen, 18 skipped');
+  assert.deepEqual(lines.slice(3, -1), ['hooks', 'allow', 'deny', 'question', 'plan', 'queue', 'history', 'resume', 'compact', 'rename', 'commands', 'attach', 'search', 'export', 'switch', 'views', 'restart', 'suggestion', 'stop-task', 'stop-turn-keeps-tasks', 'branch', 'close'].map((name, i) => `SKIPPED ${i + 2} ${name} (the session did not start)`));
+  assert.equal(lines.at(-1), 'Summary: 0 passed, 1 failed, 0 not seen, 22 skipped');
   assert.ok(Date.now() - began < 40_000);
 });
 

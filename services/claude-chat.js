@@ -27,6 +27,7 @@ const { runInWorker } = require('../lib/chat-transcript-worker');
 const { MAX_QUERY } = require('../lib/chat-search');
 const { redactLine } = require('../lib/attention-run-log');
 const claudeSdk = require('../lib/claude-sdk');
+const { readBranch } = require('../lib/git-branch');
 
 const { classifyUsageError, USAGE_SIGNED_OUT } = claudeSdk;
 // The first Claude Code that takes these over stdin instead of its command line.
@@ -46,6 +47,7 @@ const EXIT_KILL_MS = 6000;
 const EXIT_GIVE_UP_MS = 10000;
 const TASK_OUTPUT_BYTES = 64 * 1024;
 const SEARCH_MS = 10000;
+const MAX_SUGGESTION = 2000; // characters of a suggested next message
 const EXPORT_MS = 30000;
 const HISTORY_MS = 20000;
 const MESSAGE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -241,11 +243,25 @@ function createClaudeChatHost({
       session_id: (launch && launch.sessionId) || (row && row.sessionId) || null, model: (launch && launch.model) || null,
       permission_mode: (launch && launch.permissionMode) || null, effort: (launch && launch.effort) || null,
       cwd: (launch && launch.cwd) || (row && row.workDir) || null, backend: (row && row.backend) || null, claude_code_version: null,
-      commands: [], models: [], tools: [], mcp_servers: [], context: null, cost_usd: 0,
+      commands: [], models: [], tools: [], mcp_servers: [], context: null, stop_task: true, cost_usd: 0,
     };
+  }
+  // The working folder's branch (lib/git-branch.js), when the chat starts and after each turn; no key where there never was one. A value that went
+  // is sent as null: the page merges `info` events into what it has.
+  function withBranch(info) {
+    const branch = readBranch(info.cwd);
+    return branch || info.branch ? { ...info, branch } : info;
+  }
+  // The suggested next message is for the box only until the next one goes.
+  function dropSuggestion(entry) {
+    if (!entry.info || !entry.info.suggestion) return;
+    entry.info = { ...entry.info, suggestion: null };
+    emit(entry, { type: 'info', info: shownInfo(entry) });
   }
   function setInfo(entry, patch) {
     const next = { ...entry.info, ...patch };
+    // Plan mode has no suggested next message: an earlier one is not left standing.
+    if (next.permission_mode === 'plan' && next.suggestion) next.suggestion = null;
     if (JSON.stringify(next) === JSON.stringify(entry.info)) return;
     entry.info = next;
     emit(entry, { type: 'info', info: shownInfo(entry) });
@@ -283,7 +299,10 @@ function createClaudeChatHost({
   const note = (entry, state, final = false) => adapter.turn?.(entry.taskId, entry.terminalId, state, { final });
 
   function beginTurn(entry) {
+    entry.answered = false;
     if (entry.turnActive) return;
+    entry.interrupted = false;
+    dropSuggestion(entry);
     cancelTimer(entry.recycleTimer);
     entry.turnActive = true;
     entry.turnStartedAt = now();
@@ -299,6 +318,8 @@ function createClaudeChatHost({
     entry.tracker.report('stop');
     note(entry, null);
     adapter.turnEnded(entry.taskId, entry.terminalId);
+    const read = withBranch(entry.info);
+    if (read.branch !== entry.info.branch) { entry.info = read; emit(entry, { type: 'info', info: shownInfo(entry) }); }
     ask(entry, gen, 'getContextUsage', usage => {
       if (usage && Number.isFinite(usage.totalTokens) && Number.isFinite(usage.maxTokens)) { setInfo(entry, { context: { used: usage.totalTokens, total: usage.maxTokens } }); emitUsage(entry); }
     });
@@ -416,6 +437,11 @@ function createClaudeChatHost({
       ...(launch.settings ? { settings: launch.settings, settingsDelivery: olderThan(version, SETTINGS_STDIN_VERSION) ? 'argv' : 'initialize' } : {}),
       ...(launch.mcpServers ? { mcpServers: launch.mcpServers, mcpServersDelivery: olderThan(version, MCP_STDIN_VERSION) ? 'argv' : 'initialize' } : {}),
       includePartialMessages: true,
+      // The page stops background tasks one at a time (`stopTask`), so Stop of a turn ends the turn only, as Esc does in the terminal. The input is a
+      // stream that stays open, so a `stop_task` can always be delivered ("Stop of a turn and background tasks" in docs/design/claude-chat.md).
+      perTaskStopAffordance: true,
+      // A `prompt_suggestion` after a turn; the person's own setting and env var still switch it off ("Suggested next message" in docs/design/claude-chat.md).
+      promptSuggestions: true,
       forwardSubagentText: true,
       thinking: { type: 'adaptive', display: 'summarized' },
       canUseTool: (toolName, input, options) => canUseTool(entry, gen, toolName, input, options),
@@ -507,12 +533,20 @@ function createClaudeChatHost({
     if (entry.starting) entry.starting = false;
     if (message.type === 'stream_event') return handleStream(entry, message);
 
+    if (message.type === 'prompt_suggestion') {
+      const text = typeof message.suggestion === 'string' ? message.suggestion.trim().slice(0, MAX_SUGGESTION) : '';
+      // It follows the turn's result, before or after the `idle` that ends the turn. Too late once the next turn runs or a message waits for it.
+      if (text && (!entry.turnActive || entry.answered) && !entry.interrupted && !entry.queue.length) setInfo(entry, { suggestion: text });
+      return;
+    }
+
     if (message.type === 'conversation_reset') {
       const id = message.new_conversation_id;
       emit(entry, { type: 'sdk', message });
       if (typeof id === 'string' && UUID.test(id)) {
         adapter.setSessionId(entry.taskId, entry.terminalId, id);
         entry.info = { ...entry.info, session_id: id, context: null };
+        if (entry.info.suggestion) entry.info.suggestion = null;
         entry.usage.reset();
         entry.todos.reset();
         entry.tasks.reset();
@@ -554,6 +588,7 @@ function createClaudeChatHost({
         break;
       case 'result': {
         entry.resumable = true;
+        entry.answered = true;
         entry.usage.result(message);
         setInfo(entry, { cost_usd: entry.usage.view().session.cost_usd || 0 });
         emitUsage(entry);
@@ -694,7 +729,7 @@ function createClaudeChatHost({
   const known = (taskId, terminalId) => entries.get(keyOf(taskId, terminalId)) || null;
 
   function ensureInfo(entry, row) {
-    if (!entry.info) entry.info = { ...blankInfo(entry, row), ...(row.settings || {}) };
+    if (!entry.info) entry.info = withBranch({ ...blankInfo(entry, row), ...(row.settings || {}) });
     if (!entry.usage) entry.usage = createUsage(adapter.savedUsage?.(entry.taskId, entry.terminalId));
     if (!entry.todos) {
       entry.todos = createTodos();
@@ -752,6 +787,22 @@ function createClaudeChatHost({
     const body = await runInWorker('export', file, { format, title, sessionId: row.sessionId, thinking }, EXPORT_MS);
     const name = title.replace(/[^\p{L}\p{N}._ -]+/gu, '_').replace(/^[. ]+/, '').slice(0, 80).trim() || 'conversation';
     return { body, filename: `${name}.${format}`, type: format === 'md' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8' };
+  }
+
+  // Stops one running sub-agent or background command (the SDK's `stop_task`); its `task_notification` then says it stopped.
+  async function stopTask(taskId, terminalId, id) {
+    rowOf(taskId, terminalId);
+    const entry = known(taskId, terminalId);
+    const task = entry?.tasks.list().find(item => item.id === id);
+    if (!task) throw fail('CHAT_TASK_NOT_FOUND', 404, 'The task is not there any more');
+    if (!entry.query || !['running', 'pending', 'paused'].includes(task.status)) throw fail('CHAT_TASK_NOT_RUNNING', 409, 'The task has ended already');
+    if (typeof entry.query.stopTask !== 'function') throw fail('CHAT_TASK_NOT_STOPPABLE', 409, 'This task cannot be stopped');
+    adapter.input(entry.taskId, entry.terminalId);
+    try { await entry.query.stopTask(id); } catch (error) {
+      log.warn(`[claude-chat] stop task failed: ${cleanMessage(error)}`);
+      throw fail('CHAT_TASK_NOT_STOPPABLE', 409, 'This task cannot be stopped');
+    }
+    return { ok: true };
   }
 
   // The last part of the output of a background task, from the file Claude Code reported for it, secrets masked.
@@ -825,6 +876,7 @@ function createClaudeChatHost({
     entry.sent.add(message.id);
     if (entry.sent.size > 500) entry.sent.delete(entry.sent.values().next().value);
     entry.lastActive = now();
+    if (!repeated) dropSuggestion(entry);
     // The continue after a restart goes before what was waiting for the turn it continues.
     if (!repeated) entry.queue[source === 'restart' ? 'unshift' : 'push']({ ...message, source, at: now() });
     adapter.input(entry.taskId, entry.terminalId);
@@ -855,6 +907,8 @@ function createClaudeChatHost({
       session_id: launch.sessionId, model: entry.info.model || launch.model || null, permission_mode: launch.permissionMode || entry.info.permission_mode,
       effort: launch.effort || entry.info.effort, cwd: launch.cwd, backend: launch.backend || null,
     });
+    const read = withBranch(entry.info);
+    if (read.branch !== entry.info.branch) { entry.info = read; emit(entry, { type: 'info', info: shownInfo(entry) }); }
     setState(entry);
     start(entry, entry.launch, entry.gen).catch(error => startFailed(entry, error));
   }
@@ -921,6 +975,8 @@ function createClaudeChatHost({
     if (!entry.query) { closeProcess(entry, 'stopped'); return { ok: true }; }
     for (const id of [...entry.pending.keys()]) settle(entry, id, 'cancelled', { behavior: 'deny', message: 'The person stopped the turn.', interrupt: true });
     setState(entry);
+    // Nothing is suggested from a reply that was cut off.
+    if (entry.turnActive) entry.interrupted = true;
     const { query, gen } = entry;
     try { await query.interrupt(); } catch (error) {
       if (entry.gen === gen) log.warn(`[claude-chat] interrupt failed: ${cleanMessage(error)}`);
@@ -1089,7 +1145,7 @@ function createClaudeChatHost({
   }
 
   return {
-    snapshot, subscribe, commands, search, exportAs, taskOutput, resumeQueue, handOver, submit, takeBack, interrupt, answer, settings, history, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
+    snapshot, subscribe, commands, search, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, interrupt, answer, settings, history, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       return entry ? {

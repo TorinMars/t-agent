@@ -444,6 +444,7 @@ router.post(`${CHAT_ROUTE}/switch`, smallBody, forwardChat(req => `${chatPath(re
 router.get(`${CHAT_ROUTE}/commands`, forwardChat(req => `${chatPath(req)}/commands`, { capability: 'terminal:claude-chat-commands' }));
 router.get(`${CHAT_ROUTE}/search`, forwardChat(req => `${chatPath(req)}/search${passQuery(req, ['q', 'limit', 'before'])}`, { capability: 'terminal:claude-chat-search' }));
 router.get(`${CHAT_ROUTE}/tasks/:agentTaskId/output`, forwardChat(req => `${chatPath(req)}/tasks/${encodeURIComponent(req.params.agentTaskId)}/output`, { capability: 'terminal:claude-chat-progress' }));
+router.post(`${CHAT_ROUTE}/tasks/:agentTaskId/stop`, smallBody, forwardChat(req => `${chatPath(req)}/tasks/${encodeURIComponent(req.params.agentTaskId)}/stop`, { capability: 'terminal:claude-chat-stop-task' }));
 router.get(`${CHAT_ROUTE}/export`, async (req, res) => {
   const target = await chatTarget(req, res, 'terminal:claude-chat-export');
   if (!target || req.destroyed) return;

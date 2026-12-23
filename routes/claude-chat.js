@@ -49,6 +49,7 @@ function createClaudeChatRouter({ service = null, terminal = null, authenticate 
     q: req.query.q, limit: req.query.limit, before: typeof req.query.before === 'string' && req.query.before ? req.query.before : null,
   })));
   router.get('/tasks/:agentTaskId/output', handle((taskId, id, req) => host().taskOutput(taskId, id, req.params.agentTaskId)));
+  router.post('/tasks/:agentTaskId/stop', small, handle((taskId, id, req) => host().stopTask(taskId, id, req.params.agentTaskId)));
   router.get('/export', async (req, res) => {
     try {
       const { task, terminalId } = target(req);

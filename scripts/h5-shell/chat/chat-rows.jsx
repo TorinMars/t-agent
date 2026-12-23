@@ -11,8 +11,9 @@ import LinearProgress from '@mui/material/LinearProgress';
 import { named, t, tfill } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
-import { PREVIEW_LINES, agentType, clip, duration, groupWords, money, resultNote, tokens, toolDetail, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
+import { PREVIEW_LINES, agentType, clip, clockTime, duration, groupWords, money, relativePath, resultNote, tokens, toolDetail, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
 import { copyText, renderChatMarkdown, useMarkdown } from './chat-markdown.mjs';
+import { Since } from './Since.jsx';
 
 const WRAP = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
 const HOVER = { '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } }, '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main', outlineOffset: -2 } };
@@ -203,6 +204,7 @@ function ToolRow({ row, ctx }) {
               {row.children || took ? <Box component="span" className="h5-chat-steps" sx={{ flex: '0 0 auto', color: 'text.disabled' }}>{` · ${[row.children ? tfill('{1} steps', row.children) : '', took].filter(Boolean).join(' · ')}`}</Box> : null}
             </Box>
           ) : summary.path ? null : <Box component="span" className="h5-chat-summary" translate="no" sx={{ typography: 'chatMono', flex: '0 1 auto', ...ELLIPSIS }}>{summary.text}</Box>}
+          {running && !summary.path ? <Since at={tool.startedAt} /> : null}
           {agent || (top && !summary.path) ? <Chevron open={row.open} /> : null}
           {!agent && !summary.path && right ? <Box component="span" className="h5-chat-took" sx={RIGHT}>{right}</Box> : null}
         </ButtonBase>
@@ -212,6 +214,7 @@ function ToolRow({ row, ctx }) {
               sx={{ ...HOVER, flex: '0 1 auto', ...ELLIPSIS, display: 'block', ml: 0.75, typography: 'chatMono', color: 'primary.light', lineHeight: '30px', borderRadius: 0.5, textAlign: 'left', [TOUCH]: { minHeight: 44, lineHeight: '44px' } }}>
               {summary.text}
             </ButtonBase>
+            {running ? <Since at={tool.startedAt} sx={{ ml: 1 }} /> : null}
             {summary.plus || summary.minus ? (
               <Box component="span" sx={{ typography: 'chatMono', flex: '0 0 auto', ml: 1 }}>
                 <Box component="span" sx={{ color: 'success.light' }}>+{summary.plus}</Box> <Box component="span" sx={{ color: 'error.light' }}>-{summary.minus}</Box>
@@ -222,6 +225,12 @@ function ToolRow({ row, ctx }) {
               {right ? <Box component="span" className="h5-chat-took" sx={RIGHT}>{right}</Box> : null}
             </ButtonBase>
           </>
+        ) : null}
+        {agent ? (
+          <IconButton size="small" className="h5-chat-to-panel" {...named(t('Open in panel'))} onClick={() => ctx.openInPanel(row.key)}
+            sx={{ flex: '0 0 auto', width: 28, height: 28, color: 'text.disabled', opacity: 0, '&.Mui-focusVisible': { opacity: 1 }, '.h5-chat-tool:hover > div > &': { opacity: 1 }, [TOUCH]: { opacity: 1, width: 44, height: 44 } }}>
+            <Icon name="sidePanel" size={16} />
+          </IconButton>
         ) : null}
       </Box>
       {!row.open && note && failed ? (
@@ -264,6 +273,7 @@ function ThinkingRow({ row, ctx }) {
       <ButtonBase className="h5-chat-thinking" aria-expanded={row.open} onClick={() => ctx.toggle(row.key)} sx={{ ...LINE, ...WORDS, ...HOVER }}>
         {item.streaming ? <Spinner /> : <Mark name="chatThought" />}
         <Box component="span" sx={ELLIPSIS}>{label}</Box>
+        {item.streaming ? <Since at={item.at} /> : null}
         <Chevron open={row.open} />
       </ButtonBase>
       {row.open && item.text ? <Box translate="no" sx={{ ml: 1, pl: 2, borderLeft: 1, borderColor: 'divider', fontSize: 13, lineHeight: 1.6, color: 'text.secondary', ...WRAP }}>{item.text}</Box> : null}
@@ -305,31 +315,73 @@ function TodosRow({ row, ctx }) {
 }
 
 // A button that copies and shows a tick for a moment.
-function CopyButton({ text, className }) {
+function CopyButton({ text, className, size = 17, sx }) {
   const [done, setDone] = useState(false);
   return (
-    <IconButton size="small" className={className} {...named(t(done ? 'Copied' : 'Copy'))} sx={{ color: 'text.secondary' }}
+    <IconButton size="small" className={className} {...named(t(done ? 'Copied' : 'Copy'))} sx={sx || { color: 'text.secondary' }}
       onClick={() => { void copyText(text).then(ok => { if (ok) { setDone(true); setTimeout(() => setDone(false), 1500); } }); }}>
-      <Icon name={done ? 'check' : 'copy'} size={17} />
+      <Icon name={done ? 'check' : 'copy'} size={size} />
     </IconButton>
   );
 }
-// The row of actions under a message or an answer: shown on hover with a mouse, always in touch input mode.
-const ACTS = { display: 'flex', alignItems: 'center', gap: 0.5, opacity: 0, '&:focus-within': { opacity: 1 }, [TOUCH]: { opacity: 1 } };
-const SHOW_ACTS = { '@media (hover: hover)': { '&:hover .h5-chat-acts': { opacity: 1 } } };
+// The row of actions under a message or an answer. The last ones show by themselves (under the person's last message on a touch screen only);
+// older ones while the pointer is on the message or the focus is in it (a tap puts the focus there).
+const ACTS = { display: 'flex', alignItems: 'center', gap: 0.5, opacity: 0, '&:focus-within': { opacity: 1 } };
+const SHOW_ACTS = { outline: 'none', '&:focus-within .h5-chat-acts': { opacity: 1, pointerEvents: 'auto' }, '@media (hover: hover)': { '&:hover .h5-chat-acts': { opacity: 1, pointerEvents: 'auto' } } };
+// Under the person's message they stand in the gap before the next row and take no room; 44px to touch.
+const SMALL = { position: 'relative', width: 24, height: 20, p: 0, color: 'text.secondary', [TOUCH]: { width: 44, '&::after': { content: '""', position: 'absolute', top: -12, bottom: -12, left: 0, right: 0 } } };
 
 function UserRow({ row, ctx }) {
   const item = row.item;
+  const time = clockTime(item.at, typeof I18n !== 'undefined' && I18n.get() === 'zh' ? 'zh' : 'en');
   return (
-    <Box className="h5-chat-user" data-pending={item.pending || undefined} sx={{ display: 'flex', flexDirection: 'row-reverse', alignItems: 'center', gap: 0.5, ...SHOW_ACTS, [TOUCH]: { flexDirection: 'column', alignItems: 'flex-end', gap: 0 } }}>
+    <Box className="h5-chat-user" tabIndex={-1} data-pending={item.pending || undefined} data-last={row.lastUser || undefined} sx={{ position: 'relative', display: 'flex', justifyContent: 'flex-end', ...(row.atEnd ? { mb: 1.5 } : null), ...SHOW_ACTS }}>
       <Box className="h5-chat-bubble" sx={theme => ({ maxWidth: '85%', minWidth: 0, px: 2, py: 1.25, borderRadius: `${theme.chat.radius.message}px`, bgcolor: theme.chat.bubble, typography: 'chat', lineHeight: 1.6 })}>
         <Box component="span" translate="no" sx={{ display: 'block', ...WRAP }}>{item.text}</Box>
         {item.images ? <Box component="span" sx={{ display: 'block', color: 'text.secondary' }}>{tfill('{1} images', item.images)}</Box> : null}
       </Box>
-      <Box className="h5-chat-acts" sx={{ ...ACTS, flex: '0 0 auto', [TOUCH]: { opacity: 1, mr: -0.75 } }}>
-        {item.text ? <IconButton size="small" className="h5-chat-edit" {...named(t('Edit'))} onClick={() => ctx.edit(item.text)} sx={{ color: 'text.secondary' }}><Icon name="edit" size={17} /></IconButton> : null}
-        {item.text ? <CopyButton className="h5-chat-copy-message" text={item.text} /> : null}
+      <Box className="h5-chat-acts" sx={{ ...ACTS, position: 'absolute', top: '100%', right: 0, height: 20, zIndex: 1, pointerEvents: 'none', ...(row.lastUser ? { [TOUCH]: { opacity: 1, pointerEvents: 'auto' } } : null) }}>
+        {time ? <Box component="span" className="h5-chat-time" translate="no" sx={{ fontSize: 11, color: 'text.disabled', mr: 0.5, whiteSpace: 'nowrap' }}>{time}</Box> : null}
+        {item.text ? <IconButton size="small" className="h5-chat-edit" {...named(t('Edit'))} onClick={() => ctx.edit(item.text)} sx={SMALL}><Icon name="edit" size={14} /></IconButton> : null}
+        {item.text ? <CopyButton className="h5-chat-copy-message" text={item.text} size={14} sx={SMALL} /> : null}
       </Box>
+    </Box>
+  );
+}
+
+// "View changes" under the last answer of a turn that changed files: a row that opens the list; a file opens in the Editor. The counts are of the
+// turn's edits. A turn that also ran commands may have changed files that no edit names.
+function Changes({ row, ctx }) {
+  const data = useMemo(() => JSON.parse(row.changes), [row.changes]);
+  const key = `changes:${row.key}`;
+  const open = ctx.open.has(key);
+  const sum = part => data.files.reduce((total, file) => total + file[part], 0);
+  const note = data.commands ? t('Some changes may not be listed') : undefined;
+  const counts = (plus, minus) => (
+    <Box component="span" translate="no" sx={{ typography: 'chatMono', flex: '0 0 auto' }}>
+      <Box component="span" sx={{ color: 'success.light' }}>{`+${plus}`}</Box> <Box component="span" sx={{ color: 'error.light' }}>{`\u2212${minus}`}</Box>
+    </Box>
+  );
+  return (
+    <Box className="h5-chat-changes" sx={theme => ({ mt: 0.5, mb: 0.5, border: 1, borderColor: 'divider', borderRadius: `${theme.chat.radius.inner}px`, overflow: 'hidden' })}>
+      <ButtonBase className="h5-chat-changes-head" aria-expanded={open} title={note} onClick={() => ctx.toggle(key)} sx={{ ...LINE, ...HOVER, borderRadius: 0, px: 1.5, fontSize: 14 }}>
+        <Box component="span" sx={{ flex: '0 0 auto' }}>{t('View changes')}</Box>
+        <Box component="span" sx={{ flex: '0 1 auto', fontSize: 12, color: 'text.secondary', ...ELLIPSIS }}>{data.files.length === 1 ? t('1 file') : tfill('{1} files', data.files.length)}</Box>
+        {counts(sum('plus'), sum('minus'))}
+        <Box component="span" sx={{ ml: 'auto', display: 'inline-flex' }}><Chevron open={open} /></Box>
+      </ButtonBase>
+      {open ? (
+        <Box sx={{ borderTop: 1, borderColor: 'divider' }}>
+          {data.files.map(file => (
+            <ButtonBase key={file.path} className="h5-chat-changed" title={file.path} onClick={() => ctx.openChange(file.path)} sx={{ ...LINE, ...HOVER, borderRadius: 0, px: 1.5, justifyContent: 'space-between' }}>
+              {/* The end of a long path says more than its start. */}
+              <Box component="span" translate="no" sx={{ typography: 'chatMono', color: 'primary.light', ...ELLIPSIS, direction: 'rtl' }}><bdi>{relativePath(file.path, ctx.cwd)}</bdi></Box>
+              {counts(file.plus, file.minus)}
+            </ButtonBase>
+          ))}
+          {note ? <Box sx={{ px: 1.5, py: 0.5, fontSize: 12, color: 'text.disabled' }}>{note}</Box> : null}
+        </Box>
+      ) : null}
     </Box>
   );
 }
@@ -343,11 +395,12 @@ const spentWords = spent => {
 function AnswerRow({ row, ctx }) {
   const item = row.item;
   return (
-    <Box className="h5-chat-answer" data-streaming={item.streaming || undefined} sx={{ minWidth: 0, ...SHOW_ACTS }}>
+    <Box className="h5-chat-answer" tabIndex={row.foot !== undefined ? -1 : undefined} data-streaming={item.streaming || undefined} sx={{ minWidth: 0, ...SHOW_ACTS }}>
       <Markdown text={item.text} />
+      {row.changes ? <Changes row={row} ctx={ctx} /> : null}
       {row.foot !== undefined ? (
         <Box className="h5-chat-foot" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ml: -0.75, mt: 0.25, minHeight: 32, [TOUCH]: { minHeight: 44, ml: -1.5 } }}>
-          <Box className="h5-chat-acts" sx={ACTS}>
+          <Box className="h5-chat-acts" sx={{ ...ACTS, ...(row.lastFoot ? { opacity: 1 } : null) }}>
             <CopyButton className="h5-chat-copy-answer" text={row.foot} />
             {row.retry ? <IconButton size="small" className="h5-chat-retry" {...named(t('Retry'))} onClick={() => ctx.retry(row.retry)} sx={{ color: 'text.secondary' }}><Icon name="reload" size={17} /></IconButton> : null}
           </Box>

@@ -1,8 +1,13 @@
-// The side panel of a chat ("The side panel" in docs/design/claude-chat-page.md): the to-do list, the sub-agents and the background tasks, each a
-// short list with its state. A computer has it beside the session area (which gets narrower: html[data-chat-panel] in public/css/h5.css); a phone
-// has the same in a bottom sheet.
-import { useEffect, useState } from 'react';
+// The side panel of a chat ("The side panel" in docs/design/claude-chat-page.md): the to-do list, and the sub-agents and background commands, running
+// ones first with their time and Stop, finished ones under them. A computer has it beside the session area (which gets narrower: html[data-chat-panel]
+// in public/css/h5.css); a phone has the same in a bottom sheet.
+import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import ButtonBase from '@mui/material/ButtonBase';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
 import Portal from '@mui/material/Portal';
 import Tab from '@mui/material/Tab';
@@ -10,83 +15,128 @@ import Tabs from '@mui/material/Tabs';
 import { named, t, tfill } from '../common.jsx';
 import { BottomSheet } from '../BottomSheet.jsx';
 import { Icon } from '../Icons.jsx';
-import { subAgents } from './chat-state.mjs';
-import { duration, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
-import { Spinner, TodoItem } from './chat-rows.jsx';
+import { TOUCH } from '../theme.mjs';
+import { Since } from './Since.jsx';
+import { duration, taskList, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
+import { Output, Spinner, TodoItem } from './chat-rows.jsx';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 const NOTE = { p: 2, fontSize: 12, color: 'text.disabled' };
+const HEAD = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, minHeight: 36, px: 2, pt: 0.5, fontSize: 12, color: 'text.secondary' };
+const STATES = { done: ['check', 'success.light', 'Done'], failed: ['close', 'error.light', 'Failed'], stopped: ['close', 'text.disabled', 'Stopped'] };
 
-function useNow(on) {
-  const [now, setNow] = useState(() => Date.now());
+const nameOf = (entry, cwd) => (entry.kind === 'agent' && entry.item ? toolSummary(entry.item.name, entry.item.input, cwd).text || toolLabel(entry.item.name) : (entry.task && entry.task.description) || (entry.task && entry.task.id) || '');
+
+// What a task has done: a sub-agent's calls; a command's last output lines, read when it is opened (there are none before it ends).
+function Done({ entry, steps, cwd, output }) {
+  const [text, setText] = useState(null);
+  const file = entry.kind === 'command' && entry.task && entry.task.output_file;
   useEffect(() => {
-    if (!on) return undefined;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [on]);
-  return now;
-}
-
-// A card: its mark (running, done, failed), its name and its time, and what is under it.
-function Card({ running, failed, name, time, children }) {
+    if (!file) return undefined;
+    let alive = true;
+    output(entry.taskId).then(answer => { if (alive) setText((answer && answer.output) || ''); }, () => { if (alive) setText(''); });
+    return () => { alive = false; };
+  }, [file, entry.taskId, output]);
+  const summary = entry.task && entry.task.summary;
+  const tail = text ? text.replace(/\n$/, '').split('\n').slice(-12).join('\n') : '';
   return (
-    <Box className="h5-chat-panel-card" sx={theme => ({ mx: 1.5, mt: 1.5, px: 1.5, py: 1, border: 1, borderColor: 'divider', borderRadius: `${theme.chat.radius.card}px` })}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 28, fontSize: 14 }}>
-        {running ? <Spinner /> : <Box component="span" sx={{ display: 'inline-flex', color: failed ? 'error.light' : 'success.light' }}><Icon name={failed ? 'close' : 'check'} size={14} /></Box>}
-        <Box component="b" translate="no" sx={{ flex: '1 1 auto', fontWeight: 500, ...ELLIPSIS }}>{name}</Box>
-        <Box component="span" sx={{ flex: '0 0 auto', fontSize: 12, color: 'text.disabled' }}>{time}</Box>
-      </Box>
-      {children}
+    <Box className="h5-chat-panel-done" sx={{ px: 1.5, pb: 1 }}>
+      {steps.map(step => (
+        <Box key={step.key} sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 24, fontSize: 13, color: 'text.secondary' }}>
+          <Box component="span" sx={{ flex: '0 0 auto' }}>{toolKind(step.name).verb ? t(toolKind(step.name).verb) : toolLabel(step.name)}</Box>
+          <Box component="code" translate="no" sx={{ typography: 'chatMono', ...ELLIPSIS }}>{toolSummary(step.name, step.input, cwd).text}</Box>
+        </Box>
+      ))}
+      {summary ? <Box translate="no" sx={{ typography: 'chatMono', color: 'text.secondary', overflowWrap: 'anywhere' }}>{summary}</Box> : null}
+      {tail ? <Output text={tail} expanded /> : null}
+      {!steps.length && !summary && !tail ? <Box sx={{ fontSize: 12, color: 'text.disabled' }}>{t('No output yet')}</Box> : null}
     </Box>
   );
 }
 
-function Body({ chat, cwd }) {
-  const agents = subAgents(chat);
-  const active = agents.filter(entry => entry.item.status === 'running');
-  const background = chat.tasks.filter(task => task.background || !/agent/i.test(task.type || ''));
+function TaskRow({ entry, steps, cwd, open, onToggle, stop, output, focus }) {
+  const node = useRef(null);
+  useEffect(() => { if (focus && node.current) node.current.scrollIntoView({ block: 'nearest' }); }, [focus]);
+  const running = entry.state === 'running';
+  const [icon, color, label] = STATES[entry.state] || [];
+  const name = nameOf(entry, cwd);
+  const took = !running && entry.startedAt && entry.endedAt ? duration(entry.endedAt - entry.startedAt, t) : '';
+  return (
+    <Box ref={node} className="h5-chat-panel-card" data-state={entry.state} data-kind={entry.kind} sx={theme => ({ mx: 1.5, mt: 1, borderRadius: `${theme.chat.radius.card}px`, bgcolor: running ? theme.chat.card : 'transparent' })}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: running ? 40 : 32, pr: running ? 0.5 : 1.5, [TOUCH]: { minHeight: 44 } }}>
+        <ButtonBase className="h5-chat-panel-name" aria-expanded={open} title={name} onClick={onToggle} sx={{ flex: '1 1 auto', minWidth: 0, alignSelf: 'stretch', justifyContent: 'flex-start', gap: 1, pl: 1.5, textAlign: 'left', fontSize: 14, borderRadius: 'inherit' }}>
+          {running ? <Spinner /> : <Box component="span" role="img" aria-label={t(label)} title={t(label)} sx={{ display: 'inline-flex', flex: '0 0 auto', color }}><Icon name={icon} size={14} /></Box>}
+          <Box component="span" translate="no" sx={{ fontWeight: running ? 500 : 400, color: running ? 'text.primary' : 'text.secondary', ...ELLIPSIS }}>{name}</Box>
+          <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', color: 'text.disabled', transform: open ? 'none' : 'rotate(-90deg)' }}><Icon name="down" size={14} /></Box>
+        </ButtonBase>
+        {running ? <Since at={entry.startedAt} /> : took ? <Box component="span" sx={{ flex: '0 0 auto', fontSize: 12, color: 'text.disabled' }}>{took}</Box> : null}
+        {running && stop ? (
+          <IconButton className="h5-chat-task-stop" {...named(t('Stop'))} onClick={() => stop(entry.taskId)} sx={{ flex: '0 0 auto', width: 32, height: 32, color: 'text.secondary', [TOUCH]: { width: 44, height: 44 } }}>
+            <Box component="span" aria-hidden="true" sx={{ width: '10px', height: '10px', borderRadius: '2px', bgcolor: 'currentColor' }} />
+          </IconButton>
+        ) : null}
+      </Box>
+      {open ? <Done entry={entry} steps={steps} cwd={cwd} output={output} /> : null}
+    </Box>
+  );
+}
+
+function Body({ chat, cwd, stopTask, output, focus }) {
+  const all = taskList(chat.items, chat.tasks);
+  const running = all.filter(entry => entry.state === 'running');
+  const finished = all.filter(entry => entry.state !== 'running').reverse();
   const done = chat.todos.filter(todo => todo.status === 'completed').length;
-  const running = active.length || background.some(task => task.status === 'running');
-  const now = useNow(running);
-  const [tab, setTab] = useState(() => (active.length ? 1 : chat.todos.length ? 0 : background.length ? 2 : 0));
+  const [tab, setTab] = useState(() => (focus || running.length || !chat.todos.length ? 1 : 0));
+  const [opened, setOpened] = useState(() => new Set(focus ? [focus.key] : []));
+  const [asking, setAsking] = useState(false);
+  useEffect(() => { if (focus) { setTab(1); setOpened(was => new Set(was).add(focus.key)); } }, [focus]);
+  const stoppable = chat.info && chat.info.stop_task ? running.filter(entry => entry.taskId) : [];
+  const stop = stoppable.length ? stopTask : null;
+  const toggle = key => setOpened(was => { const next = new Set(was); if (!next.delete(key)) next.add(key); return next; });
+  const row = entry => (
+    <TaskRow key={entry.key} entry={entry} cwd={cwd} open={opened.has(entry.key)} onToggle={() => toggle(entry.key)} stop={entry.taskId ? stop : null} output={output} focus={focus && focus.key === entry.key ? focus : null}
+      steps={entry.item ? chat.items.filter(step => step.kind === 'tool' && step.parent === entry.item.id) : []} />
+  );
   const label = (words, count) => (count ? `${t(words)} ${count}` : t(words));
   return (
     <>
       <Tabs value={tab} onChange={(_, value) => setTab(value)} variant="fullWidth" sx={{ flex: '0 0 auto', borderBottom: 1, borderColor: 'divider' }}>
         <Tab label={label('To-dos', chat.todos.length ? `${done}/${chat.todos.length}` : '')} sx={{ minWidth: 0, px: 0.5, textTransform: 'none' }} />
-        <Tab label={label('Sub-agents', active.length)} sx={{ minWidth: 0, px: 0.5, textTransform: 'none' }} />
-        <Tab label={label('Background tasks', background.filter(task => task.status === 'running').length)} sx={{ minWidth: 0, px: 0.5, textTransform: 'none' }} />
+        <Tab label={label('Background tasks', running.length)} sx={{ minWidth: 0, px: 0.5, textTransform: 'none' }} />
       </Tabs>
       <Box className="h5-chat-panel-body" data-tab={tab} sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', pb: 1.5 }}>
         {tab === 0 ? (chat.todos.length ? <Box sx={{ px: 2, pt: 1.5 }}>{chat.todos.map(todo => <TodoItem key={todo.id} status={todo.status} text={todo.content} />)}</Box> : <Box sx={NOTE}>{t('No to-do list')}</Box>) : null}
         {tab === 1 ? (
           <>
-            {active.map(({ item, steps }) => (
-              <Card key={item.key} running name={toolSummary(item.name, item.input, cwd).text || toolLabel(item.name)} time={item.startedAt ? duration(Math.max(0, now - item.startedAt), t) : ''}>
-                {steps.slice(-3).map(step => (
-                  <Box key={step.key} sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 26, fontSize: 13, color: 'text.secondary' }}>
-                    <Box component="span">{toolKind(step.name).verb ? t(toolKind(step.name).verb) : toolLabel(step.name)}</Box>
-                    <Box component="code" translate="no" sx={{ typography: 'chatMono', ...ELLIPSIS }}>{toolSummary(step.name, step.input, cwd).text}</Box>
-                  </Box>
-                ))}
-              </Card>
-            ))}
-            {!active.length ? <Box sx={NOTE}>{t('No sub-agent is running')}</Box> : null}
-            {agents.length > active.length ? <Box className="h5-chat-panel-finished" sx={NOTE}>{tfill('{1} finished sub-agents in this conversation', agents.length - active.length)}</Box> : null}
+            {running.length ? (
+              <Box className="h5-chat-panel-head" sx={HEAD}>
+                <span>{tfill('Running {1}', running.length)}</span>
+                {stoppable.length ? <Button size="small" className="h5-chat-stop-all" onClick={() => setAsking(true)} sx={{ minWidth: 0, [TOUCH]: { minHeight: 44 } }}>{t('Stop all tasks')}</Button> : null}
+              </Box>
+            ) : null}
+            {running.map(row)}
+            {finished.length ? (
+              <Box className="h5-chat-panel-finished">
+                <Box className="h5-chat-panel-head" sx={HEAD}><span>{t('Finished')}</span></Box>
+                {finished.map(row)}
+              </Box>
+            ) : null}
+            {!all.length ? <Box sx={NOTE}>{t('No background task')}</Box> : null}
           </>
         ) : null}
-        {tab === 2 ? (background.length ? background.map(task => (
-          <Card key={task.id} running={task.status === 'running'} failed={task.status === 'failed' || task.status === 'stopped'} name={task.description || task.id}
-            time={task.status === 'running' ? duration(Math.max(0, now - task.started_at), t) : task.ended_at ? duration(task.ended_at - task.started_at, t) : ''}>
-            {task.summary ? <Box translate="no" sx={{ typography: 'chatMono', color: 'text.secondary', overflowWrap: 'anywhere' }}>{task.summary}</Box> : null}
-          </Card>
-        )) : <Box sx={NOTE}>{t('No background task')}</Box>) : null}
       </Box>
+      <Dialog open={asking} onClose={() => setAsking(false)} className="h5-chat-stop-all-dialog">
+        <DialogTitle>{stoppable.length === 1 ? t('Stop the running task?') : tfill('Stop all {1} tasks?', stoppable.length)}</DialogTitle>
+        <DialogActions>
+          <Button onClick={() => setAsking(false)}>{t('Cancel')}</Button>
+          <Button color="error" onClick={() => { setAsking(false); for (const entry of stoppable) stopTask(entry.taskId); }}>{t('Stop')}</Button>
+        </DialogActions>
+      </Dialog>
     </>
   );
 }
 
-export function ChatPanel({ open, phone, chat, cwd, onClose }) {
+export function ChatPanel({ open, phone, onClose, ...props }) {
   useEffect(() => {
     if (!open || phone) return undefined;
     document.documentElement.setAttribute('data-chat-panel', '');
@@ -95,7 +145,7 @@ export function ChatPanel({ open, phone, chat, cwd, onClose }) {
   if (phone) {
     return (
       <BottomSheet open={open} onClose={onClose} slotProps={{ paper: { id: 'h5-chat-panel', className: 'h5-chat-panel', 'aria-label': t('Activity'), sx: { height: '70dvh', display: 'flex', flexDirection: 'column', backgroundImage: 'none' } } }}>
-        <Body chat={chat} cwd={cwd} />
+        <Body {...props} />
       </BottomSheet>
     );
   }
@@ -108,7 +158,7 @@ export function ChatPanel({ open, phone, chat, cwd, onClose }) {
           <Box component="b" sx={{ flex: '1 1 auto', fontSize: 16, fontWeight: 500 }}>{t('Activity')}</Box>
           <IconButton id="h5-chat-panel-close" {...named(t('Close'))} onClick={onClose} sx={{ color: 'text.secondary' }}><Icon name="close" size={20} /></IconButton>
         </Box>
-        <Body chat={chat} cwd={cwd} />
+        <Body {...props} />
       </Box>
     </Portal>
   );

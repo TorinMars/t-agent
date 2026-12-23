@@ -1,8 +1,9 @@
 // The Claude chat view ("Claude chat" in docs/design/claude-chat-page.md) in real headless Chromium against a stand-in engine (express on a free
 // port) with the `/chat` routes of test-support/claude-chat-fixtures.js; Claude is never started.
 // - the reading column and the message shapes; folded thinking, tool runs and a sub-agent; the to-do card; a streamed answer, the running line,
-//   Stop, a queued message; the composer, its plus, slash and model menus; permission, question and plan cards; Copy, Retry, Edit; the empty chat;
-//   the side panel and the phone's sheet; "Jump to latest" with its count; reset, a dropped stream, 2,000 entries of which the last 400 are drawn;
+//   Stop, a queued message; the one-line composer, its plus menu and commands, the status row under it with its model and mode menus; permission, question and plan cards; Copy, Retry, Edit; the empty chat;
+//   the side panel and the phone's sheet with their running and finished tasks; the running step's time, the message actions, the suggested next
+//   message and "View changes"; "Jump to latest" with its count; reset, a dropped stream, 2,000 entries of which the last 400 are drawn;
 //   1440x900 with a mouse, 390x844 and 360 wide with touch (also with the keyboard's room taken), English and Chinese.
 // SCREENSHOTS=<dir> saves the pictures.
 const assert = require('node:assert/strict');
@@ -22,7 +23,7 @@ const CWD = '/home/t/tasks/self';
 
 function createEngine() {
   const chat = fx.createChatStub({ history: fx.historyMessages(CWD), info: { ...fx.INFO, cwd: CWD }, pageSize: 2500 });
-  const state = { terminals: [{ terminal_id: 't1', title: 'Chat one', agent: 'claude', ui: 'chat', session_id: 'sess-1', work_dir: CWD }], posts: [] };
+  const state = { gitAsked: 0, terminals: [{ terminal_id: 't1', title: 'Chat one', agent: 'claude', ui: 'chat', session_id: 'sess-1', work_dir: CWD }], posts: [] };
   const app = express();
   app.get(['/', '/h5'], (req, res) => res.type('html').sendFile(path.join(root, 'public/h5.html')));
   app.use(express.static(path.join(root, 'public'), { index: false }));
@@ -43,6 +44,7 @@ function createEngine() {
     state.terminals.push(row);
     res.status(201).json(row);
   });
+  app.get('/api/tasks/1/files/git/status', (req, res) => { state.gitAsked += 1; res.json({ files: [], branch: 'main', truncated: false }); });
   app.post('/api/tasks/1/terminal/ack', (req, res) => res.json({ success: true }));
   chat.mount(app, '/api/tasks/1/terminals/t1/chat', express);
   chat.mount(app, '/api/tasks/1/terminals/t2/chat', express);
@@ -132,16 +134,15 @@ async function selectorMenu(engine, page) {
   setInfo(engine, { models: LIST });
   await page.locator('.h5-chat-selector', { hasText: 'Sonnet 5.6' }).waitFor(WAIT);
   assert.ok(!(await chip.textContent()).includes('\u00b7'), 'no dot on the chip');
-  assert.notEqual(await chip.locator('> span').first().evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)', 'a filled chip');
+  assert.equal(await chip.evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)', 'plain words, no surface');
   await shot(page, 'chat-selector.png');
   await open();
   // One row per family with its description, a check on the current one; then the rows with a list. A turn runs: from the next answer.
   assert.deepEqual(await ids(list.locator('[data-model]')), ['fable', 'opus', 'sonnet', 'haiku']);
   assert.match(await list.locator('[data-model="fable"]').textContent(), /Fable 5\.2.*For your toughest challenges/);
   assert.deepEqual(await ids(list.locator('[data-model][aria-checked="true"]')), ['sonnet']);
-  assert.deepEqual(await list.locator('[id^="h5-chat-"]').evaluateAll(nodes => nodes.map(node => node.id)), ['h5-chat-effort', 'h5-chat-mode', 'h5-chat-more']);
+  assert.deepEqual(await list.locator('[id^="h5-chat-"]').evaluateAll(nodes => nodes.map(node => node.id)), ['h5-chat-effort', 'h5-chat-more']);
   assert.match(await page.locator('#h5-chat-effort').textContent(), /Effort.*Medium/);
-  assert.match(await page.locator('#h5-chat-mode').textContent(), /Permission mode.*Default/);
   assert.equal(await page.locator('.h5-chat-next').count(), 1);
   assert.ok(!(await menu.textContent()).includes('Context'), 'the context use is not here');
   await shot(page, 'chat-menu.png');
@@ -156,7 +157,7 @@ async function selectorMenu(engine, page) {
   await shot(page, 'chat-menu-more.png');
   await list.locator('[data-model="opus"]').hover();
   await sub.waitFor({ state: 'detached', ...WAIT });
-  await page.locator('#h5-chat-mode').hover();
+  await page.locator('#h5-chat-effort').hover();
   await sub.waitFor(WAIT);
   await page.keyboard.press('Escape'); // closes the list alone
   await sub.waitFor({ state: 'detached', ...WAIT });
@@ -182,13 +183,6 @@ async function selectorMenu(engine, page) {
   await page.keyboard.press('Escape');
   await sub.waitFor({ state: 'detached', ...WAIT });
   assert.equal(await focused(page), 'h5-chat-effort');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
-  await until(async () => (await focused(page)) === 'default', 'the current mode');
-  await shot(page, 'chat-menu-mode.png');
-  assert.match(await sub.textContent(), /Claude plans and changes nothing/);
-  assert.equal(await sub.locator('[data-mode="bypassPermissions"]').count(), 0, 'not offered unless allowed');
-  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await gone();
   assert.deepEqual(sent(), []);
@@ -206,10 +200,16 @@ async function selectorMenu(engine, page) {
   assert.deepEqual(await sub.locator('[data-effort]').evaluateAll(nodes => nodes.map(node => node.dataset.effort)), ['low', 'medium', 'high', 'max']);
   await sub.locator('[data-effort="high"]').click();
   await gone();
-  await open();
+  // The mode is a control of its own beside the model, with a short menu.
   await page.locator('#h5-chat-mode').click();
-  await sub.locator('[data-mode="plan"]').click();
-  await gone();
+  const modes = page.locator('#h5-chat-mode-menu');
+  await modes.waitFor(WAIT);
+  assert.match(await modes.textContent(), /Default.*Claude plans and changes nothing/);
+  assert.equal(await modes.locator('[data-mode="bypassPermissions"]').count(), 0, 'not offered unless allowed');
+  await shot(page, 'chat-mode-menu.png');
+  await modes.locator('[data-mode="plan"]').click();
+  await modes.waitFor({ state: 'detached', ...WAIT });
+  assert.equal(await page.locator('#h5-chat-mode').textContent(), 'Plan');
   assert.deepEqual(sent(), [{ model: 'claude-opus-4-6' }, { effort: 'high' }, { permission_mode: 'plan' }]);
   // A model without effort: the row is off and says why.
   setInfo(engine, { model: 'claude-haiku-4-5-20251001' });
@@ -231,7 +231,7 @@ async function selectorMenu(engine, page) {
   await page.keyboard.press('Escape');
   await gone();
   setInfo(engine, { models: before, model: 'claude-opus-5-6', backend: null });
-  await page.locator('#h5-chat-selector[aria-label="Model and mode: Opus 5.6 \u00b7 High"]').waitFor(WAIT);
+  await page.locator('#h5-chat-selector[aria-label="Model and effort: Opus 5.6 \u00b7 High"]').waitFor(WAIT);
 }
 
 async function computer(browser, base, engine) {
@@ -258,7 +258,7 @@ async function computer(browser, base, engine) {
   assert.match(await page.locator('.h5-chat-md table').first().textContent(), /fetch-vendor/);
   assert.equal(await page.locator('.h5-chat-fold').nth(1).getAttribute('data-failed'), 'true');
   await page.locator('.h5-chat-selector', { hasText: 'Sonnet 5.6' }).waitFor(WAIT);
-  assert.equal(await page.locator('#h5-chat-selector').getAttribute('aria-label'), 'Model and mode: Sonnet 5.6 \u00b7 Medium');
+  assert.equal(await page.locator('#h5-chat-selector').getAttribute('aria-label'), 'Model and effort: Sonnet 5.6 \u00b7 Medium');
   assert.equal(await page.locator('.h5-chat-context-ring').getAttribute('data-percent'), '38');
   assert.match(await page.locator('#h5-chat-folder').textContent(), /self/);
   await until(() => calls(engine, '/presence').some(call => call.body.visible === true && typeof call.body.client === 'string'), 'presence');
@@ -303,7 +303,7 @@ async function computer(browser, base, engine) {
 
   // Stop, and a message sent while the turn runs waits and is taken back.
   await page.locator('#h5-translate-input').fill('x');
-  await page.locator('.h5-chat-queue-hint').waitFor(WAIT);
+  assert.equal(await page.locator('#h5-translate-input').getAttribute('placeholder'), 'Enter to queue');
   assert.equal(await page.locator('#h5-translate-button').isVisible(), true, 'Send beside Stop');
   await page.locator('#h5-translate-input').fill('');
   await page.locator('#h5-translate-button').waitFor({ state: 'hidden', ...WAIT });
@@ -369,14 +369,35 @@ async function computer(browser, base, engine) {
 
   // Plus has every tool of the terminal's row; slash has the session's commands.
   await page.locator('#h5-chat-plus').click();
-  for (const id of ['h5-chat-add-image', 'h5-chat-add-commands', 'h5-chat-add-docs', 'h5-chat-add-recent', 'h5-attention', 'h5-translate-send']) await page.locator(`#${id}`).waitFor(WAIT);
+  for (const id of ['h5-chat-add-image', 'h5-chat-commands', 'h5-chat-add-commands', 'h5-chat-add-docs', 'h5-chat-add-recent', 'h5-attention', 'h5-translate-send']) await page.locator(`#${id}`).waitFor(WAIT);
   assert.match(await page.locator('.h5-chat-context-line').textContent(), /38% used.*76k \/ 200k/);
   assert.equal(await page.locator('#h5-voice').isVisible(), true);
   assert.deepEqual(await page.locator('#h5-image, #h5-design, #h5-cycle, #h5-more, #h5-commands').evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().width > 1).map(node => `${node.id} ${node.getBoundingClientRect().width}`)), [], 'the old tool row is gone');
   await page.keyboard.press('Escape');
-  await page.locator('#h5-chat-slash').click();
+  await page.locator('#h5-chat-plus').click();
+  await page.locator('#h5-chat-commands').click();
   await page.locator('.h5-chat-command', { hasText: '/review' }).click();
   await page.waitForFunction(() => document.getElementById('h5-translate-input').value.startsWith('/review'), null, WAIT);
+  await page.locator('#h5-translate-input').fill('');
+  // Typing "/" at the start offers them too: the keys stay in the box.
+  await page.locator('#h5-translate-input').pressSequentially('/');
+  const offered = page.locator('#h5-chat-slash-suggest .h5-chat-suggest');
+  await offered.first().waitFor(WAIT);
+  assert.equal(await offered.count(), 2);
+  await shot(page, 'chat-slash.png');
+  await page.locator('#h5-translate-input').pressSequentially('te');
+  await until(async () => (await offered.count()) === 1, 'filtered');
+  await page.keyboard.press('Tab');
+  await page.waitForFunction(() => document.getElementById('h5-translate-input').value === '/test ', null, WAIT);
+  assert.equal(await offered.count(), 0);
+  await page.locator('#h5-translate-input').fill('');
+  await page.locator('#h5-translate-input').pressSequentially('/re');
+  await offered.first().waitFor(WAIT);
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-chat-slash-suggest').waitFor({ state: 'detached', ...WAIT });
+  assert.equal(await page.locator('#h5-translate-input').inputValue(), '/re');
+  await page.locator('#h5-translate-input').fill('a /');
+  assert.equal(await offered.count(), 0, 'only at the start');
   await page.locator('#h5-translate-input').fill('');
 
   // The stream drops and comes back after the last event.
@@ -440,7 +461,7 @@ async function phone(browser, base, engine) {
   assert.ok(tool.height >= 44, `44px rows in touch mode (${tool.height})`);
   await page.locator('#h5-chat-selector').waitFor(WAIT);
   await page.locator('#h5-translate-input').fill('x');
-  for (const id of ['#h5-chat-stop', '#h5-chat-selector', '#h5-chat-plus', '#h5-chat-slash', '#h5-voice', '#h5-translate-button']) {
+  for (const id of ['#h5-chat-stop', '#h5-chat-selector', '#h5-chat-mode', '#h5-chat-folder', '#h5-chat-plus', '#h5-voice', '#h5-translate-button']) {
     const box = await page.locator(id).boundingBox();
     assert.ok(box.height >= 44 && box.width >= 44, `${id} is a 44px target`);
   }
@@ -448,21 +469,27 @@ async function phone(browser, base, engine) {
   await page.locator('#h5-translate-input').fill('');
   await page.locator('#h5-chat-selector').tap();
   // The sheet shows a row's list in place, under a back arrow; Back returns to the first list; a choice closes the sheet.
-  await page.locator('#h5-chat-settings #h5-chat-mode').tap();
+  await page.locator('#h5-chat-effort').tap();
   await page.locator('#h5-chat-back').waitFor(WAIT);
   assert.equal(await page.locator('#h5-chat-model').count(), 0, 'in place of the first list');
   assert.equal(await page.locator('.MuiDrawer-root').count(), 1, 'no sheet over a sheet');
-  for (const box of [await page.locator('#h5-chat-back').boundingBox(), await page.locator('#h5-chat-submenu [data-mode="plan"]').boundingBox()]) assert.ok(box.height >= 44);
+  for (const box of [await page.locator('#h5-chat-back').boundingBox(), await page.locator('#h5-chat-submenu [data-effort="high"]').boundingBox()]) assert.ok(box.height >= 44);
   await page.locator('#h5-chat-back').tap();
   await page.locator('#h5-chat-model').waitFor(WAIT);
   await page.locator('#h5-chat-effort').tap();
   await page.locator('#h5-chat-submenu [data-effort="high"]').waitFor(WAIT);
   await page.goBack(); // the system's Back: to the first list, the sheet stays
   await page.locator('#h5-chat-model').waitFor(WAIT);
-  await page.locator('#h5-chat-mode').tap();
-  await page.locator('#h5-chat-submenu [data-mode="acceptEdits"]').tap();
-  await until(() => calls(engine, '/settings').some(call => call.body.permission_mode === 'acceptEdits'), 'mode from the phone');
+  await page.locator('#h5-chat-effort').tap();
+  await page.locator('#h5-chat-submenu [data-effort="high"]').tap();
   await page.locator('#h5-chat-settings').waitFor({ state: 'detached', ...WAIT });
+  await page.locator('#h5-chat-mode').tap();
+  await page.locator('#h5-chat-mode-menu').waitFor(WAIT);
+  await settled(page);
+  await shot(page, 'chat-phone-mode.png');
+  await page.locator('#h5-chat-mode-menu [data-mode="acceptEdits"]').tap();
+  await until(() => calls(engine, '/settings').some(call => call.body.permission_mode === 'acceptEdits'), 'mode from the phone');
+  await page.locator('#h5-chat-mode-menu').waitFor({ state: 'detached', ...WAIT });
   engine.chat.setState('waiting');
   engine.chat.ask(fx.PERMISSION);
   await page.locator('.h5-chat-request').waitFor(WAIT);
@@ -510,7 +537,7 @@ async function chinese(browser, base, engine) {
   await page.setViewportSize({ width: 360, height: 780 });
   await page.locator('.h5-chat-request[data-kind="permission"] .h5-chat-allow').waitFor(WAIT);
   await settled(page);
-  const buttons = await page.locator('.h5-chat-actions button, .h5-composer button').evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().width > 1)
+  const buttons = await page.locator('.h5-chat-actions button, .h5-composer button, .h5-chat-statusrow button').evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().width > 1)
     .map(node => ({ name: node.id || node.textContent, right: node.getBoundingClientRect().right, left: node.getBoundingClientRect().left, cut: Boolean(node.closest('.h5-chat-actions')) && node.scrollWidth > node.clientWidth + 1 })));
   assert.ok(buttons.length >= 9, `buttons ${buttons.length}`);
   assert.deepEqual(buttons.filter(button => button.cut || button.left < 0 || button.right > 360), []);
@@ -547,12 +574,13 @@ async function parts(browser, base, engine, wide, width = 390) {
   await page.locator('[data-depth="1"]', { hasText: 'sortSessions' }).waitFor(WAIT);
   await press(agent.locator('.h5-chat-tool-line'));
   assert.equal(await page.locator('.h5-chat-spent').textContent(), 'Took 34s \u00b7 12.4k tokens \u00b7 $0.09');
-  assert.equal(await page.locator('.h5-chat-foot .h5-chat-acts').evaluate(node => getComputedStyle(node).opacity), wide ? '0' : '1', 'on hover with a mouse, always on a phone');
+  assert.equal(await page.locator('.h5-chat-foot .h5-chat-acts').evaluate(node => getComputedStyle(node).opacity), '1', 'the last answer shows its actions');
   if (wide) {
     await page.locator('.h5-chat-answer').last().hover();
     await page.locator('.h5-chat-copy-answer').click();
     await until(async () => (await page.evaluate(() => navigator.clipboard.readText())).includes('Two sessions'), 'copied');
   }
+  if (wide) await page.locator('.h5-chat-bubble').first().hover();
   await press(page.locator('.h5-chat-edit').first());
   await page.waitForFunction(() => document.getElementById('h5-translate-input').value === 'One test fails. Find out why.', null, WAIT);
   await page.locator('#h5-translate-input').fill('');
@@ -573,10 +601,10 @@ async function parts(browser, base, engine, wide, width = 390) {
   } else await settled(page);
   await press(panel.getByRole('tab', { name: 'To-dos 2/4' }));
   assert.equal(await panel.locator('.h5-chat-todo').count(), 4);
-  await press(panel.getByRole('tab', { name: 'Sub-agents' }));
-  assert.match(await panel.locator('.h5-chat-panel-finished').textContent(), /1 finished sub-agents/);
   await press(panel.getByRole('tab', { name: 'Background tasks 1' }));
-  assert.match(await panel.locator('.h5-chat-panel-card').textContent(), /npm run watch/);
+  assert.equal(await panel.locator('.h5-chat-panel-head span').first().textContent(), 'Running 1');
+  assert.match(await panel.locator('.h5-chat-panel-card[data-state="running"]').textContent(), /npm run watch.*1m \d+s/);
+  assert.match(await panel.locator('.h5-chat-panel-finished .h5-chat-panel-card[data-state="done"]').textContent(), /Find the sorting code/);
   if (wide) await page.locator('#h5-chat-panel-close').click();
   else await page.keyboard.press('Escape');
   await panel.waitFor({ state: 'detached', ...WAIT });
@@ -601,9 +629,9 @@ async function parts(browser, base, engine, wide, width = 390) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     const bar = await page.locator('.h5-composer').boundingBox();
     assert.ok(bar.x >= 0 && bar.x + bar.width <= width, `the composer fits (${bar.width})`);
-    for (const id of ['#h5-chat-plus', '#h5-chat-slash', '#h5-chat-folder', '#h5-chat-selector', '#h5-voice', '#h5-translate-button']) {
+    for (const id of ['#h5-chat-plus', '#h5-chat-folder', '#h5-chat-selector', '#h5-chat-mode', '#h5-voice', '#h5-translate-button']) {
       const box = await page.locator(id).boundingBox();
-      assert.ok(box.x >= bar.x && box.x + box.width <= bar.x + bar.width + 0.5, `${id} is inside`);
+      assert.ok(box.x >= 0 && box.x + box.width <= width + 0.5, `${id} is inside`);
     }
     await page.setViewportSize({ width, height: 480 });
     await page.locator('#h5-translate-input').tap();
@@ -631,6 +659,242 @@ async function parts(browser, base, engine, wide, width = 390) {
   await e.context.close();
 }
 
+// The one-line composer and the status row under it at each width; the running step's time; the message actions; the working line, the tasks of the
+// panel with Stop; the suggested next message; "View changes".
+const LONG = 'Now run the tests of the whole project and then tell me which of them take longer than a second to finish.';
+const EDITS = () => [
+  { uuid: fx.uuid(901), type: 'user', parent_tool_use_id: null, timestamp: new Date(fx.at(1)).toISOString(), message: { role: 'user', content: 'Older question.' } },
+  { uuid: fx.uuid(902), type: 'assistant', parent_tool_use_id: null, timestamp: new Date(fx.at(2)).toISOString(), message: { id: 'e2', role: 'assistant', content: [fx.text('Older answer.')] } },
+  ...fx.historyMessages(CWD).slice(-10),
+];
+async function row(browser, base, engine, { wide, width = 390, zh = false }) {
+  const name = wide ? `computer${zh ? '-zh' : ''}` : `phone-${width}${zh ? '-zh' : ''}`;
+  Object.assign(engine.chat, { history: EDITS(), events: [], pending: [], queue: [], todos: [], tasks: [], usage: null, state: 'idle',
+    info: { ...fx.INFO, cwd: CWD, branch: 'feat/chat-status-row', permission_mode: 'default' } });
+  const t = await openPage(browser, base, wide, { ...(wide ? {} : { viewport: { width, height: 844 } }), ...(zh ? { locale: 'zh-CN' } : {}) });
+  const { page } = t;
+  const press = locator => (wide ? locator.click() : locator.tap());
+  const input = page.locator('#h5-translate-input');
+  const placeholder = () => input.getAttribute('placeholder');
+  await openChat(t);
+  // One line when empty; it grows with the text.
+  const composer = page.locator('.h5-composer');
+  const height = async () => (await composer.boundingBox()).height;
+  const empty = await height();
+  assert.ok(Math.abs(empty - (wide ? 44 : 48)) <= 2, `one line (${empty})`);
+  assert.equal(await page.locator('#h5-chat-slash').count(), 0);
+  await input.fill('one\ntwo\nthree');
+  await until(async () => (await height()) > empty + 40, 'it grows');
+  await shot(page, `row-${name}-draft.png`);
+  await input.fill('');
+  await until(async () => (await height()) === empty, 'back to one line');
+  // The row under it: inside the screen, nothing over anything else, no surface of its own.
+  const status = page.locator('.h5-chat-statusrow');
+  await status.locator('.h5-chat-branch').waitFor(WAIT);
+  const rowBox = await status.boundingBox();
+  assert.ok(rowBox.height <= 36 && rowBox.y >= (await composer.boundingBox()).y + empty - 1, `the row (${rowBox.height})`);
+  const boxes = await status.locator('#h5-chat-folder, .h5-chat-branch, .h5-chat-context-ring, #h5-chat-selector, #h5-chat-mode').evaluateAll(nodes => nodes.map(node => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right }; }));
+  assert.equal(boxes.length, 5);
+  for (let i = 0; i < boxes.length; i += 1) assert.ok(boxes[i].left >= -0.5 && boxes[i].right <= (wide ? 1440 : width) + 0.5 && (!i || boxes[i].left >= boxes[i - 1].right - 0.5), `in a row ${JSON.stringify(boxes)}`);
+  if (wide) assert.equal(await status.getAttribute('data-shape'), 'full name full name');
+  assert.equal(await page.locator('.h5-chat-branch').getAttribute('aria-label'), `${zh ? 'Git \u5206\u652f' : 'Git branch'} feat/chat-status-row`);
+  await shot(page, `row-${name}-idle.png`);
+  // A long path: the folder's own name stays whole, what comes before it is cut in the middle, the title has it all.
+  const long = '/private/var/folders/vw/j4v6qzld161abcdefgh0000gn/T/ta-chat-check-AbC123/work';
+  setInfo(engine, { cwd: long });
+  const folder = status.locator('#h5-chat-folder');
+  await until(async () => (await folder.getAttribute('title')) === long, 'the long path');
+  await settled(page);
+  const fits = locator => locator.evaluate(node => node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().right <= node.closest('button').getBoundingClientRect().right + 0.5);
+  const tail = folder.locator('.h5-chat-folder-name');
+  assert.equal(await tail.textContent(), wide ? '/work' : 'work');
+  assert.ok(await fits(tail), 'the name is whole');
+  if (wide) assert.ok(await folder.locator('.h5-chat-folder-head').evaluate(node => node.clientWidth > 20 && node.scrollWidth > node.clientWidth), 'the start is cut');
+  await shot(page, `row-${name}-long-folder.png`);
+  setInfo(engine, { cwd: CWD });
+  await until(async () => (await folder.getAttribute('title')) !== long, 'the folder again');
+  if (!wide) {
+    // The box has the focus and there is no system keyboard: the bottom navigation stays, and the row sits right above it, with no empty room.
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-translate-input');
+    const gap = await page.evaluate(() => document.querySelector('#h5-bnav').getBoundingClientRect().top - document.querySelector('.h5-chat-statusrow').getBoundingClientRect().bottom);
+    assert.ok(gap >= 3 && gap <= 9, `the row over the bar (${gap})`);
+    // The system keyboard up (the window gets shorter under the focused box): the bar goes and the row is at the bottom edge; down again, the bar is back.
+    const bar = () => page.evaluate(() => document.documentElement.hasAttribute('data-bnav'));
+    await page.setViewportSize({ width, height: 500 });
+    await until(async () => { const r = await status.boundingBox(); const left = 500 - r.y - r.height; return !(await bar()) && left >= 3 && left <= 9; }, `the row at the bottom over the keyboard (${name})`);
+    await shot(page, `row-${name}-keyboard.png`);
+    await page.setViewportSize({ width, height: 844 });
+    await until(bar, `the bar is back (${name})`);
+    await settled(page);
+  }
+  // The person's messages: the last one's actions by themselves only to touch, older ones when pointed at or tapped; nothing moves.
+  const users = page.locator('.h5-chat-user');
+  const acts = i => users.nth(i).locator('.h5-chat-acts');
+  const opacity = locator => locator.evaluate(node => getComputedStyle(node).opacity);
+  const last = (await users.count()) - 1;
+  assert.equal(await opacity(acts(last)), wide ? '0' : '1');
+  assert.equal(await opacity(acts(last - 1)), '0');
+  await page.locator('.h5-chat-scroll').evaluate(node => { node.scrollTop = 0; });
+  await settled(page);
+  const answers = page.locator('.h5-chat-answer .h5-chat-foot .h5-chat-acts');
+  assert.equal(await opacity(answers.first()), '0', 'an older answer');
+  const at = async () => (await page.locator('.h5-chat-answer').first().boundingBox()).y;
+  const before = await at();
+  const bubble = users.first().locator('.h5-chat-bubble');
+  if (wide) await bubble.hover(); else await bubble.tap();
+  await until(async () => (await opacity(users.first().locator('.h5-chat-acts'))) === '1', 'shown');
+  assert.equal(await at(), before, 'nothing moved');
+  assert.match(await users.first().locator('.h5-chat-time').textContent(), /\d\d:\d\d$/);
+  await shot(page, `row-${name}-message.png`);
+  if (wide) {
+    await page.mouse.move(2, 2);
+    await input.focus();
+    await users.first().locator('.h5-chat-edit').focus();
+    await until(async () => (await opacity(users.first().locator('.h5-chat-acts'))) === '1', 'shown with the focus');
+    await input.focus();
+  }
+  if (await page.locator('.h5-chat-latest').count()) await press(page.locator('.h5-chat-latest'));
+  // "View changes" under the answer of the turn that edited.
+  const changes = page.locator('.h5-chat-changes');
+  assert.equal(await changes.count(), 1);
+  assert.match(await changes.textContent(), zh ? /\u67e5\u770b\u6539\u52a8.*1 \u4e2a\u6587\u4ef6\+2 \u22121/ : /View changes1 file\+2 \u22121/);
+  assert.equal(await changes.locator('.h5-chat-changes-head').getAttribute('title'), zh ? '\u53ef\u80fd\u6709\u6539\u52a8\u6ca1\u6709\u5217\u51fa' : 'Some changes may not be listed');
+  await shot(page, `row-${name}-changes.png`);
+  await press(changes.locator('.h5-chat-changes-head'));
+  await changes.locator('.h5-chat-changed').waitFor(WAIT);
+  assert.match(await changes.locator('.h5-chat-changed').textContent(), /scripts\/build-page-bundles\.js.*\+2 \u22121/);
+  await shot(page, `row-${name}-changes-open.png`);
+  // The suggested next message: the empty box's placeholder on one line; taking it never sends it.
+  const messages = calls(engine, '/messages').length;
+  const idle = zh ? '\u7ed9 Claude \u53d1\u6d88\u606f' : null;
+  assert.equal(await placeholder(), idle || 'Message Claude');
+  setInfo(engine, { suggestion: 'Run\nthe tests' });
+  await until(async () => (await placeholder()) === 'Run the tests', 'a suggestion on one line');
+  await shot(page, `row-${name}-suggestion.png`);
+  if (wide) {
+    await input.focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await input.inputValue(), 'Run\nthe tests');
+    await input.fill('');
+    await page.keyboard.press('ArrowRight');
+  } else await input.tap({ position: { x: 20, y: 20 } });
+  await until(async () => (await input.inputValue()) === 'Run\nthe tests', `taken (${name})`);
+  await shot(page, `row-${name}-suggestion-taken.png`);
+  await input.fill('');
+  setInfo(engine, { suggestion: LONG });
+  await until(async () => (await placeholder()).endsWith('\u2026'), 'cut with an ellipsis');
+  assert.ok(LONG.startsWith((await placeholder()).slice(0, -1)));
+  assert.ok(Math.abs((await height()) - empty) <= 1, 'still one line');
+  await input.pressSequentially('No');
+  assert.equal(await input.inputValue(), 'No');
+  await input.fill('');
+  assert.equal(calls(engine, '/messages').length, messages, 'never sent by itself');
+  setInfo(engine, { suggestion: null }); // as the server sends one that is dropped
+  await until(async () => (await placeholder()) === (idle || 'Message Claude'), 'gone');
+  // A turn: the running step with its time, and what the box says then; Stop, and Send beside it for a draft.
+  engine.chat.setState('running');
+  engine.chat.push({ type: 'user', id: 'u-run', text: 'Look at the other branch.', images: 0, source: 'page' });
+  engine.chat.push({ type: 'sdk', message: fx.assistant('m-r1', [fx.toolUse('toolu_r1', 'Bash', { command: 'git show FETCH_HEAD:README.md' })]) });
+  const line = page.locator('.h5-chat-status');
+  await line.locator('.h5-chat-since').waitFor(WAIT);
+  const first = await line.locator('.h5-chat-since').textContent();
+  await until(async () => (await line.locator('.h5-chat-since').textContent()) !== first, 'the time goes on');
+  assert.equal(await placeholder(), zh ? (wide ? '\u6309\u56de\u8f66\u52a0\u5165\u961f\u5217' : '\u52a0\u5165\u961f\u5217') : wide ? 'Enter to queue' : 'Add to the queue');
+  await shot(page, `row-${name}-running.png`);
+  await input.fill('And the docs.');
+  await page.locator('#h5-chat-stop').waitFor(WAIT);
+  await page.locator('#h5-translate-button').waitFor(WAIT);
+  await shot(page, `row-${name}-stop-send.png`);
+  await input.fill('');
+  // Sub-agents and a background command: one line says it, the panel lists them with Stop.
+  engine.chat.push({ type: 'sdk', message: fx.assistant('m-r2', [fx.toolUse('toolu_a1', 'Agent', { description: 'Fix the README', subagent_type: 'general-purpose', prompt: 'Fix it.' })]) });
+  const task = (id, use, type, description, extra = {}) => ({ id, tool_use_id: use, type, description, status: 'running', background: true, started_at: Date.now() - 191000, ended_at: null, summary: null, ...extra });
+  engine.chat.tasks = [task('a1', 'toolu_a1', 'local_agent', 'Fix the README')];
+  engine.chat.push({ type: 'tasks', tasks: engine.chat.tasks });
+  await page.locator('.h5-chat-status', { hasText: zh ? '1 \u4e2a\u5b50\u4ee3\u7406\u5728\u5de5\u4f5c' : '1 subagent working' }).waitFor(WAIT);
+  await shot(page, `row-${name}-working.png`);
+  // Stop ends the turn only: the line goes on saying what runs, and opens the panel.
+  engine.chat.setState('idle');
+  await page.locator('.h5-chat-status[data-state="background"]', { hasText: zh ? '1 \u4e2a\u5b50\u4ee3\u7406\u5728\u5de5\u4f5c' : '1 subagent working' }).waitFor(WAIT);
+  await shot(page, `row-${name}-after-stop.png`);
+  engine.chat.setState('running');
+  // The sub-agent's row in the answer leads to it in the panel.
+  const agentRow = page.locator('.h5-chat-tool[data-agent]').last();
+  if (wide) await agentRow.locator('.h5-chat-tool-line').hover();
+  await press(agentRow.locator('.h5-chat-to-panel'));
+  const panel = page.locator('#h5-chat-panel');
+  await panel.locator('.h5-chat-panel-card[data-state="running"] .h5-chat-panel-name[aria-expanded="true"]').waitFor(WAIT);
+  await settled(page);
+  assert.match(await panel.locator('.h5-chat-panel-card').first().textContent(), /Fix the README3(m \d+s| \u5206 \d+ \u79d2)/);
+  await shot(page, `row-${name}-panel-one.png`);
+  engine.chat.push({ type: 'sdk', message: fx.assistant('m-r3', [fx.toolUse('toolu_a2', 'Agent', { description: 'Check the links', subagent_type: 'Explore', prompt: 'Check.' })]) });
+  engine.chat.tasks = [...engine.chat.tasks, task('a2', 'toolu_a2', 'local_agent', 'Check the links'), task('b1', null, 'local_bash', 'npm run watch'),
+    task('b0', null, 'local_bash', 'npm run build', { status: 'completed', ended_at: Date.now() - 100000, output_file: '/tmp/out' }),
+    task('b9', null, 'local_bash', 'npm run lint', { status: 'failed', ended_at: Date.now() - 180000 })];
+  engine.chat.push({ type: 'tasks', tasks: engine.chat.tasks });
+  await panel.locator('.h5-chat-panel-head', { hasText: zh ? '\u6b63\u5728\u8fd0\u884c 3' : 'Running 3' }).waitFor(WAIT);
+  await press(panel.locator('.h5-chat-panel-name', { hasText: 'npm run build' }));
+  await panel.getByText('line two').waitFor(WAIT);
+  await settled(page);
+  await shot(page, `row-${name}-panel-several.png`);
+  if (!wide) for (const button of await panel.locator('.h5-chat-task-stop, .h5-chat-stop-all').all()) assert.ok((await button.boundingBox()).height >= 44, '44px to stop');
+  const stops = () => engine.chat.calls.filter(call => call.path.endsWith('/stop')).map(call => call.path.split('/').at(-2));
+  const asked = stops().length;
+  await press(panel.locator('.h5-chat-stop-all'));
+  const dialog = page.locator('.h5-chat-stop-all-dialog');
+  await dialog.getByRole('heading').waitFor(WAIT);
+  await settled(page);
+  assert.equal(await dialog.getByRole('heading').textContent(), zh ? '\u505c\u6b62\u5168\u90e8 3 \u4e2a\u4efb\u52a1\uff1f' : 'Stop all 3 tasks?');
+  await shot(page, `row-${name}-stop-all.png`);
+  await press(dialog.locator('button').first()); // Cancel stands first
+  await dialog.waitFor({ state: 'detached', ...WAIT });
+  assert.equal(stops().length, asked);
+  await press(panel.locator('.h5-chat-panel-card', { hasText: 'npm run watch' }).locator('.h5-chat-task-stop'));
+  await panel.locator('.h5-chat-panel-head', { hasText: zh ? '\u6b63\u5728\u8fd0\u884c 2' : 'Running 2' }).waitFor(WAIT);
+  assert.deepEqual(stops().slice(asked), ['b1']);
+  await press(panel.locator('.h5-chat-stop-all'));
+  await press(dialog.locator('button').last());
+  await until(() => stops().length === asked + 3, 'all stopped');
+  await dialog.waitFor({ state: 'detached', ...WAIT });
+  await panel.locator('.h5-chat-panel-head', { hasText: zh ? '\u6b63\u5728\u8fd0\u884c' : /Running \d/ }).waitFor({ state: 'detached', ...WAIT });
+  await settled(page);
+  await shot(page, `row-${name}-panel-finished.png`);
+  if (wide) await page.locator('#h5-chat-panel-close').click(); else await page.touchscreen.tap(width / 2, 60); // the dimmed page above the sheet
+  await panel.waitFor({ state: 'detached', ...WAIT });
+  // Skip permissions is in the error colour; a request card sits on the box.
+  setInfo(engine, { permission_mode: 'bypassPermissions', allow_bypass: true, models: LIST });
+  engine.chat.setState('waiting');
+  engine.chat.ask(fx.PERMISSION);
+  await page.locator('.h5-chat-request').waitFor(WAIT);
+  await settled(page);
+  const card = await page.locator('.h5-chat-request').boundingBox();
+  assert.ok(Math.abs((card.y + card.height) - (await composer.boundingBox()).y) < 2, 'the card sits on the composer');
+  await shot(page, `row-${name}-request.png`);
+  engine.chat.resolve(fx.PERMISSION.id);
+  engine.chat.setState('idle');
+  await page.locator('.h5-chat-request').waitFor({ state: 'detached', ...WAIT });
+  await press(page.locator('#h5-chat-mode'));
+  await page.locator('#h5-chat-mode-menu').waitFor(WAIT);
+  await settled(page);
+  await shot(page, `row-${name}-mode-menu.png`);
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-chat-mode-menu').waitFor({ state: 'detached', ...WAIT });
+  await press(page.locator('#h5-chat-selector'));
+  await page.locator('#h5-chat-settings').waitFor(WAIT);
+  await settled(page);
+  await shot(page, `row-${name}-model-menu.png`);
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-chat-settings').waitFor({ state: 'detached', ...WAIT });
+  // A changed file opens in the Editor, which asks git for its changes.
+  const git = engine.state.gitAsked;
+  if (await page.locator('.h5-chat-latest').count()) await press(page.locator('.h5-chat-latest'));
+  await page.locator('.h5-chat-changed').waitFor(WAIT);
+  await press(page.locator('.h5-chat-changed'));
+  await until(() => engine.state.gitAsked > git, 'the Editor');
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+}
+
 (async () => {
   const engine = createEngine();
   const server = await new Promise(resolve => { const s = engine.app.listen(0, '127.0.0.1', () => resolve(s)); });
@@ -643,6 +907,13 @@ async function parts(browser, base, engine, wide, width = 390) {
     await parts(browser, base, engine, true);
     await parts(browser, base, engine, false, 390);
     await parts(browser, base, engine, false, 360);
+    await row(browser, base, engine, { wide: true });
+    await row(browser, base, engine, { wide: false, width: 390 });
+    await row(browser, base, engine, { wide: false, width: 360 });
+    await row(browser, base, engine, { wide: false, width: 320 });
+    await row(browser, base, engine, { wide: true, zh: true });
+    await row(browser, base, engine, { wide: false, width: 390, zh: true });
+    await row(browser, base, engine, { wide: false, width: 360, zh: true });
     console.log('claude chat browser checks passed');
   } catch (error) {
     const last = pages[pages.length - 1];

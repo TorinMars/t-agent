@@ -22,7 +22,7 @@ const { PAGE_STEPS, loadBrowser, createPageSteps } = require('./claude-chat-real
 const ROOT = path.resolve(__dirname, '..');
 const PREFIX = 'ta-chat-check-';
 const WORD = 'pineapple';
-const STEPS = ['session', 'hooks', 'allow', 'deny', 'question', 'plan', 'queue', 'history', 'resume', 'compact', 'rename', 'commands', 'attach', 'search', 'export', 'switch', 'views', 'restart', 'close'];
+const STEPS = ['session', 'hooks', 'allow', 'deny', 'question', 'plan', 'queue', 'history', 'resume', 'compact', 'rename', 'commands', 'attach', 'search', 'export', 'switch', 'views', 'restart', 'suggestion', 'stop-task', 'stop-turn-keeps-tasks', 'branch', 'close'];
 const USAGE = `Usage: claude-chat-real-check.js (--real --claude-home <absolute path> | --fake) [--model <name>] [--claude-bin <path>] [--only <step,...>] [--keep] [--verbose] [--json <file>] [--page --shots <dir>]\nSteps: ${STEPS.join(', ')}\nSteps of --page: ${PAGE_STEPS.join(', ')}`;
 
 function readArgs(argv) {
@@ -59,6 +59,23 @@ const projectName = dir => dir.replace(/[^A-Za-z0-9]/g, '-');
 class NotSeen extends Error {}
 const must = (value, reason) => { if (!value) throw new Error(reason); return value; };
 const seen = (value, reason) => { if (!value) throw new NotSeen(reason); return value; };
+
+// The running processes: id, parent and command line.
+function processRows() {
+  try { return execFileSync('ps', ['-Ao', 'pid=,ppid=,command='], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }).split('\n').map(line => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean).map(([, id, parent, command]) => ({ id: Number(id), parent: Number(parent), command })); } catch { return []; }
+}
+// Those whose command line has `marker` (a file of this run's temporary folder), with all their descendants.
+function processesOf(marker) {
+  const rows = processRows();
+  const tree = new Set(rows.filter(row => row.command.includes(marker)).map(row => row.id));
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const row of rows) if (tree.has(row.parent) && !tree.has(row.id)) { tree.add(row.id); grew = true; }
+  }
+  return rows.filter(row => tree.has(row.id));
+}
+// Which of `found` still run.
+const stillRunning = found => { const rows = processRows(); return found.filter(one => rows.some(row => row.id === one.id && row.command === one.command)); };
 
 // The descendants of `pid` that are a `claude` program.
 function claudeChildren(pid) {
@@ -337,6 +354,45 @@ async function main() {
     await done(sent.mark, sent.id);
     return opened;
   }
+
+  // Sends `text` and allows, once each, the Bash commands that have `marker`; every other request is refused. -> the message, after its turn ended.
+  async function sendAllowing(text, marker) {
+    expected.add('permission');
+    const answered = new Set();
+    try {
+      const sent = await send(text);
+      await until(async () => {
+        for (const event of since(sent.mark)) {
+          if (event.type !== 'request' || event.request.kind !== 'permission' || answered.has(event.request.id)) continue;
+          answered.add(event.request.id);
+          const wanted = event.request.tool_name === 'Bash' && String(event.request.input.command).includes(marker);
+          await answerRequest(event.request.id, wanted ? { decision: 'allow' } : { decision: 'deny', message: 'Not this. Run only the command you were asked to run.' }).catch(() => {});
+        }
+        return since(sent.mark).some(event => event.type === 'sdk' && event.message.type === 'result');
+      }, 'result');
+      await done(sent.mark, sent.id);
+      return sent;
+    } finally { expected.delete('permission'); }
+  }
+  const runningTasks = async () => ((await snapshot()).tasks || []).filter(task => ['running', 'pending', 'paused'].includes(task.status));
+  const stopRoute = id => call('POST', `${chat()}/tasks/${encodeURIComponent(id)}/stop`);
+  // A background command of 120 seconds, a script in the work folder so that its command line names this run. It ends by itself in any case.
+  async function startSleeper(name) {
+    const file = `check-${name}.sh`;
+    const script = path.join(work, file);
+    fs.writeFileSync(script, 'sleep 120\ntrue\n');
+    const before = new Set((await snapshot()).tasks.map(task => task.id));
+    const sent = await sendAllowing(`Start a background command: use the Bash tool with run_in_background set to true to run exactly \`sh ${script}\`. Do not wait for it and do not check on it. Then reply with the word started.`, file);
+    const asked = sdkMessages(sent.mark).some(message => message.type === 'assistant' && message.message.content.some(block => block.type === 'tool_use' && block.name === 'Bash' && block.input.run_in_background));
+    seen(asked, 'Claude did not start the command in the background');
+    const task = await until(async () => (await runningTasks()).find(item => !before.has(item.id)), 'running background task in the snapshot', 15_000);
+    const found = await until(() => { const list = processesOf(`${path.basename(temp)}/work/${file}`); return list.length ? list : null; }, 'process of the background command', 10_000);
+    return { task, processes: found };
+  }
+  // What a failed step leaves running is stopped through T-Agent, never by a signal of this script.
+  const stopLeft = async () => { for (const task of await runningTasks().catch(() => [])) await stopRoute(task.id).catch(() => {}); };
+  const statusOf = async id => (await snapshot()).tasks.find(task => task.id === id)?.status;
+  const git = (...words) => execFileSync('git', words, { cwd: work, stdio: 'ignore', env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))) });
 
   const ACTIONS = {
     async session() {
@@ -681,6 +737,85 @@ async function main() {
       await until(async () => { const now = await snapshot(); return now.state === 'idle' && !now.queue.length; }, 'idle state');
       return 'the waiting message was sent after the restart';
     },
+    // A conversation of its own, in default mode and never interrupted: the SDK gives none on the first turn, in plan mode or after an interrupt
+    // ("Suggested next message" in docs/design/claude-chat.md).
+    async suggestion() {
+      const kept = { terminal, lastSeq };
+      const folder = path.join(work, 'ideas');
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, 'plan.txt'), 'Water the plants on Friday.\n');
+      fs.writeFileSync(path.join(folder, 'shopping.txt'), 'Bread and apples.\n');
+      terminal = (await call('POST', `/api/tasks/${task}/terminals`, { agent: 'claude', ui: 'chat', title: 'Real check suggestion' })).terminal_id;
+      try {
+        await call('POST', `${chat()}/settings`, { model: args.model, permission_mode: 'default' });
+        lastSeq = (await snapshot()).last_seq;
+        follow();
+        await turn('List the two files in the folder ideas.');
+        // The suggestion is made by a request of its own after the result: the stream is read on for a while, long enough for a slow one.
+        const wait = args.fake ? 3_000 : 45_000;
+        let found = null;
+        let mark = 0;
+        let turns = 1;
+        for (const text of ['What is in the first one?', 'And what is in the second one?']) {
+          mark = await turn(text);
+          turns += 1;
+          found = await until(async () => (await snapshot()).info.suggestion, 'suggestion', wait).catch(() => null);
+          if (found) break;
+        }
+        seen(found, `no prompt_suggestion came in ${turns} turns, each read for ${wait / 1000} s after its result (the SDK need not give one)`);
+        must(since(mark).some(event => event.type === 'info' && event.info.suggestion), 'no info event carried it to the page');
+        const next = await send('Reply with the word hello. Use no tools.');
+        must(!(await snapshot()).info.suggestion, 'the suggestion stayed after the next turn began');
+        await done(next.mark, next.id);
+        return `a suggestion of ${found.length} characters after turn ${turns}, dropped when the next turn began`;
+      } finally {
+        await call('POST', `/api/tasks/${task}/terminal/control`, { action: 'close', terminal_id: terminal }).catch(() => {});
+        ({ terminal, lastSeq } = kept);
+        if (terminal) follow(); else stream?.abort();
+      }
+    },
+    async 'stop-task'() {
+      await open();
+      try {
+        const { task, processes } = await startSleeper('stop-task');
+        await stopRoute(task.id);
+        await until(async () => (await statusOf(task.id)) === 'stopped', 'stopped state of the task', 30_000);
+        await until(() => !stillRunning(processes).length, 'end of the process of the command', 15_000);
+        return `${task.type}: running, then stopped; ${processes.length} process(es) before, none after`;
+      } finally { await stopLeft(); }
+    },
+    async 'stop-turn-keeps-tasks'() {
+      await open();
+      try {
+        const { task, processes } = await startSleeper('keeps');
+        const long = await send('Write the numbers from 1 to 2000, one per line. Use no tools.');
+        await until(() => since(long.mark).some(event => event.type === 'delta'), 'streamed text');
+        await call('POST', `${chat()}/interrupt`);
+        await done(long.mark, long.id);
+        await sleep(args.fake ? 200 : 3000);
+        const status = await statusOf(task.id);
+        must(status === 'running', `after Stop of the turn the task was ${status}`);
+        must(stillRunning(processes).length, 'after Stop of the turn the process of the command was gone');
+        // "Stop all tasks" of the panel: the stop of every running task.
+        for (const one of await runningTasks()) await stopRoute(one.id);
+        await until(async () => !(await runningTasks()).length, 'end of every task', 30_000);
+        await until(() => !stillRunning(processes).length, 'end of the process of the command', 15_000);
+        return 'the turn ended, the command went on; Stop all ended it';
+      } finally { await stopLeft(); }
+    },
+    async branch() {
+      await open();
+      git('init', '-q');
+      git('symbolic-ref', 'HEAD', 'refs/heads/check-one');
+      await turn('Say hello. Use no tools.');
+      const first = (await snapshot()).info.branch;
+      must(first === 'check-one', `info.branch was ${first}`);
+      await sendAllowing('Run the command `git checkout -b other` with the Bash tool, then reply with the word done.', 'git checkout -b other');
+      seen(fs.readFileSync(path.join(work, '.git', 'HEAD'), 'utf8').includes('refs/heads/other'), 'Claude did not switch the branch');
+      const second = (await snapshot()).info.branch;
+      must(second === 'other', `info.branch stayed ${second}`);
+      return 'check-one, then other';
+    },
     async close() {
       await open();
       const running = claudeChildren(server.pid).length;
@@ -708,7 +843,7 @@ async function main() {
     let actions = ACTIONS;
     if (args.page) {
       pageSteps = createPageSteps({
-        base: () => base, task: () => task, taskTitle: 'Claude chat check', call, until, must, shots: path.resolve(args.shots), work, word: WORD, limit,
+        base: () => base, task: () => task, taskTitle: 'Claude chat check', call, until, must, seen, model: args.model, snapshot: () => snapshot(), mark: () => events.length, since, shots: path.resolve(args.shots), work, word: WORD, limit,
         expect: kind => expected.add(kind),
         // The chat the page made: the one whose events and state the script reports on.
         async adopt(id) {

@@ -1,6 +1,6 @@
 // The pure state of a Claude chat view ("Reducer" in docs/design/claude-chat-page.md): it turns the snapshot, the history and the events of the
 // contract into the items of the transcript, and `toRows` turns those into the rows that are drawn. No DOM, no requests: test/claude-chat-state.test.js.
-import { AGENT_TOOLS } from './chat-format.mjs';
+import { AGENT_TOOLS, changedFiles } from './chat-format.mjs';
 
 export function createChat() {
   return {
@@ -332,6 +332,33 @@ function todoCards(top, todos) {
 
 const countSteps = steps => (steps ? steps.filter(step => step.kind === 'tool').length : 0);
 
+// What each finished turn changed, under its last answer, as JSON so that the row stays the same object to draw while nothing of it changes. The
+// calls of its sub-agents belong to the turn too.
+function changes(rows, state, live) {
+  const turns = new Map(); // the key of the turn's message (or '') -> its calls
+  const turnOf = new Map();
+  let turn = '';
+  for (const item of state.items) {
+    if (item.kind === 'user' && !item.parent) turn = item.key;
+    if (item.kind !== 'tool') continue;
+    const own = item.parent ? turnOf.get(item.parent) ?? turn : turn;
+    turnOf.set(item.id, own);
+    if (!turns.has(own)) turns.set(own, []);
+    turns.get(own).push(item);
+  }
+  let shown = '';
+  let at = null;
+  const close = last => {
+    const list = at && !(last && live) && turns.has(shown) ? changedFiles(turns.get(shown)) : null;
+    if (list) at.changes = JSON.stringify(list);
+    at = null;
+  };
+  for (const row of rows) {
+    if (row.type === 'user') { close(false); shown = row.item.key; } else if (row.type === 'text' && !row.depth) at = row;
+  }
+  close(true);
+}
+
 // The foot of each finished turn (Copy, and on the very last answer Retry and the turn's time and cost) goes under its last answer.
 function feet(rows, state, live) {
   let prompt = '';
@@ -407,6 +434,9 @@ export function toRows(state, open = new Set()) {
   const queued = new Set(state.queue.map(entry => entry.id));
   for (const item of state.held) if (!queued.has(item.id)) rows.push({ type: 'user', key: item.key, item, depth: 0 });
   feet(rows, state, live);
+  changes(rows, state, live);
+  // The person's last message shows its actions without being pointed at on a touch screen; the last row of all has room for them under it.
+  for (let i = rows.length - 1; i >= 0; i -= 1) if (rows[i].type === 'user') { rows[i].lastUser = true; if (i === rows.length - 1) rows[i].atEnd = true; break; }
   // Where a new turn starts.
   for (let i = 0; i < rows.length; i += 1) rows[i].turn = i > 0 && (rows[i].type === 'user' || rows[i - 1].type === 'user');
   return rows;

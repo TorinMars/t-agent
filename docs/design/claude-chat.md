@@ -246,6 +246,36 @@ Capability `terminal:claude-chat-progress`. In the snapshot and as events:
   `task_*` messages. `GET …/chat/tasks/<id>/output` -> `{ id, output, truncated }`: the last 64 KiB of the reported file, secrets masked; 404
   `CHAT_TASK_NOT_FOUND`.
 
+Capability `terminal:claude-chat-stop-task`. `POST …/chat/tasks/<id>/stop` stops one running sub-agent or background command with the SDK's
+`stopTask` -> `{ ok: true }`; its `task_notification` then says `stopped`. 404 `CHAT_TASK_NOT_FOUND`, 409 `CHAT_TASK_NOT_RUNNING` (ended already, or
+no process), 409 `CHAT_TASK_NOT_STOPPABLE` (the SDK refuses it). `info.stop_task: true` says that the engine can do it.
+
+**Stop of a turn and background tasks.** The SDK option `perTaskStopAffordance` is declared, so Stop of a turn ends the turn only, as Esc does in the
+terminal: background sub-agents and commands go on. The line above the box keeps saying what runs ("2 subagents working"), and the panel stops them one
+at a time or all ("Stop all tasks"). The SDK allows this only where a `stop_task` can be delivered (it still ends the tasks of a run whose input is
+closed); the host's input is a stream that stays open as long as the process. The process is not ended for being idle while a task runs. What ends the
+process (closing or restarting the session, switching it to the terminal) still ends its tasks.
+
+## The branch
+
+`info.branch`: the branch of the working folder, read from `.git/HEAD` without running git (`lib/git-branch.js`; a `.git` file of a linked worktree
+or submodule is followed into the repository's `.git`; a detached head gives the short commit), when the chat starts and after each turn. No key
+where the folder is no repository; `null` when there was one and it is gone.
+
+## Suggested next message
+
+The host asks for it with the SDK option `promptSuggestions`. A `prompt_suggestion` message after a turn's result becomes `info.suggestion` (at most
+2,000 characters), so a page that opens later has it; it is not sent on as an `sdk` event. The host reads the stream as long as the process lives, so
+one that comes late is still taken. It is dropped when it arrives while the next turn runs or a message waits, and it becomes `null` when a message is
+sent or a turn starts. The host also shows none in plan mode or after a reply that was stopped. The SDK makes it with one small extra request per
+turn, which reuses the turn's prompt cache.
+
+**No suggestion is not a fault** in these cases, all the SDK's own: on the first message of a conversation; after an API error; in plan mode; while the
+account is near or at its plan usage limit; after an interrupted reply, when one was already tried for the last finished one; for turns that run with no
+action by the person, such as those of finished background tasks (only some of them get one); and when the person switches it off with
+`promptSuggestionEnabled: false` in their Claude settings or the env var `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false`. The SDK may also just give
+none.
+
 ## Search and export
 
 Capability `terminal:claude-chat-search`. `GET …/chat/search?q=&limit=&before=` -> `{ matches: [{ id, uuid, kind, tool_name?, parent_tool_use_id,
@@ -328,7 +358,11 @@ was given is never written to: one without the listener hooks gets them for that
 | 16 switch | to the terminal and back: the conversation is remembered |
 | 17 views | a session of its own, started in the terminal: a prompt, to the chat (history shows both), a message there, back to the terminal (`--resume`, the same id), and one forced switch during a turn (the continue text once, the turn goes on) |
 | 18 restart | a waiting message is delivered after the server is stopped and started |
-| 19 close | closing leaves no `claude` process |
+| 19 suggestion | in a conversation of its own: after a second or third turn a `prompt_suggestion` reaches the page (read for 45 seconds after each), and is dropped when the next turn starts (`NOT SEEN` when the SDK gives none) |
+| 20 stop-task | a background command runs, is stopped by the stop route, its state is `stopped` and its process is gone |
+| 21 stop-turn-keeps-tasks | Stop of a turn leaves the background command running; stopping every task ends it |
+| 22 branch | `info.branch` of a work folder made a repository, and after a turn that switches the branch |
+| 23 close | closing leaves no `claude` process |
 
 Step 17 alone (`--only views`, four turns) opens the terminal as the page does (`scripts/claude-chat-real-check-terminal.js`). With a real Claude it
 reads the screen through a terminal emulator (`@xterm/headless`, which also answers the program's queries), answers the question whether the temporary
@@ -344,7 +378,9 @@ transcript's entries and the server's last messages.
 `node scripts/claude-chat-real-check.js --page --shots <dir> (--real --claude-home <path> | --fake)` (`scripts/claude-chat-real-check-page.js`) opens
 the real page of the check's server in headless Chromium at 1440x900, creates a chat session through New session, sends a message that reads `note.txt`,
 then one that needs a file write and answers the request with "Allow once"; it does the same again in a second session at 390x844 (touch). Its steps are
-`page-answer`, `page-request`, `page-phone-answer` and `page-phone-request`, run instead of the steps above, and it saves `page-answer.png`,
+`page-answer`, `page-request`, `page-phone-answer`, `page-phone-request`, `page-status` (the status row names the session's model, effort and mode),
+`page-mode` (Plan from the row's menu, confirmed by a message of the SDK) and `page-running` (the time of a running command goes on), run instead of the
+steps above. It saves `page-status.png`, `page-mode.png`, `page-running.png`, `page-answer.png`,
 `page-request.png`, `page-done.png` and the same three as `page-phone-*.png` into the folder of `--shots`. The work folder is the temporary one. Without
 Playwright or its Chromium it says so and exits 4.
 

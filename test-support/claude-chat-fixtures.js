@@ -73,7 +73,7 @@ function workMessages(cwd = '/work/demo') {
 
 const INFO = {
   session_id: 'sess-1', model: 'claude-sonnet-5-6', permission_mode: 'default', effort: 'medium', cwd: '/work/demo', backend: null,
-  claude_code_version: '3.0.0', commands: [], tools: [], mcp_servers: [], cost_usd: 0.12,
+  claude_code_version: '3.0.0', commands: [], tools: [], mcp_servers: [], cost_usd: 0.12, stop_task: true,
   models: [{ id: 'claude-sonnet-5-6', name: 'Sonnet 5.6' }, { id: 'claude-opus-5-6', name: 'Opus 5.6' }], context: { used: 76000, total: 200000 },
 };
 
@@ -147,6 +147,13 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
         res.json({ ok: true });
         chat.setQueue(chat.queue.filter(item => item.id !== req.params.id));
       });
+      app.post(`${path}/tasks/:id/stop`, json, (req, res) => {
+        note(req);
+        chat.tasks = chat.tasks.map(task => (task.id === req.params.id ? { ...task, status: 'stopped', ended_at: Date.now() } : task));
+        res.json({ ok: true });
+        chat.push({ type: 'tasks', tasks: chat.tasks });
+      });
+      app.get(`${path}/tasks/:id/output`, (req, res) => { note(req); res.json({ id: req.params.id, output: 'line one\nline two\n', truncated: false }); });
       app.post(`${path}/interrupt`, json, (req, res) => { note(req); res.json({ ok: true }); });
       app.post(`${path}/requests/:id`, json, (req, res) => {
         note(req);

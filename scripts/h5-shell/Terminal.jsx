@@ -23,7 +23,7 @@ import { overlay } from './overlay.mjs';
 import { needsTotal, requestKey, requestsOfSession, sendAnswer } from './attention-browser-requests.mjs';
 import { BrowserRequestCard } from './AttentionBrowserRequests.jsx';
 import { rowLabel, sizeText } from './upload-model.mjs';
-import { ChatSuggestionsScreen, ChatToolsScreen } from './lazy-screens.jsx';
+import { ChatStatusScreen, ChatSuggestionsScreen, ChatToolsScreen } from './lazy-screens.jsx';
 import { commandsFor } from './commands.mjs';
 import { orderCommands, recordUse, usedLabel, usesFor } from './command-recency.mjs';
 import { REPEAT_DELAY_MS, REPEAT_EVERY_MS, TerminalKeyboard, keyTick } from './Osk.jsx';
@@ -654,9 +654,9 @@ export function BottomArea({ ui }) {
         {state.chat ? <ChatImages images={state.chatImages} ui={ui} /> : null}
         <TranslateBar state={state} pointer={pointer} single={pointer} ui={ui} />
         {pointer || state.chat ? null : <KeyBar state={state} ui={ui} />}
-        {state.chat && state.chatRunning && state.draftHeld ? <Box className="h5-chat-queue-hint" sx={{ px: 2, textAlign: 'right', typography: 'caption', color: 'text.secondary' }}>{t('Claude is answering; what you send now waits')}</Box> : null}
         <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={pointer ? 'single' : 'phone'} narrowBy={block ? areaWidth < BLOCK.NARROW : null} />
       </Box>
+      {state.chat ? <ChatStatusScreen state={state} ui={ui} /> : null}
       {/* An empty chat: the composer stands in the middle of the column, the suggestions under it. */}
       {state.chat && state.chatView.empty && !state.softKeyboard ? <Box className="h5-chat-under" sx={{ flex: '0 0 auto', width: '100%', height: { xs: '26vh', md: '36vh' } }}><ChatSuggestionsScreen state={state} ui={ui} /></Box> : null}
       {state.osk && !pointer && !state.chat ? <TerminalKeyboard ui={ui} /> : null}
@@ -884,7 +884,7 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
       </IconButton>
       {phone && !state.chat ? commandsButton : null}
       {/* voice-input.js owns this button's title (hold-to-talk on touch, click to start and stop on a computer) and its `listening` class. */}
-      <IconButton id="h5-voice" className="h5-voice" sx={state.chat ? { ...TOOL_ICON, order: 7 } : look} title={t(pointer ? 'Voice input: click to start speaking' : 'Voice input: hold to speak, release to stop')} aria-label={t('Voice input')} aria-pressed="false"><Icon name="voice" size={size} /></IconButton>
+      <IconButton id="h5-voice" className="h5-voice" sx={state.chat ? CHAT_VOICE : look} title={t(pointer ? 'Voice input: click to start speaking' : 'Voice input: hold to speak, release to stop')} aria-label={t('Voice input')} aria-pressed="false"><Icon name="voice" size={size} /></IconButton>
       {single && !narrow && !state.chat ? commandsButton : null}
       {(phone || (single && !narrow)) && !state.chat ? docsButton : null}
       {/* Recent sessions: the session switcher (Switcher.jsx); a press while it is open switches to its selected row. */}
@@ -919,15 +919,14 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
   );
 }
 
-// The right end of a chat's composer and the parts before it: plus, slash, folder, context and selector (ChatComposer.jsx), a spacer, then Stop and
-// the round Send (translate, then send, as in a terminal). With nothing typed a running turn shows Stop in Send's place.
+// The ends of a chat's one-line composer around the box: plus (ChatComposer.jsx) at the left, then Stop and the round Send (translate, then send, as
+// in a terminal) at the right, after Voice. With nothing typed a running turn shows Stop in Send's place.
 function ChatSend({ state, ui, onMenu }) {
   const ready = Boolean(state.draftHeld || (state.chatImages && state.chatImages.length));
   const stop = state.chatRunning;
   return (
     <>
       <ChatToolsScreen state={state} ui={ui} onMenu={onMenu} />
-      <Box aria-hidden="true" sx={{ order: 4, flex: '1 1 0', minWidth: 0 }} />
       {stop ? (
         <IconButton type="button" id="h5-chat-stop" {...named(t('Stop'))} onClick={() => ui.actions.chatStop()}
           sx={{ order: 8, ...ROUND, ...(ready ? { border: 1, borderColor: 'divider', color: 'text.primary' } : { bgcolor: 'text.primary', color: 'background.default', '&:hover': { bgcolor: 'text.primary' } }) }}>
@@ -948,19 +947,22 @@ const CHAT_BAR = theme => ({
   '& .h5-add-menu': { maxWidth: 'calc(100% - 16px)' },
 });
 const CHAT_BOX = theme => ({
-  position: 'relative', display: 'flex', flexDirection: 'column', width: '100%', maxWidth: theme.chat.column, boxSizing: 'border-box', mb: 1, [theme.breakpoints.up('sm')]: { mb: 2 },
+  position: 'relative', display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', width: '100%', maxWidth: theme.chat.column, boxSizing: 'border-box', px: 0.5,
   bgcolor: theme.chat.code, border: 1, borderColor: theme.chat.line, borderRadius: `${theme.chat.radius.composer}px`, boxShadow: theme.chat.shadow,
   [TOUCH]: { borderRadius: `${theme.chat.radius.composerTouch}px` }, '&:focus-within': { borderColor: theme.chat.lineFocus },
 });
+// One line when empty: 44px with the border, 48px in touch input mode.
 const CHAT_INPUT = {
   width: '100%', alignItems: 'flex-end', p: 0, bgcolor: 'transparent', fontSize: 15, [TOUCH]: { fontSize: 16 },
-  '& textarea': { px: '18px', pt: '14px', pb: '6px', lineHeight: '24px', minHeight: 24, [TOUCH]: { px: 2, pt: '12px', pb: '4px' } },
+  '& textarea': { px: '6px', py: '9px', lineHeight: '24px', minHeight: 24, [TOUCH]: { px: '4px', py: '11px' } },
   '&&& fieldset': { border: 'none' }, // the composer's own border is the only one
 };
-const CHAT_TOOLS = { display: 'flex', alignItems: 'center', gap: 0.25, minWidth: 0, px: 1, pb: 1, [TOUCH]: { px: 0.5, pb: 0.5, gap: 0 } };
+// The toolbar's buttons stand in the composer's own row, around the box.
+const CHAT_TOOLS = { display: 'contents' };
 // The image button of a terminal's bar is not shown in a chat (the plus menu has its label); its file input stays in the page.
 const CHAT_HIDDEN = { position: 'absolute', width: '1px', height: '1px', minWidth: 0, minHeight: 0, p: 0, opacity: 0, overflow: 'hidden', pointerEvents: 'none', [TOUCH]: { width: '1px', height: '1px', minWidth: 0, minHeight: 0 } };
-const ROUND = { flex: '0 0 auto', width: 36, height: 36, mx: 0.25, [TOUCH]: { width: 44, height: 44 } };
+const ROUND = { flex: '0 0 auto', width: 36, height: 36, ml: 0.25, mb: '3px', [TOUCH]: { width: 44, height: 44, mb: '1px' } };
+const CHAT_VOICE = { order: 7, flex: '0 0 auto', width: 36, height: 36, mb: '3px', color: 'text.secondary', [TOUCH]: { width: 44, height: 44, mb: '1px' } };
 
 // Where the box's draft came from (`state.draftNote`, h5.js "Drafts that follow their session"; docs/design/continue-and-drafts.md): "Draft from your
 // computer · 5 min ago" over a draft taken from another device, or the text button "Use the draft from your computer" when this box kept its own text.
@@ -981,6 +983,30 @@ function DraftNote({ ui, row }) {
   );
 }
 
+// `text` on one line, cut with an ellipsis to what the empty box shows (a textarea's placeholder wraps by itself).
+function useFitted(text) {
+  const [fitted, setFitted] = useState('');
+  useLayoutEffect(() => {
+    const input = text ? document.getElementById('h5-translate-input') : null;
+    if (!input) { setFitted(''); return undefined; }
+    const line = text.replace(/\s+/g, ' ').trim();
+    const fit = () => {
+      const style = getComputedStyle(input);
+      const context = document.createElement('canvas').getContext('2d');
+      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const room = input.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0) - 2;
+      let end = Math.min(line.length, 300);
+      while (end > 1 && context.measureText(end < line.length ? `${line.slice(0, end)}…` : line).width > room) end -= 1;
+      setFitted(end < line.length ? `${line.slice(0, end)}…` : line);
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(fit);
+    observer.observe(input);
+    return () => observer.disconnect();
+  }, [text]);
+  return fitted;
+}
 // The draft box. The textarea is the plain DOM one that voice-input.js and h5.js read and write directly (value, height; `autosize()` in h5.js grows it to
 // show all its text); Material UI draws around it.
 // Touch: the box is hidden by default: it has no height at all (`COLLAPSED`) and sits ABOVE the two rows. The "Draft keyboard" key focuses the textarea;
@@ -1004,11 +1030,21 @@ const DRAFT_ON = {
 // The keyboard settings are the platform defaults (Enter is a new line), so the user's own keyboard, IME, autocorrect and dictation work as usual.
 export function TranslateBar({ state, pointer = false, single = false, ui = null }) {
   const row = single;
+  const chat = state.chat ? state.chatView : null;
+  // With a request open: a reply; while a turn runs: what sending does now; else the suggested next message, on one line.
+  const suggestion = chat && !chat.request && !chat.running && chat.info && chat.info.suggestion ? chat.info.suggestion : '';
+  const words = !state.chat ? t('Chinese → English, then send')
+    : chat.request ? t('You can also reply to Claude directly…')
+      : chat.running ? t(pointer ? 'Enter to queue' : 'Add to the queue')
+        : suggestion || t('Message Claude');
+  // In a chat's one-line box every placeholder is cut to what it shows.
+  const fitted = useFitted(state.chat ? words : '');
+  const placeholder = fitted || words;
   const input = (
     <OutlinedInput
       id="h5-translate-input" className={`h5-translate-input${state.translating ? ' translating' : ''}`} fullWidth size="small" inputComponent="textarea"
-      placeholder={t(state.chat ? (state.chatView.request ? 'You can also reply to Claude directly…' : 'Message Claude') : 'Chinese → English, then send')}
-      inputProps={{ rows: 1, enterKeyHint: 'enter', 'aria-label': t(state.chat ? 'Message to Claude' : 'Chinese input, translated to English and sent to the terminal'), style: { resize: 'none' } }}
+      placeholder={placeholder}
+      inputProps={{ rows: 1, enterKeyHint: 'enter', translate: suggestion ? 'no' : undefined, 'aria-label': t(state.chat ? 'Message to Claude' : 'Chinese input, translated to English and sent to the terminal'), style: { resize: 'none' } }}
       sx={state.chat ? CHAT_INPUT : single ? SINGLE_INPUT : PHONE_INPUT}
     />
   );
@@ -1016,7 +1052,7 @@ export function TranslateBar({ state, pointer = false, single = false, ui = null
     <Box
       component="form" className={`h5-translate${state.translating ? ' translating' : ''}`} id="h5-translate" autoComplete="off"
       onMouseDown={event => { if (event.target.closest('button')) event.preventDefault(); }}
-      sx={state.chat ? { position: 'relative', width: '100%' } : single ? SINGLE_BOX : { position: 'relative', ...COLLAPSED }}
+      sx={state.chat ? { position: 'relative', flex: '1 1 0', minWidth: 0 } : single ? SINGLE_BOX : { position: 'relative', ...COLLAPSED }}
     >
       {ui ? <DraftNote ui={ui} row={row} /> : null}
       <DraftRow state={state} input={input} row={row || state.chat} />

@@ -48,6 +48,8 @@ export function createChatApi(base, fetcher = (...args) => fetch(...args)) {
     takeBack: id => call('DELETE', `/queue/${encodeURIComponent(id)}`),
     interrupt: () => call('POST', '/interrupt', {}),
     commands: () => call('GET', '/commands'),
+    stopTask: id => call('POST', `/tasks/${encodeURIComponent(id)}/stop`, {}),
+    output: id => call('GET', `/tasks/${encodeURIComponent(id)}/output`),
     respond: (id, body) => call('POST', `/requests/${encodeURIComponent(id)}`, body),
     settings: body => call('POST', '/settings', body),
     presence: (visible, client, keepalive = false) => call('POST', '/presence', client ? { visible, client } : { visible }, keepalive ? { keepalive: true } : {}),
@@ -217,6 +219,9 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
     },
     async interrupt() {
       try { await api.interrupt(); } catch (error) { notify(errorSentence(error)); }
+    },
+    async stopTask(id) {
+      try { await api.stopTask(id); } catch (error) { notify(errorSentence(error)); }
     },
     async respond(id, body) {
       try { await api.respond(id, body); dispatch({ type: 'resolved', id }); }

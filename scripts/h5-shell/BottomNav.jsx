@@ -33,10 +33,12 @@ import { countRender, useStore } from './use-store.mjs';
 // drawer's scrim and is inert. `html[data-bnav]`
 // is set while it is shown: the page (`.h5-app`) keeps its room free at the bottom, so the terminal refits when it comes or goes.
 // See "Bottom navigation" in docs/design/page-navigation.md.
+// In a chat the focus of the box alone does not take the bar away (there is no PTY to give the room to, and keeping the room empty left a hole under the
+// composer): only the system keyboard does, so a tap into the box moves nothing before the keyboard rises.
 const BNAV = state => ({
   narrow: !state.wide, pointer: state.input === 'pointer', learn: state.learnEnabled !== false, pins: state.appPins, appsOpen: Boolean(state.allApps),
   // The coach chat takes the bar's room like a keyboard does (no `data-bnav-room`): the page ends at the bottom of the window.
-  osk: Boolean(state.osk || state.learnKeys || state.learnCoach), typing: state.keyboard === 'draft' || Boolean(state.softKeyboard), soft: Boolean(state.softKeyboard),
+  osk: Boolean(state.osk || state.learnKeys || state.learnCoach), typing: (state.keyboard === 'draft' && !state.chat) || Boolean(state.softKeyboard), soft: Boolean(state.softKeyboard),
   under: Boolean(state.tasksOpen),
   view: phoneView({ settingsOpen: state.settingsOpen, attentionOpen: Boolean(state.attention && state.attention.open), app: state.app }),
   // The T-Attention count, browser requests included (their cards are the first of "Needs you").

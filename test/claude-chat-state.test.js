@@ -428,3 +428,51 @@ test('every time span is worded by one function, in English and in Chinese', asy
   assert.deepEqual(spans.map(ms => duration(ms, chinese)), ['0 \u79d2', '21 \u79d2', '10 \u5206 27 \u79d2', '1 \u5c0f\u65f6 5 \u5206']);
   assert.equal(duration(-1), '');
 });
+
+test('the status row, the time of a message, what runs behind the answer, and the files a turn changed', async () => {
+  const { statusShape, clockTime, taskList, workingWords, changedFiles } = await import('../scripts/h5-shell/chat/chat-format.mjs');
+  // Shortened in this order: the folder's name, the branch's name, the model, the mode.
+  assert.deepEqual(statusShape(760), { folder: 'full', branch: 'name', model: 'full', mode: 'name' });
+  assert.deepEqual(statusShape(500), { folder: 'short', branch: 'name', model: 'full', mode: 'name' });
+  assert.deepEqual(statusShape(370), { folder: 'short', branch: 'icon', model: 'full', mode: 'name' });
+  assert.deepEqual(statusShape(340), { folder: 'short', branch: 'icon', model: 'family', mode: 'name' });
+  assert.deepEqual(statusShape(299), { folder: 'short', branch: 'icon', model: 'family', mode: 'icon' });
+
+  const now = new Date(2026, 4, 3, 15, 0).getTime();
+  assert.equal(clockTime(new Date(2026, 4, 3, 9, 5).getTime(), 'en', now), '09:05');
+  assert.match(clockTime(new Date(2026, 4, 1, 9, 5).getTime(), 'en', now), /May.* 09:05$/);
+  assert.equal(clockTime(undefined, 'en', now), '');
+
+  const tool = (id, name, status, input = {}, extra = {}) => ({ kind: 'tool', key: `k${id}`, id, name, status, input, startedAt: 1000, ...extra });
+  const items = [tool('a', 'Agent', 'done'), tool('b', 'Bash', 'running'), tool('c', 'Task', 'running'), tool('d', 'Agent', 'error', {}, { endedAt: 4000 })];
+  const tasks = [
+    { id: 't1', tool_use_id: 'a', type: 'local_agent', status: 'running', started_at: 500 }, // launched in the background: its call has returned
+    { id: 't2', tool_use_id: 'b', type: 'local_bash', status: 'running', background: false, started_at: 600 }, // the running step itself
+    { id: 't3', type: 'local_bash', status: 'running', background: true, description: 'npm run watch', started_at: 700 },
+    { id: 't4', type: 'local_bash', status: 'killed', background: true, started_at: 700, ended_at: 900 },
+  ];
+  const list = taskList(items, tasks);
+  assert.deepEqual(list.map(entry => [entry.key, entry.taskId, entry.kind, entry.state]), [
+    ['ka', 't1', 'agent', 'running'], ['task:t3', 't3', 'command', 'running'], ['task:t4', 't4', 'command', 'stopped'], ['kc', null, 'agent', 'running'], ['kd', null, 'agent', 'failed']]);
+  const running = list.filter(entry => entry.state === 'running');
+  assert.deepEqual(workingWords(running), [['{1} subagents working', 2], ['{1} background task running', 1]]);
+  assert.deepEqual(workingWords(running.slice(0, 1)), [['{1} subagent working', 1]]);
+  assert.deepEqual(workingWords([]), []);
+
+  const edit = (name, input, status = 'done') => ({ name, input, status });
+  assert.equal(changedFiles([edit('Read', { file_path: '/w/a' }), edit('Bash', { command: 'x' })]), null);
+  assert.deepEqual(changedFiles([
+    edit('Write', { file_path: '/w/a', content: 'one\ntwo\n' }),
+    edit('Edit', { file_path: '/w/a', old_string: 'one', new_string: 'uno' }),
+    edit('Edit', { file_path: '/w/b', old_string: 'x', new_string: 'y' }, 'error'),
+    edit('Bash', { command: 'make' }),
+  ]), { files: [{ path: '/w/a', plus: 3, minus: 1 }], commands: true });
+});
+
+test('the status row splits a path so that the folder name stays whole', async () => {
+  const { folderSplit } = await import('../scripts/h5-shell/chat/chat-format.mjs');
+  assert.deepEqual(folderSplit('/private/var/folders/T/work'), ['/private/var/folders/T', '/work']);
+  assert.deepEqual(folderSplit('/Users/someone/code/app/'), ['~/code', '/app']);
+  assert.deepEqual(folderSplit('/Users/someone'), ['', '~']);
+  assert.deepEqual(folderSplit('/work'), ['', '/work']);
+});

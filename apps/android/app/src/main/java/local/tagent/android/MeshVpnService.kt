@@ -15,6 +15,7 @@ import local.tagent.android.core.MeshIdle
 import local.tagent.android.core.MeshReason
 import local.tagent.android.core.MeshRegistration
 import local.tagent.android.core.MeshReport
+import local.tagent.android.core.MeshRestore
 import local.tagent.android.core.MeshSource
 import local.tagent.android.core.MeshStatus
 import local.tagent.android.core.MeshWire
@@ -24,6 +25,8 @@ import local.tagent.android.core.MeshWire
  * networks (split routing: never the default route, no DNS), and starts the helper program `tagent-mesh-tun` (apps/mesh, `libtagentmesh.so`) as a process of its own with
  * the tun descriptor left open for it, the same way as the VPN core ([NativeLauncher], "The fd launcher" in docs/design/android-vpn.md). The helper holds WireGuard, with a
  * persistent keepalive only while this service runs; the service ends the tunnel after the idle time, when Android revokes it (another VPN took over) and when told to.
+ *
+ * It comes back by itself after an update, a restart and the end of the process when it was up ([MeshRestorer]).
  *
  * It is not a foreground service: Android keeps a running VPN service alive itself, and a wake request comes while the live connection (a foreground service) runs. Nothing
  * here runs on a timer while the tunnel is off; while it is on, one check every [MeshIdle.CHECK_MS] reads the helper's status.
@@ -37,15 +40,17 @@ class MeshVpnService : VpnService() {
         private const val EXTRA_REQUEST = "request"
         private const val EXTRA_REPLACING = "replacing"
         private const val EXTRA_REASON = "reason"
+        private const val EXTRA_RESTORE = "restore"
         private const val HELPER_NAME = "libtagentmesh.so"
         private const val CONTROL_WAIT_MS = 10_000L
 
         fun helper(context: Context): File = File(context.applicationInfo.nativeLibraryDir, HELPER_NAME)
 
         /** False when Android refused to start the service (the app is in the background and may not). */
-        fun start(context: Context, source: MeshSource, request: String?, replacing: Boolean): Boolean = try {
+        fun start(context: Context, source: MeshSource, request: String?, replacing: Boolean, restore: Boolean = false): Boolean = try {
             context.startService(
-                Intent(context, MeshVpnService::class.java).setAction(ACTION_START).putExtra(EXTRA_SOURCE, source.name).putExtra(EXTRA_REQUEST, request).putExtra(EXTRA_REPLACING, replacing),
+                Intent(context, MeshVpnService::class.java).setAction(ACTION_START).putExtra(EXTRA_SOURCE, source.name).putExtra(EXTRA_REQUEST, request)
+                    .putExtra(EXTRA_REPLACING, replacing).putExtra(EXTRA_RESTORE, restore),
             )
             true
         } catch (e: IllegalStateException) {
@@ -75,6 +80,8 @@ class MeshVpnService : VpnService() {
     @Volatile private var pid = 0
     @Volatile private var epoch = 0
     private var requestOfStart: String? = null
+    /** The start that runs now was made without the person (a restore); only on the commands thread. */
+    private var restoring = false
 
     private fun dir(): File = File(filesDir, "mesh").also { it.mkdirs() }
     private fun controlPath() = File(dir(), "c.sock").absolutePath
@@ -83,30 +90,56 @@ class MeshVpnService : VpnService() {
         when (intent?.action) {
             ACTION_STOP -> {
                 val reason = intent.getStringExtra(EXTRA_REASON) ?: MeshReason.PERSON
+                MeshRestorer.stopped(this, reason) // at once: the process may end before the stop below runs
                 epoch++
                 commands.execute { stopTunnel(reason, report = reason != MeshReason.REMOVED) }
+                return START_NOT_STICKY
             }
-            ACTION_STATUS -> commands.execute { if (pid > 0) readStatus() }
+            ACTION_STATUS -> {
+                commands.execute { if (pid > 0) readStatus() }
+                return if (pid > 0) START_STICKY else START_NOT_STICKY
+            }
             ACTION_START -> {
                 val request = intent.getStringExtra(EXTRA_REQUEST)
                 val replacing = intent.getBooleanExtra(EXTRA_REPLACING, false)
+                val restore = intent.getBooleanExtra(EXTRA_RESTORE, false)
                 commands.execute {
                     if (MeshRuntime.up && pid > 0) {
                         MeshRuntime.touch()
-                        MeshController.report(this, MeshReport.UP, null, request)
+                        MeshRestorer.done()
+                        if (!restore) MeshController.report(this, MeshReport.UP, null, request)
                     } else {
-                        startTunnel(request, replacing)
+                        startTunnel(request, replacing, restore)
                     }
                 }
             }
-            else -> stopSelf() // the system's own start of a VPN service, or a restart: nothing keeps this tunnel on its own
+            // Android restarted this sticky service after it ended the process: a restore with the same rules.
+            null -> {
+                var starting = false
+                MeshRestorer.restore(this, MeshRestore.Reason.RESTART) { replacing ->
+                    starting = true
+                    commands.execute { startTunnel(null, replacing, true) }
+                    true
+                }
+                // Another restore (the live connection's) may have asked for the tunnel first: its start command follows.
+                if (!starting && !MeshRestorer.comingBack(this)) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+            }
+            else -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
         }
-        return START_NOT_STICKY
+        // Android starts the service again (a null intent) after it ended the process; a stop of the service itself (stopSelf) is never restarted.
+        return START_STICKY
     }
 
     // The system took the VPN slot back (another VPN app turned on, or the person turned this one off in Android's settings): end cleanly, do not come back.
     override fun onRevoke() {
         epoch++
+        MeshRestorer.stopped(this, MeshReason.REVOKED)
         commands.execute {
             // Whoever took the slot is the VPN the person wants on: no "turn it back on" notice.
             MeshStore(this).replacedVpn = false
@@ -120,17 +153,19 @@ class MeshVpnService : VpnService() {
         killHelper()
         closeTun()
         commands.shutdown()
+        MeshRestorer.done()
         if (MeshRuntime.status != MeshRuntime.Status.OFF) MeshRuntime.set(MeshRuntime.Status.OFF)
         super.onDestroy()
     }
 
     // ---- Start ----
 
-    private fun startTunnel(request: String?, replacing: Boolean) {
+    private fun startTunnel(request: String?, replacing: Boolean, restore: Boolean) {
         val store = MeshStore(this)
         epoch++
         val mine = epoch
         requestOfStart = request
+        restoring = restore
         killStale(store)
         val reg = store.registration
         val binary = helper(this)
@@ -185,10 +220,13 @@ class MeshVpnService : VpnService() {
         config.delete()
         if (epoch != mine || pid != started) return // stopped meanwhile (the stop reported)
         if (status == null) return stopTunnel(MeshReason.HELPER_FAILED, report = true, failure = true)
-        MeshRuntime.touch()
+        MeshRuntime.touch() // a restore counts as use for the idle time
+        MeshRuntime.restored = restoring
+        MeshRestorer.up(this)
         MeshRuntime.set(MeshRuntime.Status.UP)
         MeshRuntime.update(status.lastHandshakeSec, status.rxBytes, status.txBytes, status.lastTrafficSec)
-        MeshController.report(this, MeshReport.UP, null, request)
+        MeshController.report(this, MeshReport.UP, if (restoring) MeshReason.RESTORED else null, request)
+        restoring = false
         requestOfStart = null
         scheduleCheck()
     }
@@ -199,7 +237,16 @@ class MeshVpnService : VpnService() {
         MeshRuntime.set(MeshRuntime.Status.OFF, reason)
         MeshController.report(this, report, reason, requestOfStart)
         requestOfStart = null
+        startOver(reason)
         stopSelf()
+    }
+
+    /** A start ended without a tunnel. One made without the person asks for a tap when it failed ([failure], a code of MeshReason). */
+    private fun startOver(failure: String?) {
+        val asks = restoring && failure != null
+        restoring = false
+        MeshRestorer.done()
+        if (asks && failure != null) MeshRestorer.ask(this, failure, MeshRestore.Reason.APP)
     }
 
     // ---- While it runs ----
@@ -257,12 +304,14 @@ class MeshVpnService : VpnService() {
         main.removeCallbacksAndMessages(null)
         val wasRunning = MeshRuntime.running
         MeshRuntime.set(MeshRuntime.Status.STOPPING)
+        MeshRestorer.stopped(this, reason) // an error leaves "was up" as it was: the next restore tries again
         killHelper()
         closeTun()
         val store = MeshStore(this)
         MeshRuntime.set(MeshRuntime.Status.OFF, if (failure) reason else null)
         if (report && wasRunning) MeshController.report(this, if (failure) MeshReport.ERROR else MeshReport.STOPPED, reason, requestOfStart)
         requestOfStart = null
+        startOver(if (failure) reason else null)
         // The tunnel replaced another VPN: the person is asked to turn it back on (a notice that opens Android's VPN settings).
         if (store.replacedVpn) {
             store.replacedVpn = false

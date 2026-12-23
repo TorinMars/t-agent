@@ -1256,7 +1256,8 @@ test('the VPN comes back after a restart, an update and the end of its process w
   const receiver = read(path.join(KOTLIN, 'BootReceiver.kt'));
   assert.match(receiver, /Intent\.ACTION_BOOT_COMPLETED -> VpnRestore\.Reason\.BOOT/);
   assert.match(receiver, /Intent\.ACTION_MY_PACKAGE_REPLACED -> VpnRestore\.Reason\.UPDATE/);
-  assert.match(receiver, /NotificationService\.sync\(context\)\s+VpnRestorer\.restore\(context, reason\)/);
+  // The private network decides before the VPN (docs/design/private-network.md).
+  assert.match(receiver, /NotificationService\.sync\(context\)[\s\S]{0,250}MeshRestorer\.restore\(context, [^\n]+\)\s+VpnRestorer\.restore\(context, reason\)/);
   // The wish: the person's stop and Android's revoke clear it, a stop with an error does not touch it.
   const service = read(path.join(KOTLIN, 'MihomoVpnService.kt'));
   assert.match(service, /ACTION_STOP -> \{\s+store\.wantedOn = VpnRestore\.next\(store\.wantedOn, VpnRestore\.Event\.TURNED_OFF\)/);

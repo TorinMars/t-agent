@@ -57,6 +57,7 @@ function setup(options = {}) {
     busyElsewhere: () => Boolean(options.busyElsewhere),
     changed() {}, input: (taskId, id) => calls.inputs.push(id), turnEnded: (taskId, id) => calls.turns.push(id),
     attention: event => calls.attention.push([event.state, event.request.tool_name]),
+    ...options.adapter,
   };
   const host = createClaudeChatHost({ adapter, loadSdk: sdk.loadSdk, now: clock.now, timers: clock.timers, maxLive: () => options.maxLive || 8, log: { warn() {} }, ...options.host });
   const events = [];
@@ -112,7 +113,7 @@ test('the first message starts the query with the session id, the launch environ
   const snapshot = t.host.snapshot(1, 'a');
   assert.equal(snapshot.live, true);
   assert.equal(snapshot.info.claude_code_version, '2.1.355');
-  assert.deepEqual(snapshot.info.models, [{ id: 'opus', name: 'Opus' }]);
+  assert.deepEqual(snapshot.info.models, [{ id: 'opus', name: 'Opus 9', efforts: ['low', 'medium', 'high'] }, { id: 'haiku', name: 'Haiku 9', efforts: [] }]);
   assert.equal(snapshot.info.commands[0].description, 'Start a new conversation');
   assert.deepEqual(snapshot.info.context, { used: 1200, total: 200000 });
   assert.equal(snapshot.info.cost_usd, 0.25);
@@ -334,6 +335,30 @@ test('model, permission mode and effort change on the running query and are kept
   assert.equal(info.allow_bypass, false);
   assert.equal(t.host.snapshot(1, 'a').info.allow_bypass, false);
   t.host.dispose();
+});
+
+test('models before the first message: what this engine last listed, else the aliases, none for another provider; effort can go back to the default', async () => {
+  const t = setup();
+  assert.deepEqual(t.host.snapshot(1, 'a').info.models.map(model => [model.id, model.efforts.length]), [['opus', 5], ['sonnet', 5], ['haiku', 0]]);
+  t.row('d', { backend: 'deepseek' });
+  assert.deepEqual(t.host.snapshot(1, 'd').info.models, []);
+  // Chosen while the process is being started, before there is a query to tell: it starts with the choice.
+  const sent = t.host.submit(1, 'a', { id: 'm1', text: 'hi' });
+  await t.host.settings(1, 'a', { model: 'opus', effort: 'high' });
+  await sent;
+  await until(() => t.sdk.queries.length, 'the query');
+  const query = t.sdk.last();
+  assert.deepEqual([query.options.model, query.options.effort], ['opus', 'high']);
+  const { info } = await t.host.settings(1, 'a', { effort: null });
+  assert.equal(info.effort, null);
+  assert.deepEqual(query.calls.at(-1), ['applyFlagSettings', { effortLevel: null }]);
+  assert.equal(t.calls.saved.at(-1).effort, null);
+  t.host.dispose();
+
+  const kept = [{ id: 'opus', name: 'Opus 9', efforts: ['low'] }];
+  const other = setup({ adapter: { modelsFor: backend => (backend ? null : kept) } });
+  assert.deepEqual(other.host.snapshot(1, 'b').info.models, kept);
+  other.host.dispose();
 });
 
 test('a reader comes back with its cursor: replay, reset when too old, reset after a restart of the server', async () => {

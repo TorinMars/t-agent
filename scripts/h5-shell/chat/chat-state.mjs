@@ -1,5 +1,6 @@
 // The pure state of a Claude chat view ("Reducer" in docs/design/claude-chat-page.md): it turns the snapshot, the history and the events of the
 // contract into the items of the transcript, and `toRows` turns those into the rows that are drawn. No DOM, no requests: test/claude-chat-state.test.js.
+import { AGENT_TOOLS } from './chat-format.mjs';
 
 export function createChat() {
   return {
@@ -60,6 +61,7 @@ function resultOf(block, extra) {
   const data = extra && typeof extra === 'object' ? extra : null;
   const exit = error ? /^(?:Error: )?Exit code (\d+)/.exec(text) : null;
   return {
+    ...(data && data.answers && typeof data.answers === 'object' ? { answers: data.answers } : {}), // AskUserQuestion
     text: data && typeof data.stdout === 'string' && !error ? [data.stdout, data.stderr].filter(Boolean).join('\n') : text,
     error, exit: exit ? Number(exit[1]) : null, images: imagesOf(block.content),
   };
@@ -271,7 +273,7 @@ export function reduce(state, action) {
     case 'send': {
       const item = { kind: 'user', key: `u:${action.id}`, id: action.id, text: action.text, images: action.images || 0, source: 'page', at: action.at || null, pending: true };
       if (state.items.some(entry => entry.key === item.key) || state.held.some(entry => entry.id === item.id)) return state;
-      return { ...state, held: [...state.held, item] };
+      return { ...state, held: [...state.held, item], sends: (state.sends || 0) + 1 }; // `sends`: the list goes to its end for each
     }
     case 'sent': {
       const index = state.held.findIndex(item => item.id === action.id);
@@ -290,6 +292,14 @@ export function reduce(state, action) {
 // ── Rows ──
 export const FOLD_MIN = 3;
 const foldable = item => item.kind === 'tool' && item.status === 'done';
+
+// The result of a sub-agent's call gets its own row after the steps, unless the last step already says it (the result holds that text). An error is
+// always shown, and so is the result when the steps are not there (an earlier page of the history, a sub-agent in the background).
+function agentResultDue(item, steps) {
+  if (!AGENT_TOOLS.has(item.name) || !item.result || !item.result.text) return false;
+  const last = steps && steps[steps.length - 1];
+  return item.result.error || !(last && last.kind === 'text' && last.text.trim() && item.result.text.includes(last.text.trim()));
+}
 
 // The rows that are drawn: items in order, sub-agent items indented under their call, runs of finished calls folded into one row.
 // `open`: a Set of the keys of opened folds and calls.
@@ -330,6 +340,7 @@ export function toRows(state, open = new Set()) {
     const own = item.kind === 'tool' ? children.get(item.id) : null;
     rows.push({ type: item.kind, key: item.key, item, depth, open: open.has(item.key), children: own ? own.length : 0 });
     if (own && (item.status === 'running' || open.has(item.key))) walk(own, depth + 1, running && item.status === 'running');
+    if (item.kind === 'tool' && open.has(item.key) && agentResultDue(item, own)) rows.push({ type: 'result', key: `r:${item.key}`, item, depth: depth + 1 });
   };
   walk(top, 0, live);
   for (const item of state.held) rows.push({ type: 'queued', key: `q:${item.id}`, item, depth: 0, removable: state.queue.some(entry => entry.id === item.id) });

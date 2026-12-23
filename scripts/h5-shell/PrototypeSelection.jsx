@@ -6,7 +6,7 @@ import { allBeside } from './prototype-edit-model.mjs';
 import { usesArrows } from './prototype-swipe.mjs';
 import { screenRectToStage } from './prototype-canvas.mjs';
 import {
-  HANDLE_CURSORS, HANDLE_PX, KEY_JOIN_MS, SIZE_MAX, SIZE_MIN, clipRect, dragSize, gapsBetween, handlePoint, handlesFor, keyAction, readHandleMessage, sizeLabel, snapMove,
+  HANDLE_CURSORS, HANDLE_PX, KEY_JOIN_MS, SIZE_MAX, SIZE_MIN, SNAP_LIMIT, clipRect, dragSize, gapsBetween, handlePoint, handlesFor, keyAction, readHandleMessage, sizeLabel, snapMove,
   snapResize, snapThreshold, spanOf, unionOf,
 } from './prototype-handles.mjs';
 
@@ -30,6 +30,12 @@ const free = about => Boolean(about) && (about.style.position === 'absolute' || 
 const pixels = value => (/^-?\d+(\.\d+)?px$/.test(value || '') ? parseFloat(value) : null);
 const px = value => `${Math.round(value)}px`;
 const written = value => px(Math.min(SIZE_MAX, Math.max(SIZE_MIN, value)));
+// Sizes and places are worked out with the boxes the screen reports, one frame after the selection changed or the screen was drawn again. A key that
+// comes before them waits (it was lost), and so do the keys after it, so that they keep their order; after KEY_WAIT_MS they are given up.
+const KEY_WAIT_MS = 2000;
+const ORDERED = ['move', 'nudge', 'size'];
+const boxed = (shown, state) => Boolean(shown) && shown.eid === state.eid && state.eids.slice(0, SNAP_LIMIT).every(eid => shown.items.some(item => item.eid === eid));
+const mustWait = (action, state, shown) => (action.op === 'size' || action.op === 'nudge') && Boolean(state.about) && state.about.tag !== 'body' && !boxed(shown, state);
 
 // `edit`: useProtoEdit's value while the selection is the page's to draw, else null. Returns { message, layer }.
 export function useHandles({ edit, screenId, view, item, frame, stageRef, hidden }) {
@@ -44,6 +50,7 @@ export function useHandles({ edit, screenId, view, item, frame, stageRef, hidden
   const sweep = useRef(null); // a marquee that started beside the frames
   const swallow = useRef(false); // the click that ends it is not a click on the background
   const adding = useRef(false); // Shift was held as that marquee ended
+  const waiting = useRef({ keys: [], of: '' }); // keys that wait for the boxes of the selection `of`
   const latest = useRef({});
   latest.current = { edit, screenId, view, box, item, frame };
   const on = Boolean(edit);
@@ -58,9 +65,10 @@ export function useHandles({ edit, screenId, view, item, frame, stageRef, hidden
   }, []);
   useEffect(() => { if (!on) { stopDrag(); setBox(null); setHover(null); setAlt(false); } }, [on, stopDrag]);
   useEffect(() => { stopDrag(); setHover(null); }, [screenId, stopDrag]);
+  useEffect(() => { waiting.current = { keys: [], of: '' }; }, [on, screenId]);
 
   // ---- Keys ----
-  const act = useCallback(action => {
+  const run = useCallback(action => {
     const { edit: now, box: shown } = latest.current;
     const state = now.now();
     const about = state.about;
@@ -103,6 +111,24 @@ export function useHandles({ edit, screenId, view, item, frame, stageRef, hidden
       now.restyle(styles, join('size'));
     }
   }, []);
+  // Runs the waiting keys for as far as the boxes allow. A selection the person changed meanwhile drops them.
+  const drain = useCallback(() => {
+    const queue = waiting.current;
+    if (queue.keys.length && (latest.current.edit.now().eids.join() !== queue.of || Date.now() - queue.keys[0].at > KEY_WAIT_MS)) queue.keys = [];
+    while (queue.keys.length && !mustWait(queue.keys[0].action, latest.current.edit.now(), latest.current.box)) {
+      run(queue.keys.shift().action);
+      queue.of = latest.current.edit.now().eids.join();
+    }
+  }, [run]);
+  const act = useCallback(action => {
+    drain();
+    const queue = waiting.current;
+    const state = latest.current.edit.now();
+    if (ORDERED.includes(action.op) && (queue.keys.length || mustWait(action, state, latest.current.box))) {
+      if (!queue.keys.length) queue.of = state.eids.join();
+      queue.keys.push({ action, at: Date.now() });
+    } else run(action);
+  }, [run, drain]);
   // The action of a key with the selected element, or null when the key is not for it.
   const actionOf = useCallback(event => {
     const at = latest.current.edit;
@@ -193,7 +219,12 @@ export function useHandles({ edit, screenId, view, item, frame, stageRef, hidden
     }
     // Only for what is selected: the box and the candidates speak of the primary element, a drag may take hold of any of them.
     if (!said.eid || (said.kind === 'move' ? !state.eids.includes(said.eid) : said.eid !== state.eid)) return;
-    if (said.kind === 'box') setBox({ ...said, screen: at.screenId });
+    if (said.kind === 'box') {
+      const next = { ...said, screen: at.screenId };
+      latest.current.box = next; // the waiting keys run now, before the page is drawn again
+      setBox(next);
+      drain();
+    }
     else if (said.kind === 'snap') { if (resize.current) resize.current.rects = said.rects; }
     else if (said.phase === 'start') {
       if (!said.rect) return;
@@ -211,7 +242,7 @@ export function useHandles({ edit, screenId, view, item, frame, stageRef, hidden
         stopDrag();
       }
     }
-  }, [act, actionOf, place, stopDrag, takeMarquee]);
+  }, [act, actionOf, drain, place, stopDrag, takeMarquee]);
 
   // ---- The marquee from beside the frames: it takes what it reaches of the active screen. These go on the stage.
   const onStage = event => { const bounds = stageRef.current.getBoundingClientRect(); return { x: event.clientX - bounds.left, y: event.clientY - bounds.top }; };

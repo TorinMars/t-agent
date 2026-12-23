@@ -3,6 +3,7 @@ package local.tagent.android
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Process
 import android.os.Build
 import android.webkit.CookieManager
 import local.tagent.android.core.EngineEvent
@@ -39,18 +40,21 @@ object MeshController {
 
     private fun userAgent() = "T-AgentAndroid/" + BuildConfig.VERSION_NAME
 
-    /** Another VPN that is on now, not counting our own tunnel: this app's VPN (T-Agent VPN) or another app's (Clash and the like). */
+    /**
+     * Another VPN that is on now: this app's own VPN (T-Agent VPN) or another app's (Clash and the like). Our own tunnel is not counted: on Android 11 and later a
+     * VPN network says when it is this app's (also the one of a process that just ended, still being taken down).
+     */
     @Suppress("DEPRECATION")
     fun otherVpn(context: Context): OtherVpn {
         if (VpnRuntime.running) return OtherVpn.TAGENT
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: return OtherVpn.NONE
-        val vpns = try {
-            manager.allNetworks.count { manager.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+        val others = try {
+            val vpns = manager.allNetworks.mapNotNull { manager.getNetworkCapabilities(it) }.filter { it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
+            if (Build.VERSION.SDK_INT >= 30) vpns.count { it.ownerUid != Process.myUid() } else vpns.size - (if (MeshRuntime.up) 1 else 0)
         } catch (e: RuntimeException) {
             0
         }
-        // Our own tunnel is one of the VPN networks while it is up.
-        return if (vpns - (if (MeshRuntime.up) 1 else 0) > 0) OtherVpn.OTHER else OtherVpn.NONE
+        return if (others > 0) OtherVpn.OTHER else OtherVpn.NONE
     }
 
     /** Whether Android's VPN consent is given to this app (the same consent as the app's VPN). */
@@ -117,9 +121,8 @@ object MeshController {
             forgetAndStop(app)
             return
         }
-        val decision = MeshPolicy.decide(
-            MeshSource.REMOTE, store.registration != null, MeshRuntime.up, consentGranted(app), otherVpn(app), store.allowWakeOverVpn,
-        )
+        // Another VPN is looked for first: asking about the consent takes its slot (VpnSlot).
+        val decision = MeshPolicy.decide(MeshSource.REMOTE, store.registration != null, MeshRuntime.up, otherVpn(app), store.allowWakeOverVpn) { consentGranted(app) }
         when (decision) {
             is MeshStart.AlreadyUp -> {
                 MeshRuntime.touch()

@@ -50,13 +50,29 @@ their words.
 - A message: `>` in a 16px gutter and a faint tint. An answer: a small dot in the same gutter. 8px before a new turn, 2px between rows of one.
 - Type: the theme variants `chat` (13px on 20px) and `chatMono` (12.5px, the terminal's font). Headings at most 15px bold, paragraphs 4px apart, tight lists, tables that wrap; a code block scrolls inside itself and has a Copy button.
 - A tool call is one line, 24px high: a dot (grey running, green done, error colour failed), the name, a summary cut with an ellipsis, the duration when both times are known. Under it at most one summary line (`⎿ 42 lines`, `⎿ exit 1: …`); a failed call shows its first three lines. A path in the line opens the file viewer.
-- Opened: the input and the output, or for Edit and Write the removed and added lines; 40 lines, then "Show more".
+- Opened: what the input says, in words, then the output (`toolDetail` in chat-format.mjs); 40 lines, then "Show more". Edit and Write: the removed and
+  added lines. Grep, Glob, WebFetch, WebSearch: only the options the line does not show, and WebFetch's prompt. TodoWrite: one line per to-do with its
+  status mark. AskUserQuestion: each question with the chosen answer. ExitPlanMode: the plan as Markdown and the first line of the result. Raw JSON
+  only for a tool the page does not know (MCP tools among them).
+- A prompt is wrapped text clamped to 6 lines with "Show all". An Agent line carries the sub-agent's type ("Agent · Explore"); opened: the prompt,
+  the steps, and the result only when the last step does not already say it (an error always).
 - Thinking: one dim line, opened on a press.
 - Only new rows at the end fade in; streamed text is appended without motion.
 
 ## Windowing
 
-Rows are absolutely placed; only those within 600px of the view are in the DOM. Heights are measured (`ResizeObserver`), 28px until then. The view follows the end while the person is there; scrolled up, it stays and shows "Jump to latest".
+The list is plain: rows in normal flow, so every height is exact and scrolling is the browser's own (`ChatList.jsx` holds all of it; the rows' look is
+`chat-rows.jsx`). At most 400 rows from the end are drawn while the end is followed; reading up adds 200 at a time, then asks for older history.
+A step up leaves the end at once and coming down to it takes it up again; scrolled up, "Jump to latest" shows. The row at the top of the view stays
+put when something above it changes: by the browser's scroll anchoring where it has it, else (WebKit) by one correction before the paint. The position
+is never written during a finger or a fling otherwise. `scripts/test-h5-claude-chat-scroll-browser.cjs` measures all of this on about 500 rows.
+
+Measured 2026-12-23 in headless Chromium, before (rows placed absolutely, 28px guessed until measured, only the near ones drawn) and after: blank
+areas in fast scrolling 779px / 606px (computer / phone) to 0; position writes during six flings 6 to 0; scroll height changing under the person
+3236px / 408px to 0; view moved by older history: a whole screen to 0; wheel and streaming were exact before and are. The price is the DOM: about
+10,000 elements at 520 rows instead of 320, with the same frame times (95th percentile 23ms while streaming). The package `use-stick-to-bottom`
+(1.1.6, MIT) was tried for the following of the end and not taken: it follows a frame late (61px behind while streaming), adds 5.5 KB, and does
+nothing for the rows above. Not measured: a real phone and WebKit.
 
 ## Requests
 
@@ -72,10 +88,16 @@ The block above the composer has a 2px left border in the `notice` colour and sc
 - While a turn runs, a Stop button stands by the send button (`POST interrupt`). Sending still works. A sent message is a dim row at the end ("Queued", with "Take back", once the server lists it) until the `user` event says Claude was handed it. A take-back that comes too late reads the queue again.
 - Images picked, pasted or dropped wait as thumbnails over the box (per session, on this page only): at most 10, 5 MiB each; types other than PNG, JPEG, GIF and WebP are drawn again as JPEG. Other files are uploaded and their links go into the box.
 - A saved command is sent as a message; the "Keys" list and "Paste text" are left out.
+- A message sent from this page takes the list to its end, also from further up; otherwise a person who scrolled up stays there, with "Jump to latest".
 
 ## The header
 
-Model and permission mode are small chips that open a menu (`POST settings`), with the context use as a percentage. Skip permissions is in the error colour and offered only when `info` allows it (`allow_bypass`, `permission_modes`, or it is the current mode). On a phone one chip holds both menus and takes the search icon's place.
+Model, thinking effort and permission mode are small chips that open a menu (`POST settings`), with the context use as a percentage. They are there
+from the start, before the first message and while a turn runs (a chip with nothing chosen is named "Model" or "Effort"); a menu of model or effort opened during a turn says "Applies from the next answer".
+The effort menu offers the levels the chosen model supports (`info.models[].efforts`) and "Default" (`effort: null`); a model without effort, and
+another provider, turn the control off with the reason as its title. Skip permissions is in the error colour and offered only when `info` allows it
+(`allow_bypass`, or it is the current mode). On a phone one chip, named after the model's family, holds the three menus (context use as their first line) and
+takes the search icon's place. The "New session" dialog offers no model for a Claude terminal, so it offers none for a chat either.
 
 ## The status line
 
@@ -84,6 +106,13 @@ Model and permission mode are small chips that open a menu (`POST settings`), wi
 ## Phone
 
 The same content and order. Lines and buttons that are tapped are 44px; the input box is always shown, with the send actions and Stop beside it. In the header a chat keeps its session name: the device tag gives way, and the state is the dot plus "· needs you" (or "· running") only when the whole word fits.
+
+## Seen results
+
+The result of the shown chat is marked as seen at once, and it stays seen. Two things could leave it "Needs you" (both fixed 2026-12-23): the
+activity stream merges changes within 100 ms, so a turn that started and ended right after the seen mark looked like no change (the server now sends
+the snapshot at once on a seen mark, for terminal sessions too); and a turn is stopped twice, by the host and by Claude Code's Stop hook (a second
+stop no longer makes a seen result unseen, lib/chat-activity.js).
 
 ## No notice for the chat that is shown
 

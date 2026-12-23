@@ -447,10 +447,16 @@ async function computer(browser) {
   await shown(page, 'src/app.js');
   await page.locator('#h5-editor-position', { hasText: 'Ln 7' }).waitFor(WAIT);
   await page.keyboard.press(`${mod}+p`);
+  // Enter right after typing, while the search still runs and the list still shows the earlier answer (which lists the wanted file too): it opens
+  // the first result of what was typed. The answer is held back so that this is so on every machine.
+  const slow = url => url.pathname.endsWith('/names') && url.searchParams.get('q') === 'text';
+  await page.route(slow, async route => { await new Promise(resolve => setTimeout(resolve, 800)); await route.fallback(); });
+  await page.locator('#h5-editor-quick-list [role="option"]').first().waitFor(WAIT);
   await page.locator('#h5-editor-quick-input').fill('text:2');
-  await page.locator('#h5-editor-quick-list [data-path="src/util/text.py"]').waitFor(WAIT);
   await page.keyboard.press('Enter');
   await shown(page, 'src/util/text.py');
+  await page.locator('#h5-editor-quick').waitFor({ state: 'detached', ...WAIT });
+  await page.unroute(slow);
   await page.keyboard.press('Alt+ArrowLeft');
   await shown(page, 'src/app.js');
   await page.locator('#h5-editor-position', { hasText: 'Ln 7' }).waitFor(WAIT);

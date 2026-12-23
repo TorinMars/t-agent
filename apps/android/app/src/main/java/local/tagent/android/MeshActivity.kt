@@ -27,6 +27,8 @@ class MeshActivity : SettingsScreen() {
 
     private var busy = false
     private var joinProblem: Int? = null
+    /** The person said "Replace" for the start that goes on now. */
+    private var replaceAgreed = false
 
     companion object {
         /** From the notification "Tap to turn the private network back on": the screen starts the tunnel as the switch does. */
@@ -35,7 +37,12 @@ class MeshActivity : SettingsScreen() {
 
     // Android's own VPN consent screen.
     private val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) startByPerson()
+        if (result.resultCode == Activity.RESULT_OK) {
+            startByPerson()
+        } else {
+            replaceAgreed = false
+            build()
+        }
     }
 
     override fun onStart() {
@@ -103,6 +110,7 @@ class MeshActivity : SettingsScreen() {
                     joinProblem = R.string.mesh_no_engine
                     build()
                 } else {
+                    replaceAgreed = false
                     startByPerson()
                 }
             } else {
@@ -171,7 +179,9 @@ class MeshActivity : SettingsScreen() {
             }
             return
         }
-        val decision = MeshPolicy.decide(MeshSource.PERSON, true, MeshRuntime.up, MeshController.consentGranted(app), MeshController.otherVpn(app), store.allowWakeOverVpn)
+        val decision = MeshPolicy.decide(MeshSource.PERSON, true, MeshRuntime.up, MeshController.otherVpn(app), store.allowWakeOverVpn, replaceAgreed) {
+            MeshController.consentGranted(app)
+        }
         when (decision) {
             is MeshStart.AlreadyUp -> build()
             is MeshStart.AskConsent -> {
@@ -179,7 +189,7 @@ class MeshActivity : SettingsScreen() {
                 if (intent == null) startByPerson() else consent.launch(intent)
             }
             is MeshStart.AskReplace -> askReplace(decision.other)
-            is MeshStart.Start -> begin(decision.replacing)
+            is MeshStart.Start -> begin(decision.replacing || replaceAgreed)
             is MeshStart.Refuse -> build()
         }
     }
@@ -191,11 +201,16 @@ class MeshActivity : SettingsScreen() {
             .setMessage(if (other == OtherVpn.TAGENT) R.string.mesh_replace_tagent else R.string.mesh_replace_other)
             .setNegativeButton(android.R.string.cancel) { _, _ -> build() }
             .setOnCancelListener { build() }
-            .setPositiveButton(R.string.mesh_replace_action) { _, _ -> begin(replacing = true) }
+            // Only now may prepare() take the other VPN's slot.
+            .setPositiveButton(R.string.mesh_replace_action) { _, _ ->
+                replaceAgreed = true
+                startByPerson()
+            }
             .show()
     }
 
     private fun begin(replacing: Boolean) {
+        replaceAgreed = false
         if (!MeshVpnService.start(this, MeshSource.PERSON, null, replacing)) joinProblem = R.string.mesh_problem_refused
         MeshController.clearBackNotice(this)
         build()

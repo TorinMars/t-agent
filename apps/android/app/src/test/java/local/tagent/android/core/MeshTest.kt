@@ -79,7 +79,7 @@ class MeshTest {
     @Test
     fun aRemoteWakeNeverReplacesAnotherVpnUnlessAllowed() {
         fun decide(source: MeshSource, registered: Boolean = true, up: Boolean = false, consent: Boolean = true, other: OtherVpn = OtherVpn.NONE, allow: Boolean = false) =
-            MeshPolicy.decide(source, registered, up, consent, other, allow)
+            MeshPolicy.decide(source, registered, up, other, allow) { consent }
         assertEquals(MeshStart.Start(false), decide(MeshSource.REMOTE))
         assertEquals(MeshStart.AlreadyUp, decide(MeshSource.REMOTE, up = true))
         assertEquals(MeshStart.Refuse(MeshReport.NOT_REGISTERED, null), decide(MeshSource.REMOTE, registered = false))
@@ -93,11 +93,11 @@ class MeshTest {
 
     @Test
     fun thePersonIsAskedForConsentAndBeforeAnotherVpnGoesAway() {
-        assertEquals(MeshStart.AskConsent, MeshPolicy.decide(MeshSource.PERSON, true, false, false, OtherVpn.NONE, false))
-        assertEquals(MeshStart.AskReplace(OtherVpn.OTHER), MeshPolicy.decide(MeshSource.PERSON, true, false, true, OtherVpn.OTHER, false))
-        assertEquals(MeshStart.AskReplace(OtherVpn.TAGENT), MeshPolicy.decide(MeshSource.PERSON, true, false, true, OtherVpn.TAGENT, true))
-        assertEquals(MeshStart.Start(false), MeshPolicy.decide(MeshSource.PERSON, false, false, true, OtherVpn.NONE, false))
-        assertEquals(MeshStart.AlreadyUp, MeshPolicy.decide(MeshSource.PERSON, true, true, true, OtherVpn.NONE, false))
+        assertEquals(MeshStart.AskConsent, MeshPolicy.decide(MeshSource.PERSON, true, false, OtherVpn.NONE, false) { false })
+        assertEquals(MeshStart.AskReplace(OtherVpn.OTHER), MeshPolicy.decide(MeshSource.PERSON, true, false, OtherVpn.OTHER, false) { true })
+        assertEquals(MeshStart.AskReplace(OtherVpn.TAGENT), MeshPolicy.decide(MeshSource.PERSON, true, false, OtherVpn.TAGENT, true) { true })
+        assertEquals(MeshStart.Start(false), MeshPolicy.decide(MeshSource.PERSON, false, false, OtherVpn.NONE, false) { true })
+        assertEquals(MeshStart.AlreadyUp, MeshPolicy.decide(MeshSource.PERSON, true, true, OtherVpn.NONE, false) { true })
     }
 
     @Test

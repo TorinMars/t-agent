@@ -316,12 +316,29 @@ func TestTargetRules(t *testing.T) {
 	}
 }
 
+// pingUntilAnswered pings until one echo is answered, and fails the test after stepLimit. One Ping call
+// is not enough on a slow machine: the first one includes the handshake, and a reply that arrives before
+// the netstack PingConn starts to read is never seen, nor is any later one on the same connection. So
+// every attempt is a new call, which has its own connection.
+func pingUntilAnswered(t *testing.T, from *Node, target netip.Addr) {
+	t.Helper()
+	for deadline := time.Now().Add(stepLimit); ; {
+		rtts, err := from.Ping(target, 2, 3*time.Second)
+		if err != nil || len(rtts) != 2 {
+			t.Fatalf("ping: %v %v", rtts, err)
+		}
+		if rtts[0] > 0 || rtts[1] > 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no ping of %v was answered within %v", target, stepLimit)
+		}
+	}
+}
+
 func TestPingAndStatus(t *testing.T) {
 	server, client := pair(t, nil, nil)
-	rtts, err := client.Ping(netip.MustParseAddr("10.8.8.10"), 2, 3*time.Second)
-	if err != nil || rtts[0] == 0 {
-		t.Fatalf("ping: %v %v", rtts, err)
-	}
+	pingUntilAnswered(t, client, netip.MustParseAddr("10.8.8.10"))
 	st := server.Status()
 	if st.LastHandshake == 0 || st.RxBytes == 0 {
 		t.Fatalf("status %+v", st)

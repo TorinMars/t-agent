@@ -666,10 +666,11 @@ async function longHistory(browser) {
   await page.getByText('Answer number 259.').waitFor();
   const pagesRead = () => view.requests.filter(url => url.includes('/chat/history')).length;
   const before = pagesRead();
-  assert.equal(await page.getByText('Question number 0.').count(), 0, 'only the newest page at first');
+  const oldest = page.locator('.h5-chat-scroll').getByText('Question number 0.'); // the header may name the session after it
+  assert.equal(await oldest.count(), 0, 'only the newest page at first');
   await until(async () => {
     await page.locator('.h5-chat-scroll').evaluate(node => { node.scrollTop = 0; });
-    return page.getByText('Question number 0.').count();
+    return oldest.count();
   }, 'the oldest message');
   assert.ok(pagesRead() > before, 'earlier pages were read');
   assert.ok(view.requests.some(url => /\/chat\/history\?.*before=/.test(url)), 'with a cursor');

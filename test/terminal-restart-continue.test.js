@@ -44,6 +44,7 @@ function load({ foreground = 'claude', background = false } = {}) {
     module: mod, __dirname: path.dirname(terminalPath), process, console, URL,
     setInterval, clearInterval, setTimeout, clearTimeout, Buffer,
     require(name) {
+      if (name === '../lib/boot-id') return { bootId: require('node:crypto').randomUUID() }; // every process has its own
       if (name === '../lib/node-pty-runtime') return { repairSpawnHelperPermissions() {} };
       // A Claude session that runs in the background (`claude --bg`): the listing knows it, so the terminal types `claude attach <id>`.
       if (name === '../lib/claude-background' && background) return { ...require('../lib/claude-background'), attachCommand: () => 'claude attach c1a0de00' };
@@ -183,6 +184,7 @@ test('a session waiting for an answer, a finished turn and a plain terminal are 
   assert.deepEqual([view.interrupted, view.continued, view.waiting, view.done], [1, 0, 1, true]);
   assert.equal(second.terminal.activityExtra([waiting.task.id]).restart_marks[waiting.task.id][waiting.id], 'waiting');
   second.terminal.shutdownTerminals();
+  db.prepare('DELETE FROM system_state WHERE key = ?').run(UNSETTLED); // nobody handled it: the next restart would list it again
 
   await firstProcess('done');
   const finished = restart();

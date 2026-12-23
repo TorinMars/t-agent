@@ -50,6 +50,7 @@ export const PART_INFO = {
   connect: { title: 'Connect a remote engine', hint: 'Enter the other client’s address and a pairing code made there under “Let other clients connect to this one”. Only this side sees the other.', keywords: ['pairing code', 'token', 'remote', 'one-way'] },
   remote: { title: 'Let other clients connect to this one', keywords: ['pairing', 'token', 'remote access', 'revoke'] },
   'attention-guide': { title: 'Setup guide', keywords: ['guide', 'first run', 'T-Attention'] },
+  'mouse-handle': { title: 'Mouse handle', keywords: ['Show the mouse handle', 'Long press shows all actions', 'Fade when idle', 'Mouse ball sends the mouse to programs'] },
   reminders: { title: 'Reminders on this device', keywords: ['sound', 'notification', 'alert', 'bell'] },
   'agent-history': { title: 'Changes by agent sessions', keywords: ['tcli', 'undo', 'history'] },
   listeners: { title: 'Claude listener', keywords: ['hooks', 'Claude hooks', 'plugin', 'T-Attention', 'listeners'] },
@@ -81,6 +82,7 @@ export const PART_INFO = {
   'version-info': { title: 'Version and updates', hint: 'The version of this service and a check for a newer one.', keywords: ['version', 'update'] },
   'engine-proxy': { title: 'Engine proxy', hint: 'Use the proxy for this engine and its terminals', keywords: ['proxy', 'mihomo', 'Clash', 'VPN', 'terminal', 'traffic'] },
   clipboard: { title: 'Shared clipboard', hint: 'What you copy on one device is on the others', keywords: ['clipboard', 'copy', 'paste', 'pasteboard', 'universal clipboard', 'share'] },
+  editor: { title: 'Editor', hint: 'Save automatically and word wrap', keywords: ['editor', 'files', 'code', 'auto save', 'autosave', 'word wrap'] },
   mesh: { title: 'Private network', hint: 'Reach this computer and your home network from your other devices', keywords: ['mesh', 'WireGuard', 'VPN', 'home network', 'LAN', 'gateway', 'hub'] },
   'usage-digest': { title: 'Write a weekly digest', keywords: ['summary', 'week', 'translation service'] },
 };

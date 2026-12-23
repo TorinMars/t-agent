@@ -48,7 +48,7 @@ test('the old group ids open the group and part that took their place', async ()
     'mac-app': ['phone-mac-apps', 'mac-app'], 'iphone-app': ['phone-mac-apps', 'iphone-app'], 'android-app': ['phone-mac-apps', 'android-app'],
     // the cards of the skip rules and the VPN subscription moved into the Android app: an old link lands on the Android app part, which says so
     'skip-rules': ['phone-mac-apps', 'android-app'], vpn: ['phone-mac-apps', 'android-app'],
-    'key-haptics': ['sound-vibration', 'key-haptics'], reminders: ['sound-vibration', 'reminders'], 'task-list-devices': ['engines', 'task-list-devices'],
+    'key-haptics': ['sound-vibration', 'key-haptics'], reminders: ['sound-vibration', 'reminders'], 'mouse-handle': ['sound-vibration', 'mouse-handle'], 'task-list-devices': ['engines', 'task-list-devices'],
     'device-plugins': ['plugins', 'device-plugins'], 'public-address': ['connection-details', 'public-address'], environment: ['environment', ''], connect: ['connection-details', 'connect'],
     'usage-record': ['usage-recording', 'usage-record'], 'usage-top': ['usage-recording', 'usage-top'], 'usage-time-record': ['usage-recording', 'usage-time-record'],
   };
@@ -122,7 +122,7 @@ test('every id of an older Settings still resolves to a part that exists', async
 test('the group list of the Settings page has a title, a description and a phone summary for every group, translated', async () => {
   const { GROUPS, SETTINGS_GROUPS, groupInfo } = await load('settings-target.mjs');
   assert.deepEqual(GROUPS.map(group => group.id), SETTINGS_GROUPS);
-  assert.deepEqual(GROUPS.map(group => group.title), ['New sessions', 'Translation and voice input', 'Sound and vibration', 'T-Attention', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Manage apps', 'Plugins and market', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates']);
+  assert.deepEqual(GROUPS.map(group => group.title), ['New sessions', 'Translation and voice input', 'Touch, sound and vibration', 'T-Attention', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Manage apps', 'Plugins and market', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates']);
   const zh = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'i18n-zh-ui.js'), 'utf8');
   for (const group of GROUPS) {
     for (const key of ['title', 'description', 'summary']) {

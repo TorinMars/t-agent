@@ -83,3 +83,11 @@ export function languageOf(filePath) {
   if (/^dockerfile[.-]/.test(name) || name.endsWith('.dockerfile')) return 'dockerfile';
   return LANGUAGE_BY_EXTENSION.get(extension(name)) || null;
 }
+
+// The language of the Editor app (editor-languages.mjs loads it), by the same table: the few names the file viewer's highlighter has no language for,
+// then `languageOf`.
+const EDITOR_BY_EXTENSION = new Map([['proto', 'protobuf'], ['toml', 'toml'], ['properties', 'properties'], ['jsx', 'jsx'], ['tsx', 'tsx'], ['ts', 'typescript'], ['mts', 'typescript'], ['cts', 'typescript']]);
+export function editorLanguageOf(filePath) {
+  const name = baseName(filePath).toLowerCase();
+  return EDITOR_BY_EXTENSION.get(extension(name)) || languageOf(filePath);
+}

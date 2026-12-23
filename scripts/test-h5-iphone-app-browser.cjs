@@ -1,7 +1,7 @@
 // "iPhone app" in Settings → Apps (scripts/h5-shell/IphoneApp.jsx; "Pairing" in docs/design/ios-app.md) in real Chromium at 390px, with
 // POST /api/system/app-pairing mocked: "Show a pairing code" draws the QR code (the server's SVG as a picture), the addresses it names
 // (no other engine: the apps work only with the main engine), the countdown, Copy setup link and New code; an expired code hides the QR code; a refused request says why; inside the iPhone app
-// (its script message handlers) the part offers "App settings" instead, and Sound and vibration offers the four strengths, played through the app.
+// (its script message handlers) the part offers "App settings" instead, and Touch, sound and vibration offers the four strengths, played through the app.
 // H5_SHOT_DIR=<dir> saves screenshots.
 const { chromium } = require('playwright');
 const { openGroup } = require('./settings-test-helper.cjs');

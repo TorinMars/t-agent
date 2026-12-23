@@ -5,11 +5,12 @@
 // where else the function lives); lifting on a button runs the page's own action (the actions are stubbed and recorded: switcher, needs, docs, commands, draft keyboard,
 // voice, paste, copy, width, Esc, terminal keyboard, handle settings; Study mode, the handle's own button, opens the study bubble: the Learn setting "Study with the handle" is on in this mock; with it off the button is still in the fan, and it is left out only when the Learn app is off or an older server has no such setting); the lift on the ball or on empty space cancels with no action; Scroll, Mouse and Move are
 // chosen by staying 300 ms (a lift earlier closes the fan) and the same touch carries on as that tool (the terminal scrolls, the ball comes out under the finger, the
-// handle is carried and placed); Hide the handle hides it with an Undo capsule and the More menu switch brings it back; the switch "Long press shows all actions" off
+// handle is carried and placed); Hide the handle hides it with an Undo capsule and its switch in Settings brings it back; the switch "Long press shows all actions" off
 // keeps today's long press (the handle is picked up to move it); Handle settings opens the More menu where the options are; with the on-screen keyboard open
 // (the visual viewport shrunk) every button stays inside the free box; the handle at the left edge mirrors the fan; a computer with a mouse (press, hold, slide, release)
 // without the touch-only buttons; a resting handle that is lifted early opens nothing; no horizontal overflow. H5_SHOT_DIR=<dir> saves screenshots.
 const { chromium } = require('playwright');
+const { openMouseHandle, closeMouseHandle } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -77,7 +78,7 @@ const STUB = () => {
   window.__fan = [];
   const record = name => (...args) => { window.__fan.push([name, ...args]); };
   const actions = window.H5UI.actions;
-  for (const name of ['openSwitcher', 'openNeeds', 'openDesign', 'openCommands', 'openCopy', 'toggleTerminalWidth', 'openHandleSettings', 'addSession']) actions[name] = record(name);
+  for (const name of ['openSwitcher', 'openNeeds', 'openDesign', 'openCommands', 'openCopy', 'toggleTerminalWidth', 'openSettings', 'addSession']) actions[name] = record(name);
   actions.key = record('key');
   const voice = document.getElementById('h5-voice');
   if (voice) voice.addEventListener('click', event => { window.__fan.push(['voice']); event.stopImmediatePropagation(); event.preventDefault(); }, true);
@@ -91,7 +92,7 @@ const ARC_ORDER = ['scroll', 'mouse', 'sessions', 'needs', 'newSession', 'docs',
 const COLUMN_ORDER = ['hide', 'move', 'study', 'settings', 'keyboard'];
 const EXPECTED = { // the action each lift runs: [name, ...args]
   sessions: ['openSwitcher'], needs: ['openNeeds'], newSession: null, docs: ['openDesign'], commands: ['openCommands'], draft: ['key', { action: 'draft' }], voice: ['voice'],
-  paste: ['key', { action: 'paste' }], copy: ['openCopy'], width: ['toggleTerminalWidth'], esc: ['key', { key: 'Escape' }], keyboard: ['key', { action: 'keyboard' }], settings: ['openHandleSettings'],
+  paste: ['key', { action: 'paste' }], copy: ['openCopy'], width: ['toggleTerminalWidth'], esc: ['key', { key: 'Escape' }], keyboard: ['key', { action: 'keyboard' }], settings: ['openSettings', 'mouse-handle'],
 };
 
 (async () => {
@@ -212,7 +213,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
     await shot('over-commands');
     // Across the screen onto a column button, and back onto the arc: the nearest centre wins.
     await hoverOn('settings', b);
-    assert.equal((await page.locator('#h5-handle-fan .h5-fan-pill').innerText()).replace(/\s+/g, ' '), 'Handle settings The handle’s options in More');
+    assert.equal((await page.locator('#h5-handle-fan .h5-fan-pill').innerText()).replace(/\s+/g, ' '), 'Handle settings The handle’s options in Settings');
     await shot('over-settings');
     // Lifting on the button runs it; the fan goes; the handle is at rest again.
     await hoverOn('commands', (await buttons()).settings);
@@ -382,51 +383,56 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
     await reopen();
     start = await handlePoint();
 
-    // ── Hide the handle: it goes at once with an Undo capsule; Undo brings it back; the More menu switch does too ──
+    // ── Hide the handle: it goes at once with an Undo capsule; Undo brings it back; the switch in Settings does too ──
     await openFan(start);
     await hoverOn('hide', start);
     await touch('touchEnd');
     await page.waitForFunction(() => getComputedStyle(document.getElementById('h5-mouse-handle')).display === 'none', null, { timeout: 4000 });
     assert.equal(await page.evaluate(() => localStorage.getItem('h5-mouse-handle-shown')), 'off', 'kept per device');
-    const capsule = page.locator('.h5-notice-capsule', { hasText: 'Handle hidden' });
+    const capsule = page.locator('.h5-notice-capsule', { hasText: 'Handle hidden. Bring it back in Settings › General › Touch, sound and vibration.' });
     await capsule.waitFor({ state: 'visible' });
     assert.equal(await capsule.locator('[data-action="Undo"]').count(), 1, 'the capsule offers Undo');
     await shot('hidden-undo');
     await capsule.locator('[data-action="Undo"]').click();
     await page.waitForFunction(() => getComputedStyle(document.getElementById('h5-mouse-handle')).display === 'block', null, { timeout: 4000 });
     assert.equal(await page.evaluate(() => localStorage.getItem('h5-mouse-handle-shown')), null, 'shown again: the key is gone');
-    // Hidden again, then the switch in the More menu brings it back.
+    // Hidden again, then the switch in Settings brings it back, without a reload.
+    await reopen(false); // the real page actions: openSettings is one of the recorded ones
     await page.evaluate(() => { localStorage.setItem('h5-mouse-handle-shown', 'off'); window.dispatchEvent(new Event('h5-handle-options')); });
     await page.waitForFunction(() => getComputedStyle(document.getElementById('h5-mouse-handle')).display === 'none');
-    await page.locator('#h5-header-more').tap();
-    const shownRow = page.locator('#h5-mouse-handle-shown');
-    await shownRow.waitFor({ state: 'visible' });
-    assert.equal(await shownRow.getAttribute('aria-checked'), 'false', 'the switch says it is hidden');
-    await shownRow.tap();
+    await openMouseHandle(page);
+    assert.equal(await page.locator('#h5-mouse-handle-shown-input').isChecked(), false, 'the switch says it is hidden');
+    await page.locator('#h5-mouse-handle-shown').tap();
     await page.waitForFunction(() => getComputedStyle(document.getElementById('h5-mouse-handle')).display === 'block', null, { timeout: 4000 });
-    assert.equal(await shownRow.getAttribute('aria-checked'), 'true');
-    await page.keyboard.press('Escape');
-    await page.locator('#h5-header-more-menu').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('#h5-mouse-handle-shown-input').isChecked(), true);
+    assert.equal(await page.evaluate(() => localStorage.getItem('h5-mouse-handle-shown')), null);
+    // The other three switches write their option, and off again takes it back.
+    for (const [id, key] of [['h5-mouse-ball-program', 'h5-mouse-ball-program'], ['h5-handle-fan-switch', 'h5-handle-fan'], ['h5-handle-fade-switch', 'h5-handle-fade']]) {
+      await page.locator(`#${id}`).tap();
+      await page.waitForFunction(name => localStorage.getItem(name) === 'off', key);
+      await page.locator(`#${id}`).tap();
+      await page.waitForFunction(name => localStorage.getItem(name) === null, key);
+    }
+    await closeMouseHandle(page);
+    await page.waitForTimeout(400);
     start = await handlePoint();
 
-    // ── Handle settings opens the More menu, where the handle's options are (the page action itself, not the stub) ──
+    // ── Handle settings opens Settings, "Mouse handle" (the page action itself, not the stub) ──
     await reopen(false);
     start = await handlePoint();
     await openFan(start);
     await hoverOn('settings', start);
     await touch('touchEnd');
-    await page.locator('#h5-header-more-menu').waitFor({ state: 'visible' });
-    assert.equal(await page.locator('#h5-handle-fan-switch').count(), 1, 'the switch "Long press shows all actions" is there');
-    assert.equal(await page.locator('#h5-mouse-handle-shown').count(), 1, 'and "Show the mouse handle"');
-    assert.equal(await page.locator('#h5-mouse-ball-program').count(), 1, 'beside the one that was there');
-    await shot('more-menu');
+    await page.locator('#h5-sec-mouse-handle').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#h5-sec-mouse-handle .h5-switch-row').count(), 4, 'the four switches');
+    await shot('mouse-handle-settings');
 
     // ── The switch off keeps today's long press: the handle is picked up to move it ──
     await page.locator('#h5-handle-fan-switch').tap();
     await page.waitForFunction(() => localStorage.getItem('h5-handle-fan') === 'off');
-    assert.equal(await page.locator('#h5-handle-fan-switch').getAttribute('aria-checked'), 'false');
-    await page.keyboard.press('Escape');
-    await page.locator('#h5-header-more-menu').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('#h5-handle-fan-switch-input').isChecked(), false);
+    await closeMouseHandle(page);
+    await page.waitForTimeout(400);
     start = await handlePoint();
     await touch('touchStart', start.x, start.y);
     await page.waitForFunction(() => document.getElementById('h5-mouse-handle').dataset.state === 'move', null, { timeout: 5000 });

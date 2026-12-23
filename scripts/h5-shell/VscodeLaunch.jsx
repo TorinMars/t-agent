@@ -1,4 +1,4 @@
-// "Open in VS Code": the launch from the session header's More ("Page" in docs/design/vscode-web-proxy.md). A chunk of its own (screen-vscode.jsx),
+// "Open in VS Code": the launch of `ui.actions.openVscode` (no button on the page calls it) ("Page" in docs/design/vscode-web-proxy.md). A chunk of its own (screen-vscode.jsx),
 // loaded by lazy-screens.jsx `openVscode`, which has already, inside the click, made sure this session has no launch going and opened the blank tab.
 //
 // - POST start on the session's engine (this one: /api/tasks/:id/terminals/:terminalId/vscode; a remote one: /api/remote-servers/:id/tasks/…), then

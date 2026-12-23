@@ -1,9 +1,9 @@
 // "Run browser workflow" of the page ("Run from the page" in docs/design/browser-workflows.md), in real Chromium with every route mocked as the plan's
 // section 1.6 says (no real engine, no browser extension, nothing typed into a session): this machine T01 with an agent session, a plain shell and a Claude
 // session that is working, a linked engine K01 (capability `browser:workflows`) and K02 (an older engine whose /info lacks it).
-// - The session header's More: "Run browser workflow…" (`#h5-header-workflow`) after "Open in VS Code" and before Remember this, 44px; absent for a plain shell.
+// - The session header's More has no "Run browser workflow…" row.
 //   The dialog's chunk is not requested before the first open.
-// - From the menu (frame 8): the session is fixed, the first workflow is chosen, its inputs start from their defaults, Enter runs: one POST to the engine of
+// - With the session given (frame 8): the session is fixed, the first workflow is chosen, its inputs start from their defaults, Enter runs: one POST to the engine of
 //   the session with { task_id, terminal_id, vars, updated_at }, the capsule "Sent to claude-1", the dialog closes. A session that is working: the dialog says so
 //   and Run is off. A linked engine's session posts through the proxy path and reads only that engine's targets.
 // - From a workflow (frames 5, 11; opened as Settings does, through the chunk): the inputs, then the idle sessions of every engine whose browser is connected,
@@ -150,10 +150,10 @@ async function openForWorkflow(t, id) {
   await dialogOf(t.page).waitFor(WAIT);
   await settle(t.page);
 }
-async function openFromMenu(t) {
-  await openMore(t);
-  await t.press(t.page.locator('#h5-header-workflow'));
-  await t.page.locator('#h5-header-more-menu').waitFor({ state: 'detached' });
+// The dialog with the session given (`{ session }`): no button of the page opens it this way, so the chunk is called as above.
+async function openForSession(t) {
+  const chunk = fs.readdirSync(path.join(root, 'public/js/chunks')).find(name => /^screen-workflow-run-[A-Z0-9]{8}\.js$/.test(name));
+  await t.page.evaluate(url => import(url).then(module => module.runWorkflowDialog(window.H5UI, { session: window.H5UI.get().shownTarget })), `/js/chunks/${chunk}`);
   await dialogOf(t.page).waitFor(WAIT);
   await settle(t.page);
 }
@@ -181,21 +181,7 @@ async function menuRow(t, label) {
   await showSession(t, 'local');
   await openMore(t);
   const ids = await menuIds(page);
-  assert.ok(ids.indexOf('h5-header-workflow') > -1, `${label}: the row is there (${ids})`);
-  assert.equal(ids[ids.indexOf('h5-header-workflow') - 1], 'h5-header-vscode', `${label}: right after Open in VS Code`);
-  assert.equal(ids[ids.indexOf('h5-header-workflow') + 1], 'h5-refresh', `${label}: before Refresh the page`);
-  const row = page.locator('#h5-header-workflow');
-  assert.equal(await row.textContent(), 'Run browser workflow…');
-  assert.equal(await row.getAttribute('role'), 'menuitem');
-  assert.ok((await row.evaluate(el => el.offsetHeight)) >= 44, `${label}: a 44px row`);
-  assert.equal(await row.locator('svg').count(), 1, `${label}: an icon`);
-  await shot(page, `menu-${label}.png`);
-  await page.keyboard.press('Escape');
-  await page.locator('#h5-header-more-menu').waitFor({ state: 'detached' });
-  await showSession(t, 'shell');
-  await openMore(t);
-  assert.equal(await page.locator('#h5-header-workflow').count(), 0, `${label}: no row in a plain shell`);
-  assert.ok((await menuIds(page)).includes('h5-refresh'), `${label}: the rest of the menu stays`);
+  assert.ok(!ids.includes('h5-header-workflow') && ids.includes('h5-refresh'), `${label}: no workflow row in the More menu (${ids})`);
   await page.keyboard.press('Escape');
   await page.locator('#h5-header-more-menu').waitFor({ state: 'detached' });
 }
@@ -206,7 +192,7 @@ async function fromSession(t, label) {
   reset();
   await showSession(t, 'local');
   assert.equal(mock.requests.some(url => /screen-workflow-run/.test(url)), false, `${label}: the chunk is not loaded before the first open`);
-  await openFromMenu(t);
+  await openForSession(t);
   assert.equal(mock.requests.some(url => /screen-workflow-run/.test(url)), true, `${label}: the chunk is loaded by the first open`);
   assert.equal(await page.locator('#h5-workflow-run-title').textContent(), 'Run a browser workflow');
   await page.locator('#h5-workflow-run-input-search').waitFor(WAIT);
@@ -250,7 +236,7 @@ async function fromSession(t, label) {
 
   // The session is working: the dialog says so and Run is off.
   mock.local = () => targets([target(1, 'c1', { task_title: 'Weekly report', name: 'claude-1', state: 'running', can_take: false })]);
-  await openFromMenu(t);
+  await openForSession(t);
   await page.locator('#h5-workflow-run-problem').waitFor(WAIT);
   assert.equal(await page.locator('#h5-workflow-run-problem').innerText().then(text => text.replace(/\s+/g, ' ')), 'claude-1 is busy. A session takes the run only while it is idle. Try again when it is idle.');
   assert.equal(await page.locator('#h5-workflow-run-go').isDisabled(), true, `${label}: Run is off while the session works`);
@@ -264,7 +250,7 @@ async function fromSession(t, label) {
   // A session of a linked engine: its own targets, its proxy route.
   reset();
   await showSession(t, 'k01');
-  await openFromMenu(t);
+  await openForSession(t);
   await page.locator('#h5-workflow-run-input-search').waitFor(WAIT);
   assert.deepEqual(mock.calls.map(call => call.path), ['/api/remote-servers/7/browser-workflows/targets'], `${label}: only K01's targets are read, through its proxy`);
   mock.calls = [];
@@ -275,7 +261,7 @@ async function fromSession(t, label) {
   await page.evaluate(() => window.H5UI.clearNotices());
   // K01 answers 501: named as older, Run off.
   mock.k01 = () => ({ status: 501, body: { error: 'BROWSER_WORKFLOWS_UNSUPPORTED', message: 'older' } });
-  await openFromMenu(t);
+  await openForSession(t);
   await page.locator('#h5-workflow-run-problem').waitFor(WAIT);
   assert.match(await page.locator('#h5-workflow-run-problem').innerText(), /K01 runs an older version without workflows\./);
   assert.equal(await page.locator('#h5-workflow-run-go').isDisabled(), true);

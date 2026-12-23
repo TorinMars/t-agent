@@ -17,7 +17,7 @@
 // edge scrolls it and the selection keeps its start; a refused write shows the copy bar; a paragraph a program wrapped is one line; with mouse
 // reporting on (SGR drag tracking) the button goes to the program instead (the press at the dwell, motions while held and the release at the lift as
 // 1-based SGR reports, wheel steps near the top edge, no page selection or copy, the program's OSC 52 copy on the release written at once, reporting
-// turned off mid-gesture keeps the gesture the program's, off again the page selects and copies); the More menu's switch "Mouse ball sends the mouse
+// turned off mid-gesture keeps the gesture the program's, off again the page selects and copies); the Settings switch "Mouse ball sends the mouse
 // to programs" (phone and computer, on by default, writing `off` to h5-mouse-ball-program); with modes 1000/1002/1003/1004/1006 the bytes of a real
 // mouse (hover moves before the press, ESC[I once when the terminal did not have the focus, the press, drags, the release), no hover in 1002, and
 // with the switch off nothing reaches the program; in a full-screen program (the alternate buffer) the handle scrolls with wheel events (arrow keys
@@ -29,6 +29,7 @@
 // overflow; the Android app told where the handle is ("The mouse handle in the Android app" in docs/design/android-app.md: `window.tagentGesture`
 // gets the touch box widened to the screen's edge, a new place after a move, 'none' when the terminal goes). H5_SHOT_DIR=<dir> saves screenshots.
 const { chromium } = require('playwright');
+const { openMouseHandle, closeMouseHandle, GONE_FROM_MORE } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -208,21 +209,19 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     const lift = async () => { await page.waitForTimeout(250); await touch('touchEnd'); };
     // The handle's scroll is over: no fling and the ease has reached its target (after a lift the terminal still glides to where the finger took it).
     const scrollDone = () => page.waitForFunction(() => !window.__h5HandleScrolling(), null, { timeout: 6000 });
-    // The More menu's switch "Mouse ball sends the mouse to programs": opened, flipped to `on` (true) or off, closed; returns what the row showed.
+    // The switch "Mouse ball sends the mouse to programs" of Settings, "Mouse handle": opened, flipped to `on` (true) or off, closed; returns what it showed.
     const programSwitch = async on => {
-      await page.locator('#h5-header-more').tap();
-      const row = page.locator('#h5-mouse-ball-program');
-      await row.waitFor({ state: 'visible' });
-      const before = await row.getAttribute('aria-checked');
+      await openMouseHandle(page);
+      const box = page.locator('#h5-mouse-ball-program-input');
+      const before = String(await box.isChecked());
       if (on !== undefined && (before === 'true') !== on) {
-        await row.tap();
-        await page.waitForFunction(on => document.getElementById('h5-mouse-ball-program').getAttribute('aria-checked') === String(on), on);
-        assert.equal(await page.locator('#h5-header-more-menu').isVisible(), true, 'the menu stays open: the row shows the new state at once');
+        await page.locator('#h5-mouse-ball-program').tap();
+        await page.waitForFunction(on => document.getElementById('h5-mouse-ball-program-input').checked === on, on);
       }
-      const shown = await row.getAttribute('aria-checked');
+      const shown = String(await box.isChecked());
       if (SHOTS) { await page.waitForTimeout(400); await shot(`switch-${shown}`); }
-      await page.keyboard.press('Escape');
-      await page.locator('#h5-header-more-menu').waitFor({ state: 'detached' });
+      await closeMouseHandle(page);
+      await page.waitForTimeout(400);
       return { before, shown };
     };
 
@@ -305,17 +304,17 @@ const ROW2 = 'foxtrot golf hotel india juliet';
 
     await page.locator('#h5-header-more').tap();
     await page.locator('#h5-header-more-menu').waitFor();
-    assert.equal(await page.locator('#h5-mouse-ball-switch').count(), 0, 'no Mouse ball switch in the More menu');
-    const programRow = page.locator('#h5-mouse-ball-program');
-    await programRow.waitFor({ state: 'visible' });
-    assert.equal(await programRow.getAttribute('role'), 'menuitemcheckbox');
-    assert.equal(await programRow.getAttribute('aria-checked'), 'true', 'on by default');
-    assert.match(await programRow.innerText(), /Mouse ball sends the mouse to programs\s+Off: the page selects\. On: a program with mouse reporting, such as Claude Code in full screen, selects by itself\./);
-    const rowBox = await programRow.boundingBox();
-    const menuBox = await page.locator('#h5-header-more-menu .MuiPaper-root').boundingBox();
-    assert.ok(rowBox.height >= 44 && rowBox.x >= menuBox.x - 0.5 && rowBox.x + rowBox.width <= menuBox.x + menuBox.width + 0.5 && menuBox.x >= 0 && menuBox.x + menuBox.width <= 390, `a 44px row inside the menu, on the screen (${JSON.stringify({ rowBox, menuBox })})`);
+    for (const id of GONE_FROM_MORE) assert.equal(await page.locator(`#h5-header-more-menu #${id}`).count(), 0, `${id} is not in the More menu`);
     await page.keyboard.press('Escape');
     await page.locator('#h5-header-more-menu').waitFor({ state: 'detached' });
+    await openMouseHandle(page);
+    const programRow = page.locator('#h5-mouse-ball-program');
+    assert.equal(await page.locator('#h5-mouse-ball-program-input').isChecked(), true, 'on by default');
+    assert.match(await programRow.innerText(), /Mouse ball sends the mouse to programs\s+Off: the page selects\. On: a program with mouse reporting, such as Claude Code in full screen, selects by itself\./);
+    const rowBox = await programRow.boundingBox();
+    assert.ok(rowBox.height >= 44 && rowBox.x >= 0 && rowBox.x + rowBox.width <= 390, `a 44px row on the screen (${JSON.stringify(rowBox)})`);
+    await closeMouseHandle(page);
+    await page.waitForTimeout(400);
 
     // ── The terminal keeps its own touch scrolling; the handle scrolls too ──
     const g = await grid();
@@ -869,7 +868,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     await dockedAgain();
     await emit('\x1b[?1003l\x1b[?1004l');
 
-    // Switched off in the More menu: the page selects even while the program has mouse reporting on (the default; Claude Code did not select with
+    // Switched off in Settings: the page selects even while the program has mouse reporting on (the default; Claude Code did not select with
     // the synthetic mouse of the ball), so the text is chosen and copied by the page and nothing reaches the program.
     assert.deepEqual(await programSwitch(false), { before: 'true', shown: 'false' }, 'the switch turns off');
     assert.equal(await page.evaluate(() => localStorage.getItem('h5-mouse-ball-program')), 'off', 'kept for this device');
@@ -1169,14 +1168,18 @@ const ROW2 = 'foxtrot golf hotel india juliet';
     assert.deepEqual(errors, [], 'no page errors');
     await context.close();
 
-    // ── Pointer input on a phone-sized window: the chunk is there (the handle is drawn with a mouse too), and the switch in the More menu ──
+    // ── Pointer input on a phone-sized window: the chunk is there (the handle is drawn with a mouse too), and the switch in Settings ──
     const pointer = await openPage(browser, { touch: false });
     await openTerminal(pointer.page, { touch: false });
     await pointer.page.waitForFunction(() => window.H5UI.get().input === 'pointer');
     await pointer.page.locator('#h5-header-more').click();
     await pointer.page.locator('#h5-refresh').waitFor({ state: 'visible' });
-    assert.equal(await pointer.page.locator('#h5-term-width').count(), 1, 'the terminal is shown');
-    assert.equal(await pointer.page.locator('#h5-mouse-ball-program').getAttribute('aria-checked'), 'true', 'the switch is on the computer too, on by default');
+    for (const id of GONE_FROM_MORE) assert.equal(await pointer.page.locator(`#h5-header-more-menu #${id}`).count(), 0, `${id} is not in the computer's More menu`);
+    await pointer.page.keyboard.press('Escape');
+    await pointer.page.locator('#h5-header-more-menu').waitFor({ state: 'detached' });
+    await openMouseHandle(pointer.page);
+    assert.equal(await pointer.page.locator('#h5-mouse-ball-program-input').isChecked(), true, 'the switch is on the computer too, on by default');
+    await closeMouseHandle(pointer.page);
     assert.equal(pointer.chunks.length, 1, 'the chunk is loaded in pointer input too');
     assert.deepEqual(pointer.errors, []);
     await pointer.context.close();
@@ -1475,7 +1478,7 @@ const ROW2 = 'foxtrot golf hotel india juliet';
       await ip.waitForFunction(() => document.getElementById('h5-mouse-handle').dataset.state === 'idle' && !document.getElementById('h5-mouse-handle').dataset.touch, null, { timeout: 4000 });
       await ip.waitForFunction(() => document.getElementById('h5-mouse-handle').hasAttribute('data-idle'), null, { timeout: 8000 }); // the wait began again at the lift
       await settled(0.35);
-      // The option off (the More menu switch writes it and announces it): back to full at once, and it never fades.
+      // The option off (its switch writes it and announces it): back to full at once, and it never fades.
       await ip.evaluate(() => { localStorage.setItem('h5-handle-fade', 'off'); window.dispatchEvent(new Event('h5-handle-options')); });
       assert.equal((await look()).faded, false, 'switched off: restored at once');
       await settled(1);

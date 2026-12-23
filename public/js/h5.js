@@ -6237,6 +6237,7 @@
       if (!choice || from !== assumed) dropEarlySocket(); // the remembered task is gone, hidden or offline
       if (choice) selectTask(from, item, choice.entry.terminalId ? { terminal: choice.entry.terminalId } : null, { remember: choice.via === 'recent' || from === ownFrom });
     }
+    if (!task) showEmpty('Choose a session', { create: true }); // nothing to bring back: "New session" instead of an input row
     startReady = true;
     evaluateStart();
     // A wide screen always has the sidebar. A phone opens the sheet only when no task is shown, and not over Settings opened meanwhile.

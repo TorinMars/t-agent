@@ -1828,7 +1828,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     // The key row scrolls sideways (as in the reference design): the first keys are fully on screen on the narrowest phones and in landscape, the page itself never scrolls sideways.
     for (const viewport of [{ width: 320, height: 640 }, { width: 844, height: 390 }]) {
       const small = await openPage(browser, { viewport });
-      await small.page.locator('#h5-keys').waitFor({ state: 'visible' });
+      await small.page.locator('#h5-keys').waitFor({ state: 'attached' }); // hidden while no session is open
       await openTask(small.page, 'Fix login', 'click');
       await small.page.waitForFunction(() => window.sockets.length === 1);
       await small.page.waitForTimeout(500); // the task sheet slides away

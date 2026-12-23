@@ -158,7 +158,7 @@ export const initialState = () => ({
   startCommandDialog: null, // the terminal endpoint being edited by StartCommandDialog
   nameAsk: null, // { key, sourceKey, taskId, terminalId, taskTitle, engine } while the "Name this session" dialog (screen-name-ask.jsx) asks after a /clear (h5.js `syncNaming`)
   empty: 'Choose a session', // what the terminal area says when there is no terminal; null when one is shown
-  emptyCreate: true, // the terminal area also offers a "New session" button (no session is open, or the task has no terminal); the input row is not shown then
+  emptyCreate: false, // the terminal area also offers a "New session" button (no session is open, or the task has no terminal; h5.js decides); the input row is not shown then
   mods: {},
   osk: false, // the terminal on-screen keyboard (Osk.jsx) is shown; the "Terminal keyboard" button of row 2 toggles it (h5.js `toggleKeyboard`)
   learnKeys: false, // the Learn page's own keyboard (Learn.jsx `useLearnKeys`) is shown: the phone's bottom navigation steps aside

@@ -3,7 +3,7 @@
 // is the one a real run showed (2026-12-23): its pointer, on "No, exit", looks like the input box's prompt.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readClaudeScreen } = require('../lib/claude-screen');
+const { readClaudeScreen, createBoxWatch, BOX_STABLE_MS } = require('../lib/claude-screen');
 const { createScreen, reachInputBox } = require('../scripts/claude-chat-real-check-terminal');
 
 const RULE = '\u2500'.repeat(60);
@@ -56,7 +56,7 @@ function standIn(first) {
     },
   };
 }
-const reach = claude => reachInputBox({ read: claude.read, send: claude.send, quiet: () => true, pause: async () => {}, rounds: 40 });
+const reach = claude => { let time = 0; return reachInputBox({ read: claude.read, send: claude.send, pause: async () => { time += 1000; }, now: () => time, rounds: 40 }); };
 
 test('the check moves the pointer to Yes, sees it there, and only then presses Enter', async () => {
   const claude = standIn(trust(false));
@@ -75,14 +75,50 @@ test('an unknown question or a refusal fails the check, and no Enter is sent', a
   assert.ok(!stuck.sent.includes('\r'));
 });
 
+// The welcome screen of a new session as a real run saved it (2026-12-23): a decoration draws for two minutes over the rows above a complete input box.
+const welcome = (tick, top = 8) => {
+  const marks = Array.from({ length: top }, (row, at) => (at === tick % top ? `${' '.repeat(10 + tick * 3)}\u2736   \u2802` : ''));
+  marks[1] = ` \u2590\u259b\u2588\u2588\u2588\u259b\u2588   Claude Code v2.1.357${' '.repeat(tick)}\u273b`;
+  return [...marks, '  \u2709 You\'ve got mail \u00b7 a letter from the Claude Code team \u00b7 /letter to open', `${RULE} Views check \u2500`, `${POINTER} Try "refactor <filepath>"`, RULE, '  H5.5 M \u2022 100%', '  \u23f5\u23f5 auto mode on (shift+tab to cycle)'];
+};
+// The time the box has rested at each look, one look every 500 ms.
+const looks = screens => { const watch = createBoxWatch(); return screens.map((rows, at) => watch.see(readClaudeScreen(rows), at * 500)); };
+
+test('the box is ready when it rests, whatever is drawn elsewhere', () => {
+  assert.deepEqual(looks([0, 1, 2, 3].map(tick => welcome(tick))), [0, 500, 1000, BOX_STABLE_MS]);
+  // The welcome area is still being laid out: the box moves down and the time starts again.
+  assert.deepEqual(looks([welcome(0, 3), welcome(1, 5), welcome(2, 8), welcome(3, 8)]), [0, 0, 0, 500]);
+  const asked = [0, 1, 2, 3, 4].map(tick => [...welcome(tick).slice(0, 8), ...trust(false).slice(1)]);
+  assert.ok(asked.every(rows => readClaudeScreen(rows).kind === 'trust'));
+  assert.deepEqual(looks(asked), [-1, -1, -1, -1, -1], 'a question is never ready');
+});
+
+test('text of the person in the box is not ready for a prompt; a placeholder is', async () => {
+  const read = async prompt => {
+    const screen = createScreen(() => {}, 80, 8);
+    await screen.write(`${RULE}\r\n${prompt}\r\n${RULE}\r\n  ? for shortcuts`);
+    return readClaudeScreen(screen.rows(), screen.solid()).kind;
+  };
+  const cursor = text => `\x1b[7m${text}\x1b[27m`;
+  const dim = text => `\x1b[2m${text}\x1b[22m`;
+  const grey = text => `\x1b[38;5;244m${text}\x1b[39m`;
+  assert.equal(await read(`${POINTER} ${cursor('T')}${dim('ry "refactor <filepath>"')}`), 'input');
+  assert.equal(await read(`${POINTER} Try "refactor <filepath>"`), 'input', 'the suggestion, however it is drawn');
+  assert.equal(await read(`${POINTER} ${cursor('P')}${dim('ress up to edit queued messages')}`), 'input');
+  assert.equal(await read(`${POINTER} ${grey('Ask anything')}`), 'input');
+  assert.equal(await read(`${POINTER} ${cursor(' ')}`), 'input');
+  assert.equal(await read(`${POINTER} fix the build${cursor(' ')}`), 'typed');
+  assert.equal(await read(`${POINTER} y${cursor(' ')}`), 'typed');
+});
+
 test('the check says what it waits for when the screen changes, and keeps the screen of a long wait', async () => {
-  const screens = [[' Loading 1'], [' Loading 2'], [' Loading 3'], READY];
+  const screens = [[' Loading 1'], welcome(0, 3), welcome(1, 5), welcome(2, 8), welcome(3, 8), welcome(4, 8), welcome(5, 8)];
   const said = [];
   const kept = [];
   let at = -1;
-  await reachInputBox({ read: () => screens[Math.min(Math.max(at, 0), 3)], send() {}, quiet: () => at >= 3, log: text => said.push(text), keep: (label, text) => kept.push([label, text]),
-    pause: async () => { at += 1; }, now: () => Math.max(at, 0) * 15_000, rounds: 20 });
-  assert.deepEqual(said, ['waiting for the input box: the screen is other, still drawing', 'waiting for the input box: the screen is input, quiet']);
-  assert.deepEqual(kept.map(([label]) => label), ['still waiting after 30.0 s: other, still drawing', 'ready after 45.0 s']);
-  assert.match(kept[0][1], /Loading 3\n-- rows that just changed --\n0:  Loading 3/);
+  await reachInputBox({ read: () => screens[Math.min(Math.max(at, 0), screens.length - 1)], send() {}, stableMs: 1500, log: text => said.push(text), keep: (label, text) => kept.push([label, text]),
+    pause: async () => { at += 1; }, now: () => Math.max(at, 0) * 500, slowMs: 1000, rounds: 20 });
+  assert.deepEqual(said, ['waiting for the input box: the screen is other', 'waiting for the input box: the screen is input, the box not at rest yet', 'waiting for the input box: the screen is input, the box at rest']);
+  assert.deepEqual(kept.map(([label]) => label), ['still waiting after 1.5 s: input, the box not at rest yet', 'ready after 3.0 s']);
+  assert.match(kept[0][1], /-- rows that just changed --\n1: /);
 });

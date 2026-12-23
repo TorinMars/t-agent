@@ -46,6 +46,7 @@ const { CLEAR_PROMPT } = require('../lib/agent-rename');
 const { INPUT_BOX } = require('../test-support/fake-pty');
 
 terminal.setHookEndpoint('http://127.0.0.1:4567/hooks/terminal-activity');
+terminal.setInputBoxStableMs(0); // the box's rest time is test/claude-screen.test.js's
 const servers = [];
 const listen = app => new Promise(resolve => { const server = app.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`)); servers.push(server); });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -164,6 +165,7 @@ test('through the remote proxy: the Engine that runs the terminal types the rena
   const task = engineTasks.createTask('owner', { title: 'Agent rename remote' });
   const claude = terminal.createTerminal(task.id, { agent: 'claude' });
   const session = open(task.id, claude.terminal_id, 'claude');
+  await sleep(200); // the drawn box is parsed
   const answer = await rename(`${proxy}/api/remote-servers/${remoteId}/tasks`, task.id, claude.terminal_id, 'Review PR');
   assert.equal(answer.title, 'Review PR');
   await sleep(300);

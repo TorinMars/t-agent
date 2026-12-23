@@ -33,7 +33,7 @@ const until = async (check, ms = 5000) => {
   while (Date.now() < end) { if (check()) return true; await tick(10); }
   return check();
 };
-const FAST = { minAgeMs: 0, quietMs: 0, intervalMs: 150, pollMs: 15 };
+const FAST = { minAgeMs: 0, intervalMs: 150, pollMs: 15 };
 const REFUSAL = 'That session is running in the background (c1a0de00-1111-4000-8000-000000000001). Run `claude attach c1a0de00-1111-4000-8000-000000000001` to open it, or `claude stop c1a0de00-1111-4000-8000-000000000001` first.\r\n';
 
 // One "process": a fresh copy of the terminal module with its own mock shells. `foreground` names what holds the foreground of the next shells.
@@ -59,6 +59,7 @@ function load({ foreground = 'claude', background = false } = {}) {
     },
   });
   const terminal = mod.exports;
+  terminal.setInputBoxStableMs(0);
   terminal.setHookEndpoint('http://127.0.0.1:4567/hooks/terminal-activity');
   terminal.setAttentionTerminals({ url: 'http://127.0.0.1:4567', issue: (t, id) => `att-${t}-${id}`, revoke() {} });
   return { terminal, shells, box };

@@ -3,7 +3,7 @@
 // for the person. A real Claude is read from the screen of a terminal emulator; the stand-in of --fake draws nothing, so its fake shell is asked and told.
 const WebSocket = require('ws');
 const { Terminal } = require('@xterm/headless');
-const { readClaudeScreen } = require('../lib/claude-screen');
+const { readClaudeScreen, screenLines, createBoxWatch, BOX_STABLE_MS } = require('../lib/claude-screen');
 const { INPUT_BOX } = require('../test-support/fake-pty'); // the stand-in's input box
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -22,7 +22,8 @@ function createScreen(reply = () => {}, cols = COLS, rows = ROWS) {
   const lines = (from, count) => Array.from({ length: count }, (row, at) => terminal.buffer.active.getLine(from + at)?.translateToString(true) || '');
   return {
     write: text => new Promise(resolve => terminal.write(text, resolve)),
-    rows: () => lines(terminal.buffer.active.baseY, rows),
+    rows: () => screenLines(terminal).rows,
+    solid: () => screenLines(terminal).solid,
     all: () => lines(0, terminal.buffer.active.length).join('\n').replace(/\n{3,}/g, '\n\n').trimEnd(),
     // The text with its wrapped lines joined, for a command longer than the screen is wide.
     joined: () => lines(0, terminal.buffer.active.length).map((text, at) => (terminal.buffer.active.getLine(at)?.isWrapped ? '' : '\n') + text).join(''),
@@ -32,26 +33,28 @@ function createScreen(reply = () => {}, cols = COLS, rows = ROWS) {
 
 // Brings Claude to its input box. The question about the folder (this check's own temporary one) is answered with "Yes": the pointer is moved onto
 // that row, read again there, and only then Enter. Any other question fails the check. `read`: the visible rows; `send`: keys.
-async function reachInputBox({ read, send, quiet, log = () => {}, keep = () => {}, pause = sleep, rounds = 600, now = Date.now, slowMs = 20_000 }) {
+async function reachInputBox({ read, send, solid = () => undefined, stableMs = BOX_STABLE_MS, log = () => {}, keep = () => {}, pause = sleep, rounds = 600, now = Date.now, slowMs = 20_000 }) {
   const since = now();
   let shown = null;   // the last line said about the screen
   let slow = false;
+  const watch = createBoxWatch();
   let before = read();
   let moves = 0;
   let answered = false;
   let unknown = 0;
   for (let round = 0; round < rounds; round += 1) {
     const rows = read();
-    const state = readClaudeScreen(rows);
-    const still = quiet();
+    const state = readClaudeScreen(rows, solid());
+    const still = watch.see(state, now()) >= stableMs; // what is drawn elsewhere does not matter
     const waited = `${((now() - since) / 1000).toFixed(1)} s`;
-    const line = `waiting for the input box: the screen is ${state.kind}${still ? ', quiet' : ', still drawing'}`;
+    const about = state.box ? (still ? ', the box at rest' : ', the box not at rest yet') : '';
+    const line = `waiting for the input box: the screen is ${state.kind}${about}`;
     if (line !== shown) { shown = line; log(line); }
     // A long wait is kept: the screen, and the rows that differ from the look before (what goes on drawing).
     if (!slow && now() - since > slowMs) {
       slow = true;
       const changed = rows.map((row, at) => (row === before[at] ? null : `${at}: ${row}`)).filter(Boolean);
-      keep(`still waiting after ${waited}: ${state.kind}${still ? ', quiet' : ', still drawing'}`, `${rows.join('\n').trimEnd()}\n-- rows that just changed --\n${changed.join('\n')}`);
+      keep(`still waiting after ${waited}: ${state.kind}${about}`, `${rows.join('\n').trimEnd()}\n-- rows that just changed --\n${changed.join('\n')}`);
     }
     before = rows;
     if (state.kind === 'refused') throw new Error('Claude did not start: the folder was not trusted');
@@ -78,7 +81,6 @@ async function openCheckTerminal({ base, task, terminal, server, messages, fake,
   // The terminal is for a signed-in page: on this computer the first request of one gets its session.
   const cookie = ((await fetch(`${base}/h5`)).headers.get('set-cookie') || '').split(';')[0];
   const socket = new WebSocket(`${base.replace(/^http/, 'ws')}/terminal/ws?taskId=${task}&terminalId=${encodeURIComponent(terminal)}&clientId=real-check&takeover=1&proto=2`, { headers: { Origin: base, ...(cookie ? { Cookie: cookie } : {}) } });
-  let drawnAt = Date.now();
   const screen = createScreen(data => { if (socket.readyState === 1) socket.send(data); });
   socket.on('message', (data, binary) => {
     let text = data.toString();
@@ -89,7 +91,6 @@ async function openCheckTerminal({ base, task, terminal, server, messages, fake,
       text = String(control.data || '');
       screen.reset();
     }
-    drawnAt = Date.now();
     void screen.write(text);
   });
   await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
@@ -124,7 +125,7 @@ async function openCheckTerminal({ base, task, terminal, server, messages, fake,
         await shell({ foreground: 'claude' });
         return;
       }
-      await reachInputBox({ read: screen.rows, send: keys => socket.send(keys), quiet: () => Date.now() - drawnAt > 5000, log, keep });
+      await reachInputBox({ read: screen.rows, solid: screen.solid, send: keys => socket.send(keys), log, keep });
       log('the input box is there');
     },
     // Types a prompt and waits for the end of its turn.
@@ -155,7 +156,7 @@ async function openCheckTerminal({ base, task, terminal, server, messages, fake,
         await turnOfStandIn(write);
       } else {
         // The folder may be asked about again; then the server types, and Claude draws what it was given. An earlier stop was not of this turn.
-        await reachInputBox({ read: screen.rows, send: keys => socket.send(keys), quiet: () => true, log, keep });
+        await reachInputBox({ read: screen.rows, solid: screen.solid, send: keys => socket.send(keys), log, keep });
         await until(() => bare(screen.joined()).includes(bare(text.slice(0, 30))), 'continue text in the terminal', 200_000);
         count = stops();
       }

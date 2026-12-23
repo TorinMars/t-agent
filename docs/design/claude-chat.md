@@ -332,7 +332,7 @@ reads the screen through a terminal emulator (`@xterm/headless`, which also answ
 task folder is trusted by moving the pointer onto "Yes" and reading it there before Enter (any other question fails the step), types only into
 Claude's input box (`lib/claude-screen.js`, `test/claude-screen.test.js`), and names the model in the server's defaults for new
 sessions. The turns' ends are the hooks that come with every T-Agent terminal, so the Claude home needs none. `--verbose` prints each part with its
-time (while it waits for the input box, a line whenever the screen's kind or its quietness changes; a wait longer than 20 s keeps the screen and the rows that were
+time (while it waits for the input box, a line whenever the screen's kind or the box's rest changes; a wait longer than 20 s keeps the screen and the rows that were
 changing, also when the step passes); a failure writes the terminal's last lines to `<json>.terminal.txt` (or a file in the temporary folder), and prints the kinds of the
 transcript's entries and the server's last messages.
 

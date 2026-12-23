@@ -27,7 +27,7 @@ const notebookFormat = require('../lib/notebook-format');
 const { createRunLog } = require('../lib/attention-run-log');
 const { bootId } = require('../lib/boot-id');
 const terminalRestore = require('../lib/terminal-restore');
-const { readClaudeScreen } = require('../lib/claude-screen');
+const { readClaudeScreen, createBoxWatch, BOX_STABLE_MS } = require('../lib/claude-screen');
 const agentBackends = require('../lib/agent-backends');
 const claudeBackground = require('../lib/claude-background');
 
@@ -1177,7 +1177,7 @@ const agentRenames = createAgentRenamer({
       state: s.activity ? s.activity.state() : 'idle',
       awaiting: Boolean(s.activity && s.activity.awaitingAnswer()),
       foreground: foregroundCommand(s.pty),
-      ready: claudeScreen(s).kind === 'input',
+      ready: inputState(s).rests, // a rename clears the box itself, so text in it does not hold it back
     };
   },
   write(key, token, data) {
@@ -1763,8 +1763,10 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
     startedAt: Date.now(),  // when this shell started and when it last drew something: the continue of a restart waits until the resumed agent is quiet
     lastOutputAt: 0,
     inputs: 0,              // how many times something was typed to it (a person, a page, a program): a continue never types over that
+    box: createBoxWatch(),  // how long Claude's input box has been the same
   };
   sessions.set(taskId, s);
+  s.claude = terminalAgent(s) === 'claude';
   if (s.remember) rememberLive(taskId, s.lastUsed);
   s.snapshot.write(savedBuffer);
 
@@ -1791,6 +1793,7 @@ function getOrCreateSession(ownerTaskId, workDir, dirWarning, id = 'default', op
     if (sessions.get(taskId) !== s) return;
     appendBuffer(taskId, data);
     s.snapshot.write(data, deliver);
+    if (s.claude) watchInputBox(s);
     updateFlow();
   };
   pty.onData(data => {
@@ -2607,12 +2610,18 @@ function promptState(taskId, requestedTerminalId) {
   }
   const s = liveSession(id, requestedTerminalId);
   if (!s) return 'stopped';
-  if (s.activity && (s.activity.state() === 'running' || s.activity.awaitingAnswer())) return 'busy';
+  if (s.activity && (looksWorking(s, agent) || s.activity.awaitingAnswer())) return 'busy';
   const names = foregroundCommand(s.pty);
   if (agent ? !names.includes(agent) : !isShellForeground(names, s.shellName)) return 'busy';
   // Claude takes typed text only at its input box: at a question of its start the text's Enter would answer it.
-  if (agent === 'claude' && claudeScreen(s).kind !== 'input') return 'busy';
+  if (agent === 'claude' && inputState(s).kind !== 'input') return 'busy';
   return 'idle';
+}
+// Claude reports its turns by its hooks. Before the first report, output that looks busy may be its welcome animation: then only its own words for a
+// turn under way count.
+function looksWorking(s, agent) {
+  if (s.activity.state() !== 'running') return false;
+  return agent !== 'claude' || s.activity.hooked() || s.snapshot.screenLines().rows.some(row => /esc to interrupt/i.test(row));
 }
 // False only for a running Claude terminal whose screen is not at the input box: nothing of T-Agent types a text with Enter there.
 function takesInput(taskId, requestedTerminalId) {
@@ -2620,14 +2629,14 @@ function takesInput(taskId, requestedTerminalId) {
   if (isChatRow(id, requestedTerminalId)) return true;
   const row = requestedTerminalId === 'default' ? null : prepared('SELECT agent FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(id, requestedTerminalId);
   const s = row && row.agent === 'claude' ? liveSession(id, requestedTerminalId) : null;
-  return !s || claudeScreen(s).kind === 'input';
+  return !s || inputState(s).kind === 'input';
 }
 // What a Claude terminal shows instead of its input box while that is the only thing a text waits for ('trust', 'question', 'other', ...), else null.
 function promptNotReady(taskId, requestedTerminalId) {
   if (takesInput(taskId, requestedTerminalId)) return null;
   const s = liveSession(Number(taskId), requestedTerminalId);
-  if (s.activity && (s.activity.state() === 'running' || s.activity.awaitingAnswer())) return null;
-  return foregroundCommand(s.pty).includes('claude') ? claudeScreen(s).kind : null;
+  if (s.activity && (looksWorking(s, 'claude') || s.activity.awaitingAnswer())) return null;
+  return foregroundCommand(s.pty).includes('claude') ? inputState(s).kind : null;
 }
 // Whether the session waits at a question of the agent (a permission prompt or a choice): a message would not be read until the person answers there.
 function awaitingAnswer(taskId, requestedTerminalId) {
@@ -3119,7 +3128,7 @@ function startRestored(entry) {
 let restartReport = null;
 const continues = new Map(); // key -> { handle, s }: continue prompts that wait for their agent to be ready
 const turnHold = new Set();  // keys whose remembered turn is not decided yet: the tracker of their shell does not change it meanwhile
-let continueTuning = { intervalMs: terminalRestore.CONTINUE_INTERVAL_MS, quietMs: terminalRestore.CONTINUE_QUIET_MS, minAgeMs: terminalRestore.CONTINUE_MIN_AGE_MS, pollMs: 1000, waitMin: terminalRestore.CONTINUE_WAIT_MIN, setTimer: undefined, clearTimer: undefined };
+let continueTuning = { intervalMs: terminalRestore.CONTINUE_INTERVAL_MS, minAgeMs: terminalRestore.CONTINUE_MIN_AGE_MS, pollMs: 1000, waitMin: terminalRestore.CONTINUE_WAIT_MIN, setTimer: undefined, clearTimer: undefined };
 let continueNextAt = 0; // the earliest time the next continue may be typed
 let continueDelivery = null;
 const releaseTurn = key => { turnHold.delete(key); };
@@ -3217,7 +3226,22 @@ function continueInterrupted(requestedTaskId, requestedTerminalId) {
 }
 
 // What Claude shows on a session's screen (lib/claude-screen.js).
-const claudeScreen = s => readClaudeScreen(s.snapshot.screenRows());
+const claudeScreen = s => { const { rows, solid } = s.snapshot.screenLines(); return readClaudeScreen(rows, solid); };
+// Claude takes a typed prompt only when its empty input box is at rest; otherwise the kind says what is there ('moving': the box is not at rest yet).
+let boxStableMs = BOX_STABLE_MS;
+const setInputBoxStableMs = ms => { boxStableMs = ms; };
+function inputState(s) {
+  const state = claudeScreen(s);
+  const held = s.box.see(state, Date.now());
+  return { kind: state.kind === 'input' && held < boxStableMs ? 'moving' : state.kind, rests: held >= boxStableMs };
+}
+// The box is looked at while the program draws, so it is known how long it has rested when a sender asks.
+const BOX_SAMPLE_MS = 200;
+function watchInputBox(s) {
+  if (s.boxTimer) return;
+  s.boxTimer = nodeTimers.setTimeout(() => { s.boxTimer = null; if (!s.exited) s.box.see(claudeScreen(s), Date.now()); }, BOX_SAMPLE_MS);
+  s.boxTimer.unref?.();
+}
 // Keys typed while Claude asks its start question answer that question: they are no use of the session, so a continue keeps waiting for the input box.
 const answersStartQuestion = (s, key) => continues.has(key) && claudeScreen(s).kind === 'trust';
 
@@ -3239,14 +3263,14 @@ const continueSessions = {
     if (terminalRestore.resumeRefused(String(s.buffer).slice(-4000))) { pending.refused = true; pending.handle.cancel(); return { ...info, state: 'busy' }; }
     if (info.state !== 'idle') return info;
     const now = Date.now();
-    const ready = terminalRestore.continueReady({ now, startedAt: s.startedAt, lastOutputAt: s.lastOutputAt, minAgeMs: continueTuning.minAgeMs, quietMs: continueTuning.quietMs }) && now >= continueNextAt;
-    // (`info` is busy above while Claude's input box is not on the screen: quiet output is no proof that it takes input.)
-    return ready ? info : { ...info, state: 'busy', ...(continueNextAt <= now ? { waits: 'still drawing' } : {}) };
+    const ready = terminalRestore.continueReady({ now, startedAt: s.startedAt, minAgeMs: continueTuning.minAgeMs }) && now >= continueNextAt;
+    // (`info` is busy above until Claude's empty input box is at rest.)
+    return ready ? info : { ...info, state: 'busy' };
   },
   send(taskId, terminalId, text) {
     // Never type into a shell prompt: the agent must hold the foreground at this very moment.
     const s = liveSession(taskId, terminalId);
-    if (!s || !foregroundCommand(s.pty).includes('claude') || runsInBackground(s) || claudeScreen(s).kind !== 'input') return false;
+    if (!s || !foregroundCommand(s.pty).includes('claude') || runsInBackground(s) || inputState(s).kind !== 'input') return false;
     continueNextAt = Date.now() + continueTuning.intervalMs;
     return sendPrompt(taskId, terminalId, text);
   },
@@ -3474,4 +3498,4 @@ function shutdownTerminals() {
   try { require('../services/background-script').getBackgroundRuns().killAll(); } catch {}
 }
 
-module.exports = { reportChatPresence, chats, setChatHost, chatAdapter, isChatRow, claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, namingSnapshot, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, awaitingAnswer, sendPrompt, takesInput, promptNotReady, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchSessionUi, switchBackend, restartReportView, restartDetail, continueInterrupted };
+module.exports = { reportChatPresence, chats, setChatHost, chatAdapter, isChatRow, claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, namingSnapshot, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, awaitingAnswer, sendPrompt, takesInput, promptNotReady, setInputBoxStableMs, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchSessionUi, switchBackend, restartReportView, restartDetail, continueInterrupted };

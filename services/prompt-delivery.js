@@ -54,7 +54,7 @@ function createPromptDelivery({ sessions, now = () => Date.now(), pollMs = POLL_
     const startedAt = now();
     let deadline = Number.isFinite(order.wait_until_ms) ? order.wait_until_ms : startedAt + waitMin * MINUTE;
     let fresh = false;
-    let held = null; // { since, kind }: the wait for Claude's input box (`notReady` or `waits` of the adapter)
+    let held = null; // { since, kind }: the wait for Claude's input box (`notReady` of the adapter)
 
     const sleep = () => new Promise(resolve => {
       wake = () => { clearTimer(timer); wake = null; resolve(); };
@@ -129,7 +129,7 @@ function createPromptDelivery({ sessions, now = () => Date.now(), pollMs = POLL_
         if (current === 'archived') return finish({ state: 'failed', reason: 'task_archived' });
         if (current !== 'ok') return finish({ state: 'failed', reason: 'task_gone' });
         const info = api.inspect(taskId, terminalId);
-        const holding = info.notReady || info.waits;
+        const holding = info.notReady;
         if (holding) held = { since: held ? held.since : now(), kind: holding };
         if (info.state === 'gone' || info.state === 'stopped') {
           if (!mayOpen) return finish({ state: 'failed', reason: 'not_open' });

@@ -28,7 +28,8 @@ const sdk = createFakeSdk();
 const host = createClaudeChatHost({ adapter: terminal.chatAdapter, loadSdk: sdk.loadSdk, log: { warn() {} } });
 terminal.setChatHost(host);
 terminal.setHookEndpoint('http://127.0.0.1:4567/hooks/terminal-activity');
-terminal.restoreSessions({ log() {}, continues: { pollMs: 5, minAgeMs: 0, quietMs: 0, intervalMs: 0 } });
+terminal.restoreSessions({ log() {}, continues: { pollMs: 5, minAgeMs: 0, intervalMs: 0 } });
+terminal.setInputBoxStableMs(0); // how long the box rests is test/claude-screen.test.js's
 const alive = setInterval(() => {}, 1000);
 test.after(() => { clearInterval(alive); terminal.shutdownTerminals(); fakePty.restore(); db.close(); fs.rmSync(root, { recursive: true, force: true }); });
 

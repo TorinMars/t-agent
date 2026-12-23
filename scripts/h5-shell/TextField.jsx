@@ -18,7 +18,7 @@ export default function TextField({
   const own = { id, label, inputProps: htmlInput, ...(shrink ? { notched: true } : {}), ...InputProps, ...slotProps.input };
   return (
     <FormControl className={className} sx={sx} size={size} fullWidth={fullWidth} error={error} disabled={disabled} required={required} variant="outlined">
-      {label != null && label !== '' ? <InputLabel htmlFor={id} id={id ? `${id}-label` : undefined} shrink={shrink}>{label}</InputLabel> : null}
+      {label != null && label !== '' ? <InputLabel htmlFor={id} id={id ? `${id}-label` : undefined} shrink={shrink} style={slotProps.inputLabel && slotProps.inputLabel.style}>{label}</InputLabel> : null}
       {select
         ? <NativeSelect {...input} id={id} inputProps={htmlInput} input={<OutlinedInput label={label} {...(shrink ? { notched: true } : {})} />}>{children}</NativeSelect>
         : <OutlinedInput {...input} {...own} />}

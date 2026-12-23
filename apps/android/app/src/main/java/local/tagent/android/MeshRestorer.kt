@@ -1,18 +1,13 @@
 package local.tagent.android
 
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.Process
 import local.tagent.android.core.EngineStore
 import local.tagent.android.core.MeshReason
 import local.tagent.android.core.MeshRestore
 import local.tagent.android.core.MeshSource
 import local.tagent.android.core.NotifyPolicy
-import local.tagent.android.core.OtherVpn
 import local.tagent.android.core.VpnRestore
 
 /**
@@ -29,31 +24,12 @@ object MeshRestorer {
 
     private val main = Handler(Looper.getMainLooper())
 
-    /**
-     * Another VPN that is on: this app's own VPN, or another app's. A network of this app that no service of it runs is the tunnel of the process that just
-     * ended, still being taken down, and is not counted (Android 11 and later tell an app which VPN network is its own).
-     */
-    @Suppress("DEPRECATION")
-    private fun otherVpn(context: Context): OtherVpn {
-        if (VpnRuntime.running) return OtherVpn.TAGENT
-        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return OtherVpn.NONE
-        val other = try {
-            manager.allNetworks.any { network ->
-                val caps = manager.getNetworkCapabilities(network)
-                caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && (Build.VERSION.SDK_INT < 30 || caps.ownerUid != Process.myUid())
-            }
-        } catch (e: RuntimeException) {
-            false
-        }
-        return if (other) OtherVpn.OTHER else OtherVpn.NONE
-    }
-
     private fun decide(context: Context, store: MeshStore, tooOften: Boolean): MeshRestore.Decision = MeshRestore.decide(
         wasUp = store.wasUp,
         registered = store.registration != null,
         running = MeshRuntime.running,
         helperInstalled = MeshVpnService.helper(context).isFile,
-        other = otherVpn(context),
+        other = MeshController.otherVpn(context),
         tooOften = tooOften,
     ) { MeshController.consentGranted(context) }
 

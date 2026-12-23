@@ -164,11 +164,43 @@ func TestTunTrafficTimeIgnoresKeepalives(t *testing.T) {
 	ct := &countingTun{Device: ft}
 	ct.last.Store(1)
 	bufs := [][]byte{make([]byte, 64)}
-	go func() { ft.out <- []byte{1, 2, 3} }()
+	ping := echoPacket(t, "10.8.8.20", "10.8.8.10", 1, 1)
+	go func() { ft.out <- ping }()
 	if n, err := ct.Read(bufs, []int{0}, 0); n != 1 || err != nil {
 		t.Fatalf("read %d %v", n, err)
 	}
 	if ct.last.Load() <= 1 {
 		t.Fatal("a packet through the tun device must set the traffic time")
+	}
+}
+
+// Only the phone's own traffic restarts the idle time: not what Android sends into every new interface (IPv6 solicitations, multicast reports).
+func TestTunTrafficTimeCountsOnlyIPv4Unicast(t *testing.T) {
+	ping := echoPacket(t, "10.8.8.20", "10.8.8.10", 1, 1)
+	ipv6 := make([]byte, 48)
+	ipv6[0] = 0x60
+	multicast := echoPacket(t, "10.8.8.20", "224.0.0.22", 1, 1)
+	broadcast := echoPacket(t, "10.8.8.20", "255.255.255.255", 1, 1)
+	for name, c := range map[string]struct {
+		packet []byte
+		counts bool
+	}{"ping": {ping, true}, "ipv6": {ipv6, false}, "multicast": {multicast, false}, "broadcast": {broadcast, false}, "short": {ping[:12], false}} {
+		fake := newFakeTun()
+		tunnel := &countingTun{Device: fake}
+		fake.out <- c.packet
+		bufs, sizes := [][]byte{make([]byte, 2048)}, []int{0}
+		if _, err := tunnel.Read(bufs, sizes, 16); err != nil {
+			t.Fatal(err)
+		}
+		if got := tunnel.last.Load() != 0; got != c.counts {
+			t.Errorf("read %s: counted %v, want %v", name, got, c.counts)
+		}
+		tunnel.last.Store(0)
+		if _, err := tunnel.Write([][]byte{append(make([]byte, 16), c.packet...)}, 16); err != nil {
+			t.Fatal(err)
+		}
+		if got := tunnel.last.Load() != 0; got != c.counts {
+			t.Errorf("write %s: counted %v, want %v", name, got, c.counts)
+		}
 	}
 }

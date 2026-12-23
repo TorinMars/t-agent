@@ -555,6 +555,8 @@
     <string name="vpn_comes_back">Comes back after a restart and after an update.</string>
     <string name="vpn_autostart">Allow Autostart for T-Agent</string>
     <string name="vpn_autostart_detail">On Xiaomi, OPPO, vivo and Huawei phones allow Autostart for T-Agent, or the system will not start it after a restart.</string>
+    <string name="vpn_replace_other">This turns off the VPN that is on now (for example Clash). Android allows one VPN at a time.</string>
+    <string name="vpn_restore_other_vpn">Another VPN is on. T-Agent\'s VPN does not replace it by itself.</string>
     <string name="vpn_restore_consent">Android no longer allows T-Agent\'s VPN: another VPN app may have taken over.</string>
     <string name="vpn_restore_refused">Android did not let the VPN start in the background.</string>
     <string name="vpn_restore_too_often">T-Agent was closed several times in a row, so the VPN did not start again by itself.</string>

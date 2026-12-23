@@ -51,7 +51,7 @@ function historyMessages(cwd = '/work/demo') {
 }
 
 const INFO = {
-  session_id: 'sess-1', model: 'claude-sonnet-5-6', permission_mode: 'default', effort: 'medium', cwd: '/work/demo', backend: 'official',
+  session_id: 'sess-1', model: 'claude-sonnet-5-6', permission_mode: 'default', effort: 'medium', cwd: '/work/demo', backend: null,
   claude_code_version: '3.0.0', commands: [], tools: [], mcp_servers: [], cost_usd: 0.12,
   models: [{ id: 'claude-sonnet-5-6', name: 'Sonnet 5.6' }, { id: 'claude-opus-5-6', name: 'Opus 5.6' }], context: { used: 76000, total: 200000 },
 };

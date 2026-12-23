@@ -177,5 +177,5 @@ export function useScreenSwipe({ stage, nodeRef, enabled, current, links, width,
     };
   }, [stage]);
 
-  return { handle: api.current.handle };
+  return { handle: api.current.handle, cancel: api.current.cancel };
 }

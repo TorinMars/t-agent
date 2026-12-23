@@ -5696,6 +5696,11 @@ I18n.add({
   "Not known yet": "暂无数据",
   "{1} used": "已用 {1}",
   "Model and mode": "模型与模式",
+  "More models": "更多模型",
+  "For complex work and everyday tasks": "适合复杂工作和日常任务",
+  "For your toughest challenges": "应对最棘手的难题",
+  "Most efficient for simpler tasks": "处理较简单的任务最省",
+  "Fastest for quick answers": "快速回答，速度最快",
   "Claude asks before it changes files or runs commands": "改文件和运行命令前先问你",
   "File edits need no permission": "编辑文件无需确认",
   "Claude plans and changes nothing": "只做计划，不做改动",
@@ -5820,6 +5825,8 @@ I18n.add({
   "Duplicate Tab": "复制标签页",
   "Pin or Unpin Tab": "固定或取消固定标签页",
   "Mute or Unmute Tab": "将标签页静音或取消静音",
+  // The path of the selected topic of a mind map (docs/design/mind-maps.md).
+  "Show the hidden topics": "显示隐藏的主题",
   // Mind map topics bound to sessions (docs/design/mind-map-session-links.md).
   "Session not found": "找不到会话",
   "Bind a session…": "绑定会话…",

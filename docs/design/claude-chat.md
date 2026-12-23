@@ -147,7 +147,9 @@ On `/api/tasks`, `/v1/tasks` (token scope `terminal:execute`, the token's own ta
 | `POST /settings` | `{ model?, permission_mode?, effort? }` -> `{ info }`; 400 `INVALID_CHAT_SETTINGS`, 409 `CHAT_MODE_NOT_ALLOWED`, 502 `CHAT_SETTINGS_FAILED` |
 | `POST /presence` | `{ visible, client? }` -> `{ ok: true }`; repeat it every 15 s while the chat is visible (it holds 50 s) |
 
-**Models and effort.** `info.models` is `{ id, name, efforts }` from the SDK's `supportedModels` (`efforts` empty: the model has no effort). The last
+**Models and effort.** `info.models` is `{ id, name, efforts, description?, resolved? }` from the SDK's `supportedModels` (`efforts` empty: the model
+has no effort; `description`: its one line, trimmed, at most 120 characters, left out when empty; `resolved`: the full id an alias stands for, the
+SDK's `resolvedModel`). A list kept before the last two existed is used as it is. The last
 list of a backend is kept (`system_state` `claude_chat_models_v1:<backend>`, this engine only) and offered before a process runs; before there is one,
 the Official backend offers Opus, Sonnet and Haiku (Haiku without effort) and another provider none. `effort: null` in `POST settings` goes back to the
 model's own default (`applyFlagSettings({ effortLevel: null })`). A change made while the process is starting goes into its launch options.

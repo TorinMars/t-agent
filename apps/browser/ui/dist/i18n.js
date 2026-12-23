@@ -6060,6 +6060,11 @@ I18n.add({
   "Not known yet": "\u6682\u65e0\u6570\u636e",
   "{1} used": "\u5df2\u7528 {1}",
   "Model and mode": "\u6a21\u578b\u4e0e\u6a21\u5f0f",
+  "More models": "\u66f4\u591a\u6a21\u578b",
+  "For complex work and everyday tasks": "\u9002\u5408\u590d\u6742\u5de5\u4f5c\u548c\u65e5\u5e38\u4efb\u52a1",
+  "For your toughest challenges": "\u5e94\u5bf9\u6700\u68d8\u624b\u7684\u96be\u9898",
+  "Most efficient for simpler tasks": "\u5904\u7406\u8f83\u7b80\u5355\u7684\u4efb\u52a1\u6700\u7701",
+  "Fastest for quick answers": "\u5feb\u901f\u56de\u7b54\uff0c\u901f\u5ea6\u6700\u5feb",
   "Claude asks before it changes files or runs commands": "\u6539\u6587\u4ef6\u548c\u8fd0\u884c\u547d\u4ee4\u524d\u5148\u95ee\u4f60",
   "File edits need no permission": "\u7f16\u8f91\u6587\u4ef6\u65e0\u9700\u786e\u8ba4",
   "Claude plans and changes nothing": "\u53ea\u505a\u8ba1\u5212\uff0c\u4e0d\u505a\u6539\u52a8",
@@ -6184,6 +6189,8 @@ I18n.add({
   "Duplicate Tab": "\u590d\u5236\u6807\u7b7e\u9875",
   "Pin or Unpin Tab": "\u56fa\u5b9a\u6216\u53d6\u6d88\u56fa\u5b9a\u6807\u7b7e\u9875",
   "Mute or Unmute Tab": "\u5c06\u6807\u7b7e\u9875\u9759\u97f3\u6216\u53d6\u6d88\u9759\u97f3",
+  // The path of the selected topic of a mind map (docs/design/mind-maps.md).
+  "Show the hidden topics": "\u663e\u793a\u9690\u85cf\u7684\u4e3b\u9898",
   // Mind map topics bound to sessions (docs/design/mind-map-session-links.md).
   "Session not found": "\u627e\u4e0d\u5230\u4f1a\u8bdd",
   "Bind a session\u2026": "\u7ed1\u5b9a\u4f1a\u8bdd\u2026",

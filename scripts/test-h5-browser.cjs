@@ -1440,20 +1440,20 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     await page.locator('#h5-tasks .h5-task-row:has(.h5-task-item[aria-current="true"]) .h5-task-more').tap();
     await page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: 'New session' }).tap();
     await page.locator('#h5-new-session #h5-term-menu-actions button').first().waitFor();
-    assert.deepEqual(await page.locator('#h5-new-session #h5-term-menu-actions button .h5-choice-label').allTextContents(), ['Claude session', 'New Terminal', 'Shell notebook'], 'the "+" opens the New session dialog');
+    assert.deepEqual(await page.locator('#h5-new-session #h5-term-menu-actions button .h5-choice-label').allTextContents(), ['Claude', 'Terminal', 'Notebook'], 'the "+" opens the New session dialog');
     // The optional name field above the choices: placeholder, limit, the name stays when moving between the lists, and Enter creates.
     const nameField = page.locator('#h5-new-name-input');
-    assert.equal(await nameField.getAttribute('placeholder'), `Fix login ${TODAY}`, 'the hint is the name a session gets when none is typed');
+    assert.equal(await nameField.getAttribute('placeholder'), `Name (optional) \u00B7 Fix login ${TODAY}`, 'the hint is the name a session gets when none is typed');
     assert.equal(await nameField.getAttribute('maxlength'), '40');
     assert.equal(await nameField.inputValue(), '', 'the name starts empty');
     assert.notEqual(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-new-name-input', 'in touch input mode the name field has no focus at the start (no keyboard)');
     await nameField.fill('  \u8bc4\u5ba1  \u{1F680} ');
     // The name stays while moving between the lists.
-    await page.locator('#h5-term-menu-actions button', { hasText: 'Claude session' }).locator('xpath=following-sibling::span').tap();
+    await page.locator('#h5-term-menu-actions button', { hasText: 'Claude' }).locator('xpath=following-sibling::span').tap();
     await page.locator('#h5-term-menu-actions button', { hasText: 'New Claude session' }).waitFor();
     assert.equal(await nameField.inputValue(), '  \u8bc4\u5ba1  \u{1F680} ', 'the name is kept in the sub-list');
     await page.locator('#h5-term-menu-actions button', { hasText: 'Back' }).tap();
-    await page.locator('#h5-term-menu-actions button', { hasText: 'New Terminal' }).waitFor();
+    await page.locator('#h5-term-menu-actions button', { hasText: 'Terminal' }).waitFor();
     assert.equal(await nameField.inputValue(), '  \u8bc4\u5ba1  \u{1F680} ', 'and after Back');
     // An old notification link to a chat (?openChat=<task id>:<conversation id>) is ignored: the page opens on its terminal and asks for no chat.
     await page.goto(`${ORIGIN}/h5?openChat=1:c1`);
@@ -1467,7 +1467,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     await page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: 'New session' }).tap();
     assert.equal(await page.locator('#h5-new-name-input').inputValue(), '', 'a new New session dialog starts with an empty name');
     await page.locator('#h5-start-command-toggle').waitFor();
-    await page.locator('#h5-term-menu-actions button', { hasText: 'New Terminal' }).tap();
+    await page.locator('#h5-term-menu-actions button', { hasText: 'Terminal' }).tap();
     await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
     await page.waitForFunction(() => window.sockets.length === 2);
     assert.ok(calls.includes('POST /api/tasks/1/terminals'));
@@ -1887,7 +1887,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     await remote.page.locator('[data-source="remote:7"] .h5-task-more').tap();
     await remote.page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: 'New session' }).tap();
     await remote.page.waitForTimeout(300);
-    assert.deepEqual(await remote.page.locator('#h5-term-menu-actions button .h5-choice-label').allTextContents(), ['Claude session', 'New Terminal', 'Shell notebook']);
+    assert.deepEqual(await remote.page.locator('#h5-term-menu-actions button .h5-choice-label').allTextContents(), ['Claude', 'Terminal', 'Notebook']);
     await remote.page.evaluate(() => window.H5UI.actions.menuCancel());
     // An engine that does not list 'terminal:delete-undo' cannot hide a session now and delete it later: for it Delete session keeps its question, and nothing is sent when it is declined.
     const remoteControls = [];

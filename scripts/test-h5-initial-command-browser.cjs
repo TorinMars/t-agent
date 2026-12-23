@@ -1,11 +1,11 @@
 // The initial command of a new terminal in the New session dialog ("Initial command" in docs/design/terminals.md), in real Chromium with the routes
 // mocked, at computer size (1440x900, a mouse) and phone size (390x844, touch):
-// - "Run a command when it starts" is folded at every opening; a press unfolds the multiline field (4,000 characters at most, its helper text) and the
-//   Recent menu, which lists the commands of the shared page state (`ta-start-commands`, newest first); a pick fills the field.
-// - New Terminal with a command posts `command` (and a name when one was typed); the command is remembered in the shared page state (PUT
-//   /api/page-state) at the top of Recent, once; the next opening is folded and empty again.
-// - While a command is typed the other kinds are greyed ("Only a terminal runs a start command"); a sub-list (Claude session) has no field; a Claude
-//   session made with the field folded sends no command.
+// - "+ Command" on the Terminal row opens the line under it (4,000 characters at most, its hint as a tooltip) and, when there are recent commands, the
+//   Recent menu of the shared page state (`ta-start-commands`, newest first); a pick fills the field. Enter makes the terminal (a computer), Shift+Enter is
+//   a new line.
+// - A terminal with a command posts `command` (and a name when one was typed); the command is remembered in the shared page state (PUT
+//   /api/page-state) at the top of Recent, once; the next opening is empty again.
+// - A typed command greys no other kind and stays on the Terminal row; a sub-list (Claude) has no field; a Claude session sends no command.
 // - An Engine whose /info does not list 'terminal:start-command' shows the field disabled with "This computer needs an update to run a command at
 //   start"; one that lists it gets the command through the proxy.
 // SCREENSHOTS=<dir> saves the dialog.
@@ -136,23 +136,25 @@ async function checks(t) {
   const toggle = page.locator('#h5-start-command-toggle');
   const input = page.locator('#h5-start-command-input');
 
-  // Folded at the opening.
+  // Not shown at the opening.
   await t.openDialog('release-notes');
   await toggle.waitFor(SHORT);
-  assert.equal(await toggle.textContent(), 'Run a command when it starts', `${size}: the disclosure line`);
-  assert.equal(await toggle.getAttribute('aria-expanded'), 'false', `${size}: folded by default`);
-  assert.equal(await input.count(), 0, `${size}: no field while folded`);
+  assert.equal(await toggle.textContent(), '+ Command', `${size}: the button on the Terminal row`);
+  assert.equal(await input.count(), 0, `${size}: no field until it is asked for`);
   const box = await toggle.boundingBox();
-  if (!wide) assert.ok(box.height >= 44, `${size}: the disclosure is a 44px touch target (${box.height})`);
+  if (!wide) assert.ok(box.height >= 44, `${size}: the button is a 44px touch target (${box.height})`);
   await shot(page, `${size}-1-folded.png`);
 
-  // Unfolded: the field, its helper text and limit, the Recent menu from the shared page state.
+  // Opened: the field and its limit, the Recent menu from the shared page state.
   await press(toggle);
   await input.waitFor(SHORT);
-  assert.equal(await toggle.getAttribute('aria-expanded'), 'true', `${size}: unfolded`);
-  assert.equal(await input.evaluate(node => node.tagName), 'TEXTAREA', `${size}: a multiline field`);
+  assert.equal(await input.evaluate(node => node.tagName), 'TEXTAREA', `${size}: a field that grows`);
   assert.equal(await input.getAttribute('maxlength'), '4000', `${size}: at most 4,000 characters`);
-  assert.equal(await page.locator('#h5-start-command-input-helper-text').textContent(), HELPER, `${size}: the helper text`);
+  assert.equal(await input.getAttribute('placeholder'), 'Start command (optional)', `${size}: the placeholder`);
+  assert.equal(await page.locator('#h5-start-command .MuiOutlinedInput-root').getAttribute('title'), HELPER, `${size}: the hint`);
+  await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-start-command-input', null, SHORT);
+  const height = await page.locator('#h5-start-command .MuiOutlinedInput-root').evaluate(node => node.getBoundingClientRect().height);
+  assert.ok(Math.abs(height - (wide ? 32 : 44)) < 1, `${size}: one line (${height})`);
   await press(page.locator('#h5-start-command-recent'));
   const items = page.locator('#h5-start-command-menu [role="menuitem"]');
   await items.first().waitFor(SHORT);
@@ -162,23 +164,25 @@ async function checks(t) {
   await page.locator('#h5-start-command-menu').waitFor({ state: 'detached', ...SHORT }).catch(() => {});
   assert.equal(await input.inputValue(), 'npm run dev', `${size}: a pick fills the field`);
 
-  // While a command is typed only New Terminal is a choice.
-  const kinds = await disabledKinds(page);
-  assert.deepEqual(kinds.filter(item => item.disabled).map(item => item.label), ['Claude session', 'Shell notebook'], `${size}: the other kinds are greyed`);
-  assert.ok(kinds.filter(item => item.disabled).every(item => item.note === 'Only a terminal runs a start command'), `${size}: and say why`);
-  if (wide) assert.equal(await page.locator('#h5-term-menu-actions [aria-selected="true"]').textContent(), 'New Terminal', 'New Terminal is the highlighted choice');
+  // A typed command greys nothing; it stays on the Terminal row when the highlight moves away.
+  assert.equal((await disabledKinds(page)).filter(item => item.disabled).length, 0, `${size}: every kind is offered`);
+  if (wide) {
+    await page.locator('#h5-new-name-input').press('ArrowDown');
+    assert.equal(await input.count(), 0, 'the line closes when the highlight moves away');
+    assert.equal(await toggle.textContent(), 'npm run dev', 'the command stays on the row');
+    await press(toggle);
+    await input.waitFor(SHORT);
+  }
   await shot(page, `${size}-3-command.png`);
 
-  // A second line, typed: Enter in the field is a new line, not a create.
+  // Shift+Enter is a new line (a computer; in touch input mode Enter is one).
   await input.fill('cd docs\nnpm run dev');
-  if (wide) {
-    await input.press('End');
-    await input.press('Enter');
-    assert.equal(server.posts.length, 0, 'Enter in the command field does not create');
-    assert.equal(await input.inputValue(), 'cd docs\nnpm run dev\n', 'Enter adds a line');
-  }
+  await input.press('End');
+  await input.press(wide ? 'Shift+Enter' : 'Enter');
+  assert.equal(server.posts.length, 0, 'a new line does not create');
+  assert.equal(await input.inputValue(), 'cd docs\nnpm run dev\n', 'a line is added');
   await page.locator('#h5-new-name-input').fill('dev server');
-  await press(choices.filter({ hasText: 'New Terminal' }));
+  await press(choices.filter({ hasText: 'Terminal' }));
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
   const [where, body] = server.posts.at(-1);
   assert.equal(where, '/api/tasks/1/terminals', `${size}: made in the task`);
@@ -193,9 +197,9 @@ async function checks(t) {
   assert.ok(put, `${size}: the Recent list went to the server`);
   assert.deepEqual(Object.keys(put.keys['ta-start-commands'].shell).sort(), ['cd docs\nnpm run dev', 'git status\ngit log -3', 'npm run dev'], `${size}: added to the shared list`);
 
-  // The next opening is folded and empty; the new command is at the top of Recent.
+  // The next opening is empty; the new command is at the top of Recent.
   await t.openDialog('release-notes');
-  assert.equal(await toggle.getAttribute('aria-expanded'), 'false', `${size}: folded again`);
+  assert.equal(await toggle.textContent(), '+ Command', `${size}: cleared after use`);
   await press(toggle);
   await input.waitFor(SHORT);
   assert.equal(await input.inputValue(), '', `${size}: cleared after use`);
@@ -204,22 +208,30 @@ async function checks(t) {
   assert.equal(await items.first().textContent(), 'cd docs ⏎ npm run dev', `${size}: the last command used is first`);
   await page.keyboard.press('Escape');
   await page.locator('#h5-start-command-menu').waitFor({ state: 'detached', ...SHORT }).catch(() => {});
-  // A sub-list has no field; Claude made with a command typed but the field folded sends none.
+  // A sub-list has no field; a Claude session made with a command typed sends none.
   await input.fill('echo hi');
-  await press(toggle); // folded: the command is not used
-  assert.equal((await disabledKinds(page)).filter(item => item.disabled).length, 0, `${size}: folded, every kind is offered again`);
-  await press(choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
+  await press(choices.filter({ hasText: 'Claude' }).locator('xpath=following-sibling::span'));
   await choices.filter({ hasText: 'New Claude session' }).waitFor(SHORT);
-  assert.equal(await toggle.count(), 0, `${size}: the Claude sub-list has no command field`);
+  assert.equal(await toggle.count(), 0, `${size}: the Claude sub-list has no command button`);
+  assert.equal(await input.count(), 0, `${size}: nor a field`);
   await press(choices.filter({ hasText: 'New Claude session' }));
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
   assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', title: `release-notes ${TODAY}` }], `${size}: a Claude session sends no command`);
+  // Enter in the field makes the terminal with a pointer.
+  if (wide) {
+    await t.openDialog('release-notes');
+    await press(toggle);
+    await input.fill('make serve');
+    await input.press('Enter');
+    await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
+    assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { command: 'make serve', title: `release-notes ${TODAY}` }], 'Enter in the field creates');
+  }
 
   // An older Engine: disabled, with the note.
   await t.openDialog('Remote 7');
+  await press(toggle);
   await page.locator('#h5-start-command-note').waitFor(SHORT);
   assert.equal(await page.locator('#h5-start-command-note').textContent(), NOTE, `${size}: the note of an older engine`);
-  await press(toggle);
   await input.waitFor(SHORT);
   assert.equal(await input.isDisabled(), true, `${size}: the field is disabled`);
   assert.equal(await page.locator('#h5-start-command-recent').isDisabled(), true, `${size}: and its Recent menu`);
@@ -232,7 +244,7 @@ async function checks(t) {
   await page.waitForFunction(() => !document.getElementById('h5-start-command-input').disabled, null, SHORT);
   assert.equal(await page.locator('#h5-start-command-note').count(), 0, `${size}: no note for an engine that can`);
   await input.fill('make watch');
-  await press(choices.filter({ hasText: 'New Terminal' }));
+  await press(choices.filter({ hasText: 'Terminal' }));
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
   assert.deepEqual(server.posts.at(-1), ['/api/remote-servers/8/tasks/1/terminals', { command: 'make watch', title: `Remote 8 ${TODAY}` }], `${size}: the remote engine gets the command`);
 }
@@ -320,7 +332,7 @@ async function editChecks({ page, server, press, openSheet, row, wide }) {
       assert.deepEqual(t.pageErrors, [], `${wide ? 'computer' : 'phone'}: no browser runtime errors`);
       await t.context.close();
     }
-    console.log('The initial command of a new terminal passed: folded by default, Recent from the shared page state, the body, cleared after use, other kinds greyed, an older engine disabled, and the session editor loads, saves and removes.');
+    console.log('The initial command of a new terminal passed: opened from the Terminal row, Recent from the shared page state, the body, cleared after use, other kinds not greyed, an older engine disabled, and the session editor loads, saves and removes.');
   } finally {
     await browser.close();
     fs.rmSync(TEMP, { recursive: true, force: true });

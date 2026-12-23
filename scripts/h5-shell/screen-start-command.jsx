@@ -1,9 +1,9 @@
-// "Run a command when it starts" of the New session dialog ("The New session dialog" in docs/design/terminal-initial-command.md): a text button
-// that unfolds a multiline field (at most COMMAND_MAX characters) and a Recent menu of the last commands that started a terminal (start-commands.mjs, the same on
-// every device and engine; a pick fills the field). Enter in the field is a new line; Cmd/Ctrl+Enter makes the terminal (`run`). A chunk of its own
-// (lazy-screens.jsx `StartCommand`, so the first screen does not grow), drawn by TaskDrawer.jsx `NewSessionDialog`. An Engine without
-// `terminal:start-command` (support.on false) has the field disabled, with its note under the button. It also gives h5.js
-// `ui.actions.startCommandUsed`, which remembers a command that made a terminal for Recent.
+// The start command line of the New session dialog ("The New session dialog" in docs/design/terminal-initial-command.md): under the Terminal row while it is
+// highlighted, one monospace field (at most COMMAND_MAX characters; it grows with more lines) and, when there are any, a Recent menu of the last commands that
+// started a terminal (start-commands.mjs, the same on every device and engine; a pick fills the field). Enter makes the terminal (`run`), Shift+Enter is a new
+// line; in touch input mode Enter is a new line (the Terminal row makes the terminal). Cmd/Ctrl+Enter makes it everywhere. A chunk of its own (lazy-screens.jsx
+// `StartCommand`, so the first screen does not grow), drawn by TaskDrawer.jsx `NewSessionDialog`. An Engine without `terminal:start-command` (support.on false)
+// has the field disabled, with its note under it. It also gives h5.js `ui.actions.startCommandUsed`, which remembers a command that made a terminal for Recent.
 //
 // shell-core.mjs is imported only to keep the first screen's modules in one shared chunk (see there).
 import './shell-core.mjs';
@@ -15,6 +15,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import Typography from '@mui/material/Typography';
+import { alpha } from '@mui/material/styles';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from './TextField.jsx';
@@ -25,56 +26,53 @@ import { COMMAND_MAX, START_COMMANDS_KEY, commandPreview, recentCommands, record
 
 const composing = event => Boolean(event.nativeEvent && event.nativeEvent.isComposing) || event.keyCode === 229;
 
-export function StartCommand({ ui, state, change, support, busy, run }) {
+export function StartCommand({ ui, value, change, support, busy, run, touch, wanted }) {
   useEffect(() => { ui.actions.startCommandUsed = text => recordCommand(text); }, [ui]); // h5.js `startSession`, once New Terminal was made with one
-  return (
-    <Box id="h5-start-command" sx={{ mt: 1, mx: -1 }}>
-      <Button
-        id="h5-start-command-toggle" size="small" disabled={busy} onClick={() => change({ expanded: !state.expanded })}
-        aria-expanded={state.expanded ? 'true' : 'false'} aria-controls="h5-start-command-body"
-        endIcon={<Icon name={state.expanded ? 'chevronUp' : 'chevronDown'} size={16} />} sx={{ [TOUCH]: { minHeight: 44 } }}
-      >
-        {t('Run a command when it starts')}
-      </Button>
-      {support.note ? <Typography id="h5-start-command-note" variant="caption" component="p" color="text.secondary" sx={{ px: 1 }}>{support.note}</Typography> : null}
-      <Body open={state.expanded} value={state.value} change={change} off={busy || !support.on} run={run} />
-    </Box>
-  );
-}
-
-function Body({ open, value, change, off, run }) {
-  const text = useShared(START_COMMANDS_KEY);
-  const recent = recentCommands({ getItem: () => text });
+  const stored = useShared(START_COMMANDS_KEY);
+  const recent = recentCommands({ getItem: () => stored });
   const [anchor, setAnchor] = useState(null);
   const field = useRef(null);
+  const off = busy || !support.on;
   const focus = () => setTimeout(() => { if (field.current) field.current.focus(); }, 0);
-  useEffect(() => { if (open && !off) focus(); }, [open]); // unfolded: the cursor goes into the field
-  if (!open) return null;
+  useEffect(() => { // "+ Command" was pressed: the cursor goes into the field once it can take it
+    if (!wanted.current || off) return;
+    wanted.current = false;
+    focus();
+  });
   const pick = entry => {
     setAnchor(null);
-    change({ value: entry.command.slice(0, COMMAND_MAX) });
+    change(entry.command.slice(0, COMMAND_MAX));
     focus();
   };
   const key = event => {
-    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !composing(event)) { event.preventDefault(); event.stopPropagation(); run(); return; }
+    if (event.key === 'Enter' && !composing(event) && (event.metaKey || event.ctrlKey || (!touch && !event.shiftKey))) { event.preventDefault(); event.stopPropagation(); run(); return; }
     if (event.key === 'Enter' || event.key === 'ArrowUp' || event.key === 'ArrowDown') event.stopPropagation(); // a new line, or the cursor moves in the field
   };
   return (
-    <Box id="h5-start-command-body" sx={{ px: 1, mt: 1 }}>
-      <CommandField
-        id="h5-start-command-input" disabled={off} value={value}
-        inputRef={field} onChange={event => change({ value: event.target.value })} onKeyDown={key}
-        helper="Typed into the shell every time this session starts, then Enter. The terminal stays open."
-      />
-      <Box sx={{ display: 'flex', alignItems: 'center', mt: 0.5, mx: -1 }}>
-        <Button
-          id="h5-start-command-recent" size="small" disabled={off || !recent.length} onClick={event => setAnchor(event.currentTarget)}
-          aria-haspopup="menu" aria-expanded={anchor ? 'true' : 'false'} aria-controls={anchor ? 'h5-start-command-menu' : undefined}
-          endIcon={<Icon name="chevronDown" size={16} />} sx={{ [TOUCH]: { minHeight: 44 } }}
-        >
-          {t('Recent')}
-        </Button>
+    <Box id="h5-start-command" sx={{ pl: '44px', pr: 2, py: 0.5 }}>
+      <Box id="h5-start-command-body">
+        <CommandField
+          id="h5-start-command-input" disabled={off} value={value} minRows={1} placeholder={t('Start command (optional)')}
+          title={t('Typed into the shell every time this session starts, then Enter. The terminal stays open.')}
+          inputRef={field} onChange={event => change(event.target.value)} onKeyDown={key}
+          sx={INLINE_FIELD_SX}
+          slotProps={{
+            htmlInput: { maxLength: COMMAND_MAX, autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false, 'aria-label': t('Start command (optional)') },
+            input: recent.length ? {
+              endAdornment: (
+                <Button
+                  id="h5-start-command-recent" size="small" disabled={off} onClick={event => setAnchor(event.currentTarget)}
+                  aria-haspopup="menu" aria-expanded={anchor ? 'true' : 'false'} aria-controls={anchor ? 'h5-start-command-menu' : undefined}
+                  sx={{ flex: '0 0 auto', minHeight: 28, py: 0, typography: 'caption', color: 'text.secondary', [TOUCH]: { minHeight: 44 } }}
+                >
+                  {t('Recent')}
+                </Button>
+              ),
+            } : {},
+          }}
+        />
       </Box>
+      {support.note ? <Typography id="h5-start-command-note" variant="caption" component="p" color="text.secondary">{support.note}</Typography> : null}
       <Menu id="h5-start-command-menu" anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)} slotProps={{ paper: { sx: { maxWidth: 'min(360px, calc(100vw - 32px))' } } }}>
         {recent.map(entry => (
           <MenuItem key={entry.command} onClick={() => pick(entry)} title={entry.command} sx={{ fontFamily: 'monospace', typography: 'body2', [TOUCH]: { minHeight: 44 } }}>
@@ -86,11 +84,20 @@ function Body({ open, value, change, off, run }) {
   );
 }
 
+// The field of the New session dialog: 32px (44px in touch input mode), a faint fill with a line under it, monospace.
+const INLINE_FIELD_SX = theme => ({
+  '& .MuiOutlinedInput-root': { minHeight: 32, py: '6px', px: 1, borderRadius: '4px 4px 0 0', bgcolor: alpha(theme.palette.common.black, 0.24), fontSize: 12, lineHeight: '20px', fontFamily: 'monospace', [TOUCH]: { minHeight: 44 } },
+  '& .MuiOutlinedInput-input': { p: 0 },
+  '& .MuiInputAdornment-root, & .MuiOutlinedInput-root > button': { alignSelf: 'center', my: '-6px' },
+  '& .MuiOutlinedInput-notchedOutline, & .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': { border: 0, borderBottom: `1px solid ${theme.palette.divider}` },
+  '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': { borderWidth: '0 0 1px', borderColor: theme.palette.primary.main },
+});
+
 function CommandField({ helper, ...props }) {
   return (
     <TextField
       name="command" size="small" fullWidth multiline minRows={2} maxRows={6}
-      placeholder={t('Command')} helperText={t(helper)}
+      placeholder={t('Command')} helperText={helper ? t(helper) : undefined}
       slotProps={{ htmlInput: { maxLength: COMMAND_MAX, autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false, 'aria-label': t('Command to run when it starts') } }}
       sx={{ '& textarea': { fontFamily: 'monospace' }, mt: 1 }}
       {...props}

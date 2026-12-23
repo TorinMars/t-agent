@@ -15,7 +15,7 @@ const { settled } = require('./browser-test-wait.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
-const CHOICES = ['Claude session', 'New Terminal', 'Shell notebook'];
+const CHOICES = ['Claude', 'Terminal', 'Notebook'];
 const LOCAL_TASKS = [{ id: 1, title: 'Alpha', status: 'doing' }, { id: 2, title: 'Beta', status: 'doing' }, { id: 3, title: 'Gamma', status: 'doing' }];
 const TODAY = (() => { const now = new Date(); const two = value => String(value).padStart(2, '0'); return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`; })(); // a session made without a name is called "<task> <today>"
 const REMOTE_TASKS = [{ id: 1, title: 'Remote one', status: 'doing' }]; // the same id as Alpha: the id alone does not say which task is meant
@@ -126,13 +126,6 @@ async function openPage(browser, size) {
   const openDialog = async (title, want = CHOICES) => {
     await pressAdd(title);
     await choices.first().waitFor();
-    const top = await choices.first().evaluate(node => node.getBoundingClientRect().top);
-    // "Run a command when it starts" is a chunk of its own: the room of its button is kept while it loads, so the choices do not move when it arrives
-    // (a service that cannot run a start command adds its note under the button, a line that is meant to move them).
-    if (want === CHOICES) {
-      await page.locator('#h5-start-command').waitFor();
-      if (!(await page.locator('#h5-start-command-note').count())) assert.equal(await choices.first().evaluate(node => node.getBoundingClientRect().top), top, `${size}: the choices stay where they were when the start command button arrives`);
-    }
     await settled(page); // the dialog has finished fading in
     assert.deepEqual(await choices.locator('.h5-choice-label').allTextContents(), want, `${size}: the choices`);
   };
@@ -193,7 +186,7 @@ const CASES = [
     await t.openDialog('Beta');
     assert.equal(await t.page.locator('#h5-new-session-task').textContent(), 'Beta');
     if (!t.wide) assert.equal(await t.sheetOpen(), true, 'the sheet stays open under the dialog');
-    await t.press(t.choices.filter({ hasText: 'New Terminal' }));
+    await t.press(t.choices.filter({ hasText: 'Terminal' }));
     await t.gone('after New Terminal'); // the dialog closes once the terminal is made, so the request has been seen
     assert.deepEqual(t.server.posts, [['/api/tasks/2/terminals', { title: `Beta ${TODAY}` }]], 'the terminal is made in Beta, not in the task that was shown');
     await t.shown('Beta');
@@ -204,14 +197,14 @@ const CASES = [
     assert.equal(await t.page.locator('#h5-new-session-task').textContent(), 'Remote one');
     assert.equal(await t.page.locator('#h5-new-session-service').textContent(), 'VPS', 'the service of the task');
     await t.nameField.fill('Kept');
-    await t.press(t.choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
+    await t.press(t.choices.filter({ hasText: 'Claude' }).locator('xpath=following-sibling::span'));
     await t.choices.filter({ hasText: 'Older session' }).waitFor();
-    assert.deepEqual(await t.choices.locator('.h5-choice-label').allTextContents(), ['New Claude session', 'Older session', 'Back'], 'the Claude list');
-    assert.equal(await t.page.locator('#h5-new-session-sub').textContent(), 'Claude session', 'the sub-list is named');
+    assert.deepEqual(await t.choices.locator('.h5-choice-label').allTextContents(), ['Back', 'New Claude session', 'Older session'], 'the Claude list');
+    assert.equal(await t.page.locator('#h5-term-menu-actions').getAttribute('aria-label'), 'Claude session', 'the sub-list is named');
     await t.press(t.choices.filter({ hasText: 'Back' }));
-    await t.choices.filter({ hasText: 'New Terminal' }).waitFor();
+    await t.choices.filter({ hasText: 'Terminal' }).waitFor();
     assert.equal(await t.nameField.inputValue(), 'Kept', 'the name stays while moving between the lists');
-    await t.press(t.choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
+    await t.press(t.choices.filter({ hasText: 'Claude' }).locator('xpath=following-sibling::span'));
     await t.press(t.choices.filter({ hasText: 'Older session' }));
     await t.gone('after an earlier session');
     await t.shown('Remote one');
@@ -219,13 +212,13 @@ const CASES = [
   }],
   ['Claude session: New Claude session, and Enter in its list runs it', async t => {
     await t.openDialog('Alpha');
-    await t.press(t.choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
+    await t.press(t.choices.filter({ hasText: 'Claude' }).locator('xpath=following-sibling::span'));
     await t.choices.filter({ hasText: 'New Claude session' }).waitFor();
     await t.press(t.choices.filter({ hasText: 'New Claude session' }));
     await t.gone('after New Claude session');
     await t.openSheet();
     await t.openDialog('Alpha');
-    await t.press(t.choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
+    await t.press(t.choices.filter({ hasText: 'Claude' }).locator('xpath=following-sibling::span'));
     await t.choices.filter({ hasText: 'New Claude session' }).waitFor();
     await t.nameField.fill('Fix');
     await t.nameField.press('Enter');
@@ -260,8 +253,10 @@ const CASES = [
   ['busy while the terminal is made, an error is shown in the dialog, a second try works', async t => {
     await t.openDialog('Beta');
     const held = t.holdNext();
-    await t.press(t.choices.filter({ hasText: 'New Terminal' }));
+    await t.press(t.choices.filter({ hasText: 'Terminal' }));
     await t.page.locator('#h5-new-session-busy').waitFor();
+    assert.equal(await t.page.locator('#h5-new-session-busy').textContent(), 'Creating\u2026', 'the row being made says so');
+    assert.equal(await t.page.locator('#h5-new-session .h5-choice-row').nth(1).locator('.MuiLinearProgress-root').count(), 1, 'over a progress line');
     assert.equal(await t.choices.first().isDisabled(), true, 'the choices are disabled');
     assert.equal(await t.page.locator('#h5-term-menu-cancel').isDisabled(), true, 'Cancel is disabled');
     await t.page.keyboard.press('Escape');
@@ -272,7 +267,7 @@ const CASES = [
     assert.equal(await t.page.locator('#h5-new-session-busy').count(), 0, 'no longer busy');
     assert.equal(await t.choices.first().isDisabled(), false, 'the choices work again');
     if (!t.wide) assert.equal(await t.sheetOpen(), true, 'the sheet stays after a failure');
-    await t.press(t.choices.filter({ hasText: 'New Terminal' }));
+    await t.press(t.choices.filter({ hasText: 'Terminal' }));
     await t.gone('after the second try');
     assert.deepEqual(t.server.posts, [['/api/tasks/2/terminals', { title: `Beta ${TODAY}` }], ['/api/tasks/2/terminals', { title: `Beta ${TODAY}` }]], 'both tries went to Beta');
     await t.sheetClosed();
@@ -291,7 +286,7 @@ const CASES = [
     await t.choices.first().waitFor();
     assert.equal(await t.page.locator('#h5-new-session-task').textContent(), 'Gamma');
     if (!t.wide) assert.equal(await t.sheetOpen(), false, 'the task sheet is not opened for it');
-    await t.press(t.choices.filter({ hasText: 'New Terminal' }));
+    await t.press(t.choices.filter({ hasText: 'Terminal' }));
     await t.gone('after New Terminal');
     assert.deepEqual(t.server.posts, [['/api/tasks/3/terminals', { title: `Gamma ${TODAY}` }]]);
     await t.page.locator('#h5-empty-new').waitFor({ state: 'detached' });
@@ -305,6 +300,48 @@ const CASES = [
     assert.equal(await t.page.evaluate(n => window.sent.slice(n).filter(data => /x|y/.test(data)).length, before), 0, 'nothing was typed into the terminal');
     assert.equal(await t.dialog.count(), 1, 'the dialog is still open');
   }, 'PC'],
+  ['a compact palette: one row per kind with its own options, a footer of key hints, the start command opening under Terminal without losing a press', async t => {
+    await t.openDialog('Alpha');
+    const paper = () => t.page.locator('#h5-new-session .MuiDialog-paper').boundingBox();
+    const size = await paper();
+    if (t.wide) assert.ok(Math.abs(size.width - 420) < 1 && size.height <= 280, `about 420px wide and at most 280px high (${size.width}x${size.height})`);
+    const rows = await t.page.locator('#h5-new-session .h5-choice-row').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height));
+    assert.deepEqual(rows.map(Math.round), t.wide ? [36, 36, 36] : [44, 44, 44], 'one row each');
+    assert.equal(await t.page.locator('#h5-new-session .h5-choice-row').first().locator('#h5-new-backend').count(), 1, 'the backend is on the Claude row');
+    assert.equal(await t.page.locator('#h5-new-session .h5-choice-earlier').count(), 2, 'Claude and Notebook have "Earlier"');
+    assert.match(await t.page.locator('#h5-new-name-input').getAttribute('placeholder'), /^Name \(optional\) \u00B7 Alpha \d{4}-\d\d-\d\d$/, 'the placeholder says the default name');
+    const hints = t.page.locator('#h5-new-session-keys');
+    if (t.wide) {
+      assert.equal(await hints.textContent(), '\u21B5Create\u2191\u2193Choose\u2190\u2192BackendEscClose', 'the hints of the Claude row');
+      await t.nameField.press('ArrowDown');
+      assert.equal(await hints.textContent(), '\u21B5Create\u2191\u2193ChooseTabCommandEscClose', 'the hints of the Terminal row');
+      await t.page.locator('#h5-start-command-input').waitFor();
+      await t.nameField.press('ArrowDown');
+      assert.match(await t.page.locator('#h5-new-name-input').getAttribute('placeholder'), /\u00B7 Notebook \d+$/, 'a notebook is called Notebook N');
+      await t.nameField.press('ArrowUp');
+    } else {
+      assert.equal(await hints.isVisible(), false, 'no key hints in touch input mode');
+      for (const selector of ['#h5-new-backend-glm', '#h5-start-command-toggle', '#h5-new-session .h5-choice-earlier >> nth=0']) {
+        const hit = await t.page.locator(selector).evaluate(node => { const box = node.getBoundingClientRect(); const before = parseFloat(getComputedStyle(node, '::before').height) || 0; return { width: box.width, height: Math.max(box.height, before) }; });
+        assert.ok(hit.height >= 43.5 && hit.width >= 43.5, `a 44px touch target: ${selector} ${JSON.stringify(hit)}`);
+      }
+      await t.press(t.page.locator('#h5-start-command-toggle'));
+    }
+    await t.page.locator('#h5-start-command-input').waitFor();
+    assert.equal(t.server.posts.length, 0, '"+ Command" and the highlight make nothing');
+    // The line under Terminal is open: a press on Notebook, below it, makes a notebook (the rows do not move between press and release).
+    await t.press(t.choices.filter({ hasText: 'Notebook' }));
+    await t.gone('after Notebook');
+    assert.deepEqual(t.server.posts.map(([, body]) => body.agent), ['notebook'], 'the row that was pressed is the one made');
+  }],
+  ['the New task dialog is as before', async t => {
+    await t.press(t.page.locator('#h5-add-task'));
+    await t.page.locator('#h5-new-task-title').waitFor();
+    await settled(t.page);
+    const size = await t.page.locator('#h5-new-task-dialog .MuiDialog-paper').boundingBox();
+    assert.ok(Math.abs(size.width - (t.wide ? 600 : 390)) < 1, `the sm form of the dialog pattern (${size.width})`);
+    assert.equal(await t.page.locator('#h5-new-task-dialog .MuiDialogTitle-root').textContent(), 'New task');
+  }],
   ['the keyboard up: the New session dialog stays in the visible area', async t => {
     await t.openDialog('Alpha');
     const keyboard = t.size === 'narrow' ? 253 : 336;

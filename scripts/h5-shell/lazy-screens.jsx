@@ -100,7 +100,7 @@ export const MeshScreen = screen(() => import('./screen-mesh.jsx'), 'MeshPage', 
 export const TaskDialogScreen = screen(() => import('./screen-task-dialog.jsx'), 'TaskDialog', state => Boolean(state.taskDialog), ui => ui.set && ui.set({ taskDialog: null }));
 // The Update dialog of UpdateButton (Update.jsx), which keeps its open state and passes `open` / `onClose`.
 export const UpdateDialogScreen = screen(() => import('./screen-update.jsx'), 'UpdateDialog', (state, props) => Boolean(props.open), (ui, props) => props.onClose());
-// "Run a command when it starts" of the New session dialog (TaskDrawer.jsx `NewSessionDialog`), drawn on its first list; nothing to close.
+// The start command line of the New session dialog (TaskDrawer.jsx `NewSessionDialog`), drawn under its Terminal row; nothing to close.
 const startCommand = () => import('./screen-start-command.jsx');
 export const StartCommand = screen(startCommand, 'StartCommand', () => true, () => {});
 export const StartCommandDialog = screen(startCommand, 'StartCommandDialog', state => Boolean(state.startCommandDialog), ui => ui.set({ startCommandDialog: null }));

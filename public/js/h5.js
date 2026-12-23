@@ -2515,9 +2515,8 @@
   }
   ui.actions.menuRun = index => { const run = menuRuns[index]; if (run && !(ui.get().menu || {}).busy) run(); }; // nothing more while a new terminal is being made
   ui.actions.menuCancel = closeTerminalMenu;
-  // The dialog "<Backend> key missing" over the New session dialog (`menu.keyMissing`: the backend id, NewSessionDialog): Cancel leaves the list as it was; Open settings
+  // "<Backend> key missing", one line in the New session dialog (`menu.keyMissing`: the backend id, NewSessionDialog): a press on a backend clears it; Open settings
   // goes to Settings → DeepSeek or Settings → GLM (the New session dialog closes; nothing was created).
-  ui.actions.menuKeyDismiss = () => ui.set(state => ({ menu: state.menu && { ...state.menu, keyMissing: null } }));
   ui.actions.menuKeySettings = () => { const backend = (ui.get().menu || {}).keyMissing; closeTerminalMenu(); closeTasks(); ui.actions.openSettings(backend === 'glm' ? 'glm' : 'deepseek'); };
   // ── Switch backend ("Switch backend" in docs/design/agent-backends.md): a running Claude session continues on Official, DeepSeek or GLM ──
   // The dialog is `state.backendSwitch` (BackendSwitch.jsx, App.jsx); its rules are `ui.backendSwitch` (entry.jsx: agent-backend.mjs and backend-switch.mjs). Two ways
@@ -2717,7 +2716,7 @@
   // docs/design/shell-notebook-page.md) after New Terminal. A kind's caption (`KIND_NOTES`) is its second line.
   const SESSION_KINDS = [['claude', 'Claude session'], ['notebook', 'Shell notebook']];
   const AFTER_TERMINAL = new Set(['notebook']);
-  const KIND_NOTES = { notebook: 'Cells of shell commands that share one shell' };
+  const KIND_NOTES = { notebook: 'cells that share one shell' };
   // An agent that came after the first Engines: offered only on an Engine whose `/info` lists its capability (this machine always runs it). An older Engine
   // would start a plain shell for it, so the row is greyed with "<engine> needs an update first" ("Session menu" in docs/design/page-task-list.md).
   const AGENT_CAPABILITY = { notebook: 'terminal:notebook' };
@@ -2735,8 +2734,15 @@
     if (!same) menuList += 1;
     // defaultName: the name a session made now gets when none is typed (the field's hint); none for the notebook list (its name is a file name) and for a task without a name.
     const defaultName = sub === 'Shell notebook' || !hit ? '' : ui.sessionName.defaultName(hit.item.title);
-    const extra = { sub, taskTitle: hit ? hit.item.title : '', defaultName, service: hit ? serviceOf(hit.from) : null, busy: false, error: '', startCommand: startCommandState(hit ? hit.from : source), list: menuList, backend: chips ? chosenBackend() : null };
+    // notebookName: what the server calls a notebook made now with no name ("Notebook N", N the task's sessions and one; routes/terminal.js), for the field's hint.
+    const notebookName = () => (hit && isShown(hit.from, hit.item.id) ? `Notebook ${terminals.length + 1}` : '');
+    const extra = { sub, taskTitle: hit ? hit.item.title : '', defaultName, notebookName: notebookName(), service: hit ? serviceOf(hit.from) : null, busy: false, error: '', startCommand: startCommandState(hit ? hit.from : source), list: menuList, backend: chips ? chosenBackend() : null };
     showMenu(tr(sub || 'New session'), items, { naming: true, extra });
+    const list = menuList;
+    terminalsLoaded.then(() => { // the sessions of the task may still be on their way when the dialog opens
+      const menu = ui.get().menu;
+      if (menu && menu.naming && menu.list === list && menu.notebookName !== notebookName()) ui.set({ menu: { ...menu, notebookName: notebookName() } });
+    }, () => {});
   }
   // Whether the task's Engine can persist a start command (capability `terminal:start-command`; this machine always can): { on, note }. An older Engine
   // may only run it once, so the field is disabled with a note; while a remote Engine has not said what it can do, it is disabled
@@ -2765,9 +2771,9 @@
     const choice = chosenBackend();
     const kind = ([name, label]) => {
       const agent = name;
-      const backend = ui.backend.rowBackend(agent, choice);
-      const caption = backend ? tr(ui.backend.rowCaption(agent, choice)) : KIND_NOTES[name] ? tr(KIND_NOTES[name]) : '';
-      const mark = { icon: name, ...(backend ? { backend } : {}) };
+      // The backend of the Claude row is its segmented control: no tag and no caption of its own.
+      const caption = KIND_NOTES[name] ? tr(KIND_NOTES[name]) : '';
+      const mark = { icon: name };
       if (!runsAgent(from, name)) return [label, null, null, false, null, true, { ...mark, note: known ? tr(`${sourceName(from)} needs an update first`) : caption }];
       if (!ui.backend.rowRuns(from, agent, choice)) return [label, null, null, false, null, true, { ...mark, note: known ? tr(`${sourceName(from)} needs an update first`) : caption }];
       return [label, () => void openAgentSessions(name, label), null, false, () => void startSession(ui.backend.createOptions(agent, choice)), false, { ...mark, note: caption, more: true }];
@@ -2800,13 +2806,13 @@
     const command = options.agent ? '' : newCommand.trim(); // only a plain terminal runs an initial command
     const run = (creating += 1);
     const patchMenu = patch => ui.set(state => ({ menu: state.menu && { ...state.menu, ...patch } }));
-    patchMenu({ busy: true, error: '' });
+    patchMenu({ busy: true, error: '', keyMissing: null });
     let made = false;
     let failure = null;
     const replace = replaceOnCreate; // read now: `closeTerminalMenu` below clears it
     try { made = await createTerminal({ ...options, ...(title ? { title } : {}), ...(command ? { command } : {}) }); } catch (error) { failure = error; }
     if (run !== creating) return; // the dialog was closed meanwhile (another task was selected, the task left the list)
-    // No key for the backend: the drawn dialog "DeepSeek key missing" instead of the generic failure (409 DEEPSEEK_KEY_MISSING); nothing was created.
+    // No key for the backend: the line "DeepSeek key missing" instead of the generic failure (409 DEEPSEEK_KEY_MISSING); nothing was created.
     if (failure && ui.backend.keyMissingBackend(failure)) { patchMenu({ busy: false, error: '', keyMissing: ui.backend.keyMissingBackend(failure) }); return; }
     if (failure) { patchMenu({ busy: false, error: tr(ui.backend.failureText(failure) || `Could not create the terminal: ${failure.message}`) }); return; }
     if (made && command && typeof ui.actions.startCommandUsed === 'function') ui.actions.startCommandUsed(command); // the Recent menu (start-commands.mjs)

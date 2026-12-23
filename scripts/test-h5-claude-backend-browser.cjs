@@ -1,10 +1,10 @@
 // Claude sessions on DeepSeek in the page ("Claude backends" in docs/design/claude-backends.md), in real Chromium with the routes mocked (never a real
 // DeepSeek: the key below is a fake), at computer size (1440x900, a mouse) and phone size (390x844, touch):
-// - New session: the DeepSeek chip (scripts/test-h5-agent-backend-browser.cjs covers every chip) puts the tag and the caption on the Claude row; one tap (or Enter on a computer)
+// - New session: the DeepSeek segment of the Claude row (scripts/test-h5-agent-backend-browser.cjs covers every one); one tap (or Enter on a computer)
 //   creates { agent: 'claude', backend: 'deepseek' } (and the typed name); on an engine without 'terminal:claude-backend' the row is greyed with
 //   "<engine> needs an update first" and is not a choice; an engine that lists the capability sends the create through its proxy route.
-// - No key: the create is refused with 409 DEEPSEEK_KEY_MISSING and the page shows the dialog "DeepSeek key missing" instead of the generic failure (nothing created);
-//   Cancel leaves the New session dialog, Open settings opens Settings at the DeepSeek group (the settings card itself: test-h5-agent-backends-settings-browser.cjs).
+// - No key: the create is refused with 409 DEEPSEEK_KEY_MISSING and the dialog shows the line "DeepSeek key missing" instead of the generic failure (nothing created);
+//   Open settings opens Settings at the DeepSeek group (the settings card itself: test-h5-agent-backends-settings-browser.cjs).
 // - The blue "DeepSeek" tag after the engine tag: the session header, the task row, the Recent tab; none on an Anthropic session.
 // - An earlier DeepSeek session is resumed with `backend` (an Anthropic one without it); 409 BACKEND_MISMATCH says so in the dialog.
 // SCREENSHOTS=<dir> saves the dialogs and the card.
@@ -26,7 +26,7 @@ const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 't
 const SHOTS = process.env.SCREENSHOTS || '';
 const SHORT = { timeout: 3000 };
 const FAKE_KEY = 'sk-fake-test-key-0123456789'; // a made-up key: it only proves where a key does and does not appear
-const CHOICES = ['Claude session', 'New Terminal', 'Shell notebook'];
+const CHOICES = ['Claude', 'Terminal', 'Notebook'];
 const DEFAULTS = { default_model: 'deepseek-flash[1m]', default_small_model: 'deepseek-flash' };
 const AT = new Date(2026, 10, 22, 18, 40).getTime();
 const SESSIONS = [
@@ -144,13 +144,12 @@ async function rowChecks(t) {
   assert.deepEqual(await labels(), CHOICES, `${size}: the Claude · DeepSeek row is gone, the DeepSeek chip replaced it`);
   assert.deepEqual(await page.locator('#h5-new-backend [role="radio"]').allTextContents(), ['Official', 'DeepSeek', 'GLM'], `${size}: the chips`);
   await t.press(page.locator('#h5-new-backend-deepseek'));
-  const text = await choices.allTextContents();
-  assert.equal(text[0], 'Claude sessionDeepSeekClaude Code through the DeepSeek API', `${size}: the Claude row wears the tag and the caption is the second line`);
-  assert.equal(await page.locator('#h5-new-session .h5-choice-row').count(), 2, `${size}: Claude session and Shell notebook have an Earlier sessions chevron`);
+  assert.equal(await choices.first().textContent(), 'Claude', `${size}: no tag and no caption on the Claude row, the segmented control says it`);
+  assert.equal(await page.locator('#h5-new-session .h5-choice-earlier').count(), 2, `${size}: Claude and Notebook have "Earlier"`);
   const mark = await choices.nth(0).locator('.h5-choice-mark').evaluate(node => ({ mark: node.dataset.mark, glyph: node.dataset.glyph }));
   assert.deepEqual(mark, { mark: 'claude', glyph: '✳' }, `${size}: the row wears Claude's mark`);
   await shot(page, `${size}-1-new-session.png`);
-  await t.press(rowOf(choices, 'Claude session'));
+  await t.press(rowOf(choices, 'Claude'));
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
   assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', backend: 'deepseek', title: `release-notes ${TODAY}` }], `${size}: one tap creates a DeepSeek Claude terminal`);
   // Keyboard (computer): Right chooses the chip (the dialog opens on it already, as it was used last), the name is used, Enter creates the highlighted row.
@@ -158,14 +157,14 @@ async function rowChecks(t) {
     await t.openDialog('release-notes');
     assert.equal(await page.locator('#h5-new-backend-deepseek').getAttribute('aria-checked'), 'true', 'the dialog opens on the chip used last');
     await page.locator('#h5-new-name-input').fill('Retry tests');
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#h5-term-menu-actions [aria-selected="true"]')].map(node => node.textContent)), ['Claude sessionDeepSeekClaude Code through the DeepSeek API'], 'Claude session is highlighted');
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#h5-term-menu-actions [aria-selected="true"]')].map(node => node.textContent)), ['Claude'], 'Claude is highlighted');
     await page.keyboard.press('Enter');
     await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
     assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', backend: 'deepseek', title: 'Retry tests' }], 'Enter creates it with the typed name');
   }
   // An Engine without the capability (K01): greyed, the reason, not a choice, nothing created.
   await t.openDialog('Remote 7');
-  await page.waitForFunction(() => document.querySelector('#h5-new-session .h5-choice-note'), null, SHORT);
+  await page.waitForFunction(() => (document.querySelector('#h5-new-session #h5-term-menu-actions button[disabled] .h5-choice-note') || {}).textContent === 'K01 needs an update first', null, SHORT);
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#h5-new-session #h5-term-menu-actions button')].slice(0, 1)
     .map(button => [button.disabled, button.querySelector('.h5-choice-note')?.textContent || ''])), [[true, 'K01 needs an update first']], `${size}: the Claude row is greyed on K01 with the reason`);
   assert.equal(await choices.nth(0).getAttribute('role'), null, `${size}: the greyed row is not a keyboard choice`);
@@ -178,7 +177,7 @@ async function rowChecks(t) {
   // An Engine that lists terminal:claude-backend (K02): the create goes through its proxy route.
   await t.openDialog('Remote 8');
   await page.waitForFunction(() => !document.querySelectorAll('#h5-new-session #h5-term-menu-actions button')[0]?.disabled, null, SHORT);
-  await t.press(rowOf(choices, 'Claude session'));
+  await t.press(rowOf(choices, 'Claude'));
   await page.waitForTimeout(300);
   assert.deepEqual(server.posts.at(-1), ['/api/remote-servers/8/tasks/1/terminals', { agent: 'claude', backend: 'deepseek', title: `Remote 8 ${TODAY}` }], `${size}: K02 creates through the proxy with the backend`);
 }
@@ -192,22 +191,16 @@ async function keyChecks(t) {
   await t.openDialog('release-notes');
   await page.evaluate(() => { window.opened = []; const actions = window.H5UI.actions; const original = actions.openSettings; actions.openSettings = part => { window.opened.push(part); return original ? original(part) : undefined; }; });
   await t.press(page.locator('#h5-new-backend-deepseek'));
-  await t.press(rowOf(choices, 'Claude session'));
+  await t.press(rowOf(choices, 'Claude'));
   await page.locator('#h5-key-missing').waitFor(SHORT);
-  assert.equal(await page.locator('#h5-key-missing-title').textContent(), 'DeepSeek key missing', `${size}: the dialog is named`);
-  assert.match(await page.locator('#h5-key-missing-text').textContent(), /Sessions on DeepSeek need a DeepSeek key.*Settings → DeepSeek.*start the session again/, `${size}: it says where to add the key`);
-  assert.match(await page.locator('#h5-key-missing').textContent(), /Nothing was created\./, `${size}: nothing was created`);
+  assert.equal(await page.locator('#h5-key-missing-text').textContent(), 'DeepSeek key missing \u00B7 Nothing was created.', `${size}: one line in the dialog`);
+  assert.equal(await page.locator('.MuiDialog-root').count(), 1, `${size}: no second dialog`);
   assert.equal(await page.locator('#h5-new-session-error').count(), 0, `${size}: not the generic failure line`);
-  assert.deepEqual(await page.locator('#h5-key-missing .MuiDialogActions-root button').allTextContents(), ['Cancel', 'Open settings'], `${size}: Cancel first, then Open settings`);
   assert.equal(server.created, created, `${size}: no terminal was made`);
   await shot(page, `${size}-3-key-missing.png`);
-  // Cancel leaves the New session dialog as it was.
-  await t.press(page.locator('#h5-key-missing-cancel'));
-  await page.locator('#h5-key-missing').waitFor({ state: 'detached', ...SHORT });
-  assert.equal(await page.locator('#h5-new-session').isVisible(), true, `${size}: Cancel keeps the New session dialog`);
-  assert.equal(await choices.filter({ hasText: 'Claude session' }).first().isEnabled(), true, `${size}: and its rows can be pressed again`);
+  assert.equal(await choices.filter({ hasText: 'Claude' }).first().isEnabled(), true, `${size}: the rows can be pressed again`);
   // Open settings goes to Settings → DeepSeek (the group id; the card itself is built by the settings package).
-  await t.press(rowOf(choices, 'Claude session'));
+  await t.press(rowOf(choices, 'Claude'));
   await page.locator('#h5-key-missing').waitFor(SHORT);
   await t.press(page.locator('#h5-key-missing-settings'));
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
@@ -256,23 +249,23 @@ async function tagChecks(t) {
   await press(page.locator('#h5-tab-tasks'));
   // Earlier sessions of Claude session: the DeepSeek one is tagged in its caption and resumed with its backend.
   await t.openDialog('release-notes');
-  await t.press(choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
+  await t.press(choices.filter({ hasText: 'Claude' }).locator('xpath=following-sibling::span'));
   await choices.filter({ hasText: 'Retry tests on DeepSeek' }).waitFor(SHORT);
-  assert.deepEqual(await labels(), ['New Claude session', 'Retry tests on DeepSeek', 'Anthropic session', 'Moved session', 'Back'], `${size}: the earlier Claude sessions`);
+  assert.deepEqual(await labels(), ['Back', 'New Claude session', 'Retry tests on DeepSeek', 'Anthropic session', 'Moved session'], `${size}: the earlier Claude sessions`);
   const notes = await page.locator('#h5-new-session .h5-choice-note').allTextContents();
   assert.deepEqual(notes, ['DeepSeek · 11-22 18:40', '11-22 18:39', '11-22 18:38'], `${size}: the DeepSeek session says so`);
   await t.press(choices.filter({ hasText: 'Retry tests on DeepSeek' }));
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
   assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', session_id: 's_ds', backend: 'deepseek' }], `${size}: a DeepSeek session is resumed on DeepSeek`);
   await t.openDialog('release-notes');
-  await t.press(choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
+  await t.press(choices.filter({ hasText: 'Claude' }).locator('xpath=following-sibling::span'));
   await choices.filter({ hasText: 'Anthropic session' }).waitFor(SHORT);
   await t.press(choices.filter({ hasText: 'Anthropic session' }));
   await page.locator('#h5-new-session').waitFor({ state: 'detached', ...SHORT });
   assert.deepEqual(server.posts.at(-1), ['/api/tasks/1/terminals', { agent: 'claude', session_id: 's_an' }], `${size}: an Anthropic session is resumed without a backend`);
   // The server refuses a resume on another backend (409 BACKEND_MISMATCH): the dialog says so and stays.
   await t.openDialog('release-notes');
-  await t.press(choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
+  await t.press(choices.filter({ hasText: 'Claude' }).locator('xpath=following-sibling::span'));
   await choices.filter({ hasText: 'Moved session' }).waitFor(SHORT);
   await t.press(choices.filter({ hasText: 'Moved session' }));
   await page.locator('#h5-new-session-error').waitFor(SHORT);

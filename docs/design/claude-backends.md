@@ -55,16 +55,15 @@ The person can override the two models in the settings (stored, validated by `MO
 ## The page (2026-12-01, board DeepSeekClaude confirmed by the owner)
 
 Code: `scripts/h5-shell/claude-backend.mjs` (pure rules: the backend of a row, the create and resume bodies, the refusals, the capability, the card state; `test/h5-claude-backend.test.js`),
-`BackendBadge.jsx`, `AgentBackends.jsx` (was `ClaudeBackends.jsx`), `h5.js` (`showSessionKinds`, `startSession`, `openAgentSessions`), `TaskDrawer.jsx` (`NewSessionDialog`, `KeyMissingDialog`).
+`BackendBadge.jsx`, `AgentBackends.jsx` (was `ClaudeBackends.jsx`), `h5.js` (`showSessionKinds`, `startSession`, `openAgentSessions`), `TaskDrawer.jsx` (`NewSessionDialog`).
 Browser script: `scripts/test-h5-claude-backend-browser.cjs` (fake routes, a made-up key; never a real DeepSeek).
 End to end: `scripts/test-h5-deepseek-recent-e2e-browser.cjs` (the real server and page, a fake `claude` that runs the SessionStart hook and writes a transcript; a plain and a DeepSeek session made in the New session dialog are checked in the Recent sheet and tab, on a second browser, after a reload, with the shell closed, in Earlier sessions and with the terminal rows deleted).
 
-- **New session row.** Replaced by the backend chips (Official, DeepSeek, GLM): the DeepSeek chip puts the tag and the caption on the Claude row ("New session: backend chips" in docs/design/agent-backends.md). The row "Claude · DeepSeek" no longer exists.
+- **New session row.** Replaced by the backend segments on the Claude row (Official, DeepSeek, GLM; "New session: the backend" in docs/design/agent-backends.md). The row "Claude · DeepSeek" no longer exists.
   and no "Earlier sessions" chevron. One tap starts it, and Down + Enter on a computer (the typed name is used): `POST …/terminals { agent: 'claude', backend: 'deepseek' }`. There is no
   pre-warning on the row about a missing key. The row is greyed with "<engine> needs an update first" (the `backendRuns` pattern) while the engine's `/info` lacks
   `terminal:claude-backend`; it is not a keyboard choice then. A linked engine goes through the existing proxy route (`/api/remote-servers/<id>/tasks/<task>/terminals`), which carries `backend`.
-- **No key.** 409 `DEEPSEEK_KEY_MISSING` (read from `error.data.error`, `keyMissingBackend`) shows the dialog "DeepSeek key missing" over the New session dialog (the one dialog pattern: Cancel,
-  Open settings), not the generic "Could not create the terminal". Cancel returns to the list; Open settings closes the dialog and opens Settings at `claude-backends` (the DeepSeek group, Shared tab).
+- **No key.** 409 `DEEPSEEK_KEY_MISSING` (read from `error.data.error`, `keyMissingBackend`) shows one line in the New session dialog, "DeepSeek key missing · Nothing was created." with "Open settings", not the generic "Could not create the terminal". Choosing a backend clears it; Open settings closes the dialog and opens Settings at `claude-backends` (the DeepSeek group, Shared tab).
   `BACKEND_MISMATCH` and `CLAUDE_BACKEND_UNSUPPORTED` have their own failure lines under the choices.
 - **Resume.** The earlier Claude sessions (`agent-sessions`) include DeepSeek ones; their rows say "DeepSeek · <time>" and a tap sends `session_id` with the listed `backend`
   (`resumeOptions`); an Anthropic session sends none. A terminal that is opened again from the task list, the Recent list or the switcher is the same terminal row, so the server keeps its backend.

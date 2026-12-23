@@ -22,7 +22,7 @@ const root = path.resolve(__dirname, '..');
 const SHOTS = process.env.SCREENSHOTS || '';
 const WAIT = { timeout: 10000 };
 const ESC = '\u001b';
-const CHOICES = ['Claude session', 'New Terminal', 'Shell notebook'];
+const CHOICES = ['Claude', 'Terminal', 'Notebook'];
 const AT_1 = new Date(2026, 10, 23, 14, 21).getTime();
 const AT_2 = new Date(2026, 10, 20, 9, 5).getTime();
 
@@ -264,11 +264,11 @@ async function computer(browser, base, engine) {
   const row = page.locator('#h5-new-session #h5-term-menu-actions button').nth(2);
   assert.equal(await row.locator('.h5-choice-mark').getAttribute('data-mark'), 'notebook');
   assert.equal(await row.locator('.h5-choice-mark svg path').getAttribute('stroke-width'), '1.5', `${label}: the self-drawn flask`);
-  assert.equal(await row.locator('.h5-choice-note').textContent(), 'Cells of shell commands that share one shell');
+  assert.equal(await row.locator('.h5-choice-note').textContent(), 'cells that share one shell');
   await shot(page, 'computer-1-new-session.png');
   await row.locator('xpath=following-sibling::span').click(); // the chevron: the earlier notebooks (a tap on the row makes a new notebook at once)
   await page.locator('#h5-new-session #h5-term-menu-actions button', { hasText: 'release-check' }).waitFor(WAIT);
-  assert.deepEqual(await choiceLabels(page), ['New notebook', 'release-check', 'disk-cleanup', 'Back'], `${label}: the sub-list`);
+  assert.deepEqual(await choiceLabels(page), ['Back', 'New notebook', 'release-check', 'disk-cleanup'], `${label}: the sub-list`);
   const notes = await page.locator('#h5-new-session #h5-term-menu-actions button .h5-choice-note').allTextContents();
   assert.deepEqual(notes, ['release-check.ipynb · 11-23 14:21', 'disk-cleanup.ipynb · 11-20 09:05'], `${label}: each file with when it changed`);
   await shot(page, 'computer-2-notebooks.png');

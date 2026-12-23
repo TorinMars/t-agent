@@ -32,17 +32,18 @@ Empty means exactly the behaviour before this feature.
 ## The New session dialog
 
 - `NewSessionDialog` in `scripts/h5-shell/TaskDrawer.jsx` (opened by the "+" of a task, "New session" in the empty terminal area and Cmd/Ctrl+Shift+O)
-  has, under the name field and on the first list only (`StartCommand` in `scripts/h5-shell/screen-start-command.jsx`, a chunk of its own loaded by `lazy-screens.jsx` when the dialog opens, so the first screen does not grow), the text button "Run a command when it starts" (`#h5-start-command-toggle`, a chevron,
-  `aria-expanded`, 44px in touch mode). The button's room (`#h5-start-command-slot`: 8px margin and the button) is kept while its chunk loads, so the choices below do not move when it arrives (`scripts/test-h5-create-dialogs-browser.cjs` checks it). Folded at every opening. Unfolded: a multiline monospace field (`#h5-start-command-input`,
-  2 to 6 rows, `maxlength` 4,000, helper text "Typed into the shell every time this session starts, then Enter. The terminal stays open.") and a "Recent" text
-  button (`#h5-start-command-recent`) whose menu lists the last 10 commands (one line each, lines joined with ⏎); a pick fills the field.
-- Enter in the field is a new line; Cmd/Ctrl+Enter makes New Terminal. While a command is typed (unfolded and not blank) the other kinds are greyed
-  with "Only a terminal runs a start command" and New Terminal is the highlighted choice, so Enter in the name field makes it. Folding the field
-  keeps the text but sends no command. A sub-list (Claude, notebook) has no field.
+  has "+ Command" on the Terminal row (`#h5-start-command-toggle`; a typed command is shown there in small monospace instead). While Terminal is highlighted
+  one line opens under the row (`StartCommand` in `scripts/h5-shell/screen-start-command.jsx`, a chunk of its own loaded by `lazy-screens.jsx`, so the first
+  screen does not grow; its room, `#h5-start-command-slot`, is made at once and fades in): a monospace field (`#h5-start-command-input`, one row that grows
+  to 6, `maxlength` 4,000, placeholder "Start command (optional)", the hint "Typed into the shell every time this session starts, then Enter. The terminal
+  stays open." as its tooltip) and, when there are recent commands, a "Recent" button (`#h5-start-command-recent`) whose menu lists the last 10 commands (one
+  line each, lines joined with ⏎); a pick fills the field. Empty at every opening.
+- Enter in the field makes the terminal (with a pointer; Cmd/Ctrl+Enter everywhere), Shift+Enter is a new line; in touch input mode Enter is a new line.
+  A typed command greys no other kind: the others simply do not use it. A sub-list (Claude, Notebook) has no field.
 - h5.js: `ui.actions.menuCommand` keeps the text (`newCommand`), `startSession` sends it only for New Terminal (no `agent`), and after the terminal was
   made calls `ui.actions.startCommandUsed`, which remembers it for Recent. The text is cleared when the dialog closes and at each opening.
 - An Engine without `terminal:start-command` (`startCommandState` in h5.js; this machine always has it): the field and Recent are disabled and the
-  caption "This computer needs an update to run a command at start" stands under the button. While a remote Engine has not said what it can do the
+  caption "This computer needs an update to run a command at start" stands under the line. While a remote Engine has not said what it can do the
   field is disabled without the caption, and the list is drawn again when its `/info` answers.
 - Recent: `scripts/h5-shell/start-commands.mjs`, the shared page state key `ta-start-commands` (`{ shell: { <command>: ms } }`), so the same list on
   every device and engine. A command used again moves to the top (one entry per text); the page keeps the 10 newest and drops the oldest while the
@@ -52,8 +53,8 @@ Empty means exactly the behaviour before this feature.
 
 ## The Start command dialog
 
-The plain terminal's session-row "⋯" menu opens "Start command…" on the phone and the computer. The editor uses the New session dialog's
-multiline field, with "Typed into the shell every time this session starts, then Enter." as its helper text. It loads the saved value. Cancel
+The plain terminal's session-row "⋯" menu opens "Start command…" on the phone and the computer. The editor uses the same
+field as a 2 to 6 row box, with "Typed into the shell every time this session starts, then Enter." as its helper text. It loads the saved value. Cancel
 dismisses it, Save keeps the field, and Remove clears an existing command. An older Engine shows the disabled "This computer needs an update
 first" item. Agent sessions and notebooks have no start command action.
 

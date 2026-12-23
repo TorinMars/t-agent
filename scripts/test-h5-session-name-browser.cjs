@@ -185,7 +185,7 @@ async function checkOtherTask({ page, requests, size, press, list, shown, base, 
       await page.waitForTimeout(300);
       assert.equal(await page.locator('#h5-term-menu .h5-menu-panel').isVisible().catch(() => false), false, `${size}: no sheet from the bottom`);
       assert.equal(await page.locator('#h5-tasks #h5-new-name-input').count(), 0, `${size}: nothing is drawn in the task list`);
-      assert.deepEqual(await page.locator('#h5-new-session #h5-term-menu-actions button .h5-choice-label').allTextContents(), ['Claude session', 'New Terminal', 'Shell notebook']);
+      assert.deepEqual(await page.locator('#h5-new-session #h5-term-menu-actions button .h5-choice-label').allTextContents(), ['Claude', 'Terminal', 'Notebook']);
       assert.equal(await page.locator('#h5-new-session-task').textContent(), 'Task 6', `${size}: the dialog names its task`);
       let d = await dialogBox();
       assert.ok(d.field.height >= (wide ? 36 : 44) - 0.5, `${size}: the field is ${d.field.height}px high`);
@@ -360,10 +360,10 @@ async function checkOtherTask({ page, requests, size, press, list, shown, base, 
         await page.waitForTimeout(300);
         // The field stays empty; its hint shows the name that will be used.
         assert.equal(await page.locator('#h5-new-name-input').inputValue(), '', `${size}: the field is empty`);
-        assert.equal(await page.locator('#h5-new-name-input').getAttribute('placeholder'), `Task 3 ${today}`, `${size}: the hint is the name that will be used`);
+        assert.equal(await page.locator('#h5-new-name-input').getAttribute('placeholder'), `Name (optional) \u00B7 Task 3 ${today}`, `${size}: the hint is the name that will be used`);
         if (typed !== null) await page.locator('#h5-new-name-input').fill(typed);
         const writes = requests.length;
-        await press(page.locator('#h5-new-session #h5-term-menu-actions button', { hasText: 'New Terminal' }));
+        await press(page.locator('#h5-new-session #h5-term-menu-actions button', { hasText: 'Terminal' }));
         await page.locator('#h5-new-session').waitFor({ state: 'detached' });
         assert.deepEqual(requests.slice(writes), [['POST', '/api/tasks/3/terminals', { title: expected }]], `${size}: the name sent for ${JSON.stringify(typed)}`);
         await page.waitForFunction(name => document.getElementById('h5-session-name').textContent === name, expected);

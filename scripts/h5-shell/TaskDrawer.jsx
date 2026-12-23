@@ -5,24 +5,21 @@ import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
-import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import InputAdornment from '@mui/material/InputAdornment';
 import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
+import LinearProgress from '@mui/material/LinearProgress';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
-import ListItemIcon from '@mui/material/ListItemIcon';
-import ListItemText from '@mui/material/ListItemText';
 import { alpha, getOverlayAlpha } from '@mui/material/styles';
-import Chip from '@mui/material/Chip';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import ButtonBase from '@mui/material/ButtonBase';
 import TextField from './TextField.jsx';
 import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
-import { DialogError, DomIcon, api, deviceParts, deviceText, t, terminalMark, useShared } from './common.jsx';
+import { DialogError, DomIcon, Reveal, api, deviceParts, deviceText, t, terminalMark, useShared } from './common.jsx';
 import { writeShared } from './shared-store.mjs';
 import { shortName, tagColor } from './task-order.mjs';
 import { stateWord } from './session-state.mjs';
@@ -142,18 +139,71 @@ const optionId = index => `h5-new-session-option-${index}`;
 // A key that belongs to an input method composing text: Enter and the arrows are left to it.
 const composing = event => Boolean(event.nativeEvent && event.nativeEvent.isComposing) || event.keyCode === 229;
 
-// The New session dialog of the "+" of a task, of "New session" in the empty terminal area and of Cmd/Ctrl+Shift+O (h5.js `addSession`, `menu.naming`): the
-// task's title (and its service when it is not this machine), the optional name field, then the choices as full-width buttons and Cancel. The first list is
-// Claude session, New Terminal (`pick` items): one is highlighted, Claude session first. Each row starts with its mark
-// (`ChoiceMark`) and may have a second line (`note`: the time of an earlier session, or why a kind is greyed: "<engine> needs an update first"). The field takes the focus, as in the other dialogs (not in touch input mode);
-// Up and Down in it move the highlight (wrapping) while the focus stays in the field (`aria-activedescendant`), and Enter makes a NEW session of the highlighted
-// kind with the typed name (`menuPick`). Tab moves the focus into the choices, one stop (roving tabIndex: only the highlighted one is in the tab order); there
-// Up and Down move the highlight with the focus, Enter makes the focused kind, Right Arrow opens the earlier sessions of a kind that has them, Shift+Tab goes back to the field. A press (pointer, or Space on a focused
-// choice) on a kind makes a NEW session at once, with the typed name; the chevron beside Claude session and Shell notebook (`more`) opens that kind's
-// sub-list (New …, the earlier sessions, Back), which replaces the choices; there Enter in the field runs New …. On a touch screen the name field is not focused at the start (no keyboard).
-// While the terminal is being made nothing can be pressed and the dialog does not close; a failure is shown under the choices.
-// Under the name, on the first list only, "Run a command when it starts" (`StartCommand`, a chunk of its own: screen-start-command.jsx): the initial command of New Terminal. While one is typed the
-// other kinds are greyed and New Terminal is the highlighted choice; it is kept while moving between the lists and cleared at each opening.
+// The New session dialog of the "+" of a task, of "New session" in the empty terminal area and of Cmd/Ctrl+Shift+O (h5.js `addSession`, `menu.naming`): a compact
+// palette (the owner's prototype, 2026-12-23): a one-line header (the title; the task and, when it is not this machine, its service), the optional name field, then
+// one 36px row per kind (44px in touch input mode) and a one-line footer with key hints and Cancel. The first list is Claude, Terminal, Notebook (`pick` items): one
+// is highlighted, Claude first. A kind carries its own options on its row: the backend as a segmented control on Claude (←→ in the empty name field too), the
+// start command on Terminal ("+ Command", and a line under the row while it is highlighted: `StartCommand`, a chunk of its own, screen-start-command.jsx), and
+// "Earlier ›" where a kind has earlier sessions. A kind that cannot be made is disabled with the reason on its line.
+// The field takes the focus, as in the other dialogs (not in touch input mode); its placeholder says the name the highlighted kind would get. Up and Down in it
+// move the highlight (wrapping) while the focus stays in the field (`aria-activedescendant`), and Enter makes a NEW session of the highlighted kind with the typed
+// name (`menuPick`). Tab moves the focus into the choices, one stop (roving tabIndex); there Up and Down move the highlight with the focus, Enter makes the focused
+// kind, Right Arrow opens the earlier sessions of a kind that has them, Shift+Tab goes back. While Terminal is highlighted, Tab in the name field goes to the
+// start command first. A press (pointer, or Space on a focused choice) on a kind makes a NEW session at once, with the typed name; a press on a backend, on
+// "+ Command" or on "Earlier ›" never creates one. A press does not move the focus or the highlight (the mousedown is prevented), so the rows cannot shift
+// between press and release. The earlier list (Back, New …, the earlier sessions) replaces the kinds in the same place; Left Arrow or Back returns.
+// While the session is being made nothing can be pressed and the dialog does not close; the row being made reads "Creating…" over a progress line. A failure, or
+// a backend without a key (with "Open settings"), is one line under the rows.
+const KIND_LABELS = { claude: 'Claude', shell: 'Terminal', notebook: 'Notebook' };
+const SESSION_PAPER_SX = { width: 420, maxWidth: 'calc(100% - 32px)', m: 2, maxHeight: 'calc(100% - 32px)' };
+const NAME_FIELD_SX = theme => ({
+  flex: '0 0 auto',
+  '& .MuiOutlinedInput-root': { height: 36, borderRadius: '4px 4px 0 0', bgcolor: alpha(theme.palette.common.white, 0.07), [TOUCH]: { height: 44 } },
+  '& .MuiOutlinedInput-input': { py: 0, px: 1.5, height: '100%', boxSizing: 'border-box', fontSize: 14 },
+  '& .MuiOutlinedInput-notchedOutline, & .Mui-focused .MuiOutlinedInput-notchedOutline, & .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline': { border: 0, borderBottom: `1px solid ${theme.palette.divider}` },
+  '& .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline': { borderWidth: '0 0 1px', borderColor: theme.palette.primary.main },
+});
+// A text button at the end of a row ("Earlier ›", "+ Command"): a span, so the rows' buttons stay the choices; 44px in touch input mode.
+const ROW_TEXT_SX = {
+  flex: '0 0 auto', height: 28, minWidth: 56, px: 1, borderRadius: 1, justifyContent: 'flex-end', typography: 'caption', color: 'text.secondary', whiteSpace: 'nowrap',
+  [TOUCH]: { height: 44 },
+  '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover', color: 'text.primary' } },
+  '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'text.primary', outlineOffset: '-2px' },
+  '&.Mui-disabled': { opacity: 0.38 },
+};
+
+// The backend of the Claude row: text segments, 24px high; in touch input mode 28px with a 44px touch target.
+function BackendSegments({ choice, busy, choose, onKeyDown }) {
+  return (
+    <Box id="h5-new-backend" role="radiogroup" aria-label={t('Backend for Claude')} sx={{ display: 'flex', flex: '0 0 auto', ml: 'auto', mr: 0.5 }}>
+      {chipsOf(choice).map(chip => (
+        <ButtonBase
+          key={chip.id} component="span" id={`h5-new-backend-${chip.id}`} data-backend={chip.id} role="radio" aria-checked={chip.on ? 'true' : 'false'} tabIndex={chip.on ? 0 : -1} disabled={busy}
+          translate={chip.id === 'official' ? undefined : 'no'} onClick={() => choose(chip.id)} onKeyDown={event => onKeyDown(event, chip.id)}
+          sx={theme => ({
+            height: 24, px: 1, typography: 'caption', whiteSpace: 'nowrap', border: 1, borderColor: 'divider', borderLeftWidth: 0, color: 'text.secondary',
+            '&:first-of-type': { borderLeftWidth: 1, borderRadius: '8px 0 0 8px' }, '&:last-of-type': { borderRadius: '0 8px 8px 0' },
+            ...(chip.on ? { bgcolor: alpha(theme.palette.primary.main, 0.24), color: 'primary.light', fontWeight: 500 } : {}),
+            '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'text.primary', outlineOffset: '-2px' },
+            '&.Mui-disabled': { opacity: 0.38 },
+            [TOUCH]: { height: 28, minWidth: 44, '&::before': { content: '""', position: 'absolute', left: 0, right: 0, top: '50%', height: 44, transform: 'translateY(-50%)' } },
+          })}
+        >{chip.id === 'official' ? t(CHOICE_LABELS[chip.id]) : CHOICE_LABELS[chip.id]}</ButtonBase>
+      ))}
+    </Box>
+  );
+}
+
+// One keycap of the footer and its words (no hints in touch input mode).
+function KeyHint({ cap, label }) {
+  return (
+    <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+      <Box component="kbd" sx={{ minWidth: 18, height: 18, px: 0.5, boxSizing: 'border-box', textAlign: 'center', font: '11px/16px monospace', border: 1, borderColor: 'divider', borderBottomWidth: 2, borderRadius: 0.5 }}>{cap}</Box>
+      <span>{t(label)}</span>
+    </Box>
+  );
+}
+
 export function NewSessionDialog({ state, ui }) {
   const menu = state.menu && state.menu.naming ? state.menu : null;
   const open = Boolean(menu);
@@ -161,208 +211,246 @@ export function NewSessionDialog({ state, ui }) {
   if (menu && menu !== shown) setShown(menu);
   const view = menu || shown;
   useFocusedInView(open);
-  // The highlighted choice, for the list it was chosen in: a new list (another opening, a sub-list, Back) starts on its first choice again.
-  const [highlight, setHighlight] = useState({ list: null, at: 0 });
-  // The initial command: { expanded, value }, empty and folded at every opening (h5.js clears its copy too).
-  const [command, setCommand] = useState({ expanded: false, value: '' });
-  useEffect(() => { if (open) setCommand({ expanded: false, value: '' }); }, [open]);
-  const changeCommand = patch => setCommand(current => {
-    const next = { ...current, ...patch };
-    ui.actions.menuCommand(next.expanded ? next.value : '');
-    return next;
-  });
+  // The highlighted choice (an index of view.items), for the list it was chosen in: a new list (another opening, a sub-list, Back) starts on its default again.
+  const [highlight, setHighlight] = useState({ list: null, index: -1 });
+  // The initial command, empty at every opening (h5.js clears its copy too).
+  const [command, setCommand] = useState('');
+  // The row being made: { index, line } (line: whether the command line was open at the press, which stays as it was while busy).
+  const [making, setMaking] = useState(null);
+  const wantCommandFocus = useRef(false); // "+ Command" was pressed: the field takes the focus once it is there
+  const refocus = useRef(false); // the list was changed from a focused row: the focus goes to the highlighted one of the new list
+  useEffect(() => { if (open) { setCommand(''); setMaking(null); wantCommandFocus.current = false; refocus.current = false; } }, [open]);
+  const changeCommand = value => { setCommand(value); ui.actions.menuCommand(value); };
   const startCommand = (view && view.startCommand) || { on: false, note: '' };
-  const commandShown = Boolean(view && !view.sub && view.items.some(item => item.icon === 'shell'));
-  const commandSet = commandShown && startCommand.on && command.expanded && command.value.trim() !== '';
-  const kindOff = item => commandSet && item.pick && item.icon !== 'shell'; // only a plain terminal runs a command
   const busy = Boolean(view && view.busy);
   const close = () => { if (!busy) ui.actions.menuCancel(); };
-  const picks = view ? view.items.map((item, index) => (item.pick && !kindOff(item) ? index : -1)).filter(index => index >= 0) : [];
-  const at = view && highlight.list === view.list && highlight.at < picks.length ? highlight.at : 0;
-  const active = picks.length ? picks[at] : -1;
-  const setAt = next => setHighlight({ list: view.list, at: next });
-  const step = delta => (at + delta + picks.length) % picks.length;
-  const create = index => { if (!busy) { if (index >= 0) ui.actions.menuPick(index); else ui.actions.menuNameSubmit(); } };
+  const touch = state.input === 'touch';
+  const items = view ? view.items : [];
+  const sub = view ? view.sub : null;
+  const backIndex = sub ? items.findIndex(item => item.icon === 'back') : -1;
+  // The order drawn: in an earlier list Back stands first.
+  const order = items.map((item, index) => index);
+  if (backIndex > 0) { order.splice(backIndex, 1); order.unshift(backIndex); }
+  const picks = order.filter(index => {
+    const item = items[index];
+    return !item.disabled && (sub ? Boolean(item.icon) : item.pick);
+  });
+  const fallback = sub ? (picks.find(index => index !== backIndex) ?? picks[0] ?? -1) : (picks[0] ?? -1);
+  const active = view && highlight.list === view.list && picks.includes(highlight.index) ? highlight.index : fallback;
+  const activeItem = items[active];
+  const setAt = index => setHighlight({ list: view.list, index });
+  const step = delta => picks[(picks.indexOf(active) + delta + picks.length) % picks.length];
+  const shellIndex = sub ? -1 : items.findIndex(item => item.icon === 'shell' && item.pick);
+  const claudeIndex = sub ? -1 : items.findIndex(item => item.icon === 'claude');
+  const lineWanted = shellIndex >= 0 && active === shellIndex;
+  const lineOpen = busy && making ? making.line : lineWanted;
+  // What a press or Enter on a choice does: a kind makes a session, an entry of an earlier list runs (New …, an earlier session, Back).
+  const create = index => {
+    if (busy) return;
+    if (index < 0) { ui.actions.menuNameSubmit(); return; }
+    const item = items[index];
+    if (index !== backIndex) { setAt(index); setMaking({ index, line: lineOpen }); }
+    if (item.pick) ui.actions.menuPick(index); else ui.actions.menuRun(index);
+  };
   const plainKey = event => !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !composing(event);
   const arrow = event => (event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0);
-  // The backend chips (first list only): ←→ in the empty name field, or on a chip, choose the next one; nothing is remembered until a session is created.
-  const chipsShown = Boolean(view && !view.sub && view.backend);
+  // The backend segments (first list only): ←→ in the empty name field, or on a segment, choose the next one; nothing is remembered until a session is created.
+  const chipsShown = Boolean(view && !sub && view.backend);
   const chooseChip = (next, focus) => {
     if (busy || !chipsShown) return;
     ui.actions.menuBackend(next);
     if (focus) { const node = document.getElementById(`h5-new-backend-${next}`); if (node) node.focus(); }
   };
-  const fieldKey = event => {
+  const chipKey = (event, id) => {
     if (!plainKey(event)) return;
+    if (choiceStep(event)) { event.preventDefault(); chooseChip(stepChoice(view.backend, choiceStep(event)), true); }
+    else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); chooseChip(id); }
+  };
+  const openEarlier = index => { if (!busy) ui.actions.menuRun(index); };
+  const goBack = () => { if (!busy && backIndex >= 0) ui.actions.menuRun(backIndex); };
+  const fieldKey = event => {
+    if (event.key === 'Tab' && !event.shiftKey && lineWanted) {
+      const input = document.getElementById('h5-start-command-input');
+      if (input && !input.disabled) { event.preventDefault(); input.focus(); }
+      return;
+    }
+    if (!plainKey(event)) return;
+    if (sub && event.key === 'ArrowLeft' && event.currentTarget.value === '' && backIndex >= 0) { event.preventDefault(); goBack(); return; }
     if (chipsShown && choiceStep(event) && event.currentTarget.value === '') { event.preventDefault(); chooseChip(stepChoice(view.backend, choiceStep(event))); return; }
     if (event.key === 'Enter') { event.preventDefault(); create(active); return; }
     if (arrow(event) && picks.length) { event.preventDefault(); setAt(step(arrow(event))); }
   };
   const optionKey = (event, index) => {
     if (!plainKey(event)) return;
-    if (event.key === 'Enter') { event.preventDefault(); create(index); return; } // a press of the button makes a new session too; the earlier ones are ArrowRight (or the chevron)
-    if (event.key === 'ArrowRight' && view.items[index] && view.items[index].more && !busy) { event.preventDefault(); ui.actions.menuRun(index); return; }
+    if (event.key === 'Enter') { event.preventDefault(); if (index === backIndex) refocus.current = true; create(index); return; }
+    if (event.key === 'ArrowRight' && items[index] && items[index].more && !busy) { event.preventDefault(); refocus.current = true; openEarlier(index); return; }
+    if (event.key === 'ArrowLeft' && sub && backIndex >= 0) { event.preventDefault(); refocus.current = true; goBack(); return; }
     if (arrow(event)) {
       event.preventDefault();
-      const next = (picks.indexOf(index) + arrow(event) + picks.length) % picks.length;
+      const next = step(arrow(event));
       setAt(next);
-      const node = document.getElementById(optionId(picks[next]));
+      const node = document.getElementById(optionId(next));
       if (node) node.focus();
     }
   };
-  return (
-    <>
-    <Dialog id="h5-new-session" open={open} onClose={close} fullWidth maxWidth="xs" aria-labelledby="h5-new-session-title" sx={CREATE_DIALOG_SX}>
-      {view ? (
-        <Box component="form" id="h5-new-name" className="h5-menu-name" autoComplete="off" sx={DIALOG_FORM_SX} onSubmit={event => { event.preventDefault(); create(active); }}>
-          <DialogTitle id="h5-new-session-title">{t('New session')}</DialogTitle>
-          <DialogContent>
-            <DialogContentText id="h5-new-session-task" variant="body2" translate="no">{view.taskTitle}</DialogContentText>
-            {view.service ? <Typography id="h5-new-session-service" variant="caption" component="p" color="text.secondary" translate="no" sx={{ overflowWrap: 'anywhere' }}>{view.service}</Typography> : null}
-            <TextField
-              id="h5-new-name-input" key={view.task} name="name" size="small" fullWidth autoFocus={state.input !== 'touch'} defaultValue={view.name} placeholder={view.defaultName || t('Name (optional)')} disabled={busy}
-              onChange={event => ui.actions.menuName(event.target.value)} onKeyDown={fieldKey} sx={{ mt: 2 }}
-              slotProps={{ htmlInput: {
-                maxLength: 40, enterKeyHint: 'go', autoCapitalize: 'off', spellCheck: false, 'aria-label': t('Name (optional)'),
-                ...(active >= 0 ? { role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'h5-term-menu-actions', 'aria-autocomplete': 'none', 'aria-activedescendant': optionId(active) } : {}),
-              } }}
-            />
-            {commandShown ? (
-              // The room of the folded button is kept while its chunk loads (the lazy screen draws nothing until it is there), so the choices below do not
-              // jump when it arrives (a tap aimed at a choice would land on its neighbour): 8px margin and the small button (30.75px; 44px on a touch screen).
-              <Box id="h5-start-command-slot" sx={{ display: 'flow-root', minHeight: 38.75, [TOUCH]: { minHeight: 52 } }}>
-                <StartCommand
-                  ui={ui} state={command} change={changeCommand} support={startCommand} busy={busy}
-                  run={() => { const index = view.items.findIndex(item => item.icon === 'shell' && item.pick); if (index >= 0) create(index); }}
-                />
-              </Box>
-            ) : null}
-            {chipsShown ? (
-              <Box sx={{ mt: 2 }}>
-                <Typography id="h5-new-backend-label" variant="caption" component="p" color="text.secondary">{t('Backend for Claude')}</Typography>
-                <Box id="h5-new-backend" role="radiogroup" aria-labelledby="h5-new-backend-label" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minHeight: 36, [TOUCH]: { minHeight: 44 } }}>
-                  {chipsOf(view.backend).map(chip => (
-                    <Chip
-                      key={chip.id} id={`h5-new-backend-${chip.id}`} data-backend={chip.id} role="radio" aria-checked={chip.on ? 'true' : 'false'} tabIndex={chip.on ? 0 : -1} disabled={busy}
-                      label={chip.id === 'official' ? t(CHOICE_LABELS[chip.id]) : CHOICE_LABELS[chip.id]} translate={chip.id === 'official' ? undefined : 'no'}
-                      icon={chip.on ? <Icon name="check" size={16} /> : undefined} variant={chip.on ? 'filled' : 'outlined'}
-                      onClick={() => chooseChip(chip.id)}
-                      onKeyDown={event => {
-                        if (!plainKey(event)) return;
-                        if (choiceStep(event)) { event.preventDefault(); chooseChip(stepChoice(view.backend, choiceStep(event)), true); }
-                        else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); chooseChip(chip.id); }
-                      }}
-                      sx={theme => (chip.on
-                        ? { bgcolor: alpha(theme.palette.primary.main, 0.24), color: 'primary.light', fontWeight: 500, '& .MuiChip-icon': { color: 'primary.light', ml: 0.75, mr: -0.5 }, '&:hover, &.Mui-focusVisible': { bgcolor: alpha(theme.palette.primary.main, 0.32) } }
-                        : { color: 'text.primary', borderColor: 'divider' })}
-                    />
-                  ))}
-                </Box>
-              </Box>
-            ) : null}
-            {view.sub ? <Typography id="h5-new-session-sub" variant="overline" component="h3" color="text.secondary" sx={{ display: 'block', mt: 2, mb: -1 }}>{t(view.sub)}</Typography> : null}
-            {/* The choices: an MD2 simple-dialog list, edge to edge; the highlighted one is the selected row. */}
-            <Box id="h5-term-menu-actions" className="h5-menu-actions" role={active >= 0 ? 'listbox' : 'group'} aria-label={t(view.sub || 'New session')} sx={{ display: 'flex', flexDirection: 'column', mt: 1, mx: -3 }}>
-              {view.items.map((item, index) => {
-                const option = item.pick && active >= 0;
-                const on = option && index === active;
-                const earlier = Boolean(item.more) && !busy && !item.disabled && !kindOff(item);
-                const main = (
-                  <ListItemButton
-                    key={`${index}:${item.label}`} component="button" type="button" selected={on} disabled={busy || item.disabled || kindOff(item)}
-                    className={[item.kind === 'danger' ? 'danger' : '', on ? 'h5-choice-on' : ''].filter(Boolean).join(' ') || undefined}
-                    // A kind with earlier sessions (`more`): a tap starts a new session at once; the chevron beside it opens the earlier ones.
-                    onClick={() => (item.more && item.pick ? ui.actions.menuPick(index) : ui.actions.menuRun(index))} data-track="h5-menu-action" data-track-detail={menuDetail(item)}
-                    {...(option ? {
-                      id: optionId(index), role: 'option', 'aria-selected': on ? 'true' : 'false', tabIndex: on ? 0 : -1,
-                      onKeyDown: event => optionKey(event, index), onFocus: () => { if (!on) setAt(picks.indexOf(index)); },
-                    } : {})}
-                    sx={{
-                      width: '100%', flex: '0 0 auto', minHeight: 48, px: 3, border: 0, typography: 'body1', textAlign: 'left', overflowWrap: 'anywhere',
-                      color: item.kind === 'danger' ? 'error.light' : 'text.primary',
-                      // The focus ring stands inside the row, apart from the highlight (the selected row).
-                      '&:focus-visible, &.Mui-focusVisible': { outline: '2px solid', outlineColor: 'text.primary', outlineOffset: '-2px' },
-                    }}
-                  >
-                    {item.icon ? <ChoiceMark icon={item.icon} /> : null}
-                    <ListItemText
-                      className="h5-choice-text" sx={{ my: 0.5 }}
-                      primary={<span className="h5-choice-label">{item.kind === 'raw' ? item.label : t(item.label)}{item.backend ? <BackendBadge backend={item.backend} sx={{ ml: 1, verticalAlign: 'middle' }} /> : null}</span>}
-                      secondary={kindOff(item) ? <span className="h5-choice-note">{t('Only a terminal runs a start command')}</span> : item.note ? <span className="h5-choice-note" translate="no">{item.note}</span> : null}
-                      slotProps={{ primary: { variant: 'body1' }, secondary: { variant: 'caption', color: 'text.secondary' } }}
-                    />
-                  </ListItemButton>
-                );
-                if (!item.more) return main;
-                return (
-                  <Box key={`${index}:${item.label}`} className="h5-choice-row" role="presentation" sx={{ display: 'flex', alignItems: 'stretch' }}>
-                    {React.cloneElement(main, { sx: { ...main.props.sx, flex: '1 1 auto', width: 'auto', minWidth: 0 } })}
-                    {/* A separate target (a span: the choices stay the dialog's buttons): the list of earlier sessions of this kind. */}
-                    <IconButton
-                      component="span" className="h5-choice-earlier" tabIndex={-1} disabled={!earlier} aria-label={t('Earlier sessions')} title={t('Earlier sessions')} aria-haspopup="listbox"
-                      onClick={() => ui.actions.menuRun(index)}
-                      sx={{ flex: '0 0 auto', alignSelf: 'center', width: 48, height: 48, mr: 1, borderRadius: 1, color: 'text.secondary', borderLeft: 1, borderColor: 'divider' }}
-                    ><Icon name="treeChevron" size={18} /></IconButton>
-                  </Box>
-                );
-              })}
+  const list = view ? view.list : 0;
+  useEffect(() => {
+    if (!refocus.current || active < 0) return;
+    refocus.current = false;
+    const node = document.getElementById(optionId(active));
+    if (node) node.focus();
+  }, [list, active]);
+  useEffect(() => { // the highlight of a long earlier list stays in view while the arrows move it from the name field
+    const node = sub && active >= 0 ? document.getElementById(optionId(active)) : null;
+    if (node) node.scrollIntoView({ block: 'nearest' });
+  }, [sub, active]);
+  const kind = sub === 'Shell notebook' ? 'notebook' : activeItem && activeItem.icon;
+  const hint = view ? (kind === 'notebook' ? view.notebookName : view.defaultName) : '';
+  const commandPreview = command.trim().replace(/\s*\n\s*/g, ' \u23CE ');
+  const keyName = view && view.keyMissing && AGENT_BACKENDS[view.keyMissing] ? AGENT_BACKENDS[view.keyMissing].badge : '';
+
+  const renderRow = index => {
+    const item = items[index];
+    const on = picks.includes(index) && index === active;
+    const option = picks.includes(index);
+    const raw = item.kind === 'raw';
+    const isShell = index === shellIndex;
+    const beingMade = busy && making && making.index === index;
+    const label = !sub && KIND_LABELS[item.icon] ? t(KIND_LABELS[item.icon]) : raw ? item.label : t(item.label);
+    const note = item.disabled || sub || item.icon === 'notebook' ? item.note : '';
+    return (
+      <React.Fragment key={`${index}:${item.label}`}>
+        <Box
+          className="h5-choice-row" role="presentation" onMouseDown={event => event.preventDefault()}
+          sx={[{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', position: 'relative', flex: '0 0 auto', minHeight: 36, pr: 1, [TOUCH]: { minHeight: 44 } }, on ? SELECTED_SX : HOVER_SX]}
+        >
+          <ListItemButton
+            component="button" type="button" selected={on} disabled={busy || item.disabled}
+            className={[item.kind === 'danger' ? 'danger' : '', on ? 'h5-choice-on' : ''].filter(Boolean).join(' ') || undefined}
+            onClick={() => create(index)} data-track="h5-menu-action" data-track-detail={menuDetail(item)}
+            {...(option ? {
+              id: optionId(index), role: 'option', 'aria-selected': on ? 'true' : 'false', tabIndex: on ? 0 : -1,
+              onKeyDown: event => optionKey(event, index), onFocus: () => { if (!on) setAt(index); },
+            } : {})}
+            sx={{
+              flex: '1 1 auto', alignSelf: 'stretch', minWidth: 0, minHeight: 36, py: 0, pl: 2, pr: 1, border: 0, textAlign: 'left', typography: 'body2', gap: 1, [TOUCH]: { minHeight: 44 },
+              color: item.kind === 'danger' ? 'error.light' : 'text.primary',
+              // The row carries the highlight and the hover (its controls are part of it); the focus ring stands inside the button.
+              '&.Mui-selected, &.Mui-selected:hover, &.Mui-selected.Mui-focusVisible, &:hover': { bgcolor: 'transparent' },
+              '&:focus-visible, &.Mui-focusVisible': { outline: '2px solid', outlineColor: 'text.primary', outlineOffset: '-2px' },
+              ...(beingMade ? { '&.Mui-disabled': { opacity: 1 } } : {}),
+            }}
+          >
+            {item.icon && !(sub && raw) ? <ChoiceMark icon={item.icon} /> : <Box component="span" sx={{ flex: '0 0 auto', width: 20 }} />}
+            <Box
+              component="span" className="h5-choice-label" id={beingMade ? 'h5-new-session-busy' : undefined} role={beingMade ? 'status' : undefined} title={raw ? item.label : undefined}
+              sx={raw ? { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } : { flex: '0 0 auto', whiteSpace: 'nowrap', fontWeight: 500 }}
+            >
+              {beingMade ? t('Creating\u2026') : label}
+              {sub && item.backend ? <BackendBadge backend={item.backend} sx={{ ml: 1, verticalAlign: 'middle' }} /> : null}
             </Box>
-            {active >= 0 ? <Typography id="h5-new-session-keys" variant="caption" component="p" color="text.secondary" sx={{ mt: 1, [TOUCH]: { display: 'none' } }}>{t(chipsShown ? 'Enter to create · ↑↓ to choose · ←→ backend' : 'Enter to create · ↑↓ to choose')}</Typography> : null}
-            {busy ? <Typography id="h5-new-session-busy" role="status" variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t('Creating…')}</Typography> : null}
-            {view.error ? <DialogError id="h5-new-session-error">{view.error}</DialogError> : null}
+            {note ? <Typography component="span" className="h5-choice-note" variant="caption" color="text.secondary" translate="no" sx={{ minWidth: 0, ...(raw ? { flex: '0 0 auto', maxWidth: '60%', ml: 'auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } : { flex: '0 1 auto', overflowWrap: 'anywhere' }) }}>{note}</Typography> : null}
+          </ListItemButton>
+          {index === claudeIndex && chipsShown ? <BackendSegments choice={view.backend} busy={busy} choose={id => { chooseChip(id); setAt(index); }} onKeyDown={chipKey} /> : null}
+          {isShell && !lineOpen ? (
+            <ButtonBase
+              component="span" id="h5-start-command-toggle" role="button" tabIndex={-1} disabled={busy} aria-expanded="false" aria-controls="h5-start-command"
+              title={commandPreview || undefined} translate={commandPreview ? 'no' : undefined}
+              onClick={() => { wantCommandFocus.current = true; setAt(index); }}
+              sx={[ROW_TEXT_SX, { ml: 'auto', ...(commandPreview ? { fontFamily: 'monospace', display: 'block', flex: '0 1 auto', minWidth: 0, maxWidth: 200, lineHeight: '28px', overflow: 'hidden', textOverflow: 'ellipsis', [TOUCH]: { height: 44, lineHeight: '44px' } } : {}) }]}
+            >{commandPreview || `+ ${t('Command')}`}</ButtonBase>
+          ) : null}
+          {item.more ? (
+            <ButtonBase
+              component="span" className="h5-choice-earlier" role="button" tabIndex={-1} disabled={busy || item.disabled} aria-label={t('Earlier sessions')} title={t('Earlier sessions')} aria-haspopup="listbox"
+              onClick={() => openEarlier(index)} sx={[ROW_TEXT_SX, { ml: index === claudeIndex && chipsShown ? 0 : 'auto' }]}
+            >{t('Earlier')} {'\u203A'}</ButtonBase>
+          ) : null}
+          {beingMade ? <LinearProgress aria-label={t('Creating\u2026')} sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 2 }} /> : null}
+        </Box>
+        {isShell ? (
+          // The room of the line is made at once (and kept while its chunk loads) and fades in ("The page's own motion" in docs/design/page-motion.md).
+          <Reveal in={lineOpen} unmountOnExit>
+            <Box id="h5-start-command-slot" sx={[{ display: 'flow-root', minHeight: 40, [TOUCH]: { minHeight: 52 } }, ...(on ? [SELECTED_SX] : [])]}>
+              <StartCommand
+                ui={ui} value={command} change={changeCommand} support={startCommand} busy={busy} touch={touch} wanted={wantCommandFocus}
+                run={() => create(shellIndex)}
+              />
+            </Box>
+          </Reveal>
+        ) : null}
+      </React.Fragment>
+    );
+  };
+
+  return (
+    <Dialog id="h5-new-session" open={open} onClose={close} fullWidth maxWidth={false} aria-labelledby="h5-new-session-title" sx={CREATE_DIALOG_SX} slotProps={{ paper: { sx: SESSION_PAPER_SX } }}>
+      {view ? (
+        <Box component="form" id="h5-new-name" className="h5-menu-name" autoComplete="off" sx={[DIALOG_FORM_SX, { pt: 2 }]} onSubmit={event => { event.preventDefault(); create(active); }}>
+          <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 2, px: 2, mb: 1.5, flex: '0 0 auto' }}>
+            <Typography id="h5-new-session-title" component="h2" variant="subtitle1" sx={{ flex: '0 0 auto', fontWeight: 500 }}>{t('New session')}</Typography>
+            <Typography component="p" variant="caption" color="text.secondary" translate="no" sx={{ flex: '1 1 auto', minWidth: 0, textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span id="h5-new-session-task">{view.taskTitle}</span>
+              {view.service ? <> {'\u00B7'} <span id="h5-new-session-service">{view.service}</span></> : null}
+            </Typography>
+          </Box>
+          <DialogContent sx={{ p: 0, flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            <Box sx={{ px: 2, flex: '0 0 auto' }}>
+              <TextField
+                id="h5-new-name-input" key={view.task} name="name" size="small" fullWidth autoFocus={!touch} defaultValue={view.name}
+                placeholder={hint ? `${t('Name (optional)')} \u00B7 ${hint}` : t('Name (optional)')} disabled={busy}
+                onChange={event => ui.actions.menuName(event.target.value)} onKeyDown={fieldKey} sx={NAME_FIELD_SX}
+                slotProps={{ htmlInput: {
+                  maxLength: 40, enterKeyHint: 'go', autoCapitalize: 'off', spellCheck: false, 'aria-label': t('Name (optional)'),
+                  ...(active >= 0 ? { role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'h5-term-menu-actions', 'aria-autocomplete': 'none', 'aria-activedescendant': optionId(active) } : {}),
+                } }}
+              />
+            </Box>
+            <Box id="h5-term-menu-actions" className="h5-menu-actions" role={active >= 0 ? 'listbox' : 'group'} aria-label={t(sub || 'New session')} sx={{ display: 'flex', flexDirection: 'column', flex: '0 0 auto', mt: 1 }}>
+              {order.map(renderRow)}
+            </Box>
+            {view.error ? <Typography id="h5-new-session-error" role="alert" variant="caption" component="p" sx={{ px: 2, mt: 1, color: 'error.light', overflowWrap: 'anywhere' }}>{view.error}</Typography> : null}
+            {keyName ? (
+              <Box id="h5-key-missing" role="alert" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1, px: 2, mt: 0.5, color: 'error.light', typography: 'caption' }}>
+                <span id="h5-key-missing-text">{t(`${keyName} key missing`)} {'\u00B7'} {t('Nothing was created.')}</span>
+                <Button id="h5-key-missing-settings" size="small" disabled={busy} onClick={() => ui.actions.menuKeySettings()} sx={{ ml: 'auto' }}>{t('Open settings')}</Button>
+              </Box>
+            ) : null}
           </DialogContent>
-          <DialogActions>
-            <Button id="h5-term-menu-cancel" className="h5-menu-cancel" disabled={busy} onClick={close}>{t('Cancel')}</Button>
+          <DialogActions sx={{ px: 2, pt: 1, pb: 2, flex: '0 0 auto' }}>
+            {active >= 0 ? (
+              <Box id="h5-new-session-keys" sx={{ display: 'flex', flexWrap: 'wrap', columnGap: 1, rowGap: 0.5, minWidth: 0, mr: 'auto', typography: 'caption', color: 'text.secondary', [TOUCH]: { display: 'none' } }}>
+                <KeyHint cap={'\u21B5'} label={active === backIndex ? 'Back' : 'Create'} />
+                <KeyHint cap={'\u2191\u2193'} label="Choose" />
+                {sub && backIndex >= 0 ? <KeyHint cap={'\u2190'} label="Back" /> : null}
+                {chipsShown && active === claudeIndex ? <KeyHint cap={'\u2190\u2192'} label="Backend" /> : null}
+                {lineWanted ? <KeyHint cap="Tab" label="Command" /> : null}
+                <KeyHint cap="Esc" label="Close" />
+              </Box>
+            ) : null}
+            <Button id="h5-term-menu-cancel" className="h5-menu-cancel" size="small" disabled={busy} onClick={close} sx={{ flex: '0 0 auto', minWidth: 0, px: 1, mr: -1 }}>{t('Cancel')}</Button>
           </DialogActions>
         </Box>
       ) : null}
     </Dialog>
-    <KeyMissingDialog backend={menu && menu.keyMissing ? menu.keyMissing : null} ui={ui} />
-    </>
   );
 }
 
-// "<Backend> key missing" over the New session dialog: the server refused a session on a backend that has no key (409 DEEPSEEK_KEY_MISSING / GLM_KEY_MISSING) and nothing
-// was created. Cancel leaves the New session dialog as it was; Open settings goes to Settings → DeepSeek or Settings → GLM, by the backend ("New session" in docs/design/agent-backends.md). The one dialog pattern.
-const KEY_MISSING_TEXT = {
-  deepseek: 'Sessions on DeepSeek need a DeepSeek key. Add it in Settings → DeepSeek, then start the session again.',
-  glm: 'Sessions on GLM need a GLM API key or a Coding Plan key. Add one in Settings → GLM, then start the session again.',
-};
-function KeyMissingDialog({ backend, ui }) {
-  const [last, setLast] = useState(backend); // kept while the dialog fades out
-  if (backend && backend !== last) setLast(backend);
-  const name = AGENT_BACKENDS[backend || last] ? AGENT_BACKENDS[backend || last].badge : '';
-  const text = KEY_MISSING_TEXT[backend || last] || '';
-  return (
-    <Dialog id="h5-key-missing" open={Boolean(backend)} onClose={() => ui.actions.menuKeyDismiss()} fullWidth maxWidth="xs" aria-labelledby="h5-key-missing-title" aria-describedby="h5-key-missing-text">
-      <DialogTitle id="h5-key-missing-title">{t(`${name} key missing`)}</DialogTitle>
-      <DialogContent>
-        <DialogContentText id="h5-key-missing-text" variant="body2" color="text.primary">{t(text)}</DialogContentText>
-        <Typography variant="caption" component="p" color="text.secondary" sx={{ mt: 1 }}>{t('Nothing was created.')}</Typography>
-      </DialogContent>
-      <DialogActions>
-        <Button id="h5-key-missing-cancel" onClick={() => ui.actions.menuKeyDismiss()}>{t('Cancel')}</Button>
-        <Button id="h5-key-missing-settings" onClick={() => ui.actions.menuKeySettings()}>{t('Open settings')}</Button>
-      </DialogActions>
-    </Dialog>
-  );
-}
-
-// The mark at the start of a row of the New session dialog, 24px in MD2's list icon slot: the agent's mark as on the session tiles (Claude's sparkle in its
-// colour), `>_` for a plain terminal, the flask of a shell notebook, the back arrow for Back. The two text marks are drawn by CSS (`data-glyph`), so a
-// row's text is only its words.
+// The mark at the start of a row of the New session dialog, 20px wide: the agent's mark as on the session tiles (Claude's sparkle in its colour), `>_` for a
+// plain terminal, the flask of a shell notebook, a chevron for Back. The two text marks are drawn by CSS (`data-glyph`), so a row's text is only its words.
 function ChoiceMark({ icon }) {
   const glyph = icon === 'shell' || icon === 'claude' ? GLYPHS[icon] : '';
-  const mark = icon === 'back' ? <Icon name="back" size={24} /> : icon === 'notebook' ? <Icon name="notebook" size={22} /> : glyph ? null : <DomIcon make={terminalMark(icon)} />;
+  const mark = icon === 'back' ? <Icon name="back" size={16} /> : icon === 'notebook' ? <Icon name="notebook" size={18} /> : glyph ? null : <DomIcon make={terminalMark(icon)} />;
   return (
-    <ListItemIcon
-      className="h5-choice-mark" data-mark={icon} data-glyph={glyph || undefined} aria-hidden="true"
+    <Box
+      component="span" className="h5-choice-mark" data-mark={icon} data-glyph={glyph || undefined} aria-hidden="true"
       sx={{
-        minWidth: 40, color: icon === 'claude' ? CLAUDE_COLOR : 'inherit', '&[data-glyph]::before': { content: 'attr(data-glyph)', typography: 'subtitle2', fontFamily: 'monospace', fontSize: icon === 'claude' ? 20 : undefined, lineHeight: 1 },
+        flex: '0 0 auto', width: 20, display: 'inline-flex', justifyContent: 'center', color: icon === 'claude' ? CLAUDE_COLOR : 'text.secondary',
+        '&[data-glyph]::before': { content: 'attr(data-glyph)', fontFamily: 'monospace', fontWeight: 600, fontSize: icon === 'claude' ? 16 : 12, lineHeight: '20px' },
       }}
     >
       {mark}
-    </ListItemIcon>
+    </Box>
   );
 }
 

@@ -311,7 +311,7 @@ async function stale(browser) {
   server.createRefused = true;
   await page.evaluate(() => window.H5UI.actions.addSession(3));
   await page.locator('#h5-term-menu-actions').waitFor();
-  await page.locator('#h5-term-menu-actions button', { hasText: 'New Terminal' }).click();
+  await page.locator('#h5-term-menu-actions button', { hasText: 'Terminal' }).click();
   await h.toast('This task was archived on another device');
   await h.gone('Gamma');
   await page.locator('#h5-new-session').waitFor({ state: 'detached' }); // the New session dialog of a task that left the list closes, with no error in it

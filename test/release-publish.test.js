@@ -11,6 +11,8 @@ const { spawnSync, execFileSync } = require('node:child_process');
 
 const script = path.resolve(__dirname, '..', 'scripts', 'release-publish.js');
 const { noteFor } = require('../scripts/release-publish');
+const record = require.resolve('../scripts/build-record');
+const { inputDigest, writeRecord } = require(record);
 
 function repository(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-release-publish-'));
@@ -171,6 +173,8 @@ if (args[1] === 'upload') fs.copyFileSync(args[3], path.join(state, path.basenam
   const builder = path.join(bare, 'fake-build.js');
   const bytes = Buffer.from('PK\u0003\u0004 fake apk');
   fs.writeFileSync(builder, `const fs = require('node:fs');
+const record = require(${JSON.stringify(record)});
+const inputs = record.inputDigest(process.cwd(), 'android');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const dist = path.join(process.cwd(), 'apps', 'android', 'dist');
@@ -178,6 +182,7 @@ fs.mkdirSync(dist, { recursive: true });
 const bytes = Buffer.from(${JSON.stringify(bytes.toString('latin1'))}, 'latin1');
 fs.writeFileSync(path.join(dist, 't-agent.apk'), bytes);
 fs.writeFileSync(path.join(dist, 't-agent.json'), JSON.stringify({ version: JSON.parse(fs.readFileSync('VERSION.json', 'utf8')).app_version, version_code: 2000000, built_at: '2026-12-07T00:00:00.000Z', size: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') }));
+record.writeRecord(process.cwd(), 'android', inputs, ['t-agent.apk', 't-agent.json']);
 fs.appendFileSync(${JSON.stringify(path.join(state, 'builds.txt'))}, 'built\\n');
 `);
   run.env = { RELEASE_GH: gh, RELEASE_ANDROID_BUILD: builder };
@@ -214,6 +219,23 @@ fs.appendFileSync(${JSON.stringify(path.join(state, 'builds.txt'))}, 'built\\n')
   assert.match(half.stdout, /Attached the Android app 2\.0\.0/);
   assert.equal(fs.readFileSync(path.join(state, 'builds.txt'), 'utf8'), 'built\n', 'the build of this version is reused');
   assert.deepEqual(fs.readFileSync(path.join(state, 'calls.txt'), 'utf8').trim().split('\n').slice(-2), ['release upload v2.0.0 t-agent-2.0.0.apk --clobber', 'release upload v2.0.0 t-agent-2.0.0.json --clobber']);
+
+  // A build of this version made before the last change of the sources (an early local build) is not attached as it is: built again.
+  fs.writeFileSync(path.join(dir, 'apps', 'android', 'README.md'), 'android, changed\n');
+  git('commit', '-q', '-am', 'A later source change');
+  fs.writeFileSync(path.join(state, 'calls.txt'), '');
+  fs.rmSync(path.join(state, 't-agent-2.0.0.json'));
+  const moved = run();
+  assert.equal(moved.status, 0, moved.stderr);
+  assert.match(moved.stdout, /The Android app was not attached: apps\/android\/README\.md not as in the release commit [0-9a-f]{8}/);
+  assert.deepEqual(fs.readFileSync(path.join(state, 'calls.txt'), 'utf8').trim().split('\n').filter(line => line.startsWith('release upload')), []);
+  git('reset', '-q', '--hard', 'HEAD~1');
+  fs.writeFileSync(path.join(dir, 'apps', 'android', 'dist', 'built-from.json'), JSON.stringify({ inputs: '0'.repeat(64), outputs: {} }));
+  assert.match(run('--dry-run').stdout, /Android app: would be built \(the sources changed since the build here was made\)/);
+  assert.equal(fs.readFileSync(path.join(state, 'builds.txt'), 'utf8'), 'built\n', 'a dry run builds nothing');
+  const rebuilt = run();
+  assert.match(rebuilt.stdout, /Attached the Android app 2\.0\.0/);
+  assert.equal(fs.readFileSync(path.join(state, 'builds.txt'), 'utf8'), 'built\nbuilt\n');
 
   // --no-android leaves the app out; a build that fails is reported and does not fail the release.
   fs.writeFileSync(path.join(state, 'calls.txt'), '');
@@ -272,6 +294,10 @@ if (args[1] === 'upload') fs.copyFileSync(args[3], path.join(state, path.basenam
   // The build kept one: it goes up under its own name, the dry run does not touch GitHub.
   fs.mkdirSync(path.join(dir, 'apps', 'android', 'dist', 'mapping'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'apps', 'android', 'dist', 'mapping', 't-agent-3.0.0-mapping.txt.gz'), Buffer.from('gz'));
+  // Without a record of its build the mapping stays here.
+  assert.match(run().stdout, /The mapping of 3\.0\.0 was not attached: no record of what the build here was made from/);
+  assert.deepEqual(calls().filter(line => line.startsWith('release upload')), []);
+  writeRecord(dir, 'android', inputDigest(dir, 'android'), ['mapping/t-agent-3.0.0-mapping.txt.gz']);
   fs.writeFileSync(path.join(state, 'calls.txt'), '');
   const dry = run('--dry-run');
   assert.equal(dry.status, 0, dry.stderr);
@@ -291,4 +317,144 @@ if (args[1] === 'upload') fs.copyFileSync(args[3], path.join(state, path.basenam
   fs.writeFileSync(path.join(state, 'calls.txt'), '');
   assert.equal(run('--no-android').status, 0);
   assert.deepEqual(calls().filter(line => line.startsWith('release upload')), []);
+});
+
+// A release with the helper's sources, a fake gh that keeps what was uploaded and a fake builder of the helper that records its sources as scripts/mesh/build.js does.
+function meshRelease(t) {
+  const { dir, git, release, run } = repository(t);
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-release-remote-'));
+  t.after(() => fs.rmSync(bare, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q', '--bare', bare]);
+  fs.mkdirSync(path.join(dir, 'apps', 'mesh'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.gitignore'), 'dist/\n');
+  const source = path.join(dir, 'apps', 'mesh', 'main.go');
+  fs.writeFileSync(source, 'package main // one\n');
+  release('4.0.0', 'With the helper');
+  git('remote', 'add', 'origin', bare);
+  git('push', '-q', 'origin', 'main');
+  git('fetch', '-q', 'origin');
+  const state = path.join(bare, 'gh-state');
+  fs.mkdirSync(state);
+  const gh = path.join(bare, 'fake-gh');
+  fs.writeFileSync(gh, `#!${process.execPath}
+const fs = require('node:fs');
+const path = require('node:path');
+const state = ${JSON.stringify(state)};
+const args = process.argv.slice(2);
+fs.appendFileSync(path.join(state, 'calls.txt'), args.map(arg => (arg.startsWith('/') ? path.basename(arg) : arg)).join(' ') + '\\n');
+if (args[1] === 'create') fs.writeFileSync(path.join(state, 'made'), '');
+if (args[1] === 'view') {
+  if (!fs.existsSync(path.join(state, 'made'))) process.exit(1);
+  if (args.includes('--json')) console.log(JSON.stringify({ assets: fs.readdirSync(state).filter(name => name.startsWith('tagent-mesh-')).map(name => ({ name })) }));
+}
+if (args[1] === 'upload') fs.copyFileSync(args[3], path.join(state, path.basename(args[3])));
+`, { mode: 0o755 });
+  const builds = path.join(state, 'builds.txt');
+  const builder = path.join(bare, 'fake-build.js');
+  fs.writeFileSync(builder, `const fs = require('node:fs');
+const path = require('node:path');
+const record = require(${JSON.stringify(record)});
+const root = process.cwd();
+const dist = path.join(root, 'apps', 'mesh', 'dist', 'release');
+const inputs = record.inputDigest(root, 'mesh');
+fs.mkdirSync(dist, { recursive: true });
+record.removeRecord(root, 'mesh');
+const made = [];
+for (const name of ['tagent-mesh-darwin-arm64', 'tagent-mesh-darwin-amd64']) {
+  fs.writeFileSync(path.join(dist, name), name + ' of ' + fs.readFileSync(path.join(root, 'apps', 'mesh', 'main.go')));
+  fs.writeFileSync(path.join(dist, name + '.sha256'), 'sum of ' + name);
+  made.push(name, name + '.sha256');
+}
+record.writeRecord(root, 'mesh', inputs, made);
+fs.appendFileSync(${JSON.stringify(builds)}, 'built\\n');
+`);
+  run.env = { RELEASE_GH: gh, RELEASE_MESH_BUILD: builder };
+  const count = () => (fs.existsSync(builds) ? fs.readFileSync(builds, 'utf8').split('\n').filter(Boolean).length : 0);
+  const uploads = () => fs.readFileSync(path.join(state, 'calls.txt'), 'utf8').split('\n').filter(line => line.startsWith('release upload')).map(line => line.split(' ')[3]);
+  // The release has no helper yet and the list of calls is empty: what a fresh release-publish of this version meets.
+  const forget = () => { for (const name of fs.readdirSync(state)) if (name.startsWith('tagent-mesh-')) fs.rmSync(path.join(state, name)); fs.writeFileSync(path.join(state, 'calls.txt'), ''); };
+  return { dir, git, run, state, source, builder, count, uploads, forget, dist: path.join(dir, 'apps', 'mesh', 'dist', 'release') };
+}
+
+const ORDER = ['tagent-mesh-darwin-arm64', 'tagent-mesh-darwin-amd64', 'tagent-mesh-darwin-arm64.sha256', 'tagent-mesh-darwin-amd64.sha256'];
+
+test('the helper is built unless the build here was made from these sources', t => {
+  const { run, state, count, uploads, forget, dist } = meshRelease(t);
+  const first = run();
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /Attached the private network helper/);
+  assert.equal(count(), 1, 'nothing here: built');
+  assert.deepEqual(uploads(), ORDER);
+
+  forget();
+  assert.match(run().stdout, /Attached the private network helper/);
+  assert.equal(count(), 1, 'the same sources: the build is used as it is');
+  assert.deepEqual(uploads(), ORDER);
+
+  // No record (a build from before the record, as old files on the release computer are): built again.
+  forget();
+  fs.rmSync(path.join(dist, 'built-from.json'));
+  fs.writeFileSync(path.join(dist, 'tagent-mesh-darwin-arm64'), 'old program');
+  assert.match(run().stdout, /Attached the private network helper/);
+  assert.equal(count(), 2);
+  assert.match(fs.readFileSync(path.join(state, 'tagent-mesh-darwin-arm64'), 'utf8'), /package main \/\/ one/);
+
+  // A program that is not the recorded one: built again.
+  forget();
+  fs.writeFileSync(path.join(dist, 'tagent-mesh-darwin-amd64'), 'something else');
+  run();
+  assert.equal(count(), 3);
+
+  // One file of the four is on the release: all four go up again, so no checksum is of another build.
+  fs.rmSync(path.join(state, 'tagent-mesh-darwin-amd64.sha256'));
+  fs.writeFileSync(path.join(state, 'calls.txt'), '');
+  run();
+  assert.deepEqual(uploads(), ORDER);
+  fs.writeFileSync(path.join(state, 'calls.txt'), '');
+  assert.match(run().stdout, /The private network helper is attached already/);
+  assert.deepEqual(uploads(), []);
+});
+
+test('sources that changed since the build make a new build, --dry-run only says so, and a build for other sources than the release commit is not attached', t => {
+  const { dir, git, run, source, count, uploads, forget } = meshRelease(t);
+  run();
+  assert.match(run('--dry-run').stdout, /Private network helper: no rebuild \(the build here was made from these sources\)/);
+
+  // The release commit moves on: a source change that was pushed as the next release.
+  fs.writeFileSync(source, 'package main // two\n');
+  assert.match(run('--dry-run').stdout, /Private network helper: would not be attached \(apps\/mesh\/main\.go not as in the release commit/);
+  forget();
+  const moved = run();
+  assert.equal(moved.status, 0, moved.stderr);
+  assert.match(moved.stdout, /was not attached: apps\/mesh\/main\.go not as in the release commit [0-9a-f]{8}\. Run this again/);
+  assert.match(moved.stdout, /Not stored for the other engines: the private network helper/);
+  assert.deepEqual(uploads(), []);
+  assert.equal(count(), 1);
+
+  fs.writeFileSync(path.join(dir, 'VERSION.json'), `${JSON.stringify({ app_version: '4.0.1' })}\n`);
+  git('commit', '-q', '-am', 'Release v4.0.1');
+  git('push', '-q', 'origin', 'main');
+  git('fetch', '-q', 'origin');
+  const dry = run('--dry-run');
+  assert.match(dry.stdout, /Private network helper: would be built \(the sources changed since the build here was made\)/);
+  assert.equal(count(), 1, 'a dry run builds nothing');
+});
+
+test('a helper build that fails, or leaves no record, attaches nothing old', t => {
+  const { run, builder, uploads, forget, dist } = meshRelease(t);
+  fs.mkdirSync(dist, { recursive: true });
+  for (const name of ORDER) fs.writeFileSync(path.join(dist, name), `old ${name}`);
+  assert.match(run('--dry-run').stdout, /Private network helper: would be built \(no record of what the build here was made from\)/);
+
+  fs.writeFileSync(builder, 'process.exit(1);\n');
+  const failed = run();
+  assert.equal(failed.status, 0, failed.stderr);
+  assert.match(failed.stdout, /The private network helper was not attached: the build failed/);
+  assert.match(failed.stdout, /Not stored for the other engines: the private network helper \(no record/);
+  assert.deepEqual(uploads(), []);
+
+  forget();
+  fs.writeFileSync(builder, '\n');
+  assert.match(run().stdout, /was not attached: after the build, no record of what the build here was made from/);
+  assert.deepEqual(uploads(), []);
 });

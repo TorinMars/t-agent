@@ -147,16 +147,14 @@ const ORDER = ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'];
         ['Terminal 1', 'Fix login', 'Idle', 'idle'],
       ], 'names, tasks, states');
       assert.deepEqual(seen.map(row => row.tag), ['', 'K01', '', ''], 'only the linked engine is named: a row of this engine has no tag');
-      assert.equal(seen[0].when, 'Current', 'the shown session says Current');
-      assert.ok(seen.slice(1).every(row => row.when === 'just now'), `the others say when they were used: ${seen.map(row => row.when)}`);
+      assert.equal(seen[0].when, 'now', 'a computer writes short times; the shown session says now');
+      assert.ok(seen.slice(1).every(row => row.when === 'now'), `the others say when they were used: ${seen.map(row => row.when)}`);
       assert.deepEqual(seen.map(row => row.current), [true, false, false, false]);
       assert.ok(seen[0].selectedBg && !seen[1].selectedBg, 'the shown session has the selected look');
       assert.ok(seen.every(row => row.height === 32), `rows are one line of 32px: ${seen.map(row => row.height)}`);
       assert.equal(seen[1].more, 0, 'the "⋯" is hidden until hover or focus on a computer');
-      assert.equal(await page.locator('#h5-recent-caption').textContent(), 'Sessions you used, most recent first');
-      const captionBox = await page.locator('#h5-recent-caption').boundingBox();
-      const clearBox = await page.locator('#h5-recent-clear').boundingBox();
-      assert.ok(captionBox.height < 24 && Math.abs((captionBox.y + captionBox.height / 2) - (clearBox.y + clearBox.height / 2)) < 3, `the caption is one line with Clear list at its right: ${JSON.stringify([captionBox, clearBox])}`);
+      assert.equal(await page.locator('#h5-recent-caption').count(), 0, 'no caption line on a computer');
+      assert.equal(await page.locator('#h5-recent-list ul').getAttribute('aria-label'), 'Sessions you used, most recent first', 'the list has it as its label');
 
       // The All / Running / Needs you chips are gone (2026-12-12); the search matches the session and the task.
       assert.equal(await page.locator('#h5-tasks [data-filter], #h5-tasks .h5-task-filters').count(), 0, 'no filter chips on the Recent tab');
@@ -182,7 +180,7 @@ const ORDER = ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'];
       await waitKeys(page, ['local|2|d1', 'local|1|c1', 'remote:7|5|k1', 'local|1|default']);
       seen = await rows(page);
       assert.deepEqual(seen.map(row => row.current), [true, false, false, false], 'the selected row follows the shown session');
-      assert.equal(seen[1].when, 'just now');
+      assert.equal(seen[1].when, 'now');
       // Enter on a focused row opens it too.
       await page.locator('#h5-recent-list .h5-recent-row[data-key="local|1|default"] .h5-recent-main').focus();
       await page.keyboard.press('Enter');
@@ -246,10 +244,14 @@ const ORDER = ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'];
       assert.ok((await page.evaluate(() => window.H5UI.get().taskList.tasks.map(row => `${row.source}|${row.id}`))).includes('local|2'));
 
       // Clear list: only the shown session stays; Undo brings the others back in their order.
-      await page.locator('#h5-recent-clear').click();
+      await page.locator('#h5-task-list-more').click();
+      await page.locator('#h5-task-list-menu #h5-recent-clear').click();
       await waitKeys(page, ['local|1|default']);
       await snack.filter({ hasText: 'Recent list cleared' }).waitFor();
-      assert.equal(await page.locator('#h5-recent-clear').count(), 0, 'nothing left to clear: the button goes');
+      await page.locator('#h5-task-list-more').click();
+      assert.equal(await page.locator('#h5-recent-clear').getAttribute('aria-disabled'), 'true', 'nothing left to clear');
+      await page.keyboard.press('Escape');
+      await page.locator('#h5-task-list-menu').waitFor({ state: 'hidden' });
       if (SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: path.join(SHOTS, 'recent-remove-cleared-1440.png') }); }
       await snack.locator('.h5-notice-action-button', { hasText: 'Undo' }).click();
       await waitKeys(page, beforeRemove.map(row => row.key));

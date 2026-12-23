@@ -154,7 +154,7 @@ export function ChatPanel({ open, phone, onClose, ...props }) {
     <Portal>
       <Box component="aside" id="h5-chat-panel" className="h5-chat-panel" aria-label={t('Activity')}
         sx={theme => ({ position: 'fixed', top: 0, right: 0, bottom: 0, width: theme.chat.side, zIndex: theme.zIndex.appBar - 1, display: 'flex', flexDirection: 'column', bgcolor: theme.chat.code, borderLeft: 1, borderColor: 'divider', color: 'text.primary' })}>
-        <Box sx={{ flex: '0 0 auto', height: 48, display: 'flex', alignItems: 'center', pl: 2, pr: 1, borderBottom: 1, borderColor: 'divider' }}>
+        <Box data-window-drag sx={{ flex: '0 0 auto', height: 48, display: 'flex', alignItems: 'center', pl: 2, pr: 1, borderBottom: 1, borderColor: 'divider' }}>
           <Box component="b" sx={{ flex: '1 1 auto', fontSize: 16, fontWeight: 500 }}>{t('Activity')}</Box>
           <IconButton id="h5-chat-panel-close" {...named(t('Close'))} onClick={onClose} sx={{ color: 'text.secondary' }}><Icon name="close" size={20} /></IconButton>
         </Box>

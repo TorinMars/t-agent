@@ -625,7 +625,7 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-plugin-market.png') });
       const plugin = await openPluginPage(page, 'gitty');
       await plugin.locator('.h5-plugin-device[data-engine="3"][data-state="old"]').waitFor();
-      assert.equal(Math.round((await plugin.locator('.h5-layer').boundingBox()).width), 1440 - 72, 'the panel on a computer');
+      assert.equal(Math.round((await plugin.locator('.h5-layer').boundingBox()).width), 1440 - 48, 'the panel on a computer');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-plugin-page.png') });
       await page.keyboard.press('Escape');
       await pluginPage(page, 'gitty').waitFor({ state: 'detached' });

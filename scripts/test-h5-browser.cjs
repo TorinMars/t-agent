@@ -1857,13 +1857,13 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     const wide = await openPage(browser, { viewport: { width: 1440, height: 900 } });
     await wide.page.locator('#h5-tasks').waitFor({ state: 'visible' });
     const sheetBox = await wide.page.locator('#h5-tasks').boundingBox();
-    assert.deepEqual([sheetBox.width, sheetBox.x], [304, 72], 'right of the 72px navigation rail');
+    assert.deepEqual([sheetBox.width, sheetBox.x], [304, 48], 'right of the 48px navigation rail');
     await openTask(wide.page, 'Fix login', 'click');
     assert.equal(await wide.page.locator('#h5-tasks').isVisible(), true, 'the sidebar stays after a task is chosen');
     assert.equal(await wide.page.locator('#h5-close-tasks').isHidden(), true, 'the sidebar has no close button');
     assert.equal(await wide.page.evaluate(() => document.getElementById('h5-app').inert), false, 'the page beside the sidebar stays usable');
     const appBox = await wide.page.locator('#h5-app').boundingBox();
-    assert.deepEqual([appBox.width, appBox.x], [1064, 376]);
+    assert.deepEqual([appBox.width, appBox.x], [1088, 352]);
     assert.equal(await wide.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await wide.page.waitForFunction(() => window.sockets.length === 1);
     await wide.page.evaluate(() => window.sockets[0].emit(JSON.stringify({ type: 'history', data: 'x', cols: 80, rows: 24 })));
@@ -1885,7 +1885,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     await wide.page.locator('#h5-settings').waitFor({ state: 'visible' });
     await pageSettled(wide.page); // the page has finished growing in
     const panelBox = await wide.page.locator('#h5-settings').boundingBox();
-    assert.deepEqual([panelBox.x, panelBox.y, panelBox.x + panelBox.width, panelBox.height], [72, 0, 1440, 900], 'a page that fills the window right of the rail');
+    assert.deepEqual([panelBox.x, panelBox.y, panelBox.x + panelBox.width, panelBox.height], [48, 0, 1440, 900], 'a page that fills the window right of the rail');
     await wide.page.keyboard.press('Escape');
     await wide.page.locator('#h5-settings').waitFor({ state: 'detached' });
     // Narrowing the window below the breakpoint turns the sidebar back into the sheet that is closed; widening brings it back.

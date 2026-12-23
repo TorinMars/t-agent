@@ -260,7 +260,7 @@ async function sameFrame(browser) {
     };
     const check = async (label, width, height) => {
       const { protos, maps } = await frames();
-      assert.deepEqual(protos.box, { x: 72, y: 0, w: width - 72, h: height, right: width, bottom: height }, `${label}: Prototypes`);
+      assert.deepEqual(protos.box, { x: 48, y: 0, w: width - 48, h: height, right: width, bottom: height }, `${label}: Prototypes`);
       assert.deepEqual(maps.box, protos.box, `${label}: Mind maps has the same rectangle`);
       assert.equal(maps.bar, protos.bar, `${label}: the same title row height`);
       assert.deepEqual(maps.close, protos.close, `${label}: the close button in the same place`);
@@ -269,7 +269,7 @@ async function sameFrame(browser) {
     await check(`${viewport.width}x${viewport.height}`, viewport.width, viewport.height);
     await page.setViewportSize({ width: 1200, height: 700 });
     await page.waitForTimeout(200);
-    assert.deepEqual(await rect(page, '#h5-mindmap'), { x: 72, y: 0, w: 1128, h: 700, right: 1200, bottom: 700 }, 'the open mind map follows the resize');
+    assert.deepEqual(await rect(page, '#h5-mindmap'), { x: 48, y: 0, w: 1152, h: 700, right: 1200, bottom: 700 }, 'the open mind map follows the resize');
     await check('after a resize', 1200, 700);
     // The Listen mini bar (ListenDock.jsx sets this variable): both end above it.
     await page.evaluate(() => document.documentElement.style.setProperty('--h5-listen-bar', '64px'));
@@ -298,7 +298,7 @@ async function computer(browser) {
   await page.locator('#h5-protos .h5-layer').waitFor({ state: 'visible' });
   await settle(page);
   let paper = await layerPaper(page, 'h5-protos');
-  assert.deepEqual([paper.x, paper.y, paper.w, paper.h], [72, 0, 1368, 900], `Prototypes: the whole window right of the rail (${JSON.stringify(paper)})`);
+  assert.deepEqual([paper.x, paper.y, paper.w, paper.h], [48, 0, 1392, 900], `Prototypes: the whole window right of the rail (${JSON.stringify(paper)})`);
   assert.equal(await page.locator('#h5-protos .h5-layer').evaluate(el => getComputedStyle(el).borderRadius), '0px', 'square corners');
   assert.equal(await page.locator('#h5-protos .h5-layer .h5-design-handle').count(), 0, 'no grip on a computer');
   assert.equal(await terminalBox(page), before, 'the terminal keeps its size');
@@ -310,7 +310,7 @@ async function computer(browser) {
   assert.equal(await openId(page), 'settings');
   await settle(page);
   paper = await layerPaper(page, 'h5-settings');
-  assert.deepEqual([paper.x, paper.y, paper.w, paper.h], [72, 0, 1368, 900], `Settings: the same panel (${JSON.stringify(paper)})`);
+  assert.deepEqual([paper.x, paper.y, paper.w, paper.h], [48, 0, 1392, 900], `Settings: the same panel (${JSON.stringify(paper)})`);
   assert.equal(await page.locator('#h5-settings .h5-settings-list').isVisible(), true);
   assert.equal(await page.locator('#h5-settings .h5-settings-body').isVisible(), true, 'two panes');
   await shot(page, 'desk-settings');
@@ -321,7 +321,7 @@ async function computer(browser) {
     await page.locator(button).click();
     await page.locator(`#${frame} .h5-layer`).waitFor({ state: 'visible' });
     await settle(page);
-    assert.equal((await layerPaper(page, frame)).w, 1368, `${frame}: the same panel`);
+    assert.equal((await layerPaper(page, frame)).w, 1392, `${frame}: the same panel`);
     await shot(page, `desk-${frame}`);
     await page.locator(button).click();
     await layerGone(page, frame);
@@ -330,7 +330,7 @@ async function computer(browser) {
   await page.locator('#h5-mindmap').waitFor({ state: 'visible' });
   await settle(page);
   const map = await rect(page, '#h5-mindmap');
-  assert.deepEqual([map.x, map.y, map.w, map.h], [72, 0, 1368, 900], `the mind map layer is the whole window right of the rail (${JSON.stringify(map)})`);
+  assert.deepEqual([map.x, map.y, map.w, map.h], [48, 0, 1392, 900], `the mind map layer is the whole window right of the rail (${JSON.stringify(map)})`);
   await shot(page, 'desk-maps');
   await page.locator('#mm-close').click();
   await page.waitForFunction(() => document.getElementById('h5-mindmap').hidden, null, { timeout: 4000 });

@@ -147,12 +147,12 @@ function tools(page, wide) {
   const item = text => page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: text });
   const closeMenu = async () => { await page.keyboard.press('Escape'); await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached' }); };
   const notice = wanted => page.waitForFunction(text => ((window.H5UI.get().notice || {}).message || '').startsWith(text), wanted);
-  // A mouse drag that starts on the tag (the grip) of the row `from` (or, `onRow`, on its main button) and goes to the upper part of `to` (before it), or to its
+  // A mouse drag that starts on the line of the row `from` (its main button: on a computer "+" and "⋯" take the tag's place under the pointer) and goes to the upper part of `to` (before it), or to its
   // lower part (after it).
-  const mouseDrag = async (from, to, { after = false, release = true, onRow = false } = {}) => {
-    const a = onRow ? await box(from) : await grip(from).boundingBox();
+  const mouseDrag = async (from, to, { after = false, release = true } = {}) => {
+    const a = await box(from);
     const b = await box(to);
-    const x = onRow ? a.x + 60 : a.x + a.width / 2;
+    const x = a.x + 60;
     await page.mouse.move(x, a.y + a.height / 2);
     await page.mouse.down();
     const y = b.y + (after ? b.height * 0.8 : b.height * 0.2);
@@ -234,9 +234,11 @@ async function testFlatList(browser, wide) {
   assert.notDeepEqual(bySource.get('local'), bySource.get('remote:7'), `${label}: these two devices differ`);
   // The engine tag is the one control in front of the name: no separate grip, no chevron (the tag shows whether the task is open).
   const order = await t.row('Alpha').locator('.h5-task-head').evaluate(node => [...node.querySelectorAll('svg, .h5-device-tag, .h5-task-title')].filter(item => !item.closest('.h5-task-more, .h5-task-add')).map(item => (item.classList.contains('h5-device-tag') ? 'tag' : item.classList.contains('h5-task-title') ? 'title' : 'icon')));
-  assert.deepEqual(order, ['tag', 'title'], `${label}: tag, name, nothing else`);
-  assert.equal(await page.locator('#h5-task-list .h5-task-grip, #h5-task-list .h5-task-grip-space, #h5-task-list .h5-task-item svg').count(), 0, `${label}: no separate grip and no chevron`);
-  assert.ok(await t.row('Alpha').locator('.h5-task-head > button.h5-task-tag:first-child > .h5-device-tag').count(), `${label}: the tag button leads the row`);
+  assert.deepEqual(order, wide ? ['icon', 'title', 'tag'] : ['tag', 'title'], `${label}: what the line holds`);
+  assert.equal(await page.locator('#h5-task-list .h5-task-grip, #h5-task-list .h5-task-grip-space').count(), 0, `${label}: no separate grip`);
+  // A computer's line starts with a chevron and ends with the tag; a phone's starts with the tag, which shows whether the task is open.
+  assert.equal(await page.locator('#h5-task-list .h5-task-item .h5-task-chevron').count(), wide ? 5 : 0, `${label}: the chevrons`);
+  assert.ok(await t.row('Alpha').locator(wide ? '.h5-task-head > .h5-task-item + .h5-task-trail > button.h5-task-tag > .h5-device-tag' : '.h5-task-head > button.h5-task-tag:first-child > .h5-device-tag').count(), `${label}: where the tag button is`);
   // A click (or tap) still opens a row, and the tag shows it (data-expanded, a ring in the tag's own colour, a stronger tint); nothing is saved.
   const tagLook = title => t.row(title).locator('.h5-device-tag').evaluate(node => ({ open: node.dataset.expanded || null, color: getComputedStyle(node).color, border: getComputedStyle(node).borderTopColor, background: getComputedStyle(node).backgroundColor, width: node.getBoundingClientRect().width }));
   const shut = await tagLook('Alpha');
@@ -247,8 +249,11 @@ async function testFlatList(browser, wide) {
   await t.settle();
   const shown = await tagLook('Alpha');
   assert.equal(shown.open, 'true', `${label}: the open task's tag says so`);
-  assert.equal(shown.border, shown.color, `${label}: a ring in the tag's own colour`);
-  assert.notEqual(shown.background, shut.background, `${label}: a stronger tint`);
+  if (wide) assert.deepEqual([shown.border, shown.background], [shut.border, shut.background], `${label}: the chevron says it: the tag stays plain`);
+  else {
+    assert.equal(shown.border, shown.color, `${label}: a ring in the tag's own colour`);
+    assert.notEqual(shown.background, shut.background, `${label}: a stronger tint`);
+  }
   assert.equal(shown.width, shut.width, `${label}: the open state takes no width`);
   await t.press(t.row('Alpha').locator('.h5-task-item'));
   assert.equal(t.puts(world), 0, `${label}: no save without a move`);
@@ -279,12 +284,12 @@ async function testOneDevice(browser, wide) {
   assert.equal(await page.locator('.h5-task[data-movable="true"]').count(), 3, `${label}: still sortable`);
   assert.deepEqual(await page.locator('#h5-task-list .h5-device-tag').allTextContents(), ['MacBook', 'MacBook', 'MacBook'], `${label}: one device: each row still has this machine's engine tag (the grip)`);
   assert.equal(await page.locator('#h5-task-list button.h5-task-tag').count(), 3, `${label}: every tag is a grip`);
-  assert.equal(await page.locator('#h5-task-list .h5-task-item svg').count(), 0, `${label}: no chevrons`);
-  // A tap on the tag opens and closes the task.
-  await t.press(t.grip('Alpha'));
-  await page.waitForFunction(() => [...document.querySelectorAll('.h5-task')].some(node => node.querySelector('.h5-task-title').textContent === 'Alpha' && node.querySelector('.h5-device-tag').dataset.expanded === 'true'));
+  assert.equal(await page.locator('#h5-task-list .h5-task-item .h5-task-chevron').count(), wide ? 3 : 0, `${label}: a chevron on each line`);
+  // A tap on the tag (a computer: a click on the line) opens and closes the task.
+  await t.press(wide ? t.row('Alpha').locator('.h5-task-item') : t.grip('Alpha'));
+  await page.waitForFunction(() => [...document.querySelectorAll('.h5-task')].some(node => node.querySelector('.h5-task-title').textContent === 'Alpha' && node.querySelector('.h5-task-item').getAttribute('aria-expanded') === 'true'));
   assert.equal(await t.expanded('Alpha'), 'true', `${label}: a tap on the tag opens the task`);
-  await t.press(t.grip('Alpha'));
+  await t.press(wide ? t.row('Alpha').locator('.h5-task-item') : t.grip('Alpha'));
   await page.waitForFunction(() => [...document.querySelectorAll('.h5-task')].some(node => node.querySelector('.h5-task-title').textContent === 'Alpha' && node.querySelector('.h5-task-item').getAttribute('aria-expanded') === 'false'));
   assert.equal(t.puts(world), 0, `${label}: taps save nothing`);
   assert.deepEqual(world.pageErrors, [], `${label}: no page errors`);
@@ -304,7 +309,7 @@ async function testMouseDrag(browser) {
   assert.equal(await grip.getAttribute('aria-label'), 'MacBook, drag to reorder', `${label}: the tag is named`);
   assert.equal(await t.grip('Echo').getAttribute('aria-label'), 'VPS, drag to reorder', `${label}: with its own engine`);
   assert.equal(await grip.getAttribute('aria-roledescription'), 'sortable');
-  assert.ok(await t.row('Gamma').locator('.h5-task-head > button.h5-task-tag + .h5-task-item').count(), `${label}: the tag comes before the row button`);
+  assert.ok(await t.row('Gamma').locator('.h5-task-head > .h5-task-item + .h5-task-trail > button.h5-task-tag').count(), `${label}: the tag comes after the row button`);
   assert.equal(await grip.evaluate(node => getComputedStyle(node).touchAction), 'none', `${label}: only the tag stops touch scrolling`);
   assert.equal(await t.row('Gamma').locator('.h5-task-item').evaluate(node => getComputedStyle(node).touchAction), 'auto', `${label}: the row button scrolls`);
   assert.equal(await grip.evaluate(node => getComputedStyle(node).cursor), 'grab', `${label}: the grab cursor`);
@@ -316,7 +321,7 @@ async function testMouseDrag(browser) {
   assert.equal(await grip.locator('.h5-device-tag').evaluate(node => getComputedStyle(node).outlineStyle), 'solid', `${label}: a focus ring on the tag`);
   await page.evaluate(() => document.activeElement.blur());
   // A press and a move of the mouse on the row itself (not the grip) picks it up too; Escape puts it back and nothing is saved or opened.
-  await t.mouseDrag('Gamma', 'Echo', { onRow: true, release: false });
+  await t.mouseDrag('Gamma', 'Echo', { release: false });
   assert.equal((await t.dragView()).float?.title, 'Gamma', `${label}: a drag from the row's body`);
   await page.keyboard.press('Escape');
   await t.dragDone();
@@ -325,15 +330,15 @@ async function testMouseDrag(browser) {
   await t.waitTitles(FIRST);
   assert.equal(t.puts(world), 0, `${label}: put back: nothing saved`);
   assert.equal(await t.expanded('Gamma'), 'false', `${label}: and nothing opened`);
-  // A click on the tag opens the task, like the row; a second one closes it. Nothing is saved.
-  await grip.click();
+  // A click on the line opens the task; a second one closes it. Nothing is saved.
+  await t.row('Gamma').locator('.h5-task-item').click();
   await page.waitForFunction(() => [...document.querySelectorAll('.h5-task')].some(node => node.querySelector('.h5-task-title').textContent === 'Gamma' && node.querySelector('.h5-task-item').getAttribute('aria-expanded') === 'true'));
-  assert.equal(await t.row('Gamma').locator('.h5-device-tag').getAttribute('data-expanded'), 'true', `${label}: a click on the tag opens the task`);
+  assert.equal(await t.row('Gamma').locator('.h5-device-tag').getAttribute('data-expanded'), 'true', `${label}: a click on the line opens the task`);
   assert.equal((await t.dragView()).float, null, `${label}: and drags nothing`);
-  await t.grip('Gamma').click();
+  await t.row('Gamma').locator('.h5-task-item').click();
   await page.waitForFunction(() => [...document.querySelectorAll('.h5-task')].some(node => node.querySelector('.h5-task-title').textContent === 'Gamma' && node.querySelector('.h5-task-item').getAttribute('aria-expanded') === 'false'));
   await t.settle();
-  assert.equal(t.puts(world), 0, `${label}: clicks on the tag save nothing`);
+  assert.equal(t.puts(world), 0, `${label}: clicks on the line save nothing`);
   // Gamma (last) before Echo: the slot, the lifted copy, the rows that slid.
   await t.mouseDrag('Gamma', 'Echo', { release: false });
   await page.waitForTimeout(250);
@@ -395,11 +400,11 @@ async function testMouseDrag(browser) {
   // Wait for the page to lay out at the new size: on a busy machine one read right after the resize can still see the old height.
   const scrollable = await page.waitForFunction(() => { const node = document.getElementById('h5-task-list'); return node.scrollHeight > node.clientHeight; }, null, { timeout: 5000 }).then(() => true, () => false);
   if (scrollable) {
-    const a = await t.grip((await t.titles())[0]).boundingBox(); // the first row, in view at the top
+    const a = await t.box((await t.titles())[0]); // the first row, in view at the top
     const edge = await list.boundingBox();
-    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.move(a.x + 60, a.y + a.height / 2);
     await page.mouse.down();
-    await page.mouse.move(a.x + a.width / 2, a.y + 20, { steps: 3 });
+    await page.mouse.move(a.x + 60, a.y + 20, { steps: 3 });
     await page.mouse.move(a.x + a.width / 2, edge.y + edge.height - 6, { steps: 4 });
     await page.waitForFunction(() => document.getElementById('h5-task-list').scrollTop > 0);
     await page.keyboard.press('Escape');
@@ -709,10 +714,10 @@ async function testUnknownId(browser) {
   assert.equal(await t.row('Foxtrot').locator('span.h5-task-tag > .h5-device-tag').count(), 1, `${label}: but a plain tag in the same place`);
   assert.equal(await t.row('Foxtrot').locator('.h5-task-tag').evaluate(node => getComputedStyle(node).touchAction), 'auto', `${label}: which does not stop scrolling`);
   // A click on it still opens and closes the task, and drags nothing.
-  await t.row('Foxtrot').locator('.h5-task-tag').click();
+  await t.row('Foxtrot').locator('.h5-task-item').click();
   await page.waitForFunction(() => document.querySelector('.h5-task[data-source="remote:8"] .h5-task-item')?.getAttribute('aria-expanded') === 'true');
   assert.equal(await t.row('Foxtrot').locator('.h5-device-tag').getAttribute('data-expanded'), 'true', `${label}: its tag shows it open`);
-  await t.row('Foxtrot').locator('.h5-task-tag').click();
+  await t.row('Foxtrot').locator('.h5-task-item').click();
   await page.waitForFunction(() => document.querySelector('.h5-task[data-source="remote:8"] .h5-task-item')?.getAttribute('aria-expanded') === 'false');
   const foxtrot = await t.row('Foxtrot').locator('.h5-task-tag').boundingBox();
   const beta = await t.box('Beta');
@@ -747,16 +752,16 @@ async function testOlderServer(browser, wide) {
   assert.equal(await page.locator('.h5-task[data-movable]').count(), 0, `${label}: nothing can be moved`);
   assert.equal(await page.locator('button.h5-task-tag').count(), 0, `${label}: no grips`);
   assert.equal(await page.locator('span.h5-task-tag > .h5-device-tag').count(), 5, `${label}: the tags are there, as plain tags`);
-  assert.equal(await page.locator('#h5-task-list .h5-task-item svg').count(), 0, `${label}: and no chevrons (the tags show what is open)`);
-  await t.press(t.row('Beta').locator('.h5-task-tag'));
-  await page.waitForFunction(() => [...document.querySelectorAll('.h5-task')].some(node => node.querySelector('.h5-task-title').textContent === 'Beta' && node.querySelector('.h5-device-tag').dataset.expanded === 'true'));
-  await t.press(t.row('Beta').locator('.h5-task-tag'));
-  await page.waitForFunction(() => [...document.querySelectorAll('.h5-task')].some(node => node.querySelector('.h5-task-title').textContent === 'Beta' && !node.querySelector('.h5-device-tag').dataset.expanded));
+  assert.equal(await page.locator('#h5-task-list .h5-task-item .h5-task-chevron').count(), wide ? 5 : 0, `${label}: chevrons on a computer only (a phone's tags show what is open)`);
+  await t.press(t.row('Beta').locator(wide ? '.h5-task-item' : '.h5-task-tag'));
+  await page.waitForFunction(() => [...document.querySelectorAll('.h5-task')].some(node => node.querySelector('.h5-task-title').textContent === 'Beta' && node.querySelector('.h5-task-item').getAttribute('aria-expanded') === 'true'));
+  await t.press(t.row('Beta').locator(wide ? '.h5-task-item' : '.h5-task-tag'));
+  await page.waitForFunction(() => [...document.querySelectorAll('.h5-task')].some(node => node.querySelector('.h5-task-title').textContent === 'Beta' && node.querySelector('.h5-task-item').getAttribute('aria-expanded') === 'false'));
   assert.equal(await page.locator('.h5-source-header').count(), 0, `${label}: no headers`);
   await t.menu('Beta');
   assert.equal(await t.item('Move up').count(), 0, `${label}: no move items`);
   await t.closeMenu();
-  if (wide) { await t.mouseDrag('Echo', 'Alpha', { onRow: true }); await page.waitForTimeout(150); }
+  if (wide) { await t.mouseDrag('Echo', 'Alpha'); await page.waitForTimeout(150); }
   await t.waitTitles(['Alpha', 'Beta', 'Gamma', 'Delta', 'Echo']);
   assert.equal(world.writes.filter(([, p]) => p === '/api/task-order').length, 0, `${label}: nothing is saved`);
   assert.deepEqual(world.pageErrors, [], `${label}: no page errors`);

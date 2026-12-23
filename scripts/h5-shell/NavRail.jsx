@@ -15,10 +15,11 @@ import { APP_CLOSERS, APP_DOORS } from './app-doors.mjs';
 import { LAYER_IDS } from './layers-model.mjs';
 import { chooseLayer } from './layers-actions.mjs';
 import { measureTerminalBox } from './terminal-box.mjs';
-import { NAV_WIDTH, RAIL_APPS_ITEM, RAIL_DESTINATIONS, appsIsCurrent, railApps, railFit, railKey, railView } from './nav-model.mjs';
+import { NAV_WIDTH, NAV_WIDTH_COMPACT, RAIL_APPS_ITEM, RAIL_DESTINATIONS, appsIsCurrent, railApps, railFit, railKey, railView } from './nav-model.mjs';
 import { overlay } from './overlay.mjs';
+import { COMPACT, isCompact } from './theme.mjs';
 
-// The navigation rail of the page (a nav landmark "Views", NAV_WIDTH px, full height; MD2 navigation rail), shown on the wide layout at the left edge (fixed).
+// The navigation rail of the page (a nav landmark "Views", NAV_WIDTH px wide in touch input mode and NAV_WIDTH_COMPACT with icons only on a computer, full height; MD2 navigation rail), shown on the wide layout at the left edge (fixed).
 // The element keeps the id `#h5-columns-nav` from the time the multi-column view had it too (many test scripts and the usage recorder use it). Destinations with an
 // icon over a caption label: Sessions (with a red badge of the other sessions that wait for the person), Attention (shows or hides the T-Attention panel,
 // current while it is open, with a red badge of the items that need the person), every app that is on and has a screen of its own (the pinned ones first; each
@@ -29,7 +30,7 @@ import { overlay } from './overlay.mjs';
 // (`railKey`); Enter or Space opens one. The element stays mounted on a narrow screen, hidden (`display: none`), so the updater inside it keeps its one
 // poll across a resize. See "Navigation rail" in docs/design/page-navigation.md.
 const NAV = state => ({
-    wide: state.wide, learn: state.learnEnabled !== false, pins: state.appPins, on: state.appsOn, appsOpen: Boolean(state.allApps),
+    wide: state.wide, compact: isCompact(state), learn: state.learnEnabled !== false, pins: state.appPins, on: state.appsOn, appsOpen: Boolean(state.allApps),
     // T-Attention's panel is a destination like the apps'.
     view: !state.settingsOpen && !state.app && state.attention && state.attention.open ? 'attention' : railView({ settingsOpen: state.settingsOpen, app: state.app }),
     attentionOpen: Boolean(state.attention && state.attention.open),
@@ -38,19 +39,30 @@ const NAV = state => ({
     // Sessions other than the shown one that wait for the person (waiting.mjs), on the Sessions destination.
     sessionsWaiting: waitingCount(state.terminalActivity, state.shownTarget),
 });
-const RAIL_ITEM_SX = (current, active) => theme => ({
-  position: 'relative', width: NAV_WIDTH, height: 56, flex: '0 0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 0.5,
-  color: current || active ? theme.palette.primary.main : theme.palette.text.secondary,
-  backgroundColor: active ? alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) : 'transparent',
-  '@media (hover: hover)': { '&:hover': { backgroundColor: active ? alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity + theme.palette.action.hoverOpacity) : theme.palette.action.hover } },
-  '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 },
-  '&::before': { content: '""', position: 'absolute', left: 0, top: 8, bottom: 8, width: 3, borderRadius: '0 3px 3px 0', bgcolor: current ? theme.palette.primary.main : 'transparent' },
-});
+// An item: in touch input mode 72 x 56 with its label under the icon; on a computer (`compact`) 48 x 40 with the icon alone, its name the tooltip,
+// and the current one also tinted.
+const RAIL_ITEM_SX = (current, active, compact) => theme => {
+  const primary = theme.palette.primary.main;
+  const tinted = active || (compact && current);
+  const tint = compact ? 0.16 : theme.palette.action.selectedOpacity;
+  return {
+    position: 'relative', width: compact ? NAV_WIDTH_COMPACT : NAV_WIDTH, height: compact ? COMPACT.railItem : 56, flex: '0 0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 0.5,
+    color: current || active ? primary : theme.palette.text.secondary,
+    backgroundColor: tinted ? alpha(primary, tint) : 'transparent',
+    '@media (hover: hover)': { '&:hover': { backgroundColor: tinted ? alpha(primary, tint + theme.palette.action.hoverOpacity) : theme.palette.action.hover } },
+    '&.Mui-focusVisible': { outline: `2px solid ${primary}`, outlineOffset: -2 },
+    '&::before': { content: '""', position: 'absolute', left: 0, top: compact ? 6 : 8, bottom: compact ? 6 : 8, width: 3, borderRadius: '0 3px 3px 0', bgcolor: current ? primary : 'transparent' },
+    '& .h5-nav-label': compact ? { display: 'none' } : null,
+  };
+};
 const RAIL_ACTION_SX = { flex: '0 0 auto', width: 48, height: 48, color: 'text.secondary' };
 export function NavRail({ ui }) {
   const state = useStore(ui, NAV, shallowEqual);
   countRender('NavRail');
   const shown = state.wide;
+  const compact = state.compact;
+  const width = compact ? NAV_WIDTH_COMPACT : NAV_WIDTH;
+  const gap = compact ? 0 : 0.5;
   useLayoutEffect(() => {
     document.documentElement.toggleAttribute('data-nav-rail', shown);
     measureTerminalBox(); // the page moved right by the rail's width, in the same frame
@@ -76,7 +88,7 @@ export function NavRail({ ui }) {
     return () => watch.disconnect();
   }, [shown]);
   const apps = railApps({ pins: state.pins, on: state.on, learnOn: state.learn });
-  const drawn = apps.slice(0, railFit(room, apps.length));
+  const drawn = apps.slice(0, railFit(room, apps.length, compact ? { item: COMPACT.railItem, gap: 0 } : undefined));
   const choose = item => {
     if (item.view === 'apps') { if (ui.actions.toggleAllApps) ui.actions.toggleAllApps(); return; }
     // Mind maps, Prototypes and Learn are layers over the session page (layers-actions.mjs): a tap opens one, or closes it when it is the open one.
@@ -124,7 +136,7 @@ export function NavRail({ ui }) {
     return (
       <ButtonBase key={item.view} id={item.id} className="h5-nav-item" data-view={item.view} data-pinned={item.pinned ? '' : undefined}
         aria-current={current ? 'page' : undefined} aria-expanded={isApps ? state.appsOpen : item.toggle ? state.attentionOpen : undefined} aria-haspopup={isApps ? 'dialog' : undefined} data-active={active ? '' : undefined}
-        aria-label={words ? `${name}, ${words}` : name} title={item.name ? name : undefined} onClick={() => choose(item)} sx={RAIL_ITEM_SX(current, active && isApps)}>
+        aria-label={words ? `${name}, ${words}` : name} title={compact || item.name ? name : undefined} onClick={() => choose(item)} sx={RAIL_ITEM_SX(current, active && isApps, compact)}>
         <PulseBadge className="h5-nav-badge" badgeContent={badge} max={99} color="error" invisible={!badge} overlap="circular"
           slotProps={{ badge: { 'aria-hidden': 'true', id: item.view === 'attention' ? 'h5-nav-attention-count' : item.view === 'sessions' ? 'h5-nav-waiting' : undefined,
             ...(item.view === 'attention' && badge ? { title: t('Needs you'), onClick: needsClick, sx: { cursor: 'pointer' } } : {}) } }}>
@@ -138,23 +150,25 @@ export function NavRail({ ui }) {
   const closePanel = event => { if (state.appsOpen && !event.target.closest('#h5-nav-apps') && ui.actions.closeAllApps) ui.actions.closeAllApps(); };
   return (
     <Box component="nav" id="h5-columns-nav" aria-label={t('Views')} onKeyDown={onKeyDown} onClickCapture={closePanel}
-      sx={theme => ({ position: 'fixed', left: 0, top: 0, bottom: 0, zIndex: 1260, width: NAV_WIDTH, boxSizing: 'border-box', display: shown ? 'flex' : 'none',
-        flexDirection: 'column', alignItems: 'center', pt: 'max(8px, env(safe-area-inset-top))', pb: 'max(8px, env(safe-area-inset-bottom))', gap: 0.5,
+      sx={theme => ({ position: 'fixed', left: 0, top: 0, bottom: 0, zIndex: 1260, width, boxSizing: 'border-box', display: shown ? 'flex' : 'none',
+        flexDirection: 'column', alignItems: 'center', pt: 'max(8px, env(safe-area-inset-top))', pb: 'max(8px, env(safe-area-inset-bottom))', gap,
         bgcolor: 'background.paper', backgroundImage: overlay(1), borderRight: 1, borderColor: 'divider', overflow: 'hidden', color: theme.palette.text.secondary })}>
+      {/* The Mac app's merged title bar: the window buttons lie over the rail's top row, which drags the window (h5.css shows it then). */}
+      <Box className="h5-nav-drag" data-window-drag aria-hidden="true" />
       {RAIL_DESTINATIONS.map(render)}
       {apps.length ? <Divider className="h5-nav-divider" aria-hidden="true" sx={{ width: 32, flex: '0 0 auto', my: 0.5 }} /> : null}
-      <Box ref={box} className="h5-nav-apps-box" sx={{ flex: '1 1 0', minHeight: 56, width: NAV_WIDTH, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, overflow: 'hidden' }}>
+      <Box ref={box} className="h5-nav-apps-box" sx={{ flex: '1 1 0', minHeight: compact ? COMPACT.railItem : 56, width, display: 'flex', flexDirection: 'column', alignItems: 'center', gap, overflow: 'hidden' }}>
         {drawn.map(render)}
         {render(RAIL_APPS_ITEM)}
       </Box>
       {/* The updater of the page (polling, the dialog, the silent reload after "Update all"): one, here, on every layout (hidden with the rail on a
           narrow screen, where the header's "More" menu opens its dialog through ui.actions.openUpdate). */}
-      <Box className="h5-nav-update" sx={{ display: 'flex', '& #h5-update': RAIL_ACTION_SX, '& #h5-update svg': { fontSize: 22 } }}>
+      <Box className="h5-nav-update" sx={{ display: 'flex', '& #h5-update': compact ? { ...RAIL_ACTION_SX, height: COMPACT.railItem, borderRadius: 0 } : RAIL_ACTION_SX, '& #h5-update svg': { fontSize: 22 } }}>
         <UpdateButton ui={ui} />
       </Box>
       <ButtonBase id="h5-nav-settings" className="h5-nav-item" data-view="settings" {...named(settingsLabel)} aria-current={settingsCurrent ? 'page' : undefined}
         onClick={() => chooseLayer(ui, 'settings')}
-        sx={theme => ({ ...RAIL_ACTION_SX, borderRadius: '50%', color: settingsCurrent ? theme.palette.primary.main : theme.palette.text.secondary,
+        sx={theme => ({ ...RAIL_ACTION_SX, borderRadius: '50%', ...(compact ? { height: COMPACT.railItem, borderRadius: 0 } : {}), color: settingsCurrent ? theme.palette.primary.main : theme.palette.text.secondary,
           backgroundColor: settingsCurrent ? alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) : 'transparent',
           '@media (hover: hover)': { '&:hover': { backgroundColor: theme.palette.action.hover } },
           '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } })}>

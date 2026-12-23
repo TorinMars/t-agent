@@ -893,7 +893,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
         const big = await openPage(browser, api, { viewport: { width, height } });
         const at = `${width}x${height}`;
         const shots = width === 1440;
-        const full = async what => assert.deepEqual(await rect(big.page, '#h5-protos .h5-layer'), { x: 72, y: 0, w: width - 72, h: height }, `${at} ${what}: the whole window right of the rail`);
+        const full = async what => assert.deepEqual(await rect(big.page, '#h5-protos .h5-layer'), { x: 48, y: 0, w: width - 48, h: height }, `${at} ${what}: the whole window right of the rail`);
         const fits = async (what, least) => {
           await big.page.waitForTimeout(400);
           const canvas = await big.page.locator('#h5-proto-canvas-stage').count(); // editing on a computer opens on the canvas
@@ -908,12 +908,12 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
         await full('list');
         // With a pointer the list is one column of one-line rows over the whole width ("Dense rows" in docs/design/prototypes.md).
         const rows = await big.page.locator('#h5-protos-list .h5-proto-row').evaluateAll(list => list.map(el => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x), w: Math.round(r.width), h: Math.round(r.height) }; }));
-        assert.ok(rows.every(row => row.x === 72 && row.w === width - 72 && row.h === 32), `${at}: one-line rows (${JSON.stringify(rows)})`);
+        assert.ok(rows.every(row => row.x === 48 && row.w === width - 48 && row.h === 32), `${at}: one-line rows (${JSON.stringify(rows)})`);
         if (shots) await shot(big.page, 'proto-list');
         await big.page.locator(`#h5-proto-row-${made.id}`).click();
         await big.page.locator('iframe.h5-proto-screen').waitFor({ state: 'visible' });
         await full('viewer');
-        await fits('viewer', width - 72);
+        await fits('viewer', width - 48);
         if (shots) await shot(big.page, 'proto-view');
         // A notice and a dialog that open over the layer are above it.
         const onTop = selector => big.page.locator(selector).first().evaluate(el => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); });
@@ -928,7 +928,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
         await big.page.locator('#h5-proto-edit-panel').waitFor({ state: 'visible' });
         await full('click editing');
         assert.equal((await rect(big.page, '#h5-proto-edit-panel')).w, 360, `${at}: the style panel`);
-        await fits('click editing', width - 72 - 280 - 360);
+        await fits('click editing', width - 48 - 280 - 360);
         assert.equal((await rect(big.page, '#h5-proto-layers-panel')).w, 280, `${at}: the layers panel`);
         await frameOf(big.page).locator('h1').first().click();
         if (shots) await shot(big.page, 'proto-edit');
@@ -936,13 +936,13 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
         await big.page.locator('#h5-proto-code').waitFor({ state: 'visible' });
         await full('code');
         const code = await rect(big.page, '#h5-proto-code');
-        assert.ok(code.w >= (width - 72) * 0.5, `${at}: the code editor has its share (${code.w})`);
-        await fits('code', (width - 72) * 0.4);
+        assert.ok(code.w >= (width - 48) * 0.5, `${at}: the code editor has its share (${code.w})`);
+        await fits('code', (width - 48) * 0.4);
         if (shots) await shot(big.page, 'proto-code');
         await big.page.locator('#h5-proto-mode-design').click();
         await big.page.locator('#h5-proto-layers-panel').waitFor({ state: 'visible' });
         await full('design');
-        await fits('design', width - 72 - 280 - 360);
+        await fits('design', width - 48 - 280 - 360);
         if (shots) await shot(big.page, 'proto-design');
         // Escape goes one step at a time: the selection or the edit mode, the viewer, the layer.
         for (let i = 0; i < 3 && await big.page.locator('#h5-proto-edit-bar').isVisible(); i += 1) { await big.page.keyboard.press('Escape'); await big.page.waitForTimeout(400); }

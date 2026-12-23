@@ -374,21 +374,21 @@ async function wideChecks(browser) {
   assert.ok((await page.locator('#h5-nav-settings').boundingBox()).y > 800, 'Settings at the bottom of the rail');
   await shot(page, 'wide-rail');
   // What does not fit the height is left to Apps; nothing scrolls in the rail; an open app without an item marks Apps as current.
-  for (const height of [600, 768, 900, 1200]) {
+  for (const height of [400, 768, 900, 1200]) {
     await page.setViewportSize({ width: 1440, height });
     await page.waitForTimeout(250);
     const state = await page.evaluate(() => {
       const nav = document.getElementById('h5-columns-nav');
       const box = nav.querySelector('.h5-nav-apps-box').getBoundingClientRect();
       const items = [...nav.querySelectorAll('.h5-nav-item')].map(node => ({ id: node.id, rect: node.getBoundingClientRect() }));
-      return { scroll: nav.scrollHeight - nav.clientHeight, ids: items.map(item => item.id), inside: items.every(item => item.rect.bottom <= window.innerHeight), height: items.filter(item => !['h5-nav-settings'].includes(item.id)).every(item => Math.round(item.rect.height) === 56), appsIn: document.getElementById('h5-nav-apps').getBoundingClientRect().bottom <= box.bottom + 0.5 };
+      return { scroll: nav.scrollHeight - nav.clientHeight, ids: items.map(item => item.id), inside: items.every(item => item.rect.bottom <= window.innerHeight), height: items.filter(item => !['h5-nav-settings'].includes(item.id)).every(item => Math.round(item.rect.height) === 40), appsIn: document.getElementById('h5-nav-apps').getBoundingClientRect().bottom <= box.bottom + 0.5 };
     });
     assert.ok(state.scroll <= 0 && state.inside && state.height && state.appsIn, `the rail at ${height}px: ${JSON.stringify(state)}`);
     assert.deepEqual(state.ids.slice(0, -2), all.slice(0, state.ids.length - 2), 'the same order, cut at the end');
-    if (height === 600) assert.ok(state.ids.length < all.length, 'some apps are behind Apps');
+    if (height === 400) assert.ok(state.ids.length < all.length, 'some apps are behind Apps');
     else if (height >= 900) assert.deepEqual(state.ids, all);
   }
-  await page.setViewportSize({ width: 1440, height: 600 });
+  await page.setViewportSize({ width: 1440, height: 400 });
   await page.waitForFunction(() => !document.getElementById('h5-nav-memories'));
   await page.evaluate(() => window.H5UI.actions.openMemories());
   await page.waitForFunction(() => window.H5UI.get().app && window.H5UI.get().app.id === 'memories');

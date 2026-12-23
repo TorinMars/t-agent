@@ -2,6 +2,8 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
+  <!-- The Mac app merges its title bar into a page with this mark ("The merged title bar" in docs/design/mac-app.md). -->
+  <meta name="ta-window-chrome" content="merged">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Torin's Tasks</title>
   <link rel="icon" href="/favicon.ico" type="image/x-icon">
@@ -32,6 +34,14 @@
       .h5-skeleton-side { display: block; position: fixed; top: 0; bottom: 0; left: 72px; width: 304px; box-sizing: border-box; border-right: 1px solid rgba(255, 255, 255, .12); background: #121212; }
       html[data-sidebar-collapsed] .h5-skeleton { left: 72px; }
       html[data-sidebar-collapsed] .h5-skeleton-side { display: none; }
+    }
+    /* A computer: the compact sizes (the rail 48px, the header 40px). */
+    @media (min-width: 900px) and (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+      .h5-skeleton { left: 352px; }
+      .h5-skeleton-header { height: 40px; }
+      .h5-skeleton-rail { width: 48px; }
+      .h5-skeleton-side { left: 48px; }
+      html[data-sidebar-collapsed] .h5-skeleton { left: 48px; }
     }
   </style>
   <link rel="stylesheet" href="/vendor/xterm/xterm-5.5.0.css">

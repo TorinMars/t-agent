@@ -12,7 +12,6 @@ import './mail-icons.mjs'; // adds the envelope icons of the Mail app to the reg
 import { TOUCH } from './theme.mjs';
 import { AppMenu, useAppActions, usePressMenu } from './AppMenu.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
-import { NAV_WIDTH } from './nav-model.mjs';
 import { readRecent, recentIds } from './apps-recent.mjs';
 import { PINNED_HINT, PINNED_MARK, gridMove, tilesOf } from './all-apps-model.mjs';
 import { actionOf, appRows } from './command-index.mjs';
@@ -37,7 +36,7 @@ import { catalogueCounts, catalogueItems } from './catalogue-model.mjs';
 export const APPS_PANEL_WIDTH = 440;
 // The phone sheet's two stops; its bottom 56px lie under the bottom bar.
 const STOPS = Object.freeze({ id: 'h5-all-apps', half: '60dvh', full: 'calc(100dvh - max(40px, calc(env(safe-area-inset-top) + 8px)))', footerHeight: 56 });
-const PANEL_SX = { left: NAV_WIDTH, '& .MuiBackdrop-root': { left: NAV_WIDTH }, '& .MuiDialog-container': { justifyContent: 'flex-start' } };
+const PANEL_SX = { left: 'var(--h5-nav-width, 0px)', '& .MuiBackdrop-root': { left: 'var(--h5-nav-width, 0px)' }, '& .MuiDialog-container': { justifyContent: 'flex-start' } };
 const PANEL_PAPER = { m: 0, width: APPS_PANEL_WIDTH, maxWidth: 'calc(100% - 32px)', height: '100%', maxHeight: '100%', borderRadius: '0 8px 8px 0', backgroundImage: 'none' };
 const gridSx = wide => ({ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: wide ? 1 : 0.5, px: wide ? 1.5 : 1, pt: 1, pb: 1 });
 

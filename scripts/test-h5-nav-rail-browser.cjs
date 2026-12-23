@@ -102,32 +102,32 @@ async function openTerminal(page, task, terminal, how = 'click') {
       await page.locator('#h5-tasks').waitFor({ state: 'visible' });
       await openTerminal(page, 'Fix login', 'Claude: login fix');
       assert.equal(await nav.evaluate(el => [el.tagName, el.getAttribute('aria-label')].join('|')), 'NAV|Views');
-      assert.deepEqual(await rect(page, '#h5-columns-nav'), { x: 0, y: 0, w: 72, h: 900, right: 72 }, 'the rail: 72px at the left edge, the whole height');
+      assert.deepEqual(await rect(page, '#h5-columns-nav'), { x: 0, y: 0, w: 48, h: 900, right: 48 }, 'the rail: 48px on a computer, at the left edge, the whole height');
       assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-nav-rail')), true);
       assert.deepEqual(await nav.evaluate(el => [...el.querySelectorAll('.h5-nav-item, #h5-update')].map(node => node.id)),
         ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps', 'h5-nav-protos', 'h5-nav-learn', 'h5-nav-mail', 'h5-nav-usage-time', 'h5-nav-memories', 'h5-nav-editor', 'h5-nav-apps', 'h5-update', 'h5-nav-settings'], 'the core, the apps (pins first) and Apps, then Update and Settings');
       assert.equal(await page.locator('#h5-columns-nav .h5-nav-divider').count(), 1, 'one divider, before the apps');
       for (const [id, label] of [['h5-nav-sessions', 'Sessions'], ['h5-nav-maps', 'Mind maps'], ['h5-nav-learn', 'Learn']]) {
         assert.equal(await page.locator(`#${id}`).getAttribute('aria-label'), label);
-        assert.equal(await page.locator(`#${id} .h5-nav-label`).textContent(), label, `${label}: a caption label under the icon`);
-        assert.equal((await rect(page, `#${id}`)).h, 56, `${label}: 56px tall`);
+        assert.equal(await page.locator(`#${id} .h5-nav-label`).textContent(), label, `${label}: its label, not drawn on a computer`);
+        assert.equal((await rect(page, `#${id}`)).h, 40, `${label}: 40px tall, its icon only`);
       }
       for (const id of ['h5-update', 'h5-nav-settings']) {
         assert.equal(await page.locator(`#${id}`).getAttribute('aria-label'), await page.locator(`#${id}`).getAttribute('title'), `${id}: aria-label = title`);
-        assert.equal((await rect(page, `#${id}`)).w, 48, `${id}: a 48px button`);
+        assert.equal((await rect(page, `#${id}`)).w, 48, `${id}: as wide as the rail`);
       }
       assert.ok((await rect(page, '#h5-nav-settings')).y > 800, 'Settings at the bottom');
       assert.deepEqual(await current(page), ['h5-nav-sessions'], 'the single view: Sessions is the current page');
       await page.locator('#h5-update[data-attention="true"]').waitFor({ timeout: 5000 });
 
-      // The layout right of the rail: the task list (304px), then the header (48px), the terminal and the bottom row.
+      // The layout right of the rail: the task list (304px), then the header (40px), the terminal and the bottom row.
       const sidebar = await rect(page, '#h5-tasks');
-      assert.equal(sidebar.x, 72, 'the task list starts at the rail');
+      assert.equal(sidebar.x, 48, 'the task list starts at the rail');
       assert.equal(sidebar.w, 304, 'the task list is 304px');
-      assert.equal((await rect(page, '#h5-app')).x, 376, 'the page starts after the rail and the list');
-      assert.equal((await rect(page, '.h5-header')).h, 48, 'a dense 48px header');
-      assert.equal((await rect(page, '#h5-terminal')).x, 376);
-      assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--h5-terminal-left').trim()), '376px', 'the top sheets line up with the terminal');
+      assert.equal((await rect(page, '#h5-app')).x, 352, 'the page starts after the rail and the list');
+      assert.equal((await rect(page, '.h5-header')).h, 40, 'the compact 40px header');
+      assert.equal((await rect(page, '#h5-terminal')).x, 352);
+      assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--h5-terminal-left').trim()), '352px', 'the top sheets line up with the terminal');
 
       // The header: the state tile, the device-less names on one line, the agent's state; at the right Wide terminal and More only.
       await pushRunning(page);
@@ -209,17 +209,17 @@ async function openTerminal(page, task, terminal, how = 'click') {
 
       // The folded task list: the page starts at the rail.
       await page.locator('#h5-sidebar-toggle').click();
-      await page.waitForFunction(() => Math.round(document.getElementById('h5-app').getBoundingClientRect().left) === 72);
+      await page.waitForFunction(() => Math.round(document.getElementById('h5-app').getBoundingClientRect().left) === 48);
       assert.equal(await page.locator('#h5-tasks').count(), 0);
       await page.locator('#h5-sidebar-toggle').click();
-      await page.waitForFunction(() => Math.round(document.getElementById('h5-app').getBoundingClientRect().left) === 376);
+      await page.waitForFunction(() => Math.round(document.getElementById('h5-app').getBoundingClientRect().left) === 352);
 
       // The Mind maps destination opens the full-window map right of the rail (it is the current page); Sessions closes it again; a second press while it is open does nothing.
       await page.locator('#h5-nav-maps').click();
       await page.locator('#h5-mindmap').waitFor({ state: 'visible' });
       await page.waitForFunction(() => window.H5UI.get().app && window.H5UI.get().app.id === 'maps');
-      await page.waitForFunction(() => Math.round(document.getElementById('h5-mindmap').getBoundingClientRect().left) >= 72, null, { timeout: 5000 }); // after its slide in
-      assert.ok((await rect(page, '#h5-mindmap')).x >= 72, 'the map is a top layer right of the rail');
+      await page.waitForFunction(() => Math.round(document.getElementById('h5-mindmap').getBoundingClientRect().left) >= 48, null, { timeout: 5000 }); // after its slide in
+      assert.ok((await rect(page, '#h5-mindmap')).x >= 48, 'the map is a top layer right of the rail');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'nav-rail-maps.png') });
       assert.equal(await nav.isVisible(), true, 'the rail stays');
       assert.deepEqual(await current(page), ['h5-nav-maps']);

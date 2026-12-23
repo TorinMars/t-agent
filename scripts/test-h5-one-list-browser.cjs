@@ -351,7 +351,7 @@ async function testListLook(browser, wide) {
   await t.press(t.row('local', 'Alpha').locator('.h5-task-item'));
   await t.press(t.row('remote:7', 'Beta').locator('.h5-task-item'));
   const sessionRow = (key, id) => t.section(key).locator(`.h5-terminal-row[data-session="${id}"]`);
-  const state = async (key, id) => sessionRow(key, id).evaluate(node => ({ status: node.dataset.status, line: node.querySelector('.h5-terminal-sub')?.textContent || '', color: node.querySelector('.h5-terminal-sub') ? getComputedStyle(node.querySelector('.h5-terminal-sub')).color : null, look: node.querySelector('.h5-ind').dataset.look }));
+  const state = async (key, id) => sessionRow(key, id).evaluate(node => { const word = node.querySelector('.h5-terminal-state') || node.querySelector('.h5-terminal-sub'); return ({ status: node.dataset.status, line: word?.textContent || '', color: word ? getComputedStyle(word).color : null, look: node.querySelector('.h5-ind').dataset.look }); });
   await sessionRow('local', 'default').waitFor();
   await sessionRow('remote:7', 'b1').waitFor();
   assert.deepEqual(await state('local', 'default'), { status: 'running', line: 'Running', color: 'rgb(129, 199, 132)', look: 'run' }, `${label}: a running session says so in green (the kind is hidden text)`);
@@ -360,7 +360,7 @@ async function testListLook(browser, wide) {
   // A question names its kind ("Two waiting kinds" in docs/design/terminals.md), in the same orange, even while a sub-agent runs; both count as Needs you.
   const kindLine = (kind, words) => page.waitForFunction(([want, text]) => {
     const row = document.querySelector('.h5-task[data-source="remote:7"] .h5-terminal-row[data-session="b1"]');
-    return row && (row.dataset.waiting || null) === want && row.querySelector('.h5-terminal-sub')?.textContent === text;
+    return row && (row.dataset.waiting || null) === want && (row.querySelector('.h5-terminal-state') || row.querySelector('.h5-terminal-sub'))?.textContent === text;
   }, [kind, words]);
   await pushActivity(page, REMOTE_STREAM, { activity: { 2: { b1: 'done' } }, subagents: { 2: { b1: 1 } }, waiting_kind: { 2: { b1: 'select' } } });
   await kindLine('select', 'Needs selection');
@@ -373,7 +373,7 @@ async function testListLook(browser, wide) {
   await pushActivity(page, LOCAL_STREAM, { activity: {}, subagents: {} });
   await page.waitForFunction(() => document.querySelector('.h5-task[data-source="local"] .h5-terminal-row[data-session="default"]').dataset.status === 'idle');
   assert.equal((await state('local', 'default')).line, '', `${label}: an idle session shows its name only`);
-  assert.equal(await sessionRow('local', 'default').locator('.h5-terminal-sub').count(), 0, `${label}: no second text`);
+  assert.equal(await sessionRow('local', 'default').locator('.h5-terminal-sub, .h5-terminal-state').count(), 0, `${label}: no second text`);
   assert.match(await sessionRow('local', 'default').locator('.h5-terminal-main').textContent(), /Terminal, Idle/, `${label}: the kind and the state are still read out`);
   // One height for a task row and a session row.
   const height = async locator => Math.round((await locator.boundingBox()).height);
@@ -386,16 +386,16 @@ async function testListLook(browser, wide) {
 
   const add = t.row('local', 'Alpha').locator('.h5-task-add');
   const more = t.row('local', 'Alpha').locator('.h5-task-more');
-  const opacity = locator => locator.evaluate(node => getComputedStyle(node).opacity);
+  const opacity = locator => locator.evaluate(node => getComputedStyle(node.closest('.h5-task-acts') || node).opacity); // a computer fades the two together
   if (wide) {
     // Hidden at rest, shown on hover, in the same place: the name does not move or narrow.
     await page.mouse.move(1000, 700);
-    await page.waitForFunction(() => getComputedStyle(document.querySelector('.h5-task[data-source="local"] .h5-task-add')).opacity === '0');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.h5-task[data-source="local"] .h5-task-add').closest('.h5-task-acts')).opacity === '0');
     assert.equal(await opacity(more), '0', `${label}: "⋯" is hidden at rest`);
     assert.equal(await page.locator('#h5-task-list .h5-task-more').count(), 4, `${label}: every row still has its "⋯" (reachable by Tab)`);
     const before = await t.row('local', 'Alpha').locator('.h5-task-title').boundingBox();
     await t.row('local', 'Alpha').locator('.h5-task-title').hover();
-    await page.waitForFunction(() => getComputedStyle(document.querySelector('.h5-task[data-source="local"] .h5-task-add')).opacity === '1');
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.h5-task[data-source="local"] .h5-task-add').closest('.h5-task-acts')).opacity === '1');
     assert.equal(await opacity(more), '1', `${label}: "⋯" shows on hover`);
     assert.deepEqual(await t.row('local', 'Alpha').locator('.h5-task-title').boundingBox(), before, `${label}: the buttons do not move the name`);
     assert.equal(await opacity(t.row('remote:7', 'Beta').locator('.h5-task-more')), '0', `${label}: other rows keep theirs hidden`);
@@ -404,7 +404,7 @@ async function testListLook(browser, wide) {
     await t.row('remote:7', 'Beta').locator('.h5-task-item').focus();
     await page.keyboard.press('Tab');
     await page.waitForFunction(() => document.activeElement && document.activeElement.matches('.h5-task[data-source="remote:7"] .h5-task-add'));
-    await page.waitForFunction(() => getComputedStyle(document.activeElement.closest('.h5-task-head').querySelector('.h5-task-more')).opacity === '1');
+    await page.waitForFunction(() => getComputedStyle(document.activeElement.closest('.h5-task-head').querySelector('.h5-task-acts')).opacity === '1');
     // Its "⋯" opens a menu under the button, without New session (the row has its "+").
     await t.press(more);
     await page.locator('#h5-session-menu-actions').waitFor();

@@ -229,18 +229,26 @@ test('websites in T-Agent Browser: permissions, error and certificate pages, sig
         while (Date.now() < end) { const found = run.app.windows().find(w => w.url().endsWith('signin.html') && !w.isClosed()); if (found) { await found.waitForSelector('#signInUser'); return found; } await sleep(100); }
         throw new Error('the sign-in window did not open');
       };
+      // An answer closes the sign-in window, at times before the click that gave it is acknowledged: the click then fails with "page has been
+      // closed" although it did its work.
+      const press = async (page, button) => {
+        const closed = page.isClosed() ? Promise.resolve() : page.waitForEvent('close', { timeout: 15000 });
+        await page.waitForSelector(button);
+        await page.click(button).catch(error => { if (!page.isClosed()) throw error; });
+        await closed;
+      };
       await run.open(`${base}/private`);
       let page = await signIn();
       assert.match(await page.textContent('#signInRealm'), /Test zone/);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'sign-in.png') });
-      await page.click('#signInCancel');
+      await press(page, '#signInCancel');
       await until(run.list, s => s.tabs.some(tab => tab.title === 'Refused'), 'the refusal page');
       const tab = await tabOn(`${base}/private`);
       await run.ui.evaluate(id => window.tagentBrowser.tabs.reload(id), tab.id);
       page = await signIn();
       await page.fill('#signInUser', 'ann');
       await page.fill('#signInPassword', 'secret');
-      await page.click('#signInOk');
+      await press(page, '#signInOk');
       await until(run.list, s => s.tabs.some(item => item.title === 'Signed in'), 'the page behind the sign-in');
     });
 

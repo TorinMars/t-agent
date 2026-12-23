@@ -3,7 +3,8 @@ import MindElixir from 'mind-elixir';
 import { actionFor } from './keys.mjs';
 import { pickDirectional } from './nav.mjs';
 import { attachTouch } from './touch.js';
-import { RIGHT_ONLY, escapeHtml, plainDoc, safeLink, sanitizeDoc, withoutTaskLinks } from './doc.mjs';
+import { LINK_FIELDS, RIGHT_ONLY, escapeHtml, plainDoc, safeLink, sanitizeDoc, withoutTaskLinks } from './doc.mjs';
+import { accessibleName as sessionLabel, boundTopic, markOf as sessionMarkOf, tooltipText as sessionTooltip } from './session-send.mjs';
 import { accessibleName, badgeOf, tooltipText } from './task-badge.mjs';
 import { PATHS } from '../h5-shell/Icons.jsx';
 import { CLIPBOARD_TYPE, clipboardPayload, topicsFromClipboard } from './clipboard.mjs';
@@ -44,21 +45,33 @@ export const TASK_COLORS = { working: '#90caf9', notice: '#1565c0', done: '#81c7
 // The topics of a tree that are linked to `ref`.
 const linksTo = (node, ref) => (node.task && node.task.instance === ref.instance && node.task.id === ref.id ? 1 : 0) + (node.children || []).reduce((sum, child) => sum + linksTo(child, ref), 0);
 
-// Gives the topics of `to` the task links that `from` has, by topic id. Returns whether one changed.
-function copyTasks(from, to) {
+// Gives the topics of `to` the fields that `from` has (task links, session bindings, sent marks), by topic id. Returns whether one changed.
+function copyLinks(from, to) {
   const links = new Map();
-  (function read(node) { if (node.task) links.set(node.id, node.task); (node.children || []).forEach(read); })(from);
+  (function read(node) { links.set(node.id, node); (node.children || []).forEach(read); })(from);
   let changed = false;
   (function write(node) {
-    const link = links.get(node.id);
-    if (JSON.stringify(link) !== JSON.stringify(node.task)) { changed = true; if (link) node.task = { ...link }; else delete node.task; }
+    const source = links.get(node.id);
+    for (const field of Object.keys(LINK_FIELDS)) {
+      const value = source && source[field];
+      if (JSON.stringify(value) === JSON.stringify(node[field])) continue;
+      changed = true;
+      if (value) node[field] = { ...value }; else delete node[field];
+    }
     (node.children || []).forEach(write);
   })(to);
   return changed;
 }
 
+// The ids of a branch, and every topic of one.
+const branchIds = (node, ids = []) => { ids.push(node.id); (node.children || []).forEach(child => branchIds(child, ids)); return ids; };
+
+// The time of a sent mark as the page writes times.
+export const sentWhen = at => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
 export async function createEditor(host, doc, handlers) {
   const tasks = handlers.tasks || null; // `options.tasks` of the page; without it nothing of the task links shows
+  const sessions = handlers.sessions || null; // `options.sessions` of the page; without it nothing of the session bindings shows
   for (const [tone, color] of Object.entries(TASK_COLORS)) host.style.setProperty(`--mm-task-${tone}`, color);
   const mind = new MindElixir({
     el: host, direction: RIGHT_ONLY, toolBar: false, contextMenu: false, keypress: true, allowUndo: true, theme: THEME, alignment: 'nodes',
@@ -79,7 +92,7 @@ export async function createEditor(host, doc, handlers) {
   const diffRefresh = mind.diffRefresh;
   if (diffRefresh) mind.diffRefresh = function diffRefreshWithTasks(data) {
     const result = diffRefresh.call(this, data);
-    if (copyTasks(data.nodeData, this.nodeData)) this.linkDiv();
+    if (copyLinks(data.nodeData, this.nodeData)) this.linkDiv();
     return result;
   };
   mind.container.onkeydown = null; // the shortcuts are handled below; the library's own handler also blocks keys such as reload
@@ -114,7 +127,7 @@ export async function createEditor(host, doc, handlers) {
           const mark = taskMark(badge, word, name, available);
           mark.dataset.signature = signature;
           if (had) had.replaceWith(mark);
-          else el.insertBefore(mark, el.querySelector(':scope > .tags'));
+          else el.insertBefore(mark, el.querySelector(':scope > .mm-session, :scope > .mm-sent, :scope > .tags'));
           if (el.offsetWidth !== width) resized = true;
         }
         el.dataset.task = badge.key;
@@ -123,12 +136,84 @@ export async function createEditor(host, doc, handlers) {
         if (had) { had.remove(); resized = true; }
         delete el.dataset.task;
       }
+      const bound = Boolean(sessions && node.session);
+      const hadSession = el.querySelector(':scope > .mm-session');
+      if (bound) {
+        const available = Boolean(sessions.available);
+        let resolved = null;
+        if (available) { try { resolved = sessions.resolve(node.session); } catch { resolved = null; } }
+        const look = sessionMarkOf(resolved, available);
+        const word = look.word ? handlers.t(look.word) : '';
+        const name = sessionLabel(resolved, handlers.t, available);
+        const chat = Boolean(resolved && resolved.item && resolved.item.view === 'chat');
+        const signature = JSON.stringify([look.key, word, name, available, chat]);
+        if (!hadSession || hadSession.dataset.signature !== signature) {
+          const width = el.offsetWidth;
+          const mark = sessionBadge(look, word, name, available, chat);
+          mark.dataset.signature = signature;
+          if (hadSession) hadSession.replaceWith(mark);
+          else el.insertBefore(mark, el.querySelector(':scope > .mm-sent, :scope > .tags'));
+          if (el.offsetWidth !== width) resized = true;
+        }
+        el.dataset.session = look.key;
+        title = [title, sessionTooltip(resolved, handlers.t, available)].filter(Boolean).join('\n');
+      } else {
+        if (hadSession) { hadSession.remove(); resized = true; }
+        delete el.dataset.session;
+      }
+      const hadSent = el.querySelector(':scope > .mm-sent');
+      if (sessions && node.sent) {
+        const name = `${handlers.t('Sent to the session')}, ${sentWhen(node.sent.at)}`;
+        if (!hadSent || hadSent.getAttribute('aria-label') !== name) {
+          const mark = sentBadge(name);
+          if (hadSent) hadSent.replaceWith(mark);
+          else { el.insertBefore(mark, el.querySelector(':scope > .tags')); resized = true; }
+        }
+        title = [title, name].filter(Boolean).join('\n');
+      } else if (hadSent) { hadSent.remove(); resized = true; }
       if (node.note) { el.dataset.note = '1'; title = title ? `${title}\n\n${noteExcerpt(node.note)}` : noteExcerpt(node.note); }
       else delete el.dataset.note;
       if (title) { if (el.title !== title) el.title = title; el.dataset.titled = '1'; }
       else if (el.dataset.titled) { el.removeAttribute('title'); delete el.dataset.titled; }
     }
     return resized;
+  }
+  function svgOf(path, box = '0 0 1024 1024') {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', box);
+    svg.setAttribute('fill', 'currentColor');
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    line.setAttribute('d', path);
+    svg.append(line);
+    return svg;
+  }
+  // The mark of a bound topic: the task list's glyph of a session (the chat bubble for a conversation, else Claude's star), a ring or a warning, and a word
+  // only for the states that need the eye.
+  function sessionBadge(look, word, name, available, chat) {
+    const mark = document.createElement('span');
+    mark.className = 'mm-session';
+    mark.dataset.tone = look.tone;
+    mark.dataset.mark = look.mark;
+    mark.setAttribute('aria-label', name);
+    if (available) { mark.setAttribute('role', 'button'); mark.setAttribute('aria-haspopup', 'menu'); mark.tabIndex = -1; }
+    else mark.setAttribute('role', 'img');
+    const shape = document.createElement('span');
+    shape.className = look.mark === 'ring' ? 'mm-task-ring' : look.mark === 'warning' ? 'mm-task-warning' : 'mm-session-glyph';
+    shape.setAttribute('aria-hidden', 'true');
+    if (look.mark === 'warning') shape.append(svgOf(PATHS.warning));
+    else if (look.mark === 'glyph') { if (chat) shape.append(svgOf(PATHS.chatSession)); else shape.textContent = '\u2733\uFE0E'; }
+    mark.append(shape);
+    if (word) { const text = document.createElement('span'); text.className = 'mm-task-word'; text.textContent = word; mark.append(text); }
+    return mark;
+  }
+  function sentBadge(name) {
+    const mark = document.createElement('span');
+    mark.className = 'mm-sent';
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', name);
+    mark.title = name;
+    mark.append(svgOf(PATHS.check));
+    return mark;
   }
   function taskMark(badge, word, name, available) {
     const mark = document.createElement('span');
@@ -298,7 +383,8 @@ export async function createEditor(host, doc, handlers) {
   function pasteNodes(nodes) {
     const target = ensure();
     const linked = node => (node.task ? linksTo(mind.nodeData, node.task) > 0 : false) || (node.children || []).some(linked);
-    const move = cut !== null && JSON.stringify(nodes) === cut && !nodes.some(linked);
+    const there = new Set(branchIds(mind.nodeData)); // an undone cut left the topics where they were: then this paste is a copy
+    const move = cut !== null && JSON.stringify(nodes) === cut && !nodes.some(linked) && !nodes.some(node => branchIds(node).some(id => there.has(id)));
     cut = null;
     const clean = nodes.map(node => sanitizeDoc({ nodeData: move ? node : withoutTaskLinks(node) }).nodeData);
     mind.copyNodes(clean.map(nodeObj => ({ nodeObj })), target);
@@ -492,19 +578,21 @@ export async function createEditor(host, doc, handlers) {
   };
   const onLinkDiv = () => { if (markTopics()) redrawLines(); };
   mind.bus.addListener('linkDiv', onLinkDiv);
-  // The task side changed: only the linked topics that are drawn are looked at again, once a frame (and none while the page is hidden: no frames).
+  // The task or session side changed: only the linked topics that are drawn are looked at again, once a frame (and none while the page is hidden: no frames).
   let taskFrame = 0;
-  const unsubscribeTasks = tasks && tasks.subscribe ? tasks.subscribe(() => {
+  const redraw = () => {
     if (disposed || taskFrame) return;
     taskFrame = requestAnimationFrame(() => {
       taskFrame = 0;
-      if (!disposed && markTopics(mind.nodes.querySelectorAll('.me-tpc[data-task]'))) redrawLines();
+      if (!disposed && markTopics(mind.nodes.querySelectorAll('.me-tpc[data-task], .me-tpc[data-session]'))) redrawLines();
     });
-  }) : null;
+  };
+  const unsubscribeTasks = tasks && tasks.subscribe ? tasks.subscribe(redraw) : null;
+  const unsubscribeSessions = sessions && sessions.subscribe ? sessions.subscribe(redraw) : null;
 
   // A press on the mark is not a press on the topic: a mouse neither selects, drags nor edits through it, and a click opens the task menu. A finger is
   // handled in touch.js, so a drag or a long press that starts on the mark works as on the rest of the topic.
-  const markOf = target => (target && target.closest ? target.closest('.mm-task') : null);
+  const markOf = target => (target && target.closest ? target.closest('.mm-task, .mm-session') : null);
   const onMarkPress = event => { if (markOf(event.target) && event.button === 0 && (event.pointerType === undefined || event.pointerType === 'mouse')) event.stopPropagation(); };
   const onMarkDouble = event => { if (markOf(event.target)) { event.preventDefault(); event.stopPropagation(); } };
   const onMarkClick = event => {
@@ -513,10 +601,12 @@ export async function createEditor(host, doc, handlers) {
     event.preventDefault();
     event.stopPropagation();
     const tpc = mark.closest('.me-tpc');
-    if (event.detail > 1 || !tpc || !tasks || !tasks.available || handlers.isBlocked()) return;
+    const source = mark.classList.contains('mm-session') ? sessions : tasks;
+    if (event.detail > 1 || !tpc || !source || !source.available || handlers.isBlocked()) return;
     finishEdit();
     if (selection().length !== 1 || selection()[0] !== tpc) select(tpc);
-    handlers.onTaskMenu(mark, tpc.nodeObj.id);
+    if (source === sessions) handlers.onSessionMenu(mark, tpc.nodeObj.id);
+    else handlers.onTaskMenu(mark, tpc.nodeObj.id);
   };
   host.addEventListener('pointerdown', onMarkPress, true);
   host.addEventListener('mousedown', onMarkPress, true);
@@ -653,6 +743,32 @@ export async function createEditor(host, doc, handlers) {
       await mind.reshapeNode(tpc, { task: ref || undefined });
       return true;
     },
+    // The topics from the root to `id` (the library's own objects, do not change them), or null.
+    topicPathData: id => pathTo(id),
+    // Binds a topic to a session (`null` unbinds it), one undo step. Returns false when the map has no such topic.
+    async setSession(id, ref) {
+      finishEdit();
+      const tpc = showTopic(id);
+      if (!tpc) return false;
+      await mind.reshapeNode(tpc, { session: ref || undefined });
+      return true;
+    },
+    // Sets or clears the sent mark of several topics in one undo step. `marks`: [[topic id, { at } or null]]. Returns whether one changed.
+    async setSent(marks) {
+      finishEdit();
+      let changed = false;
+      for (const [id, mark] of marks) {
+        const path = pathTo(id);
+        if (!path) continue;
+        const node = path.at(-1);
+        if (JSON.stringify(node.sent) === JSON.stringify(mark || undefined)) continue;
+        if (mark) node.sent = { ...mark }; else delete node.sent;
+        changed = true;
+      }
+      // The fields are set above; one operation on the root then records the whole map as one step and draws the marks.
+      if (changed) await mind.reshapeNode(mind.findEle(mind.nodeData.id), {});
+      return changed;
+    },
     canUndo: () => Boolean(mind.historyStack && mind.historyStack.canUndo),
     canRedo: () => Boolean(mind.historyStack && mind.historyStack.canRedo),
     // Sets note, labels or link of the selected topic through the library, so it can be undone.
@@ -672,6 +788,7 @@ export async function createEditor(host, doc, handlers) {
       detachTouch();
       mind.container.removeEventListener('click', onLinkClick, true);
       if (unsubscribeTasks) unsubscribeTasks();
+      if (unsubscribeSessions) unsubscribeSessions();
       cancelAnimationFrame(taskFrame);
       host.removeEventListener('pointerdown', onMarkPress, true);
       host.removeEventListener('mousedown', onMarkPress, true);

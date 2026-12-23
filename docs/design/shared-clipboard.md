@@ -46,6 +46,7 @@ A copy of files (Finder) is not an entry. Content that equals the newest entry, 
 ## Merge rule (nothing is lost)
 
 - Entries are a **union by id**: two engines that copy at the same time give two entries.
+- The list is newest first by `created_at`, then by id, the same on every device. An engine gives no two of its entries one time (a later entry of the same millisecond takes the next one).
 - For one id the later `updated_at` wins; at a tie a tombstone wins; then the greater `updated_by`. Only delete and restore change an entry.
 - **Clear all** is a mark `{ at, by }` (`clipboard_clear_v1`), the later mark wins: every entry created by then is removed with its image, and such an entry that arrives later is refused. (A copy made on a computer whose clock is behind, right after a clear, can be refused.)
 - Delete removes the content and the image file is collected later; the record is kept in `undo_deletes` for the window of Undo ([deleting-and-undo.md](deleting-and-undo.md)). A restore has a newer `updated_at`, so it wins on every engine.

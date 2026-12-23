@@ -108,7 +108,7 @@ export function attachTouch(mind, { editing, finishEdit, requestEdit, onDragEnd,
     }
     if (mode !== 'idle') return;
     const topic = topicOf(e.target);
-    press = { id: e.pointerId, start: point(e), last: point(e), topic, link: Boolean(linkOf(e.target)), mark: Boolean(e.target.closest && e.target.closest('.mm-task')), selectedBefore: Boolean(topic && mind.currentNodes.includes(topic)) };
+    press = { id: e.pointerId, start: point(e), last: point(e), topic, link: Boolean(linkOf(e.target)), mark: Boolean(e.target.closest && e.target.closest('.mm-task, .mm-session')), selectedBefore: Boolean(topic && mind.currentNodes.includes(topic)) };
     mode = 'press';
     // A finger held still on a topic (not a link, not while a topic is being edited) opens the topic's menu; the lift after it is not a tap, and no drag starts.
     if (onLongPress && topic && topic.nodeObj && !press.link && !editing()) {

@@ -27,7 +27,7 @@ const notebookFormat = require('../lib/notebook-format');
 const { createRunLog } = require('../lib/attention-run-log');
 const { bootId } = require('../lib/boot-id');
 const terminalRestore = require('../lib/terminal-restore');
-const { readClaudeScreen, createBoxWatch, BOX_STABLE_MS } = require('../lib/claude-screen');
+const { readClaudeScreen, createBoxWatch, BOX_STABLE_MS, UNKNOWN_SCREEN_MS } = require('../lib/claude-screen');
 const agentBackends = require('../lib/agent-backends');
 const claudeBackground = require('../lib/claude-background');
 
@@ -3228,17 +3228,31 @@ function continueInterrupted(requestedTaskId, requestedTerminalId) {
 const claudeScreen = s => { const { rows, solid } = s.snapshot.screenLines(); return readClaudeScreen(rows, solid); };
 // Claude takes a typed prompt only when its empty input box is at rest; otherwise the kind says what is there ('moving': the box is not at rest yet).
 let boxStableMs = BOX_STABLE_MS;
-const setInputBoxStableMs = ms => { boxStableMs = ms; };
+let unknownScreenMs = UNKNOWN_SCREEN_MS;
+const setInputBoxStableMs = (ms, unknown = UNKNOWN_SCREEN_MS) => { boxStableMs = ms; unknownScreenMs = unknown; };
+// A screen that stays unknown ('other', or a box that never rests) for that long, with no turn under way, is typed to as before the box was read:
+// `fallback`. A question, a refusal and typed text never do.
 function inputState(s) {
+  const now = Date.now();
   const state = claudeScreen(s);
-  const held = s.box.see(state, Date.now());
-  return { kind: state.kind === 'input' && held < boxStableMs ? 'moving' : state.kind, rests: held >= boxStableMs };
+  const held = s.box.see(state, now);
+  const kind = state.kind === 'input' && held < boxStableMs ? 'moving' : state.kind;
+  const rests = held >= boxStableMs;
+  if (kind !== 'other' && kind !== 'moving') { s.unknownSince = 0; return { kind, rests }; }
+  if (!s.unknownSince) s.unknownSince = now;
+  if (now - s.unknownSince < unknownScreenMs || showsTurn(s)) return { kind, rests };
+  if (!s.unknownLogged) {
+    s.unknownLogged = true;
+    console.debug(`[terminal] ${s.taskId}:${s.terminalId} Claude's screen has not been recognised for ${Math.round((now - s.unknownSince) / 1000)} s (${kind}); typed to as before`);
+  }
+  return { kind: 'input', rests: true, fallback: true };
 }
 // The box is looked at while the program draws, so it is known how long it has rested when a sender asks.
 const BOX_SAMPLE_MS = 200;
+const FALLBACK_QUIET_MS = 2000;
 function watchInputBox(s) {
   if (s.boxTimer) return;
-  s.boxTimer = nodeTimers.setTimeout(() => { s.boxTimer = null; if (!s.exited) s.box.see(claudeScreen(s), Date.now()); }, BOX_SAMPLE_MS);
+  s.boxTimer = nodeTimers.setTimeout(() => { s.boxTimer = null; if (!s.exited) inputState(s); }, BOX_SAMPLE_MS);
   s.boxTimer.unref?.();
 }
 // Keys typed while Claude asks its start question answer that question: they are no use of the session, so a continue keeps waiting for the input box.
@@ -3263,8 +3277,8 @@ const continueSessions = {
     if (info.state !== 'idle') return info;
     const now = Date.now();
     const ready = terminalRestore.continueReady({ now, startedAt: s.startedAt, minAgeMs: continueTuning.minAgeMs }) && now >= continueNextAt;
-    // (`info` is busy above until Claude's empty input box is at rest.)
-    return ready ? info : { ...info, state: 'busy' };
+    // (`info` is busy above until Claude's empty input box is at rest.) With an unrecognised screen, output must have stopped too, as before.
+    return ready && !(inputState(s).fallback && now - s.lastOutputAt < FALLBACK_QUIET_MS) ? info : { ...info, state: 'busy' };
   },
   send(taskId, terminalId, text) {
     // Never type into a shell prompt: the agent must hold the foreground at this very moment.

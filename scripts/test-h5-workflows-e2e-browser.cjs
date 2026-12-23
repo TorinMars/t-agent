@@ -62,6 +62,9 @@ const env = {};
 for (const [key, value] of Object.entries(process.env)) if (/^TA_/.test(key)) env[key] = value;
 fs.writeFileSync(path.join(out, 'env.json'), JSON.stringify(env));
 console.log('FAKE-CLAUDE-READY');
+// Claude's input box: T-Agent types a prompt only there.
+const rule = '\\u2500'.repeat(40);
+console.log(rule + '\\n\\u276f \\n' + rule);
 // A typed line starts a turn, as Claude Code's UserPromptSubmit hook says (event=start); the Stop hook (event=stop) ends it 4 s later.
 const hook = event => fetch(process.env.TA_HOOK_URL + '&event=' + event, { method: 'POST', headers: { 'X-TA-Token': process.env.TA_HOOK_TOKEN } }).catch(() => {});
 process.stdin.on('data', chunk => {

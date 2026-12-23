@@ -201,6 +201,28 @@ test('a forced switch that cut off nothing types no continue prompt, even when t
   assert.equal((await switcher(true).run(1, 'h', { ui: 'chat', force: true })).continued, true);
 });
 
+test('a screen that stays unknown is typed to as before; a question and a typed box never are', async t => {
+  const debug = console.debug;
+  const logged = [];
+  console.debug = text => logged.push(text);
+  terminal.setInputBoxStableMs(0, 150);
+  t.after(() => { console.debug = debug; terminal.setInputBoxStableMs(0); });
+  const open = async drawn => {
+    const id = terminal.createTerminal(task.id, { agent: 'claude' }).terminal_id;
+    const pty = await openTerminal(id);
+    pty.say(CLEAR + drawn);
+    await wait(40);
+    return id;
+  };
+  const unknown = await open('> an input box of another shape\r\n');
+  const asked = await open(TRUST);
+  const typed = await open(`${'\u2500'.repeat(40)}\r\n${POINTER} fix it\r\n${'\u2500'.repeat(40)}\r\n`);
+  assert.equal(terminal.promptState(task.id, unknown), 'busy', 'not at once');
+  await wait(400);
+  assert.deepEqual([unknown, asked, typed].map(id => terminal.promptState(task.id, id)), ['idle', 'busy', 'busy']);
+  assert.equal(logged.filter(line => /has not been recognised/.test(line)).length, 1);
+});
+
 test('a waiting message with an attachment: the refusal and the answer say that it is not kept', async () => {
   const id = newChat();
   await say(id, 'work');

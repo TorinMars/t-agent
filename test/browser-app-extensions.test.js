@@ -249,3 +249,13 @@ test('the Window menu has an Extensions entry that the dispatcher can hand to th
   assert.deepEqual(calls, ['open']);
   assert.equal(createDispatcher({ current: () => null, zoom: null }).dispatch('openExtensions'), undefined, 'a no-op until the host replaces it');
 });
+
+test('a popup window of an extension keeps the requested size and place inside the screen', () => {
+  const { popupBounds } = require('../apps/browser/main/extension-popup');
+  const area = { x: 0, y: 25, width: 1440, height: 875 };
+  assert.deepEqual(popupBounds({ width: 380, height: 600, left: 40, top: 60 }, area), { x: 40, y: 60, width: 380, height: 600 });
+  assert.deepEqual(popupBounds({ width: 380, height: 600, left: 5000, top: -5000 }, area), { x: 1060, y: 25, width: 380, height: 600 });
+  assert.deepEqual(popupBounds({ width: 9000, height: 1 }, area), { x: 0, y: 413, width: 1440, height: 100 });
+  // No size and no place: the default size, centred over the browser window.
+  assert.deepEqual(popupBounds({}, area, { x: 100, y: 100, width: 1200, height: 800 }), { x: 500, y: 200, width: 400, height: 600 });
+});

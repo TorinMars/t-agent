@@ -129,9 +129,9 @@ function instrument() {
       assert.equal(count(search, 'TaskRow'), 0, `typing in the task search draws no row while the rows stay: ${JSON.stringify(search)}`);
       for (const name of ['TaskRow', 'Header', 'TerminalArea', 'App']) assert.equal(count(draft, name), 0, `typing in the draft box does not draw ${name}: ${JSON.stringify(draft)}`);
       // The list still sees the pushed state: the row of Task 05 has the running dot, then Task 07 too (every task stays listed; the filter chips are gone).
-      await page.waitForFunction(() => [...document.querySelectorAll('#h5-tasks .h5-task-dot[data-state="running"]')].length === 1);
+      await page.waitForFunction(() => [...document.querySelectorAll('#h5-tasks .h5-task-state[data-state="running"]')].length === 1);
       await push({ activity: { 5: { default: 'running' }, 7: { c7: 'running' } }, subagents: {} });
-      await page.waitForFunction(() => [...document.querySelectorAll('#h5-tasks .h5-task-dot[data-state="running"]')].length === 2);
+      await page.waitForFunction(() => [...document.querySelectorAll('#h5-tasks .h5-task-state[data-state="running"]')].length === 2);
       assert.equal(await page.locator('#h5-tasks .h5-task-title').count(), 20, 'every task stays listed');
 
       // (d) The Recent tab ("Recent tab" in docs/design/page-task-list.md): two sessions shown, then one pushed change of one of them draws its row

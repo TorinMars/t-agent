@@ -4,7 +4,7 @@
 // - the draft box is ONE row: the text field on the left, "Send as is" (an icon button) and "Send" at its right, all 44px targets;
 // - the field is one line when empty, grows with its text up to four lines and then scrolls inside;
 // - nothing is reserved under the row while the keyboard is up (no safe-area or bottom navigation room): the row sits flush on the keyboard;
-// - the header is one row (menu, task name, state dot, More) while the keyboard is up, and comes back whole when it goes;
+// - the header is one row (menu, task name, state tile, More) while the keyboard is up, and comes back whole when it goes;
 // - the terminal area left above the row is at least 20% taller than the old layout gave for the same keyboard (BEFORE_TERMINAL, measured with the
 //   old two-row draft box and the two-line header, v2.163.0), and the terminal is not resized while the keyboard is up; it refits once it is down.
 // The server is mocked (no data folder is used).
@@ -98,7 +98,7 @@ const measure = async page => { await settled(page); return page.evaluate(() => 
     input: byId('h5-translate-input'), field: rect(document.querySelector('.h5-translate-input')), send: byId('h5-translate-send'), translate: byId('h5-translate-button'),
     page: parseFloat(document.documentElement.style.getPropertyValue('--h5-height')), soft: Boolean(window.H5UI.get().softKeyboard),
     line: parseFloat(style.lineHeight), pad: parseFloat(style.paddingTop) + parseFloat(style.paddingBottom), overflowY: style.overflowY, scrollHeight: input.scrollHeight, clientHeight: input.clientHeight,
-    headerParts: { menu: shown(document.getElementById('h5-open-tasks')), name: shown(document.getElementById('h5-task-name')), dot: shown(document.querySelector('.h5-header .h5-header-dot')),
+    headerParts: { menu: shown(document.getElementById('h5-open-tasks')), name: shown(document.getElementById('h5-task-name')), dot: shown(document.querySelector('.h5-header .h5-header-tile')),
       more: shown(document.getElementById('h5-header-more')), device: shown(document.getElementById('h5-task-service')), subline: shown(document.querySelector('.h5-header .h5-task-subline')),
       session: shown(document.getElementById('h5-session-name')), usage: shown(document.getElementById('h5-usage')) },
     sendLabel: { aria: document.getElementById('h5-translate-send').getAttribute('aria-label'), title: document.getElementById('h5-translate-send').title, type: document.getElementById('h5-translate-send').type },

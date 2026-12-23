@@ -16,6 +16,7 @@ This file is the overview of the design: what the app does, the scope of the pha
 - [browser-app-shell.md](browser-app-shell.md): the process model and the IPC surface, the skeleton (item 1.1), the menu bar and shortcuts (item 1.3) and the tab and window model (item 1.2). Section names used by code comments: "Process model", "Spike status (item 1.1, 2026-12-18)", "Menu and shortcuts (item 1.3)", "Tab and window model status (item 1.2, 2026-12-19)".
 - [browser-app-engine-connection.md](browser-app-engine-connection.md): "Phase 2 in detail" (pairing, the wire, the gate in the app, downloads).
 - [browser-app-extensions.md](browser-app-extensions.md): "Extension support status (item E.1, 2026-12-19)" and "Bitwarden check (2026-12-19)".
+- [browser-app-diagnostics.md](browser-app-diagnostics.md): the errors and extension events the app records and sends to the main engine, what is never recorded, `tcli browser diag` and the switch.
 
 The sections of this file still read as one document where they name a section of another part, for example the process model.
 

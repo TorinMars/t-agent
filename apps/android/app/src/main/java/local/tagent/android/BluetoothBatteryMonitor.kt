@@ -17,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import local.tagent.android.core.BluetoothBattery
+import local.tagent.android.core.BluetoothDevices
 import java.security.MessageDigest
 
 /**
@@ -43,6 +44,11 @@ object BluetoothBatteryMonitor {
     private val waiting = HashMap<String, Runnable>()
     private var app: Context? = null
     private var receiver: BroadcastReceiver? = null
+
+    // The debug build's made-up paired devices, and its "the phone does not say which are connected" (BluetoothBatteryDebugReceiver.kt); both stay
+    // empty in a release build. Memory only.
+    val madeUp = LinkedHashMap<String, BluetoothDevices.Paired>()
+    var madeUpUntold = false
 
     /** Called when the list of connected devices or a level changes; the open screen sets it. */
     var changed: (() -> Unit)? = null
@@ -163,7 +169,37 @@ object BluetoothBatteryMonitor {
         null
     }
 
-    /** One look at what is connected already (the process may have started after the device connected). */
+    /**
+     * Whether the device is connected now, or null when the phone does not say. `BluetoothDevice.isConnected()` is not in the public SDK (a system
+     * API): guarded like [systemLevel].
+     */
+    @SuppressLint("DiscouragedPrivateApi")
+    private fun connectionAnswer(device: BluetoothDevice): Boolean? = try {
+        BluetoothDevice::class.java.getMethod("isConnected").invoke(device) as? Boolean
+    } catch (e: Exception) {
+        null
+    } catch (e: LinkageError) {
+        null
+    }
+
+    private fun adapterOf(context: Context): BluetoothAdapter? = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+
+    private fun bonded(adapter: BluetoothAdapter): List<BluetoothDevice> = runCatching { adapter.bondedDevices?.toList() }.getOrNull().orEmpty()
+
+    private fun pairedOf(device: BluetoothDevice) =
+        BluetoothDevices.Paired(device.address, nameOf(device), if (madeUpUntold) null else connectionAnswer(device))
+
+    private fun madeUpPaired() = madeUp.values.map { if (madeUpUntold) it.copy(connected = null) else it }
+
+    /** The paired devices, each with whether it is connected now. */
+    fun paired(context: Context): List<BluetoothDevices.Paired> =
+        adapterOf(context)?.let { adapter -> bonded(adapter).map { pairedOf(it) } }.orEmpty() + madeUpPaired()
+
+    /**
+     * A look at what is connected already ("Which devices are seen" in docs/design/android-bluetooth-battery.md): at every [sync], so at the start of
+     * the process and whenever the screen is opened or resumed. It asks the GATT lists, every paired device, and the profiles; it takes out a device
+     * that answers "not connected".
+     */
     private fun readConnected(context: Context) {
         val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return
         val adapter = manager.adapter ?: return
@@ -177,19 +213,37 @@ object BluetoothBatteryMonitor {
         }
         try {
             if (!adapter.isEnabled) return
-            found(manager.getConnectedDevices(BluetoothProfile.GATT))
-            val profiles = mutableListOf(BluetoothProfile.HEADSET, BluetoothProfile.A2DP)
+            val gatt = listOf(BluetoothProfile.GATT, BluetoothProfile.GATT_SERVER)
+                .flatMap { runCatching { manager.getConnectedDevices(it) }.getOrNull().orEmpty() }
+            found(gatt)
+            val paired = bonded(adapter)
+            found(paired.filter { pairedOf(it).connected == true })
+            madeUpPaired().filter { it.connected == true }.forEach { onConnected(it.address, it.name, alreadyThere = true) }
+            BluetoothDevices.gone(devices.keys.toList(), gatt.map { it.address }.toSet()) { address ->
+                val made = madeUp[address]
+                when {
+                    madeUpUntold -> null
+                    made != null -> made.connected
+                    // Throws for what is no address (a made-up device): no answer.
+                    else -> runCatching { connectionAnswer(adapter.getRemoteDevice(address)) }.getOrNull()
+                }
+            }.forEach { onDisconnected(it) }
+            val profiles = mutableListOf(BluetoothProfile.HEADSET, BluetoothProfile.A2DP, BluetoothProfile.SAP)
+            if (Build.VERSION.SDK_INT >= 28) profiles.add(BluetoothProfile.HID_DEVICE)
             if (Build.VERSION.SDK_INT >= 29) profiles.add(BluetoothProfile.HEARING_AID)
-            if (Build.VERSION.SDK_INT >= 33) profiles.add(BluetoothProfile.LE_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33) profiles.addAll(listOf(BluetoothProfile.LE_AUDIO, BluetoothProfile.CSIP_SET_COORDINATOR))
             for (profile in profiles) {
-                adapter.getProfileProxy(context, object : BluetoothProfile.ServiceListener {
-                    override fun onServiceConnected(id: Int, proxy: BluetoothProfile) {
-                        runCatching { found(proxy.connectedDevices) }
-                        runCatching { adapter.closeProfileProxy(id, proxy) }
-                    }
+                // Each on its own: a phone that lacks or refuses one profile still answers for the others.
+                runCatching {
+                    adapter.getProfileProxy(context, object : BluetoothProfile.ServiceListener {
+                        override fun onServiceConnected(id: Int, proxy: BluetoothProfile) {
+                            runCatching { found(proxy.connectedDevices) }
+                            runCatching { adapter.closeProfileProxy(id, proxy) }
+                        }
 
-                    override fun onServiceDisconnected(id: Int) {}
-                }, profile)
+                        override fun onServiceDisconnected(id: Int) {}
+                    }, profile)
+                }
             }
         } catch (e: RuntimeException) {
             // A refusal: only what is broadcast later is seen.

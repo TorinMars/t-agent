@@ -71,6 +71,12 @@ module.exports = {
       inputs: ['apps/browser/**', 'test/fixtures/browser-extensions/**'],
       toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
     },
+    // The chrome.* behaviour of extensions in the real app: offscreen document, event listeners, webRequest and the windows they open.
+    {
+      file: 'test/browser-app-extension-api-electron.test.js',
+      inputs: ['apps/browser/**', 'test/fixtures/browser-extensions/**'],
+      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
+    },
     // The toolbar and daily use of the app: completion, suggestions, downloads, the New Tab page, the language, gestures.
     {
       file: 'test/browser-app-toolbar-electron.test.js',
@@ -106,6 +112,12 @@ module.exports = {
     {
       file: 'test/browser-app-sites-electron.test.js',
       inputs: ['apps/browser/**', 'lib/browser-shared/**', 'services/browser-bridge.js', 'test/fixtures/browser-app-leave/**'],
+      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
+    },
+    // The diagnostics (docs/design/browser-app-diagnostics.md): the real app with a failing test extension, delivery to the store, the switch.
+    {
+      file: 'test/browser-app-diagnostics-electron.test.js',
+      inputs: ['apps/browser/**', 'services/browser-bridge.js', 'services/browser-diag.js', 'test/fixtures/browser-app-diagnostics/**'],
       toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
     },
     // Item 1.7: the packaging of T-Agent Browser.app (scripts/build-browser-app.js, its certificate helper and icon). Everywhere the injected-tools cases
@@ -178,7 +190,7 @@ module.exports = {
     H + 'App.jsx', H + 'Confirm.jsx', H + 'waiting.mjs', H + 'store.mjs', H + 'use-store.mjs', H + 'shared-store.mjs', H + 'shell-core.mjs', H + 'theme.mjs', H + 'Form.jsx',
     H + 'Icons.jsx', H + 'TextField.jsx', H + 'common.jsx', H + 'agent-mark.mjs', H + 'entry.jsx', H + 'lazy-screens.jsx', H + 'local-keys.mjs', H + 'Dialogs.jsx',
     H + 'Header.jsx', H + 'back.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'motion.mjs', H + 'PageTheme.jsx', H + 'undoable-delete.mjs',
-    H + 'overlay.mjs', H + 'StateDot.jsx', H + 'session-state.mjs',
+    H + 'overlay.mjs', H + 'StateDot.jsx', H + 'session-state.mjs', H + 'session-look.mjs', H + 'SessionIndicator.jsx',
   ],
 
   // Areas: source globs -> the browser scripts they can affect.
@@ -210,7 +222,7 @@ module.exports = {
     {
       name: 'settings',
       sources: [H + 'Settings*.jsx', 'services/claude-backends.js', 'routes/claude-backends.js', 'lib/claude-backends.js', H + 'screen-settings.jsx', H + 'settings-*.mjs', H + 'ScopeLabel.jsx', H + 'DeviceTarget.jsx', H + 'device-*.mjs', H + 'MainEngine.jsx', H + 'main-engine*.mjs', H + 'core-fetch.mjs', H + 'page-scope.mjs', H + 'VersionUpdates.jsx', H + 'AgentChanges.jsx',
-        H + 'KeyboardSettings.jsx', H + 'MouseHandleSettings.jsx', H + 'StorageSettings.jsx', H + 'TranslateSettings.jsx', H + 'VoiceSettings.jsx', H + 'WorkdirSettings.jsx', H + 'BailianSettings.jsx', H + 'bailian-status.mjs', H + 'KeyFrom.jsx', H + 'screen-dialogs.jsx', H + 'oss-test.mjs', H + 'passkey-hint.mjs', H + 'unsaved-cards.mjs', 'routes/device-settings.js', 'routes/settings-sync.js', 'services/settings-sync*.js', 'lib/settings-registry.js', 'services/agent-settings.js', 'routes/tcli-settings.js', 'lib/internal-request.js', 'scripts/tcli-settings.js'],
+        H + 'KeyboardSettings.jsx', H + 'MouseHandleSettings.jsx', H + 'StorageSettings.jsx', H + 'TranslateSettings.jsx', H + 'VoiceSettings.jsx', H + 'WorkdirSettings.jsx', H + 'BailianSettings.jsx', H + 'bailian-status.mjs', H + 'KeyFrom.jsx', H + 'screen-dialogs.jsx', H + 'oss-test.mjs', H + 'passkey-hint.mjs', H + 'unsaved-cards.mjs', 'routes/device-settings.js', 'routes/settings-sync.js', 'services/settings-sync*.js', 'lib/settings-registry.js', 'services/agent-settings.js', 'routes/tcli-settings.js', 'lib/internal-request.js', 'scripts/tcli-settings.js', 'routes/setting-requests.js', 'services/linked-answers.js', H + 'LinkedAnswersSettings.jsx'],
       tests: ['scripts/test-h5-settings*-browser.cjs', 'scripts/test-h5-device-settings-browser.cjs', 'scripts/test-h5-agent-settings-browser.cjs'],
     },
     {

@@ -134,7 +134,7 @@ export function createGate(deps) {
       instance_id: text(welcome.engine.instance_id, 80),
       name: text(welcome.engine.name, 40)
     } : null;
-    conn.ownOrigins = (Array.isArray(welcome?.own_origins) ? welcome.own_origins : []).filter(o => typeof o === 'string').slice(0, 10);
+    conn.ownOrigins = (Array.isArray(welcome?.own_origins) ? welcome.own_origins : []).filter(o => typeof o === 'string').slice(0, 64);
     onChange();
   }
   const events = {

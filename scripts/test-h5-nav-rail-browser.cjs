@@ -129,9 +129,9 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.equal((await rect(page, '#h5-terminal')).x, 376);
       assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--h5-terminal-left').trim()), '376px', 'the top sheets line up with the terminal');
 
-      // The header: the state dot, the device-less names on one line, the agent's state; at the right Wide terminal and More only.
+      // The header: the state tile, the device-less names on one line, the agent's state; at the right Wide terminal and More only.
       await pushRunning(page);
-      await page.locator('.h5-header .h5-header-dot[data-state="running"]').waitFor({ timeout: 5000 });
+      await page.locator('.h5-header .h5-header-tile[data-state="running"]').waitFor({ timeout: 5000 });
       assert.equal(await page.locator('#h5-task-name').textContent(), 'Fix login');
       assert.equal(await page.locator('#h5-session-name').textContent(), 'Claude: login fix');
       assert.equal(await page.locator('.h5-header .h5-header-hint').textContent(), 'Claude · running');
@@ -139,11 +139,11 @@ async function openTerminal(page, task, terminal, how = 'click') {
       for (const [kind, words] of [['select', 'Needs selection'], ['accept', 'Needs acceptance'], [null, 'Needs you']]) {
         await pushWaiting(page, kind);
         await page.waitForFunction(text => document.querySelector('.h5-header .h5-header-needs')?.textContent === text, words, { timeout: 5000 });
-        assert.equal(await page.locator('.h5-header .h5-header-dot').getAttribute('data-state'), 'waiting');
+        assert.equal(await page.locator('.h5-header .h5-header-tile').getAttribute('data-state'), 'waiting');
       }
       assert.equal(await page.locator('.h5-header .h5-header-needs').evaluate(el => getComputedStyle(el).color), 'rgb(255, 167, 38)', 'the warning colour');
       await pushRunning(page);
-      await page.locator('.h5-header .h5-header-dot[data-state="running"]').waitFor({ timeout: 5000 });
+      await page.locator('.h5-header .h5-header-tile[data-state="running"]').waitFor({ timeout: 5000 });
       const header = page.locator('.h5-header');
       assert.equal(await header.locator('#h5-update, #h5-columns-open, #h5-refresh').count(), 0, 'no Update, columns switch or refresh button in the header');
       assert.equal(await header.locator('#h5-sidebar-toggle').count(), 1, 'the fold toggle stays at the left');
@@ -282,14 +282,14 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.equal(await page.locator('#h5-task-name').textContent(), 'Fix login');
       assert.equal(await page.locator('#h5-session-name').textContent(), 'Claude: login fix');
       await pushRunning(page);
-      await page.locator('.h5-header .h5-header-dot[data-state="running"]').waitFor({ timeout: 5000 });
+      await page.locator('.h5-header .h5-header-tile[data-state="running"]').waitFor({ timeout: 5000 });
       assert.equal(await page.locator('.h5-header .h5-header-state').textContent(), '· running');
       await pushWaiting(page, 'select');
       await page.waitForFunction(() => document.querySelector('.h5-header .h5-header-state')?.textContent === '\u00b7 needs selection', null, { timeout: 5000 });
       await pushWaiting(page, 'accept');
       await page.waitForFunction(() => document.querySelector('.h5-header .h5-header-state')?.textContent === '\u00b7 needs acceptance', null, { timeout: 5000 });
       await pushRunning(page);
-      await page.locator('.h5-header .h5-header-dot[data-state="running"]').waitFor({ timeout: 5000 });
+      await page.locator('.h5-header .h5-header-tile[data-state="running"]').waitFor({ timeout: 5000 });
       // More: the terminal width (a terminal is shown), Refresh the page and Update (with the red dot of a waiting update, also on the button).
       assert.equal(await page.locator('.h5-header #h5-term-width').count(), 0, 'no width switch in the phone app bar');
       await page.locator('#h5-header-more[data-attention="true"]').waitFor({ timeout: 5000 });

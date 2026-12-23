@@ -1,6 +1,7 @@
 package local.tagent.android
 
 import android.content.Context
+import local.tagent.android.core.BluetoothDevices
 import local.tagent.android.core.ClipSend
 import local.tagent.android.core.Capture
 import local.tagent.android.core.FanButton
@@ -29,6 +30,22 @@ import local.tagent.android.core.VpnEngine
  * English sentences, and this maps each one to its string resource, so every text of the app is in res/values and its translations.
  */
 object Words {
+    /** The caption over the paired devices that are not listed as connected. */
+    fun pairedHeading(heading: BluetoothDevices.PairedHeading): Int = when (heading) {
+        BluetoothDevices.PairedHeading.NOT_CONNECTED -> R.string.bt_battery_section_paired
+        BluetoothDevices.PairedHeading.UNTOLD -> R.string.bt_battery_section_paired_untold
+    }
+
+    fun pairedDetail(heading: BluetoothDevices.PairedHeading): Int? = when (heading) {
+        BluetoothDevices.PairedHeading.NOT_CONNECTED -> null
+        BluetoothDevices.PairedHeading.UNTOLD -> R.string.bt_battery_paired_untold_detail
+    }
+
+    fun noConnectedDevice(heading: BluetoothDevices.PairedHeading): Int = when (heading) {
+        BluetoothDevices.PairedHeading.NOT_CONNECTED -> R.string.bt_battery_devices_none
+        BluetoothDevices.PairedHeading.UNTOLD -> R.string.bt_battery_devices_none_seen
+    }
+
     /** What the toast says after a send to the shared clipboard. */
     fun clipSend(context: Context, result: ClipSend): String = context.getString(
         when (result) {

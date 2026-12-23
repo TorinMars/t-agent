@@ -3,7 +3,7 @@
 // for Claude.
 // - 390x844 (touch): the 56px app bar holds Tasks, the names, "Plan usage" (one 48px button with Claude's bars) and More; no "Wide terminal"
 //   in the bar. The engine tag is not shrunk and does not overlap the session name, which ends with an ellipsis; "· running" is left out from 360 to
-//   429px (the dot says it) and is back at 430px. More starts with the terminal width ("Terminal width: Fit to screen" with a ›): it replaces the menu with the width choices (Fit to
+//   429px (the tile's border says it) and is back at 430px. More starts with the terminal width ("Terminal width: Fit to screen" with a ›): it replaces the menu with the width choices (Fit to
 //   screen, 200, 500, 1000, 2000 columns, the current one ticked) and a Back row; a choice sizes the PTY (2000 columns reach the socket) and the screen.
 // - 320x640: nothing in the header overlaps or runs past its line.
 // - 1440x900 (pointer): the computer's header as before: the width switch in the bar before "Plan usage" (its name now says the current width, its
@@ -97,7 +97,7 @@ async function openPage(browser, { viewport, touch = false, pick = true, empty =
   await page.locator('#h5-usage .h5-usage-bar').first().waitFor();
   await page.locator('#h5-task-service > .h5-device-tag').waitFor();
   await page.waitForFunction(() => window.activityStream && window.activityStream.push('/api/tasks/terminal-activity/stream', { activity: { 1: { c1: 'running' } }, subagents: {} }), null, { timeout: 8000 });
-  await page.locator('.h5-header .h5-header-dot[data-state="running"]').waitFor({ timeout: 5000 });
+  await page.locator('.h5-header .h5-header-tile[data-state="running"]').waitFor({ timeout: 5000 });
   await settle(page);
   return { context, page, press };
 }
@@ -146,7 +146,7 @@ async function checkFigure(page, label, { text, color }) {
   if (color) assert.equal(g.color, color, `${label}: the figure colour`);
 }
 
-// `words: false`: "· running" has stepped aside (a phone 360 to 429px wide) and the dot says the state.
+// `words: false`: "· running" has stepped aside (a phone 360 to 429px wide) and the tile's border says the state.
 function checkLine(g, label, { words = true } = {}) {
   assert.ok(g.overflow <= 0, `${label}: nothing runs past the bar (${g.overflow})`);
   assert.ok(g.tag && g.tagCut <= 0, `${label}: the engine tag is whole (${g.tagCut})`);
@@ -302,7 +302,7 @@ function checkLine(g, label, { words = true } = {}) {
       const small = await header(page);
       console.log(`360px: the title block is ${small.title.width}px wide, the session name ${small.name.width}px`);
       assert.ok(await page.locator('#h5-header-new-session').isVisible() && await page.locator('#h5-search').isVisible(), 'both buttons at 360px');
-      // 360 to 429px: "· running" steps aside (the dot says it), so the session name keeps room beside the tag and nothing overlaps.
+      // 360 to 429px: "· running" steps aside (the tile's border says it), so the session name keeps room beside the tag and nothing overlaps.
       assert.ok(await page.locator('.h5-header .h5-header-state').isHidden(), 'no state word at 360px');
       assert.ok(small.task.width > 60 && small.name.width > 30, `the task and session names keep some room (${small.task.width}, ${small.name.width})`);
       assert.ok(small.overflow <= 0 && small.tagCut <= 0 && small.tag.right <= small.name.left + 0.5, `the tag is whole and nothing runs past the bar (${JSON.stringify([small.overflow, small.tag, small.name])})`);

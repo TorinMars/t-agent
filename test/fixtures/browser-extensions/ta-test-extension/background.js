@@ -1,6 +1,6 @@
 // The service worker of the test extension. It reports what it does to the test's local server (config.js) and answers commands that the
 // popup page sends (the test drives it from there).
-importScripts('config.js');
+importScripts('config.js', 'api-checks.js');
 
 async function report(kind, data) {
   if (!self.TA_REPORT) return;
@@ -30,6 +30,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (message.cmd === 'windows-create') { const win = await chrome.windows.create({ url: message.url }); return { id: win.id }; }
     if (message.cmd === 'copy') return { result: await copy(message.text) };
     if (message.cmd === 'badge') { await chrome.action.setBadgeText({ text: message.text }); return { ok: true }; }
+    if (self.apiChecks[message.cmd]) return self.apiChecks[message.cmd](message);
     return { error: 'unknown command' };
   })().then(respond, error => respond({ error: String(error && error.message ? error.message : error) }));
   return true;

@@ -1073,6 +1073,7 @@ I18n.add({
   "yesterday": "\u6628\u5929",
   "days ago": "\u5929\u524d",
   "Idle": "\u7a7a\u95f2",
+  "Session open": "\u4f1a\u8bdd\u5df2\u6253\u5f00",
   "Pending": "\u5f85\u5904\u7406",
   "Terminal": "\u7ec8\u7aef",
   "AGENT": "\u667a\u80fd\u4f53",
@@ -6196,6 +6197,10 @@ I18n.add({
   "T-Agent Browser is not the default browser": "T-Agent Browser \u4e0d\u662f\u9ed8\u8ba4\u6d4f\u89c8\u5668",
   "Make default": "\u8bbe\u4e3a\u9ed8\u8ba4",
   "Show search suggestions from the search engine": "\u663e\u793a\u641c\u7d22\u5f15\u64ce\u7684\u641c\u7d22\u5efa\u8bae",
+  "Diagnostics": "\u8bca\u65ad",
+  "Send diagnostic information": "\u53d1\u9001\u8bca\u65ad\u4fe1\u606f",
+  "Diagnostic information is being sent to the main engine: errors of the browser and of extensions, failed calls of extensions, and extension changes. Web addresses are cut to the site name. Page contents, passwords, cookies and the clipboard are never recorded.": "\u6b63\u5728\u5411\u4e3b\u5f15\u64ce\u4e0a\u62a5\u8bca\u65ad\u4fe1\u606f\uff1a\u6d4f\u89c8\u5668\u548c\u6269\u5c55\u7684\u9519\u8bef\u3001\u6269\u5c55\u8c03\u7528\u5931\u8d25\u3001\u6269\u5c55\u7684\u53d8\u5316\u3002\u7f51\u5740\u53ea\u4fdd\u7559\u7f51\u7ad9\u540d\u79f0\u3002\u7f51\u9875\u5185\u5bb9\u3001\u5bc6\u7801\u3001Cookie \u548c\u526a\u8d34\u677f\u4ece\u4e0d\u8bb0\u5f55\u3002",
+  "Diagnostic information is not recorded and not sent.": "\u8bca\u65ad\u4fe1\u606f\u4e0d\u8bb0\u5f55\uff0c\u4e5f\u4e0d\u4e0a\u4f20\u3002",
   "What you type in the address bar is sent to the search engine to get suggestions.": "\u4f60\u5728\u5730\u5740\u680f\u4e2d\u8f93\u5165\u7684\u5185\u5bb9\u4f1a\u53d1\u9001\u7ed9\u641c\u7d22\u5f15\u64ce\uff0c\u4ee5\u83b7\u53d6\u5efa\u8bae\u3002",
   "Download folder": "\u4e0b\u8f7d\u6587\u4ef6\u5939",
   "Use Downloads": "\u4f7f\u7528\u201c\u4e0b\u8f7d\u201d\u6587\u4ef6\u5939",
@@ -6321,4 +6326,16 @@ I18n.add({
   "Speech recognition is not enabled for this Tencent Cloud account: turn it on in the Tencent Cloud console": "\u8fd9\u4e2a\u817e\u8baf\u4e91\u8d26\u53f7\u8fd8\u6ca1\u6709\u5f00\u901a\u8bed\u97f3\u8bc6\u522b\uff1a\u8bf7\u5728\u817e\u8baf\u4e91\u63a7\u5236\u53f0\u5f00\u901a",
   "The Tencent Cloud account has no speech recognition quota left or is overdue": "\u817e\u8baf\u4e91\u8d26\u53f7\u7684\u8bed\u97f3\u8bc6\u522b\u989d\u5ea6\u5df2\u7528\u5b8c\u6216\u5df2\u6b20\u8d39",
   "Too many speech recognition connections at once; please retry later": "\u8bed\u97f3\u8bc6\u522b\u540c\u65f6\u8fde\u63a5\u6570\u8fc7\u591a\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5",
+});
+// Answering a request of `tcli settings` from a linked engine's page ("Answering from a linked engine" in docs/design/agent-settings.md): the switch and the
+// failed answers.
+I18n.add({
+  "Accept answers to requests from linked devices": "\u63a5\u53d7\u5728\u5df2\u8fde\u63a5\u8bbe\u5907\u4e0a\u56de\u7b54\u8bf7\u6c42",
+  "allow": "\u5141\u8bb8",
+  "deny": "\u62d2\u7edd",
+  "approval": "\u5ba1\u6279",
+  "linked device": "\u5df2\u8fde\u63a5\u8bbe\u5907",
+  "A request of an agent session that waits for you can also be answered on the page of a linked device.": "\u4ee3\u7406\u4f1a\u8bdd\u91cc\u7b49\u4f60\u786e\u8ba4\u7684\u8bf7\u6c42\uff0c\u4e5f\u53ef\u4ee5\u5728\u5df2\u8fde\u63a5\u8bbe\u5907\u7684\u9875\u9762\u4e0a\u56de\u7b54\u3002",
+  "That device takes answers on its own page only": "\u8be5\u8bbe\u5907\u53ea\u63a5\u53d7\u5728\u5b83\u81ea\u5df1\u7684\u9875\u9762\u4e0a\u56de\u7b54",
+  "This device runs an older version: answer on its own page": "\u6b64\u8bbe\u5907\u7248\u672c\u8f83\u65e7\uff1a\u8bf7\u5728\u5b83\u81ea\u5df1\u7684\u9875\u9762\u4e0a\u56de\u7b54",
 });

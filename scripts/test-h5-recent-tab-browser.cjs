@@ -196,7 +196,11 @@ const ORDER = ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'];
       await docsRow.locator('.h5-recent-more').click();
       await page.locator('#h5-session-menu').waitFor();
       const items = await page.locator('#h5-session-menu [role="menuitem"]').allTextContents();
-      assert.ok(items.includes('Rename') && items.includes('Open'), `the menu of a session row of another task: ${items}`);
+      assert.deepEqual(items, ['Rename', 'Remove from Recent', 'More', 'Delete session'], 'the menu of a session row of another task, from Recent');
+      await page.locator('#h5-session-menu [aria-haspopup="menu"]').click();
+      await page.locator('#h5-session-submenu').waitFor();
+      assert.deepEqual(await page.locator('#h5-session-submenu > [role="menuitem"]').allTextContents(), ['Remember this', 'Start command…', 'Restart in the working directory'], 'behind More, with no "Move up" or "Move down" from Recent');
+      if (SHOTS) { await page.waitForTimeout(300); await page.screenshot({ path: path.join(SHOTS, 'recent-menu-more-1440.png') }); }
       await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Rename' }).click();
       await page.locator('#h5-recent-list #h5-term-rename-input').waitFor();
       await page.locator('#h5-term-rename-input').fill('Docs renamed');
@@ -225,8 +229,8 @@ const ORDER = ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'];
       await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Remove from Recent' }).waitFor();
       menu = await menuItems();
       const at = menu.findIndex(item => item.text === 'Remove from Recent');
-      assert.deepEqual(menu.slice(at).map(item => [item.text, item.danger]), [['Remove from Recent', false], ['Restart in the working directory', true], ['Delete session', true]], `Remove from Recent is above the destructive items: ${JSON.stringify(menu)}`);
-      assert.ok(menu[at].divider && menu[at - 1].divider, 'a divider above and below it');
+      assert.deepEqual(menu.slice(at).map(item => [item.text, item.danger]), [['Remove from Recent', false], ['More', false], ['Delete session', true]], `Remove from Recent is above the destructive item: ${JSON.stringify(menu)}`);
+      assert.deepEqual(menu.map(item => item.divider), menu.map(item => item.text === 'More'), 'one divider, above Delete session');
       assert.ok(!menu.some(item => item.text === 'Delete'), 'no bare "Delete" in the session popup');
       if (SHOTS) { await page.waitForTimeout(300); await page.screenshot({ path: path.join(SHOTS, 'recent-remove-menu-1440.png') }); }
       await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Remove from Recent' }).click();

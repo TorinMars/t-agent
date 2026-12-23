@@ -27,6 +27,7 @@ const { resolveAsset, validateMdPath } = require('../services/task-assets');
 const { serveFileWatch } = require('../lib/file-watch-sse');
 
 const versionSkew = require('../services/version-skew');
+const { CAPABILITY: SETTING_ANSWERS } = require('../services/linked-answers');
 const MINDMAPS = 'mindmaps';
 const ATTENTION_REMOTE = 'attention:remote';
 
@@ -37,6 +38,9 @@ router.use(createTaskVisibilityGuard({ visibility: taskVisibility, db, serviceLi
 router.use('/linked-services', require('./linked-services').createLinkedServicesRouter());
 // The shared task order between linked services (routes/task-order.js), link tokens only. It holds keys, not tasks, so per-task visibility leaves it alone.
 router.use('/task-order', require('./task-order').createEngineTaskOrderRouter());
+// The person's answer, given on a linked engine's page, to a request of `tcli settings` held here (routes/setting-requests.js), link tokens only; the
+// route checks the link may see the request's task.
+router.use('/setting-requests', require('./setting-requests').createEngineSettingRequestsRouter());
 // Settings sync between linked services (routes/settings-sync.js), link tokens only; the values travel sealed for the link.
 router.use('/settings-sync', require('./settings-sync').createEngineSettingsSyncRouter());
 // Writes of the core settings forwarded to this engine as the main one (routes/main-settings.js), link tokens only; request and answer travel sealed.
@@ -261,6 +265,9 @@ function infoHandler(req, res) {
       // engine:exec: POST /v1/exec (a command, answered as NDJSON lines), GET /v1/exec/info, /runs and POST /runs/:id/stop, and PUT / GET /v1/files: the main engine runs
       // commands and copies files here (routes/engine-exec.js, "Running commands on linked engines" in docs/design/engine-exec.md).
       ENGINE_EXEC,
+      // setting-requests:answer: POST /v1/setting-requests/:id/answer (routes/setting-requests.js). Listed for the token of a live service link only,
+      // since no other token may answer, so the page of a plain remote connection shows no buttons.
+      ...(linkIdOf(req) ? [SETTING_ANSWERS] : []),
       // service-links: POST /v1/service-links/join and the reverse tunnel at /v1/service-links/tunnel.
       SERVICE_LINKS,
       // linked-services: /v1/linked-services, a linked service's use of this service's translation, voice input and OSS upload. A peer without it is never used.

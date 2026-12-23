@@ -486,6 +486,10 @@
     if (((snap.activity[taskId] || {})[id]) === 'running' || Number((snap.subagents[taskId] || {})[id]) > 0) return 'running';
     return ((snap.activity[taskId] || {})[id]) === 'done' ? 'waiting' : 'idle';
   }
+  // Whether the terminal's process runs, from the feed's `live` (an older Engine sends none: its sessions that run nothing stay grey, as before).
+  const sessionOpen = (from, taskId, id) => { const snap = snapshotOf(from); return Boolean(snap && snap.live && Array.isArray(snap.live[taskId]) && snap.live[taskId].includes(String(id))); };
+  // The ids of a task's live terminals, for T-Attention's session chip of a task whose sessions are not listed (left out when there is none).
+  const sessionLive = (from, taskId) => { const snap = snapshotOf(from); const ids = snap && snap.live && snap.live[taskId]; return Array.isArray(ids) && ids.length ? { sessionLive: ids } : {}; };
   const sessionKind = (from, taskId, id) => { const snap = snapshotOf(from); return snap ? waitKind(snap, taskId, id) : null; };
   // Whether a restart interrupted the session and the person has not opened it or started its next turn yet: "Interrupted by a restart" under its name (`restart_marks` of the feed).
   const sessionInterrupted = (from, taskId, id) => { const snap = snapshotOf(from); return Boolean(snap && snap.restart_marks && snap.restart_marks[taskId] && snap.restart_marks[taskId][id]); };
@@ -506,7 +510,7 @@
   // shown here, from its view; "Notebook · Running" / "Notebook · Idle" from the activity feed otherwise: the feed knows only whether a cell runs).
   function sessionRow(from, item, row, current) {
     const status = sessionState(from, item.id, row.terminal_id);
-    const entry = { kind: 'terminal', id: row.terminal_id, title: row.title, agent: row.agent || null, ...(row.ui === 'chat' ? { ui: 'chat' } : {}), backend: ui.backend.backendOf(row), otherDir: otherDir(row, item), current, more: true, status, waiting: sessionKind(from, item.id, row.terminal_id), interrupted: sessionInterrupted(from, item.id, row.terminal_id) };
+    const entry = { kind: 'terminal', id: row.terminal_id, title: row.title, agent: row.agent || null, ...(row.ui === 'chat' ? { ui: 'chat' } : {}), backend: ui.backend.backendOf(row), otherDir: otherDir(row, item), current, more: true, status, waiting: sessionKind(from, item.id, row.terminal_id), interrupted: sessionInterrupted(from, item.id, row.terminal_id), ...(sessionOpen(from, item.id, row.terminal_id) ? { open: true } : {}), ...(from.status === 'offline' ? { offline: true } : {}) };
     if (row.agent !== 'notebook') return entry;
     const live = notebook && notebook.key === warmKey(from, item.id, row.terminal_id) && notebook.status ? notebook.status : null;
     const running = live ? live.running : status === 'running';
@@ -558,7 +562,7 @@
     const offline = from.status === 'offline';
     if (offline && from.lastKnown) return { id: item.id, ref, title: item.title, selected: false, expanded: false, add: false, offline, stale: true, count: null, sessions: null };
     return {
-      id: item.id, ref, title: item.title, selected, expanded: open, add: true, offline, ...activeIn(from, item.id), sessionStates: sessionStates(from, item.id),
+      id: item.id, ref, title: item.title, selected, expanded: open, add: true, offline, ...activeIn(from, item.id), sessionStates: sessionStates(from, item.id), ...sessionLive(from, item.id),
       count: open ? (selected ? (hasSessions ? terminals.length : null) : (peek && peek.status === 'ready' ? peek.terminals.length : null)) : null,
       sessions: open ? (selected ? ownList : peekSessions(from, item)) : null,
     };
@@ -753,7 +757,7 @@
   }
   // The live region of the task list (TaskDrawer.jsx) says where a session went.
   const sayOrder = text => { const node = document.getElementById('h5-task-order-live'); if (node) node.textContent = text; };
-  // "Move up" / "Move down" in the "⋯" of a session row (`openTerminalMenu`, `openOtherMenu`): each only where the row can go that way.
+  // "Move up" / "Move down" behind "More" in the "⋯" of a session row of the task list (`openTerminalMenu`, `openOtherMenu`): each only where the row can go that way.
   function sessionSteps(from, item, id) {
     const rows = ordersTerminals(from) ? sessionRows(from, item) : null;
     const at = rows ? rows.findIndex(row => row.terminal_id === id) : -1;
@@ -1434,7 +1438,7 @@
     const rows = await api('GET', `${from.tasksBase}/${item.id}/terminals`).catch(() => null);
     const entry = Array.isArray(rows) ? rows.find(candidate => String(candidate.terminal_id) === String(row.id)) : null;
     if (!entry) { if (Array.isArray(rows)) changeRecent({ from, taskId: item.id }, row.id, null); return; } // gone meanwhile
-    if (anchor && anchor.isConnected && !ui.get().menu) openOtherMenu(from, item, row, entry, anchor, { recent: true });
+    if (anchor && anchor.isConnected && !ui.get().menu) openOtherMenu(from, item, entry, anchor, { recent: true });
   };
   ui.actions.openSwitcher = () => {
     if (ui.get().switcher) return;
@@ -1452,7 +1456,7 @@
     else ui.actions.openSwitcher();
   };
   // The "⋯" of a session row, of the task the row is under (`ref`), which may not be the selected one.
-  // `opts.recent`: opened from a row of the Recent tab (it adds "Remove from Recent").
+  // `opts.recent`: opened from a row of the Recent tab (it adds "Remove from Recent" and has no "Move up" / "Move down").
   ui.actions.rowMore = (ref, row, anchor, opts = {}) => {
     const hit = resolveRef(ref);
     if (!hit) return;
@@ -1465,7 +1469,7 @@
     const peek = peeks.get(taskRef(from, item.id));
     if (!peek) return;
     const entry = peek.terminals.find(candidate => candidate.terminal_id === row.id);
-    if (entry) openOtherMenu(from, item, row, entry, anchor, opts);
+    if (entry) openOtherMenu(from, item, entry, anchor, opts);
   };
   // Resolves to whether the task was made (the shell then empties its input).
   // workDir: an absolute path, or empty for the default rule (a folder named after the task under the tasks folder); the default is never sent.
@@ -2222,8 +2226,9 @@
   // The typed name, as the server will keep it (an empty name: `ui.sessionName.defaultName` of the task in `startSession`, else the server's "Terminal N" / "Claude N").
   const takeName = () => newName.replace(/\s+/g, ' ').trim();
   // items: [label, run, kind, create, quick, disabled, look]; kind 'danger' is drawn as a warning, 'raw' is a name that is not translated; create: Enter in the name field runs it;
-  // quick: the item is a choice of the keyboard list (`pick` in the state), and Enter on it runs `quick` instead of `run`; look (the New session dialog only):
-  // { icon, note }, the mark at the start of the row ('claude', 'shell', 'notebook' or 'back') and a second line already in the page's language.
+  // quick: the item is a choice of the keyboard list (`pick` in the state), and Enter on it runs `quick` instead of `run`; look: in the New session dialog
+  // { icon, note }, the mark at the start of the row ('claude', 'shell', 'notebook' or 'back') and a second line already in the page's language; in the popup
+  // { level: 1 } an item behind the 'more' row (`sessionMenu`) and { rule: true } a divider above the item.
   // naming: the New session dialog of the task `menuTask`, with the optional name field above the choices; `extra` adds its own fields (the task's title and service,
   // the sub-list shown, busy and error).
   // anchor: the "⋯" of a session row: the actions are a popup under it instead of the sheet from the bottom.
@@ -2231,7 +2236,7 @@
     menuRuns = items.map(item => (item[5] ? null : item[1])); // item[5]: disabled
     menuCreate = items.findIndex(item => item[3]);
     menuQuick = items.map(item => item[4] || null);
-    ui.set({ menu: { title, items: items.map(([label, , kind, , quick, disabled, look]) => ({ label, kind: kind || null, pick: Boolean(quick), disabled: Boolean(disabled), icon: (look && look.icon) || null, note: (look && look.note) || '', more: Boolean(look && look.more), backend: (look && look.backend) || null })), rename: null, renameValue: '', naming, task: naming ? menuTask : null, name: newName, anchor, ...extra } });
+    ui.set({ menu: { title, items: items.map(([label, , kind, , quick, disabled, look]) => ({ label, kind: kind || null, pick: Boolean(quick), disabled: Boolean(disabled), icon: (look && look.icon) || null, note: (look && look.note) || '', more: Boolean(look && look.more), backend: (look && look.backend) || null, level: (look && look.level) || 0, rule: Boolean(look && look.rule) })), rename: null, renameValue: '', naming, task: naming ? menuTask : null, name: newName, anchor, ...extra } });
   }
   // The rename field takes the place of the row in the task list ({ kind, id, task } of the row, `task` being its ref: `default` is a terminal id in every task); the sheet of
   // actions goes away.
@@ -2253,52 +2258,67 @@
     const shown = ui.get().menu;
     readInfo(from).then(() => { if (ui.get().menu === shown) reopen(); }, () => {});
   }
+  // The "⋯" of a session row has two levels (TermMenu.jsx): `first` and then "More", which opens `rare` and, below a divider, `restart`; `last`
+  // (Remove from Recent stays in `first`, Delete session is `last`, below a divider). A second level of one item is that item in the place of "More".
+  const looked = ([label, run, kind, create, quick, disabled, look], extra) => [label, run, kind, create, quick, disabled, { ...look, ...extra }];
+  function sessionMenu(first, rare, restart, last) {
+    const second = [...rare, ...(rare.length ? restart.map(item => looked(item, { rule: true })) : restart)];
+    const more = second.length > 1;
+    return [...first, ...(more ? [['More', null, 'more']] : second), ...last.map(item => looked(item, { rule: true })), ...(more ? second.map(item => looked(item, { level: 1 })) : [])];
+  }
   // "Delete session" (not "Delete"): beside "Remove from Recent" the two must not be mixed up.
   function openTerminalMenu(row, anchor, { recent = false } = {}) {
     menuRow = row;
     const target = menuScope = { from: source, taskId: task.id, row };
     // "Copy text" is for the terminal that is open (the copy view reads its buffer); the long press on the terminal body is the other way in.
     const open = row.terminal_id === terminalId && session && !session.disposed;
-    showMenu(row.title, [
-      ...(open ? [['Copy text', () => { closeTerminalMenu(); closeTasks(); openCopy(); }]] : []),
-      // Agent terminals too: a name given here is kept (title_custom) and wins over the Claude session title from then on.
-      ['Rename', () => askRename(row.title)],
-      ...startCommandSteps(target),
-      ['Remember this', () => askRemember(source, task, row.terminal_id, row.title)],
-      ['Reopen', () => { closeTerminalMenu(); closeTasks(); switchTerminal(row); }],
-      ...sessionSteps(source, task, row.terminal_id),
-      ...(recent ? removeStep(source, task.id, row.terminal_id) : []),
-      ...viewStep(source, task, row),
-      ...switchBackendStep(source, task, row),
-      ...forkStep(source, task, row),
-      ...(row.ui === 'chat' ? [] : [['Restart in the working directory', () => void restartTerminal(target), 'danger']]),
-      ['Delete session', () => void deleteTerminal(target), 'danger'],
-    ], { anchor });
+    // The order of the rows inside the task is changed from the task list only: Recent is ordered by time.
+    showMenu(row.title, sessionMenu(
+      [
+        // Agent terminals too: a name given here is kept (title_custom) and wins over the Claude session title from then on.
+        ['Rename', () => askRename(row.title)],
+        ...viewStep(source, task, row),
+        ...switchBackendStep(source, task, row),
+        ...(recent ? removeStep(source, task.id, row.terminal_id) : []),
+      ],
+      [
+        ...(open ? [['Copy text', () => { closeTerminalMenu(); closeTasks(); openCopy(); }]] : []),
+        ['Remember this', () => askRemember(source, task, row.terminal_id, row.title)],
+        ...startCommandSteps(target),
+        ...forkStep(source, task, row),
+        ['Reopen', () => { closeTerminalMenu(); closeTasks(); switchTerminal(row); }],
+        ...(recent ? [] : sessionSteps(source, task, row.terminal_id)),
+      ],
+      row.ui === 'chat' ? [] : [['Restart in the working directory', () => void restartTerminal(target), 'danger']],
+      [['Delete session', () => void deleteTerminal(target), 'danger']],
+    ), { anchor });
     refreshStartCommandMenu(target, () => openTerminalMenu(row, anchor, { recent }));
   }
   // A remote Engine that says what it can do and does not list 'terminal:control' cannot restart or delete a terminal; one that has not said is asked (it answers with an error).
   const controlsTerminals = from => from.key === 'local' || !Array.isArray(from.capabilities) || from.capabilities.includes('terminal:control');
-  // The actions of a session of a task that is not selected. Open is the same as a tap on the row; Rename, Restart and Delete go to the row's own Engine and task
+  // The actions of a session of a task that is not selected (a press on its row opens it): Rename, Restart and Delete go to the row's own Engine and task
   // (`target`) and leave the task, the terminal and the socket that are shown alone.
-  function openOtherMenu(from, item, row, entry, anchor, { recent = false } = {}) {
+  function openOtherMenu(from, item, entry, anchor, { recent = false } = {}) {
     menuRow = entry;
     const target = menuScope = { from, taskId: item.id, row: entry, taskTitle: item.title };
-    showMenu(entry.title, [
-      ['Rename', () => askRename(entry.title)],
-      ...startCommandSteps(target),
-      ['Remember this', () => askRemember(from, item, entry.terminal_id, entry.title)],
-      ['Open', () => { closeTerminalMenu(); ui.actions.openRow(taskRef(from, item.id), { kind: row.kind, id: row.id }); }],
-      ...sessionSteps(from, item, entry.terminal_id),
-      ...(recent ? removeStep(from, item.id, entry.terminal_id) : []),
-      ...viewStep(from, item, entry),
-      ...switchBackendStep(from, item, entry),
-      ...forkStep(from, item, entry),
-      ...(controlsTerminals(from) ? [
-        ...(entry.ui === 'chat' ? [] : [['Restart in the working directory', () => void restartTerminal(target), 'danger']]),
-        ['Delete session', () => void deleteTerminal(target), 'danger'],
-      ] : []),
-    ], { anchor });
-    refreshStartCommandMenu(target, () => openOtherMenu(from, item, row, entry, anchor, { recent }));
+    const controls = controlsTerminals(from);
+    showMenu(entry.title, sessionMenu(
+      [
+        ['Rename', () => askRename(entry.title)],
+        ...viewStep(from, item, entry),
+        ...switchBackendStep(from, item, entry),
+        ...(recent ? removeStep(from, item.id, entry.terminal_id) : []),
+      ],
+      [
+        ['Remember this', () => askRemember(from, item, entry.terminal_id, entry.title)],
+        ...startCommandSteps(target),
+        ...forkStep(from, item, entry),
+        ...(recent ? [] : sessionSteps(from, item, entry.terminal_id)),
+      ],
+      controls && entry.ui !== 'chat' ? [['Restart in the working directory', () => void restartTerminal(target), 'danger']] : [],
+      controls ? [['Delete session', () => void deleteTerminal(target), 'danger']] : [],
+    ), { anchor });
+    refreshStartCommandMenu(target, () => openOtherMenu(from, item, entry, anchor, { recent }));
   }
   // ── "Remember this" ("Remember this" in docs/design/usage-time-page.md): a note of the person's own with the time, the task and the session ──
   // From a session's "⋯" (its row) or a task's "⋯": the dialog of the task dialogs chunk
@@ -4222,7 +4242,7 @@
       api('GET', `${from.activityBase}/terminal-subagents`).catch(() => ({})), // an Engine older than this feature: no sub-agent information
     ]);
     const withKinds = Boolean(answer && answer.activity && typeof answer.activity === 'object');
-    return [withKinds ? answer.activity : answer, subagents, withKinds ? answer.waiting_kind : null, withKinds ? requestsIn(answer) : [], withKinds ? answer.restart_marks : null, withKinds ? answer.naming_requests : null];
+    return [withKinds ? answer.activity : answer, subagents, withKinds ? answer.waiting_kind : null, withKinds ? requestsIn(answer) : [], withKinds ? answer.restart_marks : null, withKinds ? answer.naming_requests : null, withKinds ? answer.live : null];
   }
   // A failed feed may mean that the service went away: the list is read at once (at most every few seconds), which says so.
   function checkSource(from) {
@@ -4251,6 +4271,14 @@
   // The running ('running', also a running sub-agent), waiting ('select' / 'accept': at that kind of question) and finished-not-seen ('done') terminals of
   // every listed service, for the session header, the Recent list and the switcher (session-state.mjs
   // `columnStatus`): `state.terminalActivity` = { sourceKey: { taskId: { terminalId: state } } }. Set only when it changed.
+  // A linked engine that says a request of it can be answered from here, while what is known of it does not list that (not read yet, or updated since):
+  // its info is read once per request and the list is published again.
+  const answeringAsked = new Set();
+  function learnAnswering(from, request) {
+    if (ui.settingAnswerBase(request, from) !== null || answeringAsked.has(`${from.key} ${request.id}`)) return;
+    answeringAsked.add(`${from.key} ${request.id}`);
+    readInfo(from).then(publishActivity, () => { /* an older or offline Engine: no buttons */ });
+  }
   function publishActivity() {
     const all = {};
     for (const from of listedSources()) {
@@ -4272,6 +4300,10 @@
       if (Object.keys(tasks).length) all[from.key] = tasks;
     }
     if (JSON.stringify(all) !== JSON.stringify(ui.get().terminalActivity || {})) { ui.set({ terminalActivity: all }); viewer?.activity(); }
+    // The terminals whose process runs, { sourceKey: { taskId: [terminalId] } }: the header's and the Recent list's green dot (session-look.mjs).
+    const live = {};
+    for (const from of listedSources()) { const snap = snapshotOf(from); if (snap && snap.live && Object.keys(snap.live).length) live[from.key] = snap.live; }
+    if (JSON.stringify(live) !== JSON.stringify(ui.get().terminalLive || {})) ui.set({ terminalLive: live });
     // When each waiting session was first seen waiting: "Next session that needs you" opens the one that waited longest (waiting.mjs).
     const since = ui.waiting.track(ui.get().waitSince, all, Date.now());
     if (since !== ui.get().waitSince) ui.set({ waitSince: since });
@@ -4284,9 +4316,11 @@
       const listed = new Set(from.tasks.map(item => String(item.id)));
       for (const request of Array.isArray(snap.browser_requests) ? snap.browser_requests : []) {
         if (!request || !listed.has(String(request.task_id))) continue;
-        requests.push({ ...request, source: from.key, engine_name: from.name || from.label, answer_base: request.kind === 'setting'
-          // Only the engine's own page answers a request about its settings: a linked one's is shown without buttons.
-          ? (from.key === 'local' ? '/api/agent-changes/requests' : null)
+        const setting = request.kind === 'setting';
+        // A linked engine's request about its settings has buttons only when that engine takes the answer from here (`ui.settingAnswerBase`).
+        if (setting && from.key !== 'local' && request.linked_answer === true) learnAnswering(from, request);
+        requests.push({ ...request, source: from.key, engine_name: from.name || from.label, answer_base: setting
+          ? ui.settingAnswerBase(request, from)
           : from.key === 'local' ? '/api/browser-approvals' : `${from.activityBase}/browser-approvals` });
       }
     }
@@ -4379,6 +4413,7 @@
       browser_requests: requestsIn(snap),
       restart_marks: object(snap && snap.restart_marks), // { task: { terminal: outcome } }: the sessions that carry "Interrupted by a restart"
       naming_requests: object(snap && snap.naming_requests), // { task: { terminal: { session_id, at } } }: the sessions that ask for a name after /clear (syncNaming)
+      live: object(snap && snap.live), // { task: [terminal] }: the terminals whose process runs
     };
     const changed = JSON.stringify(next) !== JSON.stringify(f.snapshot);
     f.snapshot = next;
@@ -4404,8 +4439,8 @@
     const tick = async () => {
       if (document.visibilityState !== 'visible' || f.live || feeds.get(from.key) !== f) return;
       try {
-        const [activity, subagents, kinds, requests, marks, naming] = await readActivity(from);
-        applyActivity(f, { activity, subagents, waiting_kind: kinds, browser_requests: requests, restart_marks: marks, naming_requests: naming });
+        const [activity, subagents, kinds, requests, marks, naming, live] = await readActivity(from);
+        applyActivity(f, { activity, subagents, waiting_kind: kinds, browser_requests: requests, restart_marks: marks, naming_requests: naming, live });
       } catch { checkSource(from); /* keep the last state */ }
     };
     f.poll = setInterval(() => void tick(), FALLBACK_POLL_MS);

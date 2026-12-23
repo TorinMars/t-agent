@@ -53,6 +53,10 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     const focused = BrowserWindow.getFocusedWindow();
     return orderedShells().find(shell => shell.win === focused) || null;
   };
+  // The browser window in front: the focused one, else (a window that is not the browser's has the focus, such as an extension's popup) the
+  // one focused last, else the newest.
+  let lastFocused = null;
+  const browserFront = () => focusedShell() || (lastFocused && !lastFocused.win.isDestroyed() ? lastFocused : null) || orderedShells().pop() || null;
   const shellById = id => orderedShells().find(shell => shell.id === id) || null;
 
   // The session file: written a moment after the last change (windows, tabs, active tab, addresses, titles, window positions).
@@ -87,7 +91,9 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
   //   adopt     { tab, view, pending }: a tab released by another window's tabs.release(): this window shows it as its only tab
   //   bounds    a saved position and size ({ x, y, width, height }), used only when it still lies on a display
   //   point     { x, y }: the screen point where the window's top left goes (a tab dragged out there)
-  function openWindow({ startUrl = '', restore = null, adopt = null, bounds = null, point = null, inactive = false } = {}) {
+  //   extensionPage  the start page is an extension's own page (the extension host only)
+  // The returned shell has `ready`, resolved once the window's first tabs exist (or the window closed before that).
+  function openWindow({ startUrl = '', restore = null, adopt = null, bounds = null, point = null, inactive = false, extensionPage = false } = {}) {
     const windowId = nextWindowId++;
     const placed = boundsOnScreen(bounds, screen.getAllDisplays().map(display => display.workArea));
     let place = WINDOW_SIZE;
@@ -132,7 +138,9 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
       onNewWindow: url => { openWindow({ startUrl: url }); },
       onEmpty: () => { if (!win.isDestroyed()) win.close(); },
     });
-    const shell = { id: windowId, win, tabs };
+    let tabsReady;
+    const shell = { id: windowId, win, tabs, ready: new Promise(resolve => { tabsReady = resolve; }) };
+    win.on('focus', () => { lastFocused = shell; });
     // A window that is to stay behind: shown without the focus.
     if (inactive && !headless) win.showInactive();
     shells.set(uiId, shell);
@@ -151,7 +159,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     // The tabs of a window that is closed go on the closed-tab stack.
     // (A close held back to ask about unsaved changes, site-host.js, is not a close yet.)
     win.on('close', event => { if (event.defaultPrevented) return; for (const entry of tabs.closedEntries()) closedTabs.push(entry); closedListener(); });
-    win.on('closed', () => { shells.delete(uiId); tabs.destroy(); saver.schedule(); });
+    win.on('closed', () => { shells.delete(uiId); tabs.destroy(); saver.schedule(); tabsReady(); });
     win.webContents.once('did-finish-load', () => {
       if (adopt) {
         tabs.adopt(adopt, { activate: true });
@@ -162,8 +170,9 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
         restore.tabs.forEach((tab, index) => { if (index !== restore.activeIndex) open(tab, index, false); });
         if (startUrl) tabs.create(startUrl);
       } else {
-        tabs.create(startUrl);
+        tabs.create(startUrl, { extensionPage });
       }
+      tabsReady();
     });
     win.loadFile(UI_PAGE);
     saver.schedule();
@@ -257,6 +266,13 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     closeTab(contents) { const shell = shellOfContents(contents); const tab = shell && shell.tabs.tabOf(contents); return Boolean(tab) && shell.tabs.close(tab.id); },
     // chrome.windows.create: a new window whose first tab is `url`. Returns the BrowserWindow.
     createWindow({ url = '' } = {}) { return openWindow({ startUrl: url }).win; },
+    // The same for a page of the calling extension; resolves once that tab exists, with its web contents (null when the window closed first).
+    async createExtensionPageWindow(url) {
+      const shell = openWindow({ startUrl: url, extensionPage: true });
+      await shell.ready;
+      return { win: shell.win, contents: shell.win.isDestroyed() ? null : shell.tabs.activeContents() };
+    },
+    frontWindow: () => { const shell = browserFront(); return shell ? shell.win : null; },
     closeWindow(win) { if (win && !win.isDestroyed()) win.close(); },
     // What the extension API reports for a tab: its model address and title (the page of a restored tab is not loaded yet), its place and window.
     describeTab(contents) {
@@ -265,8 +281,6 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     },
     windowOf: shellOfWindow,
   };
-  const browserFront = () => focusedShell() || orderedShells().pop() || null;
-
   function registerIpc() {
     const handle = (channel, run) => ipcMain.handle(channel, (event, ...args) => {
       const shell = shellOf(event);
@@ -315,7 +329,7 @@ function createBrowser({ session, userDataDir, headless = false, saveDelayMs = 4
     flushSession: () => saver.flush(),
     stopSession: () => saver.stop(),
     windowCount: () => orderedShells().length,
-    frontWindow: () => focusedShell() || orderedShells().pop() || null,
+    frontWindow: browserFront,
     // For the menu and page tools (menu.js, page-actions.js): the window of an IPC event, and every open window.
     shellOf,
     allShells: orderedShells,

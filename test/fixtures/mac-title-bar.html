@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- A local test page of the Mac app's merged title bar ("The merged title bar" in docs/design/mac-app.md). Serve it from
+       the origin app.json names. With ?plain it does not declare the mark, so the window keeps its title bar. -->
+  <script>if (!/[?&]plain\b/.test(location.search)) document.write('<meta name="ta-window-chrome" content="merged">');</script>
+  <meta name="theme-color" content="#1e1e1e">
+  <title>Title bar test page</title>
+  <style>
+    html, body { margin: 0; background: #121212; color: #eee; font: 14px -apple-system, sans-serif; }
+    .row { display: flex; align-items: center; gap: 8px; height: var(--ta-window-top-row, 40px); padding: 0 8px;
+      padding-left: max(8px, var(--ta-window-buttons-width, 0px)); background: #1e1e1e; box-shadow: 0 1px 3px #000; }
+    .drag { flex: 1; align-self: stretch; display: flex; align-items: center; color: #aaa; }
+    button { height: 28px; }
+    .block { margin: 16px; width: var(--ta-window-buttons-width, 0px); height: var(--ta-window-top-row, 0px); background: #90caf9; }
+    pre { margin: 16px; }
+  </style>
+</head>
+<body>
+  <div class="row" data-window-drag>
+    <button id="button">Button</button>
+    <span class="drag">Drag area</span>
+    <span data-window-no-drag id="nodrag">No drag</span>
+  </div>
+  <div class="block"></div>
+  <pre id="log"></pre>
+  <script>
+    var seen = { button: 0, down: 0 };
+    function show() {
+      var root = document.documentElement;
+      document.getElementById('log').textContent = 'data-window-chrome = ' + root.getAttribute('data-window-chrome')
+        + '\n--ta-window-buttons-width = ' + root.style.getPropertyValue('--ta-window-buttons-width')
+        + '\n--ta-window-top-row = ' + root.style.getPropertyValue('--ta-window-top-row')
+        + '\nbutton clicks = ' + seen.button + '\nselection = "' + String(getSelection()) + '"';
+    }
+    document.getElementById('button').addEventListener('click', function () { seen.button += 1; show(); });
+    new MutationObserver(show).observe(document.documentElement, { attributes: true });
+    addEventListener('mouseup', function () { setTimeout(show, 0); });
+    show();
+  </script>
+</body>
+</html>

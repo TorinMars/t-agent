@@ -140,7 +140,25 @@ function tools(page, wide) {
   };
   const items = () => page.locator('#h5-session-menu [role="menuitem"]').allTextContents();
   const item = label => page.locator('#h5-session-menu [role="menuitem"]', { hasText: new RegExp(`^${label}$`) });
-  return { press, settle, dragDone, sheet, task, list, names, waitNames, row, expand, shown, shownTerminal, puts, view, notice, said, menu, items, item };
+  // Behind "More" (a submenu on the computer, in the popup's place on a phone): the moves among them.
+  const openMore = async () => {
+    await press(page.locator('#h5-session-menu [aria-haspopup="menu"]'));
+    await page.locator(wide ? '#h5-session-submenu' : '#h5-session-menu [data-track-detail="Back"]').waitFor();
+  };
+  const pick = async label => { await openMore(); await press(item(label)); };
+  // Both levels of the menu that is open; it is left on the second.
+  const levels = async () => {
+    const first = await page.locator('#h5-session-menu-actions > [role="menuitem"]').allTextContents();
+    await openMore();
+    return [first, await page.locator(wide ? '#h5-session-submenu > [role="menuitem"]' : '#h5-session-menu-actions > [role="menuitem"]:not([data-track-detail="Back"])').allTextContents()];
+  };
+  const closeMenu = async () => {
+    const second = page.locator('#h5-session-submenu, #h5-session-menu [data-track-detail="Back"]');
+    if (await second.count()) { await page.keyboard.press('Escape'); await second.first().waitFor({ state: 'detached' }); }
+    await page.keyboard.press('Escape');
+    await page.locator('#h5-session-menu').waitFor({ state: 'detached' });
+  };
+  return { press, settle, dragDone, sheet, task, list, names, waitNames, row, expand, shown, shownTerminal, puts, view, notice, said, menu, items, item, pick, levels, closeMenu };
 }
 
 // A finger on the touch screen, through the DevTools protocol (real touch events and the pointer events made from them: what a phone sends).
@@ -348,8 +366,8 @@ async function testMouse(browser) {
   assert.equal(t.puts(world).length, count, `${label}: a click saves nothing`);
   // The "⋯" is not a grip: a press on it opens the menu.
   await t.menu('Alpha', 'Two');
-  assert.deepEqual(await t.items(), ['Copy text', 'Rename', 'Remember this', 'Reopen', 'Move up', 'Move down', 'Switch to chat', 'Switch backend…', 'Fork to another backend…', 'Restart in the working directory', 'Delete session'], `${label}: the actions of a middle agent session`);
-  await page.keyboard.press('Escape');
+  assert.deepEqual(await t.levels(), [['Rename', 'Switch to chat', 'Switch backend…', 'More', 'Delete session'], ['Copy text', 'Remember this', 'Fork to another backend…', 'Reopen', 'Move up', 'Move down', 'Restart in the working directory']], `${label}: the actions of a middle agent session`);
+  await t.closeMenu();
   assert.deepEqual(world.pageErrors, [], `${label}: no page errors`);
   await context.close();
 }
@@ -368,7 +386,7 @@ async function testRemote(browser, wide) {
     const movable = await t.list('Delta').locator('.h5-terminal-row[data-movable="true"]').count();
     assert.equal(movable, capable ? 3 : 0, `${label}: rows movable ${capable ? 'with' : 'without'} the capability`);
     await t.menu('Delta', 'Dee two');
-    assert.deepEqual(await t.items(), capable ? ['Rename', 'Start command…', 'Remember this', 'Open', 'Move up', 'Move down', 'Restart in the working directory', 'Delete session'] : ['Rename', 'Start command…', 'Remember this', 'Open', 'Restart in the working directory', 'Delete session'], `${label}: the menu ${capable ? 'with' : 'without'} moves`);
+    assert.deepEqual(await t.levels(), [['Rename', 'More', 'Delete session'], ['Remember this', 'Start command…', ...(capable ? ['Move up', 'Move down'] : []), 'Restart in the working directory']], `${label}: the menu ${capable ? 'with' : 'without'} moves`);
     if (capable) {
       await t.item('Move down').click();
       await t.waitNames('Delta', ['Dee one', 'Dee three', 'Dee two']);
@@ -389,15 +407,15 @@ async function testRemote(browser, wide) {
       // The proxy says the Engine is older after all: back, a notice, and no more sorting there.
       world.fail = { status: 501, code: 'TERMINAL_ORDER_UNSUPPORTED' };
       await t.menu('Delta', 'Dee two');
-      await t.item('Move up').click();
+      await t.pick('Move up');
       await t.notice('Could not save the session order');
       await t.waitNames('Delta', ['Dee three', 'Dee two', 'Dee one']);
       await page.waitForFunction(() => !document.querySelector('.h5-task .h5-terminal-row[data-movable="true"][data-session^="d"]'));
       await t.menu('Delta', 'Dee two');
-      assert.deepEqual(await t.items(), ['Rename', 'Start command…', 'Remember this', 'Open', 'Restart in the working directory', 'Delete session'], `${label}: no moves after TERMINAL_ORDER_UNSUPPORTED`);
-      await page.keyboard.press('Escape');
+      assert.deepEqual(await t.levels(), [['Rename', 'More', 'Delete session'], ['Remember this', 'Start command…', 'Restart in the working directory']], `${label}: no moves after TERMINAL_ORDER_UNSUPPORTED`);
+      await t.closeMenu();
     } else {
-      await page.keyboard.press('Escape');
+      await t.closeMenu();
       // A hold does nothing but what a press did: no copy.
       const a = await t.row('Delta', 'Dee one').boundingBox();
       if (wide) {
@@ -429,10 +447,10 @@ async function testMenuAndFailure(browser, wide) {
   const t = tools(page, wide);
   await start(page, t, wide);
   await t.menu('Alpha', 'One');
-  assert.deepEqual(await t.items(), ['Copy text', 'Rename', 'Start command…', 'Remember this', 'Reopen', 'Move down', 'Restart in the working directory', 'Delete session'], `${label}: the first row moves only down`);
-  await page.keyboard.press('Escape');
+  assert.deepEqual(await t.levels(), [['Rename', 'More', 'Delete session'], ['Copy text', 'Remember this', 'Start command…', 'Reopen', 'Move down', 'Restart in the working directory']], `${label}: the first row moves only down`);
+  await t.closeMenu();
   await t.menu('Alpha', 'Three');
-  assert.deepEqual(await t.items(), ['Rename', 'Start command…', 'Remember this', 'Reopen', 'Move up', 'Restart in the working directory', 'Delete session'], `${label}: the last row moves only up`);
+  assert.deepEqual(await t.levels(), [['Rename', 'More', 'Delete session'], ['Remember this', 'Start command…', 'Reopen', 'Move up', 'Restart in the working directory']], `${label}: the last row moves only up`);
   await t.press(t.item('Move up'));
   await t.waitNames('Alpha', ['One', 'Three', 'Two']);
   assert.equal(await t.said(), 'Moved to position 2 of 3', `${label}: announced`);
@@ -443,7 +461,7 @@ async function testMenuAndFailure(browser, wide) {
   let release;
   world.holdPut = new Promise(resolve => { release = resolve; });
   await t.menu('Alpha', 'One');
-  await t.press(t.item('Move down'));
+  await t.pick('Move down');
   await t.waitNames('Alpha', ['Three', 'One', 'Two']);
   await t.settle();
   release();
@@ -500,7 +518,7 @@ async function testMotion(browser) {
   await t.waitNames('Alpha', ['Two', 'Three', 'One']);
   await t.dragDone();
   await t.menu('Alpha', 'One');
-  await t.item('Move up').click();
+  await t.pick('Move up');
   await t.waitNames('Alpha', ['Two', 'One', 'Three']);
   const after = await t.view();
   assert.deepEqual(after.moved, [], `${label}: a menu move does not slide`);

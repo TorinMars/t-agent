@@ -90,6 +90,10 @@ The whole rule is in `docs/design/browser-side-panel.md`. In short:
 
 Version 1.2.0 asks you before a session does something risky: a click that sends, deletes or pays, an upload, a download, a form submit, a request that is not GET, typing into a password field, a script on a page you handed over, a page dialog, or an action on T-Agent's own page. The question appears in the side panel and on the T-Agent page and the command waits; "Always allow" saves the permission for that session and that site, and the options page lists and removes the saved permissions. A page you hand over has a mode, "Ask before risky actions" (the default) or "Act without asking", changeable in the side panel; the details are in `docs/design/browser-permissions.md`, `docs/design/browser-side-panel.md` and `docs/design/browser-downloads.md`.
 
+## Own pages (1.6.1)
+
+The gate keeps up to 64 `own_origins` of the welcome (10 before): T-Agent's own pages now include those of the linked engines (docs/design/agent-settings.md, "Answering from a linked engine").
+
 ## Tests
 
 From the repository root, using the repository's existing Playwright/Chromium and `ws` dependencies:

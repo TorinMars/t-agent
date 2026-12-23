@@ -983,12 +983,12 @@ const editLayout = page => page.evaluate(() => {
       await sheet.waitFor({ state: 'visible' });
       await settled(page, '#h5-attention-sheet .h5-attention-panel');
       // The chip: the terminal glyph, the session's name in the task list and its live state (t2 finished: Needs you; t1 idle).
-      await page.waitForFunction(() => document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="1"] .h5-attention-session-dot[data-state="waiting"]'));
+      await page.waitForFunction(() => document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="1"] .h5-attention-session-state[data-state="waiting"]'));
       assert.equal(await row(page, 1).locator('.h5-attention-session-name').textContent(), 'Claude 1');
       assert.equal(await row(page, 1).locator('.h5-attention-session').getAttribute('data-terminal'), 't2');
-      assert.equal(await row(page, 1).locator('.h5-attention-session-dot').getAttribute('title'), 'Needs you');
+      assert.equal(await row(page, 1).locator('.h5-attention-session-state').getAttribute('title'), 'Needs you');
       assert.equal(await row(page, 2).locator('.h5-attention-session-name').textContent(), 'Terminal 1');
-      assert.equal(await row(page, 2).locator('.h5-attention-session-dot').getAttribute('data-state'), 'idle');
+      assert.equal(await row(page, 2).locator('.h5-attention-session-state').getAttribute('data-state'), 'idle');
       assert.equal(await row(page, 1).locator('.h5-attention-meta .h5-attention-status + .h5-attention-session').count(), 1, 'the chip follows the status pill in the meta line');
       // No chip: a task added by hand, one from the CLI, one whose session is gone (t9 is not among the task's terminals), one of another machine.
       for (const id of [4, 5, 9]) assert.equal(await row(page, id).locator('.h5-attention-session').count(), 0, `no chip on ${id}`);

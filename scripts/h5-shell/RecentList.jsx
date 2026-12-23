@@ -11,6 +11,7 @@ import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { t } from './common.jsx';
 import { columnStatus } from './session-state.mjs';
+import { openIn } from './session-look.mjs';
 import { filterRecent, recentRows } from './recent-rows.mjs';
 import { NextWaiting, RecentRow, useMinute, whenText } from './RecentRow.jsx';
 import { nextWaitingRow } from './waiting.mjs';
@@ -21,7 +22,7 @@ import { useListMotion } from './list-motion.mjs';
 
 const RECENT_MOTION = quiet => ({ rows: '.h5-recent-row[data-key]', key: el => el.dataset.key, quiet, scroller: '#h5-recent-list' });
 // What the tab reads; it is drawn only while the tab is shown (the By task tab reads none of it).
-const RECENT = state => ({ recent: state.recent, shownTarget: state.shownTarget, taskList: state.taskList, activity: state.terminalActivity, attention: state.attention, waitSince: state.waitSince, waitNames: state.waitNames });
+const RECENT = state => ({ recent: state.recent, shownTarget: state.shownTarget, taskList: state.taskList, activity: state.terminalActivity, live: state.terminalLive, attention: state.attention, waitSince: state.waitSince, waitNames: state.waitNames });
 
 // The tab's list: its caption, the rows the search keeps, or why there are none. Every recent session gets its task, device and state;
 // the state is the header's and the switcher's rule (session-state.mjs `columnStatus`: the activity feeds and the T-Attention items), so it follows the pushed
@@ -34,6 +35,7 @@ export function RecentList({ ui, query, rename }) {
     shown: state.shownTarget, tasks: state.taskList && state.taskList.tasks,
     statusOf: entry => columnStatus({ target: entry }, { activity: state.activity, items }).state,
     kindOf: entry => columnStatus({ target: entry }, { activity: state.activity, items }).kind,
+    openOf: entry => openIn((state.live || {})[entry.sourceKey], entry.taskId, entry.terminalId),
   });
   // "Next session that needs you · <name>" starts the list when a session other than the shown one waits: it opens the one that waited longest.
   const next = nextWaitingRow({ terminalActivity: state.activity, shownTarget: state.shownTarget, waitSince: state.waitSince, recent: state.recent, waitNames: state.waitNames });

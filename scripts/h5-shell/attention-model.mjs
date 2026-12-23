@@ -659,7 +659,10 @@ export function sessionOf(context, { sourceKey, groups, tasks, localHost, localI
   const waiting = (entry && entry.status ? entry.waiting : raw === 'select' || raw === 'accept' ? raw : null) || null;
   const status = raw === 'select' || raw === 'accept' ? 'waiting' : raw;
   const agent = (entry && entry.agent) || (context.session && context.session.agent) || null;
-  return { taskId: found.taskId, terminalId: found.terminalId, title: (entry && entry.title) || '', agent, status, waiting, device: (listed && listed.device) || null };
+  // Whether its process runs (the row's `sessionLive`, the feed's `live`): an idle one is then drawn open.
+  const live = found.row.sessionLive || (listed && listed.sessionLive) || null;
+  const open = Boolean(live && live.includes(found.terminalId));
+  return { taskId: found.taskId, terminalId: found.terminalId, title: (entry && entry.title) || '', agent, status, waiting, ...(open ? { open } : {}), device: (listed && listed.device) || null };
 }
 
 // Whether the shown session (`state.shownTarget` of h5.js: `{ sourceKey, taskId, terminalId }`, the task id as its engine knows it) is the one an

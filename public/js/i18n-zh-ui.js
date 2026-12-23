@@ -702,6 +702,7 @@ I18n.add({
   "yesterday": "昨天",
   "days ago": "天前",
   "Idle": "空闲",
+  "Session open": "会话已打开",
   "Pending": "待处理",
   "Terminal": "终端",
   "AGENT": "智能体",
@@ -5825,6 +5826,10 @@ I18n.add({
   "T-Agent Browser is not the default browser": "T-Agent Browser 不是默认浏览器",
   "Make default": "设为默认",
   "Show search suggestions from the search engine": "显示搜索引擎的搜索建议",
+  "Diagnostics": "诊断",
+  "Send diagnostic information": "发送诊断信息",
+  "Diagnostic information is being sent to the main engine: errors of the browser and of extensions, failed calls of extensions, and extension changes. Web addresses are cut to the site name. Page contents, passwords, cookies and the clipboard are never recorded.": "正在向主引擎上报诊断信息：浏览器和扩展的错误、扩展调用失败、扩展的变化。网址只保留网站名称。网页内容、密码、Cookie 和剪贴板从不记录。",
+  "Diagnostic information is not recorded and not sent.": "诊断信息不记录，也不上传。",
   "What you type in the address bar is sent to the search engine to get suggestions.": "你在地址栏中输入的内容会发送给搜索引擎，以获取建议。",
   "Download folder": "下载文件夹",
   "Use Downloads": "使用“下载”文件夹",
@@ -5950,4 +5955,16 @@ I18n.add({
   "Speech recognition is not enabled for this Tencent Cloud account: turn it on in the Tencent Cloud console": "这个腾讯云账号还没有开通语音识别：请在腾讯云控制台开通",
   "The Tencent Cloud account has no speech recognition quota left or is overdue": "腾讯云账号的语音识别额度已用完或已欠费",
   "Too many speech recognition connections at once; please retry later": "语音识别同时连接数过多，请稍后重试",
+});
+// Answering a request of `tcli settings` from a linked engine's page ("Answering from a linked engine" in docs/design/agent-settings.md): the switch and the
+// failed answers.
+I18n.add({
+  "Accept answers to requests from linked devices": "接受在已连接设备上回答请求",
+  "allow": "允许",
+  "deny": "拒绝",
+  "approval": "审批",
+  "linked device": "已连接设备",
+  "A request of an agent session that waits for you can also be answered on the page of a linked device.": "代理会话里等你确认的请求，也可以在已连接设备的页面上回答。",
+  "That device takes answers on its own page only": "该设备只接受在它自己的页面上回答",
+  "This device runs an older version: answer on its own page": "此设备版本较旧：请在它自己的页面上回答",
 });

@@ -12,6 +12,9 @@ const SOURCES = ['scripts/h5-shell', 'public/css/h5.css'];
 // Allowed exceptions: the file, a piece of the line, the reason.
 const LOOPS = [
   ['public/css/h5.css', 'animation: h5-glow', 'a progress indicator: the glow of the draft box while a translation is made and of the microphone while it listens (opacity)'],
+  ['public/css/h5.css', 'animation: h5-ind-turn 1.6s linear infinite', 'a progress indicator: the arc around the tile of a running session'],
+  // The one loop that is not a progress indicator (the owner's request, 2026-12-23): the breathing light of a session that waits for the person.
+  ['public/css/h5.css', 'animation: h5-ind-breathe 1.8s ease-in-out infinite', 'the breathing border of a session that waits for the person (opacity)'],
   ['scripts/h5-shell/theme.mjs', 'linear infinite', 'the progress spinner of the reduced-motion theme: it turns only while work goes on'],
 ];
 const HEAVY = [
@@ -56,7 +59,7 @@ function animated(file, text) {
   return found;
 }
 
-test('no animation or transition of the page loops forever, except the named progress indicators', () => {
+test('no animation or transition of the page loops forever, except the named progress indicators and the waiting light of a session', () => {
   const bad = [];
   for (const file of SOURCES.flatMap(walk)) {
     strip(fs.readFileSync(path.join(ROOT, file), 'utf8')).split('\n').forEach((line, index) => {

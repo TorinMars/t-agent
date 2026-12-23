@@ -43,6 +43,7 @@
     ['h5-attention-add-on', 'local', 'cache-of-shared-state', 'the engine a new T-Attention task goes to', false],
     ['h5-attention-view', 'local', 'cache-of-shared-state', 'the T-Attention view: the list or the calendar', false],
     ['h5-needs-tip', 'local', 'cache-of-shared-state', 'the one-time tip "Swipe up on the bar for what needs you" was shown: set to 1 once and never cleared, so the person sees it once, not once per device', false],
+    ['h5-chat-swipe-tip', 'local', 'cache-of-shared-state', 'the one-time tip "Swipe up on the box for recent sessions" was shown, or the swipe was used: set to 1 once and never cleared, so the person sees it once, not once per device', false],
     ['h5-listen-position', 'local', 'cache-of-shared-state', 'where Listen was left: the mix, track, time, speed and repeat mode (a JSON text; the newest write wins), so Continue is the same on every device', false],
     ['h5-attention-cal-view', 'local', 'cache-of-shared-state', 'the view of the T-Attention calendar: year, month, week or day', false],
     ['h5-fan-layout', 'local', 'cache-of-shared-state', 'which function each of the 13 slots of the mouse handle\'s fan runs (a JSON list of function ids, the inner arc then the outer arc; absent is the default fan): what the person chose for their buttons, the same on every device and engine; the newest edit wins as a whole ("Customizable buttons" in docs/design/page-terminal-mouse-ball.md)', false],
@@ -4807,6 +4808,7 @@ I18n.add({
   "A ball over other apps for quick actions": "\u6d6e\u5728\u5176\u4ed6\u5e94\u7528\u4e0a\u65b9\u7684\u5feb\u6377\u64cd\u4f5c\u7403",
   // The Needs you sheet (scripts/h5-shell/NeedsSheet.jsx, NeedsList.jsx, needs-sheet-state.mjs)
   "Swipe up on the bar for what needs you": "\u5728\u5e95\u680f\u4e0a\u5411\u4e0a\u6ed1\uff0c\u67e5\u770b\u9700\u8981\u4f60\u5904\u7406\u7684\u4e8b",
+  "Swipe up on the box for recent sessions": "\u5728\u8f93\u5165\u6846\u4e0a\u5411\u4e0a\u6ed1\uff0c\u6253\u5f00\u6700\u8fd1\u4f1a\u8bdd",
   "{1} working": "{1} \u9879\u8fdb\u884c\u4e2d",
   "Send back": "\u9000\u56de",
   "Questions and reviews from your sessions show up here.": "\u4f1a\u8bdd\u91cc\u7684\u63d0\u95ee\u548c\u5f85\u5ba1\u9605\u4e8b\u9879\u4f1a\u663e\u793a\u5728\u8fd9\u91cc\u3002",

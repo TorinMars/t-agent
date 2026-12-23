@@ -457,6 +457,14 @@ async function wideChecks(browser) {
   calls.length = 0;
   const tile = page.locator('.h5-all-apps-tile[data-id="protos"]');
   await tile.hover();
+  // It sits in the tile's top right corner and does not cover the icon.
+  const covering = await page.evaluate(() => [...document.querySelectorAll('.h5-all-apps-tile, .h5-apps-recent-tile')].filter(node => {
+    const tileBox = node.getBoundingClientRect();
+    const more = node.querySelector('.h5-all-apps-more').getBoundingClientRect();
+    const icon = node.querySelector('button span[aria-hidden]').getBoundingClientRect();
+    return more.left < icon.right || Math.abs(more.right - tileBox.right) > 1 || Math.abs(more.top - tileBox.top) > 1;
+  }).map(node => node.dataset.id));
+  assert.deepEqual(covering, [], 'the ⋯ button of each tile is in its corner, beside the icon');
   await tile.locator('.h5-all-apps-more').click();
   await waitMenu(page);
   assert.deepEqual(await menuItems(page), ['open', 'unpin', 'off']);

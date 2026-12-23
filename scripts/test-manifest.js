@@ -203,7 +203,7 @@ module.exports = {
     },
     {
       name: 'prototypes',
-      sources: [H + 'Prototype*.jsx', H + 'prototypes-model.mjs', H + 'prototype-canvas.mjs', H + 'prototype-handles.mjs', H + 'prototype-layers.mjs', H + 'prototype-properties.mjs', H + 'prototype-swipe.mjs', H + 'prototype-zoom.mjs', H + 'prototype-icons.mjs', H + 'prototype-words.mjs', H + 'prototype-edit-model.mjs', H + 'screen-prototypes.jsx', H + 'dense-rows.mjs', 'lib/prototype-doc.js', 'lib/prototype-diff.js', 'lib/prototype-edit.js', 'services/prototype*.js', 'routes/prototype.js',
+      sources: [H + 'Prototype*.jsx', H + 'prototypes-model.mjs', H + 'ago.mjs', H + 'prototype-canvas.mjs', H + 'prototype-handles.mjs', H + 'prototype-layers.mjs', H + 'prototype-properties.mjs', H + 'prototype-swipe.mjs', H + 'prototype-zoom.mjs', H + 'prototype-icons.mjs', H + 'prototype-words.mjs', H + 'prototype-edit-model.mjs', H + 'screen-prototypes.jsx', H + 'dense-rows.mjs', 'lib/prototype-doc.js', 'lib/prototype-diff.js', 'lib/prototype-edit.js', 'services/prototype*.js', 'routes/prototype.js',
         'routes/tcli-prototype.js', 'scripts/tcli-proto.js'],
       tests: ['scripts/test-h5-prototypes-browser.cjs', 'scripts/test-h5-prototype-versions-browser.cjs', 'scripts/test-h5-prototype-swipe-browser.cjs', 'scripts/test-h5-prototype-zoom-browser.cjs', 'scripts/test-h5-prototype-canvas-browser.cjs', 'scripts/test-h5-prototype-handles-browser.cjs', 'scripts/test-h5-prototype-multi-browser.cjs', 'scripts/test-h5-prototype-props-browser.cjs', 'scripts/test-h5-prototype-layers-browser.cjs', 'scripts/test-h5-dense-lists-browser.cjs'],
     },
@@ -281,12 +281,12 @@ module.exports = {
     },
     {
       name: 'clipboard',
-      sources: [H + 'Clipboard*.jsx', H + 'clipboard*.mjs', H + 'screen-clipboard.jsx', H + 'dense-rows.mjs', 'apps/clipboard-macos/**'],
+      sources: [H + 'Clipboard*.jsx', H + 'clipboard*.mjs', H + 'screen-clipboard.jsx', H + 'ago.mjs', H + 'dense-rows.mjs', 'apps/clipboard-macos/**'],
       tests: ['scripts/test-h5-clipboard-browser.cjs', 'scripts/test-h5-dense-lists-browser.cjs'],
     },
     {
       name: 'mind-maps',
-      sources: ['scripts/mindmap/**', 'public/js/mindmap*.js', 'routes/mindmap*.js', 'services/mindmap*.js', H + 'map-task-links.mjs', 'lib/map-task-link.js'],
+      sources: ['scripts/mindmap/**', 'public/js/mindmap*.js', 'routes/mindmap*.js', 'services/mindmap*.js', H + 'ago.mjs', H + 'map-task-links.mjs', 'lib/map-task-link.js'],
       tests: ['scripts/test-h5-mindmap*-browser.cjs', 'scripts/test-h5-map-task-links-browser.cjs', 'scripts/test-h5-mindmap-task-e2e-browser.cjs'],
     },
     {

@@ -699,9 +699,6 @@ I18n.add({
   "Refresh": "\u5237\u65b0",
   "Refresh now": "\u7acb\u5373\u5237\u65b0\u9875\u9762",
   "Refreshing\u2026": "\u6b63\u5728\u5237\u65b0\u2026",
-  "Region (e.g. oss-cn-hangzhou)": "\u5730\u57df\uff08\u4f8b\u5982 oss-cn-hangzhou\uff09",
-  "Region (e.g. ap-guangzhou)": "\u5730\u57df\uff08\u4f8b\u5982 ap-guangzhou\uff09",
-  "Bucket (name-APPID, e.g. images-1250000000)": "\u5b58\u50a8\u6876\uff08\u540d\u79f0-APPID\uff0c\u4f8b\u5982 images-1250000000\uff09",
   "SecretId": "SecretId\uff08\u8bbf\u95ee\u5bc6\u94a5 ID\uff09",
   "SecretKey": "SecretKey\uff08\u8bbf\u95ee\u5bc6\u94a5\uff09",
   "Alibaba Cloud OSS": "\u963f\u91cc\u4e91 OSS",
@@ -1411,7 +1408,7 @@ I18n.add({
   "The last reading failed": "\u4e0a\u4e00\u6b21\u8bfb\u53d6\u5931\u8d25",
   "The last reading failed: it can't reach Anthropic": "\u4e0a\u4e00\u6b21\u8bfb\u53d6\u5931\u8d25\uff1a\u8fde\u4e0d\u4e0a Anthropic",
   "Not started: the time starts with the next message": "\u8fd8\u6ca1\u5f00\u59cb\u8ba1\u65f6\uff1a\u4e0b\u4e00\u6761\u6d88\u606f\u5f00\u59cb\u7b97",
-  "Usage": "\u7528\u91cf",
+  "Usage": "\u4f7f\u7528\u65f6\u95f4",
   "Acts without asking": "\u4e0d\u8be2\u95ee\uff0c\u76f4\u63a5\u6267\u884c",
   "Main": "\u4e3b\u4ee3\u7406",
   "Agents": "\u4ee3\u7406",
@@ -1796,7 +1793,7 @@ I18n.add({
   "Tasks that agents report, and the ones you add above, show up here.": "\u667a\u80fd\u4f53\u62a5\u544a\u7684\u4efb\u52a1\u548c\u4f60\u5728\u4e0a\u9762\u6dfb\u52a0\u7684\u4efb\u52a1\u4f1a\u663e\u793a\u5728\u8fd9\u91cc\u3002",
   "Needs you: {1} \u00b7 Open: {2}": "\u9700\u8981\u4f60\uff1a{1} \u00b7 \u672a\u5b8c\u6210\uff1a{2}",
   "Title": "\u6807\u9898",
-  "Notes": "\u5907\u6ce8",
+  "Notes": "\u7b14\u8bb0",
   "The title cannot be empty": "\u6807\u9898\u4e0d\u80fd\u4e3a\u7a7a",
   "Revoke this token? Programs that use it stop working at once.": "\u64a4\u9500\u8fd9\u4e2a\u4ee4\u724c\uff1f\u4f7f\u7528\u5b83\u7684\u7a0b\u5e8f\u4f1a\u7acb\u5373\u505c\u6b62\u5de5\u4f5c\u3002",
   "CLI tokens": "CLI \u4ee4\u724c",
@@ -4873,8 +4870,8 @@ I18n.add({
   "Turn off": "\u5173\u95ed",
   "Turn on": "\u6253\u5f00",
   "Pinned apps are first on the rail; the phone bar shows the first one": "\u56fa\u5b9a\u7684\u5e94\u7528\u6392\u5728\u4fa7\u680f\u6700\u524d\u9762\uff1b\u624b\u673a\u5e95\u90e8\u680f\u663e\u793a\u7b2c\u4e00\u4e2a",
-  "Proxy": "\u4ee3\u7406",
-  "Clipboard": "\u526a\u8d34\u677f",
+  "Proxy": "\u5f15\u64ce\u4ee3\u7406",
+  "Clipboard": "\u5171\u4eab\u526a\u8d34\u677f",
   "Touch and hold an app for its menu": "\u957f\u6309\u5e94\u7528\u6253\u5f00\u5b83\u7684\u83dc\u5355",
   "Right click an app for its menu": "\u53f3\u952e\u70b9\u51fb\u5e94\u7528\u6253\u5f00\u5b83\u7684\u83dc\u5355",
   "Jump back to": "\u56de\u5230",
@@ -5209,9 +5206,6 @@ I18n.add({
   "No members yet. This computer joins when the switch is on.": "\u8fd8\u6ca1\u6709\u6210\u5458\u3002\u6253\u5f00\u5f00\u5173\u540e\uff0c\u8fd9\u53f0\u7535\u8111\u4f1a\u52a0\u5165\u3002",
   "Home network routes (gateway)": "\u5bb6\u5ead\u7f51\u7edc\u8def\u7531\uff08\u7f51\u5173\uff09",
   "Other members reach these networks through this computer, for example 192.168.1.0/24.": "\u5176\u4ed6\u6210\u5458\u901a\u8fc7\u8fd9\u53f0\u7535\u8111\u8bbf\u95ee\u8fd9\u4e9b\u7f51\u7edc\uff0c\u4f8b\u5982 192.168.1.0/24\u3002",
-  "Not done yet": "\u5c1a\u672a\u5b8c\u6210",
-  "The phone joins from the T-Agent app (Settings > Private network) and sleeps until a device asks for it: wake it here or with tcli mesh wake.": "\u624b\u673a\u5728 T-Agent \u5e94\u7528\u91cc\u52a0\u5165\uff08\u8bbe\u7f6e > \u79c1\u6709\u7f51\u7edc\uff09\uff0c\u5e73\u65f6\u4f11\u7720\uff0c\u6709\u8bbe\u5907\u9700\u8981\u5b83\u65f6\u624d\u88ab\u5524\u9192\uff1a\u53ef\u4ee5\u5728\u8fd9\u91cc\u6216\u7528 tcli mesh wake \u5524\u9192\u3002",
-  "Only the main engine and the phone can be members for now.": "\u76ee\u524d\u53ea\u6709\u4e3b\u5f15\u64ce\u548c\u624b\u673a\u53ef\u4ee5\u6210\u4e3a\u6210\u5458\u3002",
   "On": "\u5df2\u5f00\u542f",
   "Off until woken": "\u5173\u95ed\uff0c\u7b49\u5f85\u5524\u9192",
   "Needs the VPN permission on the phone": "\u9700\u8981\u5728\u624b\u673a\u4e0a\u7ed9 VPN \u6743\u9650",
@@ -5225,7 +5219,6 @@ I18n.add({
   "Remove this member?": "\u79fb\u9664\u8fd9\u4e2a\u6210\u5458\uff1f",
   "It leaves the network at once. A phone joins again from its app.": "\u5b83\u4f1a\u7acb\u523b\u9000\u51fa\u7f51\u7edc\u3002\u624b\u673a\u53ef\u4ee5\u5728\u5b83\u7684\u5e94\u7528\u91cc\u91cd\u65b0\u52a0\u5165\u3002",
   "Could not remove the member": "\u65e0\u6cd5\u79fb\u9664\u6210\u5458",
-  "Every flow goes through the hub; devices never connect to each other directly.": "\u6240\u6709\u6d41\u91cf\u90fd\u7ecf\u8fc7\u4e2d\u5fc3\u8282\u70b9\uff0c\u8bbe\u5907\u4e4b\u95f4\u4e0d\u76f4\u63a5\u8fde\u63a5\u3002",
   "never": "\u4ece\u672a",
   // The permission gate of T-Agent Browser (item 2.5; apps/browser/ui/).
   "You have control. {1} is paused.": "\u4f60\u5df2\u63a5\u7ba1\u3002{1} \u5df2\u6682\u505c\u3002",
@@ -6375,6 +6368,13 @@ I18n.add({
   "Limit {1}%": "\u7528\u91cf {1}%",
   "{1} earlier steps": "\u66f4\u65e9\u7684 {1} \u6b65",
   "Message actions": "\u6d88\u606f\u64cd\u4f5c",
+});
+// The screenshot review of 2026-12-24 (Engines headings, the Private network switch).
+I18n.add({
+  "Connect this computer": "\u8ba9\u8fd9\u53f0\u7535\u8111\u52a0\u5165\u7f51\u7edc",
+  "Your note": "\u4f60\u7684\u7b14\u8bb0",
+  "Bucket (name-APPID)": "\u5b58\u50a8\u6876\uff08\u540d\u79f0-APPID\uff09",
+  "Device details": "\u8bbe\u5907\u8be6\u60c5",
 });
 // The names of the recorded controls (scripts/h5-shell/usage-names.mjs).
 I18n.add({

@@ -193,7 +193,8 @@ function AppTile({ app, touch, recent = false, stale, onOpen, onMenu, onOff }) {
       {!touch ? (
         <IconButton
           className="h5-all-apps-more" size="small" {...named(`${t(app.title)}: ${t('Actions')}`)} aria-haspopup="menu" onClick={() => onMenu(wrap.current.querySelector('button'))}
-          sx={{ position: 'absolute', top: 2, right: 2, color: 'text.secondary', opacity: 0, '&:focus-visible': { opacity: 1 }, [TOUCH]: { display: 'none' } }}
+          // In the tile's top right corner, beside the icon: 20px is what a 96px tile leaves next to its 56px icon (touch input has no button).
+          sx={{ position: 'absolute', top: 0, right: 0, width: 20, height: 28, p: 0, borderRadius: 1, color: 'text.secondary', opacity: 0, '&:focus-visible': { opacity: 1 }, [TOUCH]: { display: 'none' } }}
         >
           <Icon name="taskMore" size={18} />
         </IconButton>

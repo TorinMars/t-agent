@@ -32,7 +32,7 @@ The English chat becomes ONE continuous conversation with a coach. The approved 
   (`state.learnCoach`, set by `Coach`, read by BottomNav.jsx like a keyboard: no room kept), so the input sits at the bottom of the window with the
   safe-area inset and the message list keeps at least 55% of a 390x844 window; the header's back arrow closes Learn (the bar is back).
   Only the coach does this: the old chat, the series and the other Learn pages keep the bar. **Computer**: the whole page right of the rail without
-  padding, the title in h6 with the menu and Close (`#h5-learn-back`, closes Learn; so does Escape), the messages in a 760px column. No chats list, no New chat.
+  padding and one title row: the panel's own "Learn English", with the coach's menu at its right end before the panel's close button (no second row for the chat), the messages in a 760px column. Listen is a button under the title row and is not in the menu too. (Where the chat is a pane beside the old home it keeps its own h6 title with the menu and `#h5-learn-back`.) No chats list, no New chat.
 - **Pages**: `GET /api/learn/coach?limit=50`, newest page; scrolled to within 80px of the top with `has_more` it reads
   `?before=<at of the oldest>&limit=50` ("Loading earlier messages…") and keeps what was in view where it was. `tools_ok: false` shows the line below.
 - **Messages**: the person's and her bubbles are the old chat's (`Bubble`: markdown-lite, `lang`, the `<<meta>>` guard); `meta.cards` give the
@@ -128,7 +128,7 @@ of the plan kind and the header's `at` / `of`), a progress line, "You stepped ou
 - **Quick row** (`#h5-learn-coach-quick`, `QuickRow`): right under the app bar, before the conversation and the kept-series card, two outlined buttons:
   "Review · 18 due" (the due count of `data.summary`, the summary Learn already reads; "Daily review" while there is none) opens the Daily review screen
   (`screenView('review')`, its back returns to the coach) and "Listen" opens Listen (`open({ kind: 'listen' })`). Neither calls the model. The row does not
-  scroll with the conversation; 44px high for touch. The "Listen" entry of the More menu stays. The Chinese of "Review" cannot be the key of the Learn
+  scroll with the conversation; 44px high for touch. The More menu has no "Listen" entry: the button is its one place. The Chinese of "Review" cannot be the key of the Learn
   button ("Review" already means "to be reviewed" elsewhere), so the count-less button reads "Daily review".
 - **Stop** (`#h5-learn-coach-stop`): while an answer streams (or her comment on a result) the composer's Send is replaced by an outlined round button with a square
   icon, `aria-label` and `title` "Stop". It aborts the request (`abort.current`); what she had written stays as her message with a "Stopped" caption

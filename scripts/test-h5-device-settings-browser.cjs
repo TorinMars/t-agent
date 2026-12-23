@@ -374,12 +374,15 @@ async function testCompanyComputer(browser) {
   const listPill = async engine => { await openSettingsGroup(page, 'connection'); return page.locator(`.h5-engine-row[data-engine="${engine}"] .h5-engine-company-pill`).count(); };
   const KEEPS = 'Keeps your personal data, such as learning progress.';
   await infoOf('local');
+  // The two cards that name this machine say what each is.
+  assert.equal(await page.locator('#h5-sec-device-info-title').textContent(), 'This device');
   assert.equal(await input.isChecked(), false);
   assert.equal(await input.isDisabled(), false);
   assert.equal(await caption(), KEEPS);
   assert.equal(await input.getAttribute('aria-label'), 'Company computer');
   assert.equal(await page.locator('#h5-sec-device-info .h5-engine-company').count(), 1, 'one switch: the device of the tab');
   await infoOf('2');
+  assert.equal(await page.locator('#h5-sec-device-info-title').textContent(), 'Device details');
   assert.equal(await input.isChecked(), false);
   assert.equal(await input.isDisabled(), false);
   assert.equal(await caption(), KEEPS);

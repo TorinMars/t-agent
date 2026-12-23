@@ -314,9 +314,6 @@ I18n.add({
   "Refresh": "刷新",
   "Refresh now": "立即刷新页面",
   "Refreshing…": "正在刷新…",
-  "Region (e.g. oss-cn-hangzhou)": "地域（例如 oss-cn-hangzhou）",
-  "Region (e.g. ap-guangzhou)": "地域（例如 ap-guangzhou）",
-  "Bucket (name-APPID, e.g. images-1250000000)": "存储桶（名称-APPID，例如 images-1250000000）",
   "SecretId": "SecretId（访问密钥 ID）",
   "SecretKey": "SecretKey（访问密钥）",
   "Alibaba Cloud OSS": "阿里云 OSS",
@@ -1026,7 +1023,7 @@ I18n.add({
   "The last reading failed": "上一次读取失败",
   "The last reading failed: it can't reach Anthropic": "上一次读取失败：连不上 Anthropic",
   "Not started: the time starts with the next message": "还没开始计时：下一条消息开始算",
-  "Usage": "用量",
+  "Usage": "使用时间",
   "Acts without asking": "不询问，直接执行",
   "Main": "主代理",
   "Agents": "代理",
@@ -1411,7 +1408,7 @@ I18n.add({
   "Tasks that agents report, and the ones you add above, show up here.": "智能体报告的任务和你在上面添加的任务会显示在这里。",
   "Needs you: {1} · Open: {2}": "需要你：{1} · 未完成：{2}",
   "Title": "标题",
-  "Notes": "备注",
+  "Notes": "笔记",
   "The title cannot be empty": "标题不能为空",
   "Revoke this token? Programs that use it stop working at once.": "撤销这个令牌？使用它的程序会立即停止工作。",
   "CLI tokens": "CLI 令牌",
@@ -4488,8 +4485,8 @@ I18n.add({
   "Turn off": "关闭",
   "Turn on": "打开",
   "Pinned apps are first on the rail; the phone bar shows the first one": "固定的应用排在侧栏最前面；手机底部栏显示第一个",
-  "Proxy": "代理",
-  "Clipboard": "剪贴板",
+  "Proxy": "引擎代理",
+  "Clipboard": "共享剪贴板",
   "Touch and hold an app for its menu": "长按应用打开它的菜单",
   "Right click an app for its menu": "右键点击应用打开它的菜单",
   "Jump back to": "回到",
@@ -4824,9 +4821,6 @@ I18n.add({
   "No members yet. This computer joins when the switch is on.": "还没有成员。打开开关后，这台电脑会加入。",
   "Home network routes (gateway)": "家庭网络路由（网关）",
   "Other members reach these networks through this computer, for example 192.168.1.0/24.": "其他成员通过这台电脑访问这些网络，例如 192.168.1.0/24。",
-  "Not done yet": "尚未完成",
-  "The phone joins from the T-Agent app (Settings > Private network) and sleeps until a device asks for it: wake it here or with tcli mesh wake.": "手机在 T-Agent 应用里加入（设置 > 私有网络），平时休眠，有设备需要它时才被唤醒：可以在这里或用 tcli mesh wake 唤醒。",
-  "Only the main engine and the phone can be members for now.": "目前只有主引擎和手机可以成为成员。",
   "On": "已开启",
   "Off until woken": "关闭，等待唤醒",
   "Needs the VPN permission on the phone": "需要在手机上给 VPN 权限",
@@ -4840,7 +4834,6 @@ I18n.add({
   "Remove this member?": "移除这个成员？",
   "It leaves the network at once. A phone joins again from its app.": "它会立刻退出网络。手机可以在它的应用里重新加入。",
   "Could not remove the member": "无法移除成员",
-  "Every flow goes through the hub; devices never connect to each other directly.": "所有流量都经过中心节点，设备之间不直接连接。",
   "never": "从未",
   // The permission gate of T-Agent Browser (item 2.5; apps/browser/ui/).
   "You have control. {1} is paused.": "你已接管。{1} 已暂停。",
@@ -5990,6 +5983,13 @@ I18n.add({
   "Limit {1}%": "用量 {1}%",
   "{1} earlier steps": "更早的 {1} 步",
   "Message actions": "消息操作",
+});
+// The screenshot review of 2026-12-24 (Engines headings, the Private network switch).
+I18n.add({
+  "Connect this computer": "让这台电脑加入网络",
+  "Your note": "你的笔记",
+  "Bucket (name-APPID)": "存储桶（名称-APPID）",
+  "Device details": "设备详情",
 });
 // The names of the recorded controls (scripts/h5-shell/usage-names.mjs).
 I18n.add({

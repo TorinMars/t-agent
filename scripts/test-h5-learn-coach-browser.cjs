@@ -557,7 +557,7 @@ const note = page => text(page, '#h5-learn-mode .h5-learn-subtitle-note');
 
       // The menu: Reset the summary, Earlier chats, Listen (the recent-words radio), Learn settings (no other way in to the screens).
       await page.locator('#h5-learn-coach-more').tap();
-      assert.deepEqual(await texts(page, '#h5-learn-coach-menu .MuiMenuItem-root'), ['Reset the summary', 'Earlier chats', 'Listen', 'Learn settings']);
+      assert.deepEqual(await texts(page, '#h5-learn-coach-menu .MuiMenuItem-root'), ['Reset the summary', 'Earlier chats', 'Learn settings']);
       await page.locator('#h5-learn-coach-reset').tap();
       await waitFor(() => mock.of('POST', /summary\/reset$/).length === 1, 'the summary is reset');
 
@@ -659,6 +659,13 @@ const note = page => text(page, '#h5-learn-mode .h5-learn-subtitle-note');
       await page.locator('#h5-learn[data-coach="only"] .h5-learn-pane #h5-learn-coach[data-layout="wide"]').waitFor();
       await settled(page);
       assert.equal(await page.locator('.h5-learn-home, #h5-learn-mode-chat').count(), 0, 'no Learn home');
+      // One title row: "Learn English", with her More at its right end before Close; no second "English chat" row, and Listen only as the button.
+      assert.equal(await page.locator('#h5-learn .h5-layer-bar #h5-learn-coach-more').count(), 1, 'More is in the panel title row');
+      assert.equal(await page.locator('#h5-learn-view-title').count(), 0, 'no second title row');
+      await page.locator('#h5-learn-coach-more').click();
+      assert.deepEqual(await page.locator('#h5-learn-coach-menu [role="menuitem"]').allTextContents(), ['Reset the summary', 'Earlier chats', 'Learn settings']);
+      await page.keyboard.press('Escape');
+      await page.locator('#h5-learn-coach-menu').waitFor({ state: 'detached' });
       const fill = await page.evaluate(() => ({ learn: document.querySelector('#h5-learn .h5-layer').getBoundingClientRect(), coach: document.getElementById('h5-learn-coach').getBoundingClientRect() }));
       assert.ok(Math.abs(fill.coach.width - fill.learn.width) <= 1 && Math.abs(fill.coach.left - fill.learn.left) <= 1, `the coach fills the layer (${fill.coach.width} of ${fill.learn.width})`);
       await page.locator('#h5-learn-coach-input').click();
@@ -765,7 +772,7 @@ const note = page => text(page, '#h5-learn-mode .h5-learn-subtitle-note');
       await page.locator('#h5-learn-listen').waitFor({ state: 'detached' });
       assert.deepEqual(await texts(page, '#h5-learn-coach-menu .MuiMenuItem-root'), [], 'the menu is closed');
       await page.locator('#h5-learn-coach-more').tap();
-      assert.ok((await texts(page, '#h5-learn-coach-menu .MuiMenuItem-root')).includes('Listen'), 'Listen stays in the More menu');
+      assert.ok(!(await texts(page, '#h5-learn-coach-menu .MuiMenuItem-root')).includes('Listen'), 'Listen is in one place, the button under the title row');
       await page.keyboard.press('Escape');
 
       // Stop while she streams: Send is replaced by Stop, the partial answer stays as her message (marked stopped), the person can write at once.

@@ -447,3 +447,25 @@ test('the layers: Settings, Mind maps, Prototypes and Learn have `presentation: 
   const { phoneDestinations } = await navModel();
   assert.deepEqual(phoneDestinations([]).map(item => item.view), ['sessions', 'attention', 'apps', 'settings']);
 });
+
+// The label under an icon and the title of an app's panel are one name (the registry's): the label is the title or a word of it, and in Chinese the same
+// words, so a panel is never called by another word than the item that opened it. (T-Attention is a product name: its item says "Attention", a core entry.)
+test('the rail label and the panel title of each app come from the same registry name', async () => {
+  const { REGISTRY } = await registry();
+  const sandbox = { TALocalKeys: { get: () => 'zh', set() {} } };
+  sandbox.window = sandbox;
+  const vm = require('node:vm');
+  vm.createContext(sandbox);
+  for (const file of ['i18n.js', 'i18n-zh-ui.js', 'i18n-zh-server.js', 'i18n-zh-extra.js']) vm.runInContext(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'js', file), 'utf8'), sandbox);
+  const zh = new Proxy({}, { get: (all, text) => { const found = sandbox.I18n.t(text); return found === text ? '' : found; } });
+  // "Network" is also the name of a group of the environment check, so its Chinese is the word inside the title's.
+  const PART_ONLY = new Set(['mesh']);
+  for (const entry of REGISTRY) {
+    if (entry.kind !== 'app' || !entry.nav) continue;
+    const label = entry.nav.short || entry.title;
+    assert.ok(entry.title.toLowerCase().split(' ').includes(label.toLowerCase()) || label === entry.title, `${entry.id}: ${label} is the title ${entry.title} or a word of it`);
+    assert.ok(zh[entry.title] && zh[label], `${entry.id}: both names are in the Chinese dictionaries`);
+    if (PART_ONLY.has(entry.id)) assert.ok(zh[entry.title].includes(zh[label]), `${entry.id}: ${zh[label]} is part of ${zh[entry.title]}`);
+    else assert.equal(zh[label], zh[entry.title], `${entry.id}: the label and the title are the same word in Chinese`);
+  }
+});

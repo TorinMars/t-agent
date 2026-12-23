@@ -133,6 +133,7 @@ button.mm-path-part:focus-visible { outline: 2px solid #90caf9; outline-offset: 
 .mm-menu-item { min-height: 44px; padding: 0 10px; color: #fff; font-size: 15px; text-align: left; background: transparent; border: 0; border-radius: 8px; cursor: pointer; touch-action: manipulation; }
 .mm-menu-item:hover:not(:disabled) { background: rgba(255, 255, 255, .08); }
 .mm-menu-item:disabled { color: rgba(255, 255, 255, .35); cursor: default; }
+.mm-menu-danger { color: #f48fb1; }
 /* Export and Import menus ("Export and import" in docs/design/mind-maps.md): an MD2 menu under its button (8dp, 4px corners, two-line items with a
    caption, overline headers), and on touch a bottom sheet (8px top corners, the 32% scrim of the page's drawer). */
 .mm-menu-wrap { background: transparent; display: block; padding: 0; }
@@ -379,6 +380,7 @@ html:not([data-input="touch"]) .mm-dialog.mm-more { width: auto; min-width: 200p
 html:not([data-input="touch"]) .mm-more .mm-dialog-title { flex: none; height: 32px; padding: 0 12px; font-size: 14px; line-height: 32px; }
 html:not([data-input="touch"]) .mm-more .mm-menu { flex: none; gap: 0; }
 html:not([data-input="touch"]) .mm-more .mm-menu-item { flex: none; min-height: 28px; padding: 0 12px; border-radius: 0; font-size: 13px; }
+html:not([data-input="touch"]) .mm-more .mm-menu-item:not(.mm-menu-item2) .mm-menu-label { font-size: 13px; }
 html:not([data-input="touch"]) .mm-more .mm-size-header { height: 24px; padding: 0 12px; line-height: 24px; }
 html:not([data-input="touch"]) .mm-note-menu { padding: 4px 0; }
 html:not([data-input="touch"]) .mm-note-menu .mm-menu-item { min-height: 28px; padding: 0 12px; font-size: 13px; }

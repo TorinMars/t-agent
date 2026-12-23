@@ -215,7 +215,7 @@ export function UsageMemories({ ui, opened, shown }) {
                   {edit ? (
                     <Box component="form" className="h5-memory-edit" onSubmit={event => { event.preventDefault(); void saveEdit(); }} sx={{ flex: '1 1 auto', display: 'flex', flexDirection: 'column', gap: 1, py: 1.25, px: 1 }}>
                       <TextField
-                        id="h5-memory-edit-text" autoFocus multiline minRows={2} fullWidth size="small" label={t('Note')} value={edit.text}
+                        id="h5-memory-edit-text" autoFocus multiline minRows={2} fullWidth size="small" label={t('Your note')} value={edit.text}
                         onChange={event => setEditing({ ...edit, text: event.target.value.slice(0, 500) })} helperText={`${edit.text.length} / 500`}
                         slotProps={{ htmlInput: { maxLength: 500 } }}
                       />

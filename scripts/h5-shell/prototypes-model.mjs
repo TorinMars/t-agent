@@ -1,5 +1,6 @@
 // The pure parts of the Prototypes page (Prototypes.jsx; "The page" in docs/design/prototypes.md): the device frames and the scale that fits them, where a pin
 // is drawn, the comments grouped by screen, the flow between screens and the person's sessions. No React, no DOM.
+export { agoParts } from './ago.mjs';
 import doc from '../../lib/prototype-doc.js';
 import diff from '../../lib/prototype-diff.js';
 
@@ -83,21 +84,6 @@ export const sessionName = session => (session ? [session.task_title, session.ti
 export function sourceKeyOf(instanceId, sources) {
   const found = Array.isArray(sources) ? sources.find(source => source && source.instanceId === instanceId) : null;
   return found ? found.key : '';
-}
-
-// A time as a word and a number, for the page to say in its language: ['now'] | ['min', n] | ['hour', n] | ['day', n] | ['date', 'Dec 10'].
-export function agoParts(iso, now = Date.now()) {
-  const at = Date.parse(iso);
-  if (!Number.isFinite(at)) return ['date', ''];
-  const seconds = Math.max(0, Math.round((now - at) / 1000));
-  if (seconds < 45) return ['now'];
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return ['min', Math.max(1, minutes)];
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return ['hour', hours];
-  const days = Math.round(hours / 24);
-  if (days < 7) return ['day', days];
-  return ['date', new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })];
 }
 
 // ---- Versions and comparison ("Versions and comparison" in docs/design/prototypes.md) ----

@@ -1,5 +1,5 @@
 // One row of the recent sessions, drawn by the "Recent" tab of the task list (RecentList.jsx) and by the Recent sessions sheet (Switcher.jsx): the
-// session's tile with its state dot, its name, the task's name, the device and backend tags and when it was last used ("Current" for the shown one), all on
+// session's tile with its state dot, its name, the task's name, the device tag (a linked engine only) and backend tag and when it was last used ("Current" for the shown one), all on
 // one line; the state word is read out only (the dot shows it) ("Rows" in docs/design/session-switcher.md, "Recent tab" in docs/design/page-task-list.md). In the tab the row ends with the
 // "..." menu (`recentMore`) and a tap opens the session; in the sheet (`sheet` given) the row ends with the "Remove from Recent" button (not on the current
 // session) and `selected` marks the row that holds the keyboard selection.
@@ -79,7 +79,8 @@ export const RecentRow = React.memo(function RecentRow({ row, when, ui, rename, 
           <Box component="span" sx={CUT_FIRST.slot}>
             {row.taskTitle ? <Box component="span" className="h5-recent-task" translate="no" title={row.taskTitle} sx={{ ...ON_ROW_CAPTION, ...CUT_FIRST.text, typography: 'caption', color: 'text.secondary' }}>{row.taskTitle}</Box> : null}
           </Box>
-          {row.device ? <DeviceTag device={row.device} /> : null}
+          {/* Only a linked engine is named: a row without a tag is on this page's engine, and the room goes to the two names (the owner, 2026-12-23). */}
+          {row.device && !row.device.local ? <DeviceTag device={row.device} /> : null}
           <BackendBadge backend={row.backend} />
           {/* In the tab the time keeps at least the width of the "⋯" that takes its place. */}
           {when || !sheet ? <Box component="span" className="h5-recent-when" sx={{ ...ON_ROW_CAPTION, flex: '0 0 auto', minWidth: sheet ? 0 : 28, textAlign: 'right', typography: 'caption', color: 'text.secondary', transition: 'opacity 120ms ease-out' }}>{when}</Box> : null}

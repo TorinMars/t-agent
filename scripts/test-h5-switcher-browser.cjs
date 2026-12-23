@@ -191,6 +191,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       assert.equal(list[1].focused, true, 'and holds the focus');
       assert.equal(list[1].name, 'Build shell');
       assert.equal(list[1].tag, 'K01');
+      assert.deepEqual(list.filter(row => row.key.startsWith('local|')).map(row => row.tag), [null, null, null], 'a row of this engine has no tag');
       assert.equal(list[1].task, 'Build server');
       assert.equal(list[1].state, 'Running');
       assert.match(list[1].when, /^(just now|\d+ min ago)$/);

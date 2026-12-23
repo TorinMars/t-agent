@@ -50,7 +50,7 @@ remove and the card that grew into the page.
   `overflow: clip` where the browser has it (no scroll position at all), `hidden` otherwise. The phone part of `scripts/test-h5-switcher-browser.cjs`
   watches the rise frame by frame: the holding box is never scrolled, the sheet starts below its place, only moves up and never passes it.
 - **Rows** (`RecentRow.jsx`, shared with the Recent tab: `RecentList.jsx` draws the same `RecentRow`): one line with the kind tile and its state dot, the name,
-  the task's name, the device and backend tags and when ("Current", "1 min ago"); the state word is read out only. The rows are `recentRows`
+  the task's name, the device tag of a linked engine (a row without one is on this page's engine; the owner's decision, 2026-12-23), the backend tag and when ("Current", "1 min ago"); the state word is read out only. The rows are `recentRows`
   (recent-rows.mjs) of the opened list in the Recent tab's order and rules (`columnStatus`), so the state follows the activity feed with no polling. The
   current session is first and has no remove button. A row ends with the icon button "Remove from Recent" (`.h5-recent-remove`, the Ant Design `close`
   icon, `aria-label` and `title`; 32px with a pointer, 44px on touch; not a Tab stop) in place of the tab's "..." menu. The previous session (the one a

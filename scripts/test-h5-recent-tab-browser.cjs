@@ -146,8 +146,7 @@ const ORDER = ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'];
         ['Docs shell', 'Write docs', 'Needs you', 'waiting'],
         ['Terminal 1', 'Fix login', 'Idle', 'idle'],
       ], 'names, tasks, states');
-      assert.ok(seen.every(row => row.tag), `every row has its device tag: ${JSON.stringify(seen.map(row => row.tag))}`);
-      assert.equal(seen[1].tag, 'K01', 'the other engine is named');
+      assert.deepEqual(seen.map(row => row.tag), ['', 'K01', '', ''], 'only the linked engine is named: a row of this engine has no tag');
       assert.equal(seen[0].when, 'Current', 'the shown session says Current');
       assert.ok(seen.slice(1).every(row => row.when === 'just now'), `the others say when they were used: ${seen.map(row => row.when)}`);
       assert.deepEqual(seen.map(row => row.current), [true, false, false, false]);
@@ -300,6 +299,10 @@ const ORDER = ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'];
       const seen = await rows(page);
       assert.ok(seen.every(row => row.height === 44), `touch rows are one line of 44px: ${seen.map(row => row.height)}`);
       assert.ok(seen.every(row => row.more === 1), 'the "⋯" is always shown on a touch screen');
+      assert.deepEqual(seen.map(row => row.tag), ['', 'K01', '', ''], 'only the linked engine is named on a phone too');
+      const local = page.locator('#h5-recent-list .h5-recent-row[data-key="local|1|c1"] .h5-recent-task');
+      assert.ok(await local.isVisible(), 'a row of this engine has room for its task name in the phone drawer');
+      assert.equal(await local.textContent(), 'Fix login');
       const more = await page.locator('#h5-recent-list .h5-recent-more').first().boundingBox();
       assert.ok(more.width >= 44 && more.height >= 44, `the "⋯" is a 44px target: ${JSON.stringify(more)}`);
       if (SHOTS) { await page.waitForTimeout(300); await page.screenshot({ path: path.join(SHOTS, 'phone-drawer-recent-390.png') }); }

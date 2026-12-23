@@ -257,6 +257,8 @@ function createClaudeChatHost({
   }
   function setInfo(entry, patch) {
     const next = { ...entry.info, ...patch };
+    // Plan mode has no suggested next message: an earlier one is not left standing.
+    if (next.permission_mode === 'plan' && next.suggestion) next.suggestion = null;
     if (JSON.stringify(next) === JSON.stringify(entry.info)) return;
     entry.info = next;
     emit(entry, { type: 'info', info: shownInfo(entry) });
@@ -296,6 +298,7 @@ function createClaudeChatHost({
   function beginTurn(entry) {
     entry.answered = false;
     if (entry.turnActive) return;
+    entry.interrupted = false;
     dropSuggestion(entry);
     cancelTimer(entry.recycleTimer);
     entry.turnActive = true;
@@ -530,7 +533,7 @@ function createClaudeChatHost({
     if (message.type === 'prompt_suggestion') {
       const text = typeof message.suggestion === 'string' ? message.suggestion.trim().slice(0, MAX_SUGGESTION) : '';
       // It follows the turn's result, before or after the `idle` that ends the turn. Too late once the next turn runs or a message waits for it.
-      if (text && (!entry.turnActive || entry.answered) && !entry.queue.length) setInfo(entry, { suggestion: text });
+      if (text && (!entry.turnActive || entry.answered) && !entry.interrupted && !entry.queue.length) setInfo(entry, { suggestion: text });
       return;
     }
 
@@ -965,6 +968,8 @@ function createClaudeChatHost({
     if (!entry.query) { closeProcess(entry, 'stopped'); return { ok: true }; }
     for (const id of [...entry.pending.keys()]) settle(entry, id, 'cancelled', { behavior: 'deny', message: 'The person stopped the turn.', interrupt: true });
     setState(entry);
+    // Nothing is suggested from a reply that was cut off.
+    if (entry.turnActive) entry.interrupted = true;
     const { query, gen } = entry;
     try { await query.interrupt(); } catch (error) {
       if (entry.gen === gen) log.warn(`[claude-chat] interrupt failed: ${cleanMessage(error)}`);

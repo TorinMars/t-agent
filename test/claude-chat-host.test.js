@@ -414,6 +414,45 @@ test('a suggestion that comes after the result and before the turn is said to be
   t.host.dispose();
 });
 
+test('no suggestion stands in plan mode or after an interrupted reply', async () => {
+  const t = setup();
+  await t.say('hi');
+  const query = t.sdk.last();
+  const info = () => t.host.snapshot(1, 'a').info;
+  const idle = async () => { query.state('idle'); await until(() => t.host.snapshot(1, 'a').state === 'idle', 'idle'); };
+  const suggest = () => query.emit({ type: 'prompt_suggestion', suggestion: 'Run the tests' });
+  query.init();
+  query.state('running');
+  query.result();
+  await idle();
+  suggest();
+  await until(() => info().suggestion === 'Run the tests', 'a suggestion');
+  await t.host.settings(1, 'a', { permission_mode: 'plan' });
+  assert.equal(info().suggestion, null, 'dropped when plan mode is chosen');
+  suggest();
+  query.emit({ type: 'system', subtype: 'status', status: null, permissionMode: 'default' });
+  await until(() => info().permission_mode === 'default', 'the mode');
+  assert.equal(info().suggestion, null, 'none taken in plan mode');
+  await t.say('long work');
+  query.state('running');
+  await until(() => t.host.snapshot(1, 'a').state === 'running', 'running');
+  await t.host.interrupt(1, 'a');
+  query.result({ subtype: 'error_during_execution', result: undefined });
+  suggest();
+  await idle();
+  suggest();
+  query.emit({ type: 'system', subtype: 'status', status: null, permissionMode: 'acceptEdits' });
+  await until(() => info().permission_mode === 'acceptEdits', 'the messages were read');
+  assert.equal(info().suggestion, null, 'none after an interrupt');
+  await t.say('again');
+  query.state('running');
+  query.result();
+  await idle();
+  suggest();
+  await until(() => info().suggestion === 'Run the tests', 'a suggestion again');
+  t.host.dispose();
+});
+
 test('the suggested next message is kept in info until the next one goes, and the branch comes with info', async () => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-chat-repo-'));
   fs.mkdirSync(path.join(repo, '.git'));

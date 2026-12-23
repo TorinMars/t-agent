@@ -692,6 +692,20 @@ async function row(browser, base, engine, { wide, width = 390, zh = false }) {
   if (wide) assert.equal(await status.getAttribute('data-shape'), 'full name full name');
   assert.equal(await page.locator('.h5-chat-branch').getAttribute('aria-label'), `${zh ? 'Git \u5206\u652f' : 'Git branch'} feat/chat-status-row`);
   await shot(page, `row-${name}-idle.png`);
+  // A long path: the folder's own name stays whole, what comes before it is cut in the middle, the title has it all.
+  const long = '/private/var/folders/vw/j4v6qzld161abcdefgh0000gn/T/ta-chat-check-AbC123/work';
+  setInfo(engine, { cwd: long });
+  const folder = status.locator('#h5-chat-folder');
+  await until(async () => (await folder.getAttribute('title')) === long, 'the long path');
+  await settled(page);
+  const fits = locator => locator.evaluate(node => node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().right <= node.closest('button').getBoundingClientRect().right + 0.5);
+  const tail = folder.locator('.h5-chat-folder-name');
+  assert.equal(await tail.textContent(), wide ? '/work' : 'work');
+  assert.ok(await fits(tail), 'the name is whole');
+  if (wide) assert.ok(await folder.locator('.h5-chat-folder-head').evaluate(node => node.clientWidth > 20 && node.scrollWidth > node.clientWidth), 'the start is cut');
+  await shot(page, `row-${name}-long-folder.png`);
+  setInfo(engine, { cwd: CWD });
+  await until(async () => (await folder.getAttribute('title')) !== long, 'the folder again');
   if (!wide) {
     // The box has the focus and there is no system keyboard: the bottom navigation stays, and the row sits right above it, with no empty room.
     assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-translate-input');

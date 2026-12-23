@@ -620,16 +620,42 @@ async function main() {
       await until(async () => { const now = await snapshot(); return now.state === 'idle' && !now.queue.length; }, 'idle state');
       return 'the waiting message was sent after the restart';
     },
+    // A conversation of its own, in default mode and never interrupted: the SDK gives none on the first turn, in plan mode or after an interrupt
+    // ("Suggested next message" in docs/design/claude-chat.md).
     async suggestion() {
-      await open();
-      const mark = await turn('Suggest two small things to do next with note.txt, one line each. Use no tools.');
-      const found = await until(async () => (await snapshot()).info.suggestion, 'suggestion', args.fake ? 5_000 : 30_000).catch(() => null);
-      seen(found, 'no prompt_suggestion came (the SDK need not give one; the home may turn suggestions off)');
-      must(since(mark).some(event => event.type === 'info' && event.info.suggestion), 'no info event carried it to the page');
-      const next = await send('Reply with the word hello. Use no tools.');
-      must(!(await snapshot()).info.suggestion, 'the suggestion stayed after the next turn began');
-      await done(next.mark, next.id);
-      return `a suggestion of ${found.length} characters, dropped when the next turn began`;
+      const kept = { terminal, lastSeq };
+      const folder = path.join(work, 'ideas');
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, 'plan.txt'), 'Water the plants on Friday.\n');
+      fs.writeFileSync(path.join(folder, 'shopping.txt'), 'Bread and apples.\n');
+      terminal = (await call('POST', `/api/tasks/${task}/terminals`, { agent: 'claude', ui: 'chat', title: 'Real check suggestion' })).terminal_id;
+      try {
+        await call('POST', `${chat()}/settings`, { model: args.model, permission_mode: 'default' });
+        lastSeq = (await snapshot()).last_seq;
+        follow();
+        await turn('List the two files in the folder ideas.');
+        // The suggestion is made by a request of its own after the result: the stream is read on for a while, long enough for a slow one.
+        const wait = args.fake ? 3_000 : 45_000;
+        let found = null;
+        let mark = 0;
+        let turns = 1;
+        for (const text of ['What is in the first one?', 'And what is in the second one?']) {
+          mark = await turn(text);
+          turns += 1;
+          found = await until(async () => (await snapshot()).info.suggestion, 'suggestion', wait).catch(() => null);
+          if (found) break;
+        }
+        seen(found, `no prompt_suggestion came in ${turns} turns, each read for ${wait / 1000} s after its result (the SDK need not give one)`);
+        must(since(mark).some(event => event.type === 'info' && event.info.suggestion), 'no info event carried it to the page');
+        const next = await send('Reply with the word hello. Use no tools.');
+        must(!(await snapshot()).info.suggestion, 'the suggestion stayed after the next turn began');
+        await done(next.mark, next.id);
+        return `a suggestion of ${found.length} characters after turn ${turns}, dropped when the next turn began`;
+      } finally {
+        await call('POST', `/api/tasks/${task}/terminal/control`, { action: 'close', terminal_id: terminal }).catch(() => {});
+        ({ terminal, lastSeq } = kept);
+        if (terminal) follow(); else stream?.abort();
+      }
     },
     async 'stop-task'() {
       await open();

@@ -252,11 +252,17 @@ where the folder is no repository; `null` when there was one and it is gone.
 
 ## Suggested next message
 
-The host asks for it with the SDK option `promptSuggestions`. A `prompt_suggestion` message after a turn becomes `info.suggestion` (at most 2,000
-characters), so a page that opens later has it; it is not sent on as an `sdk` event, and one that arrives while the next turn runs or a message waits
-is dropped. It becomes `null` when a message is sent or a turn starts. The SDK makes it with one small extra request per turn, which reuses the
-turn's prompt cache. It does not come on the first turn, after an API error, in plan mode or near a usage limit, and the person switches it off with
-`promptSuggestionEnabled: false` in their Claude settings or the env var `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false`.
+The host asks for it with the SDK option `promptSuggestions`. A `prompt_suggestion` message after a turn's result becomes `info.suggestion` (at most
+2,000 characters), so a page that opens later has it; it is not sent on as an `sdk` event. The host reads the stream as long as the process lives, so
+one that comes late is still taken. It is dropped when it arrives while the next turn runs or a message waits, and it becomes `null` when a message is
+sent or a turn starts. The host also shows none in plan mode or after a reply that was stopped. The SDK makes it with one small extra request per
+turn, which reuses the turn's prompt cache.
+
+**No suggestion is not a fault** in these cases, all the SDK's own: on the first message of a conversation; after an API error; in plan mode; while the
+account is near or at its plan usage limit; after an interrupted reply, when one was already tried for the last finished one; for turns that run with no
+action by the person, such as those of finished background tasks (only some of them get one); and when the person switches it off with
+`promptSuggestionEnabled: false` in their Claude settings or the env var `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false`. The SDK may also just give
+none.
 
 ## Search and export
 
@@ -339,7 +345,7 @@ was given is never written to: one without the listener hooks gets them for that
 | 15 export | both formats |
 | 16 switch | to the terminal and back: the conversation is remembered |
 | 17 restart | a waiting message is delivered after the server is stopped and started |
-| 18 suggestion | a `prompt_suggestion` reaches the page after a turn and is dropped when the next one starts (`NOT SEEN` when the SDK gives none) |
+| 18 suggestion | in a conversation of its own: after a second or third turn a `prompt_suggestion` reaches the page (read for 45 seconds after each), and is dropped when the next turn starts (`NOT SEEN` when the SDK gives none) |
 | 19 stop-task | a background command runs, is stopped by the stop route, its state is `stopped` and its process is gone |
 | 20 stop-turn-keeps-tasks | Stop of a turn leaves the background command running; stopping every task ends it |
 | 21 branch | `info.branch` of a work folder made a repository, and after a turn that switches the branch |

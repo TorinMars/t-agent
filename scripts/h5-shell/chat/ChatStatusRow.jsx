@@ -6,7 +6,7 @@ import ButtonBase from '@mui/material/ButtonBase';
 import { t, tfill } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
-import { contextPercent, folderLabel, folderName, statusShape } from './chat-format.mjs';
+import { contextPercent, folderLabel, folderName, folderSplit, statusShape } from './chat-format.mjs';
 import { ModeControl, Selector } from './ChatModelMenu.jsx';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
@@ -14,11 +14,16 @@ const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', wh
 // The working folder; a tap opens the documents of the folder (and from there its files).
 function Folder({ ui, cwd, short }) {
   if (!cwd) return null;
+  // The folder's own name is the useful part: it stays whole while there is room for it, and what comes before it is cut.
+  const [head, tail] = short ? ['', folderName(cwd)] : folderSplit(cwd);
   return (
     <ButtonBase id="h5-chat-folder" className="h5-chat-folder" aria-label={`${t('Working directory')} ${folderLabel(cwd)}`} title={folderLabel(cwd)} onClick={() => ui.actions.openDesign()}
       sx={{ flex: '0 1 auto', minWidth: 44, height: 28, gap: 0.5, px: 0.5, justifyContent: 'flex-start', borderRadius: 1, [TOUCH]: { height: 44 }, '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } } }}>
       <Box component="span" sx={{ display: 'inline-flex', flex: '0 0 auto' }}><Icon name="folder" size={14} /></Box>
-      <Box component="span" translate="no" sx={{ ...ELLIPSIS, maxWidth: short ? 72 : 220 }}>{short ? folderName(cwd) : folderLabel(cwd)}</Box>
+      <Box component="span" translate="no" sx={{ display: 'flex', minWidth: 0, maxWidth: short ? 120 : 220, overflow: 'hidden', whiteSpace: 'nowrap' }}>
+        {head ? <Box component="span" className="h5-chat-folder-head" sx={{ ...ELLIPSIS, flex: '0 1 auto', minWidth: head.length > 2 ? '1.5em' : 'auto' }}>{head}</Box> : null}
+        <Box component="span" className="h5-chat-folder-name" sx={{ ...ELLIPSIS, flex: '0 0 auto', maxWidth: head ? 'calc(100% - 1.5em)' : '100%' }}>{tail}</Box>
+      </Box>
     </ButtonBase>
   );
 }

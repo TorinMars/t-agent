@@ -196,6 +196,12 @@ export const money = value => (value > 0 ? `$${value < 0.01 ? '<0.01' : value.to
 // The working folder, short: under a home folder as "~/...".
 export const folderLabel = path => str(path).replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, '~').replace(/\/+$/, '') || str(path);
 export const folderName = path => folderLabel(path).split('/').pop() || folderLabel(path);
+// The path in the two parts a narrow place shortens differently: what comes before the last part, which is cut, and the last part with its slash.
+export function folderSplit(path) {
+  const label = folderLabel(path);
+  const at = label.lastIndexOf('/');
+  return at > 0 && at < label.length - 1 ? [label.slice(0, at), label.slice(at)] : ['', label];
+}
 
 export function clip(text, lines = PREVIEW_LINES) {
   const all = str(text).replace(/\n$/, '').split('\n');

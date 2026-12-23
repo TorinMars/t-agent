@@ -468,3 +468,11 @@ test('the status row, the time of a message, what runs behind the answer, and th
     edit('Bash', { command: 'make' }),
   ]), { files: [{ path: '/w/a', plus: 3, minus: 1 }], commands: true });
 });
+
+test('the status row splits a path so that the folder name stays whole', async () => {
+  const { folderSplit } = await import('../scripts/h5-shell/chat/chat-format.mjs');
+  assert.deepEqual(folderSplit('/private/var/folders/T/work'), ['/private/var/folders/T', '/work']);
+  assert.deepEqual(folderSplit('/Users/someone/code/app/'), ['~/code', '/app']);
+  assert.deepEqual(folderSplit('/Users/someone'), ['', '~']);
+  assert.deepEqual(folderSplit('/work'), ['', '/work']);
+});

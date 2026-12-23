@@ -500,23 +500,6 @@ router.post('/:id/reveal', (req, res) => {
   });
 });
 
-router.post('/:id/vscode', (req, res) => {
-  const uid = ownerFilter(req);
-  const task = documents.resolveTask(db.prepare('SELECT * FROM tasks WHERE id = ? AND user_id = ?').get(req.params.id, uid));
-  if (!task || !task.md_path) return res.status(404).json({ error: 'No md_path' });
-  // Hard-code common install paths for compatibility with the slim PATH of a LaunchAgent
-  const codeBin = [
-    '/opt/homebrew/bin/code',
-    '/usr/local/bin/code',
-    '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code',
-  ].find(p => fs.existsSync(p)) || 'code';
-  const openTarget = task.work_dir || path.dirname(task.md_path);
-  exec(`"${codeBin}" "${openTarget}"`, (err) => {
-    if (err) return res.status(500).json({ error: err.message });
-    res.json({ success: true });
-  });
-});
-
 router.get('/:id/md/watch', (req, res) => {
   const uid = ownerFilter(req);
   const task = documents.resolveTask(db.prepare('SELECT * FROM tasks WHERE id = ? AND user_id = ?').get(req.params.id, uid));

@@ -82,3 +82,10 @@ test('the Bearer check of an upgrade: no token 401, an unknown one 401, the wron
   assert.deepEqual(authorizeBearer('Bearer narrow', 'terminal:execute', { lookup }), { status: 403 });
   assert.equal(authorizeBearer('Bearer good', 'terminal:execute', { lookup }).ok, true);
 });
+
+test('no route of the task API opens VS Code on the server: an older page that still calls it gets the plain 404', () => {
+  for (const file of ['tasks.js', 'engine-v1.js', 'remote-servers.js']) {
+    const source = fs.readFileSync(path.join(ROOT, 'routes', file), 'utf8');
+    assert.doesNotMatch(source, /['`]\/:id(?:\/tasks\/:taskId)?\/vscode\b/, file);
+  }
+});

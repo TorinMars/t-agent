@@ -8,6 +8,8 @@ export const DEFAULT_KEY = 'h5-claude-view-default';
 export const OFFERED_KEY = 'h5-claude-view-offered';
 export const WISHES_MAX = 500;
 export const CAPABILITY = 'terminal:claude-chat-switch';
+// The engine refuses every switch of a busy session without `force`. Without it the page asks by its own data.
+export const GATE_CAPABILITY = 'terminal:claude-chat-switch-gate';
 const VIEWS = new Set(['terminal', 'chat']);
 const BUSY_DELAY_MS = 200; // a refusal comes back faster than this: no "Switching…" flashes for it
 // Refusals after which the control is off (with the server's sentence as its title) until the person comes to the session again.
@@ -60,7 +62,8 @@ export function createViewMemory(storage, now = () => Date.now()) {
 //   current()                      the target shown, or null
 //   fresh(target)                  reads the sessions of the shown task again
 //   ready()                        false while the page is still choosing the session it opens at start
-//   status(target)                 'running' | 'waiting' | 'idle'
+//   status(target)                 'running' | 'waiting' | 'idle' | 'unknown' (no activity data of that engine)
+//   gated(from)                    true: that engine refuses a switch of a busy session itself
 //   capable(from)                  false: that engine cannot switch
 //   engineName(from)
 //   switched(target, view, answer) the server switched: show it, keep `answer.returned`
@@ -94,6 +97,15 @@ export function createViewSwitch(deps, memory) {
   // One request. `auto`: asked by the page itself (a device's wish), never forced.
   async function run(target, to, { force = false, auto = false } = {}) {
     if (busy) return;
+    // An engine that would switch a busy session anyway: only a session that is positively idle goes without the question.
+    if (!force && !deps.gated(target.from)) {
+      const status = deps.status(target);
+      if (status !== 'idle') {
+        if (auto) { bar = { key: target.key, kind: 'wish' }; lastStatus = status; } else ask = { target, to, state: status, queued: 0, attached: 0 };
+        publish();
+        return;
+      }
+    }
     const mine = { key: target.key, to };
     busy = mine;
     const timer = setTimeout(publish, BUSY_DELAY_MS);

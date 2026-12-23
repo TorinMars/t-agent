@@ -1182,7 +1182,11 @@ const editLayout = page => page.evaluate(() => {
       assert.ok(await page.locator('#h5-design').isVisible(), 'the bottom row stays the wide one (Docs keeps its button)');
       await page.locator('#h5-attention-sheet .h5-attention-row').first().waitFor();
       // The same panel as the phone: header, sections with their counts, rows, statuses, detail lines and row buttons; only the way out differs.
-      assert.deepEqual(await panelLayout(page), phoneLayout, 'the side panel shows what the phone shows');
+      // The same content; a mouse has the dense rows, whose titles are body2 (scripts/test-h5-attention-dense-browser.cjs).
+      const plain = layout => ({ ...layout, rows: layout.rows.map(({ titleSize, ...rest }) => rest) });
+      const computerLayout = await panelLayout(page);
+      assert.deepEqual(plain(computerLayout), plain(phoneLayout), 'the side panel shows what the phone shows');
+      assert.deepEqual([...new Set(computerLayout.rows.map(entry => entry.titleSize))], ['14px']);
       assert.equal(await page.locator('#h5-attention-close').getAttribute('aria-label'), 'Close', 'a close button on the side panel');
       assert.equal(await page.evaluate(() => document.querySelector('.h5-attention-panel .h5-layer-bar').lastElementChild.id), 'h5-attention-close', 'the close button comes last');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-attention.png') });

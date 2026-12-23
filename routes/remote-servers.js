@@ -408,9 +408,18 @@ function forwardChat(upstream, { success = 200, capability } = {}) {
       res.status(success).set('Cache-Control', 'no-store').json(result);
     } catch (error) {
       const message = error.peerBody && typeof error.peerBody.message === 'string' ? error.peerBody.message.slice(0, 300) : null;
-      res.status(error.statusCode || 502).json({ error: safeError(error), ...(message ? { message } : {}) });
+      res.status(error.statusCode || 502).json({ error: safeError(error), ...(message ? { message } : {}), ...busyOf(error) });
     }
   };
+}
+// What the page's question shows when the Engine refused a switch of a busy session ("One kind, two views" in docs/design/claude-chat-page.md).
+function busyOf(error) {
+  if (error.message !== 'CHAT_SESSION_BUSY' || !error.peerBody) return {};
+  const body = error.peerBody;
+  const out = {};
+  if (body.state === null || ['running', 'waiting', 'background', 'unknown'].includes(body.state)) out.state = body.state;
+  for (const name of ['queued', 'attached', 'subagents', 'shells', 'background']) if (Number.isSafeInteger(body[name]) && body[name] >= 0) out[name] = body[name];
+  return out;
 }
 const smallBody = express.json({ limit: '1mb' });
 router.get(CHAT_ROUTE, forwardChat(chatPath));

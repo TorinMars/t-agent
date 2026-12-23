@@ -193,11 +193,14 @@ without `force` even when no process runs). The answer comes after the old way h
   `{ type: 'switched', ui: 'terminal' }` and closes the event streams. The row's `ui` becomes NULL and the terminal starts with
   `claude --resume <the same id>` (a new conversation with that id when there is no transcript yet), with the chat's model (Official; else the
   backend's usual flag), effort and permission mode, and the name as for every terminal.
-- **To the chat.** 409 `CHAT_SESSION_BUSY` while the terminal's Claude works or waits for an answer (the activity state), unless `force`. The terminal's
+- **To the chat.** 409 `CHAT_SESSION_BUSY` while the terminal is busy (below), unless `force`. The terminal's
   WebSocket is closed with **4011 `SWITCHED_TO_CHAT`** (the page shows the chat and does not reconnect), the shell ends the documented way of closing a
   terminal, and the switch waits until it and what ran in it are gone. Then `ui` is `chat`, with the conversation id the terminal last had; the next
   message resumes it. No process starts before that message.
-- **What counts as busy in a terminal.** A turn reported by the hooks, a waiting request, or Claude's own "esc to interrupt". Before a terminal's Claude
+- **What counts as busy in a terminal.** `waiting` (a waiting request), `running` (the activity state, or Claude's own "esc to interrupt" on the screen,
+  also when a silent turn's state went back to done), `background` (the turn is over, but sub-agents, background commands, tasks or monitors of the
+  session still run: `runningBackground`, the count the lists show) or `unknown` (no activity tracker, or the terminal cannot be read). At the shell
+  prompt Claude is gone, so only the activity state counts. Before a terminal's Claude
   has reported a turn (just started or resumed), what it draws is not work: it is idle for the switch, the session list and `tcli session list`
   (`drawingOnly` of `lib/terminal-activity.js`). Without that, the drawing of a resumed conversation read as a turn for some seconds.
 - **Going on after a forced switch.** When `force` cut off a running turn or a waiting request (never output that only looks busy), the new view is told once to go on

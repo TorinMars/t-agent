@@ -2,7 +2,7 @@
 // right-aligned to it and inside the screen, turned over above the button when there is no room below (a short window, the on-screen keyboard), for a session of
 // the selected task and of another task; every way it closes; the rename field keeping the focus; and the "⋯" of a task, which opens the same popup under its button.
 // Its two levels: the rare actions behind "More", a submenu beside the popup with a pointer (hover, click, the keys) and the popup's own place under a
-// "Back" row with touch input or where there is no room beside it; a second level of one item is that item.
+// "Back" row with touch input or where there is no room beside it; a second level of one item is that item. The system's Back and Escape go one step.
 // H5_SHOT_DIR=<dir> saves screenshots of both levels there.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -140,6 +140,41 @@ async function secondLevel(page, h, wide, label, expected, name, index) {
     await more.waitFor();
   }
   await h.settled();
+}
+
+// The system's Back and Escape are one step: from the second level to the first (the focus on "More"), then the menu closes. The page stays on its session.
+async function oneStepBack(page, h, wide, label) {
+  const more = page.locator('#h5-session-menu [aria-haspopup="menu"]');
+  const second = page.locator(wide ? '#h5-session-submenu' : '#h5-session-menu [data-track-detail="Back"]');
+  const at = () => page.evaluate(() => ({ url: location.href, task: document.getElementById('h5-task-name').textContent, drawer: Boolean(document.querySelector('#h5-tasks')?.checkVisibility()) }));
+  const before = await at();
+  const escape = () => page.keyboard.press('Escape');
+  const systemBack = () => page.goBack();
+  for (const [name, step] of [['Back', systemBack], ['Escape', escape], ['Back', systemBack]]) { // the third round: the entries were not used up
+    await h.open('Phone terminals', 1);
+    await h.press(more);
+    await second.waitFor();
+    await h.settled();
+    await step();
+    await second.waitFor({ state: 'detached', timeout: 3000 }).catch(() => assert.fail(`${label}: ${name} leaves the second level`));
+    await h.settled();
+    assert.deepEqual(await h.items.allTextContents(), ['Rename', 'More', 'Delete session'], `${label}: ${name} shows the first level`);
+    await page.waitForFunction(() => document.activeElement.getAttribute('aria-haspopup') === 'menu', null, { timeout: 2000 }).catch(() => assert.fail(`${label}: ${name} puts the focus on "More"`));
+    await step();
+    await h.gone(`${name} on the first level`);
+    assert.deepEqual(await at(), before, `${label}: ${name} stays on the session`);
+  }
+  // The "Back" row (or ArrowLeft) gives the second level's history entry back: one Back then closes the menu.
+  await h.open('Phone terminals', 1);
+  await h.press(more);
+  await second.waitFor();
+  await h.settled();
+  if (wide) await page.keyboard.press('ArrowLeft'); else await second.tap();
+  await second.waitFor({ state: 'detached' });
+  await page.waitForTimeout(100);
+  await page.goBack();
+  await h.gone('Back after the "Back" row');
+  assert.deepEqual(await at(), before, `${label}: and stays on the session`);
 }
 
 // The submenu with the keys and the pointer alone.
@@ -339,6 +374,7 @@ async function run(browser, wide) {
   await page.keyboard.press('Escape');
   await h.gone('Escape on the task menu');
 
+  await oneStepBack(page, h, wide, label);
   if (wide) await submenuInput(page, h, label);
 
   // ── The last row of a short window: above the button, not cut off ──

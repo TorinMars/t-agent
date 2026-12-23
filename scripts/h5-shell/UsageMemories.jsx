@@ -17,6 +17,7 @@ import { Feedback, Hint, Section, SwitchRow, failure, useFeedback } from './Form
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
+import { DENSE_FIELD, DENSE_ROW, POINTER, ROW_BUTTON, ROW_META } from './dense-rows.mjs';
 import { useStore } from './use-store.mjs';
 import { shallowEqual } from './store.mjs';
 import { MEMORY_KINDS, digestHeading, isoWeekOf, memoryDate, memoryLook, memoryTarget, leaveToSessions, memoryWhere, openTarget, titleLookup } from './usage-time-model.mjs';
@@ -165,18 +166,18 @@ export function UsageMemories({ ui, opened, shown }) {
   const small = { [TOUCH]: { width: 44, height: 44 } };
   return (
     <>
-      <Section id="usage-memories">
+      <Section id="usage-memories" sx={{ [POINTER]: { p: 1, gap: 1 } }}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
           <TextField
             id="h5-memories-search" size="small" value={query} onChange={event => { typed.current = true; setQuery(event.target.value); }} placeholder={t('Search memories')}
-            sx={{ flex: '1 1 14rem', minWidth: 0 }} autoComplete="off"
+            sx={{ flex: '1 1 14rem', minWidth: 0, ...DENSE_FIELD }} autoComplete="off"
             slotProps={{ htmlInput: { 'aria-label': t('Search memories'), enterKeyHint: 'search' }, input: { startAdornment: <InputAdornment position="start"><Icon name="search" size={18} /></InputAdornment> } }}
           />
           <Box id="h5-memories-kinds" role="group" aria-label={t('Kind')} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
             {MEMORY_KINDS.map(([id, label]) => (
               <Chip
                 key={id} id={`h5-memories-kind-${id}`} className="h5-memories-kind" label={t(label)} clickable aria-pressed={kind === id}
-                color={kind === id ? 'primary' : 'default'} variant={kind === id ? 'filled' : 'outlined'} onClick={() => pickKind(id)} sx={{ height: 32, [TOUCH]: { minHeight: 44 } }}
+                color={kind === id ? 'primary' : 'default'} variant={kind === id ? 'filled' : 'outlined'} onClick={() => pickKind(id)} sx={{ height: 32, [TOUCH]: { minHeight: 44 }, [POINTER]: { height: 24 } }}
               />
             ))}
           </Box>
@@ -201,16 +202,16 @@ export function UsageMemories({ ui, opened, shown }) {
         ) : null}
         <Feedback id="h5-memories-feedback" feedback={feedback} />
         {items === null ? <Hint id="h5-memories-loading">{t('Loading…')}</Hint> : null}
-        {items !== null && !list.length ? <Hint id="h5-memories-empty">{t(query.trim() ? 'No memories match this search.' : 'Nothing here yet. Use "Remember this" in a session or task menu to keep a note.')}</Hint> : null}
+        {items !== null && !list.length ? <Hint id="h5-memories-empty">{t(query.trim() ? 'No memories match this search.' : 'Nothing here yet. Use "Remember this" in a task menu, or behind More in a session menu, to keep a note.')}</Hint> : null}
         {list.length ? (
-          <Box component="ol" id="h5-memories-list" aria-label={t('Memories')} sx={{ listStyle: 'none', m: 0, mx: -2, p: 0 }}>
+          <Box component="ol" id="h5-memories-list" aria-label={t('Memories')} sx={{ listStyle: 'none', m: 0, mx: -2, p: 0, [POINTER]: { mx: -1 } }}>
             {list.map(item => {
               const look = memoryLook(item);
               const target = memoryTarget(item, state.sources);
               const where = memoryWhere(item, lookup, t);
               const edit = editing && editing.uid === item.uid ? editing : null;
               return (
-                <Box component="li" key={item.uid} className="h5-memory" data-uid={item.uid} data-kind={item.kind} sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5, px: 1, borderTop: 1, borderColor: 'divider' }}>
+                <Box component="li" key={item.uid} className="h5-memory" data-uid={item.uid} data-kind={item.kind} sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5, px: 1, borderTop: 1, borderColor: 'divider', [POINTER]: { alignItems: 'center', minHeight: DENSE_ROW.line } }}>
                   {edit ? (
                     <Box component="form" className="h5-memory-edit" onSubmit={event => { event.preventDefault(); void saveEdit(); }} sx={{ flex: '1 1 auto', display: 'flex', flexDirection: 'column', gap: 1, py: 1.25, px: 1 }}>
                       <TextField
@@ -226,13 +227,13 @@ export function UsageMemories({ ui, opened, shown }) {
                   ) : (
                     <ButtonBase
                       className="h5-memory-open" disabled={!target} onClick={() => openTarget(ui, target)}
-                      sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'flex-start', gap: 1.5, py: 1.25, px: 1, borderRadius: 1, textAlign: 'left', '&:hover': { bgcolor: target ? 'action.hover' : undefined } }}
+                      sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'flex-start', gap: 1.5, py: 1.25, px: 1, borderRadius: 1, textAlign: 'left', '&:hover': { bgcolor: target ? 'action.hover' : undefined }, [POINTER]: { alignItems: 'center', gap: 1, py: '1px' } }}
                     >
-                      <Typography variant="caption" color="text.secondary" className="h5-memory-date" sx={{ width: 40, flex: '0 0 40px', pt: 0.25, fontVariantNumeric: 'tabular-nums' }}>{memoryDate(item.at)}</Typography>
-                      <Box component="span" aria-hidden="true" className="h5-memory-dot" sx={{ width: 8, height: 8, flex: '0 0 8px', borderRadius: '50%', mt: 0.875, bgcolor: look.color }} />
-                      <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                        <Typography component="span" variant="body2" className="h5-memory-text" translate={item.kind === 'event' ? undefined : 'no'} sx={{ lineHeight: 1.5, overflowWrap: 'anywhere', whiteSpace: 'pre-line', ...(item.kind === 'digest' ? { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' } : {}) }}>{item.text}</Typography>
-                        <Typography component="span" variant="caption" color="text.secondary" className="h5-memory-where" sx={{ overflowWrap: 'anywhere' }}>
+                      <Typography variant="caption" color="text.secondary" className="h5-memory-date" sx={{ width: 40, flex: '0 0 40px', pt: 0.25, fontVariantNumeric: 'tabular-nums', [POINTER]: { pt: 0 } }}>{memoryDate(item.at)}</Typography>
+                      <Box component="span" aria-hidden="true" className="h5-memory-dot" sx={{ width: 8, height: 8, flex: '0 0 8px', borderRadius: '50%', mt: 0.875, bgcolor: look.color, [POINTER]: { mt: 0 } }} />
+                      <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', [POINTER]: { flexDirection: 'row', alignItems: 'center', gap: 1 } }}>
+                        <Typography component="span" variant="body2" className="h5-memory-text" translate={item.kind === 'event' ? undefined : 'no'} title={String(item.text || '')} sx={{ lineHeight: 1.5, overflowWrap: 'anywhere', whiteSpace: 'pre-line', ...(item.kind === 'digest' ? { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' } : {}), [POINTER]: { flex: '1 1 0', minWidth: 0, pointerEvents: 'auto', lineHeight: DENSE_ROW.text, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }}>{item.text}</Typography>
+                        <Typography component="span" variant="caption" color="text.secondary" className="h5-memory-where" sx={{ overflowWrap: 'anywhere', ...ROW_META }}>
                           {where.map((part, index) => (
                             <Fragment key={index}>
                               {index ? (part.join || ' · ') : null}
@@ -244,9 +245,9 @@ export function UsageMemories({ ui, opened, shown }) {
                     </ButtonBase>
                   )}
                   {item.kind === 'note' && !edit ? (
-                    <Box sx={{ display: 'flex', flex: '0 0 auto', pt: 0.5 }}>
-                      <IconButton className="h5-memory-edit-button" size="small" {...named(t('Edit note'))} onClick={() => setEditing({ uid: item.uid, text: String(item.text || ''), busy: false })} sx={small}><Icon name="edit" size={18} /></IconButton>
-                      <IconButton className="h5-memory-delete" size="small" {...named(t('Delete note'))} onClick={() => { void remove(item); }} sx={small}><Icon name="delete" size={18} /></IconButton>
+                    <Box sx={{ display: 'flex', flex: '0 0 auto', pt: 0.5, [POINTER]: { pt: 0 } }}>
+                      <IconButton className="h5-memory-edit-button" size="small" {...named(t('Edit note'))} onClick={() => setEditing({ uid: item.uid, text: String(item.text || ''), busy: false })} sx={{ ...small, ...ROW_BUTTON }}><Icon name="edit" size={18} /></IconButton>
+                      <IconButton className="h5-memory-delete" size="small" {...named(t('Delete note'))} onClick={() => { void remove(item); }} sx={{ ...small, ...ROW_BUTTON }}><Icon name="delete" size={18} /></IconButton>
                     </Box>
                   ) : null}
                 </Box>

@@ -496,6 +496,34 @@ test('the Engine API and the forwarding of the Client; an Engine without the cap
   }
 });
 
+test('a switch of a busy session through a linked engine is refused with what the question shows', async () => {
+  const task = newTask('Remote busy');
+  const id = (await newChat(task.id)).terminal_id;
+  const proxyBase = `${proxy}/api/remote-servers/${remoteId}/tasks/${task.id}/terminals/${id}/chat`;
+  assert.ok((await call('GET', `${engine}/v1/info`, undefined, auth)).body.capabilities.includes('terminal:claude-chat-switch-gate'));
+  const count = sdk.queries.length;
+  await call('POST', `${proxyBase}/messages`, { id: 'b1', text: 'work' });
+  const query = await started(count);
+  query.init();
+  query.state('running');
+  await call('POST', `${proxyBase}/messages`, { id: 'b2', text: 'then this', priority: 'later' });
+  const refused = await call('POST', `${proxyBase}/switch`, { ui: 'terminal' });
+  assert.equal(refused.status, 409);
+  assert.deepEqual([refused.body.error, refused.body.state, refused.body.queued], ['CHAT_SESSION_BUSY', 'running', 1]);
+  // The turn ends, a sub-agent goes on.
+  query.emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'a1', task_type: 'local_agent' }] });
+  query.result();
+  query.state('idle');
+  // The message that waited is taken by the next turn: end that one too.
+  await waitFor(() => query.received.length === 2, 'the waiting message');
+  query.state('running');
+  query.result();
+  query.state('idle');
+  const background = await waitFor(async () => { const answer = await call('POST', `${proxyBase}/switch`, { ui: 'terminal' }); return answer.body.state === 'background' && answer; }, 'the background work alone');
+  assert.deepEqual([background.status, background.body.state, background.body.subagents, background.body.background], [409, 'background', 1, 1]);
+  assert.equal(query.closed, false, 'nothing was ended');
+});
+
 test("a reply typed in the desktop window reaches the chat of its item as a message of source widget", async () => {
   const { createAttentionWidgetRoutes } = require('../routes/attention-widget');
   const { createWidgetSettings } = require('../services/attention-widget');

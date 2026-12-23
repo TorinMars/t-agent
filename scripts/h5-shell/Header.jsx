@@ -25,7 +25,7 @@ import { waitingCount } from './waiting.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore } from './use-store.mjs';
 import { blockEnabled, setBlockEnabled, subscribe as subscribeBlock } from './input-block-state.mjs';
-import { ChatChipsScreen, openVscode } from './lazy-screens.jsx';
+import { ChatChipsScreen, ViewControlScreen, openVscode } from './lazy-screens.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { backendSwitchOpen } from './BackendSwitch.jsx';
 
@@ -38,7 +38,7 @@ const HEADER = state => {
   return {
     wide: state.wide, sidebarCollapsed: state.sidebarCollapsed, tasksOpen: state.tasksOpen, taskName: state.taskName, sourceLabel: state.sourceLabel,
     sessionName: state.sessionName, terminalWidth: state.terminalWidth, tag: shown ? shown.device : null,
-    hasTarget: Boolean(state.shownTarget), agent: state.terminalAgent || '', backend: state.terminalBackend || null, updateDot: Boolean(state.updateDot), notebook: state.notebook, chat: state.chat,
+    hasTarget: Boolean(state.shownTarget), agent: state.terminalAgent || '', backend: state.terminalBackend || null, updateDot: Boolean(state.updateDot), notebook: state.notebook, chat: state.chat, viewSwitch: state.viewSwitch,
     waiting: waitingCount(state.terminalActivity, state.shownTarget), typing: state.keyboard === 'draft' && Boolean(state.softKeyboard), touch: state.input === 'touch',
     backendSwitch: backendSwitchOpen(state) && !state.chat, // the blue tag opens the Switch backend dialog (BackendSwitch.jsx)
   };
@@ -162,6 +162,7 @@ export function Header({ ui }) {
         {wide && state.terminalWidth ? <WidthButton width={state.terminalWidth} ui={ui} /> : null}
         {/* A chat has its model and mode here; on a phone they take the search icon's room (the pull down on the header is still there). */}
         {state.chat && !collapsed ? <ChatChipsScreen state={state} ui={ui} chat={state.chat} phone={!wide} /> : null}
+        {state.viewSwitch && !collapsed && wide ? <ViewControlScreen state={state} ui={ui} /> : null}
         <NewSessionButton ui={ui} touch={state.touch} />
         {state.chat && !wide ? null : <SearchButton ui={ui} />}
         <PlanUsageButton ui={ui} phone={!wide} />

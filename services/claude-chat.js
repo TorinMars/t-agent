@@ -851,6 +851,10 @@ function createClaudeChatHost({
     const entry = entryFor(taskId, terminalId);
     ensureInfo(entry, row);
     const dropped = entry.queue.length;
+    // What the switch cuts off (the new view continues it), and the waiting messages that go back to the person (T-Agent's own continue prompts do not).
+    const internal = item => item.source === 'restart' || item.source === 'switch';
+    const cut = entry.turnActive || entry.pending.size > 0 || entry.queue.some(internal);
+    const returned = entry.queue.filter(item => !internal(item) && item.text).map(item => item.text);
     entry.queue = [];
     queueChanged(entry);
     if (entry.query) await interrupt(taskId, terminalId);
@@ -864,7 +868,7 @@ function createClaudeChatHost({
     note(entry, null, true);
     entry.tracker.report('end');
     emit(entry, { type: 'switched', ui: 'terminal' });
-    const out = { sessionId: entry.info.session_id || row.sessionId, dropped, ...chosen(entry) };
+    const out = { sessionId: entry.info.session_id || row.sessionId, dropped, returned, cut, ...chosen(entry) };
     for (const close of [...entry.closers]) { try { close(); } catch { /* gone */ } }
     entries.delete(entry.key);
     adapter.changed();
@@ -1061,6 +1065,7 @@ function createClaudeChatHost({
       return entry ? {
         activity: entry.tracker, live: Boolean(entry.query || entry.starting), state: entry.state, busy: busy(entry),
         turn: entry.turnActive || entry.starting || entry.pending.size > 0, sessionId: entry.info && entry.info.session_id,
+        waiting: entry.pending.size > 0, queued: entry.queue.length,
       } : null;
     },
   };

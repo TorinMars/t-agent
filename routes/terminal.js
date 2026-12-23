@@ -1375,7 +1375,8 @@ function chatSwitch() {
       const s = liveSession(taskId, id);
       if (!s) return null;
       const row = db.prepare('SELECT agent_session_id FROM task_terminals WHERE task_id = ? AND terminal_id = ?').get(Number(taskId), id);
-      return { busy: Boolean(s.activity && (s.activity.state() === 'running' || s.activity.awaitingAnswer())), sessionId: liveAgentSessionId(s, row.agent_session_id) };
+      const waiting = Boolean(s.activity && s.activity.awaitingAnswer());
+      return { busy: waiting || Boolean(s.activity && s.activity.state() === 'running'), waiting, sessionId: liveAgentSessionId(s, row.agent_session_id) };
     },
     isBackground: row => Boolean(backgroundAttach('claude', row.agent_session_id)),
     hasTranscript: (taskId, id, sessionId) => agentSessionExists('claude', terminalWorkDir(db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(taskId)), id) || os.homedir(), sessionHome('claude'), sessionId),
@@ -1390,6 +1391,9 @@ function chatSwitch() {
       dropTurn(key);
     },
     changed: () => notifyActivity(),
+    // A continue prompt that still waits for the old shell (after a restart or an earlier switch) is not typed any more.
+    cancelContinue(taskId, id) { const pending = continues.get(sessionKey(taskId, id)); if (pending) { pending.used = 'switched'; pending.handle?.cancel(); } },
+    continueTurn: continueAfterSwitch,
   });
   return chatSwitchService;
 }
@@ -1609,7 +1613,7 @@ function noteTurn(s) {
   const key = sessionKey(s.taskId, s.terminalId);
   // A turn, not output that only looks busy: a restored Claude draws its screen again after `--resume` (and again when a page connects and resizes it),
   // which is neither a new turn nor a use of the session. Its activity hooks report the real turns.
-  if (s.activity.state() === 'running' && (!s.restored || s.activity.hooked())) { s.newTurn = true; clearRestartMark(key, { turn: true }); }
+  if (s.activity.state() === 'running' && (!(s.restored || s.switched) || s.activity.hooked())) { s.newTurn = true; clearRestartMark(key, { turn: true }); }
   if (s.turnLocked || turnHold.has(key)) return;
   const next = turnStateNow(s);
   if (next) { setTurn(key, next); return; }
@@ -3184,7 +3188,9 @@ const continueSessions = {
     const info = deliverySessions.inspect(taskId, terminalId);
     const key = sessionKey(taskId, terminalId);
     const pending = continues.get(key);
-    const s = pending && sessions.get(key) === pending.s ? pending.s : null;
+    // The shell the prompt was meant for is gone (switched, closed, restarted): nothing is typed, and no other shell is started for it.
+    if (pending && sessions.get(key) !== pending.s) { pending.handle?.cancel(); return { ...info, state: 'busy' }; }
+    const s = pending ? pending.s : null;
     if (!s) return info;
     if (s.inputs > 0 || s.newTurn) { pending.used = s.inputs > 0 ? 'typed' : 'turn'; pending.handle.cancel(); return { ...info, state: 'busy' }; }
     // Claude Code refused to resume (a background session): the shell prompt is showing, and a prompt typed there would run as a command.
@@ -3204,16 +3210,32 @@ const continueSessions = {
   onActivity: undefined, // the delivery asks again every continueTuning.pollMs
 };
 
-function startContinue(s, key) {
+// `how`: { text, onEnd(result, pending) }; without it the prompt of a restart and its bookkeeping.
+function startContinue(s, key, how = null) {
   if (!continueDelivery) {
     continueDelivery = require('../services/prompt-delivery').createPromptDelivery({ sessions: continueSessions, pollMs: continueTuning.pollMs, ...(continueTuning.setTimer ? { setTimer: continueTuning.setTimer, clearTimer: continueTuning.clearTimer } : {}) });
   }
   const pending = { handle: null, s, used: false };
   continues.set(key, pending);
   pending.handle = continueDelivery.start(
-    { task_id: s.taskId, terminal_id: s.terminalId, text: terminalRestore.CONTINUE_TEXT, busy_wait_min: terminalRestore.CONTINUE_WAIT_MIN, open: false },
-    { onEnd: result => finishContinue(s, key, pending, result) },
+    { task_id: s.taskId, terminal_id: s.terminalId, text: how ? how.text : terminalRestore.CONTINUE_TEXT, busy_wait_min: terminalRestore.CONTINUE_WAIT_MIN, open: false },
+    { onEnd: result => (how ? how.onEnd(result, pending) : finishContinue(s, key, pending, result)) },
   );
+}
+// After a forced switch that cut off a turn or a request ("Switching between terminal and chat" in docs/design/claude-chat.md): the chat gets the
+// text as a message of its own; the terminal gets it typed by the restart's delivery (only into Claude's prompt, never into a shell, once).
+function continueAfterSwitch(taskId, id, ui, text) {
+  if (ui === 'chat') { chats().submit(Number(taskId), id, { id: crypto.randomUUID(), text }, 'switch'); return true; }
+  const s = liveSession(taskId, id);
+  if (!s) return false;
+  const key = sessionKey(taskId, id);
+  s.switched = true; // Claude drawing its resumed screen is not a new turn (noteTurn)
+  startContinue(s, key, { text, onEnd(result, pending) {
+    if (continues.get(key) === pending) continues.delete(key);
+    if (result.state === 'sent') console.log(`[terminal] ${key} was continued after the switch`);
+    else if (!stopping) console.log(`[terminal] ${key} was not continued after the switch: ${result.reason || result.state}`);
+  } });
+  return true;
 }
 function finishContinue(s, key, pending, result) {
   if (continues.get(key) === pending) continues.delete(key);
@@ -3227,7 +3249,7 @@ function finishContinue(s, key, pending, result) {
     noteTurn(s);
   } else {
     dropTurn(key);
-    const reason = pending.refused ? 'the agent did not start (the shell prompt is showing)' : pending.used === 'typed' ? 'the session was used meanwhile' : pending.used ? 'a new turn had started already' : result.reason === 'cancelled' ? 'the service stopped' : 'the agent was not ready in time';
+    const reason = pending.refused ? 'the agent did not start (the shell prompt is showing)' : pending.used === 'switched' ? 'the view was switched' : pending.used === 'typed' ? 'the session was used meanwhile' : pending.used ? 'a new turn had started already' : result.reason === 'cancelled' ? 'the service stopped' : 'the agent was not ready in time';
     if (restartReport) restartReport.set(key, 'not_continued', reason);
     if (pending.used === 'turn') clearRestartMark(key); // its next turn has started
     console.log(`[terminal] ${key} was not continued after the restart: ${reason}`);

@@ -422,7 +422,7 @@ test('the gate: no app has a Settings group, a place on the bar or a screen outs
   assert.ok(appChunks.size >= 8 && appFiles.size === 11, `the screen files of the registry's lazy entries are found: ${[...appFiles]}`);
   const OF_THE_PAGE = ['screen-all-apps.jsx', 'screen-command.jsx', 'screen-design.jsx', 'screen-dialogs.jsx', 'screen-files.jsx', 'screen-learn-listen.jsx', 'screen-mouse-ball.jsx',
     'screen-name-ask.jsx', 'screen-needs.jsx', 'screen-recent.jsx', 'screen-restart.jsx', 'screen-skew.jsx', 'screen-start-command.jsx', 'screen-switcher.jsx', 'screen-task-dialog.jsx', 'screen-update.jsx', 'screen-updated.jsx',
-    'screen-vscode.jsx', 'screen-workflow-run.jsx'];
+    'screen-view-switch.jsx', 'screen-vscode.jsx', 'screen-workflow-run.jsx'];
   const files = fs.readdirSync(SHELL).filter(name => /^screen-.*\.jsx$/.test(name));
   const unnamed = files.filter(name => !appFiles.has(name) && !OF_THE_PAGE.includes(name));
   assert.deepEqual(unnamed, [], 'a new screen file is an entry of the registry (a lazy `page`) or, with the user\'s decision, one of the page\'s own sheets and dialogs listed here');

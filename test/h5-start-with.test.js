@@ -7,8 +7,7 @@ const load = name => import(pathToFileURL(path.join(__dirname, '..', 'scripts', 
 
 test('every engine offers the choices it can run; Terminal and Nothing are always offered', async () => {
   const { offeredStarts } = await load('start-with.mjs');
-  assert.deepEqual(offeredStarts(() => true).map(([value]) => value), ['claude', 'claude-chat', 'terminal', 'none']);
-  assert.deepEqual(offeredStarts(agent => agent !== 'claude-chat').map(([value]) => value), ['claude', 'terminal', 'none']);
+  assert.deepEqual(offeredStarts(() => true).map(([value]) => value), ['claude', 'terminal', 'none']);
   assert.deepEqual(offeredStarts(agent => !agent.startsWith('claude')).map(([value]) => value), ['terminal', 'none']);
 });
 
@@ -20,6 +19,7 @@ test('the remembered choice is used when the engine offers it, else the default'
   assert.equal(resolveStart('none', old), 'none');
   assert.equal(resolveStart('opencode', all), 'claude', 'a kind that is gone (saved earlier) falls back to the default');
   assert.equal(resolveStart('claude', old), 'terminal', 'an engine that cannot run Claude falls back to a plain terminal');
+  assert.equal(resolveStart('claude-chat', all), 'claude', 'the chat is a view of a Claude session, not a kind of its own');
   assert.equal(resolveStart(null, all), 'claude');
   assert.equal(resolveStart('bogus', all), 'claude');
 });
@@ -30,7 +30,6 @@ test('the default is not stored; the options of each kind', async () => {
   assert.equal(startToStore('claude'), null);
   assert.equal(startToStore('none'), 'none');
   assert.deepEqual(startOptions('claude'), { agent: 'claude' });
-  assert.deepEqual(startOptions('claude-chat'), { agent: 'claude', ui: 'chat' });
   assert.deepEqual(startOptions('terminal'), {});
   assert.equal(startOptions('none'), null);
 });

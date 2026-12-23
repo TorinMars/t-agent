@@ -176,8 +176,9 @@ the server process, not the session's.
 ## Switching between terminal and chat
 
 Capability `terminal:claude-chat-switch`. `POST …/chat/switch { ui: 'terminal' | 'chat', force?: boolean }` on any Claude session row, whichever way it
-runs now -> `{ terminal_id, ui, changed, dropped }` (`changed: false` when it runs that way already; `dropped` counts waiting messages that were not
-sent). The answer comes after the old way has ended: at most about 10 s. The row keeps its id, title, order, T-Attention task and Recent entry.
+runs now -> `{ terminal_id, ui, changed, dropped, returned?, continued? }` (`changed: false` when it runs that way already; `dropped` counts waiting
+messages that were not sent, `returned` holds their texts, without attachments, for the page to put back into the input box). A busy refusal also
+carries `state` (`running`, `waiting`, `background` or null) and `queued`. The answer comes after the old way has ended: at most about 10 s. The row keeps its id, title, order, T-Attention task and Recent entry.
 
 - **To the terminal.** 409 `CHAT_SESSION_BUSY` while a turn runs, a request waits or messages wait on a live process, unless `force` (the turn is
   interrupted, the queue dropped). The host ends the SDK process and waits for the program to exit (SIGKILL after 6 s), sends the event
@@ -188,6 +189,10 @@ sent). The answer comes after the old way has ended: at most about 10 s. The row
   WebSocket is closed with **4011 `SWITCHED_TO_CHAT`** (the page shows the chat and does not reconnect), the shell ends the documented way of closing a
   terminal, and the switch waits until it and what ran in it are gone. Then `ui` is `chat`, with the conversation id the terminal last had; the next
   message resumes it. No process starts before that message.
+- **Going on after a forced switch.** When `force` cut off a running turn or a waiting request, the new view is told once to go on
+  (`SWITCH_CONTINUE_TEXT`, `continued: true`): the chat gets it as a message (source `switch`), the terminal gets it typed by the rules of the continue
+  after a restart (only into Claude's own prompt, never a shell, at most once; "Continuing an interrupted turn" in terminals.md). Switching back
+  before it was typed cancels it. An idle switch sends nothing.
 - **The page's events.** `switched` on the chat stream, close code 4011 on the terminal socket. Another page also sees `ui` change in the terminal list.
 - **One writer.** While a switch runs, a message is 409 `CHAT_SWITCHING`, no terminal starts for the row, and a second switch is `CHAT_SWITCHING`.
 - **Refused.** `CHAT_SWITCH_UNSUPPORTED` (not a Claude session with a conversation id, the default terminal), `TASK_ARCHIVED`,

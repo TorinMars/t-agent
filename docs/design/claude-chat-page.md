@@ -7,16 +7,37 @@ A session that runs Claude through the SDK on the server and is shown as a conve
 ## The session kind
 
 - A row is `agent: 'claude'` with `ui: 'chat'`. Rows of an older engine never have `ui`.
-- New session offers "Claude chat" after "Claude terminal", on an engine with the capability `terminal:claude-chat` (this machine always; a remote engine without it is greyed with "<engine> needs an update first"). The same kind is in "Start with" of the New task dialog. A request says `{ agent: 'claude', ui: 'chat' }`, with `session_id` for an earlier conversation and the chosen backend.
-- The list, Recent and the header draw it with the `message` icon in Claude's colour (`session-kind.mjs` gives the drawn kind `claude-chat`). Recent entries carry `ui: 'chat'` (`page-state.js`, `recent-sessions.mjs`; the server's merge must keep the field).
-- What needs a terminal screen is not there: the function key row, both keyboard keys, the on-screen keyboard, the mouse handle and ball, the copy view, terminal search, the width button, the input block, and in menus Switch backend, Fork, Restart and browser workflows.
+- **One kind, two views** (the owner's decision, 2026-12-23: "I do not want this way of creating a session. I only need to be able to switch the view"). New session and "Start with" of the New task dialog offer one "Claude session", which starts in the terminal view. The chat is a view the session is switched to ("One kind, two views" below). The creation API still takes `{ agent: 'claude', ui: 'chat' }` (engines, `tcli`, tests), and rows made as chats stay chats.
+- Where a row's kind is named it says "Claude · Terminal" or "Claude · Chat" (`kindName` of `session-kind.mjs`). The glyph shows the view: the `message` icon in Claude's colour for a chat (drawn kind `claude-chat`). Recent entries carry `ui: 'chat'` (`page-state.js`, `recent-sessions.mjs`; the server's merge must keep the field).
+- What needs a terminal screen is not there in the chat view: the function key row, both keyboard keys, the on-screen keyboard, the mouse handle and ball, the copy view, terminal search, the width button, the input block, and in menus Switch backend, Fork, Restart and browser workflows.
+
+## One kind, two views
+
+A session runs one way at a time (two views at once are not wanted: a terminal cannot be shared by two devices either). Code: `view-switch.mjs` (what to do), `ViewSwitch.jsx` (what is drawn, a chunk of its own), h5.js "the two views of one Claude session"; the server's side is "Switching between terminal and chat" in claude-chat.md.
+
+- **The control.** In the session header of every Claude session (not the default terminal; shells and notebooks have none). On a computer two words, "Terminal | Chat", the current one selected (MUI ToggleButtonGroup, 28px). On a phone one button that shows the view it switches to (the `message` icon in a terminal, the keyboard-terminal icon in a chat) as the first key of the tool row, which the chat has too, so one tap switches without opening a menu; the header has no room for it at 360 to 390px (the session name was crushed). The session's row menu and name menu have "Switch to chat" / "Switch to terminal".
+- **Off with a reason.** A linked engine without `terminal:claude-chat-switch` ("<engine> needs an update first"), and after a refusal that will not change (`CHAT_SWITCH_UNSUPPORTED`, `CHAT_SWITCH_BACKGROUND`, `CHAT_SWITCH_FORK_PENDING`, `TASK_ARCHIVED`): the control is disabled and its title is the sentence.
+- **An idle session** switches at once. While it runs (up to about 10 s) the session area shows "Switching to chat…" or "Switching to terminal…" with a progress indicator. A failure is said once and the session stays as it was.
+- **A busy session** asks once ("Switch to chat now?"): what a running turn or a waiting request loses, and how many waiting messages go back into the input box. "Switch" sends `force: true`; the server then tells Claude to go on in the new view.
+- **Waiting messages** come back in the answer (`returned`) and are put into the session's draft in order. Their attachments are not carried.
+- **Other devices** showing the session follow without a reload (close code 4011, the `switched` event, the row's `ui` in the list).
+
+## Each device remembers its view
+
+The owner's decision, 2026-12-23: "the web page on the computer remembers Terminal, and the phone remembers Chat". This is the AGENTS.md exception "allowed per browser or per device only": the view a device wants depends on its screen. The session itself still runs in one view (the row's `ui`, shared).
+
+- **What is kept** (`local-keys.js`): `h5-session-views`, the view the person last chose here for each session (by instance, task and terminal; the newest 500, sessions that are gone are dropped); `h5-claude-view-default`, "Claude sessions on this device open in" (Settings, New sessions, scope this device: No preference, Terminal, Chat), for sessions with no record; `h5-claude-view-offered`.
+- **When it applies.** Only when the person comes to the session on this device: selecting it, the page starting with it, the page coming to the foreground with it. An idle session is switched at once. A running or waiting one is never forced: it is shown as it is with a slim bar ("This session runs in the terminal view." and "Switch to chat"), and it switches when it becomes idle while still shown with the bar. A refusal is said once and not retried.
+- **No ping-pong.** A change made elsewhere is followed by a page that only shows the session, with the bar "Switched to chat on another device." and the way back. It applies its own wish at the next arrival, so two open pages never switch a session back and forth.
+- **The person's own switch always wins** and is recorded. `tcli session view` records nothing on any device.
+- **The offer.** The first time a session is switched to chat on a phone (or to the terminal on a computer whose default is chat), a capsule asks "Use chat on this phone?" (or "Use the terminal on this computer?") with "Always". It is made once per device.
 
 ## The two names
 
 The owner's decision, 2026-12-23: the two kinds of session are **Terminal** and **Chat** (their Chinese words are in the dictionaries). A terminal session is the program in a
-terminal; a chat session is the Claude Agent SDK with this page's own view. Where a noun is needed the page says "chat session" or "terminal session"; where the agent matters, a row or a choice names it first, as for terminals: "Claude terminal", "Claude chat". No other names
+terminal; a chat session is the Claude Agent SDK with this page's own view. Where a noun is needed the page says "chat session" or "terminal session"; where the agent matters, a row names it first: "Claude · Terminal", "Claude · Chat". No other names
 ("SDK session" and such). Code identifiers, routes, capability names and file names keep `claude-chat` and `ui: 'chat'`. The switch actions of
-phase 2 are named "Switch to chat" and "Switch to terminal" (Chinese in the dictionaries when they are built). The Learn app's chats with the coach are another thing and keep
+a session are named "Switch to chat" and "Switch to terminal". The Learn app's chats with the coach are another thing and keep
 their words.
 
 ## The view
@@ -114,6 +135,8 @@ Slash command completion, the effort setting, MCP server states, cost, rewinding
 ## Tests
 
 `test/claude-chat-state.test.js` (reducer, words, controller) and `scripts/test-h5-claude-chat-browser.cjs`, both with `test-support/claude-chat-fixtures.js`.
+The two views: `test/h5-view-switch.test.js` (the device's memory and decisions), `test/claude-chat-view-switch.test.js` (the server) and
+`scripts/test-h5-view-switch-browser.cjs` (the real server with a stand-in Claude, a computer and a phone).
 The fixtures' stand-in engine lives only in the tests; the page has no stand-in of its own.
 
 ## Checked against the real server
@@ -122,7 +145,7 @@ The fixtures' stand-in engine lives only in the tests; the page has no stand-in 
 SDK (the preload of `scripts/claude-chat-real-check.js`, so the host, routes and event stream are the real ones) and the real page at 1440x900 and 390x844
 (touch). It asserts on what the server holds (snapshot, history, T-Attention, the record of what the stand-in got) as well as on the page:
 
-- New session > Claude chat makes a chat session; it is drawn "Claude chat", survives a reload, and the shared Recent list keeps its kind.
+- A chat session made through the API is drawn "Claude · Chat", survives a reload, and the shared Recent list keeps its kind.
 - A message, the streamed answer, a tool line, a fold of three calls; permission (Allow once; Deny with a message), a question and a plan, with the answers
   the stand-in receives.
 - The waiting marks of a chat (row, navigation badge, T-Attention) are those of a terminal; a T-Attention task goes waiting_user and review.

@@ -29,8 +29,21 @@ Usage
   tcli session open <task>:<terminal>
   tcli session rename <task>:<terminal> <name>
   tcli session stop <task>:<terminal>
-  (new, open, rename, stop: this engine only;
-  stopping a running session asks the user)
+  tcli session view <task>:<terminal>
+                    terminal|chat [--force]
+  (new, open, rename, stop, view: this engine
+  only; stopping a running session asks the
+  user)
+
+View
+  A Claude session runs as a terminal or as a
+  chat, on every device. view switches it; only
+  when the user asked. A session that works or
+  waits for an answer is refused (exit 1)
+  without --force; --force cuts that turn off,
+  and it is told to continue. Messages that
+  waited in a chat are printed, not sent. Your
+  own session is refused.
 
 Targets
   12:t-abc         task id : terminal id, here

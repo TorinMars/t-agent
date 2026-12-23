@@ -19,7 +19,7 @@ function createClaudeChatRouter({ service = null, terminal = null, authenticate 
   const sendError = (res, error) => {
     const code = /^[A-Z0-9_]+$/.test(String(error && error.message)) ? error.message : 'CHAT_FAILED';
     if (!error.statusCode) console.warn(`[claude-chat] ${error && error.stack ? error.stack : error}`);
-    res.status(error.statusCode || 500).json({ error: code, ...(error.detail ? { message: error.detail } : {}) });
+    res.status(error.statusCode || 500).json({ error: code, ...(error.detail ? { message: error.detail } : {}), ...(error.extra || {}) });
   };
   // The task of the caller and a chat session of it; else the error.
   const target = req => {

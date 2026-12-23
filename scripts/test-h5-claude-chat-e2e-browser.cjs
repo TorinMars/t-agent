@@ -160,23 +160,13 @@ async function showSession(view, id) {
   await page.locator(`#h5-terminal .h5-chat-root`).waitFor();
   await settled(page);
 }
-// New session > Claude chat through the page; the id the server gave it.
+// A chat session, made through the API (New session has one Claude kind; the chat is a view of it), then opened in the page; the id the server gave it.
+let chatsMade = 0;
 async function newChat(view) {
-  const { page } = view;
-  const known = new Set((await api('GET', `/api/tasks/${task}/terminals`)).map(item => item.terminal_id));
-  await openList(view);
-  const taskRow = page.locator(`#h5-tasks .h5-task-row:has(.h5-task-title:text-is("${TASK_TITLE}"))`);
-  if (view.wide) await taskRow.locator('.h5-task-add').click();
-  else {
-    await taskRow.locator('.h5-task-more').tap();
-    await page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: 'New session' }).tap();
-  }
-  await view.press(page.locator('#h5-new-session #h5-term-menu-actions button', { hasText: 'Claude chat' }));
-  await page.locator('#h5-new-session').waitFor({ state: 'detached' });
-  const made = await until(async () => (await api('GET', `/api/tasks/${task}/terminals`)).find(item => !known.has(item.terminal_id)), 'the new session');
+  const made = await api('POST', `/api/tasks/${task}/terminals`, { agent: 'claude', ui: 'chat', title: `Session ${(chatsMade += 1)}` }); // named, as New session names one
   assert.equal(made.ui, 'chat');
-  assert.equal(made.agent, 'claude');
-  await page.locator('#h5-terminal .h5-chat-root').waitFor();
+  await view.page.reload();
+  await showSession(view, made.terminal_id);
   return made.terminal_id;
 }
 async function send(view, text) {
@@ -292,7 +282,7 @@ async function computer(browser) {
 
   // ── The new session and its rows ──
   await row(view, first).waitFor();
-  assert.match(await row(view, first).textContent(), /Claude chat/);
+  assert.match(await row(view, first).textContent(), /Claude · Chat/);
   await send(view, 'Read note.txt in this folder and reply with its first word only.');
   await page.locator('.h5-chat-user', { hasText: 'Read note.txt' }).waitFor();
   await answered(view, 'pineapple');
@@ -317,7 +307,7 @@ async function computer(browser) {
   assert.equal(shared.recent.find(entry => entry.terminal === first)?.ui, 'chat', 'the shared Recent list keeps the kind');
   await openList(view);
   await page.locator('#h5-tab-recent').click();
-  const recent = page.locator('#h5-recent-list .h5-recent-row', { hasText: 'Claude chat' }).first();
+  const recent = page.locator('#h5-recent-list .h5-recent-row', { hasText: 'Claude · Chat' }).first();
   await recent.waitFor();
   await shot(view, 'real-computer-recent.png');
   await page.locator('#h5-tab-tasks').click();

@@ -240,7 +240,7 @@ test('switching: chat to terminal and back, never two writers', async () => {
   assert.equal(await code(() => terminal.switchSessionUi(task.id, id, { ui: 'terminal' })), 'CHAT_SWITCHING');
   child.exitCode = 0;
   child.emit('exit', 0);
-  assert.deepEqual(await switched, { terminal_id: id, ui: 'terminal', changed: true, dropped: 0 });
+  assert.deepEqual(await switched, { terminal_id: id, ui: 'terminal', changed: true, dropped: 0, continued: true });
   assert.equal(row(id).ui, null);
   assert.deepEqual(events.at(-1).type, 'switched');
   const pty = fakePty.made.at(-1);

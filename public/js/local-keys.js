@@ -62,6 +62,11 @@
     ['ta-lang', 'local', 'cache-of-shared-state', 'the language, read before the first paint (its cookie tells the server)', false],
     ['ta-page-state', 'local', 'cache-of-shared-state', 'the copy of the shared page state and the changes not sent yet', false],
     ['ta-page-state-imported', 'local', 'cache-of-shared-state', 'which values this browser kept before the shared page state were already sent', false],
+    // "Each device remembers its view" (docs/design/claude-chat-page.md): per device by the owner's decision of 2026-12-23 ("the computer remembers
+    // Terminal, the phone remembers Chat"); the session itself runs in one view, the row's `ui` on the server.
+    ['h5-session-views', 'local', 'device-setting', 'the view (Terminal or Chat) the person last chose on this device for each Claude session, by its engine-neutral id, the newest 500: the owner\'s decision, a phone reads a conversation as a chat while a computer keeps the terminal', false],
+    ['h5-claude-view-default', 'local', 'device-setting', 'the Settings choice "Claude sessions on this device open in" (terminal or chat; absent is no preference), for sessions without a record above', false],
+    ['h5-claude-view-offered', 'local', 'device-setting', 'the one-time offer to make the view just chosen the default of this device was made (1): never asked again here', false],
     ['h5-attention-sound', 'local', 'device-setting', 'the T-Attention sound: Settings offers it as "Reminders on this device"', false],
     ['voice-enabled', 'local', 'hardware', 'voice input on this device: its microphone and permission', false],
     ['voice-keep-mic', 'local', 'hardware', 'keeping the microphone of this device ready', false],

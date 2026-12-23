@@ -2,7 +2,7 @@
 
 Part of [DESIGN.md](../../DESIGN.md).
 
-An agent session reads and changes T-Agent's settings and operates T-Agent for the person with `tcli settings`, `tcli app`, `tcli system`, `tcli task` and `tcli session new|open|rename|stop` (the owner's request, 2026-12-22).
+An agent session reads and changes T-Agent's settings and operates T-Agent for the person with `tcli settings`, `tcli app`, `tcli system`, `tcli task` and `tcli session new|open|rename|stop|view` (the owner's request, 2026-12-22; `view` 2026-12-23).
 
 ## One write path
 

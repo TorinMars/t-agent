@@ -1,0 +1,142 @@
+// What a forced switch between terminal and chat does besides switching ("Switching between terminal and chat" in docs/design/claude-chat.md): the
+// continue prompt into the new view, the waiting messages that go back to the person, and what a refusal says. The Agent SDK is a scripted stand-in
+// and the terminal a fake PTY: no program is started. Temporary data folder and agent homes.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-view-switch-'));
+process.env.T_AGENT_DATA_DIR = path.join(root, 'data');
+process.env.TASKS_BASE_DIR = path.join(root, 'tasks');
+process.env.HOME = path.join(root, 'home');
+fs.mkdirSync(process.env.HOME, { recursive: true });
+for (const name of ['TA_HOOK_URL', 'TA_HOOK_TOKEN', 'TA_ATTENTION_URL', 'TA_ATTENTION_TOKEN', 'TA_CLAUDE_BIN']) delete process.env[name];
+require('../test-support/agent-homes').useTemporaryAgentHomes();
+
+const fakePty = require('../test-support/fake-pty').installFakePty();
+const db = require('../db');
+const terminal = require('../routes/terminal');
+const engineTasks = require('../services/engine-tasks');
+const { createClaudeChatHost } = require('../services/claude-chat');
+const { SWITCH_CONTINUE_TEXT } = require('../services/claude-chat-switch');
+const { createFakeSdk } = require('../test-support/fake-claude-sdk');
+
+const sdk = createFakeSdk();
+const host = createClaudeChatHost({ adapter: terminal.chatAdapter, loadSdk: sdk.loadSdk, log: { warn() {} } });
+terminal.setChatHost(host);
+terminal.setHookEndpoint('http://127.0.0.1:4567/hooks/terminal-activity');
+terminal.restoreSessions({ log() {}, continues: { pollMs: 5, minAgeMs: 0, quietMs: 0, intervalMs: 0 } });
+const alive = setInterval(() => {}, 1000);
+test.after(() => { clearInterval(alive); terminal.shutdownTerminals(); fakePty.restore(); db.close(); fs.rmSync(root, { recursive: true, force: true }); });
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+async function until(check, what) {
+  for (let i = 0; i < 400; i += 1) { if (check()) return; await wait(5); }
+  assert.fail(`${what} did not happen`);
+}
+const task = engineTasks.createTask('owner', { title: 'Views' });
+const work = fs.realpathSync(task.work_dir);
+const row = id => db.prepare('SELECT * FROM task_terminals WHERE terminal_id = ?').get(id);
+const transcript = sessionId => {
+  const folder = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', work.replace(/[^A-Za-z0-9]/g, '-'));
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, `${sessionId}.jsonl`), `${JSON.stringify({ uuid: 'u1', parentUuid: null, type: 'user', message: { role: 'user', content: 'hi' }, cwd: work, timestamp: new Date().toISOString() })}\n`);
+};
+let messages = 0;
+const say = async (id, text) => {
+  const count = sdk.queries.length;
+  const live = host.snapshot(task.id, id).live;
+  host.submit(task.id, id, { id: `m${++messages}`, text });
+  if (!live) await until(() => sdk.queries.length > count && sdk.last().received.length, 'the process');
+  return sdk.last();
+};
+const newChat = () => terminal.createTerminal(task.id, { agent: 'claude', ui: 'chat' }).terminal_id;
+const typedContinues = pty => pty.typed.split(SWITCH_CONTINUE_TEXT).length - 1;
+const refusal = async run => { try { await run(); } catch (error) { return { code: error.message, ...error.extra }; } return null; };
+// The shell of the session as a terminal page opens it, with `foreground` holding it; the hooks of its Claude report `events`.
+async function openTerminal(id, events = [], foreground = 'claude') {
+  const ws = { readyState: 1, OPEN: 1, send() {}, on() {}, close() {} };
+  const before = fakePty.made.length;
+  terminal.handleWs(ws, { url: `/terminal/ws?taskId=${task.id}&terminalId=${id}&clientId=a` }, { login: 'owner' }, task.id, id);
+  const pty = fakePty.made.length > before ? fakePty.made.at(-1) : null;
+  assert.ok(pty, 'a shell');
+  await wait(20); // the shell's first prompt
+  pty.process = foreground;
+  for (const [event, kind] of events) assert.equal(terminal.reportHook(task.id, id, pty.env.TA_HOOK_TOKEN, event, undefined, kind ? { kind } : {}), 204, event);
+  return pty;
+}
+
+test('chat to terminal: a running turn is typed to go on once, and the waiting messages come back', async () => {
+  const id = newChat();
+  const query = await say(id, 'work');
+  host.submit(task.id, id, { id: 'q1', text: 'also this', priority: 'later' });
+  host.submit(task.id, id, { id: 'q2', text: 'and this', priority: 'later' });
+  assert.deepEqual(await refusal(() => terminal.switchSessionUi(task.id, id, { ui: 'terminal' })), { code: 'CHAT_SESSION_BUSY', state: 'running', queued: 2 });
+  transcript(row(id).agent_session_id);
+  const answer = await terminal.switchSessionUi(task.id, id, { ui: 'terminal', force: true });
+  assert.deepEqual(answer, { terminal_id: id, ui: 'terminal', changed: true, dropped: 2, returned: ['also this', 'and this'], continued: true });
+  assert.ok(query.closed);
+  const pty = fakePty.made.at(-1);
+  pty.process = 'claude';
+  await until(() => typedContinues(pty) === 1, 'the continue prompt');
+  await wait(60);
+  assert.equal(typedContinues(pty), 1, 'once');
+});
+
+test('chat to terminal: the continue prompt is never typed into a shell, and an idle switch types nothing', async () => {
+  const id = newChat();
+  await say(id, 'work');
+  transcript(row(id).agent_session_id);
+  assert.equal((await terminal.switchSessionUi(task.id, id, { ui: 'terminal', force: true })).continued, true);
+  const shell = fakePty.made.at(-1); // its foreground stays the shell: Claude did not start
+  await wait(120);
+  assert.equal(typedContinues(shell), 0);
+
+  const idle = newChat();
+  const query = await say(idle, 'work');
+  query.result({});
+  query.state('idle');
+  await until(() => host.snapshot(task.id, idle).state === 'idle', 'idle');
+  transcript(row(idle).agent_session_id);
+  assert.deepEqual(await terminal.switchSessionUi(task.id, idle, { ui: 'terminal', force: true }), { terminal_id: idle, ui: 'terminal', changed: true, dropped: 0 });
+  const pty = fakePty.made.at(-1);
+  pty.process = 'claude';
+  await wait(120);
+  assert.equal(typedContinues(pty), 0);
+});
+
+test('terminal to chat: a waiting request is continued in the chat by one message; an idle one is not', async () => {
+  const id = terminal.createTerminal(task.id, { agent: 'claude' }).terminal_id;
+  transcript(row(id).agent_session_id);
+  await openTerminal(id, [['start'], ['attention', 'accept']]);
+  assert.deepEqual(await refusal(() => terminal.switchSessionUi(task.id, id, { ui: 'chat' })), { code: 'CHAT_SESSION_BUSY', state: 'waiting', queued: 0 });
+  const count = sdk.queries.length;
+  assert.deepEqual(await terminal.switchSessionUi(task.id, id, { ui: 'chat', force: true }), { terminal_id: id, ui: 'chat', changed: true, dropped: 0, continued: true });
+  await until(() => sdk.queries.length > count && sdk.last().received.length, 'the message');
+  assert.equal(sdk.last().received.length, 1);
+  assert.match(JSON.stringify(sdk.last().received[0]), /The view was switched and your last turn was cut off/);
+  assert.equal(sdk.last().options.resume, row(id).agent_session_id);
+  host.stop(task.id, id);
+
+  const idle = terminal.createTerminal(task.id, { agent: 'claude' }).terminal_id;
+  transcript(row(idle).agent_session_id);
+  await openTerminal(idle);
+  const before = sdk.queries.length;
+  assert.deepEqual(await terminal.switchSessionUi(task.id, idle, { ui: 'chat', force: true }), { terminal_id: idle, ui: 'chat', changed: true, dropped: 0 });
+  await wait(40);
+  assert.equal(sdk.queries.length, before);
+});
+
+test('switching back before the prompt was typed: nothing is typed and the chat goes on instead', async () => {
+  const id = newChat();
+  await say(id, 'work');
+  transcript(row(id).agent_session_id);
+  await terminal.switchSessionUi(task.id, id, { ui: 'terminal', force: true });
+  const shell = fakePty.made.at(-1);
+  const answer = await terminal.switchSessionUi(task.id, id, { ui: 'chat' });
+  assert.deepEqual(answer, { terminal_id: id, ui: 'chat', changed: true, dropped: 0 });
+  await wait(80);
+  assert.equal(typedContinues(shell), 0);
+});

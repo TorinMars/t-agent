@@ -41,12 +41,21 @@ async function openPage(browser, server, { viewport = { width: 1280, height: 720
     });
     window.WebSocket = class {
       constructor(url) {
-        this.url = url; this.readyState = 0; this.sent = []; this.speech = url.includes('speech.example');
+        this.url = url; this.readyState = 0; this.sent = []; this.tencent = url.startsWith('wss://asr.cloud.tencent.com/'); this.speech = this.tencent || url.includes('speech.example');
         (this.speech ? (window.speech ||= []) : window.sockets).push(this);
-        setTimeout(() => { if (this.readyState === 0) { this.readyState = 1; this.onopen?.(); } }, 0);
+        setTimeout(() => {
+          if (this.readyState !== 0) return;
+          this.readyState = 1;
+          this.onopen?.();
+          // Tencent Cloud accepts (or refuses) with its first message.
+          if (this.tencent) this.emit(JSON.stringify({ code: window.tencentCode || 0, message: 'first answer' }));
+        }, 0);
       }
       send(data) {
         this.sent.push(typeof data === 'string' ? data : new TextDecoder().decode(data));
+        if (this.tencent && data === '{"type":"end"}') {
+          setTimeout(() => this.emit(JSON.stringify({ code: 0, result: { voice_text_str: window.lastWords, slice_type: 2, index: 0 }, final: 1 })), 150);
+        }
         const reply = event => setTimeout(() => this.emit(JSON.stringify(event)), 20);
         if (this.speech && typeof data === 'string' && data.includes('run-task')) reply({ header: { event: 'task-started' } });
         // The speech service takes a moment to finish: the last words arrive after the release.
@@ -87,7 +96,7 @@ async function openPage(browser, server, { viewport = { width: 1280, height: 720
     if (url.pathname === '/api/tasks/terminal-subagents') return json({});
     if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'claude', title: 'Claude 1', agent: 'claude' }, { terminal_id: 'shell', title: 'Shell 1' }]);
     if (url.pathname === '/api/translate') { const { text } = route.request().postDataJSON(); server.translations.push(text); return json({ text: 'Translated text', translated: true }); }
-    if (url.pathname === '/api/speech/token') return json({ url: 'wss://speech.example/ws', token: 't', model: 'm', language: 'zh' });
+    if (url.pathname === '/api/speech/token') return json(server.tencent ? { provider: 'tencent', url: 'wss://asr.cloud.tencent.com/asr/v2/1250000000?signature=s', model: '16k_zh_en' } : { url: 'wss://speech.example/ws', token: 't', model: 'm', language: 'zh' });
     if (url.pathname === '/api/translate/config') return json({ review_before_send: false });
     if (url.pathname === '/api/oss/config') return json({ enabled: false });
     if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
@@ -880,6 +889,36 @@ function cardKit(page, server) {
       await page.keyboard.press('a');
       await page.waitForFunction(() => !document.querySelector('.h5-ib-caption'));
       assert.equal((await resizesOf(page)).length, before, 'voice sends no resize');
+      await context.close();
+    }
+
+    // ── Voice with Tencent Cloud as the engine: hold and release sends what the service says last; a refusal is told ──
+    {
+      const server = { translations: [], question: null, tencent: true };
+      const { context, page } = await openPage(browser, server, { storage: CLEAR });
+      await claudeOn(page);
+      await page.locator(handle).click();
+      await modeIs(page, 'open');
+      await settle(page);
+      await page.evaluate(() => { window.lastWords = 'from tencent'; });
+      const at = centre(await rect(page, '#h5-line-mic'));
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await page.waitForFunction(() => /release to send$/.test(document.querySelector('.h5-ib-caption')?.textContent || ''), null, { timeout: 8000 });
+      await page.waitForTimeout(500);
+      await page.evaluate(() => window.speech.at(-1).emit(JSON.stringify({ code: 0, result: { voice_text_str: 'from', slice_type: 1, index: 0 } })));
+      await inputIs(page, 'from');
+      await page.mouse.up();
+      await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('Translated text')), null, { timeout: 8000 });
+      assert.deepEqual(server.translations, ['from tencent'], 'the last result is waited for and sent');
+      assert.equal(await page.evaluate(() => window.speech.at(-1).url), 'wss://asr.cloud.tencent.com/asr/v2/1250000000?signature=s', 'the signed address as it is');
+      const frames = await page.evaluate(() => window.speech.at(-1).sent);
+      assert.ok(frames.length > 2 && frames.at(-1) === '{"type":"end"}', 'audio frames, then the end');
+      await page.evaluate(() => { window.tencentCode = 4003; });
+      await page.locator('#h5-line-mic').click({ delay: 500 });
+      // Told as a notice of the page, like every other error of the service.
+      await page.getByText('Speech recognition is not enabled for this Tencent Cloud account', { exact: false }).first().waitFor({ timeout: 8000 });
+      assert.equal(await page.locator('#h5-line-mic').getAttribute('data-state'), 'idle');
       await context.close();
     }
 

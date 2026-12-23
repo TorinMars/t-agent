@@ -32,13 +32,18 @@ function createSpeechRouter(options = {}) {
     try {
       res.set('Cache-Control', 'no-store');
       const local = () => service.createToken(owner(req));
+      // `engines`: the protocols this server's page knows, so that a linked service answers with one of them (routes/linked-services.js).
       if (!linked) return res.json(await local());
       // The peer's own call to the speech service may take TIMEOUT_MS; waiting less would call a slow answer "offline".
       res.json(await linked.run('speech', {
         configured: () => service.isConfigured(owner(req)),
-        local, route: '/speech/token', body: {}, timeoutMs: TIMEOUT_MS + TIMEOUT_MARGIN_MS,
+        local, route: '/speech/token', body: { engines: ['bailian', 'tencent'] }, timeoutMs: TIMEOUT_MS + TIMEOUT_MARGIN_MS,
       }));
     } catch (error) { next(error); }
+  });
+  // Whether the saved settings of the engine in use work ("Test" on the settings page).
+  router.post('/test', async (req, res, next) => {
+    try { res.set('Cache-Control', 'no-store').json(await service.test(owner(req))); } catch (error) { next(error); }
   });
   router.use(speechErrors);
   return router;

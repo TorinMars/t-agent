@@ -54,7 +54,8 @@ function createLinkedServicesRouter(options = {}) {
   post('/translate', '1mb', translateErrors, (id, body) => translator.translate(id, body && body.text, body && body.context));
   post('/translate/zh', '1mb', translateErrors, (id, body) => translator.translateToChinese(id, body && body.text));
   post('/translate/word', '1mb', translateErrors, (id, body) => translator.translateWord(id, body));
-  post('/speech/token', '16kb', speechErrors, id => speech.createToken(id));
+  // An engine of an earlier version sends no `engines` and knows the Alibaba protocol only.
+  post('/speech/token', '16kb', speechErrors, (id, body) => speech.createToken(id, { acceptsTencent: Boolean(body && Array.isArray(body.engines) && body.engines.includes('tencent')) }));
   post('/oss/upload-policy', '4kb', ossErrors, (id, body) => oss.signUpload(id, body));
   return router;
 }

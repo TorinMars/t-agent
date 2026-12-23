@@ -251,8 +251,13 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     if (dialog) dialog.close();
     const opener = document.activeElement;
     const sheet = menu === 'sheet';
-    const box = el('div', { class: menu ? (sheet ? 'mm-sheet' : 'mm-popmenu') : 'mm-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': titleText });
+    const box = el('div', { class: menu ? (sheet ? 'mm-sheet' : 'mm-popmenu') : 'mm-dialog' });
     const wrap = el('div', { class: menu ? (sheet ? 'mm-dialog-wrap mm-sheet-wrap' : 'mm-dialog-wrap mm-menu-wrap') : 'mm-dialog-wrap', onPointerdown: e => { if (e.target === wrap) { e.preventDefault(); dismiss(); } } }, box); // no mouse events after it: what the dismissal focused keeps the focus
+    // A popup menu names its wrap as the dialog, so that a submenu beside the box is inside it.
+    const named = menu && !sheet ? wrap : box;
+    named.setAttribute('role', 'dialog');
+    named.setAttribute('aria-modal', 'true');
+    named.setAttribute('aria-label', titleText);
     const close = () => {
       if (!dialog || dialog.box !== box) return;
       dialog = null;
@@ -313,20 +318,106 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     if (top + height > area.height - 8) top = Math.max(8, Math.min(at.top - area.top - height - 4, area.height - height - 8));
     Object.assign(box.style, { left: `${left}px`, top: `${top}px` });
   }
-  // A menu of `entries`: { header }, { divider: true }, { caption } or { id, label, hint, run, disabled }. On touch it is a bottom sheet.
+  // A menu of `entries`: { header }, { divider: true }, { caption } or { id, label, hint, run, disabled, info, sub }. On touch it is a bottom sheet with
+  // the hint under each name, and the entries of a `sub` under a header. Else it is a popup of one line per entry ("Menus" in docs/design/mind-maps.md):
+  // the hint is the row's `title` (an `info` row shows it at the right), and a `sub` opens as a submenu beside the row.
   function openMenu(anchor, titleText, entries) {
     const sheet = matchMedia('(pointer: coarse)').matches;
     let handle = null;
-    const list = el('div', { class: 'mm-menu', role: 'menu', 'aria-label': titleText }, ...entries.filter(Boolean).map(entry => {
+    let open = null; // the open submenu: { trigger, node }
+    let timer = null;
+    const subs = new Map(); // row with a submenu -> its entry
+    const cancel = () => { if (timer) clearTimeout(timer); timer = null; };
+    const later = (ms, run) => { cancel(); timer = setTimeout(() => { timer = null; run(); }, ms); };
+    const itemsOf = node => [...node.querySelectorAll('.mm-menu-item')].filter(item => !item.disabled);
+    const closeSub = (refocus = false) => {
+      cancel();
+      if (!open) return;
+      const { trigger, node } = open;
+      open = null;
+      const inside = node.contains(document.activeElement);
+      node.remove();
+      trigger.setAttribute('aria-expanded', 'false');
+      if (refocus || inside) trigger.focus();
+    };
+    // Beside the menu, level with its row; on the other side or higher when it would leave the view.
+    const placeSub = (node, trigger) => {
+      const area = root.getBoundingClientRect();
+      const box = handle.box.getBoundingClientRect();
+      const width = node.offsetWidth;
+      let left = box.right - area.left;
+      if (left + width > area.width - 8) left = Math.max(8, box.left - area.left - width);
+      const top = Math.max(8, Math.min(trigger.getBoundingClientRect().top - area.top - 4, area.height - node.offsetHeight - 8));
+      Object.assign(node.style, { left: `${left}px`, top: `${top}px` });
+    };
+    const openSub = (trigger, focus) => {
+      cancel();
+      if (!open || open.trigger !== trigger) {
+        closeSub();
+        const entry = subs.get(trigger);
+        const node = el('div', { class: 'mm-popmenu mm-submenu', onPointerenter: cancel },
+          el('div', { class: 'mm-menu', role: 'menu', 'aria-label': tr(entry.label) }, ...entry.sub.filter(Boolean).map(render)));
+        handle.box.after(node);
+        open = { trigger, node };
+        trigger.setAttribute('aria-expanded', 'true');
+        placeSub(node, trigger);
+        fullText(node);
+      }
+      if (focus) { const [first] = itemsOf(open.node); if (first) first.focus(); }
+    };
+    function render(entry) {
       if (entry.header) return el('div', { class: 'mm-menu-header', role: 'presentation', text: tr(entry.header) });
       if (entry.divider) return el('div', { class: 'mm-menu-divider', role: 'separator' });
       if (entry.caption) return el('p', { class: 'mm-menu-caption', text: tr(entry.caption) });
       // `raw`: the words are the person's own (a task's title) or already translated.
       const words = text => (entry.raw ? text : tr(text));
-      return el('button', { type: 'button', class: 'mm-menu-item mm-menu-item2', role: 'menuitem', id: entry.id, disabled: Boolean(entry.disabled), translate: entry.raw ? 'no' : false, onClick: () => { handle.close(); entry.run(); } },
-        el('span', { class: 'mm-menu-label', text: words(entry.label) }), entry.hint ? el('span', { class: 'mm-menu-hint', text: words(entry.hint) }) : null);
-    }));
-    handle = openDialog(titleText, list, [], { menu: sheet ? 'sheet' : anchor });
+      const hint = entry.hint ? words(entry.hint) : '';
+      const label = el('span', { class: 'mm-menu-label', text: words(entry.label) });
+      const shown = hint && (sheet || entry.info) ? el('span', { class: 'mm-menu-hint', text: hint }) : null;
+      const props = { type: 'button', class: 'mm-menu-item mm-menu-item2', role: 'menuitem', id: entry.id, disabled: Boolean(entry.disabled), translate: entry.raw ? 'no' : false,
+        title: !sheet && hint ? (entry.info ? `${label.textContent}\n${hint}` : hint) : false };
+      if (entry.sub) {
+        const trigger = el('button', { ...props, 'aria-haspopup': 'menu', 'aria-expanded': 'false', onClick: () => openSub(trigger, true),
+          onPointerenter: e => { if (e.pointerType === 'mouse') later(150, () => openSub(trigger, false)); },
+          onPointerleave: () => { if (!open) cancel(); } },
+        label, el('span', { class: 'mm-menu-chevron', 'aria-hidden': 'true' }, iconNode('treeChevron', 12)));
+        subs.set(trigger, entry);
+        return trigger;
+      }
+      return el('button', { ...props, onClick: () => { handle.close(); entry.run(); },
+        onPointerenter: e => { if (open && !open.node.contains(e.currentTarget)) later(300, () => closeSub()); else cancel(); } }, label, shown);
+    }
+    // A name (or an info row's hint) that the popup cuts with an ellipsis is whole in the row's title.
+    function fullText(node) {
+      if (sheet) return;
+      for (const item of node.querySelectorAll('.mm-menu-item')) {
+        const label = item.querySelector('.mm-menu-label');
+        if (label && label.scrollWidth > label.clientWidth && !item.title.startsWith(label.textContent)) item.title = item.title ? `${label.textContent}\n${item.title}` : label.textContent;
+      }
+    }
+    // The keys of a submenu: ArrowRight opens it, ArrowLeft and Escape close it alone; the arrows walk inside it.
+    const beforeKey = e => {
+      const at = document.activeElement;
+      const take = () => { e.preventDefault(); e.stopPropagation(); return true; };
+      if (e.key === 'ArrowRight' && subs.has(at)) { openSub(at, true); return take(); }
+      if (!open) return false;
+      if (e.key === 'Escape' || e.key === 'ArrowLeft') { closeSub(true); return take(); }
+      if (!open.node.contains(at)) {
+        if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) closeSub();
+        return false;
+      }
+      if (e.key === 'Tab') { closeSub(true); return take(); }
+      const items = itemsOf(open.node);
+      const i = items.indexOf(at);
+      const next = { ArrowDown: (i + 1) % items.length, ArrowUp: (i - 1 + items.length) % items.length, Home: 0, End: items.length - 1 }[e.key];
+      if (next === undefined) return false;
+      items[next].focus();
+      return take();
+    };
+    const listed = entries.filter(Boolean).flatMap(entry => (sheet && entry.sub ? [{ header: entry.label }, ...entry.sub] : [entry]));
+    const list = el('div', { class: 'mm-menu', role: 'menu', 'aria-label': titleText }, ...listed.map(render));
+    handle = openDialog(titleText, list, [], { menu: sheet ? 'sheet' : anchor, beforeKey, onClosed: cancel });
+    fullText(handle.box);
     return handle;
   }
   const confirmDialog = (titleText, message, label, run) => openDialog(titleText, el('p', { class: 'mm-dialog-text', text: message }), [{ label: tr('Cancel') }, { label, danger: true, run }]);
@@ -513,7 +604,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     const tag = !tagged ? null : src.local && syncOn() ? editedTag(map) : tagOf(src);
     return el('div', { class: 'mm-row', role: 'listitem', 'data-source': src.key, 'data-id': map.id, 'data-ref': ref },
       el('button', { type: 'button', class: 'mm-row-open', 'data-part': 'open', onClick: () => { void openMap(src, map.id); } },
-        el('span', { class: 'mm-row-title', translate: 'no', text: map.title || tr('Untitled map') }),
+        el('span', { class: 'mm-row-title', translate: 'no', title: map.title || tr('Untitled map'), text: map.title || tr('Untitled map') }),
         el('span', { class: 'mm-row-line' }, tag, el('span', { class: 'mm-row-meta', translate: 'no', text: meta }))),
       iconButton('draftKeyboard', 'Rename', () => renameMap(src, map), { 'data-part': 'rename' }),
       iconButton('delete', 'Delete', () => deleteMap(src, map), { 'data-part': 'delete' }));
@@ -1082,8 +1173,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       { id: 'mm-topic-copy-md', label: 'Copy topic and children as Markdown', run: () => { void copyTopic(state, () => toMarkdown([info.nodeData])); } },
       { id: 'mm-topic-copy-txt', label: 'Copy topic and children as outline text', run: () => { void copyTopic(state, () => toOutlineText([info.nodeData])); } },
       { divider: true },
-      { header: 'Download' },
-      ...EXPORTS.map(format => ({ id: `mm-topic-export-${format.key}`, label: format.label, hint: format.hint, run: () => exportTopic(info, format) })),
+      { id: 'mm-topic-download', label: 'Download', sub: EXPORTS.map(format => ({ id: `mm-topic-export-${format.key}`, label: format.label, hint: format.hint, run: () => exportTopic(info, format) })) },
       touch ? { caption: 'The file goes to the share sheet: save it to Files, send it, or open it in another app.' } : null,
     ]);
   }
@@ -1128,7 +1218,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     try { resolved = tasks.resolve(ref); } catch { resolved = null; }
     const item = resolved && resolved.state !== 'missing' ? resolved.item : null;
     const status = statusText(resolved, tr);
-    const info = { id: 'mm-task-info', raw: true, disabled: true, label: (item && item.title) || tr('Task'), hint: item && item.customStatus ? `${status} \u00b7 ${item.customStatus}` : status };
+    const info = { id: 'mm-task-info', info: true, raw: true, disabled: true, label: (item && item.title) || tr('Task'), hint: item && item.customStatus ? `${status} \u00b7 ${item.customStatus}` : status };
     const unlink = { id: 'mm-task-unlink', label: 'Unlink task', run: () => { void unlinkTask(state, topicId); } };
     if (resolved && resolved.state === 'missing') return [info, ...(map ? [link] : []), unlink];
     const review = Boolean(item && resolved.state === 'ok' && item.status === 'review');
@@ -1288,7 +1378,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       item('Zoom in', () => act('zoomIn')),
       item('Zoom out', () => act('zoomOut')),
       matchMedia('(pointer: coarse)').matches ? null : item('Keyboard shortcuts', openShortcuts));
-    openDialog(tr('More'), list, []);
+    openDialog(tr('More'), list, []).box.classList.add('mm-more');
   }
   function openShortcuts() {
     const apple = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');

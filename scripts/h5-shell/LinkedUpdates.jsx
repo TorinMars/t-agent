@@ -323,12 +323,13 @@ function localRow(here, local) {
   const asked = status.status === 'available' ? idleProgress(status, base.target, here.describe || (() => '')) : null;
   if (asked) return { ...base, ...asked };
   // The main engine has a newer version than it gives this engine: not "Up to date" (mainAhead of update-source-text.mjs).
+  if (here.pending) return { ...base, phase: 'checking' };
   if (here.waiting) return { ...base, phase: 'held', target: here.waiting.version, after: here.waiting.name };
   const row = classify(status);
   return { ...base, ...row, current: base.current, target: base.target };
 }
 
-// The list in the dialog; nothing when there is no other service. `here`: { name, status, updating, describe, waiting } of this machine, drawn in name order.
+// The list in the dialog; nothing when there is no other service. `here`: { name, status, updating, describe, waiting, pending } of this machine, drawn in name order.
 // `choose`: the rows of services with an update have the checkbox of "Update now".
 export function LinkedList({ linked, locked, here = null, choose = true }) {
   const { rows, toggle, retry } = linked;

@@ -37,7 +37,7 @@ async function serve(w, route) {
   if (pathname === '/api/system/version') return json(route, { app_version: '1.0.0', boot_id: 'b1', engine_name: 'Laptop' });
   if (pathname === '/api/system/engine-name') return json(route, { name: 'Laptop', default_name: 'laptop', custom: true });
   if (pathname === '/api/remote-servers') return json(route, w.servers || []);
-  if (/^\/api\/remote-servers\/\d+\/check-update$/.test(pathname)) return json(route, w.mainCheck);
+  if (/^\/api\/remote-servers\/\d+\/check-update$/.test(pathname)) { await w.holdMain; return json(route, w.mainCheck); }
   if (pathname === '/api/service-links') return json(route, { supported: true, links: [] });
   if (pathname === '/api/tasks') return json(route, [{ id: 1, title: 'Alpha', status: 'doing' }]);
   if (pathname === '/api/task-groups') return json(route, [{ key: 'doing', name: 'Doing', sort_order: 1 }]);
@@ -159,10 +159,19 @@ const AHEAD = {
   mainCheck: { status: 'available', local_version: '2.320.0', remote_version: '2.324.0', install_type: 'git', update_when_idle: { requested: false, state: 'idle', blocked_by: [{ code: 'terminal_running', count: 1 }] } },
 };
 async function waitingForMain(browser, width, zh) {
-  const { context, page } = await open(browser, world(AHEAD), width, zh);
+  let release;
+  const { context, page } = await open(browser, world({ ...AHEAD, holdMain: new Promise(resolve => { release = resolve; }) }), width, zh);
   await openDialog(page, width);
+  // The main engine's answer is held: no "Already up to date" that would change a moment later.
+  const checking = zh ? '\u68c0\u67e5\u4e2d\u2026' : 'Checking\u2026';
+  await page.locator('.h5-update-linked-row[data-engine="3"][data-state="checking"]').waitFor();
+  assert.equal(await page.locator('#h5-update-state').innerText(), checking);
+  assert.equal(await page.locator('#h5-update-status').innerText(), checking);
+  assert.equal(await page.locator('#h5-update-source-note').count(), 0);
+  assert.equal(await page.locator('.h5-update-linked-row[data-engine="local"] .h5-update-linked-state').innerText(), checking);
+  release();
   const state = page.locator('#h5-update-state');
-  const line = zh ? '\u6709\u65b0\u7248\u672c 2.324.0\u3002Home \u66f4\u65b0\u540e\uff0c\u672c\u5f15\u64ce\u624d\u80fd\u66f4\u65b0\u3002' : '2.324.0 is available. This engine can update after Home has updated.';
+  const line = zh ? '\u6709\u65b0\u7248\u672c 2.324.0\u3002Home \u66f4\u65b0\u540e\uff0c\u672c\u673a\u624d\u80fd\u66f4\u65b0\u3002' : '2.324.0 is available. This engine can update after Home has updated.';
   await page.waitForFunction(want => document.getElementById('h5-update-state')?.textContent === want, line, { timeout: 8000 });
   const text = await page.locator('#h5-update-dialog [role="dialog"]').innerText();
   if (zh) {

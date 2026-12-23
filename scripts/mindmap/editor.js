@@ -732,6 +732,13 @@ export async function createEditor(host, doc, handlers) {
       return String((data && data.topic) || '');
     },
     selected: current,
+    // The topics from the root to the selected one while exactly one is selected, else null.
+    selectedPath() {
+      const list = selection();
+      return list.length === 1 && list[0].nodeObj ? pathTo(list[0].nodeObj.id) : null;
+    },
+    // Selects a topic that is shown, without moving the map.
+    selectTopic(id) { const tpc = pathTo(id) && mind.findEle(id); if (tpc) select(tpc); },
     reveal,
     // The data of a topic, shown or folded away: the library's own object (do not change it).
     topicData(id) { const path = pathTo(id); return path ? path.at(-1) : null; },

@@ -5818,6 +5818,8 @@ I18n.add({
   "Duplicate Tab": "复制标签页",
   "Pin or Unpin Tab": "固定或取消固定标签页",
   "Mute or Unmute Tab": "将标签页静音或取消静音",
+  // The path of the selected topic of a mind map (docs/design/mind-maps.md).
+  "Show the hidden topics": "显示隐藏的主题",
   // Mind map topics bound to sessions (docs/design/mind-map-session-links.md).
   "Session not found": "找不到会话",
   "Bind a session…": "绑定会话…",

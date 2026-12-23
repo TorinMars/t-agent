@@ -884,6 +884,15 @@ const chatAdapter = {
   savedUsage: (taskId, id) => readChatState(taskId, id).usage || null,
   saveQueue: (taskId, id, items) => chatStore().saveQueue(taskId, id, items),
   loadQueue: (taskId, id) => chatStore().loadQueue(taskId, id),
+  // The models Claude Code last listed here, per backend: what a chat offers before its process runs (they follow the login at its next start).
+  saveModels(backend, models) {
+    prepared(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(`claude_chat_models_v1:${backend || 'official'}`, JSON.stringify(models));
+  },
+  modelsFor(backend) {
+    const row = prepared('SELECT value FROM system_state WHERE key = ?').get(`claude_chat_models_v1:${backend || 'official'}`);
+    try { const list = row && JSON.parse(row.value); return Array.isArray(list) && list.length ? list : null; } catch { return null; }
+  },
   saveCommands: (workDir, commands) => chatStore().saveCommands(workDir, commands),
   commandsFor: workDir => chatStore().commandsFor(workDir),
   claudeHome: () => claudeHome({ env: process.env, home: sessionHome('claude') }),

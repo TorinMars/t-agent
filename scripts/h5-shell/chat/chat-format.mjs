@@ -203,4 +203,25 @@ export function modelLabel(info) {
   const hit = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?/.exec(id);
   return hit ? `${hit[1][0].toUpperCase()}${hit[1].slice(1)} ${hit[2]}${hit[3] ? `.${hit[3]}` : ''}` : id;
 }
+export const EFFORTS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high'], ['max', 'Max']];
+export const effortLabel = level => { const hit = EFFORTS.find(([id]) => id === level); return hit ? hit[1] : 'Default'; };
+// The entry of the model list the session's model is: by its id, else by family (the process reports "claude-opus-5-6", the list names "opus"),
+// else, while none is chosen, the list's own "default".
+export function modelEntry(info) {
+  const models = info && Array.isArray(info.models) ? info.models : [];
+  const id = str(info && info.model);
+  if (!id) return models.find(model => model.id === 'default') || null;
+  const family = (/^claude-([a-z]+)/.exec(id) || [])[1];
+  return models.find(model => model.id === id) || (family ? models.find(model => model.id.startsWith(family) || model.id.startsWith(`claude-${family}`)) : null) || null;
+}
+// The effort levels to offer: { levels, reason }. No levels: the control is off and `reason` says why.
+export function effortsOf(info) {
+  if (info && info.backend) return { levels: [], reason: 'This provider chooses the effort itself' };
+  const entry = modelEntry(info);
+  const levels = entry && Array.isArray(entry.efforts) ? entry.efforts : EFFORTS.map(([id]) => id);
+  return { levels, reason: levels.length ? null : 'This model has no effort levels' };
+}
+// The short name for the phone's chip.
+// The short name for the phone's chip, which has little room: the family, without version and remarks ("Sonnet 5.6 (1M)" -> "Sonnet").
+export const shortModel = info => modelLabel(info).replace(/\s*\(.*\)$/, '').replace(/\s+[\d.]+$/, '');
 export const contextPercent = info => (info && info.context && info.context.total > 0 ? Math.round((info.context.used / info.context.total) * 100) : null);

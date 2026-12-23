@@ -1,5 +1,5 @@
-// The model, the permission mode and the context use of a Claude chat, as small text chips in the session header ("The header" in
-// docs/design/claude-chat-page.md); a chip opens a menu. On a phone one chip holds both menus.
+// The model, the thinking effort, the permission mode and the context use of a Claude chat: small text chips in the session header ("The header" in
+// docs/design/claude-chat-page.md). A computer has one chip each; on a phone one chip, named after the model, holds all the menus.
 // A lazy part (lazy-screens.jsx `ChatChipsScreen`). shell-core.mjs is imported only to keep the first screen's modules in one shared chunk.
 import './shell-core.mjs';
 import { useState } from 'react';
@@ -11,7 +11,7 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import { t, tfill } from './common.jsx';
 import { TOUCH } from './theme.mjs';
-import { contextPercent, modeLabel, modelLabel, modesOf } from './chat/chat-format.mjs';
+import { contextPercent, effortLabel, effortsOf, modeLabel, modelEntry, modelLabel, modesOf, shortModel } from './chat/chat-format.mjs';
 
 const CHIP = theme => ({
   flex: '0 0 auto', height: 24, px: 0.75, gap: 0.5, borderRadius: 1, typography: 'caption', color: 'text.secondary', whiteSpace: 'nowrap', border: 1, borderColor: 'divider',
@@ -20,46 +20,56 @@ const CHIP = theme => ({
 });
 const ITEM = { minHeight: 32, typography: 'body2', [TOUCH]: { minHeight: 48 } };
 const HEAD = { lineHeight: '28px', bgcolor: 'transparent' };
+const NOTE = { lineHeight: '20px', bgcolor: 'transparent', typography: 'caption', color: 'text.disabled' };
 
 export function ChatChips({ ui, chat, phone }) {
-  const [menu, setMenu] = useState(null); // { anchor, part: 'model' | 'mode' | 'all' }
+  const [menu, setMenu] = useState(null); // { anchor, part: 'model' | 'effort' | 'mode' | 'all' }
   const info = chat.info;
   if (!info) return null;
-  const model = modelLabel(info);
   const mode = info.permission_mode || 'default';
   const percent = contextPercent(info);
-  const bypass = mode === 'bypassPermissions';
+  const bypass = mode === 'bypassPermissions' ? { color: 'error.main', borderColor: 'error.main' } : {};
   const models = Array.isArray(info.models) ? info.models : [];
-  const open = part => event => setMenu({ anchor: event.currentTarget, part });
+  const current = modelEntry(info);
+  const { levels, reason } = effortsOf(info);
+  const effort = levels.includes(info.effort) ? info.effort : null;
+  const noModels = models.length ? null : t('This provider chooses its model itself');
+  const noEffort = reason ? t(reason) : null;
   const choose = change => { setMenu(null); ui.actions.chatSettings(change); };
-  const chip = (id, part, label, extra = {}) => (
-    <ButtonBase id={id} className="h5-chat-chip" aria-haspopup="menu" onClick={open(part)} sx={[CHIP, extra]}>{label}</ButtonBase>
+  const chip = (id, part, label, title, extra = {}, off = null) => (
+    <ButtonBase id={id} className="h5-chat-chip" aria-haspopup="menu" aria-disabled={off ? 'true' : undefined} title={off || title} aria-label={`${title}: ${label}`}
+      onClick={event => { if (!off) setMenu({ anchor: event.currentTarget, part }); }} sx={[CHIP, extra, off ? { opacity: 0.5, cursor: 'default' } : {}]}>
+      <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</Box>
+    </ButtonBase>
   );
   const context = percent === null ? null : (
     <Box component="span" id="h5-chat-context" title={tfill('{1} of the context used', `${percent}%`)} sx={{ typography: 'caption', color: percent >= 80 ? 'warning.light' : 'text.disabled', flex: '0 0 auto' }}>{`${percent}%`}</Box>
   );
-  const phoneLabel = mode !== 'default' ? t(modeLabel(mode)) : percent === null ? model || t(modeLabel(mode)) : `${percent}%`;
+  const all = menu && menu.part === 'all';
+  const has = part => menu && (menu.part === part || all);
+  const section = (part, title, off, items) => (has(part) ? [
+    all && part !== 'model' ? <Divider key={`${part}-line`} /> : null,
+    <ListSubheader key={part} sx={HEAD}>{t(title)}</ListSubheader>,
+    off ? <ListSubheader key={`${part}-off`} sx={NOTE}>{off}</ListSubheader> : items(),
+  ] : null);
+  const next = menu && chat.running && menu.part !== 'mode';
   return (
     <>
-      {phone ? chip('h5-chat-settings', 'all', phoneLabel, { maxWidth: 104, overflow: 'hidden', ...(bypass ? { color: 'error.main', borderColor: 'error.main' } : {}) }) : (
+      {phone ? chip('h5-chat-settings', 'all', shortModel(info) || t('Model'), t('Model'), { maxWidth: 72, overflow: 'hidden', ...bypass }) : (
         <>
-          {model ? chip('h5-chat-model', 'model', <span translate="no">{model}</span>) : null}
-          {chip('h5-chat-mode', 'mode', t(modeLabel(mode)), bypass ? { color: 'error.main', borderColor: 'error.main' } : {})}
+          {chip('h5-chat-model', 'model', modelLabel(info) || t('Default'), t('Model'), {}, noModels)}
+          {chip('h5-chat-effort', 'effort', effort ? t(effortLabel(effort)) : t('Default'), t('Effort'), {}, noEffort)}
+          {chip('h5-chat-mode', 'mode', t(modeLabel(mode)), t('Permission mode'), bypass)}
           {context}
         </>
       )}
       <Menu anchorEl={menu && menu.anchor} open={Boolean(menu)} onClose={() => setMenu(null)} slotProps={{ list: { dense: !phone } }}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
-        {menu && menu.part === 'all' && percent !== null ? <ListSubheader sx={HEAD}>{tfill('{1} of the context used', `${percent}%`)}</ListSubheader> : null}
-        {menu && menu.part !== 'mode' && models.length ? [
-          <ListSubheader key="model" sx={HEAD}>{t('Model')}</ListSubheader>,
-          ...models.map(item => <MenuItem key={item.id} data-model={item.id} selected={item.id === info.model} onClick={() => choose({ model: item.id })} sx={ITEM}><span translate="no">{item.name || item.id}</span></MenuItem>),
-        ] : null}
-        {menu && menu.part === 'all' && models.length ? <Divider /> : null}
-        {menu && menu.part !== 'model' ? [
-          <ListSubheader key="mode" sx={HEAD}>{t('Permission mode')}</ListSubheader>,
-          ...modesOf(info).map(([id, label]) => <MenuItem key={id} data-mode={id} selected={id === mode} onClick={() => choose({ permission_mode: id })} sx={[ITEM, id === 'bypassPermissions' && { color: 'error.main' }]}>{t(label)}</MenuItem>),
-        ] : null}
+        {all && percent !== null ? <ListSubheader sx={HEAD}>{tfill('{1} of the context used', `${percent}%`)}</ListSubheader> : null}
+        {next ? <ListSubheader className="h5-chat-next" sx={NOTE}>{t('Applies from the next answer')}</ListSubheader> : null}
+        {section('model', 'Model', noModels, () => models.map(item => <MenuItem key={item.id} data-model={item.id} selected={Boolean(current) && item.id === current.id} onClick={() => choose({ model: item.id })} sx={ITEM}><span translate="no">{item.name || item.id}</span></MenuItem>))}
+        {section('effort', 'Effort', noEffort, () => [null, ...levels].map(level => <MenuItem key={level || 'default'} data-effort={level || 'default'} selected={level === effort} onClick={() => choose({ effort: level })} sx={ITEM}>{t(effortLabel(level))}</MenuItem>))}
+        {section('mode', 'Permission mode', null, () => modesOf(info).map(([id, label]) => <MenuItem key={id} data-mode={id} selected={id === mode} onClick={() => choose({ permission_mode: id })} sx={[ITEM, id === 'bypassPermissions' && { color: 'error.main' }]}>{t(label)}</MenuItem>))}
       </Menu>
     </>
   );

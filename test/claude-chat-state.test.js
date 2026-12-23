@@ -331,3 +331,15 @@ test('the result of a sub-agent follows its steps only when the last step does n
   assert.deepEqual(rows([call('Found it.', true), step('Found it.')]), ['tool', 'text', 'result']);
   assert.deepEqual(rows([call('Launched')], []), ['tool']);
 });
+
+test('the model in the list and the effort levels offered for it', async () => {
+  const { modelEntry, effortsOf, shortModel } = await import('../scripts/h5-shell/chat/chat-format.mjs');
+  const models = [{ id: 'default', name: 'Default (recommended)', efforts: ['low', 'high'] }, { id: 'opus', name: 'Opus 9', efforts: ['low'] }, { id: 'haiku', name: 'Haiku 9', efforts: [] }];
+  assert.equal(modelEntry({ models }).id, 'default');
+  assert.equal(modelEntry({ models, model: 'claude-opus-9-1' }).id, 'opus', 'the full id the process reports belongs to its family');
+  assert.deepEqual(effortsOf({ models, model: 'opus' }), { levels: ['low'], reason: null });
+  assert.deepEqual(effortsOf({ models, model: 'haiku' }), { levels: [], reason: 'This model has no effort levels' });
+  assert.equal(effortsOf({ models: [], model: 'claude-new-1' }).levels.length, 5, 'a model nobody listed: all levels');
+  assert.equal(effortsOf({ models, backend: 'glm' }).levels.length, 0);
+  assert.equal(shortModel({ models, model: 'default' }), 'Default');
+});

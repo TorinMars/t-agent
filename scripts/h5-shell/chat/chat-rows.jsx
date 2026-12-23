@@ -295,10 +295,12 @@ function RowBody({ row, ctx }) {
 }
 
 // One row with its spacing inside (the list measures the box): 8px before a new turn, 2px between the rows of one; sub-agent rows 16px further in.
-export function ChatRow({ row, ctx }) {
+// Drawn again only when something of it changed (toRows makes new row objects each time): an answer that streams redraws its own row, not the list.
+const sameRow = (a, b) => a.ctx === b.ctx && Object.keys(b.row).length === Object.keys(a.row).length && Object.entries(b.row).every(([key, value]) => (key === 'tools' ? value.length === a.row.tools.length && value.every((tool, i) => tool === a.row.tools[i]) : value === a.row[key]));
+export const ChatRow = memo(function ChatRow({ row, ctx }) {
   return (
     <Box sx={{ pt: row.turn ? 1 : 0.25, pl: row.depth * GUTTER }} data-row={row.key} data-depth={row.depth || undefined}>
       <RowBody row={row} ctx={ctx} />
     </Box>
   );
-}
+}, sameRow);

@@ -61,7 +61,18 @@ their words.
 
 ## Windowing
 
-Rows are absolutely placed; only those within 600px of the view are in the DOM. Heights are measured (`ResizeObserver`), 28px until then. The view follows the end while the person is there; scrolled up, it stays and shows "Jump to latest".
+The list is plain: rows in normal flow, so every height is exact and scrolling is the browser's own (`ChatList.jsx` holds all of it; the rows' look is
+`chat-rows.jsx`). At most 400 rows from the end are drawn while the end is followed; reading up adds 200 at a time, then asks for older history.
+A step up leaves the end at once and coming down to it takes it up again; scrolled up, "Jump to latest" shows. The row at the top of the view stays
+put when something above it changes: by the browser's scroll anchoring where it has it, else (WebKit) by one correction before the paint. The position
+is never written during a finger or a fling otherwise. `scripts/test-h5-claude-chat-scroll-browser.cjs` measures all of this on about 500 rows.
+
+Measured 2026-12-23 in headless Chromium, before (rows placed absolutely, 28px guessed until measured, only the near ones drawn) and after: blank
+areas in fast scrolling 779px / 606px (computer / phone) to 0; position writes during six flings 6 to 0; scroll height changing under the person
+3236px / 408px to 0; view moved by older history: a whole screen to 0; wheel and streaming were exact before and are. The price is the DOM: about
+10,000 elements at 520 rows instead of 320, with the same frame times (95th percentile 23ms while streaming). The package `use-stick-to-bottom`
+(1.1.6, MIT) was tried for the following of the end and not taken: it follows a frame late (61px behind while streaming), adds 5.5 KB, and does
+nothing for the rows above. Not measured: a real phone and WebKit.
 
 ## Requests
 
@@ -81,7 +92,12 @@ The block above the composer has a 2px left border in the `notice` colour and sc
 
 ## The header
 
-Model and permission mode are small chips that open a menu (`POST settings`), with the context use as a percentage. Skip permissions is in the error colour and offered only when `info` allows it (`allow_bypass`, `permission_modes`, or it is the current mode). On a phone one chip holds both menus and takes the search icon's place.
+Model, thinking effort and permission mode are small chips that open a menu (`POST settings`), with the context use as a percentage. They are there
+from the start, before the first message and while a turn runs; a menu of model or effort opened during a turn says "Applies from the next answer".
+The effort menu offers the levels the chosen model supports (`info.models[].efforts`) and "Default" (`effort: null`); a model without effort, and
+another provider, turn the control off with the reason as its title. Skip permissions is in the error colour and offered only when `info` allows it
+(`allow_bypass`, or it is the current mode). On a phone one chip, named after the model's family, holds the three menus (context use as their first line) and
+takes the search icon's place. The "New session" dialog offers no model for a Claude terminal, so it offers none for a chat either.
 
 ## The status line
 

@@ -319,11 +319,16 @@ async function opened(view, id, size) {
 
   // Sent from further up in the list: it goes to the end, where the message arrives.
   const jump = page.getByRole('button', { name: 'Jump to latest' });
+  // A low window, so that there is something to scroll in a short chat too.
+  const full = page.viewportSize();
+  await page.setViewportSize({ width: full.width, height: 420 });
+  await settled(page);
   await page.locator('.h5-chat-scroll').evaluate(node => { node.scrollTop = 0; });
   await jump.waitFor();
   await send(view, 'Look around the folder.');
   await page.locator('.h5-chat-user', { hasText: 'Look around the folder.' }).waitFor({ timeout: 3000 });
   await jump.waitFor({ state: 'detached', timeout: 3000 });
+  await page.setViewportSize(full);
   await answered(view, 'Looked around.');
   await idle(id);
   for (const [name, file, expected] of [
@@ -367,6 +372,19 @@ async function openedAsked(view, name, size, expected) {
   await view.press(row.locator('.h5-chat-tool-line'));
 }
 
+const SHOTS3 = SHOTS ? path.join(SHOTS, '..', 'fix3') : null;
+const shot3 = async (page, name) => { if (SHOTS3) { fs.mkdirSync(SHOTS3, { recursive: true }); await page.screenshot({ path: path.join(SHOTS3, `${name}.png`) }); } };
+const chosen = async id => { const { info } = await snapshot(id); return [info.model, info.effort]; };
+// Picks an item of the menu that `control` opens.
+async function pick(view, control, selector, picture) {
+  await view.press(view.page.locator(control));
+  const item = view.page.locator(`[role="menuitem"]${selector}`);
+  await item.waitFor();
+  if (picture) await shot3(view.page, picture);
+  await view.press(item);
+  await item.waitFor({ state: 'detached' });
+}
+
 async function computer(browser) {
   let view = await openPage(browser, true);
   const { page } = view;
@@ -375,6 +393,16 @@ async function computer(browser) {
   // ── The new session and its rows ──
   await row(view, first).waitFor();
   assert.match(await row(view, first).textContent(), /Claude chat/);
+  // ── Model and effort before the first message ──
+  await page.locator('#h5-chat-model').waitFor();
+  await page.locator('#h5-chat-effort').waitFor();
+  await shot3(page, 'computer-header');
+  await pick(view, '#h5-chat-model', '[data-model="opus"]', 'computer-menu-model');
+  await pick(view, '#h5-chat-effort', '[data-effort="high"]', 'computer-menu-effort');
+  await until(async () => (await chosen(first)).join() === 'opus,high', 'the choice at the server, before any process');
+  assert.equal((await snapshot(first)).live, false);
+  await page.reload();
+  await page.locator('#h5-chat-effort', { hasText: 'High' }).waitFor();
   await send(view, 'Read note.txt in this folder and reply with its first word only.');
   await page.locator('.h5-chat-user', { hasText: 'Read note.txt' }).waitFor();
   await answered(view, 'pineapple');
@@ -487,6 +515,24 @@ async function computer(browser) {
   // ── Queued messages and Stop ──
   await send(view, 'Write the numbers from 1 to 2000, one per line.');
   await page.locator('.h5-chat-status', { hasText: 'Running' }).waitFor();
+  // Changed while a turn runs: the menu says from when it counts.
+  await view.press(page.locator('#h5-chat-effort'));
+  await page.locator('.h5-chat-next', { hasText: 'next answer' }).waitFor();
+  await shot3(page, 'computer-menu-effort-running');
+  await view.press(page.locator('[role="menuitem"][data-effort="low"]'));
+  await until(async () => (await snapshot(first)).info.effort === 'low', 'the effort during a turn');
+  // A model without effort turns the control off and says why.
+  await pick(view, '#h5-chat-model', '[data-model="haiku"]');
+  await page.locator('#h5-chat-effort[aria-disabled="true"][title="This model has no effort levels"]').waitFor();
+  await pick(view, '#h5-chat-model', '[data-model="opus"]');
+  await page.locator('#h5-chat-effort:not([aria-disabled])').waitFor();
+  // A second device shows the same.
+  const other = await openPage(browser, false);
+  await showSession(other, first);
+  await other.press(other.page.locator('#h5-chat-settings'));
+  await other.page.locator('[role="menuitem"][data-effort="low"].Mui-selected').waitFor();
+  assert.equal(await other.page.locator('[role="menuitem"][data-model="opus"].Mui-selected').count(), 1);
+  await other.context.close();
   await send(view, 'Reply with the word queued, take this back.');
   await page.locator('.h5-chat-queued', { hasText: 'take this back' }).waitFor();
   await page.locator('.h5-chat-queued', { hasText: 'take this back' }).locator('.h5-chat-take-back').click();
@@ -644,6 +690,13 @@ async function phone(browser) {
   const view = await openPage(browser, false);
   const { page } = view;
   const first = await newChat(view);
+  // Before the first message: one chip, named after the model, holds model, effort and mode.
+  await page.locator('#h5-chat-settings').waitFor();
+  await shot3(page, 'phone-header');
+  await pick(view, '#h5-chat-settings', '[data-model="opus"]', 'phone-menu');
+  await pick(view, '#h5-chat-settings', '[data-effort="medium"]');
+  await until(async () => (await chosen(first)).join() === 'opus,medium', 'the choice from the phone');
+  await page.locator('#h5-chat-settings', { hasText: 'Opus' }).waitFor();
   await send(view, 'Read note.txt in this folder and reply with its first word only.');
   await answered(view, 'pineapple');
   await idle(first);
@@ -729,6 +782,10 @@ async function chinese(browser, id) {
   await view.page.locator('.h5-chat-status', { hasText: '\u7b49' }).waitFor().catch(() => {});
   await assertHeaderFits(view.page, 'Chinese');
   await shot(view, 'real-phone-zh.png');
+  await view.page.locator('#h5-chat-settings').tap();
+  await view.page.locator('[role="menuitem"][data-effort="high"]', { hasText: '\u9ad8' }).waitFor();
+  await shot3(view.page, 'phone-menu-zh');
+  await view.page.keyboard.press('Escape');
   await view.page.locator('.h5-chat-deny').tap();
   await requestGone(view);
   await idle(id);

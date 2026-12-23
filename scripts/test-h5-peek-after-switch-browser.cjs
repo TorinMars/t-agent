@@ -97,7 +97,7 @@ async function until(page, title, check, what) {
   assert.fail(`${what}: ${title} shows ${JSON.stringify(last)}`);
 }
 const hasRows = (list, names) => list.rows.length === names.length && names.every(name => list.rows.some(row => row.includes(name)));
-const listed = (page, title, names, count, what) => until(page, title, list => hasRows(list, names) && !list.note && list.count === `${count} ${count === 1 ? 'session' : 'sessions'}`, what);
+const listed = (page, title, names, count, what) => until(page, title, list => hasRows(list, names) && !list.note && list.count === String(count), what);
 const noted = (page, title, note, what) => until(page, title, list => list.note === note && !list.rows.length, what);
 
 // The "+" of a task selects it and leaves the list on screen, at both sizes (the sheet of a phone stays open), and needs no earlier expansion. It opens the
@@ -151,7 +151,7 @@ async function scenario(browser, wide) {
   await page.locator('#h5-empty', { hasText: 'This task has no terminal yet' }).waitFor();
   assert.deepEqual(await look(page, 'Gamma'), { rows: [], note: '', count: '' }, `${label}: a selected task with no terminal`);
   await pick(opened, 'Alpha');
-  await until(page, 'Gamma', list => list.rows.length === 1 && list.rows[0].includes('Open this task') && !list.note && list.count === '0 sessions', `${label}: the task left has no terminal`);
+  await until(page, 'Gamma', list => list.rows.length === 1 && list.rows[0].includes('Open this task') && !list.note && list.count === '0', `${label}: the task left has no terminal`);
   await listed(page, 'Alpha', ['Alpha shell', 'Alpha Claude'], 2, `${label}: back on Alpha`);
 
   // A failed read of the task left: the failure note, no count; the next open reads again.

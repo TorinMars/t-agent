@@ -141,18 +141,17 @@ const ORDER = ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'];
       await waitKeys(page, ORDER);
       let seen = await rows(page);
       assert.deepEqual(seen.map(row => [row.name, row.task, row.state, row.status]), [
-        ['Claude work', 'Fix login', '· Idle', 'idle'],
-        ['Build shell', 'Build server', '· Running', 'running'],
-        ['Docs shell', 'Write docs', '· Needs you', 'waiting'],
-        ['Terminal 1', 'Fix login', '· Idle', 'idle'],
+        ['Claude work', 'Fix login', 'Idle', 'idle'],
+        ['Build shell', 'Build server', 'Running', 'running'],
+        ['Docs shell', 'Write docs', 'Needs you', 'waiting'],
+        ['Terminal 1', 'Fix login', 'Idle', 'idle'],
       ], 'names, tasks, states');
-      assert.ok(seen.every(row => row.tag), `every row has its device tag: ${JSON.stringify(seen.map(row => row.tag))}`);
-      assert.equal(seen[1].tag, 'K01', 'the other engine is named');
+      assert.deepEqual(seen.map(row => row.tag), ['', 'K01', '', ''], 'only the linked engine is named: a row of this engine has no tag');
       assert.equal(seen[0].when, 'Current', 'the shown session says Current');
       assert.ok(seen.slice(1).every(row => row.when === 'just now'), `the others say when they were used: ${seen.map(row => row.when)}`);
       assert.deepEqual(seen.map(row => row.current), [true, false, false, false]);
       assert.ok(seen[0].selectedBg && !seen[1].selectedBg, 'the shown session has the selected look');
-      assert.ok(seen.every(row => row.height >= 52 && row.height <= 64), `rows are about 56px: ${seen.map(row => row.height)}`);
+      assert.ok(seen.every(row => row.height === 32), `rows are one line of 32px: ${seen.map(row => row.height)}`);
       assert.equal(seen[1].more, 0, 'the "⋯" is hidden until hover or focus on a computer');
       assert.equal(await page.locator('#h5-recent-caption').textContent(), 'Sessions you used, most recent first');
       const captionBox = await page.locator('#h5-recent-caption').boundingBox();
@@ -298,8 +297,12 @@ const ORDER = ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'];
       await page.locator('#h5-tab-recent').tap();
       await waitKeys(page, ORDER);
       const seen = await rows(page);
-      assert.ok(seen.every(row => row.height >= 56), `touch rows are tall enough: ${seen.map(row => row.height)}`);
+      assert.ok(seen.every(row => row.height === 44), `touch rows are one line of 44px: ${seen.map(row => row.height)}`);
       assert.ok(seen.every(row => row.more === 1), 'the "⋯" is always shown on a touch screen');
+      assert.deepEqual(seen.map(row => row.tag), ['', 'K01', '', ''], 'only the linked engine is named on a phone too');
+      const local = page.locator('#h5-recent-list .h5-recent-row[data-key="local|1|c1"] .h5-recent-task');
+      assert.ok(await local.isVisible(), 'a row of this engine has room for its task name in the phone drawer');
+      assert.equal(await local.textContent(), 'Fix login');
       const more = await page.locator('#h5-recent-list .h5-recent-more').first().boundingBox();
       assert.ok(more.width >= 44 && more.height >= 44, `the "⋯" is a 44px target: ${JSON.stringify(more)}`);
       if (SHOTS) { await page.waitForTimeout(300); await page.screenshot({ path: path.join(SHOTS, 'phone-drawer-recent-390.png') }); }

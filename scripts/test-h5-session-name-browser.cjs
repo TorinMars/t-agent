@@ -250,7 +250,8 @@ async function checkOtherTask({ page, requests, size, press, list, shown, base, 
       const above = await rows.nth(0).boundingBox(); // the row before it stays where it is
       assert.ok(Math.abs(g.form.top - (above.y + above.height)) <= 2, `${size}: the rename field is in place of the row, right under the row before it (${above.y + above.height} -> ${g.form.top})`);
       assert.ok(Math.abs(g.form.left - rowBox.x) <= 1 && Math.abs(g.form.right - (rowBox.x + rowBox.width)) <= 1, `${size}: as wide as the row (${JSON.stringify([g.form, rowBox])})`);
-      assert.ok(Math.abs(g.form.height - rowBox.height) <= 4, `${size}: as high as the row (${g.form.height} vs ${rowBox.height})`);
+      // The row is one line (32px; 44px on touch); the field and its Save button keep 40px where the row is lower than that.
+      assert.ok(Math.abs(g.form.height - Math.max(40, rowBox.height)) <= 4, `${size}: as high as the row, 40px at least (${g.form.height} vs ${rowBox.height})`);
       assert.equal(g.focused, true, `${size}: the rename field has the focus`);
       assert.equal(await page.locator('#h5-term-rename-input').evaluate(input => input.selectionStart === 0 && input.selectionEnd === input.value.length), true, 'the old name is selected');
       assert.equal(await page.locator('#h5-tasks .h5-terminal-list[aria-label="Phone terminals"] .h5-terminal-name', { hasText: 'Terminal 2' }).count(), 0, 'the row is replaced, not repeated');

@@ -12,7 +12,7 @@ const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 't
 const pageErrors = [];
 const TASKS = [{ id: 1, title: 'Alpha', status: 'doing' }, { id: 2, title: 'Beta', status: 'doing' }];
 const terminals = (id, count) => Array.from({ length: count }, (_, i) => ({ terminal_id: i ? `t${id}-${i + 1}` : 'default', title: `Terminal ${i + 1}` }));
-const LISTS = { 1: terminals(1, 20), 2: terminals(2, 14) }; // Beta is long, so its first row can be scrolled to the top of the list
+const LISTS = { 1: terminals(1, 30), 2: terminals(2, 14) }; // Beta is long, so its first row can be scrolled to the top of the list
 
 async function openPage(browser, wide) {
   const context = await browser.newContext({ viewport: wide ? { width: 1440, height: 900 } : { width: 390, height: 844 }, ...(wide ? {} : { isMobile: true, hasTouch: true }), ...(process.env.H5_SHOT_DIR ? { deviceScaleFactor: 3 } : {}) });
@@ -93,7 +93,7 @@ async function setup(page, h, wide) {
   await h.press(h.list('Alpha').locator('.h5-terminal-main').first());
   await page.waitForFunction(() => document.getElementById('h5-task-name').textContent === 'Alpha');
   if (!wide) { await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); await page.locator('#h5-open-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'visible' }); }
-  await h.list('Phone terminals').locator('.h5-terminal-row').nth(19).waitFor();
+  await h.list('Phone terminals').locator('.h5-terminal-row').nth(29).waitFor();
   await page.waitForFunction(() => !document.getAnimations().some(animation => animation.playState === 'running' && animation.effect.getComputedTiming().iterations !== Infinity));
 }
 
@@ -181,14 +181,14 @@ async function run(browser, wide) {
   await page.evaluate(() => window.H5UI.actions.collapseAll());
   await h.gone('its row going away');
   await page.locator('.h5-task-item', { hasText: 'Alpha' }).evaluate(node => node.click());
-  await h.list(SELECTED).locator('.h5-terminal-row').nth(19).waitFor();
+  await h.list(SELECTED).locator('.h5-terminal-row').nth(29).waitFor();
 
   await atFirst();
   await page.evaluate(() => window.H5UI.actions[window.H5UI.get().wide ? 'toggleSidebar' : 'closeTasks']());
   await h.gone(wide ? 'folding the sidebar' : 'the task sheet closing');
   if (wide) await page.evaluate(() => window.H5UI.actions.toggleSidebar());
   else { await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); await page.locator('#h5-open-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'visible' }); }
-  await h.list(SELECTED).locator('.h5-terminal-row').nth(19).waitFor();
+  await h.list(SELECTED).locator('.h5-terminal-row').nth(29).waitFor();
 
   // ── Choosing an item closes it; Rename's field keeps the focus ──
   await atFirst();
@@ -217,12 +217,12 @@ async function run(browser, wide) {
   // ── The last row of a short window: above the button, not cut off ──
   await page.setViewportSize({ width: wide ? 1440 : 390, height: 460 });
   await page.waitForTimeout(350);
-  await h.more(SELECTED, 19).evaluate(node => node.scrollIntoView({ block: 'end' })); // at the end of the visible list, whatever is listed after it
+  await h.more(SELECTED, 29).evaluate(node => node.scrollIntoView({ block: 'end' })); // at the end of the visible list, whatever is listed after it
   await page.waitForTimeout(60);
-  await h.open(SELECTED, 19);
+  await h.open(SELECTED, 29);
   // On a phone the drawer's destination rows (T-Attention, Mind maps, Settings) lie below the list, so the popup of its last row may still fit below
   // the button (over those rows); it turns over only when it does not.
-  const short = await h.boxes(SELECTED, 19);
+  const short = await h.boxes(SELECTED, 29);
   if (!wide && short.button.bottom + short.paper.height <= 460) assertBelow(short, `${label} short viewport`);
   else assertAbove(short, `${label} short viewport`);
   await page.keyboard.press('Escape');

@@ -121,7 +121,7 @@ const rows = page => page.evaluate(() => [...document.querySelectorAll('#h5-swit
   return {
     key: row.dataset.key, selected: row.dataset.selected === 'true', current: row.dataset.current === 'true', status: row.dataset.status,
     name: row.querySelector('.h5-recent-name')?.textContent, when: row.querySelector('.h5-recent-when')?.textContent || '', tag: row.querySelector('.h5-device-tag')?.textContent || null,
-    task: row.querySelector('.h5-recent-task')?.textContent || '', state: row.querySelector('.h5-recent-state')?.textContent || '', stateColor: getComputedStyle(row.querySelector('.h5-recent-state')).color,
+    task: row.querySelector('.h5-recent-task')?.textContent || '', state: row.querySelector('.h5-recent-state')?.textContent || '', dotColor: getComputedStyle(row.querySelector('.h5-terminal-dot')).backgroundColor,
     remove: remove ? { label: remove.getAttribute('aria-label'), title: remove.getAttribute('title'), width: Math.round(rb.width), height: Math.round(rb.height), right: Math.round(rb.right) } : null,
     top: Math.round(box.top), bottom: Math.round(box.bottom), left: Math.round(box.left), right: Math.round(box.right), height: Math.round(box.height),
     focused: row.contains(document.activeElement),
@@ -191,16 +191,17 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       assert.equal(list[1].focused, true, 'and holds the focus');
       assert.equal(list[1].name, 'Build shell');
       assert.equal(list[1].tag, 'K01');
+      assert.deepEqual(list.filter(row => row.key.startsWith('local|')).map(row => row.tag), [null, null, null], 'a row of this engine has no tag');
       assert.equal(list[1].task, 'Build server');
-      assert.equal(list[1].state, '· Running');
+      assert.equal(list[1].state, 'Running');
       assert.match(list[1].when, /^(just now|\d+ min ago)$/);
       assert.equal(list[2].status, 'waiting');
-      assert.equal(list[2].state, '· Needs you');
-      assert.equal(list[2].stateColor.replace(/\s/g, '').startsWith('rgb(255,'), true, `"Needs you" in the warning colour: ${list[2].stateColor}`);
+      assert.equal(list[2].state, 'Needs you');
+      assert.equal(list[2].dotColor, WARNING, `"Needs you" is the dot in the warning colour: ${list[2].dotColor}`);
       for (const row of list.slice(1)) {
         assert.deepEqual([row.remove.label, row.remove.title], ['Remove from Recent', 'Remove from Recent']);
         assert.ok(row.remove.width >= 44 && row.remove.height >= 44, `a 44px target on touch: ${row.remove.width}x${row.remove.height}`);
-        assert.ok(row.height >= 64, 'rows are 64px on touch');
+        assert.equal(row.height, 44, 'rows are one line of 44px on touch');
       }
       assert.equal(await page.locator('#h5-switcher .h5-recent-more').count(), 0, 'no "..." menu in the sheet');
       assert.equal(await page.locator('#h5-switcher-next').textContent(), 'Next session that needs you · Docs shell', 'the first row while a session waits');
@@ -317,7 +318,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await waitClosed(page);
 
       // A short screen: the sheet is at most 60% of it and the list scrolls; the header stays.
-      await page.setViewportSize({ width: 390, height: 520 });
+      await page.setViewportSize({ width: 390, height: 340 });
       await page.waitForTimeout(300);
       // The rise is watched frame by frame: the sheet comes up from below to its place and never passes it, and the box that holds it is never scrolled.
       // (The selected row used to be scrolled into view with `scrollIntoView` while the sheet was still below its place: that scrolled the holding box, so
@@ -353,7 +354,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       for (let index = 0; index < 2; index += 1) await page.keyboard.press('ArrowDown');
       await page.waitForTimeout(100);
       assert.deepEqual(await rowInList(), { inside: true, root: 0 }, 'the last row scrolls into view inside the list');
-      assert.ok(small.height <= 520 * 0.6 + 1, `at most 60% of a short screen: ${small.height}`);
+      assert.ok(small.height <= 340 * 0.6 + 1, `at most 60% of a short screen: ${small.height}`);
       const scroll = await page.evaluate(() => { const l = document.querySelector('#h5-switcher .h5-switcher-list'); return { more: l.scrollHeight > l.clientHeight, overflow: getComputedStyle(l).overflowY }; });
       assert.deepEqual(scroll, { more: true, overflow: 'auto' }, 'the list scrolls');
       await page.evaluate(() => { document.querySelector('#h5-switcher .h5-switcher-list').scrollTop = 9999; });
@@ -415,7 +416,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       let list = await rows(page);
       assert.deepEqual(keysOf(list), ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default']);
       assert.equal(list[1].selected, true);
-      assert.ok(list.every(row => row.height >= 56 && row.height < 64), 'rows are 56px with a pointer');
+      assert.ok(list.every(row => row.height === 32), 'rows are one line of 32px with a pointer');
       assert.ok(list.slice(1).every(row => row.remove && row.remove.width === 32), 'a 32px x with a pointer');
       assert.equal(await cycle.getAttribute('aria-expanded'), 'true');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'recent-sheet-computer.png') });

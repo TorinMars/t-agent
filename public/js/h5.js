@@ -13,6 +13,8 @@
   const deskKeys = () => pointerMode() || Boolean(ui.get().hasKeyboard);
   const terminalFontSize = () => (pointerMode() ? 13 : 12); // a phone: 12px (11px until the single-view redesign); no user setting
   const TERMINAL_FONT_FAMILY = 'Menlo, Monaco, "Courier New", monospace';
+  // The terminal's colours (the input line over it takes them from here through `state.terminalLook`; `foreground` is xterm's own default).
+  const TERMINAL_THEME = { background: '#121212', foreground: '#ffffff' };
   const APPLE = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
   const tell = (message, type = 'info') => notify(message, type);
   const tr = text => (typeof I18n !== 'undefined' ? I18n.t(text) : text);
@@ -3432,8 +3434,8 @@
       if (s === session) { layoutWide(s); publishCell(s); }
     });
   }
-  // The shown terminal's cell height in CSS px (the drawn screen's height over its rows) goes to `state.terminalCell`, which keeps the last measure while the terminal is hidden (0 until the first one): the input block's open box
-  // is three of these high, like Claude Code's own prompt box ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md). It is measured when the
+  // The shown terminal's cell height in CSS px (the drawn screen's height over its rows) goes to `state.terminalCell`, which keeps the last measure while the terminal is hidden (0 until the first one): the input block's open line
+  // is one of these high, like a row of Claude Code's own prompt ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md). It is measured when the
   // terminal is fitted (a new session, another one shown, a font size change, the input mode) and when the drawn screen changes size (`s.cellObserver`), never by a timer.
   function publishCell(s) {
     if (s.disposed || s !== session) return;
@@ -3441,6 +3443,12 @@
     const high = screen && !s.el.hidden ? screen.getBoundingClientRect().height : 0;
     const cell = high > 0 && s.term.rows > 0 ? high / s.term.rows : 0;
     if (cell > 0 && ui.get().terminalCell !== cell) ui.set({ terminalCell: cell });
+    // How the terminal looks, for the input line that stands over it (InputLine.jsx): the theme's colours and the font.
+    const { theme = TERMINAL_THEME, fontFamily, fontSize } = s.term.options;
+    const look = ui.get().terminalLook;
+    if (!look || look.background !== theme.background || look.foreground !== theme.foreground || look.font !== fontFamily || look.size !== fontSize) {
+      ui.set({ terminalLook: { background: theme.background, foreground: theme.foreground, font: fontFamily, size: fontSize } });
+    }
   }
   function refit(s) { // a hidden one has no size
     if (s.disposed || s !== session || !usableBox(s)) return;
@@ -3575,7 +3583,7 @@
       cursorBlink: true,
       fontSize: terminalFontSize(), // 13px on a computer, 12px on a phone
       fontFamily: TERMINAL_FONT_FAMILY,
-      theme: { background: '#121212' },
+      theme: { ...TERMINAL_THEME },
       scrollback: 5000,
       // Hyperlinks printed by programs with OSC 8 (the visible text may differ from the real address): only http(s) is opened, after
       // the real address is confirmed; any other scheme (javascript:, data:, file:) is ignored silently.
@@ -5329,6 +5337,7 @@
     }
   }
   translateForm.addEventListener('submit', event => { event.preventDefault(); void submitBox(false); }); // the send arrow: as typed
+  ui.actions.refitDraft = () => { autosize(); relayoutBar(); }; // the input line: its font, row height or width changed
   // The keys of the box (the user's rule; there is one box for the phone and the computer layouts):
   // - Enter from a hardware keyboard is the translate-and-send button (the same submitBox, so an empty box or a running translation does nothing). It never adds a line.
   // - Enter from an on-screen keyboard stays a new line (the browser inserts it): that keyboard has no other way to make one, and the buttons are right there.

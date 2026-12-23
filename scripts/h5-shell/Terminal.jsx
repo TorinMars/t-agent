@@ -30,7 +30,8 @@ import { REPEAT_DELAY_MS, REPEAT_EVERY_MS, TerminalKeyboard, keyTick } from './O
 import { TOUCH } from './theme.mjs';
 import { columnStatus } from './session-state.mjs';
 import { EASING, play } from './motion.mjs';
-import { BLOCK, SHORTCUT_LABEL, boxSize, bottomText, dragBottom, dragStarts, inputBlockOn, isOpenShortcut, parseBottom, requestPlace, rightInset, shownBottom } from './input-block.mjs';
+import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, bottomText, dragBottom, dragStarts, inputBlockOn, isOpenShortcut, parseBottom, requestPlace, rightInset, shownBottom } from './input-block.mjs';
+import { LineEnd, LineHandle, focusBox, useLineVoice } from './InputLine.jsx';
 import { blockEnabled, blockOpen, boxRange, handleBox, setBlockOpen, setBoxRange, subscribe as subscribeBlock, subscribeHandle, subscribeRange } from './input-block-state.mjs';
 import { localGet, localSet } from './local-keys.mjs';
 import { shallowEqual } from './store.mjs';
@@ -98,7 +99,7 @@ function LostBanner({ link, ui }) {
 // (AttentionBrowserRequests.jsx), at the bottom of the terminal, over the agent's output and under the copy and link bars at the top; the oldest
 // request first, with how many more wait after it. The page reads `browserRequests`. The answer is the person's click, through the page's own answer route.
 // With the input block on the left edge (`#h5-bottom[data-block]`, "The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md) the bar floats over
-// the terminal and reserves nothing, so the card keeps clear of it by itself: 32px from the left edge (the block is 20px wide, the terminal's gutter 24px; h5.css), and
+// the terminal and reserves nothing, so the card keeps clear of it by itself: 32px from the left edge (the handle is 20px wide, the terminal's gutter 24px; h5.css), and
 // above (or under) the open box (`useRequestPlace`, `requestPlace` in input-block.mjs), never behind it.
 const REQUEST_SPOT = { position: 'absolute', left: 8, right: 8, bottom: 8, mx: 'auto', maxWidth: 560, zIndex: 3, display: 'flex', flexDirection: 'column', gap: 0.5 };
 // Writes the card's bottom (and its layer, when the window leaves no room beside the box) straight to the element: it follows a dragged or growing box and a card that
@@ -273,7 +274,8 @@ const CLIPBOARD_CANCEL = { color: 'notice.contrastText', px: 1.5, '&:hover': { b
 const TYPING_HIDES_ROWS = { '&[data-typing] #h5-keys, &[data-typing] #h5-actions': { display: 'none' } };
 const BOTTOM = state => ({
   input: state.input, terminalAgent: state.terminalAgent, terminalCell: state.terminalCell, translating: state.translating, osk: state.osk, mods: state.mods, keyboard: state.keyboard,
-  softKeyboard: Boolean(state.softKeyboard), draftHeld: Boolean(state.draftHeld),
+  softKeyboard: Boolean(state.softKeyboard), draftHeld: Boolean(state.draftHeld), terminalLook: state.terminalLook,
+  shown: state.shownTarget ? [state.shownTarget.sourceKey, state.shownTarget.taskId, state.shownTarget.terminalId].join('/') : '',
   wide: state.wide, viewSwitch: state.viewSwitch, viewBusy: state.viewBusy, chat: Boolean(state.chat), chatRunning: Boolean(state.chat && state.chat.running), chatImages: state.chatImages,
   chatView: state.chat || null, // the composer of a chat (ChatComposer.jsx) draws the model, the mode and the folder from it
   // T-Attention's count, browser requests included (the same number as the Attention button).
@@ -315,7 +317,7 @@ const BAR_SURFACE = { flex: '0 0 auto', position: 'relative', zIndex: 3, borderT
 const SINGLE_ROW = { boxSizing: 'border-box', height: 57, display: 'flex', alignItems: 'flex-end', gap: 0.5, px: 1.5, pb: 1 };
 // ── The input block on the left edge ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md) ──
 // On a computer, in a Claude terminal, the same `#h5-bottom` tree (nothing is remounted: h5.js and voice-input.js hold its elements) is restyled with `data-block`
-// ('collapsed': a 20 x 56px block on the left edge; 'open': the input box from there to the right edge). It is taken out of the page layout (`position: absolute`), so the
+// ('collapsed': the handle alone, 20px wide in the gutter; 'open': one terminal row from there to the right edge, InputLine.jsx). It is taken out of the page layout (`position: absolute`), so the
 // terminal keeps the whole height and opening, collapsing, typing and dragging never resize it; only the mode itself does (inputBlockOn, input-block.mjs).
 // The place is ONE number, the distance in px from the terminal area's bottom (the stored value stays; the shown one is clamped to the area and kept off the mouse handle).
 // Its left, right and bottom are written straight to the element (`apply`), so a drag costs no React drawing.
@@ -345,9 +347,15 @@ function readBoxes() {
   return { area: { left: a.left, top: a.top, right: a.right, bottom: a.bottom }, app: { left: p.left, right: p.right, bottom: p.bottom } };
 }
 const PLACE_KEY = 'h5-input-block-place'; // per device (public/js/local-keys.js): the distance in px from the terminal area's bottom, one integer
-const focusBox = () => { const input = document.getElementById('h5-translate-input'); if (input) input.focus({ preventScroll: true }); };
+// The terminal's row grid as distances from the area's bottom (input-block.mjs `snapBottom`), or null while the cell height is not known.
+function rowGrid(area, cell) {
+  const screen = cell > 0 ? document.querySelector('#h5-terminal .h5-xterm:not([hidden]) .xterm-screen') : null;
+  return screen ? { base: area.bottom - screen.getBoundingClientRect().top, cell } : null;
+}
 
-function useBlockPlace(root, on, mode) {
+function useBlockPlace(root, on, mode, cell) {
+  const rows = useRef(cell);
+  rows.current = cell;
   const stored = useRef(null);
   if (stored.current === null) stored.current = parseBottom(localGet(PLACE_KEY));
   const shown = useRef(stored.current); // the distance drawn now
@@ -359,13 +367,13 @@ function useBlockPlace(root, on, mode) {
     const boxes = readBoxes();
     if (!node || !boxes) return;
     const { area, app } = boxes;
-    const height = node.offsetHeight || BLOCK.HEIGHT;
+    const height = node.offsetHeight || BLOCK.ROW_FALLBACK;
     const handle = handleBox();
-    const bottom = drag.current ? drag.current.shown : shownBottom(stored.current, { area, handle, height, previous: shown.current });
+    const bottom = drag.current ? drag.current.shown : shownBottom(stored.current, { area, handle, height, previous: shown.current, grid: rowGrid(area, rows.current) });
     shown.current = bottom;
     const open = node.getAttribute('data-block') === 'open';
     node.style.left = `${Math.round(area.left - app.left)}px`;
-    node.style.bottom = `${Math.round(app.bottom - area.bottom + bottom)}px`;
+    node.style.bottom = `${Number((app.bottom - area.bottom + bottom).toFixed(2))}px`; // a row edge may be between two px
     node.style.right = open ? `${Math.round(app.right - area.right + rightInset({ area, handle, bottom, height }))}px` : 'auto';
     setBoxRange(open ? { bottom: Math.round(bottom), top: Math.round(bottom + height) } : null); // the browser request card keeps clear of the open box
   }, [root]);
@@ -382,7 +390,7 @@ function useBlockPlace(root, on, mode) {
     window.addEventListener('resize', apply);
     const stop = subscribeHandle(apply);
     return () => { if (observer) observer.disconnect(); window.removeEventListener('resize', apply); stop(); setBoxRange(null); };
-  }, [on, mode, apply, root]);
+  }, [on, mode, cell, apply, root]);
   const settle = () => { document.documentElement.style.userSelect = ''; if (root.current) root.current.removeAttribute('data-dragging'); };
   const finish = useCallback(save => {
     const p = press.current;
@@ -412,7 +420,7 @@ function useBlockPlace(root, on, mode) {
     onPointerDown(event) {
       if (press.current || event.button !== 0) return;
       press.current = { id: event.pointerId, x0: event.clientX, y0: event.clientY, start: shown.current, dragging: false };
-      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* the pointer is gone */ } // the pointer keeps following when it leaves the 20px block
+      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* the pointer is gone */ } // the pointer keeps following when it leaves the 20px handle
     },
     onPointerMove(event) {
       const p = press.current;
@@ -429,7 +437,7 @@ function useBlockPlace(root, on, mode) {
       const boxes = readBoxes();
       if (!boxes) return;
       const wanted = dragBottom(p.start, p.y0, event.clientY);
-      drag.current = { shown: shownBottom(wanted, { area: boxes.area, handle: handleBox(), height: node.offsetHeight || BLOCK.HEIGHT, previous: drag.current ? drag.current.shown : shown.current }) };
+      drag.current = { shown: shownBottom(wanted, { area: boxes.area, handle: handleBox(), height: node.offsetHeight || BLOCK.ROW_FALLBACK, previous: drag.current ? drag.current.shown : shown.current, grid: rowGrid(boxes.area, rows.current) }) };
       apply();
       event.preventDefault();
     },
@@ -440,7 +448,7 @@ function useBlockPlace(root, on, mode) {
   return handlers;
 }
 
-// The slide and fade of the box from and to the block (motion.mjs: transform and opacity, MD2 standard curve, about 200 ms; reduced motion: no slide, a short fade in and
+// The slide and fade of the line from and to the handle (motion.mjs: transform and opacity, MD2 standard curve, about 200 ms; reduced motion: no slide, a short fade in and
 // gone at once). The collapse keeps `data-block="open"` for the length of the exit (`exiting`), then the block is there.
 const SLIDE = 24;
 const OPEN_MS = 200;
@@ -453,11 +461,12 @@ function useBlockMotion(root, on, open) {
     const before = was.current;
     was.current = on && open;
     if (!on || !node) { setExiting(false); return; }
+    const line = node.querySelector('#h5-translate') || node; // the handle stays where it is
     if (open && !before) {
-      play(node, 'input-block-open', [{ opacity: 0, transform: `translateX(-${SLIDE}px)` }, { opacity: 1, transform: 'none' }], { duration: OPEN_MS, easing: EASING.standard });
+      play(line, 'input-block-open', [{ opacity: 0, transform: `translateX(-${SLIDE}px)` }, { opacity: 1, transform: 'none' }], { duration: OPEN_MS, easing: EASING.standard });
       focusBox();
     } else if (!open && before) {
-      const animation = play(node, 'input-block-close', [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(-${SLIDE}px)` }], { duration: CLOSE_MS, easing: EASING.standard, exit: true });
+      const animation = play(line, 'input-block-close', [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(-${SLIDE}px)` }], { duration: CLOSE_MS, easing: EASING.standard, exit: true });
       if (!animation) return;
       setExiting(true);
       const done = () => { node.setAttribute('data-block', 'collapsed'); setExiting(false); };
@@ -468,59 +477,36 @@ function useBlockMotion(root, on, open) {
   return exiting;
 }
 
-// What the block and the box add to `#h5-bottom`: the show button (the whole block while collapsed), the collapse button and the drag strip (open only), and the dot of
-// an unsent draft. Which of them is drawn is decided by CSS on `data-block`; the drag is `handlers` (a press that moves more than BLOCK.DRAG_PX).
-function InputBlockControls({ state, open, handlers, onShow, onCollapse }) {
-  const kept = state.draftHeld;
-  const shortcut = ` (${SHORTCUT_LABEL})`;
-  const show = t(kept ? 'Show the input box (draft kept)' : 'Show the input box');
-  return (
-    <>
-      <ButtonBase
-        className="h5-ib-show" id="h5-input-block-show" aria-label={t('Show the input box')} title={show + shortcut} aria-expanded={open} aria-controls="h5-translate"
-        onClick={onShow} {...handlers} sx={IB_SHOW}
-      >
-        <Icon name="treeChevron" size={16} />
-        {kept ? <Box component="span" className="h5-ib-dot" aria-hidden="true" sx={IB_DOT} /> : null}
-      </ButtonBase>
-      <IconButton className="h5-ib-collapse" id="h5-input-block-collapse" {...named(t('Collapse the input box'))} onClick={onCollapse} sx={IB_COLLAPSE}>
-        <Icon name="chevronLeft" size={18} />
-      </IconButton>
-      <Box className="h5-ib-grip" id="h5-input-block-grip" aria-hidden="true" onMouseDown={event => event.preventDefault()} {...handlers} sx={IB_GRIP}><Icon name="grip" size={24} /></Box>
-    </>
-  );
-}
-const IB_FINE = { '@media (pointer: fine)': { cursor: 'grab' } };
-const IB_SHOW = {
-  position: 'relative', flex: '0 0 auto', width: BLOCK.WIDTH, height: BLOCK.HEIGHT, borderRadius: '0 8px 8px 0', color: 'text.primary', touchAction: 'none', ...IB_FINE,
-  '&:hover': { bgcolor: 'action.hover' },
-};
-const IB_DOT = { position: 'absolute', top: 6, right: 2, width: 8, height: 8, borderRadius: '50%', bgcolor: 'primary.main', pointerEvents: 'none' };
-const IB_COLLAPSE = { flex: '0 0 auto', width: 40, height: 40, color: 'text.primary', mb: 0 };
-// The drag strip: 16px wide, the full height of the box (the box's vertical padding, `--h5-ib-pad`, is taken back), six dots in `text.disabled`.
-const IB_GRIP = { alignSelf: 'stretch', flex: '0 0 16px', width: 16, my: 'calc(var(--h5-ib-pad, 8px) * -1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'text.disabled', overflow: 'visible', touchAction: 'none', ...IB_FINE };
-// `#h5-bottom` in block mode (data-block): out of the page layout, bottom-anchored (its left, right and bottom are written by `useBlockPlace`), the bar's surface with a
-// 1dp (block) or 2dp (open box) elevation. The draft box and the tools are hidden with CSS while collapsed (no height, never `display: none` on the field, so it can take
-// the focus when it opens); the controls of the other state are `display: none`.
+// `#h5-bottom` in block mode (data-block): out of the page layout, bottom-anchored (its left, right and bottom are written by `useBlockPlace`), without a surface of its
+// own. Open, it is the handle (InputLine.jsx) in the gutter and the draft box as ONE terminal row in the terminal's own colours and font; a draft of several lines adds a
+// row per line upward. The tools are not shown (they stay mounted for h5.js and voice-input.js, and `visibility: hidden` keeps them out of the tab order); the right
+// click has them. Folded, the draft box has no height (never `display: none`, so it can take the focus when it opens). `--h5-ib-*` are written by BottomArea.
+const ROW = 'var(--h5-ib-row, 16px)';
 const BLOCK_SURFACE = theme => ({
-  position: 'absolute', zIndex: 3, borderTop: 0, display: 'flex', alignItems: 'flex-end', gap: 0.5, boxSizing: 'border-box', overflow: 'visible',
+  position: 'absolute', zIndex: 3, borderTop: 0, display: 'flex', alignItems: 'flex-end', boxSizing: 'border-box', overflow: 'visible', p: 0, borderRadius: 0,
+  bgcolor: 'transparent', backgroundImage: 'none', boxShadow: 'none',
   '&[data-dragging], &[data-dragging] *': { '@media (pointer: fine)': { cursor: 'grabbing' } },
+  '& #h5-actions': { position: 'absolute', left: 0, bottom: 0, width: '1px', height: '1px', overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none', p: 0 },
   '&[data-block="collapsed"]': {
-    width: BLOCK.WIDTH, height: BLOCK.HEIGHT, p: 0, borderRadius: '0 8px 8px 0', boxShadow: theme.shadows[1],
-    '& #h5-translate': { width: 0, minWidth: 0, flex: '0 0 0', ...COLLAPSED }, '& #h5-actions, & .h5-ib-collapse, & .h5-ib-grip': { display: 'none' },
+    width: BLOCK.WIDTH, height: ROW,
+    '& #h5-translate': { width: 0, minWidth: 0, flex: '0 0 0', ...COLLAPSED },
     '& #h5-upload-row': { right: 'auto', width: 360, maxWidth: 'calc(100vw - 32px)' },
   },
   '&[data-block="open"]': {
-    // The height at one line is three terminal rows (`boxSize`, input-block.mjs): BottomArea writes `--h5-ib-box` (that height), `--h5-ib-pad` (the space above and below the
-    // field) and `--h5-ib-ctl` (the field's height, and the size of the buttons beside it) on the element; the fallbacks are today's 56, 8 and 40px.
-    width: 'auto', minHeight: 'var(--h5-ib-box, 56px)', pt: 'var(--h5-ib-pad, 8px)', pb: 'var(--h5-ib-pad, 8px)', pl: 0, pr: 1.5, borderRadius: 0, boxShadow: theme.shadows[2],
-    '& .h5-ib-show': { display: 'none' },
-    '& .h5-translate-input': { minHeight: 'var(--h5-ib-ctl, 40px)' },
-    '& .h5-translate-input textarea': { py: 'calc((var(--h5-ib-ctl, 40px) - 20px) / 2)' },
-    '& .h5-ib-collapse, & #h5-actions .MuiIconButton-root': { width: 'var(--h5-ib-ctl, 40px)', height: 'var(--h5-ib-ctl, 40px)' },
-    '& #h5-actions .MuiButton-root': { height: 'var(--h5-ib-ctl, 40px)' },
-    // The draft field on the band: a fainter tint over the band's own surface (the prototype's #353535 on #232323), the 2px primary ring while it has the focus.
-    '& #h5-translate': { bgcolor: alpha(theme.palette.text.primary, 0.1), backgroundImage: 'none', ml: 0 },
+    width: 'auto', minHeight: ROW,
+    '& #h5-translate': {
+      flex: '1 1 0', minWidth: 0, minHeight: ROW, ml: `${BLOCK.GUTTER - BLOCK.WIDTH}px`, flexDirection: 'row', alignItems: 'flex-start', borderRadius: 0, boxShadow: 'none',
+      bgcolor: 'var(--h5-ib-bg, var(--h5-bg))', backgroundImage: 'none', color: 'var(--h5-ib-fg, var(--h5-text))', fontFamily: 'var(--h5-ib-font, monospace)',
+      fontSize: 'var(--h5-ib-size, 13px)', fontWeight: 400, lineHeight: ROW, letterSpacing: 0, fontVariantLigatures: 'none', cursor: 'text',
+      '&:focus-within': { boxShadow: 'none' },
+      '&::before': { content: '"\\276F\\00a0"', flex: '0 0 auto', whiteSpace: 'pre' }, // the prompt, at the terminal's first text column
+    },
+    '& .h5-translate-input': { flex: '1 1 0', minWidth: 0, minHeight: 0, p: 0, borderRadius: 0, font: 'inherit', letterSpacing: 0, color: 'inherit' },
+    '& .h5-translate-input fieldset': { display: 'none' },
+    '& .h5-translate-input textarea': {
+      p: 0, minHeight: 0, height: ROW, lineHeight: ROW, font: 'inherit', letterSpacing: 0, color: 'inherit',
+      '&::placeholder': { color: theme.palette.text.disabled, opacity: 1 },
+    },
   },
 });
 export function BottomArea({ ui }) {
@@ -537,10 +523,31 @@ export function BottomArea({ ui }) {
   const boxOpen = block && open;
   const exiting = useBlockMotion(root, block, boxOpen);
   const mode = block ? (boxOpen || exiting ? 'open' : 'collapsed') : undefined;
-  const handlers = useBlockPlace(root, block, mode);
-  // The open box is three terminal rows high at one line (the cell height is measured by h5.js and follows the font size): the variables of `BLOCK_SURFACE`.
+  const handlers = useBlockPlace(root, block, mode, state.terminalCell);
+  // The open line is one terminal row in the terminal's own look (h5.js measures the cell and publishes the colours and font): the variables of `BLOCK_SURFACE`.
   const size = boxSize(state.terminalCell);
-  const sizeVars = block ? { '--h5-ib-box': `${size.height}px`, '--h5-ib-pad': `${size.pad}px`, '--h5-ib-ctl': `${size.field}px` } : undefined;
+  const look = state.terminalLook;
+  const lineVars = block ? {
+    '--h5-ib-row': `${size.height}px`, '--h5-ib-handle': `${size.handle}px`,
+    ...(look ? { '--h5-ib-bg': look.background, '--h5-ib-fg': look.foreground, '--h5-ib-font': look.font, '--h5-ib-size': `${look.size}px` } : {}),
+  } : undefined;
+  useLayoutEffect(() => { if (block && ui.actions.refitDraft) ui.actions.refitDraft(); }, [ui, block, size.height, look]); // the draft's rows are measured again
+  const voice = useLineVoice(ui, { block, open: boxOpen, question: state.question, target: state.shown });
+  // The tools of the line: its right click menu (CompactTools), opened where the pointer is.
+  const [lineMenu, setLineMenu] = useState(null);
+  const lineAt = useRef(null);
+  const blockNow = useRef(block); // `onMenu` is also held from the first drawing (`ui.actions.openCommands`)
+  blockNow.current = block;
+  useEffect(() => { if (!boxOpen) setLineMenu(null); }, [boxOpen]);
+  const openLineMenu = block ? event => {
+    const form = event.target.closest && event.target.closest('#h5-translate');
+    if (!boxOpen || !form) return;
+    event.preventDefault(); // not the browser's own menu
+    focusBox();
+    const box = root.current.getBoundingClientRect();
+    lineAt.current = Math.round(event.clientX - box.left);
+    setLineMenu({ left: event.clientX, top: event.clientY });
+  } : undefined;
   // The box folds: the focus goes to the terminal (the box's own controls are hidden with it).
   const closeBox = useCallback(() => {
     setBlockOpen(false);
@@ -598,7 +605,8 @@ export function BottomArea({ ui }) {
   // Opens or closes the list. On the computer row it opens above the button that opened it (`anchor`), like an MD2 menu.
   const onMenu = (open, anchor) => {
     const bottom = anchor && anchor.closest && anchor.closest('#h5-bottom');
-    setMenuAt(bottom && bottom.hasAttribute('data-single') ? Math.round(anchor.getBoundingClientRect().left - bottom.getBoundingClientRect().left) : null);
+    if (blockNow.current) setMenuAt(lineAt.current === null ? BLOCK.GUTTER : lineAt.current); // the line has no buttons: the list opens where the menu was
+    else setMenuAt(bottom && bottom.hasAttribute('data-single') ? Math.round(anchor.getBoundingClientRect().left - bottom.getBoundingClientRect().left) : null);
     setMenu(open);
   };
   // The saved commands list can be opened from outside the bar: the long-press fan of the mouse handle (MouseBall.jsx; fan-actions.mjs) does what the saved
@@ -639,22 +647,23 @@ export function BottomArea({ ui }) {
   const typing = !pointer && state.keyboard === 'draft' && state.softKeyboard;
   return (
     <Paper
-      ref={root} square elevation={state.chat ? 0 : block && mode === 'open' ? 2 : 1} className="h5-bottom" id="h5-bottom" data-single={pointer ? '' : undefined} data-typing={typing ? '' : undefined}
-      data-block={mode} onKeyDown={boxKey} style={sizeVars}
+      ref={root} square elevation={state.chat || block ? 0 : 1} className="h5-bottom" id="h5-bottom" data-single={pointer ? '' : undefined} data-typing={typing ? '' : undefined}
+      data-block={mode} onKeyDown={boxKey} onContextMenu={openLineMenu} style={lineVars}
       data-chat={state.chat ? '' : undefined}
       // A chat's bar is its composer: a rounded field in the middle of the column (`CHAT_BAR`).
       sx={block ? [BAR_SURFACE, BLOCK_SURFACE] : state.chat ? [CHAT_BAR, { pb: pointer || state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)' }] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', ...DRAFT_ON, ...TYPING_HIDES_ROWS }}
     >
       {list}
       <UploadRow ui={ui} />
-      {block ? <InputBlockControls state={state} open={boxOpen} handlers={handlers} onShow={() => setBlockOpen(true)} onCollapse={closeBox} /> : null}
+      {block ? <LineHandle open={boxOpen} draft={state.draftHeld} handlers={handlers} onShow={() => setBlockOpen(true)} onCollapse={closeBox} /> : null}
       {/* The composer of a chat; for a terminal the wrapper is not there for the layout (`display: contents`). It stays in the tree, so that the
           elements h5.js and voice-input.js hold are never remounted. */}
       <Box className="h5-composer" sx={state.chat ? CHAT_BOX : { display: 'contents' }}>
         {state.chat ? <ChatImages images={state.chatImages} ui={ui} /> : null}
-        <TranslateBar state={state} pointer={pointer} single={pointer} ui={ui} />
+        <TranslateBar state={state} pointer={pointer} single={pointer} ui={ui} end={mode === 'open' ? <LineEnd ui={ui} voice={voice} translating={state.translating} /> : null} />
         {pointer || state.chat ? null : <KeyBar state={state} ui={ui} />}
-        <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={pointer ? 'single' : 'phone'} narrowBy={block ? areaWidth < BLOCK.NARROW : null} />
+        <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={pointer ? 'single' : 'phone'} narrowBy={block ? false : null}
+          line={block ? { at: lineMenu, close: () => setLineMenu(null), recording: voice.state === 'listening' || voice.state === 'connecting', voice: () => { focusBox(); voice.toggle(); }, collapse: closeBox } : null} />
       </Box>
       {state.chat ? <ChatStatusScreen state={state} ui={ui} /> : null}
       {/* An empty chat: the composer stands in the middle of the column, the suggestions under it. */}
@@ -785,16 +794,16 @@ function useNarrowRow(on) {
   }, [on]);
   return [ref, narrow];
 }
-function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy = null }) {
+function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy = null, line = null }) {
   const single = mode === 'single';
   const phone = mode === 'phone';
   const [anchor, setAnchor] = useState(null);
-  // The input block's box has the area's width less the handle's room, so its Saved commands and Docs follow the area's width (`narrowBy`), not a measure of itself.
+  // The input line shows none of these buttons (its right click menu has them: `line`), so it does not measure the row (`narrowBy`).
   const [ref, measured] = useNarrowRow(single && narrowBy === null);
   const narrow = narrowBy === null ? measured : narrowBy;
   useEffect(() => { if (phone) setAnchor(null); }, [phone]);
   const close = () => setAnchor(null);
-  const choose = action => () => { close(); setTimeout(action, 0); };
+  const choose = action => () => { close(); if (line) line.close(); setTimeout(action, 0); };
   const needs = single ? state.attentionNeeds : 0;
   const more = t('More tools');
   const attention = t('Attention') + (needs ? ` (${needs})` : '');
@@ -830,8 +839,24 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
       aria-haspopup="dialog" aria-expanded={state.designOpen} onClick={() => ui.actions.openDesign()}
     ><Icon name="designDoc" size={size} /></IconButton>
   );
+  const hint = text => <Box component="span" aria-hidden="true" sx={{ ml: 'auto', pl: 3, color: 'text.disabled', typography: 'caption' }}>{text}</Box>;
+  const lineItem = { sx: { minHeight: 32, [TOUCH]: { minHeight: 48 } } };
+  const lineRow = (id, icon, label, action, extra = null) => (
+    <MenuItem key={id} {...lineItem} id={id} onClick={choose(action)}>
+      <ListItemIcon><Icon name={icon} size={20} /></ListItemIcon><ListItemText>{label}</ListItemText>{extra}
+    </MenuItem>
+  );
   const menuItems = [];
-  if (narrow) {
+  if (line) {
+    const voiceOff = typeof document !== 'undefined' && document.documentElement.hasAttribute('data-voice-off');
+    menuItems.push(
+      lineRow('h5-line-image', 'image', image, () => document.getElementById('h5-image-picker')?.click()),
+      voiceOff ? null : lineRow('h5-line-voice', 'voice', t(line.recording ? 'Stop voice input' : 'Voice input'), line.voice, hint(VOICE_SHORTCUT_LABEL)),
+      lineRow('h5-line-commands', 'commands', commands, () => onMenu(true, null)),
+      lineRow('h5-line-docs', 'designDoc', docs, () => ui.actions.openDesign()),
+      lineRow('h5-line-recent', 'cycleSessions', recent, () => ui.actions.pressSwitcher()),
+    );
+  } else if (narrow) {
     menuItems.push(
       <MenuItem key="commands" {...item} id="h5-more-commands" aria-haspopup="menu" onClick={choose(() => onMenu(true, single ? anchor : null))}>
         <ListItemIcon><Icon name="commands" size={20} /></ListItemIcon><ListItemText>{commands}</ListItemText>
@@ -844,7 +869,8 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
   if (single) {
     // T-Attention (Attention.jsx): opens or closes the side panel, as the rail's Attention button does. Its name carries the "Needs you" count.
     menuItems.push(
-      <MenuItem key="attention" {...item} id="h5-attention" data-action="attention" aria-label={attention} title={attention} aria-expanded={state.attentionOpen} selected={state.attentionOpen} onClick={choose(() => ui.actions.toggleAttention())}>
+      // Not a row of the input line's menu; it stays in the page for what looks for its id.
+      <MenuItem key="attention" {...item} id="h5-attention" data-action="attention" disabled={Boolean(line)} style={line ? { display: 'none' } : undefined} aria-label={attention} title={attention} aria-expanded={state.attentionOpen} selected={state.attentionOpen} onClick={choose(() => ui.actions.toggleAttention())}>
         <ListItemIcon><Icon name="attention" size={20} /></ListItemIcon><ListItemText>{t('Attention')}</ListItemText>
         {needs ? <Pill className="h5-attention-count" label={needs > 99 ? '99+' : String(needs)} tone="warning" filled aria-hidden="true" sx={COUNT_PILL} /> : null}
       </MenuItem>,
@@ -853,13 +879,14 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
   menuItems.push(
     <Divider key="divider" />,
     <MenuItem
-      key="send" {...item} id="h5-translate-send" disabled={state.translating} title={t('Send as typed, without translating') + SEND_KEYS}
+      key="send" {...(line ? lineItem : item)} id="h5-translate-send" disabled={state.translating} title={t('Send as typed, without translating') + SEND_KEYS}
       onClick={choose(() => { const form = document.getElementById('h5-translate'); if (form && form.requestSubmit) form.requestSubmit(); })}
     >
       <ListItemIcon><Icon name="send" size={20} /></ListItemIcon><ListItemText>{t('Send as typed, without translating')}</ListItemText>
-      <Box component="span" aria-hidden="true" sx={{ ml: 3, color: 'text.secondary', typography: 'body2' }}>{SEND_KEYS.trim().replace(/^\(|\)$/g, '')}</Box>
+      {line ? null : <Box component="span" aria-hidden="true" sx={{ ml: 3, color: 'text.secondary', typography: 'body2' }}>{SEND_KEYS.trim().replace(/^\(|\)$/g, '')}</Box>}
     </MenuItem>,
   );
+  if (line) menuItems.push(lineRow('h5-line-collapse', 'chevronLeft', t('Collapse the input box'), line.collapse, hint('Esc')));
   return (
     <Box
       ref={ref} className={`h5-actions h5-tools-${state.chat ? 'chat' : mode}`} id="h5-actions" role="toolbar" aria-label={t('Input')}
@@ -909,9 +936,11 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
       )}
       {phone || state.chat ? null : (
         <Menu
-          id="h5-more-menu" anchorEl={anchor} open={Boolean(anchor)} onClose={close} keepMounted={single}
-          anchorOrigin={{ vertical: 'top', horizontal: 'right' }} transformOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-          slotProps={{ paper: { sx: { minWidth: 260, maxWidth: 'calc(100vw - 16px)' } }, list: { 'aria-label': t('More tools'), dense: pointer } }}
+          id="h5-more-menu" anchorEl={line ? null : anchor} open={line ? Boolean(line.at) : Boolean(anchor)} onClose={line ? line.close : close} keepMounted={single}
+          anchorReference={line ? 'anchorPosition' : 'anchorEl'} anchorPosition={line && line.at ? line.at : undefined}
+          anchorOrigin={{ vertical: 'top', horizontal: 'right' }} transformOrigin={{ vertical: 'bottom', horizontal: line ? 'left' : 'right' }}
+          onContextMenu={line ? event => { event.preventDefault(); event.stopPropagation(); line.close(); } : undefined}
+          slotProps={{ paper: { sx: { minWidth: line ? 336 : 260, maxWidth: 'calc(100vw - 16px)' } }, list: { 'aria-label': t(line ? 'Input tools' : 'More tools'), dense: pointer } }}
         >{menuItems}</Menu>
       )}
       {state.chat ? <ChatSend state={state} ui={ui} onMenu={onMenu} /> : null}
@@ -1028,7 +1057,7 @@ const DRAFT_ON = {
 };
 // The draft box takes anything: no length cap, no character filter, and it stays editable while a translation runs (only the send buttons wait).
 // The keyboard settings are the platform defaults (Enter is a new line), so the user's own keyboard, IME, autocorrect and dictation work as usual.
-export function TranslateBar({ state, pointer = false, single = false, ui = null }) {
+export function TranslateBar({ state, pointer = false, single = false, ui = null, end = null }) {
   const row = single;
   const chat = state.chat ? state.chatView : null;
   // With a request open: a reply; while a turn runs: what sending does now; else the suggested next message, on one line.
@@ -1056,6 +1085,7 @@ export function TranslateBar({ state, pointer = false, single = false, ui = null
     >
       {ui ? <DraftNote ui={ui} row={row} /> : null}
       <DraftRow state={state} input={input} row={row || state.chat} />
+      {end}
     </Box>
   );
 }

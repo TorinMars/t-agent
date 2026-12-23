@@ -89,7 +89,10 @@ html[data-input="touch"] .h5-terminal:has(#h5-view-bar) .h5-chat { top: 66px; }
 .h5-voice { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
 .h5-voice.listening { color: #e5484d; position: relative; }
 /* Voice input turned off in Settings (voice-input.js sets the attribute): no microphone anywhere (the other tools share the free room). */
-html[data-voice-off] .h5-voice { display: none !important; }
+html[data-voice-off] .h5-voice, html[data-voice-off] #h5-line-mic { display: none !important; }
+/* The input line (the input block, InputLine.jsx) shows a running translation as a dimmed draft and a caption: no glow, nothing loops. */
+#h5-bottom[data-block] .h5-translate-input.translating::after { display: none; }
+#h5-bottom[data-block] .h5-translate-input.translating textarea { opacity: .45; }
 @media (prefers-reduced-motion: reduce) { .h5-voice.listening::after, .h5-translate-input.translating::after { animation: none; opacity: .8; } }
 .h5-keys { user-select: none; -webkit-user-select: none; }
 
@@ -104,7 +107,6 @@ html[data-voice-off] .h5-voice { display: none !important; }
 html[data-bnav], html[data-bnav-room] { --h5-bnav-space: calc(56px + env(safe-area-inset-bottom)); }
 html[data-bnav] .h5-app, html[data-bnav-room] .h5-app { padding-bottom: var(--h5-bnav-space); }
 html[data-bnav] #h5-bottom, html[data-bnav-room] #h5-bottom { padding-bottom: 0 !important; }
-html[data-bnav] #h5-bottom[data-block="open"], html[data-bnav-room] #h5-bottom[data-block="open"] { padding-bottom: 8px !important; }
 html[data-bnav] #h5-attention-sheet { bottom: var(--h5-bnav-space) !important; transform: translateZ(0); }
 html[data-bnav] #h5-attention-sheet > .MuiDrawer-paper { max-height: 100%; padding-bottom: 0 !important; }
 /* The Listen mini player bar (ListenDock.jsx, #h5-listen-dock; `html[data-listen-bar]` and `--h5-listen-bar`, its height, while it is shown): on a phone it sits

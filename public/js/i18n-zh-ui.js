@@ -5916,4 +5916,13 @@ I18n.add({
   "The session did not take the message.": "会话没有接收这条消息。",
   "That session is a plain shell.": "该会话是普通终端。",
   "Too many messages. Wait a moment and try again.": "消息太多，请稍后再试。",
+  "Listening {1} · release to send": "正在听 {1} · 松手发送",
+  "Listening {1} · Esc to stop": "正在听 {1} · 按 Esc 停止",
+  "Finishing…": "正在收尾…",
+  "Hold to speak, release to send": "按住说话，松手发送",
+  "Stop voice input": "停止语音输入",
+  "Right-click the line for tools": "在这一行上右键可打开工具",
+  "Input tools": "输入工具",
+  "Microphone blocked. Allow it in the browser's site settings.": "麦克风被阻止。请在浏览器的网站设置中允许。",
+  "Voice input is not set up. Open Settings.": "语音输入尚未设置。请打开设置。",
 });

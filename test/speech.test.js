@@ -1040,3 +1040,96 @@ test('One key, older peer and removal: an old row still works alone; removing th
   assert.equal(voiceRow(db, 'owner'), undefined);
   assert.ok(speechRow(db, 'owner'));
 });
+
+// The input line of the page (InputLine.jsx) follows a recording through the button: events for its state and its failures, and the controller on the element.
+function eventMic({ getUserMedia } = {}) {
+  const vm = require('vm');
+  const fs = require('fs');
+  const path = require('path');
+  const source = fs.readFileSync(path.join(__dirname, '../public/js/voice-input.js'), 'utf8');
+  const handlers = {};
+  const events = [];
+  const notices = [];
+  let keepFail = false;
+  const button = {
+    addEventListener: (type, fn) => { (handlers[type] ||= []).push(fn); }, classList: { toggle() {} }, setAttribute() {},
+    dispatchEvent: event => { events.push([event.type, event.detail]); return !(event.type === 'voice-fail' && keepFail); },
+  };
+  const textarea = { value: 'typed ', dispatchEvent() {}, focus() {} };
+  class FakeContext {
+    constructor() { this.sampleRate = 48000; this.state = 'running'; this.destination = {}; this.audioWorklet = { addModule: async () => {} }; }
+    resume() { return Promise.resolve(); }
+    close() { this.state = 'closed'; return Promise.resolve(); }
+    createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
+    createMediaStreamSource() { return { connect() {} }; }
+  }
+  const sandbox = {
+    document: { getElementById: () => null },
+    navigator: { mediaDevices: { getUserMedia: getUserMedia || (async () => ({ getTracks: () => [] })) } },
+    fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ url: 'wss://speech.example/x', token: 't', model: 'm', language: 'zh' }) }),
+    WebSocket: FakeSocket,
+    AudioWorkletNode: class { constructor() { this.port = {}; sandbox.node = this; } connect() {} disconnect() {} },
+    CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
+    Blob: class {}, URL: { createObjectURL: () => 'blob:x' }, Event: class {},
+    crypto: require('crypto').webcrypto, console, setTimeout, clearTimeout,
+    notify: (message, type) => notices.push([message, type]),
+  };
+  sandbox.window = sandbox;
+  sandbox.AudioContext = FakeContext;
+  vm.runInNewContext(source, sandbox);
+  const control = sandbox.VoiceInput.attach({ textarea, button, hold: false });
+  const ticks = async () => { for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  return { control, button, textarea, events, notices, ticks, sandbox, keepFail: value => { keepFail = value; } };
+}
+
+test('The input line: the controller is on the button, its states are events, finish() says whether the text arrived', async () => {
+  const mic = eventMic();
+  assert.equal(mic.button.voiceInput, mic.control);
+  void mic.control.start();
+  await mic.ticks();
+  assert.equal(mic.control.state, 'connecting');
+  mic.sandbox.node.port.onmessage({ data: new Float32Array(4800) });
+  const socket = FakeSocket.last;
+  socket.onopen();
+  socket.receive(header('task-started'));
+  assert.equal(mic.control.state, 'listening');
+  assert.equal(mic.control.heard, false);
+  socket.receive({ ...header('result-generated'), payload: { output: { sentence: { text: 'and said', sentence_id: 1, sentence_end: false } } } });
+  assert.equal(mic.control.heard, true);
+  const done = mic.control.finish();
+  assert.equal(mic.control.state, 'stopping', 'the words still being recognised are waited for');
+  socket.receive({ ...header('result-generated'), payload: { output: { sentence: { text: 'and said.', sentence_id: 1, sentence_end: true } } } });
+  socket.receive(header('task-finished'));
+  assert.equal(await done, true);
+  assert.equal(mic.textarea.value, 'typed and said.', 'what was typed goes with what was said');
+  assert.deepEqual(mic.events.filter(([type]) => type === 'voice-state').map(([, detail]) => detail.state).filter((state, i, all) => state !== all[i - 1]), ['idle', 'connecting', 'listening', 'stopping', 'idle']);
+});
+
+test('The input line: nothing recorded and a cancelled recording finish as not kept', async () => {
+  const early = eventMic();
+  void early.control.start();
+  assert.equal(await early.control.finish(), false, 'released while still connecting with nothing recorded: nothing is sent');
+  const dropped = eventMic();
+  void dropped.control.start();
+  await dropped.ticks();
+  dropped.control.cancel();
+  assert.equal(dropped.control.state, 'idle');
+  assert.equal(await dropped.control.finish(), true, 'idle: nothing to wait for');
+  assert.equal(dropped.textarea.value, 'typed ');
+});
+
+test('The input line: a refused microphone is told as an event, and the notice stays away when the line shows it', async () => {
+  const refused = async () => { throw Object.assign(new Error('no'), { name: 'NotAllowedError' }); };
+  const shown = eventMic({ getUserMedia: refused });
+  shown.keepFail(true);
+  await shown.control.start();
+  await shown.ticks();
+  const fail = shown.events.find(([type]) => type === 'voice-fail');
+  assert.equal(fail[1].denied, true);
+  assert.equal(fail[1].notConfigured, false);
+  assert.deepEqual(shown.notices, []);
+  const toast = eventMic({ getUserMedia: refused });
+  await toast.control.start();
+  await toast.ticks();
+  assert.equal(toast.notices.length, 1, 'without a taker the page says it');
+});

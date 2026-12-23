@@ -329,10 +329,15 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
       await page.locator('#h5-tasks').waitFor({ state: 'visible' });
       // In a Claude terminal on a computer the input bar is the block on the left edge ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md): open its box first.
-      const reveal = async () => { const show = page.locator('#h5-input-block-show'); if (await show.isVisible()) { await show.click(); await page.locator('#h5-commands').waitFor({ state: 'visible' }); } };
+      // The input line has no buttons: its right click menu has Saved commands.
+      const reveal = async () => {
+        if (!(await page.locator('#h5-bottom[data-block]').count())) { await page.locator('#h5-commands').click(); return; }
+        if (await page.locator('#h5-bottom[data-block="collapsed"]').count()) await page.locator('#h5-input-block-show').click();
+        await page.locator('#h5-translate').click({ button: 'right', position: { x: 80, y: 4 } });
+        await page.locator('#h5-line-commands').click();
+      };
       const menu = async () => {
         await reveal();
-        await page.locator('#h5-commands').click();
         await page.locator('.h5-add-menu').waitFor();
         const out = await page.evaluate(() => ({
           head: [...document.querySelectorAll('.h5-add-menu .h5-add-menu-head')].map(node => node.textContent),
@@ -346,7 +351,11 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
         assert.ok(out.notes.every(Boolean));
         return out;
       };
-      const closeMenu = async () => { await page.locator('#h5-commands').click(); await page.locator('.h5-add-menu').waitFor({ state: 'detached' }); }; // a second click on the button closes it
+      // A second click on the button closes it; in the input line, which has no button, Escape does.
+      const closeMenu = async () => {
+        if (await page.locator('#h5-bottom[data-block]').count()) await page.keyboard.press('Escape'); else await page.locator('#h5-commands').click();
+        await page.locator('.h5-add-menu').waitFor({ state: 'detached' });
+      };
       await openTerminal(page, 'Write docs', 'Docs shell');
       await history(page);
       const shell = await menu();
@@ -383,7 +392,7 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       assert.deepEqual((await typed()).slice(before), ['/compact', '\r'], 'the slash command is sent with Enter');
       assert.equal(await page.locator('.h5-add-menu').count(), 0, 'the menu closes after a command is chosen');
       // The pencil types it without Enter and closes the list.
-      await page.locator('#h5-commands').click();
+      await reveal();
       await page.locator('.h5-add-menu-row', { hasText: '/model' }).hover();
       before = (await typed()).length;
       await page.locator('.h5-add-menu-row', { hasText: '/model' }).locator('.h5-add-menu-edit').click();

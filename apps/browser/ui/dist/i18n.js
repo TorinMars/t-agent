@@ -6287,4 +6287,13 @@ I18n.add({
   "The session did not take the message.": "\u4f1a\u8bdd\u6ca1\u6709\u63a5\u6536\u8fd9\u6761\u6d88\u606f\u3002",
   "That session is a plain shell.": "\u8be5\u4f1a\u8bdd\u662f\u666e\u901a\u7ec8\u7aef\u3002",
   "Too many messages. Wait a moment and try again.": "\u6d88\u606f\u592a\u591a\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002",
+  "Listening {1} \u00b7 release to send": "\u6b63\u5728\u542c {1} \u00b7 \u677e\u624b\u53d1\u9001",
+  "Listening {1} \u00b7 Esc to stop": "\u6b63\u5728\u542c {1} \u00b7 \u6309 Esc \u505c\u6b62",
+  "Finishing\u2026": "\u6b63\u5728\u6536\u5c3e\u2026",
+  "Hold to speak, release to send": "\u6309\u4f4f\u8bf4\u8bdd\uff0c\u677e\u624b\u53d1\u9001",
+  "Stop voice input": "\u505c\u6b62\u8bed\u97f3\u8f93\u5165",
+  "Right-click the line for tools": "\u5728\u8fd9\u4e00\u884c\u4e0a\u53f3\u952e\u53ef\u6253\u5f00\u5de5\u5177",
+  "Input tools": "\u8f93\u5165\u5de5\u5177",
+  "Microphone blocked. Allow it in the browser's site settings.": "\u9ea6\u514b\u98ce\u88ab\u963b\u6b62\u3002\u8bf7\u5728\u6d4f\u89c8\u5668\u7684\u7f51\u7ad9\u8bbe\u7f6e\u4e2d\u5141\u8bb8\u3002",
+  "Voice input is not set up. Open Settings.": "\u8bed\u97f3\u8f93\u5165\u5c1a\u672a\u8bbe\u7f6e\u3002\u8bf7\u6253\u5f00\u8bbe\u7f6e\u3002",
 });

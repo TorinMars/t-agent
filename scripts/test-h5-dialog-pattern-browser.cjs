@@ -1,5 +1,5 @@
 // The one dialog pattern of the page ("One dialog pattern" in docs/design/page-dialogs.md) in real Chromium, with the API mocked, at 1440x900 (mouse)
-// and 390x844 (touch): the title is MUI's h6 with 24px at the sides, the actions are text buttons with the dismissive one first and a contained one
+// and 390x844 (touch): the title is MUI's h6 with 24px at the sides (16px text and sides with a pointer), the actions are text buttons with the dismissive one first and a contained one
 // only to create or save, a destructive confirmation is in the error colour, a centred dialog keeps 16px margins on a phone and has an 8px radius,
 // New task is full screen on a phone, Enter submits a form dialog and Escape closes it. Dialogs checked: New task, New session, the task dialogs
 // (rename, archive, delete), Paste, the uploaded link, Update and the T-Attention Reject and Delete. H5_SHOT_DIR=<dir> saves a screenshot of each.
@@ -88,8 +88,9 @@ const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: pa
 // The title and the shape every dialog has, and the 16px margins of a centred dialog on a phone.
 function assertFrame(g, label, { phone, fullScreen = false }) {
   assert.ok(g.titleH6, `${label}: the title is h6`);
-  assert.equal(g.titleSize, '20px', `${label}: the title is 20px`);
-  assert.equal(g.titlePad, '24px', `${label}: 24px at the sides of the title`);
+  // Touch input keeps the h6 title (20px, 24px at the sides); with a pointer it is 16px with 16px at the sides ("The dense theme").
+  assert.equal(g.titleSize, phone ? '20px' : '16px', `${label}: the title's size`);
+  assert.equal(g.titlePad, phone ? '24px' : '16px', `${label}: the space at the sides of the title`);
   if (fullScreen) {
     assert.ok(g.left === 0 && Math.abs(g.width - g.innerWidth) < 1, `${label}: full screen (${g.left}, ${g.width})`);
     assert.equal(g.radius, '0px', `${label}: no radius when full screen`);

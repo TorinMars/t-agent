@@ -28,7 +28,7 @@ import { ChatStatusScreen, ChatSuggestionsScreen, ChatToolsScreen } from './lazy
 import { commandsFor } from './commands.mjs';
 import { orderCommands, recordUse, usedLabel, usesFor } from './command-recency.mjs';
 import { REPEAT_DELAY_MS, REPEAT_EVERY_MS, TerminalKeyboard, keyTick } from './Osk.jsx';
-import { TOUCH } from './theme.mjs';
+import { DENSE_SIZES, TOUCH } from './theme.mjs';
 import { columnStatus } from './session-state.mjs';
 import { EASING, play } from './motion.mjs';
 import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, bottomText, dragBottom, dragStarts, inputBlockOn, isOpenShortcut, parseBottom, requestPlace, rightInset, shownBottom, QUESTION_SETTLE_MS, reopenAfterQuestion, clampBottom, findPromptRow, followWanted } from './input-block.mjs';
@@ -751,8 +751,8 @@ function ChatImages({ images, ui }) {
 // `at`: the left edge of the button that opened it on the computer row (kept inside the area); otherwise 8px from the left. `fill` (the phone layout): the
 // width of the area less 8px on each side, at most 560px.
 // `dense` (input mode 'pointer'): one line per row, 32px (the command, its description after it cut with an ellipsis, when it was used at the right end; a
-// tooltip with the whole text while it is cut), 27px headers and a 560px list. These sizes are of this popup only, to be folded into the theme with the page's
-// menu items. Touch input mode keeps the two-line rows, 340px wide.
+// tooltip with the whole text while it is cut), 27px headers and a 560px list. The row and button sizes are the theme's (`DENSE_SIZES`); the width and headers are this popup's own.
+// Touch input mode keeps the two-line rows, 340px wide.
 // A command row (`edit`) ends with the pencil "Edit before sending": always shown in touch input mode (a 44px target), with a pointer only while the row is
 // hovered or holds the keyboard focus (opacity, so nothing moves; it stays reachable with Tab). Used commands say when on their second line, and a
 // middle divider (16px inset) separates them from the never used ones ("Saved commands" in docs/design/page-terminal-and-bottom-bar.md).
@@ -795,7 +795,7 @@ function CommandsList({ rows, at = null, fill = false, dense = false }) {
             sx={{
               justifyContent: 'flex-start', minHeight: 40, borderRadius: 0, px: 2, py: row.note ? 0.75 : 0, typography: 'body1', fontWeight: 400, [TOUCH]: { minHeight: 48 },
               '& .MuiButton-startIcon': { mr: 2, color: 'text.secondary' }, ...(row.edit ? { flex: '1 1 auto', minWidth: 0, pr: 1 } : null),
-              ...(dense ? { minHeight: 32, py: 0 } : null),
+              ...(dense ? { minHeight: DENSE_SIZES.row, py: 0 } : null),
             }}
           >
             {row.note && dense ? (
@@ -820,7 +820,7 @@ function CommandsList({ rows, at = null, fill = false, dense = false }) {
         return (
           <Box key={`row-${row.label}`} className="h5-add-menu-row" role="none" sx={COMMAND_ROW}>
             {item}
-            <IconButton className="h5-add-menu-edit" data-track-detail={row.detail} role="menuitem" aria-label={t('Edit before sending')} title={t('Edit before sending')} onClick={row.edit} sx={dense ? [EDIT_BUTTON, { width: 28, height: 28 }] : EDIT_BUTTON}>
+            <IconButton className="h5-add-menu-edit" data-track-detail={row.detail} role="menuitem" aria-label={t('Edit before sending')} title={t('Edit before sending')} onClick={row.edit} sx={dense ? [EDIT_BUTTON, { width: DENSE_SIZES.button, height: DENSE_SIZES.button }] : EDIT_BUTTON}>
               <Icon name="edit" size={20} />
             </IconButton>
           </Box>

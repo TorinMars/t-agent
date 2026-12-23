@@ -440,7 +440,7 @@ export function EditorPage({ state, ui }) {
   const dir = (shownTargetInfo && shownTargetInfo.dir) || '';
   const run = action => () => { setMore(null); setTimeout(action, 0); };
   const item = (id, label, icon, action, disabled = false) => (
-    <MenuItem key={id} data-action={id} disabled={disabled} onClick={run(action)} sx={{ minHeight: state.input === 'touch' ? 44 : 32 }}>
+    <MenuItem key={id} data-action={id} disabled={disabled} onClick={run(action)} sx={{ [TOUCH]: { minHeight: 44 } }}>
       <ListItemIcon><Icon name={icon} size={20} /></ListItemIcon>
       <ListItemText>{t(label)}</ListItemText>
     </MenuItem>
@@ -597,7 +597,7 @@ export function EditorPage({ state, ui }) {
       {menu}
       <Menu id="h5-editor-files-menu" anchorEl={files} open={Boolean(files)} onClose={() => setFiles(null)} slotProps={{ list: { 'aria-label': t('Open files') }, paper: { sx: { width: 'min(360px, calc(100vw - 32px))' } } }}>
         {ws ? ws.model.tabs.map(tab => (
-          <MenuItem key={tab.path} data-path={tab.path} selected={tab.path === active} onClick={() => { setFiles(null); ws.activate(tab.path); }} sx={{ minHeight: 44, gap: 1, pr: 0.5 }}>
+          <MenuItem key={tab.path} data-path={tab.path} selected={tab.path === active} onClick={() => { setFiles(null); ws.activate(tab.path); }} sx={{ [TOUCH]: { minHeight: 44 }, gap: 1, pr: 0.5 }}>
             <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
               <Typography variant="body2" noWrap translate="no">{baseName(tab.path)}</Typography>
               <Typography variant="caption" color="text.secondary" noWrap translate="no" component="div">{parentOf(tab.path)}</Typography>

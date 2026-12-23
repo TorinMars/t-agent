@@ -36,7 +36,7 @@ import './prototype-icons.mjs';
 import { LayerSub, TopLayer } from './TopLayer.jsx';
 import { overlay } from './overlay.mjs';
 import TextField from './TextField.jsx';
-import { TOUCH } from './theme.mjs';
+import { TOUCH, DIALOG_SIDE } from './theme.mjs';
 import { DENSE_ROW, POINTER } from './dense-rows.mjs';
 import { BottomSheet } from './BottomSheet.jsx';
 import { DeviceFrame, useSize } from './PrototypeFrame.jsx';
@@ -1053,7 +1053,7 @@ function SessionPicker({ open, sessions, onClose, onChoose }) {
     <Dialog id="h5-proto-picker" open={open} onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="h5-proto-picker-title">
       <DialogTitle id="h5-proto-picker-title">{t('Choose a session')}</DialogTitle>
       <DialogContent dividers sx={{ px: 0 }}>
-        <DialogContentText variant="body2" sx={{ px: 3, pb: 1 }}>{t('This prototype was not made in a session that is open now. Choose the session that should read the comments and revise it.')}</DialogContentText>
+        <DialogContentText variant="body2" sx={{ ...DIALOG_SIDE, pb: 1 }}>{t('This prototype was not made in a session that is open now. Choose the session that should read the comments and revise it.')}</DialogContentText>
         {list.length ? (
           <List disablePadding>
             {list.map(session => (
@@ -1063,7 +1063,7 @@ function SessionPicker({ open, sessions, onClose, onChoose }) {
               </ListItemButton>
             ))}
           </List>
-        ) : <Typography variant="body2" color="text.secondary" sx={{ px: 3, py: 2 }}>{t('No agent session is open.')}</Typography>}
+        ) : <Typography variant="body2" color="text.secondary" sx={{ ...DIALOG_SIDE, py: 2 }}>{t('No agent session is open.')}</Typography>}
       </DialogContent>
       <DialogActions>
         <Button id="h5-proto-picker-cancel" onClick={onClose}>{t('Cancel')}</Button>

@@ -42,7 +42,7 @@ import { refreshEnvironment, useEnvironmentSummary } from './EnvironmentCompare.
 import { usePresence } from './motion.mjs';
 import { LayerSub, TopLayer } from './TopLayer.jsx';
 import { DenseTheme } from './PageTheme.jsx';
-import { dense } from './theme.mjs';
+import { dense, DENSE_SIZES } from './theme.mjs';
 import { SHEET_HEADER_SX } from './top-sheet.jsx';
 
 // The address this page was opened at, to come back to after a login or a switch: `/` or `/h5` (an iPhone Home Screen app starts at /h5).
@@ -131,7 +131,7 @@ function AccountGroup({ ui, request }) {
 function LanguageRow() {
   const english = typeof I18n !== 'undefined' && I18n.get() === 'en';
   return (
-    <ListItem className="h5-setting-row" secondaryAction={<Button id="h5-lang" sx={dense({ paddingTop: 0, paddingBottom: 0, minHeight: 28 })} translate="no" onClick={() => { if (typeof I18n !== 'undefined') I18n.toggle(); }}>{english ? '中文' : 'English'}</Button>} sx={{ minHeight: 48, ...dense({ minHeight: 32, paddingTop: 0, paddingBottom: 0, '& .MuiListItemText-root': { marginTop: 0, marginBottom: 0 } }) }}>
+    <ListItem className="h5-setting-row" secondaryAction={<Button id="h5-lang" sx={dense({ paddingTop: 0, paddingBottom: 0, minHeight: DENSE_SIZES.button })} translate="no" onClick={() => { if (typeof I18n !== 'undefined') I18n.toggle(); }}>{english ? '中文' : 'English'}</Button>} sx={{ minHeight: 48, ...dense({ minHeight: 32, paddingTop: 0, paddingBottom: 0, '& .MuiListItemText-root': { marginTop: 0, marginBottom: 0 } }) }}>
       <ListItemText primary={<span className="h5-setting-label">{t('Language')}</span>} slotProps={{ primary: { variant: 'body2' } }} />
     </ListItem>
   );
@@ -226,7 +226,7 @@ function SettingsSearch({ query, setQuery }) {
       <TextField
         id="h5-settings-search" type="search" size="small" fullWidth value={query} placeholder={t('Search settings')} autoComplete="off"
         onChange={event => setQuery(event.target.value)}
-        sx={dense({ '& .MuiOutlinedInput-root': { height: 32 }, '& input': { paddingTop: '4px', paddingBottom: '4px' } })}
+        sx={dense({ '& .MuiOutlinedInput-root': { height: DENSE_SIZES.field }, '& input': { paddingTop: '4px', paddingBottom: '4px' } })}
         onKeyDown={event => { if (event.key === 'Escape' && query) { event.preventDefault(); event.stopPropagation(); clear(); } }}
         slotProps={{
           htmlInput: { 'aria-label': t('Search settings'), enterKeyHint: 'search', autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false },

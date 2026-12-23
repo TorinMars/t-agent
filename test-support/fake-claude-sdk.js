@@ -31,7 +31,9 @@ function createQuery({ prompt, options }, sdk) {
     async setPermissionMode(mode) { query.calls.push(['setPermissionMode', mode]); },
     async applyFlagSettings(settings) { query.calls.push(['applyFlagSettings', settings]); },
     async supportedCommands() { return [{ name: 'clear', description: 'Start a new conversation', argumentHint: '' }]; },
-    async supportedModels() { return [{ value: 'opus', displayName: 'Opus', description: '' }]; },
+    async supportedModels() {
+      return [{ value: 'opus', displayName: 'Opus 9', description: '', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] }, { value: 'haiku', displayName: 'Haiku 9', description: '' }];
+    },
     async getContextUsage() { return { totalTokens: 1200, maxTokens: 200000 }; },
     close() { closed = true; poke(); },
 

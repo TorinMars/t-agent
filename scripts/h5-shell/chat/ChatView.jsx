@@ -92,7 +92,7 @@ export function ChatView({ controller, openFile, onStatus }) {
       <Empty view={view} retry={() => controller.retry()} />
       {view.olderFailed ? <Line name="h5-chat-history-failed" text={view.olderFailed} retry={() => { void controller.retryOlder(); }} /> : null}
       {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
-      {view.unsupported ? null : <ChatList rows={rows} renderRow={renderRow} onReachTop={older} footer={<Box sx={{ height: 8 }} />} />}
+      {view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} footer={<Box sx={{ height: 8 }} />} />}
       <ChatRequest pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />
       <StatusLine chat={chat} view={view} controller={controller} />
     </Box>

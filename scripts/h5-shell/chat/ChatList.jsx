@@ -1,125 +1,124 @@
-// The transcript as a windowed list ("Windowing" in docs/design/claude-chat-page.md): only the rows near the view are in the DOM, their heights are
-// measured, the bottom is followed while the person is there, and a row keeps its place while older rows come in above it.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+// The transcript as a plain list ("Windowing" in docs/design/claude-chat-page.md): rows in normal flow, so every height is exact and the browser does
+// the scrolling; at most LIMIT rows from the end are drawn and more come as the person reads upward. The bottom is followed while the person is there,
+// and the row they look at stays where it is when something above it changes. Only this file knows how the list scrolls; the rows' look is chat-rows.jsx.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import { t } from '../common.jsx';
 import { TOUCH } from '../theme.mjs';
 import { arrive } from '../motion.mjs';
 
-const ESTIMATE = 28;
-const OVER = 600; // px drawn above and below the view
+const LIMIT = 400; // rows drawn when the end is shown
+const STEP = 200; // rows added when the person reads up to the top of them
 const AT_END = 24;
-const NEAR_TOP = 200;
+const NEAR_TOP = 600;
+// Chromium and Firefox keep the place themselves (scroll anchoring), also during a fling; WebKit has none, so the list corrects the position itself.
+const NATIVE = () => typeof CSS !== 'undefined' && CSS.supports('overflow-anchor', 'auto');
 
-export function ChatList({ rows, renderRow, onReachTop, footer }) {
+export function ChatList({ rows, renderRow, onReachTop, footer, sends = 0 }) {
   const box = useRef(null);
-  const heights = useRef(new Map());
+  const content = useRef(null);
   const follow = useRef(true);
-  const anchor = useRef(null); // { key, delta }: the row at the top of the view and how far it is scrolled past
+  const last = useRef(0); // the scroll position at the last scroll event: smaller now means the person went up
+  const anchor = useRef(null); // { node, top }: the row at the top of the view and where it was in the content
+  const window_ = useRef({ start: 0, key: null }); // the first row drawn
   const seen = useRef(null); // the keys already shown once: a new one at the end fades in
   const [, setVersion] = useState(0);
-  const [view, setView] = useState({ top: 0, height: 0 });
   const [away, setAway] = useState(false);
-  const offsets = [0];
-  for (const row of rows) offsets.push(offsets[offsets.length - 1] + (heights.current.get(row.key) || ESTIMATE));
-  const total = offsets[rows.length];
-  const first = useMemo(() => new Map(rows.map((row, index) => [row.key, index])), [rows]);
-  const layout = useRef({ rows, offsets, first });
-  layout.current = { rows, offsets, first };
 
-  const find = value => { // the first row that ends below `value`
-    let low = 0;
-    let high = rows.length;
-    while (low < high) { const mid = (low + high) >> 1; if (offsets[mid + 1] > value) high = mid; else low = mid + 1; }
-    return low;
-  };
-  const top = follow.current ? Math.max(0, total - view.height) : view.top;
-  const start = Math.max(0, find(top - OVER));
-  const end = Math.min(rows.length, find(top + view.height + OVER) + 1);
-
-  const observer = useRef(null);
-  if (!observer.current && typeof ResizeObserver !== 'undefined') {
-    observer.current = new ResizeObserver(entries => {
-      let changed = false;
-      for (const entry of entries) {
-        const key = entry.target.dataset.key;
-        const height = entry.borderBoxSize && entry.borderBoxSize[0] ? entry.borderBoxSize[0].blockSize : entry.target.getBoundingClientRect().height;
-        if (key && height > 0 && heights.current.get(key) !== height) { heights.current.set(key, height); changed = true; }
-      }
-      if (changed) setVersion(value => value + 1);
-    });
+  // While the end is followed the window keeps to the last LIMIT rows; scrolled up, nothing above the person is taken away.
+  let start = Math.max(0, rows.length - LIMIT);
+  if (!follow.current && window_.current.key !== null) {
+    const pinned = window_.current.start === 0 ? 0 : rows.findIndex(row => row.key === window_.current.key);
+    if (pinned >= 0) start = Math.min(start, pinned);
   }
-  useEffect(() => () => observer.current && observer.current.disconnect(), []);
-  const measure = useCallback(node => {
-    if (!node || !observer.current) return undefined;
-    observer.current.observe(node);
-    return () => observer.current.unobserve(node);
+  window_.current = { start, key: rows.length ? rows[start].key : null };
+
+  // The first row that ends below the top of the view.
+  const remember = () => {
+    const node = box.current;
+    const list = content.current.children;
+    let low = 0;
+    let high = list.length;
+    while (low < high) { const mid = (low + high) >> 1; if (list[mid].offsetTop + list[mid].offsetHeight > node.scrollTop) high = mid; else low = mid + 1; }
+    anchor.current = low < list.length ? { node: list[low], top: list[low].offsetTop } : null;
+    last.current = node.scrollTop;
+  };
+  // After anything changed what is drawn or how tall it is, before it is painted: to the end while following; else the remembered row stays put.
+  const keep = () => {
+    const node = box.current;
+    if (!node || !content.current) return;
+    if (follow.current) {
+      if (node.scrollHeight - node.scrollTop - node.clientHeight > 0) node.scrollTop = node.scrollHeight;
+    } else if (anchor.current && anchor.current.node.isConnected) {
+      const moved = anchor.current.node.offsetTop - anchor.current.top;
+      // Scroll anchoring does not act at the very top of the list, where older rows come in.
+      if (moved && (!NATIVE() || node.scrollTop < 1)) node.scrollTop += moved;
+    }
+    remember();
+  };
+  const keeper = useRef(keep);
+  keeper.current = keep;
+
+  // The person sent a message: it goes to the end, also from further up, so that they see it arrive.
+  const sent = useRef(sends);
+  useLayoutEffect(() => {
+    if (sent.current === sends) return;
+    sent.current = sends;
+    follow.current = true;
+    setAway(false);
+  }, [sends]);
+  useLayoutEffect(() => keeper.current());
+  // Heights that change without a new render of the list (code colours that load, a picture, a cut text shown) and a view that changes its own
+  // height (the keyboard, a request).
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => keeper.current());
+    observer.observe(content.current);
+    observer.observe(box.current);
+    return () => observer.disconnect();
   }, []);
 
-  const place = () => {
+  const older = () => {
     const node = box.current;
-    if (!node) return;
-    if (follow.current) node.scrollTop = node.scrollHeight;
-    else if (anchor.current) {
-      const index = layout.current.first.get(anchor.current.key);
-      if (index !== undefined) {
-        const wanted = layout.current.offsets[index] + anchor.current.delta;
-        if (Math.abs(node.scrollTop - wanted) > 1) node.scrollTop = wanted;
-      }
-    }
+    if (node.scrollTop >= NEAR_TOP || node.scrollHeight <= node.clientHeight) return;
+    if (window_.current.start > 0) {
+      const first = Math.max(0, window_.current.start - STEP);
+      window_.current = { start: first, key: rows[first].key };
+      setVersion(value => value + 1);
+    } else onReachTop();
   };
-  useLayoutEffect(place);
-
   const note = () => {
     const node = box.current;
-    const atEnd = node.scrollHeight - node.scrollTop - node.clientHeight < AT_END;
-    follow.current = atEnd;
-    const { rows: list, offsets: at } = layout.current;
-    let index = 0;
-    while (index < list.length - 1 && at[index + 1] <= node.scrollTop) index += 1;
-    anchor.current = list.length ? { key: list[index].key, delta: node.scrollTop - at[index] } : null;
-    setAway(!atEnd);
-    setView(value => (value.top === node.scrollTop && value.height === node.clientHeight ? value : { top: node.scrollTop, height: node.clientHeight }));
-    if (node.scrollTop < NEAR_TOP && node.scrollHeight > node.clientHeight) onReachTop();
+    const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
+    // Any step up leaves the end at once, so that following never pulls against a finger; coming down to the end takes it up again.
+    if (node.scrollTop < last.current && distance > 1) follow.current = false;
+    else if (distance < AT_END) follow.current = true;
+    remember();
+    setAway(!follow.current);
+    older();
   };
-  // The view changes its height (the keyboard, a request): the end stays in sight.
-  useEffect(() => {
-    const node = box.current;
-    if (!node || typeof ResizeObserver === 'undefined') return undefined;
-    const size = new ResizeObserver(() => {
-      setView({ top: node.scrollTop, height: node.clientHeight });
-      if (follow.current) node.scrollTop = node.scrollHeight;
-    });
-    size.observe(node);
-    setView({ top: node.scrollTop, height: node.clientHeight });
-    return () => size.disconnect();
-  }, []);
   // A short transcript (the older page did not fill the view) asks for more by itself.
-  useEffect(() => { const node = box.current; if (node && view.height && node.scrollHeight <= node.clientHeight + NEAR_TOP && rows.length) onReachTop(); }, [rows.length, view.height, onReachTop]);
+  useEffect(() => { const node = box.current; if (node && rows.length && node.clientHeight && node.scrollHeight <= node.clientHeight + 200) onReachTop(); }, [rows.length, onReachTop]);
   useLayoutEffect(() => {
     if (!rows.length) return;
     if (!seen.current) { seen.current = new Set(rows.map(row => row.key)); return; }
     for (let index = rows.length - 1; index >= 0 && !seen.current.has(rows[index].key); index -= 1) {
-      const node = box.current && box.current.querySelector(`[data-key="${CSS.escape(rows[index].key)}"]`);
+      const node = content.current.querySelector(`[data-key="${CSS.escape(rows[index].key)}"]`);
       if (node) arrive(node);
     }
     for (const row of rows) seen.current.add(row.key);
   }, [rows]);
 
-  const jump = () => { follow.current = true; setAway(false); place(); note(); };
+  const jump = () => { follow.current = true; setAway(false); setVersion(value => value + 1); keep(); };
   return (
     <Box sx={{ position: 'relative', flex: '1 1 0', minHeight: 48, display: 'flex' }}>
       <Box ref={box} className="h5-chat-scroll" onScroll={note} tabIndex={0} aria-label={t('Conversation')} role="log"
-        sx={{ flex: '1 1 auto', minWidth: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', overflowAnchor: 'none', WebkitOverflowScrolling: 'touch', outline: 'none' }}>
-        <Box sx={{ position: 'relative', height: total, mt: 0 }} data-rows={rows.length}>
-          {rows.slice(start, end).map((row, n) => (
-            <Box key={row.key} data-key={row.key} ref={measure} sx={{ position: 'absolute', left: 0, right: 0, display: 'flow-root' }} style={{ top: offsets[start + n] }}>
-              {renderRow(row)}
-            </Box>
-          ))}
+        sx={{ flex: '1 1 auto', minWidth: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', outline: 'none' }}>
+        <Box ref={content} sx={{ position: 'relative', display: 'flow-root' }} data-rows={rows.length}>
+          {rows.slice(start).map(row => <Box key={row.key} data-key={row.key} sx={{ display: 'flow-root' }}>{renderRow(row)}</Box>)}
         </Box>
-        {footer}
+        <Box sx={{ overflowAnchor: 'none' }}>{footer}</Box>
       </Box>
       {away ? (
         <Button size="small" variant="contained" className="h5-chat-latest" onClick={jump}

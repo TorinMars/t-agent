@@ -56,6 +56,23 @@ function createFakePerson() {
     query.toolResult(id, output);
     record(query, 'user', [{ type: 'tool_result', tool_use_id: id, content: output }]);
   }
+  // A call whose result also has a structured form (`toolUseResult` in the transcript), asked of the person between the call and its result.
+  async function asked(query, name, input, answer) {
+    const id = `toolu_${crypto.randomUUID().slice(0, 8)}`;
+    query.toolUse(name, input, id);
+    record(query, 'assistant', [{ type: 'tool_use', id, name, input }]);
+    const result = await ask(query, name, input, { toolUseID: id });
+    const { output, data } = answer(result);
+    const content = [{ type: 'tool_result', tool_use_id: id, content: output }];
+    query.emit({ type: 'user', session_id: state.get(query).id, parent_tool_use_id: null, message: { role: 'user', content }, ...(data ? { tool_use_result: data } : {}) });
+    record(query, 'user', content, data ? { toolUseResult: data } : {});
+    return result;
+  }
+  const answered = input => result => {
+    const answers = result.updatedInput?.answers || {};
+    return { output: `User has answered your questions: ${Object.entries(answers).map(([q, a]) => `"${q}"="${a}"`).join(', ')}. You can now continue.`, data: { questions: input.questions, answers } };
+  };
+
   // Calls of the Agent tool that run at the same time: every sub-agent says something, searches and reads, its items under its call
   // (`parent_tool_use_id`, and its own transcript file). The read stays unanswered until the file `release-agents` is in the folder.
   async function delegate(query, jobs) {
@@ -136,17 +153,17 @@ function createFakePerson() {
         { question: 'Which package manager should the script use?', header: 'Manager', options: [{ label: 'npm', description: 'the lock file is here' }, { label: 'pnpm' }, { label: 'yarn' }], multiSelect: false },
         { question: 'Which checks should run?', header: 'Checks', options: [{ label: 'Unit tests' }, { label: 'Lint' }, { label: 'Browser tests', description: 'slower' }], multiSelect: true },
       ] };
-      const result = await ask(query, 'AskUserQuestion', input);
+      const result = await asked(query, 'AskUserQuestion', input, answered(input));
       return say(query, Object.values(result.updatedInput?.answers || {}).join('; ') || 'nothing');
     }
     if (/AskUserQuestion/.test(text)) {
       const input = { questions: [{ question: 'Red or blue?', header: 'Colour', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }] };
-      const result = await ask(query, 'AskUserQuestion', input);
+      const result = await asked(query, 'AskUserQuestion', input, answered(input));
       return say(query, String(result.updatedInput?.answers?.['Red or blue?'] || 'nothing').toLowerCase());
     }
     if (/^Plan how/.test(text)) {
       for (let round = 0; round < 2; round += 1) {
-        const result = await ask(query, 'ExitPlanMode', { plan: '1. Append one line to note.txt.' });
+        const result = await asked(query, 'ExitPlanMode', { plan: '1. Append one line to note.txt.' }, given => ({ output: given.behavior === 'allow' ? 'User has approved your plan. You can now start coding.\nThe plan: append one line.' : `The user did not approve the plan. ${given.message || ''}` }));
         if (result.behavior !== 'allow') continue;
         const mode = result.updatedPermissions?.find(update => update.type === 'setMode')?.mode;
         if (mode) emit(query, { type: 'system', subtype: 'status', status: null, permissionMode: mode });
@@ -160,6 +177,20 @@ function createFakePerson() {
       const limit = /^Write/.test(text) ? 100 : 8;
       for (let i = 0; i < limit && !me.interrupted && !query.closed; i += 1) await sleep(100);
       return say(query, me.interrupted ? 'Stopped.' : 'done');
+    }
+    // One call of each kind that an opened line draws in words, a line of text between them so that they are not folded.
+    if (/^Look around/.test(text)) {
+      const prompt = Array.from({ length: 9 }, (_, i) => `Point ${i + 1}: read the release notes and say what changed for the person.`).join('\n');
+      const calls = [
+        ['Grep', { pattern: 'build', path: query.options.cwd, output_mode: 'content', '-i': true, '-C': 2 }, 'note.txt:1:build'],
+        ['Glob', { pattern: '**/*.js' }, 'a.js\nb.js'],
+        ['WebFetch', { url: 'https://example.com/notes', prompt }, 'The notes list two changes.'],
+        ['WebSearch', { query: 'release notes', allowed_domains: ['example.com'] }, 'One result.'],
+        ['TodoWrite', { todos: [{ content: 'Read the notes', status: 'completed', activeForm: 'Reading' }, { content: 'Write the summary', status: 'in_progress', activeForm: 'Writing' }, { content: 'Send it', status: 'pending', activeForm: 'Sending' }] }, 'Todos have been modified successfully.'],
+        ['mcp__docs__search', { query: 'notes', limit: 3 }, 'Nothing found.'],
+      ];
+      for (const [name, input, output] of calls) { tool(query, name, input, output); say(query, `Looked with ${name.replace('mcp__docs__', '')}.`); }
+      return say(query, 'Looked around.');
     }
     if (/^Delegate (one|two) /.test(text)) {
       const two = /^Delegate two /.test(text);

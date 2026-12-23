@@ -219,7 +219,7 @@ async function phoneChecks(browser, reduced) {
   assert.ok(sheet.width >= 389 && Math.abs(sheet.y - 844 * 0.4) < 4, `a bottom sheet at half height: ${JSON.stringify(sheet)}`);
   assert.equal(await page.locator('#h5-all-apps [data-sheet-body]').getAttribute('data-stop'), 'half');
   assert.equal((await page.locator('#h5-all-apps-title').textContent()).trim(), 'All apps');
-  assert.deepEqual(await tileIds(page), ['maps', 'protos', 'learn', 'mail', 'browser', 'memories', 'engine-proxy'], 'the apps that are on, no core entry; Usage time is off');
+  assert.deepEqual(await tileIds(page), ['maps', 'protos', 'learn', 'mail', 'browser', 'memories', 'engine-proxy', 'editor'], 'the apps that are on, no core entry; Usage time is off');
   assert.ok(await page.locator('#h5-all-apps-add').isVisible(), 'the Add apps tile');
   assert.deepEqual(await pinnedIds(page), ['learn']);
   assert.equal((await page.locator('#h5-all-apps-hint').textContent()).trim(), 'Pinned apps are first on the rail; the phone bar shows the first one');

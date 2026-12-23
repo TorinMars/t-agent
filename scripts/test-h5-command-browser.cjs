@@ -184,7 +184,7 @@ async function phoneChecks(browser, reduced) {
   assert.ok(firstHeading.y >= field.y + field.height, 'the first heading is below the field, not scrolled away');
   assert.equal(await page.locator('#h5-command-input').getAttribute('placeholder'), 'Search apps, sessions, tasks and settings');
   assert.deepEqual(await groups(page), ['all', 'suggestions'], 'no Recent apps before an app was opened; no session waits or runs here, so no Jump back to');
-  assert.deepEqual(await rowTitles(page, 'all'), ['maps', 'protos', 'learn', 'mail', 'browser', 'memories', 'all-apps'], 'the apps that are on, then the All apps tile; Usage time is off and not listed');
+  assert.deepEqual(await rowTitles(page, 'all'), ['maps', 'protos', 'learn', 'mail', 'browser', 'memories', 'editor', 'all-apps'], 'the apps that are on, then the All apps tile; Usage time is off and not listed');
   const tiles = await page.locator('.h5-command-tile').evaluateAll(nodes => nodes.map(node => { const r = node.getBoundingClientRect(); return r.height >= 44 && r.width >= 44; }));
   assert.ok(tiles.every(Boolean), 'every tile is a touch target');
   // Every tile draws its icon: a path inside the svg (the Mail tile was an empty square when the mail icons were not loaded).

@@ -496,6 +496,7 @@ app.use('/api/public-address', require('./routes/public-address').createPublicAd
 // change made by an agent session is the change the page makes. It is not reachable from the network.
 require('./services/agent-settings').registerApp(require('./routes/tcli-settings').createAgentApp([
   ['/apps', require('./routes/apps').createAppsRouter()],
+  ['/page-state', require('./routes/page-state').createPageStateRouter()],
   ['/restart-continue', require('./routes/restart-continue').createRestartContinueRouter()],
   ['/claude-chat-settings', require('./routes/claude-chat-settings').createClaudeChatSettingsRouter()],
   ['/shared-rules', require('./routes/shared-rules').createSharedRulesRouter()],

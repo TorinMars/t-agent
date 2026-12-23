@@ -63,7 +63,7 @@ test('every entry is complete, and ids, aliases and DOM ids are unique', async (
   assert.deepEqual(REGISTRY.flatMap(validateEntry), []);
   assert.deepEqual([...CORE, ...APPS].map(entry => entry.id).sort(), REGISTRY.map(entry => entry.id).sort(), 'core and apps are the registry');
   assert.deepEqual(CORE.map(entry => entry.id), ['sessions', 'attention', 'settings'], 'the core of today');
-  assert.deepEqual(APPS.map(entry => entry.id), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard', 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb']);
+  assert.deepEqual(APPS.map(entry => entry.id), ['maps', 'protos', 'learn', 'mail', 'browser', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard', 'editor', 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb']);
   const names = [...REGISTRY.map(entry => entry.id), ...REGISTRY.flatMap(entry => entry.aliases.ids)];
   assert.equal(new Set(names).size, names.length, 'an id or an older id names one entry');
   const settingsIds = REGISTRY.flatMap(entry => entry.aliases.settings);
@@ -327,10 +327,10 @@ test('every app that opens over the page is found by its id through appScreen, a
   const { appById } = await registry();
   const app = read('scripts/h5-shell/App.jsx');
   const ids = [...app.matchAll(/\{ id: '([a-z-]+)', keys: \[/g)].map(match => match[1]);
-  assert.deepEqual(ids, ['learn', 'protos', 'mail', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard']);
+  assert.deepEqual(ids, ['learn', 'protos', 'mail', 'usage-time', 'memories', 'engine-proxy', 'mesh', 'clipboard', 'editor']);
   for (const id of ids) assert.equal(appById(id).screen, 'lazy', `${id} has a lazy screen`);
   const h5 = read('public/js/h5.js');
-  for (const [action, id] of [['openLearn', 'learn'], ['openPrototypes', 'protos'], ['openMail', 'mail'], ['openUsageTime', 'usage-time'], ['openMemories', 'memories'], ['openEngineProxy', 'engine-proxy'], ['openMesh', 'mesh'], ['openClipboard', 'clipboard']]) {
+  for (const [action, id] of [['openLearn', 'learn'], ['openPrototypes', 'protos'], ['openMail', 'mail'], ['openUsageTime', 'usage-time'], ['openMemories', 'memories'], ['openEngineProxy', 'engine-proxy'], ['openMesh', 'mesh'], ['openClipboard', 'clipboard'], ['openEditor', 'editor']]) {
     const body = h5.slice(h5.indexOf(`ui.actions.${action} =`), h5.indexOf('};', h5.indexOf(`ui.actions.${action} =`)));
     assert.ok(body.includes(`openApp('${id}'`), `${action} opens the app '${id}'`);
   }
@@ -418,8 +418,8 @@ test('the gate: no app has a Settings group, a place on the bar or a screen outs
   const appChunks = new Set(REGISTRY.filter(entry => entry.screen === 'lazy').map(entry => entry.page));
   const lazy = read('scripts/h5-shell/lazy-screens.jsx');
   const appFiles = new Set([...lazy.matchAll(/^export const (\w+) = screen\(\(\) => import\('\.\/(screen-[\w-]+\.jsx)'\)/gm)]
-    .filter(match => ['LearnScreen', 'PrototypesScreen', 'MailScreen', 'UsageTimeScreen', 'MemoriesScreen', 'EngineProxyScreen', 'MeshScreen', 'ClipboardScreen', 'AttentionPanel', 'SettingsDrawer'].includes(match[1])).map(match => match[2]));
-  assert.ok(appChunks.size >= 8 && appFiles.size === 10, `the screen files of the registry's lazy entries are found: ${[...appFiles]}`);
+    .filter(match => ['LearnScreen', 'PrototypesScreen', 'MailScreen', 'UsageTimeScreen', 'MemoriesScreen', 'EngineProxyScreen', 'MeshScreen', 'ClipboardScreen', 'AttentionPanel', 'SettingsDrawer', 'EditorScreen'].includes(match[1])).map(match => match[2]));
+  assert.ok(appChunks.size >= 8 && appFiles.size === 11, `the screen files of the registry's lazy entries are found: ${[...appFiles]}`);
   const OF_THE_PAGE = ['screen-all-apps.jsx', 'screen-command.jsx', 'screen-design.jsx', 'screen-dialogs.jsx', 'screen-files.jsx', 'screen-learn-listen.jsx', 'screen-mouse-ball.jsx',
     'screen-name-ask.jsx', 'screen-needs.jsx', 'screen-recent.jsx', 'screen-restart.jsx', 'screen-skew.jsx', 'screen-start-command.jsx', 'screen-switcher.jsx', 'screen-task-dialog.jsx', 'screen-update.jsx', 'screen-updated.jsx',
     'screen-vscode.jsx', 'screen-workflow-run.jsx'];
@@ -433,8 +433,8 @@ test('the gate: no app has a Settings group, a place on the bar or a screen outs
 
 test('the layers: Settings, Mind maps, Prototypes and Learn have `presentation: layer`, nothing else does, and a layer is no new kind of destination', async () => {
   const { REGISTRY, LAYERS, isLayer, presentationOf, validateEntry } = await registry();
-  assert.deepEqual(REGISTRY.filter(entry => entry.presentation === 'layer').map(entry => entry.id).sort(), ['learn', 'maps', 'protos', 'settings']);
-  assert.deepEqual(LAYERS.map(entry => entry.id).sort(), ['learn', 'maps', 'protos', 'settings']);
+  assert.deepEqual(REGISTRY.filter(entry => entry.presentation === 'layer').map(entry => entry.id).sort(), ['editor', 'learn', 'maps', 'protos', 'settings']);
+  assert.deepEqual(LAYERS.map(entry => entry.id).sort(), ['editor', 'learn', 'maps', 'protos', 'settings']);
   assert.equal(isLayer('settings'), true);
   assert.equal(isLayer('mail'), false);
   assert.equal(presentationOf(REGISTRY.find(entry => entry.id === 'attention')), 'page', 'Attention stays a page');

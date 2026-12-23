@@ -34,7 +34,7 @@ Read from `scripts/h5-shell/` (`nav-model.mjs`, `BottomNav.jsx`, `NavRail.jsx`, 
 
 | # | Feature | Wide entry | Phone entry | Settings today | tcli | Chunk | Class |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Sessions: tasks, header, bottom area | rail Sessions, task list | bar Sessions, drawer | Claude, Sound and vibration | session | first screen | core |
+| 1 | Sessions: tasks, header, bottom area | rail Sessions, task list | bar Sessions, drawer | Claude, Touch, sound and vibration | session | first screen | core |
 | 2 | T-Attention: list, calendar, schedules | rail Attention (panel) | bar Attention | Plugin market › T-Attention, notifier pages | attention, notify | attention | core |
 | 3 | Settings | rail bottom | bar Settings | itself | none | settings | core |
 | 4 | ~~Columns view~~ (removed: the page has one view of Sessions) | none | none | none | none | none | removed |
@@ -42,8 +42,8 @@ Read from `scripts/h5-shell/` (`nav-model.mjs`, `BottomNav.jsx`, `NavRail.jsx`, 
 | 6 | Task menus: move, archive, visibility, Remember this | task rows | task rows | none | none | task-dialog | part (Sessions) |
 | 7 | Docs sheet, Files sheet, viewer | Docs tool | Docs tool | none | none | design, files | part (Sessions) |
 | 8 | Shell notebook | New session | New session | none | none | notebook-ui bundle | part (Sessions) |
-| 9 | Open in VS Code | header More | header More | Plugin market › VS Code extension | none | vscode | part (Sessions) |
-| 10 | Upload, voice, translate, saved commands, mouse handle | bottom row | tool row | Translation, Sound and vibration | none | mouse-ball, dialogs | part (Sessions) |
+| 9 | Open in VS Code | none (no entry on the page) | none | Plugin market › VS Code extension | none | vscode | part (Sessions) |
+| 10 | Upload, voice, translate, saved commands, mouse handle | bottom row | tool row | Translation, Touch, sound and vibration | none | mouse-ball, dialogs | part (Sessions) |
 | 11 | Plan usage bars | header | header | none | none | none | part (Sessions) |
 | 12 | Agent backends (DeepSeek, GLM) | New session, session menu | same | DeepSeek, GLM | none | none | part (Sessions) |
 | 13 | Update dialog | rail bottom, header More | header More | Info | none | update | part (Settings) |
@@ -118,7 +118,7 @@ Each direction has one meaning, and each is a shortcut to something a button alr
 
 The home becomes four sections, one and a half phone screens (screen `settings` of each prototype):
 
-- **General:** New sessions (today's Claude group: defaults, whether an interrupted session continues after a restart, shared rules, skills), Translation and voice input, Sound and vibration, T-Attention (notifiers, message rules, AI summary, setup guide).
+- **General:** New sessions (today's Claude group: defaults, whether an interrupted session continues after a restart, shared rules, skills), Translation and voice input, Touch, sound and vibration, T-Attention (notifiers, message rules, AI summary, setup guide).
 - **Account and engines:** Engines (the device list, linking, the main engine, file access, this device's name and version), Keys and storage (Tencent COS, Alibaba OSS and Bailian, DeepSeek, GLM), Account and security (authenticator, passkeys, devices and sign-ins, CLI tokens, access alerts), Phone and Mac apps (pairing, APK, the Mac app).
 - **Apps:** Manage apps (every app with a switch, and what is installed), then one row per enabled app (at most 5 rows, pinned first, then the most used; "All apps (n)" when there are more), the line "Android-only apps" on an Android phone's list, and Plugins and market (listeners, notifiers, the VS Code extension: the plugins without a screen).
 - **Advanced:** Connection details (public address, remote access, tunnels), Environment, Usage recording (button use and time: the switches stay here and recording does not stop when an app is off), Changes by agent sessions (what they changed with `tcli`, with Undo; [agent-settings.md](agent-settings.md)), Version and updates.
@@ -233,6 +233,10 @@ The owner's request (2026-12-23: a new kind of Claude session, on the Claude SDK
 3. **Where are its settings?** No app page. Its one setting is the limit of live chat processes, `sessions.claude-chat-limit` (default 8, 1 to 32, a choice of each computer): a part `claude-chat-limit` of Settings > Account and engines > Engines, next to "Claude Code" (the sessions settings page "New sessions" holds only shared settings), and in `tcli settings`. A linked device is changed through `/api/device-settings`.
 
 Platforms: the page on every client; engines with the capability `terminal:claude-chat` (the choice is greyed for one without it). Default on. No tcli group of its own (the `session` commands reach a chat). Test area `claude-chat`. Text in English and Chinese; its data is on the server (`claude_chat_max_live_v1` of the device, and the state of each chat, in `docs/design/server-state-keys.md`).
+
+### Editor (the gate, answered)
+
+(1) Core or app: **app**. (2) Pinned place: **no** (pinnable). (3) Settings: its own app page (`app:editor`). Platforms: the page; on by default; no `tcli` group (agents edit files themselves). Detail: [file-editor.md](file-editor.md).
 
 ## Usage decides
 

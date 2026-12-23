@@ -14,7 +14,7 @@ import { ScopeLabel, ScopedHeading, SyncNote, useSyncAfterSave } from './ScopeLa
 import { LocalOnly } from './DeviceTarget.jsx';
 
 // The parts that came from the old "T-Attention" group of the settings sheet: the setup guide and the AI summary (the T-Attention page of the Plugin market,
-// PluginPage.jsx), the reminders of this page (the in-page notice and the sound; remembered in this browser: Sound and vibration) and the CLI tokens
+// PluginPage.jsx), the reminders of this page (the in-page notice and the sound; remembered in this browser: Touch, sound and vibration) and the CLI tokens
 // (`Authorization: Bearer tatt_...` for the `t-attention` CLI and the listener plugins; only /api/attention* accepts them: Account and security).
 // The token endpoints take the browser session only. A new token is shown once, here, and never again.
 const when = value => { const at = Date.parse(value || ''); return Number.isFinite(at) ? new Date(at).toLocaleString() : ''; };

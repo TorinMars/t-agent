@@ -1,0 +1,3 @@
+# Built bundles: a minified template literal may hold a line that ends in white space (the code snippets of a CodeMirror language), and it is part of
+# the string, so `git diff --check` does not look there.
+public/js/chunks/*.js -whitespace

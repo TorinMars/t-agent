@@ -44,7 +44,7 @@ export function createStore(initial) {
 }
 
 // The close action of each app that can be open (the registry's learn, protos, mail and maps), run by `openApp` for the app it replaces.
-export const APP_CLOSE_ACTIONS = { learn: 'closeLearn', protos: 'closePrototypes', mail: 'closeMail', maps: 'closeMindmaps', 'usage-time': 'closeUsageTime', memories: 'closeMemories', 'engine-proxy': 'closeEngineProxy', mesh: 'closeMesh', clipboard: 'closeClipboard' };
+export const APP_CLOSE_ACTIONS = { learn: 'closeLearn', protos: 'closePrototypes', mail: 'closeMail', maps: 'closeMindmaps', 'usage-time': 'closeUsageTime', memories: 'closeMemories', 'engine-proxy': 'closeEngineProxy', mesh: 'closeMesh', clipboard: 'closeClipboard', editor: 'closeEditor' };
 
 // Same keys and Object.is values (one level).
 export function shallowEqual(a, b) {
@@ -109,6 +109,8 @@ export const initialState = () => ({
   // maps none. Read it with `isApp` / `appTarget` below; the wrappers openLearn, openPrototypes, openMail and openMindmaps (and their close twins) stay the doors.
   // "Built in step 2" in docs/design/apps-built-steps-1-5.md.
   app: null,
+  // The task the Editor app edits: the one of the shown session (h5.js `syncEditor`, EditorApp.jsx; docs/design/file-editor.md).
+  editorTarget: null,
   appPins: [], // the apps pinned to the bar and the rail, in the order of their pin time (apps-nav.mjs; the first is on the phone bar, the first three on the wide rail)
   learnEnabled: true, // the shared switch "English learning" (GET /api/learn/enabled, h5.js `loadLearnEnabled`): off hides the Learn destination everywhere and closes the page; true until the first answer
   // The search and command bar (CommandBar.jsx, "Built in step 4" in docs/design/apps-built-steps-1-5.md): `{ seq }` while it is open, else null. `ui.actions.openCommandBar` and

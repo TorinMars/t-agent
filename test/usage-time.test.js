@@ -246,7 +246,7 @@ test('the summary of a seeded week: tiles with the change from last week, the me
   const day = usage.day({ day: '2026-11-24', tz: 'UTC' });
   assert.deepEqual(day.tasks.map(entry => [entry.task, entry.sessions.length]), [[`${K01}|9`, 1]]);
   assert.deepEqual(day.surfaces, Object.fromEntries(require('../lib/apps-registry.mjs').SURFACES.map(name => [name, { sessions: 600, learn: 900, settings: 300 }[name] || 0])), 'every surface of the registry has its seconds');
-  assert.deepEqual(Object.keys(day.surfaces), ['sessions', 'attention', 'mindmaps', 'protos', 'learn', 'settings', 'mail', 'usage-time', 'memories', 'other']);
+  assert.deepEqual(Object.keys(day.surfaces), ['sessions', 'attention', 'mindmaps', 'protos', 'learn', 'settings', 'mail', 'usage-time', 'memories', 'editor', 'other']);
   for (const query of [{ day: '2026-13-01' }, { day: 'today' }]) assert.throws(() => usage.day(query), { message: 'INVALID_USAGE_TIME_QUERY' });
   assert.throws(() => usage.task({ task: '5' }), { message: 'INVALID_USAGE_TIME_QUERY' });
 });

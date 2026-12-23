@@ -72,13 +72,14 @@ test('React and highlight.js exist once among the bundles, and every chunk on di
 // screen-needs is the Needs you sheet (NeedsSheet.jsx), loaded when it first opens (the touch of the bottom bar asks for it);
 // screen-usage-time and screen-memories are the apps Usage time and Memories (UsageTimeApp.jsx, MemoriesApp.jsx), loaded when they first open;
 // screen-clipboard is the app Shared clipboard (ClipboardApp.jsx), loaded when it first opens;
+  // screen-editor is the Editor app with CodeMirror (EditorApp.jsx), loaded when it first opens; each editor-lang-* is one language, loaded when a file of it opens;
 // screen-mesh is the app Private network (MeshApp.jsx), loaded when it first opens;
 // screen-engine-proxy is the app Engine proxy (EngineProxyApp.jsx), loaded when it first opens;
 // screen-all-apps is the list of the apps (AllApps.jsx), loaded when it first opens (or when an Apps button is pointed at);
 // ChatChips are the model and mode chips of a Claude chat's header, and chat-mount its view (scripts/h5-shell/chat/), loaded while one is shown;
 // screen-learn-listen is the Listen player of the Learn page (LearnListen.jsx), loaded by the Learn chunk when it first opens.
   const dynamic = new Set(files.flatMap(url => importsOf(read(url)).dynamics).map(url => url.replace(/-[A-Z0-9]{8}\.js$/, '').replace('/js/chunks/', '')));
-  assert.deepEqual([...dynamic].sort(), ['ChatChips', 'chat-mount', 'key-feedback', 'markdown-view-entry', 'passkey-hint', 'screen-all-apps', 'screen-attention', 'screen-clipboard', 'screen-command', 'screen-design', 'screen-dialogs', 'screen-engine-proxy', 'screen-files', 'screen-learn', 'screen-learn-listen', 'screen-mail', 'screen-memories', 'screen-mesh', 'screen-mouse-ball', 'screen-name-ask', 'screen-needs', 'screen-prototypes', 'screen-recent', 'screen-restart', 'screen-settings', 'screen-skew', 'screen-start-command', 'screen-switcher', 'screen-task-dialog', 'screen-update', 'screen-updated', 'screen-usage-time', 'screen-vscode', 'screen-workflow-run', 'usage-recorder', 'usage-time-sender']);
+  assert.deepEqual([...dynamic].sort(), ['ChatChips', 'chat-mount', ...['cpp', 'css', 'go', 'html', 'java', 'javascript', 'json', 'legacy', 'markdown', 'php', 'python', 'rust', 'sql', 'xml', 'yaml'].map(name => `editor-lang-${name}`), 'key-feedback', 'markdown-view-entry', 'passkey-hint', 'screen-all-apps', 'screen-attention', 'screen-clipboard', 'screen-command', 'screen-design', 'screen-dialogs', 'screen-editor', 'screen-engine-proxy', 'screen-files', 'screen-learn', 'screen-learn-listen', 'screen-mail', 'screen-memories', 'screen-mesh', 'screen-mouse-ball', 'screen-name-ask', 'screen-needs', 'screen-prototypes', 'screen-recent', 'screen-restart', 'screen-settings', 'screen-skew', 'screen-start-command', 'screen-switcher', 'screen-task-dialog', 'screen-update', 'screen-updated', 'screen-usage-time', 'screen-vscode', 'screen-workflow-run', 'usage-recorder', 'usage-time-sender']);
 });
 
 test('shell-core.mjs names every module entry.jsx imports, so the first screen stays in one shared chunk', () => {

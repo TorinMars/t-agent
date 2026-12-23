@@ -93,6 +93,8 @@ export const MemoriesScreen = screen(() => import('./screen-memories.jsx'), 'Mem
 export const EngineProxyScreen = screen(() => import('./screen-engine-proxy.jsx'), 'EngineProxyPage', state => isApp(state, 'engine-proxy'), ui => ui.actions.closeEngineProxy && ui.actions.closeEngineProxy());
 // The Shared clipboard app (ClipboardApp.jsx): the history and the device switches, a dialog opened from All apps or the search and command bar.
 export const ClipboardScreen = screen(() => import('./screen-clipboard.jsx'), 'ClipboardPage', state => isApp(state, 'clipboard'), ui => ui.actions.closeClipboard && ui.actions.closeClipboard());
+// The Editor app (EditorApp.jsx, with CodeMirror): the files of the shown session's folder.
+export const EditorScreen = screen(() => import('./screen-editor.jsx'), 'EditorPage', state => isApp(state, 'editor'), ui => ui.actions.closeEditor && ui.actions.closeEditor());
 // The Private network app (MeshApp.jsx): the member of this engine in the mesh, a dialog opened from All apps or the search and command bar.
 export const MeshScreen = screen(() => import('./screen-mesh.jsx'), 'MeshPage', state => isApp(state, 'mesh'), ui => ui.actions.closeMesh && ui.actions.closeMesh());
 export const TaskDialogScreen = screen(() => import('./screen-task-dialog.jsx'), 'TaskDialog', state => Boolean(state.taskDialog), ui => ui.set && ui.set({ taskDialog: null }));
@@ -122,7 +124,7 @@ export const ChatChipsScreen = screen(() => import('./ChatChips.jsx'), 'ChatChip
 // chunk asks for the notice, waits until the page is free and draws the dialog in a root of its own. A chunk that cannot be loaded shows nothing.
 export const showUpdatedNotice = ui => import('./screen-updated.jsx').then(module => module.showUpdatedNotice(ui), () => {});
 
-// "Open in VS Code" (Header.jsx More; "Page" in docs/design/vscode-web-proxy.md). What has to happen inside the click happens here: one launch at a
+// "Open in VS Code" (`ui.actions.openVscode` in Header.jsx; no button calls it; "Page" in docs/design/vscode-web-proxy.md). What has to happen inside the click happens here: one launch at a
 // time per session (a second tap meanwhile does nothing), and the blank tab a browser allows only inside the click. None in the Mac app (it opens
 // links itself, without a click) or a Home Screen app on an iPhone (a link opens Safari, public/js/open-link.js). The launch is its own chunk.
 const vscodeRuns = new Set();
@@ -138,7 +140,7 @@ export function openVscode(ui) {
 }
 
 // The Run dialog of a browser workflow ("Run from the page" in docs/design/browser-workflows.md): Settings opens it with `{ workflow }` (a workflow or its
-// id; the session is chosen), the session header's More with `{ session }` (`ui.get().shownTarget`; the workflow is chosen). Its own chunk
+// id; the session is chosen), `{ session }` (`ui.get().shownTarget`; the workflow is chosen) has no button on the page now. Its own chunk
 // (screen-workflow-run.jsx, loaded the first time it opens); one dialog at a time.
 export function openWorkflowRun(ui, options) {
   import('./screen-workflow-run.jsx').then(module => module.runWorkflowDialog(ui, options), () => ui.notify(t(FAILED), 'error'));
@@ -160,6 +162,7 @@ const OPENERS = [
   ['#h5-nav-learn, #h5-bnav-learn', LearnScreen],
   ['#h5-nav-protos, #h5-bnav-protos, #h5-tasks-protos', PrototypesScreen],
   ['#h5-mail-open', MailScreen],
+  ['#h5-nav-editor, #h5-bnav-editor, #h5-header-editor, #h5-design-edit', EditorScreen],
   ['#h5-update, #h5-header-update', UpdateDialogScreen],
   ['.h5-xterm, #h5-image, #h5-commands, #h5-more-commands, #h5-session-menu, #h5-term-menu', CopyScreen, PasteScreen, RetainScreen],
 ];

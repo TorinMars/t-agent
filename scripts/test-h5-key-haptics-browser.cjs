@@ -1,13 +1,13 @@
-// Vibration on key taps ("Vibration on key taps" in docs/design/key-haptics.md) on the real page in Chromium: Settings → Sound and vibration
+// Vibration on key taps ("Vibration on key taps" in docs/design/key-haptics.md) on the real page in Chromium: Settings → Touch, sound and vibration
 // (KeyboardSettings.jsx), the key row of the bottom bar (Terminal.jsx `KeyBar`) and the terminal's own keyboard (Osk.jsx), all played by
 // key-feedback.mjs with the strength kept for this device (key-haptics.mjs).
-// - An Android-like phone (390 x 844, touch, navigator.vibrate stubbed and recorded): Light (8 ms) by default; the Sound and vibration group sits between Apps
+// - An Android-like phone (390 x 844, touch, navigator.vibrate stubbed and recorded): Light (8 ms) by default; the Touch, sound and vibration group sits between Apps
 //   and translation and Devices, with Off / Light / Medium / Strong; choosing one plays it once; "Try it" ticks with it; the key row and the keyboard
 //   vibrate with the chosen duration on the press and not on a held key's repeats; Off stops it; the value survives a reload, is kept in this
 //   browser only (no request carries it) and another device starts at Light.
 // - An iPhone-like phone (no navigator.vibrate, the `switch` input supported, the hidden label's click recorded): one switch, ticks only while on.
 // - A computer (no touch screen; desktop Chrome still has navigator.vibrate): "This device cannot vibrate".
-// The server is mocked (no data folder is used). H5_SHOT_DIR=<dir> saves 3x screenshots of the Sound and vibration group.
+// The server is mocked (no data folder is used). H5_SHOT_DIR=<dir> saves 3x screenshots of the Touch, sound and vibration group.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -131,12 +131,12 @@ async function android(browser) {
   await page.locator('#h5-osk').waitFor();
   assert.deepEqual(await added(page, () => press(page, '#h5-osk [data-char="q"]')), [8], 'a key of the keyboard ticks 8 ms by default');
 
-  // The Sound and vibration group: in General after Translation and voice input (before Engines), its summary, four choices with Light chosen, Try it.
+  // The Touch, sound and vibration group: in General after Translation and voice input (before Engines), its summary, four choices with Light chosen, Try it.
   await page.evaluate(() => window.H5UI.actions.openSettings());
   await page.locator('#h5-settings-groups').waitFor({ state: 'visible' });
   const groups = await listedGroups(page);
   assert.deepEqual(groups.slice(groups.indexOf('translation'), groups.indexOf('translation') + 3), ['translation', 'sound-vibration', 'engines']);
-  assert.match(await page.locator('#h5-settings-group-sound-vibration').innerText(), /Sound and vibration\s+Key vibration, reminder sound/);
+  assert.match(await page.locator('#h5-settings-group-sound-vibration').innerText(), /Touch, sound and vibration\s+Key vibration, reminder sound, mouse handle/);
   await openGroup(page, 'sound-vibration');
   assert.equal(await page.locator('#h5-sec-key-haptics-title').innerText(), 'Vibration on key taps');
   assert.deepEqual(await choices(page), [{ value: 'off', checked: false }, { value: 'light', checked: true }, { value: 'medium', checked: false }, { value: 'strong', checked: false }]);

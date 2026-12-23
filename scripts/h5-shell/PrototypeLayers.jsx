@@ -10,7 +10,7 @@ import MenuItem from '@mui/material/MenuItem';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
-import { named, t } from './common.jsx';
+import { named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { useSize } from './PrototypeFrame.jsx';
 import { ComponentLibrary } from './PrototypeDesign.jsx';
@@ -275,7 +275,7 @@ function LayerTree({ edit, screenId, screenName, memory }) {
     const label = node.parent ? node.label : screenName;
     return (
       <Box key={node.path} id={`h5-proto-layer-${node.eid}`} className="h5-proto-layer" role="treeitem" aria-level={node.depth + 1} aria-selected={chosen}
-        aria-expanded={node.children.length ? open : undefined} aria-label={label} data-eid={node.eid} data-kind={node.kind} data-hidden={dim ? '' : undefined} data-locked={node.locked ? '' : undefined}
+        aria-expanded={node.children.length ? open : undefined} aria-label={keep(label)} data-eid={node.eid} data-kind={node.kind} data-hidden={dim ? '' : undefined} data-locked={node.locked ? '' : undefined}
         onPointerDown={onPointerDown(node)} onPointerEnter={() => { if (!drag.current) hover(node.parent ? node.eid : 0); }}
         onClick={event => { if (dragged.current) { dragged.current = false; return; } clicked(node, event); if (!renaming) focusTree(); }}
         onDoubleClick={() => startRename(node)}
@@ -305,7 +305,7 @@ function LayerTree({ edit, screenId, screenName, memory }) {
             inputProps={{ id: 'h5-proto-layer-name', maxLength: NAME_CHARS, 'aria-label': t('Layer name'), spellCheck: false }}
             sx={{ flex: 1, minWidth: 0, typography: 'body2', px: 0.5, border: 1, borderColor: 'primary.main', borderRadius: 0.5, '& input': { py: '1px' } }} />
         ) : (
-          <Typography className="h5-proto-layer-name" variant="body2" noWrap component="span" sx={{ flex: 1, minWidth: 0, opacity: dim ? 0.4 : 1 }}>{label}</Typography>
+          <Typography className="h5-proto-layer-name" translate="no" variant="body2" noWrap component="span" sx={{ flex: 1, minWidth: 0, opacity: dim ? 0.4 : 1 }}>{label}</Typography>
         )}
         {node.parent && !renaming ? (
           <>

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
 import ListItemText from '@mui/material/ListItemText';
-import { Pill, errorText, t } from './common.jsx';
+import { Pill, errorText, t, keep } from './common.jsx';
 import { Hint, Section } from './Form.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
@@ -32,7 +32,7 @@ function DevicePluginsPart({ ui, opened, call, name }) {
     <Section id="device-plugins" title="Plugins on this device" aside={<ScopeLabel />}>
       {error ? <Hint>{error}</Hint> : null}
       {status === undefined && !error ? <Hint>{t('Loading…')}</Hint> : null}
-      {status === null ? <Hint id="h5-device-plugins-old">{name ? t(`${name} needs an update to install plugins from here`) : t('This device needs an update to install plugins from here')}</Hint> : null}
+      {status === null ? <Hint id="h5-device-plugins-old">{name ? t(`${keep(name)} needs an update to install plugins from here`) : t('This device needs an update to install plugins from here')}</Hint> : null}
       {summary ? <Hint id="h5-device-plugins-line">{summary.line}</Hint> : null}
       {summary && summary.rows.length ? (
         <List disablePadding id="h5-device-plugins" sx={{ mx: -2 }}>

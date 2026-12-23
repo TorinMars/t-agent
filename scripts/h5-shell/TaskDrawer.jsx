@@ -19,7 +19,7 @@ import ButtonBase from '@mui/material/ButtonBase';
 import TextField from './TextField.jsx';
 import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
-import { DialogError, DomIcon, Reveal, api, deviceParts, deviceText, t, terminalMark, useShared } from './common.jsx';
+import { DialogError, DomIcon, Reveal, api, deviceParts, deviceText, t, terminalMark, useShared, keep } from './common.jsx';
 import { writeShared } from './shared-store.mjs';
 import { shortName, tagColor } from './task-order.mjs';
 import { stateWord } from './session-state.mjs';
@@ -344,7 +344,7 @@ export function NewSessionDialog({ state, ui }) {
           >
             {item.icon && !(sub && raw) ? <ChoiceMark icon={item.icon} /> : <Box component="span" sx={{ flex: '0 0 auto', width: 20 }} />}
             <Box
-              component="span" className="h5-choice-label" id={beingMade ? 'h5-new-session-busy' : undefined} role={beingMade ? 'status' : undefined} title={raw ? item.label : undefined}
+              component="span" className="h5-choice-label" id={beingMade ? 'h5-new-session-busy' : undefined} role={beingMade ? 'status' : undefined} title={raw ? keep(item.label) : undefined}
               sx={raw ? { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } : { flex: '0 0 auto', whiteSpace: 'nowrap', fontWeight: 500 }}
             >
               {beingMade ? t('Creating\u2026') : label}
@@ -504,7 +504,7 @@ function Sessions({ ui, taskId, sessions, menu, drag, hot, compact }) {
   const renaming = Boolean(menu && menu.rename && menu.rename.task === taskId);
   const movable = row => Boolean(sessions.movable && !renaming && row.kind === 'terminal');
   return (
-    <List className="h5-terminal-list" data-task={taskId} role="group" aria-label={sessions.label} dense disablePadding sx={compact ? BAND_SESSIONS_SX : { ml: 2, mr: 0.5, pb: 0.5 }}>
+    <List className="h5-terminal-list" data-task={taskId} role="group" aria-label={keep(sessions.label)} dense disablePadding sx={compact ? BAND_SESSIONS_SX : { ml: 2, mr: 0.5, pb: 0.5 }}>
       {sessions.note ? <Typography className="h5-peek-note" variant="body2" color="text.secondary" sx={{ px: 1, py: 0.75 }}>{t(sessions.note)}</Typography> : null}
       {sessions.rows.map(row => {
         const whole = compact ? wholeState(row) : '';
@@ -529,7 +529,7 @@ function Sessions({ ui, taskId, sessions, menu, drag, hot, compact }) {
             <Box component="span" sx={VISUALLY_HIDDEN}>{`${rowSpoken(row)}, `}</Box>
             {/* One line: the name keeps its room, the note after it takes what is left and is cut first. */}
             <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'center', gap: 0.75, whiteSpace: 'nowrap' }}>
-              <Box component="span" className="h5-terminal-name" sx={{ flex: '0 1 auto', minWidth: 0, typography: 'body2', fontWeight: row.current ? 500 : 400, overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.title}</Box>
+              <Box component="span" className="h5-terminal-name" translate="no" sx={{ flex: '0 1 auto', minWidth: 0, typography: 'body2', fontWeight: row.current ? 500 : 400, overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.title}</Box>
               {/* The blue tag of a Claude session on another backend (DeepSeek), after its name. */}
               <BackendBadge backend={row.backend} />
               {whole ? <Box component="span" className="h5-terminal-state" sx={{ ...ON_ROW_CAPTION, flex: '0 0 auto', typography: 'caption', color: STATE_TEXT[row.status] }}>{whole}</Box> : null}
@@ -695,7 +695,7 @@ function TaskTag({ task, ui, drag, plain }) {
     return (
       <Box
         component="button" type="button" className="h5-task-tag" aria-roledescription="sortable"
-        aria-label={t(`${deviceParts(task.device).name}, drag to reorder`)} {...drag.grip(task)} sx={GRIP_SX}
+        aria-label={t(`${keep(deviceParts(task.device).name)}, drag to reorder`)} {...drag.grip(task)} sx={GRIP_SX}
       >
         {tag}
       </Box>
@@ -712,7 +712,7 @@ function OfflineNotes({ names }) {
     <Alert
       key={name} severity="info" variant="standard" className="h5-offline-note" icon={<Icon name="infoCircle" size={18} />}
       sx={{ mx: 0.5, mb: 1, typography: 'body2', overflowWrap: 'anywhere' }}
-    >{t(`${name} is offline. Its tasks are shown as they were and open again when it is back.`)}</Alert>
+    >{t(`${keep(name)} is offline. Its tasks are shown as they were and open again when it is back.`)}</Alert>
   ));
 }
 
@@ -823,7 +823,7 @@ const TaskRow = React.memo(function TaskRow({ task, ui, drag, sessionDrag, menu,
         >
           <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, width: '100%', minWidth: 0 }}>
             {task.device && !compact ? null : <Box component="span" className="h5-task-chevron" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', color: 'text.secondary', transform: task.expanded ? 'rotate(90deg)' : 'none' }}><Icon name="treeChevron" size={14} /></Box>}
-            <Box component="span" className="h5-task-title" title={task.title} sx={TASK_TITLE_SX}>{task.title}</Box>
+            <Box component="span" className="h5-task-title" translate="no" title={task.title} sx={TASK_TITLE_SX}>{task.title}</Box>
             {/* The number of sessions, quiet: the words are its tooltip and what a screen reader hears. */}
             {task.count != null ? (
               <>
@@ -930,7 +930,7 @@ export function NewTaskDialog({ state, ui }) {
               helperText={remembered ? <span id="h5-new-task-on-help">{t('The machine you chose last time')}</span> : null}
               slotProps={{ inputLabel: { shrink: true }, htmlInput: { 'aria-label': t('Create on') } }}
             >
-              {targets.map(source => <option key={source.key} value={source.key}>{deviceText(source)}</option>)}
+              {targets.map(source => <option key={source.key} value={source.key} translate="no">{deviceText(source)}</option>)}
             </TextField>
           ) : null}
           <TextField

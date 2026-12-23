@@ -4,7 +4,7 @@ import Button from '@mui/material/Button';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Switch from '@mui/material/Switch';
 import Typography from '@mui/material/Typography';
-import { Pill, errorText, t } from './common.jsx';
+import { Pill, errorText, t, keep } from './common.jsx';
 import { Feedback, Hint, Section, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
@@ -73,7 +73,7 @@ function ClaudeCodePart({ opened, call, remote, name }) {
   return (
     <Section id="claude-code" title="Claude Code" aside={<ScopeLabel />}>
       <Hint>{remote
-        ? t(`T-Agent can keep its own copy of Claude Code, so every session starts the version it was checked with. It is installed on ${name}.`)
+        ? t(`T-Agent can keep its own copy of Claude Code, so every session starts the version it was checked with. It is installed on ${keep(name)}.`)
         : t('T-Agent can keep its own copy of Claude Code, so every session starts the version it was checked with. Nothing is downloaded until you press Install.')}</Hint>
       <Box id="h5-claude-code" aria-busy={status ? 'false' : 'true'} sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, p: 1.5, borderRadius: 1, border: 1, borderColor: 'divider', minWidth: 0 }}>
         {status ? (

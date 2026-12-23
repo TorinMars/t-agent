@@ -25,7 +25,7 @@ import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import TextField from './TextField.jsx';
 import { DeviceTag, SessionKindIcon } from './TaskDrawer.jsx';
-import { DialogError, api, deviceText, errorText, t } from './common.jsx';
+import { DialogError, api, deviceText, errorText, t, keep } from './common.jsx';
 import {
   LIST_PATH, buildList, engineList, engineNotes, failureText, fmt, initialValues, missingInputs, noBrowser, normalizeTargets, outcomeStatus, pickSession, runBody,
   runPath, sessionProblem, stateText, stepsText, targetsPath, workflowPath,
@@ -61,9 +61,9 @@ function SessionRow({ row, selected, now, tag, sources }) {
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minWidth: 0 }} data-session={row.name} data-engine={row.engine.name}>
         <SessionKindIcon agent={row.agent} size={28} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography noWrap sx={{ fontSize: 15, lineHeight: '20px' }}>{row.task_title || row.name}</Typography>
+          <Typography noWrap translate="no" sx={{ fontSize: 15, lineHeight: '20px' }}>{row.task_title || row.name}</Typography>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 12, color: 'text.secondary', minWidth: 0 }}>
-            <Box component="span" noWrap sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.name}</Box>
+            <Box component="span" noWrap translate="no" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.name}</Box>
             {tag && device ? <DeviceTag device={device} /> : null}
           </Box>
         </Box>
@@ -184,7 +184,7 @@ export function WorkflowRunDialog({ ui, options = {}, onExited }) {
   const fixedDevice = fixed ? sources.find(source => source.key === fixed.sourceKey) : null;
   const fields = workflow ? (workflow.vars || []).map((input, index) => (
     <TextField
-      key={input.name} id={`h5-workflow-run-input-${input.name}`} label={input.label || input.name} value={current[input.name] ?? ''} fullWidth required={typeof input.default !== 'string'}
+      key={input.name} id={`h5-workflow-run-input-${input.name}`} label={keep(input.label || input.name)} value={current[input.name] ?? ''} fullWidth required={typeof input.default !== 'string'}
       autoFocus={index === 0 && !fixed} onChange={event => setValues(all => ({ ...all, [workflowId]: { ...all[workflowId], [input.name]: event.target.value } }))}
       slotProps={{ htmlInput: { maxLength: 500, autoComplete: 'off' } }}
     />
@@ -199,8 +199,8 @@ export function WorkflowRunDialog({ ui, options = {}, onExited }) {
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pt: '8px !important' }}>
         {fixed ? (
           <Box id="h5-workflow-run-where" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap', color: 'text.secondary' }}>
-            <Tpl text={t('In {1}')} node={<Box component="b" sx={{ fontWeight: 500, color: 'text.primary' }}>{sessionName}</Box>} />
-            {taskTitle ? <span>· {taskTitle}</span> : null}
+            <Tpl text={t('In {1}')} node={<Box component="b" sx={{ fontWeight: 500, color: 'text.primary' }} translate="no">{sessionName}</Box>} />
+            {taskTitle ? <span translate="no">· {taskTitle}</span> : null}
             {manyDevices && fixedDevice ? <DeviceTag device={fixedDevice} /> : null}
           </Box>
         ) : (
@@ -219,7 +219,7 @@ export function WorkflowRunDialog({ ui, options = {}, onExited }) {
               <RadioGroup id="h5-workflow-run-picks" aria-label={t('Workflows to run')} value={workflowId || ''} onChange={event => { setWorkflowId(event.target.value); setError(''); }} sx={{ gap: '2px', mx: -1.25 }}>
                 {workflows.map(item => (
                   <ChoiceRow key={item.id} kind="pick" value={item.id} selected={item.id === workflowId}>
-                    <Typography noWrap sx={{ fontSize: 15, lineHeight: '20px' }}>{item.name}</Typography>
+                    <Typography noWrap translate="no" sx={{ fontSize: 15, lineHeight: '20px' }}>{item.name}</Typography>
                     <Typography noWrap sx={{ fontSize: 12, color: 'text.secondary' }}><span style={{ fontFamily: MONO }}>{item.site}</span> · {stepsText(item.steps, tr)}</Typography>
                   </ChoiceRow>
                 ))}

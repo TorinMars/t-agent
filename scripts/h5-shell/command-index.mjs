@@ -16,6 +16,7 @@ const fold = text => String(text || '').toLowerCase().normalize('NFKC');
 // The doors that open an app with a page (`ui.actions`) and the actions that close it: app-doors.mjs (the bar and the rail use them too, without this file's other imports).
 export { APP_DOORS, APP_CLOSERS } from './app-doors.mjs';
 import { APP_DOORS } from './app-doors.mjs';
+import { keep } from './keep.mjs';
 
 // The Settings id that opens an app's page of the Settings home (`app:<id>`, AppPage.jsx; "The Settings home" in docs/design/apps-and-navigation.md): the page of an app that has
 // settings of its own (parts, or parts of this device), else null. An app with no page of its own (Browser extension, Usage time, Memories) opens it as its door.
@@ -102,7 +103,7 @@ export function searchCommands(query, { apps = [], plugins = [], sessions = [], 
   const onRows = appMatches.filter(item => item.app.on).sort(byScore).map(appRowOf);
   const offRows = appMatches.filter(item => !item.app.on).sort(byScore).map(appRowOf);
   const sessionRows = take(sessions.map((entry, order) => ({ entry, order, score: bestOf(tokens, [entry.title]), used: entry.lastUsed })).filter(item => item.score > 0), limits.sessions)
-    .map(({ entry }) => row('session', entry.key, entry.title, tokens, { icon: 'terminalKeyboard', subtitle: entry.taskTitle, ref: entry.ref, sessionKind: entry.kind, sessionId: entry.id }));
+    .map(({ entry }) => row('session', entry.key, entry.title, tokens, { icon: 'terminalKeyboard', subtitle: keep(entry.taskTitle), ref: entry.ref, sessionKind: entry.kind, sessionId: entry.id }));
   const taskRows = take(tasks.filter(task => task && task.ref && String(task.title || '').trim()).map((task, order) => ({ task, order, score: bestOf(tokens, [task.title]), used: 0 })).filter(item => item.score > 0), limits.tasks)
     .map(({ task }) => row('task', task.ref, task.title, tokens, { icon: 'folder', subtitle: t('Task'), ref: task.ref }));
   // The plugins (catalogEntries without the features): found by name, each opens its page.
@@ -142,7 +143,7 @@ export function jumpBack({ activity = {}, sessions = [], shown = null, t = plain
     const status = state === 'running' ? t('Running') : t('Waiting for you');
     return {
       kind: 'session', key: `jump:${entry.key}`, title: entry.title, pieces: [{ text: entry.title, hit: false }], icon: 'terminalKeyboard',
-      subtitle: entry.taskTitle ? `${status} \u00b7 ${entry.taskTitle}` : status, status: state === 'running' ? 'running' : 'waiting', ref: entry.ref, sessionKind: entry.kind, sessionId: entry.id,
+      subtitle: entry.taskTitle ? `${status} \u00b7 ${keep(entry.taskTitle)}` : status, status: state === 'running' ? 'running' : 'waiting', ref: entry.ref, sessionKind: entry.kind, sessionId: entry.id,
     };
   });
 }

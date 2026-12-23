@@ -8,7 +8,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import Typography from '@mui/material/Typography';
-import { Pill, Reveal, api, t } from './common.jsx';
+import { Pill, Reveal, api, t, keep } from './common.jsx';
 import { copyText } from './copy-text.mjs';
 import { Actions, Feedback, Field, Hint, Section, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
 import { SignInOnButton } from './SignInHandover.jsx';
@@ -201,13 +201,13 @@ function JoinDialog({ state, ui, open, onClose, onJoined }) {
             <Box id="h5-link-next" sx={{ display: 'flex', flexDirection: 'column' }}>
               {done.peer ? (
                 <Box id="h5-link-next-sign-in" sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 48 }}>
-                  <Typography variant="body1" sx={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>{t(`Sign in on ${link.name} too`)}</Typography>
+                  <Typography variant="body1" sx={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>{t(`Sign in on ${keep(link.name)} too`)}</Typography>
                   <SignInOnButton peer={done.peer} name={link.name} short pagePath={location.pathname === '/h5' ? '/h5' : '/'} onDone={(message, failed) => say(message, failed)} />
                 </Box>
               ) : null}
               {hidden.supported && key ? (
                 <SwitchRow
-                  id="h5-link-next-show" inputId="h5-link-next-show-input" label={t(`Show ${link.name} in the task list`)} checked={!hidden.keys.includes(key)}
+                  id="h5-link-next-show" inputId="h5-link-next-show-input" label={t(`Show ${keep(link.name)} in the task list`)} checked={!hidden.keys.includes(key)}
                   onChange={on => void show(on)} sx={{ minHeight: 48 }}
                 />
               ) : null}

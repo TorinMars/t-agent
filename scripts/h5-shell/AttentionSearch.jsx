@@ -7,7 +7,7 @@ import InputBase from '@mui/material/InputBase';
 import ListItemButton from '@mui/material/ListItemButton';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
-import { named, t } from './common.jsx';
+import { named, t, keep } from './common.jsx';
 import { DeviceTag } from './TaskDrawer.jsx';
 import { Icon } from './Icons.jsx';
 import { engineOf, ruleTokens, scheduleOf, today } from './attention-model.mjs';
@@ -59,13 +59,13 @@ function ResultRow({ result, query, tag, thisYear, onOpen, dense }) {
   );
   const name = (
     <>
-      <Marked text={String(result.item.title || '')} query={query} />{occasion ? ` · ${t(occasion)}` : ''}
+      <span translate="no"><Marked text={String(result.item.title || '')} query={query} /></span>{occasion ? ` · ${t(occasion)}` : ''}
     </>
   );
   const rowProps = { role: 'listitem', className: 'h5-search-result', 'data-key': result.key, 'data-kind': result.kind, 'data-date': result.date || undefined, onClick: () => onOpen(result.key) };
   // With a pointer one line: the date, the status, the title and when (the rule), all of it in the tooltip.
   if (dense) {
-    const tooltip = [String(result.item.title || ''), ...line.parts, line.yearly ? t('Every year') : line.schedule ? scheduleText({ parts: [ruleTokens(line.schedule)] }) : ''].filter(Boolean).join('\n');
+    const tooltip = [keep(String(result.item.title || '')), ...line.parts, line.yearly ? t('Every year') : line.schedule ? scheduleText({ parts: [ruleTokens(line.schedule)] }) : ''].filter(Boolean).join('\n');
     return (
       <ListItemButton {...rowProps} title={tooltip} sx={{ gap: 1, minHeight: DENSE.row, height: DENSE.row, py: 0, px: 2, borderBottom: 1, borderColor: 'divider' }}>
         <Box className="h5-search-date" aria-hidden="true" sx={{ flex: '0 0 auto', width: 52, typography: 'caption', color: block ? 'text.secondary' : 'text.disabled', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{block ? `${monthShort} ${block.day}` : '–'}</Box>
@@ -126,7 +126,8 @@ export function AttentionSearch({ items, dense, wide, tagOf, onOpen, onClose }) 
       slotProps={{ paper: { sx: wide ? { height: 'min(720px, calc(100vh - 64px))' } : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
     >
       <Box sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 56, px: 1, borderBottom: 1, borderColor: 'divider' }}>
-        {wide ? null : <IconButton id="h5-search-back" {...named(t('Back'))} onClick={onClose}><Icon name="back" size={22} /></IconButton>}
+        {/* One way out, a back arrow at the left on both layouts; the only X is the field's Clear. */}
+        <IconButton id="h5-search-back" {...named(t('Back'))} onClick={onClose}><Icon name="back" size={22} /></IconButton>
         <Box sx={theme => ({ flex: '1 1 auto', minWidth: 0, height: 40, [TOUCH]: { height: 44, borderRadius: '22px' }, display: 'flex', alignItems: 'center', gap: 1, pl: 1.5, pr: 0.5, borderRadius: '20px', bgcolor: alpha(theme.palette.common.white, 0.08) })}>
           <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary' }}><Icon name="search" size={20} /></Box>
           <InputBase
@@ -135,7 +136,6 @@ export function AttentionSearch({ items, dense, wide, tagOf, onOpen, onClose }) 
           />
           {query ? <IconButton id="h5-search-clear" size="small" {...named(t('Clear'))} onClick={() => setQuery('')} sx={{ [TOUCH]: { width: 44, height: 44 } }}><Icon name="close" size={18} /></IconButton> : null}
         </Box>
-        {wide ? <IconButton id="h5-search-close" {...named(t('Close'))} onClick={onClose}><Icon name="close" size={22} /></IconButton> : null}
       </Box>
       <Box id="h5-search-filters" role="group" aria-label={t('Filters')} sx={{ flex: '0 0 auto', display: 'flex', flexWrap: 'wrap', gap: 1, px: 2, py: 1 }}>
         {SEARCH_FILTERS.map(entry => chip(`h5-search-filter-${entry.value}`, entry.label, filter === entry.value, () => setFilter(entry.value)))}

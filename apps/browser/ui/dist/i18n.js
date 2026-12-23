@@ -41,6 +41,7 @@
     ['h5-design-outline', 'local', 'cache-of-shared-state', 'the outline column of the file sheet shown or folded', false],
     ['h5-attention-collapsed', 'local', 'cache-of-shared-state', 'the collapsed T-Attention parents', false],
     ['h5-attention-add-on', 'local', 'cache-of-shared-state', 'the engine a new T-Attention task goes to', false],
+    ['h5-attention-guide-open', 'local', 'cache-of-shared-state', 'the T-Attention setup guide in the panel is opened in place', false],
     ['h5-attention-view', 'local', 'cache-of-shared-state', 'the T-Attention view: the list or the calendar', false],
     ['h5-needs-tip', 'local', 'cache-of-shared-state', 'the one-time tip "Swipe up on the bar for what needs you" was shown: set to 1 once and never cleared, so the person sees it once, not once per device', false],
     ['h5-chat-swipe-tip', 'local', 'cache-of-shared-state', 'the one-time tip "Swipe up on the box for recent sessions" was shown, or the swipe was used: set to 1 once and never cleared, so the person sees it once, not once per device', false],
@@ -179,7 +180,8 @@
 // The language is also kept in the `ta-lang` cookie, so the server leaves the dictionaries out of the pages for English readers (lib/static-assets.js).
 // When Chinese is wanted and the page came without them (the cookie was not set yet), they are fetched here and the page is translated again.
 // User content (Markdown documents, terminals, the editor, task / file names ...) is never translated: it is excluded by
-// the SKIP selector below or by translate="no".
+// the SKIP selector below or by translate="no" (no exact key and no pattern of any dictionary applies to such a node), and where it is only a part of a
+// translated string (a sentence or a label that names it) by I18n.keep().
 (() => {
   const KEY = 'ta-lang';
   const LANGS = ['en', 'zh'];
@@ -240,13 +242,23 @@
     return core;
   }
 
+  // The person's own words inside a string that is translated (a name in a sentence, a title composed with a label). keep() puts an invisible mark
+  // (U+2063) around them; t() takes the marked part out before any dictionary looks at the string and puts it back as it was, marks included, so a
+  // second pass over the same text (the observer sees its own change) leaves it alone too. In English nothing is marked.
+  const MARK = '\u2063';
+  const MARKED = /\u2063([^\u2063]*)\u2063/g;
+  const keep = value => (lang === 'zh' && value !== undefined && value !== null && value !== '' ? `${MARK}${String(value).split(MARK).join('')}${MARK}` : value);
+
   function t(text) {
     if (lang !== 'zh' || typeof text !== 'string' || !LETTER.test(text)) return text;
     const cached = cache.get(text);
     if (cached !== undefined) return cached;
-    const [, lead, core, tail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text);
+    const kept = [];
+    const masked = text.includes(MARK) ? text.replace(MARKED, whole => `${MARK}${kept.push(whole) - 1}${MARK}`) : text;
+    const [, lead, core, tail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(masked);
     const translated = translateCore(norm(core), 0);
-    const result = translated === norm(core) ? text : lead + translated + tail;
+    const rebuilt = translated === norm(core) ? masked : lead + translated + tail;
+    const result = kept.length ? rebuilt.replace(MARKED, (all, index) => kept[Number(index)]) : rebuilt;
     if (cache.size > 3000) cache.clear();
     cache.set(text, result);
     return result;
@@ -273,7 +285,7 @@
   // Translate, speech and upload call the server from separate scripts with no shared request helper, so they all come here.
   const errorOf = body => (body && body.error === 'LINKED_PROVIDER_OFFLINE' && body.provider ? `${body.provider} is offline, so this is not available right now` : body && body.error);
 
-  const api = { t, add, set, get: () => lang, toggle: () => set(lang === 'en' ? 'zh' : 'en'), languages: () => LANGS.slice(), errorOf };
+  const api = { t, keep, add, set, get: () => lang, toggle: () => set(lang === 'en' ? 'zh' : 'en'), languages: () => LANGS.slice(), errorOf };
 
   if (HAS_DOM) {
     const ATTRS = ['title', 'placeholder', 'aria-label', 'data-tip', 'alt'];
@@ -2009,6 +2021,7 @@ I18n.add({
   "open session {1}": "\u6253\u5f00\u4f1a\u8bdd {1}",
   "Opened from T-Attention: {1}": "\u5df2\u4ece T-Attention \u6253\u5f00\uff1a{1}",
   "Click a row with a session chip to open it": "\u70b9\u51fb\u5e26\u4f1a\u8bdd\u6807\u7b7e\u7684\u884c\u5373\u53ef\u6253\u5f00\u8be5\u4f1a\u8bdd",
+  "Tap a row with a session chip to open it": "\u8f7b\u70b9\u5e26\u4f1a\u8bdd\u6807\u7b7e\u7684\u884c\u5373\u53ef\u6253\u5f00\u8be5\u4f1a\u8bdd",
   "for details": "\u67e5\u770b\u8be6\u60c5",
   "Resume command copied": "\u5df2\u590d\u5236\u6062\u590d\u547d\u4ee4",
   "Plugins": "\u63d2\u4ef6",
@@ -6344,4 +6357,103 @@ I18n.add({
   "Limit {1}%": "\u7528\u91cf {1}%",
   "{1} earlier steps": "\u66f4\u65e9\u7684 {1} \u6b65",
   "Message actions": "\u6d88\u606f\u64cd\u4f5c",
+});
+// The names of the recorded controls (scripts/h5-shell/usage-names.mjs).
+I18n.add({
+  "Device actions": "\u8bbe\u5907\u64cd\u4f5c",
+  "Open a recent app": "\u6253\u5f00\u6700\u8fd1\u7528\u8fc7\u7684\u5e94\u7528",
+  "Open an app": "\u6253\u5f00\u5e94\u7528",
+  "Menu item": "\u83dc\u5355\u9879",
+  "Open on the main engine": "\u5728\u4e3b\u5f15\u64ce\u4e0a\u6253\u5f00",
+  "Open the link": "\u6253\u5f00\u94fe\u63a5",
+  "Closed tasks": "\u5df2\u5173\u95ed\u7684\u4efb\u52a1",
+  "Answer a browser request": "\u56de\u7b54\u6d4f\u89c8\u5668\u8bf7\u6c42",
+  "Task without a date": "\u6ca1\u6709\u65e5\u671f\u7684\u4efb\u52a1",
+  "Previous": "\u4e0a\u4e00\u4e2a",
+  "Schedule action": "\u65e5\u7a0b\u64cd\u4f5c",
+  "Sub-task": "\u5b50\u4efb\u52a1",
+  "Pick a later time": "\u9009\u62e9\u7a0d\u540e\u7684\u65f6\u95f4",
+  "Search result": "\u641c\u7d22\u7ed3\u679c",
+  "Workflows": "\u5de5\u4f5c\u6d41",
+  "Day heading": "\u65e5\u671f\u6807\u9898",
+  "All-day event": "\u5168\u5929\u4e8b\u4ef6",
+  "Event": "\u4e8b\u4ef6",
+  "Month title": "\u6708\u4efd\u6807\u9898",
+  "Kind filter": "\u7c7b\u578b\u7b5b\u9009",
+  "Tab": "\u6807\u7b7e\u9875",
+  "Show in the other list": "\u5728\u53e6\u4e00\u4e2a\u5217\u8868\u4e2d\u67e5\u770b",
+  "Suggestion": "\u5efa\u8bae",
+  "Managed setting": "\u6258\u7ba1\u8bbe\u7f6e",
+  "Automatic setting": "\u81ea\u52a8\u8bbe\u7f6e",
+  "App tile": "\u5e94\u7528\u56fe\u5757",
+  "Extra choice": "\u5176\u4ed6\u9009\u9879",
+  "Plugin": "\u63d2\u4ef6",
+  "Changed file": "\u5df2\u66f4\u6539\u7684\u6587\u4ef6",
+  "Search result file": "\u641c\u7d22\u7ed3\u679c\u6587\u4ef6",
+  "Search match": "\u5339\u914d\u9879",
+  "Shown device": "\u663e\u793a\u7684\u8bbe\u5907",
+  "Engine actions": "\u5f15\u64ce\u64cd\u4f5c",
+  "Notebook action": "\u7b14\u8bb0\u672c\u64cd\u4f5c",
+  "Picture viewer": "\u56fe\u7247\u67e5\u770b\u5668",
+  "Suggested question": "\u63a8\u8350\u95ee\u9898",
+  "Suggested start": "\u63a8\u8350\u5f00\u573a",
+  "Coach usage": "\u6559\u7ec3\u7528\u91cf",
+  "Open a Learn screen": "\u6253\u5f00\u5b66\u4e60\u9875\u9762",
+  "Continue listening": "\u7ee7\u7eed\u6536\u542c",
+  "Make a track": "\u751f\u6210\u97f3\u9891",
+  "Track": "\u97f3\u9891",
+  "Mode filter": "\u6a21\u5f0f\u7b5b\u9009",
+  "Tag filter": "\u6807\u7b7e\u7b5b\u9009",
+  "Help filter": "\u63d0\u793a\u7b5b\u9009",
+  "Practise": "\u7ec3\u4e60",
+  "Request action": "\u8bf7\u6c42\u64cd\u4f5c",
+  "Notice action": "\u901a\u77e5\u64cd\u4f5c",
+  "Open the notice": "\u6253\u5f00\u901a\u77e5",
+  "Open the Telegram API page": "\u6253\u5f00 Telegram API \u9875\u9762",
+  "Pairing": "\u914d\u5bf9",
+  "Passkey actions": "\u901a\u884c\u5bc6\u94a5\u64cd\u4f5c",
+  "Screen": "\u5c4f\u5e55",
+  "Zoom level": "\u7f29\u653e\u6bd4\u4f8b",
+  "Component": "\u7ec4\u4ef6",
+  "Apply my changes": "\u5e94\u7528\u6211\u7684\u4fee\u6539",
+  "Layer": "\u56fe\u5c42",
+  "Automatic layout": "\u81ea\u52a8\u5e03\u5c40",
+  "Made in": "\u5236\u4f5c\u4e8e",
+  "Old comments": "\u65e7\u8bc4\u8bba",
+  "Open comments": "\u672a\u89e3\u51b3\u7684\u8bc4\u8bba",
+  "Resolved comments": "\u5df2\u89e3\u51b3\u7684\u8bc4\u8bba",
+  "Pick a screen": "\u9009\u62e9\u5c4f\u5e55",
+  "Restart an engine": "\u91cd\u542f\u5f15\u64ce",
+  "Show the next code": "\u663e\u793a\u4e0b\u4e00\u4e2a\u4ee3\u7801",
+  "Settings row": "\u8bbe\u7f6e\u9879",
+  "Letter tile": "\u5b57\u6bcd\u5757",
+  "Grade the word": "\u7ed9\u5355\u8bcd\u8bc4\u5206",
+  "Use the draft": "\u4f7f\u7528\u8349\u7a3f",
+  "Translator": "\u7ffb\u8bd1\u5668",
+  "Show all unused controls": "\u663e\u793a\u5168\u90e8\u672a\u4f7f\u7528\u7684\u63a7\u4ef6",
+  "Usage chip": "\u7528\u91cf\u6807\u8bb0",
+  "Open a note": "\u6253\u5f00\u7b14\u8bb0",
+  "Switch view": "\u5207\u6362\u89c6\u56fe",
+  "Show all {1} controls": "\u663e\u793a\u5168\u90e8 {1} \u4e2a\u63a7\u4ef6",
+});
+// Words of the control names that are built from parts (usage-names.mjs).
+I18n.add({
+  "Fold or unfold": "\u5c55\u5f00\u6216\u6536\u8d77",
+  "Calendar views": "\u65e5\u5386\u89c6\u56fe",
+  "T-Attention view": "T-Attention \u89c6\u56fe",
+  "Open a prototype": "\u6253\u5f00\u539f\u578b",
+  "Send a reply": "\u53d1\u9001\u56de\u590d",
+  "Device filter": "\u8bbe\u5907\u7b5b\u9009",
+  "Wanted skill": "\u60f3\u8981\u7684\u6280\u80fd",
+  "Install a skill": "\u5b89\u88c5\u6280\u80fd",
+  "Skill": "\u6280\u80fd",
+  "Mode": "\u6a21\u5f0f",
+  "Switch a plugin": "\u5f00\u5173\u63d2\u4ef6",
+  "Grade": "\u8bc4\u5206",
+  "Range": "\u8303\u56f4",
+  "New backend": "\u65b0\u5efa\u540e\u7aef",
+  "Arrange": "\u6392\u5217",
+  "Pair": "\u914d\u5bf9",
+  "Field": "\u8f93\u5165\u6846",
+  "Option": "\u9009\u9879",
 });

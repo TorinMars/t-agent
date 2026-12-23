@@ -12,7 +12,7 @@ import ListItem from '@mui/material/ListItem';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Typography from '@mui/material/Typography';
-import { DialogError, Pill, api, errorText, named, t } from './common.jsx';
+import { DialogError, Pill, api, errorText, named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { Feedback, Field, Hint, Section, SubHeading, SwitchRow, useFeedback } from './Form.jsx';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
@@ -63,7 +63,7 @@ function RowMenu({ device, actions }) {
     <>
       <IconButton
         className="h5-access-more" aria-haspopup="menu" aria-controls={anchor ? menuId : undefined} aria-expanded={anchor ? 'true' : 'false'} edge="end"
-        onClick={event => setAnchor(event.currentTarget)} {...named(t(`More actions for ${device.name}`))} sx={{ flexShrink: 0 }}
+        onClick={event => setAnchor(event.currentTarget)} {...named(t(`More actions for ${keep(device.name)}`))} sx={{ flexShrink: 0 }}
       ><Icon name="taskMore" size={20} /></IconButton>
       <Menu id={menuId} className="h5-access-menu" data-device={device.id} anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
         {actions.map(action => (
@@ -288,8 +288,8 @@ export function AccessDevicesSection({ opened }) {
         <RenameDialog device={renaming} onClose={() => setRenaming(null)} onDone={() => { setRenaming(null); void load(); }} />
         <ConfirmDialog
           id={shownAsk.kind === 'revoke' ? 'h5-access-revoke-dialog' : 'h5-access-forget-dialog'} open={Boolean(asking)} busy={busy} error={askError}
-          title={shownAsk.kind === 'revoke' ? t(`Sign out ${shownAsk.device.name}?`) : t(`Forget ${shownAsk.device.name}?`)}
-          text={shownAsk.kind === 'revoke' ? t(`${shownAsk.device.name} must log in again with a code. Its open terminals close.`) : t('Its events are deleted too. If it visits again it shows up as a new device.')}
+          title={shownAsk.kind === 'revoke' ? t(`Sign out ${keep(shownAsk.device.name)}?`) : t(`Forget ${keep(shownAsk.device.name)}?`)}
+          text={shownAsk.kind === 'revoke' ? t(`${keep(shownAsk.device.name)} must log in again with a code. Its open terminals close.`) : t('Its events are deleted too. If it visits again it shows up as a new device.')}
           action={shownAsk.kind === 'revoke' ? t('Sign out') : t('Forget')}
           onClose={() => setAsking(null)} onConfirm={() => void answer()}
         />

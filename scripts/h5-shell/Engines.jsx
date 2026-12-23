@@ -14,7 +14,7 @@ import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import { DeviceName, Pill, Reveal, api, confirmAsk, deviceText, errorText, named, t, tfill } from './common.jsx';
+import { DeviceName, Pill, Reveal, api, confirmAsk, deviceText, errorText, named, t, tfill, keep } from './common.jsx';
 import { Actions, EngineDialog, Feedback, Field, Group, Hint, Section, SubHeading, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
 import { Icon } from './Icons.jsx';
 import { ServiceLinksSection, UnlinkDialog, linkEngineKey, readLinks } from './ServiceLinks.jsx';
@@ -329,7 +329,7 @@ function UpdateDialog({ state, server, onClose, onUpdated }) {
   const locked = view.phase === 'updating';
   const releaseUrl = status && status.remote_manifest && status.remote_manifest.release_url;
   const canApply = Boolean(status) && status.status === 'available' && status.install_type !== 'docker';
-  const title = !server ? '' : view.phase === 'updating' ? `${t('Updating')} ${server.name}` : `${server.name} · ${t('Engine update')}`;
+  const title = !server ? '' : view.phase === 'updating' ? `${t('Updating')} ${keep(server.name)}` : `${keep(server.name)} · ${t('Engine update')}`;
   return (
     <EngineDialog
       state={state} id="h5-engine-update" title={title} open={Boolean(server)} onClose={onClose} locked={locked}
@@ -389,7 +389,7 @@ function ShownDevices({ placed, localName, showProps, children }) {
           return (
             <SwitchRow
               key={key} className="h5-shown-device h5-engine-visible" data-device={key} inputClassName="h5-engine-visible-input" checked={!show.hidden} disabled={show.last}
-              label={<Box component="span" sx={NAME}><DeviceName source={source} className="h5-engine-name" /></Box>} inputLabel={t(`Show ${deviceText(source)} in task list`)}
+              label={<Box component="span" sx={NAME}><DeviceName source={source} className="h5-engine-name" /></Box>} inputLabel={t(`Show ${keep(deviceText(source))} in task list`)}
               onChange={on => show.onChange(key, on)}
             />
           );
@@ -414,7 +414,7 @@ function RowMenu({ engine, name, actions }) {
     <>
       <IconButton
         className="h5-engine-more" aria-haspopup="menu" aria-controls={anchor ? menuId : undefined} aria-expanded={anchor ? 'true' : 'false'} edge="end"
-        onClick={event => setAnchor(event.currentTarget)} {...named(t(`More actions for ${name}`))}
+        onClick={event => setAnchor(event.currentTarget)} {...named(t(`More actions for ${keep(name)}`))}
       ><Icon name="taskMore" size={20} /></IconButton>
       <Menu id={menuId} className="h5-engine-menu" data-engine={engine} anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
         {actions.map(action => (

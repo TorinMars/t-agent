@@ -1,6 +1,6 @@
 // The Needs you sheet, as pure decisions (test/needs-sheet-model.test.js): which rows it lists, which buttons each row has, when a swipe on the phone's
 // bottom bar may start it, the keyboard shortcut of the wide layout and when its one-time tip is shown. NeedsSheet.jsx and BarGestures.jsx draw and
-// touch; "The Needs you sheet" in docs/design/page-attention.md and "Gestures of the phone" in docs/design/apps-and-navigation.md.
+// touch; "The Needs you sheet" in docs/design/page-attention-needs.md and "Gestures of the phone" in docs/design/apps-and-navigation.md.
 import { homeGroups, isDueReminder, isWaiting, keyOf } from './attention-model.mjs';
 
 // The two stops of the phone's sheet (BottomSheet.jsx `stops`): half the screen, and the screen less the top (never under the status bar: 40px or the
@@ -36,6 +36,8 @@ export function needsRows(items, { engines = null } = {}) {
     walk(node.children);
   });
   if (section) walk(section.nodes);
+  // A task that needs the person and is drawn elsewhere (it waits for its next time) is still one row here: the rows are the ones `needsCount` counts.
+  for (const item of list) if (item && item.id != null && (item.status === 'waiting_user' || item.status === 'review')) add(item, item.status === 'review' ? 'review' : 'question');
   for (const item of list) if (isDueReminder(item)) add(item, 'reminder');
   return rows.map((row, index) => ({ row, index })).sort((a, b) => KIND_RANK[a.row.kind] - KIND_RANK[b.row.kind] || a.index - b.index).map(entry => entry.row);
 }

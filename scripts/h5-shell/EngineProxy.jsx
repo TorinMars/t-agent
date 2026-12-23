@@ -13,7 +13,7 @@ import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
 import TextField from './TextField.jsx';
 import Typography from '@mui/material/Typography';
-import { DialogError, api, confirmAsk, errorText, named, t, tfill } from './common.jsx';
+import { DialogError, api, confirmAsk, errorText, named, t, tfill, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { Hint, Section, SwitchRow } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
@@ -188,7 +188,7 @@ function SubscriptionsDialog({ list, max, reload, onClose, ui }) {
     try { await work(); await reload(); } catch (error) { ui.notify(`${t(failure)}: ${errorText(error)}`, 'error'); } finally { setWorking(''); }
   };
   const remove = async entry => {
-    const ok = await confirmAsk({ title: t('Delete subscription?'), body: [tfill('{1} is removed on every device. Its address cannot be put back. Engines that use it stop their proxy until you choose another subscription.', entry.name)], confirmLabel: t('Delete'), destructive: true });
+    const ok = await confirmAsk({ title: t('Delete subscription?'), body: [tfill('{1} is removed on every device. Its address cannot be put back. Engines that use it stop their proxy until you choose another subscription.', keep(entry.name))], confirmLabel: t('Delete'), destructive: true });
     if (ok) await run(entry.id, () => api('DELETE', `${SUBSCRIPTIONS_URL}/${entry.id}`), 'Could not delete the subscription');
   };
   return (
@@ -203,7 +203,7 @@ function SubscriptionsDialog({ list, max, reload, onClose, ui }) {
               return (
                 <Box component="li" key={entry.id} className="h5-subscription-row" data-id={entry.id} sx={{ display: 'flex', alignItems: 'center', gap: 0.5, px: 3, minHeight: 56, borderTop: 1, borderColor: 'divider' }}>
                   <Box sx={{ flex: '1 1 auto', minWidth: 0, py: 1 }}>
-                    <Typography variant="body1" className="h5-subscription-name" sx={{ overflowWrap: 'anywhere' }}>{entry.name}</Typography>
+                    <Typography variant="body1" className="h5-subscription-name" translate="no" sx={{ overflowWrap: 'anywhere' }}>{entry.name}</Typography>
                     <Typography variant="body2" className="h5-subscription-detail" color={row.error ? 'error' : 'text.secondary'} sx={{ overflowWrap: 'anywhere' }}>
                       {[row.hint, row.n === null ? t(row.template) : tfill(row.template, row.n)].filter(Boolean).join(' \u00B7 ')}
                     </Typography>

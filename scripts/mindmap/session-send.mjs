@@ -69,12 +69,13 @@ export function markOf(resolved, available = true) {
 }
 
 export const sessionName = (resolved, t) => (resolved && resolved.item && resolved.item.name) || t('Session');
-export const accessibleName = (resolved, t, available = true) => `${t('Session')}: ${resolved && resolved.item && resolved.item.name ? `${resolved.item.name}, ` : ''}${stateText(resolved, t, available)}`;
+export const accessibleName = (resolved, t, available = true) => `${t('Session')}: ${resolved && resolved.item && resolved.item.name ? `${keep(resolved.item.name)}, ` : ''}${stateText(resolved, t, available)}`;
+const keep = value => (typeof I18n !== 'undefined' && I18n.keep ? I18n.keep(value) : value);
 export function tooltipText(resolved, t, available = true) {
   const item = available && resolved && resolved.state !== 'missing' ? resolved.item : null;
   const lines = [];
-  if (item && item.title) lines.push(item.title);
-  if (item && item.name && item.name !== item.title) lines.push(item.name);
+  if (item && item.title) lines.push(keep(item.title));
+  if (item && item.name && item.name !== item.title) lines.push(keep(item.name));
   if (item && item.engineName) lines.push(item.engineName);
   lines.push(stateText(resolved, t, available));
   return lines.join('\n');

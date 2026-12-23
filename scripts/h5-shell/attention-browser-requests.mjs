@@ -1,3 +1,4 @@
+import { keep } from './keep.mjs';
 // Browser requests on the T-Agent page ("Browser requests" in docs/design/page-attention.md; the data is `state.browserRequests`, published by
 // public/js/h5.js `publishActivity` from the `browser_requests` field of each source's activity snapshot). Pure logic, no DOM and no React, so the
 // sentences, the buttons, the countdown and the count are tested alone (test/attention-browser-requests-model.test.js). Every sentence is built from
@@ -18,7 +19,7 @@ export function agentName(request) {
   const session = (request && request.session) || {};
   const agent = String(session.agent || '');
   if (agent === 'claude') return 'Claude';
-  return String(session.name || '').trim() || 'The session';
+  return keep(String(session.name || '')).trim() || 'The session';
 }
 
 const actionOf = request => (request && request.action) || {};
@@ -65,14 +66,14 @@ function settingBody(request, { t, tf }) {
   const change = request.what === 'operation' ? String(request.new_text || '')
     : request.detail ? t('Read the whole change before you answer: lines with - are removed, lines with + are added.')
       : tf('From {1} to {2}.', t(String(request.old_text || '')), t(String(request.new_text || '')));
-  return [change, request.engine_label ? tf('On {1}.', String(request.engine_label)) : '', answerable(request) ? '' : tf('Answer on the own page of {1}.', String(request.engine_name || ''))].filter(Boolean).join(' ');
+  return [change, request.engine_label ? tf('On {1}.', keep(String(request.engine_label))) : '', answerable(request) ? '' : tf('Answer on the own page of {1}.', keep(String(request.engine_name || '')))].filter(Boolean).join(' ');
 }
 
 // The card's title: the action ("Allow Claude to click “Send invoice”?"), or the site of a site question ("Allow Claude on partner.example?").
 export function titleOf(request, { t = identity, tf = identityTf } = {}) {
   if (request.kind === 'setting') return settingTitle(request, { t, tf });
   const agent = agentName(request);
-  if (request.kind === 'site') return tf('Allow {1} on {2}?', agent, String(request.to_site || ''));
+  if (request.kind === 'site') return tf('Allow {1} on {2}?', agent, keep(String(request.to_site || '')));
   return tf('Allow {1} to {2}?', agent, phraseOf(request, { tf }));
 }
 
@@ -97,12 +98,12 @@ export function bodyOf(request, { t = identity, tf = identityTf } = {}) {
   const session = (request && request.session) || {};
   if (request.kind === 'site') {
     return request.cause === 'agent'
-      ? tf('{1} asked to go there. It is paused.', String(session.name || ''))
-      : tf('The page went there by itself. {1} is paused.', String(session.name || ''));
+      ? tf('{1} asked to go there. It is paused.', keep(String(session.name || '')))
+      : tf('The page went there by itself. {1} is paused.', keep(String(session.name || '')));
   }
   const kind = String((request && request.risk) || '').split(':')[0];
   const frame = RISK_BODIES[kind];
-  return frame ? tf(frame, String(request.site || '')) : '';
+  return frame ? tf(frame, keep(String(request.site || ''))) : '';
 }
 
 const pad = value => String(value).padStart(2, '0');
@@ -123,7 +124,7 @@ export const countdownOf = (request, { tf = identityTf, now = Date.now() } = {})
 // The meta line of the card: the source kind, the session, the task, the engine that raised the request and the time. An empty part and its dot are left out.
 export function metaOf(request, { tf = identityTf, when = '' } = {}) {
   const session = (request && request.session) || {};
-  const text = tf(request.kind === 'setting' ? 'T-Agent · {1} · {2} · {3} · {4}' : 'Browser · {1} · {2} · {3} · {4}', String(session.name || ''), String(session.task_title || ''), String((request && request.engine_name) || ''), String(when || ''));
+  const text = tf(request.kind === 'setting' ? 'T-Agent · {1} · {2} · {3} · {4}' : 'Browser · {1} · {2} · {3} · {4}', keep(String(session.name || '')), keep(String(session.task_title || '')), keep(String((request && request.engine_name) || '')), String(when || ''));
   return text.split(' · ').filter(part => part.trim()).join(' · ');
 }
 
@@ -149,7 +150,7 @@ export function buttonsOf(request) {
 export function noticeOf(request, { phone = false, t = identity, tf = identityTf, now = Date.now() } = {}) {
   const session = (request && request.session) || {};
   const agent = agentName(request);
-  const title = tf('Needs you · {1}', String(session.task_title || session.name || '').toUpperCase());
+  const title = tf('Needs you · {1}', keep(String(session.task_title || session.name || '').toUpperCase()));
   const answers = Array.isArray(request && request.answers) ? request.answers : [];
   if (request.kind === 'setting') {
     const message = `${settingTitle(request, { t, tf })} ${settingBody(request, { t, tf })}`;
@@ -161,8 +162,8 @@ export function noticeOf(request, { phone = false, t = identity, tf = identityTf
   }
   if (request.kind === 'site') {
     const message = request.cause === 'agent'
-      ? tf('{2} wants to go to {1}. Allow it?', String(request.to_site || ''), String(session.name || ''))
-      : tf('The page went to {1}. Allow {2} there?', String(request.to_site || ''), String(session.name || ''));
+      ? tf('{2} wants to go to {1}. Allow it?', keep(String(request.to_site || '')), keep(String(session.name || '')))
+      : tf('The page went to {1}. Allow {2} there?', keep(String(request.to_site || '')), keep(String(session.name || '')));
     const actions = phone
       ? [{ answer: 'allow_once', label: 'Allow once' }, { answer: 'take_back', label: 'Take back', tone: 'danger' }]
       : [{ answer: 'take_back', label: 'Take back' }, { answer: 'allow_once', label: 'Allow once', tone: 'primary' }];
@@ -170,12 +171,12 @@ export function noticeOf(request, { phone = false, t = identity, tf = identityTf
   }
   const phrase = phraseOf(request, { tf });
   const message = phone
-    ? tf('{1} wants to {2} on {3}. Allow it?', String(session.name || ''), phrase, String(request.site || ''))
-    : tf('{1} wants to {2} on {3}. Refused in {4}.', String(session.name || ''), phrase, String(request.site || ''), leftText(request.expires_at, now));
+    ? tf('{1} wants to {2} on {3}. Allow it?', keep(String(session.name || '')), phrase, keep(String(request.site || '')))
+    : tf('{1} wants to {2} on {3}. Refused in {4}.', keep(String(session.name || '')), phrase, keep(String(request.site || '')), leftText(request.expires_at, now));
   let actions;
   if (phone) {
     actions = [{ answer: 'allow_once', label: 'Allow once' }];
-    if (answers.includes('allow_always')) actions.push({ answer: 'allow_always', label: tf('Always allow on {1}', String(request.site || '')), raw: true });
+    if (answers.includes('allow_always')) actions.push({ answer: 'allow_always', label: tf('Always allow on {1}', keep(String(request.site || ''))), raw: true });
     actions.push({ answer: 'deny', label: 'Deny', tone: 'danger' });
   } else {
     actions = [{ answer: 'deny', label: 'Deny' }];

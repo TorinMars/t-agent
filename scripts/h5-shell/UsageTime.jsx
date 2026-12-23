@@ -19,7 +19,7 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { api, t } from './common.jsx';
+import { api, t, keep } from './common.jsx';
 import { Feedback, Hint, MinorHeading, Section, SwitchRow, failure, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { Icon } from './Icons.jsx';
@@ -185,8 +185,8 @@ export function UsageTime({ ui, opened, shown, only = 'both' }) {
           ))}
           <Box sx={{ flex: '1 1 auto' }} />
           <Chip
-            id="h5-usage-device" label={chosen.name} variant="outlined" clickable aria-haspopup="menu" aria-expanded={deviceMenu ? 'true' : undefined}
-            aria-label={`${t('Device')}: ${chosen.name}`} deleteIcon={<Box component="span" aria-hidden="true" sx={{ display: 'inline-flex' }}><Icon name="down" size={16} /></Box>}
+            id="h5-usage-device" label={chosen.id === 'all' ? chosen.name : keep(chosen.name)} variant="outlined" clickable aria-haspopup="menu" aria-expanded={deviceMenu ? 'true' : undefined}
+            aria-label={`${t('Device')}: ${chosen.id === 'all' ? chosen.name : keep(chosen.name)}`} deleteIcon={<Box component="span" aria-hidden="true" sx={{ display: 'inline-flex' }}><Icon name="down" size={16} /></Box>}
             onDelete={event => setDeviceMenu(event.currentTarget.closest('.MuiChip-root'))} onClick={event => setDeviceMenu(event.currentTarget)} sx={{ ...touchChip, maxWidth: '100%' }}
           />
           <Menu id="h5-usage-device-menu" anchorEl={deviceMenu} open={Boolean(deviceMenu)} onClose={() => setDeviceMenu(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>

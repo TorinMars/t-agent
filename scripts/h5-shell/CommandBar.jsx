@@ -5,7 +5,7 @@ import Dialog from '@mui/material/Dialog';
 import IconButton from '@mui/material/IconButton';
 import InputBase from '@mui/material/InputBase';
 import Typography from '@mui/material/Typography';
-import { Pill, api, errorText, named, t, useShared } from './common.jsx';
+import { Pill, api, errorText, named, t, useShared, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs'; // adds the envelope icons of the Mail app to the registry's icons ("UI icons" in docs/design/page-ui-icons.md)
 import { DENSE_SIZES, MotionFade, MotionSlide, TOUCH } from './theme.mjs';
@@ -225,15 +225,17 @@ const DENSE_ROW_SX = theme => ({ ...ROW_SX(theme), minHeight: DENSE_SIZES.row, p
 const rowSx = touch => (touch ? ROW_SX : DENSE_ROW_SX);
 const DENSE_ICON_BOX = { ...ICON_BOX, width: 24, height: 24 };
 // The name and the line under it (touch), or both on one line (a pointer): the name keeps its width up to 70% of the line.
-function RowText({ title, sub, off = false, touch }) {
+function RowText({ title, sub, off = false, touch, own = false }) {
   return (
     <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', ...(touch ? { flexDirection: 'column', alignItems: 'flex-start' } : { alignItems: 'baseline', gap: 1.5 }) }}>
-      <Typography component="span" variant="body1" noWrap className="h5-command-title" sx={{ maxWidth: '100%', color: off ? 'text.secondary' : 'text.primary', ...(touch ? null : { typography: 'body2', flex: '0 1 auto', minWidth: 0, maxWidth: '70%' }) }}>{title}</Typography>
+      <Typography component="span" variant="body1" noWrap className="h5-command-title" translate={own ? 'no' : undefined} sx={{ maxWidth: '100%', color: off ? 'text.secondary' : 'text.primary', ...(touch ? null : { typography: 'body2', flex: '0 1 auto', minWidth: 0, maxWidth: '70%' }) }}>{title}</Typography>
       {sub ? <Typography component="span" variant="body2" color="text.secondary" noWrap className="h5-command-sub" sx={{ maxWidth: '100%', ...(touch ? null : { typography: 'caption', flex: '1 1 0', minWidth: 0 }) }}>{sub}</Typography> : null}
     </Box>
   );
 }
-const rowTip = (title, sub) => cutTitleProps(sub ? `${title} \u2014 ${sub}` : title);
+// `own`: the title is the person's (a session's or a task's name), never translated.
+const OWN_KINDS = new Set(['session', 'task']);
+const rowTip = (title, sub, own = false) => cutTitleProps(sub ? `${own ? keep(title) : title} \u2014 ${sub}` : own ? keep(title) : title);
 const rowIcon = (icon, touch, color) => (
   <Box component="span" aria-hidden="true" sx={{ ...(touch ? ICON_BOX : DENSE_ICON_BOX), ...(color ? { color } : null) }}><Icon name={icon} size={touch ? 24 : DENSE_SIZES.icon} /></Box>
 );
@@ -260,11 +262,11 @@ function ResultRow({ item, at, active, onPick, onMenu, touch }) {
   const body = (
     <ButtonBase
       key={item.key} component="div" id={ROW_ID(at)} role="option" aria-selected={at === active} className="h5-command-row" data-kind={item.kind} data-id={item.id || undefined} data-off={item.off ? 'true' : undefined}
-      data-pinned={isApp && item.pinned ? 'true' : undefined} {...(isApp ? press.props : {})} {...(touch ? null : rowTip(item.title, sub))}
+      data-pinned={isApp && item.pinned ? 'true' : undefined} {...(isApp ? press.props : {})} {...(touch ? null : rowTip(item.title, sub, OWN_KINDS.has(item.kind)))}
       onClick={() => { if (isApp && press.clicked()) return; onPick(item); }} sx={rowSx(touch)} tabIndex={-1}
     >
       {rowIcon(item.icon, touch, item.off ? 'text.disabled' : 'text.primary')}
-      <RowText title={<Title pieces={item.pieces} />} sub={sub} off={item.off} touch={touch} />
+      <RowText title={<Title pieces={item.pieces} />} sub={sub} off={item.off} touch={touch} own={OWN_KINDS.has(item.kind)} />
       {item.off ? <Pill className="h5-command-off" label={t('Off')} sx={{ flex: '0 0 auto' }} /> : null}
       {isApp && item.pinned ? <Pill className="h5-command-pinned" label={t(PINNED_MARK)} tone="primary" sx={{ flex: '0 0 auto', height: 20, fontSize: 12 }} /> : null}
       {!touch && at === active ? <Box component="span" aria-hidden="true" sx={{ flex: '0 0 auto', display: 'inline-flex', color: 'text.secondary' }}><Icon name="keyEnter" size={20} /></Box> : null}
@@ -331,10 +333,10 @@ function PlainRow({ item, at, active, onPick, touch }) {
   return (
     <ButtonBase
       component="div" id={ROW_ID(at)} role="option" aria-selected={at === active} className="h5-command-row" data-kind={item.kind} data-id={item.id || undefined} data-status={item.status || undefined}
-      {...(touch ? null : rowTip(item.title, item.subtitle))} onClick={() => onPick(item)} sx={rowSx(touch)} tabIndex={-1}
+      {...(touch ? null : rowTip(item.title, item.subtitle, OWN_KINDS.has(item.kind)))} onClick={() => onPick(item)} sx={rowSx(touch)} tabIndex={-1}
     >
       {rowIcon(item.icon, touch)}
-      <RowText title={item.title} sub={item.subtitle} touch={touch} />
+      <RowText title={item.title} sub={item.subtitle} touch={touch} own={OWN_KINDS.has(item.kind)} />
       {!touch && at === active ? <Box component="span" aria-hidden="true" sx={{ flex: '0 0 auto', display: 'inline-flex', color: 'text.secondary' }}><Icon name="keyEnter" size={20} /></Box> : null}
     </ButtonBase>
   );

@@ -122,7 +122,9 @@ async function checks(t) {
   assert.match(await page.locator('#h5-name-ask-task').textContent(), /release-notes/, `${size}: it says which task`);
   const buttons = await page.locator('#h5-name-ask .MuiDialogActions-root button').evaluateAll(nodes => nodes.map(node => [node.textContent, node.className.includes('MuiButton-contained'), node.getBoundingClientRect().height]));
   assert.deepEqual(buttons.map(item => [item[0], item[1]]), [['Skip', false], ['Name', true]], `${size}: Skip first, Name contained`);
-  assert.ok(buttons.every(item => item[2] >= 44), `${size}: 44px buttons`);
+  // The one dialog pattern: 28px buttons with a pointer ("The dense theme" in docs/design/page-dialogs.md), 44px in touch input mode.
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.input), wide ? 'pointer' : 'touch', `${size}: the input mode`);
+  assert.ok(buttons.every(item => (wide ? Math.abs(item[2] - 28) < 0.5 : item[2] >= 44)), `${size}: the button heights (${buttons.map(item => item[2])})`);
   await shot(page, `name-ask-${size}.png`);
   await page.locator('#h5-name-ask-input').fill(NAME);
   await press(page.locator('#h5-name-ask-save'));

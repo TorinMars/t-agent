@@ -4776,6 +4776,8 @@ I18n.add({
   "Skip ads": "\u8df3\u8fc7\u5e7f\u544a",
   "Skips the opening ads of other apps": "\u8df3\u8fc7\u5176\u4ed6\u5e94\u7528\u7684\u5f00\u5c4f\u5e7f\u544a",
   "Remote ADB": "\u8fdc\u7a0b ADB",
+  "Bluetooth battery": "\u84dd\u7259\u7535\u91cf",
+  "A reminder when a Bluetooth device runs low": "\u84dd\u7259\u8bbe\u5907\u7535\u91cf\u4f4e\u65f6\u63d0\u9192",
   "Use adb on this phone from a computer over the internet": "\u8ba9\u7535\u8111\u901a\u8fc7\u4e92\u8054\u7f51\u5bf9\u8fd9\u90e8\u624b\u673a\u4f7f\u7528 adb",
   "Floating ball": "\u60ac\u6d6e\u7403",
   "A ball over other apps for quick actions": "\u6d6e\u5728\u5176\u4ed6\u5e94\u7528\u4e0a\u65b9\u7684\u5feb\u6377\u64cd\u4f5c\u7403",

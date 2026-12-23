@@ -1024,10 +1024,14 @@
     <string name="bt_battery_devices_off">开启提醒后可以看到已连接的设备。</string>
     <string name="bt_battery_devices_bluetooth_off">蓝牙已关闭。</string>
     <string name="bt_battery_devices_none">没有已连接的蓝牙设备。</string>
+    <string name="bt_battery_devices_none_seen">还没有发现已连接的设备。</string>
+    <string name="bt_battery_section_paired">已配对，未连接</string>
+    <string name="bt_battery_section_paired_untold">已配对</string>
+    <string name="bt_battery_paired_untold_detail">这部手机不告诉应用其中哪些设备已连接。</string>
     <string name="bt_battery_unnamed">蓝牙设备</string>
     <string name="bt_battery_level">%1$d%%</string>
     <string name="bt_battery_no_level">设备未上报电量</string>
-    <string name="bt_battery_no_level_detail">设备上报电量后 Android 才会转给应用，可能在连接一段时间之后。有些设备从不上报。</string>
+    <string name="bt_battery_no_level_detail">设备向 Android 上报后才显示电量。很多手表和手环只把电量告诉厂商自己的应用。</string>
     <string name="bt_battery_outro">设备名称和电量只保存在这部手机上。</string>
     <string name="bt_battery_channel">蓝牙电量</string>
     <string name="bt_battery_channel_detail">已连接的蓝牙设备电量不足</string>

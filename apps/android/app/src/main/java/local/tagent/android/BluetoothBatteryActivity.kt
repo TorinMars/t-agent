@@ -8,14 +8,18 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.LayoutInflater
+import android.view.View
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import local.tagent.android.core.BluetoothBattery
+import local.tagent.android.core.BluetoothDevices
 
 /**
- * App settings › Bluetooth battery ("The screen" in docs/design/android-bluetooth-battery.md): the switch, the level to remind at, and the devices that are
- * connected now with the level each tells.
+ * App settings › Bluetooth battery ("The screen" in docs/design/android-bluetooth-battery.md): the switch, the level to remind at, the devices that are
+ * connected now with the level each tells, and the other paired devices.
  */
 class BluetoothBatteryActivity : SettingsScreen() {
     override val screenTitle = R.string.bt_battery_title
@@ -110,23 +114,36 @@ class BluetoothBatteryActivity : SettingsScreen() {
 
         section(R.string.bt_battery_section_devices)
         val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
-        val devices = BluetoothBatteryMonitor.connected()
         when {
             !on -> note(getString(R.string.bt_battery_devices_off))
             adapter == null || !adapter.isEnabled -> note(getString(R.string.bt_battery_devices_bluetooth_off))
-            devices.isEmpty() -> note(getString(R.string.bt_battery_devices_none))
-            else -> {
-                for (device in devices) {
-                    val level = device.level
-                    row(
-                        device.name.ifBlank { getString(R.string.bt_battery_unnamed) },
-                        if (level == null) getString(R.string.bt_battery_no_level) else getString(R.string.bt_battery_level, level),
-                    )
-                }
-                if (devices.any { it.level == null }) note(getString(R.string.bt_battery_no_level_detail))
-            }
+            else -> devices()
         }
         note(getString(R.string.bt_battery_outro))
+    }
+
+    private fun devices() {
+        val seen = BluetoothBatteryMonitor.connected().map { BluetoothDevices.Connected(it.address, it.name, it.level) }
+        val lists = BluetoothDevices.lists(seen, BluetoothBatteryMonitor.paired(this))
+        if (lists.connected.isEmpty()) note(getString(Words.noConnectedDevice(lists.heading)))
+        for (device in lists.connected) {
+            val level = device.level
+            deviceRow(device.name, if (level == null) getString(R.string.bt_battery_no_level) else getString(R.string.bt_battery_level, level))
+        }
+        if (lists.levelCaption) note(getString(R.string.bt_battery_no_level_detail))
+        if (lists.paired.isEmpty()) return
+        section(Words.pairedHeading(lists.heading))
+        Words.pairedDetail(lists.heading)?.let { note(getString(it)) }
+        for (device in lists.paired) deviceRow(device.name, null)
+    }
+
+    /** One line per device: the name, and what there is to say about its level at the end. */
+    private fun deviceRow(name: String, level: String?) {
+        val view = LayoutInflater.from(this).inflate(R.layout.item_device, list, false)
+        view.findViewById<TextView>(R.id.device_name).text = name.ifBlank { getString(R.string.bt_battery_unnamed) }
+        val end = view.findViewById<TextView>(R.id.device_level)
+        if (level == null) end.visibility = View.GONE else end.text = level
+        list.addView(view)
     }
 
     /** Something the person turned on keeps the app's process alive after it is closed: the notifications' connection or an accessibility service. */

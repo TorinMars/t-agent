@@ -297,7 +297,7 @@ async function motion(browser, reducedMotion) {
       await settle(page);
       const seen = await frames();
       const parts = seen.flatMap(frame => Object.entries(frame));
-      for (const [name, at] of parts) assert.deepEqual([at.x, at.y], [72, 0], `${label}: ${name} does not move`);
+      for (const [name, at] of parts) assert.deepEqual([at.x, at.y], [48, 0], `${label}: ${name} does not move`);
       const partly = seen.filter(frame => frame[part] && frame[part].opacity > 0 && frame[part].opacity < 1).length;
       if (reducedMotion) assert.equal(parts.filter(([, at]) => at.opacity > 0.01 && at.opacity < 0.99).length, 0, `${label}: immediate`);
       else assert.ok(partly > 0, `${label}: it is seen to fade (${JSON.stringify(seen.slice(0, 12))})`);

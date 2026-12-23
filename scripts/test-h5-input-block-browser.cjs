@@ -1200,7 +1200,8 @@ function cardKit(page, server) {
       await bare.page.mouse.up();
       await bare.page.locator('.h5-voice-bubbles').waitFor({ state: 'detached', timeout: 5000 });
       await bare.page.evaluate(() => { const input = document.getElementById('h5-translate-input'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); document.documentElement.dataset.input = 'touch'; });
-      const touchSpot = centre(await rect(bare.page, '#h5-line-mic')); // the rail is wider in touch mode, so the line moved
+      await bare.page.waitForTimeout(600); // the rail is wider in touch mode, so the line moves: read its place afterwards
+      const touchSpot = centre(await rect(bare.page, '#h5-line-mic'));
       await bare.page.mouse.move(touchSpot.x, touchSpot.y);
       await bare.page.mouse.down();
       await bare.page.locator('[data-voice-bubble]').first().waitFor({ timeout: 8000 });

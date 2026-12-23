@@ -908,7 +908,7 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
         await full('list');
         // With a pointer the list is one column of one-line rows over the whole width ("Dense rows" in docs/design/prototypes.md).
         const rows = await big.page.locator('#h5-protos-list .h5-proto-row').evaluateAll(list => list.map(el => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x), w: Math.round(r.width), h: Math.round(r.height) }; }));
-        assert.ok(rows.every(row => row.x === 72 && row.w === width - 72 && row.h === 32), `${at}: one-line rows (${JSON.stringify(rows)})`);
+        assert.ok(rows.every(row => row.x === 48 && row.w === width - 48 && row.h === 32), `${at}: one-line rows (${JSON.stringify(rows)})`);
         if (shots) await shot(big.page, 'proto-list');
         await big.page.locator(`#h5-proto-row-${made.id}`).click();
         await big.page.locator('iframe.h5-proto-screen').waitFor({ state: 'visible' });

@@ -3111,6 +3111,7 @@
     mine.ready = ui.loadChat().then(module => {
       if (chat !== mine) return null;
       mine.view = module.createChatView(el, {
+        ui,
         base,
         notify: message => tell(message, 'error'),
         openFile: path => openChatFile(mine, path),

@@ -106,19 +106,21 @@ const HANDLE_FAN = {
   shadow: '0 3px 8px rgba(0, 0, 0, 0.55)', lifted: '0 4px 10px rgba(0, 0, 0, 0.6)',
 };
 
-// Claude chat ("The look" in docs/design/claude-chat-page.md; the owner's approved design, 2026-12-23): a reading column in the middle of the session
-// area, the person's message in a rounded block on the right, answers as plain text. `chat` is the prose (15px on 1.65), `chatMono` code, tool lines
-// and paths. `theme.chat`: the column, the dark surfaces of the chat (page, code, cards, the person's message), the hairline of the composer and the
-// request card, the radii, and the `accent` dot of a request that waits (its halo is `notice.main`).
+// Claude chat ("The look" in docs/design/claude-chat-page.md; the owner's approved design "Quiet", 2026-12-24): a reading column in the middle of the
+// session area, the person's message in a small block on the right, answers as plain text. `chat` is the prose (14px on 1.5), `chatMono` code, tool
+// lines and paths. `theme.chat`: the column, the room at its sides (`gutterTouch` in touch input mode), the dark surfaces of the chat (page, code,
+// cards, the person's message), the hairline of the composer and the request card, the radii, the heights of a step row and of the status line, and
+// the `accent` dot of a request that waits (its halo is `notice.main`).
 const CHAT_TYPE = {
-  chat: { fontSize: '15px', lineHeight: 1.65, letterSpacing: 0, fontWeight: 400 },
-  chatMono: { fontFamily: 'Menlo, Monaco, "Courier New", monospace', fontSize: '12.5px', lineHeight: '20px', letterSpacing: 0, fontWeight: 400 },
+  chat: { fontSize: '14px', lineHeight: 1.5, letterSpacing: 0, fontWeight: 400 },
+  chatMono: { fontFamily: 'Menlo, Monaco, "Courier New", monospace', fontSize: '12px', lineHeight: '20px', letterSpacing: 0, fontWeight: 400 },
 };
 const CHAT = {
-  column: 760, side: 320, gutter: 16,
+  column: 760, side: 320, gutter: 16, gutterTouch: 12,
   code: '#1e1e1e', card: '#232323', bubble: '#2c2c2c', raised: '#333333', line: 'rgba(255, 255, 255, 0.16)', lineFocus: 'rgba(255, 255, 255, 0.32)',
-  body: 'rgba(255, 255, 255, 0.9)', accent: blue[400], shadow: '0 2px 10px rgba(0, 0, 0, 0.35)',
-  radius: { message: 18, composer: 14, composerTouch: 16, request: 16, card: 12, inner: 8, chip: 18 },
+  body: 'rgba(255, 255, 255, 0.9)', codeInline: '#c5ddf5', accent: blue[400], shadow: '0 2px 10px rgba(0, 0, 0, 0.35)',
+  radius: { message: 8, composer: 14, composerTouch: 8, request: 16, card: 12, inner: 8, chip: 18 },
+  step: 32, status: 28, // the height of a step row and of the status line (its 1px hairline is on top of it)
 };
 
 // The state of a session ("The state of a session" in docs/design/page-task-list.md): the colours of its border: the open line, the turning arc (its

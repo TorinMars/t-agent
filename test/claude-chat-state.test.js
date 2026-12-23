@@ -67,21 +67,27 @@ test('sub-agent messages are indented under their call', async () => {
   assert.deepEqual(h.rows(new Set([h.rows()[0].key])).map(row => [row.type, row.depth]), [['tool', 0], ['tool', 1], ['result', 1]]);
 });
 
-test('two or more finished calls in a row fold into one line that says what they did; a running one stays a line', async () => {
+test('two or more steps in a row fold into one line; while the turn goes on they are listed, the running one with them', async () => {
   const h = await harness();
   h.status('running');
-  for (const n of [1, 2, 3]) {
-    h.sdk(fx.assistant(`m${n}`, [fx.toolUse(`t${n}`, n < 3 ? 'Read' : 'Bash', {})]));
+  h.sdk(fx.assistant('m0', [{ type: 'thinking', thinking: 'Look.' }]));
+  for (const n of [1, 2]) {
+    h.sdk(fx.assistant(`m${n}`, [fx.toolUse(`t${n}`, 'Read', {})]));
     h.sdk(fx.userResult(`t${n}`, 'x'));
   }
   h.sdk(fx.assistant('m4', [fx.toolUse('t4', 'Bash', { command: 'npm test' })]));
-  assert.deepEqual(h.types(), ['fold'], 'the call that runs now is the running line, not a row');
-  h.status('waiting');
-  assert.deepEqual(h.types(), ['fold', 'tool']);
-  const fold = h.rows()[0];
-  assert.deepEqual(h.F.groupWords(fold.tools), [{ words: 'Ran 1 command', count: 1 }, { words: 'Read {1} files', count: 2 }]);
-  assert.deepEqual(h.F.groupWords([{ name: 'Read' }, { name: 'mcp__a__b' }]), [{ words: 'Ran {1} tools', count: 2 }]);
-  assert.deepEqual(h.rows(new Set([fold.key])).map(row => [row.type, row.depth]), [['fold', 0], ['tool', 1], ['tool', 1], ['tool', 1], ['tool', 0]]);
+  assert.deepEqual(h.types(), ['fold']);
+  const block = h.rows()[0];
+  assert.equal(block.live, true);
+  assert.deepEqual(block.tools.map(step => step.kind), ['thinking', 'tool', 'tool', 'tool']);
+  // Opened, it is the fold with its rows; the same key stays open when the turn is over.
+  assert.deepEqual(h.rows(new Set([block.key])).map(row => [row.type, row.depth, Boolean(row.live)]), [['fold', 0, false], ['thinking', 1, false], ['tool', 1, false], ['tool', 1, false], ['tool', 1, false]]);
+  h.sdk(fx.userResult('t4', 'ok'));
+  h.status('idle');
+  assert.equal(h.rows()[0].live, false);
+  assert.equal(h.rows()[0].key, block.key);
+  assert.equal(h.F.stepsSpan([{ at: 1000, doneAt: 3000 }, { startedAt: 3000, endedAt: 9000 }]), 8000);
+  assert.equal(h.F.stepsSpan([{}]), 0);
 });
 
 test('the to-do calls of a turn are one card at the first of them; the newest card shows the session list', async () => {
@@ -471,8 +477,8 @@ test('the status row, the time of a message, what runs behind the answer, and th
   const { statusShape, clockTime, taskList, workingWords, changedFiles } = await import('../scripts/h5-shell/chat/chat-format.mjs');
   // Shortened in this order: the folder's name, the branch's name, the model, the mode.
   assert.deepEqual(statusShape(760), { folder: 'full', branch: 'name', model: 'full', mode: 'name' });
-  assert.deepEqual(statusShape(500), { folder: 'short', branch: 'name', model: 'full', mode: 'name' });
-  assert.deepEqual(statusShape(370), { folder: 'short', branch: 'icon', model: 'full', mode: 'name' });
+  assert.deepEqual(statusShape(500), { folder: 'short', branch: 'name', model: 'short', mode: 'name' });
+  assert.deepEqual(statusShape(370), { folder: 'short', branch: 'icon', model: 'short', mode: 'name' });
   assert.deepEqual(statusShape(340), { folder: 'short', branch: 'icon', model: 'short', mode: 'name' });
   assert.deepEqual(statusShape(299), { folder: 'short', branch: 'icon', model: 'short', mode: 'icon' });
 

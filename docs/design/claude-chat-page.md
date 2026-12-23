@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-A session that runs Claude through the SDK on the server and is shown as a conversation instead of a terminal screen. The look is the owner's approved design of 2026-12-23, modelled on a web chat (a reading column, a one-line composer with a quiet status row under it, work folded into one-line summaries); it replaced the compact look of the first version, and there is no setting for the old one. The existing kind is called "Claude terminal", the new one "Claude chat". The server side (the SDK host and the `/chat` routes) has its own topic file.
+A session that runs Claude through the SDK on the server and is shown as a conversation instead of a terminal screen. The look is the owner's approved design "B, Quiet" of 2026-12-24 (a reading column, dense text, work folded into one line, one status line above a one-line composer); it replaced the looser look of 2026-12-23, and there is no setting for the old one. The existing kind is called "Claude terminal", the new one "Claude chat". The server side (the SDK host and the `/chat` routes) has its own topic file.
 
 ## The session kind
 
@@ -63,25 +63,24 @@ their words.
 - A tool call and its result are matched by `tool_use_id`. A `user` message with tool results is never a user message. A live `user` SDK message without results is ignored (what the person wrote comes as the `user` event).
 - History: system reminders and command output are left out, a slash command shows as `/name args`, a continuation summary as "Context compacted". History goes in front; a block, call or message already there is not added twice.
 - Sub-agent items (`parent_tool_use_id`) stand behind a line under their Agent call: shown while it runs, and afterwards when the line is opened.
-- Two or more finished calls in a row between two texts fold into one line. Not folded: a running call, a sub-agent and its steps, a question, a plan.
+- Two or more steps in a row (thoughts and calls) between two texts fold into one line; while the turn goes on and they are at its end they are one live block. Not folded: a sub-agent and its steps, the to-do list, a question, a plan.
 - The calls of the to-do list (`TodoWrite`, `TaskCreate`, `TaskUpdate`, `TaskList`) of one turn are one card at the place of the first of them; the newest card shows the session's list (`todos`), an earlier one the last `TodoWrite` of its turn.
 - The session's `todos`, `tasks` and `usage` come with the snapshot and as events of those names.
 - A turn that is no longer running leaves nothing marked as running.
-- One line each: a failed `result` (error colour), an interrupted turn, `compact_boundary` (a divider), a rate limit that is not `allowed`, `auth_status` with an error, an API retry (the line is updated, not repeated), a refusal. Unknown types are ignored.
+- One line each: a failed `result` (error colour), an interrupted turn, `compact_boundary` (a divider), a rate limit that is refused (a warning that the limit is close is no line: the status line says it), `auth_status` with an error, an API retry (the line is updated, not repeated), a refusal. Unknown types are ignored.
 
 ## The look
 
 The sizes, surfaces and radii are the theme's: the `chat` and `chatMono` type variants and `theme.chat` (`theme.mjs`).
 
-- A reading column, at most 760px, in the middle of the session area; 16px at the sides. Text 15px on 1.65.
-- The person's message: a rounded block (18px) on the right, at most 85% of the column; under it the time, Edit (the text goes back into the composer; history is not changed) and Copy ("Actions of a message" below).
-- An answer: plain text on the left, no bubble and no avatar. Headings 17px; tables with lines between rows only; a code block is a card with the language and Copy in its header.
-- Under the last answer of a finished turn: Copy (the turn's text), and on the very last one Retry (sends the person's previous message again) and, when the server gives `usage.last_turn`, "Took 34s · 12.4k tokens · $0.09".
-- **Actions of a message.** The last answer's show by themselves; older ones while the pointer is on the message or the focus is in it (a tap puts it there). Under the person's message they stand in the 20px gap before the next row, so nothing moves when they appear: with a mouse on hover or focus only, in touch input mode also under the person's last message (44px targets around small marks).
-- What Claude did is one line each, opened in place: a thought ("Thought for 8s"), a folded run ("Ran 2 commands, edited 1 file"), a single call (icon, verb, subject, lines and time at the right; a path opens the file viewer), a sub-agent ("Sub-agent · Explore: … · 3 steps, 21s", with a small button at its end, on hover or focus with a mouse, that opens the panel at that task). A running one has a small progress circle and the time it has run. A failed call is in the error colour with its first lines; a failed run marks its line.
+- A reading column, at most 760px, in the middle of the session area; 16px at the sides (12px in touch input mode). Text 14px on 1.5, 8px between paragraphs, list items tight.
+- The person's message: a small block (8px radius) on the right, at most 85% of the column, its time at its left. No row of actions under it.
+- An answer: plain text on the left, no bubble and no avatar. Headings 17px; tables with lines between rows only; a code block is a card with the language and Copy in its header. Inline code is tinted, without a grey block. A piece of 36 characters or more (`LONG_CODE` in chat-markdown.mjs) has, on a phone, its own line that scrolls sideways, and the punctuation that follows it is left out there.
+- **Actions of a message** (nothing keeps room for an invisible button). With a pointer, Edit and Copy of the person's message stand at the left of its time on hover or focus, and Copy of an older answer floats over its corner. In touch input mode a tap or a long press on the person's block or on an older answer opens a small menu (Edit, Copy; for an answer Copy); Escape closes it. Edit puts the text back into the composer; history is not changed. A copy says "Copied".
+- Under the very last answer of a finished turn: Copy (the turn's text), Retry (sends the person's previous message again) and, when the server gives `usage.last_turn`, "Took 34s · 12.4k tokens · $0.09".
+- **Steps.** What Claude did: a thought, a call (icon, verb, subject, lines and time; a path opens the file viewer), each a 32px row in the normal font. Finished steps of a turn are one line, "2 steps · 18s", with the kinds (Thought, Run, Read), opened in place. While the turn goes on, the steps at its end are one live block: the last four, and "N earlier steps" above them. The folded line and the live block are one touch target each; in an opened group the rows are 44px in touch input mode. A sub-agent ("Sub-agent · Explore: … · 3 steps, 21s", with a small button at its end that opens the panel at that task) is a row of its own. A failed call is in the error colour with its first lines; a fold with a failed call is marked.
 - Opened call: what the input says, in words, then the output (`toolDetail` in chat-format.mjs), in a boxed area; 40 lines, then "Show more". Edit and Write: the removed and added lines. Raw JSON only for a tool the page does not know.
 - The to-do list is a card: "To-dos 2/4", a progress bar, and, closed, the item being worked on.
-- Above the composer, at the end of the transcript, one line says what goes on now (`.h5-chat-status`); the call it names is not drawn a second time as a row: the running step and for how long, the sub-agents and background tasks at work ("2 subagents working · 1 background task running"), waiting for permission, an answer or a plan, stopped with "Continue", reconnecting, an error. While such tasks run a tap opens the panel (on a phone a tap always does).
 - A running time ticks (`Since.jsx`): one timer for the view, only while such a time is drawn; it changes the text and nothing else.
 - **View changes.** Under the last answer of a finished turn whose edits (`Edit`, `MultiEdit`, `Write`, `NotebookEdit`, sub-agents' included) changed files: a row with the number of files and the lines added and removed by those edits. Opened, one line per file; a tap opens it in the Editor, with its changes against git when git reports any (a file outside the Editor's folder opens in the file viewer). A turn that also ran commands says "Some changes may not be listed".
 - Every time span is worded by one function (`duration` in chat-format.mjs): seconds under a minute, then minutes and seconds, then hours and minutes, translated by the dictionaries.
@@ -89,16 +88,18 @@ The sizes, surfaces and radii are the theme's: the `chat` and `chatMono` type va
 
 ## The composer
 
-The page's own input box (so translate and send, voice, saved commands, shared drafts and paste folding work), drawn as one field at the bottom of the column, one line high when empty (44px; 48px in touch input mode; radius 14px, 16px in touch input mode) and growing with the text. In it: plus at the left, the text, then the microphone and the round Send (translate, then send, as Enter does). While a turn runs, Stop takes Send's place while the box is empty, and stands beside it once there is text. Nothing else is in the box.
+The page's own input box (so translate and send, voice, saved commands, shared drafts and paste folding work), drawn as one field at the bottom of the column, one line high when empty (44px; radius 14px, 8px in touch input mode; the Send and Stop mark is 32px in touch input mode) and growing with the text. In it: plus at the left, the text, then the microphone and the round Send (translate, then send, as Enter does). While a turn runs, Stop takes Send's place while the box is empty, and stands beside it once there is text. Nothing else is in the box. A phone under 360px has no room for some of these; the plus menu has everything.
 
-- Plus: Upload image or file (a label of the page's file input), Commands ("Mention a file (@)" and the session's commands, `GET commands`, put into the box), Saved commands, Docs, Recent sessions, Attention (a computer), "Send as typed, without translating", and the line "38% used · 76k / 200k". Everything the terminal's tool row has; that row is not there in a chat.
+- Plus: Upload image or file (a label of the page's file input), Commands ("Mention a file (@)" and the session's commands, `GET commands`, put into the box), Saved commands, Docs, Recent sessions, Attention (a computer), "Send as typed, without translating", and the line "38% used · 76k / 200k". A phone adds "Permission mode" while the mode is the default one (the status line does not say it then), and "Model and effort" while the status line has no room for the model. Everything the terminal's tool row has; that row is not there in a chat.
 - "/" at the start of the box offers the commands that begin like that, above the composer; the focus stays in the box. Up and Down move, Tab takes the marked one (Enter once it was moved to), Escape puts the list away.
 - **The placeholder** says what Send does: "Message Claude"; while a turn runs "Enter to queue" (in touch input mode "Add to the queue"); with a request open "You can also reply to Claude directly…".
 - **The suggested next message** (`info.suggestion`) stands there instead of "Message Claude", cut to one line with an ellipsis. Tab or the Right arrow in the empty box (touch: a tap on its words) puts it into the box; it is never sent by itself, and typing just types.
 
-## The status row
+## The status line
 
-One quiet line under the box, outside it, without a surface (`chat/ChatStatusRow.jsx`, `.h5-chat-statusrow`; 28px, 36px in touch input mode, the 44px targets reaching past it). At the left the working folder (a tap opens its documents) and the git branch of it; at the right a ring of the context used, the selector and the mode. What a narrow row shortens, in this order (`statusShape` in chat-format.mjs, by the row's own width): the folder to its name, the branch to its icon (the name is its title), the model to its name without the remark in brackets ("Sonnet 5.6 (1M context)" to "Sonnet 5.6"; the version stays), the mode to an icon. The folder is shown with `~` for the home folder; a path that does not fit is cut before its last part, so the folder's own name stays whole (`folderSplit`), and the title has the whole path.
+One line above the composer, after the queue and before a request card (`chat/ChatStatusRow.jsx`, `.h5-chat-statusrow`; 29px: a hairline and 28px; no surface). At the left what goes on now (`.h5-chat-status`): "Working… 22s" (also "Starting…"), the sub-agents and background tasks at work ("2 subagents working · 1 background task running"), waiting for permission, an answer or a plan, stopped with "Continue", reconnecting, an error (which may take more lines). While such tasks run a tap opens the panel (on a phone a tap always does). When nothing goes on, the working folder (a tap opens its documents) and the git branch of it. At the right: "Limit 78%" near the usage limit (from 80% of the plan, or when Claude Code warned; a tap opens the plan usage; on a computer only when the header has no figure), a ring of the context used (computer), the selector (on a phone the model's name without the effort) and the mode (on a phone only when it is not the default one). The 28px controls take a finger on 44px.
+
+What a narrow line shortens first (`statusShape` in chat-format.mjs, by the line's own width): the folder to its name, the branch to its icon, the model to its name without the remark in brackets ("Sonnet 5.6 (1M context)" to "Sonnet 5.6"; the version stays). When the parts still do not fit, `fitStatus` measures them and gives them up one by one, never wrapping or overlapping: first the model (then "Model and effort" in the plus menu), then the words of the mode (its shield icon stays, the words in its label and title), then the running time. What goes on and the usage warning stay. The folder is shown with `~` for the home folder; a path that does not fit is cut before its last part, so the folder's own name stays whole (`folderSplit`), and the title has the whole path.
 
 **The selector** (`scripts/h5-shell/chat/ChatModelMenu.jsx`): plain words, the model's name and then the effort in the secondary colour. Its menu is a popover on a computer and a bottom sheet on a phone. It has one row per model, two lines each (the name; the description of `info.models`, translated when it is a known one), with a check on the current one; a divider; "Effort" with the current level and a chevron; and, when there are other models, a divider and "More models". The first list is `#h5-chat-model`. During a turn a quiet first line says "Applies from the next answer". A choice applies it and closes the menu. The context use is not in this menu.
 
@@ -115,7 +116,7 @@ An empty chat shows a greeting by the time of day, the composer in the middle of
 
 ## The side panel
 
-On a computer the header's panel button, the line above the composer or a sub-agent's row opens it: 320px at the right, and the session area gets narrower (`html[data-chat-panel]`). On a phone the same content is a bottom sheet. Two tabs: To-dos, and Background tasks, which holds the sub-agents and the background commands (`taskList` in chat-format.mjs, which the line above the composer counts too):
+On a computer the header's panel button, the status line or a sub-agent's row opens it: 320px at the right, and the session area gets narrower (`html[data-chat-panel]`). On a phone the same content is a bottom sheet. Two tabs: To-dos, and Background tasks, which holds the sub-agents and the background commands (`taskList` in chat-format.mjs, which the status line counts too):
 
 - "Running N", and "Stop all tasks" when something can be stopped; it asks first (Cancel first), since it cannot be undone.
 - One row per running one: its name (the sub-agent's description, or the command), a chevron, the time it has run, and Stop. Opened in place: a sub-agent's steps; a command's summary and, once it ended, its last output lines (there are none before that).
@@ -147,18 +148,18 @@ A request is a card that sits on the top edge of the composer, with a dot in the
 
 ## Sending and queueing
 
-- A send that fails keeps the text. A sent message is a message at once; when the server queues it, it is a chip above the composer ("Queued", with a button to take it back) until the `user` event says Claude was handed it. A take-back that comes too late reads the queue again.
+- A send that fails keeps the text. A sent message is a message at once; when the server queues it, it is a chip above the status line ("Queued", with a button to take it back) until the `user` event says Claude was handed it. A take-back that comes too late reads the queue again.
 - Images picked, pasted or dropped wait as thumbnails in the composer (per session, on this page only): at most 10, 5 MiB each; types other than PNG, JPEG, GIF and WebP are drawn again as JPEG. Other files are uploaded and their links go into the box.
 - A saved command is sent as a message; the "Keys" list and "Paste text" are left out.
 - A message sent from this page takes the list to its end, also from further up; otherwise a person who scrolled up stays there.
 
 ## The header
 
-A chat's header keeps its session name and state. On a computer it has the panel button; model, effort and mode are in the composer. The "New session" dialog offers no model for a Claude terminal, so it offers none for a chat either.
+On a phone a chat's header is one 49px line: the kind tile with its state border, the task's name (cut with an ellipsis; a tap switches the session), the device tag, New session (hidden below 360px) and More. The session's name and the plan usage are in More ("task · session", and "Plan usage" with the figure); it does not collapse while the keyboard is up. On a computer the header is as for every session, with the panel button; model, effort and mode are on the status line. The "New session" dialog offers no model for a Claude terminal, so it offers none for a chat either.
 
 ## Phone
 
-The same content and order in the full width, the composer above the bottom navigation and above the keyboard. Lines and buttons that are tapped are 44px. In the header a chat keeps its session name: the device tag gives way, and the state is the dot plus "· needs you" (or "· running") only when the whole word fits.
+The same content and order in the full width, the composer above the bottom navigation and above the keyboard. What is tapped is 44px; a finished group of steps is one 32px line with a 44px target.
 
 ## Seen results
 

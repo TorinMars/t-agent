@@ -13,6 +13,7 @@ import { FormatError, docFromNodes, firstRootTitle, importFile, parseOutline, to
 import { PasteError, topicsFromClipboard } from './clipboard.mjs';
 import { createNotePanel } from './note-panel.js';
 import { createSessionPanel } from './session-panel.js';
+import { createPathRow } from './path-row.mjs';
 import { LAST_KEY, VIEWS_KEY, formatLast, parseLast, parseViews, rememberView, resolveLast, viewOf } from './view-memory.mjs';
 import mapTitle from '../../lib/mindmap-title.js';
 
@@ -745,8 +746,19 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   } });
   root.append(pictureInput);
 
+  // The path of the selected topic ("The path of the selected topic" in docs/design/mind-maps.md), over the bottom left of the canvas.
+  const pathRow = createPathRow({
+    el, tr,
+    pick: id => { const editor = current && current.editor; if (editor && editor.reveal(id)) editor.focus(); },
+    menu: (anchor, parts) => openMenu(anchor, tr('Path'), parts.map((part, index) => ({ id: `mm-path-hidden-${index}`, raw: true, label: part.full, run: () => { const editor = current && current.editor; if (editor && editor.reveal(part.id)) editor.focus(); } }))),
+  });
+  const updatePath = () => { if (current && current.editor) pathRow.update(current.editor.selectedPath(), canvas.clientWidth); };
+  const pathResize = new ResizeObserver(updatePath); // the window, or the note panel beside the canvas
+  pathResize.observe(canvas);
+
   function updateBar() {
     if (!current || !current.editor) return;
+    updatePath();
     const { editor } = current;
     const tpc = editor.selected();
     const node = tpc && tpc.nodeObj;
@@ -821,6 +833,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     setStatus('saved');
     pushLayers();
     canvas.replaceChildren();
+    pathRow.update(null);
     // `root`: the root topic's text as last seen, for the rule that the title follows the root topic while the two are the same.
     const state = { id: map.id, src: { key: src.key, label: src.label, local: src.local, base: src.base, instanceId: src.instanceId || null }, title: map.title || '', root: doc.nodeData.topic, editor: null, saver: null, leaving: false };
     current = state;
@@ -851,6 +864,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     } catch { say(tr('The editor could not start'), 'error'); if (state === current) void returnToList(); return; }
     if (state !== current || disposed) { editor.destroy(); return; }
     state.editor = editor;
+    canvas.append(pathRow.node);
     const url = `${state.src.base}/${encodeURIComponent(state.id)}`;
     state.saver = createSaver({
       revision: map.revision,
@@ -945,8 +959,11 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       if (state !== current) return;
       clearDraft(state.src.key, state.id);
       notes.hold(); // an open note panel comes back with the new map, with what is typed in it
+      const picked = state.editor && state.editor.selectedPath(); // the same topic stays selected in the new map
       await returnToList(true);
       showEditor(map, state.src);
+      const next = current;
+      if (next && picked) void next.ready.then(() => { if (next === current && next.editor) next.editor.selectTopic(picked.at(-1).id); });
       if (from) say(tr(`Updated to the version saved on ${from}`), 'info');
     } catch (error) { say(messageFor(error, state.src), 'error'); }
   }
@@ -1379,7 +1396,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       document.removeEventListener('keydown', onListKey, true);
       if (dialog) { const { close } = dialog; close(); }
       notes.destroy();
-      sessionPanel.destroy();
+      sessionPanel.destroy(); pathResize.disconnect();
       rememberCurrentView();
       if (current && current.saver && current.saver.dirty) void current.saver.flush({ keepalive: true });
       if (current && current.saver) current.saver.dispose();

@@ -5259,7 +5259,9 @@
   }
   // The end of the last answer as the buffer TerminalTranslate.context reads, so the same lines are left out of a chat as of a terminal.
   const textBuffer = value => { const lines = String(value).split('\n'); return { length: lines.length, getLine: y => ({ isWrapped: false, translateToString: () => lines[y] }) }; };
-  async function submitBox(translateFirst) {
+  // `toBox`, for one Translate action only (the bubbles of the held mic, InputLine.jsx): true puts the English in the box and sends nothing, false sends it,
+  // whatever "Review before sending" says; undefined follows the setting, which this never changes.
+  async function submitBox(translateFirst, toBox) {
     const typed = translateInput.value;
     const text = typed.trim();
     const mine = chat; // a chat session takes the box as a message of its own
@@ -5267,7 +5269,10 @@
     if (!text) translateFirst = false;
     const blocks = pastedBlocks(); // as they are now: the box may change while the translation runs
     // A reviewed translation without Chinese in it: the Translate action sends the box as it is (the send arrow's path), it does not translate again.
-    if (translateFirst && stillTranslation(typed) && !TerminalTranslate.hasChinese(typed)) translateFirst = false;
+    if (translateFirst && stillTranslation(typed) && !TerminalTranslate.hasChinese(typed)) {
+      if (toBox === true) return; // asked for the translation in the box: it is there
+      translateFirst = false;
+    }
     const target = mine || session;
     if (!mine && !connected(target)) { notSent(); return; }
     const draftId = drafts ? drafts.id : '';
@@ -5282,12 +5287,14 @@
         // The task and the end of the terminal go with the text, so the model knows what "this" and "the window" are ("Session context" in docs/design/page-terminal-and-bottom-bar.md).
         const context = window.TerminalTranslate ? TerminalTranslate.context(mine ? textBuffer(mine.view ? mine.view.context() : '') : target.term && target.term.buffer && target.term.buffer.active, taskTitle) : null;
         // The switch is read at the same time as the translation, so it costs no waiting; a read that fails counts as off.
-        const reviewing = api('GET', '/api/translate/config').then(config => Boolean(config && config.review_before_send === true), () => false);
+        const reviewing = typeof toBox === 'boolean' ? Promise.resolve(toBox)
+          : api('GET', '/api/translate/config').then(config => Boolean(config && config.review_before_send === true), () => false);
         const result = await api('POST', '/api/translate', context ? { text, context } : { text });
         outgoing = result && result.text;
         translated = Boolean(result && result.translated !== false);
         if (!pasteText(outgoing)) throw new Error('Translation result is empty');
         if (PasteFold) outgoing = PasteFold.restore(outgoing, text, blocks); // the markers come back as they were, or their blocks go at the end
+        if (!translated && toBox === true) return; // nothing to translate (English already): it stays in the box
         if (translated && await reviewing) { // review mode: the English goes into the box, nothing is sent
           if (translateInput.value !== typed) { tell('The text changed while it was translating; press Translate again', 'info'); return; }
           const english = String(outgoing).replace(/\r\n?/g, '\n').trim();
@@ -5337,6 +5344,7 @@
     }
   }
   translateForm.addEventListener('submit', event => { event.preventDefault(); void submitBox(false); }); // the send arrow: as typed
+  ui.actions.translateDraft = toBox => void submitBox(true, toBox);
   ui.actions.refitDraft = () => { autosize(); relayoutBar(); }; // the input line: its font, row height or width changed
   // The keys of the box (the user's rule; there is one box for the phone and the computer layouts):
   // - Enter from a hardware keyboard is the translate-and-send button (the same submitBox, so an empty box or a running translation does nothing). It never adds a line.

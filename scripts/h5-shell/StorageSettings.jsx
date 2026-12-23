@@ -33,7 +33,7 @@ const OSS_FIELDS = [
   ['region'], ['bucket'], ['accessKeyId'], ['accessKeySecret'], ['prefix', 'Object path prefix'], ['publicBaseUrl', 'Public HTTPS address (optional)'],
 ];
 // Every label stays raised over its field, as the labels of the other key cards do; an example of what to type is the placeholder, not the label.
-const RAISED = { inputLabel: { shrink: true } };
+const RAISED = { inputLabel: { shrink: true, style: { pointerEvents: 'none' } } }; // a tap where a long raised label lies over the field reaches the field
 const EXAMPLES = { prefix: 'terminal-images/', publicBaseUrl: 'https://files.example.com' };
 const EMPTY_OSS_FORM = { region: '', bucket: '', accessKeyId: '', accessKeySecret: '', prefix: '', publicBaseUrl: '' };
 // What GET /api/oss/config says about both services. A server of an older version answers one service in flat fields; that is the setting of its provider.

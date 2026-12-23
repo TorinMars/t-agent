@@ -126,6 +126,8 @@ export function PluginsGroup({ state, ui, request, pageRequest = null }) {
   }, [request]);
   // A page lives on top of the sheet: it cannot stay behind when the sheet closes by itself.
   useEffect(() => ui.subscribe(() => { if (!ui.get().settingsOpen) setPages(current => (current.length ? [] : current)); }), [ui]);
+  const openPages = useRef(0);
+  openPages.current = pages.length;
   // A link from a page into a group of Settings ("Usage recording" on Usage time's page) opens that group under the pages: they close, so it is on top.
   useEffect(() => {
     let seen = ui.get().settingsTarget;
@@ -134,7 +136,8 @@ export function PluginsGroup({ state, ui, request, pageRequest = null }) {
       if (next === seen) return;
       seen = next;
       const target = next && settingsTarget(next.id);
-      if (!target || target.page) return;
+      // With no page on top nothing closes, so there is nothing to ask about (a link to a part of the group that is shown keeps the cards as they are).
+      if (!target || target.page || !openPages.current) return;
       const close = () => setPages(current => (current.length ? [] : current));
       const leave = ui.settingsLeave ? ui.settingsLeave() : true;
       if (leave === true) close(); else void leave.then(ok => { if (ok) close(); });

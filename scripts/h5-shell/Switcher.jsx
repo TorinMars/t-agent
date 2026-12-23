@@ -33,6 +33,8 @@ const OPEN_KEYS = ['recent', 'shownTarget', 'taskList', 'terminalActivity', 'ter
 const SHEET_WIDE = 560; // the sheet on a computer
 const SHEET_SHARE = 0.6; // at most this part of the screen's height, then the list scrolls
 const NO_TASKS = [];
+const OUT_OF_SIGHT = { transform: 'translateY(100%)' };
+const UNSEEN = { opacity: 0 };
 
 // The row `li` in view inside the list `list`, moved as little as possible: only the list scrolls. Both boxes are read the same way, so the sheet's own
 // motion (it is still on its way up when it opens) does not count.
@@ -60,8 +62,10 @@ function useArea(touch) {
       const box = app.getBoundingClientRect();
       const terminal = document.getElementById('h5-terminal');
       const top = touch || !terminal ? box.top : terminal.getBoundingClientRect().top;
-      const edge = document.getElementById(touch ? 'h5-actions' : 'h5-bottom');
-      const bottom = edge ? edge.getBoundingClientRect().top : box.bottom;
+      // A chat has no tool row (`#h5-actions` has no box of its own there): on a touch screen the sheet covers the composer and ends at its bar's bottom.
+      const chat = touch && app.querySelector('#h5-bottom[data-chat]');
+      const edge = chat || document.getElementById(touch ? 'h5-actions' : 'h5-bottom');
+      const bottom = !edge ? box.bottom : chat ? edge.getBoundingClientRect().bottom : edge.getBoundingClientRect().top;
       const next = { left: Math.round(box.left), top: Math.round(top), width: Math.round(box.width), height: Math.max(0, Math.round(bottom - top)) };
       setArea(before => (before && before.left === next.left && before.top === next.top && before.width === next.width && before.height === next.height ? before : next));
     };
@@ -109,6 +113,9 @@ function OpenSwitcher({ ui, switcher }) {
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const leaving = useRef(false);
+  // Opened by a finger that pulls it up (a chat's composer, ComposerGestures.jsx): it starts out of sight, without the opening motion, and the finger
+  // puts it where it is (`data-sheet-id`, `useSheetDrag`). `switcher.finger` goes false when the finger lifted before the sheet was there.
+  const [pulled] = useState(() => Boolean(switcher.finger));
   // "Next session that needs you · <name>": the session that has waited longest (waiting.mjs); it opens that session.
   const next = nextWaitingRow({ terminalActivity: state.terminalActivity, shownTarget: state.shownTarget, waitSince: state.waitSince, recent: state.recent, waitNames: state.waitNames });
   useEffect(() => { if (next && !next.name && ui.actions.nameWaiting) void ui.actions.nameWaiting(next); }, [next && next.key, next && next.name]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -183,7 +190,8 @@ function OpenSwitcher({ ui, switcher }) {
   const left = area.left + Math.round((area.width - width) / 2);
   const sheet = (
     <Paper
-      ref={setSheetNode} className="h5-switcher-sheet" elevation={8} square
+      ref={setSheetNode} className="h5-switcher-sheet" elevation={8} square data-sheet-id="h5-switcher-sheet"
+      style={switcher.finger ? OUT_OF_SIGHT : undefined}
       sx={{
         width: '100%', maxHeight, display: 'flex', flexDirection: 'column', overflow: 'hidden', borderTopLeftRadius: 8, borderTopRightRadius: 8,
         '& .h5-switcher-head': { touchAction: 'none' },
@@ -233,12 +241,12 @@ function OpenSwitcher({ ui, switcher }) {
       sx={{ position: 'fixed', left: area.left, top: area.top, width: area.width, height: area.height, zIndex: 1100, overflow: 'hidden', '@supports (overflow: clip)': { overflow: 'clip' }, outline: 'none', color: 'text.primary' }}
     >
       {/* The scrim: the drawer's 32% black over the terminal area; a tap on it closes the sheet. */}
-      <Fading in appear timeout={motion}>
-        <Box ref={scrimRef} className="h5-switcher-scrim" onClick={close} sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(0, 0, 0, 0.32)' }} />
+      <Fading in appear={!pulled} timeout={motion}>
+        <Box ref={scrimRef} className="h5-switcher-scrim" onClick={close} style={switcher.finger ? UNSEEN : undefined} sx={{ position: 'absolute', inset: 0, bgcolor: 'rgba(0, 0, 0, 0.32)' }} />
       </Fading>
       {/* The sheet rises from the bottom (MUI's standard sheet motion); with reduced motion it fades in. */}
       <Box className="h5-switcher-pull" sx={{ position: 'absolute', left: left - area.left, bottom: 0, width }}>
-        {reduced ? <SoftFade in appear>{sheet}</SoftFade> : <Slide in appear direction="up" timeout={motion}>{sheet}</Slide>}
+        {pulled ? sheet : reduced ? <SoftFade in appear>{sheet}</SoftFade> : <Slide in appear direction="up" timeout={motion}>{sheet}</Slide>}
       </Box>
     </Box>
   );

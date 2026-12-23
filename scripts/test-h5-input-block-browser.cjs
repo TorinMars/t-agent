@@ -1,21 +1,18 @@
-// The input block on the left edge (Terminal.jsx `InputBlockControls`, scripts/h5-shell/input-block.mjs; "The input block on the left edge" in
-// docs/design/page-terminal-and-bottom-bar.md) in real headless Chromium with a real mouse and keyboard, the API mocked and the page's real xterm on a fake WebSocket.
-// On a computer (1280 x 720, no touch) in a Claude terminal: the bottom input bar is not drawn; a 20 x 56px block sits on the left edge of the terminal area, 96px above its
-// bottom, the terminal has the whole height and a 24px gutter on its left; a click opens the box (from the block to the right edge, 56px at one line, the focus in its
-// field); typing and sending keep it open with the focus in the field; a draft growing upward keeps the bottom edge; Esc in the field and the collapse button fold it and the
-// focus goes to the terminal, Esc in the terminal does not fold it; the draft is kept (a dot on the block); the block and the box's strip drag up and down only (a press
-// of less than 4px is a click), the distance is stored on this device and survives a reload, a shorter window clamps only what is shown, Escape puts a drag back; the mouse
-// handle on the right at the same height gives the box a 56px right inset (none at another height), on the left edge the block stays 8px clear of it; Claude's question folds
-// an open box and does not open it again; the shortcut Ctrl+; opens it; a shell terminal, a touch screen, a 540px window and the switch turned off keep today's
-// bottom bar; the browser request card of the session shown stays clear of the block and the box (collapsed, open, a three-line draft, a growing box, the box dragged up, a
-// short window) with its buttons clickable; no PTY resize while the box opens, types, folds and drags (only the mode turning on does one). H5_SHOT_DIR=<dir> saves screenshots.
+// The input line on the left edge (Terminal.jsx, InputLine.jsx, scripts/h5-shell/input-block.mjs; "The input block on the left edge" in
+// docs/design/page-terminal-and-bottom-bar.md) in real headless Chromium with a real mouse and keyboard, the API mocked, the page's real xterm on a fake WebSocket,
+// Chromium's fake microphone and a fake speech service.
+// On a computer (1280 x 720, no touch) in a Claude terminal: the bottom input bar is not drawn; a handle one terminal row high sits in the 24px gutter; a click opens
+// the draft as exactly one row of the terminal, on a row of its grid, over Claude's prompt row, with no button in it but the mic; typing and sending keep it open; a
+// draft grows a row per line upward; Esc and the handle fold it; the handle drags it, snapped to the rows, stored and kept over a reload; the right click has the tools;
+// the mic held records and its release sends (far from the icon: not), Ctrl+' records hands-free; a blocked microphone is told in the line; the mouse handle, Claude's
+// question, the browser request card; a shell, a touch screen, a narrow window and the switch off keep the bar; no PTY resize. H5_SHOT_DIR=<dir> saves screenshots.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
 const root = path.resolve(__dirname, '..');
-const ORIGIN = 'http://h5.test';
+const ORIGIN = 'http://localhost:4597'; // localhost: the microphone needs a secure page
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const SHOTS = process.env.H5_SHOT_DIR || '';
 const PLACE = 'h5-input-block-place';
@@ -43,13 +40,33 @@ async function openPage(browser, server, { viewport = { width: 1280, height: 720
       set: value => { TerminalClass = class extends value { constructor(options) { super(options); (window.terms ||= []).push(this); } }; },
     });
     window.WebSocket = class {
-      constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { if (this.readyState === 0) { this.readyState = 1; this.onopen?.(); } }, 0); }
-      send(data) { this.sent.push(typeof data === 'string' ? data : new TextDecoder().decode(data)); }
+      constructor(url) {
+        this.url = url; this.readyState = 0; this.sent = []; this.speech = url.includes('speech.example');
+        (this.speech ? (window.speech ||= []) : window.sockets).push(this);
+        setTimeout(() => { if (this.readyState === 0) { this.readyState = 1; this.onopen?.(); } }, 0);
+      }
+      send(data) {
+        this.sent.push(typeof data === 'string' ? data : new TextDecoder().decode(data));
+        const reply = event => setTimeout(() => this.emit(JSON.stringify(event)), 20);
+        if (this.speech && typeof data === 'string' && data.includes('run-task')) reply({ header: { event: 'task-started' } });
+        // The speech service takes a moment to finish: the last words arrive after the release.
+        if (this.speech && typeof data === 'string' && data.includes('finish-task')) {
+          setTimeout(() => {
+            if (window.lastWords) this.emit(JSON.stringify({ header: { event: 'result-generated' }, payload: { output: { sentence: { text: window.lastWords, sentence_id: 1, sentence_end: true } } } }));
+            this.emit(JSON.stringify({ header: { event: 'task-finished' } }));
+          }, 150);
+        }
+      }
       close() { this.readyState = 3; }
       emit(data) { this.onmessage?.({ data }); }
     };
     window.WebSocket.OPEN = 1;
     window.WebSocket.CONNECTING = 0;
+    const media = navigator.mediaDevices;
+    if (media) {
+      const real = media.getUserMedia.bind(media);
+      media.getUserMedia = constraints => (window.denyMic ? Promise.reject(Object.assign(new Error('denied'), { name: 'NotAllowedError' })) : real(constraints));
+    }
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.resolve(), readText: () => Promise.resolve('') } });
   }, storage);
   if (requests) await page.addInitScript(activityStreamMock);
@@ -70,6 +87,7 @@ async function openPage(browser, server, { viewport = { width: 1280, height: 720
     if (url.pathname === '/api/tasks/terminal-subagents') return json({});
     if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'claude', title: 'Claude 1', agent: 'claude' }, { terminal_id: 'shell', title: 'Shell 1' }]);
     if (url.pathname === '/api/translate') { const { text } = route.request().postDataJSON(); server.translations.push(text); return json({ text: 'Translated text', translated: true }); }
+    if (url.pathname === '/api/speech/token') return json({ url: 'wss://speech.example/ws', token: 't', model: 'm', language: 'zh' });
     if (url.pathname === '/api/translate/config') return json({ review_before_send: false });
     if (url.pathname === '/api/oss/config') return json({ enabled: false });
     if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
@@ -114,7 +132,35 @@ const focusOf = page => page.evaluate(() => {
   return a.id || a.tagName;
 });
 const stored = page => page.evaluate(key => localStorage.getItem(key), PLACE);
-const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `input-block-${name}.png`) }); } };
+const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `input-line-${name}.png`) }); } };
+// A Claude-like prompt in the real terminal: a top rule, the "❯" row and a bottom rule, with some output around them. `first`: the row (from 1) of the top rule.
+const drawPrompt = (page, first) => page.evaluate(top => {
+  const term = window.terms.at(-1);
+  const rule = '\u2500'.repeat(term.cols - 1);
+  term.write(`\x1b[${top - 4};1H\u25cf I checked the list page. Two things make each row tall.\x1b[${top - 2};1H\u25cf Done. Every row is now one line high.\x1b[${top};1H${rule}\x1b[${top + 1};1H\u276f \x1b[2mXX\x1b[0m\x1b[${top + 2};1H${rule}\x1b[${top + 3};1H  \x1b[33mauto mode on\x1b[0m`);
+}, first);
+// The drawn rows of the shown terminal: { top, cell, count, left }.
+const screenOf = page => page.evaluate(() => { const r = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect(); const count = window.terms.at(-1).rows; return { top: r.top, bottom: r.bottom, left: r.left, cell: r.height / count, count }; });
+const onRow = (screen, y) => Math.abs((y - screen.top) / screen.cell - Math.round((y - screen.top) / screen.cell)) * screen.cell;
+const handle = '#h5-input-block-show';
+const CLEAR = { 'h5-mouse-handle': JSON.stringify({ x: 1, y: 0.2 }) }; // the mouse handle high up, away from the prompt row
+// Draws the prompt near the bottom and drags the handle so that the line stands on the "❯" row. Returns that row's top edge.
+async function ontoPrompt(page) {
+  const screen = await screenOf(page);
+  await drawPrompt(page, screen.count - 6);
+  const top = screen.top + (screen.count - 6) * screen.cell;
+  const box = await rect(page, '#h5-bottom');
+  await dragFrom(page, centre(await rect(page, handle)), top - box.top);
+  near((await rect(page, '#h5-bottom')).top, top, 0.8, 'dragged, the line is on the prompt row');
+  return top;
+}
+const openMenu = async page => {
+  const box = await rect(page, '#h5-translate');
+  await page.mouse.click(box.left + 120, box.bottom - box.height / (box.height > 20 ? 3 : 2), { button: 'right' });
+  await page.locator('#h5-line-collapse').waitFor({ state: 'visible' });
+};
+const inputIs = (page, value) => page.waitForFunction(want => document.getElementById('h5-translate-input').value === want, value, { timeout: 5000 });
+const caption = page => page.evaluate(() => document.querySelector('.h5-ib-caption')?.textContent || '');
 const settle = page => page.waitForFunction(() => document.getAnimations().every(animation => !animation.id.startsWith('h5-motion:input-block')), null, { timeout: 3000 });
 const modeIs = (page, mode) => page.waitForFunction(value => document.getElementById('h5-bottom').getAttribute('data-block') === value, mode, { timeout: 4000 });
 const claudeOn = page => page.waitForFunction(() => document.getElementById('h5-bottom').hasAttribute('data-block'), null, { timeout: 5000 });
@@ -190,111 +236,113 @@ function cardKit(page, server) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
+  const browser = await chromium.launch({ headless: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
-    // ── 1280 x 720, a mouse: collapsed, expanded, typing, sending, folding ──
+    // ── 1280 x 720, a mouse: folded, open, typing, sending, folding ──
     {
       const server = { translations: [], question: null };
-      const { context, page } = await openPage(browser, server);
+      const { context, page } = await openPage(browser, server, { storage: CLEAR });
       assert.equal(await page.evaluate(() => document.documentElement.dataset.input), 'pointer', 'a mouse and no touch screen is the pointer mode');
       await claudeOn(page);
       await handleShown(page);
       await modeIs(page, 'collapsed');
+      const screen = await screenOf(page);
 
-      // The block: 20 x 56, on the left edge of the terminal area, 96px above its bottom, no bottom bar, the terminal at the whole height with a 24px gutter.
+      // Folded: the handle alone, 20px wide, one terminal row (at least 16px), in the 24px gutter, on a row of the grid, no surface.
       const collapsed = await place(page);
-      near(collapsed.b.width, 20, 0.5, 'the block is 20px wide');
-      near(collapsed.b.height, 56, 0.5, 'the block is 56px high');
-      near(collapsed.b.left, collapsed.a.left, 0.5, 'the block is docked to the terminal area\'s left edge');
-      near(collapsed.bottom, 96, 0.5, 'the block is 96px above the bottom by default');
+      near(collapsed.b.width, 20, 0.5, 'the folded handle is 20px wide');
+      near(collapsed.b.height, screen.cell, 0.6, 'and one row high');
+      near(collapsed.b.left, collapsed.a.left, 0.5, 'docked to the terminal area\'s left edge');
+      near(collapsed.bottom, 96, screen.cell, 'about 96px above the bottom by default');
+      assert.ok(onRow(screen, collapsed.b.bottom) < 0.6, `on a row edge (${onRow(screen, collapsed.b.bottom)})`);
+      await ontoPrompt(page);
+      const promptBottom = (await place(page)).bottom;
       const layout = await page.evaluate(() => {
         const app = document.getElementById('h5-app').getBoundingClientRect();
         const box = document.getElementById('h5-terminal').getBoundingClientRect();
         const term = document.querySelector('.h5-xterm:not([hidden])').getBoundingClientRect();
         const bar = document.getElementById('h5-bottom');
         const style = getComputedStyle(bar);
-        return { appBottom: app.bottom, areaBottom: box.bottom, gutter: term.left - box.left, termHeight: term.height, boxHeight: box.height, position: style.position, radius: style.borderTopRightRadius + ' ' + style.borderTopLeftRadius,
-          field: getComputedStyle(document.getElementById('h5-translate')).maxHeight, fieldHeight: document.getElementById('h5-translate').getBoundingClientRect().height, tools: getComputedStyle(document.getElementById('h5-actions')).display,
-          keys: document.querySelectorAll('#h5-keys').length, rows: Math.round(term.height) };
+        return { appBottom: app.bottom, areaBottom: box.bottom, gutter: term.left - box.left, termHeight: term.height, boxHeight: box.height, position: style.position, shadow: style.boxShadow, surface: style.backgroundColor,
+          fieldHeight: document.getElementById('h5-translate').getBoundingClientRect().height, tools: getComputedStyle(document.getElementById('h5-actions')).visibility,
+          keys: document.querySelectorAll('#h5-keys').length };
       });
       near(layout.areaBottom, layout.appBottom, 0.5, 'no bottom bar: the terminal area reaches the bottom of the page');
       near(layout.gutter, 24, 0.5, 'the terminal keeps a 24px gutter on its left');
       near(layout.termHeight, layout.boxHeight - 6, 1, 'the terminal has the full height of its box');
       assert.equal(layout.position, 'absolute', 'the bar floats over the terminal and reserves nothing');
-      assert.equal(layout.radius, '8px 0px', 'the block has 8px corners on its free (right) side only');
-      assert.equal(layout.field, '0px', 'the draft box is hidden with no height, not display none');
-      assert.equal(layout.fieldHeight, 0);
-      assert.equal(layout.tools, 'none', 'the tools are hidden while collapsed');
-      const showButton = page.locator('#h5-input-block-show');
-      assert.equal(await showButton.getAttribute('aria-label'), 'Show the input box');
-      assert.match(await showButton.getAttribute('title'), /^Show the input box \(Ctrl\+;\)$/);
+      assert.equal(layout.shadow, 'none', 'no elevation');
+      assert.equal(layout.surface, 'rgba(0, 0, 0, 0)', 'no surface of its own');
+      assert.equal(layout.fieldHeight, 0, 'the draft box is hidden with no height, not display none');
+      assert.equal(layout.tools, 'hidden', 'the tools are not shown');
+      const show = page.locator(handle);
+      const folded = await rect(page, handle);
+      near(folded.width, 20, 0.5, 'the handle is 20px wide');
+      near(folded.height, Math.max(16, screen.cell), 0.6, 'and at least 16px high');
+      assert.equal(await show.getAttribute('aria-label'), 'Show the input box');
+      assert.equal(await show.getAttribute('title'), 'Show the input box (Ctrl+;)\nRight-click the line for tools');
       assert.equal(await page.locator('.h5-ib-dot').count(), 0, 'no dot without a draft');
-      await shot(page, 'collapsed');
+      await shot(page, 'folded');
 
-      // From now on the PTY gets no resize message at all (opening, typing, folding and dragging do not refit the terminal).
       const before = (await resizesOf(page)).length;
       assert.ok(before >= 1, 'the mode turning on resized the terminal');
 
-      // A click opens the box: from the block to the right edge, 56px, the focus in its field, with an animation of ours (a slide and a fade).
-      await showButton.click();
-      assert.ok(await page.evaluate(() => document.getAnimations().some(animation => animation.id === 'h5-motion:input-block-open')), 'the box slides and fades in');
+      // A click on the handle opens one row: from the gutter to the right edge, in the terminal's colours and font, the focus in it.
+      await show.click();
+      assert.ok(await page.evaluate(() => document.getAnimations().some(animation => animation.id === 'h5-motion:input-block-open')), 'the line slides and fades in');
       await modeIs(page, 'open');
       await settle(page);
       const open = await place(page);
-      near(open.b.left, open.a.left, 0.5, 'the open box starts at the block');
+      near(open.b.left, open.a.left, 0.5, 'the open box starts at the handle');
       near(open.b.right, open.a.right, 0.5, 'and goes to the right edge of the terminal area');
-      const cell = await cellOf(page);
-      assert.ok(cell > 8 && cell < 40, `the terminal's row height is measured (${cell}px)`);
-      near(open.b.height, Math.max(3 * cell, 40), 0.5, `it is as high as Claude's prompt box, three terminal rows (3 x ${cell}px), at one line`);
-      near(open.bottom, 96, 0.5, 'its bottom edge is where the block\'s was');
-      assert.equal(await focusOf(page), 'field', 'the box takes the focus when it opens');
+      near(open.b.height, screen.cell, 0.6, 'it is exactly one terminal row high');
+      near(open.bottom, promptBottom, 0.5, 'its bottom edge is where the handle\'s was');
+      assert.ok(onRow(screen, open.b.top) < 0.6 && onRow(screen, open.b.bottom) < 0.6, 'it covers a whole row');
+      assert.equal(await focusOf(page), 'field', 'the line takes the focus when it opens');
+      const same = await rect(page, handle);
+      for (const side of ['left', 'top', 'width', 'height']) near(same[side], folded[side], 0.5, `the handle is the same ${side} folded and open`);
+      assert.equal(await show.getAttribute('aria-label'), 'Collapse the input box');
       const parts = await page.evaluate(() => {
-        const r = id => { const n = document.getElementById(id); const b = n.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height, display: getComputedStyle(n).display }; };
-        const send = document.getElementById('h5-translate-button').getBoundingClientRect();
-        const field = r('h5-translate');
-        const names = [...document.querySelectorAll('#h5-actions > button, #h5-actions > label')].map(node => node.id);
-        return { collapse: r('h5-input-block-collapse'), grip: r('h5-input-block-grip'), show: r('h5-input-block-show'), field, send, names, band: r('h5-bottom'),
-          fieldStyle: { radius: getComputedStyle(document.getElementById('h5-translate')).borderRadius, ring: getComputedStyle(document.getElementById('h5-translate')).boxShadow },
-          placeholder: document.getElementById('h5-translate-input').placeholder, elevation: getComputedStyle(document.getElementById('h5-bottom')).boxShadow };
+        const form = document.getElementById('h5-translate');
+        const input = document.getElementById('h5-translate-input');
+        const seen = [...document.querySelectorAll('#h5-bottom button, #h5-bottom label')].filter(node => { const b = node.getBoundingClientRect(); return b.width > 2 && b.height > 2 && getComputedStyle(node).visibility !== 'hidden'; }).map(node => node.id);
+        const style = getComputedStyle(form);
+        const text = getComputedStyle(input);
+        return { seen, background: style.backgroundColor, radius: style.borderTopLeftRadius, shadow: style.boxShadow, border: style.borderTopWidth, prompt: getComputedStyle(form, '::before').content, form: form.getBoundingClientRect().left,
+          textLeft: input.getBoundingClientRect().left, font: `${text.fontSize} ${text.fontFamily}`, line: text.lineHeight, term: `${window.terms.at(-1).options.fontSize}px ${window.terms.at(-1).options.fontFamily}`,
+          placeholder: input.placeholder, fieldset: getComputedStyle(input.parentElement.querySelector('fieldset')).display };
       });
-      assert.equal(parts.show.display, 'none', 'the block button is gone while open');
-      near(parts.collapse.width, parts.collapse.height, 0.5, 'the collapse button is square');
-      near(parts.grip.width, 16, 0.5, 'the drag strip is 16px wide');
-      near(parts.grip.height, open.b.height, 0.5, 'and the full height of the box');
-      assert.ok(parts.collapse.right <= parts.grip.left + 0.5 && parts.grip.right <= parts.field.left + 5, 'the collapse button, the strip and the field in that order');
-      assert.ok(parts.field.height >= 32 && parts.field.height <= 40, `the draft field is between 32 and 40px high (${parts.field.height})`);
-      near(parts.field.top - open.b.top, open.b.bottom - parts.field.bottom, 0.5, 'the field is centred in the box at one line');
-      near(parts.collapse.height, parts.field.height, 0.5, 'the collapse button is as high as the field');
-      near(parts.send.height, parts.field.height, 0.5, 'Send is as high as the field');
-      assert.ok(parts.send.left > parts.field.right && parts.send.right <= open.b.right, 'Send is the last control, inside the box');
-      assert.deepEqual(parts.names, ['h5-image', 'h5-voice', 'h5-commands', 'h5-design', 'h5-cycle', 'h5-more', 'h5-translate-button'], 'today\'s icon buttons in today\'s order, then Send');
-      assert.equal(parts.placeholder, 'Chinese → English, then send', 'today\'s placeholder');
-      assert.equal(await page.locator('#h5-input-block-collapse').getAttribute('aria-label'), 'Collapse the input box');
-      await shot(page, 'expanded');
-      assert.equal((await resizesOf(page)).length, before, 'opening the box sends no resize');
+      assert.deepEqual(parts.seen, [handle.slice(1), 'h5-line-mic'], 'no button in the line but the handle and the mic');
+      assert.equal(parts.background, 'rgb(18, 18, 18)', 'the terminal\'s own background, opaque');
+      assert.deepEqual([parts.radius, parts.shadow, parts.border, parts.fieldset], ['0px', 'none', '0px', 'none'], 'no frame and no ring');
+      assert.equal(parts.font, parts.term, 'the terminal\'s font and size');
+      near(parseFloat(parts.line), screen.cell, 0.6, 'one row per line');
+      assert.match(parts.prompt, /❯/);
+      near(parts.form, screen.left, 1, 'the prompt is at the terminal\'s first text column');
+      assert.equal(parts.placeholder, 'Chinese → English, then send');
+      // The text starts in the terminal's third column, as the XX of the drawn prompt does.
+      const column = await page.evaluate(() => { const span = [...document.querySelectorAll('.h5-xterm:not([hidden]) .xterm-rows span')].find(node => node.textContent.startsWith('XX')); return span ? span.getBoundingClientRect().left : null; });
+      assert.ok(column !== null, 'the drawn prompt has its placeholder text');
+      near(parts.textLeft, column, 1, 'the same left text column as the terminal\'s prompt');
+      await shot(page, 'open-empty');
+      assert.equal((await resizesOf(page)).length, before, 'opening sends no resize');
 
-      // Typing and sending: the mocked translation is sent as today (translate, then Enter), the box stays open and the focus stays in the field.
+      // Typing and sending: translate, then Enter; the line stays open with the focus in it.
       await page.keyboard.type('hello box');
-      assert.equal(await page.inputValue('#h5-translate-input'), 'hello box');
+      await shot(page, 'typing');
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('Translated text')));
       await page.waitForFunction(() => window.sockets.at(-1).sent.includes('\r'));
       assert.deepEqual(server.translations, ['hello box']);
-      assert.equal(await page.inputValue('#h5-translate-input'), '', 'the field is empty after the send');
+      await inputIs(page, '');
       assert.equal(await focusOf(page), 'field', 'after a send the focus stays in the field');
-      assert.equal((await place(page)).mode, 'open', 'and the box stays open');
-      // Option/Alt+Enter sends as typed, the Send button translates and sends; both keep the box open and the focus in the field.
+      assert.equal((await place(page)).mode, 'open');
       await page.keyboard.type('as typed');
       await page.keyboard.press('Alt+Enter');
       await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('as typed')));
       assert.equal(await focusOf(page), 'field');
-      await page.keyboard.type('by button');
-      await page.locator('#h5-translate-button').click();
-      await page.waitForFunction(() => window.sockets.at(-1).sent.filter(item => item.includes('Translated text')).length >= 2);
-      assert.equal(await focusOf(page), 'field', 'the Send button keeps the focus in the field');
-      assert.equal((await place(page)).mode, 'open');
 
-      // A draft of several lines grows UPWARD with the bottom edge fixed (Shift+Enter is a new line).
+      // A draft of several lines grows UPWARD, one row per line, the bottom edge fixed.
       const one = await place(page);
       await page.keyboard.type('line one');
       await page.keyboard.press('Shift+Enter');
@@ -303,143 +351,78 @@ function cardKit(page, server) {
       await page.keyboard.type('line three');
       await page.waitForTimeout(100);
       const three = await place(page);
-      assert.ok(three.b.height > one.b.height + 30, `the box grows with its lines (${one.b.height} -> ${three.b.height})`);
+      near(three.b.height, 3 * screen.cell, 1.5, 'three lines are three rows');
       near(three.b.bottom, one.b.bottom, 0.5, 'the bottom edge does not move');
-      assert.ok(three.b.top < one.b.top - 30, 'the top edge moves up');
-      const grip3 = await rect(page, '#h5-input-block-grip');
-      near(grip3.height, three.b.height, 0.5, 'the drag strip stays the full height of the box');
-      const collapseBottom = (await rect(page, '#h5-input-block-collapse')).bottom;
-      near(collapseBottom, three.b.bottom - (one.b.height - parts.field.height) / 2, 0.5, 'the collapse button stays on the bottom line');
-      await shot(page, 'expanded-text');
+      const low = await rect(page, handle);
+      near(low.top, folded.top, 0.5, 'the handle stays beside the bottom row');
+      await shot(page, 'three-lines');
+      for (let i = 0; i < 60; i++) await page.keyboard.press('Shift+Enter');
+      await page.waitForTimeout(150);
+      const capped = await place(page);
+      assert.ok(capped.b.height <= 360.5 && capped.b.height > 300, `it stops at half of the page's height (${capped.b.height})`);
+      near(capped.b.bottom, one.b.bottom, 0.5, 'the bottom edge stays at the cap');
+      await page.evaluate(() => { const input = document.getElementById('h5-translate-input'); input.value = 'line one\nline two\nline three'; input.dispatchEvent(new Event('input', { bubbles: true })); });
       assert.equal((await resizesOf(page)).length, before, 'typing and growing send no resize');
 
-      // Esc in the field folds the box into the block, the focus goes to the terminal and the draft is kept (a dot on the block).
+      // Esc folds it, the focus goes to the terminal, the draft is kept (a dot on the handle).
       await page.keyboard.press('Escape');
       await modeIs(page, 'collapsed');
       await settle(page);
       assert.equal(await focusOf(page), 'terminal', 'after a fold the focus goes to the terminal');
       assert.equal(await page.inputValue('#h5-translate-input'), 'line one\nline two\nline three', 'the draft survives the fold');
-      assert.equal(await page.locator('.h5-ib-dot').count(), 1, 'a dot on the block shows the kept draft');
-      assert.match(await showButton.getAttribute('title'), /^Show the input box \(draft kept\) \(Ctrl\+;\)$/);
-      near((await place(page)).bottom, 96, 0.5, 'the block is where the box was');
-      await shot(page, 'collapsed-draft');
+      assert.equal(await page.locator('.h5-ib-dot').count(), 1, 'a dot on the handle shows the kept draft');
+      near((await rect(page, '.h5-ib-dot')).width, 6, 0.5, 'a 6px dot');
+      assert.equal(await show.getAttribute('title'), 'Show the input box (draft kept) (Ctrl+;)\nRight-click the line for tools');
+      await shot(page, 'folded-draft');
 
-      // The block opens it again with the draft; Esc with the focus in the TERMINAL does not fold it (it goes to the program).
-      await showButton.click();
+      // The handle opens it again; Esc with the focus in the TERMINAL does not fold it; the handle folds it.
+      await show.click();
       await modeIs(page, 'open');
       await settle(page);
-      assert.equal(await page.inputValue('#h5-translate-input'), 'line one\nline two\nline three');
       await page.evaluate(() => document.querySelector('.h5-xterm:not([hidden]) textarea').focus());
-      assert.equal(await focusOf(page), 'terminal');
       const escapes = (await sentOf(page)).filter(item => item === '\x1b').length;
       await page.keyboard.press('Escape');
       await page.waitForFunction(count => window.sockets.at(-1).sent.filter(item => item === '\x1b').length === count + 1, escapes);
-      assert.equal((await place(page)).mode, 'open', 'Esc in the terminal is the terminal\'s: the box stays open');
-      // The collapse button folds it and the focus goes to the terminal.
-      await page.locator('#h5-input-block-collapse').click();
+      assert.equal((await place(page)).mode, 'open', 'Esc in the terminal is the terminal\'s');
+      await show.click();
       await modeIs(page, 'collapsed');
       await settle(page);
-      assert.equal(await focusOf(page), 'terminal', 'the collapse button gives the focus to the terminal');
-      assert.equal((await resizesOf(page)).length, before, 'folding sends no resize');
+      assert.equal(await focusOf(page), 'terminal', 'the handle gives the focus to the terminal');
 
-      // The shortcut: Ctrl+; from the terminal opens the box and focuses the field; typed again it only focuses.
-      await page.evaluate(() => document.querySelector('.h5-xterm:not([hidden]) textarea').focus());
+      // Ctrl+; from the terminal opens it and focuses the field; the terminal gets nothing.
       const typedBefore = (await sentOf(page)).length;
       await page.keyboard.press('Control+;');
       await modeIs(page, 'open');
       await settle(page);
-      assert.equal(await focusOf(page), 'field', 'Ctrl+; opens the box and focuses the field');
-      assert.equal((await sentOf(page)).length, typedBefore, 'the terminal got nothing from the shortcut');
-      await page.keyboard.press('Escape');
-      await modeIs(page, 'collapsed');
-      await settle(page);
-      await page.evaluate(() => { document.getElementById('h5-translate-input').value = ''; document.getElementById('h5-translate-input').dispatchEvent(new Event('input', { bubbles: true })); });
+      assert.equal(await focusOf(page), 'field');
+      assert.equal((await sentOf(page)).length, typedBefore);
       assert.equal((await resizesOf(page)).length, before, 'no resize through all of this');
       await context.close();
     }
 
-    // ── The height of the box: three terminal rows, like Claude Code's own prompt box; it follows the font size; nothing resizes the terminal for it ──
+    // ── One row at any font size, on the terminal's grid ──
     {
       const server = { translations: [], question: null };
       const { context, page } = await openPage(browser, server);
       await claudeOn(page);
       await modeIs(page, 'collapsed');
-      const sendFont = size => page.evaluate(value => { window.terms.at(-1).options.fontSize = value; }, size);
-      const boxNow = () => page.evaluate(() => {
-        const bar = document.getElementById('h5-bottom');
-        const field = document.getElementById('h5-translate').getBoundingClientRect();
-        const style = getComputedStyle(bar);
-        return { height: bar.getBoundingClientRect().height, bottom: bar.getBoundingClientRect().bottom, field: field.height, pad: parseFloat(style.paddingTop), padBottom: parseFloat(style.paddingBottom) };
-      });
-      // A Claude-like prompt in the real terminal: a top rule, the "❯" row and a bottom rule (three rows), once in the last three rows and once higher up.
-      const drawPrompt = (rowFrom) => page.evaluate(first => {
-        const term = window.terms.at(-1);
-        const rule = '\u2500'.repeat(term.cols - 2);
-        term.write(`\x1b[${first};1H${rule}\x1b[${first + 1};1H\u276f \x1b[2mTry "fix lint errors"\x1b[0m\x1b[${first + 2};1H${rule}`);
-      }, rowFrom);
-      const rows = await page.evaluate(() => window.terms.at(-1).rows);
-      await drawPrompt(rows - 2);
-      await drawPrompt(rows - 12);
-      await page.waitForTimeout(200);
-      // Put the box on the last three rows: its distance from the area's bottom is the screen's bottom edge's.
-      const gap = await page.evaluate(() => document.getElementById('h5-terminal').getBoundingClientRect().bottom - document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect().bottom);
-      await page.evaluate(([key, value]) => localStorage.setItem(key, value), [PLACE, String(Math.round(gap))]);
-      await reload(page);
-      await drawPrompt(rows - 2);
-      await drawPrompt(rows - 12);
-      await claudeOn(page);
-      const before = (await resizesOf(page)).length;
-      await page.locator('#h5-input-block-show').click();
+      await page.locator(handle).click();
       await modeIs(page, 'open');
       await settle(page);
-      const lastRows = await page.evaluate(count => { const list = [...document.querySelectorAll('.h5-xterm:not([hidden]) .xterm-rows > div')]; const a = list[list.length - 3].getBoundingClientRect(); const b = list[list.length - 1].getBoundingClientRect(); return { top: a.top, bottom: b.bottom, height: b.bottom - a.top }; });
-      const cell = await cellOf(page);
-      const one = await place(page);
-      near(one.b.height, lastRows.height, 0.5, `the box is exactly as high as the three rows of a Claude prompt (${lastRows.height}px)`);
-      near(one.b.top, lastRows.top, 1.5, 'and it covers those three rows from the top rule to the bottom rule');
-      near(one.b.bottom, lastRows.bottom, 1.5, 'to the bottom rule');
-      await shot(page, 'height-3-rows');
-      assert.equal((await resizesOf(page)).length, before, 'opening the box does not resize the terminal');
-      // Two font sizes and the default: the box follows the cell height at the next measure, keeps its bottom edge, and the input block adds no resize message.
-      const bottomEdge = (await boxNow()).bottom;
+      const before = (await resizesOf(page)).length;
       for (const size of [9, 22, 13]) {
-        await sendFont(size);
-        await page.waitForFunction(([want, edge]) => {
-          const row = document.querySelector('.h5-xterm:not([hidden]) .xterm-rows > div');
-          const bar = document.getElementById('h5-bottom');
-          return row && Math.abs(bar.getBoundingClientRect().height - Math.max(3 * row.getBoundingClientRect().height, 40)) < 0.6 && Math.abs(bar.getBoundingClientRect().bottom - edge) < 0.6;
-        }, [size, bottomEdge], { timeout: 4000 });
-        const c = await cellOf(page);
-        const now = await boxNow();
-        near(now.height, Math.max(3 * c, 40), 0.5, `font ${size}px: the box is three rows of ${c}px (at least 40px)`);
-        assert.ok(now.field >= 32 && now.field <= 40, `font ${size}px: the field stays between 32 and 40px (${now.field})`);
-        near(now.pad, now.padBottom, 0.01, `font ${size}px: the same room above and below the field`);
-        near(now.height, now.field + 2 * now.pad, 0.5, `font ${size}px: the box is the field and its room`);
-        near(now.bottom, bottomEdge, 0.5, `font ${size}px: the bottom edge does not move`);
-        if (size === 9) assert.ok(3 * c < 40 && now.height === 40, `font 9px: three rows (${3 * c}px) are lower than the controls need, so the box is 40px`);
-        if (size === 22) { assert.ok(3 * c > 56, 'font 22px: three rows are higher than today\'s 56px'); near(now.field, 40, 0.01, 'font 22px: the field is 40px'); }
-        assert.equal((await resizesOf(page)).length, before, `font ${size}px: the box measuring again sends no resize`);
-        await page.locator('#h5-input-block-collapse').hover();
+        await page.evaluate(value => { window.terms.at(-1).options.fontSize = value; }, size);
+        await page.waitForFunction(value => {
+          const screen = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect();
+          const cell = screen.height / window.terms.at(-1).rows;
+          const bar = document.getElementById('h5-bottom').getBoundingClientRect();
+          const k = (bar.bottom - screen.top) / cell;
+          return getComputedStyle(document.getElementById('h5-translate-input')).fontSize === `${value}px` && Math.abs(bar.height - cell) < 0.8 && Math.abs(k - Math.round(k)) * cell < 0.6;
+        }, size, { timeout: 4000 });
+        const low = await rect(page, handle);
+        near(low.height, Math.max(16, (await screenOf(page)).cell), 0.8, `font ${size}px: the handle`);
       }
-      // A draft of several lines adds its growth on top of the three rows, the bottom edge stays; a very long one stops at half of the page's height.
-      await page.locator('#h5-translate-input').focus();
-      const base = await boxNow();
-      for (let i = 0; i < 3; i++) { await page.keyboard.type(`line ${i}`); if (i < 2) await page.keyboard.press('Shift+Enter'); }
-      await page.waitForTimeout(100);
-      const grown = await boxNow();
-      near(grown.height, grown.field + 2 * grown.pad, 0.5, 'a three-line draft: the box is the field and its room');
-      assert.ok(grown.field > base.field + 20, `the field grows with the lines (${base.field} -> ${grown.field})`);
-      near(grown.pad, base.pad, 0.01, 'the room above and below the field stays');
-      near(grown.bottom, bottomEdge, 0.5, 'the bottom edge stays while the draft grows');
-      for (let i = 0; i < 60; i++) await page.keyboard.press('Shift+Enter');
-      await page.waitForTimeout(150);
-      const capped = await boxNow();
-      assert.ok(capped.field <= 720 * 0.5 + 0.5, `the field stops at half of the window's height (${capped.field}px)`);
-      assert.ok(capped.field > 300, 'and it does reach it');
-      near(capped.bottom, bottomEdge, 0.5, 'the bottom edge stays at the cap');
-      assert.equal((await resizesOf(page)).length, before, 'growing sends no resize');
-      // While the fallback is in force (no measure yet) the box is today's 56px: the pure rule is in test/input-block.test.js.
-      await page.evaluate(() => { const input = document.getElementById('h5-translate-input'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); });
+      assert.equal((await resizesOf(page)).length, before, 'the line sends no resize of its own');
       await context.close();
     }
 
@@ -452,7 +435,8 @@ function cardKit(page, server) {
       await modeIs(page, 'collapsed');
       const before = (await resizesOf(page)).length;
       const start = await place(page);
-      // A press that moves under 4px is a click: the block opens.
+      const screen = await screenOf(page);
+      // A press that moves under 4px is a click: the line opens.
       let at = centre(start.b);
       await page.mouse.move(at.x, at.y);
       await page.mouse.down();
@@ -463,7 +447,7 @@ function cardKit(page, server) {
       await page.keyboard.press('Escape');
       await modeIs(page, 'collapsed');
       await settle(page);
-      // A drag of the block: up 80px, sideways 60px: only the vertical part counts.
+      // A drag of the handle: up 80px, sideways 60px: only the vertical part counts, and what is shown is on a row edge.
       at = centre((await place(page)).b);
       await page.mouse.move(at.x, at.y);
       await page.mouse.down();
@@ -472,115 +456,101 @@ function cardKit(page, server) {
       await page.mouse.move(at.x + 60, at.y - 80, { steps: 6 });
       await page.mouse.up();
       let now = await place(page);
-      near(now.bottom, 176, 1, 'the block moved up 80px');
+      near(now.bottom, start.bottom + 80, screen.cell, 'the handle moved up 80px');
+      assert.ok(onRow(screen, now.b.bottom) < 0.6, 'snapped to the rows');
       near(now.b.left, start.a.left, 0.5, 'and not sideways');
-      assert.equal(now.mode, 'collapsed', 'a drag does not open the block (the click that ends it is dropped)');
-      assert.equal(await stored(page), '176', 'the distance is stored as one integer');
-      assert.equal(await page.evaluate(() => document.getElementById('h5-bottom').hasAttribute('data-dragging')), false);
+      assert.equal(now.mode, 'collapsed', 'a drag does not open the line (the click that ends it is dropped)');
+      assert.equal(await stored(page), String(Math.round(now.bottom)), 'the shown distance is stored as one integer');
+      const kept = await stored(page);
+      const rest = now.bottom;
       // Escape during a drag puts it back and stores nothing new.
       at = centre(now.b);
       await page.mouse.move(at.x, at.y);
       await page.mouse.down();
       await page.mouse.move(at.x, at.y + 100, { steps: 6 });
-      near((await place(page)).bottom, 76, 1, 'the block follows the pointer down');
+      near((await place(page)).bottom, rest - 100, screen.cell, 'it follows the pointer down');
       await page.keyboard.press('Escape');
-      near((await place(page)).bottom, 176, 1, 'Escape puts the block back');
+      near((await place(page)).bottom, rest, 0.5, 'Escape puts it back');
       await page.mouse.up();
-      assert.equal(await stored(page), '176');
+      assert.equal(await stored(page), kept);
       assert.equal((await place(page)).mode, 'collapsed', 'Escape during a drag folds nothing');
-      // Open it: the box is at the same distance; drag it by its strip: down 50px.
-      await page.locator('#h5-input-block-show').click();
+      // Open it: the line is at the same place; drag it by the handle: down 50px.
+      await page.locator(handle).click();
       await modeIs(page, 'open');
       await settle(page);
-      near((await place(page)).bottom, 176, 1, 'the open box has the same bottom edge');
-      const grip = await rect(page, '#h5-input-block-grip');
-      await dragFrom(page, centre(grip), 50);
+      near((await place(page)).bottom, rest, 0.5, 'the open line has the same bottom edge');
+      await dragFrom(page, centre(await rect(page, handle)), 50);
       now = await place(page);
-      near(now.bottom, 126, 1, 'the strip moved the box down 50px');
-      assert.equal(now.mode, 'open', 'dragging the strip does not fold the box');
-      assert.equal(await stored(page), '126');
+      near(now.bottom, rest - 50, screen.cell, 'the handle moved the line down 50px');
+      assert.ok(onRow(screen, now.b.top) < 0.6, 'still on whole rows');
+      assert.equal(now.mode, 'open', 'dragging the handle does not fold the line');
       near(now.b.right, now.a.right, 0.5, 'still to the right edge');
       // Dragging past the top stops at the top of the area; past the bottom at 0.
-      await dragFrom(page, centre(await rect(page, '#h5-input-block-grip')), -900, { steps: 12 });
+      await dragFrom(page, centre(await rect(page, handle)), -900, { steps: 12 });
       now = await place(page);
-      near(now.b.top, now.a.top, 1, 'the top of the box stops at the top of the terminal area');
-      await dragFrom(page, centre(await rect(page, '#h5-input-block-grip')), 900, { steps: 12 });
+      near(now.b.top, now.a.top, screen.cell, 'the top of the line stops at the top of the terminal area');
+      await dragFrom(page, centre(await rect(page, handle)), 900, { steps: 12 });
       now = await place(page);
-      near(now.bottom, 0, 0.5, 'the bottom edge stops at the bottom of the area');
-      await dragFrom(page, centre(await rect(page, '#h5-input-block-grip')), -150);
-      near((await place(page)).bottom, 150, 1);
-      assert.equal(await stored(page), '150');
+      assert.ok(now.bottom >= 0 && now.bottom < screen.cell, `the bottom edge stops at the lowest row of the area (${now.bottom})`);
+      await dragFrom(page, centre(await rect(page, handle)), -150);
+      near((await place(page)).bottom, 150, screen.cell);
       await page.keyboard.press('Escape');
       await modeIs(page, 'collapsed');
       await settle(page);
       assert.equal((await resizesOf(page)).length, before, 'dragging, opening and folding never resized the terminal');
       // A shorter window: only what is SHOWN is clamped; the stored value stays and comes back when the window grows.
       await dragFrom(page, centre((await place(page)).b), -250);
-      assert.equal(await stored(page), '400');
+      const high = await stored(page);
+      assert.ok(Number(high) > 370, `stored high up (${high})`);
       await page.setViewportSize({ width: 1280, height: 420 });
       await page.waitForTimeout(300);
       now = await place(page);
-      assert.ok(now.bottom < 400 && now.b.top >= now.a.top - 0.5, `shown clamped inside the shorter area (${now.bottom})`);
-      assert.equal(await stored(page), '400', 'the stored value stays');
+      assert.ok(now.bottom < Number(high) && now.b.top >= now.a.top - 0.5, `shown clamped inside the shorter area (${now.bottom})`);
+      assert.equal(await stored(page), high, 'the stored value stays');
       await page.setViewportSize({ width: 1280, height: 720 });
       await page.waitForTimeout(300);
-      near((await place(page)).bottom, 400, 1, 'the stored distance comes back when the window grows again');
-      // A drag in the short window stores the SHOWN value.
-      await page.setViewportSize({ width: 1280, height: 420 });
-      await page.waitForTimeout(300);
-      const short = await place(page);
-      await dragFrom(page, centre(short.b), 20);
-      assert.equal(await stored(page), String(Math.round(short.bottom - 20)), 'a drag stores the shown value');
-      await page.setViewportSize({ width: 1280, height: 720 });
-      await page.waitForTimeout(200);
+      near((await place(page)).bottom, Number(high), screen.cell, 'the stored distance comes back when the window grows again');
       // The distance survives a reload.
       await page.evaluate(key => localStorage.setItem(key, '222'), PLACE);
       await reload(page);
       await claudeOn(page);
-      near((await place(page)).bottom, 222, 1, 'the stored distance is used after a reload');
+      await page.waitForTimeout(200);
+      near((await place(page)).bottom, 222, screen.cell, 'the stored distance is used after a reload');
+      assert.ok(onRow(await screenOf(page), (await place(page)).b.bottom) < 0.6, 'snapped after a reload');
       await context.close();
       // A bad stored value gives the default.
       for (const bad of ['abc', '-5', '12.5', '']) {
         const second = await openPage(browser, server, { storage: { [PLACE]: bad } });
         await claudeOn(second.page);
-        near((await place(second.page)).bottom, 96, 0.5, `a stored "${bad}" gives 96`);
+        near((await place(second.page)).bottom, 96, 16, `a stored "${bad}" gives 96`);
         await second.context.close();
       }
     }
 
-    // ── The mouse handle: on the right at the same height the box leaves 56px; on the left edge the block stays 8px clear ──
+    // ── The mouse handle: on the right at the same height the line leaves 56px; on the left edge the block stays 8px clear ──
     {
       const server = { translations: [], question: null };
       const { context, page } = await openPage(browser, server);
       await claudeOn(page);
       await handleShown(page);
-      const handle = await rect(page, '#h5-mouse-handle');
-      near(handle.width, 44, 0.5, 'the handle keeps its 44px touch box');
-      near(handle.height, 56, 0.5, 'and its 56px height');
-      await page.locator('#h5-input-block-show').click();
+      const mouse = await rect(page, '#h5-mouse-handle');
+      await page.locator(handle).click();
       await modeIs(page, 'open');
       await settle(page);
       let now = await place(page);
-      near(now.b.right, now.a.right, 0.5, 'at the default place the box and the handle do not overlap vertically: no inset');
-      // Down to the handle's height: the box takes a 56px right inset at once.
-      const target = Math.round(now.a.bottom - (handle.top + handle.height / 2) - 28);
-      await dragFrom(page, centre(await rect(page, '#h5-input-block-grip')), now.bottom - target);
+      near(now.b.right, now.a.right, 0.5, 'at the default place the line and the handle do not overlap vertically: no inset');
+      const target = now.a.bottom - (mouse.top + mouse.height / 2) - now.b.height / 2;
+      await dragFrom(page, centre(await rect(page, handle)), now.bottom - target);
       now = await place(page);
-      near(now.bottom, target, 1);
-      near(now.a.right - now.b.right, 56, 0.5, 'a box at the handle\'s height leaves 56px on its right, so Send is never under the handle');
-      const send = await rect(page, '#h5-translate-button');
+      near(now.a.right - now.b.right, 56, 0.5, 'a line at the handle\'s height leaves 56px on its right, so the mic is never under it');
+      const mic = await rect(page, '#h5-line-mic');
       const h2 = await rect(page, '#h5-mouse-handle');
-      assert.ok(send.right <= h2.left - 11, 'Send is left of the handle');
-      assert.equal(await page.evaluate(() => document.getElementById('h5-mouse-handle').getBoundingClientRect().width), 44);
-      // The handle stays above the box (its own layer): the element under its middle is the handle.
-      assert.equal(await page.evaluate(([x, y]) => (document.elementFromPoint(x, y).closest('#h5-mouse-handle') ? 'handle' : 'other'), [h2.left + 22, h2.top + 28]), 'handle');
-      // Back above it: no inset.
-      await dragFrom(page, centre(await rect(page, '#h5-input-block-grip')), -120);
+      assert.ok(mic.right <= h2.left - 11, 'the mic is left of the handle');
+      await dragFrom(page, centre(await rect(page, handle)), -120);
       now = await place(page);
       near(now.a.right - now.b.right, 0, 0.5, 'at another height there is no inset');
       await context.close();
 
-      // The handle on the left edge (its stored place): the block is not within 8px of its touch box, also when the stored distance would put it there.
       const left = await openPage(browser, server, { storage: { 'h5-mouse-handle': JSON.stringify({ x: 0, y: 0.8 }) } });
       await claudeOn(left.page);
       await handleShown(left.page);
@@ -590,37 +560,32 @@ function cardKit(page, server) {
       const clear = async label => {
         const p = await place(left.page);
         const h = await rect(left.page, '#h5-mouse-handle');
-        assert.ok(p.b.bottom <= h.top - 8 + 0.5 || p.b.top >= h.bottom + 8 - 0.5, `${label}: the block is 8px clear of the handle (${JSON.stringify({ block: [p.b.top, p.b.bottom], handle: [h.top, h.bottom] })})`);
+        assert.ok(p.b.bottom <= h.top - 8 + 0.5 || p.b.top >= h.bottom + 8 - 0.5, `${label}: 8px clear of the handle (${JSON.stringify({ block: [p.b.top, p.b.bottom], handle: [h.top, h.bottom] })})`);
       };
       await clear('placed');
-      const inHandle = Math.round((await area(left.page)).bottom - (hb.top + hb.height / 2) - 28);
+      const inHandle = Math.round((await area(left.page)).bottom - (hb.top + hb.height / 2) - 8);
       await left.page.evaluate(([key, value]) => localStorage.setItem(key, value), [PLACE, String(inHandle)]);
       await reload(left.page);
       await claudeOn(left.page);
       await handleShown(left.page);
       await clear('a stored place on the handle');
       assert.equal(await stored(left.page), String(inHandle), 'the stored value is not changed by it');
-      // Dragging the block toward the handle stops 8px short, whichever side it comes from; dragging past it jumps over.
       for (const dy of [-60, 60]) {
-        const p = await place(left.page);
         const h = await rect(left.page, '#h5-mouse-handle');
-        const startY = dy < 0 ? h.bottom + 100 : h.top - 100; // a block 100px away on the side it comes from
-        const wanted = Math.round((await area(left.page)).bottom - (startY + 28));
+        const startY = dy < 0 ? h.bottom + 100 : h.top - 100;
+        const wanted = Math.round((await area(left.page)).bottom - (startY + 8));
         await left.page.evaluate(([key, value]) => localStorage.setItem(key, value), [PLACE, String(wanted)]);
         await reload(left.page);
         await claudeOn(left.page);
         await handleShown(left.page);
-        const b = (await place(left.page)).b;
-        const from = centre(b);
+        const from = centre((await place(left.page)).b);
         await left.page.mouse.move(from.x, from.y);
         await left.page.mouse.down();
-        const steps = 12;
-        for (let i = 1; i <= steps; i += 1) {
-          await left.page.mouse.move(from.x, from.y + (dy * 3 * i) / steps);
+        for (let i = 1; i <= 12; i += 1) {
+          await left.page.mouse.move(from.x, from.y + (dy * 3 * i) / 12);
           await clear(`dragging (${dy})`);
         }
         await left.page.mouse.up();
-        assert.ok(p, 'ran');
       }
       await left.context.close();
     }
@@ -630,7 +595,7 @@ function cardKit(page, server) {
       const server = { translations: [], question: null };
       const { context, page } = await openPage(browser, server);
       await claudeOn(page);
-      await page.locator('#h5-input-block-show').click();
+      await page.locator(handle).click();
       await modeIs(page, 'open');
       await settle(page);
       await page.keyboard.type('keep me');
@@ -641,7 +606,7 @@ function cardKit(page, server) {
       await settle(page);
       assert.equal(await focusOf(page), 'terminal', 'the answer is typed in the terminal');
       const q = await place(page);
-      near(q.b.width, 20, 0.5, 'the block stays at the edge, no bottom bar');
+      near(q.b.width, 20, 0.5, 'the handle stays at the edge, no bottom bar');
       near(q.a.bottom, (await rect(page, '#h5-app')).bottom, 0.5, 'and the terminal keeps the full height');
       assert.equal(await page.inputValue('#h5-translate-input'), 'keep me', 'the draft is kept');
       server.question = null;
@@ -664,8 +629,8 @@ function cardKit(page, server) {
       const collapsed = await card.check('collapsed', 8);
       assert.equal(collapsed.mode, 'collapsed');
       near(collapsed.card.left - collapsed.area.left, Math.max(32, (collapsed.area.right - collapsed.area.left - 560) / 2 + 12), 20, 'collapsed: the card keeps clear of the block on the left');
-      // Open at one line: the box (56px, 96px from the bottom) is full width; the card sits above it.
-      await page.locator('#h5-input-block-show').click();
+      // Open at one line: the line is full width; the card sits above it.
+      await page.locator(handle).click();
       await modeIs(page, 'open');
       await settle(page);
       const open = await card.check('open');
@@ -679,7 +644,7 @@ function cardKit(page, server) {
       await page.keyboard.type('line three');
       await page.waitForTimeout(150);
       const three = await card.check('three lines');
-      assert.ok(three.bar.top < open.bar.top - 30, 'the box did grow');
+      assert.ok(three.bar.top < open.bar.top - 20, 'the box did grow');
       assert.ok(three.card.bottom <= three.bar.top + 0.5, 'three lines: the card is above the grown box');
       // A card that is already shown follows a box that grows under it.
       await card.push([card.request()]);
@@ -702,7 +667,7 @@ function cardKit(page, server) {
       const highServer = { translations: [], question: null, answers: [] };
       const high = await openPage(browser, highServer, { requests: true, storage: { [PLACE]: '400' } });
       await claudeOn(high.page);
-      await high.page.locator('#h5-input-block-show').click();
+      await high.page.locator(handle).click();
       await modeIs(high.page, 'open');
       await settle(high.page);
       const under = await cardKit(high.page, highServer).check('open and high', 8);
@@ -710,9 +675,9 @@ function cardKit(page, server) {
       await high.context.close();
       // A window too short for the card and the box: the card is on top, inside the area, its buttons work (the box's own controls are then partly under it).
       const shortServer = { translations: [], question: null, answers: [] };
-      const short = await openPage(browser, shortServer, { requests: true, viewport: { width: 1280, height: 330 } });
+      const short = await openPage(browser, shortServer, { requests: true, viewport: { width: 1280, height: 290 } });
       await claudeOn(short.page);
-      await short.page.locator('#h5-input-block-show').click();
+      await short.page.locator(handle).click();
       await modeIs(short.page, 'open');
       await settle(short.page);
       const tight = await cardKit(short.page, shortServer).check('short window', null, { overlap: true });
@@ -720,41 +685,201 @@ function cardKit(page, server) {
       await short.context.close();
     }
 
-    // ── The saved commands list and the More menu open in a sensible place; a command keeps the box open with the focus in the field ──
+    // ── The right click: the tools that had buttons, each doing what the button does ──
     {
       const server = { translations: [], question: null };
-      const { context, page } = await openPage(browser, server);
+      const { context, page } = await openPage(browser, server, { storage: CLEAR });
       await claudeOn(page);
-      await page.locator('#h5-input-block-show').click();
+      await page.locator(handle).click();
       await modeIs(page, 'open');
       await settle(page);
-      const band = await rect(page, '#h5-bottom');
-      await page.locator('#h5-commands').click();
+      await ontoPrompt(page);
+      await openMenu(page);
+      const rows = await page.locator('#h5-more-menu [role="menuitem"]:visible').evaluateAll(items => items.map(node => [node.id, node.textContent]));
+      assert.deepEqual(rows, [['h5-line-image', 'Upload image or file'], ['h5-line-voice', 'Voice inputCtrl+\''], ['h5-line-commands', 'Saved commands'], ['h5-line-docs', 'Docs'],
+        ['h5-line-recent', 'Recent sessions'], ['h5-translate-send', 'Send as typed, without translating'], ['h5-line-collapse', 'Collapse the input boxEsc']]);
+      await page.waitForTimeout(350);
+      await shot(page, 'menu');
+      await page.keyboard.press('Escape');
+      await page.locator('#h5-line-collapse').waitFor({ state: 'hidden' });
+      assert.equal((await place(page)).mode, 'open', 'Escape in the menu closes the menu only');
+      assert.equal(await page.evaluate(() => { const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); document.getElementById('h5-translate-input').dispatchEvent(event); return event.defaultPrevented; }), true, 'not the browser\'s own menu');
+      await page.keyboard.press('Escape');
+      await page.locator('#h5-line-collapse').waitFor({ state: 'hidden' });
+
+      // Saved commands: the list opens above the line; a command keeps the line open with the focus in it.
+      await openMenu(page);
+      await page.locator('#h5-line-commands').click();
+      await page.locator('.h5-add-menu').waitFor();
       const list = await rect(page, '.h5-add-menu');
-      const button = await rect(page, '#h5-commands');
-      assert.ok(list && list.bottom <= band.top + 0.5, `the saved commands list opens above the box (${JSON.stringify({ list, band })})`);
-      assert.ok(list.left >= band.left - 0.5 && list.right <= band.right + 0.5 && list.top >= 0, 'inside the area');
-      assert.ok(list.left <= button.left + 1 && list.right >= button.left, 'above its button');
-      await shot(page, 'commands');
-      // The first Escape closes the list, the box stays; the next one folds the box.
+      const band = await rect(page, '#h5-bottom');
+      assert.ok(list.bottom <= band.top + 0.5 && list.left >= band.left - 0.5 && list.right <= band.right + 0.5 && list.top >= 0, `above the line (${JSON.stringify({ list, band })})`);
       await page.keyboard.press('Escape');
       await page.locator('.h5-add-menu').waitFor({ state: 'detached' });
       assert.equal((await place(page)).mode, 'open', 'the first Escape closes the list only');
-      assert.equal(await focusOf(page), 'field');
-      await page.locator('#h5-commands').click();
+      await openMenu(page);
+      await page.locator('#h5-line-commands').click();
       await page.locator('.h5-add-menu-command', { hasText: '/compact' }).first().click();
       await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('/compact')));
-      assert.equal(await focusOf(page), 'field', 'a command from the list keeps the focus in the field');
-      assert.equal((await place(page)).mode, 'open', 'and the box open');
-      await page.locator('#h5-more').click();
-      const menu = await rect(page, '#h5-more-menu .MuiPaper-root');
-      const more = await rect(page, '#h5-more');
-      assert.ok(menu && menu.right <= 1280 && menu.left >= 0 && menu.bottom <= more.top + 1 + 600, 'the More menu is on the page');
-      assert.ok(menu.width > 200, 'with its items');
-      await shot(page, 'more');
+      assert.equal(await focusOf(page), 'field');
+
+      // Upload: the file picker; Docs and Recent sessions: the same actions as their buttons.
+      await openMenu(page);
+      const chooser = page.waitForEvent('filechooser', { timeout: 4000 }).catch(() => null);
+      await page.evaluate(() => { window.picked = 0; document.getElementById('h5-image-picker').addEventListener('click', () => { window.picked += 1; }); });
+      await page.locator('#h5-line-image').click();
+      await page.waitForFunction(() => window.picked === 1);
+      await chooser;
+      await page.evaluate(() => { window.called = []; const actions = window.H5UI.actions || (window.H5UI.ui && window.H5UI.ui.actions); window.acts = actions; });
+      await openMenu(page);
+      await page.locator('#h5-line-recent').click();
+      await page.locator('#h5-switcher').waitFor({ state: 'visible' });
       await page.keyboard.press('Escape');
+      await page.locator('#h5-switcher').waitFor({ state: 'hidden' });
+      await openMenu(page);
+      await page.locator('#h5-line-docs').click();
+      await page.waitForFunction(() => Boolean(window.H5UI.get().design && window.H5UI.get().design.open));
+      await context.close();
+
+      // Send as typed, and Collapse.
+      const again = await openPage(browser, server);
+      await claudeOn(again.page);
+      await again.page.locator(handle).click();
+      await modeIs(again.page, 'open');
+      await settle(again.page);
+      await again.page.keyboard.type('raw text');
+      await openMenu(again.page);
+      await again.page.locator('#h5-translate-send').click();
+      await again.page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('raw text')));
+      await openMenu(again.page);
+      await again.page.locator('#h5-line-collapse').click();
+      await modeIs(again.page, 'collapsed');
+      await again.context.close();
+    }
+
+    // ── Voice: hold the mic and release to send, release far from it, a short click, Ctrl+', the menu, a blocked microphone ──
+    {
+      const server = { translations: [], question: null };
+      const { context, page } = await openPage(browser, server, { storage: CLEAR });
+      await claudeOn(page);
+      await page.locator(handle).click();
+      await modeIs(page, 'open');
+      await settle(page);
+      await ontoPrompt(page);
+      const before = (await resizesOf(page)).length;
+      const mic = await rect(page, '#h5-line-mic');
+      const line = await rect(page, '#h5-translate');
+      assert.ok(mic.top >= line.top - 0.5 && mic.bottom <= line.bottom + 0.5 && line.right - mic.right < 8, 'the mic is at the right end, inside the row');
+      assert.equal(await page.locator('#h5-line-mic').getAttribute('title'), 'Hold to speak, release to send');
+      const holdMic = async () => {
+        const at = centre(await rect(page, '#h5-line-mic'));
+        await page.mouse.move(at.x, at.y);
+        await page.mouse.down();
+        await page.waitForFunction(() => /^Listening 0:0\d · release to send$/.test(document.querySelector('.h5-ib-caption')?.textContent || ''), null, { timeout: 8000 });
+        await page.waitForTimeout(500);
+        return at;
+      };
+      const said = text => page.evaluate(words => window.speech.at(-1).emit(JSON.stringify({ header: { event: 'result-generated' }, payload: { output: { sentence: { text: words, sentence_id: 1, sentence_end: false } } } })), text);
+
+      // Held: recording; released on the icon: waits for the last words, then translates and sends with what was typed.
+      await page.keyboard.type('typed ');
+      await holdMic();
+      await said('and spoken');
+      await inputIs(page, 'typed and spoken');
+      assert.equal(await page.locator('#h5-line-mic').getAttribute('data-state'), 'on');
+      assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('h5-line-mic')).color), 'rgb(244, 67, 54)', 'the icon is in the error colour');
+      assert.equal(await page.locator('.vi-wave:visible').count(), 0, 'no floating wave over the hidden button');
+      const text = await rect(page, '#h5-translate-input');
+      const words = await rect(page, '.h5-ib-caption');
+      assert.ok(text.right <= words.left + 0.5, 'the draft never runs under the caption');
+      await shot(page, 'listening');
+      await page.evaluate(() => { window.lastWords = 'and spoken words'; });
+      await page.mouse.up();
+      await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('Translated text')), null, { timeout: 8000 });
+      assert.deepEqual(server.translations, ['typed and spoken words'], 'the words still being recognised are not lost');
+      await inputIs(page, '');
+
+      // Released far from the icon: recording stops, nothing is sent, the text stays.
+      await page.evaluate(() => { window.lastWords = 'kept words'; });
+      const at = await holdMic();
+      await page.mouse.move(at.x - 120, at.y, { steps: 4 });
+      await page.mouse.up();
+      await inputIs(page, 'kept words');
+      await page.waitForFunction(() => !document.querySelector('.h5-ib-caption'));
+      assert.equal(server.translations.length, 1, 'nothing was sent');
+
+      // Escape while holding does the same.
+      await page.evaluate(() => { document.getElementById('h5-translate-input').value = ''; window.lastWords = 'escaped'; });
+      await holdMic();
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      await inputIs(page, 'escaped');
+      assert.equal(server.translations.length, 1);
+      assert.equal((await place(page)).mode, 'open', 'and the line stays open');
+
+      // A short click records and sends nothing.
+      await page.evaluate(() => { document.getElementById('h5-translate-input').value = 'still here'; window.lastWords = 'never'; });
+      await page.locator('#h5-line-mic').click({ delay: 60 });
+      await page.waitForTimeout(500);
+      assert.equal(await page.inputValue('#h5-translate-input'), 'still here');
+      assert.equal(server.translations.length, 1);
+      assert.equal(await caption(page), '');
+
+      // Ctrl+' from the folded line: opens it and listens; Esc stops only; the next Esc folds.
+      await page.evaluate(() => { const input = document.getElementById('h5-translate-input'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); });
+      await page.keyboard.press('Escape');
+      await modeIs(page, 'collapsed');
+      await settle(page);
+      await page.evaluate(() => { window.lastWords = 'free speech'; });
+      const typed = (await sentOf(page)).length;
+      await page.keyboard.press('Control+\'');
+      await modeIs(page, 'open');
+      await page.waitForFunction(() => /^Listening 0:0\d · Esc to stop$/.test(document.querySelector('.h5-ib-caption')?.textContent || ''), null, { timeout: 8000 });
+      assert.equal(await focusOf(page), 'field');
+      assert.equal((await sentOf(page)).length, typed, 'the terminal got nothing from the shortcut');
+      await page.keyboard.press('Escape');
+      await inputIs(page, 'free speech');
+      assert.equal((await place(page)).mode, 'open', 'the first Escape stops listening only');
+      await page.keyboard.press('Escape');
+      await modeIs(page, 'collapsed');
+      await settle(page);
+
+      // Ctrl+' again stops; Enter while listening waits for the finish and sends.
+      await page.keyboard.press('Control+;');
+      await modeIs(page, 'open');
+      await settle(page);
+      await page.evaluate(() => { const input = document.getElementById('h5-translate-input'); input.value = ''; window.lastWords = 'stopped by key'; });
+      await page.keyboard.press('Control+\'');
+      await page.waitForFunction(() => document.querySelector('.h5-ib-caption')?.textContent.startsWith('Listening'), null, { timeout: 8000 });
       await page.waitForTimeout(300);
-      assert.equal((await place(page)).mode, 'open', 'Escape in the More menu closes the menu only');
+      await page.keyboard.press('Control+\'');
+      await inputIs(page, 'stopped by key');
+      assert.equal(server.translations.length, 1, 'stopping sends nothing');
+      await page.evaluate(() => { const input = document.getElementById('h5-translate-input'); input.value = ''; window.lastWords = 'sent by enter'; });
+      await openMenu(page);
+      await page.locator('#h5-line-voice').click();
+      await page.waitForFunction(() => document.querySelector('.h5-ib-caption')?.textContent.startsWith('Listening'), null, { timeout: 8000 });
+      await page.waitForTimeout(300);
+      await openMenu(page);
+      assert.match(await page.locator('#h5-line-voice').innerText(), /Stop voice input/);
+      await page.keyboard.press('Escape');
+      await page.locator('#h5-line-collapse').waitFor({ state: 'hidden' });
+      await page.locator('#h5-translate-input').focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => window.sockets.at(-1).sent.filter(item => item.includes('Translated text')).length >= 2, null, { timeout: 8000 });
+      assert.deepEqual(server.translations.slice(1), ['sent by enter']);
+
+      // A blocked microphone: told in the line, gone at the next key.
+      await page.evaluate(() => { window.denyMic = true; });
+      await page.locator('#h5-line-mic').click({ delay: 400 });
+      await page.waitForFunction(() => document.querySelector('.h5-ib-caption[data-kind="error"]'), null, { timeout: 5000 });
+      assert.equal(await caption(page), 'Microphone blocked. Allow it in the browser\'s site settings.');
+      assert.equal(await page.locator('#h5-line-mic').getAttribute('data-state'), 'off');
+      await shot(page, 'blocked');
+      await page.locator('#h5-translate-input').focus();
+      await page.keyboard.press('a');
+      await page.waitForFunction(() => !document.querySelector('.h5-ib-caption'));
+      assert.equal((await resizesOf(page)).length, before, 'voice sends no resize');
       await context.close();
     }
 
@@ -763,7 +888,7 @@ function cardKit(page, server) {
       const server = { translations: [], question: null };
       const { context, page } = await openPage(browser, server, { reduced: true });
       await claudeOn(page);
-      await page.locator('#h5-input-block-show').click();
+      await page.locator(handle).click();
       assert.equal(await page.evaluate(() => document.getAnimations().filter(animation => animation.id === 'h5-motion:input-block-open').some(animation => (animation.effect.getKeyframes() || []).some(frame => frame.transform && frame.transform !== 'none'))), false, 'no slide with reduced motion');
       await modeIs(page, 'open');
       await page.keyboard.press('Escape');
@@ -837,7 +962,7 @@ function cardKit(page, server) {
     }
 
     assert.deepEqual(pageErrors, [], 'no page errors');
-    console.log('input block browser test passed');
+    console.log('input line browser test passed');
   } finally {
     await browser.close();
   }

@@ -383,6 +383,13 @@ const VoiceInput = (() => {
       button.disabled = state === 'stopping';
       if (holding()) button.title = 'Voice input: hold to speak, release to stop';
       else button.title = state === 'idle' ? 'Voice input: click to start speaking' : 'Voice input: click to stop';
+      tellParts('voice-state', { state });
+    }
+    // Other parts of the page follow a recording through events on the button (the input line of InputLine.jsx draws its own control from them). Returns whether
+    // a listener took the event over (`preventDefault`).
+    function tellParts(type, detail) {
+      if (typeof button.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') return false;
+      return !button.dispatchEvent(new CustomEvent(type, { detail, cancelable: true }));
     }
     // Takes in what the person changed in the box since it was last written (see follow). Run before a new result is added.
     function track() {
@@ -432,7 +439,7 @@ const VoiceInput = (() => {
       node = silent = stream = context = null;
       if (warm.wanted && !warm.graph) void buildWarm(); // the first recording is also what gets the permission: keep the microphone ready from here on
     }
-    function reset() {
+    function reset(kept = false) { // `kept`: the recognition ended normally and its text is in the box
       run += 1;
       afterStop = null;
       clearTimeout(stopTimer);
@@ -443,19 +450,21 @@ const VoiceInput = (() => {
       early = []; earlyBytes = 0; stopAfterToken = false;
       state = 'idle';
       render();
-      while (waiters.length) waiters.shift()();
+      while (waiters.length) waiters.shift()(kept);
     }
     function fail(message) {
       reset();
+      const notConfigured = /not configured/i.test(message);
+      if (tellParts('voice-fail', { message, notConfigured, denied: /access was denied/i.test(message) })) return; // shown where the person speaks
       tell(message, 'error');
-      if (/not configured/i.test(message) && onNotConfigured) onNotConfigured();
+      if (notConfigured && onNotConfigured) onNotConfigured();
     }
     function finishText() { committed += partial; partial = ''; show(); }
     // The recognition ended normally: keep the text and, when released over the send zone, send it.
     function settle() {
       const wants = afterStop;
       finishText();
-      reset();
+      reset(true);
       if (wants === 'send' && onSend) onSend();
     }
     // Throw away what this recording recognized; what the person typed meanwhile stays.
@@ -524,7 +533,8 @@ const VoiceInput = (() => {
         }
         resampler = createResampler(context.sampleRate);
         meter = overlay && holding() ? overlay : wave;
-        if (meter === wave && wave) wave.show();
+        // The input line (the input block of the page) shows the recording itself: no floating wave over its hidden button.
+        if (meter === wave && wave && !(button.closest && button.closest('[data-block]'))) wave.show();
         node.port.onmessage = event => {
           if (meter) {
             let sum = 0;
@@ -583,9 +593,10 @@ const VoiceInput = (() => {
     }
 
     // Ends the recording like a second click on the button and resolves when the recognition is over and the text is in the box (at once when idle). Used when
-    // something else needs the final text while the person is still recording, for example the send button.
+    // something else needs the final text while the person is still recording, for example the send button. Resolves with whether it ended normally (false: it
+    // failed, was cancelled, or nothing was recorded).
     function finish() {
-      if (state === 'idle') return Promise.resolve();
+      if (state === 'idle') return Promise.resolve(true);
       const done = new Promise(resolve => waiters.push(resolve));
       stop();
       return done;
@@ -636,7 +647,9 @@ const VoiceInput = (() => {
     // A chat's microphone leaves with its chat: forget those, so the list does not grow while the page stays open.
     for (const recording of voice.recordings) if (recording.button.isConnected === false) voice.recordings.delete(recording);
     voice.recordings.add({ button, halt });
-    return { start, stop, finish, cancel, get state() { return state; } };
+    const controller = { start, stop, finish, cancel, get state() { return state; }, get heard() { return Boolean(committed || partial); }, get enabled() { return voice.enabled; } };
+    button.voiceInput = controller;
+    return controller;
   }
 
   // The page: the microphone next to the draft box. Voice input is set up in the page's Settings (scripts/h5-shell/Settings.jsx `VoiceGroup`).

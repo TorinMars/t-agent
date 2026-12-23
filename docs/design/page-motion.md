@@ -49,6 +49,7 @@ A small set of animations that say what changed, smooth and cheap (the user's re
 | What | Where | Duration | Easing | Properties |
 | --- | --- | --- | --- | --- |
 | A destination comes (fade through) | Settings, Learn and T-Attention on a phone (`FadeThrough`, MUI's Fade with a Web Animation of the scale); Settings and Learn on the wide layout (`usePageMotion`); Prototypes on both (`FadeThrough` on a phone, `usePageMotion` on the wide layout; its viewer on a computer fades in without the scale); the mind map view (`window.TAMotion.pageIn` in h5.js) | 210 ms | decelerate | opacity 0→1, scale 0.92→1 |
+| A computer's panel opens / closes | every app and Settings on the wide layout (`PanelFade` of TopLayer.jsx and the plate under it; `panelIn` / `panelOut` for the mind maps) | 150 ms / 90 ms | decelerate / accelerate | opacity only; immediate with reduce motion |
 | A destination goes | the same pages: they stay drawn, inert, for the fade (`usePresence`), then go; a page over it (a Settings group, a Learn mode) fades with it (`useLeaveWith`) | 90 ms | accelerate | opacity 1→0 |
 | A row comes | the task list (tasks and a task's sessions), the Recent tab, T-Attention's lists, the Prototypes list (a prototype an agent made while the list is shown) and the comments of a prototype (a comment that comes, is resolved or reopened) (`useListMotion`) | 200 ms | decelerate | opacity 0→1, translateY −4px→0 |
 | A row goes | the same lists: its element is drawn again where it was, under the rows, inert, without ids and data attributes, and fades out | 150 ms | accelerate | opacity 1→0 |
@@ -79,7 +80,7 @@ Kept as they were: MUI's ripple (a CSS animation of transform and opacity, on th
 
 **Not proven here** (a real phone): that the fade through and the list slides look smooth at 60 Hz (and 120 Hz on a ProMotion iPhone) on a mid-range Android phone and an older iPhone, in Safari, the Home Screen app and the Android app's web view; that the battery and the GPU stay quiet on an idle page (Safari's Web Inspector timeline, Android's GPU rendering profile); that iOS Safari promotes the Web Animations of transform to its compositor as Chromium does; that a badge pulse or a row's slide is never seen while the page is in the background.
 
-**Top layers** ("The layers" in [page-navigation.md](page-navigation.md)): the Drawer slides with MUI's own transform transition (the theme's durations); the mind map layer, which is a plain element, uses `layerIn` (225 ms, decelerate) and `layerOut` (195 ms, accelerate, inert while it goes) of `motion.mjs`, transform and opacity only. A swipe up on a layer's grip follows the finger; reduced motion uses the existing mechanism (the global rule and the theme's setting).
+**Top layers** ("The layers" in [page-navigation.md](page-navigation.md)): on a phone the Drawer slides with MUI's own transform transition (the theme's durations); the mind map layer, which is a plain element, uses on a phone `layerIn` (225 ms, decelerate) and `layerOut` (195 ms, accelerate, inert while it goes) of `motion.mjs`, transform and opacity only. A swipe up on a layer's grip follows the finger; reduced motion uses the existing mechanism (the global rule and the theme's setting).
 
 ## Follow the finger: the drawer, the calendar and the image viewer
 

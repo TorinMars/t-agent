@@ -10,6 +10,7 @@ import { KEY, keyTick } from './Osk.jsx';
 import { Hint, Section, SwitchRow } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { STRENGTHS, hapticKind, hapticsOn, readStrength, writeStrength } from './key-haptics.mjs';
+import { dense } from './theme.mjs';
 
 // Settings → Touch, sound and vibration ("Vibration on key taps" in docs/design/key-haptics.md): how strongly the page's own keys vibrate on this device
 // (the terminal keyboard, the key row of the bottom bar and the Learn keyboards; key-feedback.mjs plays it). Kept in this browser (key-haptics.mjs),
@@ -60,7 +61,7 @@ function Strengths({ strength, onChoose }) {
             <Box
               component="label" key={item.id} className="h5-radio-row" data-strength={item.id} data-selected={selected ? '' : undefined}
               sx={{
-                display: 'flex', alignItems: 'center', gap: 2, minHeight: 56, px: 2, cursor: 'pointer',
+                display: 'flex', alignItems: 'center', gap: 2, minHeight: 56, ...dense({ minHeight: 36 }), px: 2, cursor: 'pointer',
                 bgcolor: theme => (selected ? alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) : 'transparent'),
               }}
             >

@@ -13,6 +13,7 @@ import { overlay } from './overlay.mjs';
 import { BottomSheet } from './BottomSheet.jsx';
 import { Fmt, TranslatorNotice, tf } from './Learn.jsx';
 import { ASK_QUESTION_MAX, askCaption, askChips, askKind, askState, boldParts, mergeMessages, ndjsonLines, textLang } from './learn-model.mjs';
+import { dense } from './theme.mjs';
 
 // "Ask about this question" ("Ask about this question" in docs/design/learn-english-page.md): a conversation with the translation model about the card
 // on screen, opened with the Ask button of every practice card. On a phone an MD2 modal bottom sheet over the card (`#h5-learn-ask`,
@@ -269,7 +270,7 @@ export function AskPanel({ open, onClose, phone, card, exercise, result, answer,
   if (!open) return null;
   return (
     <Box id="h5-learn-ask" data-surface="learn:ask" className="h5-learn-ask" data-layout="side" role="complementary" aria-labelledby="h5-learn-ask-title"
-      sx={{ ...paper, position: 'fixed', top: 56, right: 0, bottom: 0, width: ASK_WIDTH, zIndex: 1, bgcolor: 'background.default', backgroundImage: 'none', borderLeft: 1, borderColor: 'divider' }}>
+      sx={{ ...paper, position: 'fixed', top: 56, ...dense({ top: 40 }), right: 0, bottom: 0, width: ASK_WIDTH, zIndex: 1, bgcolor: 'background.default', backgroundImage: 'none', borderLeft: 1, borderColor: 'divider' }}>
       {contents}
     </Box>
   );

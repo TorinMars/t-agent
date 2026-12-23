@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "description": "A small extension of the T-Agent Browser tests: a service worker, a content script, a popup, tabs and windows calls and a clipboard write.",
   "background": { "service_worker": "background.js" },
-  "permissions": ["tabs", "storage", "offscreen", "clipboardWrite"],
+  "permissions": ["tabs", "storage", "offscreen", "clipboardWrite", "webNavigation", "webRequest", "webRequestAuthProvider"],
   "host_permissions": ["http://127.0.0.1/*"],
   "content_scripts": [{ "matches": ["http://127.0.0.1/*"], "js": ["content.js"], "run_at": "document_idle" }],
   "action": { "default_title": "T-Agent test", "default_popup": "popup.html" }

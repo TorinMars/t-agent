@@ -193,6 +193,7 @@ I18n.add({
   "A newer version was saved on {1}.": '{1} 上保存了更新的版本。',
   '{1} topics': '{1} 个主题',
   '{1} levels': '{1} 层',
+  'Moved to \u201c{1}\u201d': '已移到\u201c{1}\u201d',
   'Pasted 1 topic under \u201c{1}\u201d': '已粘贴 1 个主题到\u201c{1}\u201d下',
   'Pasted {1} topics under \u201c{2}\u201d': '已粘贴 {1} 个主题到\u201c{2}\u201d下',
   "Updated to the version saved on {1}": '已更新为 {1} 上保存的版本',

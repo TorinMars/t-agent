@@ -777,3 +777,13 @@ test('topic bind, send and unbind: the nearest bound topic, --yes, the sent mark
   assert.equal(unbound.code, 1);
   assert.match(unbound.err, /No session is bound/);
 });
+
+test('an edit through tcli keeps the Done group of a map', async () => {
+  const made = await service.create({ title: 'Done kept', data: { nodeData: { id: 'r', topic: 'Done kept', children: [{ id: 'g', topic: 'Finished', role: 'done', expanded: false, children: [{ id: 'g1', topic: 'Old', children: [] }] }, { id: 'p', topic: 'Pending', children: [] }] } } });
+  await ok('topic', 'add', made.id, 'Pending', 'New one');
+  await ok('topic', 'mv', made.id, 'New one', 'Finished');
+  const group = (await service.get(made.id)).data.nodeData.children[0];
+  assert.equal(group.role, 'done');
+  assert.equal(group.expanded, false);
+  assert.deepEqual(group.children.map(child => child.topic), ['Old', 'New one']);
+});

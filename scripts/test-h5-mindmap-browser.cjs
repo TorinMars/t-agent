@@ -869,7 +869,7 @@ const CASES = {
     await page.locator('#mm-topic-copy-path').waitFor();
     check((await selected(page)).join() === 'Section 1.2', `the topic is selected: ${await selected(page)}`);
     const ids = await page.evaluate(() => [...document.querySelectorAll('.mm-popmenu .mm-menu-item')].map(item => item.id));
-    check(JSON.stringify(ids) === JSON.stringify(['mm-task-create', 'mm-task-link', 'mm-session-bind', 'mm-topic-note', 'mm-topic-copy-path', 'mm-topic-copy-md', 'mm-topic-copy-txt', 'mm-topic-export-xmind', 'mm-topic-export-md', 'mm-topic-export-opml', 'mm-topic-export-mm', 'mm-topic-export-txt']), `the menu items: ${ids}`);
+    check(JSON.stringify(ids) === JSON.stringify(['mm-task-create', 'mm-task-link', 'mm-session-bind', 'mm-topic-note', 'mm-topic-done', 'mm-topic-done-group', 'mm-topic-copy-path', 'mm-topic-copy-md', 'mm-topic-copy-txt', 'mm-topic-export-xmind', 'mm-topic-export-md', 'mm-topic-export-opml', 'mm-topic-export-mm', 'mm-topic-export-txt']), `the menu items: ${ids}`);
     await page.locator('#mm-topic-copy-path').click();
     await page.locator('#mm-topic-copy-path').waitFor({ state: 'detached' });
     check(JSON.stringify(await copied()) === JSON.stringify(['Root/Chapter 1/Section 1.2']), `Copy path: ${JSON.stringify(await copied())}`);
@@ -974,7 +974,9 @@ const CASES = {
     check(await menuOpen(), 'the menu stays open after the finger is lifted');
     check((await selected(page)).join() === 'Alpha', `the held topic is selected: ${await selected(page)}`);
     check(!(await editing(page)), 'lifting the finger does not open the editor');
-    check(await page.evaluate(() => document.querySelectorAll('.mm-sheet .mm-menu-item').length) === 12, 'the sheet has the twelve entries');
+    check(await page.evaluate(() => document.querySelectorAll('.mm-sheet .mm-menu-item').length) === 14, 'the sheet has the fourteen entries');
+    check(await page.locator('#mm-topic-done').isDisabled() && (await page.locator('#mm-topic-done').textContent()).includes('Set a Done group first'), 'Mark as done waits for a Done group');
+    check(await page.locator('#mm-topic-done-group').textContent() === 'Use as the Done group', 'the group entry is in the sheet');
     await page.locator('#mm-topic-copy-path').tap();
     await page.locator('.mm-sheet').waitFor({ state: 'detached' });
     check(JSON.stringify(await page.evaluate(() => window.copied)) === JSON.stringify(['Root/Alpha']), `Copy path: ${JSON.stringify(await page.evaluate(() => window.copied))}`);
@@ -987,6 +989,122 @@ const CASES = {
     await page.waitForTimeout(400);
     check(!(await editing(page)), 'a long press on the selected topic does not edit it');
     await page.keyboard.press('Escape');
+    await context.close();
+  },
+
+  async 'computer: the Done group: a topic marked as done moves into it'(browser) {
+    const { context, page, server } = await openPage(browser, { touch: false });
+    const map = server.make('Done map', { nodeData: { id: 'r', topic: 'Root', children: [
+      { id: 'p', topic: 'Pending', children: [
+        { id: 'a', topic: 'Alpha', note: 'keep me', task: { instance: 'eng', id: 7 }, children: [{ id: 'a1', topic: 'Sub', children: [] }] },
+        { id: 'b', topic: 'Beta', children: [] }, { id: 'c', topic: 'Gamma', children: [] }] },
+      { id: 'd', topic: 'Finished', expanded: false, children: [{ id: 'd1', topic: 'Old', children: [] }] },
+      { id: 'o', topic: 'Other', children: [{ id: 'o1', topic: 'Inner', children: [] }] }] }, arrows: [], summaries: [], direction: 1 });
+    const open = async () => {
+      await openView(page, false);
+      if (!(await page.locator('.mm-canvas .me-tpc').count())) await page.locator('.mm-row-open').first().click();
+      await topicEl(page, 'Pending').waitFor();
+      await settled(page);
+    };
+    await open();
+    const stored = () => server.maps.get(map.id).data.nodeData;
+    const under = id => (function find(node) { return node.id === id ? node : (node.children || []).map(find).find(Boolean); })(stored());
+    const kids = id => (under(id).children || []).map(node => node.id).join();
+    const saved = async predicate => { for (let i = 0; i < 100 && !predicate(); i += 1) await page.waitForTimeout(80); return predicate(); };
+    const menu = async text => { await topicEl(page, text).click({ button: 'right' }); await page.locator('#mm-topic-note').waitFor(); };
+    const count = id => page.locator(id).count();
+    const marks = () => page.evaluate(() => [...document.querySelectorAll('.mm-canvas .mm-done')].map(el => `${el.parentElement.textContent}|${el.getAttribute('aria-label')}|${el.title}`));
+    const undoKey = `${process.platform === 'darwin' ? 'Meta' : 'Control'}+z`;
+
+    await menu('Alpha');
+    check(await page.locator('#mm-topic-done').isDisabled() && (await page.locator('#mm-topic-done').textContent()).includes('Set a Done group first'), 'no group: the entry is disabled with its hint');
+    await page.keyboard.press('Escape');
+    await menu('Root');
+    check(await count('#mm-topic-done') === 0 && await count('#mm-topic-done-group') === 0, 'the root has neither entry');
+    await page.keyboard.press('Escape');
+
+    // The role: set on one topic, moved to another, one mark.
+    await menu('Other');
+    await page.locator('#mm-topic-done-group').click();
+    check(await saved(() => under('o').role === 'done'), 'the stored map has the role');
+    await menu('Finished');
+    await page.locator('#mm-topic-done-group').click();
+    check(await saved(() => under('d').role === 'done' && !under('o').role), 'the role moved to the other topic');
+    check(JSON.stringify(await marks()) === JSON.stringify(['Finished|Done group|Done group']), `one mark: ${JSON.stringify(await marks())}`);
+    await menu('Finished');
+    check(await count('#mm-topic-done') === 0 && await page.locator('#mm-topic-done-group').textContent() === 'Stop using as the Done group', 'the group itself: no Mark as done');
+    await page.locator('#mm-topic-done-group').click();
+    check(await saved(() => !under('d').role) && (await marks()).length === 0, 'the role can be taken off');
+    await page.keyboard.press(undoKey);
+    check(await saved(() => under('d').role === 'done') && (await marks()).length === 1, 'undo brings the role back');
+
+    // Marked as done: the branch moves with what it holds; the folded group stays folded and is never drawn open.
+    await page.evaluate(() => { window.drawnOpen = false; new MutationObserver(() => { if ([...document.querySelectorAll('.mm-canvas .me-tpc')].some(el => el.textContent === 'Old')) window.drawnOpen = true; }).observe(document.querySelector('.mm-canvas'), { childList: true, subtree: true }); });
+    const folded = () => under('d').expanded === false;
+    const moved = () => kids('d') === 'd1,a' && kids('p') === 'b,c';
+    const back = () => kids('d') === 'd1' && kids('p') === 'a,b,c';
+    const mark = async text => { await menu(text); await page.locator('#mm-topic-done').click(); };
+    if (SHOT_DIR) await page.screenshot({ path: path.join(SHOT_DIR, 'done-group.png') });
+    await mark('Alpha');
+    if (SHOT_DIR) await page.screenshot({ path: path.join(SHOT_DIR, 'done-moved.png') });
+    check(await saved(moved) && folded(), `Alpha is the last child and the group is folded: ${JSON.stringify(under('d'))}`);
+    const alpha = under('a');
+    check(alpha.note === 'keep me' && alpha.task.id === 7 && alpha.children[0].id === 'a1', `it keeps note, task link and branch: ${JSON.stringify(alpha)}`);
+    check((await selected(page)).join() === 'Beta', `the next sibling is selected: ${await selected(page)}`);
+    check(!(await topics(page)).includes('Alpha'), 'the moved topic is inside the folded group');
+    await page.getByText('Moved to \u201cFinished\u201d').waitFor();
+    await page.keyboard.press(undoKey);
+    check(await saved(back) && folded(), `one undo step brings it back: ${kids('p')} / ${kids('d')}`);
+    await page.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Shift+z`);
+    check(await saved(moved) && folded(), 'redo moves it again, the group folded');
+    await page.keyboard.press(undoKey);
+    check(await saved(back), 'undone again');
+    check(await page.evaluate(() => !window.drawnOpen), 'the folded group was never drawn open');
+
+    // The notice's Undo, also after another change (which stays).
+    await mark('Alpha');
+    await saved(moved);
+    await page.getByRole('button', { name: 'Undo', exact: true }).last().click();
+    check(await saved(back) && folded(), `the notice's Undo: ${kids('p')}`);
+    await mark('Alpha');
+    await saved(moved);
+    await topicEl(page, 'Gamma').click();
+    await page.keyboard.press('Tab');
+    await newTopic(page, 'Later');
+    await page.getByRole('button', { name: 'Undo', exact: true }).last().click();
+    check(await saved(back) && under('c').children[0]?.topic === 'Later', `Undo takes back the move only: ${JSON.stringify(under('p'))}`);
+
+    // The last sibling: the previous one is selected, then the parent.
+    await mark('Gamma');
+    check((await selected(page)).join() === 'Beta', `the previous sibling: ${await selected(page)}`);
+    await mark('Beta');
+    check((await selected(page)).join() === 'Alpha', `the previous one again: ${await selected(page)}`);
+    await mark('Alpha');
+    check((await selected(page)).join() === 'Pending', `the parent: ${await selected(page)}`);
+    check(await saved(() => kids('p') === '' && kids('d') === 'd1,c,b,a') && folded(), `all in the group: ${kids('d')}`);
+
+    // No entry inside the group or above it.
+    await topicEl(page, 'Finished').click();
+    await page.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+/`);
+    await topicEl(page, 'Old').waitFor();
+    await settled(page);
+    await menu('Old');
+    check(await count('#mm-topic-done') === 0, 'a topic inside the group has no Mark as done');
+    await page.keyboard.press('Escape');
+    // An open group stays open.
+    await mark('Inner');
+    check(await saved(() => kids('d') === 'd1,c,b,a,o1') && under('d').expanded !== false && (await topics(page)).includes('Inner'), 'an open group stays open');
+    await menu('Other');
+    await page.locator('#mm-topic-done-group').click();
+    await saved(() => under('o').role === 'done');
+    await menu('Root');
+    await page.keyboard.press('Escape');
+    check((await marks()).length === 1, 'one mark after moving the role');
+    await waitSaved(page);
+
+    await page.reload();
+    await open();
+    check((await marks()).join().startsWith('Other|'), `a reload keeps the group: ${await marks()}`);
     await context.close();
   },
 

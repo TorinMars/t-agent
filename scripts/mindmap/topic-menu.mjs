@@ -1,6 +1,6 @@
 // The pure parts of the topic menu (a long press or a right click on a topic): the path of a topic and the document of its branch.
 // "Topic menu" in docs/design/mind-maps.md.
-import { plainDoc } from './doc.mjs';
+import { plainDoc, withoutDoneRole } from './doc.mjs';
 import { inlineText } from './markdown.mjs';
 import { oneLine } from './text-formats.mjs';
 
@@ -18,5 +18,5 @@ export function topicPath(node) {
 // new root (an exported file shows what the person chose to export); relationships and summaries stay with the whole map.
 export function subtreeDoc(node) {
   const { expanded, ...rest } = node; // eslint-disable-line no-unused-vars
-  return plainDoc({ nodeData: rest });
+  return plainDoc({ nodeData: withoutDoneRole(rest) });
 }

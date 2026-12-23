@@ -1075,6 +1075,8 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       ...(own.length ? [...own, { divider: true }] : []),
       ...(bound.length ? [...bound, { divider: true }] : []),
       { id: 'mm-topic-note', label: 'Note', hint: 'Write or read it as Markdown', run: () => openInfo(state, 'note') },
+      info.done.mark !== 'hidden' ? { id: 'mm-topic-done', label: 'Mark as done', disabled: info.done.mark === 'disabled', hint: info.done.mark === 'disabled' ? 'Set a Done group first' : '', run: () => markDone(state, info.nodeData.id) } : null,
+      info.done.canBeGroup ? { id: 'mm-topic-done-group', label: info.done.isGroup ? 'Stop using as the Done group' : 'Use as the Done group', run: () => { if (state.editor) state.editor.toggleDoneGroup(info.nodeData.id); } } : null,
       { divider: true },
       { id: 'mm-topic-copy-path', label: 'Copy path', run: () => { void copyTopic(state, () => info.path); } },
       { id: 'mm-topic-copy-md', label: 'Copy topic and children as Markdown', run: () => { void copyTopic(state, () => toMarkdown([info.nodeData])); } },
@@ -1084,6 +1086,12 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       ...EXPORTS.map(format => ({ id: `mm-topic-export-${format.key}`, label: format.label, hint: format.hint, run: () => exportTopic(info, format) })),
       touch ? { caption: 'The file goes to the share sheet: save it to Files, send it, or open it in another app.' } : null,
     ]);
+  }
+  // "Mark as done": the topic moves into the Done group and a notice offers to take that back.
+  function markDone(state, topicId) {
+    const moved = state.editor && state.editor.markDone(topicId);
+    if (!moved) return;
+    say(tr(`Moved to \u201c${moved.name}\u201d`), 'success', { action: { label: 'Undo', run: () => { if (state === current) moved.undo(); } } });
   }
   // ── Topics bound to sessions (docs/design/mind-map-session-links.md; session-panel.js) ──
   const sessionPanel = createSessionPanel({ sessions, el, tr, say, openDialog, openMenu, call, raw, current: () => current, sameMap: state => sameMap(state) });

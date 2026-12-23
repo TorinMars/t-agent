@@ -90,6 +90,9 @@ html[data-input="touch"] .mm-select { min-height: 44px; }
 .mm-canvas .me-tpc .mm-session[data-tone="missing"] { color: var(--mm-task-missing); }
 .mm-session-glyph { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; font-size: 12px; line-height: 12px; }
 .mm-session-glyph svg { width: 12px; height: 12px; }
+/* The Done group: a check in a ring of the "done" colour. */
+.mm-canvas .me-tpc .mm-done { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; box-sizing: border-box; margin-left: 6px; vertical-align: middle; border: 1.5px solid currentColor; border-radius: 50%; color: var(--mm-task-done); pointer-events: auto; }
+.mm-done svg { width: 10px; height: 10px; }
 /* A topic that was sent: a quiet check beside the text (MD2 disabled text), no pill. */
 .mm-canvas .me-tpc .mm-sent { display: inline-flex; width: 14px; height: 14px; margin-left: 6px; vertical-align: middle; color: rgba(255, 255, 255, .5); pointer-events: auto; }
 .mm-sent svg { width: 14px; height: 14px; }

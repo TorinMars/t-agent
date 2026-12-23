@@ -586,7 +586,8 @@ const menuGone = page => page.waitForFunction(() => !document.querySelector('#h5
       const pane = await page.locator('#h5-learn .h5-learn-pane').boundingBox();
       assert.ok(Math.abs(list.x - pane.x) <= 1, 'the list at the start of the right pane');
       const layerBox = await page.locator('#h5-learn .h5-layer').boundingBox();
-      assert.ok(Math.abs(list.height - (layerBox.height - 40)) <= 2, `the list fills the layer under its title row (${list.height}, ${layerBox.height})`);
+      const bar = await page.locator('#h5-learn [data-layer-bar]').boundingBox();
+      assert.ok(Math.abs(list.height - (layerBox.height - bar.height)) <= 2, `the list fills the layer under its title row (${list.height}, ${layerBox.height})`);
       assert.equal(await text(page, '#h5-learn-chats h2'), 'Chats');
       assert.equal(await text(page, '#h5-learn-chat-new'), 'New chat');
       assert.equal(await page.locator('#h5-learn-chat-new svg').count(), 1, 'the plus icon');

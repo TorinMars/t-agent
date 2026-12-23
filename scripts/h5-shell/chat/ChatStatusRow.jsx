@@ -67,7 +67,7 @@ export function ChatStatusRow({ ui, state }) {
     <Box ref={row} className="h5-chat-statusrow" data-shape={`${shape.folder} ${shape.branch} ${shape.model} ${shape.mode}`}
       sx={theme => ({
         display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, width: '100%', maxWidth: theme.chat.column, height: 28, boxSizing: 'border-box', px: 0.5, mt: 0.25, mb: 0.5,
-        fontSize: 12, color: 'text.secondary', [TOUCH]: { height: 36, mt: 0, mb: 0 },
+        fontSize: 12, color: 'text.secondary', [TOUCH]: { height: 36, mt: 0 },
       })}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flex: '0 1 auto', minWidth: 0 }}>
         <Folder ui={ui} cwd={info.cwd} short={shape.folder === 'short'} />

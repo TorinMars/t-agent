@@ -692,6 +692,12 @@ async function row(browser, base, engine, { wide, width = 390, zh = false }) {
   if (wide) assert.equal(await status.getAttribute('data-shape'), 'full name full name');
   assert.equal(await page.locator('.h5-chat-branch').getAttribute('aria-label'), `${zh ? 'Git \u5206\u652f' : 'Git branch'} feat/chat-status-row`);
   await shot(page, `row-${name}-idle.png`);
+  if (!wide) {
+    // The box has the focus and there is no system keyboard: the bottom navigation stays, and the row sits right above it, with no empty room.
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-translate-input');
+    const gap = await page.evaluate(() => document.querySelector('#h5-bnav').getBoundingClientRect().top - document.querySelector('.h5-chat-statusrow').getBoundingClientRect().bottom);
+    assert.ok(gap >= 3 && gap <= 9, `the row over the bar (${gap})`);
+  }
   // The person's messages: the last one's actions by themselves only to touch, older ones when pointed at or tapped; nothing moves.
   const users = page.locator('.h5-chat-user');
   const acts = i => users.nth(i).locator('.h5-chat-acts');
@@ -743,7 +749,7 @@ async function row(browser, base, engine, { wide, width = 390, zh = false }) {
     await input.fill('');
     await page.keyboard.press('ArrowRight');
   } else await input.tap({ position: { x: 20, y: 20 } });
-  await until(async () => (await input.inputValue()) === 'Run\nthe tests', 'taken');
+  await until(async () => (await input.inputValue()) === 'Run\nthe tests', `taken (${name})`);
   await shot(page, `row-${name}-suggestion-taken.png`);
   await input.fill('');
   setInfo(engine, { suggestion: LONG });
@@ -778,6 +784,11 @@ async function row(browser, base, engine, { wide, width = 390, zh = false }) {
   engine.chat.push({ type: 'tasks', tasks: engine.chat.tasks });
   await page.locator('.h5-chat-status', { hasText: zh ? '1 \u4e2a\u5b50\u4ee3\u7406\u5728\u5de5\u4f5c' : '1 subagent working' }).waitFor(WAIT);
   await shot(page, `row-${name}-working.png`);
+  // Stop ends the turn only: the line goes on saying what runs, and opens the panel.
+  engine.chat.setState('idle');
+  await page.locator('.h5-chat-status[data-state="background"]', { hasText: zh ? '1 \u4e2a\u5b50\u4ee3\u7406\u5728\u5de5\u4f5c' : '1 subagent working' }).waitFor(WAIT);
+  await shot(page, `row-${name}-after-stop.png`);
+  engine.chat.setState('running');
   // The sub-agent's row in the answer leads to it in the panel.
   const agentRow = page.locator('.h5-chat-tool[data-agent]').last();
   if (wide) await agentRow.locator('.h5-chat-tool-line').hover();

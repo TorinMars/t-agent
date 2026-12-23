@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { settled } = require('./browser-test-wait.cjs');
 
-const PAGE_STEPS = ['page-answer', 'page-request', 'page-phone-answer', 'page-phone-request'];
+const PAGE_STEPS = ['page-answer', 'page-request', 'page-phone-answer', 'page-phone-request', 'page-status', 'page-mode', 'page-running'];
 const SIZES = {
   computer: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 },
   phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 },
@@ -99,8 +99,89 @@ function createPageSteps(check, { chromium }) {
     return 'allowed once through the page';
   }
 
+  // The computer's chat, followed by the script again (a later step may have made another), with at least one turn behind it.
+  async function computer() {
+    const made = await view('computer');
+    await check.adopt(made.terminal);
+    if (!(await check.snapshot()).info.claude_code_version) {
+      await send(made.page, 'Reply with the word hello. Use no tools.');
+      await made.page.locator('#h5-terminal .h5-chat-answer').first().waitFor();
+      await idle(made.terminal);
+    }
+    return made;
+  }
+  // The row under the composer against what the session reports.
+  async function status() {
+    const { page, errors } = await computer();
+    const row = page.locator('.h5-chat-statusrow');
+    await row.locator('#h5-chat-selector').waitFor();
+    await page.waitForTimeout(500);
+    const { info } = await check.snapshot();
+    const family = (/(opus|sonnet|haiku|fable)/i.exec(info.model || '') || [])[1] || info.model;
+    must(family, 'the session reports no model');
+    const label = (await row.locator('#h5-chat-selector').getAttribute('aria-label')).replace(/^[^:]*:\s*/, '');
+    must(label.toLowerCase().includes(String(family).toLowerCase()), `the row says ${label}, the session ${info.model}`);
+    const effort = label.split(' \u00B7 ')[1] || '';
+    if (effort) must(effort.toLowerCase().replace('extra high', 'xhigh') === info.effort, `the row says effort ${effort}, the session ${info.effort}`);
+    const mode = row.locator('#h5-chat-mode');
+    must((await mode.getAttribute('data-mode')) === (info.permission_mode || 'default'), `the row says mode ${await mode.getAttribute('data-mode')}, the session ${info.permission_mode}`);
+    await shot(page, 'page-status.png');
+    must(!errors.length, `errors of the page: ${errors.join('; ')}`);
+    return `${label} (${info.model}); ${effort ? '' : 'no effort for this model; '}mode ${await mode.textContent()}`;
+  }
+  // Plan mode from the row's menu; the SDK's own word for it: a status message, or the `init` of a next turn.
+  async function changeMode() {
+    const { page, terminal, errors } = await computer();
+    const choose = async mode => {
+      await page.locator('#h5-chat-mode').click();
+      await page.locator(`#h5-chat-mode-menu [data-mode="${mode}"]`).click();
+      await page.locator('#h5-chat-mode-menu').waitFor({ state: 'detached' });
+      await until(async () => (await check.snapshot()).info.permission_mode === mode, `mode ${mode}`, 15_000);
+      await until(async () => (await page.locator('#h5-chat-mode').getAttribute('data-mode')) === mode, `mode ${mode} on the page`, 15_000);
+    };
+    const mark = check.mark();
+    const said = () => check.since(mark).find(event => event.type === 'sdk' && event.message.type === 'system' && event.message.permissionMode === 'plan');
+    try {
+      await choose('plan');
+      let how = await until(said, 'status', 5_000).then(found => found.message.subtype, () => null);
+      if (!how) {
+        await send(page, 'Reply with the word hello. Use no tools.');
+        await idle(terminal);
+        how = said()?.message.subtype || null;
+      }
+      check.seen(how, 'the menu and the session say Plan, but no message of the SDK named the mode');
+      await shot(page, 'page-mode.png');
+      must(!errors.length, `errors of the page: ${errors.join('; ')}`);
+      return `Plan, confirmed by the SDK's ${how} message`;
+    } finally { await choose('default'); }
+  }
+  // The time of the running call goes on while a real command runs.
+  async function ticking() {
+    const { page, terminal, press, errors } = await computer();
+    check.expect('permission');
+    await send(page, 'Run the command `sleep 12` with the Bash tool in the foreground, then reply with the word done.');
+    const since = page.locator('#h5-terminal .h5-chat-tool .h5-chat-since, #h5-terminal .h5-chat-status .h5-chat-since').last();
+    const allow = page.locator('.h5-chat-allow');
+    // A permission request, when the home asks for this command, may come after the call is drawn; its time is read only once nothing waits.
+    let first = null;
+    const next = await until(async () => {
+      if (await allow.isVisible()) { first = null; await press(allow).catch(() => {}); return null; }
+      const now = await since.textContent({ timeout: 500 }).catch(() => null);
+      if (!now) return null;
+      first ||= now;
+      return now !== first ? now : null;
+    }, 'a tick of the time', 30_000);
+    await shot(page, 'page-running.png');
+    await idle(terminal);
+    must(!errors.length, `errors of the page: ${errors.join('; ')}`);
+    return `${first} then ${next}`;
+  }
+
   return {
     actions: {
+      'page-status': status,
+      'page-mode': changeMode,
+      'page-running': ticking,
       'page-answer': () => answer('computer', 'page'),
       'page-request': () => request('computer', 'page'),
       'page-phone-answer': () => answer('phone', 'page-phone'),

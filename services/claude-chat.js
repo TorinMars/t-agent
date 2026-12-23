@@ -294,6 +294,7 @@ function createClaudeChatHost({
   const note = (entry, state, final = false) => adapter.turn?.(entry.taskId, entry.terminalId, state, { final });
 
   function beginTurn(entry) {
+    entry.answered = false;
     if (entry.turnActive) return;
     dropSuggestion(entry);
     cancelTimer(entry.recycleTimer);
@@ -430,6 +431,9 @@ function createClaudeChatHost({
       ...(launch.settings ? { settings: launch.settings, settingsDelivery: olderThan(version, SETTINGS_STDIN_VERSION) ? 'argv' : 'initialize' } : {}),
       ...(launch.mcpServers ? { mcpServers: launch.mcpServers, mcpServersDelivery: olderThan(version, MCP_STDIN_VERSION) ? 'argv' : 'initialize' } : {}),
       includePartialMessages: true,
+      // The page stops background tasks one at a time (`stopTask`), so Stop of a turn ends the turn only, as Esc does in the terminal. The input is a
+      // stream that stays open, so a `stop_task` can always be delivered ("Stop of a turn and background tasks" in docs/design/claude-chat.md).
+      perTaskStopAffordance: true,
       // A `prompt_suggestion` after a turn; the person's own setting and env var still switch it off ("Suggested next message" in docs/design/claude-chat.md).
       promptSuggestions: true,
       forwardSubagentText: true,
@@ -525,8 +529,8 @@ function createClaudeChatHost({
 
     if (message.type === 'prompt_suggestion') {
       const text = typeof message.suggestion === 'string' ? message.suggestion.trim().slice(0, MAX_SUGGESTION) : '';
-      // Too late once the next turn runs or a message waits for it.
-      if (text && !entry.turnActive && !entry.queue.length) setInfo(entry, { suggestion: text });
+      // It follows the turn's result, before or after the `idle` that ends the turn. Too late once the next turn runs or a message waits for it.
+      if (text && (!entry.turnActive || entry.answered) && !entry.queue.length) setInfo(entry, { suggestion: text });
       return;
     }
 
@@ -578,6 +582,7 @@ function createClaudeChatHost({
         break;
       case 'result': {
         entry.resumable = true;
+        entry.answered = true;
         entry.usage.result(message);
         setInfo(entry, { cost_usd: entry.usage.view().session.cost_usd || 0 });
         emitUsage(entry);

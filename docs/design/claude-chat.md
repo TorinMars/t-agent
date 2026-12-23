@@ -236,8 +236,13 @@ Capability `terminal:claude-chat-progress`. In the snapshot and as events:
 
 Capability `terminal:claude-chat-stop-task`. `POST …/chat/tasks/<id>/stop` stops one running sub-agent or background command with the SDK's
 `stopTask` -> `{ ok: true }`; its `task_notification` then says `stopped`. 404 `CHAT_TASK_NOT_FOUND`, 409 `CHAT_TASK_NOT_RUNNING` (ended already, or
-no process), 409 `CHAT_TASK_NOT_STOPPABLE` (the SDK refuses it). `info.stop_task: true` says that the engine can do it. The SDK option
-`perTaskStopAffordance` is not declared, so Stop of a turn still ends the background tasks too.
+no process), 409 `CHAT_TASK_NOT_STOPPABLE` (the SDK refuses it). `info.stop_task: true` says that the engine can do it.
+
+**Stop of a turn and background tasks.** The SDK option `perTaskStopAffordance` is declared, so Stop of a turn ends the turn only, as Esc does in the
+terminal: background sub-agents and commands go on. The line above the box keeps saying what runs ("2 subagents working"), and the panel stops them one
+at a time or all ("Stop all tasks"). The SDK allows this only where a `stop_task` can be delivered (it still ends the tasks of a run whose input is
+closed); the host's input is a stream that stays open as long as the process. The process is not ended for being idle while a task runs. What ends the
+process (closing or restarting the session, switching it to the terminal) still ends its tasks.
 
 ## The branch
 
@@ -334,14 +339,20 @@ was given is never written to: one without the listener hooks gets them for that
 | 15 export | both formats |
 | 16 switch | to the terminal and back: the conversation is remembered |
 | 17 restart | a waiting message is delivered after the server is stopped and started |
-| 18 close | closing leaves no `claude` process |
+| 18 suggestion | a `prompt_suggestion` reaches the page after a turn and is dropped when the next one starts (`NOT SEEN` when the SDK gives none) |
+| 19 stop-task | a background command runs, is stopped by the stop route, its state is `stopped` and its process is gone |
+| 20 stop-turn-keeps-tasks | Stop of a turn leaves the background command running; stopping every task ends it |
+| 21 branch | `info.branch` of a work folder made a repository, and after a turn that switches the branch |
+| 22 close | closing leaves no `claude` process |
 
 ### The page mode
 
 `node scripts/claude-chat-real-check.js --page --shots <dir> (--real --claude-home <path> | --fake)` (`scripts/claude-chat-real-check-page.js`) opens
 the real page of the check's server in headless Chromium at 1440x900, creates a chat session through New session, sends a message that reads `note.txt`,
 then one that needs a file write and answers the request with "Allow once"; it does the same again in a second session at 390x844 (touch). Its steps are
-`page-answer`, `page-request`, `page-phone-answer` and `page-phone-request`, run instead of the steps above, and it saves `page-answer.png`,
+`page-answer`, `page-request`, `page-phone-answer`, `page-phone-request`, `page-status` (the status row names the session's model, effort and mode),
+`page-mode` (Plan from the row's menu, confirmed by a message of the SDK) and `page-running` (the time of a running command goes on), run instead of the
+steps above. It saves `page-status.png`, `page-mode.png`, `page-running.png`, `page-answer.png`,
 `page-request.png`, `page-done.png` and the same three as `page-phone-*.png` into the folder of `--shots`. The work folder is the temporary one. Without
 Playwright or its Chromium it says so and exits 4.
 

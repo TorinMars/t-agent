@@ -317,6 +317,32 @@ test('interrupt cancels what waits and asks the query to stop', async () => {
   t.host.dispose();
 });
 
+test('Stop of a turn ends the turn only: background tasks go on until each is stopped', async () => {
+  const t = setup();
+  await t.say('delegate');
+  const query = t.sdk.last();
+  assert.equal(query.options.perTaskStopAffordance, true);
+  query.init();
+  query.state('running');
+  query.emit({ type: 'system', subtype: 'task_started', task_id: 'a1', task_type: 'local_agent', description: 'Look', tool_use_id: 'toolu_1', is_backgrounded: true });
+  query.emit({ type: 'system', subtype: 'task_started', task_id: 'b1', task_type: 'local_bash', description: 'sleep 120', is_backgrounded: true });
+  query.emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'a1', task_type: 'local_agent' }, { task_id: 'b1', task_type: 'local_bash' }] });
+  const statuses = () => t.host.snapshot(1, 'a').tasks.map(task => task.status);
+  await until(() => statuses().length === 2, 'the tasks');
+  await t.host.interrupt(1, 'a');
+  query.result({ subtype: 'error_during_execution', result: undefined });
+  query.state('idle');
+  await until(() => t.host.snapshot(1, 'a').state === 'idle', 'the turn ended');
+  assert.deepEqual(statuses(), ['running', 'running']);
+  assert.equal(t.host.snapshot(1, 'a').live, true, 'the process stays for them');
+  await t.host.stopTask(1, 'a', 'a1');
+  await until(() => statuses()[0] === 'stopped', 'the first stopped');
+  assert.equal(statuses()[1], 'running');
+  await t.host.stopTask(1, 'a', 'b1');
+  await until(() => statuses()[1] === 'stopped', 'the second stopped');
+  t.host.dispose();
+});
+
 test('model, permission mode and effort change on the running query and are kept', async () => {
   const t = setup();
   await t.host.settings(1, 'b', { model: 'haiku' });
@@ -371,6 +397,21 @@ test('a listed model keeps one short description and the id it stands for, when 
   assert.equal(long.resolved, 'claude-opus-9');
   assert.deepEqual(plain, { id: 'haiku', name: 'haiku', efforts: [] });
   assert.deepEqual(odd, { id: 'sonnet', name: 'sonnet', efforts: [] });
+});
+
+test('a suggestion that comes after the result and before the turn is said to be over is kept too', async () => {
+  const t = setup();
+  await t.say('hi');
+  const query = t.sdk.last();
+  query.init();
+  query.state('running');
+  query.text('done');
+  query.result();
+  query.emit({ type: 'prompt_suggestion', suggestion: 'Run the tests' });
+  query.state('idle');
+  await until(() => t.host.snapshot(1, 'a').state === 'idle', 'the turn ended');
+  assert.equal(t.host.snapshot(1, 'a').info.suggestion, 'Run the tests');
+  t.host.dispose();
 });
 
 test('the suggested next message is kept in info until the next one goes, and the branch comes with info', async () => {

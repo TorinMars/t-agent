@@ -24,8 +24,9 @@ export const DENSE_SIZES = Object.freeze({
 // size under TOUCH.
 const POINTER_STYLE = 'html[data-input="pointer"] &';
 // Dialogs, inside one that is not full screen (a full-screen form keeps its sizes; a bottom sheet is no dialog). `:where` adds no specificity: a
-// dialog's own `sx` (a row with no padding, a title beside its close button) still wins. The `*` keeps emotion from reading a selector that
-// starts with `:` as a pseudo-class of the element itself.
+// dialog's own `sx` on that row's box (no padding, a title beside its close button) still wins; the rules for what is inside it (the action buttons,
+// the close button and h6 of a title) win over that part's plain `sx`. The `*` keeps emotion from reading a selector that starts with `:` as a
+// pseudo-class of the element itself.
 export const DENSE_DIALOG = '*:where(html[data-input="pointer"] .MuiDialog-paper:not(.MuiDialog-paperFullScreen)) &';
 // The sides of a row of its own inside a dialog, level with the title and the content: 24px, 16px with a pointer.
 export const DIALOG_SIDE = { px: 3, [DENSE_DIALOG]: { px: 2 } };

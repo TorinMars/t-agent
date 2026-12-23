@@ -118,6 +118,8 @@ button.mm-path-part:focus-visible { outline: 2px solid #90caf9; outline-offset: 
 .mm-dialog { width: 100%; max-width: 380px; max-height: 80%; display: flex; flex-direction: column; gap: 12px; padding: 18px; overflow-y: auto; color: #fff; background: #2c2c2c; border-radius: 12px; box-shadow: 0 8px 28px rgba(0, 0, 0, .5); }
 .mm-dialog-title { margin: 0; font-size: 17px; font-weight: 500; }
 .mm-dialog-text { margin: 0; font-size: 14px; line-height: 1.45; color: rgba(255, 255, 255, .85); word-break: break-word; }
+.mm-naming { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mm-naming-url { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mm-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .mm-input { width: 100%; box-sizing: border-box; padding: 10px; color: #fff; font-size: 16px; background: #1e1e1e; border: 1px solid rgba(255, 255, 255, .24); border-radius: 8px; resize: vertical; }
 .mm-input:focus { outline: 2px solid #90caf9; outline-offset: -1px; border-color: transparent; }

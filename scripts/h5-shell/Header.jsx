@@ -25,7 +25,7 @@ import { waitingCount } from './waiting.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore } from './use-store.mjs';
 import { blockEnabled, setBlockEnabled, subscribe as subscribeBlock } from './input-block-state.mjs';
-import { ChatChipsScreen, openVscode } from './lazy-screens.jsx';
+import { ChatChipsScreen } from './lazy-screens.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { backendSwitchOpen } from './BackendSwitch.jsx';
 
@@ -344,11 +344,6 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
   const widthItem = phone && !notebook && width ? width : null;
   const wideNow = Boolean(widthItem && widthItem.mode === 'wide');
   useEffect(() => { if (!widthItem && widthOpen) setWidthOpen(false); }, [widthItem, widthOpen]); // the terminal went (a notebook, no session): the list goes too
-  // "Open in VS Code" has no button on the page: the launcher stays, under this action (lazy-screens.jsx `openVscode`, VscodeLaunch.jsx).
-  useEffect(() => {
-    ui.actions.openVscode = () => openVscode(ui);
-    return () => { delete ui.actions.openVscode; };
-  }, [ui]);
   // A notebook action runs once the menu has gone, so the focus the menu gives back cannot leave the restart dialog's button.
   const chosen = useRef(null);
   const afterClose = () => { const name = chosen.current; chosen.current = null; if (name) ui.actions.notebookAction(name); };

@@ -175,7 +175,6 @@
   "scripts/test-h5-usage-time-e2e-browser.cjs": 104.4,
   "scripts/test-h5-viewport-collapse-browser.cjs": 13.5,
   "scripts/test-h5-voice-toggle-browser.cjs": 8.1,
-  "scripts/test-h5-vscode-browser.cjs": 50.6,
   "scripts/test-h5-warm-terminals-browser.cjs": 7.8,
   "scripts/test-h5-wheel-stuck-browser.cjs": 13.7,
   "scripts/test-h5-workflow-run-browser.cjs": 75.9,
@@ -316,8 +315,6 @@
   "test/terminal-reaper-wiring.test.js": 11.7,
   "test/ui-events-sync.test.js": 3.5,
   "test/usage-time-sync.test.js": 3.3,
-  "test/vscode-extension-install.test.js": 4.1,
-  "test/vscode-proxy.test.js": 2.9,
-  "test/vscode-web.test.js": 6.7
+  "test/vscode-extension-install.test.js": 4.1
  }
 }

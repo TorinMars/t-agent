@@ -28,6 +28,11 @@ class MeshActivity : SettingsScreen() {
     private var busy = false
     private var joinProblem: Int? = null
 
+    companion object {
+        /** From the notification "Tap to turn the private network back on": the screen starts the tunnel as the switch does. */
+        const val EXTRA_START = "local.tagent.android.mesh.START_NOW"
+    }
+
     // Android's own VPN consent screen.
     private val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) startByPerson()
@@ -38,6 +43,19 @@ class MeshActivity : SettingsScreen() {
         MeshRuntime.listener = { if (!isFinishing && !isDestroyed) build() }
         MeshVpnService.refresh(this)
         build()
+        startIfAsked()
+    }
+
+    private fun startIfAsked() {
+        if (!intent.getBooleanExtra(EXTRA_START, false)) return
+        intent.removeExtra(EXTRA_START) // once: not again when the screen comes back
+        if (!MeshRuntime.running) startByPerson()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        startIfAsked()
     }
 
     override fun onStop() {
@@ -67,13 +85,7 @@ class MeshActivity : SettingsScreen() {
         },
     )
 
-    private fun reasonText(code: String?): String? = when (code) {
-        MeshReason.ESTABLISH_FAILED -> getString(R.string.mesh_problem_establish)
-        MeshReason.START_REFUSED -> getString(R.string.mesh_problem_refused)
-        MeshReason.HELPER_FAILED -> getString(R.string.mesh_problem_helper)
-        MeshReason.NO_HELPER -> getString(R.string.mesh_problem_no_helper)
-        else -> null
-    }
+    private fun reasonText(code: String?): String? = MeshRestorer.text(code)?.let { getString(it) }
 
     private fun idleText(minutes: Int) = if (minutes == 0) getString(R.string.mesh_idle_never) else resources.getQuantityString(R.plurals.mesh_idle_minutes, minutes, minutes)
 
@@ -98,6 +110,7 @@ class MeshActivity : SettingsScreen() {
             }
         }
         reasonText(MeshRuntime.problem)?.let { note(it, error = true) }
+        if (MeshRuntime.up) note(getString(if (MeshRuntime.restored) R.string.mesh_came_back else R.string.mesh_comes_back))
 
         if (registration != null) {
             section(R.string.mesh_section_state)

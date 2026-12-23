@@ -76,7 +76,7 @@ let notices = 0;
 // card on a computer; `ui.notifyEvent({ title, message, ... })` is the same call spelled for an event. Returns the id of the notice (0 for an empty one).
 // Options: `action` ({ label, run }, an English label, a function) or `actions` (several, in that order); `lead` (English words before the message, which is
 // then a name in bold, never translated), `detail` (a second line), `close` (a close button) for the "Continue <session>" hint; `ms`: how long it stays.
-// A notice a caller takes back with `ui.dismissNotice(id)` (the VS Code launcher's "Starting…").
+// A notice a caller takes back with `ui.dismissNotice(id)`.
 // `key`: a string naming the CONDITION the notice describes (a state that can end, e.g. `terminal-offline:<instance>|<task>|<terminal>`). A new notice with the key
 // of a live one replaces it (one copy, its timer restarted), and `ui.dismissNotices(match)` takes back every live notice whose key matches: `match` is a key
 // (exact) or a function of the key (`key => key.startsWith('terminal-offline:')`); it returns how many went. Use it when the condition has ended, never for

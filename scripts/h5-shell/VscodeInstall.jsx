@@ -8,21 +8,18 @@ import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
-import FormControlLabel from '@mui/material/FormControlLabel';
-import Radio from '@mui/material/Radio';
-import RadioGroup from '@mui/material/RadioGroup';
 import Typography from '@mui/material/Typography';
 import { api, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { KIND_LABELS, versionText } from './market-model.mjs';
 import {
-  engineName, installBody, installOutcome, normalizeVscodeStatus, retryChoice, runningRows, targetLabel, vscodeActionLabel, vscodeButton, vscodeChoices,
+  engineName, installBody, installOutcome, normalizeVscodeStatus, targetCaption, targetLabel, vscodeActionLabel, vscodeButton,
   vscodeFailure, vscodeLine, vscodeUrl,
 } from './vscode-install-model.mjs';
 
 // "Install into VS Code" for a plugin of kind `vscode` ("Installing into VS Code" in docs/design/vscode-extension-plugin.md; the page in "Plugins tabs and
 // Marketplace" in docs/design/page-attention.md). A second, explicit step after the plugin is in place: a status line, one outlined button (the card of the
-// Marketplace, a row's page in Installed) and a dialog with the choice of the place. It asks the engine of the open Marketplace: GET|POST
+// Marketplace, a row's page in Installed) and a dialog that runs the install. It asks the engine of the open Marketplace: GET|POST
 // /api/attention/market/plugins/:name/vscode, or the page server's proxy /api/remote-servers/:id/attention/market/plugins/:name/vscode for a linked engine
 // (vscode-install-model.mjs vscodeUrl). The status is read when the card is drawn and again after every install (and when `stamp` changes: the list was read
 // again), so it is never stale. `engine`: { remote, id, name, supported } (the page's own engine by default; `supported` false: an older linked engine).
@@ -43,10 +40,10 @@ function useOwnEngineName(engine, wanted) {
   return engine.remote ? engine.name : name;
 }
 
-// One place of the dialog while it runs or after: an icon (the place, a spinner, a tick or a cross), its name and a line under it.
-function PlaceRow({ target, icon, title, line, tone = 'default' }) {
+// The place in the dialog, before, while and after the install: an icon (the place, a spinner, a tick or a cross), its name and a line under it.
+function PlaceRow({ icon, title, line, tone = 'default' }) {
   return (
-    <Box className="h5-vscode-row" data-target={target} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5 }}>
+    <Box className="h5-vscode-row" data-target="desktop" sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5 }}>
       <Box sx={{ flex: '0 0 auto', display: 'inline-flex', pt: 0.25, color: TONES[tone] }}>{icon}</Box>
       <Box sx={{ minWidth: 0 }}>
         <Typography variant="body1" component="div" sx={{ overflowWrap: 'anywhere' }}>{title}</Typography>
@@ -55,7 +52,6 @@ function PlaceRow({ target, icon, title, line, tone = 'default' }) {
     </Box>
   );
 }
-const placeIcon = target => <Icon name={target === 'desktop' ? 'desktop' : 'globe'} size={20} />;
 
 function NotFound({ name }) {
   return (
@@ -76,10 +72,10 @@ function NotFound({ name }) {
 
 function ResultBody({ outcome, engine }) {
   const name = engineName(engine);
-  const rows = outcome.rows.map(row => (
-    <PlaceRow key={row.target} target={row.target} icon={<Icon name={row.ok ? 'check' : 'closeCircle'} size={20} />} title={t(targetLabel(row.target, engine))}
-      line={t(row.text)} tone={row.ok ? 'success' : 'error'} />
-  ));
+  const row = outcome.row ? (
+    <PlaceRow icon={<Icon name={outcome.row.ok ? 'check' : 'closeCircle'} size={20} />} title={t(targetLabel(engine))} line={t(outcome.row.text)}
+      tone={outcome.row.ok ? 'success' : 'error'} />
+  ) : null;
   const kind = outcome.kind;
   if (kind === 'no-cli') return <NotFound name={name} />;
   if (kind === 'invalid') {
@@ -95,43 +91,34 @@ function ResultBody({ outcome, engine }) {
   if (kind === 'error') return <Alert id="h5-vscode-error" severity="error" icon={<Icon name="closeCircle" size={20} />} sx={{ overflowWrap: 'anywhere' }}>{`${t('Failed')}: ${outcome.message ? t(outcome.message) : t(outcome.code || 'Unknown error')}`}</Alert>;
   return (
     <>
-      {rows}
-      {outcome.reload ? <Alert id="h5-vscode-reload" severity="info" icon={<Icon name="infoCircle" size={20} />}>{t('VS Code in the browser needs a page reload to see the new extension.')}</Alert> : null}
-      {kind === 'partial' ? (
-        <Alert id="h5-vscode-partial" severity="warning" icon={<Icon name="warning" size={20} />}>
-          <AlertTitle>{t(`Installed in ${outcome.rows.filter(row => row.ok).length} of ${outcome.rows.length}`)}</AlertTitle>
-          {t(outcome.failed[0] === 'web' ? 'The browser VS Code was not changed. Try again runs only the one that failed.' : 'The desktop VS Code was not changed. Try again runs only the one that failed.')}
-        </Alert>
-      ) : null}
+      {row}
       {kind === 'failed' ? (
         <Alert id="h5-vscode-failed" severity="error" icon={<Icon name="closeCircle" size={20} />}>
           <AlertTitle>{t('The install failed')}</AlertTitle>
-          {outcome.rows.length ? t('Nothing was installed. The messages above come from VS Code as they are.') : (outcome.message ? t(outcome.message) : t('Nothing was installed.'))}
+          {outcome.row ? t('Nothing was installed. The messages above come from VS Code as they are.') : (outcome.message ? t(outcome.message) : t('Nothing was installed.'))}
         </Alert>
       ) : null}
     </>
   );
 }
 
-// The dialog. `status` is the page's reading of the plugin (so the choices show what each place has); `onRecheck` reads it again (Check again);
+// The dialog. `status` is the page's reading of the plugin (so the dialog shows what VS Code has); `onRecheck` reads it again (Check again);
 // `onFinished` is called when an install ended, whatever the outcome, so the line and the button read the status again.
 function VscodeDialog({ open, entry, engine, status, onClose, onRecheck, onFinished }) {
   const titleId = useId();
-  const [choice, setChoice] = useState('both');
   const [phase, setPhase] = useState('choose'); // 'choose' | 'running' | 'result'
-  const [running, setRunning] = useState([]);
   const [outcome, setOutcome] = useState(null);
   const [checking, setChecking] = useState(false);
   const live = useRef(true);
   const name = useOwnEngineName(engine, open);
   const shown = engine.remote ? engine : { ...engine, name };
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  useEffect(() => { if (open) { setChoice('both'); setPhase('choose'); setOutcome(null); setRunning([]); } }, [open]);
+  useEffect(() => { if (open) { setPhase('choose'); setOutcome(null); } }, [open]);
   const unavailable = status && status.state === 'no-cli';
-  const run = async which => {
-    setPhase('running'); setRunning(runningRows(which));
+  const run = async () => {
+    setPhase('running');
     let result;
-    try { result = installOutcome({ data: await api('POST', vscodeUrl(engine, entry.name), installBody(which)) }); }
+    try { result = installOutcome({ data: await api('POST', vscodeUrl(engine, entry.name), installBody()) }); }
     catch (failure) { result = installOutcome({ error: failure }); }
     if (!live.current) return;
     setOutcome(result); setPhase('result');
@@ -142,10 +129,10 @@ function VscodeDialog({ open, entry, engine, status, onClose, onRecheck, onFinis
     try { await onRecheck(); setPhase('choose'); setOutcome(null); } finally { if (live.current) setChecking(false); }
   };
   const busy = phase === 'running';
-  const choices = vscodeChoices(status, shown);
+  const caption = targetCaption(status);
   const where = name || (engine.remote ? engine.name : '');
   const done = phase === 'result' && outcome.kind === 'done';
-  const retry = phase === 'result' && ['partial', 'failed', 'error'].includes(outcome.kind);
+  const retry = phase === 'result' && ['failed', 'error'].includes(outcome.kind);
   const notFound = (phase === 'result' && outcome.kind === 'no-cli') || (phase === 'choose' && unavailable);
   return (
     <Dialog id="h5-vscode-dialog" open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby={titleId}>
@@ -159,27 +146,11 @@ function VscodeDialog({ open, entry, engine, status, onClose, onRecheck, onFinis
           </Box>
           <Typography id="h5-vscode-engine" variant="caption" color="text.secondary">{where ? t(`On ${where} · the engine of this Marketplace`) : t('On this computer · the engine of this Marketplace')}</Typography>
         </Box>
-        {phase === 'choose' && !unavailable ? (
-          <>
-            <Typography variant="overline" component="div" color="text.secondary" id="h5-vscode-into">{t('Install into')}</Typography>
-            <RadioGroup id="h5-vscode-choices" aria-labelledby="h5-vscode-into" value={choice} onChange={event => setChoice(event.target.value)} sx={{ gap: 1 }}>
-              {choices.map(item => (
-                <FormControlLabel
-                  key={item.value} value={item.value} control={<Radio size="small" />}
-                  sx={{ alignItems: 'flex-start', mx: 0, '& .MuiRadio-root': { mt: -0.75, ml: -1 } }}
-                  label={<Box><Box sx={{ typography: 'body1' }}>{t(item.label)}</Box>
-                    {item.caption ? <Box className="h5-vscode-caption" sx={{ typography: 'caption', color: 'text.secondary' }}>{t(item.caption)}</Box> : null}</Box>}
-                />
-              ))}
-            </RadioGroup>
-          </>
-        ) : null}
+        {phase === 'choose' && !unavailable ? <PlaceRow icon={<Icon name="desktop" size={20} />} title={t(targetLabel(shown))} line={caption ? t(caption) : ''} /> : null}
         {phase === 'choose' && unavailable ? <NotFound name={engineName(shown)} /> : null}
-        {phase === 'running' ? running.map(row => (
-          <PlaceRow key={row.target} target={row.target}
-            icon={row.active ? <CircularProgress size={20} thickness={5} aria-hidden="true" /> : placeIcon(row.target)}
-            title={t(targetLabel(row.target, shown))} line={t(row.text)} tone={row.active ? 'primary' : 'default'} />
-        )) : null}
+        {phase === 'running' ? (
+          <PlaceRow icon={<CircularProgress size={20} thickness={5} aria-hidden="true" />} title={t(targetLabel(shown))} line={t('Installing…')} tone="primary" />
+        ) : null}
         {phase === 'result' && !notFound ? <ResultBody outcome={outcome} engine={shown} /> : null}
         {phase === 'result' && notFound ? <NotFound name={engineName(shown)} /> : null}
       </DialogContent>
@@ -189,7 +160,7 @@ function VscodeDialog({ open, entry, engine, status, onClose, onRecheck, onFinis
             <Button onClick={onClose}>{t('Cancel')}</Button>
             {unavailable
               ? <Button id="h5-vscode-recheck" variant="contained" disabled={checking} onClick={() => void recheck()}>{t('Check again')}</Button>
-              : <Button id="h5-vscode-run" variant="contained" onClick={() => void run(choice)}>{t(vscodeActionLabel(status))}</Button>}
+              : <Button id="h5-vscode-run" variant="contained" onClick={() => void run()}>{t(vscodeActionLabel(status))}</Button>}
           </>
         ) : null}
         {phase === 'running' ? (
@@ -202,7 +173,7 @@ function VscodeDialog({ open, entry, engine, status, onClose, onRecheck, onFinis
         {retry ? (
           <>
             <Button onClick={onClose}>{t('Close')}</Button>
-            <Button id="h5-vscode-retry" variant="contained" onClick={() => void run(outcome.kind === 'error' ? choice : retryChoice(outcome))}>{t('Try again')}</Button>
+            <Button id="h5-vscode-retry" variant="contained" onClick={() => void run()}>{t('Try again')}</Button>
           </>
         ) : null}
         {phase === 'result' && notFound ? (

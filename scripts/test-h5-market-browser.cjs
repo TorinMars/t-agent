@@ -8,8 +8,8 @@
 //   device-settings proxy); Remove from every device (purge here, then the tombstone in the list); a linked folder is unlinked on this device only;
 //   a built-in plugin says it cannot be removed; "Install from Git URL…" (bad address, failing clone, "Prepare again" for an expired preview and for
 //   PREPARE_EXPIRED), "Link local folder…", "Check for updates", "Sources" (https only, add and remove).
-// - phone 390x844: "Install into VS Code" in the page of a VS Code extension (This device): the dialog (Both by default), done, partly done with "Try
-//   again" for the failed place only, failed, not valid, and no `code` command with "Check again".
+// - phone 390x844: "Install into VS Code" in the page of a VS Code extension (This device): the dialog, done, failed with "Try again", not valid,
+//   and no `code` command with "Check again".
 // - phone 320x640 (touch): the tabs, a page and the confirmation fit the width, and the buttons are 44px.
 // - computer 1440x900 (mouse): a page is a dialog; an install through the confirmation.
 // H5_SHOT_DIR=<dir> saves screenshots (phones at 3x).
@@ -63,10 +63,10 @@ async function openPage(browser, { viewport, touch = true, vscode = false }) {
     gitty: { installed: true, kind: 'listener', source: { type: 'git', url: 'https://example.test/gitty.git', ref: '', path: '' }, version: '0.1.0', commit: 'bbbbbbb', at: 11, by: 'i-k01' },
   };
   page.on('pageerror', error => errors.push(error.message));
-  // The VS Code extensions of the stubbed server and what each place of VS Code has (GET /market/plugins/:name/vscode).
+  // The VS Code extensions of the stubbed server and what VS Code has (GET /market/plugins/:name/vscode).
   const NOT = () => ({ installed: false, version: null, up_to_date: false });
   const OLDER = () => ({ installed: true, version: '0.3.1', up_to_date: false });
-  const vsc = { cli: true, post: null, posts: [], gets: [], state: { 't-agent-vscode': { desktop: NOT(), web: NOT() }, 'yaml-snippets': { desktop: OLDER(), web: OLDER() } }, version: { 't-agent-vscode': '1.0.0', 'yaml-snippets': '0.4.0' } };
+  const vsc = { cli: true, post: null, posts: [], gets: [], state: { 't-agent-vscode': { desktop: NOT() }, 'yaml-snippets': { desktop: OLDER() } }, version: { 't-agent-vscode': '1.0.0', 'yaml-snippets': '0.4.0' } };
   if (vscode) {
     db.index.push({ name: 't-agent-vscode', kind: 'vscode', description: 'Protocol Buffers (.proto) syntax highlighting for VS Code.', version: '1.0.0', author: 'T-Agent', tags: ['protobuf', 'syntax'], builtIn: true, installed: true, installedVersion: '1.0.0', origin: 'builtin', dev: false, updateAvailable: false },
       { name: 'yaml-snippets', kind: 'vscode', description: 'Snippets for YAML files in VS Code.', version: '0.4.0', author: 'Torin', tags: ['yaml'], builtIn: false, installed: true, installedVersion: '0.3.1', origin: 'index', dev: false, updateAvailable: true });
@@ -201,8 +201,7 @@ async function openPage(browser, { viewport, touch = true, vscode = false }) {
         if (!vsc.cli) return json({ error: 'VSCODE_NOT_INSTALLED', message: 'VS Code is not installed on this machine: the `code` command was not found (set VSCODE_CLI_PATH or install VS Code)' }, 409);
         if (method === 'GET') { vsc.gets.push(name); return json({ plugin: name, extension: { id: `t.${name}`, version: vsc.version[name] }, cli: { found: true }, targets: state }); }
         vsc.posts.push({ name, ...body });
-        const places = body.target === 'both' ? ['desktop', 'web'] : [body.target];
-        let answer = [200, { ok: true, plugin: name, extension: { id: `t.${name}`, version: vsc.version[name] }, results: places.map(target => ({ target, ok: true, version: vsc.version[name], detail: 'ok' })) }];
+        let answer = [200, { ok: true, plugin: name, extension: { id: `t.${name}`, version: vsc.version[name] }, results: [{ target: body.target, ok: true, version: vsc.version[name], detail: 'ok' }] }];
         if (vsc.post) answer = vsc.post(name, body);
         if (answer[0] === 200) for (const result of answer[1].results) if (result.ok) state[result.target] = { installed: true, version: result.version, up_to_date: true };
         return json(answer[1], answer[0]);
@@ -493,17 +492,17 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       assert.equal(await line(), 'Not installed in VS Code');
       assert.equal(await button.textContent(), 'Install into VS Code');
       assert.deepEqual(await smallButtons(page, '.h5-vscode-button'), [], 'the button is 44px on a phone');
-      // The dialog: Both is the default, each place says what it has.
+      // The dialog names the place and says what it has; there is nothing to choose.
       await button.tap();
       await page.locator('#h5-vscode-dialog').waitFor();
-      assert.deepEqual(await page.locator('#h5-vscode-choices input').evaluateAll(nodes => nodes.map(node => [node.value, node.checked])), [['desktop', false], ['web', false], ['both', true]]);
+      assert.equal(await page.locator('#h5-vscode-dialog .h5-vscode-row-line').textContent(), 'Not installed');
+      assert.equal(await page.locator('#h5-vscode-dialog input[type="radio"]').count(), 0);
       assert.equal(vsc.posts.length, 0, 'nothing is installed before the button');
       assert.deepEqual(await overflow(page), []);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-vscode-dialog-390.png') });
       await page.locator('#h5-vscode-run').tap();
       await page.locator('#h5-vscode-done').waitFor();
-      assert.deepEqual(vsc.posts, [{ name: 't-agent-vscode', target: 'both' }]);
-      assert.equal(await page.locator('#h5-vscode-reload').textContent(), 'VS Code in the browser needs a page reload to see the new extension.');
+      assert.deepEqual(vsc.posts, [{ name: 't-agent-vscode', target: 'desktop' }]);
       await page.locator('#h5-vscode-done').tap();
       await page.locator('#h5-vscode-dialog').waitFor({ state: 'detached' });
       await block.locator('.h5-vscode-line[data-state="installed"]').waitFor();
@@ -521,12 +520,12 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       assert.match(await page.locator('#h5-vscode-notfound').textContent(), /VS Code \(code\) not found.*VSCODE_CLI_PATH/);
       vsc.cli = true;
       await page.locator('#h5-vscode-recheck').tap();
-      await page.locator('#h5-vscode-choices').waitFor();
+      await page.locator('#h5-vscode-run').waitFor();
       await page.locator('#h5-vscode-dialog .MuiDialogActions-root button', { hasText: 'Cancel' }).tap();
       await page.locator('#h5-vscode-dialog').waitFor({ state: 'detached' });
       await closePluginPage(page);
 
-      // An extension of the shared list: partly done, then Try again runs only the place that failed; then failed and not valid.
+      // An extension of the shared list: failed, then Try again; then not valid.
       plugin = await openPluginPage(page, 'yaml-snippets');
       const yaml = plugin.locator('.h5-vscode');
       await yaml.locator('.h5-vscode-line[data-state="update"]').waitFor();
@@ -534,26 +533,23 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       assert.equal(await plugin.locator('#h5-plugin-remove-open').textContent(), 'Remove', 'a plugin from an index can be removed');
       await plugin.locator('#h5-sec-plugin-devices').waitFor();
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-vscode-page-390.png') });
-      vsc.post = () => [200, { ok: true, results: [{ target: 'desktop', ok: true, version: '0.4.0', detail: 'ok' }, { target: 'web', ok: false, error: 'VSCODE_INSTALL_FAILED', detail: 'Unable to install the extension: it needs VS Code 1.85 or newer (found 1.70.0).' }] }];
       await yaml.locator('.h5-vscode-button').tap();
-      await page.locator('#h5-vscode-choices').waitFor();
+      await page.locator('#h5-vscode-run').waitFor();
       assert.equal(await page.locator('#h5-vscode-run').textContent(), 'Update');
-      await page.locator('#h5-vscode-run').tap();
-      await page.locator('#h5-vscode-partial').waitFor();
-      assert.equal(await page.locator('#h5-vscode-partial .MuiAlertTitle-root').textContent(), 'Installed in 1 of 2');
-      vsc.post = null;
-      await page.locator('#h5-vscode-retry').tap();
-      await page.locator('#h5-vscode-done').waitFor();
-      assert.deepEqual(vsc.posts.slice(-2), [{ name: 'yaml-snippets', target: 'both' }, { name: 'yaml-snippets', target: 'web' }], 'Try again sends only the failed place');
-      await page.locator('#h5-vscode-done').tap();
-      await yaml.locator('.h5-vscode-line[data-state="installed"]').waitFor();
-      vsc.post = () => [502, { error: 'VSCODE_INSTALL_FAILED', message: 'VS Code could not install t.yaml-snippets: a', results: [{ target: 'desktop', ok: false, error: 'VSCODE_INSTALL_FAILED', detail: 'code exited with status 1' }, { target: 'web', ok: false, error: 'VSCODE_INSTALL_FAILED', detail: 'Could not write to the extensions folder (permission denied).' }] }];
-      await yaml.locator('.h5-vscode-button').tap();
+      vsc.post = () => [502, { error: 'VSCODE_INSTALL_FAILED', message: 'VS Code could not install t.yaml-snippets: a', results: [{ target: 'desktop', ok: false, error: 'VSCODE_INSTALL_FAILED', detail: 'it needs VS Code 1.85 or newer (found 1.70.0).' }] }];
       await page.locator('#h5-vscode-run').tap();
       await page.locator('#h5-vscode-failed').waitFor();
       assert.equal(await page.locator('#h5-vscode-failed .MuiAlertTitle-root').textContent(), 'The install failed');
-      vsc.post = () => [400, { error: 'VSCODE_EXTENSION_INVALID', message: 'package.json has no "publisher"' }];
+      assert.match(await page.locator('#h5-vscode-dialog .h5-vscode-row-line').textContent(), /^Failed: it needs VS Code 1\.85/);
+      vsc.post = null;
       await page.locator('#h5-vscode-retry').tap();
+      await page.locator('#h5-vscode-done').waitFor();
+      assert.deepEqual(vsc.posts.slice(-2), [{ name: 'yaml-snippets', target: 'desktop' }, { name: 'yaml-snippets', target: 'desktop' }]);
+      await page.locator('#h5-vscode-done').tap();
+      await yaml.locator('.h5-vscode-line[data-state="installed"]').waitFor();
+      vsc.post = () => [400, { error: 'VSCODE_EXTENSION_INVALID', message: 'package.json has no "publisher"' }];
+      await yaml.locator('.h5-vscode-button').tap();
+      await page.locator('#h5-vscode-run').tap();
       await page.locator('#h5-vscode-invalid').waitFor();
       assert.equal(await page.locator('#h5-vscode-retry').count(), 0, 'an invalid extension has Close only');
       await page.locator('#h5-vscode-dialog .MuiDialogActions-root button', { hasText: 'Close' }).tap();

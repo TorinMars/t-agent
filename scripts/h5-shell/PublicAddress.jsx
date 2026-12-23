@@ -8,8 +8,8 @@ import { ScopeLabel } from './ScopeLabel.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
 import { addressState, linkExample } from './public-address.mjs';
 
-// "Public address" in Settings → Info (`#h5-sec-public-address`; "Public address" in docs/design/vscode-web-proxy.md): the web address people reach this engine
-// at behind a reverse proxy. Links the page builds (VS Code in the browser, also the one the Mac app opens) use it instead of the page's own origin.
+// "Public address" in Settings → Info (`#h5-sec-public-address`; docs/design/public-address.md): the web address people reach this engine
+// at behind a reverse proxy. The links T-Agent hands out (prototype links, app-first links) use it instead of the address of the request.
 // Empty means the page's own origin, as before. Per engine (device scope): a linked device's address is read and saved through
 // /api/device-settings/<id>/public-address/settings, like the other parts of its tab, and is used when that engine serves the page.
 // Four states: nothing set (helper shows the page's own address), a valid address (the helper switches as the person types, Save turns on after a change),
@@ -23,7 +23,7 @@ export function PublicAddress(props) {
   return <PublicAddressPart key={device.key} {...props} call={device.api} remote={device.remote} deviceName={device.name} />;
 }
 
-function PublicAddressPart({ opened, call, remote, deviceName, name: localName = '' }) {
+function PublicAddressPart({ opened, call, remote, deviceName }) {
   const [saved, setSaved] = useState('');
   const [text, setText] = useState('');
   const [loaded, setLoaded] = useState(false);
@@ -31,7 +31,6 @@ function PublicAddressPart({ opened, call, remote, deviceName, name: localName =
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState(false);
   const [feedback, say] = useFeedback();
-  const engine = remote ? deviceName : localName;
   const load = async () => {
     try {
       const data = await call('GET', '/api/public-address/settings');
@@ -62,7 +61,7 @@ function PublicAddressPart({ opened, call, remote, deviceName, name: localName =
       else say(failure(error), true);
     } finally { setBusy(false); }
   };
-  const bold = origin => <Box component="strong" className="h5-public-address-links" sx={{ color: 'text.primary', fontWeight: 500, overflowWrap: 'anywhere' }}>{linkExample(origin, engine)}</Box>;
+  const bold = origin => <Box component="strong" className="h5-public-address-links" sx={{ color: 'text.primary', fontWeight: 500, overflowWrap: 'anywhere' }}>{linkExample(origin)}</Box>;
   let helper;
   if (!supported) helper = null;
   else if (invalid) helper = state.links ? <>{t('Links still open as')} {bold(state.links)} {t('until a valid address is saved.')}</> : t('Links keep using the address of the page they are opened from until a valid address is saved.');

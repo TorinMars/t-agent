@@ -1,0 +1,10 @@
+# Public address
+
+> Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
+
+Behind a reverse proxy the page may be loaded at `http://127.0.0.1:3001` (the Mac app, a tunnel) while the browser reaches T-Agent at `https://t01.example.com`; a link built from that request is then wrong. Settings → Connection has a card "Public address" (`scripts/h5-shell/PublicAddress.jsx`, part `public-address`, device scope: each engine sits behind its own name, so the value is set per engine and is never copied by the settings sync; a linked device's value is read and saved through `/api/device-settings/<id>/public-address/settings`). Empty means the address of the request.
+
+- **Validation** (`lib/public-address.js`, used by the route and by the card): `http` or `https`, a host (optional port), no path other than `/`, no user name or password, no query or fragment. Stored without a trailing slash and with a lower-case host (`https://T01.Example.com/` becomes `https://t01.example.com`). Refused: 400 `INVALID_PUBLIC_ADDRESS`. Key `public_address_v1` (`services/public-address.js`, `{ address }`); a stored value that is not valid is ignored.
+- **Routes**: `GET` / `PUT /api/public-address/settings` (`routes/public-address.js`, behind the page login) and the allowlisted twin under `/v1/device-settings/public-address/settings`. `/v1/info` lists the capability `public-address:links`. An engine without it answers 404 or 501 to the card, which then shows the field and Save disabled with "<engine> runs an older version that cannot keep this setting".
+- **Which address is used**: the links T-Agent hands out, that is the prototype links (`routes/prototype.js`, `link` and `pageLink`) and the web address of the app-first handoff page (`routes/open.js`, [open-links.md](open-links.md)). The helper line under the field shows such a link with the address in use now (the typed one while it is valid, else the saved one, else the page's own).
+- Tests: `test/public-address.test.js`, `scripts/test-h5-device-settings-browser.cjs`.

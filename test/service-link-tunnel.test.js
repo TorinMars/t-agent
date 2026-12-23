@@ -369,20 +369,6 @@ test('a message from the local server above the WebSocket limit reaches A as a 1
   small.close(1000);
 });
 
-test('a redirect keeps its location across the tunnel, and set-cookie still stays behind', async t => {
-  const link = await startLink(t, {
-    handler(req, res) {
-      res.writeHead(302, { location: '/vscode/engine-1/?folder=%2Ftmp', 'set-cookie': 'vscode-tkn=secret', 'service-worker-allowed': '/' });
-      res.end();
-    },
-  });
-  const answer = await hubCall(link.hub, link.linkId, '/v1/vscode/web/aG9zdA/vscode/engine-1');
-  assert.equal(answer.status, 302);
-  assert.equal(answer.headers.location, '/vscode/engine-1/?folder=%2Ftmp');
-  assert.equal(answer.headers['set-cookie'], undefined);
-  assert.equal(answer.headers['service-worker-allowed'], undefined);
-});
-
 test('a stream to an offline link answers 502 with the code', async t => {
   const port = await startStreamApp(t, tunnelBase(crypto.randomUUID()), '/v1/events', { sse: true });
   const { status, body } = await new Promise((resolve, reject) => {
@@ -921,9 +907,8 @@ const ALLOWED_PATHS = [
   '/v1/tasks/ab%20c/todos',
   '/v1/pairing-notes',
   '/v1/file-sync/manifest',
-  // VS Code in the browser (services/vscode-proxy.js): its root ends with one slash, and `@` in a path arrives encoded
-  '/v1/vscode/web/aG9zdA/vscode/engine-1/?folder=%2Ftmp%2Fa',
-  '/v1/vscode/web/aG9zdA/vscode/engine-1/static/node_modules/%40vscode/x.js',
+  // `@` in a path arrives encoded
+  '/v1/tasks/1/files/%40scope',
 ];
 
 test('checkTunnelTarget refuses every forbidden target and keeps the real ones', () => {

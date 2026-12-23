@@ -21,3 +21,13 @@ module.exports = function requireEngineAuth(requiredScope) {
     next();
   };
 };
+
+// The Bearer check of requireEngineAuth for a WebSocket upgrade, which has no response to answer on: { ok, token } or { status }.
+module.exports.authorizeBearer = function authorizeBearer(header, scope = 'terminal:execute', { lookup = null } = {}) {
+  const match = /^Bearer\s+(.+)$/i.exec(String(header || ''));
+  if (!match) return { status: 401 };
+  const token = lookup ? lookup(match[1]) : authenticateAccessToken(db, match[1]);
+  if (!token) return { status: 401 };
+  if (!hasScope(token.scopes, scope)) return { status: 403 };
+  return { ok: true, token };
+};

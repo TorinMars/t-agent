@@ -43,7 +43,7 @@ export const PART_INFO = {
   'peer-fs': { title: 'Sessions can read files on linked devices', keywords: ['file access', 'peer', 'read files'] },
   'engine-exec': { title: 'Let the main engine run commands here', keywords: ['run commands', 'ssh', 'scp', 'remote command', 'copy files', 'main engine', 'recent runs'] },
   'sign-in': { title: 'Accept sign-in from linked devices', keywords: ['sign in', 'login', 'hand-over', 'code'] },
-  'public-address': { title: 'Public address', hint: 'The address links use when you reach T-Agent through a reverse proxy.', keywords: ['proxy', 'reverse proxy', 'domain', 'url', 'VS Code', 'nginx', 'origin'] },
+  'public-address': { title: 'Public address', hint: 'The address links use when you reach T-Agent through a reverse proxy.', keywords: ['proxy', 'reverse proxy', 'domain', 'url', 'nginx', 'origin'] },
   'shared-rules': { title: 'Shared rules', hint: 'Claude rules for every linked device.', keywords: ['rules', 'CLAUDE.md', 'Claude', 'sync'] },
   advanced: { title: 'Advanced', keywords: ['one-way', 'remote', 'connect'] },
   environment: { title: 'Environment', keywords: ['tools', 'versions', 'node', 'compare machines'] },

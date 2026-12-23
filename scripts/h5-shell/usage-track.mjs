@@ -8,7 +8,7 @@
 // or service name in "New session") is not.
 export const MENU_ACTIONS = new Set(['Copy text', 'Rename', 'Reopen', 'Restart in the working directory', 'Delete', 'Delete session', 'Remove from Recent', 'New session', 'Edit working directory',
   'Archive', 'Visible to', 'Move up', 'Move down', 'Move to top', 'Move to bottom', 'Terminal', 'Claude', 'Claude Code',
-  'Shell notebook', 'New notebook', 'Remember this', 'More', 'Back']);
+  'Shell notebook', 'New notebook', 'Remember this', 'More', 'Move to', 'Back']);
 // The data-track-detail of a menu row (TaskDrawer.jsx, TermMenu.jsx): its label when it is one of the fixed ones above, else nothing.
 export const menuDetail = item => (item && item.kind !== 'raw' && MENU_ACTIONS.has(item.label) ? item.label : undefined);
 

@@ -2,7 +2,8 @@
 // A document is what the editor library (mind-elixir) reads: { nodeData, arrows, summaries, direction }. The server stores it as opaque JSON.
 // Extra topic fields: `note` (Markdown text; a note written before was plain text, which is Markdown too), `markers` (XMind marker ids, kept for the round trip),
 // `task` ({ instance, id }: the T-Attention task the topic is linked to, docs/design/mind-map-task-links.md), `session` ({ instance, task, terminal }: the
-// agent session the topic is bound to) and `sent` ({ at }: when the topic was sent to a session; both docs/design/mind-map-session-links.md).
+// agent session the topic is bound to) and `sent` ({ at }: when the topic was sent to a session; both docs/design/mind-map-session-links.md), `role` ('done': the
+// map's Done group, at most one and never the root; "The Done group" in docs/design/mind-maps.md).
 import { safeImage } from './image.mjs';
 export const LIMITS = { topics: 20000, depth: 200, text: 20000, note: 20000, label: 200 }; // `note`: characters of a topic's Markdown note
 export const RIGHT_ONLY = 1; // the library's value for a tree that grows to the right of the root: the one layout of every map
@@ -53,6 +54,11 @@ export function withoutTaskLinks({ task, session, sent, ...node }) {
   return Array.isArray(node.children) ? { ...node, children: node.children.map(withoutTaskLinks) } : node;
 }
 
+// A copy of a topic and its branch that is not the Done group: a pasted or exported copy of the group is an ordinary topic.
+export function withoutDoneRole({ role, ...node }) {
+  return Array.isArray(node.children) ? { ...node, children: node.children.map(withoutDoneRole) } : node;
+}
+
 const clip = (value, size) => (typeof value === 'string' ? value.slice(0, size) : '');
 
 export function blankDoc(title) {
@@ -94,6 +100,7 @@ function cleanTopic(raw, depth, state) {
   const image = safeImage(raw.image);
   if (image) node.image = image;
   if (raw.expanded === false) node.expanded = false;
+  if (raw.role === 'done' && depth > 0 && !state.done) { node.role = 'done'; state.done = true; } // the first one in tree order keeps it
   node.children = Array.isArray(raw.children) ? raw.children.map(child => cleanTopic(child, depth + 1, state)) : [];
   return node;
 }

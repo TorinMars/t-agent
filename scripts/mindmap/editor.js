@@ -3,7 +3,8 @@ import MindElixir from 'mind-elixir';
 import { actionFor } from './keys.mjs';
 import { pickDirectional } from './nav.mjs';
 import { attachTouch } from './touch.js';
-import { LINK_FIELDS, RIGHT_ONLY, escapeHtml, plainDoc, safeLink, sanitizeDoc, withoutTaskLinks } from './doc.mjs';
+import { LINK_FIELDS, RIGHT_ONLY, escapeHtml, plainDoc, safeLink, sanitizeDoc, withoutDoneRole, withoutTaskLinks } from './doc.mjs';
+import { doneMenu, findDoneGroup, moveTopic, pathTo as topicsTo, selectionAfter } from './done-group.mjs';
 import { accessibleName as sessionLabel, boundTopic, markOf as sessionMarkOf, tooltipText as sessionTooltip } from './session-send.mjs';
 import { accessibleName, badgeOf, tooltipText } from './task-badge.mjs';
 import { PATHS } from '../h5-shell/Icons.jsx';
@@ -45,22 +46,30 @@ export const TASK_COLORS = { working: '#90caf9', notice: '#1565c0', done: '#81c7
 // The topics of a tree that are linked to `ref`.
 const linksTo = (node, ref) => (node.task && node.task.instance === ref.instance && node.task.id === ref.id ? 1 : 0) + (node.children || []).reduce((sum, child) => sum + linksTo(child, ref), 0);
 
-// Gives the topics of `to` the fields that `from` has (task links, session bindings, sent marks), by topic id. Returns whether one changed.
+// Gives the topics of `to` the fields that `from` has (task links, session bindings, sent marks, the Done group's role), by topic id. Returns whether one changed.
 function copyLinks(from, to) {
   const links = new Map();
   (function read(node) { links.set(node.id, node); (node.children || []).forEach(read); })(from);
   let changed = false;
   (function write(node) {
     const source = links.get(node.id);
-    for (const field of Object.keys(LINK_FIELDS)) {
+    for (const field of [...Object.keys(LINK_FIELDS), 'role']) {
       const value = source && source[field];
       if (JSON.stringify(value) === JSON.stringify(node[field])) continue;
       changed = true;
-      if (value) node[field] = { ...value }; else delete node[field];
+      if (value) node[field] = typeof value === 'object' ? { ...value } : value; else delete node[field];
     }
     (node.children || []).forEach(write);
   })(to);
   return changed;
+}
+
+// Whether exactly the topics that the data shows (not those under a folded topic) are drawn.
+function drawnAsData(mind) {
+  const shown = new Set();
+  (function walk(node) { shown.add(node.id); if (node.expanded !== false) (node.children || []).forEach(walk); })(mind.nodeData);
+  const drawn = [...mind.nodes.querySelectorAll('.me-tpc')];
+  return drawn.length === shown.size && drawn.every(tpc => tpc.nodeObj && shown.has(tpc.nodeObj.id));
 }
 
 // The ids of a branch, and every topic of one.
@@ -92,7 +101,11 @@ export async function createEditor(host, doc, handlers) {
   const diffRefresh = mind.diffRefresh;
   if (diffRefresh) mind.diffRefresh = function diffRefreshWithTasks(data) {
     const result = diffRefresh.call(this, data);
-    if (copyLinks(data.nodeData, this.nodeData)) this.linkDiv();
+    const changedFields = copyLinks(data.nodeData, this.nodeData);
+    // The library leaves a topic moved into or out of a folded one where it was drawn (or draws none): the topics are then drawn anew from the data.
+    // `refresh()` without a document changes no data and fires no event of the history.
+    if (!drawnAsData(this)) this.refresh();
+    else if (changedFields) this.linkDiv();
     return result;
   };
   mind.container.onkeydown = null; // the shortcuts are handled below; the library's own handler also blocks keys such as reload
@@ -110,6 +123,13 @@ export async function createEditor(host, doc, handlers) {
     for (const el of list) {
       const node = el.nodeObj;
       if (!node) continue;
+      const hadDone = el.querySelector(':scope > .mm-done');
+      if (node.role === 'done') {
+        if (!hadDone) {
+          el.insertBefore(doneBadge(handlers.t('Done group')), el.querySelector(':scope > .mm-task, :scope > .mm-session, :scope > .mm-sent, :scope > .tags'));
+          resized = true;
+        }
+      } else if (hadDone) { hadDone.remove(); resized = true; }
       const linked = Boolean(tasks && node.task);
       const had = el.querySelector(':scope > .mm-task');
       let title = '';
@@ -204,6 +224,16 @@ export async function createEditor(host, doc, handlers) {
     else if (look.mark === 'glyph') { if (chat) shape.append(svgOf(PATHS.chatSession)); else shape.textContent = '\u2733\uFE0E'; }
     mark.append(shape);
     if (word) { const text = document.createElement('span'); text.className = 'mm-task-word'; text.textContent = word; mark.append(text); }
+    return mark;
+  }
+  // The mark of the Done group: a check in a ring.
+  function doneBadge(name) {
+    const mark = document.createElement('span');
+    mark.className = 'mm-done';
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', name);
+    mark.title = name;
+    mark.append(svgOf(PATHS.check));
     return mark;
   }
   function sentBadge(name) {
@@ -367,6 +397,55 @@ export async function createEditor(host, doc, handlers) {
     if (buffer && buffer.length) pasteNodes(buffer);
   }
 
+  // The Done group ("The Done group" in docs/design/mind-maps.md). Setting it (or taking the role off) is one undo step.
+  async function toggleDoneGroup(topicId) {
+    if (disposed) return;
+    finishEdit();
+    const tpc = showTopic(topicId);
+    if (!tpc || !tpc.nodeObj.parent) return;
+    const set = tpc.nodeObj.role !== 'done';
+    (function clear(node) { if (node.role && node.id !== topicId) delete node.role; (node.children || []).forEach(clear); })(mind.nodeData);
+    await mind.reshapeNode(tpc, { role: set ? 'done' : undefined });
+  }
+  // Moves a topic without the library's own move: that one opens a folded destination and scrolls to it. The new tree goes through `diffRefresh`
+  // (what undo uses, so a folded Done group is never drawn open), and the history gets it as one "moveNodesIn" step: the library's `refresh`
+  // event, fired before the tree changes, leaves its last snapshot at the state before the move.
+  function applyMove(data, id, parentId, selectId) {
+    mind.diffRefresh(data);
+    mind.clearSelection();
+    const next = selectId ? mind.findEle(selectId) : null;
+    if (next) select(next);
+    const found = target => topicsTo(mind.nodeData, target).at(-1);
+    mind.bus.fire('operation', { name: 'moveNodesIn', target: [found(id)], destination: found(parentId) });
+  }
+  // "Mark as done": the topic becomes the last child of the Done group. Returns { name, undo } for the notice, or null when nothing moved.
+  function markDone(topicId) {
+    if (disposed) return null;
+    finishEdit();
+    const data = mind.getData();
+    if (doneMenu(data.nodeData, topicId).mark !== 'move') return null;
+    const group = findDoneGroup(data.nodeData);
+    const parent = topicsTo(data.nodeData, topicId).at(-2);
+    const parentId = parent.id;
+    const index = parent.children.findIndex(child => child.id === topicId);
+    const next = selectionAfter(data.nodeData, topicId);
+    moveTopic(data.nodeData, topicId, group.id);
+    applyMove(data, topicId, group.id, next);
+    const step = mind.historyStack.getEntries()[mind.historyStack.currentIndex - 1];
+    // The notice's Undo: the history step while it is still the last one (Redo works then), else the topic is moved back as a new change.
+    function undo() {
+      if (disposed) return;
+      finishEdit();
+      if (mind.historyStack.getEntries()[mind.historyStack.currentIndex - 1] === step) { actions.undo(); return; }
+      const now = mind.getData();
+      const path = topicsTo(now.nodeData, topicId);
+      if (!path || path.at(-2)?.id !== group.id) return; // already undone, moved elsewhere or deleted
+      if (!moveTopic(now.nodeData, topicId, parentId, index)) { handlers.notify(handlers.t('Could not undo')); return; }
+      applyMove(now, topicId, parentId, topicId);
+    }
+    return { name: topicLabel(group.topic).slice(0, 40), undo };
+  }
+
   function move(dir) {
     const tpc = current();
     if (!tpc) { select(root()); return; }
@@ -390,7 +469,11 @@ export async function createEditor(host, doc, handlers) {
     const there = new Set(branchIds(mind.nodeData)); // an undone cut left the topics where they were: then this paste is a copy
     const move = cut !== null && JSON.stringify(nodes) === cut && !nodes.some(linked) && !nodes.some(node => branchIds(node).some(id => there.has(id)));
     cut = null;
-    const clean = nodes.map(node => sanitizeDoc({ nodeData: move ? node : withoutTaskLinks(node) }).nodeData);
+    // A pasted Done group is an ordinary topic; a cut one that is moved keeps the role, unless the map got another group meanwhile. `sanitizeDoc`
+    // drops the role of the root it is given, so each topic is cleaned under a holder.
+    const keepRole = move && !findDoneGroup(mind.nodeData);
+    const clean = nodes.map(node => sanitizeDoc({ nodeData: { topic: '', children: [move ? node : withoutTaskLinks(node)] } }).nodeData.children[0])
+      .map(node => (keepRole ? node : withoutDoneRole(node)));
     mind.copyNodes(clean.map(nodeObj => ({ nodeObj })), target);
     return target;
   }
@@ -678,14 +761,7 @@ export async function createEditor(host, doc, handlers) {
   host.addEventListener('click', onMarkClick, true);
 
   // A topic of the data by its id, with the topics above it (the root first): collapsed branches are in the data and not on the screen.
-  function pathTo(id, node = mind.nodeData, above = []) {
-    if (node.id === id) return [...above, node];
-    for (const child of node.children || []) {
-      const found = pathTo(id, child, [...above, node]);
-      if (found) return found;
-    }
-    return null;
-  }
+  const pathTo = id => topicsTo(mind.nodeData, id);
   // Opens the collapsed topics above `id` and returns its element, or null when the map has no such topic.
   function showTopic(id) {
     const path = pathTo(id);
@@ -734,7 +810,7 @@ export async function createEditor(host, doc, handlers) {
     finishEdit();
     if (selection().length !== 1 || selection()[0] !== tpc) select(tpc);
     const node = JSON.parse(mind.stringifyData(tpc.nodeObj));
-    handlers.onTopicMenu({ anchor: tpc, title: topicLabel(tpc.nodeObj.topic), path: topicPath(tpc.nodeObj), doc: subtreeDoc(node), nodeData: node });
+    handlers.onTopicMenu({ anchor: tpc, done: doneMenu(mind.nodeData, tpc.nodeObj.id), title: topicLabel(tpc.nodeObj.topic), path: topicPath(tpc.nodeObj), doc: subtreeDoc(node), nodeData: node });
   }
   // The library's own menu is off (`contextMenu: false`). A mouse: the right button on a topic. Where the system sends the event at the press (macOS), the menu waits for
   // the release and opens only when the pointer stayed, so a right-drag still moves the map (the library keeps that drag, and it swallows the event of a drag that
@@ -804,6 +880,8 @@ export async function createEditor(host, doc, handlers) {
     // Selects a topic that is shown, without moving the map.
     selectTopic(id) { const tpc = pathTo(id) && mind.findEle(id); if (tpc) select(tpc); },
     reveal,
+    markDone,
+    toggleDoneGroup(id) { void toggleDoneGroup(id); },
     // The data of a topic, shown or folded away: the library's own object (do not change it).
     topicData(id) { const path = pathTo(id); return path ? path.at(-1) : null; },
     // The link of a topic to a task (`null` removes it), one undo step. Returns false when the map has no such topic.

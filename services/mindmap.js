@@ -84,10 +84,12 @@ function isRecord(value, id) {
 
 // What a topic points at outside the map (`task`, docs/design/mind-map-task-links.md; `session` and `sent`, docs/design/mind-map-session-links.md) survives a save
 // by a client that does not know the field: an older page or tcli drops it when it reads a map. A save whose body does not name the feature ('task',
-// 'session') gets the stored fields of that feature back on every topic it still has (by topic id); a client that names it is taken at its word. Returns whether
+// 'session', 'done') gets the stored fields of that feature back on every topic it still has (by topic id); a client that names it is taken at its word. Returns whether
 // anything was put back. A map without them costs one walk of the stored data and nothing else; the data is changed only where a field is put back.
 // KEPT_FIELDS: the topic fields each feature covers.
-const KEPT_FIELDS = { task: ['task'], session: ['session', 'sent'] };
+const KEPT_FIELDS = { task: ['task'], session: ['session', 'sent'], done: ['role'] };
+// What a kept field's stored value looks like: links are objects, `role` is the word for the Done group.
+const isKept = (field, value) => (field === 'role' ? value === 'done' : isObject(value));
 
 function keepTaskLinks(stored, data, features = []) {
   const fields = Object.entries(KEPT_FIELDS).filter(([name]) => !features.includes(name)).flatMap(([, list]) => list);
@@ -104,7 +106,7 @@ function keepTaskLinks(stored, data, features = []) {
   };
   walk(stored && stored.nodeData, node => {
     if (typeof node.id !== 'string') return;
-    const kept = fields.filter(field => isObject(node[field])).map(field => [field, node[field]]);
+    const kept = fields.filter(field => isKept(field, node[field])).map(field => [field, node[field]]);
     if (kept.length) links.set(node.id, kept);
   });
   if (!links.size) return false;

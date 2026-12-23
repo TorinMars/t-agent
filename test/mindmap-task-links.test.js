@@ -52,7 +52,7 @@ test('the link dialog filters by every typed word in the title or custom status,
 test('a save says it keeps the task field, beside what it sends', async () => {
   const { saveBody } = await load();
   const body = { revision: 3, title: 'Plan', data: { nodeData: {} } };
-  assert.deepEqual(saveBody(body), { ...body, features: ['task', 'session'] });
+  assert.deepEqual(saveBody(body), { ...body, features: ['task', 'session', 'done'] });
   assert.equal('features' in body, false);
 });
 

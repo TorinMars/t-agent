@@ -272,7 +272,7 @@ function createMindmapGroup({ parseArgs, callJson, usage, EXIT, CliError, humanS
       const result = change(doc, record, mods);
       const data = storable(mods, doc);
       try {
-        const saved = await callJson(relay, 'PUT', `/mindmaps/${encodeURIComponent(id)}`, { body: { revision: record.revision, data, features: ['task', 'session'] } });
+        const saved = await callJson(relay, 'PUT', `/mindmaps/${encodeURIComponent(id)}`, { body: { revision: record.revision, data, features: ['task', 'session', 'done'] } });
         return { result, saved, record };
       } catch (error) {
         const clash = error instanceof CliError && error.body && error.body.error === 'MINDMAP_CONFLICT';

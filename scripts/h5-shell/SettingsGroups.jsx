@@ -11,6 +11,7 @@ import { SkillsEverywhereSection } from './WantedSkills.jsx';
 import { SharedRulesSection } from './SharedRules.jsx';
 import { RestartContinueSection } from './RestartContinueSettings.jsx';
 import { AgentSkillsSection } from './AgentSkillsSettings.jsx';
+import { SessionViewSection } from './SessionViewSettings.jsx';
 import { Reminders } from './AttentionSettings.jsx';
 import { KeyHapticsSection } from './KeyboardSettings.jsx';
 import { MouseHandleSection } from './MouseHandleSettings.jsx';
@@ -55,6 +56,7 @@ export function NewSessionsGroup({ state, request }) {
     <Group id="new-sessions" title="New sessions" onOpen={() => setOpened(count => count + 1)} request={request}>
       <InTab part="agent-config"><SessionDefaultsSection opened={opened} /></InTab>
       <InTab part="restart-continue"><RestartContinueSection opened={opened} /></InTab>
+      <InTab part="session-view"><SessionViewSection /></InTab>
       <InTab part="shared-rules"><SharedRulesSection state={state} opened={opened} /></InTab>
       <InTab part="agent-skills-wanted"><SkillsEverywhereSection opened={opened} /></InTab>
       <InTab part="agent-skills"><AgentSkillsSection opened={opened} /></InTab>

@@ -290,6 +290,19 @@ test('a busy session: waited for until it is idle; --wait 0 fails at once with e
   assert.equal(t01.sent.length, 1);
 });
 
+test('a session that shows a question or is starting: not sent, with its own error', async t => {
+  const { t01 } = await network(t);
+  t01.task(2, 'Build server');
+  const entry = t01.term(2, 't-fix', { title: 'Fix tests', state: 'busy' });
+  entry.notReady = 'trust';
+  const inspect = t01.sessions.inspect;
+  t01.sessions.inspect = (task, id) => ({ ...inspect(task, id), notReady: entry.notReady });
+  const result = await inproc(t01.base, ['session', 'send', '2:t-fix', 'hi', '--wait', '0']);
+  assert.equal(result.code, 5);
+  assert.match(result.stderr, /not ready for input \(it is starting or shows a question\): the message was not sent \(NOT_READY\)/);
+  assert.equal(t01.sent.length, 0);
+});
+
 test('a busy session past the wait ends as busy_timeout (exit 5 in the CLI)', async () => {
   const clock = { now: Date.UTC(2026, 11, 10, 9, 0, 0) };
   const sent = [];

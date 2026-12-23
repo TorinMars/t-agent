@@ -30,10 +30,10 @@ test('every step passes against the stand-in, and only what it made is removed',
   const result = run(['--fake', '--claude-home', home, '--json', json], { ...process.env, TMPDIR: temp });
   const lines = result.stdout.trim().split('\n');
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  const names = ['session', 'hooks', 'allow', 'deny', 'question', 'plan', 'queue', 'history', 'resume', 'compact', 'rename', 'commands', 'attach', 'search', 'export', 'switch', 'restart', 'close'];
+  const names = ['session', 'hooks', 'allow', 'deny', 'question', 'plan', 'queue', 'history', 'resume', 'compact', 'rename', 'commands', 'attach', 'search', 'export', 'switch', 'views', 'restart', 'close'];
   assert.match(lines[0], /^Claude chat check \(fake, model haiku, Claude Code \d+\.\d+\.\d+, program /);
   assert.deepEqual(lines.slice(1, -1).map(line => line.replace(/:.*/, '')), names.map((name, i) => `PASS ${i + 1} ${name}`), result.stdout);
-  assert.equal(lines.at(-1), 'Summary: 18 passed, 0 failed, 0 not seen');
+  assert.equal(lines.at(-1), 'Summary: 19 passed, 0 failed, 0 not seen');
   assert.ok(!result.stdout.includes(home) && !result.stdout.includes(temp), 'no paths of the home or the temporary folder');
   const { results } = JSON.parse(fs.readFileSync(json, 'utf8'));
   assert.deepEqual(results.map(item => item.status), names.map(() => 'PASS'));
@@ -65,8 +65,8 @@ test('a session that never starts: the cause on one line, the other steps skippe
   assert.match(lines[0], /Claude Code not reported/);
   assert.match(lines[1], /^FAIL 1 session: .*state error CHAT_START_FAILED: .*loadSdk is not a function.*server: \[claude-chat\] .*did not start/);
   assert.match(lines[2], /^ {2}events: .*state:error/);
-  assert.deepEqual(lines.slice(3, -1), ['hooks', 'allow', 'deny', 'question', 'plan', 'queue', 'history', 'resume', 'compact', 'rename', 'commands', 'attach', 'search', 'export', 'switch', 'restart', 'close'].map((name, i) => `SKIPPED ${i + 2} ${name} (the session did not start)`));
-  assert.equal(lines.at(-1), 'Summary: 0 passed, 1 failed, 0 not seen, 17 skipped');
+  assert.deepEqual(lines.slice(3, -1), ['hooks', 'allow', 'deny', 'question', 'plan', 'queue', 'history', 'resume', 'compact', 'rename', 'commands', 'attach', 'search', 'export', 'switch', 'views', 'restart', 'close'].map((name, i) => `SKIPPED ${i + 2} ${name} (the session did not start)`));
+  assert.equal(lines.at(-1), 'Summary: 0 passed, 1 failed, 0 not seen, 18 skipped');
   assert.ok(Date.now() - began < 40_000);
 });
 
@@ -80,7 +80,7 @@ test('a server that starts again and acts at once is still served by the stand-i
   const preload = path.join(__dirname, '..', 'test-support', 'timers-first.js');
   const result = run(['--fake', '--only', 'restart'], { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} -r ${JSON.stringify(preload)}`.trim() });
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.match(result.stdout, /^PASS 17 restart:/m);
+  assert.match(result.stdout, /^PASS 18 restart:/m);
 });
 
 // What the server of a fake run refuses. The preload is loaded into a small script here; nothing of Claude Code is installed or started for it.

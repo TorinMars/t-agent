@@ -14,7 +14,7 @@ const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const LOCAL_TASKS = [{ id: 1, title: 'Alpha', status: 'doing' }, { id: 2, title: 'Beta', status: 'doing' }, { id: 3, title: 'Gamma', status: 'doing' }];
 const REMOTE_TASKS = [{ id: 1, title: 'Remote one', status: 'doing' }]; // the same id as Alpha: ids alone do not say which task a list belongs to
-const CHOICES = ['Claude terminal', 'Claude chat', 'New Terminal', 'Shell notebook'];
+const CHOICES = ['Claude session', 'New Terminal', 'Shell notebook'];
 const SHORT = { timeout: 1500 };
 
 async function openPage(browser, wide) {
@@ -151,7 +151,7 @@ const CASES = [
     t.server.holdSessions = { seen: false, released: new Promise(resolve => { release = resolve; }) };
     const held = t.server.holdSessions;
     await t.openPanel('Alpha');
-    await t.press(t.choices.filter({ hasText: 'Claude terminal' }).locator('xpath=following-sibling::span'));
+    await t.press(t.choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
     await t.choices.filter({ hasText: 'Loading' }).waitFor();
     while (!held.seen) await t.page.waitForTimeout(20);
     await t.cancel();
@@ -161,9 +161,9 @@ const CASES = [
     await t.page.waitForTimeout(300);
     assert.deepEqual(await t.choices.locator('.h5-choice-label').allTextContents(), CHOICES, 'the dialog opened again keeps its choices');
     // The sub-list itself still arrives when nothing happened meanwhile.
-    await t.press(t.choices.filter({ hasText: 'Claude terminal' }).locator('xpath=following-sibling::span'));
+    await t.press(t.choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span'));
     await t.choices.filter({ hasText: 'Older session' }).waitFor();
-    assert.deepEqual(await t.choices.locator('.h5-choice-label').allTextContents(), ['New Claude terminal', 'Older session', 'Back'], 'the Claude list');
+    assert.deepEqual(await t.choices.locator('.h5-choice-label').allTextContents(), ['New Claude session', 'Older session', 'Back'], 'the Claude list');
   }],
   ['a collapse takes the rename field away for good', async t => {
     const rows = t.list('Phone terminals').locator('.h5-terminal-row');

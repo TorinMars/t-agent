@@ -11,6 +11,7 @@ if (process.env.TA_CHAT_CHECK === '1' && process.send) {
   const fake = process.env.TA_CHAT_CHECK_FAKE === '1';
   const claudeSdk = require('../lib/claude-sdk');
   let person = null; // the stand-in of --fake, asked for its record
+  let shells = null; // the fake PTYs of --fake
 
   if (fake) {
     // Stand-in only: neither the real SDK nor a program named claude can be started, whatever part of the server asks. The login of a Claude Code can be
@@ -40,7 +41,7 @@ if (process.env.TA_CHAT_CHECK === '1' && process.send) {
     }
     const { createFakePerson } = require('../test-support/fake-claude-person');
     person = createFakePerson();
-    require('../test-support/fake-pty').installFakePty(); // a switch to the terminal, or a restored one, starts no program
+    shells = require('../test-support/fake-pty').installFakePty(); // a switch to the terminal, or a restored one, starts no program
     claudeSdk.loadSdk = async () => {
       if (process.env.TA_CHAT_CHECK_FAKE_FAIL === '1') throw new TypeError('loadSdk is not a function');
       tell({ type: 'sdk', entry: 'scripted' });
@@ -81,6 +82,15 @@ if (process.env.TA_CHAT_CHECK === '1' && process.send) {
       // What the stand-in was given (the end-to-end browser test asserts on it); never with a real Claude.
       if (message.type === 'record' && person) {
         tell({ type: 'record', queries: person.queries.map(query => ({ hookUrl: query.options.env.TA_HOOK_URL || '', hookToken: query.options.env.TA_HOOK_TOKEN || '', closed: query.closed, calls: query.calls, answers: query.answers || [], received: query.received.map(item => item.message.content) })) });
+      }
+      // The fake shell of a terminal session (scripts/test-h5-view-switch-browser.cjs): what was typed into it; `foreground` names what holds it, and
+      // `event` is a hook of the Claude in it.
+      if (message.type === 'shell' && shells) {
+        const pty = [...shells.made].reverse().find(item => !item.ended && String(item.env.TA_HOOK_URL || '').includes(message.terminal));
+        if (pty && message.foreground) pty.process = message.foreground;
+        if (pty && message.say) pty.say(message.say);
+        const status = pty && message.event ? terminal.reportHook(message.task, message.terminal, pty.env.TA_HOOK_TOKEN, message.event, undefined, message.kind ? { kind: message.kind } : {}) : null;
+        tell({ type: 'shell', found: Boolean(pty), typed: pty ? pty.typed : '', status });
       }
       if (message.type === 'watch') watched = { task: message.task, terminal: message.terminal };
       if (message.type === 'recycle') tell({ type: 'recycled', ok: terminal.chats().recycle(message.task, message.terminal) });

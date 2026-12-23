@@ -183,8 +183,10 @@ the server process, not the session's.
 ## Switching between terminal and chat
 
 Capability `terminal:claude-chat-switch`. `POST …/chat/switch { ui: 'terminal' | 'chat', force?: boolean }` on any Claude session row, whichever way it
-runs now -> `{ terminal_id, ui, changed, dropped }` (`changed: false` when it runs that way already; `dropped` counts waiting messages that were not
-sent). The answer comes after the old way has ended: at most about 10 s. The row keeps its id, title, order, T-Attention task and Recent entry.
+runs now -> `{ terminal_id, ui, changed, dropped, returned?, continued? }` (`changed: false` when it runs that way already; `dropped` counts waiting
+messages that were not sent, `returned` holds their texts, for the page to put back into the input box; `lost_attachments` counts those whose attachments are not kept). A busy
+refusal also carries `state` (`running`, `waiting`, `background` or null), `queued` and `attached` (waiting messages with attachments, which are refused
+without `force` even when no process runs). The answer comes after the old way has ended: at most about 10 s. The row keeps its id, title, order, T-Attention task and Recent entry.
 
 - **To the terminal.** 409 `CHAT_SESSION_BUSY` while a turn runs, a request waits or messages wait on a live process, unless `force` (the turn is
   interrupted, the queue dropped). The host ends the SDK process and waits for the program to exit (SIGKILL after 6 s), sends the event
@@ -195,6 +197,16 @@ sent). The answer comes after the old way has ended: at most about 10 s. The row
   WebSocket is closed with **4011 `SWITCHED_TO_CHAT`** (the page shows the chat and does not reconnect), the shell ends the documented way of closing a
   terminal, and the switch waits until it and what ran in it are gone. Then `ui` is `chat`, with the conversation id the terminal last had; the next
   message resumes it. No process starts before that message.
+- **What counts as busy in a terminal.** A turn reported by the hooks, a waiting request, or Claude's own "esc to interrupt". Before a terminal's Claude
+  has reported a turn (just started or resumed), what it draws is not work: it is idle for the switch, the session list and `tcli session list`
+  (`drawingOnly` of `lib/terminal-activity.js`). Without that, the drawing of a resumed conversation read as a turn for some seconds.
+- **Going on after a forced switch.** When `force` cut off a running turn or a waiting request (never output that only looks busy), the new view is told once to go on
+  (`SWITCH_CONTINUE_TEXT`, `continued: true`): the chat gets it as a message (source `switch`), the terminal gets it typed by the rules of the continue
+  after a restart (only into Claude's input box, never a shell or a question of its start, at most once; "Continuing an interrupted turn" in
+  terminals.md). A folder used only from chat was never trusted in a terminal, so Claude may ask about it first: the person answers, and the text
+  follows. When the input box does not show within 3 minutes, or the person used the session first, nothing is typed and the terminal shows a bar
+  ("Your last turn was cut off and was not continued...", control message `continue_skipped`, also in `history`) until a turn starts. Switching back
+  before it was typed cancels it. An idle switch sends nothing. Waiting messages are never typed: they go back into the page's input box.
 - **The page's events.** `switched` on the chat stream, close code 4011 on the terminal socket. Another page also sees `ui` change in the terminal list.
 - **One writer.** While a switch runs, a message is 409 `CHAT_SWITCHING`, no terminal starts for the row, and a second switch is `CHAT_SWITCHING`.
 - **Refused.** `CHAT_SWITCH_UNSUPPORTED` (not a Claude session with a conversation id, the default terminal), `TASK_ARCHIVED`,
@@ -314,8 +326,18 @@ was given is never written to: one without the listener hooks gets them for that
 | 14 search | a match with its range |
 | 15 export | both formats |
 | 16 switch | to the terminal and back: the conversation is remembered |
-| 17 restart | a waiting message is delivered after the server is stopped and started |
-| 18 close | closing leaves no `claude` process |
+| 17 views | a session of its own, started in the terminal: a prompt, to the chat (history shows both), a message there, back to the terminal (`--resume`, the same id), and one forced switch during a turn (the continue text once, the turn goes on) |
+| 18 restart | a waiting message is delivered after the server is stopped and started |
+| 19 close | closing leaves no `claude` process |
+
+Step 17 alone (`--only views`, four turns) opens the terminal as the page does (`scripts/claude-chat-real-check-terminal.js`). With a real Claude it
+reads the screen through a terminal emulator (`@xterm/headless`, which also answers the program's queries), answers the question whether the temporary
+task folder is trusted by moving the pointer onto "Yes" and reading it there before Enter (any other question fails the step), types only into
+Claude's input box (`lib/claude-screen.js`, `test/claude-screen.test.js`), and names the model in the server's defaults for new
+sessions. The turns' ends are the hooks that come with every T-Agent terminal, so the Claude home needs none. `--verbose` prints each part with its
+time (while it waits for the input box, a line whenever the screen's kind or the box's rest changes; a wait longer than 20 s keeps the screen and the rows that were
+changing, also when the step passes); a failure writes the terminal's last lines to `<json>.terminal.txt` (or a file in the temporary folder), and prints the kinds of the
+transcript's entries and the server's last messages.
 
 ### The page mode
 

@@ -200,7 +200,24 @@ function createOperations(service, { terminal = () => require('./terminal') } = 
         run: () => call('POST', `/tasks/${found.task}/terminal/control`, { action: 'close', terminal_id: found.terminal }),
       });
     }
-    throw problem('UNKNOWN_ACTION', 'The action is new, open, rename or stop');
+    if (action === 'view') {
+      // Which way the session runs, for every device ("Switching between terminal and chat" in docs/design/claude-chat.md). Nothing is remembered per device.
+      if (!['terminal', 'chat'].includes(body.ui)) throw problem('INVALID_SESSION_UI', 'The view is terminal or chat');
+      if (Number(caller.task_id) === found.task && String(caller.terminal_id) === found.terminal) throw problem('SESSION_SELF', 'This is your own session: switching it would end you', 409);
+      let answer = null;
+      const done = await operate(caller, {
+        title: body.ui === 'chat' ? 'Switch a session to chat' : 'Switch a session to terminal', subject: found.label,
+        run: async () => {
+          try { answer = await terminal().switchSessionUi(found.task, found.terminal, { ui: body.ui, force: body.force === true }); }
+          catch (error) {
+            const code = /^[A-Z0-9_]+$/.test(String(error.message)) ? error.message : 'CHAT_SWITCH_FAILED';
+            throw problem(code, error.detail || 'The session could not be switched', error.statusCode || 500);
+          }
+        },
+      });
+      return { ...done, switched: answer };
+    }
+    throw problem('UNKNOWN_ACTION', 'The action is new, open, rename, stop or view');
   }
 
   return { apps, app, system, systemAction, tasks, createTask, taskAction, session, operate };

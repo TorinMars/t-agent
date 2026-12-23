@@ -19,13 +19,15 @@
 //   hooks.onProgress({ wait_until, terminal_id, rebound_from?, resumed? }): called when the wait begins and when a new terminal was made, so the caller can keep it.
 //   hooks.onEnd(result): once. result: { state: 'sent' | 'failed' | 'cancelled', reason?, minutes?, message?, terminal_id, rebound, rebound_from, resumed, started,
 //     agent_session, wait_until }; `started`: a stopped terminal was started again.
-//   reason: 'task_gone' | 'task_archived' | 'busy' (a wait of 0 minutes) | 'busy_timeout' | 'not_found' | 'not_running' | 'not_open' (open: false) | 'send_failed' |
+//   reason: 'task_gone' | 'task_archived' | 'busy' (a wait of 0 minutes) | 'busy_timeout' | 'not_ready' (Claude's input box was not on the screen) | 'not_found' | 'not_running' | 'not_open' (open: false) | 'send_failed' |
 //     'open_failed' | 'cancelled'.
 const MINUTE = 60 * 1000;
 const POLL_MS = 30 * 1000;
 const FRESH_MIN = 3; // a session that was just started or resumed gets at least this long (minutes) to become idle
 const DEFAULT_WAIT_MIN = 30;
 const RESTARTS = 3; // how many times a session that goes away while we wait is looked for again
+const NOT_READY_POLL_MS = 1000; // Claude's input box shows without any activity report
+const SLOW_WAIT_MS = 20 * 1000; // a wait for the input box longer than this is logged, to find slow starts later
 // Put in front of the prompt when the earlier conversation could not be resumed.
 const NOT_RESUMED = '(The earlier conversation could not be resumed; this is a new conversation.)\n\n';
 
@@ -52,10 +54,11 @@ function createPromptDelivery({ sessions, now = () => Date.now(), pollMs = POLL_
     const startedAt = now();
     let deadline = Number.isFinite(order.wait_until_ms) ? order.wait_until_ms : startedAt + waitMin * MINUTE;
     let fresh = false;
+    let held = null; // { since, kind }: the wait for Claude's input box (`notReady` of the adapter)
 
     const sleep = () => new Promise(resolve => {
       wake = () => { clearTimer(timer); wake = null; resolve(); };
-      timer = setTimer(wake, Math.max(1, Math.min(pollMs, Math.max(1, deadline - now()))));
+      timer = setTimer(wake, Math.max(1, Math.min(held ? Math.min(pollMs, NOT_READY_POLL_MS) : pollMs, Math.max(1, deadline - now()))));
       if (timer && typeof timer.unref === 'function') timer.unref();
     });
     const base = () => ({ terminal_id: terminalId, rebound: state.rebound, rebound_from: state.rebound_from, resumed: state.resumed, started: state.started, agent_session: null, wait_until: new Date(deadline).toISOString() });
@@ -63,6 +66,8 @@ function createPromptDelivery({ sessions, now = () => Date.now(), pollMs = POLL_
       if (ended) return;
       ended = true;
       clearTimer(timer);
+      // The kind of screen and the time only, never what it shows.
+      if (held && now() - held.since > SLOW_WAIT_MS) console.debug(`[terminal] ${taskId}:${terminalId} waited ${Math.round((now() - held.since) / 1000)} s for Claude's input box (last: ${held.kind}; ${result.state})`);
       if (unsubscribe) { try { unsubscribe(); } catch { /* gone */ } }
       try { onEnd({ ...base(), ...result }); } catch (error) { console.warn(`[attention] a prompt delivery could not be recorded: ${error.message}`); }
     };
@@ -124,6 +129,8 @@ function createPromptDelivery({ sessions, now = () => Date.now(), pollMs = POLL_
         if (current === 'archived') return finish({ state: 'failed', reason: 'task_archived' });
         if (current !== 'ok') return finish({ state: 'failed', reason: 'task_gone' });
         const info = api.inspect(taskId, terminalId);
+        const holding = info.notReady;
+        if (holding) held = { since: held ? held.since : now(), kind: holding };
         if (info.state === 'gone' || info.state === 'stopped') {
           if (!mayOpen) return finish({ state: 'failed', reason: 'not_open' });
           attempts += 1;
@@ -140,6 +147,7 @@ function createPromptDelivery({ sessions, now = () => Date.now(), pollMs = POLL_
           try { agentSession = api.agentSession(taskId, terminalId) || null; } catch { agentSession = null; }
           return finish({ state: 'sent', agent_session: agentSession });
         }
+        if (now() >= deadline && info.notReady) return finish({ state: 'failed', reason: 'not_ready', minutes: Math.round((deadline - startedAt) / MINUTE) });
         if (now() >= deadline) return finish(waitMin === 0 && !fresh && !Number.isFinite(order.wait_until_ms) ? { state: 'failed', reason: 'busy' } : { state: 'failed', reason: 'busy_timeout', minutes: Math.max(1, Math.round((deadline - startedAt) / MINUTE)) });
         await sleep();
       }

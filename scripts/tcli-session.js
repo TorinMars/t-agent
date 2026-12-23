@@ -29,8 +29,21 @@ Usage
   tcli session open <task>:<terminal>
   tcli session rename <task>:<terminal> <name>
   tcli session stop <task>:<terminal>
-  (new, open, rename, stop: this engine only;
-  stopping a running session asks the user)
+  tcli session view <task>:<terminal>
+                    terminal|chat [--force]
+  (new, open, rename, stop, view: this engine
+  only; stopping a running session asks the
+  user)
+
+View
+  A Claude session runs as a terminal or as a
+  chat, on every device. view switches it; only
+  when the user asked. A session that works or
+  waits for an answer is refused (exit 1)
+  without --force; --force cuts that turn off,
+  and it is told to continue. Messages that
+  waited in a chat are printed, not sent. Your
+  own session is refused.
 
 Targets
   12:t-abc         task id : terminal id, here
@@ -64,6 +77,8 @@ Opening
   idle      the text is typed and sent at once.
   busy      it waits until the session is idle
             (--wait). Typed only when idle.
+            A Claude that starts or shows a
+            question is not idle (NOT_READY).
   stopped   an agent session is started again;
             it resumes its conversation.
   deleted   a new terminal in the same task
@@ -126,6 +141,7 @@ const STATE_TEXT = { idle: 'idle', busy: 'busy', stopped: 'stopped' };
 const REASONS = {
   busy: ['The session is busy and --wait is 0: the message was not sent', CODES.notNow],
   busy_timeout: ['The session stayed busy: the message was not sent. Try later or with a longer --wait', CODES.notNow],
+  not_ready: ['Claude in that session is not ready for input (it is starting or shows a question): the message was not sent', CODES.notNow],
   not_open: ['The session is not running and --no-open was given: the message was not sent', CODES.notNow],
   not_running: ['The session is not running and could not be started: the message was not sent', CODES.notNow],
   not_found: ['The session is gone and its conversation is not known: the message was not sent', CODES.notFound],

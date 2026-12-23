@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ViewControlScreen, ViewOverlayScreen } from './lazy-screens.jsx';
 import Badge from '@mui/material/Badge';
 import { alpha } from '@mui/material/styles';
 import Box from '@mui/material/Box';
@@ -37,7 +38,7 @@ import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 
 // The terminal area. h5.js puts the xterm element in after these; React draws only the note and the copy bars (the mouse handle, which also
 // scrolls, is drawn by the mouse ball's chunk, MouseBall.jsx).
-const TERMINAL_KEYS = ['empty', 'emptyCreate', 'clipboard', 'openLink', 'link', 'shownTarget', 'browserRequests'];
+const TERMINAL_KEYS = ['empty', 'emptyCreate', 'clipboard', 'openLink', 'link', 'shownTarget', 'browserRequests', 'viewSwitch', 'viewBusy'];
 export function TerminalArea({ ui }) {
   const state = useStoreKeys(ui, TERMINAL_KEYS);
   countRender('TerminalArea');
@@ -59,6 +60,7 @@ export function TerminalArea({ ui }) {
       {state.openLink ? <OpenLinkBar key={state.openLink.id} bar={state.openLink} ui={ui} /> : null}
       {linkLost(state.link, state.shownTarget) ? <LostBanner link={state.link} ui={ui} /> : null}
       <SessionRequest state={state} ui={ui} />
+      <ViewOverlayScreen state={state} ui={ui} />
     </Box>
   );
 }
@@ -272,7 +274,7 @@ const TYPING_HIDES_ROWS = { '&[data-typing] #h5-keys, &[data-typing] #h5-actions
 const BOTTOM = state => ({
   input: state.input, terminalAgent: state.terminalAgent, terminalCell: state.terminalCell, translating: state.translating, osk: state.osk, mods: state.mods, keyboard: state.keyboard,
   softKeyboard: Boolean(state.softKeyboard), draftHeld: Boolean(state.draftHeld),
-  wide: state.wide, chat: Boolean(state.chat), chatRunning: Boolean(state.chat && state.chat.running), chatImages: state.chatImages,
+  wide: state.wide, viewSwitch: state.viewSwitch, viewBusy: state.viewBusy, chat: Boolean(state.chat), chatRunning: Boolean(state.chat && state.chat.running), chatImages: state.chatImages,
   chatView: state.chat || null, // the composer of a chat (ChatComposer.jsx) draws the model, the mode and the folder from it
   // T-Attention's count, browser requests included (the same number as the Attention button).
   attentionNeeds: needsTotal(state.attention && state.attention.needs, state.browserRequests), attentionOpen: Boolean(state.attention && state.attention.open),
@@ -865,6 +867,9 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
       sx={state.chat ? CHAT_TOOLS : single ? { display: 'flex', alignItems: 'center', gap: 0.5, flex: '0 0 auto' }
         : { display: 'flex', alignItems: 'center', px: 0.5, py: 0.25, borderTop: 1, borderColor: 'divider' }}
     >
+      {/* A Claude session: the one-tap switch to its other view, first on the row, in the terminal and in the chat ("One kind, two views" in
+          docs/design/claude-chat-page.md). The phone's header has no room for it beside the session name. */}
+      {phone && state.viewSwitch && !state.chat ? <ViewControlScreen state={state} ui={ui} phone sx={PHONE_TOOL} /> : null}
       {phone && !state.chat ? keyboard('keyboard', 'terminal', 'Terminal keyboard') : null}
       {phone && !state.chat ? keyboard('draft', 'draft', 'Draft keyboard') : null}
       {/* Upload image or file is a label around the real file input, and the (invisible, not display:none) input covers the whole button, so the finger

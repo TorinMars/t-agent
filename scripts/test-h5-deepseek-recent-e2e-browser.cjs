@@ -159,9 +159,9 @@ async function main() {
     await page.locator(row).waitFor(WAIT);
 
     // Create: a plain Claude session, then a DeepSeek one, both through the New session dialog.
-    await createSession(page, row, 'Claude terminal');
+    await createSession(page, row, 'Claude session');
     await until(async () => (await api(page, 'GET', `/api/tasks/${taskId}/terminals`)).body.filter(item => item.agent === 'claude').length === 1, 'the plain Claude terminal exists');
-    await createSession(page, row, 'Claude terminal', 'deepseek');
+    await createSession(page, row, 'Claude session', 'deepseek');
     const rows = (await api(page, 'GET', `/api/tasks/${taskId}/terminals`)).body;
     const plain = rows.find(item => item.agent === 'claude' && !item.backend);
     const deep = rows.find(item => item.agent === 'claude' && item.backend === 'deepseek');
@@ -232,8 +232,8 @@ async function main() {
     const choices = page.locator('#h5-new-session #h5-term-menu-actions button');
     await choices.first().waitFor(WAIT);
     await page.locator('#h5-new-backend-official').click(); // the dialog opens on DeepSeek (the chip used last); the earlier sessions are listed the same either way, the caption of "New" is not
-    await choices.filter({ hasText: 'Claude terminal' }).locator('xpath=following-sibling::span').click();
-    await choices.filter({ hasText: 'New Claude terminal' }).waitFor(WAIT);
+    await choices.filter({ hasText: 'Claude session' }).locator('xpath=following-sibling::span').click();
+    await choices.filter({ hasText: 'New Claude session' }).waitFor(WAIT);
     const notes = await page.locator('#h5-new-session .h5-choice-note').allTextContents();
     note('Earlier sessions (dialog)', 'plain', notes.some(text => !/DeepSeek/.test(text)));
     note('Earlier sessions (dialog)', 'deepseek', notes.some(text => /^DeepSeek · /.test(text)));

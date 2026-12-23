@@ -1081,7 +1081,7 @@ server.listen(config.port, config.host, () => {
   });
   // T-Attention schedules (services/attention-scheduler.js): the timer fires this engine's own items from now on; a prompt goes to a session of this
   // machine (routes/terminal.js promptState / sendPrompt). Missed times fire once now.
-  attentionService.setSessions({ check: terminal.promptState, send: terminal.sendPrompt, deliver: (order, hooks) => require('./services/prompt-delivery').getPromptDelivery().start(order, hooks), agentSession: terminal.terminalAgentSession, scriptTask: terminal.scriptTaskState, runBackground: terminal.runBackgroundScript, liveLog: terminal.liveScriptLog, removeTerminal: terminal.removeScriptTerminal, names: terminal.terminalNames });
+  attentionService.setSessions({ check: terminal.promptState, notReady: terminal.promptNotReady, send: terminal.sendPrompt, deliver: (order, hooks) => require('./services/prompt-delivery').getPromptDelivery().start(order, hooks), agentSession: terminal.terminalAgentSession, scriptTask: terminal.scriptTaskState, runBackground: terminal.runBackgroundScript, liveLog: terminal.liveScriptLog, removeTerminal: terminal.removeScriptTerminal, names: terminal.terminalNames });
   // `tcli session` keeps the conversation of a deleted agent terminal, so a message to it continues that conversation in a new terminal (services/session-directory.js).
   terminal.onTerminalDeleted(info => { try { require('./services/session-directory').getSessionDirectory().noteDeleted(info); } catch (error) { console.warn(`[tcli session] a deleted session was not kept: ${error.message}`); } });
   // A session that is really deleted (after its delete-later time, or by tcli or another engine) is told to the prompt schedules bound to it: their timeline says

@@ -1060,6 +1060,7 @@ I18n.add({
   "The session was not found; the prompt was not sent": "找不到会话，提示词没有发送",
   "The script is still running": "脚本仍在运行",
   "The session was busy at {1}; the prompt was not sent": "{1} 时会话正忙，提示词没有发送",
+  "The session was not ready for input at {1}; the prompt was not sent": "{1} 时会话还不能接收输入，提示词没有发送",
   "The session was not running at {1}; the prompt was not sent": "{1} 时会话没有运行，提示词没有发送",
   "The session was not found at {1}; the prompt was not sent": "{1} 时找不到会话，提示词没有发送",
   "Script failed (exit {1}) at {2}": "脚本于 {2} 失败（退出码 {1}）",
@@ -1072,6 +1073,7 @@ I18n.add({
   "Reminder fired": "提醒已触发",
   "Prompt sent to {1}": "提示词已发送到 {1}",
   "Prompt not sent: the session is busy": "提示词没有发送：会话正忙",
+  "Prompt not sent: the session was not ready for input": "提示词没有发送：会话还不能接收输入",
   "Prompt not sent: the session is not running": "提示词没有发送：会话没有运行",
   "Prompt not sent: the session was not found": "提示词没有发送：找不到会话",
   "Skipped: the last run is still running": "已跳过：上一次运行还没有结束",
@@ -1178,6 +1180,7 @@ I18n.add({
   "This task has no agent terminal": "这个任务没有智能体终端",
   "Replies go only to terminals on this machine": "回复只能发到这台机器上的终端",
   "The agent's terminal is not running": "智能体的终端没有在运行",
+  "Claude is not ready for input (it is starting or asks a question); open the session": "Claude 还不能接收输入（正在启动或在提问），请打开会话查看",
   "language must be one of: {1}": "language 必须是以下之一：{1}",
   // ---- Automatic rebuild of T-Agent.app (services/mac-app-autobuild.js, scripts/build-mac-app.js) ----
   "swiftc was not found. Install the Xcode command line tools: xcode-select --install": "未找到 swiftc。请安装 Xcode 命令行工具：xcode-select --install",

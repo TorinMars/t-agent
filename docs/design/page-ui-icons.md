@@ -167,7 +167,7 @@
 | Streak, How learning works, Learn settings (the Learn page's home) | fire / question-circle / setting | 4936460 / 4765736 / 4765891 | `learnStreak` (16px, warning colour), `learnHow` (18px start icon) in `learn-icons.mjs`; `setting` (18px start icon) |
 | Progress (the text button of the Learn home's Today card, `#h5-learn-progress`) | bar-chart (Ant Design's BarChartOutlined; iconfont.cn id not looked up) | — | `learnChart` in `learn-icons.mjs`, 18px start icon |
 | Edit meaning, Search your material (the Learn page's material list) | edit / search | 4766959 / 6598347 | `edit` 20px, `search` 18px |
-| Claude chat session (the kind's mark on the session tiles and in New session) | message | 4765866 | `chatSession` |
+| Claude session in its chat view (the mark on the session tiles) and the phone's "Switch to chat" key (the other direction shows `terminalKeyboard`) | message | 4765866 | `chatSession` |
 | Stop a Claude chat turn (beside the send button) | border | - | `stopSquare`, shared with the notebook's Stop |
 
 The Learn page's own icons live in `scripts/h5-shell/learn-icons.mjs`, not in `Icons.jsx`: `Icons.jsx` is in the first screen, whose size is capped (`test/page-bundles.test.js`), and only the Learn chunk draws them. The module adds them to `PATHS` when the chunk loads, so `<Icon name>` draws them like any other icon.

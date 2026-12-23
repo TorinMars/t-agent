@@ -1,5 +1,9 @@
 'use strict';
 // A stand-in for node-pty: no shell and no program is started. A test (or the fake mode of the real check) sees what would have been typed.
+// What Claude draws when it takes input: the server types a continue prompt only there (lib/claude-screen.js).
+const RULE = '\u2500'.repeat(40);
+const INPUT_BOX = `\r\n${RULE}\r\n\u276f \r\n${RULE}\r\n  ? for shortcuts\r\n`;
+
 function installFakePty() {
   const nodePty = require('node-pty');
   const real = nodePty.spawn;
@@ -27,4 +31,4 @@ function installFakePty() {
   return { made, restore() { nodePty.spawn = real; } };
 }
 
-module.exports = { installFakePty };
+module.exports = { installFakePty, INPUT_BOX };

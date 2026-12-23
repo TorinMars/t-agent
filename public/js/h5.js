@@ -204,6 +204,8 @@
   // The shell notebook shown instead of a terminal ({ key, source, taskId, terminalId, view, status }), see `showNotebook`; null when none is.
   let notebook = null;
   let chat = null; // the Claude chat session shown (`showChat`)
+  let viewer = null; // "Terminal" and "Chat" of a Claude session (view-switch.mjs), made below
+  let startState = 'idle'; // 'waiting' from the start of the page until the server's list was weighed (or the person did something), then 'done' ("Which session opens at start")
   let mods = {};
 
   const terminalHost = $('h5-terminal');
@@ -997,16 +999,22 @@
     let rows;
     try { rows = knownAgents(await api('GET', `${from.tasksBase}/${current.id}/terminals`)); } catch { return; }
     if (current !== task || !Array.isArray(rows)) return;
+    forgetViews(from, current.id, rows);
     const fresh = new Map(rows.map(row => [row.terminal_id, row]));
     let changed = false;
+    let flipped = false; // the session shown runs the other way now (switched elsewhere): its view follows
     for (const row of terminals) {
       const next = fresh.get(row.terminal_id);
-      if (next && (next.title !== row.title || next.agent !== row.agent || (next.backend || null) !== (row.backend || null))) {
+      if (next && (next.title !== row.title || next.agent !== row.agent || (next.backend || null) !== (row.backend || null) || (next.ui || null) !== (row.ui || null))) {
+        if ((next.ui || null) !== (row.ui || null) && row.terminal_id === terminalId && !viewer.switching(warmKey(from, current.id, row.terminal_id))) flipped = true;
         row.title = next.title; row.agent = next.agent; changed = true;
         if (next.backend) row.backend = next.backend; else delete row.backend; // a switch made on another device or engine: the tag follows
+        if (next.ui) row.ui = next.ui; else delete row.ui;
       }
     }
+    if (flipped) { disconnect(); connect(); }
     if (changed) renderTabs();
+    else viewer.sync(); // an arrival that waited for this read (the page came to the foreground)
   }
   function closeTasks() {
     if (isWide()) return; // the sidebar stays
@@ -1267,7 +1275,7 @@
   function sendRecent(before, next) {
     if (!PageState) return;
     const old = new Map(before.map(entry => [ui.recent.key(entry), entry]));
-    const changed = next.filter(entry => { const was = old.get(ui.recent.key(entry)); return !was || was.title !== entry.title || was.agent !== entry.agent || was.backend !== entry.backend || was.lastUsed !== entry.lastUsed; });
+    const changed = next.filter(entry => { const was = old.get(ui.recent.key(entry)); return !was || was.title !== entry.title || was.agent !== entry.agent || was.backend !== entry.backend || was.ui !== entry.ui || was.lastUsed !== entry.lastUsed; });
     PageState.noteRecent(changed.map(sharedEntry).filter(Boolean));
   }
   // The list this browser kept before the shared page state, sent once (its order kept: an entry without a time gets a small one), then removed.
@@ -1446,7 +1454,7 @@
   // Resolves to whether the task was made (the shell then empties its input).
   // workDir: an absolute path, or empty for the default rule (a folder named after the task under the tasks folder); the default is never sent.
   // on: the key of the service it is made on ("Create on" in the form); without one, this machine.
-  // start: the kind of session the new task opens with ("Start with" in the form: claude, claude-chat, terminal or none); any other value (a kind this page no longer has,
+  // start: the kind of session the new task opens with ("Start with" in the form: claude, terminal or none); any other value (a kind this page no longer has,
   // such as a saved 'opencode') falls back to Claude.
   ui.actions.createTask = async (title, workDir = '', on = null, start = 'none') => {
     const current = sources.find(item => item.key === on) || LOCAL;
@@ -1457,8 +1465,8 @@
       if (!sources.includes(current)) return true;
       await loadSource(current);
       selectTask(current, findTask(current, created.id) || created);
-      const kind = start === 'none' || start === 'terminal' || start === 'claude-chat' ? start : 'claude';
-      if (kind !== 'none') void createTerminal(kind === 'terminal' ? {} : { agent: agentOf(kind), ...uiOf(kind) }).catch(error => tell(`Could not create the terminal: ${error.message}`, 'error')); // the task is open: its first session starts at once
+      const kind = start === 'none' || start === 'terminal' ? start : 'claude';
+      if (kind !== 'none') void createTerminal(kind === 'terminal' ? {} : { agent: kind }).catch(error => tell(`Could not create the terminal: ${error.message}`, 'error')); // the task is open: its first session starts at once
       return true;
     } catch (error) {
       tell(`Could not create the task: ${error.message}`, 'error');
@@ -2116,6 +2124,7 @@
     terminalsState = 'ready';
     terminals = Array.isArray(rows) ? rows : [];
     terminalsAt = askedAt;
+    if (Array.isArray(rows)) forgetViews(from, current.id, rows);
     const listed = id => terminals.some(row => row.terminal_id === id);
     // A terminal of this task that is no longer listed was ended elsewhere: its views here go too (the shown one included, so its socket does not linger).
     closeWarm(item => item.source === from && String(item.task.id) === String(current.id) && !listed(item.terminalId));
@@ -2243,6 +2252,7 @@
       ['Reopen', () => { closeTerminalMenu(); closeTasks(); switchTerminal(row); }],
       ...sessionSteps(source, task, row.terminal_id),
       ...(recent ? removeStep(source, task.id, row.terminal_id) : []),
+      ...viewStep(source, task, row),
       ...switchBackendStep(source, task, row),
       ...forkStep(source, task, row),
       ...(row.ui === 'chat' ? [] : [['Restart in the working directory', () => void restartTerminal(target), 'danger']]),
@@ -2264,6 +2274,7 @@
       ['Open', () => { closeTerminalMenu(); ui.actions.openRow(taskRef(from, item.id), { kind: row.kind, id: row.id }); }],
       ...sessionSteps(from, item, entry.terminal_id),
       ...(recent ? removeStep(from, item.id, entry.terminal_id) : []),
+      ...viewStep(from, item, entry),
       ...switchBackendStep(from, item, entry),
       ...forkStep(from, item, entry),
       ...(controlsTerminals(from) ? [
@@ -2682,6 +2693,7 @@
       name = (row && row.title) || '';
     }
     if (ui.get().sessionName !== name) ui.set({ sessionName: name });
+    viewer?.sync();
     if (ui.actions.syncNaming) ui.actions.syncNaming(); // a terminal that asks for a name opens its dialog when it is shown
   }
   function renderTabs() { renderTasks(); renderSessionName(); }
@@ -2689,15 +2701,12 @@
   // ── Session: a plain terminal, a Claude session of the task directory (new or resumed), or a shell notebook ──
   // The kinds of the first list in their order; New Terminal comes after the agents, the shell notebook ("Shell notebook: the page" in
   // docs/design/shell-notebook-page.md) after New Terminal. A kind's caption (`KIND_NOTES`) is its second line.
-  const SESSION_KINDS = [['claude', 'Claude terminal'], ['claude-chat', 'Claude chat'], ['notebook', 'Shell notebook']];
+  const SESSION_KINDS = [['claude', 'Claude session'], ['notebook', 'Shell notebook']];
   const AFTER_TERMINAL = new Set(['notebook']);
   const KIND_NOTES = { notebook: 'Cells of shell commands that share one shell' };
   // An agent that came after the first Engines: offered only on an Engine whose `/info` lists its capability (this machine always runs it). An older Engine
   // would start a plain shell for it, so the row is greyed with "<engine> needs an update first" ("Session menu" in docs/design/page-task-list.md).
-  const AGENT_CAPABILITY = { notebook: 'terminal:notebook', 'claude-chat': 'terminal:claude-chat' };
-  // "Claude chat" is the claude agent with the chat view (`ui: 'chat'` on the row; docs/design/claude-chat-page.md): the request says both.
-  const agentOf = kind => (kind === 'claude-chat' ? 'claude' : kind);
-  const uiOf = kind => (kind === 'claude-chat' ? { ui: 'chat' } : {});
+  const AGENT_CAPABILITY = { notebook: 'terminal:notebook' };
   const runsAgent = (from, agent) => !AGENT_CAPABILITY[agent] || from.key === 'local' || Boolean(Array.isArray(from.capabilities) && from.capabilities.includes(AGENT_CAPABILITY[agent]));
   // The time an earlier session was last used, on the second line of its row in a sub-list: "11-22 18:40" (local time), '' without a time.
   const two = value => String(value).padStart(2, '0');
@@ -2741,13 +2750,13 @@
     const known = from.key === 'local' || Array.isArray(from.capabilities);
     const choice = chosenBackend();
     const kind = ([name, label]) => {
-      const agent = agentOf(name);
+      const agent = name;
       const backend = ui.backend.rowBackend(agent, choice);
       const caption = backend ? tr(ui.backend.rowCaption(agent, choice)) : KIND_NOTES[name] ? tr(KIND_NOTES[name]) : '';
       const mark = { icon: name, ...(backend ? { backend } : {}) };
       if (!runsAgent(from, name)) return [label, null, null, false, null, true, { ...mark, note: known ? tr(`${sourceName(from)} needs an update first`) : caption }];
       if (!ui.backend.rowRuns(from, agent, choice)) return [label, null, null, false, null, true, { ...mark, note: known ? tr(`${sourceName(from)} needs an update first`) : caption }];
-      return [label, () => void openAgentSessions(name, label), null, false, () => void startSession({ ...ui.backend.createOptions(agent, choice), ...uiOf(name) }), false, { ...mark, note: caption, more: true }];
+      return [label, () => void openAgentSessions(name, label), null, false, () => void startSession(ui.backend.createOptions(agent, choice)), false, { ...mark, note: caption, more: true }];
     };
     showSessionMenu(null, [
       ...SESSION_KINDS.filter(([agent]) => !AFTER_TERMINAL.has(agent)).map(kind),
@@ -3065,7 +3074,7 @@
         // The row was deleted or became a terminal: the list is read again, which shows what is there.
         onGone: () => { if (chat === mine && isShown(from, mine.taskId)) terminalsLoaded = loadTerminals(); },
         onStatus: status => { if (chat !== mine) return; mine.status = status; publishChat(); },
-        onSwitched: () => { if (chat === mine) void followSwitch(from, mine.taskId, mine.terminalId, 'terminal'); },
+        onSwitched: () => { if (chat === mine && !viewer.switching(mine.key)) void followSwitch(from, mine.taskId, mine.terminalId, 'terminal'); },
       });
       return mine.view;
     }, () => { if (chat === mine) tell('This part of the page could not be loaded. Check the connection and reload the page.', 'error'); return null; });
@@ -3073,6 +3082,77 @@
     if (pointerMode()) translateInput.focus({ preventScroll: true });
     autosize();
   }
+  // ── "Terminal" and "Chat", the two views of one Claude session (scripts/h5-shell/view-switch.mjs; "One kind, two views" in docs/design/claude-chat-page.md) ──
+  const viewIdent = (from, taskId, id) => {
+    const shared = sharedEntry({ sourceKey: from.key, taskId: String(taskId), terminalId: String(id), title: '' });
+    const instance = shared && shared.instance;
+    return instance && !String(instance).startsWith('~') ? `${instance}|${shared.task}|${shared.terminal}` : '';
+  };
+  const viewTarget = (from, taskId, row) => ({ key: warmKey(from, taskId, row.terminal_id), ident: viewIdent(from, taskId, row.terminal_id), from, taskId, terminalId: row.terminal_id, row });
+  const shownViewTarget = () => {
+    const row = task && terminalId ? terminals.find(entry => entry.terminal_id === terminalId) : null;
+    return row ? viewTarget(source, task.id, row) : null;
+  };
+  viewer = ui.createViewSwitch({
+    publish: patch => {
+      // Unchanged parts keep their object, so nothing is drawn again for them.
+      for (const [name, value] of Object.entries(patch)) if (JSON.stringify(ui.get()[name] ?? null) !== JSON.stringify(value)) ui.set({ [name]: value });
+    },
+    post: (target, body) => api('POST', `${target.from.tasksBase}/${target.taskId}/terminals/${encodeURIComponent(target.terminalId)}/chat/switch`, body),
+    current: shownViewTarget,
+    fresh: () => refreshTerminals(),
+    ready: () => listReady && startState !== 'waiting',
+    status: target => {
+      const state = (((ui.get().terminalActivity || {})[target.from.key] || {})[target.taskId] || {})[target.terminalId];
+      return !state || state === 'done' ? 'idle' : state === 'running' ? 'running' : 'waiting';
+    },
+    capable: from => from.key === 'local' || !Array.isArray(from.capabilities) || from.capabilities.includes('terminal:claude-chat-switch'),
+    engineName: from => sourceName(from),
+    phone: () => !isWide(),
+    say: message => tell(message, 'error'),
+    offer: view => {
+      const chatted = view === 'chat';
+      ui.notify(tr(chatted ? 'Use chat on this phone?' : 'Use the terminal on this computer?'), 'info', {
+        action: { label: 'Always', run: () => viewer.memory.setDefault(view) }, ms: 10000,
+      });
+    },
+    // The server switched it: every view of the old way ends, the new one is shown, and what waited to be sent goes back to its draft.
+    switched: async (target, to, answer) => {
+      const { from, taskId, terminalId: id } = target;
+      closeWarm(item => item.key === target.key);
+      for (const rows of [isShown(from, taskId) ? terminals : null, (peeks.get(taskRef(from, taskId)) || {}).terminals]) {
+        const row = (rows || []).find(entry => entry.terminal_id === id);
+        if (row) { if (to === 'chat') row.ui = 'chat'; else delete row.ui; }
+      }
+      if (drafts && Array.isArray(answer.returned) && answer.returned.length) {
+        drafts.append({ ident: sharedEntry({ sourceKey: from.key, taskId: String(taskId), terminalId: id, title: '' }), pageKey: ui.recent.key({ sourceKey: from.key, taskId: String(taskId), terminalId: id }) }, answer.returned.join('\n\n'));
+      }
+      if (isShown(from, taskId)) {
+        if (String(terminalId) === id) { disconnect(); closeChat(); renderTabs(); connect(); } else renderTabs();
+        await refreshTerminals();
+      } else showPeekChange(target);
+    },
+  });
+  ui.actions.viewSwitch = to => viewer.request(shownViewTarget(), to);
+  ui.actions.viewConfirm = () => viewer.confirm();
+  ui.actions.viewCancel = () => viewer.cancel();
+  ui.actions.viewDismiss = () => viewer.dismiss();
+  // The page came to the foreground: the list is read again (another device may have switched), then this device's wish applies.
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') viewer.foreground(); });
+  // What this device kept for sessions that are gone is forgotten when their task's list is read.
+  const forgetViews = (from, taskId, rows) => {
+    const ident = viewIdent(from, taskId, '_');
+    if (ident) viewer?.memory.keepTask(ident.slice(0, -2), new Set(rows.map(row => String(row.terminal_id))));
+  };
+  // The menu item of a session row: the other view of this Claude session.
+  const viewStep = (from, item, row) => {
+    if (row.agent !== 'claude' || row.terminal_id === 'default') return [];
+    const to = row.ui === 'chat' ? 'terminal' : 'chat';
+    const off = from.key !== 'local' && Array.isArray(from.capabilities) && !from.capabilities.includes('terminal:claude-chat-switch');
+    const label = to === 'chat' ? 'Switch to chat' : 'Switch to terminal';
+    return [[off ? `${label}: ${from.label || 'This engine'} needs an update first` : label, () => { closeTerminalMenu(); closeTasks(); viewer.request(viewTarget(from, item.id, row), to); }, null, false, null, off]];
+  };
+
   // The server is moving a session between terminal and chat: the list is read until it says so, and the view then follows it. Each way the old
   // view does not reconnect. It gives up after 15 s (the server takes about 10); the next list refresh shows what is there.
   async function followSwitch(from, taskId, terminalId, wanted) {
@@ -3178,7 +3258,7 @@
   }
 
   async function openAgentSessions(name, label) {
-    const agent = agentOf(name);
+    const agent = name;
     const current = task;
     const from = source;
     showSessionMenu(label, [['Loading…', () => {}]]);
@@ -3190,7 +3270,7 @@
     // An earlier session continues on the backend it last ran on (its tag; `resumeOptions`), whatever chip is chosen; "New <agent> session" uses the chip. A row whose
     // backend the engine cannot run is greyed ("<engine> needs an update first"), as in the first list.
     const choice = chosenBackend();
-    const start = (sessionId, backend) => () => void startSession({ ...(sessionId ? ui.backend.resumeOptions(agent, { id: sessionId, backend }, from) : ui.backend.createOptions(agent, choice)), ...uiOf(name) });
+    const start = (sessionId, backend) => () => void startSession({ ...(sessionId ? ui.backend.resumeOptions(agent, { id: sessionId, backend }, from) : ui.backend.createOptions(agent, choice)) });
     const known = from.key === 'local' || Array.isArray(from.capabilities);
     const rowLook = (row, text) => ({ icon: name, note: text });
     const resume = (title, row, kindName, text) => (ui.backend.resumeRuns(from, agent, row)
@@ -3668,7 +3748,9 @@
           if (noteBoot(s.source, message.boot_id)) reconnectEngine(s.source, true); // the service restarted: the terminals it ended come back too
           replay(s, ws, message);
           sendPresence(s, true); // once after every (re)connect
+          viewer?.skipped(warmKey(s.source, s.task.id, s.terminalId), message.continue_skipped === true);
         }
+        else if (message.type === 'continue_skipped') viewer?.skipped(warmKey(s.source, s.task.id, s.terminalId), message.skipped === true);
         else if (message.type === 'resized') resized(s, message);
         else if (message.type === 'open-link') offerLink(s, ws, message);
         return; // history-page, pong
@@ -3684,8 +3766,9 @@
       if (/task[_ ]archived/i.test(event.reason || '')) { s.closedBy = 'archived'; archivedElsewhere(s.source, s.task.id); return; } // never reconnects
       if (event.code === 4011) { // switched to a Claude chat: this terminal is over
         const shown = s === session;
+        const own = viewer.switching(warmKey(s.source, s.task.id, s.terminalId)); // this page asked: its answer shows the chat
         disposeSession(s);
-        if (shown) { showEmpty('Loading…'); void followSwitch(s.source, s.task.id, s.terminalId, 'chat'); }
+        if (shown) { showEmpty('Loading…'); if (!own) void followSwitch(s.source, s.task.id, s.terminalId, 'chat'); }
         return;
       }
       if (TerminalOwner.isBlocked(event.code)) {
@@ -4144,7 +4227,7 @@
       }
       if (Object.keys(tasks).length) all[from.key] = tasks;
     }
-    if (JSON.stringify(all) !== JSON.stringify(ui.get().terminalActivity || {})) ui.set({ terminalActivity: all });
+    if (JSON.stringify(all) !== JSON.stringify(ui.get().terminalActivity || {})) { ui.set({ terminalActivity: all }); viewer?.activity(); }
     // When each waiting session was first seen waiting: "Next session that needs you" opens the one that waited longest (waiting.mjs).
     const since = ui.waiting.track(ui.get().waitSince, all, Date.now());
     if (since !== ui.get().waitSince) ui.set({ waitSince: since });
@@ -5816,7 +5899,6 @@
   // wait for the server, so the choice is made from this browser's cached copy of the list; when the server's list answers and its first usable entry is
   // another session, the page switches to it once, only while the person has done nothing and the page is a few seconds old. After that it never jumps.
   const START_AT = Date.now();
-  let startState = 'idle'; // 'waiting' from the start of the page until the server's list was weighed (or the person did something), then 'done'
   let startReady = false; // the page has opened its first session
   let startInteracted = false;
   let startHeld = null; // the first `noteShown` while 'waiting'
@@ -5832,6 +5914,7 @@
     const held = startHeld;
     startHeld = null;
     if (held) noteShown(held.target, held.row); // the session stays shown as today's rule: it is noted now
+    viewer.sync();
   }
   function openStartEntry(entry) {
     const from = sources.find(item => item.key === entry.sourceKey);

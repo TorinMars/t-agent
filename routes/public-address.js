@@ -1,5 +1,5 @@
 'use strict';
-// The public address of this engine, for the settings card (scripts/h5-shell/PublicAddress.jsx; "Public address" in docs/design/vscode-web-proxy.md):
+// The public address of this engine, for the settings card (scripts/h5-shell/PublicAddress.jsx; docs/design/public-address.md):
 //   GET /api/public-address/settings            -> { address }   '' when not set
 //   PUT /api/public-address/settings { address } -> { address }   normalised; 400 INVALID_PUBLIC_ADDRESS
 // Behind the browser login like every setting; mounted again by routes/device-settings.js for a linked engine's page

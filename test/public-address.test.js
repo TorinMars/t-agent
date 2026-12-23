@@ -1,7 +1,8 @@
 'use strict';
-// The "Public address" setting ("Public address" in docs/design/vscode-web-proxy.md): validation and normalisation (lib/public-address.js, shared with the
+// The "Public address" setting (docs/design/public-address.md): validation and normalisation (lib/public-address.js, shared with the
 // settings card), the stored value (services/public-address.js), the page route (routes/public-address.js) and the allowlist of a linked device's page.
 const test = require('node:test');
+const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const express = require('express');
@@ -124,5 +125,10 @@ test('the card’s model follows what is typed and what is saved', async () => {
   assert.equal(addressState({ text: 'x', saved: 'https://a.com', own }).links, 'https://a.com');
   // Clearing a saved address is a valid change back to the page's own.
   assert.deepEqual(addressState({ text: '', saved: 'https://a.com', own }), { valid: true, normalized: '', changed: true, links: own, usesOwn: true });
-  assert.equal(linkExample('https://t01.example.com', 'T01'), 'https://t01.example.com/vscode/T01/…');
+  assert.equal(linkExample('https://t01.example.com'), 'https://t01.example.com/h5?proto=…');
+});
+
+test('the engine says it can keep the address', () => {
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'routes', 'engine-v1.js'), 'utf8'), /require\('\.\.\/services\/public-address'\)\.CAPABILITY/);
+  assert.equal(require('../services/public-address').CAPABILITY, 'public-address:links');
 });

@@ -436,7 +436,7 @@ async function testCompanyComputer(browser) {
   await context.close();
 }
 
-// "Public address" (PublicAddress.jsx, "Public address" in docs/design/vscode-web-proxy.md): the four states of the card, drawn in Settings → Connection details.
+// "Public address" (PublicAddress.jsx, docs/design/public-address.md): the four states of the card, drawn in Settings → Connection details.
 async function testPublicAddress(browser) {
   const { context, page, errors } = await openPage(browser, { stored: 'local' });
   await openSheet(page);
@@ -452,7 +452,7 @@ async function testPublicAddress(browser) {
 
   // Empty: today's behaviour. The helper says what links use now (the page's own address), Save is off.
   assert.equal(await input.inputValue(), '');
-  assert.match(await helper.innerText(), /^Links open as http:\/\/app\.test\/vscode\/.+\/… \(this page’s own address\)\. Set an address when you reach T-Agent through a proxy\.$/);
+  assert.match(await helper.innerText(), /^Links open as http:\/\/app\.test\/h5\?proto=… \(this page’s own address\)\. Set an address when you reach T-Agent through a proxy\.$/);
   assert.equal(await save.isDisabled(), true);
   assert.equal(await page.locator('.h5-public-address-error').count(), 0);
   await assertFits(page, 'Public address, empty');
@@ -460,7 +460,7 @@ async function testPublicAddress(browser) {
 
   // A valid value: the helper switches as it is typed, Save turns on and sends the normalised address.
   await input.fill('https://t01.example.com/');
-  assert.match(await helper.innerText(), /^Links open as https:\/\/t01\.example\.com\/vscode\/.+\/… in the browser, also from the Mac app\.$/);
+  assert.match(await helper.innerText(), /^Links open as https:\/\/t01\.example\.com\/h5\?proto=… in the browser, also from the Mac app\.$/);
   assert.equal(await save.isDisabled(), false);
   assert.ok((await save.evaluate(el => el.offsetHeight)) >= 44, 'a 44px Save');
   await shot(page, 'public-address-valid');
@@ -474,7 +474,7 @@ async function testPublicAddress(browser) {
   await input.fill('t01.example.com/app');
   assert.equal(await input.getAttribute('aria-invalid'), 'true');
   assert.equal(await page.locator('.h5-public-address-error').innerText(), 'Use http:// or https:// and the address only: no path, no user name or password.');
-  assert.match(await helper.innerText(), /^Links still open as https:\/\/t01\.example\.com\/vscode\/.+\/… until a valid address is saved\.$/);
+  assert.match(await helper.innerText(), /^Links still open as https:\/\/t01\.example\.com\/h5\?proto=… until a valid address is saved\.$/);
   assert.equal(await save.isDisabled(), true);
   await shot(page, 'public-address-invalid');
   for (const bad of ['https://user:pw@t01.example.com', 'ftp://t01.example.com', 'https://t01.example.com?x=1']) {
@@ -486,7 +486,7 @@ async function testPublicAddress(browser) {
   // Clearing goes back to the page's own address.
   await input.fill('');
   assert.equal(await save.isDisabled(), false);
-  assert.match(await helper.innerText(), /^Links open as http:\/\/app\.test\/vscode\//);
+  assert.match(await helper.innerText(), /^Links open as http:\/\/app\.test\/h5\?proto=/);
   await save.tap();
   await page.waitForFunction(() => window.publicAddress === '');
 
@@ -525,7 +525,7 @@ async function testPublicAddress(browser) {
   await openSettingsGroup(zh.page, 'connection-details');
   await zh.page.locator('#h5-public-address-input').waitFor();
   assert.equal(await zh.page.locator('#h5-sec-public-address-title').innerText(), '\u516c\u5f00\u5730\u5740');
-  assert.match(await zh.page.locator('#h5-public-address-helper').innerText(), /^\u94fe\u63a5\u5c06\u6253\u5f00\u4e3a http:\/\/app\.test\/vscode\//);
+  assert.match(await zh.page.locator('#h5-public-address-helper').innerText(), /^\u94fe\u63a5\u5c06\u6253\u5f00\u4e3a http:\/\/app\.test\/h5\?proto=/);
   await zh.page.locator('#h5-public-address-input').fill('t01.example.com/app');
   assert.equal(await zh.page.locator('.h5-public-address-error').innerText(), '\u8bf7\u4f7f\u7528 http:// \u6216 https://\uff0c\u5e76\u4e14\u53ea\u5199\u5730\u5740\uff1a\u4e0d\u8981\u8def\u5f84\u3001\u7528\u6237\u540d\u6216\u5bc6\u7801\u3002');
   assert.deepEqual(zh.errors, []);

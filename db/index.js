@@ -190,6 +190,18 @@ try {
   console.warn(`Database: could not remove ${path.join(dataRoot, 'codex-backends')} (${error.message}); it is not used any more and can be deleted by hand`);
 }
 
+// VS Code in the browser was removed: <data>/vscode/cli (the server it downloaded) and <data>/vscode/run and serve-web.pid go. <data>/vscode/server
+// stays, it holds the extensions and settings of that VS Code. A `vscode` that is a link is left alone; installed plugins (<data>/plugins/vscode) are
+// another folder.
+try {
+  const folder = path.join(dataRoot, 'vscode');
+  if (fs.existsSync(folder) && fs.lstatSync(folder).isDirectory()) {
+    for (const name of ['cli', 'run', 'serve-web.pid']) fs.rmSync(path.join(folder, name), { recursive: true, force: true });
+  }
+} catch (error) {
+  console.warn(`Database: could not clean ${path.join(dataRoot, 'vscode')} (${error.message}); it can be deleted by hand`);
+}
+
 // OpenCode was removed the same way ("OpenCode removal migration" in docs/design/architecture-data.md). A terminal that was an OpenCode session becomes
 // a plain terminal (title, order, directory and start command stay; the agent, the session id, the start time and the backend go). The sessions stay in
 // opencode's own database and can still be resumed by hand with `opencode -s <id>`; opencode's files are never touched. Idempotent, no schema bump.

@@ -274,7 +274,7 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
   router.post('/market/link', marketAccess, marketCall(req => market.link(req.body)));
   router.delete('/market/link/:name', marketAccess, marketCall(req => market.unlink(req.params.name)));
   router.post('/market/reload', marketAccess, marketCall(req => market.reload(req.body)));
-  // Putting a vscode plugin into VS Code on this machine (services/vscode-extension-install.js): GET the state, POST { target?: 'desktop'|'web'|'both' }.
+  // Putting a vscode plugin into VS Code on this machine (services/vscode-extension-install.js): GET the state, POST { target?: 'desktop' }.
   // The same rules as the other market routes. No code of the plugin runs: only the `code` program of VS Code, with the built .vsix.
   const vscodeHandlers = require('../services/vscode-extension-install').createHandlers(() => vscodeInstaller || require('../services/vscode-extension-install').getVscodeExtensionInstaller());
   router.get('/market/plugins/:name/vscode', marketAccess, vscodeHandlers.status);

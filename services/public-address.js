@@ -1,7 +1,7 @@
 'use strict';
-// The public address of this engine ("Public address" in docs/design/vscode-web-proxy.md), one value in system_state (`public_address_v1`, device scope:
-// each engine sits behind its own name, so it is set per engine, like the VS Code switch, and never copied by the settings sync).
-// Empty means the page's own address is used, as before. Read by the VS Code proxy (services/vscode-proxy.js) and by the settings routes
+// The public address of this engine (docs/design/public-address.md), one value in system_state (`public_address_v1`, device scope:
+// each engine sits behind its own name, so it is set per engine, and never copied by the settings sync).
+// Empty means the page's own address is used, as before. Read by the link builders (routes/open.js, routes/prototype.js) and by the settings routes
 // (routes/public-address.js).
 const { normalizePublicAddress, INVALID_PUBLIC_ADDRESS } = require('../lib/public-address');
 

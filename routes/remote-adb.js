@@ -66,7 +66,7 @@ function refuse(socket, status, text) {
 // /v1/remote-adb/stream?kind=connect|pair: the bytes of one TCP connection of a linked engine's adb, as binary messages, become one stream of the phone.
 function handleStreamUpgrade(req, socket, head, wss, {
   adb = defaultAdb, servesApps = () => !require('../middleware/phone-apps-main-only').appsMain(),
-  authorize = require('./vscode-web-engine').authorizeBearer, lookup = null,
+  authorize = require('../middleware/engine-auth').authorizeBearer, lookup = null,
 } = {}) {
   const auth = authorize(req.headers.authorization, SCOPE, { lookup });
   if (!auth.ok) return refuse(socket, auth.status, auth.status === 403 ? 'Forbidden' : 'Unauthorized');

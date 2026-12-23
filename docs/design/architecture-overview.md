@@ -204,7 +204,7 @@ One line each for the main modules, by area. Each route file is mounted in `serv
 
 **Tasks and groups**
 
-- `routes/tasks.js` — task CRUD, reorder, validate-path, documents (`/document/:kind`, watch SSE), to-dos, share, reveal, vscode, terminals, activity, sub-agents, ack, agent sessions; mounts the files API.
+- `routes/tasks.js` — task CRUD, reorder, validate-path, documents (`/document/:kind`, watch SSE), to-dos, share, reveal, terminals, activity, sub-agents, ack, agent sessions; mounts the files API.
 - `routes/task-groups.js`, `services/task-groups.js` — groups (system groups `doing` / `todo` / `done` plus user groups).
 - `services/task-documents.js`, `services/engine-tasks.js`, `services/task-assets.js` — document paths (`DESIGN.md`, `README.md`, `AGENTS.md` + `CLAUDE.md` with `@AGENTS.md`), creating missing documents, relative assets.
 - `services/workspace-tools.js` — the delete, rename and move rules of a task folder (`taskDirectoryGuard`, `removeTaskDirectory`, `findRepos`). The import of unmanaged directories and the code directory clean-up were removed (the table `repo_cleanups` stays, unused).

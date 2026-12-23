@@ -773,6 +773,98 @@ func runSelfTest() -> Never {
     _ = window.windowShouldClose(window.window)
     check("window: closing restores", windowInput.current == FakeInputSources.pinyin && windowInput.selections.count == 14)
 
+    // The merged title bar (WindowChrome.swift).
+    check("merged: only a shown page that declares it, without a title note",
+          windowChromeMerged(showingPage: true, pageDeclares: true, titleNote: nil)
+          && !windowChromeMerged(showingPage: false, pageDeclares: true, titleNote: nil)
+          && !windowChromeMerged(showingPage: true, pageDeclares: false, titleNote: nil)
+          && !windowChromeMerged(showingPage: true, pageDeclares: true, titleNote: "On K01"))
+    check("merged: the buttons' width and the 40 px row, in CSS px",
+          windowChromeValues(allowed: true, buttonsRight: 69, fullScreen: false, pageZoom: 1) == WindowChromeValues(allowed: true, buttonsWidth: 81, topRow: 40)
+          && windowChromeValues(allowed: true, buttonsRight: 69, fullScreen: false, pageZoom: 1.5).buttonsWidth == 54
+          && windowChromeValues(allowed: true, buttonsRight: 69, fullScreen: false, pageZoom: 0.5).buttonsWidth == 162
+          && windowTopStrip(pageZoom: 1) == 40 && windowTopStrip(pageZoom: 1.5) == 60)
+    check("merged: no width in full screen", windowChromeValues(allowed: true, buttonsRight: 69, fullScreen: true, pageZoom: 1).buttonsWidth == 0)
+    check("merged: the script gets the values", windowChromeSource(WindowChromeValues(allowed: true, buttonsWidth: 81, topRow: 40))
+          .contains("(window, { allowed: true, buttonsWidth: 81, topRow: 40 });"))
+    check("merged: the double click setting",
+          titleBarDoubleClick(action: nil, miniaturizeOnDoubleClick: false) == .zoom
+          && titleBarDoubleClick(action: nil, miniaturizeOnDoubleClick: true) == .minimize
+          && titleBarDoubleClick(action: "Minimize", miniaturizeOnDoubleClick: false) == .minimize
+          && titleBarDoubleClick(action: "Maximize", miniaturizeOnDoubleClick: true) == .zoom
+          && titleBarDoubleClick(action: "Fill", miniaturizeOnDoubleClick: false) == .zoom
+          && titleBarDoubleClick(action: "None", miniaturizeOnDoubleClick: true) == .nothing)
+    func chromeMessage(_ body: Any?, mainFrame: Bool = true, host: String = "127.0.0.1") -> WindowChromeMessage? {
+        windowChromeMessage(body: body, mainFrame: mainFrame, scheme: "http", host: host, port: 3000, server: base3000)
+    }
+    check("merged: messages of the top frame of the server's origin only",
+          chromeMessage(["type": "drag"]) == .drag && chromeMessage(["type": "page", "declares": true]) == .page(declares: true)
+          && chromeMessage(["type": "drag"], mainFrame: false) == nil && chromeMessage(["type": "drag"], host: "evil.example") == nil
+          && chromeMessage("drag") == nil && chromeMessage(["type": "page"]) == nil)
+
+    // A server name that never resolves: showPage asks the web view to load, and nothing connects.
+    let chromeBase = URL(string: "http://t-agent.invalid:3000")!
+    let chrome = MainWindowController(version: "9.9.9", dataStore: .nonPersistent(), autosave: false, inspectable: false,
+                                      inputSources: FakeInputSources().sources, server: { chromeBase }, openExternal: { _ in })
+    var drags = 0, doubles = 0
+    chrome.dragWindow = { _, _ in drags += 1 }
+    chrome.doubleClickAction = { doubles += 1; return .nothing }
+    func say(_ body: [String: Any]) {
+        chrome.windowMessage(body: body, mainFrame: true, scheme: "http", host: "t-agent.invalid", port: 3000)
+    }
+    func isMerged() -> Bool {
+        chrome.chromeMerged && chrome.window.styleMask.contains(.fullSizeContentView) && chrome.window.titleVisibility == .hidden
+    }
+    func isPlain() -> Bool {
+        !chrome.chromeMerged && !chrome.window.styleMask.contains(.fullSizeContentView) && chrome.window.titleVisibility == .visible
+    }
+    func buttonsFromTop() -> [CGFloat] {
+        [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { chrome.window.standardWindowButton($0) }.map {
+            chrome.window.frame.height - $0.superview!.convert($0.frame, to: nil).midY
+        }
+    }
+    let frameBefore = chrome.window.frame
+    let standardMiddle = buttonsFromTop()
+    say(["type": "page", "declares": true])
+    check("merged window: the placeholder keeps its title bar whatever a late message says", isPlain())
+    chrome.showPage(path: nil)
+    check("merged window: a page keeps the title bar until it declares the mark", isPlain())
+    say(["type": "drag"])
+    check("merged window: no drag while the window has its title bar", drags == 0)
+    say(["type": "page", "declares": true])
+    check("merged window: the content fills the window, the title is hidden and the window keeps its name",
+          isMerged() && !chrome.window.title.isEmpty)
+    check("merged window: the frame stays and the web view fills it", chrome.window.frame == frameBefore
+          && chrome.webView.frame.size == frameBefore.size)
+    check("merged window: the three buttons are centred on the 40 px row", buttonsFromTop() == [20, 20, 20])
+    say(["type": "drag"])
+    check("merged window: a press on a drag area drags", drags == 1 && doubles == 0)
+    let second = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 300, y: chrome.window.frame.height - 20), modifierFlags: [],
+                                    timestamp: 0, windowNumber: chrome.window.windowNumber, context: nil, eventNumber: 0, clickCount: 2, pressure: 1)!
+    chrome.webView.mouseDown(with: second)
+    say(["type": "drag"])
+    check("merged window: the second press of a double click does the system's action", drags == 1 && doubles == 1)
+    check("merged window: the top strip takes the first click", chrome.webView.topStrip == 40)
+    chrome.zoom(by: 1.5)
+    check("merged window: at 150 % the buttons follow the row", buttonsFromTop() == [30, 30, 30] && chrome.chromeValues?.buttonsWidth ?? 0 < 60)
+    chrome.zoom(by: nil)
+    chrome.windowWillEnterFullScreen(Notification(name: NSWindow.willEnterFullScreenNotification, object: chrome.window))
+    check("merged window: entering full screen gives the width back to the page", chrome.chromeValues?.buttonsWidth == 0)
+    chrome.windowWillExitFullScreen(Notification(name: NSWindow.willExitFullScreenNotification, object: chrome.window))
+    check("merged window: and takes it again on the way out", (chrome.chromeValues?.buttonsWidth ?? 0) > 60)
+    chrome.windowDidExitFullScreen(Notification(name: NSWindow.didExitFullScreenNotification, object: chrome.window))
+    chrome.titleNote = "On K01"
+    check("merged window: a title note brings the title bar back and the page is told", isPlain()
+          && chrome.chromeValues?.allowed == false && buttonsFromTop() == standardMiddle && chrome.window.frame == frameBefore)
+    chrome.titleNote = nil
+    check("merged window: without the note it merges again", isMerged() && buttonsFromTop() == [20, 20, 20])
+    say(["type": "page", "declares": false])
+    check("merged window: a page without the mark has the title bar, the buttons in the system's place",
+          isPlain() && buttonsFromTop() == standardMiddle && chrome.window.frame == frameBefore && chrome.webView.topStrip == 0)
+    say(["type": "page", "declares": true])
+    chrome.showPlaceholder(placeholderContent(stopped, config: missing))
+    check("merged window: the placeholder has the title bar", isPlain() && buttonsFromTop() == standardMiddle)
+
     print("\(passes) passed, \(failures) failed")
     exit(failures == 0 ? 0 : 1)
 }

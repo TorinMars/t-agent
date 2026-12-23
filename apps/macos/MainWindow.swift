@@ -12,15 +12,32 @@ let pageTitleBarFallback = NSColor(srgbRed: 0x1e / 255.0, green: 0x1e / 255.0, b
 
 /// Paints the title bar in the page's colour ("Title bar" in docs/design/mac-app.md): the title bar is transparent over the
 /// window background, which takes `color` (the page's theme colour, or the fallback), and the window's appearance is dark
-/// or light by that colour, so the title and the window buttons stay readable. The title stays shown.
-func applyPageTitleBar(_ window: NSWindow, color: NSColor?) {
+/// or light by that colour, so the title and the window buttons stay readable. The title stays shown, except when `merged`
+/// (WindowChrome.swift): the content view then fills the window and the page itself is behind the window buttons.
+func applyPageTitleBar(_ window: NSWindow, color: NSColor?, merged: Bool = false) {
     let fill = (color ?? pageTitleBarFallback).usingColorSpace(.sRGB) ?? pageTitleBarFallback
     // Relative luminance (sRGB weights on the gamma-encoded values are close enough to pick dark or light).
     let luminance = 0.2126 * fill.redComponent + 0.7152 * fill.greenComponent + 0.0722 * fill.blueComponent
     window.titlebarAppearsTransparent = true
-    window.titleVisibility = .visible
+    window.titleVisibility = merged ? .hidden : .visible
+    if merged != window.styleMask.contains(.fullSizeContentView) { setFullSizeContent(window, merged) }
+    window.titlebarSeparatorStyle = merged ? .none : .automatic
     window.backgroundColor = fill
     window.appearance = NSAppearance(named: luminance < 0.5 ? .darkAqua : .aqua)
+}
+
+/// Lets the content view fill the whole window, or end under the title bar again. AppKit keeps the content's size and
+/// changes the window's by itself; here the window's frame stays and the content's views take their new size once.
+func setFullSizeContent(_ window: NSWindow, _ full: Bool) {
+    let frame = window.frame
+    let content = window.contentView
+    content?.autoresizesSubviews = false
+    if full { window.styleMask.insert(.fullSizeContentView) } else { window.styleMask.remove(.fullSizeContentView) }
+    if !window.styleMask.contains(.fullScreen) { window.setFrame(frame, display: false) }
+    content?.autoresizesSubviews = true
+    if let content = content {
+        for view in content.subviews where view.frame != content.bounds { view.frame = content.bounds }
+    }
 }
 
 // MARK: - Main window
@@ -69,6 +86,16 @@ final class ClipboardMessages: NSObject, WKScriptMessageHandler {
     }
 }
 
+/// The `tagentWindow` message handler of the page script (WindowChrome.swift); the window is held weakly, as in OpenLinkMessages.
+final class WindowChromeMessages: NSObject, WKScriptMessageHandler {
+    weak var target: MainWindowController?
+    init(_ target: MainWindowController) { self.target = target }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        let origin = message.frameInfo.securityOrigin
+        target?.windowMessage(body: message.body, mainFrame: message.frameInfo.isMainFrame, scheme: origin.protocol, host: origin.host, port: origin.port)
+    }
+}
+
 final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     static let autosaveName = "T-Agent Main Window"
     /// The script message the page sends a link to open in the default browser (linkToOpen, docs/design/open-links.md).
@@ -77,9 +104,11 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     static let inputSourceMessage = "tagentInputSource"
     /// The script message the page sends a text to put on the pasteboard (a program's copy in a terminal; the web view refuses that write itself).
     static let clipboardMessage = "tagentClipboard"
+    /// The script message of the app's own page script for the merged title bar (WindowChrome.swift).
+    static let windowMessageName = "tagentWindow"
 
     let window: NSWindow
-    let webView: WKWebView
+    let webView: PageWebView
     let placeholder = PlaceholderView(frame: .zero)
     /// The server's base address now (app.json can change it).
     var server: () -> URL
@@ -92,7 +121,23 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     var lastPath: String?
     private(set) var showingPage = false
     /// One line after the page's title (Failover.swift: which linked engine is shown and the way back), or nil.
-    var titleNote: String? { didSet { refreshTitle() } }
+    var titleNote: String? { didSet { refreshTitle(); updateChrome() } }
+    /// The merged title bar (WindowChrome.swift): whether the loaded document declares it, whether the window has it now, and
+    /// what the page was last told.
+    private(set) var pageDeclaresMerged = false
+    private(set) var chromeMerged = false
+    private(set) var chromeValues: WindowChromeValues?
+    private var enteringFullScreen: Bool?
+    private let windowButtons = WindowButtons()
+    private(set) var windowChromeMessages: WindowChromeMessages?
+    /// Moves the window with the press (the real drag, or the self-test's count) and reads the double click setting.
+    var dragWindow: (NSWindow, NSEvent?) -> Void = { window, event in
+        if let event = event, NSEvent.pressedMouseButtons & 1 == 1 { window.performDrag(with: event) }
+    }
+    var doubleClickAction: () -> TitleBarDoubleClick = {
+        titleBarDoubleClick(action: UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick"),
+                            miniaturizeOnDoubleClick: UserDefaults.standard.bool(forKey: "AppleMiniaturizeOnDoubleClick"))
+    }
     private var titleObservation: NSKeyValueObservation?
     private var themeColorObservation: NSKeyValueObservation?
     /// Where each running download goes.
@@ -120,8 +165,8 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         inputSource = InputSourceSwitcher(sources: inputSources)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
-        webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820),
-                            configuration: makeWebViewConfiguration(version: version, dataStore: dataStore))
+        webView = PageWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820),
+                              configuration: makeWebViewConfiguration(version: version, dataStore: dataStore))
         super.init()
         window.title = "T-Agent"
         applyPageTitleBar(window, color: nil)
@@ -146,6 +191,10 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         let clipboardHandler = ClipboardMessages(self)
         webView.configuration.userContentController.add(clipboardHandler, name: MainWindowController.clipboardMessage)
         clipboardMessages = clipboardHandler
+        let chromeHandler = WindowChromeMessages(self)
+        webView.configuration.userContentController.add(chromeHandler, contentWorld: .defaultClient, name: MainWindowController.windowMessageName)
+        windowChromeMessages = chromeHandler
+        updateChrome()
         canSwitchInputSource = { [weak self] in NSApp.isActive && self?.window.isKeyWindow == true }
         // Never left switched: the app going to the background or quitting gives the person's input source back.
         for name in [NSApplication.didResignActiveNotification, NSApplication.willTerminateNotification] {
@@ -173,8 +222,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         // The page's theme-color (macOS 12 and newer) paints the title bar; without one it keeps the fallback.
         if #available(macOS 12.0, *) {
             themeColorObservation = webView.observe(\.themeColor, options: [.new]) { [weak self] view, _ in
-                guard let self = self else { return }
-                applyPageTitleBar(self.window, color: self.showingPage ? view.themeColor : nil)
+                self?.applyTitleBar(color: view.themeColor)
             }
         }
     }
@@ -183,11 +231,113 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         for observer in appObservers { NotificationCenter.default.removeObserver(observer) }
     }
 
+    // MARK: Title bar
+
+    /// The title bar in the state the window is in now: the page's colour (none for the placeholder), merged or not, and the
+    /// buttons' place.
+    private func applyTitleBar(color: NSColor?) {
+        applyPageTitleBar(window, color: showingPage ? color : nil, merged: chromeMerged)
+        window.layoutIfNeeded() // or AppKit lays the new title bar out later, over the buttons' place
+        placeButtons()
+    }
+
+    private func placeButtons() {
+        if enteringFullScreen != nil { return } // AppKit moves the title bar during the transition
+        windowButtons.place(window, strip: chromeMerged ? windowTopStrip(pageZoom: webView.pageZoom) : nil)
+    }
+
+    /// Decides again and tells the page; nothing changes on screen when the decision is the same.
+    func updateChrome() {
+        let merged = windowChromeMerged(showingPage: showingPage, pageDeclares: pageDeclaresMerged, titleNote: titleNote)
+        let changed = merged != chromeMerged
+        chromeMerged = merged
+        if changed {
+            var color: NSColor?
+            if #available(macOS 12.0, *) { color = webView.themeColor }
+            applyTitleBar(color: color)
+        } else {
+            placeButtons()
+        }
+        webView.topStrip = merged ? windowTopStrip(pageZoom: webView.pageZoom) : 0
+        // The page is told it may merge whenever no note is up; it applies that only when it declares the mark.
+        let fullScreen = enteringFullScreen ?? window.styleMask.contains(.fullScreen)
+        let values = windowChromeValues(allowed: titleNote == nil, buttonsRight: windowButtons.right(window),
+                                        fullScreen: fullScreen, pageZoom: webView.pageZoom)
+        if values != chromeValues {
+            chromeValues = values
+            // For the documents to come, then for the one that is open.
+            let controller = webView.configuration.userContentController
+            controller.removeAllUserScripts()
+            controller.addUserScript(WKUserScript(source: windowChromeSource(values), injectionTime: .atDocumentStart,
+                                                  forMainFrameOnly: true, in: .defaultClient))
+            tellPage()
+        }
+    }
+
+    private func tellPage() {
+        guard showingPage, let values = chromeValues else { return }
+        webView.evaluateJavaScript("window.taWindowChrome && window.taWindowChrome.update(\(windowChromeConfig(values)))",
+                                   in: nil, in: .defaultClient, completionHandler: nil)
+    }
+
+    /// A `tagentWindow` message: the document's mark, or a press on a drag area.
+    func windowMessage(body: Any?, mainFrame: Bool, scheme: String, host: String, port: Int) {
+        switch windowChromeMessage(body: body, mainFrame: mainFrame, scheme: scheme, host: host, port: port, server: server()) {
+        case .page(let declares)?:
+            if !showingPage { return }
+            pageDeclaresMerged = declares
+            updateChrome()
+        case .drag?:
+            guard chromeMerged else { return }
+            if (webView.lastMouseDown?.clickCount ?? 1) >= 2 {
+                switch doubleClickAction() {
+                case .zoom: window.performZoom(nil)
+                case .minimize: window.performMiniaturize(nil)
+                case .nothing: break
+                }
+            } else {
+                dragWindow(window, webView.lastMouseDown)
+            }
+        case nil: break
+        }
+    }
+
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        // The system's place again before AppKit takes the title bar over.
+        windowButtons.place(window, strip: nil)
+        enteringFullScreen = true
+        updateChrome()
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) { fullScreenSettled() }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { fullScreenSettled() }
+
+    func windowWillExitFullScreen(_ notification: Notification) {
+        enteringFullScreen = false
+        updateChrome()
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) { fullScreenSettled() }
+    func windowDidFailToExitFullScreen(_ window: NSWindow) { fullScreenSettled() }
+
+    private func fullScreenSettled() {
+        enteringFullScreen = nil
+        updateChrome()
+    }
+
+    func windowDidResize(_ notification: Notification) { placeButtons() }
+
+    func windowDidBecomeKey(_ notification: Notification) { placeButtons() }
+
+    /// AppKit can lay the title bar out again at any update (an appearance, a title); placing is a no-op when nothing moved.
+    func windowDidUpdate(_ notification: Notification) { placeButtons() }
+
     /// The page's title (or T-Agent), then the note when there is one.
     func refreshTitle() {
         let page = showingPage ? (webView.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
         let base = page.isEmpty ? "T-Agent" : page
         window.title = titleNote.map { "\(base) — \($0)" } ?? base
+        placeButtons() // AppKit lays the title bar out again for a new title
     }
 
     // MARK: Showing
@@ -203,7 +353,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         let base = server()
         let target = path.flatMap { serverPageURL(base: base, path: $0) } ?? base
         showingPage = true
-        if #available(macOS 12.0, *) { applyPageTitleBar(window, color: webView.themeColor) }
+        if #available(macOS 12.0, *) { applyTitleBar(color: webView.themeColor) }
         placeholder.removeFromSuperview()
         webView.isHidden = false
         webView.load(URLRequest(url: target))
@@ -221,7 +371,9 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         restoreInputSource()
         if showingPage, let path = pagePath(of: webView.url, server: server()) { lastPath = path }
         showingPage = false
-        applyPageTitleBar(window, color: nil) // the placeholder has no theme colour: back to the page's usual one
+        pageDeclaresMerged = false
+        updateChrome()
+        applyTitleBar(color: nil) // the placeholder has no theme colour: back to the page's usual one
         placeholder.show(content)
         if placeholder.superview == nil, let container = window.contentView {
             placeholder.frame = container.bounds
@@ -253,7 +405,10 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
 
     /// Another window or app takes the keyboard: the person's input source back. Becoming key again switches nothing by
     /// itself; the page asks for English again on the next focus of a spelling field.
-    func windowDidResignKey(_ notification: Notification) { restoreInputSource() }
+    func windowDidResignKey(_ notification: Notification) {
+        restoreInputSource()
+        placeButtons()
+    }
 
     func windowDidResignMain(_ notification: Notification) { restoreInputSource() }
 
@@ -443,7 +598,11 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     }
 
     func zoom(by factor: CGFloat?) {
-        guard let factor = factor else { webView.pageZoom = 1; return }
-        webView.pageZoom = min(3, max(0.5, (webView.pageZoom * factor * 100).rounded() / 100))
+        if let factor = factor {
+            webView.pageZoom = min(3, max(0.5, (webView.pageZoom * factor * 100).rounded() / 100))
+        } else {
+            webView.pageZoom = 1
+        }
+        updateChrome() // CSS px changed, and with them the buttons' room and height
     }
 }

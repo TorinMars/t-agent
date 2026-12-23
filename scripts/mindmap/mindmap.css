@@ -11,7 +11,7 @@
 .mm-icon:disabled { color: rgba(255, 255, 255, .3); cursor: default; }
 .mm-icon:focus-visible, .mm-btn:focus-visible, .mm-row-open:focus-visible, .mm-menu-item:focus-visible { outline: 2px solid #90caf9; outline-offset: -2px; }
 .mm-title { flex: 1 1 120px; min-width: 60px; height: 34px; padding: 0 8px; color: #fff; font-size: 16px; background: transparent; border: 1px solid transparent; border-radius: 6px; }
-/* A computer: the list's title row is that of the Prototypes layer (TopLayer.jsx): 56px with its border, an h6 title, the close button at the top right (with a pointer: 40px, the last block of this file). */
+/* A computer: the list's title row is that of the panel (TopLayer.jsx): 56px with its border, an h6 title, the close button at the top right (with a pointer: 40px, the last block of this file). */
 @media (min-width: 900px) {
   .mm-list .mm-top { height: 55px; padding: 0 8px; background: transparent; }
   .mm-list .mm-heading { margin-left: 8px; font-size: 20px; letter-spacing: .0075em; }

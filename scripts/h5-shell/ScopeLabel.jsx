@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
+import { dense } from './theme.mjs';
 import { alpha } from '@mui/material/styles';
 import { api, t } from './common.jsx';
 import { Actions, Feedback, Hint, Section, failure, onAnyGroupOpen, useFeedback } from './Form.jsx';
@@ -113,7 +114,7 @@ export function useSyncAfterSave(id) {
 }
 export function SyncNote({ id, note }) {
   if (!note) return <p id={id} hidden />;
-  return <Typography id={id} className="h5-sync-note" data-state={note.state} role="status" variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{t(outcomeText(note))}</Typography>;
+  return <Typography id={id} className="h5-sync-note" data-state={note.state} role="status" variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere', ...dense({ typography: 'caption' }) }}>{t(outcomeText(note))}</Typography>;
 }
 
 // "Settings sync" in the Main engine group: each linked device with online / last sync / error, and "Sync now" (POST /api/settings-sync/now).

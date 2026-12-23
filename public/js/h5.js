@@ -2935,7 +2935,9 @@
       document.documentElement.style.removeProperty('--h5-map-height');
     };
     const leave = () => {
-      const fade = window.TAMotion && window.TAMotion.layerOut ? window.TAMotion.layerOut(mindmapView) : null;
+      // A computer: the panel's fade; a phone: the layer goes back up.
+      const out = window.TAMotion && (isWide() ? window.TAMotion.panelOut : window.TAMotion.layerOut);
+      const fade = out ? out(mindmapView) : null;
       if (fade) { mindmapView.inert = true; mindmapLeaving = finish; fade.onfinish = fade.oncancel = () => { if (mindmapLeaving === finish) finish(); }; } else finish();
     };
     mindmapView.inert = true;
@@ -2966,10 +2968,10 @@
     mindmap = MindMap.mount(mindmapView, { onClose: closeMindmaps, notify: (message, kind, options) => (options ? ui.notify(message, kind || 'info', options) : tell(message, kind)), onLayers: layers => ui.set({ mindmapLayers: layers }), sources: list, tasks: ui.mapTasks, sessions: ui.mapSessions });
     openApp('maps');
     fitMindmapView();
-    // In the panel that was open already only the content fades in; from the session page the view slides down.
+    // In the panel that was open already only the content fades in; from the session page a computer's panel fades in and a phone's layer slides down.
     const switching = isWide() && ui.panelSwitching && ui.panelSwitching();
     if (switching && window.TAMotion && window.TAMotion.pageIn) window.TAMotion.pageIn(mindmapView, { scale: false });
-    else if (window.TAMotion && window.TAMotion.layerIn) window.TAMotion.layerIn(mindmapView);
+    else if (window.TAMotion && window.TAMotion.layerIn) (isWide() ? window.TAMotion.panelIn : window.TAMotion.layerIn)(mindmapView);
   }
   ui.actions.openMindmaps = openMindmaps;
   // A map opened at a topic (the way back of a task, and the link ?map=<instance>|<mapId>&topic=<topicId>; "Opening a map at a topic" in

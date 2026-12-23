@@ -198,7 +198,7 @@ async function testAppPages(browser, width, height) {
   assert.equal(await learn.locator('#h5-app-pin').isChecked(), true, 'Learn is pinned');
   assert.equal(await learn.locator('#h5-sec-learn-settings').count(), 1, 'its settings are in the page');
   assert.match(await learn.locator('#h5-sec-app-use').textContent(), /1h 30m|90 min|1 h 30 min|1h30m/, 'Your use: 5400 seconds in the last 30 days');
-  assert.equal(await learn.locator('#h5-app-turn-off').textContent(), 'Turn off Learn');
+  assert.equal(await learn.locator('#h5-app-turn-off').count(), 0, 'no second control for what the On switch does');
   assert.equal(await learn.locator('#h5-sec-app-stale').count(), 0, 'Learn was opened: no mark');
   if (!wide) await assertFits(page, `${width} Learn page`);
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `settings-home-learn-${width}.png`) });

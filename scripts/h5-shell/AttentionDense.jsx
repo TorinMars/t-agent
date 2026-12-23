@@ -1,7 +1,7 @@
 import Box from '@mui/material/Box';
 import IconButton from '@mui/material/IconButton';
 import ListItemButton from '@mui/material/ListItemButton';
-import { Pill, named, t } from './common.jsx';
+import { Pill, named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { DeviceTag } from './TaskDrawer.jsx';
 import { STATUS_LABELS, shortTime } from './attention-model.mjs';
@@ -22,7 +22,7 @@ export function StateChip({ status }) {
 }
 
 // The words of `Words` as plain text, for a tooltip.
-const tokensText = tokens => tokens.map(token => (typeof token === 'string' ? t(token) : token.lunar ? lunarText(token.lunar, { prefix: 'lunar' }) : token.name != null ? token.name : token.raw)).join(' ');
+const tokensText = tokens => tokens.map(token => (typeof token === 'string' ? t(token) : token.lunar ? lunarText(token.lunar, { prefix: 'lunar' }) : token.name != null ? keep(token.name) : token.raw)).join(' ');
 export const scheduleText = line => line.parts.map(tokensText).join(' · ');
 const CUT = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 
@@ -33,9 +33,9 @@ function secondParts({ item, detail, detailColor, result, line, waiting, pending
   if (dropped) add('dropped', 'h5-attention-dropped', dropped, 'warning.light');
   if (pending) add('pending', 'h5-attention-pending', pending, 'info.light');
   if (waiting) add('waiting', 'h5-attention-waiting', waiting, 'info.light', { role: 'status' });
-  if (detail) add('detail', detail.kind === 'progress' ? 'h5-attention-progress' : 'h5-attention-reason', detail.kind === 'confirm' ? t(detail.text) : detail.text, detailColor || (item.status === 'review' ? 'info.light' : 'warning.light'), { kind: detail.kind });
+  if (detail) add('detail', detail.kind === 'progress' ? 'h5-attention-progress' : 'h5-attention-reason', detail.kind === 'confirm' ? t(detail.text) : keep(detail.text), detailColor || (item.status === 'review' ? 'info.light' : 'warning.light'), { kind: detail.kind });
   if (line) add('schedule', 'h5-attention-schedule', scheduleText(line), 'text.secondary', { line });
-  if (result) add('result', 'h5-attention-result', result, 'text.secondary');
+  if (result) add('result', 'h5-attention-result', keep(result), 'text.secondary');
   return parts;
 }
 
@@ -47,7 +47,7 @@ export function DenseRow({ rowProps, check, tag, status, title, struck, head, se
   const two = parts.length > 0;
   const lineHeight = two ? DENSE.tight : DENSE.line; // of the title line, the icon buttons and the time beside it
   // Everything the row says, in full: the tooltip of its two lines.
-  const tooltip = [item.title, head.hint, ...parts.map(part => part.text), head.priority, head.due, head.source, head.sessionName].filter(Boolean).join('\n');
+  const tooltip = [keep(item.title), head.hint, ...parts.map(part => part.text), head.priority, head.due, keep(head.source), keep(head.sessionName)].filter(Boolean).join('\n');
   const updated = shortTime(item.updated_at);
   return (
     <Box {...rowProps}>
@@ -60,7 +60,7 @@ export function DenseRow({ rowProps, check, tag, status, title, struck, head, se
             {status ? <StateChip status={status} /> : null}
             {tag ? <Box component="span" className="h5-attention-engine" sx={{ flex: '0 0 auto', display: 'inline-flex' }}><DeviceTag device={tag} /></Box> : null}
             <Box component="span" sx={{ flex: '1 1 0', minWidth: '30%', display: 'flex', alignItems: 'baseline', gap: 1 }}>
-              <Box component="span" className="h5-attention-title" sx={{ ...CUT, flex: '0 1 auto', typography: 'body2', color: struck ? 'text.secondary' : 'text.primary', textDecoration: title.done ? 'line-through' : 'none' }}>{item.title}</Box>
+              <Box component="span" className="h5-attention-title" translate="no" sx={{ ...CUT, flex: '0 1 auto', typography: 'body2', color: struck ? 'text.secondary' : 'text.primary', textDecoration: title.done ? 'line-through' : 'none' }}>{item.title}</Box>
               {head.hint ? <Box component="span" className="h5-attention-parent-hint" sx={{ ...CUT, flex: '0 2 auto', typography: 'caption', color: 'text.secondary' }}>{head.hint}</Box> : null}
             </Box>
             <Box component="span" className="h5-attention-meta" sx={{ flex: '0 1 auto', minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.75, overflow: 'hidden', typography: 'caption', color: 'text.secondary', whiteSpace: 'nowrap' }}>

@@ -15,7 +15,7 @@ import ListItemText from '@mui/material/ListItemText';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Typography from '@mui/material/Typography';
-import { api, named, t } from './common.jsx';
+import { api, named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import TextField from './TextField.jsx';
 import { TOUCH } from './theme.mjs';
@@ -73,7 +73,7 @@ export function VersionsPanel({ id, proto, sessions, shown, onShow, onCompareLat
                       )}
                       secondary={(
                         <>
-                          <Typography className="h5-proto-version-message" variant="body2" component="span" sx={{ display: 'block', overflowWrap: 'anywhere' }}>{row.message === 'Edited in the page' ? t('Edited in the page') : row.message === 'Edited the code in the page' ? t('Edited the code in the page') : row.message || t('No message')}</Typography>
+                          <Typography className="h5-proto-version-message" variant="body2" component="span" sx={{ display: 'block', overflowWrap: 'anywhere' }}>{row.message === 'Edited in the page' ? t('Edited in the page') : row.message === 'Edited the code in the page' ? t('Edited the code in the page') : keep(row.message) || t('No message')}</Typography>
                           <Typography className="h5-proto-version-meta" variant="caption" color="text.secondary" component="span" sx={{ display: 'block' }}>
                             {[byText(row), agoText(row.at), row.screens === null ? '' : screensText(row.screens)].filter(Boolean).join(' · ')}
                           </Typography>
@@ -110,7 +110,7 @@ export function ComparePicker({ open, proto, onClose, onCompare }) {
     was.current = open;
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- the choice starts once per opening
   const rows = versionRows(source, proto ? proto.version : 0, null);
-  const options = rows.map(row => <option key={row.n} value={row.n}>{`${tf('Version {1}', row.n)}${row.message ? ` — ${row.message.length > 40 ? `${row.message.slice(0, 40)}…` : row.message}` : ''}`}</option>);
+  const options = rows.map(row => <option key={row.n} value={row.n}>{`${tf('Version {1}', row.n)}${row.message ? ` — ${keep(row.message.length > 40 ? `${row.message.slice(0, 40)}…` : row.message)}` : ''}`}</option>);
   return (
     <Dialog id="h5-proto-compare-dialog" sx={{ zIndex: ABOVE_SHEET }} open={open} onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="h5-proto-compare-dialog-title">
       <DialogTitle id="h5-proto-compare-dialog-title">{t('Compare versions')}</DialogTitle>

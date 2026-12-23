@@ -20,7 +20,7 @@ import { TOUCH } from './theme.mjs';
 import { DENSE_FIELD, DENSE_ROW, POINTER, ROW_BUTTON, ROW_META } from './dense-rows.mjs';
 import { useStore } from './use-store.mjs';
 import { shallowEqual } from './store.mjs';
-import { MEMORY_KINDS, digestHeading, isoWeekOf, memoryDate, memoryLook, memoryTarget, leaveToSessions, memoryWhere, openTarget, titleLookup } from './usage-time-model.mjs';
+import { MEMORY_KINDS, digestHeading, isoWeekOf, memoryDate, memoryLook, memoryTarget, leaveToSessions, memoryWhere, openTarget, titleLookup, eventText } from './usage-time-model.mjs';
 
 // The Memories tab of Settings > Usage data ("Memories tab" in docs/design/usage-time-page.md; the design's frame 2): a search and the kind chips,
 // the switch "Write a weekly digest" with what it sends, the newest digest as a card ("Open the N tasks", "Write it again"), then the timeline, newest
@@ -232,7 +232,7 @@ export function UsageMemories({ ui, opened, shown }) {
                       <Typography variant="caption" color="text.secondary" className="h5-memory-date" sx={{ width: 40, flex: '0 0 40px', pt: 0.25, fontVariantNumeric: 'tabular-nums', [POINTER]: { pt: 0 } }}>{memoryDate(item.at)}</Typography>
                       <Box component="span" aria-hidden="true" className="h5-memory-dot" sx={{ width: 8, height: 8, flex: '0 0 8px', borderRadius: '50%', mt: 0.875, bgcolor: look.color, [POINTER]: { mt: 0 } }} />
                       <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', [POINTER]: { flexDirection: 'row', alignItems: 'center', gap: 1 } }}>
-                        <Typography component="span" variant="body2" className="h5-memory-text" translate={item.kind === 'event' ? undefined : 'no'} title={String(item.text || '')} sx={{ lineHeight: 1.5, overflowWrap: 'anywhere', whiteSpace: 'pre-line', ...(item.kind === 'digest' ? { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' } : {}), [POINTER]: { flex: '1 1 0', minWidth: 0, pointerEvents: 'auto', lineHeight: DENSE_ROW.text, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }}>{item.text}</Typography>
+                        <Typography component="span" variant="body2" className="h5-memory-text" translate={item.kind === 'event' ? undefined : 'no'} title={item.kind === 'event' ? eventText(item.text) : String(item.text || '')} sx={{ lineHeight: 1.5, overflowWrap: 'anywhere', whiteSpace: 'pre-line', ...(item.kind === 'digest' ? { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' } : {}), [POINTER]: { flex: '1 1 0', minWidth: 0, pointerEvents: 'auto', lineHeight: DENSE_ROW.text, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' } }}>{item.kind === 'event' ? eventText(item.text) : item.text}</Typography>
                         <Typography component="span" variant="caption" color="text.secondary" className="h5-memory-where" sx={{ overflowWrap: 'anywhere', ...ROW_META }}>
                           {where.map((part, index) => (
                             <Fragment key={index}>

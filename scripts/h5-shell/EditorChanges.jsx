@@ -5,7 +5,7 @@ import LinearProgress from '@mui/material/LinearProgress';
 import List from '@mui/material/List';
 import ListItemButton from '@mui/material/ListItemButton';
 import Typography from '@mui/material/Typography';
-import { api, errorText, named, t, tfill } from './common.jsx';
+import { api, errorText, named, t, tfill, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
 import { changesOf, loadChanges, STATUS_LETTERS, STATUS_WORDS } from './editor-changes.mjs';
@@ -25,7 +25,7 @@ export function EditorChanges({ editor, workspace: ws }) {
     <Box id="h5-editor-changes" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <Box sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5, pl: 1.5, pr: 0.5 }}>
         <Typography id="h5-editor-branch" variant="caption" color="text.secondary" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>
-          {data && data.repo ? (data.detached ? tfill('Detached at {1}', data.branch || '') : data.branch) : ''}
+          {data && data.repo ? (data.detached ? tfill('Detached at {1}', keep(data.branch || '')) : data.branch) : ''}
         </Typography>
         <IconButton id="h5-editor-changes-reload" size="small" {...named(t('Reload'))} onClick={() => void loadChanges(ws, api)}><Icon name="reload" size={18} /></IconButton>
       </Box>
@@ -38,7 +38,7 @@ export function EditorChanges({ editor, workspace: ws }) {
         {(data ? data.files : []).map(file => (
           <ListItemButton
             key={file.path} className="h5-editor-change" data-path={file.path} data-status={file.status} selected={editor.diffPath === file.path}
-            title={`${t(STATUS_WORDS[file.status])}: ${file.old_path ? `${file.old_path} → ` : ''}${file.path}`} onClick={() => editor.openDiff(file)}
+            title={`${t(STATUS_WORDS[file.status])}: ${file.old_path ? `${keep(file.old_path)} → ` : ''}${keep(file.path)}`} onClick={() => editor.openDiff(file)}
             sx={{ minHeight: 24, py: 0, pl: 1.5, pr: 1, gap: 0.75, [TOUCH]: { minHeight: 44 } }}
           >
             <Typography component="span" variant="body2" translate="no" noWrap sx={{ flex: '0 1 auto', minWidth: 0, fontSize: 13, textDecoration: file.status === 'deleted' ? 'line-through' : 'none' }}>{baseName(file.path)}</Typography>

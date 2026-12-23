@@ -9,7 +9,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import Typography from '@mui/material/Typography';
-import { api, t } from './common.jsx';
+import { api, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { KIND_LABELS, versionText } from './market-model.mjs';
 import {
@@ -58,9 +58,9 @@ function NotFound({ name }) {
     <Alert id="h5-vscode-notfound" severity="warning" icon={<Icon name="warning" size={20} />} sx={{ overflowWrap: 'anywhere' }}>
       <AlertTitle>{t('VS Code (code) not found')}</AlertTitle>
       <Typography variant="body2" component="p" sx={{ m: 0 }}>
-        {t('T-Agent installs the extension with the')} <Box component="code" sx={{ fontFamily: 'monospace' }}>code</Box> {t('command, and')} {name} {t('has none, so nothing was installed.')}
+        {t('T-Agent installs the extension with the')} <Box component="code" sx={{ fontFamily: 'monospace' }}>code</Box> {t('command, and')} <span translate="no">{name}</span> {t('has none, so nothing was installed.')}
       </Typography>
-      <Typography variant="subtitle2" component="p" sx={{ mt: 1, mb: 0.5 }}>{`${t('What to do on')} ${name}`}</Typography>
+      <Typography variant="subtitle2" component="p" sx={{ mt: 1, mb: 0.5 }}>{`${t('What to do on')} ${keep(name)}`}</Typography>
       <Box component="ol" sx={{ m: 0, pl: 2.5, typography: 'body2' }}>
         <li>{t('Install VS Code if it is not there.')}</li>
         <li>{t('In VS Code run')} <Box component="code" sx={{ fontFamily: 'monospace' }}>Shell Command: Install &#39;code&#39; command in PATH</Box>.</li>
@@ -87,7 +87,7 @@ function ResultBody({ outcome, engine }) {
       </Alert>
     );
   }
-  if (kind === 'unsupported') return <Alert id="h5-vscode-unsupported" severity="error" icon={<Icon name="closeCircle" size={20} />}>{t(`${name} needs an update first`)}</Alert>;
+  if (kind === 'unsupported') return <Alert id="h5-vscode-unsupported" severity="error" icon={<Icon name="closeCircle" size={20} />}>{t(`${keep(name)} needs an update first`)}</Alert>;
   if (kind === 'error') return <Alert id="h5-vscode-error" severity="error" icon={<Icon name="closeCircle" size={20} />} sx={{ overflowWrap: 'anywhere' }}>{`${t('Failed')}: ${outcome.message ? t(outcome.message) : t(outcome.code || 'Unknown error')}`}</Alert>;
   return (
     <>
@@ -144,7 +144,7 @@ function VscodeDialog({ open, entry, engine, status, onClose, onRecheck, onFinis
             <Typography variant="caption" component="span" color="text.secondary" translate="no">{versionText(entry)}</Typography>
             <Typography variant="caption" component="span" color="text.secondary">{t(KIND_LABELS[entry.kind] || KIND_LABELS.vscode)}</Typography>
           </Box>
-          <Typography id="h5-vscode-engine" variant="caption" color="text.secondary">{where ? t(`On ${where} · the engine of this Marketplace`) : t('On this computer · the engine of this Marketplace')}</Typography>
+          <Typography id="h5-vscode-engine" variant="caption" color="text.secondary">{where ? t(`On ${keep(where)} · the engine of this Marketplace`) : t('On this computer · the engine of this Marketplace')}</Typography>
         </Box>
         {phase === 'choose' && !unavailable ? <PlaceRow icon={<Icon name="desktop" size={20} />} title={t(targetLabel(shown))} line={caption ? t(caption) : ''} /> : null}
         {phase === 'choose' && unavailable ? <NotFound name={engineName(shown)} /> : null}

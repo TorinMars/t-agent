@@ -15,7 +15,7 @@ import MenuItem from '@mui/material/MenuItem';
 import Portal from '@mui/material/Portal';
 import Switch from '@mui/material/Switch';
 import Typography from '@mui/material/Typography';
-import { named, t } from './common.jsx';
+import { named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import TextField from './TextField.jsx';
 import { TOUCH } from './theme.mjs';
@@ -153,7 +153,7 @@ export function DesignPanel({ edit, frameRef, screenName }) {
     <Box className="h5-proto-design" sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: '1 1 auto' }}>
       <Box sx={{ px: 2, pt: 1.5, pb: 0.5, flex: '0 0 auto' }}>
         <Typography variant="h6" component="h2">{t('Components')}</Typography>
-        <Typography id="h5-proto-el-label" variant="caption" color="text.secondary" noWrap component="div" sx={{ fontFamily: about ? 'monospace' : 'inherit' }}>{about ? about.label : screenName}</Typography>
+        <Typography id="h5-proto-el-label" translate="no" variant="caption" color="text.secondary" noWrap component="div" sx={{ fontFamily: about ? 'monospace' : 'inherit' }}>{about ? about.label : screenName}</Typography>
       </Box>
       <Box sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', px: 2, pb: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
         <Box sx={{ flex: '0 0 auto' }}><ElementActions edit={edit} /></Box>
@@ -214,7 +214,7 @@ export function ScreenTools({ edit, current, ui }) {
   const remove = () => {
     close();
     if (!edit.screens({ op: 'delete', id: screen.id })) return;
-    ui.notify(tf('Deleted the screen {1}', screen.name), 'info', { action: { label: t('Undo'), run: () => edit.history('undo') } });
+    ui.notify(tf('Deleted the screen {1}', keep(screen.name)), 'info', { action: { label: t('Undo'), run: () => edit.history('undo') } });
   };
   const saveName = event => {
     event.preventDefault();

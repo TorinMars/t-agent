@@ -7,7 +7,7 @@ import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
 import ListItemButton from '@mui/material/ListItemButton';
 import Typography from '@mui/material/Typography';
-import { api, named, t } from './common.jsx';
+import { api, named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { SHEET_HEADER_SX, SheetHandle, TOP_SHEET_PAPER, useSwipeUp } from './Design.jsx';
 import { ROOT_ID, loadPage, noteId } from './file-tree.mjs';
@@ -47,7 +47,7 @@ function TreeRow({ item, current, busy }) {
   return (
     <ListItemButton
       {...props} className="h5-files-row" data-path={data.path} data-kind={data.kind} selected={plain && current === data.path} aria-busy={item.isLoading() || undefined}
-      aria-disabled={!folder && !plain ? 'true' : undefined} title={data.path}
+      aria-disabled={!folder && !plain ? 'true' : undefined} title={keep(data.path)}
       sx={{ ...ROW, pl: pad, pr: 1.5, color: folder || plain ? 'text.primary' : 'text.disabled' }}
     >
       <Box component="span" aria-hidden="true" sx={{ flex: '0 0 14px', display: 'inline-flex', color: 'text.secondary', transform: expanded ? 'rotate(90deg)' : 'none', transition: 'transform 120ms', visibility: folder ? 'visible' : 'hidden' }}>

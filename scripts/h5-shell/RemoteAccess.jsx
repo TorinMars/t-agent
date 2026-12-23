@@ -56,7 +56,7 @@ export function RemoteAccessSection({ opened }) {
         {tokens.length ? tokens.map(token => (
           <Paper key={token.id} variant="outlined" className="h5-token-row" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, p: 1 }}>
             <Box sx={{ minWidth: 0 }}>
-              <Typography component="strong" variant="body2" sx={{ display: 'block', fontWeight: 500, overflowWrap: 'anywhere' }}>{token.name}</Typography>
+              <Typography component="strong" variant="body2" sx={{ display: 'block', fontWeight: 500, overflowWrap: 'anywhere' }} translate="no">{token.name}</Typography>
               <Typography variant="caption" component="small" color="text.secondary" sx={{ display: 'block', overflowWrap: 'anywhere' }}>{`${token.token_prefix}… · ${token.scopes}`}</Typography>
             </Box>
             <Button size="small" onClick={() => void revoke(token)}>{t('Revoke')}</Button>

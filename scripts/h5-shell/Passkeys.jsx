@@ -12,7 +12,7 @@ import ListItem from '@mui/material/ListItem';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Typography from '@mui/material/Typography';
-import { DialogError, api, errorText, named, t } from './common.jsx';
+import { DialogError, api, errorText, named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { Actions, Feedback, Field, Hint, Section, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
@@ -35,7 +35,7 @@ function RowMenu({ passkey, onRename, onRemove }) {
     <>
       <IconButton
         className="h5-passkey-more" aria-haspopup="menu" aria-controls={anchor ? menuId : undefined} aria-expanded={anchor ? 'true' : 'false'} edge="end"
-        onClick={event => setAnchor(event.currentTarget)} {...named(t(`More actions for ${passkey.name}`))} sx={{ flexShrink: 0 }}
+        onClick={event => setAnchor(event.currentTarget)} {...named(t(`More actions for ${keep(passkey.name)}`))} sx={{ flexShrink: 0 }}
       ><Icon name="taskMore" size={20} /></IconButton>
       <Menu id={menuId} className="h5-passkey-menu" anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
         <MenuItem className="h5-passkey-rename" onClick={() => run(onRename)}>{t('Rename')}</MenuItem>
@@ -106,7 +106,7 @@ function RemoveDialog({ passkey, busy, error, onClose, onConfirm }) {
   const name = last.current ? last.current.name : '';
   return (
     <Dialog id="h5-passkey-remove" open={Boolean(passkey)} onClose={busy ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="h5-passkey-remove-title" aria-describedby="h5-passkey-remove-text">
-      <DialogTitle id="h5-passkey-remove-title" sx={{ overflowWrap: 'anywhere' }}>{t(`Remove ${name}?`)}</DialogTitle>
+      <DialogTitle id="h5-passkey-remove-title" sx={{ overflowWrap: 'anywhere' }}>{t(`Remove ${keep(name)}?`)}</DialogTitle>
       <DialogContent>
         <DialogContentText id="h5-passkey-remove-text" variant="body2">{t('This passkey will stop working on this address. You can still sign in with a code.')}</DialogContentText>
         {error ? <DialogError id="h5-passkey-remove-error">{error}</DialogError> : null}

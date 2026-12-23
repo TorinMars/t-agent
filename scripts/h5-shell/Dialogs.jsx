@@ -64,7 +64,7 @@ export function CopyDialog({ state, ui }) {
           </Box>
         ) : null}
       </AppBar>
-      <div className="h5-copy-text" id="h5-copy-text" ref={attach} onScroll={onScroll} tabIndex={0}>{text}</div>
+      <div className="h5-copy-text" id="h5-copy-text" translate="no" ref={attach} onScroll={onScroll} tabIndex={0}>{text}</div>
     </Dialog>
   );
 }

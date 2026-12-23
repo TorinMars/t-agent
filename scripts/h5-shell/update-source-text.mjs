@@ -1,3 +1,4 @@
+import { keep } from './keep.mjs';
 // What the page says about where an engine gets its updates ("Updates from the main engine" in docs/design/update-check-and-versions.md). Used by the
 // Update dialog, the rows of the linked engines and Settings. `tf` is tfill of common.jsx; `name` is the main engine's name.
 const ERRORS = {
@@ -18,19 +19,19 @@ const ERRORS = {
 // The text of an error code of an update from the main engine, or null for any other code.
 export function mainErrorText(code, name, tf) {
   if (!/^UPDATE_MAIN_/.test(String(code || ''))) return null;
-  return tf(ERRORS[code] || ERRORS.UPDATE_MAIN_FAILED, name || tf('The main engine'));
+  return tf(ERRORS[code] || ERRORS.UPDATE_MAIN_FAILED, keep(name) || tf('The main engine'));
 }
 
 // The line under the versions of an update status, or '' when there is nothing to add.
 export function sourceNote(status, tf) {
   if (!status) return '';
   if (status.source === 'main') {
-    if (status.source_note === 'GITHUB_UNREADABLE') return tf('GitHub could not be read, so this engine uses {1}.', status.source_engine);
-    if (status.status === 'local_newer') return tf('{1} has not updated yet. A new version appears here after it has.', status.source_engine);
-    if (status.status === 'current') return tf('A new version appears here after {1} has it.', status.source_engine);
+    if (status.source_note === 'GITHUB_UNREADABLE') return tf('GitHub could not be read, so this engine uses {1}.', keep(status.source_engine));
+    if (status.status === 'local_newer') return tf('{1} has not updated yet. A new version appears here after it has.', keep(status.source_engine));
+    if (status.status === 'current') return tf('A new version appears here after {1} has it.', keep(status.source_engine));
     return '';
   }
-  if (status.source_note === 'MAIN_CANNOT_SERVE') return tf('{1} cannot give updates yet (an older version, or not a Git install), so this engine uses GitHub.', status.source_engine);
+  if (status.source_note === 'MAIN_CANNOT_SERVE') return tf('{1} cannot give updates yet (an older version, or not a Git install), so this engine uses GitHub.', keep(status.source_engine));
   return '';
 }
 

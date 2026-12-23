@@ -197,7 +197,7 @@ function SessionPopup({ menu, ui, keepFocus }) {
         data-track="h5-menu-action" data-track-detail={menuDetail(item)}
         sx={[ROW, { color: item.kind === 'danger' ? 'error.main' : undefined }]}
       >
-        {item.kind === 'raw' ? item.label : t(item.label)}
+        {item.kind === 'raw' ? <span translate="no">{item.label}</span> : t(item.label)}
         {isMore ? <Box component="span" aria-hidden="true" sx={CHEVRON_END}><Icon name="treeChevron" size={12} /></Box> : null}
       </MenuItem>
     );
@@ -269,7 +269,7 @@ export function TermMenu({ state, ui }) {
               {menu.items.map((item, index) => (
                 <ListItemButton key={`${index}:${item.label}`} component="button" className={item.kind === 'danger' ? 'danger' : undefined} divider={ruledAfter(menu.items, index)} disabled={Boolean(item.disabled)} onClick={() => ui.actions.menuRun(index)} data-track="h5-menu-action" data-track-detail={menuDetail(item)}
                   sx={{ width: '100%', borderRadius: 1, color: item.kind === 'danger' ? 'error.main' : undefined, overflowWrap: 'anywhere', textAlign: 'left' }}>
-                  {item.kind === 'raw' ? item.label : t(item.label)}
+                  {item.kind === 'raw' ? <span translate="no">{item.label}</span> : t(item.label)}
                 </ListItemButton>
               ))}
             </List>

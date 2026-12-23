@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
-import { api, t } from './common.jsx';
+import { api, t, keep } from './common.jsx';
 import { Feedback, Hint, SubHeading, SwitchRow, failure, useFeedback } from './Form.jsx';
 import TextField from './TextField.jsx';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
@@ -92,7 +92,7 @@ function WidgetPart({ opened, call, remote, name, side, bare = false }) {
           <Box sx={{ display: 'flex', flexDirection: 'column' }}>
             <SwitchRow
               inputId="h5-attention-widget-enabled" label={t('Show the desktop window')} inputLabel={label} checked={setting.enabled} disabled={busy || !usable} onChange={on => void save({ enabled: on })}
-              secondary={remote ? t(`A small window that stays above other windows on ${name} and shows the tasks that need you, from that machine and its connected devices.`) : t('A small window that stays above other windows on this Mac and shows the tasks that need you, from this machine and the connected devices.')}
+              secondary={remote ? t(`A small window that stays above other windows on ${keep(name)} and shows the tasks that need you, from that machine and its connected devices.`) : t('A small window that stays above other windows on this Mac and shows the tasks that need you, from this machine and the connected devices.')}
               aside={<ScopeLabel id="widget-enabled" subject="On or off" />}
             />
             {PREFS.filter(([key]) => setting[key] !== null).map(([key, text]) => (

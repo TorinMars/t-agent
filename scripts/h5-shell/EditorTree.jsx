@@ -14,7 +14,7 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Switch from '@mui/material/Switch';
 import Typography from '@mui/material/Typography';
-import { api, named, t } from './common.jsx';
+import { api, named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
 import { ROOT_ID, loadPage, noteId } from './file-tree.mjs';
@@ -200,7 +200,7 @@ export function EditorTree({ editor, workspace: ws }) {
     const open = folder && item.isExpanded();
     drawn.push(
       <ListItemButton
-        {...props} key={item.getKey()} className="h5-editor-row" data-path={data.path} data-kind={data.kind} selected={active === data.path} title={data.path}
+        {...props} key={item.getKey()} className="h5-editor-row" data-path={data.path} data-kind={data.kind} selected={active === data.path} title={keep(data.path)}
         draggable={!editor.touch} onDragStart={event => { event.dataTransfer.setData(DRAG, data.path); event.dataTransfer.effectAllowed = 'move'; }}
         onDragOver={folder ? event => allow(event, data.path) : undefined} onDrop={folder ? event => drop(event, data.path) : undefined}
         onDoubleClick={() => { if (data.kind === 'file') editor.openFile(data.path, { preview: false }); }}

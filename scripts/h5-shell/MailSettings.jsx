@@ -5,7 +5,7 @@ import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
-import { DialogError, api, confirmAsk, errorText, t } from './common.jsx';
+import { DialogError, api, confirmAsk, errorText, t, keep } from './common.jsx';
 import { Actions, Feedback, Field, Hint, Section, SwitchRow, useFeedback } from './Form.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs';
@@ -22,7 +22,7 @@ function whereText(where) {
   if (!where || where.mode === 'none') return t('No main engine is chosen: this engine keeps its own mailboxes. Choose a main engine to share them with every device.');
   if (where.main && where.main.self) return t('This is the main engine: it keeps the mailboxes for every device.');
   const name = (where.main && where.main.name) || '';
-  return name ? t(`Mailboxes are kept on ${name}, the main engine, and shared by every device.`) : t('The mailboxes are kept on the main engine and shared by every device.');
+  return name ? t(`Mailboxes are kept on ${keep(name)}, the main engine, and shared by every device.`) : t('The mailboxes are kept on the main engine and shared by every device.');
 }
 
 // One mailbox: its colour, name, address and server, with Edit and Remove.
@@ -56,7 +56,7 @@ function EditDialog({ account, onClose, onSaved }) {
   };
   return (
     <Dialog open onClose={busy ? undefined : onClose} id="h5-mail-edit" fullWidth maxWidth="xs" aria-labelledby="h5-mail-edit-title">
-      <DialogTitle id="h5-mail-edit-title" component="h2" sx={{ overflowWrap: 'anywhere' }}>{account.address}</DialogTitle>
+      <DialogTitle translate="no" id="h5-mail-edit-title" component="h2" sx={{ overflowWrap: 'anywhere' }}>{account.address}</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '8px !important' }}>
         <Field id="h5-mail-edit-label" label="Name (optional)" value={label} onChange={event => setLabel(event.target.value)} />
         <Field id="h5-mail-edit-code" label="New authorization code" type="password" autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} helperText={t('Leave it empty to keep the saved code.')} />

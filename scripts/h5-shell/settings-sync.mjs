@@ -5,6 +5,7 @@
 // An older server answers 404: no labels at all (the page as before). With no linked device the labels are not shown either: on one machine the
 // difference means nothing. Pure functions, no React; `t` translates (the page passes I18n.t).
 import { relativeTime, timeOf } from './plugins-model.mjs';
+import { keep } from './keep.mjs';
 
 const plain = text => text;
 export const SCOPES = ['shared', 'device', 'telegram'];
@@ -70,12 +71,12 @@ const list = items => items.join(', ');
 export function detailLine(sync, id, { now = Date.now(), t = plain } = {}) {
   const entry = keyEntry(sync, id);
   if (!entry) return '';
-  if (entry.pending_peers.length) return t(`Waiting to reach ${list(entry.pending_peers)}`);
+  if (entry.pending_peers.length) return t(`Waiting to reach ${keep(list(entry.pending_peers))}`);
   const by = entry.updated_by_name;
   if (by && sync.peers.some(peer => peer.name === by)) {
     const when = relativeTime(entry.updated_at, { now });
-    if (when === 'Just now') return t(`Changed on ${by} just now`);
-    return t(when ? `Changed on ${by}, ${relativeTime(entry.updated_at, { now, t })}` : `Changed on ${by}`);
+    if (when === 'Just now') return t(`Changed on ${keep(by)} just now`);
+    return t(when ? `Changed on ${keep(by)}, ${relativeTime(entry.updated_at, { now, t })}` : `Changed on ${keep(by)}`);
   }
   return '';
 }

@@ -106,6 +106,15 @@ test('the frame document has a CSP with no script and no network until the image
   assert.equal(mailHtml.FRAME_SANDBOX.includes('allow-same-origin'), false);
 });
 
+test('a text-only message is framed in the page\'s colours, under the same rules', () => {
+  const look = { scheme: 'dark', background: '#121212', color: '#fff', link: '#90caf9', font: '"Roboto","Helvetica",sans-serif' };
+  const doc = mailHtml.frameDocument('<p>x</p>', { look });
+  assert.ok(doc.includes('color-scheme:dark') && doc.includes('background:#121212;color:#fff'));
+  assert.ok(doc.includes(mailHtml.CSP_BASE), 'the same CSP');
+  assert.equal(mailHtml.frameDocument('<p>x</p>', { look: { ...look, color: 'red}</style>' } }), mailHtml.frameDocument('<p>x</p>'), 'a value that is not a plain CSS value is not used');
+  assert.equal(mailHtml.frameDocument('<p>x</p>').includes('#121212'), false, 'an HTML message keeps its white sheet');
+});
+
 test('a text-only message becomes HTML with its links', () => {
   const out = mailHtml.textToHtml('<b>hi</b> see https://a.test/x?y=1, ok');
   assert.match(out, /&lt;b&gt;hi&lt;\/b&gt;/);

@@ -3,7 +3,7 @@ import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { t } from './common.jsx';
+import { t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { BrowserRequestCard } from './AttentionBrowserRequests.jsx';
 import { requestKey } from './attention-browser-requests.mjs';
@@ -38,9 +38,9 @@ function NeedsRow({ row, session, tag, busy, actions, onAction, onDetails, dense
   const { item } = row;
   const detail = row.kind === 'reminder' ? { kind: 'reason', text: t('Due now') } : homeDetail(item, 'needs_you');
   const time = shortTime(item.updated_at);
-  const lead = [session && session.title ? session.title : item.source && item.source !== 'user' ? item.source : '', t(STATUS_LABELS[item.status] || 'To do')].filter(Boolean).join(' · ');
+  const lead = [keep(session && session.title ? session.title : item.source && item.source !== 'user' ? item.source : ''), t(STATUS_LABELS[item.status] || 'To do')].filter(Boolean).join(' · ');
   const caption = [lead, time].filter(Boolean).join(' · ');
-  const detailText = detail ? (detail.kind === 'confirm' ? t(detail.text) : detail.text) : '';
+  const detailText = detail ? (detail.kind === 'confirm' ? t(detail.text) : keep(detail.text)) : '';
   const buttons = (
     <>
       {rowButtons(row, { session: Boolean(session) }).map((name, index) => (
@@ -56,14 +56,14 @@ function NeedsRow({ row, session, tag, busy, actions, onAction, onDetails, dense
   );
   // With a pointer two lines: the title with its caption, then what is waited for with the buttons at its right (under it when the row is too narrow).
   if (dense) {
-    const tooltip = [item.title, detailText, caption].filter(Boolean).join('\n');
+    const tooltip = [keep(item.title), detailText, caption].filter(Boolean).join('\n');
     const cut = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
     return (
       <Box component="li" className="h5-needs-row" data-key={row.key} data-kind={row.kind} data-status={item.status} sx={{ listStyle: 'none', borderBottom: 1, borderColor: 'divider', py: 0.5, px: 2 }}>
         <ButtonBase className="h5-needs-open" title={tooltip} onClick={() => onDetails(row.key)} sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%', minHeight: 22, textAlign: 'left' }}>
           <Box component="span" aria-hidden="true" className="h5-needs-dot" sx={{ flex: '0 0 auto', width: 8, height: 8, borderRadius: '50%', bgcolor: DOT[row.kind] }} />
           {tag ? <Box component="span" className="h5-needs-engine" sx={{ flex: '0 0 auto', display: 'inline-flex' }}><DeviceTag device={tag} /></Box> : null}
-          <Typography className="h5-needs-title" variant="body2" component="span" sx={{ ...cut, flex: '1 1 0', fontWeight: 500 }}>{item.title}</Typography>
+          <Typography className="h5-needs-title" translate="no" variant="body2" component="span" sx={{ ...cut, flex: '1 1 0', fontWeight: 500 }}>{item.title}</Typography>
           <Typography className="h5-needs-caption" variant="caption" component="span" color="text.secondary" sx={{ flex: '0 1 auto', minWidth: 0, maxWidth: '45%', display: 'flex', whiteSpace: 'nowrap' }}>
             <Box component="span" sx={cut}>{lead}</Box>
             {time ? <Box component="span" sx={{ flex: '0 0 auto', whiteSpace: 'pre', fontVariantNumeric: 'tabular-nums' }}>{` · ${time}`}</Box> : null}
@@ -87,7 +87,7 @@ function NeedsRow({ row, session, tag, busy, actions, onAction, onDetails, dense
         <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, minWidth: 0 }}>
           <Box component="span" aria-hidden="true" className="h5-needs-dot" sx={{ flex: '0 0 auto', mt: '9px', width: 8, height: 8, borderRadius: '50%', bgcolor: DOT[row.kind] }} />
           {tag ? <Box component="span" className="h5-needs-engine" sx={{ flex: '0 0 auto', display: 'inline-flex', mt: '3px' }}><DeviceTag device={tag} /></Box> : null}
-          <Typography className="h5-needs-title" variant="subtitle1" component="span" sx={{ flex: '1 1 auto', minWidth: 0, fontWeight: 500, lineHeight: 1.4, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.title}</Typography>
+          <Typography className="h5-needs-title" translate="no" variant="subtitle1" component="span" sx={{ flex: '1 1 auto', minWidth: 0, fontWeight: 500, lineHeight: 1.4, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.title}</Typography>
         </Box>
         <Typography className="h5-needs-caption" variant="caption" component="div" color="text.secondary" sx={{ pl: 2, mt: 0.25 }}>{caption}</Typography>
         {detail ? (

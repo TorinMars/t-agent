@@ -12,7 +12,7 @@ import MenuItem from '@mui/material/MenuItem';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import { named, t, useShared } from './common.jsx';
+import { named, t, useShared, keep } from './common.jsx';
 import { writeShared } from './shared-store.mjs';
 import { Icon } from './Icons.jsx';
 import { imagePath, renderText, splitHighlighted } from './file-view.mjs';
@@ -428,16 +428,16 @@ export function DesignSheet({ state, ui }) {
     if (design.status === 'no-task') note = t('Choose a task first');
     else if (design.status === 'no-dir') note = t('This task has no working directory');
     else if (design.status === 'folder') note = t('Folders cannot be shown on the phone');
-    else if (design.status === 'missing') note = design.absolute ? t(`Not found: ${filePathInDir}`) : t(`Not found in the working directory: ${filePathInDir}`);
+    else if (design.status === 'missing') note = design.absolute ? t(`Not found: ${keep(filePathInDir)}`) : t(`Not found in the working directory: ${keep(filePathInDir)}`);
     else if (design.status === 'error') note = t(kindErrors[design.message] || (design.absolute ? FS_ERRORS : FILE_ERRORS)[design.message] || 'Could not open the file');
     else if (design.status === 'ready' && failure) {
-      if (failure === 'FILE_NOT_FOUND' || failure === 'NOT_FOUND') note = design.absolute ? t(`Not found: ${filePathInDir}`) : t(`Not found in the working directory: ${filePathInDir}`);
+      if (failure === 'FILE_NOT_FOUND' || failure === 'NOT_FOUND') note = design.absolute ? t(`Not found: ${keep(filePathInDir)}`) : t(`Not found in the working directory: ${keep(filePathInDir)}`);
       else note = t(kindErrors[failure] || (design.absolute ? FS_ERRORS : FILE_ERRORS)[failure] || 'Could not show the file');
     } else if (design.status === 'ready' && render.status === 'failed') note = t('Could not show the file');
   } else if (design) {
     if (design.status === 'no-task') note = t('Choose a task first');
     else if (design.status === 'no-dir') note = t('This task has no working directory');
-    else if (design.status === 'missing') note = dir ? t(`No DESIGN.md in ${dir}`) : t('No DESIGN.md in the working directory of this task');
+    else if (design.status === 'missing') note = dir ? t(`No DESIGN.md in ${keep(dir)}`) : t('No DESIGN.md in the working directory of this task');
     else if (design.status === 'error') note = t(ERRORS[design.message] || 'Could not open DESIGN.md');
     else if (design.status === 'ready' && render.status === 'failed') note = t('Could not show DESIGN.md');
   }

@@ -105,6 +105,17 @@ function createClipboardStore({ db, dir, now = Date.now, selfId = () => '', undo
     };
   }
 
+  // The time of a new entry made here: the list is ordered by it (then by the random id), so two entries of one millisecond would have no defined
+  // order. The later one takes the next free millisecond; the time travels with the entry, so every device shows the same order. It also stays after
+  // a Clear all of the same millisecond, which would otherwise take it along on the linked engines.
+  function freeTime(time) {
+    const taken = db.prepare('SELECT 1 FROM clipboard_entries WHERE created_at = ?');
+    const mark = clearMark();
+    let at = mark && time <= mark.at && mark.at - time < 1000 ? mark.at + 1 : time;
+    while (taken.get(at)) at += 1;
+    return at;
+  }
+
   // A new entry made here: { kind: 'text', text } or { kind: 'image', data: Buffer, mime? }, with `source` { kind, id, name }.
   // -> { row, added }: added false for the same content as the newest entry made within DUPLICATE_MS.
   function add(input, source) {
@@ -131,9 +142,10 @@ function createClipboardStore({ db, dir, now = Date.now, selfId = () => '', undo
       hash = sha256(bytes);
     } else throw new ClipboardError('CLIPBOARD_INVALID', 'kind is text or image');
     if (!source || !SOURCE_KINDS.includes(source.kind) || !ID.test(String(source.id || ''))) throw new ClipboardError('CLIPBOARD_INVALID', 'The source device is missing');
-    const at = now();
+    const time = now();
     const last = newest();
-    if (last && last.hash === hash && at - last.created_at < DUPLICATE_MS) return { row: last, added: false };
+    if (last && last.hash === hash && time - last.created_at < DUPLICATE_MS) return { row: last, added: false };
+    const at = freeTime(time);
     if (bytes) blob = writeBlob(bytes);
     const row = {
       id: crypto.randomUUID(), kind, text, blob, mime, size, hash, source_kind: source.kind, source_id: source.id, source_name: cleanName(source.name),

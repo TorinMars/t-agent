@@ -78,6 +78,28 @@ test('a delete wins over the live entry, Undo wins over the delete, and Clear al
   assert.deepEqual(texts(a), ['after']);
 });
 
+test('entries made in the same millisecond are listed newest first, on every engine', t => {
+  const clock = { at: 1_000_000 };
+  const a = engine(t, 'engine-a', { clock });
+  const made = Array.from({ length: 8 }, (_, index) => `entry ${index}`);
+  for (const text of made) a.store.add({ kind: 'text', text }, source('engine-a'));
+  const listed = store => store.list().entries.map(entry => entry.text);
+  assert.deepEqual(listed(a.store), [...made].reverse());
+  const b = engine(t, 'engine-b', { clock });
+  // As the sync applies a page: the Clear all mark, then the entries.
+  const pull = () => {
+    const page = a.store.exportPage(0);
+    b.store.mergeClear(page.clear);
+    for (const row of page.entries) b.store.mergeRow(row);
+  };
+  pull();
+  assert.deepEqual(listed(b.store), [...made].reverse());
+  a.store.clearAll();
+  a.store.add({ kind: 'text', text: 'after the clear' }, source('engine-a'));
+  pull();
+  assert.deepEqual(listed(b.store), ['after the clear']);
+});
+
 test('limits: text 1 MB, image 10 MB, only PNG, JPEG and TIFF; the same content right away is one entry', t => {
   const a = engine(t, 'aaa');
   const fails = (input, code) => assert.throws(() => a.store.add(input, source('aaa')), error => error.code === code);

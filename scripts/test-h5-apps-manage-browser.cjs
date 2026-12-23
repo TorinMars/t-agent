@@ -188,6 +188,7 @@ const overflow = page => page.evaluate(() => [...document.querySelectorAll('#h5-
       assert.equal((await page.locator('#h5-catalog-empty').innerText()).trim(), 'Nothing of this kind is installed');
       await page.locator('#h5-plugins-tab-available').tap();
       assert.equal((await page.locator('#h5-catalog-empty').innerText()).trim(), 'Nothing of this kind is left to install');
+      await shot(page, 'review-catalogue-empty');
       await page.locator('#h5-market-search').fill('zzzz');
       assert.equal((await page.locator('#h5-catalog-empty').innerText()).trim(), 'No apps or plugins match the search');
       await page.locator('#h5-market-search').fill('');
@@ -226,6 +227,8 @@ const overflow = page => page.evaluate(() => [...document.querySelectorAll('#h5-
       await page.locator('#h5-usage-recording-open').tap();
       await page.locator('.h5-plugin-page').first().waitFor({ state: 'detached' });
       await page.waitForFunction(() => document.getElementById('h5-settings-page-title').textContent === 'Usage recording');
+      await page.waitForTimeout(400);
+      await shot(page, 'review-usage-recording-phone');
       await page.evaluate(() => window.H5UI.actions.openSettings('plugins'));
       // The row "All apps" (pin and unpin are done there), then its tile "Add or manage" opens the page on Available.
       await page.locator('#h5-apps-manage-all').scrollIntoViewIfNeeded();
@@ -268,6 +271,8 @@ const overflow = page => page.evaluate(() => [...document.querySelectorAll('#h5-
       await page.locator('#h5-usage-recording-open').click();
       await page.locator('.h5-plugin-page').first().waitFor({ state: 'detached' });
       await page.locator('#h5-set-usage-recording-title').waitFor({ state: 'visible' });
+      await page.waitForTimeout(400);
+      await shot(page, 'review-usage-recording-computer');
       await page.evaluate(() => window.H5UI.actions.openSettings('plugins'));
       await page.evaluate(() => window.H5UI.actions.openAllApps());
       await page.locator('#h5-all-apps-grid').waitFor({ state: 'visible' });

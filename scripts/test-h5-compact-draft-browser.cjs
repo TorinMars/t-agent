@@ -131,6 +131,7 @@ const visibleTerminal = state => Math.round(Math.min(state.terminal.bottom, stat
     const near = (a, b, margin = 1.5) => Math.abs(a - b) <= margin;
     // The long hint does not fit beside the two buttons at this width: the short one is shown whole.
     assert.equal(await page.locator('#h5-translate-input').getAttribute('placeholder'), 'Chinese \u2192 English', 'the short placeholder');
+    if (process.env.SCREENSHOTS) await page.screenshot({ path: require('node:path').join(process.env.SCREENSHOTS, 'review-draft-placeholder.png') });
     // ONE row: the field and both buttons share the row's bottom line, the field on the left takes the rest of the width.
     check(near(open.field.bottom, open.send.bottom) && near(open.field.bottom, open.translate.bottom), `the field and the two buttons are on one row (${open.field.bottom}, ${open.send.bottom}, ${open.translate.bottom})`);
     check(open.field.right <= open.send.left && open.send.right <= open.translate.left, 'field, then Send as is, then Send, left to right');

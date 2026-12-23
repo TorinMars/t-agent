@@ -21,8 +21,8 @@ const INPUT = { fontSize: 14, py: 0.5, px: 1.25, [TOUCH]: { minHeight: 44, py: 1
 const Actions = ({ children, sx = null }) => <Box className="h5-chat-actions" sx={[{ flex: '0 0 auto', display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 1, mt: 1.25 }, sx]}>{children}</Box>;
 // The four answers of a permission stay in one row on a phone from 360px; under that they take two.
 const FOUR = {
-  '@media (max-width: 419.98px)': { gap: 0.5, '& > button.MuiButton-root.MuiButtonBase-root': { px: 0.75, minWidth: 0 } },
-  '@media (min-width: 340px) and (max-width: 379.98px)': { '& > button.MuiButton-root.MuiButtonBase-root': { fontSize: 13 } },
+  '@media (max-width: 419.98px)': { gap: 0.5, '& > button.MuiButton-root.MuiButtonBase-root': { px: 0.75, minWidth: 0, [TOUCH]: { minWidth: 44 } } },
+  '@media (min-width: 340px) and (max-width: 379.98px)': { '& > button.MuiButton-root.MuiButtonBase-root': { fontSize: 13, px: 0.5 } },
 };
 // The card's header: the dot with its halo, what Claude wants, then which request of how many.
 const Title = ({ text, count, action }) => (

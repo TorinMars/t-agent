@@ -1155,7 +1155,7 @@ async function reviewed(browser, base, engine, { width, height, zh = false }) {
     await settled(page);
     const tops = await page.locator('.h5-chat-actions button').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().top)));
     assert.equal(new Set(tops).size, width >= 360 || zh ? 1 : 2, `${width}${zh ? ' zh' : ''}: the rows of the four answers`);
-    await fingertips(page, 'a permission');
+    for (const size of await page.locator('.h5-chat-actions button').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))) assert.ok(size.width >= 44 && size.height >= 44, `${width}: a finger on an answer (${size.width}x${size.height})`);
     await shot(page, `review-permission-${width}${zh ? '-zh' : ''}.png`);
     engine.chat.resolve(fx.PERMISSION.id);
     await page.locator('.h5-chat-request').waitFor({ state: 'detached', ...WAIT });
@@ -1171,7 +1171,7 @@ async function reviewed(browser, base, engine, { width, height, zh = false }) {
   const list = page.locator('.h5-chat-questions');
   const more = await list.evaluate(node => node.scrollHeight > node.clientHeight + 1);
   assert.equal(await list.evaluate(node => node.hasAttribute('data-more')), more, 'a fade says there is more');
-  assert.equal(Math.round((await box('.h5-chat-option:nth-of-type(2)')).height), wide ? 32 : 44, `${width}: an option's row`);
+  assert.equal(Math.round((await page.locator('.h5-chat-option:nth-of-type(2)').first().boundingBox()).height), wide ? 32 : 44, `${width}: an option's row`);
   await shot(page, `review-question-${width}x${height}${zh ? '-zh' : ''}.png`);
   const submit = await box('.h5-chat-submit');
   await page.locator('.h5-chat-option', { hasText: 'pnpm' }).click();

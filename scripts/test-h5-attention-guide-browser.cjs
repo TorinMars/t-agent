@@ -100,6 +100,10 @@ async function openPage(browser, { viewport, touch = true, db: start = {} }) {
 }
 
 const guide = page => page.locator('#h5-guide');
+// The panel's guide is one row until it is opened in place (remembered in the shared page state).
+const unfold = async (page, how) => { await page.locator('#h5-guide-toggle')[how](); await page.locator('#h5-guide .h5-guide-step').first().waitFor(); };
+const rowHeight = page => guide(page).evaluate(node => node.getBoundingClientRect().height);
+const stored = page => page.evaluate(() => window.TAPageState.store.getItem('h5-attention-guide-open'));
 const stepDone = (page, key, scope = '#h5-guide') => page.locator(`${scope} .h5-guide-step[data-step="${key}"]`).getAttribute('data-done');
 const openStep = (page, scope = '#h5-guide') => page.evaluate(sel => [...document.querySelectorAll(`${sel} .h5-guide-step`)].filter(node => node.querySelector('.h5-guide-step-body')).map(node => node.dataset.step), scope);
 const puts = calls => calls.filter(call => call.method === 'PUT' && call.path === '/api/attention/settings/guide').map(call => call.body);
@@ -127,6 +131,15 @@ async function openPanel(page, how) {
       await guide(page).waitFor();
       assert.equal(await guide(page).locator('h3').textContent(), 'Set up T-Attention');
       assert.equal(await guide(page).locator('.h5-guide-count').textContent(), '0/3');
+      assert.equal(await page.locator('#h5-guide .h5-guide-step').count(), 0, 'one row until it is opened');
+      assert.equal(await page.locator('#h5-guide-toggle').getAttribute('aria-expanded'), 'false');
+      assert.ok(await rowHeight(page) <= 46, `one row of 44px: ${await rowHeight(page)}`);
+      assert.deepEqual(await small(page), []);
+      assert.deepEqual(await overflow(page), []);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-guide-phone-390-row.png') });
+      await unfold(page, how);
+      assert.equal(await page.locator('#h5-guide-toggle').getAttribute('aria-expanded'), 'true');
+      assert.equal(await stored(page), '1');
       assert.deepEqual(await openStep(page), ['claude'], 'step 1 is open');
       const close = page.locator('#h5-guide-close-panel');
       assert.equal(await close.getAttribute('aria-label'), 'Hide setup guide');
@@ -180,6 +193,10 @@ async function openPanel(page, how) {
       const { context, page, errors, calls, how } = await openPage(browser, { viewport: { width: 320, height: 640 } });
       await openPanel(page, how);
       await guide(page).waitFor();
+      assert.ok(await rowHeight(page) <= 46, 'one row at 320px');
+      assert.deepEqual(await overflow(page), [], 'the row fits at 320px');
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-guide-phone-320-row.png') });
+      await unfold(page, how);
       assert.deepEqual(await small(page), []);
       assert.deepEqual(await overflow(page), [], 'fits at 320px');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-guide-phone-320.png') });
@@ -210,6 +227,7 @@ async function openPanel(page, how) {
       // In the panel again (not closed any more); "Set up Telegram" closes the sheet and opens Settings → Plugin market.
       await openPanel(page, how);
       await guide(page).waitFor();
+      assert.equal(await guide(page).getAttribute('data-open'), 'true', 'it stays opened as it was left');
       await page.locator('#h5-guide .h5-guide-step[data-step="notify"] .h5-guide-step-head')[how]();
       await page.locator('#h5-guide-telegram')[how]();
       await page.locator('#h5-settings').waitFor({ state: 'visible' });
@@ -226,8 +244,13 @@ async function openPanel(page, how) {
       const { context, page, errors, calls, db, how } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false, db: { telegramReady: true, testResults: [{ ok: false, message: 'The plugin is not set up yet' }] } });
       await openPanel(page, how);
       await guide(page).waitFor();
-      assert.equal(await stepDone(page, 'notify'), 'true', 'Telegram is on and set up');
       assert.equal(await guide(page).locator('.h5-guide-count').textContent(), '1/3');
+      assert.ok(await rowHeight(page) <= 34, `one dense row with a pointer: ${await rowHeight(page)}`);
+      const widths = await page.evaluate(() => ['#h5-guide', '#h5-attention-add-box'].map(sel => Math.round(document.querySelector(sel).getBoundingClientRect().right)));
+      assert.equal(widths[0], widths[1], 'as wide as the list, not wider');
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-guide-row.png') });
+      await unfold(page, how);
+      assert.equal(await stepDone(page, 'notify'), 'true', 'Telegram is on and set up');
       await page.locator('#h5-guide-pair').click();
       await page.locator('#h5-pairing-code').waitFor();
       await page.locator('#h5-pairing-done').waitFor({ timeout: 8000 });

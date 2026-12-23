@@ -1312,6 +1312,13 @@ const editLayout = page => page.evaluate(() => {
       assert.ok(look.bg !== 'rgba(0, 0, 0, 0)' && /inset/.test(look.shadow) && /3px 0px 0px/.test(look.shadow), `the selected look: ${JSON.stringify(look)}`);
       assert.equal(await row(page, 2).locator('.h5-attention-open').getAttribute('aria-current'), 'true');
       assert.equal(await page.locator('#h5-attention-hint').count(), 1, 'the side panel says how a session row works');
+      // The words follow the input: "Click" with a pointer, "Tap" with a finger on a wide screen.
+      const hint = () => page.locator('#h5-attention-hint').textContent();
+      assert.match(await hint(), /^Click a row with a session chip to open it/);
+      await page.evaluate(() => window.H5UI.set({ input: 'touch' }));
+      await page.waitForFunction(() => document.getElementById('h5-attention-hint').textContent.startsWith('Tap a row with a session chip to open it'));
+      await page.evaluate(() => window.H5UI.set({ input: 'pointer' }));
+      await page.waitForFunction(() => document.getElementById('h5-attention-hint').textContent.startsWith('Click'));
       // The Details button shows on hover and on keyboard focus; its place is kept, so nothing moves.
       await page.mouse.move(10, 890);
       await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="1"] .h5-attention-details')).opacity) === 0);

@@ -31,7 +31,7 @@ The owner's decision of 2026-12-22 (the person uses more and more apps): the rai
 
 ### Built in step 7
 
-**The Needs you sheet** (T-Attention task 359; the full description is "The Needs you sheet" in [page-attention.md](page-attention.md)). What was built, and where it differs from the plan above:
+**The Needs you sheet** (T-Attention task 359; the full description is "The Needs you sheet" in [page-attention-needs.md](page-attention-needs.md)). What was built, and where it differs from the plan above:
 
 - **Files.** `NeedsSheet.jsx` and `screen-needs.jsx` (the lazy chunk, opened by the store flag `needsOpen`), `NeedsList.jsx` (the list, shared by the phone sheet and the wide side sheet), `attention-actions.jsx` (`useRowActions` and `RejectDialog`, moved out of `Attention.jsx`, so the sheet and the T-Attention page send the same requests and show the same notices and Undo), `BarGestures.jsx` (the swipe), `needs-model.mjs` (pure decisions), `needs-sheet-state.mjs` (`openNeeds`, `closeNeeds`, `toggleNeeds`, the shortcut, the tip) and, in `sheet-drag.mjs` and `BottomSheet.jsx`, the second stop (`stops`).
 - **Start.** The finger must land on the bar's own area (not the home-gesture strip under it) while no modal, sheet, menu, drawer or modal page is open; the bar is `touch-action: none`. Down and sideways moves stay the bar's own. A let-go near the bar closes it again (the same close distance as a sheet); a quick flick up, or a swipe that has come most of the way to the half stop, opens it at half.

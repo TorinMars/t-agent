@@ -103,6 +103,22 @@ async function pointerChecks(browser) {
   await openPanel(page);
   await shot(page, 'dense-pointer-list.png');
 
+  // Above the list: the view toggle is in the title row, and the add field and "When" are one line of 32px.
+  const box = selector => page.locator(selector).evaluate(node => node.getBoundingClientRect().toJSON());
+  assert.equal(await page.locator('#h5-attention-sheet [data-layer-bar] #h5-attention-view').count(), 1, 'the toggle is in the title row');
+  const [bar, title, view, counts] = [await box('#h5-attention-sheet [data-layer-bar]'), await box('#h5-attention-title'), await box('#h5-attention-view'), await box('#h5-attention-counts')];
+  assert.ok(bar.height <= 41 && view.left >= title.right && view.right <= counts.left, 'title, toggle, counts');
+  const [field, add, when] = [await box('#h5-attention-add-form .MuiOutlinedInput-root'), await box('#h5-attention-add'), await box('#h5-attention-when')];
+  assert.equal(Math.round(field.height), 32, 'the dense field');
+  assert.equal(Math.round(add.height), 32);
+  assert.ok(when.left >= add.right && Math.abs(when.top + when.height / 2 - field.top - field.height / 2) <= 1, 'When is on the line of the field');
+  const first = await box('#h5-attention-body');
+  assert.ok(first.top - bar.top <= 90, `the list starts ${first.top - bar.top}px under the top`);
+  // One count of "Needs you": items 1, 2, 3 and 7 need the person; 4, 5 and 6 are drawn in the same tree and are not counted.
+  assert.equal(await page.locator('#h5-attention-counts').textContent(), 'Needs you: 4 \u00b7 Open: 9');
+  assert.equal(await page.locator('#h5-attention-sheet .h5-attention-group[data-group="needs_you"] .h5-attention-group-count').textContent(), '4');
+  assert.equal(await page.locator('#h5-nav-attention-count').textContent(), '4');
+
   for (const id of [4, 5, 9, 8]) assert.equal(await height(row(page, id)), 32, `row ${id} is one line`);
   for (const id of [1, 2, 3, 6, 7]) assert.ok(await height(row(page, id)) <= 64, `row ${id}: ${await height(row(page, id))}`);
   for (const id of [1, 2, 3, 7]) assert.ok(await height(row(page, id)) <= 56, `row ${id} with a second line: ${await height(row(page, id))}`);
@@ -145,7 +161,12 @@ async function pointerChecks(browser) {
 
   // The search: one line each, the status first.
   await page.locator('#h5-attention-search').click();
+  assert.equal(await page.locator('#h5-search-clear').count(), 0, 'no clear button on an empty field');
   await page.locator('#h5-search-field').fill('release');
+  assert.equal(await page.locator('#h5-search-clear').count(), 1);
+  assert.equal(await page.locator('#h5-search-close').count(), 0, 'one X only');
+  const [backBox, fieldBox] = [await box('#h5-search-back'), await box('#h5-search-field')];
+  assert.ok(backBox.right <= fieldBox.left, 'the way out is the back arrow at the left');
   await page.locator('.h5-search-result').first().waitFor();
   for (const size of await heights(page, '.h5-search-result')) assert.equal(size, 32, 'a search result');
   assert.equal(await page.locator('.h5-search-result .h5-attention-status').first().count(), 1);
@@ -173,6 +194,8 @@ async function touchChecks(browser) {
   const { context, page } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
   await openPanel(page);
   await shot(page, 'dense-touch-list.png');
+  assert.equal(await page.locator('#h5-attention-sheet header #h5-attention-view').count(), 0, 'with a finger the toggle keeps a row of its own');
+  assert.equal(await page.locator('#h5-attention-sheet div.h5-attention-group[data-group="needs_you"] .h5-attention-group-count, #h5-attention-sheet [data-group="needs_you"] .h5-attention-group-count').first().textContent(), '4');
   assert.equal(await page.locator('.h5-attention-second, .h5-attention-trail').count(), 0, 'no dense row with a finger');
   assert.ok(await height(row(page, 9)) > 56, 'the taller rows');
   for (const size of await heights(page, '#h5-attention-sheet .h5-attention-row button')) assert.ok(size >= 43.99, `44px: ${size}`);

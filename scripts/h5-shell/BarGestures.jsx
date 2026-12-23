@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { pullSheetUp } from './sheet-pull.mjs';
 import { NEEDS_STOPS, barSwipeMayStart, onBarArea } from './needs-model.mjs';
 
-// The finger on the phone's bottom bar ("Gestures of the phone" in docs/design/apps-and-navigation.md; "The Needs you sheet" in docs/design/page-attention.md):
+// The finger on the phone's bottom bar ("Gestures of the phone" in docs/design/apps-and-navigation.md; "The Needs you sheet" in docs/design/page-attention-needs.md):
 // a swipe up that starts on the bar itself pulls the Needs you sheet up from the bottom of the screen. It is the vertical twin of the drawer's edge swipe
 // (DrawerGestures.jsx). The touching is sheet-pull.mjs, shared with the swipe up on a chat's composer (ComposerGestures.jsx); here is where it may start.
 //

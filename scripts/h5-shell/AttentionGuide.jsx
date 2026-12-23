@@ -5,7 +5,8 @@ import ButtonBase from '@mui/material/ButtonBase';
 import IconButton from '@mui/material/IconButton';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
-import { api, errorText, named, t } from './common.jsx';
+import { api, errorText, named, t, useShared } from './common.jsx';
+import { writeShared } from './shared-store.mjs';
 import { Feedback, useFeedback } from './Form.jsx';
 import { Icon } from './Icons.jsx';
 import { BASE, playSound } from './attention-feed.mjs';
@@ -14,15 +15,19 @@ import { installAction, installSummary } from './plugins-model.mjs';
 import { claudeListener, doneLine, guideState, normalizeGuide, telegramNotifier, testableNotifiers } from './guide-model.mjs';
 import { PairingDialog } from './PairingDialog.jsx';
 import { TOUCH } from './theme.mjs';
+import { REDUCED } from './motion.mjs';
 
 // The T-Attention first-run guide: three steps (Connect Claude, Choose notifications, Send a test) at the top of the T-Attention panel
 // (Attention.jsx, place "panel") and of Settings → Plugin market → T-Attention's page (AttentionSettings.jsx GuideSection, place "settings"). Each step's done state comes from
 // GET /api/attention/plugins and GET /api/attention/settings/guide (guide-model.mjs); the flags the overview cannot see (closed, "page only",
 // paired, a test worked) are saved with PUT /api/attention/settings/guide. It reuses the existing calls: the one-click install
 // (POST /plugins/claude/install), the pairing dialog, the notifier test (POST /plugins/:name/test) and this page's reminders (ui.actions.attention*).
-// It draws nothing until both reads worked, so a Client without the guide route shows the page as before. See "T-Attention first-run guide" in docs/design/page-attention.md.
+// It draws nothing until both reads worked, so a Client without the guide route shows the page as before. See "T-Attention first-run guide" in docs/design/page-attention-settings.md.
 
 const SMALL = { [TOUCH]: { minHeight: 44, minWidth: 44 } };
+// Whether the panel's guide is opened in place ('1'; else one row): the person's choice on every device and engine (the shared page state).
+// Not a flag of services/attention-guide.js: an older linked engine refuses a sync value with a field it does not know.
+export const GUIDE_OPEN_KEY = 'h5-attention-guide-open';
 
 // Telegram's page in Settings → Plugin market (the login is on that page). In Settings the page is put on top of the open one; from the panel Settings
 // opens on it (settings-target.mjs: the part `telegram` lives in Telegram's page), after the sheet closes on a phone.
@@ -120,6 +125,7 @@ export function AttentionGuide({ ui, place = 'panel', active }) {
   const [prefs, setPrefs] = useState(() => (ui.actions.attentionPrefs ? ui.actions.attentionPrefs() : { sound: true }));
   const [busy, setBusy] = useState(false);
   const [feedback, say] = useFeedback();
+  const unfolded = useShared(GUIDE_OPEN_KEY) === '1';
   const load = async () => {
     try {
       const [plugins, flags] = await Promise.all([api('GET', `${BASE}/plugins`), api('GET', `${BASE}/settings/guide`)]);
@@ -158,36 +164,53 @@ export function AttentionGuide({ ui, place = 'panel', active }) {
   }
   const openKey = picked || state.current;
   const props = { ui, place, overview, prefs, busy, run, save };
+  const inPanel = place === 'panel';
+  const expanded = !inPanel || unfolded; // Settings always shows the steps
+  const count = <Typography variant="caption" color="text.secondary" className="h5-guide-count" translate="no">{`${state.doneCount}/${state.total}`}</Typography>;
+  const heading = <Typography id={`h5-guide-title-${place}`} variant="subtitle2" component="h3" sx={inPanel ? { minWidth: 0 } : { flex: '1 1 auto', minWidth: 0 }}>{t('Set up T-Attention')}</Typography>;
   return (
     <Paper
-      id={place === 'settings' ? 'h5-guide-settings' : 'h5-guide'} className="h5-guide" data-place={place} variant="outlined" component="section" aria-labelledby={`h5-guide-title-${place}`}
-      sx={{ display: 'flex', flexDirection: 'column', gap: 1, p: 2, m: place === 'panel' ? 2 : 0, mt: place === 'settings' ? 1 : undefined, backgroundImage: 'none' }}
+      id={inPanel ? 'h5-guide' : 'h5-guide-settings'} className="h5-guide" data-place={place} data-open={expanded ? 'true' : 'false'} variant="outlined" component="section" aria-labelledby={`h5-guide-title-${place}`}
+      sx={{ display: 'flex', flexDirection: 'column', gap: 1, backgroundImage: 'none', ...(inPanel ? { gap: 0, borderWidth: 0, borderBottomWidth: 1, borderRadius: 0, bgcolor: 'transparent' } : { p: 2, mt: 1 }) }}
     >
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-        <Typography id={`h5-guide-title-${place}`} variant="subtitle2" component="h3" sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('Set up T-Attention')}</Typography>
-        <Typography variant="caption" color="text.secondary" className="h5-guide-count" translate="no">{`${state.doneCount}/${state.total}`}</Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ...(inPanel ? { pl: 2, pr: 1 } : {}) }}>
+        {inPanel ? (
+          <ButtonBase
+            id="h5-guide-toggle" aria-expanded={expanded} onClick={() => { setPicked(null); writeShared(GUIDE_OPEN_KEY, expanded ? '0' : '1'); }}
+            sx={{ flex: '1 1 auto', minWidth: 0, justifyContent: 'flex-start', gap: 1, minHeight: 32, textAlign: 'left', borderRadius: 1, [TOUCH]: { minHeight: 44 } }}
+          >
+            {heading}
+            <Box component="span" aria-hidden="true" sx={{ typography: 'caption', color: 'text.secondary' }}>{'\u00b7'}</Box>
+            {count}
+            <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', transform: expanded ? 'rotate(90deg)' : 'none', transition: 'transform 120ms', [REDUCED]: { transition: 'none' } }}><Icon name="treeChevron" size={14} /></Box>
+          </ButtonBase>
+        ) : <>{heading}{count}</>}
         <IconButton id={`h5-guide-close-${place}`} className="h5-guide-close" size="small" onClick={() => void hide()} {...named(t('Hide setup guide'))} sx={SMALL}><Icon name="close" size={20} /></IconButton>
       </Box>
-      {state.allDone ? <Line className="h5-guide-all-done">{t('All set. Reminders reach you when a task needs you.')}</Line> : null}
-      <Box component="ol" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
-        {state.steps.map((step, index) => {
-          const open = step.key === openKey;
-          return (
-            <Box component="li" key={step.key} className="h5-guide-step" data-step={step.key} data-done={step.done ? 'true' : 'false'}>
-              <StepHead step={step} index={index} open={open} onToggle={() => setPicked(open ? '-' : step.key)} />
-              {open ? (
-                <Box className="h5-guide-step-body" sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, pl: 3.75, pb: 0.75 }}>
-                  {step.done ? <Line className="h5-guide-done-line">{t(doneLine(step))}</Line> : null}
-                  {step.key === 'claude' ? <ClaudeStep {...props} onPair={() => setPairing(true)} /> : null}
-                  {step.key === 'notify' ? <NotifyStep {...props} /> : null}
-                  {step.key === 'test' ? <TestStep {...props} /> : null}
+      {expanded ? (
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, ...(inPanel ? { px: 2, pb: 1 } : {}) }}>
+          {state.allDone ? <Line className="h5-guide-all-done">{t('All set. Reminders reach you when a task needs you.')}</Line> : null}
+          <Box component="ol" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+            {state.steps.map((step, index) => {
+              const open = step.key === openKey;
+              return (
+                <Box component="li" key={step.key} className="h5-guide-step" data-step={step.key} data-done={step.done ? 'true' : 'false'}>
+                  <StepHead step={step} index={index} open={open} onToggle={() => setPicked(open ? '-' : step.key)} />
+                  {open ? (
+                    <Box className="h5-guide-step-body" sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, pl: 3.75, pb: 0.75 }}>
+                      {step.done ? <Line className="h5-guide-done-line">{t(doneLine(step))}</Line> : null}
+                      {step.key === 'claude' ? <ClaudeStep {...props} onPair={() => setPairing(true)} /> : null}
+                      {step.key === 'notify' ? <NotifyStep {...props} /> : null}
+                      {step.key === 'test' ? <TestStep {...props} /> : null}
+                    </Box>
+                  ) : null}
                 </Box>
-              ) : null}
-            </Box>
-          );
-        })}
-      </Box>
-      <Feedback id={`h5-guide-feedback-${place}`} feedback={feedback} />
+              );
+            })}
+          </Box>
+        </Box>
+      ) : null}
+      <Box sx={inPanel ? { px: 2 } : null}><Feedback id={`h5-guide-feedback-${place}`} feedback={feedback} /></Box>
       {dialog}
     </Paper>
   );

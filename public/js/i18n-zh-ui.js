@@ -1636,6 +1636,7 @@ I18n.add({
   "open session {1}": "打开会话 {1}",
   "Opened from T-Attention: {1}": "已从 T-Attention 打开：{1}",
   "Click a row with a session chip to open it": "点击带会话标签的行即可打开该会话",
+  "Tap a row with a session chip to open it": "轻点带会话标签的行即可打开该会话",
   "for details": "查看详情",
   "Resume command copied": "已复制恢复命令",
   "Plugins": "插件",

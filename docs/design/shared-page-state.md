@@ -128,6 +128,7 @@ Every localStorage and sessionStorage key of the page and its chunks (`public/js
 | `h5-sidebar-collapsed` | local, pane | cache-of-shared-state | the folded task sidebar |
 | `h5-attention-collapsed` | local | cache-of-shared-state | the collapsed T-Attention parents (by instance id on the server) |
 | `h5-attention-add-on` | local | cache-of-shared-state | the engine a new T-Attention task goes to (an instance id on the server) |
+| `h5-attention-guide-open` | local | cache-of-shared-state | the T-Attention setup guide in the panel is opened in place (`1`; else one row) |
 | `h5-attention-view` | local | cache-of-shared-state | the T-Attention view: the list or the calendar (`list` / `calendar`) |
 | `h5-needs-tip` | local | cache-of-shared-state | the one-time tip "Swipe up on the bar for what needs you" was shown (`1`, set once and never cleared: the person sees it once, on whichever device comes first) |
 | `h5-chat-swipe-tip` | local | cache-of-shared-state | the one-time tip "Swipe up on the box for recent sessions" was shown, or the swipe on a chat's composer was used (`1`, set once and never cleared: once per person; "Swipe up on the composer" in [claude-chat-page.md](claude-chat-page.md)) |

@@ -1,4 +1,4 @@
-// The Needs you sheet without a browser ("The Needs you sheet" in docs/design/page-attention.md): the rows and the buttons of the list, when the swipe on
+// The Needs you sheet without a browser ("The Needs you sheet" in docs/design/page-attention-needs.md): the rows and the buttons of the list, when the swipe on
 // the bottom bar may start, the stops of the sheet and where a let-go ends, the shortcut and the open state, and the one-time tip.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -31,6 +31,18 @@ test('needsRows: the number of rows is the number the Attention badge shows (nee
   assert.equal(rows.length, needsCount(items));
   assert.equal(new Set(rows.map(row => row.key)).size, rows.length);
   assert.deepEqual(rows.map(row => row.item.id), [3, 2, 4]);
+});
+
+test('one count of "Needs you": a parent with two children in different states is counted task by task, only those that need the person', async () => {
+  const { needsRows } = await load('needs-model.mjs');
+  const { needsCount, homeGroups } = await load('attention-model.mjs');
+  const items = [item(1, 'review'), item(2, 'working', { parent_id: 1 }), item(3, 'todo', { parent_id: 1 })];
+  assert.equal(homeGroups(items).sections[0].nodes[0].children.length, 2, 'the children are drawn under the parent in Needs you');
+  assert.equal(needsCount(items), 1);
+  assert.equal(needsRows(items).length, 1);
+  // A task that waits for its next time and needs the person is a row of the sheet too: it is in the badge's count.
+  const later = item(4, 'review', { schedule: JSON.stringify({ kind: 'repeat', freq: 'daily', time: '09:00' }), schedule_state: 'waiting' });
+  assert.equal(needsRows([...items, later]).length, needsCount([...items, later]));
 });
 
 test('needsRows: the order of the engines decides between equal rows', async () => {

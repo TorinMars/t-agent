@@ -189,7 +189,7 @@ test('the sources: the bar and the rail read the pins through the shared lists, 
   assert.match(read('scripts/h5-shell/shell-core.mjs'), /import '\.\/apps-nav\.mjs';/);
   assert.match(read('public/js/local-keys.js'), /\['h5-bar-notice', 'local', 'cache-of-shared-state'/);
   assert.match(read('public/js/page-state.js'), /'h5-bar-notice'/, 'a shared page choice');
-  for (const file of ['AllApps.jsx', 'CommandBar.jsx', 'AppMenu.jsx', 'AppsManage.jsx']) assert.match(read(`scripts/h5-shell/${file}`), /setAppsData/, `${file} tells the bar about every answer of the server`);
+  for (const file of ['AllApps.jsx', 'CommandBar.jsx', 'AppMenu.jsx', 'PluginMarketGroup.jsx']) assert.match(read(`scripts/h5-shell/${file}`), /setAppsData/, `${file} tells the bar about every answer of the server`);
   assert.match(read('docs/design/shared-page-state.md'), /`h5-bar-notice`/);
 });
 

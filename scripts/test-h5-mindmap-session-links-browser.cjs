@@ -194,6 +194,18 @@ async function computer(browser, release, docs) {
   assert.equal(await mark(page, 'w').getAttribute('aria-label'), 'Session: Release agent, Idle');
   await menu(page, 'w');
   assert.deepEqual(await entries(page), ['info', 'open', 'subtopics', 'send', 'bind', 'unbind']);
+  // With a pointer the menu of a bound topic is short: the session's name and state on one line, then one line per entry.
+  const dense = await page.evaluate(() => {
+    const box = document.querySelector('.mm-popmenu').getBoundingClientRect();
+    const name = document.querySelector('#mm-session-info .mm-menu-label').getBoundingClientRect();
+    const state = document.querySelector('#mm-session-info .mm-menu-hint').getBoundingClientRect();
+    return { height: box.height, top: box.top, bottom: box.bottom, rows: [...document.querySelectorAll('.mm-popmenu .mm-menu-item')].map(n => n.getBoundingClientRect().height),
+      oneLine: Math.abs(name.top - state.top) < 2 && state.left >= name.right, title: document.querySelector('#mm-session-info').title };
+  });
+  assert.ok(dense.height <= 470 && dense.top >= 0 && dense.bottom <= 900, `the menu of a bound topic: ${JSON.stringify(dense)}`);
+  assert.ok(dense.rows.every(height => height === 28), `28px rows: ${dense.rows}`);
+  assert.ok(dense.oneLine, `the session's name and state are on one line: ${JSON.stringify(dense)}`);
+  assert.equal(dense.title, 'Release agent\nIdle');
   await shot(page, 'computer-menu.png');
   await escape(page);
   await mark(page, 'w').click();

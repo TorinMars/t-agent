@@ -253,3 +253,14 @@ test('the bar, its icon and its shortcut are wired in one place each', () => {
     assert.ok(zhUi.includes(`${JSON.stringify(text)}:`), `"${text}" has a Chinese entry`);
   }
 });
+
+test('the plugins are found by name and open their page; the old words find "Apps and plugins"', async () => {
+  const { searchCommands, actionOf } = await load('command-index.mjs');
+  const plugins = [{ id: 'word-count', name: 'word-count', kind: 'listener', title: 'word-count', description: 'Counts words', installed: false }, { id: 'telegram', name: 'telegram', kind: 'notifier', title: 'Telegram', description: '', installed: true }];
+  const found = searchCommands('word-count', { plugins });
+  const row = found.rows.find(item => item.kind === 'plugin');
+  assert.deepEqual([row.title, row.subtitle], ['word-count', 'Listener \u00b7 Not installed']);
+  assert.deepEqual(actionOf(row), { type: 'setting', section: 'plugin:word-count' });
+  assert.deepEqual(searchCommands('telegram', { plugins }).rows.filter(item => item.title === 'Telegram').map(item => item.kind), ['plugin'], 'said once');
+  for (const words of ['Apps and plugins', 'Manage apps', 'Plugin market', 'Plugins']) assert.ok(searchCommands(words, {}).rows.some(item => item.title === 'Apps and plugins'), words);
+});

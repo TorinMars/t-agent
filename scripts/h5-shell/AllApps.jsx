@@ -1,14 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import Dialog from '@mui/material/Dialog';
 import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
-import List from '@mui/material/List';
-import ListItem from '@mui/material/ListItem';
-import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { Pill, api, errorText, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
@@ -23,15 +19,17 @@ import { actionOf, appRows } from './command-index.mjs';
 import { appsUrl, inAndroidApp } from './android-apps.mjs';
 import { openApp, openAppSettings } from './app-open.mjs';
 import { STALE_MARK, staleIds } from './apps-usage-model.mjs';
+import { readPluginEntries } from './catalogue-read.mjs';
+import { catalogueCounts, catalogueItems } from './catalogue-model.mjs';
 
 // The one list of the apps ("Navigation (layout C)" in docs/design/apps-and-navigation.md, "Built in step 5" in docs/design/apps-built-steps-1-5.md): what the Apps button
-// of the wide rail and of the phone's bottom bar opens, and also "All apps ›" of the search and command bar, the row of Manage apps and the notices. On a computer it is a
+// of the wide rail and of the phone's bottom bar opens, and also "All apps ›" of the search and command bar, the notices. On a computer it is a
 // panel right of the rail, over the page (a MUI Dialog that fills the height, so Escape, a click beside it and the focus trap are its own); on a phone a bottom sheet
 // that rests at half height and drags to the full height (BottomSheet.jsx `stops`), above the bottom bar, which stays usable so a second tap on Apps closes it.
 //
 // Content: a Recent row (up to four, the apps opened last), the apps that are on (the registry's apps that have a screen on this platform, from GET /api/apps; the core
-// entries are not tiles; inside the Android app also its native ones) with a "Pinned" mark, and an "Add apps" tile that lists the apps that are off (turn on with
-// PUT /api/apps/<id> { on: true }, the same call as Manage apps). A tap opens the app through its door (app-open.mjs); touch and hold, a right click, the ⋯ button and
+// entries are not tiles; inside the Android app also its native ones) with a "Pinned" mark, and an "Add or manage" tile that opens "Apps and plugins" on its Available tab
+// (Settings; its count is what can be added). A tap opens the app through its door (app-open.mjs); touch and hold, a right click, the ⋯ button and
 // the context key open the app's menu (AppMenu.jsx): Open, Pin to bar or rail (Unpin), App settings, Turn off. An app that is on and has not been opened in 30 days (and
 // recording has covered those days: apps-usage-model.mjs) is marked "Not opened in 30 days" with a text button Turn off. Pin, unpin and turn off run at once with an
 // Undo capsule (apps-actions.mjs). The arrow keys move over the tiles as a grid (`gridMove`). `state.allApps` is `{ seq }` while it is open.
@@ -55,7 +53,7 @@ export function AllApps({ state, ui }) {
     return (
       <BottomSheet
         id="h5-all-apps" open={open} onClose={close} stops={STOPS} ModalProps={{ disableScrollLock: true }}
-        sx={state.settingsOpen ? { zIndex: theme => theme.zIndex.modal } : undefined} // "Manage apps" opens it from a page of Settings, which is a dialog
+        sx={state.settingsOpen ? { zIndex: theme => theme.zIndex.modal } : undefined} // the Settings home opens it from a page of Settings, which is a dialog
         slotProps={{ paper: { className: 'h5-all-apps-paper', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'h5-all-apps-title' } }}
       >
         {body}
@@ -76,7 +74,7 @@ function Body({ ui, wide, touch, close }) {
   const [data, setData] = useState(null); // GET /api/apps; null until read
   const [failed, setFailed] = useState(false);
   const [menu, setMenu] = useState(null); // { id, anchor }: the app whose menu is open
-  const [adding, setAdding] = useState(false);
+  const [plugins, setPlugins] = useState(null); // the plugins, for the count on "Add or manage"; null while they are not read
   const [summary, setSummary] = useState(null); // GET /api/usage-time/summary?range=30d, for the "Not opened in 30 days" marks; null while it is not read or when it fails
   const actions = useAppActions(ui, answer => { if (answer) { setData(answer); setFailed(false); } });
   const alive = useRef(true);
@@ -84,6 +82,7 @@ function Body({ ui, wide, touch, close }) {
   useEffect(() => {
     api('GET', appsUrl()).then(answer => { if (alive.current) setData(answer); if (ui.actions.setAppsData) ui.actions.setAppsData(answer); }, () => { if (alive.current) setFailed(true); });
     api('GET', '/api/usage-time/summary?range=30d').then(answer => { if (alive.current) setSummary(answer); }, () => {}); // no marks without it
+    void readPluginEntries(api, { t }).then(entries => { if (alive.current) setPlugins(entries); });
   }, []);
   // An older engine does not have the list: every app counts as on, as by default (nothing can be pinned there: the menu's calls say so).
   const rows = useMemo(() => appRows(data, { android: inAndroidApp() }), [data]);
@@ -109,6 +108,8 @@ function Body({ ui, wide, touch, close }) {
     event.preventDefault();
     buttons[next].focus();
   };
+  // What "Add or manage" can add: the apps that are off and the plugins that are not installed.
+  const available = tiles.off.length + (plugins ? catalogueCounts(catalogueItems({ entries: plugins, t })).available : 0);
   const menuApp = menu ? byId.get(menu.id) || null : null;
 
   const openIt = app => { close(); openApp(ui, actionOf({ kind: 'app', id: app.id, off: false, opens: app.opens, settingsId: app.settingsId })); };
@@ -145,7 +146,7 @@ function Body({ ui, wide, touch, close }) {
             ) : null}
             <Box id="h5-all-apps-grid" role="list" aria-label={t('Apps')} sx={gridSx(wide)}>
               {tiles.on.map(app => tile(app))}
-              <PlainTile id="h5-all-apps-add" icon="add" label={t('Add apps')} badge={tiles.off.length || null} onClick={() => setAdding(true)} />
+              <PlainTile id="h5-all-apps-add" icon="add" label={t('Add or manage')} badge={available || null} onClick={() => { close(); ui.actions.openSettings('apps-available'); }} />
             </Box>
             <Typography id="h5-all-apps-hint" variant="body2" color="text.secondary" sx={{ px: 2, pt: 1 }}>{t(PINNED_HINT)}</Typography>
             <Typography id="h5-all-apps-how" variant="caption" color="text.secondary" sx={{ px: 2, pt: 0.5, pb: 2, display: 'block' }}>
@@ -156,7 +157,6 @@ function Body({ ui, wide, touch, close }) {
         )}
       </Box>
       <AppMenu anchorEl={menu ? menu.anchor : null} open={Boolean(menu && menuApp)} app={menuApp} wide={wide} onClose={() => setMenu(null)} onPick={pick} />
-      <AddApps open={adding} wide={wide} apps={tiles.off} onClose={() => setAdding(false)} onTurnOn={app => actions.turnOn(app)} onMarket={() => { close(); ui.actions.openSettings('plugin-market'); }} />
     </>
   );
 }
@@ -203,7 +203,7 @@ function AppTile({ app, touch, recent = false, stale, onOpen, onMenu, onOff }) {
   );
 }
 
-// A tile that is not an app: Add apps, with the number of apps that are off.
+// A tile that is not an app: Add or manage, with the number of things that can be added.
 function PlainTile({ id, icon, label, badge, onClick }) {
   return (
     <Box role="listitem" sx={{ position: 'relative' }}>
@@ -213,42 +213,5 @@ function PlainTile({ id, icon, label, badge, onClick }) {
         {badge ? <Pill className="h5-all-apps-count" label={String(badge)} sx={{ height: 20, fontSize: 12 }} /> : null}
       </ButtonBase>
     </Box>
-  );
-}
-
-// "Add apps": the apps that are off, each with a Turn on button (the same call as Manage apps). One that is turned on joins the grid at once.
-function AddApps({ open, wide, apps, onClose, onTurnOn, onMarket }) {
-  const [busy, setBusy] = useState('');
-  const turn = async app => { setBusy(app.id); try { await onTurnOn(app); } finally { setBusy(''); } };
-  return (
-    <Dialog
-      id="h5-add-apps" open={open} onClose={onClose} fullScreen={!wide} fullWidth={wide} maxWidth="xs" aria-labelledby="h5-add-apps-title"
-      slotProps={{ paper: { className: 'h5-sheet-panel', sx: { backgroundImage: 'none' } } }}
-    >
-      <AppBar position="static" color="default" enableColorOnDark elevation={0} className="h5-sheet-header" sx={{ borderBottom: 1, borderColor: 'divider' }}>
-        <Toolbar disableGutters sx={{ minHeight: 56, gap: 0.5, px: 0.5 }}>
-          <IconButton id="h5-add-apps-close" {...named(t('Back'))} onClick={onClose} sx={{ color: 'text.secondary' }}><Icon name="back" size={22} /></IconButton>
-          <Typography id="h5-add-apps-title" variant="h6" component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('Add apps')}</Typography>
-        </Toolbar>
-      </AppBar>
-      <Box sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }}>
-        {apps.length ? (
-          <List id="h5-add-apps-list" disablePadding aria-label={t('Apps that are off')}>
-            {apps.map(app => (
-              <ListItem key={app.id} className="h5-add-apps-row" data-id={app.id} divider sx={{ gap: 2, minHeight: 72, py: 1 }}>
-                <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary' }}><Icon name={app.icon} size={24} /></Box>
-                <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
-                  <Typography variant="body1" sx={{ overflowWrap: 'anywhere' }}>{t(app.title)}</Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{t(app.summary)}</Typography>
-                </Box>
-                <Button className="h5-add-apps-on" variant="outlined" disabled={busy === app.id} onClick={() => void turn(app)} sx={{ flex: '0 0 auto', minHeight: 40, [TOUCH]: { minHeight: 44 } }}>{t('Turn on')}</Button>
-              </ListItem>
-            ))}
-          </List>
-        ) : <Typography id="h5-add-apps-none" variant="body2" color="text.secondary" sx={{ p: 2 }}>{t('Every app is on.')}</Typography>}
-        <Box sx={{ px: 1, pt: 1 }}><Button id="h5-add-apps-market" onClick={onMarket} sx={{ minHeight: 40, [TOUCH]: { minHeight: 44 } }}>{t('Open the plugin market')}</Button></Box>
-        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', px: 2, py: 1.5 }}>{t('Apps you turn off keep their data, and agent sessions can still use them with tcli. The same choice applies on every linked device.')}</Typography>
-      </Box>
-    </Dialog>
   );
 }

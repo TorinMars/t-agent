@@ -3,7 +3,8 @@
 // Chromium's fake microphone and a fake speech service.
 // On a computer (1280 x 720, no touch) in a Claude terminal: the bottom input bar is not drawn; a handle one terminal row high sits in the 24px gutter; a click opens
 // the draft as exactly one row of the terminal, on a row of its grid, over Claude's prompt row, with no button in it but the mic; typing and sending keep it open; a
-// draft grows a row per line upward; Esc and the handle fold it; the handle drags it, snapped to the rows, stored and kept over a reload; the right click has the tools;
+// draft grows a row per line upward; Esc and the handle fold it; the line follows the "❯" row of Claude's footer as it moves (stays when scrolled back), a drag turns that off
+// and the menu turns it on; the handle drags it, snapped to the rows, stored and kept over a reload; the right click has the tools;
 // the mic held records and its release sends (far from the icon: not), Ctrl+' records hands-free; a blocked microphone is told in the line; the mouse handle, Claude's
 // question, the browser request card; a shell, a touch screen, a narrow window and the switch off keep the bar; no PTY resize. H5_SHOT_DIR=<dir> saves screenshots.
 const { chromium } = require('playwright');
@@ -153,16 +154,32 @@ const screenOf = page => page.evaluate(() => { const r = document.querySelector(
 const onRow = (screen, y) => Math.abs((y - screen.top) / screen.cell - Math.round((y - screen.top) / screen.cell)) * screen.cell;
 const handle = '#h5-input-block-show';
 const CLEAR = { 'h5-mouse-handle': JSON.stringify({ x: 1, y: 0.2 }) }; // the mouse handle high up, away from the prompt row
-// Draws the prompt near the bottom and drags the handle so that the line stands on the "❯" row. Returns that row's top edge.
+// Draws the prompt near the bottom: the line follows it by itself and stands on the "❯" row. Returns that row's top edge.
 async function ontoPrompt(page) {
   const screen = await screenOf(page);
   await drawPrompt(page, screen.count - 6);
   const top = screen.top + (screen.count - 6) * screen.cell;
-  const box = await rect(page, '#h5-bottom');
-  await dragFrom(page, centre(await rect(page, handle)), top - box.top);
-  near((await rect(page, '#h5-bottom')).top, top, 0.8, 'dragged, the line is on the prompt row');
+  await page.waitForFunction(want => Math.abs(document.getElementById('h5-bottom').getBoundingClientRect().top - want) < 0.8, top, { timeout: 4000 });
   return top;
 }
+// Claude Code's footer as version 2.1.357 draws it, at the bottom of the screen: a rule, the "❯" row (a no-break space after it), a rule, two status rows and, with
+// background agents, an empty row and one row for "main" and each agent. Returns the rows under the prompt row.
+const drawFooter = (page, agents) => page.evaluate(count => new Promise(done => {
+  const term = window.terms.at(-1);
+  const rule = '\u2500'.repeat(term.cols - 1);
+  const under = [rule, '  F5.2 H \u2022 55%', `  \u23f5\u23f5 auto mode on${count ? ` \u00b7 ${count} background tasks \u00b7 \u2193 to manage` : ''}`,
+    ...(count ? ['', '  \u25cf main', ...Array.from({ length: count }, (_, i) => `  \u25cb general-purpose  Reading test helpers ${i + 1}      2m 15s \u00b7 \u2193 202.9k tokens`)] : [])];
+  const rows = ['\u276f The service restarted, look again.', '', '\u25cf I checked the list page. Every row is now one line high.', '', '\u2500'.repeat(term.cols - 20) + ' Layout tidy-up \u2500\u2500', '\u276f\u00a0', ...under];
+  term.write(`\x1b[2J\x1b[${term.rows - rows.length + 1};1H${rows.join('\r\n')}`, () => done(under.length));
+}), agents);
+// The line stands on the row that has `under` rows of the screen below it (folded, its handle too).
+const onPrompt = (page, under) => page.waitForFunction(count => {
+  const screen = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect();
+  const cell = screen.height / window.terms.at(-1).rows;
+  return Math.abs(document.getElementById('h5-bottom').getBoundingClientRect().bottom - (screen.bottom - count * cell)) < 0.8;
+}, under, { timeout: 4000 });
+const followItem = page => page.locator('#h5-line-follow');
+const following = page => page.evaluate(() => localStorage.getItem('h5-input-block-follow'));
 const openMenu = async page => {
   const box = await rect(page, '#h5-translate');
   await page.mouse.click(box.left + 120, box.bottom - box.height / (box.height > 20 ? 3 : 2), { button: 'right' });
@@ -432,6 +449,85 @@ function cardKit(page, server) {
         near(low.height, Math.max(16, (await screenOf(page)).cell), 0.8, `font ${size}px: the handle`);
       }
       assert.equal((await resizesOf(page)).length, before, 'the line sends no resize of its own');
+      await context.close();
+    }
+
+    // ── The line follows Claude's prompt row: the footer grows and shrinks, scrolled back it stays, a hand drag turns it off, the menu turns it on again ──
+    {
+      const server = { translations: [], question: null };
+      const { context, page } = await openPage(browser, server, { storage: CLEAR });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await claudeOn(page);
+      await modeIs(page, 'collapsed');
+      await page.waitForTimeout(300);
+      const scroll = Array.from({ length: 80 }, (_, i) => `output ${i}`).join('\r\n');
+      await page.evaluate(text => new Promise(done => window.terms.at(-1).write(`${text}\r\n`, done)), scroll);
+      const none = await drawFooter(page, 0);
+      await onPrompt(page, none); // folded: the handle is on the prompt row
+      await page.locator(handle).click();
+      await modeIs(page, 'open');
+      await settle(page);
+      await onPrompt(page, none);
+      const resizes = (await resizesOf(page)).length;
+      await shot(page, 'follow-0-agents');
+      const low = await place(page);
+      const screen = await screenOf(page);
+      // Six agents: the prompt row goes up by eight rows, the line with it, with no animation and no transition.
+      const six = await drawFooter(page, 6);
+      await onPrompt(page, six);
+      near((await place(page)).bottom - low.bottom, (six - none) * screen.cell, 0.8, 'moved up by the rows the footer grew');
+      // The bar itself has no animation and no transition of its place (MUI's Paper only transitions its shadow; the handle's ripple is the click's).
+      assert.deepEqual(await page.evaluate(() => { const bar = document.getElementById('h5-bottom'); return [document.getAnimations().filter(a => a.effect?.target === bar).length, getComputedStyle(bar).transitionProperty]; }), [0, 'box-shadow'], 'a jump');
+      await shot(page, 'follow-6-agents');
+      const one = await drawFooter(page, 1);
+      await onPrompt(page, one);
+      // A draft of several lines grows upward from the prompt row.
+      await page.fill('#h5-translate-input', 'one\ntwo\nthree');
+      await onPrompt(page, one);
+      near((await rect(page, '#h5-bottom')).height, 3 * screen.cell, 1.5, 'three rows');
+      await page.fill('#h5-translate-input', '');
+      // Scrolled back into the history: it stays where it was.
+      const before = await place(page);
+      await page.evaluate(() => window.terms.at(-1).scrollLines(-30));
+      await page.waitForTimeout(200);
+      near((await place(page)).bottom, before.bottom, 0.5, 'scrolled back, it stays');
+      await page.evaluate(() => window.terms.at(-1).scrollToBottom());
+      await onPrompt(page, one);
+      // No footer (a dialog in place of the prompt): it stays.
+      await page.evaluate(() => new Promise(done => window.terms.at(-1).write('\x1b[2J\x1b[HDo you want to proceed?\r\n\u276f 1. Yes\r\n  2. No', done)));
+      await page.waitForTimeout(200);
+      near((await place(page)).bottom, before.bottom, 0.5, 'no prompt row, it stays');
+      await drawFooter(page, 0);
+      await onPrompt(page, none);
+      assert.equal(await following(page), null, 'following is the default');
+      // A drag of the handle places it by hand and turns following off.
+      await dragFrom(page, centre(await rect(page, handle)), -200);
+      const placed = await place(page);
+      near(placed.bottom, low.bottom + 200, screen.cell, 'dragged up');
+      assert.equal(await following(page), 'off');
+      assert.equal(await stored(page), String(Math.round(placed.bottom)));
+      await drawFooter(page, 6);
+      await page.waitForTimeout(200);
+      near((await place(page)).bottom, placed.bottom, 0.5, 'it stays where it was placed');
+      await openMenu(page);
+      assert.equal(await followItem(page).getAttribute('aria-checked'), 'false');
+      assert.equal(await followItem(page).textContent(), "Follow Claude's prompt row");
+      await page.waitForTimeout(400);
+      await shot(page, 'follow-menu-off');
+      // Turned on again it jumps back at once.
+      await followItem(page).click();
+      await followItem(page).waitFor({ state: 'hidden' });
+      await onPrompt(page, six);
+      assert.equal(await following(page), null);
+      await openMenu(page);
+      assert.equal(await followItem(page).getAttribute('aria-checked'), 'true');
+      await page.waitForTimeout(400);
+      await shot(page, 'follow-menu-on');
+      // And off from the menu: the hand-placed position applies again.
+      await followItem(page).click();
+      await page.waitForFunction(want => Math.abs(document.getElementById('h5-terminal').getBoundingClientRect().bottom - document.getElementById('h5-bottom').getBoundingClientRect().bottom - want) < 0.8, placed.bottom, { timeout: 4000 });
+      assert.equal(await following(page), 'off');
+      assert.equal((await resizesOf(page)).length, resizes, 'following never resizes the terminal');
       await context.close();
     }
 
@@ -705,6 +801,7 @@ function cardKit(page, server) {
       await settle(page);
       await ontoPrompt(page);
       await openMenu(page);
+      assert.equal(await page.locator('#h5-line-follow').getAttribute('aria-checked'), 'true', 'the line menu says it follows the prompt row');
       const rows = await page.locator('#h5-more-menu [role="menuitem"]:visible').evaluateAll(items => items.map(node => [node.id, node.textContent]));
       assert.deepEqual(rows, [['h5-line-image', 'Upload image or file'], ['h5-line-voice', 'Voice inputCtrl+\''], ['h5-line-commands', 'Saved commands'], ['h5-line-docs', 'Docs'],
         ['h5-line-recent', 'Recent sessions'], ['h5-translate-send', 'Send as typed, without translating'], ['h5-line-collapse', 'Collapse the input boxEsc']]);

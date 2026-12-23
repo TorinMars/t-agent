@@ -1,5 +1,5 @@
 // The door to the pages that open over the Settings home ("The Settings home" in docs/design/apps-and-navigation.md): the page of an app (`app:<registry id>`, AppPage.jsx),
-// T-Attention's page (`feature:attention`), Manage apps (`apps`) and the page of a plugin of the Plugin market. The stack of these pages lives in PluginMarketGroup.jsx (one stack
+// T-Attention's page (`feature:attention`) and the page of a plugin of the Plugin market. The stack of these pages lives in PluginMarketGroup.jsx (one stack
 // for all of them, over the page, closed together with Settings); a row of the home opens one through `openPluginPage`, as T-Attention's first-run guide does
 // (attention-slots.mjs). The older ids of an app's page (`feature:learn`, `feature:browser`, `feature:mail`) become the app's page.
 import { findApp } from './apps-registry.mjs';

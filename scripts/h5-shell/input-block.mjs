@@ -117,6 +117,39 @@ export function shownBottom(wanted, { area, handle = null, height = BLOCK.ROW_FA
   return free;
 }
 
+// ── Following Claude's prompt row ──
+// Claude Code's footer grows and shrinks (it lists the running background agents under the prompt row), so the prompt row moves. The line follows it: h5.js reads the
+// drawn rows of the shown terminal after each redraw, `findPromptRow` says where the prompt is, and `followWanted` turns that into the line's bottom edge.
+//
+// The footer as Claude Code 2.1.357 draws it: a rule row (box-drawing dashes, sometimes with a label near its right end), the prompt row (❯ and a no-break space;
+// ! in shell mode), the prompt's own further rows (indented, or empty), a rule row, then the status rows. Earlier messages of the person also start with ❯ but have no
+// rules around them, and the rows of a dialog or a list are not directly under a rule.
+export const PROMPT_SCAN_ROWS = 80; // only this many rows at the bottom of the screen can hold the footer: the work per redraw is bounded
+const RULE_ROW = /^\u2500{4,}/;
+const PROMPT_ROW = /^[\u276f!](?:[ \u00a0]|$)/;
+const PROMPT_MORE = /^(?:\s|$)/; // a further row of the prompt
+// `rows`: the rows of the visible screen as strings, top first. -> the index of the prompt row (the first row of the prompt area), the lowest one that fits, or null.
+export function findPromptRow(rows) {
+  const first = Math.max(0, rows.length - PROMPT_SCAN_ROWS);
+  for (let at = rows.length - 2; at > first; at -= 1) {
+    if (!PROMPT_ROW.test(rows[at]) || !RULE_ROW.test(rows[at - 1])) continue;
+    for (let below = at + 1; below < rows.length; below += 1) {
+      if (RULE_ROW.test(rows[below])) return at;
+      if (!PROMPT_MORE.test(rows[below])) break;
+    }
+  }
+  return null;
+}
+
+// The distance the followed line is placed at, or null when it does not follow (following is off, or no prompt row was ever known): then the stored place applies.
+// `row`: how many rows of the screen are under the prompt row, null while it is not known; `cell`: the row height; `gap`: from the area's bottom up to the drawn
+// screen's bottom edge; `last`: what was followed last, kept while the row is not known.
+export function followWanted({ follow = true, row = null, cell = 0, gap = 0, last = null } = {}) {
+  if (!follow) return null;
+  if (Number.isInteger(row) && row >= 0 && cell > 0 && Number.isFinite(gap)) return gap + row * cell;
+  return Number.isFinite(last) ? last : null;
+}
+
 // Where the browser request card of the session shown sits (Terminal.jsx `SessionRequest`): `bottom`, the distance in px from the bottom of the terminal area to the
 // card's bottom edge. By default 8px. While the input box is open (`box`: { bottom, top } of its vertical range, from the area's bottom) the card never covers the
 // box and the box never covers the card: under the box when the card fits there (the box was dragged up), else above it, else (a window too short for both) as high as

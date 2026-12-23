@@ -11,16 +11,12 @@
 .mm-icon:disabled { color: rgba(255, 255, 255, .3); cursor: default; }
 .mm-icon:focus-visible, .mm-btn:focus-visible, .mm-row-open:focus-visible, .mm-menu-item:focus-visible { outline: 2px solid #90caf9; outline-offset: -2px; }
 .mm-title { flex: 1 1 120px; min-width: 60px; height: 34px; padding: 0 8px; color: #fff; font-size: 16px; background: transparent; border: 1px solid transparent; border-radius: 6px; }
-/* A computer: the list's title row is that of the panel (TopLayer.jsx): 56px with its border, an h6 title, the close button at the top right; with a pointer
-   40px with a subtitle1 title and 32px buttons. */
+/* A computer: the list's title row is that of the panel (TopLayer.jsx): 56px with its border, an h6 title, the close button at the top right (with a pointer: 40px, the last block of this file). */
 @media (min-width: 900px) {
   .mm-list .mm-top { height: 55px; padding: 0 8px; background: transparent; }
   .mm-list .mm-heading { margin-left: 8px; font-size: 20px; letter-spacing: .0075em; }
   .mm-list #mm-close { order: 1; width: 38px; height: 38px; }
   html[data-input="touch"] .mm-list #mm-close { width: 44px; height: 44px; }
-  html[data-input="pointer"] .mm-list .mm-top { height: 39px; }
-  html[data-input="pointer"] .mm-list .mm-heading { font-size: 16px; }
-  html[data-input="pointer"] .mm-list .mm-top .mm-icon, html[data-input="pointer"] .mm-list #mm-close { width: 32px; height: 32px; }
 }
 /* A touch screen: the title field and the engine choice are 44px targets (the top bar is 48px high). */
 html[data-input="touch"] .mm-title { height: 44px; }
@@ -351,3 +347,38 @@ html[data-input="touch"] .mm-code-block pre { padding-top: 44px; }
 .mm-mermaid svg { max-width: 100%; height: auto; }
 .mm-mermaid pre { margin: 0; text-align: left; }
 .mm-mermaid-error { margin: 0 0 6px; text-align: left; font-size: 12px; color: #f48fb1; }
+
+/* ── A computer with a pointer ("Sizes with a pointer" in docs/design/mind-maps.md): 40px bars, 32px one-line rows in the list, 28px menu rows with 13px
+   text. Touch input keeps every size above; these rules come last and never match it. ── */
+html:not([data-input="touch"]) .mm-top { height: 39px; }
+html:not([data-input="touch"]) .mm-list .mm-top { height: 39px; }
+html:not([data-input="touch"]) .mm-heading, html:not([data-input="touch"]) .mm-list .mm-heading { font-size: 16px; }
+html:not([data-input="touch"]) .mm-top .mm-icon, html:not([data-input="touch"]) .mm-bar .mm-icon, html:not([data-input="touch"]) .mm-list #mm-close { width: 32px; height: 32px; }
+html:not([data-input="touch"]) .mm-bar { padding: 3px 2px calc(4px + env(safe-area-inset-bottom)); }
+html:not([data-input="touch"]) .mm-title { height: 32px; font-size: 14px; }
+
+/* The list: one line per map. The engine tag and the time stand at the right of the name when they fit; else they wrap out of the row's one line. */
+html:not([data-input="touch"]) .mm-row { box-sizing: border-box; height: 32px; padding: 0 4px; }
+html:not([data-input="touch"]) .mm-row .mm-icon { width: 28px; height: 28px; }
+html:not([data-input="touch"]) .mm-row-open { flex-direction: row; flex-wrap: wrap; align-content: flex-start; justify-content: flex-start; align-items: center; gap: 0 12px; height: 31px; min-height: 31px; padding: 0 8px; overflow: hidden; border-radius: 4px; }
+html:not([data-input="touch"]) .mm-row-title { flex: 0 1 auto; min-width: 0; height: 31px; font-size: 13px; line-height: 31px; }
+html:not([data-input="touch"]) .mm-row-line { flex: 1 0 auto; justify-content: flex-end; height: 31px; }
+html:not([data-input="touch"]) .mm-row-meta { letter-spacing: .033em; }
+
+/* Menus: the topic menu and its submenu, Export, Import and the path's menu (.mm-popmenu), More (.mm-more) and the note's heading menu. */
+html:not([data-input="touch"]) .mm-popmenu { width: max-content; min-width: 180px; max-width: min(320px, calc(100% - 16px)); padding: 4px 0; }
+html:not([data-input="touch"]) .mm-popmenu .mm-menu-item { flex: none; flex-direction: row; justify-content: flex-start; align-items: center; gap: 12px; height: 28px; min-height: 28px; padding: 0 12px; border-radius: 0; font-size: 13px; }
+html:not([data-input="touch"]) .mm-popmenu .mm-menu-item[aria-expanded="true"] { background: rgba(255, 255, 255, .08); }
+html:not([data-input="touch"]) .mm-popmenu .mm-menu-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 18px; }
+html:not([data-input="touch"]) .mm-popmenu .mm-menu-hint { flex: 0 1 auto; max-width: 60%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 18px; }
+html:not([data-input="touch"]) .mm-menu-chevron { flex: none; display: inline-flex; color: rgba(255, 255, 255, .6); }
+html:not([data-input="touch"]) .mm-popmenu .mm-menu-header { flex: none; height: 24px; padding: 0 12px; line-height: 24px; }
+html:not([data-input="touch"]) .mm-popmenu .mm-menu-divider { flex: none; margin: 4px 0; }
+html:not([data-input="touch"]) .mm-popmenu .mm-menu-caption { margin: 4px 12px 0; }
+html:not([data-input="touch"]) .mm-dialog.mm-more { width: auto; min-width: 200px; max-width: 280px; max-height: calc(100% - 16px); gap: 0; padding: 4px 0; border-radius: 4px; }
+html:not([data-input="touch"]) .mm-more .mm-dialog-title { flex: none; height: 32px; padding: 0 12px; font-size: 14px; line-height: 32px; }
+html:not([data-input="touch"]) .mm-more .mm-menu { flex: none; gap: 0; }
+html:not([data-input="touch"]) .mm-more .mm-menu-item { flex: none; min-height: 28px; padding: 0 12px; border-radius: 0; font-size: 13px; }
+html:not([data-input="touch"]) .mm-more .mm-size-header { height: 24px; padding: 0 12px; line-height: 24px; }
+html:not([data-input="touch"]) .mm-note-menu { padding: 4px 0; }
+html:not([data-input="touch"]) .mm-note-menu .mm-menu-item { min-height: 28px; padding: 0 12px; font-size: 13px; }

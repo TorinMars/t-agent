@@ -171,11 +171,11 @@ let bubbleAnimation: TimeInterval = 0.2
 /// Where the bubble goes: beside `anchor` (the window, or the window and its open panel), on the side toward the
 /// middle of the screen (left of a window in the right half, else right), its top level with the window's top, and
 /// inside `visible` with screenMargin to spare.
-func bubbleFrame(size: NSSize, pill: NSRect, anchor: NSRect, visible: NSRect) -> (frame: NSRect, toLeft: Bool) {
-    let toLeft = pill.midX > visible.midX
+func bubbleFrame(size: NSSize, line: NSRect, anchor: NSRect, visible: NSRect) -> (frame: NSRect, toLeft: Bool) {
+    let toLeft = line.midX > visible.midX
     var x = toLeft ? anchor.minX - panelGap - size.width : anchor.maxX + panelGap
     x = max(visible.minX + screenMargin, min(x, visible.maxX - screenMargin - size.width))
-    var y = pill.maxY - size.height
+    var y = line.maxY - size.height
     y = max(visible.minY + screenMargin, min(y, visible.maxY - screenMargin - size.height))
     return (NSRect(x: x, y: y, width: size.width, height: size.height), toLeft)
 }
@@ -452,7 +452,7 @@ func summarize(_ list: ItemList) -> Summary {
                        schedule: scheduleLine(item, now: scheduleClock()), script: item.timing.then.kind == "script")
         }
     }
-    // A task waiting for its time is not counted (the capsule and the heading stay as they were without schedules).
+    // A task waiting for its time is not counted (the line and the heading stay as they were without schedules).
     return Summary(unfinished: items.filter { !finishedStatuses.contains($0.status) && !$0.timing.waiting }.count,
                    needs: rows(.needs), working: rows(.working), todo: rows(.todo),
                    done: items.filter { sectionOf($0.status) == .done }.count, failed: list.failed, finished: rows(.done),

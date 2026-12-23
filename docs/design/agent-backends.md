@@ -175,7 +175,7 @@ optionNote(option, engineName) -> text                          // 'deepseek-fla
 cardState(saved, draft), emptyDraft(saved), saveBody(backend, draft)
 ```
 
-Element ids (tests use them): backend segments `#h5-new-backend` (radiogroup) with `[data-backend]`; menu entries "Switch backend…" and "Fork to another backend…" of the session row's menu (no ids); dialog `#h5-backend-switch` with `[data-backend]` radios, `#h5-backend-switch-go`, `#h5-backend-switch-busy`, `#h5-backend-switch-error`, `#h5-backend-switch-working`; settings section `#h5-sec-agent-backends`, cards `#h5-backend-deepseek`, `#h5-backend-glm`, fields `#h5-backend-<id>-key`, `-claude-model`, `-claude-small`, `#h5-backend-glm-region`, buttons `#h5-backend-<id>-save`, `-clear`.
+Element ids (tests use them): backend segments `#h5-new-backend` (radiogroup) with `[data-backend]`; menu entries "Switch backend…" and "Fork to another backend…" (the latter behind "More") of the session row's menu (no ids); dialog `#h5-backend-switch` with `[data-backend]` radios, `#h5-backend-switch-go`, `#h5-backend-switch-busy`, `#h5-backend-switch-error`, `#h5-backend-switch-working`; settings section `#h5-sec-agent-backends`, cards `#h5-backend-deepseek`, `#h5-backend-glm`, fields `#h5-backend-<id>-key`, `-claude-model`, `-claude-small`, `#h5-backend-glm-region`, buttons `#h5-backend-<id>-save`, `-clear`.
 
 ## Details fixed by the base branch
 

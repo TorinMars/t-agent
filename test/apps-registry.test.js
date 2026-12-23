@@ -126,7 +126,7 @@ test('every registry icon resolves to a drawn icon in each place the page draws 
   const mail = new Set([...read('scripts/h5-shell/mail-icons.mjs').matchAll(/^ {2}([A-Za-z0-9]+):/gm)].map(match => match[1]));
   const places = {
     'CommandBar.jsx (the tiles and results of the search and command bar)': ['scripts/h5-shell/CommandBar.jsx', REGISTRY.filter(entry => entry.kind === 'app' && entry.platforms.includes('web'))],
-    'AppsManage.jsx (Manage apps)': ['scripts/h5-shell/AppsManage.jsx', REGISTRY.filter(entry => entry.kind === 'app' && entry.platforms.includes('web'))],
+    'CatalogueList.jsx (Apps and plugins)': ['scripts/h5-shell/CatalogueList.jsx', REGISTRY.filter(entry => entry.kind === 'app' && entry.platforms.includes('web'))],
     'BottomNav.jsx (the bar)': ['scripts/h5-shell/BottomNav.jsx', REGISTRY.filter(entry => entry.nav && entry.platforms.includes('web'))],
     'NavRail.jsx (the rail)': ['scripts/h5-shell/NavRail.jsx', REGISTRY.filter(entry => entry.nav && entry.platforms.includes('web'))],
   };

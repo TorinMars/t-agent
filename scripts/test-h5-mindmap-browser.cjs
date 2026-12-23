@@ -133,6 +133,15 @@ const instanceKnown = async (page, server, since = 0) => {
   assert.ok(server.control.versionAsks > since, 'the page asked for the engine version');
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 };
+// The open popup menu: its box and the height and text size of its rows.
+const popupRows = page => page.evaluate(() => {
+  const box = document.querySelector('.mm-popmenu');
+  const { top, bottom, height } = box.getBoundingClientRect();
+  return { top, bottom, height, scrolls: box.scrollHeight > box.clientHeight,
+    items: [...box.querySelectorAll('.mm-menu-item')].map(n => ({ height: n.getBoundingClientRect().height, size: getComputedStyle(n.querySelector('.mm-menu-label')).fontSize })),
+    headers: [...box.querySelectorAll('.mm-menu-header')].map(n => n.getBoundingClientRect().height) };
+});
+const openDownload = async page => { await page.locator('#mm-topic-download').click(); await page.locator('.mm-submenu').waitFor(); };
 const createMap = async (page, touch) => {
   const button = page.locator('#mm-new');
   await (touch ? button.tap() : button.click());
@@ -656,6 +665,43 @@ const CASES = {
     await context.close();
   },
 
+  async 'computer: with a pointer the list, the bars and More are dense'(browser) {
+    const { context, page, server } = await openPage(browser, { touch: false });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const long = 'A very long map name '.repeat(12).trim();
+    server.make('Short', bothSidesMap(1));
+    server.make(long, bothSidesMap(1));
+    await openView(page, false);
+    await page.locator('.mm-row').nth(1).waitFor();
+    const list = await page.evaluate(() => ({
+      head: document.querySelector('.mm-list .mm-top').offsetHeight,
+      rows: [...document.querySelectorAll('.mm-row')].map(row => {
+        const name = row.querySelector('.mm-row-title');
+        const meta = row.querySelector('.mm-row-meta').getBoundingClientRect();
+        const box = row.getBoundingClientRect();
+        return { height: box.height, size: getComputedStyle(name).fontSize, title: name.title, cut: name.scrollWidth > name.clientWidth, metaShown: meta.top < box.bottom - 1, buttons: [...row.querySelectorAll('.mm-icon')].map(n => n.offsetHeight) };
+      }),
+    }));
+    check(list.head === 40, `the list's title row is 40px: ${list.head}`);
+    check(list.rows.every(row => row.height === 32 && row.size === '13px' && row.buttons.join() === '28,28'), `32px rows with 13px names and 28px buttons: ${JSON.stringify(list.rows)}`);
+    const first = list.rows.find(row => row.title === long);
+    const second = list.rows.find(row => row.title === 'Short');
+    check(first.title === long && first.cut && !first.metaShown, `a long name is cut, whole in its title, and the time gives way: ${JSON.stringify(first)}`);
+    check(!second.cut && second.metaShown, `beside a short name the time is shown: ${JSON.stringify(second)}`);
+    await page.locator('.mm-row-open', { hasText: 'Short' }).click();
+    await page.locator('.me-tpc').nth(1).waitFor();
+    await settled(page);
+    const bars = await page.evaluate(() => ({
+      top: document.querySelector('.mm-editor .mm-top').offsetHeight, bottom: document.querySelector('.mm-bar').offsetHeight,
+      buttons: [...document.querySelectorAll('.mm-editor .mm-icon')].map(n => [n.offsetWidth, n.offsetHeight, n.querySelector('svg').getAttribute('width')].join()),
+    }));
+    check(bars.top === 40 && bars.bottom === 40 && bars.buttons.every(size => size === '32,32,24'), `40px bars with 32px buttons, icons as they were: ${JSON.stringify(bars)}`);
+    await page.locator('#mm-more').click();
+    const more = await page.evaluate(() => ({ height: document.querySelector('.mm-more').offsetHeight, rows: [...document.querySelectorAll('.mm-more .mm-menu-item')].map(n => n.offsetHeight) }));
+    check(more.rows.every(h => h === 28) && more.height <= 440, `More has 28px rows: ${JSON.stringify(more)}`);
+    await context.close();
+  },
+
   async 'computer: list actions'(browser) {
     const { context, page, server } = await openPage(browser, { touch: false });
     server.make('One', null);
@@ -869,7 +915,14 @@ const CASES = {
     await page.locator('#mm-topic-copy-path').waitFor();
     check((await selected(page)).join() === 'Section 1.2', `the topic is selected: ${await selected(page)}`);
     const ids = await page.evaluate(() => [...document.querySelectorAll('.mm-popmenu .mm-menu-item')].map(item => item.id));
-    check(JSON.stringify(ids) === JSON.stringify(['mm-task-create', 'mm-task-link', 'mm-session-bind', 'mm-topic-note', 'mm-topic-done', 'mm-topic-done-group', 'mm-topic-copy-path', 'mm-topic-copy-md', 'mm-topic-copy-txt', 'mm-topic-export-xmind', 'mm-topic-export-md', 'mm-topic-export-opml', 'mm-topic-export-mm', 'mm-topic-export-txt']), `the menu items: ${ids}`);
+    check(JSON.stringify(ids) === JSON.stringify(['mm-task-create', 'mm-task-link', 'mm-session-bind', 'mm-topic-note', 'mm-topic-done', 'mm-topic-done-group', 'mm-topic-copy-path', 'mm-topic-copy-md', 'mm-topic-copy-txt', 'mm-topic-download']), `the menu items: ${ids}`);
+    // With a pointer: one line per entry, 28px with 13px text, the hint in the row's title ("Menus" in docs/design/mind-maps.md).
+    const rows = await popupRows(page);
+    check(rows.items.every(item => item.height === 28 && item.size === '13px'), `28px rows with 13px text: ${JSON.stringify(rows.items)}`);
+    check(rows.height <= 330, `the menu of an unbound topic is at most 330px high: ${rows.height}`);
+    check(rows.top >= 0 && rows.bottom <= 800, `the menu is inside the window: ${JSON.stringify([rows.top, rows.bottom])}`);
+    check(await page.locator('#mm-topic-note').getAttribute('title') === 'Write or read it as Markdown' && await page.locator('#mm-topic-note').textContent() === 'Note', 'the hint of Note is its title');
+    check(await page.locator('#mm-topic-done').isDisabled() && await page.locator('#mm-topic-done').getAttribute('title') === 'Set a Done group first', 'a disabled row keeps its reason as its title');
     await page.locator('#mm-topic-copy-path').click();
     await page.locator('#mm-topic-copy-path').waitFor({ state: 'detached' });
     check(JSON.stringify(await copied()) === JSON.stringify(['Root/Chapter 1/Section 1.2']), `Copy path: ${JSON.stringify(await copied())}`);
@@ -894,19 +947,86 @@ const CASES = {
     // A download is the branch as a map of its own, named after the topic.
     await topicEl(page, 'Chapter 1').click({ button: 'right' });
     const download = page.waitForEvent('download');
+    await openDownload(page);
     await page.locator('#mm-topic-export-txt').click();
     const file = await download;
     check(file.suggestedFilename() === 'Chapter 1.txt', `the file name: ${file.suggestedFilename()}`);
     check(fs.readFileSync(await file.path(), 'utf8') === 'Chapter 1\n\tSection **1.1**\n\t\tPoint\n\tSection 1.2', 'the file holds the branch only');
     await topicEl(page, 'Chapter 2').click({ button: 'right' });
     const xmindDownload = page.waitForEvent('download');
+    await openDownload(page);
     await page.locator('#mm-topic-export-xmind').click();
     const xmind = await xmindDownload;
     const content = JSON.parse(strFromU8(unzipSync(new Uint8Array(fs.readFileSync(await xmind.path())))['content.json']));
     check(xmind.suggestedFilename() === 'Chapter 2.xmind' && content[0].rootTopic.title === 'Chapter 2', `the .xmind of one topic: ${xmind.suggestedFilename()} ${content[0].rootTopic.title}`);
 
+    // The submenu of Download, with the mouse: hovering opens it beside the menu and keeps the focus where it is; a click moves into it.
+    const row = page.locator('#mm-topic-download');
+    const formats = ['mm-topic-export-xmind', 'mm-topic-export-md', 'mm-topic-export-opml', 'mm-topic-export-mm', 'mm-topic-export-txt'];
+    const subIds = () => page.locator('.mm-submenu .mm-menu-item').evaluateAll(list => list.map(n => n.id));
+    await topicEl(page, 'Chapter 2').click({ button: 'right' });
+    check(await row.getAttribute('aria-haspopup') === 'menu' && await row.getAttribute('aria-expanded') === 'false' && await page.locator('.mm-submenu').count() === 0, 'Download says it has a submenu, which is closed');
+    check((await row.locator('svg').boundingBox()).width === 12 && (await row.locator('svg path').getAttribute('d')).startsWith('M'), 'Download has its chevron');
+    await row.hover();
+    await page.locator('.mm-submenu').waitFor();
+    check(JSON.stringify(await subIds()) === JSON.stringify(formats) && await row.getAttribute('aria-expanded') === 'true', `hovering opens the five formats: ${await subIds()}`);
+    check(await page.evaluate(() => !document.querySelector('.mm-submenu').contains(document.activeElement)), 'hovering does not move the focus');
+    const beside = await page.evaluate(() => {
+      const [menu, sub] = [...document.querySelectorAll('.mm-popmenu')].map(n => n.getBoundingClientRect());
+      return { menu: [menu.left, menu.right], sub: [sub.left, sub.right, sub.top, sub.bottom], heights: [...document.querySelectorAll('.mm-submenu .mm-menu-item')].map(n => n.getBoundingClientRect().height), width: window.innerWidth, height: window.innerHeight, role: document.querySelector('.mm-submenu [role="menu"]').getAttribute('aria-label') };
+    });
+    check(beside.sub[0] >= beside.menu[1] - 1 || beside.sub[1] <= beside.menu[0] + 1, `the submenu is beside the menu: ${JSON.stringify(beside)}`);
+    check(beside.sub[0] >= 0 && beside.sub[1] <= beside.width && beside.sub[2] >= 0 && beside.sub[3] <= beside.height, `the submenu is inside the window: ${JSON.stringify(beside)}`);
+    check(beside.heights.every(h => h === 28) && beside.role === 'Download', `28px rows in a menu named Download: ${JSON.stringify(beside)}`);
+    check(await page.locator('#mm-topic-export-md').getAttribute('title') === 'Headings and lists: Obsidian, Typora, Notion', 'a format has its hint as title');
+    // Another row of the menu closes it, a moment later.
+    await page.locator('#mm-topic-copy-path').hover();
+    await page.locator('.mm-submenu').waitFor({ state: 'detached' });
+    check(await row.getAttribute('aria-expanded') === 'false', 'another row closes the submenu');
+    await row.click();
+    check(await page.evaluate(() => document.activeElement.id) === 'mm-topic-export-xmind', 'a click moves the focus into the submenu');
+    await page.keyboard.press('Escape');
+    check(await page.locator('.mm-submenu').count() === 0 && await page.locator('#mm-topic-download').count() === 1, 'Escape closes only the submenu');
+    check(await page.evaluate(() => document.activeElement.id) === 'mm-topic-download', 'the focus is back on Download');
+    // With the keyboard: the arrows walk the menu, ArrowRight and Enter open, ArrowLeft closes.
+    await page.keyboard.press('Home');
+    await page.keyboard.press('End');
+    check(await page.evaluate(() => document.activeElement.id) === 'mm-topic-download', 'End reaches Download');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowUp');
+    check(await page.evaluate(() => document.activeElement.id) === 'mm-topic-export-txt', 'ArrowRight opens it and the arrows walk inside');
+    await page.keyboard.press('ArrowDown');
+    check(await page.evaluate(() => document.activeElement.id) === 'mm-topic-export-xmind', 'and they wrap');
+    await page.keyboard.press('ArrowLeft');
+    check(await page.locator('.mm-submenu').count() === 0 && await page.evaluate(() => document.activeElement.id) === 'mm-topic-download', 'ArrowLeft closes it and goes back');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowDown');
+    const byKey = page.waitForEvent('download');
+    await page.keyboard.press('Enter');
+    check((await byKey).suggestedFilename() === 'Chapter 2.md', 'Enter on a format downloads it');
+    await page.locator('.mm-popmenu').first().waitFor({ state: 'detached' });
+    // A small window: the menu scrolls inside, both ends in view; at its right edge the submenu turns to the left.
+    await page.setViewportSize({ width: 900, height: 260 });
+    await page.waitForTimeout(150);
+    await topicEl(page, 'Chapter 2').click({ button: 'right' });
+    const small = await popupRows(page);
+    check(small.top >= 0 && small.bottom <= 260 && small.scrolls, `a menu taller than the window scrolls inside: ${JSON.stringify([small.top, small.bottom, small.scrolls])}`);
+    await page.evaluate(() => { const box = document.querySelector('.mm-popmenu'); box.style.left = `${box.offsetParent.clientWidth - box.offsetWidth - 8}px`; });
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowRight');
+    const turned = await page.evaluate(() => { const [menu, sub] = [...document.querySelectorAll('.mm-popmenu')].map(n => n.getBoundingClientRect()); return { menu: menu.left, sub: [sub.left, sub.right, sub.top, sub.bottom] }; });
+    check(turned.sub[1] <= turned.menu + 1 && turned.sub[0] >= 0 && turned.sub[2] >= 0 && turned.sub[3] <= 260, `the submenu turns to the other side and stays in view: ${JSON.stringify(turned)}`);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.locator('.mm-popmenu').waitFor({ state: 'detached' });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForTimeout(150);
+
     // The whole-map Export menu is unchanged.
     await page.locator('#mm-export').click();
+    const exported = await popupRows(page);
+    check(exported.items.every(item => item.height === 28) && exported.headers.every(h => h === 24) && exported.headers.length === 2, `the Export menu: 28px rows under 24px headers: ${JSON.stringify(exported)}`);
+    check(await page.locator('#mm-export-xmind').getAttribute('title') === 'XMind 8, XMind 2020 and later', 'its hints are titles');
     check(await page.locator('#mm-export-xmind').count() === 1 && await page.locator('#mm-topic-copy-path').count() === 0, 'the Export menu still has the whole map');
     await page.keyboard.press('Escape');
 
@@ -977,6 +1097,14 @@ const CASES = {
     check(await page.evaluate(() => document.querySelectorAll('.mm-sheet .mm-menu-item').length) === 14, 'the sheet has the fourteen entries');
     check(await page.locator('#mm-topic-done').isDisabled() && (await page.locator('#mm-topic-done').textContent()).includes('Set a Done group first'), 'Mark as done waits for a Done group');
     check(await page.locator('#mm-topic-done-group').textContent() === 'Use as the Done group', 'the group entry is in the sheet');
+    // Touch keeps its sheet as it was: two-line 48px rows, the formats in it under their header, no submenu.
+    const sheet = await page.evaluate(() => ({
+      heights: [...document.querySelectorAll('.mm-sheet .mm-menu-item')].map(n => Math.round(n.getBoundingClientRect().height)),
+      hint: getComputedStyle(document.querySelector('#mm-topic-note .mm-menu-hint')).display,
+      headers: [...document.querySelectorAll('.mm-sheet .mm-menu-header')].map(n => n.textContent),
+      formats: document.querySelectorAll('.mm-sheet [id^="mm-topic-export-"]').length, sub: document.querySelectorAll('#mm-topic-download, .mm-popmenu').length,
+    }));
+    check(sheet.heights.every(h => h >= 48) && sheet.hint !== 'none' && sheet.headers.join() === 'Download' && sheet.formats === 5 && sheet.sub === 0, `the sheet is unchanged: ${JSON.stringify(sheet)}`);
     await page.locator('#mm-topic-copy-path').tap();
     await page.locator('.mm-sheet').waitFor({ state: 'detached' });
     check(JSON.stringify(await page.evaluate(() => window.copied)) === JSON.stringify(['Root/Alpha']), `Copy path: ${JSON.stringify(await page.evaluate(() => window.copied))}`);
@@ -1017,7 +1145,7 @@ const CASES = {
     const undoKey = `${process.platform === 'darwin' ? 'Meta' : 'Control'}+z`;
 
     await menu('Alpha');
-    check(await page.locator('#mm-topic-done').isDisabled() && (await page.locator('#mm-topic-done').textContent()).includes('Set a Done group first'), 'no group: the entry is disabled with its hint');
+    check(await page.locator('#mm-topic-done').isDisabled() && await page.locator('#mm-topic-done').getAttribute('title') === 'Set a Done group first', 'no group: the entry is disabled with its hint');
     await page.keyboard.press('Escape');
     await menu('Root');
     check(await count('#mm-topic-done') === 0 && await count('#mm-topic-done-group') === 0, 'the root has neither entry');
@@ -1205,6 +1333,21 @@ const CASES = {
     });
     check(bar.sizes.every(([w, h]) => w >= 44 && h >= 44), `the buttons are at least 44px: ${bar.sizes}`);
     check(bar.right <= bar.width && bar.page <= bar.width, `no sideways overflow: ${JSON.stringify(bar)}`);
+    // Touch keeps its sizes: a 49px top bar with 44px buttons, 44px rows in More, and the list's two-line rows with 44px buttons.
+    const top = await page.evaluate(() => ({ bar: document.querySelector('.mm-editor .mm-top').offsetHeight, buttons: [...document.querySelectorAll('.mm-editor .mm-top .mm-icon')].map(n => n.offsetHeight) }));
+    check(top.bar === 49 && top.buttons.every(h => h === 44), `the top bar on touch: ${JSON.stringify(top)}`);
+    await page.locator('#mm-more').tap();
+    const more = await page.locator('.mm-dialog .mm-menu-item').evaluateAll(list => list.map(n => n.getBoundingClientRect().height));
+    check(more.every(h => h >= 44), `More on touch: ${more}`);
+    await page.locator('.mm-dialog-wrap').tap({ position: { x: 4, y: 4 } });
+    await page.locator('.mm-dialog-wrap').waitFor({ state: 'detached' });
+    await page.locator('#mm-back').tap();
+    await page.locator('.mm-row').first().waitFor();
+    const list = await page.evaluate(() => ({ row: document.querySelector('.mm-row').offsetHeight, open: document.querySelector('.mm-row-open').offsetHeight, buttons: [...document.querySelectorAll('.mm-row .mm-icon')].map(n => n.offsetHeight) }));
+    check(list.row >= 57 && list.open >= 52 && list.buttons.every(h => h === 44), `the list on touch: ${JSON.stringify(list)}`);
+    await page.locator('.mm-row-open').first().tap();
+    await page.locator('.me-tpc').first().waitFor();
+    await settled(page);
     check(await page.evaluate(() => getComputedStyle(document.querySelector('.mm-canvas')).touchAction === 'none'), 'the canvas takes all gestures (touch-action: none)');
 
     // Select the root and add a child: the editor is focused at once, inside the tap, which is what raises the iOS keyboard.

@@ -2,6 +2,7 @@
 // The "Terminal keyboard" button shows it instead of the system keyboard: nothing editable takes the focus (the xterm textarea keeps inputmode="none"),
 // typed keys reach the terminal through the same path as the function keys (a latched Ctrl of row 1 applies), Shift is one-shot or caps lock, the layers
 // switch, the terminal refits (fewer rows) while it is shown and gets its rows back when it is hidden, and it fits a 320px screen.
+// A send folds it away: Enter after typed text in an agent session (not Enter alone, not in a shell) and a send from the draft box.
 // The server is mocked (no data folder is used); the mock socket echoes typed text back like a shell, so the test can read it in the terminal.
 // H5_SHOT_DIR=<dir> saves 3x screenshots of the open keyboard there.
 const { chromium } = require('playwright');
@@ -16,7 +17,7 @@ const pageErrors = [];
 const TASKS = [{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }];
 const TERMINALS = { 1: [{ terminal_id: 'h5-default', title: 'Terminal 1' }] };
 
-async function openPage(browser, viewport) {
+async function openPage(browser, viewport, { agent, translate } = {}) {
   const context = await browser.newContext({ viewport, isMobile: true, hasTouch: true, deviceScaleFactor: process.env.H5_SHOT_DIR ? 3 : 1 });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -50,7 +51,9 @@ async function openPage(browser, viewport) {
     if (url.pathname === '/api/tasks/terminal-activity') return json({});
     if (url.pathname === '/api/tasks/terminal-subagents') return json({});
     const terminals = url.pathname.match(/^\/api\/tasks\/(\d+)\/terminals$/);
-    if (terminals && method === 'GET') return json(TERMINALS[terminals[1]] || []);
+    if (terminals && method === 'GET') return json((TERMINALS[terminals[1]] || []).map(row => (agent ? { ...row, agent } : row)));
+    if (url.pathname === '/api/translate/config') return json({ review_before_send: false });
+    if (url.pathname === '/api/translate' && translate) return translate(json);
     if (url.pathname === '/api/oss/config') return json({ enabled: false });
     if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
     return json({ error: 'not mocked' }, 404);
@@ -289,6 +292,84 @@ const terminalText = page => page.evaluate(() => document.querySelector('.h5-xte
         assert.ok(fit.narrowest >= 26, `${layer}: the narrowest key is ${fit.narrowest}px`);
         assert.ok(fit.screenBottom <= fit.bottomTop + 1 && fit.rows >= 5, `${layer}: the terminal stays visible above the keyboard (${fit.rows} rows)`);
         if (process.env.H5_SHOT_DIR) await page.screenshot({ path: path.join(process.env.H5_SHOT_DIR, `osk-320-${layer}.png`) });
+      }
+      await context.close();
+    }
+    // ── A send folds the keyboard away ──
+    for (const agent of ['claude', null]) {
+      const { context, page } = await openPage(browser, { width: 390, height: 844 }, { agent });
+      const restRows = (await page.evaluate(state)).rows;
+      const show = async () => {
+        await page.locator('[data-action="keyboard"]').tap();
+        await page.locator('#h5-osk').waitFor();
+        await page.waitForFunction(rows => document.querySelectorAll('.h5-xterm:not([hidden]) .xterm-rows > div').length < rows, restRows);
+      };
+      const enters = () => page.evaluate(() => window.sockets.at(-1).sent.filter(item => item === '\r').length);
+      const enter = async () => {
+        const before = await enters();
+        await page.locator('#h5-osk [data-key="Enter"]').tap();
+        await page.waitForFunction(count => window.sockets.at(-1).sent.filter(item => item === '\r').length > count, before);
+      };
+      const stays = async why => {
+        await page.waitForTimeout(600); // longer than the wait for a release
+        assert.equal((await page.evaluate(state)).open, true, why);
+      };
+      const hidden = async () => {
+        await page.locator('#h5-osk').waitFor({ state: 'detached' });
+        await page.waitForFunction(rows => document.querySelectorAll('.h5-xterm:not([hidden]) .xterm-rows > div').length === rows, restRows);
+        assert.equal((await page.evaluate(state)).pressed, 'false');
+      };
+      await show();
+      await enter();
+      await stays('Enter with nothing typed keeps the keyboard');
+      await page.locator('#h5-osk [data-char="h"]').tap();
+      await page.locator('#h5-osk [data-key="Backspace"]').tap();
+      await enter();
+      await stays('Enter after everything typed was deleted keeps it');
+      for (const key of ['h', 'i']) await page.locator(`#h5-osk [data-char="${key}"]`).tap();
+      await enter();
+      if (!agent) {
+        await stays('a shell keeps the keyboard');
+        await context.close();
+        continue;
+      }
+      await hidden();
+      assert.equal(await page.locator('#h5-tasks').isVisible(), false, 'the tap on Enter landed on nothing else');
+      // Opened again, the count starts anew; the Enter of row 1 counts too.
+      await show();
+      await page.locator('#h5-keys [data-key="Enter"]').tap();
+      await stays('nothing typed since it was shown');
+      await pressKeys(page, ['[data-char="o"]']);
+      await page.locator('#h5-keys [data-key="Enter"]').tap();
+      await hidden();
+      // A press without a click (the finger slid off the key) hides it too.
+      await show();
+      await pressKeys(page, ['[data-char="k"]', '[data-key="Enter"]']);
+      await hidden();
+      await context.close();
+    }
+    // A send from the draft box: the keyboard opened while the translation runs goes when the text is sent, and stays when the send fails.
+    for (const fails of [false, true]) {
+      let answer;
+      const asked = new Promise(resolve => { answer = resolve; });
+      const { context, page } = await openPage(browser, { width: 390, height: 844 }, { agent: 'claude', translate: async json => {
+        const release = await asked;
+        return release(json);
+      } });
+      const restRows = (await page.evaluate(state)).rows;
+      await page.locator('[data-action="draft"]').tap();
+      await page.locator('#h5-translate-input').fill('\u4f60\u597d');
+      await page.locator('#h5-translate-button').tap();
+      await page.locator('[data-action="keyboard"]').tap();
+      await page.locator('#h5-osk').waitFor();
+      answer(json => (fails ? json({ error: 'Translation failed' }, 500) : json({ text: 'hello', translated: true })));
+      if (fails) {
+        await page.waitForTimeout(600);
+        assert.equal((await page.evaluate(state)).open, true, 'a failed send keeps the keyboard');
+      } else {
+        await page.locator('#h5-osk').waitFor({ state: 'detached' });
+        await page.waitForFunction(() => window.sockets.at(-1).sent.includes('hello'));
+        await page.waitForFunction(rows => document.querySelectorAll('.h5-xterm:not([hidden]) .xterm-rows > div').length === rows, restRows);
       }
       await context.close();
     }

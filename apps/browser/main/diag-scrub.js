@@ -65,6 +65,7 @@ function scrubText(value, max = LIMITS.message) {
   text = text.replace(/[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<email>');
   text = text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>');
   text = text.replace(/eyJ[A-Za-z0-9_-]{5,}(?:\.[A-Za-z0-9_-]*){1,4}/g, '<token>');
+  text = text.replace(/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, '<token>'); // an AWS key id may be letters only
   text = text.replace(/[A-Za-z0-9+_=-]{20,}/g, word => (looksSecret(word) ? '<token>' : word));
   text = text.replace(/\b\d(?:[ -]?\d){11,}\b/g, '<number>');
   return text.length > max ? `${text.slice(0, max - 1)}\u2026` : text;

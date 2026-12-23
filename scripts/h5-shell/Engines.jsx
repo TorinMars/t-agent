@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { DevicePluginsSection } from './DevicePlugins.jsx';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -723,6 +724,7 @@ export function DeviceGroups({ state, ui, request = null, detailsRequest = null,
         <InTab part="settings-sync"><SettingsSyncStatus opened={opened} /></InTab>
         {/* The device of the tab: its name and version, then the device list, linking and the other parts of the device. */}
         <InTab part="device-info">{info}</InTab>
+        <InTab part="device-plugins"><DevicePluginsSection ui={ui} opened={opened} /></InTab>
         {switches ? <InTab part="task-list-devices"><ShownDevices placed={placed.filter(entry => entry.key === infoKey)} localName={localName} showProps={showProps}>{status}</ShownDevices></InTab> : status}
         {/* The device list: one card, one row per device (by name), each with its "more" menu. */}
         <InTab part="engine-name">

@@ -46,7 +46,7 @@ function createMailRouter({ backend, getBackend, agent = false, trustForwarded =
     if (req.is('application/json') === false) return sendError(res, 400, 'MAIL_INVALID', 'The request is not valid JSON');
     return json(req, res, error => (error ? sendError(res, 400, 'MAIL_INVALID', 'The request is not valid JSON') : next()));
   };
-  const pageOnly = (req, res, next) => (agent ? sendError(res, 403, 'MAIL_PAGE_ONLY', 'Managing mail accounts is done in the T-Agent page: Settings, Plugin market, Mail') : next());
+  const pageOnly = (req, res, next) => (agent ? sendError(res, 403, 'MAIL_PAGE_ONLY', 'Managing mail accounts is done in the T-Agent page: Settings, Apps and plugins, Mail') : next());
 
   const wrap = handler => async (req, res) => {
     try {

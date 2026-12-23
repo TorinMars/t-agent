@@ -1,6 +1,6 @@
 // The pages of the Settings home ("The Settings home" in docs/design/apps-and-navigation.md): four sections (General, Account and engines, Apps, Advanced), each a list of
 // rows. A row is a group page of the Settings page (`type: 'group'`, drawn by a `Group` of Settings.jsx) or a page that opens over it (`type: 'page'`: T-Attention's page,
-// Manage apps, an app's page). Pure data, no React and no imports of screens, so settings-tabs.mjs (the parts) and settings-target.mjs (the ids) both read it.
+// an app's page). Pure data, no React and no imports of screens, so settings-tabs.mjs (the parts) and settings-target.mjs (the ids) both read it.
 // English; the page translates the words (public/js/i18n-zh-ui.js).
 //
 // Fields: `id` (the group id: `h5-set-<id>` is the page's DOM id, `h5-settings-group-<id>` its row), `section` (a SECTIONS id), `type`, `page` (the plugin page a `page` row
@@ -27,8 +27,7 @@ export const GROUPS = Object.freeze([
   { id: 'account-security', section: 'account', type: 'group', tabs: true, kind: null, title: 'Account and security', description: 'Who can reach this service, how they sign in, which devices did, the CLI tokens and the alerts about new devices.', summary: 'Access mode, authenticator, passkeys, tokens, alerts' },
   { id: 'phone-mac-apps', section: 'account', type: 'group', tabs: false, kind: 'device', title: 'Phone and Mac apps', description: 'The T-Agent apps: the Mac app, and the iPhone and Android apps with their pairing code.', summary: 'Mac app, iPhone app, Android app' },
   // ---- Apps (the rows of the apps themselves are built from the registry, Settings.jsx) ----
-  { id: 'manage-apps', section: 'apps', type: 'page', page: 'apps', tabs: false, kind: 'shared', title: 'Manage apps', description: 'Turn Mind maps, Learn and the other apps on or off, on every device.', summary: 'Turn Mind maps, Learn and the other apps on or off, on every device.' },
-  { id: 'plugins', section: 'apps', type: 'group', tabs: true, kind: null, title: 'Plugins and market', description: 'Plugins without a screen: listeners, notifiers and the VS Code extension. They are installed on every device.', summary: 'Listeners, notifiers, the VS Code extension' },
+  { id: 'plugins', section: 'apps', type: 'group', tabs: false, kind: 'shared', title: 'Apps and plugins', description: 'Turn apps on or off and install plugins, on every device.', summary: 'Apps, listeners, notifiers, VS Code extensions' },
   // ---- Advanced ----
   { id: 'connection-details', section: 'advanced', type: 'group', tabs: true, kind: null, title: 'Connection details', description: 'The public address, remote access and one-way connections of a device.', summary: 'Public address, remote access, tunnels' },
   { id: 'environment', section: 'advanced', type: 'group', tabs: false, kind: 'device', title: 'Environment', description: 'The tools of every machine side by side.', summary: 'Tools and versions of every machine' },

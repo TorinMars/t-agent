@@ -23,6 +23,20 @@ export function setBlockEnabled(on) {
   tell();
 }
 
+const FOLLOW_KEY = 'h5-input-block-follow'; // per device (public/js/local-keys.js): 'off' keeps the hand-placed position, absent follows Claude's prompt row
+// Does the line follow Claude's prompt row (input-block.mjs `followWanted`)? The menu item "Follow Claude's prompt row"; a drag of the handle turns it off.
+let follow = null;
+export function blockFollow() {
+  if (follow === null) follow = localGet(FOLLOW_KEY) !== 'off';
+  return follow;
+}
+export function setBlockFollow(on) {
+  if (blockFollow() === Boolean(on)) return;
+  follow = Boolean(on);
+  localSet(FOLLOW_KEY, follow ? null : 'off');
+  tell();
+}
+
 // Is the box open (expanded)? A page state, not kept: a new page starts collapsed.
 let open = false;
 export const blockOpen = () => open;

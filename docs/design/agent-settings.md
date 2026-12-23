@@ -177,8 +177,8 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `private-network.proxy-port` | confirm | device | Private network proxy port |
 | `private-network.routes` | confirm | device | Home networks reachable through this computer |
 | `clipboard.share` | normal or confirm | shared | Shared clipboard per device (confirm when a device starts sharing) |
-| `plugins.installed` | page | shared | Installed plugins (Settings, Plugins and market) |
-| `plugins.listeners` | page | shared | Claude listener hooks (Settings, Plugins and market) |
+| `plugins.installed` | page | shared | Installed plugins (Settings, Apps and plugins) |
+| `plugins.listeners` | page | shared | Claude listener hooks (Settings, Apps and plugins) |
 | `widget.language` | normal | shared | Language of the desktop window and notices |
 | `widget.enabled` | normal | device, `--engine` | Desktop window |
 | `widget.dim-when-idle` | normal | device, `--engine` | Dim the window when idle |

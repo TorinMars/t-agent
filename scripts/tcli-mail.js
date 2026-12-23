@@ -9,7 +9,7 @@ const { htmlToPlain } = require('../lib/mail-parse');
 
 const HELP = `tcli mail: read the user's mailboxes
 (QQ, 163, Gmail ... added by the user in the
-T-Agent page: Settings > Plugin market > Mail)
+T-Agent page: Settings > Apps and plugins > Mail)
 
 Usage: tcli mail <command> [options]
 
@@ -77,7 +77,7 @@ function createMailGroup({ parseArgs, callJson, send, readJson, failureOf, netwo
     if (!wanted) {
       if (optional) return null;
       if (accounts.length === 1) return accounts[0].id;
-      if (!accounts.length) throw new CliError('No mail account is set up: the user adds one in the T-Agent page (Settings, Plugin market, Mail)', EXIT.notFound, { error: 'MAIL_ACCOUNT_NOT_FOUND', message: 'No mail account is set up' });
+      if (!accounts.length) throw new CliError('No mail account is set up: the user adds one in the T-Agent page (Settings, Apps and plugins, Mail)', EXIT.notFound, { error: 'MAIL_ACCOUNT_NOT_FOUND', message: 'No mail account is set up' });
       throw usage(`Name the account with --account (${accounts.map(account => account.address).join(', ')})`);
     }
     const lower = String(wanted).toLowerCase();
@@ -108,8 +108,8 @@ function createMailGroup({ parseArgs, callJson, send, readJson, failureOf, netwo
     const answer = await callJson(ctx.relay(), 'GET', '/mail/accounts');
     const list = Array.isArray(answer && answer.accounts) ? answer.accounts : [];
     if (flags.json) { ctx.out(JSON.stringify(answer, null, 2)); return EXIT.ok; }
-    if (!answer.enabled) ctx.out('Mail is turned off (Settings, Plugin market, Mail)');
-    ctx.out(list.length ? list.map(account => `${account.id}  ${account.address}  ${account.label !== account.address ? `"${account.label}"  ` : ''}${account.host}`).join('\n') : 'No mail account is set up: the user adds one in the T-Agent page (Settings, Plugin market, Mail)');
+    if (!answer.enabled) ctx.out('Mail is turned off (Settings, Apps and plugins, Mail)');
+    ctx.out(list.length ? list.map(account => `${account.id}  ${account.address}  ${account.label !== account.address ? `"${account.label}"  ` : ''}${account.host}`).join('\n') : 'No mail account is set up: the user adds one in the T-Agent page (Settings, Apps and plugins, Mail)');
     return EXIT.ok;
   }
 

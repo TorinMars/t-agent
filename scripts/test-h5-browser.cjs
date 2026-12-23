@@ -619,6 +619,8 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       assert.deepEqual(await page.locator('.h5-add-menu .h5-add-menu-head').allTextContents(), ['Start an agent'], 'a plain terminal shows the shell list');
       const commands = await page.locator('.h5-add-menu .h5-add-menu-command').allTextContents();
       assert.deepEqual(commands, ['claude', 'claude --continue', 'claude --resume', 'git status'], 'the menu lists the commands that start an agent');
+      const heights = await page.locator('.h5-add-menu .h5-add-menu-row').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().height)));
+      assert.ok(heights.every(height => height >= 48), `touch: a command stays two lines: ${heights}`);
       const pencils = await page.locator('.h5-add-menu .h5-add-menu-edit').evaluateAll(nodes => nodes.map(node => { const r = node.getBoundingClientRect(); return { label: node.getAttribute('aria-label'), title: node.title, opacity: getComputedStyle(node).opacity, w: r.width, h: r.height }; }));
       assert.equal(pencils.length, commands.length, 'every command row has a pencil');
       assert.ok(pencils.every(p => p.label === 'Edit before sending' && p.title === 'Edit before sending' && p.opacity === '1' && p.w >= 44 && p.h >= 44), `touch: the pencil is always shown, 44px: ${JSON.stringify(pencils[0])}`);

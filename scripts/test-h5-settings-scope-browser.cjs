@@ -100,7 +100,7 @@ function mockServer({ sync, scopes }) {
   };
 }
 
-// Since step 8 the Shared / device tab row is not at the top of the sheet: it is inside Engines, Account and security, Plugins and market and Connection details.
+// Since step 8 the Shared / device tab row is not at the top of the sheet: it is inside Engines, Account and security and Connection details.
 const { openGroup: openGroupOf } = require('./settings-test-helper.cjs');
 async function openEngines(page) {
   await openGroupOf(page, 'engines');
@@ -129,13 +129,15 @@ async function openPage(browser, { width = 390, zh = false, sync = 'linked', wid
 }
 
 const settled = page => page.waitForFunction(() => !document.getAnimations().some(animation => animation.playState === 'running' && animation.effect.getComputedTiming().iterations !== Infinity));
+// The counts of the home's row "Apps and plugins" (catalogue-read.mjs).
+const HOME_PLUGIN_READS = ['/api/plugin-market/status', '/api/plugin-market/installed', '/api/attention/plugins', '/api/attention/market'];
 async function openSheet(page) {
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
   await settled(page);
   // The sheet reads only the settings sync (for the tabs), the linked devices and the main engine (for the lock of the Shared tab) when it opens; the groups read nothing until opened.
   await page.waitForFunction(() => window.calls.some(call => call.url === '/api/settings-sync'));
-  const early = await page.evaluate(() => window.calls.map(call => call.url).filter(url => !['/api/settings-sync', '/api/device-settings/devices', '/api/main-engine'].includes(url) && !url.startsWith('/api/system/') && !url.startsWith('/api/service-links') && !/^\/api\/attention(\?|$)/.test(url) && !url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(url) && url !== '/api/apps' && !url.startsWith('/api/usage-time/summary'))); // the header's plan usage, the first screen's usage switches and the rows of the home's Apps section (settings-home-model.mjs) are not settings reads
+  const early = await page.evaluate(home => window.calls.map(call => call.url).filter(url => !['/api/settings-sync', '/api/device-settings/devices', '/api/main-engine'].includes(url) && !url.startsWith('/api/system/') && !url.startsWith('/api/service-links') && !/^\/api\/attention(\?|$)/.test(url) && !url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(url) && url !== '/api/apps' && !url.startsWith('/api/usage-time/summary') && !home.includes(url)), HOME_PLUGIN_READS); // the header's plan usage, the first screen's usage switches and the rows of the home's Apps section (settings-home-model.mjs, the counts of "Apps and plugins" included) are not settings reads
   // A computer shows the first group at once: until the tabs are known it is Info (the first group of this device), then Main engine of the Shared tab, which reads only the main engine; a phone shows the list and nothing reads.
   // '/api/restart-continue' is the switch "Continue interrupted sessions after a restart": a part of the New sessions group, the first group a computer shows, so it reads when its group opens.
   const shown = (await wideLayout(page)) ? ['/api/agent-skills', '/api/agent-skills/wanted', '/api/agent-config', '/api/restart-continue', '/api/shared-rules', '/api/remote-servers', '/api/device-tier', '/api/sign-in-handover/peers', '/auth/me', '/api/public-address/settings', '/api/claude-code', '/api/plugin-market/status'] : [];
@@ -172,7 +174,7 @@ async function assertFits(page, label) {
     const sheet = document.querySelector('#h5-settings-page[data-open]') || document.querySelector('#h5-settings .h5-layer') || document.getElementById('h5-settings');
     const inner = document.documentElement.clientWidth;
     const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
-    const clipped = el => Boolean(el.parentElement && el.parentElement.closest('.MuiTabs-scroller')); // a tab scrolled out of the tab row
+    const clipped = el => Boolean(el.parentElement && el.parentElement.closest('.MuiTabs-scroller, #h5-market-kinds')); // a tab or a kind chip scrolled out of its row
     const outside = [...sheet.querySelectorAll('*')].filter(visible).filter(el => !clipped(el)).filter(el => { const r = el.getBoundingClientRect(); return r.right > inner + 0.5 || r.left < -0.5; }).map(el => el.id || String(el.className).slice(0, 60) || el.tagName);
     // A label never sticks out of its part, and wraps rather than being cut.
     const cut = [...sheet.querySelectorAll('.h5-scope-label')].filter(visible).filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent);
@@ -220,7 +222,7 @@ async function testLinkedPhone(browser) {
   await toggleGroup(page, 'info', press);
   await page.waitForFunction(() => document.getElementById('h5-workdir') && document.querySelectorAll('#h5-shown-devices .h5-shown-device').length === 1);
   assert.deepEqual(await labelsOf(page, 'info'), INFO); // "Show in task list" is a shared setting drawn in the device tab: its pill says so
-  assert.deepEqual(await page.locator('#h5-set-engines .h5-setting-subheading').allTextContents(), ['Show in task list', 'Link a device', 'Working directory', 'Claude Code', 'Chat sessions'], 'headings keep their text');
+  assert.deepEqual(await page.locator('#h5-set-engines .h5-setting-subheading').allTextContents(), ['Plugins on this device', 'Show in task list', 'Link a device', 'Working directory', 'Claude Code', 'Chat sessions'], 'headings keep their text');
   assert.deepEqual(await page.locator('#h5-shown-devices .h5-engine-visible-input').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Show Home Mac in task list'], 'only this device\'s own switch');
   assert.equal(await page.locator('#h5-set-translation').isVisible(), false, 'Translation is a group of Shared');
   await toggleGroup(page, 'info', press);
@@ -275,7 +277,7 @@ async function testLinkedPhone(browser) {
   await toggleGroup(page, 'connection', press);
   await page.waitForFunction(() => document.querySelector('.h5-link-row') && document.getElementById('h5-peer-fs-enabled'));
   const own = await page.evaluate(() => [...document.getElementById('h5-set-engines').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
-  assert.deepEqual(own, ['h5-sec-device-info', 'h5-sec-task-list-devices', 'h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-workdir', 'h5-sec-claude-code', 'h5-sec-claude-chat-limit'], 'Environment and Advanced are pages of their own now');
+  assert.deepEqual(own, ['h5-sec-device-info', 'h5-sec-device-plugins', 'h5-sec-task-list-devices', 'h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-workdir', 'h5-sec-claude-code', 'h5-sec-claude-chat-limit'], 'Environment and Advanced are pages of their own now');
   assert.deepEqual(await labelsOf(page, 'connection'), INFO, 'the one pill of Engines in this tab: Show in task list');
   assert.equal(await page.locator('#h5-engine-list .h5-engine-visible').count(), 0, 'the "Show in task list" switches are in Info');
   await assertFits(page, '390 Connection');
@@ -291,7 +293,7 @@ async function testLinkedPhone(browser) {
   await openPluginPage(page, 'feature:attention');
   await page.waitForFunction(() => document.querySelector('.h5-plugin-notifier[data-name="telegram"]') && document.getElementById('h5-attention-summary-save'));
   assert.deepEqual(await labelsOf(page, 'plugin:feature:attention'), ATTENTION);
-  for (const id of ['#h5-attention-widget-enabled', '#h5-attention-token-create', '#h5-plugins-tab-market']) assert.equal(await page.locator(`.h5-plugin-page ${id}`).count(), 0, `${id} is not in T-Attention's page`);
+  for (const id of ['#h5-attention-widget-enabled', '#h5-attention-token-create', '#h5-plugins-tab-available']) assert.equal(await page.locator(`.h5-plugin-page ${id}`).count(), 0, `${id} is not in T-Attention's page`);
   assert.equal(await page.locator('.h5-plugin-notifier[data-name="telegram"] .h5-scope').getAttribute('data-scope'), 'telegram');
   await assertFits(page, '390 T-Attention page');
   // The page of the rules, opened from T-Attention's, has no pill that repeats it.
@@ -331,7 +333,7 @@ async function testNarrow(browser) {
     ['apps', APPS, () => document.getElementById('h5-android-app-moved')],
     ['account-security', [], () => document.getElementById('h5-access-title').textContent],
   ]) {
-    // Only the pages that hold parts of both kinds have the tab row (Engines, Account and security, Plugins and market, Connection details).
+    // Only the pages that hold parts of both kinds have the tab row (Engines, Account and security, Connection details).
     if (['main-engine', 'plugins', 'info', 'account-security'].includes(id) && (await page.getAttribute(`#h5-settings-tab-${TAB_OF[id]}`, 'aria-selected', { timeout: 1000 }).catch(() => null)) !== 'true') await chooseTab(page, TAB_OF[id], press);
     await toggleGroup(page, id, press);
     await page.waitForFunction(ready);
@@ -357,7 +359,7 @@ async function testHidden(browser, sync) {
   // The Connection parts in their order.
   await openSettingsGroup(page, 'connection');
   const parts = await page.evaluate(() => [...document.getElementById('h5-set-engines').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
-  assert.deepEqual(parts, ['h5-sec-device-info', 'h5-sec-task-list-devices', 'h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-workdir', 'h5-sec-claude-code', 'h5-sec-claude-chat-limit']);
+  assert.deepEqual(parts, ['h5-sec-device-info', 'h5-sec-device-plugins', 'h5-sec-task-list-devices', 'h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-workdir', 'h5-sec-claude-code', 'h5-sec-claude-chat-limit']);
   // A save says Saved and nothing about copying.
   await openSettingsGroup(page, 'translation');
   await page.locator('#h5-tr-model').fill('edited-again');

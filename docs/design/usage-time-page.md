@@ -40,7 +40,7 @@ The page half of "Usage time and memories" (the server half, its tables, sync an
 
 ### Remember this
 
-"Remember this" (with `MENU_ACTIONS` of usage-track.mjs) in the session row's "⋯" (both layouts; after Rename), the "⋯" of a session of another task, and the task "⋯" (after Rename, task only); the session header's More menu no longer has it. It opens the task dialog `{ kind: 'remember', task, session, sessionTitle }` (h5.js `askRemember`): title "Remember this", the caption "Saves a note with the time and this task and session. The terminal text is not saved.", the task · session names, a multiline field (at most 500 characters, a counter), Cancel / Save (contained, disabled while empty). Save posts `POST /api/memories { text, task?, session? }` to this page's server; "Saved to Memories", or the error in the dialog.
+"Remember this" (with `MENU_ACTIONS` of usage-track.mjs) in the session row's "⋯" (both layouts; behind "More"), the "⋯" of a session of another task, and the task "⋯" (after Rename, task only); the session header's More menu no longer has it. It opens the task dialog `{ kind: 'remember', task, session, sessionTitle }` (h5.js `askRemember`): title "Remember this", the caption "Saves a note with the time and this task and session. The terminal text is not saved.", the task · session names, a multiline field (at most 500 characters, a counter), Cancel / Save (contained, disabled while empty). Save posts `POST /api/memories { text, task?, session? }` to this page's server; "Saved to Memories", or the error in the dialog.
 
 ### Known limits
 

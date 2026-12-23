@@ -36,7 +36,7 @@ extension WidgetController {
 
     /// Puts the loaded language on what is already built; forms and menus are built when they open.
     func stringsChanged() {
-        updateCollapsed()  // the capsule's tooltip and VoiceOver label
+        updateCollapsed()  // the line's tooltip and VoiceOver label
         plusButton.toolTip = L("New task")
         plusButton.setAccessibilityLabel(L("New task"))
         widgetRoot?.menu = makeMenu([])
@@ -154,9 +154,9 @@ extension WidgetController {
 
     /// Beside the window, or beside the window and its panel while the panel is open.
     func placeBubble(_ size: NSSize) -> (frame: NSRect, toLeft: Bool) {
-        let visible = (widget.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let visible = lineVisibleFrame()
         let anchor = detail.isVisible ? widget.frame.union(detail.frame) : widget.frame
-        return bubbleFrame(size: size, pill: widget.frame, anchor: anchor, visible: visible)
+        return bubbleFrame(size: size, line: widget.frame, anchor: anchor, visible: visible)
     }
 
     func positionBubble() {

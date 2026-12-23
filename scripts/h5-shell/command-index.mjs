@@ -1,14 +1,15 @@
 // The index of the search and command bar (CommandBar.jsx; "The search and command bar" and "Built in step 4" in docs/design/apps-built-steps-1-5.md). Pure functions, no
 // React and no requests: the bar gives them what the page knows (the apps of GET /api/apps, the task list, the recent sessions) and draws what they return.
 //
-// What is searched: NAMES AND TITLES ONLY (the plan's open point 2): the apps (title, older ids and the registry's one line), the titles of sessions and tasks, and the
+// What is searched: NAMES AND TITLES ONLY (the plan's open point 2): the apps (title, older ids and the registry's one line), the plugins (name and one line), the titles of sessions and tasks, and the
 // words of the settings (`settings-search.mjs`). Never terminal output, notes, mind map text, drafts or mail: none of them is handed to this file. The apps that are off
 // are listed last, marked "Off"; Enter on one turns it on and opens it (open point 1). Mind map titles are not indexed (see "Built in step 4").
 import { appsFor } from './apps-registry.mjs';
 import { highlight, queryTokens, searchSettings } from './settings-search.mjs';
 import { recentIds } from './apps-recent.mjs';
+import { KIND_WORD, pluginIcon } from './plugin-kinds.mjs';
 
-export const LIMITS = { sessions: 6, tasks: 6, settings: 6, recent: 4, jump: 3 };
+export const LIMITS = { plugins: 6, sessions: 6, tasks: 6, settings: 6, recent: 4, jump: 3 };
 const plain = text => text;
 const fold = text => String(text || '').toLowerCase().normalize('NFKC');
 
@@ -82,12 +83,12 @@ const byScore = (a, b) => (b.score - a.score) || (b.used - a.used) || (a.order -
 const row = (kind, key, title, tokens, extra) => ({ kind, key: `${kind}:${key}`, title, pieces: highlight(title, tokens), ...extra });
 const take = (list, limit) => list.sort(byScore).slice(0, limit);
 
-// The groups for a typed text, in the order drawn: Apps (on), Sessions, Tasks, Settings, then Turned off. { tokens, groups: [{ id, title, rows }], rows } (`rows`: every
+// The groups for a typed text, in the order drawn: Apps (on), Plugins, Sessions, Tasks, Settings, then Turned off. { tokens, groups: [{ id, title, rows }], rows } (`rows`: every
 // row in drawing order, what the arrow keys walk). Nothing is returned for an empty text (the bar shows its empty state, `emptyState`).
 //   apps       appRows(...)           sessions  sessionEntries(...)           tasks  state.taskList.tasks ({ ref, title })
 //   recent     the map of apps-recent.mjs (the tie-break: the app opened last comes first)
 //   t          the translation of the page (the English words always match too)
-export function searchCommands(query, { apps = [], sessions = [], tasks = [], recent = {}, t = plain, limits = LIMITS } = {}) {
+export function searchCommands(query, { apps = [], plugins = [], sessions = [], tasks = [], recent = {}, t = plain, limits = LIMITS } = {}) {
   const tokens = queryTokens(query);
   if (!tokens.length) return { tokens, groups: [], rows: [] };
   const appMatches = apps.map((app, order) => {
@@ -104,10 +105,14 @@ export function searchCommands(query, { apps = [], sessions = [], tasks = [], re
     .map(({ entry }) => row('session', entry.key, entry.title, tokens, { icon: 'terminalKeyboard', subtitle: entry.taskTitle, ref: entry.ref, sessionKind: entry.kind, sessionId: entry.id }));
   const taskRows = take(tasks.filter(task => task && task.ref && String(task.title || '').trim()).map((task, order) => ({ task, order, score: bestOf(tokens, [task.title]), used: 0 })).filter(item => item.score > 0), limits.tasks)
     .map(({ task }) => row('task', task.ref, task.title, tokens, { icon: 'folder', subtitle: t('Task'), ref: task.ref }));
-  const settingRows = searchSettings(query, { t }).slice(0, limits.settings)
+  // The plugins (catalogEntries without the features): found by name, each opens its page.
+  const pluginRows = take(plugins.map((entry, order) => ({ entry, order, score: bestOf(tokens, [entry.title, entry.name], [entry.description]), used: 0 })).filter(item => item.score > 0), limits.plugins)
+    .map(({ entry }) => row('plugin', entry.id, entry.title, tokens, { icon: pluginIcon(entry), id: entry.id, subtitle: [KIND_WORD[entry.kind] ? t(KIND_WORD[entry.kind]) : '', entry.installed ? '' : t('Not installed')].filter(Boolean).join(' \u00b7 ') }));
+  const named = new Set(pluginRows.map(item => item.title));
+  const settingRows = searchSettings(query, { t }).filter(result => !named.has(result.title)).slice(0, limits.settings)
     .map(result => row('setting', result.id, result.title, tokens, { icon: 'setting', subtitle: result.groupTitle, section: result.section }));
   const groups = [
-    { id: 'apps', title: 'Apps', rows: onRows }, { id: 'sessions', title: 'Sessions', rows: sessionRows }, { id: 'tasks', title: 'Tasks', rows: taskRows },
+    { id: 'apps', title: 'Apps', rows: onRows }, { id: 'plugins', title: 'Plugins', rows: pluginRows }, { id: 'sessions', title: 'Sessions', rows: sessionRows }, { id: 'tasks', title: 'Tasks', rows: taskRows },
     { id: 'settings', title: 'Settings', rows: settingRows }, { id: 'off', title: 'Turned off', rows: offRows },
   ].filter(group => group.rows.length);
   return { tokens, groups, rows: groups.flatMap(group => group.rows) };
@@ -185,5 +190,6 @@ export function actionOf(item) {
   if (item.kind === 'session') return { type: 'session', ref: item.ref, row: { kind: item.sessionKind, id: item.sessionId } };
   if (item.kind === 'task') return { type: 'task', ref: item.ref, row: { kind: 'task' } };
   if (item.kind === 'setting') return { type: 'setting', section: item.section };
+  if (item.kind === 'plugin') return { type: 'setting', section: `plugin:${item.id}` };
   return null;
 }

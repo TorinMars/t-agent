@@ -201,7 +201,7 @@ export function UsageMemories({ ui, opened, shown }) {
         ) : null}
         <Feedback id="h5-memories-feedback" feedback={feedback} />
         {items === null ? <Hint id="h5-memories-loading">{t('Loading…')}</Hint> : null}
-        {items !== null && !list.length ? <Hint id="h5-memories-empty">{t(query.trim() ? 'No memories match this search.' : 'Nothing here yet. Use "Remember this" in a session or task menu to keep a note.')}</Hint> : null}
+        {items !== null && !list.length ? <Hint id="h5-memories-empty">{t(query.trim() ? 'No memories match this search.' : 'Nothing here yet. Use "Remember this" in a task menu, or behind More in a session menu, to keep a note.')}</Hint> : null}
         {list.length ? (
           <Box component="ol" id="h5-memories-list" aria-label={t('Memories')} sx={{ listStyle: 'none', m: 0, mx: -2, p: 0 }}>
             {list.map(item => {

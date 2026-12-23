@@ -208,11 +208,12 @@ extension WidgetController {
     var testPanelCanBecomeKey: Bool { detail.canBecomeKey }
     var testToast: String { toast.isHidden ? "" : toastLabel.stringValue }
     var testOverlay: OverlayView? { overlay }
-    /// The capsule's rows, top to bottom: open tasks, Needs you, running.
-    var testCount: String { capsule.rows[0].stringValue }
-    var testBadge: String { capsule.rows[1].stringValue }
-    var testRunning: String { capsule.rows[2].stringValue }
-    var testCapsule: CapsuleView { capsule }
+    /// The three numbers behind the line's segments, top to bottom: open tasks, Needs you, running.
+    var testCount: String { lineView.counts.open.map { String($0) } ?? "\u{2013}" }
+    var testBadge: String { lineView.counts.needs.map { String($0) } ?? "\u{2013}" }
+    var testRunning: String { String(lineView.counts.running) }
+    var testLooks: [SegmentLook] { lineView.looks }
+    var testLineView: LineView { lineView }
     var testDetailFrame: NSRect { detail.frame }
     var testTooltip: String { widgetRoot?.toolTip ?? "" }
     var testWidgetWidth: CGFloat { widget.frame.width }
@@ -251,41 +252,6 @@ extension WidgetController {
     func renderWidget(_ path: String, dark: Bool) -> Bool {
         guard let view = widget.contentView else { return false }
         return renderView(view, to: path, background: dark ? NSColor(white: 0.17, alpha: 1) : NSColor(white: 0.94, alpha: 1))
-    }
-
-    /// The capsule showing each of `states`, side by side 24 pt apart, at 2x, on the plain background of renderWidget.
-    func renderCapsuleStates(_ path: String, _ states: [CapsuleCounts], dark: Bool) -> Bool {
-        guard let view = widget.contentView else { return false }
-        defer { updateCollapsed() }
-        let gap: CGFloat = 24
-        let size = NSSize(width: gap + CGFloat(states.count) * (widgetWidth + gap), height: widgetHeight + gap * 2)
-        let scale: CGFloat = 2
-        guard let out = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
-                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-              let context = NSGraphicsContext(bitmapImageRep: out) else { return false }
-        var reps: [NSBitmapImageRep] = []
-        for counts in states {
-            capsule.show(counts)
-            view.layoutSubtreeIfNeeded()
-            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return false }
-            view.cacheDisplay(in: view.bounds, to: rep)
-            reps.append(rep)
-        }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        let transform = NSAffineTransform()
-        transform.scale(by: scale)
-        transform.concat()
-        (dark ? NSColor(white: 0.17, alpha: 1) : NSColor(white: 0.94, alpha: 1)).setFill()
-        NSRect(origin: .zero, size: size).fill()
-        for (index, rep) in reps.enumerated() {
-            let rect = NSRect(x: gap + CGFloat(index) * (widgetWidth + gap), y: gap, width: widgetWidth, height: widgetHeight)
-            rep.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
-        }
-        NSGraphicsContext.restoreGraphicsState()
-        guard let png = out.representation(using: .png, properties: [:]) else { return false }
-        return (try? png.write(to: URL(fileURLWithPath: path))) != nil
     }
 
     func setAppearance(dark: Bool) {
@@ -335,25 +301,40 @@ extension WidgetController {
         taken.mouseDown(with: mouseEvent(.leftMouseDown, point))
         taken.mouseUp(with: mouseEvent(.leftMouseUp, point))
     }
-    /// Puts the window near the top-right (or top-left) corner of the main screen, as a drag would end.
+    /// The line at the right or the left edge of the main display, 16 pt under the top, as before any drag.
     func testPlaceWidget(right: Bool) {
-        let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let x = right ? visible.maxX - widget.frame.width - 16 : visible.minX + 16
-        widget.setFrameOrigin(NSPoint(x: x, y: visible.maxY - widgetHeight - 16))
+        var place = defaultLinePlace(persist: true, screens: lineScreens())
+        place.edge = right ? .right : .left
+        linePlace = place
+        placeLine()
         positionBubble()
     }
+    /// The end of a drag with the pointer at `pointer`, through the drag view.
+    func testDropWidget(pointer: NSPoint) {
+        dropLine(pointer: pointer)
+        positionBubble()
+    }
+    var testLineEdge: LineEdge { lineView.edge }
     /// Moves the window the way a drag does, step by step through the drag view.
     func testDragWidget(to origin: NSPoint) {
         widget.setFrameOrigin(origin)
         widgetRoot?.onDragMove()
     }
 
-    /// The window and the bubble where they are on screen, on a desktop-like background, offscreen.
-    func renderBubbleScene(_ path: String, dark: Bool) -> Bool {
-        guard let pill = widget.contentView, let view = bubble.contentView else { return false }
+    /// The line, and the panel and the bubble when they show, where they are on screen, on a desktop-like background,
+    /// offscreen. The side of the line is the screen's edge.
+    func renderBubbleScene(_ path: String, dark: Bool, panel: Bool = false, bubble withBubble: Bool = true) -> Bool {
+        guard let line = widget.contentView else { return false }
+        var parts: [(NSWindow, NSView, CGFloat)] = [(widget, line, 0)]
+        if panel, let view = detail.contentView { parts.append((detail, view, 12)) }
+        if withBubble, let view = bubble.contentView { parts.append((bubble, view, 12)) }
         let margin: CGFloat = 20
-        let union = widget.frame.union(bubble.frame)
-        let size = NSSize(width: ceil(union.width + margin * 2), height: ceil(union.height + margin * 2))
+        var union = parts.reduce(widget.frame) { $0.union($1.0.frame) }
+        // No margin beyond the line: its side of the picture is the screen's edge.
+        let atRight = lineView.edge == .right
+        union.size.width += margin
+        if !atRight { union.origin.x = widget.frame.minX } else { union.origin.x -= margin }
+        let size = NSSize(width: ceil(union.width), height: ceil(union.height + margin * 2))
         let scale: CGFloat = 2
         guard let out = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
                                          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -366,7 +347,7 @@ extension WidgetController {
         transform.concat()
         (dark ? NSColor(white: 0.09, alpha: 1) : NSColor(white: 0.82, alpha: 1)).setFill()
         NSRect(origin: .zero, size: size).fill()
-        for (window, content, radius) in [(widget as NSWindow, pill, widgetWidth / 2), (bubble as NSWindow, view, CGFloat(12))] {
+        for (window, content, radius) in parts {
             content.layoutSubtreeIfNeeded()
             // The blur draws only a grey veil offscreen; the plain fill below stands in for it.
             let blurs = content.subviews.filter { $0 is NSVisualEffectView }
@@ -374,7 +355,7 @@ extension WidgetController {
             defer { blurs.forEach { $0.isHidden = false } }
             guard let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { continue }
             content.cacheDisplay(in: content.bounds, to: rep)
-            let rect = NSRect(x: window.frame.minX - union.minX + margin, y: window.frame.minY - union.minY + margin,
+            let rect = NSRect(x: window.frame.minX - union.minX, y: window.frame.minY - union.minY + margin,
                               width: window.frame.width, height: window.frame.height)
             NSGraphicsContext.saveGraphicsState()
             let shadow = NSShadow()
@@ -382,8 +363,10 @@ extension WidgetController {
             shadow.shadowBlurRadius = 10
             shadow.shadowOffset = NSSize(width: 0, height: -3)
             shadow.set()
-            (dark ? NSColor(white: 0.21, alpha: 1) : NSColor(white: 0.98, alpha: 1)).setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            if radius > 0 {
+                (dark ? NSColor(white: 0.21, alpha: 1) : NSColor(white: 0.98, alpha: 1)).setFill()
+                NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            }
             NSGraphicsContext.restoreGraphicsState()
             rep.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
         }

@@ -4,6 +4,7 @@ import AppKit
 extension WidgetController {
     // MARK: Collapsed window
 
+    /// The window is the line's pointer target: clear, without a shadow or a background (Line.swift).
     func buildWidget() {
         let root = DragView(frame: NSRect(origin: .zero, size: widgetSize))
         root.onEnter = { [weak self] in self?.pointerEntered() }
@@ -12,65 +13,34 @@ extension WidgetController {
         root.onDragMove = { [weak self] in self?.positionBubble() }  // the bubble follows the window
         root.onDragEnd = { [weak self] in self?.dragEnded() }
         root.menu = makeMenu([])
+        root.setAccessibilityElement(true)
+        root.setAccessibilityRole(.group)
         widgetRoot = root
-
-        let background = makeBackground(radius: widgetWidth / 2)
-        background.frame = root.bounds
-        background.autoresizingMask = [.width, .height]
-        root.addSubview(background)
-        root.addSubview(capsule)
+        root.addSubview(lineView)
+        widget.hasShadow = false
+        widget.ignoresMouseEvents = false  // the clear part of the box takes the pointer too
         widget.contentView = root
         updateCollapsed()
     }
 
-    /// The capsule's three numbers, and its tooltip and VoiceOver label, from the list and the live activity. The size
-    /// never changes, so nothing beside the capsule moves.
+    /// The line's three segments, and its tooltip and VoiceOver label, from the list and the live activity.
     func updateCollapsed() {
-        let counts = capsuleCounts()
-        capsule.show(counts)
-        let text = summary == nil ? (problem ?? L("Tasks")) : capsuleSpeech(counts)
+        let counts = lineCounts()
+        lineView.show(counts)
+        let text = summary == nil ? (problem ?? L("Tasks")) : lineSpeech(counts)
         widgetRoot?.toolTip = text
         widgetRoot?.setAccessibilityLabel(text)
     }
 
     /// Open tasks, Needs you merged with the waiting terminals (needsYouCount), and the running terminals (0 while
     /// "Show what agents are doing" is off). The first two are nil while there is no list.
-    func capsuleCounts() -> CapsuleCounts {
+    func lineCounts() -> LineCounts {
         let terminals = showActivity ? live.terminals : []
         let running = activityCounts(terminals).running
-        guard let summary = summary else { return CapsuleCounts(open: nil, needs: nil, running: running) }
+        guard let summary = summary else { return LineCounts(open: nil, needs: nil, running: running) }
         let keys = Set(summary.needs.map { $0.key })
         let needs = (list?.items ?? []).filter { keys.contains($0.key) }
-        return CapsuleCounts(open: summary.unfinished, needs: needsYouCount(needs, terminals: terminals), running: running)
-    }
-
-    func initialOrigin() -> NSPoint {
-        let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 800, height: 600)
-        if !options.persistPosition {
-            return NSPoint(x: visible.minX + 16, y: visible.minY + 16)
-        }
-        if let placed = placedForDisplays() { return placed.origin }  // Part D: the spot saved for this display
-        if defaults.object(forKey: "x") != nil, defaults.object(forKey: "y") != nil {
-            // A spot saved by the older, smaller pill is clamped with the capsule's size, so it stays on screen.
-            let saved = NSRect(x: defaults.double(forKey: "x"), y: defaults.double(forKey: "y"),
-                               width: widgetWidth, height: widgetHeight)
-            return keptOnScreen(saved).origin
-        }
-        return NSPoint(x: visible.maxX - widgetWidth - 16, y: visible.maxY - widgetHeight - 16)
-    }
-
-    /// Moves rect fully inside the screen it overlaps most, or the main screen if it overlaps none.
-    func keptOnScreen(_ rect: NSRect) -> NSRect {
-        func overlap(_ screen: NSScreen) -> CGFloat {
-            let common = rect.intersection(screen.visibleFrame)
-            return common.isNull ? 0 : common.width * common.height
-        }
-        let best = NSScreen.screens.filter { overlap($0) > 0 }.max { overlap($0) < overlap($1) }
-        guard let visible = (best ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else { return rect }
-        var out = rect
-        out.origin.x = min(max(out.origin.x, visible.minX), visible.maxX - out.width)
-        out.origin.y = min(max(out.origin.y, visible.minY), visible.maxY - out.height)
-        return out
+        return LineCounts(open: summary.unfinished, needs: needsYouCount(needs, terminals: terminals), running: running)
     }
 
     private func dragBegan() {
@@ -81,14 +51,9 @@ extension WidgetController {
 
     private func dragEnded() {
         dragging = false
-        widget.setFrame(keptOnScreen(widget.frame), display: true)
+        dropLine(pointer: NSEvent.mouseLocation)
         positionBubble()
-        if options.persistPosition {
-            defaults.set(Double(widget.frame.origin.x), forKey: "x")
-            defaults.set(Double(widget.frame.origin.y), forKey: "y")
-            saveDisplayPosition()  // Part D
-        }
-        if overlay != nil || widget.frame.contains(NSEvent.mouseLocation) { showDetail() }
+        if overlay != nil || lineHolds(NSEvent.mouseLocation) { showDetail() }
     }
 
     // MARK: Detail panel
@@ -403,17 +368,9 @@ extension WidgetController {
     }
 
     func positionDetail() {
-        let visible = (widget.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let visible = lineVisibleFrame()
         let height = min(max(contentHeight, overlay?.preferredHeight ?? 0), detailMaxHeight, visible.height - screenMargin * 2)
-        let anchor = widget.frame
-        var x = anchor.maxX + panelGap
-        if x + detailWidth > visible.maxX - screenMargin {
-            x = anchor.minX - panelGap - detailWidth
-        }
-        x = max(visible.minX + screenMargin, min(x, visible.maxX - screenMargin - detailWidth))
-        var y = anchor.maxY - height
-        y = max(visible.minY + screenMargin, min(y, visible.maxY - screenMargin - height))
-        detail.setFrame(NSRect(x: x, y: y, width: detailWidth, height: height), display: !options.offscreen)
+        detail.setFrame(detailFrame(height: height, line: widget.frame, visible: visible), display: !options.offscreen)
         if !options.offscreen { detail.invalidateShadow() }
         positionBubble()  // beside the panel now, so the two never overlap
     }
@@ -465,15 +422,8 @@ extension WidgetController {
     func hideIfPointerOutside() {
         guard !options.offscreen else { return }
         let mouse = NSEvent.mouseLocation
-        if !widget.frame.contains(mouse) && !detail.frame.contains(mouse) { pointerExited() }
+        if !lineHolds(mouse) && !detail.frame.contains(mouse) { pointerExited() }
     }
-}
-
-/// The three numbers of the capsule; nil (shown as a dash) while there is no list.
-struct CapsuleCounts: Equatable {
-    var open: Int?
-    var needs: Int?
-    var running: Int
 }
 
 /// The red number: the Needs you items (waiting_user and review), plus the waiting terminals of GET /activity that no
@@ -491,78 +441,4 @@ func needsYouCount(_ needs: [WidgetItem], terminals: [ActivityTerminal]) -> Int 
         if !taken.contains(id) { extra.insert(id) }
     }
     return needs.count + extra.count
-}
-
-/// How a number is written in the capsule: a dash for none, "99+" above 99.
-func capsuleText(_ value: Int?) -> String {
-    guard let value = value else { return "\u{2013}" }
-    return value > 99 ? "99+" : String(max(value, 0))
-}
-
-/// The tooltip and VoiceOver label of the capsule: "12 open · 6 need you · 1 running", with the exact numbers (also above 99).
-func capsuleSpeech(_ counts: CapsuleCounts) -> String {
-    func exact(_ value: Int?) -> String { value.map { String(max($0, 0)) } ?? "\u{2013}" }
-    return L("{1} open · {2} need you · {3} running", exact(counts.open), exact(counts.needs), exact(counts.running))
-}
-
-let capsuleRowHeight: CGFloat = 26
-let capsuleTextInset: CGFloat = 3  // the least room left and right of the text
-let capsuleZeroAlpha: CGFloat = 0.38
-
-/// The point size a row's text is drawn at: 13 pt, 12 pt when two digits do not fit; "99+" at 10 pt, else 9 pt.
-func capsuleFontSize(_ text: String) -> CGFloat {
-    let sizes: [CGFloat] = text == "99+" ? [10, 9] : [13, 12]
-    let room = widgetWidth - capsuleTextInset * 2
-    return sizes.first { capsuleTextWidth(text, size: $0) <= room } ?? sizes[sizes.count - 1]
-}
-
-func capsuleFont(_ size: CGFloat) -> NSFont { .monospacedDigitSystemFont(ofSize: size, weight: .semibold) }
-
-func capsuleTextWidth(_ text: String, size: CGFloat) -> CGFloat {
-    ceil(NSAttributedString(string: text, attributes: [.font: capsuleFont(size)]).size().width)
-}
-
-/// The teal of the running count: the activity teal in dark mode; in light mode a darker teal, since the system teal
-/// on the light material is about 2.2:1 (this one about 4:1).
-let capsuleTeal = NSColor(name: nil) { appearance in
-    appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? toneColor("teal") : NSColor(srgbRed: 0, green: 0.49, blue: 0.57, alpha: 1)
-}
-
-/// The capsule's three rows, top to bottom, centred: open tasks in the label colour, Needs you in the badge red, running
-/// agents in teal. Every row is always there; a zero (or a dash) is drawn dim (the row at capsuleZeroAlpha).
-final class CapsuleView: NSView {
-    let rows: [NSTextField] = (0..<3).map { _ in NSTextField(labelWithString: "\u{2013}") }
-    static let colors: [NSColor] = [.labelColor, .systemRed, capsuleTeal]
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        for row in rows {
-            row.alignment = .center
-            row.lineBreakMode = .byClipping
-            row.setAccessibilityElement(false)  // the window reads the three numbers as one label
-            addSubview(row)
-        }
-    }
-
-    required init?(coder: NSCoder) { fatalError("not used") }
-
-    // The window takes the presses (drag, hover, menu).
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    func show(_ counts: CapsuleCounts) {
-        let values: [Int?] = [counts.open, counts.needs, counts.running]
-        let top = (bounds.height - capsuleRowHeight * 3) / 2
-        for (index, row) in rows.enumerated() {
-            let text = capsuleText(values[index])
-            let dim = values[index] == nil || values[index] == 0
-            row.stringValue = text
-            row.font = capsuleFont(capsuleFontSize(text))
-            row.textColor = CapsuleView.colors[index]  // dynamic, so it follows light and dark
-            row.alphaValue = dim ? capsuleZeroAlpha : 1
-            row.sizeToFit()
-            let height = row.frame.height
-            let rowTop = bounds.height - top - capsuleRowHeight * CGFloat(index + 1)
-            row.frame = NSRect(x: 0, y: rowTop + floor((capsuleRowHeight - height) / 2), width: bounds.width, height: height)
-        }
-    }
 }

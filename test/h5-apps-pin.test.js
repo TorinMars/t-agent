@@ -275,10 +275,10 @@ test('the empty state: Jump back to lists the sessions that wait or run, waiting
   assert.equal(state.allTile.key, 'all-apps');
 });
 
-test('Manage apps has the row "All apps" and the search lists the page\'s doors', async () => {
+test('"Apps and plugins" has the button "All apps" and the search lists the page\'s doors', async () => {
   const fs = require('node:fs');
   const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
-  assert.match(read('scripts/h5-shell/AppsManage.jsx'), /id="h5-apps-manage-all"[\s\S]{0,200}openAllApps/);
+  assert.match(read('scripts/h5-shell/PluginMarketGroup.jsx'), /id="h5-apps-manage-all"[\s\S]{0,200}openAllApps/);
   assert.match(read('scripts/h5-shell/entry.jsx'), /ui\.actions\.openAllApps = /);
   assert.match(read('scripts/h5-shell/entry.jsx'), /ui\.actions\.closeAllApps = /);
   assert.match(read('scripts/h5-shell/lazy-screens.jsx'), /AllAppsScreen = screen\(\(\) => import\('\.\/screen-all-apps\.jsx'\)/);

@@ -237,6 +237,8 @@ Platforms: the page on every client; engines with the capability `terminal:claud
 
 (1) Core or app: **app**. (2) Pinned place: **no** (pinnable). (3) Settings: its own app page (`app:editor`). Platforms: the page; on by default; no `tcli` group (agents edit files themselves). Detail: [file-editor.md](file-editor.md).
 
+Mind map topics bound to sessions (2026-12-23, [mind-map-session-links.md](mind-map-session-links.md)) are part of the Mind maps app: no new app, pinned place or setting; its tcli commands are in the `mindmap` group.
+
 ## Usage decides
 
 - An app's page shows use from `usage_time` (this week and 30 days; built in step 9). An app not opened in 30 days is marked "Not opened in 30 days" with a suggestion to turn it off; nothing is turned off by itself (prototype C, `apps-add`; built in step 11, "Built in step 11" below).

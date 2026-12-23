@@ -5,7 +5,8 @@
 // for a linked engine) both list through here, so a session is described the same everywhere.
 //
 // Entry: { task_id, task_title, task_archived, terminal_id, title, agent: 'claude' | 'shell', state: 'idle' | 'busy' | 'stopped' | 'deleted',
-//          resumable? (deleted only: the conversation's transcript is still there), conversation (the Claude conversation id, or null), last_activity (ISO or null) }
+//          resumable? (deleted only: the conversation's transcript is still there), conversation (the Claude conversation id, or null), last_activity (ISO or null),
+//          ui? ('chat': shown as a conversation), asking? (true: Claude waits for the person's answer there) }
 // Notebook rows are left out (a notebook takes no message).
 //
 // The deleted ones: a deleted terminal's row is gone, and with it the id of its conversation. routes/terminal.js tells its listeners the conversation of a
@@ -66,7 +67,9 @@ function createSessionDirectory({ db, terminals = () => require('../routes/termi
       if (agent === 'claude') { try { const session = api.deliverySessions.agentSession(task.id, row.terminal_id); conversation = session ? session.id : null; } catch { conversation = null; } }
       let since = null;
       try { since = typeof api.terminalSince === 'function' ? api.terminalSince(task.id, row.terminal_id) : null; } catch { since = null; }
-      out.push({ ...base, terminal_id: row.terminal_id, title: oneLine(row.title, 120), agent, state: state === 'gone' ? 'deleted' : state, conversation, last_activity: since ? new Date(since).toISOString() : null });
+      let asking = false;
+      if (agent === 'claude' && state === 'busy') { try { asking = typeof api.awaitingAnswer === 'function' && api.awaitingAnswer(task.id, row.terminal_id) === true; } catch { asking = false; } }
+      out.push({ ...base, terminal_id: row.terminal_id, title: oneLine(row.title, 120), agent, state: state === 'gone' ? 'deleted' : state, conversation, last_activity: since ? new Date(since).toISOString() : null, ...(row.ui === 'chat' ? { ui: 'chat' } : {}), ...(asking ? { asking: true } : {}) });
     }
     if (deletedToo) {
       const listed = new Set(rows.map(row => row && row.terminal_id));

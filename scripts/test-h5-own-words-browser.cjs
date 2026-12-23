@@ -14,6 +14,7 @@ const { spawn } = require('node:child_process');
 const { chromium } = require('playwright');
 const { serverEnv } = require('../test-support/agent-homes');
 const { createFakeImap, buildMessage } = require('../test-support/fake-imap');
+const { unmarked } = require('./browser-test-text.cjs');
 
 const root = path.resolve(__dirname, '..');
 const SHOTS = process.env.SCREENSHOTS || '';
@@ -103,7 +104,7 @@ const everything = page => page.evaluate(() => {
   return out.map(([text, from]) => [text.replace(/\u2063/g, '').trim(), from]).filter(([text]) => text);
 });
 
-const clean = text => String(text || '').replace(/\u2063/g, '').trim();
+const clean = text => unmarked(text).trim();
 
 async function noLeaks(page, where) {
   await page.waitForTimeout(250);
@@ -166,6 +167,20 @@ async function run(browser, seeded, wide) {
   assert.ok((await page.locator('#h5-session-menu-actions, #h5-term-menu-actions').first().textContent()).includes('\u5220\u9664'), `${where}: the menu's own words stay translated`);
   await look('session-menu');
   await escape();
+
+  // A copied selection leaves the page without the marks.
+  const copied = await page.evaluate(() => {
+    const node = document.body.appendChild(document.createElement('div'));
+    node.textContent = window.I18n.keep('Menu');
+    const marked = node.textContent;
+    window.getSelection().selectAllChildren(node);
+    const event = new ClipboardEvent('copy', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+    node.dispatchEvent(event);
+    window.getSelection().removeAllRanges();
+    node.remove();
+    return { marked: marked.length, text: event.clipboardData.getData('text/plain') };
+  });
+  assert.deepEqual(copied, { marked: 'Menu'.length + 2, text: 'Menu' }, `${where}: a copied selection`);
 
   // Open the session: the header's names, then the Recent list.
   await press(sessionRow.locator('.h5-terminal-main'));
@@ -248,7 +263,7 @@ async function run(browser, seeded, wide) {
     await press(page.locator('.mm-row', { hasText: 'Menu' }).first());
   }
   await page.locator('.mm-title').waitFor();
-  assert.equal(clean(await page.locator('.mm-title').inputValue()), 'Menu', `${where}: the map's title`);
+  assert.equal(await page.locator('.mm-title').inputValue(), 'Menu', `${where}: the map's title`);
   await shows(page, '.mm-canvas .me-tpc', 'Delete', `${where} mind map topic`);
   await look('map');
   await act('closeMindmaps');

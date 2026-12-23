@@ -17,6 +17,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
+const { unmarked } = require('./browser-test-text.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -280,7 +281,7 @@ async function chinese(browser) {
   await push(page, STREAM, [actionRequest()]);
   await page.locator('.h5-notice-banner').first().waitFor();
   await settle(page);
-  assert.equal(await page.locator('.h5-notice-banner .h5-notice-title').first().textContent(), '\u9700\u8981\u4f60 \u00b7 FIX LOGIN');
+  assert.equal(unmarked(await page.locator('.h5-notice-banner .h5-notice-title').first().textContent()), '\u9700\u8981\u4f60 \u00b7 FIX LOGIN');
   await openPanel(page, 'tap');
   await cardOf(page, 'ap_action_1').waitFor();
   assert.equal((await cardText(cardOf(page, 'ap_action_1'))).title, '\u5141\u8bb8 Claude \u70b9\u51fb\u201cSend invoice\u201d\u5417\uff1f');

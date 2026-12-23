@@ -20,6 +20,9 @@ What the person wrote or named is never translated, not by an exact key and not 
 - **A node of its own**: `translate="no"` on the element that draws it (every dictionary skips it, its attributes included).
 - **Inside a sentence or an attribute** (a notice, a confirmation, an `aria-label`, a title of a dialog or menu): `keep(value)` around the words (`scripts/h5-shell/keep.mjs`, exported by `common.jsx` too; the plain sources define the same one-liner). It is `I18n.keep`, which puts an invisible mark (U+2063) on both sides in the Chinese interface; `t()` sets a marked part aside before any dictionary and puts it back, mark included, so a second pass of the observer leaves it too. In English it returns the value unchanged.
 
+- **Copying.** A selection the person copies from the page is put on the clipboard without the marks (a `copy` handler in `public/js/i18n.js`; a copy the terminal or the editor handles itself is left alone). No mark goes into a value that is saved or sent: `keep()` is for text that is only shown.
+- **Selectors.** Code and tests never find or compare an element by a label that may hold a mark (an `aria-label`, a `title`, the text of a sentence with a name): they use an id, a class or a `data-` attribute (`.h5-terminal-list[data-task="1"]`, not `[aria-label="Fix login"]`). A test that reads such a text takes the marks off with `unmarked()` of `scripts/browser-test-text.cjs`.
+
 `scripts/test-h5-own-words-browser.cjs` names things with dictionary keys and pattern look-alikes and reads every place that draws them; `test/h5-own-words.test.js` checks `keep` itself and that a sentence of the page shell does not quote a name without it.
 
 ## The Android app

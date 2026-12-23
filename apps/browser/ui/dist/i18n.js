@@ -330,6 +330,15 @@
 
     document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
     if (lang === 'zh') {
+      // What the person selects and copies leaves the page without the marks of keep(). A copy that a part of the page handles itself (the
+      // terminal, the editor) is left alone.
+      window.addEventListener('copy', event => {
+        if (event.defaultPrevented || !event.clipboardData) return;
+        const text = String(document.getSelection() || '');
+        if (!text.includes(MARK)) return;
+        event.clipboardData.setData('text/plain', text.split(MARK).join(''));
+        event.preventDefault();
+      });
       // Observe while the document is still being parsed, so the first paint is already in Chinese.
       const observer = new MutationObserver(records => {
         for (const record of records) {

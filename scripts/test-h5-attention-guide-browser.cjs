@@ -91,7 +91,7 @@ async function openPage(browser, { viewport, touch = true, db: start = {} }) {
   await page.goto(`${ORIGIN}/h5`);
   // Open the task's terminal, so row 2 (with the Attention button) is there; on a phone the task sheet slides away.
   const how = touch ? 'tap' : 'click';
-  const row = page.locator('#h5-tasks .h5-terminal-list[aria-label="Fix login"] .h5-terminal-main').first();
+  const row = page.locator('#h5-tasks .h5-terminal-list[data-task="local|1"] .h5-terminal-main').first();
   if (!(await row.isVisible())) await page.locator('.h5-task-item', { hasText: 'Fix login' })[how]();
   await row[how]();
   await page.waitForFunction(() => innerWidth >= 900 || !document.body.classList.contains('h5-tasks-open') && Math.abs(document.getElementById('h5-app').getBoundingClientRect().left) < 0.5);

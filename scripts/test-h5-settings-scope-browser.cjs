@@ -18,6 +18,7 @@ const { openGroup: openSettingsGroup, backToList, groupShown, listedGroups, wide
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { unmarked } = require('./browser-test-text.cjs');
 
 const root = path.resolve(__dirname, '..');
 const SHOTS = process.env.H5_SHOT_DIR || '';
@@ -398,7 +399,7 @@ async function testChinese(browser) {
   await toggleGroup(page, 'alibaba-cloud', press);
   await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled'));
   const texts = await page.locator('#h5-sec-oss .h5-scope').allInnerTexts();
-  assert.deepEqual(texts.map(text => text.replace(/\u2063/g, '').replace(/\s+/g, ' ')), ['\u7b49\u5f85\u540c\u6b65\u5230 K02']);
+  assert.deepEqual(texts.map(text => unmarked(text).replace(/\s+/g, ' ')), ['\u7b49\u5f85\u540c\u6b65\u5230 K02']);
   await assertFits(page, 'zh Alibaba Cloud');
   await toggleGroup(page, 'alibaba-cloud', press);
   await toggleGroup(page, 'main-engine', press);

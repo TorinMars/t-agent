@@ -201,3 +201,19 @@ test('replacedEntry names the entry a session made through the fan replaces, and
   // The rest of the list keeps its order once the entry is forgotten.
   assert.deepEqual(after.filter(item => item !== replacedEntry(after, old, recentKey(made))).map(item => item.terminalId), ['n1', 'k1', 'default']);
 });
+
+test('a switch of the view is a change of the first entry, both ways; the explicit terminal is kept for a Claude session only', async () => {
+  const { noteRecent, cleanEntry } = await load();
+  const claude = more => entry('local', 1, 'v1', { title: 'Claude 1', agent: 'claude', ...more });
+  const plain = noteRecent([], claude());
+  const chat = noteRecent(plain, claude({ ui: 'chat' }));
+  assert.notEqual(chat, plain);
+  assert.equal(chat[0].ui, 'chat');
+  const back = noteRecent(chat, claude({ ui: 'terminal' }));
+  assert.notEqual(back, chat);
+  assert.equal(back[0].ui, 'terminal');
+  assert.equal(noteRecent(back, claude({ ui: 'terminal' })), back, 'the same entry again changes nothing');
+  assert.equal(cleanEntry(claude({ ui: 'terminal' })).ui, 'terminal');
+  assert.equal(cleanEntry(claude({ ui: 'other' })).ui, undefined);
+  assert.equal(cleanEntry(entry('local', 1, 'v2', { ui: 'terminal' })).ui, undefined, 'a plain terminal has no view');
+});

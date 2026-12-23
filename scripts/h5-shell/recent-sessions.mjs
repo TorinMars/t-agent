@@ -2,7 +2,7 @@
 // most recently shown first, the same on every device and engine (kept in the shared page state, public/js/page-state.js; docs/design/shared-page-state.md).
 // Pure functions: h5.js keeps the list (it sees every change of the shown terminal, by any path) and sends what changed to the shared page state;
 // Switcher.jsx draws it as a list in a sheet that rises from the bottom. An entry is
-// { sourceKey, taskId, terminalId, title, agent, backend?, lastUsed? }: the device (source key), the task and the terminal, plus the session's name and agent kind
+// { sourceKey, taskId, terminalId, title, agent, ui?, backend?, lastUsed? }: the device (source key), the task and the terminal, plus the session's name and agent kind
 // as they were when it was last shown (a task that is not selected has no terminal list in the page, so its row shows what was seen then), and when it
 // was last used (ms; lists stored before 2026-11-19 have no time, and an entry gets one the next time it is shown or left). The "Recent" tab of the task
 // list draws the same list as rows (recent-rows.mjs, RecentList.jsx; "Recent tab" in docs/design/page-task-list.md).
@@ -31,7 +31,8 @@ export function cleanEntry(entry) {
   // Where it was noted (`client`, `device`; "The continue hint" in docs/design/continue-and-drafts.md), kept only when present.
   // The backend a Claude session runs on (`deepseek`, `glm`), kept only when there is one: its blue tag in the Recent list (agent-backend.mjs). The explicit
   // `official` is kept too: a session that went back to Official must lose its tag on every device (the merge fills a missing field from an older entry, never this one).
-  const seen = { ...(entry.ui === 'chat' ? { ui: 'chat' } : {}), ...(agent === 'claude' && (backendOf(entry) || entry.backend === 'official') ? { backend: entry.backend } : {}), ...(CLIENTS.has(entry.client) ? { client: entry.client } : {}), ...(typeof entry.device === 'string' && DEVICE.test(entry.device) ? { device: entry.device } : {}) };
+  // The view of a Claude session: `chat`, or the explicit `terminal` of one that was a chat before (stored, never drawn, for the same reason).
+  const seen = { ...(entry.ui === 'chat' || (entry.ui === 'terminal' && agent === 'claude') ? { ui: entry.ui } : {}), ...(agent === 'claude' && (backendOf(entry) || entry.backend === 'official') ? { backend: entry.backend } : {}), ...(CLIENTS.has(entry.client) ? { client: entry.client } : {}), ...(typeof entry.device === 'string' && DEVICE.test(entry.device) ? { device: entry.device } : {}) };
   return Number.isFinite(lastUsed) && lastUsed > 0 ? { sourceKey, taskId, terminalId, title, agent, lastUsed, ...seen } : { sourceKey, taskId, terminalId, title, agent, ...seen };
 }
 
@@ -47,7 +48,7 @@ export function noteRecent(list, entry, max = RECENT_MAX, { now = null, leave = 
   const same = first && recentKey(first) === key;
   // Shown here while another device noted it last: noted again (stamped), so the hint on a third device names this one.
   const moved = same && Boolean(clean.device) && first.device !== clean.device;
-  if (same && !moved && first.title === clean.title && first.agent === clean.agent && first.backend === clean.backend && before.length <= max) return before;
+  if (same && !moved && first.title === clean.title && first.agent === clean.agent && first.ui === clean.ui && first.backend === clean.backend && before.length <= max) return before;
   const stamp = (item, at) => (now ? { ...item, lastUsed: at } : item);
   const top = same && !moved ? (first.lastUsed ? { ...clean, lastUsed: first.lastUsed } : clean) : stamp(clean, now);
   // The one left was in use until just before (1 ms), so the order by time (the shared list's, docs/design/shared-page-state.md) is this order.

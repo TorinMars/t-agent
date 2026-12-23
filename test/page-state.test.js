@@ -547,3 +547,22 @@ test('a Claude chat session stays a chat in the shared recent list, on the page 
   for (const item of Object.values(old.recent)) { delete item.ui; item.at = 90; }
   for (const [local, incoming] of [[mine, old], [old, mine]]) assert.deepEqual(uiOf(merge.merge(local, incoming, 100).state), { h1: 'chat', h2: undefined, h3: undefined });
 });
+
+test('a session switched back to the terminal says so explicitly: it beats the older chat on every side, and a later switch to chat wins again', () => {
+  const sources = [{ key: 'local', instanceId: T }];
+  const base = { instance: T, task: 3, terminal: 's1', title: 'Claude', agent: 'claude', used: 70 };
+  const chat = merge.changeState({ recent: [{ ...base, ui: 'chat' }] }, { at: 50, by: T });
+  const terminal = merge.changeState({ recent: [{ ...base, ui: 'terminal' }] }, { at: 60, by: T });
+  const uiOf = state => merge.pageView(state).recent[0].ui;
+  for (const [local, incoming] of [[chat, terminal], [terminal, chat]]) assert.equal(uiOf(merge.merge(local, incoming, 100).state), 'terminal');
+  const merged = merge.merge(chat, terminal, 100).state;
+  const echo = merge.merge(merged, JSON.parse(JSON.stringify(merged)), 100).state;
+  assert.equal(merge.stableJson(echo), merge.stableJson(merged), 'an echo changes nothing');
+  const again = merge.changeState({ recent: [{ ...base, ui: 'chat' }] }, { at: 70, by: T });
+  for (const [local, incoming] of [[merged, again], [again, merged]]) assert.equal(uiOf(merge.merge(local, incoming, 100).state), 'chat');
+  // The page's side carries it both ways; only a Claude session has it.
+  const shared = pageSide.toShared({ sourceKey: 'local', taskId: 3, terminalId: 's1', agent: 'claude', ui: 'terminal' }, sources);
+  assert.equal(shared.ui, 'terminal');
+  assert.equal(pageSide.toPage(shared, sources).ui, 'terminal');
+  assert.equal(pageSide.toShared({ sourceKey: 'local', taskId: 3, terminalId: 's1', agent: null, ui: 'terminal' }, sources).ui, undefined);
+});

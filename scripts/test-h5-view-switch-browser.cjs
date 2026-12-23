@@ -300,6 +300,37 @@ async function switching(browser) {
     assert.deepEqual(await titles(), before);
   });
 
+  // The icon of a session's row in the Recent tab follows the view it was switched to.
+  await test('the Recent row\'s icon follows a switch, both ways, and stays after a reload', async () => {
+    const tab = name => page.locator(`#h5-tab-${name}`).click();
+    const recentIcon = kind => page.locator(`#h5-tasks .h5-recent-row[data-key$="|${first}"] .h5-recent-main .h5-terminal-icon.${kind}`).waitFor();
+    const sharedUi = view => until(async () => (await api('GET', '/api/page-state')).recent.find(item => item.terminal === first)?.ui === view, `${view} in the shared Recent list`);
+    await tab('recent');
+    await recentIcon('claude-chat');
+    await choose(view, 'terminal');
+    await terminalShown(view);
+    await recentIcon('claude');
+    await sharedUi('terminal');
+    await page.reload();
+    await terminalShown(view);
+    await tab('recent');
+    await recentIcon('claude');
+    await choose(view, 'chat');
+    await chatShown(view);
+    await recentIcon('claude-chat');
+    await sharedUi('chat');
+    // A switch made elsewhere (the API, as another device or tcli makes it): the page follows and notes it, both ways.
+    await api('POST', `${chatUrl(first)}/switch`, { ui: 'terminal' });
+    await terminalShown(view);
+    await recentIcon('claude');
+    await sharedUi('terminal');
+    await api('POST', `${chatUrl(first)}/switch`, { ui: 'chat' });
+    await chatShown(view);
+    await recentIcon('claude-chat');
+    await sharedUi('chat');
+    await tab('tasks');
+  });
+
   await test('a running turn: asked once; Cancel leaves it; Switch moves it and it is told to go on', async () => {
     fs.rmSync(release, { force: true });
     await sendByApi(first, 'Delegate one search to a sub-agent.');

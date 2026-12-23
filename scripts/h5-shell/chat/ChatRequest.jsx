@@ -11,7 +11,7 @@ import Radio from '@mui/material/Radio';
 import { t, tfill } from '../common.jsx';
 import { TOUCH } from '../theme.mjs';
 import { Markdown, ToolDetail } from './chat-rows.jsx';
-import { toolLabel, toolSummary } from './chat-format.mjs';
+import { toolDetail, toolLabel, toolSummary } from './chat-format.mjs';
 
 const BUTTON = { minHeight: 28, py: 0, px: 1, typography: 'body2', fontWeight: 500, [TOUCH]: { minHeight: 44, px: 0.75 } };
 const INPUT = { typography: 'chat', py: 0.25, px: 1, [TOUCH]: { minHeight: 44, py: 1 } };
@@ -38,7 +38,7 @@ function Permission({ request, count, respond, cwd }) {
   return (
     <>
       <Title text={tfill('Allow {1}?', toolLabel(request.tool_name))} count={count}
-        action={<Button size="small" className="h5-chat-detail-toggle" color="inherit" onClick={() => setDetail(!detail)} sx={{ ...BUTTON, color: 'text.secondary', fontWeight: 400 }}>{t(detail ? 'Hide details' : 'Details')}</Button>} />
+        action={!toolDetail(request.tool_name, request.input || {}).length ? null : <Button size="small" className="h5-chat-detail-toggle" color="inherit" onClick={() => setDetail(!detail)} sx={{ ...BUTTON, color: 'text.secondary', fontWeight: 400 }}>{t(detail ? 'Hide details' : 'Details')}</Button>} />
       <Box translate="no" sx={{ typography: 'chatMono', color: 'text.secondary', overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{summary.text}</Box>
       {request.reason || request.blocked_path ? <Box translate="no" sx={{ typography: 'caption', color: 'text.secondary', overflowWrap: 'anywhere' }}>{[request.reason, request.blocked_path].filter(Boolean).join(' · ')}</Box> : null}
       {detail ? <Box sx={{ mt: 0.5 }}><ToolDetail name={request.tool_name} input={request.input || {}} result={null} more={more} onMore={part => setMore(new Set([...more, part]))} /></Box> : null}

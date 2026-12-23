@@ -65,6 +65,18 @@ test('TA_LEGACY_CLAUDE_HOME stands for the account\'s own ~/.claude only', () =>
   assert.equal(legacyClaudeHome({ home: account, env: {} }), path.join(account, '.claude'));
 });
 
+// A test server must not start the person's programs: a server with NODE_ENV=production once read the plan usage through the real `claude` and built
+// the desktop window with swiftc.
+test('serverEnv switches off the start-up jobs that run real programs, also for a production server', () => {
+  const base = { PATH: '/bin', AGENT_USAGE_SCHEDULE: 'on', TA_MAC_APP_AUTOBUILD: '1' };
+  const env = serverEnv({ NODE_ENV: 'production' }, base);
+  assert.equal(require('../services/agent-usage').scheduleEnabled(env), false);
+  assert.match(require('../services/attention-widget').blockedReason(env), /TA_WIDGET_DISABLED/);
+  assert.match(require('../services/mac-app-autobuild').blockedReason(env), /TA_MAC_APP_AUTOBUILD/);
+  // A test of one of these jobs names its switch.
+  assert.equal(serverEnv({ AGENT_USAGE_SCHEDULE: 'on' }, base).AGENT_USAGE_SCHEDULE, 'on');
+});
+
 // The environment of a server a test starts comes from serverEnv; code that loads the terminal routes into a script calls useTemporaryAgentHomes.
 test('no test or browser script starts a server with the parent environment unchanged', () => {
   const files = ['test', 'scripts'].flatMap(dir => fs.readdirSync(path.join(ROOT, dir))

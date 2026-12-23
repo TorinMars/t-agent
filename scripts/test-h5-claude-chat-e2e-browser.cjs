@@ -160,12 +160,12 @@ async function showSession(view, id) {
   await page.locator(`#h5-terminal .h5-chat-root`).waitFor();
   await settled(page);
 }
-// A chat session, made through the API (New session has one Claude kind; the chat is a view of it), then opened in the page; the id the server gave it.
-let chatsMade = 0;
+// A new chat session, made through the API and opened from the list; the id the server gave it.
 async function newChat(view) {
-  const made = await api('POST', `/api/tasks/${task}/terminals`, { agent: 'claude', ui: 'chat', title: `Session ${(chatsMade += 1)}` }); // named, as New session names one
+  const made = await api('POST', `/api/tasks/${task}/terminals`, { agent: 'claude', ui: 'chat' });
   assert.equal(made.ui, 'chat');
-  await view.page.reload();
+  assert.equal(made.agent, 'claude');
+  await view.page.reload(); // the list is read again
   await showSession(view, made.terminal_id);
   return made.terminal_id;
 }
@@ -252,6 +252,16 @@ async function subagents(view, id, size) {
   await said('Working on: Find the build script.').waitFor();
   await said('Done: Find the build script.').first().waitFor();
   await shot(view, `subagent-${size}-opened.png`);
+  assert.equal(await calls.last().locator('.h5-chat-agent-type').textContent(), '\u00B7 Explore');
+  assert.equal(await calls.last().locator('.h5-chat-prompt').textContent(), 'Find the build script.');
+  assert.ok(!(await calls.last().textContent()).includes('subagent_type'), 'no raw JSON');
+  assert.equal(await page.locator('.h5-chat-agent-result').count(), 0, 'the final text once');
+  if (SHOTS) {
+    fs.mkdirSync(path.join(SHOTS, '..', 'fix2'), { recursive: true });
+    await calls.last().evaluate(node => node.scrollIntoView({ block: 'start' }));
+    await settled(page);
+    await page.screenshot({ path: path.join(SHOTS, '..', 'fix2', `agent-${size}.png`) });
+  }
   await page.reload();
   await said('The sub-agent is done.').waitFor();
   await note.last().waitFor();
@@ -275,6 +285,97 @@ async function subagents(view, id, size) {
   fs.rmSync(release, { force: true });
 }
 
+// Every kind of call opened: its input in words, raw JSON only for the MCP tool.
+async function opened(view, id, size) {
+  const { page } = view;
+  const shots = path.join(SHOTS, '..', 'fix2');
+  if (SHOTS) fs.mkdirSync(shots, { recursive: true });
+  const picture = async (locator, name) => {
+    if (!SHOTS) return;
+    await locator.evaluate(node => node.scrollIntoView({ block: 'start' }));
+    await settled(page);
+    await page.screenshot({ path: path.join(shots, `${name}-${size}.png`) });
+  };
+  const call = name => page.locator('.h5-chat-tool', { has: page.locator('.h5-chat-tool-line', { hasText: name }) }).last();
+  const open = async (name, file) => {
+    const row = call(name);
+    await view.press(row.locator('.h5-chat-tool-line'));
+    await row.and(page.locator('[data-open]')).waitFor();
+    await picture(row, file);
+    return row;
+  };
+  const shut = row => view.press(row.locator('.h5-chat-tool-line'));
+  const raw = async (row, name) => assert.ok(!(await row.locator('.h5-chat-detail').textContent()).includes('{"') && !/\{\s*"/.test(await row.locator('.h5-chat-detail').textContent()), `${name}: no raw JSON`);
+
+  // Sent from further up in the list: it goes to the end, where the message arrives.
+  const jump = page.getByRole('button', { name: 'Jump to latest' });
+  // A low window, so that there is something to scroll in a short chat too.
+  const full = page.viewportSize();
+  await page.setViewportSize({ width: full.width, height: 420 });
+  await settled(page);
+  await page.locator('.h5-chat-scroll').evaluate(node => { node.scrollTop = 0; });
+  await jump.waitFor();
+  await send(view, 'Look around the folder.');
+  await page.locator('.h5-chat-user', { hasText: 'Look around the folder.' }).waitFor({ timeout: 3000 });
+  await jump.waitFor({ state: 'detached', timeout: 3000 });
+  await page.setViewportSize(full);
+  await answered(view, 'Looked around.');
+  await idle(id);
+  for (const [name, file, expected] of [
+    [/^Grep/, 'grep', /Lines that match · Ignores case · 2 lines around/], [/^Glob/, 'glob', /b\.js/], [/^WebFetch/, 'webfetch', /Point 1:/],
+    [/^WebSearch/, 'websearch', /Only from: example\.com/], [/^TodoWrite/, 'todowrite', /Write the summary/],
+  ]) {
+    const row = await open(name, file);
+    assert.match(await row.locator('.h5-chat-detail').textContent(), expected, file);
+    await raw(row, file);
+    if (file === 'todowrite') assert.ok(!(await row.textContent()).includes('modified successfully'));
+    if (file === 'webfetch') {
+      const prompt = row.locator('.h5-chat-prompt');
+      const clamped = (await prompt.boundingBox()).height;
+      assert.ok(clamped <= 6 * 20 + 2, `the prompt is clamped to 6 lines (${clamped}px)`);
+      await view.press(row.locator('.h5-chat-more', { hasText: 'Show all' }));
+      await until(async () => (await prompt.boundingBox()).height > clamped, 'the whole prompt');
+    }
+    await shut(row);
+  }
+  const mcp = await open(/^docs: search/, 'mcp');
+  assert.match(await mcp.locator('.h5-chat-detail').textContent(), /"limit": 3/, 'raw JSON for a tool the page does not know');
+  await shut(mcp);
+  // A turn that ended in the chat the person is looking at is seen: it does not stay "Needs you".
+  await until(async () => (await page.locator(`#h5-tasks .h5-terminal-row[data-session="${id}"][data-status="waiting"]`).count()) === 0
+    && (await page.locator('.h5-header-state', { hasText: 'Needs you' }).count()) === 0, 'the finished turn seen', 15_000);
+}
+
+async function openedAsked(view, name, size, expected) {
+  const { page } = view;
+  const row = page.locator('.h5-chat-tool', { has: page.locator('.h5-chat-tool-line', { hasText: name }) }).last();
+  await view.press(row.locator('.h5-chat-tool-line'));
+  const detail = row.locator('.h5-chat-detail');
+  await detail.waitFor();
+  assert.match(await detail.textContent(), expected);
+  assert.ok(!(await detail.textContent()).includes('{'), 'no raw JSON');
+  if (SHOTS) {
+    fs.mkdirSync(path.join(SHOTS, '..', 'fix2'), { recursive: true });
+    await settled(page);
+    await page.screenshot({ path: path.join(SHOTS, '..', 'fix2', `${name}-${size}.png`) });
+  }
+  await view.press(row.locator('.h5-chat-tool-line'));
+}
+
+const SHOTS3 = SHOTS ? path.join(SHOTS, '..', 'fix3') : null;
+const shot3 = async (page, name) => { if (SHOTS3) { fs.mkdirSync(SHOTS3, { recursive: true }); await sleep(400); // a menu has faded in
+  await page.screenshot({ path: path.join(SHOTS3, `${name}.png`) }); } };
+const chosen = async id => { const { info } = await snapshot(id); return [info.model, info.effort]; };
+// Picks an item of the menu that `control` opens.
+async function pick(view, control, selector, picture) {
+  await view.press(view.page.locator(control));
+  const item = view.page.locator(`[role="menuitem"]${selector}`);
+  await item.waitFor();
+  if (picture) await shot3(view.page, picture);
+  await view.press(item);
+  await item.waitFor({ state: 'detached' });
+}
+
 async function computer(browser) {
   let view = await openPage(browser, true);
   const { page } = view;
@@ -283,6 +384,16 @@ async function computer(browser) {
   // ── The new session and its rows ──
   await row(view, first).waitFor();
   assert.match(await row(view, first).textContent(), /Claude · Chat/);
+  // ── Model and effort before the first message ──
+  await page.locator('#h5-chat-model').waitFor();
+  await page.locator('#h5-chat-effort').waitFor();
+  await shot3(page, 'computer-header');
+  await pick(view, '#h5-chat-model', '[data-model="opus"]', 'computer-menu-model');
+  await pick(view, '#h5-chat-effort', '[data-effort="high"]', 'computer-menu-effort');
+  await until(async () => (await chosen(first)).join() === 'opus,high', 'the choice at the server, before any process');
+  assert.equal((await snapshot(first)).live, false);
+  await page.reload();
+  await page.locator('#h5-chat-effort', { hasText: 'High' }).waitFor();
   await send(view, 'Read note.txt in this folder and reply with its first word only.');
   await page.locator('.h5-chat-user', { hasText: 'Read note.txt' }).waitFor();
   await answered(view, 'pineapple');
@@ -377,6 +488,7 @@ async function computer(browser) {
   await requestGone(view);
   await answered(view, 'blue');
   await idle(first);
+  await openedAsked(view, 'AskUserQuestion', 'computer', /Red or blue\?\u2192 Blue/);
   assert.deepEqual((await answersOf('AskUserQuestion')).at(-1).result.updatedInput.answers, { 'Red or blue?': 'Blue' });
   await send(view, 'Plan how to add a line to note.txt.');
   await request(view, 'plan');
@@ -385,6 +497,7 @@ async function computer(browser) {
   await requestGone(view);
   await answered(view, 'The plan is settled.');
   await idle(first);
+  await openedAsked(view, 'ExitPlanMode', 'computer', /Append one line[\s\S]*approved your plan/);
   const plan = await answersOf('ExitPlanMode');
   assert.equal(plan.length, 1, 'approved at once');
   assert.equal(plan[0].result.behavior, 'allow');
@@ -393,6 +506,24 @@ async function computer(browser) {
   // ── Queued messages and Stop ──
   await send(view, 'Write the numbers from 1 to 2000, one per line.');
   await page.locator('.h5-chat-status', { hasText: 'Running' }).waitFor();
+  // Changed while a turn runs: the menu says from when it counts.
+  await view.press(page.locator('#h5-chat-effort'));
+  await page.locator('.h5-chat-next', { hasText: 'next answer' }).waitFor();
+  await shot3(page, 'computer-menu-effort-running');
+  await view.press(page.locator('[role="menuitem"][data-effort="low"]'));
+  await until(async () => (await snapshot(first)).info.effort === 'low', 'the effort during a turn');
+  // A model without effort turns the control off and says why.
+  await pick(view, '#h5-chat-model', '[data-model="haiku"]');
+  await page.locator('#h5-chat-effort[aria-disabled="true"][title="This model has no effort levels"]').waitFor();
+  await pick(view, '#h5-chat-model', '[data-model="opus"]');
+  await page.locator('#h5-chat-effort:not([aria-disabled])').waitFor();
+  // A second device shows the same.
+  const other = await openPage(browser, false);
+  await showSession(other, first);
+  await other.press(other.page.locator('#h5-chat-settings'));
+  await other.page.locator('[role="menuitem"][data-effort="low"].Mui-selected').waitFor();
+  assert.equal(await other.page.locator('[role="menuitem"][data-model="opus"].Mui-selected').count(), 1);
+  await other.context.close();
   await send(view, 'Reply with the word queued, take this back.');
   await page.locator('.h5-chat-queued', { hasText: 'take this back' }).waitFor();
   await page.locator('.h5-chat-queued', { hasText: 'take this back' }).locator('.h5-chat-take-back').click();
@@ -509,6 +640,7 @@ async function computer(browser) {
   await answered(view, 'hello');
   await idle(third);
   await subagents(view, third, 'computer');
+  await opened(view, third, 'computer');
   assert.deepEqual(view.errors, []);
   await view.context.close();
   return first;
@@ -534,10 +666,11 @@ async function longHistory(browser) {
   await page.getByText('Answer number 259.').waitFor();
   const pagesRead = () => view.requests.filter(url => url.includes('/chat/history')).length;
   const before = pagesRead();
-  assert.equal(await page.getByText('Question number 0.').count(), 0, 'only the newest page at first');
+  const oldest = page.locator('.h5-chat-scroll').getByText('Question number 0.'); // the header may name the session after it
+  assert.equal(await oldest.count(), 0, 'only the newest page at first');
   await until(async () => {
     await page.locator('.h5-chat-scroll').evaluate(node => { node.scrollTop = 0; });
-    return page.getByText('Question number 0.').count();
+    return oldest.count();
   }, 'the oldest message');
   assert.ok(pagesRead() > before, 'earlier pages were read');
   assert.ok(view.requests.some(url => /\/chat\/history\?.*before=/.test(url)), 'with a cursor');
@@ -549,6 +682,13 @@ async function phone(browser) {
   const view = await openPage(browser, false);
   const { page } = view;
   const first = await newChat(view);
+  // Before the first message: one chip, named after the model, holds model, effort and mode.
+  await page.locator('#h5-chat-settings').waitFor();
+  await shot3(page, 'phone-header');
+  await pick(view, '#h5-chat-settings', '[data-model="opus"]', 'phone-menu');
+  await pick(view, '#h5-chat-settings', '[data-effort="medium"]');
+  await until(async () => (await chosen(first)).join() === 'opus,medium', 'the choice from the phone');
+  await page.locator('#h5-chat-settings', { hasText: 'Opus' }).waitFor();
   await send(view, 'Read note.txt in this folder and reply with its first word only.');
   await answered(view, 'pineapple');
   await idle(first);
@@ -607,6 +747,7 @@ async function phone(browser) {
   await page.locator('.h5-chat-submit').tap();
   await requestGone(view);
   await idle(first);
+  await openedAsked(view, 'AskUserQuestion', 'phone', /Which checks should run\?\u2192 Lint/);
   assert.deepEqual((await answersOf('AskUserQuestion')).at(-1).result.updatedInput.answers, { 'Which package manager should the script use?': 'pnpm', 'Which checks should run?': 'Lint' });
 
   await send(view, 'Plan how to add a line to note.txt.');
@@ -616,7 +757,9 @@ async function phone(browser) {
   await page.locator('.h5-chat-approve').tap();
   await requestGone(view);
   await idle(first);
+  await openedAsked(view, 'ExitPlanMode', 'phone', /Append one line/);
   await subagents(view, first, 'phone');
+  await opened(view, first, 'phone');
   assert.deepEqual(view.errors, []);
   await view.context.close();
   return first;
@@ -625,12 +768,16 @@ async function phone(browser) {
 async function chinese(browser, id) {
   const view = await openPage(browser, false, { zh: true });
   await showSession(view, id);
-  await answered(view, 'pineapple');
+  await answered(view, 'Looked around.'); // the newest message
   await send(view, 'Ask two questions.');
   await view.page.locator('.h5-chat-submit', { hasText: '\u63d0\u4ea4' }).waitFor();
   await view.page.locator('.h5-chat-status', { hasText: '\u7b49' }).waitFor().catch(() => {});
   await assertHeaderFits(view.page, 'Chinese');
   await shot(view, 'real-phone-zh.png');
+  await view.page.locator('#h5-chat-settings').tap();
+  await view.page.locator('[role="menuitem"][data-effort="high"]', { hasText: '\u9ad8' }).waitFor();
+  await shot3(view.page, 'phone-menu-zh');
+  await view.page.keyboard.press('Escape');
   await view.page.locator('.h5-chat-deny').tap();
   await requestGone(view);
   await idle(id);

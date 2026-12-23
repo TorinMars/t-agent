@@ -1,8 +1,8 @@
 // The Claude chat view ("Claude chat" in docs/design/claude-chat-page.md) in real headless Chromium against a stand-in engine (express on a free
 // port) with the `/chat` routes of test-support/claude-chat-fixtures.js; Claude is never started.
 // - history, a folded run, tool details, a streamed answer replaced by the final one, the status line, Stop, a message queued while a turn runs and
-//   taken back, permission, question and plan requests, the header's model menu, reset, a dropped stream, 2,000 entries with a small DOM, no terminal
-//   parts, the choice greyed on an engine without `terminal:claude-chat`; 1440x900 with a mouse and 390x844 touch, English and Chinese.
+//   taken back, permission, question and plan requests, the header's model menu, reset, a dropped stream, 2,000 entries of which the last 400 are drawn, no terminal
+//   parts; 1440x900 with a mouse and 390x844 touch, English and Chinese.
 // SCREENSHOTS=<dir> saves the pictures.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -65,7 +65,7 @@ async function openPage(browser, base, wide, extra = {}) {
 }
 async function until(check, message, timeout = 10000) {
   const end = Date.now() + timeout;
-  while (!check()) {
+  while (!(await check())) {
     if (Date.now() > end) throw new Error(`Timed out: ${message}`);
     await new Promise(resolve => setTimeout(resolve, 25));
   }
@@ -240,10 +240,12 @@ async function computer(browser, base, engine) {
   engine.chat.reset();
   await page.getByText('Answer number 1999.').waitFor(WAIT);
   const rows = () => page.locator('.h5-chat-scroll [data-key]').count();
-  assert.ok(await rows() < 90, `windowed (${await rows()})`);
-  await page.locator('.h5-chat-scroll').evaluate(node => { node.scrollTop = 0; });
-  await page.getByText('Question number 0.').waitFor(WAIT);
-  assert.ok(await rows() < 90);
+  assert.ok(await rows() <= 400, `the end of the transcript only (${await rows()})`);
+  // Read upward: more rows are drawn at the top until the first one.
+  await until(async () => {
+    await page.locator('.h5-chat-scroll').evaluate(node => { node.scrollTop = 0; });
+    return page.getByText('Question number 0.').isVisible();
+  }, 'the start of the transcript', 20000);
   await page.locator('.h5-chat-latest').click();
   await page.getByText('Answer number 1999.').waitFor(WAIT);
 
@@ -274,7 +276,7 @@ async function phone(browser, base, engine) {
   await page.getByText('run it.').waitFor(WAIT);
   const tool = await lines(page).last().locator('.h5-chat-tool-line').boundingBox();
   assert.ok(tool.height >= 44, `44px rows in touch mode (${tool.height})`);
-  for (const id of ['#h5-chat-stop', '#h5-chat-settings', '#h5-translate-button']) {
+  for (const id of ['#h5-chat-stop', '#h5-chat-settings', '#h5-translate-button']) { // the phone's one chip is named after the model
     const box = await page.locator(id).boundingBox();
     assert.ok(box.height >= 44 && box.width >= 44, `${id} is a 44px target`);
   }

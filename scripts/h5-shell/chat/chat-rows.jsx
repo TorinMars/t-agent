@@ -1,12 +1,12 @@
 // The rows of the transcript of a Claude chat ("The look" in docs/design/claude-chat-page.md): no bubbles, no avatars, no times. A message has a `>` in
 // a 16px gutter, an answer a small dot, a tool call one line. The sizes are the theme's `chat` and `chatMono` variants.
-import { memo, useMemo } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import { t, tfill } from '../common.jsx';
 import { TOUCH } from '../theme.mjs';
-import { PREVIEW_LINES, clip, duration, editDiff, foldSummary, resultNote, toolLabel, toolSummary } from './chat-format.mjs';
+import { PREVIEW_LINES, agentType, clip, duration, foldSummary, resultNote, toolDetail, toolLabel, toolSummary } from './chat-format.mjs';
 import { copyText, renderChatMarkdown, useMarkdown } from './chat-markdown.mjs';
 
 const GUTTER = 2; // 16px
@@ -96,23 +96,71 @@ export function Diff({ lines, expanded, onMore }) {
   );
 }
 
-const EDITS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
-// The input (and the output) of a call, shown when its line is opened.
-export function ToolDetail({ name, input, result, more, onMore }) {
-  if (EDITS.has(name)) {
-    return (
-      <>
-        <Diff lines={editDiff(name, input)} expanded={more.has('diff')} onMore={() => onMore('diff')} />
-        {result && result.error ? <Output text={result.text} expanded={more.has('out')} onMore={() => onMore('out')} color="error.light" /> : null}
-      </>
-    );
-  }
-  const simple = name === 'Bash' ? String(input.command || '') : name === 'Read' ? '' : JSON.stringify(input, null, 2);
+export const PROMPT_LINES = 6;
+// A prompt as wrapped text, clamped to PROMPT_LINES (also one long line) with "Show all".
+function Prompt({ text, expanded, onMore }) {
+  const box = useRef(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const node = box.current;
+    if (!node || expanded) return undefined;
+    const measure = () => setCut(node.scrollHeight > node.clientHeight + 1);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, [text, expanded]);
   return (
     <>
-      {simple ? <Output text={simple} expanded={more.has('in')} onMore={() => onMore('in')} color="text.primary" /> : null}
-      {result && result.text ? <Box sx={{ mt: 0.5 }}><Output text={result.text} expanded={more.has('out')} onMore={() => onMore('out')} color={result.error ? 'error.light' : undefined} /></Box> : null}
+      <Box ref={box} className="h5-chat-prompt" translate="no" sx={{ typography: 'chat', ...WRAP, ...(expanded ? null : { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: PROMPT_LINES, overflow: 'hidden' }) }}>{text}</Box>
+      {cut && !expanded ? <Button size="small" className="h5-chat-more" onClick={onMore} sx={{ minHeight: 24, py: 0, px: 0.5, [TOUCH]: { minHeight: 44 } }}>{t('Show all')}</Button> : null}
     </>
+  );
+}
+
+function Part({ part, more, onMore }) {
+  switch (part.kind) {
+    case 'diff': return <Diff lines={part.lines} expanded={more.has('diff')} onMore={() => onMore('diff')} />;
+    case 'code': return <Output text={part.text} expanded={more.has('in')} onMore={() => onMore('in')} color="text.primary" />;
+    case 'prompt': return <Prompt text={part.text} expanded={more.has('prompt')} onMore={() => onMore('prompt')} />;
+    case 'plan': return <Markdown text={part.text} />;
+    case 'output': return <Box sx={{ mt: 0.5 }}><Output text={part.text} expanded={more.has('out')} onMore={() => onMore('out')} color={part.error ? 'error.light' : undefined} /></Box>;
+    case 'options': return (
+      <Box className="h5-chat-options" sx={{ typography: 'chat', color: 'text.secondary', overflowWrap: 'anywhere' }}>
+        {part.items.map(item => (item.raw ? item.raw : item.arg === undefined ? t(item.words) : tfill(item.words, item.arg))).join(' \u00B7 ')}
+      </Box>
+    );
+    case 'todos': return part.todos.map((todo, index) => (
+      // eslint-disable-next-line react/no-array-index-key
+      <Box key={index} className="h5-chat-todo" data-status={todo.status} sx={{ display: 'flex', typography: 'chat', color: todo.status === 'in_progress' ? 'text.primary' : 'text.secondary' }}>
+        <Box component="span" role="img" aria-label={t(todo.label)} title={t(todo.label)} sx={{ flex: '0 0 16px', color: todo.status === 'completed' ? 'success.light' : 'inherit' }}>{todo.mark}</Box>
+        <Box component="span" translate="no" sx={{ minWidth: 0, ...WRAP }}>{todo.text}</Box>
+      </Box>
+    ));
+    case 'answers': return part.items.map((item, index) => (
+      // eslint-disable-next-line react/no-array-index-key
+      <Box key={index} className="h5-chat-answered" translate="no" sx={{ typography: 'chat', overflowWrap: 'anywhere', mb: 0.5 }}>
+        <Box sx={{ color: 'text.secondary' }}>{item.question}</Box>
+        {item.answer ? <Box sx={{ fontWeight: 700 }}>{`\u2192 ${item.answer}`}</Box> : null}
+      </Box>
+    ));
+    default: return null;
+  }
+}
+
+// What an opened call shows (chat-format.mjs `toolDetail`); also the "Details" of a permission request.
+export function ToolDetail({ name, input, result, more, onMore }) {
+  return toolDetail(name, input, result).map(part => <Part key={part.kind} part={part} more={more} onMore={onMore} />);
+}
+
+// The result of a sub-agent's call, after its steps.
+function ResultRow({ row, ctx }) {
+  const result = row.item.result;
+  const more = ctx.more.get(row.key) || EMPTY;
+  return (
+    <Box className="h5-chat-agent-result" sx={{ ...ROW_X }}>
+      <Box sx={{ pl: GUTTER }}><Output text={result.text} expanded={more.has('out')} onMore={() => ctx.showMore(row.key, 'out')} color={result.error ? 'error.light' : undefined} /></Box>
+    </Box>
   );
 }
 
@@ -132,6 +180,7 @@ function ToolRow({ row, ctx }) {
         <ButtonBase className="h5-chat-tool-line" aria-expanded={row.open} onClick={toggle} sx={{ ...LINE, ...HOVER, flex: summary.path ? '0 0 auto' : '1 1 auto', width: 'auto', gap: 0 }}>
           <Gutter><Dot color={statusColor(tool)} /></Gutter>
           <Box component="span" translate="no" sx={{ typography: 'chatMono', fontWeight: 700, flex: '0 0 auto', mr: 1 }}>{toolLabel(tool.name)}</Box>
+          {agentType(tool.name, tool.input) ? <Box component="span" className="h5-chat-agent-type" translate="no" sx={{ typography: 'caption', color: 'text.secondary', flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', mr: 1, ml: -0.5 }}>{`\u00B7 ${agentType(tool.name, tool.input)}`}</Box> : null}
           {summary.path ? null : <Box component="span" className="h5-chat-summary" translate="no" sx={{ typography: 'chatMono', color: 'text.secondary', flex: '1 1 0', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{summary.text}</Box>}
         </ButtonBase>
         {summary.path ? (
@@ -228,6 +277,7 @@ function RowBody({ row, ctx }) {
     );
     case 'tool': return <ToolRow row={row} ctx={ctx} />;
     case 'fold': return <FoldRow row={row} ctx={ctx} />;
+    case 'result': return <ResultRow row={row} ctx={ctx} />;
     case 'thinking': return <ThinkingRow row={row} ctx={ctx} />;
     case 'note': return (
       <Box className="h5-chat-note" sx={{ ...ROW_X, display: 'flex', typography: 'chat', color: item.tone === 'error' ? 'error.main' : 'text.secondary' }}>
@@ -245,10 +295,12 @@ function RowBody({ row, ctx }) {
 }
 
 // One row with its spacing inside (the list measures the box): 8px before a new turn, 2px between the rows of one; sub-agent rows 16px further in.
-export function ChatRow({ row, ctx }) {
+// Drawn again only when something of it changed (toRows makes new row objects each time): an answer that streams redraws its own row, not the list.
+const sameRow = (a, b) => a.ctx === b.ctx && Object.keys(b.row).length === Object.keys(a.row).length && Object.entries(b.row).every(([key, value]) => (key === 'tools' ? value.length === a.row.tools.length && value.every((tool, i) => tool === a.row.tools[i]) : value === a.row[key]));
+export const ChatRow = memo(function ChatRow({ row, ctx }) {
   return (
     <Box sx={{ pt: row.turn ? 1 : 0.25, pl: row.depth * GUTTER }} data-row={row.key} data-depth={row.depth || undefined}>
       <RowBody row={row} ctx={ctx} />
     </Box>
   );
-}
+}, sameRow);

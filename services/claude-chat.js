@@ -52,6 +52,16 @@ const MESSAGE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PERMISSION_MODES = new Set(['default', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions']);
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+// The models offered before Claude Code has ever answered on this engine: the aliases of "Defaults for new Claude sessions". Haiku has no effort.
+const FALLBACK_MODELS = [
+  { id: 'opus', name: 'Opus', efforts: [...EFFORTS] }, { id: 'sonnet', name: 'Sonnet', efforts: [...EFFORTS] }, { id: 'haiku', name: 'Haiku', efforts: [] },
+];
+// The SDK's ModelInfo as the page gets it: `efforts` are the levels the model supports, none for a model without effort.
+const modelsOf = list => (Array.isArray(list) ? list : []).filter(model => model && model.value).map(model => ({
+  id: model.value, name: model.displayName || model.value,
+  efforts: !model.supportsEffort ? [] : Array.isArray(model.supportedEffortLevels) && model.supportedEffortLevels.length
+    ? model.supportedEffortLevels.filter(level => EFFORTS.has(level)) : [...EFFORTS],
+}));
 const PRIORITIES = new Set(['next', 'later']);
 
 const SIGNED_OUT_MESSAGE = 'Claude is not signed in on this computer. Sign in from a Claude terminal, then send the message again.';
@@ -234,7 +244,9 @@ function createClaudeChatHost({
   // it is the rule for the next one (the adapter's).
   const mayBypass = entry => Boolean(entry.query || entry.starting ? entry.allowBypass : adapter.bypassAllowed && adapter.bypassAllowed(entry.taskId, entry.terminalId));
   // What a page is told about the session (`info`): the host's own, plus `allow_bypass`, worked out when it is sent.
-  const shownInfo = entry => ({ ...entry.info, allow_bypass: mayBypass(entry) });
+  // Without a list of this process: what the last process of this backend said here, else (Official only) the aliases.
+  const knownModels = backend => adapter.modelsFor?.(backend) || (backend ? [] : FALLBACK_MODELS);
+  const shownInfo = entry => ({ ...entry.info, models: entry.info.models.length ? entry.info.models : knownModels(entry.info.backend), allow_bypass: mayBypass(entry) });
   const commandsOf = list => (Array.isArray(list) ? list : []).filter(item => item && item.name)
     .map(item => ({ name: String(item.name), description: String(item.description || ''), argument_hint: String(item.argumentHint || '') }));
   const chosen = entry => ({ model: entry.info.model, permission_mode: entry.info.permission_mode, effort: entry.info.effort });
@@ -432,9 +444,12 @@ function createClaudeChatHost({
     entry.usage.processStarted();
     consume(entry, query, gen);
     ask(entry, gen, 'supportedCommands', commands => { entry.commandList = commands; setInfo(entry, { commands: commandsOf(commands) }); keepCommands(entry); });
-    ask(entry, gen, 'supportedModels', models => setInfo(entry, {
-      models: (Array.isArray(models) ? models : []).filter(model => model && model.value).map(model => ({ id: model.value, name: model.displayName || model.value })),
-    }));
+    ask(entry, gen, 'supportedModels', list => {
+      const models = modelsOf(list);
+      if (!models.length) return;
+      try { adapter.saveModels?.(entry.info.backend, models); } catch (error) { log.warn(`[claude-chat] the model list could not be kept: ${cleanMessage(error)}`); }
+      setInfo(entry, { models });
+    });
     flushQueue(entry, 'idle');
     if (!entry.turnActive) { entry.starting = false; setState(entry); armRecycle(entry); }
   }
@@ -937,12 +952,17 @@ function createClaudeChatHost({
     try {
       if (model) { if (query) await query.setModel(model); patch.model = model; }
       if (mode) { if (query) await query.setPermissionMode(mode); patch.permission_mode = mode; }
-      if (effort) { if (query && typeof query.applyFlagSettings === 'function') await query.applyFlagSettings({ effortLevel: effort }); patch.effort = effort; }
+      // `effort: null` goes back to the model's own default.
+      if (effort || effort === null) { if (query && typeof query.applyFlagSettings === 'function') await query.applyFlagSettings({ effortLevel: effort }); patch.effort = effort; }
     } catch (error) {
       log.warn(`[claude-chat] a setting could not be changed: ${cleanMessage(error)}`);
       throw fail('CHAT_SETTINGS_FAILED', 502);
     }
     if (Object.keys(patch).length) {
+      // Chosen while the process is being started, before there is a query to tell: it starts with the choice.
+      if (entry.starting && !entry.query && entry.launch) {
+        Object.assign(entry.launch, patch.model ? { model: patch.model } : {}, patch.permission_mode ? { permissionMode: patch.permission_mode } : {}, 'effort' in patch ? { effort: patch.effort } : {});
+      }
       setInfo(entry, patch);
       adapter.saveSettings(entry.taskId, entry.terminalId, chosen(entry));
     }

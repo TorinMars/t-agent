@@ -10,6 +10,7 @@ import { requestKey } from './attention-browser-requests.mjs';
 import { STATUS_LABELS, contextOf, engineOf, homeDetail, localInstanceOf, sessionOf, shortTime } from './attention-model.mjs';
 import { NEEDS_LABELS, rowButtons } from './needs-model.mjs';
 import { DeviceTag } from './TaskDrawer.jsx';
+import { DENSE_BUTTON_SX } from './attention-dense-sizes.mjs';
 import { TOUCH } from './theme.mjs';
 
 // The list of the Needs you sheet, one component for the phone's bottom sheet and the wide layout's side sheet ("The Needs you sheet" in
@@ -33,11 +34,53 @@ export function sessionFinder(state) {
   return entry => sessionOf(contextOf(entry), { sourceKey: engineOf(entry), groups: taskList.groups, tasks: taskList.tasks, localHost: hostOf(engineOf(entry)), localInstance: localInstanceOf(state.sources) });
 }
 
-function NeedsRow({ row, session, tag, busy, actions, onAction, onDetails }) {
+function NeedsRow({ row, session, tag, busy, actions, onAction, onDetails, dense }) {
   const { item } = row;
   const detail = row.kind === 'reminder' ? { kind: 'reason', text: t('Due now') } : homeDetail(item, 'needs_you');
   const time = shortTime(item.updated_at);
-  const caption = [session && session.title ? session.title : item.source && item.source !== 'user' ? item.source : '', t(STATUS_LABELS[item.status] || 'To do'), time].filter(Boolean).join(' · ');
+  const lead = [session && session.title ? session.title : item.source && item.source !== 'user' ? item.source : '', t(STATUS_LABELS[item.status] || 'To do')].filter(Boolean).join(' · ');
+  const caption = [lead, time].filter(Boolean).join(' · ');
+  const detailText = detail ? (detail.kind === 'confirm' ? t(detail.text) : detail.text) : '';
+  const buttons = (
+    <>
+      {rowButtons(row, { session: Boolean(session) }).map((name, index) => (
+        <Button
+          key={name} className="h5-needs-action" data-action={name.toLowerCase().replace(/ /g, '-')} variant={index === 0 && !dense ? 'contained' : 'text'} disableElevation size={dense ? 'small' : 'medium'}
+          color={name === 'Reject' ? 'inherit' : 'primary'} disabled={busy.has(row.key) && name !== 'Open session'} onClick={() => onAction(row, name)} sx={dense ? DENSE_BUTTON_SX : BUTTON_SX}
+        >{t(NEEDS_LABELS[name] || name)}</Button>
+      ))}
+      {row.kind === 'reminder' && actions.later ? (
+        <Button className="h5-needs-action" data-action="later" variant="text" size={dense ? 'small' : 'medium'} onClick={event => actions.later(row, event)} sx={dense ? DENSE_BUTTON_SX : BUTTON_SX}>{t('Later')}</Button>
+      ) : null}
+    </>
+  );
+  // With a pointer two lines: the title with its caption, then what is waited for with the buttons at its right (under it when the row is too narrow).
+  if (dense) {
+    const tooltip = [item.title, detailText, caption].filter(Boolean).join('\n');
+    const cut = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+    return (
+      <Box component="li" className="h5-needs-row" data-key={row.key} data-kind={row.kind} data-status={item.status} sx={{ listStyle: 'none', borderBottom: 1, borderColor: 'divider', py: 0.5, px: 2 }}>
+        <ButtonBase className="h5-needs-open" title={tooltip} onClick={() => onDetails(row.key)} sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%', minHeight: 22, textAlign: 'left' }}>
+          <Box component="span" aria-hidden="true" className="h5-needs-dot" sx={{ flex: '0 0 auto', width: 8, height: 8, borderRadius: '50%', bgcolor: DOT[row.kind] }} />
+          {tag ? <Box component="span" className="h5-needs-engine" sx={{ flex: '0 0 auto', display: 'inline-flex' }}><DeviceTag device={tag} /></Box> : null}
+          <Typography className="h5-needs-title" variant="body2" component="span" sx={{ ...cut, flex: '1 1 0', fontWeight: 500 }}>{item.title}</Typography>
+          <Typography className="h5-needs-caption" variant="caption" component="span" color="text.secondary" sx={{ flex: '0 1 auto', minWidth: 0, maxWidth: '45%', display: 'flex', whiteSpace: 'nowrap' }}>
+            <Box component="span" sx={cut}>{lead}</Box>
+            {time ? <Box component="span" sx={{ flex: '0 0 auto', whiteSpace: 'pre', fontVariantNumeric: 'tabular-nums' }}>{` · ${time}`}</Box> : null}
+          </Typography>
+        </ButtonBase>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1, pl: 2 }}>
+          {detail ? (
+            <Typography
+              className="h5-needs-detail" variant="caption" component="div" title={tooltip} onClick={() => onDetails(row.key)}
+              sx={{ ...cut, flex: '1 1 120px', cursor: 'pointer', color: REASON_COLOR[item.status] || 'text.primary' }}
+            >{detailText}</Typography>
+          ) : null}
+          <Box className="h5-needs-actions" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5, ml: 'auto' }}>{buttons}</Box>
+        </Box>
+      </Box>
+    );
+  }
   return (
     <Box component="li" className="h5-needs-row" data-key={row.key} data-kind={row.kind} data-status={item.status} sx={{ listStyle: 'none', borderBottom: 1, borderColor: 'divider', pb: 1.5 }}>
       <ButtonBase className="h5-needs-open" onClick={() => onDetails(row.key)} sx={{ display: 'block', width: '100%', textAlign: 'left', px: 2, pt: 1.5, pb: 0.5 }}>
@@ -49,20 +92,12 @@ function NeedsRow({ row, session, tag, busy, actions, onAction, onDetails }) {
         <Typography className="h5-needs-caption" variant="caption" component="div" color="text.secondary" sx={{ pl: 2, mt: 0.25 }}>{caption}</Typography>
         {detail ? (
           <Typography className="h5-needs-detail" variant="body2" component="div" sx={{ pl: 2, mt: 0.5, color: REASON_COLOR[item.status] || 'text.primary', overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-            {detail.kind === 'confirm' ? t(detail.text) : detail.text}
+            {detailText}
           </Typography>
         ) : null}
       </ButtonBase>
       <Box className="h5-needs-actions" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, px: 2, pt: 0.5 }}>
-        {rowButtons(row, { session: Boolean(session) }).map((name, index) => (
-          <Button
-            key={name} className="h5-needs-action" data-action={name.toLowerCase().replace(/ /g, '-')} variant={index === 0 ? 'contained' : 'text'} disableElevation
-            color={name === 'Reject' ? 'inherit' : 'primary'} disabled={busy.has(row.key) && name !== 'Open session'} onClick={() => onAction(row, name)} sx={BUTTON_SX}
-          >{t(NEEDS_LABELS[name] || name)}</Button>
-        ))}
-        {row.kind === 'reminder' && actions.later ? (
-          <Button className="h5-needs-action" data-action="later" variant="text" onClick={event => actions.later(row, event)} sx={BUTTON_SX}>{t('Later')}</Button>
-        ) : null}
+        {buttons}
       </Box>
     </Box>
   );
@@ -71,7 +106,7 @@ function NeedsRow({ row, session, tag, busy, actions, onAction, onDetails }) {
 // `rows`: `needsRows`; `requests`: the browser requests that wait; `tagOf(engineKey)`: the device tag of a row (null with one engine); `sessionFor`:
 // `sessionFinder`; `actions`: `useRowActions` (plus `later(row, event)` for a due reminder); `onAction(row, name)`: the sheet's button (it opens the session
 // itself and leaves the other names to `actions.run`); `onDetails(key)`: the title.
-export function NeedsList({ rows, requests, tagOf, sessionFor, actions, onAction, onDetails }) {
+export function NeedsList({ rows, requests, tagOf, sessionFor, actions, onAction, onDetails, dense = false }) {
   if (!rows.length && !requests.length) {
     return (
       <Box id="h5-needs-empty" role="status" sx={{ px: 3, py: 6, textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
@@ -91,7 +126,7 @@ export function NeedsList({ rows, requests, tagOf, sessionFor, actions, onAction
       {rows.length ? (
         <Box component="ul" id="h5-needs-list" aria-label={t('Needs you')} sx={{ m: 0, p: 0 }}>
           {rows.map(row => (
-            <NeedsRow key={row.key} row={row} session={sessionFor(row.item)} tag={tagOf(engineOf(row.item))} busy={actions.busy} actions={actions} onAction={onAction} onDetails={onDetails} />
+            <NeedsRow key={row.key} dense={dense} row={row} session={sessionFor(row.item)} tag={tagOf(engineOf(row.item))} busy={actions.busy} actions={actions} onAction={onAction} onDetails={onDetails} />
           ))}
         </Box>
       ) : null}

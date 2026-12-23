@@ -3148,10 +3148,12 @@
     fresh: () => refreshTerminals(),
     ready: () => listReady && startState !== 'waiting',
     status: target => {
+      if (!snapshotOf(target.from)) return 'unknown';
       const state = (((ui.get().terminalActivity || {})[target.from.key] || {})[target.taskId] || {})[target.terminalId];
       return !state || state === 'done' ? 'idle' : state === 'running' ? 'running' : 'waiting';
     },
     capable: from => from.key === 'local' || !Array.isArray(from.capabilities) || from.capabilities.includes('terminal:claude-chat-switch'),
+    gated: from => from.key === 'local' || (Array.isArray(from.capabilities) && from.capabilities.includes('terminal:claude-chat-switch-gate')),
     engineName: from => sourceName(from),
     phone: () => !isWide(),
     say: message => tell(message, 'error'),

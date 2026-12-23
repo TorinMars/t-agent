@@ -576,6 +576,135 @@ async function chinese(browser) {
   await view.context.close();
 }
 
+// Every way a switch can start, on a session whose turn is over while a background command of Claude still runs (the page shows nothing to interrupt,
+// the server knows): the question opens, Cancel leaves the session, and only its "Switch" sends `force: true`.
+async function everyEntryAsks(browser) {
+  // A terminal session at Claude, idle by its hooks, with a background command in its transcript. `busy: false` leaves the command out.
+  async function terminalSession(title) {
+    const id = await newChat(title);
+    const sessionId = (await snapshot(id)).session_id;
+    await api('POST', `${chatUrl(id)}/switch`, { ui: 'terminal' });
+    await until(async () => (await shell(id)).found, 'the shell');
+    await shell(id, { foreground: 'claude', say: INPUT_BOX });
+    return { id, sessionId };
+  }
+  const background = sessionId => {
+    const folder = path.join(home, 'projects', fs.realpathSync(work).replace(/[^A-Za-z0-9]/g, '-'));
+    fs.mkdirSync(folder, { recursive: true });
+    fs.appendFileSync(path.join(folder, `${sessionId}.jsonl`), `\n${JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { content: [{ type: 'tool_result', content: 'started' }] }, toolUseResult: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bshell001' } })}\n`);
+  };
+  const watch = view => {
+    const sent = [];
+    view.page.on('request', request => { if (/\/chat\/switch$/.test(request.url())) sent.push(request.postDataJSON()); });
+    return sent;
+  };
+  async function asked(view, id, sent, what) {
+    await ask(view).waitFor();
+    assert.match(await ask(view).textContent(), /Claude has work running in the background/, what);
+    assert.equal(sent.some(body => body.force), false, `${what}: nothing forced yet`);
+    await view.press(view.page.locator('#h5-view-ask-cancel'));
+    await ask(view).waitFor({ state: 'detached' });
+    assert.equal(await uiOf(id), 'terminal', `${what}: Cancel leaves it`);
+    sent.length = 0;
+  }
+  async function rowMenu(view, id) {
+    await listRow(view, id);
+    await view.press(row(view, id).locator('.h5-terminal-more'));
+    await view.press(view.page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: 'Switch to chat' }));
+  }
+
+  for (const wide of [true, false]) {
+    const device = wide ? 'computer' : 'phone';
+    await test(`${device}: the control, the session menu and the bar ask before they end background work`, async () => {
+      const { id, sessionId } = await terminalSession(`Entries ${device}`);
+      await api('POST', `${chatUrl(id)}/switch`, { ui: 'chat' });
+      const view = await openPage(browser, wide);
+      const sent = watch(view);
+      await select(view, id);
+      await chatShown(view);
+      // Switched elsewhere: the bar offers the way back.
+      await api('POST', `${chatUrl(id)}/switch`, { ui: 'terminal' });
+      await terminalShown(view);
+      await bar(view).waitFor();
+      await until(async () => (await shell(id)).found, 'the shell');
+      await shell(id, { foreground: 'claude', say: INPUT_BOX });
+      background(sessionId);
+      await view.press(view.page.locator('#h5-view-bar-switch'));
+      await asked(view, id, sent, `${device}, the bar`);
+      await choose(view, 'chat'); // the header's control on a computer, the key of the tool row on a phone
+      await asked(view, id, sent, `${device}, the control`);
+      await rowMenu(view, id);
+      await asked(view, id, sent, `${device}, the session menu`);
+      await choose(view, 'chat');
+      await ask(view).waitFor();
+      await view.press(view.page.locator('#h5-view-ask-switch'));
+      await uiIs(id, 'chat');
+      assert.deepEqual(sent, [{ ui: 'chat' }, { ui: 'chat', force: true }]);
+      assert.deepEqual(view.errors, []);
+      await view.context.close();
+    });
+  }
+
+  await test('the device\'s own way (the default, "Always") never forces: on selecting and in the foreground the session stays, with the bar', async () => {
+    const { id, sessionId } = await terminalSession('Default way');
+    background(sessionId);
+    const view = await openPage(browser, false, { store: { 'h5-claude-view-default': 'chat' } });
+    const sent = watch(view);
+    await select(view, id);
+    await bar(view).waitFor();
+    assert.match(await bar(view).textContent(), /This session runs in the terminal view\./);
+    await foreground(view);
+    await until(() => sent.length >= 2, 'the second try');
+    await sleep(500);
+    assert.equal(sent.some(body => body.force), false);
+    assert.equal(await ask(view).count(), 0, 'no question by itself');
+    assert.equal(await uiOf(id), 'terminal');
+    await view.context.close();
+  });
+
+  await test('a page without activity data asks, because the server refuses', async () => {
+    const { id } = await terminalSession('No activity');
+    await shell(id, { event: 'start' });
+    for (const wide of [true, false]) {
+      const view = await openPage(browser, wide);
+      await view.page.route('**/terminal-activity/stream*', route => route.abort());
+      await view.page.route('**/terminal-activity?*', route => route.fulfill({ contentType: 'application/json', body: '{"activity":{}}' }));
+      await view.page.route('**/terminal-subagents', route => route.fulfill({ contentType: 'application/json', body: '{}' }));
+      await view.page.reload();
+      const sent = watch(view);
+      await select(view, id);
+      await terminalShown(view);
+      await choose(view, 'chat');
+      await ask(view).waitFor();
+      assert.match(await ask(view).textContent(), /Switch to chat now\?.*Claude is working in this session/);
+      assert.deepEqual(sent, [{ ui: 'chat' }]);
+      assert.equal(await view.page.locator('.h5-notice', { hasText: 'could not be switched' }).count(), 0, 'a question, not an error');
+      await view.press(view.page.locator('#h5-view-ask-cancel'));
+      assert.equal(await uiOf(id), 'terminal');
+      await view.context.close();
+    }
+  });
+
+  await test('the phone\'s chat: "Switch to terminal" of the plus menu asks', async () => {
+    const id = await newChat('Plus menu');
+    const view = await openPage(browser, false);
+    const sent = watch(view);
+    await select(view, id);
+    await chatShown(view);
+    fs.rmSync(release, { force: true });
+    await sendByApi(id, 'Delegate one search to a sub-agent.');
+    await until(async () => (await snapshot(id)).state === 'running', 'the running turn');
+    await choose(view, 'terminal');
+    await ask(view).waitFor();
+    assert.deepEqual(sent, [{ ui: 'terminal' }]);
+    await view.page.locator('#h5-view-ask-cancel').tap();
+    assert.equal(await uiOf(id), 'chat');
+    fs.writeFileSync(release, '');
+    await idle(id);
+    await view.context.close();
+  });
+}
+
 async function test(name, run) {
   try { await run(); console.log(`ok - ${name}`); }
   catch (error) { console.log(`not ok - ${name}`); throw error; }
@@ -589,6 +718,7 @@ async function test(name, run) {
     task = (await api('POST', '/api/tasks', { title: TASK_TITLE, work_dir: work })).id;
     browser = await chromium.launch();
     await switching(browser);
+    await everyEntryAsks(browser); // before the narrow header and the Chinese phone, which leave the list closed and the language set
     await devices(browser);
     await narrowHeader(browser);
     await chinese(browser);

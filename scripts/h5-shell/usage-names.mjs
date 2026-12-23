@@ -65,7 +65,7 @@ const LABELS = {
   'h5-guide-install': 'Update the hooks', 'h5-guide-page-only': 'This page only', 'h5-guide-pair': 'Another machine…', 'h5-guide-show': 'Show setup guide', 'h5-guide-step-head': 'Done',
   'h5-guide-telegram': 'Set up Telegram', 'h5-guide-test': 'Test', 'h5-guide-test-page': 'Test this page', 'h5-header-editor': 'Open editor', 'h5-header-more': 'More',
   'h5-header-new-session': 'New session', 'h5-header-update': 'Update', 'h5-header-usage': 'Plan usage', 'h5-image': 'Upload image or file', 'h5-info-company': 'Company computer',
-  'h5-info-rename': 'Rename', 'h5-info-update': 'Check for updates', 'h5-input-block': 'Input block on the left edge', 'h5-input-block-show': 'Collapse the input box',
+  'h5-header-more-new': 'New session', 'h5-header-more-search': 'Search', 'h5-info-rename': 'Rename', 'h5-info-update': 'Check for updates', 'h5-input-block': 'Input block on the left edge', 'h5-input-block-show': 'Collapse the input box',
   'h5-iphone-app-settings': 'App settings', 'h5-key-haptics-switch': 'Vibrate on key taps', 'h5-key-missing-settings': 'Open settings', 'h5-keys-more': 'More keys', 'h5-lang': 'Language',
   'h5-learn-add-starter': 'Add the starter list', 'h5-learn-again': 'Next round', 'h5-learn-all-reports': 'All reports', 'h5-learn-analysis-auto': 'Analyze my mistakes every week',
   'h5-learn-analyze': 'Analyze', 'h5-learn-analyze-settings': 'Open Settings', 'h5-learn-ask-chip': 'Suggested question', 'h5-learn-ask-close': 'Close', 'h5-learn-ask-open': 'Ask',

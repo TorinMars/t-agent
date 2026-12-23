@@ -23,6 +23,7 @@ const assert = require('node:assert/strict');
 process.env.T_AGENT_DATA_DIR = process.env.T_AGENT_DATA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'tagent-learn-coach-browser-'));
 
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
+const { learnScreenClosed } = require('../test-support/learn-layers');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -839,6 +840,8 @@ const note = page => text(page, '#h5-learn-mode .h5-learn-subtitle-note');
       await shot(page, 'learn-coach-series-card.png');
 
       // A reload in the middle needs no question: the series is simply still there.
+      // First the Back press that left the series has to be over, or its history step cancels the reload.
+      await learnScreenClosed(page);
       await page.reload();
       await toTerminal(page);
       await page.locator('#h5-bnav-learn').tap();

@@ -105,6 +105,7 @@ Each direction has one meaning, and each is a shortcut to something a button alr
 | Pull down (Sessions page) | Global: find anything | The search and command bar |
 | Swipe from the left edge | Where: sessions and tasks | The drawer (`DrawerGestures.jsx`, as today) |
 | **Swipe up from the bottom bar** | What needs me | **Needs you**, a bottom sheet |
+| Swipe up from a chat's composer | Where was I: the recent sessions | The Recent sessions sheet ("Swipe up on the composer" in [claude-chat-page.md](claude-chat-page.md)) |
 
 **Needs you** (prototype screens `needs-tip`, `needs`, `needs-full`) lets the person answer or confirm without leaving the session. The Attention item of the bar still opens the full page.
 

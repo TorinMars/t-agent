@@ -43,6 +43,7 @@
     ['h5-attention-add-on', 'local', 'cache-of-shared-state', 'the engine a new T-Attention task goes to', false],
     ['h5-attention-view', 'local', 'cache-of-shared-state', 'the T-Attention view: the list or the calendar', false],
     ['h5-needs-tip', 'local', 'cache-of-shared-state', 'the one-time tip "Swipe up on the bar for what needs you" was shown: set to 1 once and never cleared, so the person sees it once, not once per device', false],
+    ['h5-chat-swipe-tip', 'local', 'cache-of-shared-state', 'the one-time tip "Swipe up on the box for recent sessions" was shown, or the swipe was used: set to 1 once and never cleared, so the person sees it once, not once per device', false],
     ['h5-listen-position', 'local', 'cache-of-shared-state', 'where Listen was left: the mix, track, time, speed and repeat mode (a JSON text; the newest write wins), so Continue is the same on every device', false],
     ['h5-attention-cal-view', 'local', 'cache-of-shared-state', 'the view of the T-Attention calendar: year, month, week or day', false],
     ['h5-fan-layout', 'local', 'cache-of-shared-state', 'which function each of the 13 slots of the mouse handle\'s fan runs (a JSON list of function ids, the inner arc then the outer arc; absent is the default fan): what the person chose for their buttons, the same on every device and engine; the newest edit wins as a whole ("Customizable buttons" in docs/design/page-terminal-mouse-ball.md)', false],

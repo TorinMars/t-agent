@@ -1440,13 +1440,14 @@
     if (!entry) { if (Array.isArray(rows)) changeRecent({ from, taskId: item.id }, row.id, null); return; } // gone meanwhile
     if (anchor && anchor.isConnected && !ui.get().menu) openOtherMenu(from, item, entry, anchor, { recent: true });
   };
-  ui.actions.openSwitcher = () => {
+  // `finger`: a finger on a chat's composer pulls the sheet up (ComposerGestures.jsx) and places it itself.
+  ui.actions.openSwitcher = ({ finger = false } = {}) => {
     if (ui.get().switcher) return;
     // The keyboards close first: the switcher covers the key row and the draft box.
     if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === 'function') document.activeElement.blur();
     setOsk(false);
     publishRecent();
-    ui.set({ switcher: { seq: ++switcherSeq, press: 0 } });
+    ui.set({ switcher: { seq: ++switcherSeq, press: 0, ...(finger ? { finger } : {}) } });
   };
   ui.actions.closeSwitcher = () => { if (ui.get().switcher) ui.set({ switcher: null }); };
   // The switch button: the first press opens the sheet; a press while it is open switches to its selected row (Switcher.jsx watches `press`).

@@ -10,6 +10,7 @@ import { NavRail } from './NavRail.jsx';
 import { BottomNav } from './BottomNav.jsx';
 import { DrawerGestures } from './DrawerGestures.jsx';
 import { BarGestures } from './BarGestures.jsx';
+import { ComposerGestures } from './ComposerGestures.jsx';
 import { CommandGestures } from './CommandGestures.jsx';
 import { MindmapLayer } from './MindmapLayer.jsx';
 import { ListenDock } from './ListenDock.jsx';
@@ -160,6 +161,8 @@ export function App({ ui }) {
       <DrawerGestures ui={ui} />
       {/* The finger on the phone's bottom bar: a swipe up from it opens the Needs you sheet (BarGestures.jsx). */}
       <BarGestures ui={ui} />
+      {/* The finger on a chat's composer: a swipe up from it opens the Recent sessions sheet (ComposerGestures.jsx). */}
+      <ComposerGestures ui={ui} />
       {/* The pull down on the session header that opens the search and command bar (CommandGestures.jsx). */}
       <CommandGestures ui={ui} />
       {/* The navigation rail of the wide layout, (NavRail.jsx). */}

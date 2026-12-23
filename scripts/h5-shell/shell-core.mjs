@@ -15,6 +15,7 @@ import './map-task-links.mjs';
 import './map-session-links.mjs';
 import './attention-browser-requests.mjs';
 import './needs-sheet-state.mjs';
+import './composer-swipe-state.mjs';
 import './plan-usage-feed.mjs';
 import './common.jsx';
 import './shared-store.mjs';

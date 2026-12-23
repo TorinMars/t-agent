@@ -1099,6 +1099,8 @@ I18n.add({
   "Zoom in": "放大",
   "Zoom out": "缩小",
   "Fit to screen": "适应屏幕",
+  "Fit": "适应",
+  "Zoom to fit": "缩放到适应屏幕",
   "Actual size": "实际大小",
   "Download original": "下载原图",
   "Choose a task first": "请先选择任务",

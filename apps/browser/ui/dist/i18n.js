@@ -1473,6 +1473,8 @@ I18n.add({
   "Zoom in": "\u653e\u5927",
   "Zoom out": "\u7f29\u5c0f",
   "Fit to screen": "\u9002\u5e94\u5c4f\u5e55",
+  "Fit": "\u9002\u5e94",
+  "Zoom to fit": "\u7f29\u653e\u5230\u9002\u5e94\u5c4f\u5e55",
   "Actual size": "\u5b9e\u9645\u5927\u5c0f",
   "Download original": "\u4e0b\u8f7d\u539f\u56fe",
   "Choose a task first": "\u8bf7\u5148\u9009\u62e9\u4efb\u52a1",

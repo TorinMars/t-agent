@@ -19,15 +19,13 @@ import { Icon } from './Icons.jsx';
 import { Dot, useShownKind, useShownState } from './StateDot.jsx';
 import { overlay } from './overlay.mjs';
 import { AGENT_NAMES, STATE_WORDS, WAITING_WORDS, stateWord } from './session-state.mjs';
-import { DeviceTag } from './TaskDrawer.jsx';
+import { DeviceTag, NEW_SESSION_KEYS } from './TaskDrawer.jsx';
 import { PlanUsageButton } from './PlanUsage.jsx';
 import { waitingCount } from './waiting.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore } from './use-store.mjs';
-import { localGet, localSet } from './local-keys.mjs';
-import { fadeIdle, fanOn, handleShown, setFadeIdle, setFanOn, setHandleShown } from './handle-options.mjs';
 import { blockEnabled, setBlockEnabled, subscribe as subscribeBlock } from './input-block-state.mjs';
-import { ChatChipsScreen, openVscode, openWorkflowRun } from './lazy-screens.jsx';
+import { ChatChipsScreen } from './lazy-screens.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { backendSwitchOpen } from './BackendSwitch.jsx';
 
@@ -41,31 +39,11 @@ const HEADER = state => {
     wide: state.wide, sidebarCollapsed: state.sidebarCollapsed, tasksOpen: state.tasksOpen, taskName: state.taskName, sourceLabel: state.sourceLabel,
     sessionName: state.sessionName, terminalWidth: state.terminalWidth, tag: shown ? shown.device : null,
     hasTarget: Boolean(state.shownTarget), agent: state.terminalAgent || '', backend: state.terminalBackend || null, updateDot: Boolean(state.updateDot), notebook: state.notebook, chat: state.chat,
-    waiting: waitingCount(state.terminalActivity, state.shownTarget), typing: state.keyboard === 'draft' && Boolean(state.softKeyboard), touch: state.input === 'touch', vscodeOff: vscodeKnownOff(state),
+    waiting: waitingCount(state.terminalActivity, state.shownTarget), typing: state.keyboard === 'draft' && Boolean(state.softKeyboard), touch: state.input === 'touch',
     backendSwitch: backendSwitchOpen(state) && !state.chat, // the blue tag opens the Switch backend dialog (BackendSwitch.jsx)
   };
 };
-// "Open in VS Code" is left out for a remote engine whose `/info` was read and lists no 'vscode:web'; one not read yet shows it (it answers 501).
-const vscodeKnownOff = ({ shownTarget: shown, sources }) => {
-  const from = shown && sources.find(item => item.key === shown.sourceKey);
-  return Boolean(from && from.capabilities && !from.capabilities.includes('vscode:web'));
-};
-
-// "Run browser workflow…" (`#h5-header-workflow`) of the More menu, right after "Open in VS Code": only while the shown session is an agent terminal (Claude: the only kind
-// that can take over when a step fails). It opens the Run dialog with this session fixed (lazy-screens.jsx `openWorkflowRun`). It reads
-// the kind of the session itself, so the menu's own props stay as they are.
-function WorkflowRunRow({ ui, remember, onChosen }) {
-  const agent = useStore(ui, state => state.terminalAgent || '');
-  if (!remember || agent !== 'claude') return null;
-  return (
-    <MenuItem id="h5-header-workflow" aria-haspopup="dialog" onClick={() => { onChosen(); openWorkflowRun(ui, { session: ui.get().shownTarget }); }} sx={{ minHeight: 44 }}>
-      <ListItemIcon><Icon name="play" size={20} /></ListItemIcon>
-      <ListItemText>{t('Run browser workflow…')}</ListItemText>
-    </MenuItem>
-  );
-}
-
-// "Input block on the left edge" (`#h5-input-block`), a switch in its row next to the mouse ball's: this device's choice (browser storage `h5-input-block`, input-block-state.mjs)
+// "Input block on the left edge" (`#h5-input-block`), a switch in its row: this device's choice (browser storage `h5-input-block`, input-block-state.mjs)
 // whether a Claude terminal on a computer has the draft input bar as a small block on the left edge instead of the bar at the bottom ("The input block on the left edge"
 // in docs/design/page-terminal-and-bottom-bar.md). Shown while a terminal is shown and the input is a mouse (the block exists only there); a tap flips it and the menu stays.
 function InputBlockRow({ ui, remember }) {
@@ -120,7 +98,8 @@ export function Header({ ui }) {
     <AppBar position="static" color="default" elevation={0} className="h5-header" data-layout={wide ? 'wide' : 'phone'} data-collapsed={collapsed ? '' : undefined}
       sx={{ flex: '0 0 auto', position: 'relative', zIndex: 3, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', ...(collapsed ? COLLAPSED_HEADER : null) }}>
       {/* 47px + the 1px line = 48px on a computer and on a collapsed phone header; 55px + 1px = 56px on a phone (the skeleton in h5.html has the same heights). */}
-      <Toolbar variant="dense" disableGutters sx={{ minHeight: wide || collapsed ? 47 : 55, px: wide ? 1 : 0.5, gap: wide ? 1 : 0.5 }}>
+      {/* A phone chat has one more control (its chip) beside New session: its 44px targets touch, so that the status line keeps room for the state word. */}
+      <Toolbar variant="dense" disableGutters sx={{ minHeight: wide || collapsed ? 47 : 55, px: wide ? 1 : 0.5, gap: wide ? 1 : state.chat ? 0 : 0.5 }}>
         {wide ? (
           // Wide layout: fold the permanent sidebar away and back (the state is remembered; entry.jsx `toggleSidebar`).
           <IconButton id="h5-sidebar-toggle" {...named(t(fold))} aria-expanded={!state.sidebarCollapsed} aria-controls="h5-tasks" onClick={() => ui.actions.toggleSidebar()} sx={{ color: 'text.secondary' }}>
@@ -164,10 +143,10 @@ export function Header({ ui }) {
             sx={theme => ({ flex: '1 1 auto', minWidth: 0, pl: 0.5, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'stretch', textAlign: 'left', alignSelf: 'stretch', borderRadius: 1, '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } })}>
             <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="div" noWrap translate={state.taskName ? 'no' : undefined}
               sx={{ fontWeight: 500, lineHeight: '22px' }}>{taskName}</Typography>
-            <Box className="h5-task-subline" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: 20 }}>
+            <Box className="h5-task-subline" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: 20, ...(state.chat ? null : NARROW_SUBLINE) }}>
               {state.hasTarget ? <StateDot ui={ui} /> : null}
               {/* A chat's header has less room (its chip): the device tag gives way, the session name stays. */}
-              {state.chat && device ? <Box sx={{ display: 'flex', flex: '0 1 auto', minWidth: 0, maxWidth: 64, overflow: 'hidden', '& > *': { minWidth: 0, maxWidth: '100%' } }}>{device}</Box> : device}
+              {state.chat && device ? <Box sx={{ display: 'flex', flex: '0 1 auto', minWidth: 0, maxWidth: wide ? 64 : 40, overflow: 'hidden', '& > *': { minWidth: 0, maxWidth: '100%' } }}>{device}</Box> : device}
               <BackendBadge backend={state.backend} onClick={state.backendSwitch ? () => ui.actions.openBackendSwitch() : undefined} />
               <Typography id="h5-session-name" className="h5-session-name" variant="caption" component="span" color="text.secondary" noWrap translate="no" sx={{ flex: '0 1 auto', minWidth: 0 }}>{state.sessionName || ' '}</Typography>
               {!state.hasTarget ? null : state.chat ? <FittingStateWord ui={ui} /> : <StateWord ui={ui} />}
@@ -183,17 +162,36 @@ export function Header({ ui }) {
         {wide && state.terminalWidth ? <WidthButton width={state.terminalWidth} ui={ui} /> : null}
         {/* A chat has its model and mode here; on a phone they take the search icon's room (the pull down on the header is still there). */}
         {state.chat && !collapsed ? <ChatChipsScreen state={state} ui={ui} chat={state.chat} phone={!wide} /> : null}
+        <NewSessionButton ui={ui} touch={state.touch} />
         {state.chat && !wide ? null : <SearchButton ui={ui} />}
         <PlanUsageButton ui={ui} phone={!wide} />
-        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : state.terminalWidth} remember={state.hasTarget} vscode={!state.vscodeOff} chat={Boolean(state.chat)} />
+        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : state.terminalWidth} remember={state.hasTarget} chat={Boolean(state.chat)} />
       </Toolbar>
     </AppBar>
   );
 }
 
 const WAITING_BADGE_SX = { '& .MuiBadge-badge': { typography: 'caption', fontSize: 10, fontWeight: 500, height: 16, minWidth: 16, px: 0.5, pointerEvents: 'none' } };
-// The collapsed phone header keeps Plan usage mounted (its details may be anchored to it) and only hides it; the search icon goes with it (it is back when the keyboard is).
-const COLLAPSED_HEADER = { '& #h5-usage, & #h5-search': { display: 'none' } };
+// The collapsed phone header keeps Plan usage mounted (its details may be anchored to it) and only hides it; New session and the search icon go with it (they are back when the keyboard is).
+const COLLAPSED_HEADER = { '& #h5-usage, & #h5-search, & #h5-header-new-session': { display: 'none' } };
+
+// On a phone 360 to 429px wide the four buttons leave the status line little room for both the session name and "· running" / "· needs you": the words step
+// aside (the coloured dot before the tag says the state). Below 360px New session and Search are hidden and the words are back. A chat fits its word itself.
+const NARROW_SUBLINE = { '@media (min-width: 360px) and (max-width: 429.98px)': { '& .h5-header-state': { display: 'none' } } };
+
+// "New session" (`#h5-header-new-session`; `#h5-new-session` is the dialog): the dialog of the task shown, the same one its row's "+" and Cmd/Ctrl+Shift+O open
+// (h5.js `newSessionFromEmpty`, which also serves a task without a session yet); "New task" while no task is shown. The row's "+" is missing only for a task of
+// an offline engine known from an earlier read, which cannot be shown, so the button is never disabled. Below 360px it steps aside, as Search does.
+function NewSessionButton({ ui, touch }) {
+  const label = t('New session');
+  return (
+    <IconButton id="h5-header-new-session" aria-label={label} title={touch ? label : label + NEW_SESSION_KEYS} aria-haspopup="dialog"
+      onClick={() => (ui.get().taskName ? ui.actions.newSessionFromEmpty() : ui.actions.openNewTask())}
+      sx={{ color: 'text.secondary', '@media (max-width: 359.98px)': { display: 'none' } }}>
+      <Icon name="add" size={22} />
+    </IconButton>
+  );
+}
 
 // "Search" (`#h5-search`): opens the search and command bar (CommandBar.jsx; "The search and command bar" in docs/design/apps-and-navigation.md), which finds apps, sessions, tasks and
 // settings. The other ways in are Ctrl or Cmd+K and, on a phone, the pull down on this header (CommandGestures.jsx). No column of the multi-column view has one. On a phone narrower than
@@ -254,6 +252,7 @@ function NotebookHeader({ ui, state, wide, docked, fold, device }) {
         )}
         {wide ? <Box sx={{ flex: '1 1 auto' }} /> : null}
         {wide && kernel ? <KernelChip kernel={kernel} /> : null}
+        <NewSessionButton ui={ui} touch={state.touch} />
         <SearchButton ui={ui} />
         <PlanUsageButton ui={ui} phone={!wide} />
         <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} notebook />
@@ -331,32 +330,20 @@ function StateWord({ ui }) {
 // On a phone, while a terminal is shown (`width`, h5.js `state.terminalWidth`), the terminal width comes first (`#h5-term-width`, "Terminal width:
 // 160 columns" with a ›, its icon in the primary colour while Wide): it replaces this menu with the width choices (`WidthMenu` with its Back row, at the
 // same place), since the bar has no room for the computer's switch.
-// After it, while a terminal is shown (`remember`; phone and computer), "Mouse ball sends the mouse to programs" (`#h5-mouse-ball-program`, a switch in its row with a helper line):
-// this device's choice whether the mouse ball's press goes to a program with mouse reporting on (on unless localStorage `PROGRAM_KEY` is 'off'; read by MouseBall.jsx
-// at each press; "Who gets the button" in docs/design/page-terminal-mouse-ball.md). A tap flips it and the row shows it at once; the menu stays.
-// Then, while a terminal session is shown and its engine is not known to lack it (`vscode`), "Open in VS Code" (`#h5-header-vscode`): lazy-screens.jsx
-// `openVscode` ("Page" in docs/design/vscode-web-proxy.md).
+// After it, while a terminal is shown (`remember`) with a mouse, the "Input block on the left edge" switch (`InputBlockRow`). The mouse handle's options are in
+// Settings, "Mouse handle" (MouseHandleSettings.jsx), not here.
 // The session's own actions (Rename, Copy text, Restart, Switch backend, Fork, Remember this, Delete session) are not here: they are in the session row's
 // menu in the task list, on a phone and on a computer ("Session actions" in docs/design/page-terminal-and-bottom-bar.md).
-function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, vscode = false, chat = false }) {
-  const terminalRows = remember && !chat; // the mouse, the input block and browser workflows belong to a terminal screen
+function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, chat = false }) {
+  const terminalRows = remember && !chat; // the input block belongs to a terminal screen
   const anchor = useRef(null);
   const [open, setOpen] = useState(false);
-  const [program, setProgram] = useState(true); // the mouse ball's choice, read when the menu opens
-  const [handle, setHandle] = useState({ shown: true, fan: true, fade: true }); // the mouse handle's options (handle-options.mjs), read when the menu opens
-  const readOptions = () => { setProgram(localGet(PROGRAM_KEY) !== 'off'); setHandle({ shown: handleShown(), fan: fanOn(), fade: fadeIdle() }); };
   const [widthOpen, setWidthOpen] = useState(false);
   const label = t(notebook ? 'Notebook menu' : 'More');
   const dot = phone && updateDot;
   const widthItem = phone && !notebook && width ? width : null;
   const wideNow = Boolean(widthItem && widthItem.mode === 'wide');
   useEffect(() => { if (!widthItem && widthOpen) setWidthOpen(false); }, [widthItem, widthOpen]); // the terminal went (a notebook, no session): the list goes too
-  // The fan's "Handle settings" opens this menu, where the handle's options are (MouseBall.jsx, fan-actions.mjs).
-  useEffect(() => {
-    ui.actions.openHandleSettings = () => { readOptions(); setOpen(true); };
-    return () => { delete ui.actions.openHandleSettings; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ui]);
   // A notebook action runs once the menu has gone, so the focus the menu gives back cannot leave the restart dialog's button.
   const chosen = useRef(null);
   const afterClose = () => { const name = chosen.current; chosen.current = null; if (name) ui.actions.notebookAction(name); };
@@ -364,7 +351,7 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
     <>
       <IconButton id="h5-header-more" ref={anchor} {...named(label)} aria-haspopup="menu" aria-expanded={open || (widthOpen && Boolean(widthItem))}
         aria-controls={open ? 'h5-header-more-menu' : widthOpen && widthItem ? 'h5-term-width-menu' : undefined}
-        data-attention={dot ? 'true' : undefined} onClick={() => { readOptions(); setOpen(true); }} sx={{ color: 'text.secondary' }}>
+        data-attention={dot ? 'true' : undefined} onClick={() => setOpen(true)} sx={{ color: 'text.secondary' }}>
         <Badge variant="dot" color="error" invisible={!dot} overlap="circular"><Icon name="taskMore" size={22} /></Badge>
       </IconButton>
       <Menu id="h5-header-more-menu" anchorEl={anchor.current} open={open} onClose={() => setOpen(false)} slotProps={{ list: { 'aria-label': label, dense: !phone }, transition: { onExited: afterClose } }}
@@ -377,52 +364,13 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', ml: 2 }}><Icon name="treeChevron" size={16} /></Box>
           </MenuItem>
         ) : null}
-        {terminalRows ? (
-          <MenuItem id="h5-mouse-ball-program" role="menuitemcheckbox" aria-checked={program} sx={SWITCH_ROW}
-            onClick={() => { localSet(PROGRAM_KEY, program ? 'off' : null); setProgram(!program); }}>
-            <ListItemIcon><Icon name="mouseBall" size={20} /></ListItemIcon>
-            <ListItemText primary={t('Mouse ball sends the mouse to programs')} secondary={t('Off: the page selects. On: a program with mouse reporting, such as Claude Code in full screen, selects by itself.')} />
-            <Box component="span" aria-hidden="true" data-on={program || undefined} sx={SWITCH} />
-          </MenuItem>
-        ) : null}
         <InputBlockRow ui={ui} remember={terminalRows} />
-        {terminalRows ? (
-          <MenuItem id="h5-mouse-handle-shown" role="menuitemcheckbox" aria-checked={handle.shown} sx={SWITCH_ROW}
-            onClick={() => { setHandleShown(!handle.shown); setHandle({ ...handle, shown: !handle.shown }); }}>
-            <ListItemIcon><Icon name="fanScroll" size={20} /></ListItemIcon>
-            <ListItemText primary={t('Show the mouse handle')} secondary={t('Off: the handle is hidden. Turn it on to bring it back.')} />
-            <Box component="span" aria-hidden="true" data-on={handle.shown || undefined} sx={SWITCH} />
-          </MenuItem>
-        ) : null}
-        {terminalRows ? (
-          <MenuItem id="h5-handle-fan-switch" role="menuitemcheckbox" aria-checked={handle.fan} sx={SWITCH_ROW}
-            onClick={() => { setFanOn(!handle.fan); setHandle({ ...handle, fan: !handle.fan }); }}>
-            <ListItemIcon><Icon name="fanMove" size={20} /></ListItemIcon>
-            <ListItemText primary={t('Long press shows all actions')} secondary={t('Off: a long press on the handle picks it up to move it.')} />
-            <Box component="span" aria-hidden="true" data-on={handle.fan || undefined} sx={SWITCH} />
-          </MenuItem>
-        ) : null}
-        {terminalRows ? (
-          <MenuItem id="h5-handle-fade-switch" role="menuitemcheckbox" aria-checked={handle.fade} sx={SWITCH_ROW}
-            onClick={() => { setFadeIdle(!handle.fade); setHandle({ ...handle, fade: !handle.fade }); }}>
-            <ListItemIcon><Icon name="fanHide" size={20} /></ListItemIcon>
-            <ListItemText primary={t('Fade when idle')} secondary={t('Off: the handle stays fully visible. On: it fades after 3 seconds untouched.')} />
-            <Box component="span" aria-hidden="true" data-on={handle.fade || undefined} sx={SWITCH} />
-          </MenuItem>
-        ) : null}
         {remember ? (
           <MenuItem id="h5-header-editor" onClick={() => { setOpen(false); ui.actions.openEditor(); }} sx={{ minHeight: 44 }}>
             <ListItemIcon><Icon name="edit" size={20} /></ListItemIcon>
             <ListItemText>{t('Open editor')}</ListItemText>
           </MenuItem>
         ) : null}
-        {remember && vscode ? (
-          <MenuItem id="h5-header-vscode" onClick={() => { setOpen(false); openVscode(ui); }} sx={{ minHeight: 44 }}>
-            <ListItemIcon><Icon name="code" size={20} /></ListItemIcon>
-            <ListItemText>{t('Open in VS Code')}</ListItemText>
-          </MenuItem>
-        ) : null}
-        <WorkflowRunRow ui={ui} remember={terminalRows} onChosen={() => setOpen(false)} />
         {notebook ? NOTEBOOK_ITEMS.map(([name, text, iconName]) => (
           <MenuItem key={name} className="h5-notebook-action" data-action={name} onClick={() => { chosen.current = name; setOpen(false); }} sx={{ minHeight: 44 }}>
             <ListItemIcon><Icon name={iconName} size={20} /></ListItemIcon>
@@ -450,8 +398,6 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
   );
 }
 
-// Per device (public/js/local-keys.js): 'off' or absent (absent = on); MouseBall.jsx `PROGRAM_KEY` reads it.
-const PROGRAM_KEY = 'h5-mouse-ball-program';
 // A menu row with a helper line wraps within the menu (MenuItem keeps one line by default).
 const SWITCH_ROW = { minHeight: 44, maxWidth: 320, whiteSpace: 'normal', alignItems: 'center' };
 // The look of an MD2 switch (a 34 x 14 track, a 20px thumb; on: the primary colour) drawn by one span: MUI's Switch is not in the first screen.

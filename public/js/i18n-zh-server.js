@@ -122,18 +122,8 @@ I18n.add({
   "INVALID_NOTEBOOK_INPUT": "输入内容无效",
   "NOTEBOOK_NOT_A_TERMINAL": "这是一个笔记本，不是终端",
   "NOTEBOOK_FAILED": "笔记本操作失败",
-  // Open in VS Code (services/vscode-web.js, routes/vscode-web-engine.js)
+  // The VS Code extension install (services/vscode-extension-install.js)
   "VSCODE_NOT_INSTALLED": "这台电脑没有安装 VS Code 命令行工具（code）",
-  "VSCODE_SERVE_WEB_UNSUPPORTED": "这台电脑上的 VS Code 命令行工具版本过旧，不支持 serve-web，请先升级 VS Code",
-  "VSCODE_DISABLED": "这台电脑已关闭“在 VS Code 中打开”",
-  "VSCODE_LICENSE_REQUIRED": "需要先同意 VS Code Server 的许可条款",
-  "VSCODE_DOWNLOAD_FAILED": "VS Code 服务端下载失败，请检查这台电脑的网络",
-  "VSCODE_START_FAILED": "VS Code 启动失败",
-  "VSCODE_NOT_RUNNING": "VS Code 没有在运行",
-  "VSCODE_PROXY_FAILED": "无法连接到 VS Code",
-  "VSCODE_PATH_INVALID": "VS Code 地址无效",
-  "INVALID_VSCODE_HOST": "页面地址无效，无法打开 VS Code",
-  "INVALID_VSCODE_SETTINGS": "VS Code 设置无效",
   "INVALID_PUBLIC_ADDRESS": "公开地址无效：请使用 http:// 或 https:// 加上地址，不要路径、用户名或密码",
   "The program": "该程序",
   "CONFIRM_REQUIRED": "需要确认后才能继续",
@@ -177,9 +167,6 @@ I18n.add({
   "REMOTE_OFFLINE": "对方服务当前离线",
   "REMOTE_TUNNEL_BUSY": "关联通道正忙，请稍后再试",
   "REMOTE_CANCELLED": "请求已取消",
-  // VS Code in the browser, the page server's part (services/vscode-proxy.js, routes/tasks.js, routes/remote-servers.js)
-  "VSCODE_WEB_UNSUPPORTED": "这台电脑需要先更新，才能在浏览器中打开 VS Code",
-  "VSCODE_HOST_INVALID": "无法识别这个页面的地址，不能打开 VS Code",
   "REMOTE_TIMEOUT": "对方服务没有及时响应",
   "TUNNEL_PATH_FORBIDDEN": "关联通道不允许访问这个地址",
   "TUNNEL_HEADER_FORBIDDEN": "关联通道不允许这个请求头",
@@ -731,6 +718,11 @@ I18n.add({
   // T-Attention (services/attention.js, routes/attention.js)
   "A task with this external_ref already exists": "已有使用该 external_ref 的任务",
   "Task not found": "任务不存在",
+  // The task of a restart that left sessions waiting (services/restart-reminder.js)
+  "Service restarted: 1 session needs you": "服务已重启：1 个会话需要你",
+  "Service restarted: {1} sessions need you": "服务已重启：{1} 个会话需要你",
+  "All sessions were opened or continued": "所有会话都已打开或继续",
+  "Replaced by a newer restart": "已由更新的一次重启接替",
   // T-Attention tree and manual order (schema 11)
   "Unknown parent": "上级任务不存在",
   "Parent cycle": "上级任务不能是它自己或它的下级任务",
@@ -1622,6 +1614,8 @@ I18n.add({
   "The phone is busy with another VPN and is set not to replace it": "手机正被另一个 VPN 占用，并且设置为不顶替它",
   "The phone is not registered as a member": "手机还没有注册为成员",
   "Stopped after the idle time": "空闲时间已到，已停止",
+  "Came back by itself after an update, a restart or the app being closed": "应用更新、重启或被关闭后已自动恢复",
+  "Did not come back: the app was closed several times in a row": "没有自动恢复：应用连续多次被关闭",
   "Turned off on the phone": "已在手机上关闭",
   "Another VPN took over on the phone": "手机上另一个 VPN 接管了",
   "Removed from the network": "已从网络中移除",

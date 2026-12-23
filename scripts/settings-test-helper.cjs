@@ -132,4 +132,18 @@ async function closePluginPage(target) {
   await settled(pageOf(target));
 }
 
-module.exports = { openGroup, backToList, groupShown, listedGroups, listedTitles, engineAction, engineActions, wideLayout, openPluginPage, closePluginPage, pluginPage };
+// The mouse handle's switches (Settings, "Mouse handle"): opened the way the fan's "Handle settings" does, then closed again.
+async function openMouseHandle(page) {
+  await page.evaluate(() => window.H5UI.actions.openSettings('mouse-handle'));
+  await page.locator('#h5-sec-mouse-handle').waitFor({ state: 'visible' });
+  await settled(page);
+}
+async function closeMouseHandle(page) {
+  await page.evaluate(() => window.H5UI.actions.closeSettings({ confirmed: true }));
+  await page.waitForFunction(() => !document.getElementById('h5-settings') && !document.getElementById('h5-settings-page'));
+  await settled(page);
+}
+// The ids the header's More menu no longer holds.
+const GONE_FROM_MORE = ['h5-mouse-ball-program', 'h5-mouse-handle-shown', 'h5-handle-fan-switch', 'h5-handle-fade-switch', 'h5-header-vscode', 'h5-header-workflow'];
+
+module.exports = { openMouseHandle, closeMouseHandle, GONE_FROM_MORE, openGroup, backToList, groupShown, listedGroups, listedTitles, engineAction, engineActions, wideLayout, openPluginPage, closePluginPage, pluginPage };

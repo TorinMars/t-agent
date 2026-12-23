@@ -75,6 +75,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/SkipRulesTransfer.kt` | Pure. The skip rules as Settings › Skip ads edits them: the addresses, the bodies of import and convert, the engine's view of the sets, the export file, the refusals and the LiTiaotiao summary |
 | `app/src/main/java/local/tagent/android/core/VpnEngine.kt` | Pure. The addresses of the engine's VPN routes, what an answer of the profile route means (new copy, not modified, why not), when to ask again, the failure texts |
 | `app/src/main/java/local/tagent/android/core/Mesh.kt` | Pure. The private network on the phone: the X25519 key pair (RFC 7748), the registration the engine hands out, the routes of the tunnel, the start policy (when another VPN is on), the idle rule, the wake request, the state report and the screen lines |
+| `app/src/main/java/local/tagent/android/core/MeshRestore.kt` | Pure. The private network coming back after an update, a restart and the end of the process: what is kept, when it starts and when it asks |
 | `app/src/main/java/local/tagent/android/core/SharedClipboard.kt` | Pure. The shared clipboard on the phone: the requests to the engine, its answers, which entry goes onto the phone's clipboard, the size limits and how a send ended |
 | `app/src/main/java/local/tagent/android/core/ClipBubble.kt` | Pure. The bubble at the floating line: when it shows, its preview, its timings and swipe, its place, what a tap ends as |
 | `app/src/main/java/local/tagent/android/core/MihomoApi.kt` | Pure. The core's controller: paths and bodies, the proxy groups with their last delays, the delay and traffic answers, speed and byte texts |
@@ -146,6 +147,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/MeshVpnService.kt` | The private network tunnel: a second VpnService (no intent filter) that opens the tun device with the mesh address and the routes, starts the helper `libtagentmesh.so` with the launcher, waits for its control socket, stops after the idle time, and stops cleanly when the system revokes the VPN |
 | `app/src/main/java/local/tagent/android/MeshController.kt` | Joins the network with the engine, reports the state, handles a wake request of the engine, and keeps the notice "Turn your VPN back on" |
 | `app/src/main/java/local/tagent/android/MeshStore.kt` | The private key, the registration and the settings of the private network (app-private preferences, not backed up) |
+| `app/src/main/java/local/tagent/android/MeshRestorer.kt` | Brings the private network back when it was up, or posts "Tap to turn the private network back on" |
 | `app/src/main/java/local/tagent/android/MeshRuntime.kt` | The live state of the tunnel, shared by the service, the controller and the screen |
 | `app/src/main/java/local/tagent/android/MeshActivity.kt` | The Private network screen: state, address, last handshake, start and stop, idle time, "Allow waking over another VPN" |
 | `app/src/main/java/local/tagent/android/ClipboardSync.kt` | The shared clipboard: the fetch on the engine's event, writing the clipboard (text and pictures), the send, this install's id and the phone's switch |
@@ -271,6 +273,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/LyricsTest.kt` | LRC files (several tags, offset, fractions, word tags, metadata), the line at a time, the encodings (UTF-8, UTF-16 with BOM, GBK) |
 | `app/src/test/java/local/tagent/android/core/EmbeddedLyricsTest.kt` | Lyrics in ID3v2.3 and 2.4 (USLT, SYLT, unsynchronisation), FLAC, Ogg Vorbis and MP4 built in the test, and damaged files |
 | `app/src/test/java/local/tagent/android/core/MeshTest.kt` | The private network: the RFC 7748 key vectors, the registration, the routes, the start policy over another VPN, the idle rule, the wake request and the screen lines |
+| `app/src/test/java/local/tagent/android/core/MeshRestoreTest.kt` | The private network coming back: the state, the decision, the limit, the notification and the order with the VPN |
 | `app/src/test/java/local/tagent/android/core/SharedClipboardTest.kt` | The shared clipboard: the receive rule and the phone's own entries, the size limits, the requests, the answers, the send results, the event and the row's button |
 | `app/src/test/java/local/tagent/android/core/ClipBubbleTest.kt` | The bubble: when it shows, the preview cut, the timer, the swipe, the tap outcome, the place |
 | `app/src/main/cpp/launcher.c`, `app/src/main/cpp/CMakeLists.txt` | The fd launcher (C, NDK): starts the VPN core with the tun descriptor left open for it |

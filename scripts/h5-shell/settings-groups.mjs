@@ -19,7 +19,7 @@ export const GROUPS = Object.freeze([
   // ---- General ----
   { id: 'new-sessions', section: 'general', type: 'group', tabs: false, kind: 'shared', title: 'New sessions', description: 'What T-Agent uses when it starts a Claude session on any device.', summary: 'Defaults, shared rules, skills' },
   { id: 'translation', section: 'general', type: 'group', tabs: false, kind: 'shared', title: 'Translation and voice input', description: 'The service that translates what you type, and voice input.', summary: 'Translation service, voice input' },
-  { id: 'sound-vibration', section: 'general', type: 'group', tabs: false, kind: 'device', title: 'Sound and vibration', description: 'How the page’s keys and reminders feel and sound on this device.', summary: 'Key vibration, reminder sound' },
+  { id: 'sound-vibration', section: 'general', type: 'group', tabs: false, kind: 'device', title: 'Touch, sound and vibration', description: 'How the page’s keys and reminders feel and sound, and how the mouse handle behaves, on this device.', summary: 'Key vibration, reminder sound, mouse handle' },
   { id: 't-attention', section: 'general', type: 'page', page: 'feature:attention', tabs: false, kind: 'shared', title: 'T-Attention', description: 'The list of tasks that need you: the setup guide, the notifiers that tell you, their rules and the AI summary.', summary: 'Notifiers, message rules, AI summary, setup guide' },
   // ---- Account and engines ----
   { id: 'engines', section: 'account', type: 'group', tabs: true, kind: null, title: 'Engines', description: 'Your devices, how they are linked and what they may read. The main engine holds the shared settings.', summary: 'Devices, linking, main engine, file access' },

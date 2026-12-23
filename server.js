@@ -202,10 +202,9 @@ app.use('/api/tcli', require('./routes/tcli-settings').createAgentRelayRouter())
 // The mind map routes (routes/mindmap.js: /api/mindmaps, /v1/mindmaps and the proxy /api/remote-servers/:id/mindmaps), /v1/attention (routes/attention.js,
 // the token is checked first), /v1/linked-services (routes/linked-services.js) and /v1/oss/files (routes/tcli.js, a streamed upload of any type) parse their
 // own bodies after the gates or the token check, with their own limits: a body this parser has read would make theirs do nothing. Every other route keeps
-// these parsers. Case-insensitive, like Express routing. VS Code in the browser (/vscode, routes/vscode-web.js, and the engine's /v1/vscode,
-// routes/vscode-web-engine.js and routes/engine-v1.js) streams its bodies through unread; the chat
-// routes (routes/claude-chat.js) read their own after the login, a message with its images being larger than the limit here; /v1/vscode also reads its own settings body.
-const OWN_PARSERS = /^\/(?:api\/mindmaps|api\/prototypes|api\/remote-servers\/[^/]+\/mindmaps|v1\/mindmaps|v1\/attention|v1\/linked-services|v1\/oss\/files|v1\/exec|v1\/files|api\/(?:remote-servers\/[^/]+\/)?tasks\/[^/]+\/terminals\/[^/]+\/chat|v1\/tasks\/[^/]+\/terminals\/[^/]+\/chat|vscode|v1\/vscode)(?:\/|$)/i;
+// these parsers. Case-insensitive, like Express routing. The chat routes
+// (routes/claude-chat.js) read their own after the login, a message with its images being larger than the limit here.
+const OWN_PARSERS = /^\/(?:api\/mindmaps|api\/prototypes|api\/remote-servers\/[^/]+\/mindmaps|v1\/mindmaps|v1\/attention|v1\/linked-services|v1\/oss\/files|v1\/exec|v1\/files|api\/(?:remote-servers\/[^/]+\/)?tasks\/[^/]+\/terminals\/[^/]+\/chat|v1\/tasks\/[^/]+\/terminals\/[^/]+\/chat)(?:\/|$)/i;
 const exceptOwnParsers = parser => (req, res, next) => (OWN_PARSERS.test(req.path) ? next() : parser(req, res, next));
 app.use(exceptOwnParsers(express.json({ limit: '32mb' })));
 app.use(exceptOwnParsers(express.urlencoded({ extended: true })));
@@ -225,26 +224,17 @@ const sessionMiddleware = session({
   },
 });
 
-// VS Code in the browser (/vscode, routes/vscode-web.js) has its own cookie, bound to a session, and no page session of its own: its hundreds of
-// requests must not touch or renew the session, nor set its cookie on VS Code's answers.
-const VSCODE_PATH = /^\/vscode(?:\/|$)/i;
-const exceptVscode = middleware => (req, res, next) => (VSCODE_PATH.test(req.path) ? next() : middleware(req, res, next));
-app.use(exceptVscode(sessionMiddleware));
-app.use(exceptVscode((req, res, next) => {
+app.use(sessionMiddleware);
+app.use((req, res, next) => {
   // Local enrollment also works in production over direct loopback HTTP.
   // Remote HTTP requires an explicit opt-in; HTTPS always keeps Secure cookies.
   req.session.cookie.secure = isSecureClientCookie(req);
   req.session.cookie.sameSite = clientCookieSameSite(req, config.clientFrameOrigins);
   getClientAuth().renew(req.session);
   next();
-}));
+});
 // In local-only / mode-not-chosen state, non-local requests always get 404; in local-only mode sessions from this machine are trusted automatically.
 app.use(createAccessGate({ getMode: () => getClientAuth().accessMode() }));
-// VS Code in the browser: after the access gate (local-only mode keeps it to this machine), before the access log and the login gate. It checks its own
-// cookie and answers anything else with the login gate's 404 ("VS Code in the browser: the page server" in docs/design/vscode-web-proxy.md).
-const vscodeWeb = require('./routes/vscode-web');
-const vscodeProxy = require('./services/vscode-proxy').getVscodeProxy();
-app.use('/vscode', vscodeWeb.createVscodeWebRouter({ proxy: () => vscodeProxy }));
 // The access log (services/access-log.js, "Access log" in docs/design/access-log.md): which devices use this server and from where, on this machine
 // only. The client address of a request through a tunnel (a loopback peer) is the one the VPS's proxy appended, while a public page address is set up
 // (TRUSTED_PROXY=auto) or TRUSTED_PROXY=on (lib/client-ip.js).
@@ -290,6 +280,9 @@ app.use('/api/android-app/vpn-profile', require('./routes/vpn').createVpnProfile
 app.use('/open', require('./routes/open').createOpenRouter());
 // When logged out only the login entrance and machine endpoints are open; everything else returns 404.
 app.use(createLoginGate({ loginPath: config.loginPath, isAuthenticated: session => getClientAuth().authenticated(session) }));
+
+// VS Code in the browser was removed: an old link or tab of it gets a page that says so (routes/vscode-gone.js).
+app.use('/vscode', require('./routes/vscode-gone'));
 
 // Only browser-facing APIs require the Client session; the legacy /api/remote/v1
 // and standard /v1 Engine APIs retain independent Bearer-token authentication.
@@ -814,11 +807,9 @@ const wss = new WebSocket.Server({ noServer: true });
 const adbWss = new WebSocket.Server({ noServer: true, maxPayload: 1024 * 1024 }); // the streams of Remote ADB (frames of at most 16 KiB; a relayed chunk is larger)
 const tunnelWss = new WebSocket.Server({ noServer: true, ...TUNNEL_WS_OPTIONS }); // the frame limit of the service link tunnel
 app.locals.disconnectClientSession = sid => {
-  vscodeProxy.forgetSession(sid);
   for (const ws of wss.clients) if (ws.clientSessionId === sid) ws.close(1008, 'Authentication required');
 };
 app.locals.disconnectAllClientSessions = () => {
-  vscodeProxy.forgetAll();
   for (const ws of wss.clients) if (ws.clientSessionId) ws.close(1008, 'Authenticator changed');
 };
 
@@ -917,11 +908,6 @@ server.on('upgrade', (req, socket, head) => {
     });
     return;
   }
-  // The WebSocket of the proxied VS Code (Contract B in docs/design/vscode-web.md): the same Bearer check as requireEngineAuth, scope terminal:execute.
-  if (/^\/v1\/vscode\/web\//i.test(engineUrl.pathname)) {
-    require('./routes/vscode-web-engine').handleVscodeUpgrade(req, socket, head);
-    return;
-  }
   if (engineUrl.pathname.match(/^\/api\/remote-servers\/\d+\/terminal\/ws$/)) {
     browserUpgrade(req, socket, head, user => {
       handleRemoteTerminalUpgrade(req, socket, head, wss, user).catch(() => {
@@ -930,8 +916,6 @@ server.on('upgrade', (req, socket, head) => {
     });
     return;
   }
-  // VS Code in the browser: its own cookie and Origin check (services/vscode-proxy.js). Matched on the raw path, before any normalisation.
-  if (vscodeWeb.handleVscodeUpgrade(req, socket, head, wss, { proxy: () => vscodeProxy })) return;
   if (engineUrl.pathname !== '/terminal/ws') {
     socket.destroy();
     return;
@@ -1152,5 +1136,5 @@ server.listen(config.port, config.host, () => {
 });
 
 // Do not let a terminal's foreground job (an agent that ignores SIGHUP holds its session lock) become an orphan after the Client exits.
-process.on('exit', () => { try { require('./services/mesh').sharedMesh().shutdownSync(); } catch { /* the helper ends with its parent's pipes */ } try { require('./services/vpn-core').sharedVpnCore().shutdownSync(); } catch { /* the next start kills a twin left behind */ } require('./services/vscode-web').shutdownShared(); usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); macAppRebuild.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/attention-main').getAttentionMain().stop(); require('./services/personal-home').getPersonalHome().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
+process.on('exit', () => { try { require('./services/mesh').sharedMesh().shutdownSync(); } catch { /* the helper ends with its parent's pipes */ } try { require('./services/vpn-core').sharedVpnCore().shutdownSync(); } catch { /* the next start kills a twin left behind */ } usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); macAppRebuild.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/attention-main').getAttentionMain().stop(); require('./services/personal-home').getPersonalHome().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { terminal.markStopping(); process.exit(0); });

@@ -405,12 +405,13 @@ async function main() {
     assert.match(typedSoFar(), /--var search_reports='Edited not saved'/, 'and carries the edited value');
     await page.keyboard.press('Escape');
 
-    // 3c. Run from the session's menu (a fresh load opens the session last looked at).
+    // 3c. Run with the session given (a fresh load opens the session last looked at).
     await until(canTake, 'the session is idle again', 60000);
     await page.goto(`${server.base}/h5`);
     await page.locator('#h5-header-more').waitFor({ state: 'visible', ...WAIT });
-    await page.locator('#h5-header-more').click();
-    await page.locator('#h5-header-workflow').click();
+    const runChunk = fs.readdirSync(path.join(__dirname, '../public/js/chunks')).find(name => /^screen-workflow-run-[A-Z0-9]{8}\.js$/.test(name));
+    await page.waitForFunction(() => window.H5UI.get().shownTarget);
+    await page.evaluate(url => import(url).then(module => module.runWorkflowDialog(window.H5UI, { session: window.H5UI.get().shownTarget })), `/js/chunks/${runChunk}`);
     await page.locator('#h5-workflow-run').waitFor(WAIT);
     await page.locator('#h5-workflow-run-picks input').first().waitFor(WAIT);
     await page.locator('#h5-workflow-run-go').click();

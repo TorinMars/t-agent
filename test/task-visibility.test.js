@@ -195,12 +195,10 @@ const REVIEWED_ROUTES = new Set([
   'POST /service-links/join', 'POST /service-links/:id/unlink', 'POST /service-link-notice/:id/unlink',
   'POST /tasks/validate-path', 'POST /tasks', 'POST /task-groups', 'DELETE /task-groups/:id',
   'GET /tokens', 'POST /tokens', 'DELETE /tokens/:id',
-  // VS Code of this engine (docs/design/vscode-web.md): one process for all tasks; its start route is under /tasks/:id and guarded.
-  'POST /vscode/stop', 'GET /vscode/settings', 'PUT /vscode/settings',
   // The VS Code extension of a marketplace plugin (docs/design/vscode-extension-plugin.md): the state and the install of an extension, no task in the answer.
   'GET /attention/market/plugins/:name/vscode', 'POST /attention/market/plugins/:name/vscode',
   // Filtered with visibleTo / hiddenFrom / withVisibleCounts.
-  'GET /tasks', 'GET /task-groups', 'PUT /task-groups/:id', 'GET /terminal-activity', 'GET /terminal-activity/stream', 'GET /terminal-subagents',
+  'GET /tasks', 'GET /task-groups', 'PUT /task-groups/:id', 'GET /terminal-activity', 'GET /terminal-activity/stream', 'GET /terminal-subagents', 'GET /restart-report', 'POST /restart-report/continue',
   // The sessions for `tcli session` on a linked engine (services/session-directory.js engineSessionsHandler): the task rows are filtered with visibleTo
   // before their terminals are read, also for ?task=<id> (a task the link may not see lists nothing).
   'GET /tcli/sessions',
@@ -231,8 +229,6 @@ const REVIEWED_ROUTES = new Set([
 // /task-move: moving a task between linked services (routes/task-move.js), link tokens only, and a move answers only the link it is with; the
 // routes that give out the task's content (manifest, files) and the commit check that its task is visible to that link (services/task-move.js
 // `assertVisible`); /capacity gives only free space and limits.
-// /vscode/web: the proxied VS Code of this engine (routes/vscode-web-engine.js). Its start route under /tasks/:id is guarded, but VS Code itself
-// opens any folder by path (?folder=), like /fs: the same known limit ("Per-task visibility" in docs/design/service-links.md).
 // /agent-usage: the plan windows of this engine's Claude and Codex logins with a hash of the account (routes/agent-usage.js), never a task.
 // /browser/workflows: the run targets of this engine and "run this workflow in a session" (routes/browser-workflows.js `createWorkflowEngineRouter`).
 // Package R builds it: it lists and sends to only the tasks the link may see (a task it may not see is 404 SESSION_NOT_FOUND), and link tokens only.
@@ -244,7 +240,7 @@ const REVIEWED_ROUTES = new Set([
 // terminal ids, and link tokens only. What was copied is the person's own, not a task's, so there is nothing to filter.
 // /update-source: updates for linked engines (routes/update-source.js): the version, a Git bundle and a source archive of committed code, and release
 // assets by their fixed names; no task or terminal ids. Link tokens only with scope `files:read`, and only while this engine is the main one.
-const REVIEWED_MOUNTS = new Set(['/update-source', '/clipboard', '/personal-home', '/linked-services', '/task-order', '/settings-sync', '/main-settings', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/exec', '/files', '/mindmaps', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/vscode/web', '/browser/workflows', '/remote-adb']);
+const REVIEWED_MOUNTS = new Set(['/update-source', '/clipboard', '/personal-home', '/linked-services', '/task-order', '/settings-sync', '/main-settings', '/learn-sync', '/usage-sync', '/usage-sync/time', '/attention-copy', '/mindmap-sync', '/page-state', '/updated-notice', '/device-settings', '/task-move', '/sign-in-handover', '/apps', '/agent-config', '/fs', '/peer-fs', '/exec', '/files', '/mindmaps', '/attention', '/attention/notify-relay', '/oss/files', '/agent-usage', '/browser/workflows', '/remote-adb']);
 const GUARDED = /^\/(tasks|terminal-sessions)\/:id(\/|$)/;
 
 test('every /v1 route has been reviewed, and the guard runs before all of them', () => {

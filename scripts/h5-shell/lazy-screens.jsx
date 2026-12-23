@@ -71,6 +71,8 @@ export const AttentionPanel = screen(() => import('./screen-attention.jsx'), 'At
 export const AttentionLaterMenu = screen(() => import('./screen-attention.jsx'), 'AttentionLater', state => Boolean(state.attentionLater), ui => ui.actions.closeAttentionLater && ui.actions.closeAttentionLater());
 // The Needs you sheet (NeedsSheet.jsx): a bottom sheet on a phone, a side sheet on the wide layout; the touch of the bottom bar asks for its chunk, so the swipe finds it there.
 export const NeedsScreen = screen(() => import('./screen-needs.jsx'), 'NeedsSheet', state => Boolean(state.needsOpen), ui => ui.actions.closeNeeds && ui.actions.closeNeeds());
+// The sessions a restart interrupted (RestartList.jsx): the notice's Show, the task list's menu and the link of the T-Attention task open it.
+export const RestartListScreen = screen(() => import('./screen-restart.jsx'), 'RestartList', state => Boolean(state.restartList && state.restartList.open), ui => ui.actions.closeRestartList && ui.actions.closeRestartList());
 export const DesignSheet = screen(() => import('./screen-design.jsx'), 'DesignSheet', state => Boolean(state.design && state.design.open), ui => ui.actions.closeDesign && ui.actions.closeDesign());
 export const FileTreeSheet = screen(() => import('./screen-files.jsx'), 'FileTreeSheet', state => Boolean(state.files && state.files.open), ui => ui.actions.closeFiles && ui.actions.closeFiles());
 // The search and command bar (CommandBar.jsx), opened by the header's search icon, Ctrl or Cmd+K and the pull down of a phone.
@@ -122,23 +124,8 @@ export const ChatChipsScreen = screen(() => import('./ChatChips.jsx'), 'ChatChip
 // chunk asks for the notice, waits until the page is free and draws the dialog in a root of its own. A chunk that cannot be loaded shows nothing.
 export const showUpdatedNotice = ui => import('./screen-updated.jsx').then(module => module.showUpdatedNotice(ui), () => {});
 
-// "Open in VS Code" (Header.jsx More; "Page" in docs/design/vscode-web-proxy.md). What has to happen inside the click happens here: one launch at a
-// time per session (a second tap meanwhile does nothing), and the blank tab a browser allows only inside the click. None in the Mac app (it opens
-// links itself, without a click) or a Home Screen app on an iPhone (a link opens Safari, public/js/open-link.js). The launch is its own chunk.
-const vscodeRuns = new Set();
-const vscodeTab = () => (typeof OpenLink === 'undefined' || OpenLink.target(location.href, OpenLink.environment()).how === 'window' ? window.open('', '_blank') : null);
-export function openVscode(ui) {
-  const shown = ui.get().shownTarget;
-  const key = shown && `${shown.sourceKey}|${shown.taskId}|${shown.terminalId}`;
-  if (!key || vscodeRuns.has(key)) return;
-  vscodeRuns.add(key);
-  const tab = vscodeTab();
-  import('./screen-vscode.jsx').then(module => module.runVscode(ui, shown, tab, vscodeTab), () => { if (tab) tab.close(); ui.notify(t(FAILED), 'error'); })
-    .finally(() => vscodeRuns.delete(key));
-}
-
 // The Run dialog of a browser workflow ("Run from the page" in docs/design/browser-workflows.md): Settings opens it with `{ workflow }` (a workflow or its
-// id; the session is chosen), the session header's More with `{ session }` (`ui.get().shownTarget`; the workflow is chosen). Its own chunk
+// id; the session is chosen), `{ session }` (`ui.get().shownTarget`; the workflow is chosen) has no button on the page now. Its own chunk
 // (screen-workflow-run.jsx, loaded the first time it opens); one dialog at a time.
 export function openWorkflowRun(ui, options) {
   import('./screen-workflow-run.jsx').then(module => module.runWorkflowDialog(ui, options), () => ui.notify(t(FAILED), 'error'));

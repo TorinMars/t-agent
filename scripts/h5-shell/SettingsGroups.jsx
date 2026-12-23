@@ -13,9 +13,10 @@ import { RestartContinueSection } from './RestartContinueSettings.jsx';
 import { AgentSkillsSection } from './AgentSkillsSettings.jsx';
 import { Reminders } from './AttentionSettings.jsx';
 import { KeyHapticsSection } from './KeyboardSettings.jsx';
+import { MouseHandleSection } from './MouseHandleSettings.jsx';
 
 // The group pages of the Settings home that are built of parts from other files ("The Settings home" in docs/design/apps-and-navigation.md, "Settings, Devices and Update" in
-// docs/design/page-files-and-settings.md). General: New sessions, Translation and voice input, Sound and vibration (here). Account and engines: Keys and storage (here), Engines
+// docs/design/page-files-and-settings.md). General: New sessions, Translation and voice input, Touch, sound and vibration (here). Account and engines: Keys and storage (here), Engines
 // (Engines.jsx), Account and security (Settings.jsx), Phone and Mac apps (AppsGroup.jsx). Apps: Plugins and market (PluginMarketGroup.jsx). Advanced: Connection details, Environment
 // (Engines.jsx), Usage recording (UsageData.jsx), Version and updates (VersionUpdates.jsx). Each group counts its openings (`opened`, 0 before the first): a part reads its data each
 // time its group opens, and a part is drawn in the tabs that hold it (InTab, settings-tabs.mjs).
@@ -61,13 +62,14 @@ export function NewSessionsGroup({ state, request }) {
   );
 }
 
-// "Sound and vibration": the vibration of the page's keys and the sound of the reminders of this page. Both are kept in this browser.
+// "Touch, sound and vibration": the vibration of the page's keys, the sound of the reminders of this page and the mouse handle's options. All are kept in this browser.
 export function SoundGroup({ ui, request }) {
   const [prefs, setPrefs] = useState(() => (ui.actions.attentionPrefs ? ui.actions.attentionPrefs() : { sound: true }));
   return (
-    <Group id="sound-vibration" title="Sound and vibration" onOpen={() => { if (ui.actions.attentionPrefs) setPrefs(ui.actions.attentionPrefs()); }} request={request}>
+    <Group id="sound-vibration" title="Touch, sound and vibration" onOpen={() => { if (ui.actions.attentionPrefs) setPrefs(ui.actions.attentionPrefs()); }} request={request}>
       <InTab part="key-haptics"><KeyHapticsSection /></InTab>
       <InTab part="reminders"><Reminders ui={ui} prefs={prefs} setPrefs={setPrefs} /></InTab>
+      <InTab part="mouse-handle"><MouseHandleSection /></InTab>
     </Group>
   );
 }

@@ -1,6 +1,6 @@
 // The Run dialog of a browser workflow ("Run from the page" in docs/design/browser-workflows.md; the pure logic is workflow-run-model.mjs). A chunk of its own
-// (screen-workflow-run.jsx), opened by lazy-screens.jsx `openWorkflowRun` from Settings (the workflow is given, the session is chosen) or from the session
-// header's More (the session is given, the workflow is chosen).
+// (screen-workflow-run.jsx), opened by lazy-screens.jsx `openWorkflowRun` from Settings (the workflow is given, the session is chosen) or with a session
+// given (the workflow is chosen; no button on the page does this now).
 //
 // - The sessions come from `GET /api/browser-workflows/targets` of this engine and, for every linked engine of the page, the same path through its proxy:
 //   the sessions of engines whose browser is connected, those that can take the run first and the one that used the browser last chosen. A session that

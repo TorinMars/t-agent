@@ -22,6 +22,9 @@ object MeshRuntime {
     @Volatile var txBytes: Long = 0
         private set
 
+    /** The tunnel that is up was started by a restore, without the person. */
+    @Volatile var restored = false
+
     /** Seconds since 1970 of the last use of the tunnel (its start, the last packet through it, the last wake): the idle time counts from here. */
     @Volatile var lastActivitySec: Long = 0
         private set
@@ -37,7 +40,7 @@ object MeshRuntime {
     fun set(value: Status, problem: String? = null) {
         status = value
         this.problem = problem
-        if (value == Status.OFF) { lastHandshakeSec = 0; rxBytes = 0; txBytes = 0 }
+        if (value == Status.OFF) { lastHandshakeSec = 0; rxBytes = 0; txBytes = 0; restored = false }
         changed()
     }
 

@@ -51,6 +51,7 @@ test('the other pages the address can ask for', () => {
   assert.equal(kind('openAttention=local%3A524').value, 'local:524');
   assert.deepEqual(kind('openTerminal=local%3A3%3Aclaude-1').value, { sourceKey: 'local', taskId: 3, terminalId: 'claude-1' });
   assert.equal(kind('map=abc%7Cm1'), null);
+  assert.deepEqual(kind('restartList=abc'), { engine: 'local', kind: 'restart', value: 'abc' });
   assert.deepEqual(readPageLink(new URLSearchParams('openAttention=x&learn=&other=1')), { attention: null, learn: '' });
 });
 

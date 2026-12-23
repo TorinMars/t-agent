@@ -22,6 +22,7 @@ export const PHRASES = {
   'notify:relay': 'Notification sending',
   'environment:tools': 'Environment compare',
   'terminal:restore-continue': 'Continuing interrupted sessions after a restart',
+  'terminal:restart-report': 'The list of sessions a restart interrupted',
 };
 
 const pageState = () => (typeof globalThis.TAPageState !== 'undefined' ? globalThis.TAPageState : null);

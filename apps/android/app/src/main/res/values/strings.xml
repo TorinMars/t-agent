@@ -969,6 +969,12 @@
     <string name="mesh_replace_other">This replaces the VPN that is on now (for example Clash) until the private network stops. You will get a notice to turn it back on.</string>
     <string name="mesh_replace_tagent">This replaces the T-Agent VPN until the private network stops. You will get a notice to turn it back on.</string>
     <string name="mesh_replace_action">Replace</string>
+    <string name="mesh_comes_back">Comes back after a restart and after an update.</string>
+    <string name="mesh_came_back">Turned on again by itself: it was on when the app was updated or closed, or the phone restarted.</string>
+    <string name="notify_mesh_restore">Tap to turn the private network back on</string>
+    <string name="mesh_restore_consent">Android no longer allows T-Agent\'s VPN: another VPN app may have taken over.</string>
+    <string name="mesh_restore_other_vpn">Another VPN is on. The private network does not replace it by itself.</string>
+    <string name="mesh_restore_too_often">T-Agent was closed several times in a row, so the private network did not start again by itself.</string>
     <string name="mesh_vpn_back_title">Turn your VPN back on</string>
     <string name="mesh_vpn_back_text">The private network stopped, and the VPN it replaced is still off. Tap to open Android’s VPN settings.</string>
 

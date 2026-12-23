@@ -531,6 +531,22 @@ async function proxyAgentUsage(req, res, suffix) {
   try { res.json(cleanAnswer(await request(target.row.base_url, `/v1/agent-usage${suffix}`, target.token, { method, ...(suffix ? { body: {}, timeoutMs: 30_000 } : {}) }))); }
   catch (error) { res.status(error.statusCode || 502).json({ error: safeError(error) }); }
 }
+// The sessions a restart of an Engine interrupted ('terminal:restart-report'; "The list and the reminder" in docs/design/terminals.md). An older Engine: 501.
+async function proxyRestartReport(req, res, suffix, method) {
+  const target = remoteTarget(req, res);
+  if (!target) return;
+  const supported = await remoteHas(target, res, require('./restart-continue').REPORT_CAPABILITY);
+  if (supported === null) return;
+  if (!supported) return res.status(501).json({ error: 'RESTART_REPORT_UNSUPPORTED' });
+  res.set('Cache-Control', 'no-store');
+  try { res.json(await request(target.row.base_url, `/v1/restart-report${suffix}`, target.token, { method, ...(method === 'POST' ? { body: req.body ?? {} } : {}) })); }
+  catch (error) {
+    const code = error.peerBody && typeof error.peerBody.error === 'string' && /^[A-Z_]{1,40}$/.test(error.peerBody.error) ? error.peerBody.error : safeError(error);
+    res.status(error.statusCode || 502).json({ error: code });
+  }
+}
+router.get('/:id/restart-report', (req, res) => proxyRestartReport(req, res, '', 'GET'));
+router.post('/:id/restart-report/continue', (req, res) => proxyRestartReport(req, res, '/continue', 'POST'));
 router.get('/:id/agent-usage', (req, res) => proxyAgentUsage(req, res, ''));
 router.post('/:id/agent-usage/refresh', (req, res) => proxyAgentUsage(req, res, '/refresh'));
 
@@ -926,28 +942,6 @@ router.get('/:id/tasks/:taskId/terminals/:terminalId/cwd', async (req, res) => {
       decryptToken(row.token_cipher, config.sessionSecret)));
   } catch (error) { res.status(error.statusCode || 502).json({ error: safeError(error) }); }
 });
-
-// VS Code in the browser on a remote engine ("Launch" in docs/design/vscode-web-proxy.md): that engine's start, status and licence routes with its
-// token (an engine without the capability 'vscode:web' answers 501 here). A ready answer gets `open_url` with a single-use launch ticket for this
-// page server, which then carries the traffic of /vscode/<engine id>/ to the engine (services/vscode-proxy.js).
-for (const [method, suffix] of [['post', ''], ['get', ''], ['post', '/accept-license']]) {
-  router[method](`/:id/tasks/:taskId/terminals/:terminalId/vscode${suffix}`, async (req, res) => {
-    const target = remoteTarget(req, res);
-    if (!target) return;
-    const supported = await remoteHas(target, res, 'vscode:web');
-    if (supported === null) return;
-    if (!supported) return res.status(501).json({ error: 'VSCODE_WEB_UNSUPPORTED' });
-    const proxy = require('../services/vscode-proxy').getVscodeProxy();
-    const origin = proxy.publicOrigin(req);
-    if (!origin) return res.status(400).json({ error: 'VSCODE_HOST_INVALID' });
-    res.set('Cache-Control', 'no-store');
-    try {
-      const body = method === 'get' ? undefined : (suffix ? {} : { host: origin.host, proto: origin.proto });
-      const answer = await request(target.row.base_url, `${remoteTerminalPath(req)}/vscode${suffix}`, target.token, { method: method.toUpperCase(), ...(body === undefined ? {} : { body }) });
-      res.json(suffix ? answer : proxy.launchAnswer(answer, { sessionId: req.sessionID, owner: owner(req), target: { kind: 'remote', serverId: target.row.id } }));
-    } catch (error) { res.status(error.statusCode || 502).json({ error: safeError(error) }); }
-  });
-}
 
 // A plugin of kind vscode into the VS Code of a linked engine (capability attention:vscode-install, "Installing into VS Code" in
 // docs/design/attention-cli-and-listener.md): that engine's GET|POST /v1/attention/market/plugins/:name/vscode with its token. An engine without

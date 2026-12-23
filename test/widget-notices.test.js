@@ -138,7 +138,7 @@ test('an item notice: the title, the most useful line, the status and key, and t
   assert.equal((await send(base)).target, null);
   // A relayed origin names the device; a call falls back to a message (the manifest never allows one).
   state = { ...ON };
-  assert.equal((await send(base, { origin: { name: 'K01' } })).from, 'K01');
+  assert.equal((await send(base, { origin: { name: 'K01' } })).from, 'From device K01');
   assert.deepEqual(await plugin.notify({ reason: 'status', mode: 'call', item: base, link: '' }), { fallback: 'message', error: 'The desktop window cannot make calls' });
   assert.equal(queue.list({ after: queue.latestSeq() - 1 }).notices[0].seconds, 8, 'the default time');
   // Not ready: refused, nothing queued.
@@ -238,4 +238,17 @@ test('the words of a bubble have Chinese translations, ready for widgets/macos/s
     'Needs you', 'Review', 'Failed', 'Working', 'To do', 'Done', 'Cancelled', 'Update'];
   assert.deepEqual(bubble.filter(text => typeof words[text] !== 'string'), []);
   for (const why of Object.values(widget.NOT_READY)) assert.equal(typeof words[why], 'string', why);
+});
+
+test('a notice of a linked engine: its sender, the key it was given, and no page path of the other engine without its page address', async () => {
+  const queue = notices.createWidgetNotices();
+  const plugin = widget.createWidgetNotifier({ notices: queue, widgetState: () => ({ supported: true, blocked: false, enabled: true, running: true, url: 'http://127.0.0.1:3000' }) });
+  const item = { id: 4, title: 'Review it', status: 'review', link_url: '/h5?task=3' };
+  await plugin.notify({ reason: 'status', mode: 'message', item, origin: { name: 'TM1', key: 'remote:2:4' }, link: 'https://tm1.example.com/' });
+  await plugin.notify({ reason: 'status', mode: 'message', item, origin: { name: 'TM1', key: null }, link: '' });
+  await plugin.notify({ reason: 'direct', mode: 'message', item: null, message: { title: '', text: 'x', from: 'f'.repeat(100) }, origin: { name: 'TM1' }, link: '' });
+  const [first, second, third] = queue.list({ after: 0 }).notices;
+  assert.deepEqual([first.from, first.key, first.target], ['From device TM1', 'remote:2:4', 'https://tm1.example.com/h5?task=3']);
+  assert.deepEqual([second.key, second.target], [null, 'http://127.0.0.1:3000/']);
+  assert.match(third.from, /^From device TM1 \u00b7 f+\u2026$/);
 });

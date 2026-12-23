@@ -52,10 +52,10 @@ const SHEET_KEYS = ['files', 'design', 'wide'];
 const DESIGN_KEYS = [...SHEET_KEYS, 'shownTarget']; // the file viewer's More menu inserts a path into the shown session (Design.jsx)
 // shownTarget: the row of the shown session is marked (Attention.jsx); sources: what each linked engine can do (`attention:yearly`, `attention:duration`,
 // `attention:runs`; attention-schedule.mjs, attention-runs.mjs); browserRequests: the cards of the browser requests at the top of "Needs you".
-const ATTENTION_KEYS = ['attention', 'taskList', 'wide', 'shownTarget', 'sources', 'browserRequests'];
+const ATTENTION_KEYS = ['attention', 'taskList', 'wide', 'input', 'shownTarget', 'sources', 'browserRequests'];
 const LATER_KEYS = ['attentionLater'];
 // The Needs you sheet (NeedsSheet.jsx): its open flag, the layout (a bottom sheet or a side sheet), the tasks and the sessions it can open.
-const NEEDS_KEYS = ['needsOpen', 'wide', 'attention', 'taskList', 'sources', 'browserRequests'];
+const NEEDS_KEYS = ['needsOpen', 'wide', 'input', 'attention', 'taskList', 'sources', 'browserRequests'];
 const RESTART_KEYS = ['restartList', 'wide'];
 const RETAIN_KEYS = ['retainUrl'];
 const PASTE_KEYS = ['pasteSheet'];

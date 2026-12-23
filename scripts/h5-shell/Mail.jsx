@@ -15,6 +15,7 @@ import { Pill, api, errorText, named, t } from './common.jsx';
 import { TopLayer } from './TopLayer.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs';
+import { DENSE_FIELD, DENSE_ROW, POINTER } from './dense-rows.mjs';
 import { appendPage, fullTime, listQuery, neighbour, personText, senderOf, sizeText, timeLabel, withUnread, withoutMessage } from './mail-model.mjs';
 import { appTarget, clearAppTarget, isApp } from './store.mjs';
 
@@ -26,6 +27,10 @@ import { appTarget, clearAppTarget, isApp } from './store.mjs';
 // in a sandboxed iframe (no scripts, forms or same origin) with a content security policy, its remote images are blocked until "Show images", and its links open
 // in a new tab. The accounts and their codes never reach this page; it holds messages only.
 const PAGE = 30;
+// With a pointer a message is two lines, 44px (dense-rows.mjs): the sender and the time, then the subject with the snippet and the mailbox at the right.
+const DENSE_MAIL = { [POINTER]: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gridTemplateRows: `${DENSE_ROW.text} ${DENSE_ROW.text}`, columnGap: 1, alignContent: 'center' } };
+const DENSE_MAIL_BODY = { display: 'contents', [POINTER]: { display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, gridColumn: 1, gridRow: 2 } };
+const ONE_LINE_TEXT = { lineHeight: DENSE_ROW.text };
 const FRAME_STYLE = { width: '100%', height: '100%', border: 0, display: 'block', background: '#fff', colorScheme: 'light' };
 
 // A dot in the colour of the account of a message: the chip of a row and of the reading header.
@@ -38,18 +43,20 @@ function Row({ message, selected, multi, onOpen }) {
   return (
     <ListItemButton
       className="h5-mail-row" data-id={message.id} data-unread={message.unread ? 'true' : 'false'} selected={selected} onClick={() => onOpen(message.id)}
-      sx={{ alignItems: 'flex-start', gap: 1.5, px: 2, py: 1, minHeight: 72, borderBottom: 1, borderColor: 'divider' }}
+      sx={{ alignItems: 'flex-start', gap: 1.5, px: 2, py: 1, minHeight: 72, borderBottom: 1, borderColor: 'divider', [POINTER]: { gap: 1, px: 1, py: '1.5px', minHeight: DENSE_ROW.twoLines } }}
     >
-      <Box sx={{ pt: 0.75 }}><Chip color={message.accountColor} label={message.accountLabel || ''} /></Box>
-      <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
-        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1 }}>
-          <Typography className="h5-mail-sender" variant="subtitle2" noWrap translate="no" sx={{ flex: '1 1 auto', fontWeight: bold, minWidth: 0 }}>{senderOf(message.from) || t('(unknown sender)')}</Typography>
+      <Box sx={{ pt: 0.75, [POINTER]: { pt: 0, height: 20, display: 'flex', alignItems: 'center' } }}><Chip color={message.accountColor} label={message.accountLabel || ''} /></Box>
+      <Box sx={{ flex: '1 1 auto', minWidth: 0, ...DENSE_MAIL }}>
+        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, [POINTER]: { gridColumn: '1 / -1' } }}>
+          <Typography className="h5-mail-sender" variant="subtitle2" noWrap translate="no" sx={{ flex: '1 1 auto', fontWeight: bold, minWidth: 0, [POINTER]: ONE_LINE_TEXT }}>{senderOf(message.from) || t('(unknown sender)')}</Typography>
           {message.hasAttachments ? <Box component="span" className="h5-mail-clip" sx={{ display: 'inline-flex', color: 'text.secondary' }}><Icon name="attachment" size={16} /></Box> : null}
           <Typography className="h5-mail-time" variant="caption" color={message.unread ? 'text.primary' : 'text.secondary'} sx={{ flex: '0 0 auto', fontWeight: bold }}>{timeLabel(message.date)}</Typography>
         </Box>
-        <Typography className="h5-mail-subject" variant="body2" noWrap translate="no" sx={{ fontWeight: bold }}>{message.subject || t('(no subject)')}</Typography>
-        <Typography className="h5-mail-snippet" variant="body2" color="text.secondary" translate="no" sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }}>{message.snippet}</Typography>
-        {multi && message.accountLabel ? <Typography className="h5-mail-account-name" variant="caption" color="text.secondary" noWrap translate="no" component="div">{message.accountLabel}</Typography> : null}
+        <Box sx={DENSE_MAIL_BODY}>
+        <Typography className="h5-mail-subject" variant="body2" noWrap translate="no" sx={{ fontWeight: bold, [POINTER]: { ...ONE_LINE_TEXT, flex: '0 1 auto', minWidth: 0 } }}>{message.subject || t('(no subject)')}</Typography>
+        <Typography className="h5-mail-snippet" variant="body2" color="text.secondary" translate="no" sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere', [POINTER]: { ...ONE_LINE_TEXT, display: 'block', flex: '1 1 0', minWidth: 0, whiteSpace: 'nowrap', textOverflow: 'ellipsis' } }}>{message.snippet}</Typography>
+        </Box>
+        {multi && message.accountLabel ? <Typography className="h5-mail-account-name" variant="caption" color="text.secondary" noWrap translate="no" component="div" sx={{ [POINTER]: { ...ONE_LINE_TEXT, gridColumn: 2, gridRow: 2, maxWidth: 120 } }}>{message.accountLabel}</Typography> : null}
       </Box>
     </ListItemButton>
   );
@@ -318,10 +325,10 @@ export function MailPage({ state, ui }) {
   );
 
   const filters = !off && !none ? (
-    <Box className="h5-mail-filters" sx={{ px: 2, py: 1, display: 'flex', flexDirection: 'column', gap: 1, borderBottom: 1, borderColor: 'divider', flex: '0 0 auto' }}>
+    <Box className="h5-mail-filters" sx={{ px: 2, py: 1, display: 'flex', flexDirection: 'column', gap: 1, borderBottom: 1, borderColor: 'divider', flex: '0 0 auto', [POINTER]: { px: 1, py: 0.5, gap: 0.5 } }}>
       <Box component="form" onSubmit={submitSearch} role="search">
         <TextField
-          id="h5-mail-search" size="small" fullWidth autoComplete="off" type="search" placeholder={t('Search mail')} value={draft} onChange={event => setDraft(event.target.value)}
+          id="h5-mail-search" size="small" sx={DENSE_FIELD} fullWidth autoComplete="off" type="search" placeholder={t('Search mail')} value={draft} onChange={event => setDraft(event.target.value)}
           inputProps={{ 'aria-label': t('Search mail'), enterKeyHint: 'search', autoCapitalize: 'off', spellCheck: false }}
           InputProps={{
             startAdornment: <InputAdornment position="start"><Icon name="search" size={20} /></InputAdornment>,
@@ -331,13 +338,13 @@ export function MailPage({ state, ui }) {
       </Box>
       <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
         {multi ? (
-          <TextField id="h5-mail-account" select size="small" value={account} onChange={event => setAccount(event.target.value)} inputProps={{ 'aria-label': t('Mailbox') }} sx={{ flex: '1 1 8rem', minWidth: 0 }}>
+          <TextField id="h5-mail-account" select size="small" value={account} onChange={event => setAccount(event.target.value)} inputProps={{ 'aria-label': t('Mailbox') }} sx={{ flex: '1 1 8rem', minWidth: 0, ...DENSE_FIELD }}>
             <option value="">{t('All mailboxes')}</option>
             {accounts.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </TextField>
         ) : null}
         {account && folders.length ? (
-          <TextField id="h5-mail-folder" select size="small" value={folder} onChange={event => setFolder(event.target.value)} inputProps={{ 'aria-label': t('Folder') }} sx={{ flex: '1 1 8rem', minWidth: 0 }}>
+          <TextField id="h5-mail-folder" select size="small" value={folder} onChange={event => setFolder(event.target.value)} inputProps={{ 'aria-label': t('Folder') }} sx={{ flex: '1 1 8rem', minWidth: 0, ...DENSE_FIELD }}>
             <option value="">{t('Inbox')}</option>
             {folders.filter(item => item.kind !== 'inbox').map(item => <option key={item.path} value={item.path}>{item.name}</option>)}
           </TextField>

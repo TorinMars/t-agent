@@ -41,6 +41,8 @@ import { PickTimeDialog } from './AttentionLater.jsx';
 import {
   retryActions, scriptTerminal, targetName, rowLine, itemFrequency, pauseOn, scheduleActions,
 } from './attention-schedule.mjs';
+import { DENSE, DENSE_BUTTON_SX } from './attention-dense-sizes.mjs';
+import { DenseRow, STATUS_TONE } from './AttentionDense.jsx';
 import { AttentionCalendar } from './AttentionCalendar.jsx';
 import { AttentionFab } from './AttentionFab.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
@@ -85,7 +87,6 @@ const ACTION_SX = { minWidth: 0, px: 1, py: 0.25, minHeight: 32 };
 const SECTION_DOT = { needs_you: 'error.main', working: 'success.main', todo: 'warning.main', scheduled: 'primary.main', recurring: 'info.main', closed: 'text.disabled' };
 // The sections of tasks that wait for their time (Scheduled, Recurring): ordered by that time, so their rows are not dragged and their titles take no drop.
 const TIMED = new Set(['scheduled', 'recurring']);
-const STATUS_TONE = { waiting_user: 'warning', review: 'info', working: 'success', done: 'success', failed: 'error' };
 const PILL_SX = { height: 20, typography: 'caption', px: 1, flex: '0 0 auto' };
 const DETAIL_COLOR = { reason: null, confirm: 'info.light', progress: 'text.secondary' };
 function Dot({ section }) {
@@ -125,12 +126,12 @@ const STATE_LABEL = { running: 'Running', waiting: 'Needs you', idle: 'Idle' };
 const WAIT_LABEL = { select: 'Needs selection', accept: 'Needs acceptance' }; // a session at a question (session-state.mjs WAITING_WORDS)
 const AGENT_NAME = { claude: 'Claude', notebook: 'Notebook' };
 const sessionName = session => session.title || AGENT_NAME[session.agent] || t('Session');
-function SessionChip({ session, shown }) {
+function SessionChip({ session, shown, dense = false }) {
   return (
     <Box
       component="span" className="h5-attention-session" data-terminal={session.terminalId} data-state={session.status || undefined} translate="no"
       sx={theme => ({
-        flex: '0 1 auto', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', display: 'inline-flex', alignItems: 'center', gap: 0.75, height: 24, pl: 0.75, pr: 1,
+        flex: '0 1 auto', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', display: 'inline-flex', alignItems: 'center', gap: 0.75, height: dense ? 20 : 24, pl: 0.75, pr: 1,
         borderRadius: '12px', bgcolor: alpha(theme.palette.primary.main, shown ? 0.24 : 0.12), color: shown ? 'primary.light' : 'primary.main', typography: 'caption', fontWeight: 500,
       })}
     >
@@ -189,7 +190,7 @@ function ScheduleLine({ line }) {
 // there; `dismiss` reads the note of a dropped one. `line`: the schedule line of a task with a schedule (`scheduleLine`). In Scheduled and Recurring
 // the status pill is left out (every task there is To do until its time). `later`: the row's reminder is due and can be moved to later ("Later and
 // Undo" in docs/design/page-attention.md): the row has a "Due now" label and a Later button at its right, which opens the menu of times.
-function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, section, session, shown, onJump, ownerName, dismiss, line, later }) {
+function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, section, session, shown, onJump, ownerName, dismiss, line, later, dense }) {
   const done = item.status === 'done';
   const detail = homeDetail(item, section);
   const second = fields && ['review', 'done'].includes(item.status) && item.result ? { kind: 'result', text: String(item.result) } : null;
@@ -206,10 +207,67 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
   const dropped = Array.isArray(item.dropped) && item.dropped.length > 0;
   const linked = Boolean(safeLink(item.link_url));
   const mapTarget = linked && session ? null : mapTaskLink.cleanMapRef(item.meta && item.meta.mindmap);
+  const waiting = item.wait_until ? t('Waiting for the session to be idle (up to {1})').replace('{1}', hhmm(item.wait_until)) : null;
+  const openProps = {
+    className: 'h5-attention-open', 'data-session': session ? 'true' : undefined, 'aria-current': shown ? 'true' : undefined,
+    'aria-label': session ? `${item.title}, ${t(`open session ${sessionName(session)}`)}` : undefined,
+    onClick: () => (session ? onJump(item, session) : onOpen(keyOf(item))),
+  };
+  const rowProps = {
+    className: 'h5-attention-row', 'data-id': item.id, 'data-key': keyOf(item), 'data-engine': engineOf(item), 'data-status': item.status, 'data-depth': node ? node.depth : 0, ...(hold || {}),
+    'data-shown': shown ? 'true' : undefined,
+  };
+  const actionSx = dense ? DENSE_BUTTON_SX : ACTION_SX;
+  const buttons = (actions.length && act) || (dropped && dismiss) ? (
+    <>
+      {act ? actions.map(name => (
+        <Button
+          key={name} className="h5-attention-action" data-action={name.toLowerCase().replace(/ /g, '-')} size="small" variant="text" disabled={busy}
+          color={name === 'Reject' ? 'inherit' : 'primary'} onClick={() => act(item, name)} sx={actionSx}
+        >{t(name)}</Button>
+      )) : null}
+      {dropped && dismiss ? <Button className="h5-attention-action" data-action="dismiss" size="small" variant="text" color="inherit" onClick={() => dismiss(item)} sx={actionSx}>{t('Dismiss')}</Button> : null}
+    </>
+  ) : null;
+  const laterButton = later ? (
+    <Button
+      className="h5-attention-later-button" size="small" variant="text" disabled={busy} onClick={later}
+      sx={dense ? DENSE_BUTTON_SX : { flex: '0 0 auto', alignSelf: 'center', minWidth: 0, px: 1, minHeight: 32, [TOUCH]: { minHeight: 44, minWidth: 44 } }}
+    >{t('Later')}</Button>
+  ) : null;
+  const icons = (
+    <>
+      {linked ? <RowLink item={item} /> : null}
+      {mapTarget ? <RowMap ui={ui} target={mapTarget} /> : null}
+      {session ? <DetailsButton onClick={() => onOpen(keyOf(item))} /> : null}
+      {fold}
+    </>
+  );
+  if (dense) {
+    const priority = item.priority && item.priority !== 'none' ? t(PRIORITY_LABELS[item.priority]) : null;
+    return (
+      <DenseRow
+        rowProps={{ ...rowProps, sx: theme => ({ display: 'flex', alignItems: 'flex-start', minHeight: DENSE.row, boxSizing: 'border-box', borderBottom: 1, borderColor: 'divider', pl: `${indent * INDENT_PX}px`, ...(hold ? ROW_SX : {}), ...(session ? DETAILS_SX(theme) : { '@media (hover: hover)': { '&:hover': { backgroundImage: `linear-gradient(${theme.palette.action.hover}, ${theme.palette.action.hover})` } } }), ...(shown ? SHOWN_SX(theme) : {}) }) }}
+        openProps={openProps} check={{ label: mark, done, onClick: toggle }} tag={tag} status={TIMED.has(section) ? null : item.status}
+        struck={done || item.status === 'cancelled'} title={{ done }}
+        head={{
+          hint: node && node.parent ? `↳ ${node.parent.title}` : null, dueNow: isDueReminder(item), frequency: <FrequencyMark item={item} />,
+          session: session ? <SessionChip session={session} shown={shown} dense /> : null, sessionName: session ? sessionName(session) : null,
+          source: item.source && item.source !== 'user' ? item.source : null, priority, priorityColor: PRIORITY_COLOR[item.priority],
+          due: item.due_date ? `${t('Due')} ${item.due_date}` : null, late,
+        }}
+        second={{
+          item, detail, detailColor: detail ? DETAIL_COLOR[detail.kind] || REASON_COLOR[item.status] : null, result: second ? second.text : null, line, waiting,
+          pending: pending ? t(`Will be sent to ${ownerName}`) : null, dropped: dropped ? t(`Not sent: it was changed on ${ownerName} first`) : null,
+        }}
+        actions={buttons || laterButton ? <Box className="h5-attention-actions" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5, ml: 'auto' }}>{buttons}{laterButton}</Box> : null}
+        buttons={icons}
+      />
+    );
+  }
   return (
     <Box
-      className="h5-attention-row" data-id={item.id} data-key={keyOf(item)} data-engine={engineOf(item)} data-status={item.status} data-depth={node ? node.depth : 0} {...(hold || {})}
-      data-shown={shown ? 'true' : undefined}
+      {...rowProps}
       sx={theme => ({ display: 'flex', alignItems: 'flex-start', borderBottom: 1, borderColor: 'divider', pl: `${indent * INDENT_PX}px`, ...(hold ? ROW_SX : {}), ...(session ? DETAILS_SX(theme) : {}), ...(shown ? SHOWN_SX(theme) : {}) })}
     >
       <IconButton className="h5-attention-check" {...named(t(mark))} aria-pressed={done} onClick={toggle} sx={{ flex: '0 0 auto', mt: 0.25, ml: 0.5, color: done ? 'success.light' : 'text.secondary' }}>
@@ -217,9 +275,7 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
       </IconButton>
       <Box sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column' }}>
         <ListItemButton
-          className="h5-attention-open" data-session={session ? 'true' : undefined} aria-current={shown ? 'true' : undefined}
-          aria-label={session ? `${item.title}, ${t(`open session ${sessionName(session)}`)}` : undefined}
-          onClick={() => (session ? onJump(item, session) : onOpen(keyOf(item)))} sx={{ flex: '0 0 auto', minWidth: 0, display: 'block', py: 1, pl: 0.5, pr: fold || linked || session || mapTarget ? 0.5 : 2 }}
+          {...openProps} sx={{ flex: '0 0 auto', minWidth: 0, display: 'block', py: 1, pl: 0.5, pr: fold || linked || session || mapTarget ? 0.5 : 2 }}
         >
           {node && node.parent ? (
             <Box className="h5-attention-parent-hint" sx={{ typography: 'caption', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -237,7 +293,7 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
           ) : null}
           {line ? <ScheduleLine line={line} /> : null}
           {/* A prompt that waits for its session to be idle: the engine's deadline in this device's time (`wait_until`). */}
-          {item.wait_until ? <Box className="h5-attention-waiting" role="status" sx={{ mt: 0.25, typography: 'body2', color: 'info.light', overflowWrap: 'anywhere' }}>{t('Waiting for the session to be idle (up to {1})').replace('{1}', hhmm(item.wait_until))}</Box> : null}
+          {item.wait_until ? <Box className="h5-attention-waiting" role="status" sx={{ mt: 0.25, typography: 'body2', color: 'info.light', overflowWrap: 'anywhere' }}>{waiting}</Box> : null}
           {second ? <Box className="h5-attention-result" sx={{ mt: 0.25, typography: 'body2', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{second.text}</Box> : null}
           {/* A change made here while the item's device was offline: shown at once, sent when it is back (or not sent, when it was changed there first). */}
           {pending ? <Box className="h5-attention-pending" sx={{ mt: 0.25, typography: 'caption', color: 'info.light', overflowWrap: 'anywhere' }}>{t(`Will be sent to ${ownerName}`)}</Box> : null}
@@ -254,28 +310,10 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
               {item.due_date ? <Box component="span" className="h5-attention-due" data-late={late || undefined} sx={{ color: late ? 'error.light' : 'text.secondary' }}>{`${t('Due')} ${item.due_date}`}</Box> : null}
           </Box>
         </ListItemButton>
-        {(actions.length && act) || (dropped && dismiss) ? (
-          <Box className="h5-attention-actions" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, pb: 1, mt: -0.5 }}>
-            {act ? actions.map(name => (
-              <Button
-                key={name} className="h5-attention-action" data-action={name.toLowerCase().replace(/ /g, '-')} size="small" variant="text" disabled={busy}
-                color={name === 'Reject' ? 'inherit' : 'primary'} onClick={() => act(item, name)} sx={ACTION_SX}
-              >{t(name)}</Button>
-            )) : null}
-            {dropped && dismiss ? <Button className="h5-attention-action" data-action="dismiss" size="small" variant="text" color="inherit" onClick={() => dismiss(item)} sx={ACTION_SX}>{t('Dismiss')}</Button> : null}
-          </Box>
-        ) : null}
+        {buttons ? <Box className="h5-attention-actions" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, pb: 1, mt: -0.5 }}>{buttons}</Box> : null}
       </Box>
-      {later ? (
-        <Button
-          className="h5-attention-later-button" size="small" variant="text" disabled={busy} onClick={later}
-          sx={{ flex: '0 0 auto', alignSelf: 'center', minWidth: 0, px: 1, minHeight: 32, [TOUCH]: { minHeight: 44, minWidth: 44 } }}
-        >{t('Later')}</Button>
-      ) : null}
-      {linked ? <RowLink item={item} /> : null}
-      {mapTarget ? <RowMap ui={ui} target={mapTarget} /> : null}
-      {session ? <DetailsButton onClick={() => onOpen(keyOf(item))} /> : null}
-      {fold}
+      {laterButton}
+      {icons}
     </Box>
   );
 }
@@ -306,12 +344,12 @@ function Node({ node, group, ctx }) {
       <Row
         item={item} node={node} ui={ctx.ui} onOpen={ctx.onOpen} fields={ctx.fields(engine)} fold={fold} act={ctx.act} busy={ctx.busy.has(keyOf(item))} hold={movable ? ctx.hold() : null}
         tag={ctx.tagOf(engine)} section={group} session={session} shown={Boolean(session) && ctx.shownOf(item)} onJump={ctx.jump}
-        ownerName={ctx.nameOf(engine)} dismiss={ctx.dismiss} line={ctx.lineOf(item)} later={ctx.laterOf(item)}
+        ownerName={ctx.nameOf(engine)} dismiss={ctx.dismiss} line={ctx.lineOf(item)} later={ctx.laterOf(item)} dense={ctx.dense}
       />
       {count && open ? (
         <Box
           className="h5-attention-level" data-level={`${group}:${collapseId(item)}`} role="list" aria-label={item.title}
-          sx={{ position: 'relative', ...(node.depth < MAX_INDENT ? { '&::before': { content: '""', position: 'absolute', left: `${CIRCLE_X + node.indent * INDENT_PX}px`, top: 0, bottom: 0, borderLeft: 1, borderColor: 'divider', pointerEvents: 'none' } } : {}) }}
+          sx={{ position: 'relative', ...(node.depth < MAX_INDENT ? { '&::before': { content: '""', position: 'absolute', left: `${(ctx.dense ? DENSE.indent : CIRCLE_X) + node.indent * INDENT_PX}px`, top: 0, bottom: 0, borderLeft: 1, borderColor: 'divider', pointerEvents: 'none' } } : {}) }}
         >
           {children.map(child => <Node key={keyOf(child.item)} node={child} group={group} ctx={ctx} />)}
         </Box>
@@ -513,8 +551,10 @@ const DROP_SX = theme => ({
 // (a finished parent kept above an open sub-task), so no task is drawn twice. `home` is `homeGroups`. Between To do and "Done: N" come Scheduled and
 // Recurring (`timed`, `timedSections`) when they have tasks: plain rows the soonest first, each with its schedule line; no drag and no drop there.
 const HEAD_SX = { px: 2, gap: 1, minHeight: 44, pt: 1, boxSizing: 'border-box', display: 'flex', alignItems: 'center', typography: 'overline', fontWeight: 500, lineHeight: 1.5, color: 'text.secondary' };
+const DENSE_HEAD_SX = { ...HEAD_SX, minHeight: DENSE.row, pt: 0 };
 const sizeOf = nodes => nodes.reduce((count, node) => count + 1 + sizeOf(node.children), 0);
 function HomeSections({ home, timed, closed, items, movable, showClosed, setShowClosed, requests, onAnswerRequest, busyOf, ctx }) {
+  const headSx = ctx.dense ? DENSE_HEAD_SX : HEAD_SX;
   const hintOf = key => (movable ? <Box component="span" className="h5-attention-drop-hint" aria-hidden="true" sx={{ ml: 'auto', pl: 1, textTransform: 'none' }}>{`→ ${t(STATUS_LABELS[statusOfGroup(key)])}`}</Box> : null);
   const drawn = new Set();
   const walk = nodes => nodes.forEach(node => { drawn.add(keyOf(node.item)); walk(node.children); });
@@ -526,7 +566,7 @@ function HomeSections({ home, timed, closed, items, movable, showClosed, setShow
     <>
       {home.sections.map(section => (
         <Box component="section" key={section.key} className="h5-attention-group" data-group={section.key} data-empty={section.nodes.length || (section.key === 'needs_you' && requests.length) ? undefined : 'true'} aria-label={t(section.label)}>
-          <Box className={movable ? 'h5-attention-group-title h5-attention-drop' : 'h5-attention-group-title'} data-group={section.key} sx={HEAD_SX}>
+          <Box className={movable ? 'h5-attention-group-title h5-attention-drop' : 'h5-attention-group-title'} data-group={section.key} sx={headSx}>
             <Dot section={section.key} />
             <Box component="span" className="h5-attention-group-label" sx={{ minWidth: 0, color: 'text.primary' }}>{t(section.label)}</Box>
             <Box component="span" className="h5-attention-group-count" sx={{ fontVariantNumeric: 'tabular-nums' }}>{sizeOf(section.nodes)}</Box>
@@ -551,7 +591,7 @@ function HomeSections({ home, timed, closed, items, movable, showClosed, setShow
       ))}
       {timed.filter(section => section.items.length).map(section => (
         <Box component="section" key={section.key} className="h5-attention-group" data-group={section.key} aria-label={t(section.label)}>
-          <Box className="h5-attention-group-title" data-group={section.key} sx={HEAD_SX}>
+          <Box className="h5-attention-group-title" data-group={section.key} sx={headSx}>
             <Dot section={section.key} />
             <Box component="span" className="h5-attention-group-label" sx={{ minWidth: 0, color: 'text.primary' }}>{t(section.label)}</Box>
             <Box component="span" className="h5-attention-group-count" sx={{ fontVariantNumeric: 'tabular-nums' }}>{section.items.length}</Box>
@@ -562,7 +602,7 @@ function HomeSections({ home, timed, closed, items, movable, showClosed, setShow
         </Box>
       ))}
       <Box component="section" className="h5-attention-group" data-group="closed" data-empty={count ? undefined : 'true'} aria-label={t('Done & failed')}>
-        <ButtonBase id="h5-attention-closed-toggle" className={movable ? 'h5-attention-drop' : undefined} data-group="closed" aria-expanded={showClosed} disabled={!count && !movable} onClick={() => setShowClosed(value => !value)} sx={{ ...HEAD_SX, pt: 0, width: '100%', justifyContent: 'flex-start', borderBottom: 1, borderColor: 'divider' }}>
+        <ButtonBase id="h5-attention-closed-toggle" className={movable ? 'h5-attention-drop' : undefined} data-group="closed" aria-expanded={showClosed} disabled={!count && !movable} onClick={() => setShowClosed(value => !value)} sx={{ ...headSx, pt: 0, width: '100%', justifyContent: 'flex-start', borderBottom: 1, borderColor: 'divider' }}>
           <Dot section="closed" />
           <span className="h5-attention-group-title">{t(`Done: ${home.done}`)}</span>
           {count ? <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', transform: showClosed ? 'rotate(90deg)' : 'none', transition: 'transform 120ms', [REDUCED]: { transition: 'none' } }}><Icon name="treeChevron" size={14} /></Box> : null}
@@ -596,7 +636,7 @@ function ListState({ id, icon, title, hint, children }) {
 // The scrolling list of the sections. It is drawn inside the sheet, so the drag (and its touchmove guard) is set up when the list is there.
 const PAGE_TRANSITION = { transition: FadeThrough };
 const ATTENTION_MOTION = { rows: '.h5-attention-node[data-key]', key: el => el.dataset.key, quiet: '' };
-function GroupList({ room = false, ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, busy, move, open, requests, onAnswerRequest, busyOf, sessionOf: sessionFor, shownOf, jump, hint }) {
+function GroupList({ dense = false, room = false, ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, busy, move, open, requests, onAnswerRequest, busyOf, sessionOf: sessionFor, shownOf, jump, hint }) {
   const listRef = useRef(null);
   const hostRef = useRef(null);
   const liveRef = useRef(null);
@@ -605,7 +645,7 @@ function GroupList({ room = false, ui, attention, groups, home, timed, lineOf, l
   const spec = useMemo(() => attentionDrag(moveRef), []);
   const drag = useListDrag(listRef, hostRef, liveRef, ui, spec);
   useListMotion(listRef, ATTENTION_MOTION); // rows that come, go, move and fold ("List motion" in docs/design/page-motion.md), after the drag's own slide
-  const ctx = { ui, onOpen, fields: fieldsOf, movable: movableOf, tagOf, nameOf, dismiss, act, busy, collapsed, toggleCollapsed, hold: movable ? drag.hold : null, sessionOf: sessionFor, shownOf, jump, lineOf, laterOf };
+  const ctx = { ui, onOpen, fields: fieldsOf, movable: movableOf, tagOf, nameOf, dismiss, act, busy, collapsed, toggleCollapsed, hold: movable ? drag.hold : null, sessionOf: sessionFor, shownOf, jump, lineOf, laterOf, dense };
   const failed = attention.status === 'ready' && Array.isArray(attention.failed) ? attention.failed : [];
   const offline = attention.status === 'ready' && Array.isArray(attention.offline) ? attention.offline : [];
   return (
@@ -673,6 +713,7 @@ export function AttentionPanel({ state, ui }) {
   const attention = state.attention || {};
   const open = Boolean(attention.open);
   const side = Boolean(state.wide);
+  const dense = state.input === 'pointer'; // the dense rows (AttentionDense.jsx)
   const [showClosed, setShowClosed] = useState(false);
   const [editing, setEditing] = useState(null); // the id of the task in the edit view
   const [adding, setAdding] = useState(false); // a phone: the add sheet (opened by the round + of the list)
@@ -903,7 +944,7 @@ export function AttentionPanel({ state, ui }) {
         />
       ) : null}
       {calendar ? null : <GroupList
-        room={!side} ui={ui} attention={attention} groups={groups} home={home} timed={timed} lineOf={lineOf} laterOf={laterOf} items={items} fieldsOf={fieldsOf} movable={movable} movableOf={movableOf} tagOf={tagOf} nameOf={nameOf} dismiss={dismiss} showClosed={showClosed} setShowClosed={setShowClosed}
+        dense={dense} room={!side} ui={ui} attention={attention} groups={groups} home={home} timed={timed} lineOf={lineOf} laterOf={laterOf} items={items} fieldsOf={fieldsOf} movable={movable} movableOf={movableOf} tagOf={tagOf} nameOf={nameOf} dismiss={dismiss} showClosed={showClosed} setShowClosed={setShowClosed}
         collapsed={collapsed} toggleCollapsed={toggleCollapsed} onOpen={setEditing} act={act} busy={busy} move={move} open={open} requests={requests} onAnswerRequest={answerRequest} busyOf={answeringOf}
         sessionOf={sessionFor} shownOf={shownOf} jump={jump} hint={side && items.some(entry => !['done', 'failed', 'cancelled'].includes(entry.status) && sessionFor(entry))}
       />}
@@ -920,7 +961,7 @@ export function AttentionPanel({ state, ui }) {
           />
         </BottomSheet>
       ) : null}
-      {searching ? <AttentionSearch items={items} wide={side} tagOf={tagOf} onOpen={key => { setSearching(false); setEditing(key); }} onClose={() => setSearching(false)} /> : null}
+      {searching ? <AttentionSearch items={items} dense={dense} wide={side} tagOf={tagOf} onOpen={key => { setSearching(false); setEditing(key); }} onClose={() => setSearching(false)} /> : null}
       {reasonItem ? <RejectDialog key={keyOf(reasonItem)} item={reasonItem} onCancel={() => setReasoning(null)} onReject={rows.submitReason} /> : null}
       {/* onLeave: the user goes to a terminal or a file from the context card; the edit view closes, and on a phone the sheet too. */}
       {item ? (

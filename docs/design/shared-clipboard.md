@@ -18,6 +18,7 @@ Default off (it reads the clipboard), tcli group `clip`, test area `clipboard`, 
 - **A Mac engine** also watches its system clipboard and writes to it, while the app is on and the switch "Share this device's clipboard" is on.
 - **Any other engine** keeps and syncs the history; its page says that its clipboard is not shared (not a Mac).
 - **The web page** shows the history, copies an entry to the browser's clipboard, and adds the browser's clipboard with one button (or a paste on the app's page). A browser cannot watch a clipboard by itself.
+- **Dense rows** (with a pointer; `dense-rows.mjs`): a history entry is one 32px line with the text at the left and "<device> · <time>" in caption at the right end; a longer text takes two lines (44px at most, the whole of it in the tooltip), an image is at most 40px high, Copy and Delete are 28px buttons, and the search field (32px) shares its line with "Add from this device". Rows are measured by `scripts/test-h5-dense-lists-browser.cjs`; touch input mode keeps the finger sizes.
 - **The phone** (phase 2) receives automatically, woken by an engine event, and sends with one tap.
 
 The switch is **device** state (`clipboard_device_v1`, default on): it describes one computer, so that one machine can be paused without turning the app off everywhere. Off: that Mac neither reads nor writes its clipboard; the history still arrives, and its page still shows it. The app page lists every linked engine with its switch and sets another engine's switch over the service link.

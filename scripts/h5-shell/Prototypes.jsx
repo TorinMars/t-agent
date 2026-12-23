@@ -37,6 +37,7 @@ import { LayerSub, TopLayer } from './TopLayer.jsx';
 import { overlay } from './overlay.mjs';
 import TextField from './TextField.jsx';
 import { TOUCH } from './theme.mjs';
+import { DENSE_ROW, POINTER } from './dense-rows.mjs';
 import { BottomSheet } from './BottomSheet.jsx';
 import { DeviceFrame, useSize } from './PrototypeFrame.jsx';
 import { useScreenSwipe } from './PrototypeSwipe.jsx';
@@ -77,6 +78,17 @@ const DEVICE_WORD = { phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop' };
 const SCREEN_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 
 const editedText = iso => tf('Edited {1}', agoText(iso));
+
+// With a pointer a prototype is one line (dense-rows.mjs): the device, the name, its details at the right end, the open comments and "Made in". The
+// grid of cards of a wide page is a plain list then; in touch input mode it stays as it is.
+const ROW_ITEM = { [POINTER]: { display: 'flex', alignItems: 'center', minHeight: DENSE_ROW.line, border: 0, borderRadius: 0, borderBottom: 1, borderColor: 'divider', overflow: 'visible' } };
+const ROW_TEXT = {
+  [POINTER]: {
+    display: 'flex', alignItems: 'baseline', gap: 1, my: 0, minWidth: 0,
+    '& .MuiListItemText-primary': { typography: 'body2', flex: '0 1 auto', minWidth: 0 },
+    '& .MuiListItemText-secondary': { typography: 'caption', flex: '1 1 0', minWidth: 0, textAlign: 'right' },
+  },
+};
 
 // A destination: it fades through in, and once closed it stays drawn (inert) for its short fade out ("The page's own motion" in docs/design/page-motion.md).
 export function PrototypesPage({ state, ui }) {
@@ -180,7 +192,7 @@ function ProtoList({ ui, state, list, sessions, phone, onOpen, onClose, onMadeIn
   return (
     <>
       <Box id="h5-protos-scroll" sx={{ flex: '1 1 auto', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
-        <Box sx={{ maxWidth: phone ? 720 : 'none', mx: 'auto', py: phone ? 1 : 2 }}>
+        <Box sx={{ maxWidth: phone ? 720 : 'none', mx: 'auto', py: phone ? 1 : 2, [POINTER]: { py: 0.5 } }}>
           {error ? (
             <Alert id="h5-protos-error" severity="error" sx={{ mx: 2, my: 1 }} action={<Button color="inherit" size="small" onClick={() => void list.reload()}>{t('Retry')}</Button>}>{error}</Alert>
           ) : null}
@@ -193,26 +205,26 @@ function ProtoList({ ui, state, list, sessions, phone, onOpen, onClose, onMadeIn
             </Box>
           ) : null}
           {items && items.length ? (
-            <List id="h5-protos-list" ref={rows} disablePadding sx={phone ? null : { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 2, px: 2 }}>
+            <List id="h5-protos-list" ref={rows} disablePadding sx={phone ? null : { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 2, px: 2, [POINTER]: { display: 'block', px: 0 } }}>
               {items.map(item => {
                 const session = sessionFor(item.createdBy, sessions);
                 return (
-                  <Box key={item.id} component="li" className="h5-proto-row" data-id={item.id} sx={{ listStyle: 'none', ...(phone ? {} : { minWidth: 0, border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }) }}>
-                    <ListItemButton id={`h5-proto-row-${item.id}`} onClick={() => onOpen(item.id)} sx={{ gap: 2, px: 2, minHeight: 64, [TOUCH]: { minHeight: 64 } }}>
-                      <ListItemIcon sx={{ minWidth: 0, color: 'text.secondary' }}><Icon name={DEVICE_ICON[item.device] || 'devicePhone'} size={24} /></ListItemIcon>
-                      <ListItemText primary={item.title} secondary={`${screensText(item.screens)} · ${editedText(item.updatedAt)}`} slotProps={{ primary: { variant: 'subtitle1', noWrap: true }, secondary: { variant: 'body2', noWrap: true } }} />
+                  <Box key={item.id} component="li" className="h5-proto-row" data-id={item.id} sx={{ listStyle: 'none', ...(phone ? {} : { minWidth: 0, border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }), ...ROW_ITEM }}>
+                    <ListItemButton id={`h5-proto-row-${item.id}`} onClick={() => onOpen(item.id)} sx={{ gap: 2, px: 2, minHeight: 64, [TOUCH]: { minHeight: 64 }, [POINTER]: { gap: 1, py: 0, minHeight: DENSE_ROW.line - 1, minWidth: 0 } }}>
+                      <ListItemIcon sx={{ minWidth: 0, color: 'text.secondary', [POINTER]: { width: DENSE_ROW.tile, justifyContent: 'center', '& svg': { width: 18, height: 18 } } }}><Icon name={DEVICE_ICON[item.device] || 'devicePhone'} size={24} /></ListItemIcon>
+                      <ListItemText primary={item.title} secondary={`${screensText(item.screens)} · ${editedText(item.updatedAt)}`} sx={ROW_TEXT} slotProps={{ primary: { variant: 'subtitle1', noWrap: true }, secondary: { variant: 'body2', noWrap: true } }} />
                       {item.comments.open ? (
-                        <PulseBadge className="h5-proto-count" badgeContent={item.comments.open} max={99} color="error" overlap="circular" sx={{ mr: 1, '& .MuiBadge-badge': { typography: 'caption', fontWeight: 500 } }}>
+                        <PulseBadge className="h5-proto-count" badgeContent={item.comments.open} max={99} color="error" overlap="circular" sx={{ mr: 1, '& .MuiBadge-badge': { typography: 'caption', fontWeight: 500 }, [POINTER]: { mr: 0.5, '& svg': { width: 18, height: 18 }, '& .MuiBadge-badge': { minWidth: 14, height: 14, px: 0.25, fontSize: 10, lineHeight: 1 } } }}>
                           <Box component="span" role="img" aria-label={item.comments.open === 1 ? t('1 open comment') : tf('{1} open comments', item.comments.open)} sx={{ display: 'inline-flex', color: 'text.secondary' }}><Icon name="comment" size={24} /></Box>
                         </PulseBadge>
                       ) : null}
                     </ListItemButton>
                     {session ? (
-                      <Box sx={{ pl: 7, pr: 2, pb: 1.25, mt: -0.5 }}>
-                        <Chip className="h5-proto-madein" size="small" variant="outlined" clickable onClick={() => onMadeIn(session)} label={tf('Made in {1}', sessionName(session))} sx={{ maxWidth: '100%' }} />
+                      <Box sx={{ pl: 7, pr: 2, pb: 1.25, mt: -0.5, [POINTER]: { display: 'flex', flex: '0 1 auto', minWidth: 0, maxWidth: '30%', pl: 0, pr: 1, pb: 0, mt: 0 } }}>
+                        <Chip className="h5-proto-madein" size="small" variant="outlined" clickable onClick={() => onMadeIn(session)} label={tf('Made in {1}', sessionName(session))} sx={{ maxWidth: '100%', [POINTER]: { height: 22 } }} />
                       </Box>
                     ) : null}
-                    {phone ? <Divider component="div" /> : null}
+                    {phone ? <Divider component="div" sx={{ [POINTER]: { display: 'none' } }} /> : null}
                   </Box>
                 );
               })}

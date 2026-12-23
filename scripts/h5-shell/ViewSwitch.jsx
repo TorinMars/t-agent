@@ -102,6 +102,10 @@ const CONSEQUENCE = {
     chat: 'Claude has work running in the background. Switching stops it.',
     terminal: 'Claude has work running in the background. Switching stops it.',
   },
+  unknown: {
+    chat: 'T-Agent cannot tell whether Claude is working in this session. Switching stops a turn that is running.',
+    terminal: 'T-Agent cannot tell whether Claude is working in this session. Switching stops a turn that is running.',
+  },
 };
 
 // What happens to the messages that wait: back into the input box, which holds no attachment.
@@ -118,7 +122,7 @@ export function ViewDialog({ ui }) {
     <Dialog id="h5-view-ask" open onClose={() => ui.actions.viewCancel()} aria-labelledby="h5-view-ask-title" maxWidth="xs" fullWidth>
       <DialogTitle id="h5-view-ask-title">{t(to === 'chat' ? 'Switch to chat now?' : 'Switch to terminal now?')}</DialogTitle>
       <DialogContent>
-        {ask.state ? <DialogContentText variant="body2">{t(CONSEQUENCE[ask.state][to])}</DialogContentText> : null}
+        {ask.state ? <DialogContentText variant="body2">{t((CONSEQUENCE[ask.state] || CONSEQUENCE.unknown)[to])}</DialogContentText> : null}
         {ask.queued || ask.attached ? (
           <DialogContentText id="h5-view-ask-queued" variant="body2" sx={{ mt: ask.state ? 1 : 0 }}>
             {t(waitingText(ask))}

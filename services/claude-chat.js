@@ -1129,6 +1129,13 @@ function createClaudeChatHost({
     entries.clear();
   }
 
+  // The types of the background tasks, counted.
+  const backgroundCounts = types => ({
+    subagents: types.filter(type => /agent|workflow/i.test(type || '')).length,
+    shells: types.filter(type => /bash|shell/i.test(type || '')).length,
+    background: types.length,
+  });
+
   // What the activity feeds of routes/terminal.js read, one item per session this server has seen.
   function sessions() {
     return [...entries.values()].map(entry => {
@@ -1137,9 +1144,7 @@ function createClaudeChatHost({
         taskId: entry.taskId, terminalId: entry.terminalId, activity: entry.tracker, live: Boolean(entry.query || entry.starting),
         turn: entry.turnActive || entry.starting || entry.pending.size > 0 || (Boolean(entry.query) && entry.queue.length > 0),
         waiting: entry.pending.size > 0,
-        subagents: background.filter(type => /agent|workflow/i.test(type || '')).length,
-        shells: background.filter(type => /bash|shell/i.test(type || '')).length,
-        background: background.length,
+        ...backgroundCounts(background),
       };
     });
   }
@@ -1148,8 +1153,10 @@ function createClaudeChatHost({
     snapshot, subscribe, commands, search, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, interrupt, answer, settings, history, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
+      const background = entry ? [...entry.background.values()] : [];
       return entry ? {
         activity: entry.tracker, live: Boolean(entry.query || entry.starting), state: entry.state, busy: busy(entry),
+        ...backgroundCounts(background),
         turn: entry.turnActive || entry.starting || entry.pending.size > 0, sessionId: entry.info && entry.info.session_id,
         waiting: entry.pending.size > 0, queued: entry.queue.length, returnable: entry.queue.filter(item => !internal(item)).length, attached: entry.queue.filter(hasAttachments).length,
       } : null;

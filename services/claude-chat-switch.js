@@ -8,19 +8,27 @@ const fail = (code, statusCode, detail, extra) => Object.assign(new Error(code),
 const SWITCH_CONTINUE_TEXT = 'The view was switched and your last turn was cut off. Check what was already done and continue from where you stopped.';
 const BUSY_CHAT = 'Claude is working or waiting for your answer. Stop it first, or switch anyway: the turn is then stopped.';
 const BUSY_TERMINAL = 'Claude is working or waiting for your answer in the terminal. Wait for it, or switch anyway: the turn is then cut off.';
+const BUSY_BACKGROUND = 'Claude has work running in the background. Wait for it, or switch anyway: that work is then stopped.';
+const BUSY_UNKNOWN = 'T-Agent cannot tell whether Claude is working in this session. Look at it first, or switch anyway: a running turn is then cut off.';
+const TERMINAL_MESSAGES = { waiting: BUSY_TERMINAL, running: BUSY_TERMINAL, background: BUSY_BACKGROUND, unknown: BUSY_UNKNOWN };
+// The counts of the background work, on a refusal for it only.
+const countsOf = (state, from) => (state === 'background' && from && from.background ? { subagents: from.subagents || 0, shells: from.shells || 0, background: from.background } : {});
+// What cannot be read is judged busy: a switch ends processes, so it never runs on a guess.
+const judge = read => { try { return read(); } catch (error) { console.warn(`[terminal] the state of a session could not be read before a switch: ${error.message}`); return { busy: true, state: 'unknown' }; } };
 
 function createClaudeChatSwitch(deps) {
   const switching = new Set();
   const keyOf = (taskId, id) => `${Number(taskId)}:${id}`;
 
   async function toTerminal(taskId, id, row, force) {
-    const chat = deps.chatState(taskId, id);
+    const chat = judge(() => deps.chatState(taskId, id));
     // Waiting messages with attachments are asked about even with no process: the switch cannot keep what they carry.
     const attached = (chat && chat.attached) || 0;
     if (chat && (chat.busy || attached) && !force) {
       const queued = chat.returnable ?? chat.queued ?? 0;
-      const state = !chat.busy ? null : chat.waiting ? 'waiting' : chat.turn ? 'running' : queued ? null : 'background';
-      throw fail('CHAT_SESSION_BUSY', 409, BUSY_CHAT, { state, queued, ...(attached ? { attached } : {}) });
+      // Waiting messages alone have no state: the question then only says where they go.
+      const state = !chat.busy ? null : chat.state === 'unknown' ? 'unknown' : chat.waiting ? 'waiting' : chat.turn ? 'running' : chat.background || !queued ? 'background' : null;
+      throw fail('CHAT_SESSION_BUSY', 409, state === 'unknown' ? BUSY_UNKNOWN : BUSY_CHAT, { state, queued, ...(attached ? { attached } : {}), ...countsOf(state, chat) });
     }
     deps.cancelContinue?.(taskId, id);
     const saved = await deps.releaseChat(taskId, id);
@@ -31,8 +39,11 @@ function createClaudeChatSwitch(deps) {
   }
 
   async function toChat(taskId, id, row, force) {
-    const live = deps.terminalState(taskId, id);
-    if (live && live.busy && !force) throw fail('CHAT_SESSION_BUSY', 409, BUSY_TERMINAL, { state: live.waiting ? 'waiting' : 'running', queued: 0 });
+    const live = judge(() => deps.terminalState(taskId, id));
+    if (live && live.busy && !force) {
+      const state = live.state || (live.waiting ? 'waiting' : 'running');
+      throw fail('CHAT_SESSION_BUSY', 409, TERMINAL_MESSAGES[state], { state, queued: 0, ...countsOf(state, live) });
+    }
     if (deps.isBackground(row)) throw fail('CHAT_SWITCH_BACKGROUND', 409, 'This session runs in the background (claude --bg). Attach to it in the terminal and end it first.');
     if (row.fork_from && !deps.hasTranscript(taskId, id, row.agent_session_id)) throw fail('CHAT_SWITCH_FORK_PENDING', 409, 'This forked session has not started yet. Open it in the terminal first.');
     const sessionId = (live && live.sessionId) || row.agent_session_id;

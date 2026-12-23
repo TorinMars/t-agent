@@ -6251,6 +6251,7 @@ I18n.add({
   "Claude is waiting for your answer. Switching closes that request; Claude asks again in the chat.": "Claude \u6b63\u5728\u7b49\u4f60\u56de\u7b54\u3002\u5207\u6362\u4f1a\u5173\u95ed\u8fd9\u4e2a\u8bf7\u6c42\uff0c\u5b83\u4f1a\u5728\u5bf9\u8bdd\u91cc\u91cd\u65b0\u8be2\u95ee\u3002",
   "Claude is waiting for your answer. Switching closes that request; Claude asks again in the terminal.": "Claude \u6b63\u5728\u7b49\u4f60\u56de\u7b54\u3002\u5207\u6362\u4f1a\u5173\u95ed\u8fd9\u4e2a\u8bf7\u6c42\uff0c\u5b83\u4f1a\u5728\u7ec8\u7aef\u91cc\u91cd\u65b0\u8be2\u95ee\u3002",
   "Claude has work running in the background. Switching stops it.": "Claude \u8fd8\u6709\u540e\u53f0\u4efb\u52a1\u5728\u8fd0\u884c\u3002\u5207\u6362\u4f1a\u505c\u6b62\u5b83\u3002",
+  "T-Agent cannot tell whether Claude is working in this session. Switching stops a turn that is running.": "T-Agent \u65e0\u6cd5\u5224\u65ad\u8fd9\u4e2a\u4f1a\u8bdd\u91cc\u7684 Claude \u662f\u5426\u6b63\u5728\u5de5\u4f5c\u3002\u5207\u6362\u4f1a\u505c\u6b62\u6b63\u5728\u8fdb\u884c\u7684\u8fd9\u4e00\u8f6e\u3002",
   "1 message that waits to be sent is put back into the input box.": "1 \u6761\u5f85\u53d1\u9001\u7684\u6d88\u606f\u4f1a\u653e\u56de\u8f93\u5165\u6846\u3002",
   "1 message that waits to be sent is put back into the input box, without its attachments.": "1 \u6761\u5f85\u53d1\u9001\u7684\u6d88\u606f\u4f1a\u653e\u56de\u8f93\u5165\u6846\uff0c\u4f46\u4e0d\u542b\u5b83\u7684\u9644\u4ef6\u3002",
   "Use chat on this phone?": "\u8fd9\u90e8\u624b\u673a\u4e0a\u90fd\u7528\u5bf9\u8bdd\uff1f",

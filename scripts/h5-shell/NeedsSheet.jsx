@@ -73,7 +73,7 @@ export function NeedsSheet({ state, ui }) {
   );
   const body = (
     <Box id="h5-needs-body" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch' }}>
-      <NeedsList rows={rows} requests={requests} tagOf={tagOf} sessionFor={sessionFor} actions={list} onAction={onAction} onDetails={toAttention} />
+      <NeedsList dense={state.input === 'pointer'} rows={rows} requests={requests} tagOf={tagOf} sessionFor={sessionFor} actions={list} onAction={onAction} onDetails={toAttention} />
     </Box>
   );
   const footer = (

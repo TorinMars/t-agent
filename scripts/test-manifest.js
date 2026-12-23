@@ -185,7 +185,7 @@ module.exports = {
     'public/js/h5.js', 'public/h5.html', 'public/css/h5.css', 'public/css/markdown.css',
     'public/js/i18n.js', 'public/js/i18n-zh-*.js', 'public/js/local-keys.js', 'public/js/page-state.js', 'public/sw.js', 'public/manifest-h5.json',
     'public/vendor/**', 'lib/static-assets.js', 'lib/service-worker.js',
-    'scripts/build-page-bundles.js', 'scripts/h5-shell-test-script.cjs', 'scripts/settings-test-helper.cjs', 'scripts/browser-test-wait.cjs',
+    'scripts/build-page-bundles.js', 'scripts/h5-shell-test-script.cjs', 'scripts/settings-test-helper.cjs', 'scripts/browser-test-wait.cjs', 'scripts/browser-test-text.cjs',
     'scripts/h5-activity-stream-mock.cjs',
     H + 'App.jsx', H + 'Confirm.jsx', H + 'waiting.mjs', H + 'store.mjs', H + 'use-store.mjs', H + 'shared-store.mjs', H + 'shell-core.mjs', H + 'theme.mjs', H + 'Form.jsx',
     H + 'Icons.jsx', H + 'TextField.jsx', H + 'common.jsx', H + 'agent-mark.mjs', H + 'entry.jsx', H + 'lazy-screens.jsx', H + 'local-keys.mjs', H + 'Dialogs.jsx',

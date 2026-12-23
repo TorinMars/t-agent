@@ -147,7 +147,7 @@ async function openPage(browser, world, { viewport, touch = true, zh = false }) 
   await page.route(`${ORIGIN}/**`, route => serve(world, route));
   await page.goto(`${ORIGIN}/h5`);
   const how = touch ? 'tap' : 'click';
-  const terminal = page.locator('#h5-tasks .h5-terminal-list[aria-label="Fix login"] .h5-terminal-main').first();
+  const terminal = page.locator('#h5-tasks .h5-terminal-list[data-task="local|1"] .h5-terminal-main').first();
   if (!(await terminal.isVisible())) await page.locator('.h5-task-item', { hasText: 'Fix login' })[how]();
   await terminal[how]();
   await page.waitForFunction(() => innerWidth >= 900 || !document.body.classList.contains('h5-tasks-open') && Math.abs(document.getElementById('h5-app').getBoundingClientRect().left) < 0.5);

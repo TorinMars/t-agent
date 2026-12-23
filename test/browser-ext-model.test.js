@@ -27,9 +27,9 @@ test('the browser the code just paired, and the normalised answer', async () => 
   assert.equal(newlyPaired(['br_a'], [{ browser_id: 'br_a' }, { browser_id: 'br_b', name: 'New' }]).name, 'New');
   assert.equal(newlyPaired(['br_a'], [{ browser_id: 'br_a' }]), null);
   assert.equal(newlyPaired(null, null), null);
-  assert.deepEqual(normalizeStatus(null), { browsers: [], connected: false, extensionDir: '', extensionPresent: false, serverUrl: '', defaultKind: null, appInstalled: false, appProfileDir: '' });
+  assert.deepEqual(normalizeStatus(null), { browsers: [], connected: false, extensionDir: '', extensionPresent: false, serverUrl: '', defaultKind: null, appInstalled: false, appProfileDir: '', appUpdate: null });
   const status = normalizeStatus({ browsers: [{ browser_id: 'br_a' }, { nope: 1 }], connected: true, extension_dir: '/opt/t/extensions/chrome', extension_present: true, server_url: 'http://127.0.0.1:3000' });
-  assert.deepEqual(status, { browsers: [{ browser_id: 'br_a' }], connected: true, extensionDir: '/opt/t/extensions/chrome', extensionPresent: true, serverUrl: 'http://127.0.0.1:3000', defaultKind: null, appInstalled: false, appProfileDir: '' });
+  assert.deepEqual(status, { browsers: [{ browser_id: 'br_a' }], connected: true, extensionDir: '/opt/t/extensions/chrome', extensionPresent: true, serverUrl: 'http://127.0.0.1:3000', defaultKind: null, appInstalled: false, appProfileDir: '', appUpdate: null });
 });
 
 test('the note under a connected browser whose extension is older than the side panel', async () => {
@@ -55,4 +55,23 @@ test('the kind of a browser, the default choice and the app fields of the status
   const status = normalizeStatus({ browsers: [], default_kind: 'app', app_installed: true, app_profile_dir: '/Users/x/Library/Application Support/T-Agent Browser/Default' });
   assert.deepEqual([status.defaultKind, status.appInstalled, status.appProfileDir], ['app', true, '/Users/x/Library/Application Support/T-Agent Browser/Default']);
   assert.equal(normalizeStatus({ default_kind: 'chrome' }).defaultKind, null);
+});
+
+test('the line of the automatic rebuild of the app, and the command after a failure', async () => {
+  const { updateLine, updateCommand, updatePending, normalizeStatus } = await load();
+  const line = update => updateLine(update, { time: () => 'now' });
+  assert.equal(line(null), null);
+  assert.equal(line({ state: 'idle', reason: 'x' }), null);
+  assert.deepEqual(line({ state: 'installing_tools' }), ['text.secondary', 'Getting the build tools…']);
+  for (const state of ['waiting', 'building']) assert.deepEqual(line({ state }), ['text.secondary', 'Building the new version…']);
+  assert.equal(line({ state: 'ready' })[1], 'The new version is ready. It is installed when T-Agent Browser is closed.');
+  assert.deepEqual(line({ state: 'updated', at: 'x' }), ['success.main', 'Updated to the new version · now']);
+  assert.deepEqual(line({ state: 'failed', reason: 'boom' }), ['error.main', 'Could not update the app: boom']);
+  assert.deepEqual(line({ state: 'skipped', reason: 'why' }), ['text.secondary', 'why']);
+  assert.deepEqual(['waiting', 'installing_tools', 'building', 'ready', 'updated', 'failed'].map(state => updatePending({ state })), [true, true, true, true, false, false]);
+  assert.equal(updateCommand('/Users/x/t-agent'), 'cd /Users/x/t-agent && npm run build:browser-app -- --install');
+  assert.equal(updateCommand("/a b/it's"), "cd '/a b/it'\\''s' && npm run build:browser-app -- --install");
+  assert.equal(updateCommand(undefined), 'npm run build:browser-app -- --install');
+  assert.deepEqual(normalizeStatus({ app_update: { state: 'ready' } }).appUpdate, { state: 'ready' });
+  assert.equal(normalizeStatus({ app_update: null }).appUpdate, null);
 });

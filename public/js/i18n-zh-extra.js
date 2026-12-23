@@ -586,6 +586,7 @@ I18n.add({
   'Answer on the own page of {1}.': '请在 {1} 自己的页面上回答。',
   'T-Agent · {1} · {2} · {3} · {4}': 'T-Agent · {1} · {2} · {3} · {4}',
   "Updates come from {1}.": "更新来自 {1}。",
+  "GitHub could not be read, so this engine uses {1}.": "无法读取 GitHub，所以本引擎使用 {1}。",
   "{1} (main engine)": "{1}（主引擎）",
   "{1} cannot give updates yet (an older version, or not a Git install), so this engine uses GitHub.": "{1} 还不能提供更新（版本较旧，或不是 Git 安装），所以本引擎使用 GitHub。",
   "{1} has not updated yet. A new version appears here after it has.": "{1} 尚未更新。它更新之后，这里才会出现新版本。",

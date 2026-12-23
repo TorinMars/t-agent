@@ -40,8 +40,8 @@ Options:
   --pm2                manage the service with PM2 (default; older installs registered as a system service use it to switch to PM2)
   --system-service     keep using a system service (macOS LaunchAgent / Linux systemd) instead of PM2
   --no-service         only install dependencies and configuration; do not start the service
-  --update-from WHERE  github (default), or main: this computer gets its updates from the main engine once it is linked to it, so no GitHub address
-                       for the version check is written
+  --update-from WHERE  github (default), or main: for a private repository this computer cannot read; once linked to the main engine it gets its
+                       updates from there, and no GitHub address for the version check is written
   --access-mode MODE   access mode: remote = authenticator + external access allowed; local = local access only, no verification.
                        When omitted, choose it the first time you open the page in a browser on this machine after installation; you can switch later under Settings → Account and security
   -h, --help           show this help

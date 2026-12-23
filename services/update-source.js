@@ -1,6 +1,6 @@
 'use strict';
 // Where this engine gets its updates ("Updates from the main engine" in docs/design/update-check-and-versions.md): from GitHub, or from the main engine over
-// the service link. The rule, the setting "Get updates from", and the asking engine's calls to the main engine (routes/update-source.js answers them).
+// the service link (Automatic: GitHub first, the main engine when GitHub cannot be read). The rule, the setting "Get updates from", and the asking engine's calls to the main engine (routes/update-source.js answers them).
 // Loading this module opens nothing: the main engine is looked at only when a main engine is marked in the database that is given.
 const fs = require('node:fs');
 const http = require('node:http');
@@ -100,30 +100,53 @@ function createUpdateSource(options = {}) {
     return source;
   }
 
-  // { setting, source: 'main' | 'github', note, error, engine: { instance_id, name } | null, peer }
-  //   note (why GitHub): CHOSEN, NO_MAIN, SELF, MAIN_CANNOT_SERVE (an older main engine, or one whose install has no Git).
-  //   error (source `main` that cannot be used now): UPDATE_MAIN_NOT_LINKED, UPDATE_MAIN_UNREACHABLE, UPDATE_MAIN_UNAUTHORIZED. Nothing else is
-  //   used in that case: the person is told.
-  async function resolve() {
-    const chosen = setting();
-    const github = (note, engine = null) => ({ setting: chosen, source: 'github', note, error: null, engine, peer: null });
-    if (chosen === 'github') return github('CHOSEN');
-    if (!parsed(db.prepare('SELECT value FROM system_state WHERE key = ?').get(MAIN_MARK_KEY))) return github('NO_MAIN');
+  // The marked main engine when it is another engine: { main, engine }. Else { note: why there is none, engine }.
+  function otherMain() {
+    if (!parsed(db.prepare('SELECT value FROM system_state WHERE key = ?').get(MAIN_MARK_KEY))) return { note: 'NO_MAIN', engine: null };
     const main = mainEngine();
     const named = main.named();
-    if (!named) return github('NO_MAIN');
-    if (main.isMainSelf()) return github('SELF', named);
-    const engine = { instance_id: named.instance_id, name: named.name };
+    if (!named) return { note: 'NO_MAIN', engine: null };
+    if (main.isMainSelf()) return { note: 'SELF', engine: named };
+    return { main, engine: { instance_id: named.instance_id, name: named.name } };
+  }
+  const fromGithub = (chosen, note, engine) => ({ setting: chosen, source: 'github', note, error: null, engine, peer: null });
+
+  // The main engine as the source, asked now: source `main` (with `error` when it cannot be used), or GitHub when it cannot serve updates.
+  async function askMain(chosen, { main, engine }) {
     const fromMain = (error, peer = null) => ({ setting: chosen, source: 'main', note: null, error, engine, peer });
-    const peer = main.peerFor(named.instance_id);
+    const peer = main.peerFor(engine.instance_id);
     if (!peer) return fromMain('UPDATE_MAIN_NOT_LINKED');
     if (!peer.online) return fromMain('UPDATE_MAIN_UNREACHABLE');
     let info;
     try { info = await readInfo(peer); }
     catch (error) { return fromMain(error && error.statusCode === 401 ? 'UPDATE_MAIN_UNAUTHORIZED' : 'UPDATE_MAIN_UNREACHABLE'); }
-    if (!info || (info.engine_id && info.engine_id !== named.instance_id)) return fromMain('UPDATE_MAIN_UNREACHABLE');
-    if (!Array.isArray(info.capabilities) || !info.capabilities.includes(CAPABILITY)) return github('MAIN_CANNOT_SERVE', engine);
+    if (!info || (info.engine_id && info.engine_id !== engine.instance_id)) return fromMain('UPDATE_MAIN_UNREACHABLE');
+    if (!Array.isArray(info.capabilities) || !info.capabilities.includes(CAPABILITY)) return fromGithub(chosen, 'MAIN_CANNOT_SERVE', engine);
     return fromMain(null, peer);
+  }
+
+  // { setting, source: 'main' | 'github', note, error, engine: { instance_id, name } | null, peer }
+  //   The source a check starts with. `auto` is GitHub and asks nothing of the main engine (fallback() does, after GitHub could not be read).
+  //   note: CHOSEN, NO_MAIN, SELF, MAIN_CANNOT_SERVE (setting `main` with an older main engine, or one whose install has no Git), GITHUB_UNREADABLE (fallback).
+  //   error (setting `main` that cannot be used now): UPDATE_MAIN_NOT_LINKED, UPDATE_MAIN_UNREACHABLE, UPDATE_MAIN_UNAUTHORIZED. Nothing else is
+  //   used in that case: the person is told.
+  async function resolve() {
+    const chosen = setting();
+    if (chosen === 'github') return fromGithub(chosen, 'CHOSEN', null);
+    const found = otherMain();
+    if (found.note) return fromGithub(chosen, found.note, found.engine);
+    if (chosen === 'auto') return fromGithub(chosen, null, found.engine);
+    return askMain(chosen, found);
+  }
+
+  // Asked after GitHub could not be read: with the setting `auto`, the main engine when it can serve now (note GITHUB_UNREADABLE), else null.
+  async function fallback() {
+    const chosen = setting();
+    if (chosen !== 'auto') return null;
+    const found = otherMain();
+    if (found.note) return null;
+    const answer = await askMain(chosen, found);
+    return answer.source === 'main' && !answer.error ? { ...answer, note: 'GITHUB_UNREADABLE' } : null;
   }
 
   // The newest version the main engine offers: { commit, branch, manifest, archive: { size, sha256 } | null }. `archive`: also its archive's checksum.
@@ -192,7 +215,7 @@ function createUpdateSource(options = {}) {
     if (got.size !== offered.archive.size || got.sha256 !== offered.archive.sha256) throw fault('UPDATE_MAIN_ARCHIVE_CHECKSUM');
   }
 
-  return { setting, setSetting, resolve, version, fetchCommit, downloadArchive };
+  return { setting, setSetting, resolve, fallback, version, fetchCommit, downloadArchive };
 }
 
 // What the page and tcli are told about the rule (no address, no token).

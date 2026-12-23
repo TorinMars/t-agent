@@ -88,14 +88,22 @@ test('the source rule in every case, and never a silent fallback when the main e
   const pick = async options => { const answer = await source(options).resolve(); return [answer.source, answer.note, answer.error]; };
   assert.deepEqual(await pick({ values: {} }), ['github', 'NO_MAIN', null]);
   assert.deepEqual(await pick({ self: true }), ['github', 'SELF', null]);
-  assert.deepEqual(await pick({}), ['main', null, null]);
-  assert.deepEqual(await pick({ capabilities: [] }), ['github', 'MAIN_CANNOT_SERVE', null]);
+  assert.deepEqual(await pick({}), ['github', null, null]);
+  const main = { ...marked, update_source_v1: { source: 'main' } };
+  assert.deepEqual(await pick({ values: main }), ['main', null, null]);
   assert.deepEqual(await pick({ values: { ...marked, update_source_v1: { source: 'github' } } }), ['github', 'CHOSEN', null]);
   assert.deepEqual(await pick({ values: { ...marked, update_source_v1: { source: 'main' } }, capabilities: [] }), ['github', 'MAIN_CANNOT_SERVE', null]);
-  assert.deepEqual(await pick({ linked: false }), ['main', null, 'UPDATE_MAIN_NOT_LINKED']);
-  assert.deepEqual(await pick({ info: async () => { throw new Error('REMOTE_TIMEOUT'); } }), ['main', null, 'UPDATE_MAIN_UNREACHABLE']);
-  assert.deepEqual(await pick({ info: async () => { throw Object.assign(new Error('x'), { statusCode: 401 }); } }), ['main', null, 'UPDATE_MAIN_UNAUTHORIZED']);
-  assert.deepEqual(await pick({ info: async () => ({ engine_id: 'someone-else', capabilities: [CAPABILITY] }) }), ['main', null, 'UPDATE_MAIN_UNREACHABLE']);
+  assert.deepEqual(await pick({ values: main, linked: false }), ['main', null, 'UPDATE_MAIN_NOT_LINKED']);
+  assert.deepEqual(await pick({ values: main, info: async () => { throw new Error('REMOTE_TIMEOUT'); } }), ['main', null, 'UPDATE_MAIN_UNREACHABLE']);
+  assert.deepEqual(await pick({ values: main, info: async () => { throw Object.assign(new Error('x'), { statusCode: 401 }); } }), ['main', null, 'UPDATE_MAIN_UNAUTHORIZED']);
+  assert.deepEqual(await pick({ values: main, info: async () => ({ engine_id: 'someone-else', capabilities: [CAPABILITY] }) }), ['main', null, 'UPDATE_MAIN_UNREACHABLE']);
+});
+
+test('after GitHub could not be read, Automatic has the main engine when it can serve, and nothing else does', async () => {
+  const after = async options => { const answer = await source(options).fallback(); return answer && [answer.source, answer.note]; };
+  assert.deepEqual(await after({}), ['main', 'GITHUB_UNREADABLE']);
+  for (const options of [{ values: {} }, { self: true }, { linked: false }, { capabilities: [] }, { info: async () => { throw new Error('REMOTE_TIMEOUT'); } },
+    { values: { ...marked, update_source_v1: { source: 'github' } } }, { values: { ...marked, update_source_v1: { source: 'main' } } }]) assert.equal(await after(options), null);
 });
 
 test('the settings route keeps the choice and tells no address', async () => {
@@ -107,7 +115,7 @@ test('the settings route keeps the choice and tells no address', async () => {
   const url = `http://127.0.0.1:${local.address().port}/update-source`;
   const put = body => fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   try {
-    assert.deepEqual(await (await fetch(url)).json(), { setting: 'auto', source: 'main', note: null, error: null, engine_name: 'Home' });
+    assert.deepEqual(await (await fetch(url)).json(), { setting: 'auto', source: 'github', note: null, error: null, engine_name: 'Home' });
     assert.equal((await (await put({ source: 'github' })).json()).source, 'github');
     assert.equal((await put({ source: 'elsewhere' })).status, 400);
   } finally { local.closeAllConnections(); local.close(); }
@@ -230,8 +238,9 @@ test('release assets are served from the store with their checksum and byte rang
   } finally { held.forEach(release => release()); }
 });
 
-// The update manager with its git, database and source mocked, as in update-no-restart.test.js.
-function manager(resolved, offered) {
+// The update manager with its git, database and source mocked, as in update-no-restart.test.js. `resolved`: the source a check starts with; `github`:
+// what `git fetch` of the Git remote does (by default it works and finds `offered`); `used`: a source of its own instead of the mock.
+function manager(resolved, offered, { github = null, used = null, remote = null } = {}) {
   const vm = require('node:vm');
   const filename = require.resolve('../services/update-manager');
   const realRequire = require('node:module').createRequire(filename);
@@ -245,7 +254,8 @@ function manager(resolved, offered) {
     '../lib/update-command': { logUpdate() {}, recentLog: () => [], clearLog() {}, runUpdateCommand: async (file, args) => {
       commands.push([file, ...args]);
       if (file !== 'git') return '';
-      if (args[0] === 'show') return JSON.stringify(offered.manifest);
+      if (args[0] === 'fetch' && github) await github();
+      if (args[0] === 'show') return JSON.stringify(args[1].startsWith('origin/') && remote ? remote : offered.manifest);
       if (args[0] === 'diff') return 'public/js/mobile.js';
       if (args[0] === 'rev-list') return '0 1';
       if (args[0] === 'rev-parse') return 'running';
@@ -255,6 +265,8 @@ function manager(resolved, offered) {
     '../lib/git-update-workspace': { prepareWorkspace: async () => null, trackedChanges: async () => [], dirtyError: () => new Error('WORKTREE_DIRTY') },
     './update-source': { createUpdateSource: () => ({
       resolve: async () => resolved,
+      fallback: async () => null,
+      ...used,
       version: async () => offered,
       fetchCommit: async () => { fetched.push(offered.commit); return offered.commit; },
     }) },
@@ -265,6 +277,62 @@ function manager(resolved, offered) {
   return { manager: context.module.exports, commands, fetched };
 }
 const fromHome = { source: 'main', note: null, error: null, engine: { instance_id: MAIN, name: 'Home' }, peer: {} };
+const offeredByHome = { commit: 'c'.repeat(40), manifest: manifest('99.0.0') };
+const gitFails = details => () => { throw Object.assign(new Error('GIT_FETCH_FAILED'), { details }); };
+const UNREADABLE = {
+  'not found': 'remote: Repository not found.\nfatal: repository \'https://github.com/o/r/\' not found',
+  'not authorised': "fatal: could not read Username for 'https://github.com': terminal prompts disabled",
+  'not authorised over SSH': 'git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.',
+  'not reachable': "fatal: unable to access 'https://github.com/o/r/': Could not resolve host: github.com",
+  'timed out': 'code=unknown signal=SIGTERM killed=true',
+};
+// The real source rule over a fake database, with a main engine that can serve.
+const automatic = (setting = 'auto', options = {}) => source({ values: setting === 'auto' ? marked : { ...marked, update_source_v1: { source: setting } }, ...options });
+
+test('Automatic takes GitHub although the main engine can serve', async () => {
+  const { manager: used, commands, fetched } = manager(null, offeredByHome, { used: automatic(), remote: manifest('98.0.0') });
+  const state = await used.check({ force: true });
+  assert.deepEqual([state.source, state.source_note, state.remote_version], ['github', null, '98.0.0']);
+  assert.ok(commands.some(command => command[1] === 'fetch' && command[3] === '+refs/heads/main:refs/remotes/origin/main'));
+  assert.deepEqual(fetched, []);
+});
+
+test('Automatic takes the main engine for the check and the update when GitHub cannot be read, and GitHub is tried again next time', async () => {
+  for (const [name, details] of Object.entries(UNREADABLE)) {
+    const { manager: used, commands, fetched } = manager(null, offeredByHome, { used: automatic(), github: gitFails(details) });
+    const state = await used.apply();
+    assert.deepEqual([state.source, state.source_engine, state.source_note], ['main', 'Home', 'GITHUB_UNREADABLE'], name);
+    assert.ok(fetched.length, name);
+    assert.ok(commands.some(command => command[1] === 'merge' && command.includes('c'.repeat(40))), name);
+    assert.equal(commands.filter(command => command[1] === 'fetch').length, 1, `${name}: the update takes nothing from GitHub`);
+  }
+  let down = true;
+  const { manager: used } = manager(null, offeredByHome, { used: automatic(), remote: manifest('98.0.0'), github: () => { if (down) gitFails(UNREADABLE['not found'])(); } });
+  assert.equal((await used.check({ force: true })).source, 'main');
+  down = false;
+  const again = await used.check({ force: true });
+  assert.deepEqual([again.source, again.source_note, again.remote_version], ['github', null, '98.0.0']);
+});
+
+test('without a main engine that can serve, or for another failure, the check fails with GitHub\'s own error', async () => {
+  const fails = async (options, details, code) => {
+    const { manager: used, fetched } = manager(null, offeredByHome, { used: options, github: gitFails(details) });
+    await assert.rejects(() => used.check({ force: true }), new RegExp(code));
+    assert.deepEqual([used.publicState().source, used.publicState().error], ['github', code]);
+    assert.deepEqual(fetched, []);
+  };
+  await fails(source({ values: {} }), UNREADABLE['not found'], 'UPDATE_CHECK_FAILED');
+  await fails(automatic('auto', { capabilities: [] }), UNREADABLE['not reachable'], 'UPDATE_CHECK_NETWORK');
+  await fails(automatic('github'), UNREADABLE['not reachable'], 'UPDATE_CHECK_NETWORK');
+  // A local Git problem: GitHub was not the reason.
+  await fails(automatic(), "error: cannot lock ref 'refs/remotes/origin/main': Permission denied", 'UPDATE_CHECK_FAILED');
+});
+
+test('the setting The main engine never asks GitHub', async () => {
+  const { manager: used, commands } = manager(null, offeredByHome, { used: automatic('main') });
+  assert.equal((await used.check({ force: true })).source, 'main');
+  assert.equal(commands.some(command => command[1] === 'fetch'), false);
+});
 
 test('an update from the main engine merges the verified commit and never asks the Git remote or GitHub', async () => {
   const { manager: used, commands, fetched } = manager(fromHome, { commit: 'c'.repeat(40), manifest: manifest('99.0.0') });

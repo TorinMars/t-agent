@@ -30,7 +30,8 @@ export function UpdateSourceSetting({ path, opened }) {
     : view.error ? mainErrorText(view.error, name, tfill)
       : view.source === 'main' ? tfill('Updates come from {1}.', name)
         : view.note === 'MAIN_CANNOT_SERVE' ? tfill('{1} cannot give updates yet (an older version, or not a Git install), so this engine uses GitHub.', name)
-          : t('Updates come from GitHub.');
+          : view.setting === 'auto' ? t('Automatic: from GitHub; from the main engine when GitHub cannot be read.')
+            : t('Updates come from GitHub.');
   return (
     <Box className="h5-update-source" sx={{ mt: 1 }}>
       <TextField

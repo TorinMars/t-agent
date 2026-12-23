@@ -275,7 +275,7 @@ const CLIPBOARD_CANCEL = { color: 'notice.contrastText', px: 1.5, '&:hover': { b
 const TYPING_HIDES_ROWS = { '&[data-typing] #h5-keys, &[data-typing] #h5-actions': { display: 'none' } };
 const BOTTOM = state => ({
   input: state.input, terminalAgent: state.terminalAgent, terminalCell: state.terminalCell, terminalPromptRow: state.terminalPromptRow, translating: state.translating, osk: state.osk, mods: state.mods, keyboard: state.keyboard,
-  idle: Boolean(state.empty && state.emptyCreate), // no session is open: the bar is not shown
+  idle: Boolean(state.empty && state.emptyCreate && !state.taskName), // nothing is chosen: the bar is not shown (a task without a terminal keeps it)
   softKeyboard: Boolean(state.softKeyboard), draftHeld: Boolean(state.draftHeld), terminalLook: state.terminalLook,
   shown: state.shownTarget ? [state.shownTarget.sourceKey, state.shownTarget.taskId, state.shownTarget.terminalId].join('/') : '',
   wide: state.wide, viewSwitch: state.viewSwitch, viewBusy: state.viewBusy, chat: Boolean(state.chat), chatRunning: Boolean(state.chat && state.chat.running), chatImages: state.chatImages,

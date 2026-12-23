@@ -118,8 +118,16 @@ async function scenario(browser, wide) {
     for (let i = 0, n = await keys.count(); i < n; i += 1) await keys.nth(i).click({ force: true, timeout: 3000 }).catch(() => {});
     await page.locator('#h5-translate-input').focus().catch(() => {});
   }
-  await page.locator('#h5-translate-input').fill('hello').catch(() => {});
-  await page.locator('#h5-translate-input').press('Control+Enter').catch(() => {});
+  // The bar stays for a chosen task (documents, saved commands); Send sends nowhere and the text stays.
+  assert.equal(await page.locator('#h5-bottom').isVisible(), true, `${label}: the bottom bar of a task with no terminal`);
+  const posted = [];
+  page.on('request', request => { if (/\/api\/translate$|\/terminals?(\/|$)/.test(new URL(request.url()).pathname) && request.method() === 'POST') posted.push(request.url()); });
+  await page.locator('#h5-translate-input').fill('hello');
+  await page.locator('#h5-translate-send').click();
+  await page.locator('#h5-translate-input').press('Control+Enter');
+  await settle(page);
+  assert.equal(await page.locator('#h5-translate-input').inputValue(), 'hello', `${label}: the text stays`);
+  assert.deepEqual([posted, sockets], [[], []], `${label}: nothing is sent`);
   await page.keyboard.type('x');
   await settle(page);
   assert.deepEqual(errors, [], `${label}: no error from the controls`);

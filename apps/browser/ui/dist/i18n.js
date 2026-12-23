@@ -6350,6 +6350,8 @@ I18n.add({
   "A request of an agent session that waits for you can also be answered on the page of a linked device.": "\u4ee3\u7406\u4f1a\u8bdd\u91cc\u7b49\u4f60\u786e\u8ba4\u7684\u8bf7\u6c42\uff0c\u4e5f\u53ef\u4ee5\u5728\u5df2\u8fde\u63a5\u8bbe\u5907\u7684\u9875\u9762\u4e0a\u56de\u7b54\u3002",
   "That device takes answers on its own page only": "\u8be5\u8bbe\u5907\u53ea\u63a5\u53d7\u5728\u5b83\u81ea\u5df1\u7684\u9875\u9762\u4e0a\u56de\u7b54",
   "This device runs an older version: answer on its own page": "\u6b64\u8bbe\u5907\u7248\u672c\u8f83\u65e7\uff1a\u8bf7\u5728\u5b83\u81ea\u5df1\u7684\u9875\u9762\u4e0a\u56de\u7b54",
+  // The time column of the computer's Recent list (RecentRow.jsx): the key says what the word is short for.
+  'now, short': '\u521a\u521a', 'minutes, short': '\u5206', 'hours, short': '\u65f6', 'days, short': '\u5929',
 });
 // The status line and the folded steps of a Claude chat ("The status line" in docs/design/claude-chat-page.md).
 I18n.add({

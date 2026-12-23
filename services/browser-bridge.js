@@ -981,6 +981,7 @@ function getBrowserBridge() {
       serverName: () => { try { return require('./engine-identity').getEngineIdentity().name || 'T-Agent'; } catch { return 'T-Agent'; } },
     });
     require('./browser-sessions').register(shared);
+    require('./browser-diag').register(shared);
     require('./browser-approvals').getBrowserApprovals().attach(shared);
   }
   return shared;

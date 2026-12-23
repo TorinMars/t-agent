@@ -154,6 +154,8 @@ const browserExtRoutes = require('./routes/browser-ext');
 app.use('/api/browser-ext/pair', browserExtRoutes.createBrowserPairRouter({ bridge: () => browserBridge }));
 // The bookmark sync of T-Agent Browser: the app's pairing token is the credential, this machine only.
 app.use('/api/browser-ext/bookmarks', browserExtRoutes.createBrowserBookmarksRouter({ bridge: () => browserBridge, bookmarks: () => require('./services/browser-bookmarks').getBrowserBookmarks() }));
+// `tcli browser diag` (routes/browser-diag.js): what T-Agent Browser recorded, read from the main engine; before the relay of `tcli browser`.
+app.use('/api/tcli', require('./routes/browser-diag').createBrowserDiagRelayRouter());
 app.use('/api/tcli/browser', browserExtRoutes.createBrowserRelayRouter({ bridge: () => browserBridge, recordings: () => browserRecordings }));
 // The tcli relay (routes/tcli.js, `tcli oss` in a T-Agent terminal): the same terminal credential and this-machine rule, before the body parsers too,
 // so an upload is streamed as it comes. A request without the X-T-Agent-* headers goes on.
@@ -526,6 +528,8 @@ require('./services/agent-settings').registerApp(require('./routes/tcli-settings
   ['/vpn/engine-core', require('./routes/vpn-engine-core').createVpnPageEngineCoreRouter()],
   ['/mesh', require('./routes/mesh').createMeshRouter()],
   ['/clipboard', require('./routes/clipboard').createClipboardRouter()],
+  // Run only for a linked engine, through /v1/personal-home: there is no page route of the browser diagnostics.
+  ['/browser-diag', require('./routes/browser-diag').createBrowserDiagHomeRouter()],
   ['/browser-ext', require('./routes/browser-ext').createBrowserPageRouter({ bridge: () => browserBridge, localUrl: () => attentionLocalUrl })],
   ['/mail', require('./routes/mail').createMailRouter({ getBackend: () => require('./services/mail-home').getMailBackend() })],
   ['/public-address', require('./routes/public-address').createPublicAddressRouter()],
@@ -1010,6 +1014,8 @@ server.listen(config.port, config.host, () => {
   // The answers and new cards that wait for the main engine (its outbox) are made before the helper starts, so a restart sends them at once.
   require('./services/learn-main').getLearnMain().outbox();
   require('./services/personal-home').getPersonalHome().start();
+  // The diagnostics of T-Agent Browser are kept on the main engine; the other engines hand theirs over (services/browser-diag.js).
+  require('./services/personal-home').getPersonalHome().register('browser-diag', { allow: require('./services/browser-diag').allowsHomeRequest });
   // The T-Attention tasks follow the main engine from here on (services/attention-main.js): a task of this engine from before moves there, and a session of
   // another engine can get the prompt of a schedule.
   {

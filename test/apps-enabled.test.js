@@ -76,7 +76,7 @@ test('with nothing chosen every app is on from the registry\'s default, core app
   assert.equal(rowOf(view, 'music'), undefined, 'not on the web');
   const android = a.service.view(OWNER, 'android');
   assert.deepEqual(android.apps.map(item => item.id), appsFor('android').map(item => item.id));
-  assert.deepEqual(android.apps.map(item => item.id).sort(), ['clipboard', 'floating-ball', 'mesh', 'music', 'remote-adb', 'skip-ads', 'vpn']);
+  assert.deepEqual(android.apps.map(item => item.id).sort(), ['bluetooth-battery', 'clipboard', 'floating-ball', 'mesh', 'music', 'remote-adb', 'skip-ads', 'vpn']);
   assert.throws(() => a.service.view(OWNER, 'tv'), error => error.code === 'VALIDATION_FAILED' && error.statusCode === 400);
   assert.equal(apps.exportForSync({ db: a.db }), null, 'nothing stored while nothing was chosen');
 });
@@ -441,12 +441,12 @@ test('GET /api/apps and PUT /api/apps/:id: the view, on and off, pins, and the e
     assert.equal(first.cache, 'no-store');
     assert.equal(first.body.platform, 'web');
     assert.ok(first.body.apps.length >= 10);
-    assert.equal((await call('GET', '/api/apps?platform=android')).body.apps.length, 7);
+    assert.equal((await call('GET', '/api/apps?platform=android')).body.apps.length, 8);
     // The page inside the Android app asks for its own screens and the native ones in one answer, and a change answers the same way (built in step 10).
     const both = await call('GET', '/api/apps?platform=web,android');
     assert.equal(both.status, 200);
     assert.equal(both.body.platform, 'web,android');
-    assert.deepEqual(both.body.apps.map(item => item.id), [...first.body.apps.map(item => item.id), 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb']);
+    assert.deepEqual(both.body.apps.map(item => item.id), [...first.body.apps.map(item => item.id), 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery']);
     assert.equal((await call('GET', '/api/apps?platform=web,tv')).status, 400);
     assert.equal((await call('GET', '/api/apps?platform=web,web')).status, 400);
     const offNative = await call('PUT', '/api/apps/vpn?platform=web,android', { on: false });

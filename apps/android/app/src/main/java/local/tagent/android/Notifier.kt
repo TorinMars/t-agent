@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
+import local.tagent.android.core.BLUETOOTH_BATTERY_CHANNEL_ID
 import local.tagent.android.core.Calls
 import local.tagent.android.core.Notice
 import local.tagent.android.core.NoticeChannel
@@ -387,6 +388,54 @@ class Notifier(context: Context) {
         } catch (e: Exception) {
             System.currentTimeMillis()
         }
+
+    // ---- The Bluetooth battery reminder ----
+
+    fun createBatteryChannel() {
+        val made = NotificationChannel(BLUETOOTH_BATTERY_CHANNEL_ID, context.getString(R.string.bt_battery_channel), NotificationManager.IMPORTANCE_DEFAULT)
+        made.description = context.getString(R.string.bt_battery_channel_detail)
+        made.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+        (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(made)
+    }
+
+    /** "<device>: N% battery left"; [alert] sounds, else the number of the one that is showing changes silently. [tag] tells the devices apart. */
+    fun showBattery(tag: String, name: String, level: Int, alert: Boolean) {
+        if (!allowed()) return
+        createBatteryChannel()
+        val device = name.ifBlank { context.getString(R.string.bt_battery_unnamed) }.take(Notices.TITLE_MAX)
+        val open = open(Notices.ID_BLUETOOTH_BATTERY, MainActivity.ACTION_OPEN_BLUETOOTH_BATTERY, null)
+        fun builder() = NotificationCompat.Builder(context, BLUETOOTH_BATTERY_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_tagent)
+            .setColor(context.getColor(R.color.primary))
+            .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+        val notification = builder()
+            .setContentTitle(context.getString(R.string.bt_battery_notice_title, device, level))
+            .setContentText(context.getString(R.string.bt_battery_notice_text))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(!alert)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(builder().setContentTitle(context.getString(R.string.bt_battery_notice_public)).build())
+            .build()
+        try {
+            // A new step is a new alert: the earlier one of this device is taken down first, so Android sounds it again.
+            if (alert) manager.cancel(tag, Notices.ID_BLUETOOTH_BATTERY)
+            manager.notify(tag, Notices.ID_BLUETOOTH_BATTERY, notification)
+        } catch (e: SecurityException) {
+            // Nothing to show without the permission.
+        }
+    }
+
+    fun batteryShown(tag: String): Boolean =
+        (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).activeNotifications.any { it.tag == tag && it.id == Notices.ID_BLUETOOTH_BATTERY }
+
+    fun clearBattery(tag: String) = manager.cancel(tag, Notices.ID_BLUETOOTH_BATTERY)
+
+    /** All of them, also those of a run of the app that ended. */
+    fun clearAllBattery() {
+        val system = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        system.activeNotifications.filter { it.id == Notices.ID_BLUETOOTH_BATTERY }.forEach { manager.cancel(it.tag, it.id) }
+    }
 
     /** A tap opens the app (explicit component, immutable): the page of [target] for a notice, App settings for [MainActivity.ACTION_OPEN_SETTINGS]. */
     private fun open(requestCode: Int, action: String, target: String?): PendingIntent {

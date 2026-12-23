@@ -209,6 +209,8 @@ export const DRAWN = {
   mouseBall: 'M7 3v14l3.5-3.2 2.5 5.8 2.3-1-2.5-5.8h4.7z',
   // T-Music (an Android-only app, apps-registry.mjs): a beamed note. The library's audio icon is a microphone (`voice`) and the player's play is `play`.
   musicNote: 'M9 18V5.5l11-2V16 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+  // Bluetooth battery (an Android-only app): the Bluetooth rune. The library has no Bluetooth icon in this style.
+  bluetooth: 'M7 7.5l10 9-5 4.5V3l5 4.5-10 9',
   // Floating ball (an Android-only app): the ball, a ring with a smaller ring inside. `mouseBall` is the page's mouse pointer, not this ball.
   floatBall: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0z',
   notebook: 'M9 3h6 M10 3v6.2L4.8 18.4A1.8 1.8 0 0 0 6.4 21h11.2a1.8 1.8 0 0 0 1.6-2.6L14 9.2V3 M7.2 15h9.6',

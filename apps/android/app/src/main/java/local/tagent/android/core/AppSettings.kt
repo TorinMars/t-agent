@@ -4,7 +4,7 @@ package local.tagent.android.core
  * The first level of App settings ("The settings tree" in docs/design/android-app-settings.md): the items in their order and the one line under each, which says the
  * item's current state. Pure: the screen gathers [SettingsState] and turns each [Summary] into its string (SettingsActivity.kt).
  */
-enum class SettingsItem { VPN, SKIP_ADS, FLOAT_BALL, REMOTE_ADB, MESH, CLIPBOARD, MUSIC, NOTIFICATIONS, ACCOUNT, SERVICE, ABOUT }
+enum class SettingsItem { VPN, SKIP_ADS, FLOAT_BALL, REMOTE_ADB, BLUETOOTH_BATTERY, MESH, CLIPBOARD, MUSIC, NOTIFICATIONS, ACCOUNT, SERVICE, ABOUT }
 
 /** What T-Music's row says: playing a song, the number of songs, or that the music permission is not given yet. */
 enum class MusicRowState { NOT_ALLOWED, SONGS, PLAYING }
@@ -43,6 +43,10 @@ data class SettingsState(
     val clipboardOn: Boolean = false,
     val clipboardShare: Boolean = true,
     val music: MusicRowState = MusicRowState.NOT_ALLOWED,
+    /** The Bluetooth battery reminder: the switch, the permission, and the threshold in percent. */
+    val batteryOn: Boolean = false,
+    val batteryAllowed: Boolean = true,
+    val batteryThreshold: Int = BluetoothBattery.DEFAULT_THRESHOLD,
     /** The title of the song playing ([MusicRowState.PLAYING]) or the number of songs ([MusicRowState.SONGS]). */
     val musicDetail: String = "",
 )
@@ -52,6 +56,7 @@ enum class SummaryKey {
     SKIP_ON, SKIP_ON_RULES, SKIP_OFF,
     BALL_SHOWN, BALL_HIDDEN, BALL_OFF,
     ADB_OFF, ADB_WAITING, ADB_ON,
+    BT_BATTERY_OFF, BT_BATTERY_ON, BT_BATTERY_NOT_ALLOWED,
     MESH_NOT_JOINED, MESH_OFF, MESH_UP,
     CLIPBOARD_APP_OFF, CLIPBOARD_PAUSED, CLIPBOARD_ON,
     MUSIC_NOT_ALLOWED, MUSIC_SONGS, MUSIC_PLAYING,
@@ -67,7 +72,7 @@ data class Summary(val key: SummaryKey, val args: List<String> = emptyList())
 object AppSettings {
     /** The items of the first level, in the order of the screen. */
     val ITEMS: List<SettingsItem> = listOf(
-        SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.REMOTE_ADB, SettingsItem.MESH, SettingsItem.CLIPBOARD, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT,
+        SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.REMOTE_ADB, SettingsItem.BLUETOOTH_BATTERY, SettingsItem.MESH, SettingsItem.CLIPBOARD, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT,
         SettingsItem.SERVICE, SettingsItem.ABOUT,
     )
 
@@ -96,6 +101,11 @@ object AppSettings {
             !state.adbOn -> Summary(SummaryKey.ADB_OFF)
             state.adbDebuggingFound -> Summary(SummaryKey.ADB_ON)
             else -> Summary(SummaryKey.ADB_WAITING)
+        }
+        SettingsItem.BLUETOOTH_BATTERY -> when {
+            !state.batteryOn -> Summary(SummaryKey.BT_BATTERY_OFF)
+            !state.batteryAllowed -> Summary(SummaryKey.BT_BATTERY_NOT_ALLOWED)
+            else -> Summary(SummaryKey.BT_BATTERY_ON, listOf(state.batteryThreshold.toString()))
         }
         SettingsItem.MESH -> when {
             state.meshUp -> Summary(SummaryKey.MESH_UP)

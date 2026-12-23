@@ -1008,4 +1008,33 @@
     <string name="clip_bubble_other_device">其他设备</string>
     <string name="clip_bubble_description">在%1$s上复制：%2$s。点两下即可粘贴或复制。</string>
     <string name="gesture_send_clipboard">发送剪贴板</string>
+
+    <!-- App settings › Bluetooth battery and its reminder. -->
+    <string name="bt_battery_title">蓝牙电量</string>
+    <string name="bt_battery_intro">连接到这部手机的蓝牙设备电量不足时发通知，让你及时充电。</string>
+    <string name="bt_battery_switch">蓝牙低电量提醒</string>
+    <string name="bt_battery_refused">提醒保持关闭：没有“附近设备”权限，应用看不到蓝牙设备。请在应用权限中允许。</string>
+    <string name="bt_battery_app_settings">打开应用信息</string>
+    <string name="bt_battery_notifications_blocked">Android 屏蔽了本应用的通知，提醒无法显示。</string>
+    <string name="bt_battery_threshold">提醒电量</string>
+    <string name="bt_battery_threshold_detail">剩 %1$d%% 时提醒，到 %2$d%% 时再提醒一次</string>
+    <string name="bt_battery_percent">%1$d%%</string>
+    <string name="bt_battery_needs_running">只有应用在运行时才会提醒。要在关闭应用后仍能收到，请开启通知或悬浮球。</string>
+    <string name="bt_battery_section_devices">已连接的设备</string>
+    <string name="bt_battery_devices_off">开启提醒后可以看到已连接的设备。</string>
+    <string name="bt_battery_devices_bluetooth_off">蓝牙已关闭。</string>
+    <string name="bt_battery_devices_none">没有已连接的蓝牙设备。</string>
+    <string name="bt_battery_unnamed">蓝牙设备</string>
+    <string name="bt_battery_level">%1$d%%</string>
+    <string name="bt_battery_no_level">设备未上报电量</string>
+    <string name="bt_battery_no_level_detail">设备上报电量后 Android 才会转给应用，可能在连接一段时间之后。有些设备从不上报。</string>
+    <string name="bt_battery_outro">设备名称和电量只保存在这部手机上。</string>
+    <string name="bt_battery_channel">蓝牙电量</string>
+    <string name="bt_battery_channel_detail">已连接的蓝牙设备电量不足</string>
+    <string name="bt_battery_notice_title">%1$s：电量剩 %2$d%%</string>
+    <string name="bt_battery_notice_text">请尽快充电。</string>
+    <string name="bt_battery_notice_public">有蓝牙设备电量不足</string>
+    <string name="bt_battery_line_off">已关闭</string>
+    <string name="bt_battery_line_not_allowed">需要“附近设备”权限</string>
+    <string name="bt_battery_line_on">电量到 %1$d%% 时提醒</string>
 </resources>

@@ -47,18 +47,18 @@ test('the apps of the bar are the registry\'s apps with their on state, and an o
   assert.deepEqual([byId['usage-time'], byId.memories].map(app => [app.settingsId, app.settingsAt]), [[null, 'app:usage-time'], [null, 'app:memories']]);
 });
 
-test('inside the Android app the four Android-only apps are listed, open a native screen, and cannot be pinned; in a browser they are not there', async () => {
+test('inside the Android app the Android-only apps are listed, open a native screen, and cannot be pinned; in a browser they are not there', async () => {
   const { appRows, searchCommands, actionOf, emptyState } = await load('command-index.mjs');
   const { menuItems, tilesOf } = await load('all-apps-model.mjs');
   const web = appRows(null);
-  assert.deepEqual(web.map(app => app.id).filter(id => ['music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb'].includes(id)), [], 'a browser lists none of them (hidden, not off)');
+  assert.deepEqual(web.map(app => app.id).filter(id => ['music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery'].includes(id)), [], 'a browser lists none of them (hidden, not off)');
   const rows = appRows(null, { android: true });
-  assert.deepEqual(rows.map(app => app.id), [...web.map(app => app.id), 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb'], 'the page\'s own apps first, then the native ones, in the registry order');
+  assert.deepEqual(rows.map(app => app.id), [...web.map(app => app.id), 'music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery'], 'the page\'s own apps first, then the native ones, in the registry order');
   const native = rows.filter(app => app.opens === 'native');
-  assert.deepEqual(native.map(app => app.id), ['music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb']);
+  assert.deepEqual(native.map(app => app.id), ['music', 'vpn', 'skip-ads', 'floating-ball', 'remote-adb', 'bluetooth-battery']);
   for (const app of native) {
-    // Remote ADB is off until the person turns it on ("The gate for new features" in docs/design/apps-and-navigation.md); the others are on.
-    const startsOn = app.id !== 'remote-adb';
+    // Remote ADB and Bluetooth battery are off until the person turns them on ("The gate for new features" in docs/design/apps-and-navigation.md); the others are on.
+    const startsOn = !['remote-adb', 'bluetooth-battery'].includes(app.id);
     assert.deepEqual([app.on, app.pinnable, app.canDisable, app.settingsId, app.settingsAt], [startsOn, false, true, null, null], app.id);
     assert.deepEqual(menuItems({ ...app, on: true }).map(item => item.id), ['open', 'off'], `${app.id}: Open and Turn off, no pin and no settings page`);
     assert.deepEqual(menuItems({ ...app, on: false }).map(item => item.id), ['on']);

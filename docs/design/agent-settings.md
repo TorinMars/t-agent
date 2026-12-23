@@ -143,6 +143,7 @@ A write that changes another engine or device through a page route (the shared c
 | `app.skip-ads` | normal | shared | Skip ads app |
 | `app.floating-ball` | normal | shared | Floating ball app |
 | `app.remote-adb` | normal | shared | Remote ADB app |
+| `app.bluetooth-battery` | normal | shared | Bluetooth battery app |
 | `browser.default` | normal | device | Agent sessions use |
 | `browser.paired` | page | device | Paired browsers (Settings, Browser (pairing code)) |
 | `mail.enabled` | normal or confirm | shared | Mail (confirm to turn on) |

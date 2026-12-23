@@ -71,6 +71,9 @@ enum class NoticeChannel(val id: String) {
     CALLS("calls_v2"),
 }
 
+/** The channel of the Bluetooth battery reminder: made when the reminder is turned on, so a phone that never uses it does not list it. */
+const val BLUETOOTH_BATTERY_CHANNEL_ID = "bluetooth_battery"
+
 object Notices {
     const val MAX_NOTICES = 200
     const val TITLE_MAX = 200
@@ -236,6 +239,9 @@ object Notices {
 
     /** "Tap to turn the private network back on": a restore could not start the tunnel without the person (cleared when it is up or stopped). */
     const val ID_MESH_RESTORE = 11
+
+    /** A Bluetooth device that runs low (`Notifier.showBattery`): one per device, told apart by the notification's tag. */
+    const val ID_BLUETOOTH_BATTERY = 12
 
     /** T-Music's media notification (MusicService: the cover, the title and the controls; "Playback" in docs/design/android-music.md). */
     const val ID_MUSIC = 9

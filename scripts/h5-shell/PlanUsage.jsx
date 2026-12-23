@@ -41,7 +41,7 @@ function useModel(ui, tickMs = 0) {
   return { slice, usage, model: usageModel({ readings: usage.readings, sources: slice.sources, shownKey: slice.shownKey, now: Date.now() }) };
 }
 
-function Mark({ agent, size }) {
+export function Mark({ agent, size }) {
   return (
     <Box component="span" aria-hidden="true" className={`h5-usage-mark ${agent}`}
       sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: size, height: size, fontSize: size, lineHeight: 1, flex: '0 0 auto',
@@ -84,6 +84,14 @@ function Figure({ figure, phone }) {
       {phone ? `${figure.used}%` : `${figure.short} ${figure.used}%`}
     </Typography>
   );
+}
+
+// The window of Claude closest to its limit on the shown engine (the header's figure), or null when nothing was read: for a chat on a phone, whose
+// header has no meter (its status line and More menu say it).
+export function usePlanFigure(ui) {
+  const { model } = useModel(ui);
+  const view = model && model.inBars.find(item => item.agent === 'claude' && item.figure);
+  return view ? view.figure : null;
 }
 
 // `compact`: the phone's button on a computer whose header has no room for the numbers (the details stay the computer's popover).

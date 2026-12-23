@@ -871,8 +871,6 @@ I18n.add({
   "Finished": "已完成",
   "Queued": "排队中",
   "Send now": "立即发送",
-  "Ran {1} commands": "运行了 {1} 条命令",
-  "Edited {1} files": "修改了 {1} 个文件",
   "Used {1} tools": "使用了 {1} 个工具",
   "Running {1}": "正在运行 {1}",
   "{1} running · {2} finished": "{1} 个运行中 · {2} 个已完成",
@@ -5641,7 +5639,6 @@ I18n.add({
   "The turn reached its spending limit": "本轮达到了花费上限",
   "The turn ended with an error": "本轮出错结束",
   "Usage limit reached": "已达到用量上限",
-  "Close to the usage limit": "接近用量上限",
   "Sign-in problem": "登录出错",
   "Retrying the API request": "正在重试 API 请求",
   "This engine needs an update for chat sessions": "这台引擎需要更新后才能使用对话会话",
@@ -5681,13 +5678,6 @@ I18n.add({
   "Web search": "网络搜索",
   "Sub-agent": "子代理",
   "To-dos": "待办",
-  "Ran 1 command": "运行了 1 条命令",
-  "Edited 1 file": "编辑了 1 个文件",
-  "Read {1} files": "读取了 {1} 个文件",
-  "Read 1 file": "读取了 1 个文件",
-  "Searched {1} times": "搜索了 {1} 次",
-  "Searched once": "搜索了 1 次",
-  "Ran {1} tools": "运行了 {1} 个工具",
   ", ": "，",
   "Took {1}": "用时 {1}",
   "Reading {1}": "正在读取 {1}",
@@ -5970,4 +5960,11 @@ I18n.add({
   "A request of an agent session that waits for you can also be answered on the page of a linked device.": "代理会话里等你确认的请求，也可以在已连接设备的页面上回答。",
   "That device takes answers on its own page only": "该设备只接受在它自己的页面上回答",
   "This device runs an older version: answer on its own page": "此设备版本较旧：请在它自己的页面上回答",
+});
+// The status line and the folded steps of a Claude chat ("The status line" in docs/design/claude-chat-page.md).
+I18n.add({
+  "Limit": "用量",
+  "Limit {1}%": "用量 {1}%",
+  "{1} earlier steps": "更早的 {1} 步",
+  "Message actions": "消息操作",
 });

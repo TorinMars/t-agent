@@ -162,8 +162,9 @@ function sdk(state, message, at) {
   if (message.type === 'rate_limit_event') {
     const status = message.rate_limit_info && message.rate_limit_info.status;
     if (status === 'rejected') return addNote(state, 'Usage limit reached', 'error', 'rate');
-    if (status === 'allowed_warning') return addNote(state, 'Close to the usage limit', 'dim', 'rate');
-    return state;
+    // Said by the status line, not by a line of the conversation; an answer that is allowed again takes it back.
+    if (status === 'allowed_warning') return { ...state, limit: { utilization: Number(message.rate_limit_info.utilization) || null } };
+    return status === 'allowed' && state.limit ? { ...state, limit: null } : state;
   }
   if (message.type === 'auth_status') return message.error ? addNote(state, 'Sign-in problem', 'error', 'auth', String(message.error).slice(0, 300)) : state;
   if (message.type !== 'system') return state; // unknown types are ignored
@@ -294,11 +295,11 @@ export function reduce(state, action) {
 }
 
 // ── Rows ──
-// Two or more finished calls in a row fold into one line.
+// Two or more steps in a row (thoughts and calls) fold into one line; while the turn goes on they are listed as they are.
 export const FOLD_MIN = 2;
 // The calls of the to-do list: drawn as the one card of their turn, not as tool lines.
 export const TODO_TOOLS = new Set(['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList']);
-const foldable = item => item.kind === 'tool' && item.status !== 'running' && !AGENT_TOOLS.has(item.name) && !TODO_TOOLS.has(item.name) && item.name !== 'AskUserQuestion' && item.name !== 'ExitPlanMode';
+const step = item => item.kind === 'thinking' || (item.kind === 'tool' && !AGENT_TOOLS.has(item.name) && !TODO_TOOLS.has(item.name) && item.name !== 'AskUserQuestion' && item.name !== 'ExitPlanMode');
 
 // The result of a sub-agent's call gets its own row after the steps, unless the last step already says it (the result holds that text). An error is
 // always shown, and so is the result when the steps are not there (an earlier page of the history, a sub-agent in the background).
@@ -406,20 +407,19 @@ export function toRows(state, open = new Set()) {
       const item = items[i];
       if (!depth && cards.has(item.key)) rows.push({ type: 'todos', key: `todo:${item.key}`, todos: cards.get(item.key), depth, open: open.has(`todo:${item.key}`) });
       if (!depth && hidden.has(item.key)) continue;
-      if (!depth && foldable(item)) { // the steps of a sub-agent are listed one by one
+      if (!depth && step(item)) { // the steps of a sub-agent are listed one by one
         let end = i;
-        while (end < items.length && foldable(items[end])) end += 1;
+        while (end < items.length && step(items[end])) end += 1;
         if (end - i >= FOLD_MIN) {
           const tools = items.slice(i, end);
           const key = `f:${tools[0].key}`;
-          rows.push({ type: 'fold', key, tools, depth, open: open.has(key) });
+          // The steps that go on now (the last of the conversation) are a list of their own until the turn is over or the person opens them.
+          rows.push({ type: 'fold', key, tools, depth, open: open.has(key), live: live && end === items.length && !open.has(key) });
           if (open.has(key)) for (const tool of tools) push(tool, depth + 1);
           i = end - 1;
           continue;
         }
       }
-      // The call that runs now, last of the conversation, is said by the running line under the transcript.
-      if (!depth && i === items.length - 1 && state.state === 'running' && item.kind === 'tool' && item.status === 'running' && !AGENT_TOOLS.has(item.name)) continue;
       push(item, depth);
     }
   };

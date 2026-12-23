@@ -248,7 +248,8 @@ async function narrowHeader(browser) {
   const phone = await openPage(browser, false);
   await select(phone, id);
   await chatShown(phone);
-  await phone.page.locator('#h5-usage .h5-usage-bar').first().waitFor();
+  await phone.page.locator('#h5-usage .h5-usage-bar').first().waitFor({ state: 'attached' }); // read, though a phone chat's header draws no meter
+  assert.equal(await phone.page.locator('#h5-usage').isVisible(), false);
   for (const size of [390, 360]) {
     await phone.page.setViewportSize({ width: size, height: 844 });
     await settled(phone.page);

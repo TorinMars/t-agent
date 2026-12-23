@@ -190,31 +190,17 @@ const badge = (view, selector) => view.page.waitForFunction(sel => {
 
 // The "needs you" notice of a request for the given tool ("No notice for the chat that is shown" in docs/design/claude-chat-page.md).
 const needsNotice = view => view.page.locator('.h5-notice', { hasText: 'permission to use Write' });
-// The phone header while a chat waits: the session name stays, and the state word is either whole or not drawn at all (wrapped out of the line).
+// The phone header while a chat waits is one line: the tile (its border says the state), the name cut with an ellipsis and the device; no second line.
 async function assertHeaderFits(page, label) {
-  // With room (a short name) the word is drawn, whole.
-  const short = await page.evaluate(() => {
-    const name = document.getElementById('h5-session-name');
-    const was = name.textContent;
-    name.textContent = 's1';
-    const line = document.querySelector('.h5-task-subline').getBoundingClientRect();
-    const box = document.querySelector('.h5-header-state').getBoundingClientRect();
-    name.textContent = was;
-    return box.top < line.bottom - 1 && box.right <= line.right + 1;
-  });
-  assert.ok(short, `${label}: with a short name the state word is drawn`);
   for (const width of [390, 360]) {
     await page.setViewportSize({ width, height: 844 });
     await settled(page);
     const seen = await page.evaluate(() => {
-      const line = document.querySelector('.h5-task-subline').getBoundingClientRect();
-      const name = document.getElementById('h5-session-name').getBoundingClientRect();
-      const word = document.querySelector('.h5-header-state');
-      const box = word && word.getBoundingClientRect();
-      return { name: name.width, drawn: Boolean(box) && box.top < line.bottom - 1, whole: Boolean(box) && box.right <= line.right + 1 && word.scrollWidth <= word.clientWidth + 1 };
+      const header = document.querySelector('.h5-header');
+      const name = document.getElementById('h5-task-name').getBoundingClientRect();
+      return { height: header.getBoundingClientRect().height, name: name.height, overflow: document.documentElement.scrollWidth > window.innerWidth, line: Boolean(header.querySelector('.h5-task-subline')) };
     });
-    assert.ok(seen.name >= 30, `${label} ${width}: the session name stays (${seen.name}px)`);
-    assert.ok(!seen.drawn || seen.whole, `${label} ${width}: the state word is whole or not drawn`);
+    assert.ok(Math.abs(seen.height - 49) <= 0.5 && seen.name <= 24 && !seen.overflow && !seen.line, `${label} at ${width}: ${JSON.stringify(seen)}`);
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await settled(page);

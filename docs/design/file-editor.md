@@ -94,7 +94,7 @@ rename or move (unsaved text kept) and a delete. Pictures, PDF, audio and video 
 
 ## Quick open
 
-Mod+P: files of `GET <files>/names?q=`, recently opened first for an empty query; arrows and Enter; `name:line:column` goes to the place. An engine without
+Mod+P: files of `GET <files>/names?q=`, recently opened first for an empty query; arrows and Enter (pressed before the answer for the typed text is here, it waits and opens its first result); `name:line:column` goes to the place. An engine without
 `files:names` gets the open files and the folders already listed, with a note.
 
 ## Search and replace

@@ -17,9 +17,11 @@ import { shallowEqual } from './store.mjs';
 import { CUT_FIRST, ONE_LINE_ROW, ON_ROW_CAPTION, TOUCH } from './theme.mjs';
 import { countRender } from './use-store.mjs';
 import {
-  DOT_SX, DeviceTag, HOVER_SX, REVEAL_SX, RenameRow, SELECTED_SX, STATE_DOT, STATE_WORDS, SessionKindIcon, VISUALLY_HIDDEN,
+  DeviceTag, HOVER_SX, REVEAL_SX, RenameRow, SELECTED_SX, STATE_WORDS, SessionKindIcon, VISUALLY_HIDDEN,
 } from './TaskDrawer.jsx';
 import { kindName, kindOfSession } from './session-kind.mjs';
+import { quietWord, sessionLook } from './session-look.mjs';
+import { StateSquare, TileState } from './SessionIndicator.jsx';
 
 // "Current", "2 min ago", "yesterday", ... (translated piece by piece: the number stays as it is).
 export function whenText(row, now) {
@@ -39,7 +41,7 @@ export function useMinute() {
   return now;
 }
 
-const ROW_KEYS = ['key', 'ref', 'terminalId', 'agent', 'ui', 'backend', 'name', 'named', 'taskTitle', 'status', 'waiting', 'current'];
+const ROW_KEYS = ['key', 'ref', 'terminalId', 'agent', 'ui', 'backend', 'name', 'named', 'taskTitle', 'status', 'waiting', 'open', 'offline', 'current'];
 const sameRow = (a, b) => a.ui === b.ui && a.when === b.when && a.rename === b.rename && a.sheet === b.sheet && a.selected === b.selected
   && ROW_KEYS.every(key => a.row[key] === b.row[key]) && (a.row.device === b.row.device || shallowEqual(a.row.device, b.row.device));
 
@@ -49,7 +51,8 @@ export const RecentRow = React.memo(function RecentRow({ row, when, ui, rename, 
   countRender('RecentRow');
   const target = { kind: 'terminal', id: row.terminalId };
   if (rename) return <RenameRow menu={rename} ui={ui} row={row} />;
-  const state = t(stateWord(STATE_WORDS, row.status, row.waiting) || 'Idle');
+  const look = sessionLook(row);
+  const state = t(row.offline ? 'Offline' : row.status === 'idle' ? quietWord(look) : stateWord(STATE_WORDS, row.status, row.waiting) || 'Idle');
   return (
     <Box
       component="li" className="h5-recent-row" data-key={row.key} data-status={row.status} data-waiting={row.waiting || undefined} data-current={row.current ? 'true' : undefined} data-selected={selected ? 'true' : undefined}
@@ -70,7 +73,7 @@ export const RecentRow = React.memo(function RecentRow({ row, when, ui, rename, 
         }}
       >
         <SessionKindIcon agent={kindOfSession(row)} title={t(kindName(row) || 'Terminal')} size={ONE_LINE_ROW.tile}>
-          <Box component="span" className="h5-terminal-dot" sx={{ ...DOT_SX, position: 'absolute', right: -3, bottom: -3, width: 7, height: 7, bgcolor: STATE_DOT[row.status], boxShadow: theme => `0 0 0 1.5px ${theme.palette.background.paper}` }} />
+          <TileState look={look} />
         </SessionKindIcon>
         <Box component="span" sx={VISUALLY_HIDDEN}>{`${t(kindName(row) || 'Terminal')}, `}</Box>
         <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'center', gap: 0.75, whiteSpace: 'nowrap' }}>
@@ -115,7 +118,7 @@ export function NextWaiting({ next, onOpen, id = 'h5-recent-next', className = '
       component="button" id={id} className={className} onClick={onOpen}
       sx={{ width: '100%', minHeight: 48, gap: 1.5, px: 1.5, borderRadius: 2, textAlign: 'left', color: 'text.primary', bgcolor: theme => alpha(theme.palette.warning.main, 0.12), [TOUCH]: { minHeight: 56 } }}
     >
-      <Box component="span" className="h5-terminal-dot" sx={{ ...DOT_SX, flex: '0 0 auto', width: 10, height: 10, bgcolor: STATE_DOT.waiting }} />
+      <StateSquare className="h5-next-state" look="need" aria-hidden="true" />
       <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body2', fontWeight: 500 }}>
         {t('Next session that needs you')}{' \u00b7 '}<Box component="span" translate="no">{name}</Box>
       </Box>

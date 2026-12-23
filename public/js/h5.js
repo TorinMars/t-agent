@@ -486,6 +486,10 @@
     if (((snap.activity[taskId] || {})[id]) === 'running' || Number((snap.subagents[taskId] || {})[id]) > 0) return 'running';
     return ((snap.activity[taskId] || {})[id]) === 'done' ? 'waiting' : 'idle';
   }
+  // Whether the terminal's process runs, from the feed's `live` (an older Engine sends none: its sessions that run nothing stay grey, as before).
+  const sessionOpen = (from, taskId, id) => { const snap = snapshotOf(from); return Boolean(snap && snap.live && Array.isArray(snap.live[taskId]) && snap.live[taskId].includes(String(id))); };
+  // The ids of a task's live terminals, for T-Attention's session chip of a task whose sessions are not listed (left out when there is none).
+  const sessionLive = (from, taskId) => { const snap = snapshotOf(from); const ids = snap && snap.live && snap.live[taskId]; return Array.isArray(ids) && ids.length ? { sessionLive: ids } : {}; };
   const sessionKind = (from, taskId, id) => { const snap = snapshotOf(from); return snap ? waitKind(snap, taskId, id) : null; };
   // Whether a restart interrupted the session and the person has not opened it or started its next turn yet: "Interrupted by a restart" under its name (`restart_marks` of the feed).
   const sessionInterrupted = (from, taskId, id) => { const snap = snapshotOf(from); return Boolean(snap && snap.restart_marks && snap.restart_marks[taskId] && snap.restart_marks[taskId][id]); };
@@ -506,7 +510,7 @@
   // shown here, from its view; "Notebook · Running" / "Notebook · Idle" from the activity feed otherwise: the feed knows only whether a cell runs).
   function sessionRow(from, item, row, current) {
     const status = sessionState(from, item.id, row.terminal_id);
-    const entry = { kind: 'terminal', id: row.terminal_id, title: row.title, agent: row.agent || null, ...(row.ui === 'chat' ? { ui: 'chat' } : {}), backend: ui.backend.backendOf(row), otherDir: otherDir(row, item), current, more: true, status, waiting: sessionKind(from, item.id, row.terminal_id), interrupted: sessionInterrupted(from, item.id, row.terminal_id) };
+    const entry = { kind: 'terminal', id: row.terminal_id, title: row.title, agent: row.agent || null, ...(row.ui === 'chat' ? { ui: 'chat' } : {}), backend: ui.backend.backendOf(row), otherDir: otherDir(row, item), current, more: true, status, waiting: sessionKind(from, item.id, row.terminal_id), interrupted: sessionInterrupted(from, item.id, row.terminal_id), ...(sessionOpen(from, item.id, row.terminal_id) ? { open: true } : {}), ...(from.status === 'offline' ? { offline: true } : {}) };
     if (row.agent !== 'notebook') return entry;
     const live = notebook && notebook.key === warmKey(from, item.id, row.terminal_id) && notebook.status ? notebook.status : null;
     const running = live ? live.running : status === 'running';
@@ -558,7 +562,7 @@
     const offline = from.status === 'offline';
     if (offline && from.lastKnown) return { id: item.id, ref, title: item.title, selected: false, expanded: false, add: false, offline, stale: true, count: null, sessions: null };
     return {
-      id: item.id, ref, title: item.title, selected, expanded: open, add: true, offline, ...activeIn(from, item.id), sessionStates: sessionStates(from, item.id),
+      id: item.id, ref, title: item.title, selected, expanded: open, add: true, offline, ...activeIn(from, item.id), sessionStates: sessionStates(from, item.id), ...sessionLive(from, item.id),
       count: open ? (selected ? (hasSessions ? terminals.length : null) : (peek && peek.status === 'ready' ? peek.terminals.length : null)) : null,
       sessions: open ? (selected ? ownList : peekSessions(from, item)) : null,
     };
@@ -4220,7 +4224,7 @@
       api('GET', `${from.activityBase}/terminal-subagents`).catch(() => ({})), // an Engine older than this feature: no sub-agent information
     ]);
     const withKinds = Boolean(answer && answer.activity && typeof answer.activity === 'object');
-    return [withKinds ? answer.activity : answer, subagents, withKinds ? answer.waiting_kind : null, withKinds ? requestsIn(answer) : [], withKinds ? answer.restart_marks : null, withKinds ? answer.naming_requests : null];
+    return [withKinds ? answer.activity : answer, subagents, withKinds ? answer.waiting_kind : null, withKinds ? requestsIn(answer) : [], withKinds ? answer.restart_marks : null, withKinds ? answer.naming_requests : null, withKinds ? answer.live : null];
   }
   // A failed feed may mean that the service went away: the list is read at once (at most every few seconds), which says so.
   function checkSource(from) {
@@ -4270,6 +4274,10 @@
       if (Object.keys(tasks).length) all[from.key] = tasks;
     }
     if (JSON.stringify(all) !== JSON.stringify(ui.get().terminalActivity || {})) { ui.set({ terminalActivity: all }); viewer?.activity(); }
+    // The terminals whose process runs, { sourceKey: { taskId: [terminalId] } }: the header's and the Recent list's green dot (session-look.mjs).
+    const live = {};
+    for (const from of listedSources()) { const snap = snapshotOf(from); if (snap && snap.live && Object.keys(snap.live).length) live[from.key] = snap.live; }
+    if (JSON.stringify(live) !== JSON.stringify(ui.get().terminalLive || {})) ui.set({ terminalLive: live });
     // When each waiting session was first seen waiting: "Next session that needs you" opens the one that waited longest (waiting.mjs).
     const since = ui.waiting.track(ui.get().waitSince, all, Date.now());
     if (since !== ui.get().waitSince) ui.set({ waitSince: since });
@@ -4377,6 +4385,7 @@
       browser_requests: requestsIn(snap),
       restart_marks: object(snap && snap.restart_marks), // { task: { terminal: outcome } }: the sessions that carry "Interrupted by a restart"
       naming_requests: object(snap && snap.naming_requests), // { task: { terminal: { session_id, at } } }: the sessions that ask for a name after /clear (syncNaming)
+      live: object(snap && snap.live), // { task: [terminal] }: the terminals whose process runs
     };
     const changed = JSON.stringify(next) !== JSON.stringify(f.snapshot);
     f.snapshot = next;
@@ -4402,8 +4411,8 @@
     const tick = async () => {
       if (document.visibilityState !== 'visible' || f.live || feeds.get(from.key) !== f) return;
       try {
-        const [activity, subagents, kinds, requests, marks, naming] = await readActivity(from);
-        applyActivity(f, { activity, subagents, waiting_kind: kinds, browser_requests: requests, restart_marks: marks, naming_requests: naming });
+        const [activity, subagents, kinds, requests, marks, naming, live] = await readActivity(from);
+        applyActivity(f, { activity, subagents, waiting_kind: kinds, browser_requests: requests, restart_marks: marks, naming_requests: naming, live });
       } catch { checkSource(from); /* keep the last state */ }
     };
     f.poll = setInterval(() => void tick(), FALLBACK_POLL_MS);

@@ -48,6 +48,8 @@ import { AttentionSearch } from './AttentionSearch.jsx';
 import { normalizeRun, wantLog } from './attention-runs.mjs';
 import { FadeThrough, TOUCH } from './theme.mjs';
 import { REDUCED } from './motion.mjs';
+import { StateSquare } from './SessionIndicator.jsx';
+import { sessionLook } from './session-look.mjs';
 import { REASON_COLOR, SCHEDULE_DONE, SCHEDULE_FAILED, SCHEDULE_ROUTES, EditDialog, Words, hhmm, readsOf, scheduleCall, when } from './AttentionDialogs.jsx';
 
 // T-Attention: the tasks agents and services report (through listener plugins, the `t-attention` CLI) and the user's own, in one list
@@ -118,8 +120,7 @@ function RowMap({ ui, target }) {
 }
 
 // The session chip of a row from a T-Agent session (`sessionOf`): the terminal glyph, the device tag of the task list (when it shows one), the
-// session's name and its live state dot (the task list's colours). Drawn inside the row's button, so the row's own accessible name tells what a tap does.
-const STATE_DOT = { running: 'success.main', waiting: 'warning.main', idle: 'text.disabled' };
+// session's name and its live state (the task list's border on a small square). Drawn inside the row's button, so the row's own accessible name tells what a tap does.
 const STATE_LABEL = { running: 'Running', waiting: 'Needs you', idle: 'Idle' };
 const WAIT_LABEL = { select: 'Needs selection', accept: 'Needs acceptance' }; // a session at a question (session-state.mjs WAITING_WORDS)
 const AGENT_NAME = { claude: 'Claude', notebook: 'Notebook' };
@@ -136,7 +137,7 @@ function SessionChip({ session, shown }) {
       <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto' }}><Icon name="terminalKeyboard" size={14} /></Box>
       {session.device ? <DeviceTag device={session.device} /> : null}
       <Box component="span" className="h5-attention-session-name" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sessionName(session)}</Box>
-      {session.status ? <Box component="span" className="h5-attention-session-dot" data-state={session.status} data-waiting={session.waiting || undefined} title={t((session.status === 'waiting' && WAIT_LABEL[session.waiting]) || STATE_LABEL[session.status])} sx={{ flex: '0 0 auto', width: 6, height: 6, borderRadius: '50%', bgcolor: STATE_DOT[session.status] }} /> : null}
+      {session.status ? <StateSquare className="h5-attention-session-state" size={10} look={sessionLook(session)} data-state={session.status} data-waiting={session.waiting || undefined} title={t((session.status === 'waiting' && WAIT_LABEL[session.waiting]) || STATE_LABEL[session.status])} /> : null}
     </Box>
   );
 }

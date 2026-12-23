@@ -46,7 +46,7 @@ A shell notebook is a session of a task after Claude and New Terminal: cells of 
 
 ## Task list line
 
-`sessionRow` in h5.js: a notebook row's second line is `line`: "Notebook · Running cell 3" / "Notebook · Idle" / "Notebook · Shell stopped" from the view while it is shown here, else "Notebook · Running" / "Notebook · Idle" from the activity feed (it knows only whether a cell runs). Its dot is green while running, grey otherwise ("needs you" is not shown for a notebook). The kind's name is "Shell notebook" (`kindOf` in TaskDrawer.jsx and Switcher.jsx, Recent's `KIND_NAMES`, `recent-rows.mjs`); `AGENT_NAMES.notebook = 'Notebook'` (session headers). `'notebook'` is in the agent sets of `session-state.mjs`, `recent-sessions.mjs` and `services/page-state-merge.js`, so the shared Recent list keeps the kind.
+`sessionRow` in h5.js: a notebook row's second line is `line`: "Notebook · Running cell 3" / "Notebook · Idle" / "Notebook · Shell stopped" from the view while it is shown here, else "Notebook · Running" / "Notebook · Idle" from the activity feed (it knows only whether a cell runs). Its tile has the running arc while running, the open line while only its shell is alive ("needs you" is not shown for a notebook). The kind's name is "Shell notebook" (`kindOf` in TaskDrawer.jsx and Switcher.jsx, Recent's `KIND_NAMES`, `recent-rows.mjs`); `AGENT_NAMES.notebook = 'Notebook'` (session headers). `'notebook'` is in the agent sets of `session-state.mjs`, `recent-sessions.mjs` and `services/page-state-merge.js`, so the shared Recent list keeps the kind.
 
 ## The view
 

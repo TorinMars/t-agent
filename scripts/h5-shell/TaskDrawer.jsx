@@ -39,6 +39,8 @@ import { choiceStep, chipsOf, stepChoice } from './new-session-backend.mjs';
 import { BACKENDS as AGENT_BACKENDS, CHOICE_LABELS } from './agent-backend.mjs';
 import { SEARCH_CAPTION, hitKey, hotIndex, keepTask, moveHot, searchHits, showCaption } from './search-nav.mjs';
 import { REDUCED, usePulse } from './motion.mjs';
+import { quietWord, sessionLook } from './session-look.mjs';
+import { StateSquare, TileState } from './SessionIndicator.jsx';
 
 const GLYPHS = { shell: '>_', claude: '✳' };
 const CLAUDE_COLOR = '#d97757'; // Claude's own colour for its sparkle, on the session tiles and in the New session dialog
@@ -46,10 +48,9 @@ const CLAUDE_COLOR = '#d97757'; // Claude's own colour for its sparkle, on the s
 // The sessions under a task are its terminals. Every session row has "⋯" actions, under the selected task or any other.
 const AGENT_NAMES = { claude: 'Claude' };
 
-// The live state of a session (h5.js `sessionState`, from the pushed terminal activity): its words and the colours of the column headers (StateDot.jsx
-// `STATE_COLORS`: green running, orange needs you, grey idle). The dot takes the main shade; the status line the light one, which reads better as text.
+// The live state of a session (h5.js `sessionState`, from the pushed terminal activity): its words and colours (green running, orange needs you, grey
+// idle; the tile's dot and ring follow session-look.mjs). The dot takes the main shade; the status line the light one, which reads better as text.
 export const STATE_WORDS = { running: 'Running', waiting: 'Needs you', idle: 'Idle' };
-export const STATE_DOT = { running: 'success.main', waiting: 'warning.main', idle: 'text.disabled' };
 export const STATE_TEXT = { running: 'success.light', waiting: 'warning.light', idle: 'text.secondary' };
 
 // What a session row is: "Claude · Terminal", "Claude · Chat", "Shell notebook" or "Terminal" (the glyph of its tile shows it; screen
@@ -65,15 +66,14 @@ function rowNote(row) {
   const folder = row.otherDir ? row.otherDir.replace(/\/+$/, '').split('/').pop() || row.otherDir : '';
   return [state, folder].filter(Boolean).join(' \u00B7 ');
 }
-// What a screen reader hears for the tile and the dot: what the session is, and "Idle" (the other states are words on the line).
-const rowSpoken = row => [t(kindOf(row)), !row.line && row.status === 'idle' ? t(STATE_WORDS.idle) : ''].filter(Boolean).join(', ');
+// What a screen reader hears for the tile and the dot: what the session is, and "Session open", "Idle" or "Offline" (running and waiting are words on the line).
+const quietSpoken = row => (row.offline ? 'Offline' : !row.line && row.status === 'idle' ? quietWord(sessionLook(row)) : '');
+const rowSpoken = row => [t(kindOf(row)), quietSpoken(row) && t(quietSpoken(row))].filter(Boolean).join(', ');
 
 // The selected row, a task or a session: the MD2 selected list item (primary at 12% with a 3px indicator at the left edge, drawn inside the row so it takes no width).
 export const SELECTED_SX = theme => ({ bgcolor: alpha(theme.palette.primary.main, 0.12), boxShadow: `inset 3px 0 0 ${theme.palette.primary.main}` });
 // The hover look of a whole row line (the tag, the name and the buttons), where a pointer can hover.
 export const HOVER_SX = { '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } } };
-// A status dot (8px), in the colour of its state.
-export const DOT_SX = { flex: '0 0 auto', display: 'inline-block', width: 8, height: 8, borderRadius: '50%' };
 // The buttons of a row on a computer appear while the pointer is over its line or the keyboard focus is inside it (`:focus-visible`, so a click that
 // leaves the focus on the row does not keep them shown); they keep their place (opacity only), so nothing moves, and Tab still reaches them. On a touch
 // screen they are always shown.
@@ -516,8 +516,8 @@ function Sessions({ ui, taskId, sessions, menu, drag, hot }) {
             sx={{ flex: '1 1 auto', minWidth: 0, minHeight: ONE_LINE_ROW.height, py: 0, pl: 1, pr: 0.5, borderRadius: 2, gap: 1, textAlign: 'left', '&:hover, &.Mui-selected, &.Mui-selected:hover': { bgcolor: 'transparent' }, [TOUCH]: { minHeight: ONE_LINE_ROW.touchHeight } }}
           >
             <SessionKindIcon agent={row.kind === 'terminal' ? kindOfSession(row) : null} title={t(kindOf(row))} size={ONE_LINE_ROW.tile}>
-              {/* The live state as a dot on the tile's corner, ringed in the list's colour so it stands apart from the tile. */}
-              {row.status ? <Box component="span" className="h5-terminal-dot" sx={{ ...DOT_SX, position: 'absolute', right: -3, bottom: -3, width: 7, height: 7, bgcolor: STATE_DOT[row.status], boxShadow: theme => `0 0 0 1.5px ${theme.palette.background.paper}` }} /> : null}
+              {/* The state is the tile's border. */}
+              <TileState look={sessionLook(row)} />
             </SessionKindIcon>
             <Box component="span" sx={VISUALLY_HIDDEN}>{`${rowSpoken(row)}, `}</Box>
             {/* One line: the name keeps its room, the note after it takes what is left and is cut first. */}
@@ -751,7 +751,7 @@ const TaskRow = React.memo(function TaskRow({ task, ui, drag, sessionDrag, menu,
   const state = taskState(task);
   // A task that starts to need the person: its dot pulses once ("The page's own motion" in docs/design/page-motion.md).
   const rowRef = useRef(null);
-  usePulse(() => rowRef.current && rowRef.current.querySelector(':scope > .h5-task-head .h5-task-dot'), state, becameWaiting);
+  usePulse(() => rowRef.current && rowRef.current.querySelector(':scope > .h5-task-head .h5-task-state'), state, becameWaiting);
   // The selected look goes to the shown session when it is listed under the row, else to the task itself.
   const selectedHere = task.selected && !(task.expanded && task.sessions && task.sessions.rows.some(row => row.current));
   return (
@@ -765,7 +765,7 @@ const TaskRow = React.memo(function TaskRow({ task, ui, drag, sessionDrag, menu,
         sx={theme => ({
           display: 'flex', alignItems: 'center', gap: 1, pl: 1, pr: 0.5, borderRadius: 2, [TOUCH]: { pr: 0 },
           ...(selectedHere ? SELECTED_SX(theme) : HOVER_SX), ...REVEAL_SX, ...(task.movable ? HELD_ROW_SX : {}),
-          '@media (hover: hover)': { '&:hover .h5-task-dot': { opacity: 0 } }, '&:has(:focus-visible) .h5-task-dot': { opacity: 0 },
+          '@media (hover: hover)': { '&:hover .h5-task-state': { opacity: 0 } }, '&:has(:focus-visible) .h5-task-state': { opacity: 0 },
         })}
       >
         {task.device ? <TaskTag task={task} ui={ui} drag={drag} /> : null}
@@ -790,7 +790,7 @@ const TaskRow = React.memo(function TaskRow({ task, ui, drag, sessionDrag, menu,
         </ListItemButton>
         {task.add ? (
           <Box className="h5-task-actions" sx={{ flex: '0 0 auto', position: 'relative', display: 'flex', alignItems: 'center', gap: 0.25 }}>
-            {state ? <Box component="span" className="h5-task-dot" data-state={state} aria-hidden="true" sx={{ ...DOT_SX, bgcolor: STATE_DOT[state], position: 'absolute', right: 10, top: 'calc(50% - 4px)', transition: 'opacity 120ms ease-out', [TOUCH]: { position: 'static', mr: 0.5 } }} /> : null}
+            {state ? <StateSquare className="h5-task-state" data-state={state} look={sessionLook({ status: state })} aria-hidden="true" sx={{ position: 'absolute', right: 10, top: 'calc(50% - 6px)', transition: 'opacity 120ms ease-out', [TOUCH]: { position: 'relative', right: 'auto', top: 'auto', mr: 0.5 } }} /> : null}
             {/* "+" (pointer input only) left of "⋯" (move, rename, working directory, archive, delete), which stays at the right end of the row */}
             <IconButton className="h5-task-add h5-row-act" size="small" sx={{ p: 0.5, [TOUCH]: { display: 'none' } }} aria-label={t('New session')} title={t('New session') + NEW_SESSION_KEYS} aria-haspopup="dialog" onClick={() => ui.actions.addSession(task.ref)}><Icon name="add" size={18} /></IconButton>
             <IconButton className="h5-task-more h5-row-act" size="small" sx={{ p: 0.5 }} aria-label={t('Task actions')} title={t('Task actions')} aria-haspopup="menu" onClick={event => ui.actions.taskMore(task.ref, event.currentTarget)}><Icon name="taskMore" size={20} /></IconButton>

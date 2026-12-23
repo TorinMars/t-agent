@@ -29,6 +29,19 @@ test('a kept value stays as written through exact keys, patterns and a second pa
   assert.equal(I18n.keep('Docs'), 'Docs', 'nothing is added in English');
 });
 
+test('the sentences the page shows about a restart are Chinese, with the names and the counts kept', async () => {
+  I18n.set('zh');
+  const { itemText, itemWords } = await import('../scripts/h5-shell/keep.mjs');
+  const restart = { source: 'restart' };
+  assert.equal(bare(itemText(restart, 'Service restarted: 3 sessions need you \u00b7 Docs', I18n.t)), '\u670d\u52a1\u5df2\u91cd\u542f\uff1a3 \u4e2a\u4f1a\u8bdd\u9700\u8981\u4f60 \u00b7 Docs');
+  assert.notEqual(itemWords(restart, 'All sessions were opened or continued', I18n.t), 'All sessions were opened or continued');
+  assert.equal(itemText({ source: 'cli' }, 'Docs', I18n.t), 'Docs', 'anything else is the person\'s words');
+  // The restart notice names sessions: each name is kept, the sentence around them is translated.
+  const notice = bare(I18n.t(`5 sessions need you: ${I18n.keep('Docs')}, ${I18n.keep('Menu')} and 3 more.`));
+  assert.ok(notice.includes('Docs, Menu') && notice.includes('5') && !/need you|more/.test(notice), notice);
+  I18n.set('en');
+});
+
 // Expressions that are the person's words by their name: `x.title`, `x.name`, `taskTitle`, `sessionName`, `engineName`.
 const OWN_PROPERTY = /^(title|name|taskTitle|sessionName|engineName|engine_name|task_title|home_name)$/;
 const OWN_NAME = /^(taskTitle|sessionName|engineName|deviceName)$/;

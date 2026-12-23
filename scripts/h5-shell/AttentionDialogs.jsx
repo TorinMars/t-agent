@@ -41,6 +41,7 @@ import { AttentionRuns } from './AttentionRuns.jsx';
 import { AttentionGrant } from './AttentionGrant.jsx';
 import { hasRuns, runsOn } from './attention-runs.mjs';
 import { TOUCH } from './theme.mjs';
+import { itemText } from './keep.mjs';
 import mapTaskLink from '../../lib/map-task-link.js';
 
 // The edit view of T-Attention ("Edit view" in docs/design/page-attention.md) and what it is made of: the context card, the history as a
@@ -869,7 +870,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
               {children.map(child => (
                 <Box component="li" key={keyOf(child)}>
                   <ButtonBase className="h5-attention-child" data-id={child.id} onClick={() => (dirty ? setDiscarding(() => () => onOpen(keyOf(child))) : onOpen(keyOf(child)))} sx={{ width: '100%', justifyContent: 'flex-start', gap: 1, minHeight: 36, px: 0.5, borderRadius: 1, typography: 'body2', color: 'primary.light', textAlign: 'left', 'html[data-input="touch"] &': { minHeight: 44 } }}>
-                    <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} translate="no">{child.title}</Box>
+                    <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} translate="no">{itemText(child, child.title, t)}</Box>
                     <Box component="span" sx={{ flex: '0 0 auto', ...SMALL }}>{t(STATUS_LABELS[child.status] || 'To do')}</Box>
                   </ButtonBase>
                 </Box>
@@ -913,7 +914,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
       <Dialog open={confirming} onClose={() => setConfirming(false)} fullWidth maxWidth="xs" aria-labelledby="h5-attention-delete-title" aria-describedby="h5-attention-delete-text" id="h5-attention-delete">
         <DialogTitle id="h5-attention-delete-title">{t('Delete this task?')}</DialogTitle>
         <DialogContent>
-          <DialogContentText variant="body2" translate="no" sx={{ color: 'text.primary', mb: 1 }}>{item.title}</DialogContentText>
+          <DialogContentText variant="body2" translate="no" sx={{ color: 'text.primary', mb: 1 }}>{itemText(item, item.title, t)}</DialogContentText>
           {choosing ? (
             <>
               <DialogContentText id="h5-attention-delete-text" variant="body2">{t(subCount === 1 ? 'It has 1 sub-task.' : `It has ${subCount} sub-tasks.`)}</DialogContentText>

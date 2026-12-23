@@ -10,6 +10,7 @@ const { settled } = require('./browser-test-wait.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { unmarked } = require('./browser-test-text.cjs');
 const root = path.resolve(__dirname, '..');
 const SHOTS = process.env.H5_SHOT_DIR;
 const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, '');
@@ -179,7 +180,7 @@ async function chineseCase(browser) {
   let { page } = relaying;
   assert.equal(await page.evaluate(() => I18n.get()), 'zh');
   await page.locator('#h5-tg-relay-own').waitFor();
-  assert.equal(await page.locator('#h5-tg-relay-note').textContent(), `Telegram \u901a\u77e5\u901a\u8fc7 T01 \u53d1\u9001 \u00b7 ${await page.evaluate(() => I18n.t('Online'))}`);
+  assert.equal(unmarked(await page.locator('#h5-tg-relay-note').textContent()), `Telegram \u901a\u77e5\u901a\u8fc7 T01 \u53d1\u9001 \u00b7 ${await page.evaluate(() => I18n.t('Online'))}`);
   const text = await page.locator('#h5-tg-relay').innerText();
   assert.match(text, /\u6539\u7531\u8fd9\u53f0\u8bbe\u5907\u53d1\u9001/);
   assert.match(text, /\u5728\u8fd9\u53f0\u8bbe\u5907\u4e0a\u9000\u51fa/);

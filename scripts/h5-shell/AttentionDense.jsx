@@ -7,6 +7,7 @@ import { DeviceTag } from './TaskDrawer.jsx';
 import { STATUS_LABELS, shortTime } from './attention-model.mjs';
 import { DENSE } from './attention-dense-sizes.mjs';
 import { Words, lunarText, when } from './AttentionDialogs.jsx';
+import { itemText, itemWords } from './keep.mjs';
 
 // The rows of T-Attention with a pointer ("Dense rows with a pointer" in docs/design/page-attention.md): one line of 32px (the status, the title, the
 // facts, the row buttons and the time), a second line only for a task with something to say or to answer. Touch input mode keeps the taller rows.
@@ -35,7 +36,7 @@ function secondParts({ item, detail, detailColor, result, line, waiting, pending
   if (waiting) add('waiting', 'h5-attention-waiting', waiting, 'info.light', { role: 'status' });
   if (detail) add('detail', detail.kind === 'progress' ? 'h5-attention-progress' : 'h5-attention-reason', detail.kind === 'confirm' ? t(detail.text) : keep(detail.text), detailColor || (item.status === 'review' ? 'info.light' : 'warning.light'), { kind: detail.kind });
   if (line) add('schedule', 'h5-attention-schedule', scheduleText(line), 'text.secondary', { line });
-  if (result) add('result', 'h5-attention-result', keep(result), 'text.secondary');
+  if (result) add('result', 'h5-attention-result', itemWords(item, result, t), 'text.secondary');
   return parts;
 }
 
@@ -47,7 +48,7 @@ export function DenseRow({ rowProps, check, tag, status, title, struck, head, se
   const two = parts.length > 0;
   const lineHeight = two ? DENSE.tight : DENSE.line; // of the title line, the icon buttons and the time beside it
   // Everything the row says, in full: the tooltip of its two lines.
-  const tooltip = [keep(item.title), head.hint, ...parts.map(part => part.text), head.priority, head.due, keep(head.source), keep(head.sessionName)].filter(Boolean).join('\n');
+  const tooltip = [itemWords(item, item.title, t), head.hint, ...parts.map(part => part.text), head.priority, head.due, keep(head.source), keep(head.sessionName)].filter(Boolean).join('\n');
   const updated = shortTime(item.updated_at);
   return (
     <Box {...rowProps}>
@@ -60,7 +61,7 @@ export function DenseRow({ rowProps, check, tag, status, title, struck, head, se
             {status ? <StateChip status={status} /> : null}
             {tag ? <Box component="span" className="h5-attention-engine" sx={{ flex: '0 0 auto', display: 'inline-flex' }}><DeviceTag device={tag} /></Box> : null}
             <Box component="span" sx={{ flex: '1 1 0', minWidth: '30%', display: 'flex', alignItems: 'baseline', gap: 1 }}>
-              <Box component="span" className="h5-attention-title" translate="no" sx={{ ...CUT, flex: '0 1 auto', typography: 'body2', color: struck ? 'text.secondary' : 'text.primary', textDecoration: title.done ? 'line-through' : 'none' }}>{item.title}</Box>
+              <Box component="span" className="h5-attention-title" translate="no" sx={{ ...CUT, flex: '0 1 auto', typography: 'body2', color: struck ? 'text.secondary' : 'text.primary', textDecoration: title.done ? 'line-through' : 'none' }}>{itemText(item, item.title, t)}</Box>
               {head.hint ? <Box component="span" className="h5-attention-parent-hint" sx={{ ...CUT, flex: '0 2 auto', typography: 'caption', color: 'text.secondary' }}>{head.hint}</Box> : null}
             </Box>
             <Box component="span" className="h5-attention-meta" sx={{ flex: '0 1 auto', minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.75, overflow: 'hidden', typography: 'caption', color: 'text.secondary', whiteSpace: 'nowrap' }}>

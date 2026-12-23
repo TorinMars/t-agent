@@ -44,12 +44,12 @@ const UNAVAILABLE_TEXT = 'A backend that cannot run on this engine stays in the 
 
 // The line under an option: Official names whose login it is; a provider its model and key state, or why it cannot be chosen (`optionNote`).
 function noteOf(option, engine, blocked) {
-  if (blocked) return t(`${keep(engine || 'This engine')} needs an update first`);
+  if (blocked) return t(`${engine ? keep(engine) : t('This engine')} needs an update first`);
   if (option.id === null || option.id === undefined) {
     if (engine) return t(`Anthropic, the Claude login of ${keep(engine)}`);
     return t('Anthropic, your Claude login');
   }
-  if (option.available === false) return option.message ? t(option.message) : t(`${keep(engine || 'This engine')} needs an update first`);
+  if (option.available === false) return option.message ? t(option.message) : t(`${engine ? keep(engine) : t('This engine')} needs an update first`);
   if (option.key_set === false) return t('No key yet');
   return t(`${keep(option.model)} · key saved`);
 }

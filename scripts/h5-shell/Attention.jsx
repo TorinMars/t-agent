@@ -53,6 +53,7 @@ import { REDUCED } from './motion.mjs';
 import { StateSquare } from './SessionIndicator.jsx';
 import { sessionLook } from './session-look.mjs';
 import { REASON_COLOR, SCHEDULE_DONE, SCHEDULE_FAILED, SCHEDULE_ROUTES, EditDialog, Words, hhmm, readsOf, scheduleCall, when } from './AttentionDialogs.jsx';
+import { itemText, itemWords } from './keep.mjs';
 
 // T-Attention: the tasks agents and services report (through listener plugins, the `t-attention` CLI) and the user's own, in one list
 // ("Attention" in row 2). One design on both layouts ("One design on both layouts" in docs/design/page-attention.md): the same header, the same Home
@@ -210,7 +211,7 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
   const waiting = item.wait_until ? t('Waiting for the session to be idle (up to {1})').replace('{1}', hhmm(item.wait_until)) : null;
   const openProps = {
     className: 'h5-attention-open', 'data-session': session ? 'true' : undefined, 'aria-current': shown ? 'true' : undefined,
-    'aria-label': session ? `${item.title}, ${t(`open session ${sessionName(session)}`)}` : undefined,
+    'aria-label': session ? `${itemWords(item, item.title, t)}, ${t(`open session ${sessionName(session)}`)}` : undefined,
     onClick: () => (session ? onJump(item, session) : onOpen(keyOf(item))),
   };
   const rowProps = {
@@ -251,7 +252,7 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
         openProps={openProps} check={{ label: mark, done, onClick: toggle }} tag={tag} status={TIMED.has(section) ? null : item.status}
         struck={done || item.status === 'cancelled'} title={{ done }}
         head={{
-          hint: node && node.parent ? `↳ ${keep(node.parent.title)}` : null, dueNow: isDueReminder(item), frequency: <FrequencyMark item={item} />,
+          hint: node && node.parent ? `↳ ${itemWords(node.parent, node.parent.title, t)}` : null, dueNow: isDueReminder(item), frequency: <FrequencyMark item={item} />,
           session: session ? <SessionChip session={session} shown={shown} dense /> : null, sessionName: session ? sessionName(session) : null,
           source: item.source && item.source !== 'user' ? item.source : null, priority, priorityColor: PRIORITY_COLOR[item.priority],
           due: item.due_date ? `${t('Due')} ${item.due_date}` : null, late,
@@ -279,12 +280,12 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
         >
           {node && node.parent ? (
             <Box className="h5-attention-parent-hint" translate="no" sx={{ typography: 'caption', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {'↳ '}{node.parent.title}
+              {'↳ '}{itemText(node.parent, node.parent.title, t)}
             </Box>
           ) : null}
           <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75, minWidth: 0 }}>
             {tag ? <Box component="span" className="h5-attention-engine" sx={{ flex: '0 0 auto', display: 'inline-flex', mt: '0.5px' }}><DeviceTag device={tag} /></Box> : null}
-            <Box className="h5-attention-title" translate="no" sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body1', lineHeight: 1.4, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', color: done || item.status === 'cancelled' ? 'text.secondary' : 'text.primary', textDecoration: done ? 'line-through' : 'none' }}>{item.title}</Box>
+            <Box className="h5-attention-title" translate="no" sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body1', lineHeight: 1.4, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', color: done || item.status === 'cancelled' ? 'text.secondary' : 'text.primary', textDecoration: done ? 'line-through' : 'none' }}>{itemText(item, item.title, t)}</Box>
           </Box>
           {detail ? (
             <Box className={detail.kind === 'progress' ? 'h5-attention-progress' : 'h5-attention-reason'} data-kind={detail.kind} translate={detail.kind === 'confirm' ? undefined : 'no'} sx={{ mt: 0.25, typography: 'body2', color: DETAIL_COLOR[detail.kind] || REASON_COLOR[item.status], overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -294,7 +295,7 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
           {line ? <ScheduleLine line={line} /> : null}
           {/* A prompt that waits for its session to be idle: the engine's deadline in this device's time (`wait_until`). */}
           {item.wait_until ? <Box className="h5-attention-waiting" role="status" sx={{ mt: 0.25, typography: 'body2', color: 'info.light', overflowWrap: 'anywhere' }}>{waiting}</Box> : null}
-          {second ? <Box className="h5-attention-result" translate="no" sx={{ mt: 0.25, typography: 'body2', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{second.text}</Box> : null}
+          {second ? <Box className="h5-attention-result" translate="no" sx={{ mt: 0.25, typography: 'body2', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{itemText(item, second.text, t)}</Box> : null}
           {/* A change made here while the item's device was offline: shown at once, sent when it is back (or not sent, when it was changed there first). */}
           {pending ? <Box className="h5-attention-pending" sx={{ mt: 0.25, typography: 'caption', color: 'info.light', overflowWrap: 'anywhere' }}>{t(`Will be sent to ${keep(ownerName)}`)}</Box> : null}
           {dropped ? <Box className="h5-attention-dropped" sx={{ mt: 0.25, typography: 'caption', color: 'warning.light', overflowWrap: 'anywhere' }}>{t(`Not sent: it was changed on ${keep(ownerName)} first`)}</Box> : null}
@@ -348,7 +349,7 @@ function Node({ node, group, ctx }) {
       />
       {count && open ? (
         <Box
-          className="h5-attention-level" data-level={`${group}:${collapseId(item)}`} role="list" aria-label={keep(item.title)}
+          className="h5-attention-level" data-level={`${group}:${collapseId(item)}`} role="list" aria-label={itemWords(item, item.title, t)}
           sx={{ position: 'relative', ...(node.depth < MAX_INDENT ? { '&::before': { content: '""', position: 'absolute', left: `${(ctx.dense ? DENSE.indent : CIRCLE_X) + node.indent * INDENT_PX}px`, top: 0, bottom: 0, borderLeft: 1, borderColor: 'divider', pointerEvents: 'none' } } : {}) }}
         >
           {children.map(child => <Node key={keyOf(child.item)} node={child} group={group} ctx={ctx} />)}

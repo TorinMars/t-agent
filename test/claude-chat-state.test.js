@@ -378,6 +378,41 @@ test('the model in the list and the effort levels offered for it', async () => {
   assert.equal(shortModel({ models, model: 'default' }), 'Default');
 });
 
+test('the rows of the selector menu: one model per family, the rest under More models', async () => {
+  const { modelMenu, modelEntry, modelLabel, effortsOf } = await import('../scripts/h5-shell/chat/chat-format.mjs');
+  const all = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const entry = (id, name, resolved = id, efforts = all) => ({ id, name, resolved, efforts });
+  const models = [
+    entry('opus', 'Opus 5.6', 'claude-opus-5-6'), entry('fable', 'Fable 5.2', 'claude-fable-5-2'), entry('sonnet', 'Sonnet 5.6', 'claude-sonnet-5-6'),
+    entry('haiku', 'Haiku 5.5', 'claude-haiku-5-5'), entry('claude-opus-5-5', 'Opus 5.5'), entry('claude-sonnet-5-5', 'Sonnet 5.5'), entry('claude-fable-5-1', 'Fable 5.1'),
+    entry('claude-haiku-4-5-20251001', 'Haiku 4.5', 'claude-haiku-4-5-20251001', []), entry('claude-opus-4-6', 'Opus 4.6', 'claude-opus-4-6', ['low', 'medium', 'high', 'max']),
+  ];
+  const ids = list => list.map(model => model.id);
+  const rest = ids(models.slice(4));
+  const menu = modelMenu({ models, model: 'opus' });
+  assert.deepEqual([ids(menu.main), ids(menu.more), menu.current.id], [['fable', 'opus', 'sonnet', 'haiku'], rest, 'opus']);
+  // The id the process reports: by the full id an alias stands for, also with or without a date.
+  assert.equal(modelEntry({ models, model: 'claude-opus-5-6' }).id, 'opus');
+  assert.equal(modelEntry({ models, model: 'claude-sonnet-5-6-20261101' }).id, 'sonnet');
+  assert.equal(modelEntry({ models, model: 'claude-haiku-4-5' }).id, 'claude-haiku-4-5-20251001');
+  assert.equal(modelEntry({ models, model: 'claude-opus-9' }).id, 'opus', 'an unlisted one: its family');
+  assert.equal(modelLabel({ models, model: 'claude-opus-5-6' }), 'Opus 5.6');
+  assert.equal(modelLabel({ models, model: 'claude-opus-9-1' }), 'Opus 9.1');
+  // A current model of More models is in the first list too, last.
+  const older = modelMenu({ models, model: 'claude-opus-4-6' });
+  assert.deepEqual(ids(older.main), ['fable', 'opus', 'sonnet', 'haiku', 'claude-opus-4-6']);
+  assert.deepEqual(ids(older.more), rest);
+  assert.deepEqual(effortsOf({ models, model: 'claude-opus-4-6' }).levels, ['low', 'medium', 'high', 'max']);
+  // "default" stays first and unknown families follow as listed; it takes no alias's place.
+  const others = [entry('default', 'Default', 'claude-opus-5-6'), entry('zeta-2', 'Zeta'), entry('claude-sonnet-5', 'Sonnet 5'), entry('alpha', 'Alpha'), entry('opus', 'Opus', 'claude-opus-5-6')];
+  assert.deepEqual(ids(modelMenu({ models: others }).main), ['default', 'opus', 'claude-sonnet-5', 'zeta-2', 'alpha']);
+  assert.equal(modelMenu({ models: others }).current.id, 'default');
+  assert.equal(modelEntry({ models: others, model: 'claude-opus-5-6' }).id, 'opus');
+  // A list without descriptions and resolved ids (kept by an older version) and no list at all.
+  assert.deepEqual(ids(modelMenu({ models: [{ id: 'opus', name: 'Opus', efforts: [] }], model: 'claude-opus-5-6' }).main), ['opus']);
+  assert.deepEqual(modelMenu({ models: [], model: 'glm-9' }), { main: [], more: [], current: null });
+});
+
 test('every time span is worded by one function, in English and in Chinese', async () => {
   const { duration } = await import('../scripts/h5-shell/chat/chat-format.mjs');
   const fs = require('node:fs');

@@ -8,7 +8,7 @@ const path = require('node:path');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-chat-host-'));
 process.env.T_AGENT_DATA_DIR = path.join(root, 'data');
-const { createClaudeChatHost, createAttentionReporter, cleanMessage } = require('../services/claude-chat');
+const { createClaudeChatHost, createAttentionReporter, modelsOf, cleanMessage } = require('../services/claude-chat');
 const { createFakeSdk } = require('../test-support/fake-claude-sdk');
 const { historyPage } = require('../lib/claude-transcript');
 
@@ -113,7 +113,7 @@ test('the first message starts the query with the session id, the launch environ
   const snapshot = t.host.snapshot(1, 'a');
   assert.equal(snapshot.live, true);
   assert.equal(snapshot.info.claude_code_version, '2.1.355');
-  assert.deepEqual(snapshot.info.models, [{ id: 'opus', name: 'Opus 9', efforts: ['low', 'medium', 'high'] }, { id: 'haiku', name: 'Haiku 9', efforts: [] }]);
+  assert.deepEqual(snapshot.info.models, [{ id: 'opus', name: 'Opus 9', efforts: ['low', 'medium', 'high'] }, { id: 'haiku', name: 'Haiku 9', efforts: [], description: 'Fastest for quick answers', resolved: 'claude-haiku-9' }]);
   assert.equal(snapshot.info.commands[0].description, 'Start a new conversation');
   assert.deepEqual(snapshot.info.context, { used: 1200, total: 200000 });
   assert.equal(snapshot.info.cost_usd, 0.25);
@@ -359,6 +359,18 @@ test('models before the first message: what this engine last listed, else the al
   const other = setup({ adapter: { modelsFor: backend => (backend ? null : kept) } });
   assert.deepEqual(other.host.snapshot(1, 'b').info.models, kept);
   other.host.dispose();
+});
+
+test('a listed model keeps one short description and the id it stands for, when Claude Code gives them', () => {
+  const [long, plain, odd] = modelsOf([
+    { value: 'opus', displayName: 'Opus', description: ` ${'x'.repeat(200)} `, resolvedModel: 'claude-opus-9' },
+    { value: 'haiku', description: '   ' },
+    { value: 'sonnet', description: 7, resolvedModel: {} },
+  ]);
+  assert.equal(long.description, 'x'.repeat(120));
+  assert.equal(long.resolved, 'claude-opus-9');
+  assert.deepEqual(plain, { id: 'haiku', name: 'haiku', efforts: [] });
+  assert.deepEqual(odd, { id: 'sonnet', name: 'sonnet', efforts: [] });
 });
 
 test('a reader comes back with its cursor: replay, reset when too old, reset after a restart of the server', async () => {

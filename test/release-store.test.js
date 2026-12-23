@@ -180,9 +180,10 @@ test('the relay takes an asset from a terminal of this machine, on the main engi
 });
 
 test('release-publish.js stores only what this tree built, and says so when it is not inside a T-Agent terminal', async () => {
-  // This repository's tree has no built app of the version 0.0.0, so nothing is sent anywhere.
-  assert.deepEqual(releaseAssets('0.0.0').filter(asset => asset.name.startsWith('t-agent-')), []);
-  const built = releaseAssets('0.0.0');
+  // This repository's tree has no built app of the version 0.0.0, so no app is sent anywhere; a helper built here goes only when it is of these sources.
+  const { assets, skipped } = releaseAssets('0.0.0');
+  assert.deepEqual(assets.filter(asset => asset.name.startsWith('t-agent-')), []);
   const said = await storeAssets('0.0.0', { android: true, env: {} });
-  assert.equal(said, built.length ? 'The assets were not stored for the other engines: this does not run inside a T-Agent terminal' : null);
+  const left = skipped.length ? `Not stored for the other engines: ${skipped.join('; ')}` : null;
+  assert.equal(said, assets.length ? 'The assets were not stored for the other engines: this does not run inside a T-Agent terminal' : left);
 });

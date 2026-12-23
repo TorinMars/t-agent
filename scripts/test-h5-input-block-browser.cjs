@@ -802,13 +802,14 @@ function cardKit(page, server) {
       assert.equal(b.block, false, 'a 540px window keeps the bar');
       assert.equal(await narrow.page.locator('#h5-input-block-show').count(), 0);
       await narrow.context.close();
-      // The switch: in the header's More menu next to the mouse ball's; off keeps today's bar, on brings the block back.
+      // The switch: in the header's More menu; off keeps today's bar, on brings the block back.
       const sw = await openPage(browser, server);
       await claudeOn(sw.page);
       const resizeCount = (await resizesOf(sw.page)).length;
       await sw.page.locator('#h5-header-more').click();
       const ids = await sw.page.locator('#h5-header-more-menu [role="menuitem"], #h5-header-more-menu [role="menuitemcheckbox"]').evaluateAll(items => items.map(node => node.id));
-      assert.ok(ids.indexOf('h5-input-block') === ids.indexOf('h5-mouse-ball-program') + 1, `the switch is next to the mouse ball's (${ids.join(', ')})`);
+      assert.deepEqual(ids.filter(id => /mouse|handle|vscode|workflow/.test(id)), [], `no handle, VS Code or workflow entry (${ids.join(', ')})`);
+      assert.ok(ids.includes('h5-input-block'), 'the switch is in the menu');
       const row = sw.page.locator('#h5-input-block');
       assert.equal(await row.getAttribute('aria-checked'), 'true', 'on by default');
       assert.match(await row.innerText(), /Input block on the left edge/);

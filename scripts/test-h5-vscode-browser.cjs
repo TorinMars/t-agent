@@ -1,7 +1,7 @@
-// "Open in VS Code" in the session header's More ("Page" in docs/design/vscode-web-proxy.md), in real Chromium with every route mocked (no real
+// "Open in VS Code" (`ui.actions.openVscode`; the header's More has no entry for it) ("Page" in docs/design/vscode-web-proxy.md), in real Chromium with every route mocked (no real
 // VS Code, nothing downloaded): this machine T01 with a Claude session, a remote engine K01 (capability `vscode:web`) and K02 (an older engine
 // whose /info lacks it), each with one session.
-// - The row: after the mouse ball's switch and before Remember this, 44px, the "</>" icon; absent for K02's session.
+// - No row in the More menu.
 // - Happy path: the blank tab is opened inside the click (user activation), the notice "Starting VS Code on T01…" stays while the page polls GET
 //   every 1.5 s, and the tab goes to `open_url` (its opener cut) when the answer is ready; the notice then goes.
 // - The licence: the tab is closed and the dialog asks (h6 title, Cancel then Accept, text buttons); Cancel sends nothing; Accept opens a new tab
@@ -9,8 +9,9 @@
 // - Every error text, with the tab closed; a second tap while it starts does nothing; a remote session uses the remote engine's route.
 // - The Mac app (computer only): no tab; the ready address goes to its `tagentOpen` handler.
 // - A public address: a ready answer with `public_origin` sends the tab and the Mac app there (a non-http(s) value is ignored).
-// Runs at 1440x900 with a mouse and 390x844 touch. H5_SHOT_DIR=<dir> saves the menu, the notice and the dialog.
+// Runs at 1440x900 with a mouse and 390x844 touch. H5_SHOT_DIR=<dir> saves the notice and the dialog.
 const { chromium } = require('playwright');
+const { GONE_FROM_MORE } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -116,12 +117,10 @@ async function showSession(t, which) {
   await settle(page);
 }
 const openMore = async t => { await t.press(t.page.locator('#h5-header-more')); await t.page.locator('#h5-header-more-menu [role="menu"]').waitFor(); await settle(t.page); };
-const menuIds = page => page.locator('#h5-header-more-menu [role="menuitem"], #h5-header-more-menu [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id));
+// The page has no button for it: the launcher is run by its action (Header.jsx).
 async function chooseVscode(t) {
   await t.page.evaluate(() => window.H5UI.clearNotices()); // an error notice stays until it is closed: start each case without one
-  await openMore(t);
-  await t.press(t.page.locator('#h5-header-vscode'));
-  await t.page.locator('#h5-header-more-menu').waitFor({ state: 'detached' });
+  await t.page.evaluate(() => window.H5UI.actions.openVscode());
 }
 const noticeText = page => page.evaluate(() => { const node = document.querySelector('.h5-notice'); return node ? node.textContent : null; });
 const waitNotice = (page, text) => page.waitForFunction(want => { const node = document.querySelector('.h5-notice'); return node && node.textContent === want; }, text, WAIT);
@@ -132,23 +131,7 @@ async function checkRow(t, label) {
   const { page } = t;
   await showSession(t, 'local');
   await openMore(t);
-  const ids = await menuIds(page);
-  // The session's own actions are in the row menu of the task list, not here.
-  const want = t.touch ? ['h5-term-width', 'h5-mouse-ball-program', 'h5-mouse-handle-shown', 'h5-handle-fan-switch', 'h5-handle-fade-switch', 'h5-header-editor', 'h5-header-vscode', 'h5-header-workflow', 'h5-refresh', 'h5-header-update'] : ['h5-mouse-ball-program', 'h5-input-block', 'h5-mouse-handle-shown', 'h5-handle-fan-switch', 'h5-handle-fade-switch', 'h5-header-editor', 'h5-header-vscode', 'h5-header-workflow', 'h5-refresh'];
-  assert.deepEqual(ids, want, `${label}: Open in VS Code after the mouse ball and handle switches, no session actions`);
-  const row = page.locator('#h5-header-vscode');
-  assert.equal(await row.textContent(), 'Open in VS Code');
-  assert.equal(await row.getAttribute('role'), 'menuitem');
-  assert.ok((await row.evaluate(el => el.offsetHeight)) >= 44, `${label}: a 44px row`);
-  assert.equal(await row.locator('svg path[stroke-width="1.5"]').count(), 1, `${label}: the self-drawn code icon`);
-  await shot(page, `vscode-menu-${label}.png`);
-  await page.keyboard.press('Escape');
-  await page.locator('#h5-header-more-menu').waitFor({ state: 'detached' });
-  // K02 says what it can do and lacks vscode:web: no row.
-  await showSession(t, 'k02');
-  await openMore(t);
-  assert.equal(await page.locator('#h5-header-vscode').count(), 0, `${label}: no row for an engine without vscode:web`);
-  assert.ok((await menuIds(page)).includes('h5-refresh'), `${label}: the rest of the menu stays`);
+  for (const id of GONE_FROM_MORE) assert.equal(await page.locator(`#h5-header-more-menu #${id}`).count(), 0, `${label}: ${id} is not in the More menu`);
   await page.keyboard.press('Escape');
   await page.locator('#h5-header-more-menu').waitFor({ state: 'detached' });
 }

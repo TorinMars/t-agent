@@ -29,7 +29,7 @@ const NAMES = {
   'h5-design': 'Docs', 'h5-more-docs': 'Docs', 'h5-attention': 'Attention', 'h5-more-cycle': 'Next running or pending session', 'h5-more-keyboard': 'Terminal keyboard',
   'action:keyboard': 'Terminal keyboard', 'action:draft': 'Draft keyboard', 'action:more': 'More', 'action:width': 'Wide terminal', 'action:maximize': 'Maximize column', 'action:close': 'Close column',
   'h5-paste-text': 'Paste text', 'h5-add-menu-command': 'Saved command', 'h5-add-menu-key': 'Key combination', 'h5-add-menu-edit': 'Edit before sending',
-  'h5-term-width': 'Wide terminal', 'h5-header-more': 'More (header)', 'h5-refresh': 'Refresh the page', 'h5-header-update': 'Update', 'h5-update': 'Update',
+  'h5-term-width': 'Wide terminal', 'h5-header-new-session': 'New session', 'h5-header-more': 'More (header)', 'h5-refresh': 'Refresh the page', 'h5-header-update': 'Update', 'h5-update': 'Update',
   'h5-sidebar-toggle': 'Fold the task list', 'h5-open-tasks': 'Tasks',
   'h5-nav-sessions': 'Sessions', 'h5-nav-columns': 'Columns', 'h5-nav-attention': 'Attention', 'h5-nav-maps': 'Mind maps', 'h5-nav-settings': 'Settings',
   'h5-bnav-sessions': 'Sessions', 'h5-bnav-attention': 'Attention', 'h5-bnav-maps': 'Mind maps', 'h5-bnav-settings': 'Settings',

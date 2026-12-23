@@ -129,7 +129,7 @@ async function assertFits(page, label) {
 }
 
 const SECTION_TITLES = ['General', 'Account and engines', 'Apps', 'Advanced'];
-const GROUP_TITLES = ['New sessions', 'Translation and voice input', 'Sound and vibration', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Plugins and market', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates'];
+const GROUP_TITLES = ['New sessions', 'Translation and voice input', 'Touch, sound and vibration', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Plugins and market', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates'];
 const ZH_SECTIONS = ['\u5e38\u89c4', '\u8d26\u53f7\u4e0e\u5f15\u64ce', '\u5e94\u7528', '\u9ad8\u7ea7'];
 
 // The rows of the home in order (their ids): the four sections, each with its subheader first.

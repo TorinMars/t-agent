@@ -11,7 +11,7 @@ import { Hint, Section, SwitchRow } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { STRENGTHS, hapticKind, hapticsOn, readStrength, writeStrength } from './key-haptics.mjs';
 
-// Settings → Sound and vibration ("Vibration on key taps" in docs/design/key-haptics.md): how strongly the page's own keys vibrate on this device
+// Settings → Touch, sound and vibration ("Vibration on key taps" in docs/design/key-haptics.md): how strongly the page's own keys vibrate on this device
 // (the terminal keyboard, the key row of the bottom bar and the Learn keyboards; key-feedback.mjs plays it). Kept in this browser (key-haptics.mjs),
 // so the label says "This device only" whichever device tab is chosen (`follow={false}`). It takes effect at once: no Save button.
 // What the section shows follows what the device can play (key-haptics.mjs `hapticKind`):

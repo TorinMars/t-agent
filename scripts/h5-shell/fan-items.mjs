@@ -37,10 +37,10 @@ export const itemById = id => FUNCTION_ITEMS.find(item => item.id === id) || nul
 // fifth button, always there while the Learn app is on and its settings have the field "Study with the handle" (`env.study`; on or off: the first choice switches the setting on); omitted, not greyed, like every function the page lacks, when not. Since step 2 it
 // is the on/off switch of Study mode ("Opening the bubble: by hand only" in the same file): `env.studyOn` marks it `on` and says so in its note.
 export const COLUMN_ITEMS = Object.freeze([
-  { id: 'hide', label: 'Hide the handle', note: 'Undo, or More, Mouse handle', group: 'handle', icon: 'fanHide' },
+  { id: 'hide', label: 'Hide the handle', note: 'Undo, or Settings › General › Touch, sound and vibration', group: 'handle', icon: 'fanHide' },
   { id: 'move', label: 'Move the handle', note: 'Stay on it, then drag it anywhere', group: 'handle', icon: 'fanMove', stay: true },
   { id: 'study', label: 'Study mode', note: 'Spell words with tiles while you wait', group: 'app', icon: 'learn', needs: 'study' },
-  { id: 'settings', label: 'Handle settings', note: 'The handle’s options in More', group: 'handle', icon: 'setting' },
+  { id: 'settings', label: 'Handle settings', note: 'The handle’s options in Settings', group: 'handle', icon: 'setting' },
   { id: 'keyboard', label: 'Terminal keyboard', note: 'Show or hide', group: 'input', icon: 'terminalKeyboard', needs: 'touch' },
 ]);
 

@@ -281,7 +281,7 @@ the key row and the on-screen keyboard are never covered. A tap opens the bubble
 
 ## Haptics
 
-The same device setting as the keys, "Vibrate on keys" (Settings, Sound and vibration: `h5-key-haptics`), nothing new to set. `key-haptics.mjs` `capStrength` caps
+The same device setting as the keys, "Vibrate on keys" (Settings, Touch, sound and vibration: `h5-key-haptics`), nothing new to set. `key-haptics.mjs` `capStrength` caps
 the strength at Medium for the bubble even when the device is set to Strong. A right tile, the hint, a taken-back letter, a skip and the "Next word" button: one tick (`tick`: 8/15ms by
 strength). A refused tile: the double buzz 20, 40, 20ms with the shake. A finished word: one 40ms pulse. A finished round: 30, 60, 30, 60, 60ms. Patterns go through
 `key-feedback.mjs` `buzz(steps)` (Osk.jsx `keyBuzz`): one `navigator.vibrate(pattern)` where the device takes a pattern; where it can only tick (the iPhone app,
@@ -324,7 +324,7 @@ The notes of the prototype `pr-zsavhmjl0m` end with open questions. The owner's 
    the other buttons by lifting on them. **Difference:** **Move the handle** is a stay-down button too (`stay: true` in `COLUMN_ITEMS`, `chooseStay` picks the handle up under the
    same touch), so three buttons use the stay rule, not two.
 3. **The column: 5 or 4?** The column is 5 buttons; Study mode is in it whenever the Learn app is on (the first choice switches the setting on; changed 2026-12-13, it was left out while the setting was off); Handle settings stays. The real counts are in "The entry" above (5 on a touch screen, 4 on a computer).
-4. **How Hide the handle comes back.** The switch "Show the mouse handle" in the header's More menu, and the Undo capsule "Handle hidden" at once after hiding (the capsule lasts 8 s,
+4. **How Hide the handle comes back.** The switch "Show the mouse handle" in Settings, "Touch, sound and vibration", and the Undo capsule "Handle hidden…" at once after hiding (the capsule lasts 8 s,
    `DURATIONS.feedbackAction`). The code agrees (`hideHandle` in `MouseBall.jsx`, `Header.jsx`).
 5. **First-time labels.** The first three times the fan opens (`h5-handle-fan-opens`, per device) a legend names every button with its colour for a moment (`LEGEND_MS`, 2.6 s); after
    that only the button under the finger has its label (the pill). The code agrees.
@@ -340,7 +340,7 @@ The notes of the prototype `pr-zsavhmjl0m` end with open questions. The owner's 
     stays due, and the end screen lists it as "Skipped" under "Practise again". Nothing was changed (it is gentler on the card's schedule); change it here and in the round model if the owner wants the other rule.
 14. **The double buzz at the Strong setting.** The bubble never vibrates stronger than Medium (`capStrength`), so the buzz is not stronger than at Medium. On an iPhone the patterns are single ticks (not tried on a device).
 15. **The text of the unavailable row.** **Difference:** the prototype's "Vibrate on keys" row in the Learn settings and its "Not available on this device" are not built. The strength is the device setting "Vibration on key taps"
-    (Settings, Sound and vibration), which says "This device cannot vibrate" where the device cannot.
+    (Settings, Touch, sound and vibration), which says "This device cannot vibrate" where the device cannot.
 
 ## Not built
 
@@ -349,7 +349,7 @@ What the prototype shows and the page does not have (a later person need not loo
 - "Add words from this session" in the empty state (words from the person's own terminal sessions).
 - "Free practice" in the empty state (practice with nothing due).
 - The sound row of the prototype: the bubble has its own switch "Read the word aloud when it appears" and the speaker instead ("The speaker and the reading aloud").
-- The "Vibrate on keys" row and the "Not available on this device" text in the Learn settings (the device setting in Sound and vibration is used, see question 15).
+- The "Vibrate on keys" row and the "Not available on this device" text in the Learn settings (the device setting in Touch, sound and vibration is used, see question 15).
 - "Skipped twice counts as I don't know" (the word leaves the round unanswered, see question 13).
 - A separate small panel at the corner of the terminal for a computer with a mouse ("On a tablet or wide screen" of the prototype): the same bubble is used on every screen, reached through the handle.
 - The prototype's strip (A) and waiting sheet (C), which were not chosen.

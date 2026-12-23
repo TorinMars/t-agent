@@ -122,7 +122,7 @@ test('the control asks before a busy session, forces on the answer, and the defa
   await phone.read();
   phone.viewer.request(phone.target, 'chat');
   await tick();
-  assert.deepEqual(phone.seen.ask, { to: 'chat', state: 'waiting', queued: 0, busy: false });
+  assert.deepEqual(phone.seen.ask, { to: 'chat', state: 'waiting', queued: 0, attached: 0, busy: false });
   assert.equal(server.view, 'terminal');
   phone.viewer.confirm();
   await tick(); await tick(); await tick();

@@ -184,7 +184,7 @@ const settled = async (page, what) => { await page.waitForFunction(() => { const
 // root. A touch that comes before that message is not seen as a swipe, which a busy machine turns into a flake: wait for it before every touch in the screen.
 const swipeReady = async page => {
   const on = await page.frameLocator('iframe.h5-proto-screen').locator('html').evaluate(root => new Promise(resolve => {
-    const ready = () => root.style.touchAction === 'pan-y pinch-zoom';
+    const ready = () => root.style.touchAction === 'pan-y'; // swipe on, and zoom on: the browser's own pinch is off
     if (ready()) return resolve(true);
     const timer = setInterval(() => { if (ready()) { clearInterval(timer); resolve(true); } }, 20);
     setTimeout(() => { clearInterval(timer); resolve(false); }, 8000);

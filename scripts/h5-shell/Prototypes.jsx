@@ -41,6 +41,7 @@ import { DENSE_ROW, POINTER } from './dense-rows.mjs';
 import { BottomSheet } from './BottomSheet.jsx';
 import { DeviceFrame, useSize } from './PrototypeFrame.jsx';
 import { useScreenSwipe } from './PrototypeSwipe.jsx';
+import { ZoomChip, useProtoZoom } from './PrototypeZoom.jsx';
 import { keyStep, neighbourOf, readKey, swipeAllowed, usesArrows } from './prototype-swipe.mjs';
 import { agoText, screensText, tf } from './prototype-words.mjs';
 import { CompareView } from './PrototypeCompare.jsx';
@@ -280,6 +281,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   const [stageEl, setStageEl] = useState(null); // the same element, for the swipe's own touch listeners
   const stageRefs = useCallback(el => { stageRef.current = el; setStageEl(el); }, []);
   const swipeNode = useRef(null); // the wrapper of the device frame: what a swipe moves
+  const zoomNode = useRef(null); // around it: what zoom and move scale
   const stage = useSize(stageRef);
   const flowRef = useRef(flow);
   flowRef.current = flow;
@@ -379,14 +381,23 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     setFlow(current => stepTo(current, next));
     setPending(null);
   }, []);
+  // Zoom and move ("Zoom and move" in docs/design/prototypes.md): a touch device's, on the single screen.
+  const zoomable = state.input !== 'pointer' && !edit.editing && !onCanvas && !overviewShown && Boolean(screen);
+  const swipeCancel = useRef(null);
+  const { zoom, zoomed, touchAction } = useProtoZoom({
+    stage: stageEl, nodeRef: zoomNode, enabled: zoomable, fit: scale, gap, frames: () => [frameRef.current],
+    doubleTap: () => !commenting, onMulti: () => { if (swipeCancel.current) swipeCancel.current(); },
+  });
+  useEffect(() => { zoom.reset(); }, [device, rotated, old && old.n]); // eslint-disable-line react-hooks/exhaustive-deps -- `zoom` is one object
   const swipe = useScreenSwipe({
-    stage: stageEl, nodeRef: swipeNode, enabled: swiping, current: flow.current, width: frame.width * scale,
+    stage: stageEl, nodeRef: swipeNode, enabled: swiping && !zoomed, current: flow.current, width: frame.width * scale,
     links: { previous: neighbourOf(screens, flow.current, -1), next: neighbourOf(screens, flow.current, 1) }, onStep: swipeTo,
   });
   const swipeRef = useRef(swipe);
   swipeRef.current = swipe;
-  const stepRef = useRef({ stepBy, swiping });
-  stepRef.current = { stepBy, swiping };
+  swipeCancel.current = swipe.cancel;
+  const stepRef = useRef({ stepBy, swiping, zoomed });
+  stepRef.current = { stepBy, swiping, zoomed };
   const pick = next => { // a chip or an overview card: a jump, not a step of the flow
     if (!screens.some(item => item.id === next)) return;
     setDirection('forward');
@@ -426,7 +437,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
       else if (data.type === 'tagent-proto-back') back();
       else if (data.type.startsWith('tagent-proto-edit-')) editRef.current.handle(data);
       else if (data.type.startsWith('tagent-proto-canvas-')) { if (canvasRef.current) canvasRef.current.message(data); } // the live screen of the canvas
-      else if (data.type === 'tagent-proto-swipe') { if (stepRef.current.swiping) swipeRef.current.handle(data); } // a drag inside the screen ("Swipe between screens")
+      else if (data.type === 'tagent-proto-swipe') { if (stepRef.current.swiping && !stepRef.current.zoomed) swipeRef.current.handle(data); } // a drag inside the screen ("Swipe between screens")
+      else if (data.type === 'tagent-proto-touch') zoom.message(shown, data); // the fingers inside the screen ("Zoom and move")
       else if (data.type === 'tagent-proto-key') { const delta = readKey(data); if (delta && stepRef.current.swiping) stepRef.current.stepBy(delta); }
       else if (data.type === 'tagent-proto-meta') {
         const number = value => (Number.isFinite(value) ? value : 0);
@@ -437,7 +449,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [go, back]);
+  }, [go, back, zoom]);
   const tellMode = useCallback(() => {
     const shown = frameRef.current;
     if (shown && shown.contentWindow) shown.contentWindow.postMessage({ type: 'tagent-proto-mode', comment: commenting, swipe: swiping, edit: edit.editing, design: edit.editing && edit.mode === 'design', canvas: onCanvas, handles }, '*');
@@ -672,7 +684,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   ) : null;
 
   if (compare) {
-    return <CompareView id={id} a={compare.a} b={compare.b} mode={compare.mode} phone={phone} frame={frame} deviceControls={deviceControls} onMode={mode => setCompare(current => ({ ...current, mode }))} onBack={() => setCompare(null)} />;
+    return <CompareView id={id} a={compare.a} b={compare.b} mode={compare.mode} phone={phone} touch={state.input !== 'pointer'} frame={frame} deviceControls={deviceControls} onMode={mode => setCompare(current => ({ ...current, mode }))} onBack={() => setCompare(null)} />;
   }
 
   return (
@@ -710,6 +722,17 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
                 <ListItemIcon><Icon name="overview" size={20} /></ListItemIcon><ListItemText primary={overview ? t('Back to the screen') : t('Overview')} />
               </MenuItem>
             )}
+            {zoomable ? [
+              <MenuItem key="in" id="h5-proto-zoom-in" onClick={() => { setMoreMenu(null); zoom.zoomIn(); }}>
+                <ListItemIcon><Icon name="zoomIn" size={20} /></ListItemIcon><ListItemText primary={t('Zoom in')} />
+              </MenuItem>,
+              <MenuItem key="out" id="h5-proto-zoom-out" disabled={!zoomed} onClick={() => { setMoreMenu(null); zoom.zoomOut(); }}>
+                <ListItemIcon><Icon name="zoomOut" size={20} /></ListItemIcon><ListItemText primary={t('Zoom out')} />
+              </MenuItem>,
+              <MenuItem key="fit" id="h5-proto-zoom-fit" disabled={!zoomed} onClick={() => { setMoreMenu(null); zoom.reset(true); }}>
+                <ListItemIcon><Icon name="fitWindow" size={20} /></ListItemIcon><ListItemText primary={t('Fit to screen')} />
+              </MenuItem>,
+            ] : null}
             <MenuItem id="h5-proto-versions" disabled={!proto} selected={versionsOpen} onClick={() => { setMoreMenu(null); toggleVersions(); }}>
               <ListItemIcon><Icon name="clockCircle" size={20} /></ListItemIcon><ListItemText primary={t('Versions')} />
             </MenuItem>
@@ -768,11 +791,12 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
                   onBackground={() => { if (edit.editing && edit.eid) edit.select(0); }} apiRef={canvasRef} />
               ) : (
               <Box ref={stageRefs} id="h5-proto-stage" data-commenting={commenting ? '' : undefined}
-                data-editing={edit.editing ? '' : undefined} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', p: `${gap}px`, pb: `${gap + covered}px`, position: 'relative', bgcolor: theme => alpha(theme.palette.common.black, 0.2) }}>
-                <ScreenFrame frame={frame} scale={scale} screen={screen} srcdoc={srcdoc} draw={edit.editing ? edit.epoch : 0} frameRef={frameRef} swipeRef={swipeNode} onLoad={() => { tellMode(); edit.loaded(); }} direction={direction} meta={meta}
+                data-editing={edit.editing ? '' : undefined} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: zoomable ? 'clip' : 'hidden', touchAction, p: `${gap}px`, pb: `${gap + covered}px`, position: 'relative', bgcolor: theme => alpha(theme.palette.common.black, 0.2) }}>
+                <ScreenFrame frame={frame} scale={scale} screen={screen} srcdoc={srcdoc} draw={edit.editing ? edit.epoch : 0} frameRef={frameRef} swipeRef={swipeNode} onLoad={() => { tellMode(); zoom.tell(frameRef.current); edit.loaded(); }} direction={direction} zoomRef={zoomNode} meta={meta}
                   pins={old ? (oldComments ? comments.filter(comment => comment.screen === screen.id && comment.version === old.n) : []) : commenting ? comments.filter(comment => comment.screen === screen.id) : []}
                   pending={commenting ? pending : null} focus={focus}
                   onPin={(comment, anchor) => { if (old) { setPinNote({ comment, anchor }); return; } setFocus(comment.id); if (phone) setSheet(true); }} />
+                {zoomed ? <ZoomChip zoom={zoom} /> : null}
                 {commenting && phone ? (
                   <Button id="h5-proto-comments-open" variant="contained" size="small" onClick={() => setSheet(true)} startIcon={<Icon name="comment" size={18} />}
                     sx={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)', boxShadow: 3, [TOUCH]: { minHeight: 44 } }}>{open ? tf('Comments ({1} open)', open) : t('Comments')}</Button>
@@ -847,10 +871,11 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
 
 // ---- The screen in its device frame, scaled to fit, with the pins of the comments over it ----
 const SHIFT = 24;
-function ScreenFrame({ frame, scale, screen, srcdoc, draw, frameRef, swipeRef, onLoad, direction, meta, pins, pending, focus, onPin }) {
+function ScreenFrame({ frame, scale, screen, srcdoc, draw, frameRef, swipeRef, zoomRef, onLoad, direction, meta, pins, pending, focus, onPin }) {
   const reduced = useReducedMotion();
   const animation = direction === 'none' || reduced ? 'none' : `${direction === 'back' ? 'h5ProtoBack' : 'h5ProtoForward'} 220ms cubic-bezier(0.4, 0, 0.2, 1)`;
   return (
+    <Box ref={zoomRef} className="h5-proto-zoom" sx={{ display: 'flex', flex: '0 0 auto' }}>
     <Box ref={swipeRef} className="h5-proto-swipe" sx={{ display: 'flex', flex: '0 0 auto' }}>
       <DeviceFrame frame={frame} scale={scale} name={screen.name}
         boxSx={{ '@keyframes h5ProtoForward': { from: { opacity: 0, transform: `translateX(${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } },
@@ -868,16 +893,17 @@ function ScreenFrame({ frame, scale, screen, srcdoc, draw, frameRef, swipeRef, o
         </Box>
       </DeviceFrame>
     </Box>
+    </Box>
   );
 }
 
-// A numbered pin. It lives inside the scaled frame, so it is scaled back to a constant size.
+// A numbered pin. It lives inside the scaled frame (and inside the zoomed wrapper: `--h5-proto-zoom`), so it is scaled back to a constant size.
 function Pin({ comment, left, top, scale, focused = false, pending = false, onClick }) {
   const open = pending || (comment && comment.status === 'open');
   return (
     <ButtonBase className={`h5-proto-pin${pending ? ' h5-proto-pin-pending' : ''}`} data-comment={comment ? comment.id : undefined} disabled={pending} onClick={onClick}
       aria-label={pending ? t('New comment') : tf('Comment {1}', comment.n)} title={pending ? t('New comment') : tf('Comment {1}', comment.n)}
-      sx={theme => ({ position: 'absolute', left, top, width: 28, height: 28, borderRadius: '50%', pointerEvents: pending ? 'none' : 'auto', transform: `translate(-50%, -50%) scale(${1 / scale})`,
+      sx={theme => ({ position: 'absolute', left, top, width: 28, height: 28, borderRadius: '50%', pointerEvents: pending ? 'none' : 'auto', transform: `translate(-50%, -50%) scale(calc(${1 / scale} / var(--h5-proto-zoom, 1)))`,
         bgcolor: open ? theme.palette.primary.main : theme.palette.grey[600], color: theme.palette.getContrastText(open ? theme.palette.primary.main : theme.palette.grey[600]),
         font: '600 13px/1 system-ui, sans-serif', border: '2px solid #fff', boxShadow: focused ? `0 0 0 4px ${alpha(theme.palette.primary.main, 0.5)}, 0 2px 6px rgba(0,0,0,0.5)` : '0 2px 6px rgba(0,0,0,0.5)',
         '&::after': { content: '""', position: 'absolute', inset: -8 } })}>

@@ -167,7 +167,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(await page.inputValue('#h5-cos-prefix'), '');
     assert.equal(await page.locator('label[for="h5-cos-accessKeyId"]').textContent(), 'SecretId');
     assert.equal(await page.locator('label[for="h5-cos-accessKeySecret"]').textContent(), 'SecretKey');
-    assert.equal(await page.locator('label[for="h5-cos-region"]').textContent(), 'Region (e.g. ap-guangzhou)');
+    assert.equal(await page.locator('label[for="h5-cos-region"]').textContent(), 'Region');
     assert.equal(await page.locator('#h5-cos-secret-hint').textContent(), 'The secret is required for first-time setup.', 'the OSS secret is not offered for COS');
     assert.match(await page.locator('#h5-cos-hint').textContent(), /straight to COS/);
     assert.doesNotMatch(await page.locator('#h5-oss-hint').textContent(), /straight to COS/);

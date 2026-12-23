@@ -18,18 +18,23 @@ import { useSettingsTab } from './DeviceTarget.jsx';
 const OSS_SERVICES = {
   oss: {
     title: 'Alibaba Cloud OSS', prefix: 'oss',
-    labels: { region: 'Region (e.g. oss-cn-hangzhou)', bucket: 'Bucket', accessKeyId: 'AccessKey ID', accessKeySecret: 'AccessKey Secret' },
+    examples: { region: 'oss-cn-hangzhou', bucket: 'images' },
+    labels: { region: 'Region', bucket: 'Bucket', accessKeyId: 'AccessKey ID', accessKeySecret: 'AccessKey Secret' },
     hint: 'Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to OSS, so the bucket needs a CORS rule that allows POST from this page’s address. If the bucket has hotlink protection (a Referer whitelist), add this page’s address to it as well.',
   },
   cos: {
     title: 'Tencent Cloud COS', prefix: 'cos',
-    labels: { region: 'Region (e.g. ap-guangzhou)', bucket: 'Bucket (name-APPID, e.g. images-1250000000)', accessKeyId: 'SecretId', accessKeySecret: 'SecretKey' },
+    examples: { region: 'ap-guangzhou', bucket: 'images-1250000000' },
+    labels: { region: 'Region', bucket: 'Bucket (name-APPID)', accessKeyId: 'SecretId', accessKeySecret: 'SecretKey' },
     hint: 'Links are private and valid for 24 hours; the public address is only for buckets that allow public reads. Images up to 10 MiB open in the browser; other files up to 100 MiB download under their own name. Files go from the browser straight to COS, so the bucket needs a CORS rule that allows POST, with all headers, from this page’s address. If the bucket has hotlink protection (a Referer whitelist), add this page’s address to it as well. Use the SecretId and SecretKey of a sub-account that may read, write and delete objects in this bucket.',
   },
 };
 const OSS_FIELDS = [
   ['region'], ['bucket'], ['accessKeyId'], ['accessKeySecret'], ['prefix', 'Object path prefix'], ['publicBaseUrl', 'Public HTTPS address (optional)'],
 ];
+// Every label stays raised over its field, as the labels of the other key cards do; an example of what to type is the placeholder, not the label.
+const RAISED = { inputLabel: { shrink: true } };
+const EXAMPLES = { prefix: 'terminal-images/', publicBaseUrl: 'https://files.example.com' };
 const EMPTY_OSS_FORM = { region: '', bucket: '', accessKeyId: '', accessKeySecret: '', prefix: '', publicBaseUrl: '' };
 // What GET /api/oss/config says about both services. A server of an older version answers one service in flat fields; that is the setting of its provider.
 function ossServices(config) {
@@ -209,7 +214,7 @@ function OssServiceCard({ provider, config, shared, loadError, onConfig }) {
         onChange={enabled => void chooseUpload(enabled ? provider : '')} secondary={t('Only one storage service is used for uploads.')}
       />
       {OSS_FIELDS.map(([key, fixed]) => (
-        <Field key={key} id={`h5-${id}-${key}`} label={fixed || service.labels[key]} value={form[key]} onChange={set(key)} type={key === 'accessKeySecret' ? 'password' : 'text'} autoComplete={key === 'accessKeySecret' ? 'new-password' : 'off'} />
+        <Field key={key} id={`h5-${id}-${key}`} label={fixed || service.labels[key]} value={form[key]} onChange={set(key)} type={key === 'accessKeySecret' ? 'password' : 'text'} autoComplete={key === 'accessKeySecret' ? 'new-password' : 'off'} slotProps={RAISED} placeholder={service.examples[key] || EXAMPLES[key] || ''} />
       ))}
       <Hint id={`h5-${id}-secret-hint`}>{t(saved.hasAccessKeySecret ? 'Secret saved; leave empty to keep it.' : 'The secret is required for first-time setup.')}</Hint>
       <Hint id={`h5-${id}-hint`}>{t(service.hint)}</Hint>

@@ -164,7 +164,7 @@ async function openPage(browser, { viewport, touch = true, items = ITEMS(), zh =
   await page.goto(`${ORIGIN}/h5`);
   // A terminal open, so the phone task sheet has gone and the bottom bar is there.
   const how = touch ? 'tap' : 'click';
-  const terminal = page.locator('#h5-tasks .h5-terminal-list[aria-label="Fix login"] .h5-terminal-main').first();
+  const terminal = page.locator('#h5-tasks .h5-terminal-list[data-task="local|1"] .h5-terminal-main').first();
   if (!(await terminal.isVisible())) await page.locator('.h5-task-item', { hasText: 'Fix login' })[how]();
   await terminal[how]();
   await page.waitForFunction(() => innerWidth >= 900 || !document.body.classList.contains('h5-tasks-open') && Math.abs(document.getElementById('h5-app').getBoundingClientRect().left) < 0.5 && innerWidth >= document.getElementById('h5-app').getBoundingClientRect().right - 0.5);

@@ -12,7 +12,7 @@ import MenuList from '@mui/material/MenuList';
 import Paper from '@mui/material/Paper';
 import Popover from '@mui/material/Popover';
 import Popper from '@mui/material/Popper';
-import { named, t } from '../common.jsx';
+import { keep, named, t } from '../common.jsx';
 import { BottomSheet } from '../BottomSheet.jsx';
 import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
@@ -69,7 +69,7 @@ export function Selector({ ui, chat, phone, short = false, bare = false, sx }) {
   const mode = info.permission_mode || 'default';
   const effort = levels.includes(info.effort) ? t(effortLabel(info.effort)) : '';
   const model = modelLabel(info) || t('Model');
-  const label = [model, effort].filter(Boolean).join(' · ');
+  const label = [keep(model), effort].filter(Boolean).join(' · ');
 
   const wait = (ms, action) => { clearTimeout(timer.current); timer.current = setTimeout(action, ms); };
   const hold = () => clearTimeout(timer.current);

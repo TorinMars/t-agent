@@ -184,6 +184,15 @@ const overflow = page => page.evaluate(() => [...document.querySelectorAll('#h5-
       assert.deepEqual(await rows(page), ['browser', 'editor', 'learn', 'mail', 'memories', 'maps', 'protos', 'usage-time']);
       await page.locator('.h5-market-kind-filter[data-kind="vscode"]').tap();
       await page.locator('#h5-catalog-empty').waitFor();
+      // Nothing is searched for: the list does not say that a search found nothing.
+      assert.equal((await page.locator('#h5-catalog-empty').innerText()).trim(), 'Nothing of this kind is installed');
+      await page.locator('#h5-plugins-tab-available').tap();
+      assert.equal((await page.locator('#h5-catalog-empty').innerText()).trim(), 'Nothing of this kind is left to install');
+      await shot(page, 'review-catalogue-empty');
+      await page.locator('#h5-market-search').fill('zzzz');
+      assert.equal((await page.locator('#h5-catalog-empty').innerText()).trim(), 'No apps or plugins match the search');
+      await page.locator('#h5-market-search').fill('');
+      await page.locator('#h5-plugins-tab-installed').tap();
       await page.locator('.h5-market-kind-filter[data-kind=""]').tap();
       // Learn is the switch "English learning": off takes Learn from the page at once.
       await appRow(page, 'learn').locator('input.h5-app-switch').click();
@@ -212,6 +221,15 @@ const overflow = page => page.evaluate(() => [...document.querySelectorAll('#h5-
         await page.waitForFunction(() => document.querySelector('.h5-market-kind-filter[data-kind="app"]').getAttribute('aria-pressed') === 'true');
         assert.equal(await page.locator('.h5-plugin-page').count(), 0, `${id}: no page over the list`);
       }
+      // A link from an app's page into a group of Settings opens it on top: the page closes.
+      await page.evaluate(() => window.H5UI.actions.openSettings('app:usage-time'));
+      await pluginPage(page, 'app:usage-time').waitFor({ state: 'visible' });
+      await page.locator('#h5-usage-recording-open').tap();
+      await page.locator('.h5-plugin-page').first().waitFor({ state: 'detached' });
+      await page.waitForFunction(() => document.getElementById('h5-settings-page-title').textContent === 'Usage recording');
+      await page.waitForTimeout(400);
+      await shot(page, 'review-usage-recording-phone');
+      await page.evaluate(() => window.H5UI.actions.openSettings('plugins'));
       // The row "All apps" (pin and unpin are done there), then its tile "Add or manage" opens the page on Available.
       await page.locator('#h5-apps-manage-all').scrollIntoViewIfNeeded();
       await page.locator('#h5-apps-manage-all').tap();
@@ -248,6 +266,14 @@ const overflow = page => page.evaluate(() => [...document.querySelectorAll('#h5-
       assert.deepEqual(puts(calls), [['/api/apps/protos', { on: false }]]);
       await page.locator('#h5-plugins-tab-available').click();
       await shot(page, 'catalogue-available-1440');
+      await page.evaluate(() => window.H5UI.actions.openSettings('app:usage-time'));
+      await pluginPage(page, 'app:usage-time').waitFor({ state: 'visible' });
+      await page.locator('#h5-usage-recording-open').click();
+      await page.locator('.h5-plugin-page').first().waitFor({ state: 'detached' });
+      await page.locator('#h5-set-usage-recording-title').waitFor({ state: 'visible' });
+      await page.waitForTimeout(400);
+      await shot(page, 'review-usage-recording-computer');
+      await page.evaluate(() => window.H5UI.actions.openSettings('plugins'));
       await page.evaluate(() => window.H5UI.actions.openAllApps());
       await page.locator('#h5-all-apps-grid').waitFor({ state: 'visible' });
       await page.locator('#h5-all-apps-add .h5-all-apps-count', { hasText: '5' }).waitFor();

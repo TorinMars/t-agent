@@ -10,7 +10,9 @@ import { PageScope } from './page-scope.mjs';
 import { PANEL_CONTENT_WIDTH, TopLayer } from './TopLayer.jsx';
 
 // A page over the Settings home (an app's page, a plugin's page; "The panel" in docs/design/page-navigation.md). On a computer it is the panel every app
-// has, with the close button at the top right going back one page; on a phone a full-screen dialog with a back arrow.
+// has. Its title row has a back arrow at the left that goes back one page (to the Settings group the page was opened from) and the close button at the top
+// right, which closes the whole panel, Settings included (unsaved edits are asked about first); Escape and the system's Back go back one page. On a phone
+// a full-screen dialog with a back arrow.
 export function PanelPage({ wide, page, titleId, title, translate, onBack, bodyClass, children }) {
   const body = (
     <PageScope.Provider value="shared">
@@ -20,11 +22,15 @@ export function PanelPage({ wide, page, titleId, title, translate, onBack, bodyC
     </PageScope.Provider>
   );
   const className = `h5-plugin-page${page.startsWith('app:') ? ' h5-app-page' : ''}`;
+  // Under Settings (the usual way here) the panel's row has its way back; a page opened alone has only the close button.
+  const inSettings = Boolean(window.H5UI && window.H5UI.get().settingsOpen);
+  const back = inSettings ? <IconButton className="h5-plugin-page-back" edge="start" onClick={onBack} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton> : null;
+  const closeAll = inSettings ? () => { window.H5UI.actions.closeSettings(); } : null;
   if (wide) {
     return (
       <TopLayer
         id={`h5-page-${page.replace(/[^a-z0-9-]/g, '-')}`} surface="settings:page" open wide onClose={onBack} title={title} titleId={titleId} titleClass="h5-plugin-page-title" translate={translate}
-        closeClass="h5-plugin-page-back" zIndex={1} restoreFocus={!page.startsWith('app:') || Boolean(window.H5UI && window.H5UI.get().settingsOpen)} rootProps={{ className, 'data-page': page, 'data-name': page }} paperClassName="h5-sheet-panel"
+        closeClass={inSettings ? 'h5-plugin-page-close' : 'h5-plugin-page-back'} start={back} onCloseButton={closeAll} zIndex={1} restoreFocus={!page.startsWith('app:') || Boolean(window.H5UI && window.H5UI.get().settingsOpen)} rootProps={{ className, 'data-page': page, 'data-name': page }} paperClassName="h5-sheet-panel"
       >
         {body}
       </TopLayer>

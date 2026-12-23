@@ -18,6 +18,7 @@ const { openGroup: openSettingsGroup, backToList, groupShown, listedGroups, wide
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { unmarked } = require('./browser-test-text.cjs');
 
 const root = path.resolve(__dirname, '..');
 const SHOTS = process.env.H5_SHOT_DIR || '';
@@ -222,7 +223,7 @@ async function testLinkedPhone(browser) {
   await toggleGroup(page, 'info', press);
   await page.waitForFunction(() => document.getElementById('h5-workdir') && document.querySelectorAll('#h5-shown-devices .h5-shown-device').length === 1);
   assert.deepEqual(await labelsOf(page, 'info'), INFO); // "Show in task list" is a shared setting drawn in the device tab: its pill says so
-  assert.deepEqual(await page.locator('#h5-set-engines .h5-setting-subheading').allTextContents(), ['Plugins on this device', 'Show in task list', 'Link a device', 'Working directory', 'Claude Code', 'Chat sessions'], 'headings keep their text');
+  assert.deepEqual(await page.locator('#h5-set-engines .h5-setting-subheading').allTextContents(), ['This device', 'Plugins on this device', 'Show in task list', 'All devices', 'Link a device', 'Working directory', 'Claude Code', 'Chat sessions'], 'headings keep their text');
   assert.deepEqual(await page.locator('#h5-shown-devices .h5-engine-visible-input').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Show Home Mac in task list'], 'only this device\'s own switch');
   assert.equal(await page.locator('#h5-set-translation').isVisible(), false, 'Translation is a group of Shared');
   await toggleGroup(page, 'info', press);
@@ -398,7 +399,7 @@ async function testChinese(browser) {
   await toggleGroup(page, 'alibaba-cloud', press);
   await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled'));
   const texts = await page.locator('#h5-sec-oss .h5-scope').allInnerTexts();
-  assert.deepEqual(texts.map(text => text.replace(/\u2063/g, '').replace(/\s+/g, ' ')), ['\u7b49\u5f85\u540c\u6b65\u5230 K02']);
+  assert.deepEqual(texts.map(text => unmarked(text).replace(/\s+/g, ' ')), ['\u7b49\u5f85\u540c\u6b65\u5230 K02']);
   await assertFits(page, 'zh Alibaba Cloud');
   await toggleGroup(page, 'alibaba-cloud', press);
   await toggleGroup(page, 'main-engine', press);

@@ -15,6 +15,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { unmarked } = require('./browser-test-text.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -160,7 +161,7 @@ async function openPage(browser, world, { viewport, touch = true, zh = false }) 
   await page.route(`${ORIGIN}/**`, route => serve(world, route));
   await page.goto(`${ORIGIN}/h5`);
   const how = touch ? 'tap' : 'click';
-  const terminal = page.locator('#h5-tasks .h5-terminal-list[aria-label="Fix login"] .h5-terminal-main').first();
+  const terminal = page.locator('#h5-tasks .h5-terminal-list[data-task="local|1"] .h5-terminal-main').first();
   if (!(await terminal.isVisible())) await page.locator('.h5-task-item', { hasText: 'Fix login' })[how]();
   await terminal[how]();
   await page.waitForFunction(() => document.getElementById('h5-attention') && window.openStreams('/api/attention/stream').length === 1);
@@ -313,10 +314,10 @@ async function testChinese(browser) {
   await goOffline(page, world);
   // The Chinese words come from the page's dictionary (public/js/i18n-zh-ui.js), keyed by the English text.
   const line = await page.locator(`${SHEET} .h5-attention-offline[data-engine="remote:7"]`).textContent();
-  assert.equal(line.replace(/\d\d:05/, 'HH:05'), `${zh('{1} is offline').replace('{1}', 'K01')} · ${zh('Its tasks as of {1}').replace('{1}', '11-05 HH:05')} · ${zh('Changes are sent when it is back')}`);
+  assert.equal(unmarked(line).replace(/\d\d:05/, 'HH:05'), `${zh('{1} is offline').replace('{1}', 'K01')} · ${zh('Its tasks as of {1}').replace('{1}', '11-05 HH:05')} · ${zh('Changes are sent when it is back')}`);
   await row(page, 'remote:7:2').locator('.h5-attention-action[data-action="handled"]').tap();
   await row(page, 'remote:7:2').locator('.h5-attention-pending').waitFor();
-  assert.equal(await row(page, 'remote:7:2').locator('.h5-attention-pending').textContent(), zh('Will be sent to {1}').replace('{1}', 'K01'));
+  assert.equal(unmarked(await row(page, 'remote:7:2').locator('.h5-attention-pending').textContent()), zh('Will be sent to {1}').replace('{1}', 'K01'));
   assert.deepEqual(world.errors, []);
   await context.close();
 }
@@ -329,7 +330,7 @@ async function testMainOffline(browser) {
   world.mainOffline = true;
   await page.evaluate(list => window.emitOn('/api/attention/stream', { kind: 'owners', owners: list }), owners(world));
   await page.locator(`${SHEET} #h5-attention-main-offline`).waitFor();
-  const text = await page.locator(`${SHEET} #h5-attention-main-offline`).innerText();
+  const text = unmarked(await page.locator(`${SHEET} #h5-attention-main-offline`).innerText());
   assert.ok(text.includes('K01'), text);
   assert.ok(/[\u4e00-\u9fff]/.test(text.split('\n')[0]), 'the line is in Chinese: ' + text);
   assert.ok(text.includes('Buy milk') && text.includes(zh('New task')) && text.includes(zh('Edit')), text);

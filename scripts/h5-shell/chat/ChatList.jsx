@@ -138,7 +138,7 @@ export function ChatList({ rows, renderRow, onReachTop, sends = 0 }) {
       <Box ref={box} className="h5-chat-scroll" onScroll={note} onClickCapture={hold} tabIndex={0} aria-label={t('Conversation')} role="log"
         // Its own stacking context: nothing raised inside the conversation (a message's actions) paints over "Jump to latest" or takes its tap.
         sx={{ isolation: 'isolate', flex: '1 1 auto', minWidth: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', outline: 'none' }}>
-        <Box ref={content} sx={theme => ({ position: 'relative', display: 'flow-root', ...column(theme), pt: 1, pb: 1.5 })} data-rows={rows.length}>
+        <Box ref={content} sx={theme => ({ position: 'relative', display: 'flow-root', ...column(theme), pt: 1, pb: 1.5, [TOUCH]: { ...column(theme)[TOUCH], pb: 2 } })} data-rows={rows.length}>
           {rows.slice(start).map(row => <Box key={row.key} data-key={row.key} sx={{ display: 'flow-root' }}>{renderRow(row)}</Box>)}
         </Box>
       </Box>
@@ -146,7 +146,7 @@ export function ChatList({ rows, renderRow, onReachTop, sends = 0 }) {
         <Button size="small" variant="contained" color="inherit" className="h5-chat-latest" onClick={jump} startIcon={<Icon name="arrowDown" size={16} />} data-count={fresh || undefined}
           sx={theme => ({
             position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 12, height: 36, px: 2, whiteSpace: 'nowrap', borderRadius: `${theme.chat.radius.chip}px`, bgcolor: theme.chat.raised,
-            color: 'text.primary', boxShadow: theme.shadows[4], fontSize: 13, '&:hover': { bgcolor: theme.chat.raised }, [TOUCH]: { height: 44, minHeight: 44, borderRadius: '22px' },
+            color: 'text.primary', boxShadow: theme.shadows[4], fontSize: 13, '&:hover': { bgcolor: theme.chat.raised }, [TOUCH]: { bottom: 16, height: 44, minHeight: 44, borderRadius: '22px' },
           })}>{fresh ? `${t('Jump to latest')} · ${tfill('{1} new', fresh)}` : t('Jump to latest')}</Button>
       ) : null}
     </Box>

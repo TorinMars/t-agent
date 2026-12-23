@@ -23,6 +23,7 @@ const { openGroup: openSettingsGroup, backToList, groupShown, openPluginPage, cl
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { unmarked } = require('./browser-test-text.cjs');
 
 const root = path.resolve(__dirname, '..');
 const SHOTS = process.env.H5_SHOT_DIR || '';
@@ -374,12 +375,15 @@ async function testCompanyComputer(browser) {
   const listPill = async engine => { await openSettingsGroup(page, 'connection'); return page.locator(`.h5-engine-row[data-engine="${engine}"] .h5-engine-company-pill`).count(); };
   const KEEPS = 'Keeps your personal data, such as learning progress.';
   await infoOf('local');
+  // The two cards that name this machine say what each is.
+  assert.equal(await page.locator('#h5-sec-device-info-title').textContent(), 'This device');
   assert.equal(await input.isChecked(), false);
   assert.equal(await input.isDisabled(), false);
   assert.equal(await caption(), KEEPS);
   assert.equal(await input.getAttribute('aria-label'), 'Company computer');
   assert.equal(await page.locator('#h5-sec-device-info .h5-engine-company').count(), 1, 'one switch: the device of the tab');
   await infoOf('2');
+  assert.equal(await page.locator('#h5-sec-device-info-title').textContent(), 'Device details');
   assert.equal(await input.isChecked(), false);
   assert.equal(await input.isDisabled(), false);
   assert.equal(await caption(), KEEPS);
@@ -537,8 +541,8 @@ async function testChinese(browser) {
   await page.locator('#h5-settings-tab-hint').waitFor();
   assert.equal(await page.locator('#h5-settings-tabs [role="tablist"]').getAttribute('aria-label'), '\u8bbe\u7f6e\u5bf9\u8c61');
   const tabs = await page.locator('#h5-settings-tabs [role="tab"]').allInnerTexts();
-  assert.deepEqual(tabs.map(text => text.replace(/\s+/g, ' ').trim()), ['\u5171\u4eab', 'K01', 'Old Mac \u8bf7\u5148\u5347\u7ea7 Old Mac', '\u672c\u673a'], 'by name; an older server without an engine name is placed by its label');
-  assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), '\u8fd9\u4e9b\u8bbe\u7f6e\u4f1a\u8bfb\u53d6\u5e76\u4fdd\u5b58\u5230 K01');
+  assert.deepEqual(tabs.map(text => unmarked(text).replace(/\s+/g, ' ').trim()), ['\u5171\u4eab', 'K01', 'Old Mac \u8bf7\u5148\u5347\u7ea7 Old Mac', '\u672c\u673a'], 'by name; an older server without an engine name is placed by its label');
+  assert.equal(unmarked(await page.locator('#h5-settings-tab-hint').innerText()), '\u8fd9\u4e9b\u8bbe\u7f6e\u4f1a\u8bfb\u53d6\u5e76\u4fdd\u5b58\u5230 K01');
   await openSettingsGroup(page, 'connection');
   await page.waitForFunction(() => document.getElementById('h5-link-remote'));
   assert.equal(await page.locator('#h5-link-remote').innerText(), '\u8bf7\u6253\u5f00 K01 \u81ea\u5df1\u7684\u9875\u9762\u6765\u4fee\u6539\u8fd9\u9879\u8bbe\u7f6e');

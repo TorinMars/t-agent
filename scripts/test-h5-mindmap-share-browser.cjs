@@ -253,17 +253,20 @@ const CASES = {
     await t.back();
 
     // Rename and delete use the row's service.
-    await t.press(t.row('remote:2', 'Remote two').locator('[data-part="rename"]'));
+    await t.press(t.row('remote:2', 'Remote two').locator('[data-part="more"]'));
+    await t.press(page.locator('#mm-row-rename'));
     await page.locator('.mm-dialog input').fill('Remote renamed');
     await page.keyboard.press('Enter');
     await t.row('remote:2', 'Remote renamed').waitFor();
     check(world.requests(OFFICE_BASE, 'PUT').some(entry => entry.body.title === 'Remote renamed') && !world.requests(LOCAL_BASE, 'PUT').length, 'the rename went to the remote base');
-    await t.press(t.row('local', 'Local twin').locator('[data-part="rename"]'));
+    await t.press(t.row('local', 'Local twin').locator('[data-part="more"]'));
+    await t.press(page.locator('#mm-row-rename'));
     await page.locator('.mm-dialog input').fill('Local renamed');
     await page.keyboard.press('Enter');
     await t.row('local', 'Local renamed').waitFor();
     check(world.requests(LOCAL_BASE, 'PUT').length === 1 && world.store(OFFICE_BASE).maps.size === 2, 'a local rename went to this machine');
-    await t.press(t.row('remote:2', 'Remote renamed').locator('[data-part="delete"]'));
+    await t.press(t.row('remote:2', 'Remote renamed').locator('[data-part="more"]'));
+    await t.press(page.locator('#mm-row-delete'));
     await page.locator('.mm-dialog .mm-btn-danger').click();
     await t.row('remote:2', 'Remote renamed').waitFor({ state: 'detached' });
     check(world.store(OFFICE_BASE).maps.size === 1 && world.store(LOCAL_BASE).maps.size === 1 && world.requests(OFFICE_BASE, 'DELETE').length === 1 && !world.requests(LOCAL_BASE, 'DELETE').length, 'the delete went to the remote base only');

@@ -19,6 +19,7 @@ import { appsUrl } from './android-apps.mjs';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { PluginPage } from './PluginPage.jsx';
 import { notePagesChanged, pageIdOf, setPluginPageOpener } from './plugin-pages.mjs';
+import { settingsTarget } from './settings-target.mjs';
 
 // "Apps and plugins" (Settings › Apps; "Apps and plugins" in docs/design/plugin-market.md): one list of the apps of the registry and the plugins of the Plugin market
 // (CatalogueList.jsx draws it, catalogue-model.mjs makes it), and the page of each (AppPage.jsx, PluginPage.jsx). An app is turned on and off (PUT /api/apps/<id>); a plugin
@@ -125,6 +126,20 @@ export function PluginsGroup({ state, ui, request, pageRequest = null }) {
   }, [request]);
   // A page lives on top of the sheet: it cannot stay behind when the sheet closes by itself.
   useEffect(() => ui.subscribe(() => { if (!ui.get().settingsOpen) setPages(current => (current.length ? [] : current)); }), [ui]);
+  // A link from a page into a group of Settings ("Usage recording" on Usage time's page) opens that group under the pages: they close, so it is on top.
+  useEffect(() => {
+    let seen = ui.get().settingsTarget;
+    return ui.subscribe(() => {
+      const next = ui.get().settingsTarget;
+      if (next === seen) return;
+      seen = next;
+      const target = next && settingsTarget(next.id);
+      if (!target || target.page) return;
+      const close = () => setPages(current => (current.length ? [] : current));
+      const leave = ui.settingsLeave ? ui.settingsLeave() : true;
+      if (leave === true) close(); else void leave.then(ok => { if (ok) close(); });
+    });
+  }, [ui]);
   // A deep link to a part of a page, or to a page itself, opens that page (settings-target.mjs `page`): the page of a plugin, of an app or T-Attention's. The
   // request is the one of any group (`pageRequest`), so the pages of the Apps section and of General open through the same stack. A part of the page is brought into view.
   const placed = useRef(null);

@@ -149,7 +149,12 @@ html[data-listen-bar][data-bnav] #h5-attention-sheet { bottom: calc(var(--h5-bna
 /* Shown over a terminal that another device is using; the button takes it over. */
 .terminal-owner-prompt { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; text-align: center; background: rgba(0, 0, 0, 0.72); color: #fff; }
 .terminal-owner-prompt p { margin: 0; font-size: 14px; }
-.terminal-owner-prompt button { min-height: 40px; padding: 0 18px; border: 0; border-radius: 8px; background: #3b82f6; color: #fff; font-size: 14px; }
+/* public/js/terminal-owner.js is a classic script that draws before and without the React bundle, so its button is not MUI's. It copies the theme's
+   contained primary button (theme.mjs: primary #90caf9 with dark text, 8px radius, sentence case, medium 14px, 36px with a pointer, 44px for touch). */
+.terminal-owner-prompt button { min-height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: #90caf9; color: rgba(0, 0, 0, 0.87); font: 500 14px/1.75 Roboto, Helvetica, Arial, sans-serif; letter-spacing: 0.02857em; cursor: pointer; }
+.terminal-owner-prompt button:hover { background: #42a5f5; }
+.terminal-owner-prompt button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+html[data-input="touch"] .terminal-owner-prompt button { min-height: 44px; }
 
 /* Hold-to-talk screen (voice-overlay.js): a dimmed page, a bubble with a level meter, the Cancel / Convert to Text pills and the send arc. */
 .vo-overlay { position: fixed; inset: 0; z-index: 160; pointer-events: none; background: rgba(0, 0, 0, .72); -webkit-user-select: none; user-select: none; }

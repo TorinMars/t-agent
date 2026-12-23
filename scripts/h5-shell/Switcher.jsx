@@ -199,7 +199,8 @@ function OpenSwitcher({ ui, switcher }) {
       }}
     >
       <Box className="h5-switcher-head" data-sheet-grip="" sx={{ flex: '0 0 auto' }}>
-        <Box className="h5-switcher-handle" aria-hidden="true" sx={{ width: 32, height: 4, borderRadius: 2, bgcolor: 'action.disabled', mx: 'auto', mt: 1 }} />
+        {/* The grip, as the shared sheet's: in touch input mode only (a computer closes with Escape or a click beside the sheet). */}
+        <Box className="h5-switcher-handle" aria-hidden="true" sx={{ display: 'none', width: 32, height: 4, borderRadius: 2, bgcolor: 'action.disabled', mx: 'auto', mt: 1, [TOUCH]: { display: 'block' } }} />
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pl: 2, pr: 1, minHeight: 48 }}>
           <Typography variant="h6" component="h2" sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('Recent sessions')}</Typography>
           {rows.some(row => !row.current) ? (

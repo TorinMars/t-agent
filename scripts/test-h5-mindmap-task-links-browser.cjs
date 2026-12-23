@@ -302,11 +302,14 @@ const cases = {
     await page.waitForFunction(() => document.querySelector('.me-tpc[data-nodeid="met3"] .mm-task'));
     await page.keyboard.press(`${MOD}+Shift+z`);
     await page.waitForFunction(() => !document.querySelector('.me-tpc[data-nodeid="met3"] .mm-task'));
-    // The keyboard's way: More, Task.
+    // The keyboard's way: More lists the topic menu's own entries, with its words and in its order.
     await node(page, 't2').click({ position: { x: 8, y: 8 } });
     await page.locator('#mm-more').click();
-    await page.getByRole('button', { name: 'Task\u2026' }).click();
-    await page.locator('#mm-task-open').waitFor();
+    same(await page.locator('.mm-more .mm-menu-item').evaluateAll(list => list.slice(0, list.findIndex(n => n.textContent === 'Note') + 1).filter(n => n.id !== 'mm-task-info').map(n => n.querySelector('.mm-menu-label')?.textContent ?? n.textContent)),
+      ['Open task', 'Unlink task', 'Bind a session…', 'Note'], 'the task and session entries of the topic menu, then Note');
+    await page.locator('.mm-more #mm-task-open').waitFor();
+    // The entries from the topic menu are drawn like the rest of More.
+    same(await page.locator('.mm-more .mm-menu-item:not(.mm-menu-item2)').evaluateAll(list => [...new Set(list.map(n => getComputedStyle(n.querySelector('.mm-menu-label') ?? n).fontSize))]), ['13px'], 'one text size in More');
     await escape(page);
     await context.close();
   },

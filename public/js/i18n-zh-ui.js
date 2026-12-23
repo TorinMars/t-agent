@@ -5876,6 +5876,7 @@ I18n.add({
   "Claude is waiting for your answer. Switching closes that request; Claude asks again in the chat.": "Claude 正在等你回答。切换会关闭这个请求，它会在对话里重新询问。",
   "Claude is waiting for your answer. Switching closes that request; Claude asks again in the terminal.": "Claude 正在等你回答。切换会关闭这个请求，它会在终端里重新询问。",
   "Claude has work running in the background. Switching stops it.": "Claude 还有后台任务在运行。切换会停止它。",
+  "T-Agent cannot tell whether Claude is working in this session. Switching stops a turn that is running.": "T-Agent 无法判断这个会话里的 Claude 是否正在工作。切换会停止正在进行的这一轮。",
   "1 message that waits to be sent is put back into the input box.": "1 条待发送的消息会放回输入框。",
   "1 message that waits to be sent is put back into the input box, without its attachments.": "1 条待发送的消息会放回输入框，但不含它的附件。",
   "Use chat on this phone?": "这部手机上都用对话？",

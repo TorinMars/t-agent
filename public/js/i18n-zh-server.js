@@ -36,6 +36,8 @@ I18n.add({
   "The terminal did not start. The session is still a chat.": "终端没有启动，会话仍然是对话。",
   "Claude is working or waiting for your answer. Stop it first, or switch anyway: the turn is then stopped.": "Claude 正在工作或在等你回答。请先停止，或者强制切换（本轮会被停止）。",
   "Claude is working or waiting for your answer in the terminal. Wait for it, or switch anyway: the turn is then cut off.": "终端里的 Claude 正在工作或在等你回答。请等它结束，或者强制切换（本轮会被中断）。",
+  "Claude has work running in the background. Wait for it, or switch anyway: that work is then stopped.": "Claude 还有后台任务在运行。请等它结束，或者强制切换（后台任务会被停止）。",
+  "T-Agent cannot tell whether Claude is working in this session. Look at it first, or switch anyway: a running turn is then cut off.": "T-Agent 无法判断这个会话里的 Claude 是否正在工作。请先查看，或者强制切换（正在进行的这一轮会被中断）。",
   "CHAT_ATTACHMENT_UNSUPPORTED": "不支持这种附件",
   "Claude reads images, PDF documents and text files.": "Claude 能读取图片、PDF 文档和文本文件。",
   "CHAT_ATTACHMENT_NOT_FOUND": "附件文件不在这个会话的工作目录里",

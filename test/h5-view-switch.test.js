@@ -21,7 +21,7 @@ async function device(server, { phone = false } = {}) {
   const row = { agent: 'claude', terminal_id: 't1' };
   const target = { key: 'local|1|t1', ident: 'engine|1|t1', from: { key: 'local' }, taskId: 1, terminalId: 't1', row };
   const other = { key: 'local|1|t2', ident: 'engine|1|t2', from: { key: 'local' }, taskId: 1, terminalId: 't2', row: { agent: null, terminal_id: 't2' } };
-  const me = { memory, seen, row, target, shown: true, status: 'idle' };
+  const me = { memory, seen, row, target, shown: true, status: 'idle', gated: true };
   const read = () => { if (server.view === 'chat') row.ui = 'chat'; else delete row.ui; };
   me.viewer = createViewSwitch({
     publish: patch => { seen.state = patch.viewSwitch; seen.ask = patch.viewAsk; },
@@ -37,6 +37,7 @@ async function device(server, { phone = false } = {}) {
     ready: () => true,
     status: () => me.status,
     capable: () => true,
+    gated: () => me.gated,
     engineName: () => 'K01',
     phone: () => phone,
     say: message => seen.said.push(message),
@@ -149,4 +150,39 @@ test('a refusal is said once, turns the control off and is not retried', async (
   assert.equal(phone.seen.posts.length, 1);
   assert.deepEqual(phone.seen.said, ['No conversation.']);
   assert.deepEqual(phone.seen.state.off, { message: 'No conversation.' });
+});
+
+test('an engine without the gate is asked about first unless its data says idle, and the page never switches it on its own then', async () => {
+  for (const status of ['running', 'waiting', 'unknown']) {
+    const server = { view: 'terminal' };
+    const page = await device(server);
+    page.gated = false;
+    page.status = status;
+    await page.read();
+    page.viewer.request(page.target, 'chat');
+    await tick();
+    assert.equal(page.seen.posts.length, 0, status);
+    assert.equal(page.seen.ask.state, status);
+    page.viewer.cancel();
+    assert.equal(page.seen.ask, null);
+    assert.equal(server.view, 'terminal');
+    page.viewer.request(page.target, 'chat');
+    page.viewer.confirm();
+    await tick();
+    assert.deepEqual(page.seen.posts, [{ ui: 'chat', force: true }], status);
+  }
+  const server = { view: 'terminal' };
+  const phone = await device(server, { phone: true });
+  phone.gated = false;
+  phone.status = 'unknown';
+  phone.memory.set('engine|1|t1', 'chat');
+  await phone.read();
+  assert.equal(phone.seen.posts.length, 0);
+  assert.equal(phone.seen.ask, null, 'the automatic switch does not ask either');
+  assert.deepEqual(phone.seen.state.bar, { kind: 'wish', view: 'terminal' });
+  phone.status = 'idle';
+  phone.viewer.activity();
+  await tick();
+  await tick();
+  assert.deepEqual(phone.seen.posts, [{ ui: 'chat' }], 'once it is idle, without force');
 });

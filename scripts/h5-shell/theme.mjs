@@ -95,17 +95,26 @@ const HANDLE_FAN = {
   shadow: '0 3px 8px rgba(0, 0, 0, 0.55)', lifted: '0 4px 10px rgba(0, 0, 0, 0.6)',
 };
 
-// Claude chat ("The look" in docs/design/claude-chat-page.md): the dense transcript. `chat` is the prose of an answer and of a message (13px on 20px),
-// `chatMono` the code, tool lines and paths in the terminal's monospace font (12.5px). Used as `typography: 'chat'`.
+// Claude chat ("The look" in docs/design/claude-chat-page.md; the owner's approved design, 2026-12-23): a reading column in the middle of the session
+// area, the person's message in a rounded block on the right, answers as plain text. `chat` is the prose (15px on 1.65), `chatMono` code, tool lines
+// and paths. `theme.chat`: the column, the dark surfaces of the chat (page, code, cards, the person's message), the hairline of the composer and the
+// request card, the radii, and the `accent` dot of a request that waits (its halo is `notice.main`).
 const CHAT_TYPE = {
-  chat: { fontSize: '13px', lineHeight: '20px', letterSpacing: 0, fontWeight: 400 },
-  chatMono: { fontFamily: 'Menlo, Monaco, "Courier New", monospace', fontSize: '12.5px', lineHeight: '18px', letterSpacing: 0, fontWeight: 400 },
+  chat: { fontSize: '15px', lineHeight: 1.65, letterSpacing: 0, fontWeight: 400 },
+  chatMono: { fontFamily: 'Menlo, Monaco, "Courier New", monospace', fontSize: '12.5px', lineHeight: '20px', letterSpacing: 0, fontWeight: 400 },
+};
+const CHAT = {
+  column: 760, side: 320, gutter: 16,
+  code: '#1e1e1e', card: '#232323', bubble: '#2c2c2c', raised: '#333333', line: 'rgba(255, 255, 255, 0.16)', lineFocus: 'rgba(255, 255, 255, 0.32)',
+  body: 'rgba(255, 255, 255, 0.9)', accent: blue[400], shadow: '0 2px 10px rgba(0, 0, 0, 0.35)',
+  radius: { message: 18, composer: 20, composerTouch: 22, request: 16, card: 12, inner: 8, chip: 18 },
 };
 
 const OPTIONS = {
   palette,
   typography: CHAT_TYPE,
   notices: NOTICES,
+  chat: CHAT,
   mouseHandle: MOUSE_HANDLE,
   handleFan: HANDLE_FAN,
   components: {

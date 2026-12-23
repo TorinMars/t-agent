@@ -117,8 +117,9 @@ export const RetainScreen = screen(dialogs, 'RetainDialog', state => state.retai
 // when the first terminal is shown (App.jsx `Lazy`), not at start. Nothing to close after a failed load.
 export const MouseBallScreen = screen(() => import('./screen-mouse-ball.jsx'), 'MouseBall', () => true, () => {});
 
-// The model and mode chips of a Claude chat in the session header (ChatChips.jsx): drawn only while one is shown.
-export const ChatChipsScreen = screen(() => import('./ChatChips.jsx'), 'ChatChips', state => Boolean(state.chat), () => {});
+// The parts of a Claude chat's composer (ChatComposer.jsx): drawn only while one is shown.
+export const ChatToolsScreen = screen(() => import('./ChatComposer.jsx'), 'ChatTools', state => Boolean(state.chatView), () => {});
+export const ChatSuggestionsScreen = screen(() => import('./ChatComposer.jsx'), 'ChatSuggestions', state => Boolean(state.chat), () => {});
 
 // "Terminal" and "Chat" of a Claude session (ViewSwitch.jsx), one chunk: the header's control, the bar and switching state over the terminal, and the
 // question before a busy session is switched. Nothing to close after a failed load.

@@ -23,6 +23,7 @@ import { overlay } from './overlay.mjs';
 import { needsTotal, requestKey, requestsOfSession, sendAnswer } from './attention-browser-requests.mjs';
 import { BrowserRequestCard } from './AttentionBrowserRequests.jsx';
 import { rowLabel, sizeText } from './upload-model.mjs';
+import { ChatSuggestionsScreen, ChatToolsScreen } from './lazy-screens.jsx';
 import { commandsFor } from './commands.mjs';
 import { orderCommands, recordUse, usedLabel, usesFor } from './command-recency.mjs';
 import { REPEAT_DELAY_MS, REPEAT_EVERY_MS, TerminalKeyboard, keyTick } from './Osk.jsx';
@@ -274,6 +275,7 @@ const BOTTOM = state => ({
   input: state.input, terminalAgent: state.terminalAgent, terminalCell: state.terminalCell, translating: state.translating, osk: state.osk, mods: state.mods, keyboard: state.keyboard,
   softKeyboard: Boolean(state.softKeyboard), draftHeld: Boolean(state.draftHeld),
   wide: state.wide, viewSwitch: state.viewSwitch, viewBusy: state.viewBusy, chat: Boolean(state.chat), chatRunning: Boolean(state.chat && state.chat.running), chatImages: state.chatImages,
+  chatView: state.chat || null, // the composer of a chat (ChatComposer.jsx) draws the model, the mode and the folder from it
   // T-Attention's count, browser requests included (the same number as the Attention button).
   attentionNeeds: needsTotal(state.attention && state.attention.needs, state.browserRequests), attentionOpen: Boolean(state.attention && state.attention.open),
   designOpen: Boolean(state.design && state.design.open), switcherOpen: Boolean(state.switcher),
@@ -637,19 +639,26 @@ export function BottomArea({ ui }) {
   const typing = !pointer && state.keyboard === 'draft' && state.softKeyboard;
   return (
     <Paper
-      ref={root} square elevation={block && mode === 'open' ? 2 : 1} className="h5-bottom" id="h5-bottom" data-single={pointer ? '' : undefined} data-typing={typing ? '' : undefined}
+      ref={root} square elevation={state.chat ? 0 : block && mode === 'open' ? 2 : 1} className="h5-bottom" id="h5-bottom" data-single={pointer ? '' : undefined} data-typing={typing ? '' : undefined}
       data-block={mode} onKeyDown={boxKey} style={sizeVars}
       data-chat={state.chat ? '' : undefined}
-      // A chat has no terminal under the bar to cover: on a touch screen its box is always shown and has its own room.
-      sx={block ? [BAR_SURFACE, BLOCK_SURFACE] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW, ...(state.chat ? { height: 'auto', minHeight: 57, flexWrap: 'wrap' } : {}) } : { ...BAR_SURFACE, pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', ...(state.chat ? CHAT_ON : { marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', ...DRAFT_ON }), ...TYPING_HIDES_ROWS }}
+      // A chat's bar is its composer: a rounded field in the middle of the column (`CHAT_BAR`).
+      sx={block ? [BAR_SURFACE, BLOCK_SURFACE] : state.chat ? [CHAT_BAR, { pb: pointer || state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)' }] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', ...DRAFT_ON, ...TYPING_HIDES_ROWS }}
     >
       {list}
       <UploadRow ui={ui} />
-      {state.chat ? <ChatImages images={state.chatImages} ui={ui} /> : null}
       {block ? <InputBlockControls state={state} open={boxOpen} handlers={handlers} onShow={() => setBlockOpen(true)} onCollapse={closeBox} /> : null}
-      <TranslateBar state={state} pointer={pointer} single={pointer} ui={ui} />
-      {pointer || state.chat ? null : <KeyBar state={state} ui={ui} />}
-      <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={pointer ? 'single' : 'phone'} narrowBy={block ? areaWidth < BLOCK.NARROW : null} />
+      {/* The composer of a chat; for a terminal the wrapper is not there for the layout (`display: contents`). It stays in the tree, so that the
+          elements h5.js and voice-input.js hold are never remounted. */}
+      <Box className="h5-composer" sx={state.chat ? CHAT_BOX : { display: 'contents' }}>
+        {state.chat ? <ChatImages images={state.chatImages} ui={ui} /> : null}
+        <TranslateBar state={state} pointer={pointer} single={pointer} ui={ui} />
+        {pointer || state.chat ? null : <KeyBar state={state} ui={ui} />}
+        {state.chat && state.chatRunning && state.draftHeld ? <Box className="h5-chat-queue-hint" sx={{ px: 2, textAlign: 'right', typography: 'caption', color: 'text.secondary' }}>{t('Claude is answering; what you send now waits')}</Box> : null}
+        <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={pointer ? 'single' : 'phone'} narrowBy={block ? areaWidth < BLOCK.NARROW : null} />
+      </Box>
+      {/* An empty chat: the composer stands in the middle of the column, the suggestions under it. */}
+      {state.chat && state.chatView.empty && !state.softKeyboard ? <Box className="h5-chat-under" sx={{ flex: '0 0 auto', width: '100%', height: { xs: '26vh', md: '36vh' } }}><ChatSuggestionsScreen state={state} ui={ui} /></Box> : null}
       {state.osk && !pointer && !state.chat ? <TerminalKeyboard ui={ui} /> : null}
     </Paper>
   );
@@ -853,37 +862,37 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
   );
   return (
     <Box
-      ref={ref} className={`h5-actions h5-tools-${mode}`} id="h5-actions" role="toolbar" aria-label={t('Input')}
+      ref={ref} className={`h5-actions h5-tools-${state.chat ? 'chat' : mode}`} id="h5-actions" role="toolbar" aria-label={t('Input')}
       onMouseDown={event => { if (event.target.closest('button, label')) event.preventDefault(); }}
-      sx={single ? { display: 'flex', alignItems: 'center', gap: 0.5, flex: '0 0 auto' }
+      sx={state.chat ? CHAT_TOOLS : single ? { display: 'flex', alignItems: 'center', gap: 0.5, flex: '0 0 auto' }
         : { display: 'flex', alignItems: 'center', px: 0.5, py: 0.25, borderTop: 1, borderColor: 'divider' }}
     >
       {/* A Claude session: the one-tap switch to its other view, first on the row, in the terminal and in the chat ("One kind, two views" in
           docs/design/claude-chat-page.md). The phone's header has no room for it beside the session name. */}
-      {phone && state.viewSwitch ? <ViewControlScreen state={state} ui={ui} phone sx={PHONE_TOOL} /> : null}
+      {phone && state.viewSwitch && !state.chat ? <ViewControlScreen state={state} ui={ui} phone sx={PHONE_TOOL} /> : null}
       {phone && !state.chat ? keyboard('keyboard', 'terminal', 'Terminal keyboard') : null}
       {phone && !state.chat ? keyboard('draft', 'draft', 'Draft keyboard') : null}
       {/* Upload image or file is a label around the real file input, and the (invisible, not display:none) input covers the whole button, so the finger
           taps the input itself and the picker opens natively. iOS WebKit, a Home Screen web app above all, ignores a script `input.click()` on a hidden
           input here. h5.js checks on the input's click (it can cancel it) and reads the chosen files (`multiple`: up to nine go up in one batch). */}
-      <IconButton component="label" id="h5-image" data-action="image" sx={{ ...look, position: 'relative', overflow: 'hidden' }} {...named(image)}>
+      <IconButton component="label" id="h5-image" data-action="image" sx={state.chat ? CHAT_HIDDEN : { ...look, position: 'relative', overflow: 'hidden' }} {...named(image)}>
         <Icon name="image" size={size} />
         <input
           type="file" id="h5-image-picker" multiple tabIndex={-1} aria-hidden="true"
           style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', margin: 0, padding: 0, opacity: 0, cursor: 'pointer', fontSize: 0 }}
         />
       </IconButton>
-      {phone ? commandsButton : null}
+      {phone && !state.chat ? commandsButton : null}
       {/* voice-input.js owns this button's title (hold-to-talk on touch, click to start and stop on a computer) and its `listening` class. */}
-      <IconButton id="h5-voice" className="h5-voice" sx={look} title={t(pointer ? 'Voice input: click to start speaking' : 'Voice input: hold to speak, release to stop')} aria-label={t('Voice input')} aria-pressed="false"><Icon name="voice" size={size} /></IconButton>
-      {single && !narrow ? commandsButton : null}
-      {phone || (single && !narrow) ? docsButton : null}
+      <IconButton id="h5-voice" className="h5-voice" sx={state.chat ? { ...TOOL_ICON, order: 7 } : look} title={t(pointer ? 'Voice input: click to start speaking' : 'Voice input: hold to speak, release to stop')} aria-label={t('Voice input')} aria-pressed="false"><Icon name="voice" size={size} /></IconButton>
+      {single && !narrow && !state.chat ? commandsButton : null}
+      {(phone || (single && !narrow)) && !state.chat ? docsButton : null}
       {/* Recent sessions: the session switcher (Switcher.jsx); a press while it is open switches to its selected row. */}
-      <IconButton
+      {state.chat ? null : <IconButton
         id="h5-cycle" data-action="cycle" sx={look} {...named(recent)} aria-haspopup="dialog" aria-expanded={switcherOpen ? 'true' : 'false'}
         aria-controls={switcherOpen ? 'h5-switcher' : undefined} onClick={() => ui.actions.pressSwitcher()}
-      ><Icon name="cycleSessions" size={size} /></IconButton>
-      {phone ? null : (
+      ><Icon name="cycleSessions" size={size} /></IconButton>}
+      {phone || state.chat ? null : (
         <IconButton
           id="h5-more" data-action="more" sx={look} {...named(more)} aria-haspopup="menu" aria-expanded={anchor ? 'true' : 'false'} aria-controls={anchor ? 'h5-more-menu' : undefined}
           onClick={event => setAnchor(anchor ? null : event.currentTarget)}
@@ -891,27 +900,67 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
           <Icon name="taskMore" size={20} />
         </IconButton>
       )}
-      {!phone && state.chatRunning ? (
-        <Button id="h5-chat-stop" type="button" variant="outlined" color="inherit" onClick={() => ui.actions.chatStop()} startIcon={<Icon name="stopSquare" size={16} />}
-          sx={{ flex: '0 0 auto', height: 40, minWidth: 0, px: 1.5, ml: 0.5, [TOUCH]: { height: 44 } }}>{t('Stop')}</Button>
-      ) : null}
-      {phone ? null : (
+      {phone || state.chat ? null : (
         <Button
           id="h5-translate-button" type="button" variant="contained" disabled={state.translating} title={t('Translate to English and send') + TRANSLATE_KEYS} aria-label={t('Translate and send')}
           startIcon={<Icon name="send" size={16} />}
           sx={{ flex: '0 0 auto', height: 40, minWidth: 0, px: 2.5, ml: 0.5, [TOUCH]: { height: 44 } }}
         >{t('Send')}</Button>
       )}
-      {phone ? null : (
+      {phone || state.chat ? null : (
         <Menu
           id="h5-more-menu" anchorEl={anchor} open={Boolean(anchor)} onClose={close} keepMounted={single}
           anchorOrigin={{ vertical: 'top', horizontal: 'right' }} transformOrigin={{ vertical: 'bottom', horizontal: 'right' }}
           slotProps={{ paper: { sx: { minWidth: 260, maxWidth: 'calc(100vw - 16px)' } }, list: { 'aria-label': t('More tools'), dense: pointer } }}
         >{menuItems}</Menu>
       )}
+      {state.chat ? <ChatSend state={state} ui={ui} onMenu={onMenu} /> : null}
     </Box>
   );
 }
+
+// The right end of a chat's composer and the parts before it: plus, slash, folder, context and selector (ChatComposer.jsx), a spacer, then Stop and
+// the round Send (translate, then send, as in a terminal). With nothing typed a running turn shows Stop in Send's place.
+function ChatSend({ state, ui, onMenu }) {
+  const ready = Boolean(state.draftHeld || (state.chatImages && state.chatImages.length));
+  const stop = state.chatRunning;
+  return (
+    <>
+      <ChatToolsScreen state={state} ui={ui} onMenu={onMenu} />
+      <Box aria-hidden="true" sx={{ order: 4, flex: '1 1 0', minWidth: 0 }} />
+      {stop ? (
+        <IconButton type="button" id="h5-chat-stop" {...named(t('Stop'))} onClick={() => ui.actions.chatStop()}
+          sx={{ order: 8, ...ROUND, ...(ready ? { border: 1, borderColor: 'divider', color: 'text.primary' } : { bgcolor: 'text.primary', color: 'background.default', '&:hover': { bgcolor: 'text.primary' } }) }}>
+          <Icon name="stopSquare" size={14} />
+        </IconButton>
+      ) : null}
+      <IconButton id="h5-translate-button" type="button" disabled={state.translating || !ready} title={t('Translate to English and send') + TRANSLATE_KEYS} aria-label={t('Translate and send')}
+        sx={{ order: 9, ...ROUND, bgcolor: 'primary.main', color: 'primary.contrastText', '&:hover': { bgcolor: 'primary.main' }, '&.Mui-disabled': { bgcolor: theme => theme.chat.raised, color: 'text.disabled' }, ...(stop && !ready ? { display: 'none' } : {}) }}>
+        <Icon name="arrowUp" size={20} />
+      </IconButton>
+    </>
+  );
+}
+// The chat's bar and its composer (`theme.chat`): the column, the field's surface, hairline, radius and shadow.
+const CHAT_BAR = theme => ({
+  position: 'relative', zIndex: 3, flex: '0 0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%', boxSizing: 'border-box',
+  overflow: 'visible', bgcolor: 'background.default', backgroundImage: 'none', boxShadow: 'none', px: 1, [theme.breakpoints.up('sm')]: { px: 2 },
+  '& .h5-add-menu': { maxWidth: 'calc(100% - 16px)' },
+});
+const CHAT_BOX = theme => ({
+  position: 'relative', display: 'flex', flexDirection: 'column', width: '100%', maxWidth: theme.chat.column, boxSizing: 'border-box', mb: 1, [theme.breakpoints.up('sm')]: { mb: 2 },
+  bgcolor: theme.chat.code, border: 1, borderColor: theme.chat.line, borderRadius: `${theme.chat.radius.composer}px`, boxShadow: theme.chat.shadow,
+  [TOUCH]: { borderRadius: `${theme.chat.radius.composerTouch}px` }, '&:focus-within': { borderColor: theme.chat.lineFocus },
+});
+const CHAT_INPUT = {
+  width: '100%', alignItems: 'flex-end', p: 0, bgcolor: 'transparent', fontSize: 15, [TOUCH]: { fontSize: 16 },
+  '& textarea': { px: '18px', pt: '14px', pb: '6px', lineHeight: '24px', minHeight: 24, [TOUCH]: { px: 2, pt: '12px', pb: '4px' } },
+  '&&& fieldset': { border: 'none' }, // the composer's own border is the only one
+};
+const CHAT_TOOLS = { display: 'flex', alignItems: 'center', gap: 0.25, minWidth: 0, px: 1, pb: 1, [TOUCH]: { px: 0.5, pb: 0.5, gap: 0 } };
+// The image button of a terminal's bar is not shown in a chat (the plus menu has its label); its file input stays in the page.
+const CHAT_HIDDEN = { position: 'absolute', width: '1px', height: '1px', minWidth: 0, minHeight: 0, p: 0, opacity: 0, overflow: 'hidden', pointerEvents: 'none', [TOUCH]: { width: '1px', height: '1px', minWidth: 0, minHeight: 0 } };
+const ROUND = { flex: '0 0 auto', width: 36, height: 36, mx: 0.25, [TOUCH]: { width: 44, height: 44 } };
 
 // Where the box's draft came from (`state.draftNote`, h5.js "Drafts that follow their session"; docs/design/continue-and-drafts.md): "Draft from your
 // computer · 5 min ago" over a draft taken from another device, or the text button "Use the draft from your computer" when this box kept its own text.
@@ -946,8 +995,6 @@ function DraftNote({ ui, row }) {
 // Computer (`single`): the box is always shown in the row and grows upward out of it (`SINGLE_BOX`).
 const COLLAPSED = { maxHeight: 0, overflow: 'hidden', m: 0, p: 0, border: 0 };
 const SHOWN = { maxHeight: 'none', overflow: 'visible', px: 1, py: 1 };
-// A Claude chat: the box and its send actions are always there.
-const CHAT_ON = { '& #h5-translate': SHOWN, '& .h5-draft-actions': { display: 'flex' } };
 const DRAFT_ON = {
   '&:has(#h5-translate:focus-within), &:has(#h5-translate[data-hold]), &:has(#h5-translate.translating), &:has(.h5-voice.listening)': {
     '& #h5-translate': SHOWN, '& .h5-draft-actions': { display: 'flex' },
@@ -960,19 +1007,19 @@ export function TranslateBar({ state, pointer = false, single = false, ui = null
   const input = (
     <OutlinedInput
       id="h5-translate-input" className={`h5-translate-input${state.translating ? ' translating' : ''}`} fullWidth size="small" inputComponent="textarea"
-      placeholder={t(state.chat ? 'Message Claude' : 'Chinese → English, then send')}
+      placeholder={t(state.chat ? (state.chatView.request ? 'You can also reply to Claude directly…' : 'Message Claude') : 'Chinese → English, then send')}
       inputProps={{ rows: 1, enterKeyHint: 'enter', 'aria-label': t(state.chat ? 'Message to Claude' : 'Chinese input, translated to English and sent to the terminal'), style: { resize: 'none' } }}
-      sx={single ? SINGLE_INPUT : PHONE_INPUT}
+      sx={state.chat ? CHAT_INPUT : single ? SINGLE_INPUT : PHONE_INPUT}
     />
   );
   return (
     <Box
       component="form" className={`h5-translate${state.translating ? ' translating' : ''}`} id="h5-translate" autoComplete="off"
       onMouseDown={event => { if (event.target.closest('button')) event.preventDefault(); }}
-      sx={single ? SINGLE_BOX : { position: 'relative', ...COLLAPSED }}
+      sx={state.chat ? { position: 'relative', width: '100%' } : single ? SINGLE_BOX : { position: 'relative', ...COLLAPSED }}
     >
       {ui ? <DraftNote ui={ui} row={row} /> : null}
-      <DraftRow state={state} input={input} row={row} />
+      <DraftRow state={state} input={input} row={row || state.chat} />
     </Box>
   );
 }
@@ -987,11 +1034,6 @@ function DraftRow({ state, input, row }) {
     <Box className="h5-draft-row" sx={row ? { display: 'contents' } : { display: 'flex', alignItems: 'flex-end', gap: 1 }}>
       {input}
       {row ? null : <Box className="h5-draft-actions" sx={{ display: 'none', flex: '0 0 auto', alignItems: 'center', gap: 1 }}>
-        {state.chatRunning ? (
-          <IconButton type="button" id="h5-chat-stop" {...named(t('Stop'))} onClick={() => ui.actions.chatStop()} sx={{ width: 44, height: 44, color: 'error.light' }}>
-            <Icon name="stopSquare" size={20} />
-          </IconButton>
-        ) : null}
         <IconButton type="submit" id="h5-translate-send" className="h5-translate-send" disabled={state.translating} {...named(t('Send as is'))} sx={{ width: 44, height: 44 }}>
           <Icon name="keyEnter" size={22} />
         </IconButton>

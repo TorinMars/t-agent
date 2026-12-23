@@ -173,7 +173,11 @@ async function send(view, text) {
   const box = view.page.locator('#h5-translate-input');
   await box.fill(text);
   if (view.wide) await box.press('Alt+Enter');
-  else await view.page.locator('#h5-translate-send').tap();
+  else { // as typed, from the plus menu
+    await view.page.locator('#h5-chat-plus').tap();
+    await view.page.locator('#h5-translate-send').tap();
+    await view.page.locator('#h5-translate-send').waitFor({ state: 'hidden' });
+  }
 }
 const sendByApi = (id, text) => api('POST', `${chatUrl(id)}/messages`, { id: crypto.randomUUID(), text }, 202);
 const answered = (view, text) => view.page.locator('.h5-chat-answer', { hasText: text }).first().waitFor();
@@ -219,7 +223,7 @@ async function assertHeaderFits(page, label) {
 async function assertBarFits(page, height) {
   const bar = await page.locator('.h5-chat-request').boundingBox();
   const submit = await page.locator('.h5-chat-submit').boundingBox();
-  assert.ok(bar.height <= height * 0.45 + 2, `the bar is ${bar.height}px of ${height}px`);
+  assert.ok(bar.height <= height * 0.45 + 2, `the card is ${bar.height}px of ${height}px`);
   assert.ok(submit.y >= bar.y && submit.y + submit.height <= bar.y + bar.height + 1, 'Submit is inside the bar');
 }
 
@@ -228,9 +232,9 @@ async function assertBarFits(page, height) {
 async function subagents(view, id, size) {
   const { page } = view;
   const release = path.join(work, 'release-agents');
-  const calls = page.locator('.h5-chat-tool', { has: page.locator('.h5-chat-tool-line', { hasText: /^Agent/ }) });
+  const calls = page.locator('.h5-chat-tool', { has: page.locator('.h5-chat-tool-line', { hasText: /^Sub-agent/ }) });
   const read = page.locator('.h5-chat-tool', { has: page.locator('.h5-chat-tool-line', { hasText: /^Read/ }) }).last();
-  const note = page.locator('.h5-chat-tool', { hasText: 'steps of the sub-agent' });
+  const note = page.locator('.h5-chat-steps', { hasText: 'steps' }); // "· 1 steps" on the line of the call
   const said = text => page.locator('.h5-chat-answer', { hasText: text });
   const left = async locator => (await locator.boundingBox()).x;
 
@@ -271,7 +275,7 @@ async function subagents(view, id, size) {
   fs.rmSync(release, { force: true });
   await send(view, 'Delegate two searches to sub-agents.');
   await said('Working on: List the test files.').waitFor();
-  const running = page.locator('.h5-chat-tool[data-status="running"]', { has: page.locator('.h5-chat-tool-line', { hasText: /^Agent/ }) });
+  const running = page.locator('.h5-chat-tool[data-status="running"]', { has: page.locator('.h5-chat-tool-line', { hasText: /^Sub-agent/ }) });
   await until(async () => (await running.count()) === 2, 'two sub-agents at once');
   await until(async () => (await page.locator('.h5-chat-tool[data-status="running"]', { hasText: 'Read' }).count()) === 2, 'each with its own call');
   const second = await running.nth(1).boundingBox();
@@ -283,6 +287,11 @@ async function subagents(view, id, size) {
   await said('Both sub-agents are done.').waitFor();
   await idle(id);
   fs.rmSync(release, { force: true });
+}
+
+async function unfold(view) {
+  const shut = view.page.locator('.h5-chat-fold[aria-expanded="false"]');
+  while (await shut.count()) await view.press(shut.first());
 }
 
 // Every kind of call opened: its input in words, raw JSON only for the MCP tool.
@@ -321,18 +330,19 @@ async function opened(view, id, size) {
   await page.setViewportSize(full);
   await answered(view, 'Looked around.');
   await idle(id);
+  assert.match(await page.locator('.h5-chat-todos').last().textContent(), /Write the summary/, 'the to-do list is a card');
+  await unfold(view);
   for (const [name, file, expected] of [
-    [/^Grep/, 'grep', /Lines that match · Ignores case · 2 lines around/], [/^Glob/, 'glob', /b\.js/], [/^WebFetch/, 'webfetch', /Point 1:/],
-    [/^WebSearch/, 'websearch', /Only from: example\.com/], [/^TodoWrite/, 'todowrite', /Write the summary/],
+    [/^Search/, 'grep', /Lines that match · Ignores case · 2 lines around/], [/^Find files/, 'glob', /b\.js/], [/^Fetch/, 'webfetch', /Point 1:/],
+    [/^Web search/, 'websearch', /Only from: example\.com/],
   ]) {
     const row = await open(name, file);
     assert.match(await row.locator('.h5-chat-detail').textContent(), expected, file);
     await raw(row, file);
-    if (file === 'todowrite') assert.ok(!(await row.textContent()).includes('modified successfully'));
     if (file === 'webfetch') {
       const prompt = row.locator('.h5-chat-prompt');
       const clamped = (await prompt.boundingBox()).height;
-      assert.ok(clamped <= 6 * 20 + 2, `the prompt is clamped to 6 lines (${clamped}px)`);
+      assert.ok(clamped <= 6 * 25 + 2, `the prompt is clamped to 6 lines (${clamped}px)`);
       await view.press(row.locator('.h5-chat-more', { hasText: 'Show all' }));
       await until(async () => (await prompt.boundingBox()).height > clamped, 'the whole prompt');
     }
@@ -366,15 +376,23 @@ const SHOTS3 = SHOTS ? path.join(SHOTS, '..', 'fix3') : null;
 const shot3 = async (page, name) => { if (SHOTS3) { fs.mkdirSync(SHOTS3, { recursive: true }); await sleep(400); // a menu has faded in
   await page.screenshot({ path: path.join(SHOTS3, `${name}.png`) }); } };
 const chosen = async id => { const { info } = await snapshot(id); return [info.model, info.effort]; };
-// Picks an item of the menu that `control` opens.
-async function pick(view, control, selector, picture) {
-  await view.press(view.page.locator(control));
-  const item = view.page.locator(`[role="menuitem"]${selector}`);
-  await item.waitFor();
-  if (picture) await shot3(view.page, picture);
-  await view.press(item);
-  await item.waitFor({ state: 'detached' });
+// The one menu of model, effort, mode and context (a popover, or a sheet on a phone).
+async function openMenu(view) {
+  if (await view.page.locator('#h5-chat-settings').count()) return;
+  await view.press(view.page.locator('#h5-chat-selector'));
+  await view.page.locator('#h5-chat-settings').waitFor();
 }
+async function closeMenu(view) {
+  await view.page.keyboard.press('Escape');
+  await view.page.locator('#h5-chat-settings').waitFor({ state: 'detached' });
+}
+async function pick(view, selector, picture) {
+  await openMenu(view);
+  if (picture) await shot3(view.page, picture);
+  await view.press(view.page.locator(`#h5-chat-settings ${selector}`));
+  await closeMenu(view);
+}
+const selector = (view, words) => view.page.locator('.h5-chat-selector', { hasText: words }).waitFor();
 
 async function computer(browser) {
   let view = await openPage(browser, true);
@@ -385,15 +403,14 @@ async function computer(browser) {
   await row(view, first).waitFor();
   assert.match(await row(view, first).textContent(), /Claude · Chat/);
   // ── Model and effort before the first message ──
-  await page.locator('#h5-chat-model').waitFor();
-  await page.locator('#h5-chat-effort').waitFor();
+  await page.locator('#h5-chat-selector').waitFor();
   await shot3(page, 'computer-header');
-  await pick(view, '#h5-chat-model', '[data-model="opus"]', 'computer-menu-model');
-  await pick(view, '#h5-chat-effort', '[data-effort="high"]', 'computer-menu-effort');
+  await pick(view, '[data-model="opus"]', 'computer-menu-model');
+  await pick(view, '[data-effort="high"]', 'computer-menu-effort');
   await until(async () => (await chosen(first)).join() === 'opus,high', 'the choice at the server, before any process');
   assert.equal((await snapshot(first)).live, false);
   await page.reload();
-  await page.locator('#h5-chat-effort', { hasText: 'High' }).waitFor();
+  await selector(view, 'High');
   await send(view, 'Read note.txt in this folder and reply with its first word only.');
   await page.locator('.h5-chat-user', { hasText: 'Read note.txt' }).waitFor();
   await answered(view, 'pineapple');
@@ -404,7 +421,7 @@ async function computer(browser) {
   assert.deepEqual(userTexts(await history(first)), ['Read note.txt in this folder and reply with its first word only.']);
   await itemIs(first, 'review');
   await send(view, 'Check three files.');
-  await page.locator('.h5-chat-fold', { hasText: '3 tool calls' }).waitFor();
+  await page.locator('.h5-chat-fold').first().waitFor();
   await answered(view, 'Checked.');
   await idle(first);
   await shot(view, 'real-computer-chat.png');
@@ -440,7 +457,7 @@ async function computer(browser) {
   await page.locator('#h5-nav-sessions').click();
   await showSession(view, first);
   await request(view, 'permission');
-  await page.locator('.h5-chat-status', { hasText: 'Waiting for you' }).waitFor();
+  await page.locator('.h5-chat-status[data-state="waiting"]').waitFor();
   await needsNotice(view).first().waitFor({ state: 'detached', timeout: 2000 }); // the chat is shown now: its notice goes
   await shot(view, 'real-computer-permission.png');
   await page.locator('.h5-chat-allow').click();
@@ -488,7 +505,7 @@ async function computer(browser) {
   await requestGone(view);
   await answered(view, 'blue');
   await idle(first);
-  await openedAsked(view, 'AskUserQuestion', 'computer', /Red or blue\?\u2192 Blue/);
+  await openedAsked(view, 'Question', 'computer', /Red or blue\?\u2192 Blue/);
   assert.deepEqual((await answersOf('AskUserQuestion')).at(-1).result.updatedInput.answers, { 'Red or blue?': 'Blue' });
   await send(view, 'Plan how to add a line to note.txt.');
   await request(view, 'plan');
@@ -497,7 +514,7 @@ async function computer(browser) {
   await requestGone(view);
   await answered(view, 'The plan is settled.');
   await idle(first);
-  await openedAsked(view, 'ExitPlanMode', 'computer', /Append one line[\s\S]*approved your plan/);
+  await openedAsked(view, 'Plan', 'computer', /Append one line[\s\S]*approved your plan/);
   const plan = await answersOf('ExitPlanMode');
   assert.equal(plan.length, 1, 'approved at once');
   assert.equal(plan[0].result.behavior, 'allow');
@@ -505,24 +522,25 @@ async function computer(browser) {
 
   // ── Queued messages and Stop ──
   await send(view, 'Write the numbers from 1 to 2000, one per line.');
-  await page.locator('.h5-chat-status', { hasText: 'Running' }).waitFor();
+  await page.locator('.h5-chat-status[data-state="running"]').waitFor();
   // Changed while a turn runs: the menu says from when it counts.
-  await view.press(page.locator('#h5-chat-effort'));
+  await openMenu(view);
   await page.locator('.h5-chat-next', { hasText: 'next answer' }).waitFor();
   await shot3(page, 'computer-menu-effort-running');
-  await view.press(page.locator('[role="menuitem"][data-effort="low"]'));
+  await view.press(page.locator('#h5-chat-effort [data-effort="low"]'));
   await until(async () => (await snapshot(first)).info.effort === 'low', 'the effort during a turn');
-  // A model without effort turns the control off and says why.
-  await pick(view, '#h5-chat-model', '[data-model="haiku"]');
-  await page.locator('#h5-chat-effort[aria-disabled="true"][title="This model has no effort levels"]').waitFor();
-  await pick(view, '#h5-chat-model', '[data-model="opus"]');
-  await page.locator('#h5-chat-effort:not([aria-disabled])').waitFor();
+  // A model without effort says why in the place of the levels.
+  await view.press(page.locator('#h5-chat-model [data-model="haiku"]'));
+  await page.locator('#h5-chat-effort', { hasText: 'This model has no effort levels' }).waitFor();
+  await view.press(page.locator('#h5-chat-model [data-model="opus"]'));
+  await page.locator('#h5-chat-effort [data-effort="low"]').waitFor();
+  await closeMenu(view);
   // A second device shows the same.
   const other = await openPage(browser, false);
   await showSession(other, first);
-  await other.press(other.page.locator('#h5-chat-settings'));
-  await other.page.locator('[role="menuitem"][data-effort="low"].Mui-selected').waitFor();
-  assert.equal(await other.page.locator('[role="menuitem"][data-model="opus"].Mui-selected').count(), 1);
+  await openMenu(other);
+  await other.page.locator('#h5-chat-effort [data-effort="low"].Mui-selected').waitFor();
+  assert.equal(await other.page.locator('#h5-chat-model [data-model="opus"][aria-checked="true"]').count(), 1);
   await other.context.close();
   await send(view, 'Reply with the word queued, take this back.');
   await page.locator('.h5-chat-queued', { hasText: 'take this back' }).waitFor();
@@ -545,13 +563,13 @@ async function computer(browser) {
 
   // ── Closing the page while a turn runs ──
   await send(view, 'Write the numbers from 1 to 2000 once more.');
-  await page.locator('.h5-chat-status', { hasText: 'Running' }).waitFor();
+  await page.locator('.h5-chat-status[data-state="running"]').waitFor();
   await view.context.close();
   await sleep(1000);
   view = await openPage(browser, true);
   await view.page.locator('#h5-terminal .h5-chat-root').waitFor();
   await showSession(view, first);
-  await view.page.locator('.h5-chat-status', { hasText: 'Running' }).waitFor();
+  await view.page.locator('.h5-chat-status[data-state="running"]').waitFor();
   await view.page.locator('.h5-chat-answer', { hasText: 'done' }).waitFor({ timeout: 40_000 });
   await idle(first);
   const sent = userTexts(await history(first));
@@ -563,24 +581,23 @@ async function computer(browser) {
   assert.equal(sent.filter(text => text.includes('once more')).length, 1);
   assert.ok((await view.requests).some(url => /\/chat\/events\?after=\d+/.test(url)), 'the stream starts after a sequence number');
 
-  // ── The model and mode chips, and a refused mode ──
-  await view.page.locator('#h5-chat-model').click();
-  await view.page.locator('[role="menuitem"][data-model="opus"]').click();
+  // ── The model and mode menu, and a refused mode ──
+  await pick(view, '[data-model="opus"]');
   await until(async () => (await snapshot(first)).info.model === 'opus', 'the model at the server');
-  await view.page.locator('#h5-chat-mode').click();
-  await view.page.locator('[role="menuitem"][data-mode="plan"]').click();
+  await pick(view, '[data-mode="plan"]');
   await until(async () => (await snapshot(first)).info.permission_mode === 'plan', 'the mode at the server');
   const calls = (await record()).flatMap(query => query.calls);
   assert.ok(calls.some(([name, value]) => name === 'setModel' && value === 'opus'));
   assert.ok(calls.some(([name, value]) => name === 'setPermissionMode' && value === 'plan'));
   assert.equal((await snapshot(first)).info.allow_bypass, false);
-  await view.page.locator('#h5-chat-mode').click();
-  assert.equal(await view.page.locator('[role="menuitem"][data-mode="bypassPermissions"]').count(), 0, 'not offered');
+  await openMenu(view);
+  assert.equal(await view.page.locator('#h5-chat-mode [data-mode="bypassPermissions"]').count(), 0, 'not offered');
   // The server refuses it whatever the page asks: the page shows its message.
   await view.page.route('**/chat/settings', route => route.continue({ postData: JSON.stringify({ permission_mode: 'bypassPermissions' }) }));
-  await view.page.locator('[role="menuitem"][data-mode="default"]').click();
+  await view.page.locator('#h5-chat-mode [data-mode="default"]').click();
   await view.page.getByText('Skipping all confirmations is only available').waitFor();
   await view.page.unroute('**/chat/settings');
+  await closeMenu(view);
   assert.equal((await snapshot(first)).info.permission_mode, 'plan', 'nothing changed');
 
   // ── The other ways a message reaches a chat: another session (tcli session send) and a scheduled prompt ──
@@ -682,13 +699,13 @@ async function phone(browser) {
   const view = await openPage(browser, false);
   const { page } = view;
   const first = await newChat(view);
-  // Before the first message: one chip, named after the model, holds model, effort and mode.
-  await page.locator('#h5-chat-settings').waitFor();
+  // Before the first message: the selector's sheet holds model, effort and mode.
+  await page.locator('#h5-chat-selector').waitFor();
   await shot3(page, 'phone-header');
-  await pick(view, '#h5-chat-settings', '[data-model="opus"]', 'phone-menu');
-  await pick(view, '#h5-chat-settings', '[data-effort="medium"]');
+  await pick(view, '[data-model="opus"]', 'phone-menu');
+  await pick(view, '[data-effort="medium"]');
   await until(async () => (await chosen(first)).join() === 'opus,medium', 'the choice from the phone');
-  await page.locator('#h5-chat-settings', { hasText: 'Opus' }).waitFor();
+  await selector(view, 'Opus');
   await send(view, 'Read note.txt in this folder and reply with its first word only.');
   await answered(view, 'pineapple');
   await idle(first);
@@ -724,7 +741,7 @@ async function phone(browser) {
   await send(view, 'Use the AskUserQuestion tool.');
   await request(view, 'question');
   const tops = await page.locator('.h5-chat-option').evaluateAll(nodes => new Set(nodes.map(node => Math.round(node.getBoundingClientRect().top))).size);
-  assert.equal(tops, 1, 'one question with short options: the question, then one row of options');
+  assert.ok(tops > 1, 'the question, then one row per option');
   await shot(view, 'real-phone-one-question.png');
   await page.locator('.h5-chat-option', { hasText: 'Blue' }).tap();
   await page.locator('.h5-chat-submit').tap();
@@ -747,7 +764,7 @@ async function phone(browser) {
   await page.locator('.h5-chat-submit').tap();
   await requestGone(view);
   await idle(first);
-  await openedAsked(view, 'AskUserQuestion', 'phone', /Which checks should run\?\u2192 Lint/);
+  await openedAsked(view, 'Question', 'phone', /Which checks should run\?\u2192 Lint/);
   assert.deepEqual((await answersOf('AskUserQuestion')).at(-1).result.updatedInput.answers, { 'Which package manager should the script use?': 'pnpm', 'Which checks should run?': 'Lint' });
 
   await send(view, 'Plan how to add a line to note.txt.');
@@ -757,7 +774,7 @@ async function phone(browser) {
   await page.locator('.h5-chat-approve').tap();
   await requestGone(view);
   await idle(first);
-  await openedAsked(view, 'ExitPlanMode', 'phone', /Append one line/);
+  await openedAsked(view, 'Plan', 'phone', /Append one line/);
   await subagents(view, first, 'phone');
   await opened(view, first, 'phone');
   assert.deepEqual(view.errors, []);
@@ -771,13 +788,13 @@ async function chinese(browser, id) {
   await answered(view, 'Looked around.'); // the newest message
   await send(view, 'Ask two questions.');
   await view.page.locator('.h5-chat-submit', { hasText: '\u63d0\u4ea4' }).waitFor();
-  await view.page.locator('.h5-chat-status', { hasText: '\u7b49' }).waitFor().catch(() => {});
+  await view.page.locator('.h5-chat-status[data-state="waiting"]', { hasText: '\u7b49' }).waitFor();
   await assertHeaderFits(view.page, 'Chinese');
   await shot(view, 'real-phone-zh.png');
-  await view.page.locator('#h5-chat-settings').tap();
-  await view.page.locator('[role="menuitem"][data-effort="high"]', { hasText: '\u9ad8' }).waitFor();
+  await openMenu(view);
+  await view.page.locator('#h5-chat-effort [data-effort="high"]', { hasText: '\u9ad8' }).waitFor();
   await shot3(view.page, 'phone-menu-zh');
-  await view.page.keyboard.press('Escape');
+  await closeMenu(view);
   await view.page.locator('.h5-chat-deny').tap();
   await requestGone(view);
   await idle(id);

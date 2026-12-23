@@ -4,7 +4,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import { t } from '../common.jsx';
+import { t, tfill } from '../common.jsx';
+import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
 import { arrive } from '../motion.mjs';
 
@@ -14,6 +15,9 @@ const AT_END = 24;
 const NEAR_TOP = 600;
 // Chromium and Firefox keep the place themselves (scroll anchoring), also during a fling; WebKit has none, so the list corrects the position itself.
 const NATIVE = () => typeof CSS !== 'undefined' && CSS.supports('overflow-anchor', 'auto');
+
+// The reading column: at most `theme.chat.column` wide, in the middle, with the chat's side room.
+export const column = theme => ({ boxSizing: 'border-box', width: '100%', maxWidth: theme.chat.column, mx: 'auto', px: `${theme.chat.gutter}px` });
 
 export function ChatList({ rows, renderRow, onReachTop, footer, sends = 0 }) {
   const box = useRef(null);
@@ -25,6 +29,8 @@ export function ChatList({ rows, renderRow, onReachTop, footer, sends = 0 }) {
   const seen = useRef(null); // the keys already shown once: a new one at the end fades in
   const [, setVersion] = useState(0);
   const [away, setAway] = useState(false);
+  const left = useRef(null); // the key of the last row when the person left the end: what came after it is counted on the pill
+  const held = useRef(false); // the person opens or closes a line: what they see stays, also at the end
 
   // While the end is followed the window keeps to the last LIMIT rows; scrolled up, nothing above the person is taken away.
   let start = Math.max(0, rows.length - LIMIT);
@@ -56,6 +62,11 @@ export function ChatList({ rows, renderRow, onReachTop, footer, sends = 0 }) {
       if (moved && (!NATIVE() || node.scrollTop < 1)) node.scrollTop += moved;
     }
     remember();
+    if (held.current) { // the line is open or shut now: at the end the end is followed again
+      held.current = false;
+      follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < AT_END;
+      setAway(!follow.current);
+    }
   };
   const keeper = useRef(keep);
   keeper.current = keep;
@@ -89,11 +100,13 @@ export function ChatList({ rows, renderRow, onReachTop, footer, sends = 0 }) {
     } else onReachTop();
   };
   const note = () => {
+    const was = follow.current;
     const node = box.current;
     const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
     // Any step up leaves the end at once, so that following never pulls against a finger; coming down to the end takes it up again.
     if (node.scrollTop < last.current && distance > 1) follow.current = false;
     else if (distance < AT_END) follow.current = true;
+    if (was && !follow.current) left.current = rows.length ? rows[rows.length - 1].key : null;
     remember();
     setAway(!follow.current);
     older();
@@ -110,19 +123,31 @@ export function ChatList({ rows, renderRow, onReachTop, footer, sends = 0 }) {
     for (const row of rows) seen.current.add(row.key);
   }, [rows]);
 
+  const hold = event => {
+    if (!event.target.closest || !event.target.closest('[aria-expanded], .h5-chat-more')) return;
+    if (follow.current && rows.length) left.current = rows[rows.length - 1].key;
+    follow.current = false;
+    remember();
+    held.current = true;
+  };
   const jump = () => { follow.current = true; setAway(false); setVersion(value => value + 1); keep(); };
+  const from = away ? rows.findIndex(row => row.key === left.current) : -1;
+  const fresh = from < 0 ? 0 : rows.slice(from + 1).filter(row => (row.type === 'text' && !row.depth) || row.type === 'user').length;
   return (
     <Box sx={{ position: 'relative', flex: '1 1 0', minHeight: 48, display: 'flex' }}>
-      <Box ref={box} className="h5-chat-scroll" onScroll={note} tabIndex={0} aria-label={t('Conversation')} role="log"
+      <Box ref={box} className="h5-chat-scroll" onScroll={note} onClickCapture={hold} tabIndex={0} aria-label={t('Conversation')} role="log"
         sx={{ flex: '1 1 auto', minWidth: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', outline: 'none' }}>
-        <Box ref={content} sx={{ position: 'relative', display: 'flow-root' }} data-rows={rows.length}>
+        <Box ref={content} sx={theme => ({ position: 'relative', display: 'flow-root', ...column(theme), pt: 1 })} data-rows={rows.length}>
           {rows.slice(start).map(row => <Box key={row.key} data-key={row.key} sx={{ display: 'flow-root' }}>{renderRow(row)}</Box>)}
         </Box>
-        <Box sx={{ overflowAnchor: 'none' }}>{footer}</Box>
+        <Box sx={theme => ({ overflowAnchor: 'none', ...column(theme) })}>{footer}</Box>
       </Box>
       {away ? (
-        <Button size="small" variant="contained" className="h5-chat-latest" onClick={jump}
-          sx={{ position: 'absolute', right: 12, bottom: 8, minHeight: 28, py: 0, typography: 'caption', fontWeight: 500, [TOUCH]: { minHeight: 44 } }}>{t('Jump to latest')}</Button>
+        <Button size="small" variant="contained" color="inherit" className="h5-chat-latest" onClick={jump} startIcon={<Icon name="arrowDown" size={16} />} data-count={fresh || undefined}
+          sx={theme => ({
+            position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 12, height: 36, px: 2, whiteSpace: 'nowrap', borderRadius: `${theme.chat.radius.chip}px`, bgcolor: theme.chat.raised,
+            color: 'text.primary', boxShadow: theme.shadows[4], fontSize: 13, '&:hover': { bgcolor: theme.chat.raised }, [TOUCH]: { height: 44, minHeight: 44, borderRadius: '22px' },
+          })}>{fresh ? `${t('Jump to latest')} · ${tfill('{1} new', fresh)}` : t('Jump to latest')}</Button>
       ) : null}
     </Box>
   );

@@ -125,13 +125,14 @@ const round = value => Math.round(value * 10) / 10;
 const sum = list => list.reduce((a, b) => a + b, 0);
 const probeStart = page => page.evaluate(() => window.__probe.start());
 const probeStop = page => page.evaluate(() => window.__probe.stop());
-// The row nearest the middle of the view and where it is.
-const mark = page => page.evaluate(() => {
+// The row nearest the middle of the view and where it is. `room`: the row has to be on the screen still after moving down by that much (rows are tall).
+const mark = (page, room = 0) => page.evaluate(space => {
   const { rows, view } = window.__probe.read();
-  if (!rows.size) return { key: '', top: 0 };
-  const [key, top] = [...rows].reduce((best, row) => (Math.abs(row[1] - view / 2) < Math.abs(best[1] - view / 2) ? row : best));
+  const staying = [...rows].filter(row => row[1] < view - space);
+  if (!staying.length) return { key: '', top: 0 };
+  const [key, top] = staying.reduce((best, row) => (Math.abs(row[1] - view / 2) < Math.abs(best[1] - view / 2) ? row : best));
   return { key, top };
-});
+}, room);
 const where = (page, key) => page.evaluate(k => window.__probe.read().rows.get(k) ?? null, key);
 const atEnd = page => page.evaluate(() => { const box = document.querySelector('.h5-chat-scroll'); return box.scrollHeight - box.scrollTop - box.clientHeight; });
 
@@ -174,7 +175,7 @@ async function scrolling(browser, engine, base, size, failures, report) {
     let blank = 0;
     let thumb = 0;
     for (let i = 0; i < 60; i += 1) {
-      const row = await mark(page);
+      const row = await mark(page, 130);
       await probeStart(page);
       await page.mouse.wheel(0, -120);
       await sleep(120);
@@ -241,7 +242,55 @@ async function scrolling(browser, engine, base, size, failures, report) {
   found.streamAtEnd = { worstGapPx: round(run.gap), blankPx: round(run.blank), frameP95ms: run.frameP95 };
   fail(run.gap <= 2, `streaming at the end: ${run.gap}px behind the end in a frame`);
 
-  // ── A call above the view opens: the row the person looks at stays ──
+  // ── A folded run opens below the reader's eye, then one above the view opens: the row they look at stays ──
+  const folded = await page.evaluate(async () => {
+    const view = document.querySelector('.h5-chat-scroll');
+    view.scrollTop = view.scrollHeight / 2;
+    for (let frame = 0; frame < 20; frame += 1) await new Promise(requestAnimationFrame);
+    const top = view.getBoundingClientRect().top;
+    const folds = [...view.querySelectorAll('.h5-chat-fold')];
+    const places = () => window.__probe.read().rows;
+    const measure = async fold => {
+      const before = new Map(places());
+      fold.click();
+      for (let frame = 0; frame < 12; frame += 1) await new Promise(requestAnimationFrame);
+      const after = places();
+      const own = fold.closest('[data-key]').offsetTop;
+      // The rows that were on the screen above the opened line (all of them, for a line above the view) keep their place.
+      const kept = [...before].filter(([key]) => after.has(key) && (own < view.scrollTop || view.querySelector(`[data-key="${CSS.escape(key)}"]`).offsetTop <= own));
+      return { moved: Math.max(0, ...kept.map(([key, at]) => Math.abs(after.get(key) - at))), rows: kept.length };
+    };
+    const below = folds.find(fold => fold.getBoundingClientRect().top > top + view.clientHeight / 2);
+    const above = [...folds].reverse().find(fold => fold.getBoundingClientRect().bottom < top);
+    return { below: await measure(below), above: await measure(above) };
+  });
+  found.folds = folded;
+  fail(folded.below.rows > 0 && folded.below.moved <= 2, `a run opened below: rows above moved ${folded.below.moved}px (${folded.below.rows} rows)`);
+  fail(folded.above.rows > 0 && folded.above.moved <= 2, `a run opened above the view: the view moved ${folded.above.moved}px (${folded.above.rows} rows)`);
+  // At the end, a run that is near the end opens in place; the view does not jump to the new end.
+  engine.chat.push({ type: 'sdk', message: fx.assistant(`m-fold-${size}`, [fx.toolUse(`fa-${size}`, 'Bash', { command: 'ls' }), fx.toolUse(`fb-${size}`, 'Bash', { command: 'pwd' })]) });
+  engine.chat.push({ type: 'sdk', message: fx.userResult(`fa-${size}`, 'a') });
+  engine.chat.push({ type: 'sdk', message: fx.userResult(`fb-${size}`, 'b') });
+  engine.chat.push({ type: 'sdk', message: fx.assistant(`m-after-${size}`, [fx.text('Done.')]) });
+  await page.getByText('Done.').last().waitFor({ state: 'attached', ...WAIT });
+  await sleep(300);
+  const atLast = await page.evaluate(async () => {
+    const view = document.querySelector('.h5-chat-scroll');
+    view.scrollTop = view.scrollHeight;
+    for (let frame = 0; frame < 20; frame += 1) await new Promise(requestAnimationFrame);
+    const fold = [...view.querySelectorAll('.h5-chat-fold')].pop();
+    const before = fold.getBoundingClientRect().top;
+    fold.click();
+    for (let frame = 0; frame < 12; frame += 1) await new Promise(requestAnimationFrame);
+    const moved = Math.abs(fold.getBoundingClientRect().top - before);
+    fold.click();
+    for (let frame = 0; frame < 12; frame += 1) await new Promise(requestAnimationFrame);
+    view.scrollTop = view.scrollHeight;
+    return moved;
+  });
+  found.foldAtEndPx = round(atLast);
+  fail(atLast <= 2, `a run opened at the end moved by ${atLast}px`);
+
   // ── Older history arrives at the top ──
   await page.evaluate(() => { const b = document.querySelector('.h5-chat-scroll'); window.__older = b.scrollTop; });
   let drift = 0;

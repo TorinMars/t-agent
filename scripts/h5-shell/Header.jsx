@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import AppBar from '@mui/material/AppBar';
 import Badge from '@mui/material/Badge';
 import { usePulse } from './motion.mjs';
@@ -25,7 +25,7 @@ import { waitingCount } from './waiting.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore } from './use-store.mjs';
 import { blockEnabled, setBlockEnabled, subscribe as subscribeBlock } from './input-block-state.mjs';
-import { ChatChipsScreen, ViewControlScreen } from './lazy-screens.jsx';
+import { ViewControlScreen } from './lazy-screens.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { backendSwitchOpen } from './BackendSwitch.jsx';
 
@@ -59,21 +59,32 @@ function InputBlockRow({ ui, remember }) {
   );
 }
 
-// A Claude session's computer header gives way in two steps when it is narrow ("Two views of one session" in docs/design/page-navigation.md): below these
-// widths of the bar the Terminal and Chat switch shows icons, and in a chat the model, effort and mode chips fold into the one chip of a phone.
-const ICONS_BELOW = { chat: 1000, terminal: 720 };
-const ONE_CHIP_BELOW = 760;
-function useBarWidth() {
-  const [width, setWidth] = useState(Infinity);
-  const [node, setNode] = useState(null);
+// The computer header of a Claude session shows the switch as words while there is room, else as two icons with titles. It goes by what is really left
+// ("Two views of one session" in docs/design/claude-chat-page.md): a cut name turns the words into icons; the words come back when the free space after
+// the names holds what they add.
+const WORDS_EXTRA = 56;
+const isCut = node => Boolean(node) && node.scrollWidth > node.clientWidth + 1;
+function useIconSwitch(on) {
+  const [icons, setIcons] = useState(false);
+  const bar = useRef(null);
+  const spare = useRef(null);
+  const measure = useCallback(() => {
+    if (!bar.current || !spare.current) return;
+    const cut = isCut(bar.current.querySelector('#h5-task-name')) || isCut(bar.current.querySelector('#h5-session-name'));
+    const free = spare.current.getBoundingClientRect().width;
+    setIcons(now => (cut ? true : now && free < WORDS_EXTRA));
+  }, []);
+  useLayoutEffect(() => { if (on) measure(); });
   useEffect(() => {
-    if (!node || typeof ResizeObserver !== 'function') return undefined;
-    const observer = new ResizeObserver(() => setWidth(node.clientWidth));
-    observer.observe(node);
+    if (!on || typeof ResizeObserver !== 'function' || !bar.current) return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar.current);
+    if (spare.current) observer.observe(spare.current);
     return () => observer.disconnect();
-  }, [node]);
-  return [width, setNode];
+  }, [on, measure]);
+  return [on && icons, bar, spare];
 }
+const HEADER_VIEW = { width: 44, height: 44, flex: '0 0 auto', color: 'text.secondary' };
 
 // The session header ("Session header" in docs/design/page-navigation.md).
 // Computer (wide layout): a dense 48px bar that reads like a column header: the sidebar fold toggle, the state dot of the
@@ -91,12 +102,10 @@ function useBarWidth() {
 export function Header({ ui }) {
   const state = useStore(ui, HEADER, shallowEqual);
   countRender('Header');
-  const [barWidth, barRef] = useBarWidth();
   const wide = state.wide;
   const claude = wide && Boolean(state.viewSwitch || state.chat);
-  const iconSwitch = claude && barWidth < ICONS_BELOW[state.chat ? 'chat' : 'terminal'];
-  const oneChip = claude && barWidth < ONE_CHIP_BELOW;
-  // A Claude session's name keeps its room: the task's name gives way first. The narrowest header also leaves the device tag to the sidebar.
+  const [iconSwitch, barRef, spareRef] = useIconSwitch(wide && Boolean(state.viewSwitch));
+  // A Claude session's name keeps its room: the task's name gives way first.
   const nameFirst = claude ? { task: { flex: '0 100 auto' }, session: { flex: '0 1 auto' } } : null;
   const docked = wide && !state.sidebarCollapsed; // the permanent sidebar is shown, so the task name opens nothing
   const fold = state.sidebarCollapsed ? 'Expand the sidebar' : 'Collapse the sidebar';
@@ -120,7 +129,7 @@ export function Header({ ui }) {
     <AppBar position="static" color="default" elevation={0} className="h5-header" data-layout={wide ? 'wide' : 'phone'} data-collapsed={collapsed ? '' : undefined}
       sx={{ flex: '0 0 auto', position: 'relative', zIndex: 3, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', ...(collapsed ? COLLAPSED_HEADER : null) }}>
       {/* 47px + the 1px line = 48px on a computer and on a collapsed phone header; 55px + 1px = 56px on a phone (the skeleton in h5.html has the same heights). */}
-      {/* A phone chat has one more control (its chip) beside New session: its 44px targets touch, so that the status line keeps room for the state word. */}
+      {/* A phone chat's buttons touch (44px targets), so that the status line keeps room for the session name and the state word. */}
       <Toolbar ref={barRef} variant="dense" disableGutters sx={{ minHeight: wide || collapsed ? 47 : 55, px: wide ? 1 : 0.5, gap: wide ? 1 : state.chat ? 0 : 0.5 }}>
         {wide ? (
           // Wide layout: fold the permanent sidebar away and back (the state is remembered; entry.jsx `toggleSidebar`).
@@ -141,7 +150,7 @@ export function Header({ ui }) {
               '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } }, '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } })}
           >
             {state.hasTarget ? <StateDot ui={ui} /> : null}
-            {oneChip && docked ? null : device}
+            {device}
             <BackendBadge backend={state.backend} onClick={state.backendSwitch ? () => ui.actions.openBackendSwitch() : undefined} />
             <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="span" noWrap translate={state.taskName ? 'no' : undefined}
               sx={{ flex: '0 1 auto', minWidth: 0, fontWeight: 500, ...nameFirst?.task }}>{taskName}</Typography>
@@ -178,13 +187,18 @@ export function Header({ ui }) {
         {wide ? (
           <>
             {state.hasTarget ? <StateHint ui={ui} agent={state.agent} /> : null}
-            <Box sx={{ flex: '1 1 auto' }} />
+            <Box ref={spareRef} sx={{ flex: '1 1 auto' }} />
           </>
         ) : null}
         {wide && state.terminalWidth ? <WidthButton width={state.terminalWidth} ui={ui} /> : null}
-        {/* A chat has its model and mode here; on a phone they take the search icon's room (the pull down on the header is still there). */}
-        {state.chat && !collapsed ? <ChatChipsScreen state={state} ui={ui} chat={state.chat} phone={!wide || oneChip} /> : null}
-        {state.viewSwitch && !collapsed && wide ? <ViewControlScreen state={state} ui={ui} icons={iconSwitch} /> : null}
+        {/* "Terminal" and "Chat" of a Claude session. On a phone the terminal view has its button in the tool row (Terminal.jsx); the chat has no such row, so it is here. */}
+        {state.viewSwitch && !collapsed && (wide || state.chat) ? <ViewControlScreen state={state} ui={ui} phone={!wide} icons={iconSwitch} sx={HEADER_VIEW} /> : null}
+        {/* A computer's chat has its side panel (to-dos, sub-agents, background tasks) here; its model and mode are in the composer. */}
+        {state.chat && wide ? (
+          <IconButton id="h5-chat-panel-button" {...named(t('Activity panel'))} aria-pressed={state.chat.panel} onClick={() => ui.actions.chatPanel()} sx={{ color: state.chat.panel ? 'primary.main' : 'text.secondary', bgcolor: state.chat.panel ? 'action.selected' : 'transparent' }}>
+            <Icon name="sidePanel" size={22} />
+          </IconButton>
+        ) : null}
         <NewSessionButton ui={ui} touch={state.touch} />
         {state.chat && !wide ? null : <SearchButton ui={ui} />}
         <PlanUsageButton ui={ui} phone={!wide} />

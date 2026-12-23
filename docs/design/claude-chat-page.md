@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-A session that runs Claude through the SDK on the server and is shown as a conversation instead of a terminal screen. The owner's wish (2026-12-23): the interface is compact, like the terminal. The existing kind is called "Claude terminal", the new one "Claude chat". The server side (the SDK host and the `/chat` routes) has its own topic file.
+A session that runs Claude through the SDK on the server and is shown as a conversation instead of a terminal screen. The look is the owner's approved design of 2026-12-23, modelled on a web chat (a reading column, one rounded composer, work folded into one-line summaries); it replaced the compact look of the first version, and there is no setting for the old one. The existing kind is called "Claude terminal", the new one "Claude chat". The server side (the SDK host and the `/chat` routes) has its own topic file.
 
 ## The session kind
 
@@ -15,7 +15,7 @@ A session that runs Claude through the SDK on the server and is shown as a conve
 
 A session runs one way at a time (two views at once are not wanted: a terminal cannot be shared by two devices either). Code: `view-switch.mjs` (what to do), `ViewSwitch.jsx` (what is drawn, a chunk of its own), h5.js "the two views of one Claude session"; the server's side is "Switching between terminal and chat" in claude-chat.md.
 
-- **The control.** In the session header of every Claude session (not the default terminal; shells and notebooks have none). On a computer two words, "Terminal | Chat", the current one selected (MUI ToggleButtonGroup, 28px). A narrow header (its own width, not the window's: under 1000px in a chat, with its chips, under 720px in a terminal) shows the two as icons with titles, and a chat's header under 760px folds Model, Effort and Mode into the one chip a phone has; and leaves the device tag to the sidebar; the task's name gives way before the session's. On a phone one button that shows the view it switches to (the `message` icon in a terminal, the keyboard-terminal icon in a chat) as the first key of the tool row, which the chat has too, so one tap switches without opening a menu; the header has no room for it at 360 to 390px (the session name was crushed). The session's row menu and name menu have "Switch to chat" / "Switch to terminal".
+- **The control.** In the session header of every Claude session (not the default terminal; shells and notebooks have none). On a computer two words, "Terminal | Chat", the current one selected (MUI ToggleButtonGroup, 28px), before the panel button and New session. It goes by the room that is really left: when the task's or the session's name would be cut, the two show as icons with titles, and the words come back once they fit; the task's name gives way before the session's. On a phone it is one button that shows the view it switches to: in the terminal view the first key of the tool row, in the chat (which has no tool row) a 44px button in the header before New session. So one tap switches without opening a menu. The session's row menu and name menu have "Switch to chat" / "Switch to terminal".
 - **Off with a reason.** A linked engine without `terminal:claude-chat-switch` ("<engine> needs an update first"), and after a refusal that will not change (`CHAT_SWITCH_UNSUPPORTED`, `CHAT_SWITCH_BACKGROUND`, `CHAT_SWITCH_FORK_PENDING`, `TASK_ARCHIVED`): the control is disabled and its title is the sentence.
 - **An idle session** switches at once. While it runs (up to about 10 s) the session area shows "Switching to chat…" or "Switching to terminal…" with a progress indicator. A failure is said once and the session stays as it was.
 - **A busy session** asks once ("Switch to chat now?"): what a running turn or a waiting request loses, and how many waiting messages go back into the input box. "Switch" sends `force: true`; the server then tells Claude to go on in the new view.
@@ -42,8 +42,8 @@ their words.
 
 ## The view
 
-- `h5.js` `showChat` puts a `div.h5-chat` into `#h5-terminal`; `chat/chat-mount.jsx` (a chunk of its own, `ui.loadChat`) draws into it. Nothing of it is in the first load; the header chips (`ChatChips.jsx`) are a lazy part too.
-- Files in `scripts/h5-shell/chat/`: `chat-state.mjs` (pure reducer and rows), `chat-format.mjs` (tool summaries and words), `chat-api.mjs` (requests, stream, controller), `chat-markdown.mjs`, `chat-rows.jsx`, `ChatList.jsx` (windowing), `ChatRequest.jsx`, `ChatView.jsx`.
+- `h5.js` `showChat` puts a `div.h5-chat` into `#h5-terminal`; `chat/chat-mount.jsx` (a chunk of its own, `ui.loadChat`) draws into it. Nothing of it is in the first load; the composer's extra parts (`ChatComposer.jsx`) are a lazy part too.
+- Files in `scripts/h5-shell/chat/`: `chat-state.mjs` (pure reducer and rows), `chat-format.mjs` (tool summaries and words), `chat-api.mjs` (requests, stream, controller), `chat-markdown.mjs`, `chat-rows.jsx`, `ChatList.jsx` (windowing), `ChatRequest.jsx`, `ChatPanel.jsx`, `ChatView.jsx`.
 - The browser keeps no conversation state. No new storage key.
 
 ## Loading and the stream
@@ -60,31 +60,50 @@ their words.
 - `delta` events build a text or thinking block; the final `assistant` block of the same `message.id` replaces it in place (same row). `tool_input` deltas are ignored: the finished call draws its line.
 - A tool call and its result are matched by `tool_use_id`. A `user` message with tool results is never a user message. A live `user` SDK message without results is ignored (what the person wrote comes as the `user` event).
 - History: system reminders and command output are left out, a slash command shows as `/name args`, a continuation summary as "Context compacted". History goes in front; a block, call or message already there is not added twice.
-- Sub-agent items (`parent_tool_use_id`) are indented 16px under their Agent line: shown while it runs, and afterwards when the line is opened.
-- Three or more finished calls in a row fold into one line, but not the run that is still going on at the end of a running turn.
+- Sub-agent items (`parent_tool_use_id`) stand behind a line under their Agent call: shown while it runs, and afterwards when the line is opened.
+- Two or more finished calls in a row between two texts fold into one line. Not folded: a running call, a sub-agent and its steps, a question, a plan.
+- The calls of the to-do list (`TodoWrite`, `TaskCreate`, `TaskUpdate`, `TaskList`) of one turn are one card at the place of the first of them; the newest card shows the session's list (`todos`), an earlier one the last `TodoWrite` of its turn.
+- The session's `todos`, `tasks` and `usage` come with the snapshot and as events of those names.
 - A turn that is no longer running leaves nothing marked as running.
 - One line each: a failed `result` (error colour), an interrupted turn, `compact_boundary` (a divider), a rate limit that is not `allowed`, `auth_status` with an error, an API retry (the line is updated, not repeated), a refusal. Unknown types are ignored.
 
-## The compact look
+## The look
 
-- A dense transcript on the terminal's background: no bubbles, avatars, cards, names or times. Rows use the full width with 12px side padding (8px on a phone).
-- A message: `>` in a 16px gutter and a faint tint. An answer: a small dot in the same gutter. 8px before a new turn, 2px between rows of one.
-- Type: the theme variants `chat` (13px on 20px) and `chatMono` (12.5px, the terminal's font). Headings at most 15px bold, paragraphs 4px apart, tight lists, tables that wrap; a code block scrolls inside itself and has a Copy button.
-- A tool call is one line, 24px high: a dot (grey running, green done, error colour failed), the name, a summary cut with an ellipsis, the duration when both times are known. Under it at most one summary line (`⎿ 42 lines`, `⎿ exit 1: …`); a failed call shows its first three lines. A path in the line opens the file viewer.
-- Opened: what the input says, in words, then the output (`toolDetail` in chat-format.mjs); 40 lines, then "Show more". Edit and Write: the removed and
-  added lines. Grep, Glob, WebFetch, WebSearch: only the options the line does not show, and WebFetch's prompt. TodoWrite: one line per to-do with its
-  status mark. AskUserQuestion: each question with the chosen answer. ExitPlanMode: the plan as Markdown and the first line of the result. Raw JSON
-  only for a tool the page does not know (MCP tools among them).
-- A prompt is wrapped text clamped to 6 lines with "Show all". An Agent line carries the sub-agent's type ("Agent · Explore"); opened: the prompt,
-  the steps, and the result only when the last step does not already say it (an error always).
-- Thinking: one dim line, opened on a press.
+The sizes, surfaces and radii are the theme's: the `chat` and `chatMono` type variants and `theme.chat` (`theme.mjs`).
+
+- A reading column, at most 760px, in the middle of the session area; 16px at the sides. Text 15px on 1.65.
+- The person's message: a rounded block (18px) on the right, at most 85% of the column; under it Edit (the text goes back into the composer; history is not changed) and Copy.
+- An answer: plain text on the left, no bubble and no avatar. Headings 17px; tables with lines between rows only; a code block is a card with the language and Copy in its header.
+- Under the last answer of a finished turn: Copy (the turn's text), and on the very last one Retry (sends the person's previous message again) and, when the server gives `usage.last_turn`, "Took 34s · 12.4k tokens · $0.09". These rows of buttons show on hover with a mouse and always in touch input mode.
+- What Claude did is one line each, opened in place: a thought ("Thought for 8s"), a folded run ("Ran 2 commands, edited 1 file"), a single call (icon, verb, subject, lines and time at the right; a path opens the file viewer), a sub-agent ("Sub-agent · Explore: … · 3 steps, 21s"). A running one has a small progress circle. A failed call is in the error colour with its first lines; a failed run marks its line.
+- Opened call: what the input says, in words, then the output (`toolDetail` in chat-format.mjs), in a boxed area; 40 lines, then "Show more". Edit and Write: the removed and added lines. Raw JSON only for a tool the page does not know.
+- The to-do list is a card: "To-dos 2/4", a progress bar, and, closed, the item being worked on.
+- At the end of the transcript one running line says what happens now; the call it names is not drawn a second time as a row (the call that runs and for how long, waiting for permission, an answer or a plan, background tasks, stopped with "Continue", reconnecting, an error).
+- Every time span is worded by one function (`duration` in chat-format.mjs): seconds under a minute, then minutes and seconds, then hours and minutes, translated by the dictionaries.
 - Only new rows at the end fade in; streamed text is appended without motion.
+
+## The composer
+
+The page's own input box (so translate and send, voice, saved commands, shared drafts and paste folding work), drawn as one rounded field (20px; 22px in touch input mode) at the bottom of the column. The text is on top; the row under it holds:
+
+- Plus: Upload image or file (a label of the page's file input), Saved commands, Docs, Recent sessions, Attention (a computer), "Send as typed, without translating". Everything the terminal's tool row has; that row is not there in a chat.
+- Slash: "Mention a file (@)" and the session's commands (`GET commands`), put into the box.
+- The working folder; a tap opens the documents of the folder.
+- At the right: a ring of the context used, the selector, the microphone, and the round Send (translate, then send, as Enter does). While a turn runs, Stop takes its place while the box is empty, and stands beside it once there is text, with "Claude is answering; what you send now waits".
+
+The selector reads "<model> · <effort>" (under 380px the family, under 340px an icon). On a phone under 420px the folder is its icon, and while Stop and Send stand side by side the folder and the context ring are left out (the plus menu and the selector's menu have both). Its menu (a popover on a computer, a bottom sheet on a phone) holds, in this order, the models (`#h5-chat-model`), the effort levels the model supports (`#h5-chat-effort`), the permission mode with a line saying what it means (`#h5-chat-mode`; Skip permissions in the error colour and only when allowed) and the context use (`#h5-chat-context`). During a turn it says "Applies from the next answer".
+
+An empty chat shows a greeting by the time of day, the composer in the middle of the column and, under it, up to four of the saved commands used last (none used: no chips).
+
+## The side panel
+
+On a computer the header's panel button opens it: 320px at the right, and the session area gets narrower (`html[data-chat-panel]`). On a phone the same content is a bottom sheet, opened by a tap on the running line. Three tabs: To-dos, Sub-agents (the running ones with their last three steps, and how many finished), Background tasks (state, time, summary).
 
 ## Windowing
 
 The list is plain: rows in normal flow, so every height is exact and scrolling is the browser's own (`ChatList.jsx` holds all of it; the rows' look is
 `chat-rows.jsx`). At most 400 rows from the end are drawn while the end is followed; reading up adds 200 at a time, then asks for older history.
-A step up leaves the end at once and coming down to it takes it up again; scrolled up, "Jump to latest" shows. The row at the top of the view stays
+A step up leaves the end at once and coming down to it takes it up again; opening or closing a line keeps what is on the screen where it is, also at the end; scrolled up, a "Jump to latest" pill stands in the middle above the composer, with the number of messages that came since. The row at the top of the view stays
 put when something above it changes: by the browser's scroll anchoring where it has it, else (WebKit) by one correction before the paint. The position
 is never written during a finger or a fling otherwise. `scripts/test-h5-claude-chat-scroll-browser.cjs` measures all of this on about 500 rows.
 
@@ -97,36 +116,26 @@ nothing for the rows above. Not measured: a real phone and WebKit.
 
 ## Requests
 
-The block above the composer has a 2px left border in the `notice` colour and scrolls inside itself (at most 70% of the view), so the composer stays on screen. One request at a time, with "1 of 3".
+A request is a card that sits on the top edge of the composer, with a dot in the `notice` colour, and scrolls inside itself, so the composer stays on screen. One at a time, with "1 of 3". The composer stays usable; what is sent waits.
 
-- Permission: the tool, a two-line summary, the reason, details on demand. Deny (with an optional message), Always allow (for this session or project; only with `suggestions`), Allow once.
-- Question: radio or checkbox options that flow side by side and wrap (short ones share a line; a description follows its label on the same line), with "Other" as one of them: its field opens only when it is chosen. One question has no heading (the question, then its options). The whole bar of a question is at most 45% of the screen: the questions scroll, the buttons stay. Submit sends `answers`. "Do not answer" denies.
-- Plan: the plan as Markdown in an area of at most half the view; Keep planning (with a message; "Add message" is in the title row, so the three answers share one line on a phone), Approve and accept edits, Approve.
+- Permission: what Claude wants, the command or path, details (with the reason) on demand. Deny (with an optional message), Always allow (for this session or project; only with `suggestions`), Allow once.
+- Question: the question, then one row per option (radio or checkbox, label and description) and "Other", whose field opens when it is chosen. Submit sends `answers`; "Do not answer" denies.
+- Plan: the plan as Markdown in an area of at most half the view; Keep planning (with a message), Approve and accept edits, Approve.
 
 ## Sending and queueing
 
-- The composer is the page's input box, so translate and send, voice, saved commands, shared drafts and paste folding work. A send that fails keeps the text.
-- While a turn runs, a Stop button stands by the send button (`POST interrupt`). Sending still works. A sent message is a dim row at the end ("Queued", with "Take back", once the server lists it) until the `user` event says Claude was handed it. A take-back that comes too late reads the queue again.
-- Images picked, pasted or dropped wait as thumbnails over the box (per session, on this page only): at most 10, 5 MiB each; types other than PNG, JPEG, GIF and WebP are drawn again as JPEG. Other files are uploaded and their links go into the box.
+- A send that fails keeps the text. A sent message is a message at once; when the server queues it, it is a chip above the composer ("Queued", with a button to take it back) until the `user` event says Claude was handed it. A take-back that comes too late reads the queue again.
+- Images picked, pasted or dropped wait as thumbnails in the composer (per session, on this page only): at most 10, 5 MiB each; types other than PNG, JPEG, GIF and WebP are drawn again as JPEG. Other files are uploaded and their links go into the box.
 - A saved command is sent as a message; the "Keys" list and "Paste text" are left out.
-- A message sent from this page takes the list to its end, also from further up; otherwise a person who scrolled up stays there, with "Jump to latest".
+- A message sent from this page takes the list to its end, also from further up; otherwise a person who scrolled up stays there.
 
 ## The header
 
-Model, thinking effort and permission mode are small chips that open a menu (`POST settings`), with the context use as a percentage. They are there
-from the start, before the first message and while a turn runs (a chip with nothing chosen is named "Model" or "Effort"); a menu of model or effort opened during a turn says "Applies from the next answer".
-The effort menu offers the levels the chosen model supports (`info.models[].efforts`) and "Default" (`effort: null`); a model without effort, and
-another provider, turn the control off with the reason as its title. Skip permissions is in the error colour and offered only when `info` allows it
-(`allow_bypass`, or it is the current mode). On a phone one chip, named after the model's family, holds the three menus (context use as their first line) and
-takes the search icon's place. The "New session" dialog offers no model for a Claude terminal, so it offers none for a chat either.
-
-## The status line
-
-20px above the composer: starting, running with the elapsed time and the current tool, waiting for you, stopped with "Continue" (focuses the box; the next message resumes), reconnecting, or the error. Signed out says to run `/login` in a Claude terminal session.
+A chat's header keeps its session name and state. On a computer it has the panel button; model, effort and mode are in the composer. The "New session" dialog offers no model for a Claude terminal, so it offers none for a chat either.
 
 ## Phone
 
-The same content and order. Lines and buttons that are tapped are 44px; the input box is always shown, with the send actions and Stop beside it. In the header a chat keeps its session name: the device tag gives way, and the state is the dot plus "· needs you" (or "· running") only when the whole word fits.
+The same content and order in the full width, the composer above the bottom navigation and above the keyboard. Lines and buttons that are tapped are 44px. In the header a chat keeps its session name: the device tag gives way, and the state is the dot plus "· needs you" (or "· running") only when the whole word fits.
 
 ## Seen results
 
@@ -147,19 +156,17 @@ A "Needs you" notice is keyed by its task (`attention-needs:<item>`) and is take
 
 The one-time tip "Swipe up on the bar for what needs you" is neither raised nor kept while the shown chat waits on a request.
 
-## What a newer server sends
+## What the server sends besides the conversation
 
-The server of phase 2 ("Switching between terminal and chat" and the sections after it in `claude-chat.md`) sends more than this page draws. Until the phase 2 views exist:
-
-- **Unknown events and fields** (`usage`, `todos`, `tasks` and whatever comes later) are ignored by the reducer; only the sequence number is noted.
+- **Unknown events and fields** are ignored by the reducer; only the sequence number is noted.
 - **Sub-agent messages of the history** (`parent_tool_use_id` set) are shown like live ones, under their call. While the call is not loaded (an older page holds it) they are not shown at all.
 - **A history that times out** (504 `CHAT_HISTORY_TIMEOUT`) is a line with Retry above the transcript. The live stream goes on, and scrolling does not ask again by itself.
 - **A switch to the terminal** (`switched` on the stream): the stream is not reconnected, a line says the session is a terminal session now, and the page reads the terminal list every second (15 at most) until the row says so, then shows the terminal.
 - **A switch to the chat** of a terminal that is open here (close code 4011): the terminal is not reconnected, and the same reading ends in the chat.
 
-## Phase 1 leaves out
+## Left out
 
-Slash command completion, the effort setting, MCP server states, cost, rewinding and forking a chat, searching the transcript, and copying a whole answer.
+Command completion while typing, MCP server states, rewinding and forking a chat, searching the transcript, and the output of a background task (only its summary).
 
 ## Tests
 
@@ -179,7 +186,7 @@ SDK (the preload of `scripts/claude-chat-real-check.js`, so the host, routes and
   the stand-in receives.
 - The waiting marks of a chat (row, navigation badge, T-Attention) are those of a terminal; a T-Attention task goes waiting_user and review.
 - Queued messages, taking one back, Stop; the page closed and opened again during a turn (nothing twice, nothing missing); 260 messages paged in by scrolling up.
-- The model and mode chips; a mode the server refuses; rename and delete; `tcli session send` and a scheduled prompt reach the chat.
+- The model and mode menu; a mode the server refuses; rename and delete; `tcli session send` and a scheduled prompt reach the chat.
 - A switch to the terminal and back while the session is shown: the page follows both ways, and the chat stream is not opened again in between.
 
 The reply of the desktop window has its own case in `test/claude-chat-routes.test.js`. Not covered by any test: a real Claude (only

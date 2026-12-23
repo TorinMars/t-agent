@@ -17,6 +17,12 @@ const { SWITCH_CONTINUE_TEXT } = require('../services/claude-chat-switch');
 const root = path.resolve(__dirname, '..');
 const SHOTS = process.env.SCREENSHOTS || '';
 const WAIT = { timeout: 20_000 };
+// Plan usage as the page has it in real use (the header then shows its button); the test server has none of its own.
+const USAGE = () => {
+  const now = Date.now();
+  const windows = [{ id: '5h', label: '5h', usedPercent: 44, resetsAt: now + 3_600_000 }, { id: '7d', label: '7d', usedPercent: 20, resetsAt: now + 86_400_000 }];
+  return { engine: { instance_id: 'local', name: 'T01' }, agents: [{ agent: 'claude', state: 'ok', account: 'aaaaaaaaaaaa', read_at: now - 60_000, windows }] };
+};
 const TASK_TITLE = 'Two views';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-view-switch-'));
@@ -115,6 +121,7 @@ async function openPage(browser, wide, { zh = false, store = {} } = {}) {
     try { for (const [key, value] of Object.entries(values)) if (localStorage.getItem(key) === null) localStorage.setItem(key, value); } catch { /* not the page origin */ }
   }, { ...store, ...(zh ? { 'ta-lang': 'zh' } : {}) });
   await page.goto(`${base}/h5`);
+  await page.route('**/api/agent-usage*', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(USAGE()) }));
   const view = { context, page, errors, sockets, wide, press: locator => (wide ? locator.click() : locator.tap()) };
   pages.push(page);
   return view;
@@ -158,35 +165,48 @@ const bar = view => view.page.locator('#h5-view-bar');
 const foreground = view => view.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 const stored = (view, key) => view.page.evaluate(name => localStorage.getItem(name), key);
 
-// A long task and session name on a narrower computer: the header keeps room for the session's name.
+// A long task and session name: the computer's header at its narrower widths, then a phone's chat header at 390 and 360, plan usage shown.
 async function narrowHeader(browser) {
   const id = await newChat('Move payment settings to the new frame');
+  await api('PUT', `/api/tasks/${task}`, { title: 'Rebuild the whole checkout flow for the mobile and desktop clients' });
+  const measure = page => page.evaluate(() => {
+    const width = node => (node ? Math.round(node.getBoundingClientRect().width) : 0);
+    const name = document.getElementById('h5-session-name');
+    return { session: width(name), task: width(document.getElementById('h5-task-name')), toggle: width(document.getElementById('h5-view-toggle')), words: (document.getElementById('h5-view-toggle')?.textContent || '').trim(), usage: width(document.getElementById('h5-usage')) };
+  });
   const view = await openPage(browser, true);
   const { page } = view;
   await select(view, id);
   await chatShown(view);
-  await api('PUT', `/api/tasks/${task}`, { title: 'Rebuild the whole checkout flow for the mobile and desktop clients' });
-  await page.reload();
-  const measure = () => page.evaluate(() => {
-    const width = node => (node ? Math.round(node.getBoundingClientRect().width) : 0);
-    return { header: width(document.getElementById('h5-task-name')?.closest('.MuiToolbar-root')), title: width(document.getElementById('h5-task-name')?.parentElement), device: width(document.getElementById('h5-task-name')?.previousElementSibling), session: width(document.getElementById('h5-session-name')), task: width(document.getElementById('h5-task-name')), toggle: width(document.getElementById('h5-view-toggle')), words: (document.getElementById('h5-view-toggle')?.textContent || '').trim() };
-  });
   for (const name of ['chat', 'terminal']) {
     if (name === 'terminal') { await page.setViewportSize({ width: 1440, height: 900 }); await choose(view, 'terminal'); await terminalShown(view); }
-    for (const size of [1280, 1024]) {
+    for (const size of [1280, 1024, 900]) {
       await page.setViewportSize({ width: size, height: 800 });
       await settled(page);
-      await sleep(400);
-      const found = await measure();
+      await sleep(500);
+      const found = await measure(page);
       console.log(`# header ${size} ${name}: ${JSON.stringify(found)}`);
-      // The long name of the session keeps about 160px (the task's name gives way first); the switch shows icons where its words would take that room.
-      assert.ok(found.session >= 150, `the session name has ${found.session}px at ${size} in the ${name} view`);
-      assert.equal(found.words === '', name === 'chat' || size === 1024, `${size} ${name}: ${found.words}`);
       await shot(view, `header-computer-${size}-${name}.png`);
+      assert.ok(found.toggle > 0 && found.session >= (size === 900 ? 80 : 150), `the session name has ${found.session}px at ${size} in the ${name} view`);
     }
   }
-  await api('PUT', `/api/tasks/${task}`, { title: TASK_TITLE });
+  await choose(view, 'chat');
+  await chatShown(view);
   await view.context.close();
+  const phone = await openPage(browser, false);
+  await select(phone, id);
+  await chatShown(phone);
+  await phone.page.locator('#h5-usage .h5-usage-bar').first().waitFor();
+  for (const size of [390, 360]) {
+    await phone.page.setViewportSize({ width: size, height: 844 });
+    await settled(phone.page);
+    await sleep(500);
+    const found = await measure(phone.page);
+    console.log(`# phone ${size} chat: ${JSON.stringify(found)}`);
+    await shot(phone, `header-phone-${size}-chat.png`);
+  }
+  await phone.context.close();
+  await api('PUT', `/api/tasks/${task}`, { title: TASK_TITLE });
 }
 
 // One kind of Claude session: the header switches it, on a computer and on a phone, idle, running and waiting.

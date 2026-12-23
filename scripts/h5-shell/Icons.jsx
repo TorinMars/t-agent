@@ -181,6 +181,16 @@ PATHS.noteShrink = 'M881.7 187.4l-45.1-45.1a8.03 8.03 0 00-11.3 0L667.8 299.9l-5
 // SELF-DRAWN ICONS. Used only where the library has no clearly recognisable icon (see "UI icons" in AGENTS.md). Drawn on a 24 grid as outlines
 // (stroke 1.5, round caps and joins, no fill), so they match the weight of the library icons at 22px. They use the standard keyboard symbols.
 export const DRAWN = {
+  // Claude chat (the library's bulb, robot, unordered-list and layout icons are not in this repository; drawn on the same grid): a run command, a
+  // thought, a sub-agent, a to-do list, the side panel, the command slash, send and jump down.
+  chatRun: 'M4 5h16v14H4z M7.5 9.5l3 2.5-3 2.5 M12.5 15h4',
+  chatThought: 'M12 3.5a5.5 5.5 0 0 0-3 10.1V16h6v-2.4a5.5 5.5 0 0 0-3-10.1z M9.5 19.5h5',
+  chatAgent: 'M6 8h12v10H6z M12 4.5V8 M9.5 12v1 M14.5 12v1 M3.5 11.5v3 M20.5 11.5v3',
+  chatList: 'M9 6.5h11 M9 12h11 M9 17.5h11 M4 6.5h1 M4 12h1 M4 17.5h1',
+  sidePanel: 'M4 5h16v14H4z M14.5 5v14',
+  slash: 'M4.5 4.5h15v15h-15z M14 8l-4 8',
+  arrowUp: 'M12 19V5 M6 11l6-6 6 6',
+  arrowDown: 'M12 5v14 M6 13l6 6 6-6',
   // Backspace: a keycap tag pointing left with a cross inside
   keyBackspace: 'M9 5.5h10.5a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5H9L2.5 12z M12.5 9.5l5 5 M17.5 9.5l-5 5',
   // Tab: an arrow to a bar

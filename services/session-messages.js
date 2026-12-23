@@ -15,6 +15,9 @@
 const crypto = require('node:crypto');
 
 const TEXT_MAX = 4000; // the prompt limit of the prompt host (services/attention-prompt-host.js), the origin line included
+const MAP_TEXT_MAX = 20000; // a message sent from a mind map (docs/design/mind-map-session-links.md); the prompt host takes a little more for the origin line
+// A person's own sends from a mind map are not a loop between agents: the same guard, with room for working through a list.
+const PERSON_LIMITS = Object.freeze({ senderPerMinute: 30, senderPerHour: 300, pairPerHour: 300 });
 const WAIT_DEFAULT_MIN = 10;
 const WAIT_MAX_MIN = 240;
 // Agents may message each other, so a ping-pong must end. A sender terminal sends at most 10 messages a minute and 60 an hour, and at most 20 an hour to one
@@ -116,7 +119,7 @@ function createSessionMessages({
   }
 
   // ---- Resolve ----
-  async function resolve(caller, target) {
+  async function resolve(caller, target, { allowSelf = false } = {}) {
     const text = oneLine(target, 400);
     if (!text) throw new SessionError('INVALID_TARGET', 'Name the session: <task>:<terminal>, <engine>/<task>:<terminal>, or a title (tcli session list)', 400);
     const known = engines(caller.owner);
@@ -141,7 +144,7 @@ function createSessionMessages({
     }));
     const all = [];
     for (const { where, sessions } of lists) for (const entry of sessions) if (entry.state !== 'deleted' && !entry.task_archived) all.push({ engine: where, entry });
-    const isSelf = ({ engine: where, entry }) => where.local && Number(entry.task_id) === Number(caller.task_id) && entry.terminal_id === caller.terminal_id;
+    const isSelf = ({ engine: where, entry }) => !allowSelf && where.local && Number(entry.task_id) === Number(caller.task_id) && entry.terminal_id === caller.terminal_id;
     // "task title / terminal title" (any " / " may be the split), then a task title or a terminal title.
     let found = [];
     for (let at = rest.indexOf(' / '); at >= 0 && !found.length; at = rest.indexOf(' / ', at + 1)) {
@@ -175,7 +178,7 @@ function createSessionMessages({
     if (list.length) hits.set(key, list); else hits.delete(key);
     return list;
   }
-  function checkLimits(senderKey, pairKey) {
+  function checkLimits(senderKey, pairKey, limits) {
     const rules = [[`s|${senderKey}`, limits.senderPerMinute, MINUTE, 'a minute'], [`s|${senderKey}`, limits.senderPerHour, HOUR, 'an hour'], [`p|${pairKey}`, limits.pairPerHour, HOUR, 'an hour to one session']];
     for (const [key, limit, windowMs, what] of rules) {
       const list = recent(key, windowMs);
@@ -215,28 +218,32 @@ function createSessionMessages({
   }
 
   // body: { target, text, wait_min?, open? (default true), shell?, plain? } -> { run_id, state: 'waiting', target }
-  async function send(caller, body = {}) {
+  // `options` is for the server's own callers, never the request: { origin (the line in front of the text instead of the one of tcli), note (the record's first
+  // words), textMax, limits, live (a deleted session is not continued) }.
+  async function send(caller, body = {}, options = {}) {
+    const textMax = options.textMax || TEXT_MAX;
     const given = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
     if (typeof given.text !== 'string' || !given.text.trim()) throw new SessionError('TEXT_REQUIRED', 'The message is empty', 400);
-    if (given.text.length > TEXT_MAX) throw new SessionError('TEXT_TOO_LONG', `The message is at most ${TEXT_MAX} characters`, 400);
+    if (given.text.length > textMax) throw new SessionError('TEXT_TOO_LONG', `The message is at most ${textMax} characters`, 400);
     let wait = WAIT_DEFAULT_MIN;
     if (given.wait_min !== undefined && given.wait_min !== null) {
       if (!Number.isInteger(given.wait_min) || given.wait_min < 0 || given.wait_min > WAIT_MAX_MIN) throw new SessionError('INVALID_WAIT', `The wait is 0 to ${WAIT_MAX_MIN} minutes`, 400);
       wait = given.wait_min;
     }
     const { engine, entry } = await resolve(caller, given.target);
+    if (options.live && entry.state === 'deleted') throw new SessionError('SESSION_NOT_FOUND', 'Session not found', 404);
     if (engine.local && Number(entry.task_id) === Number(caller.task_id) && entry.terminal_id === caller.terminal_id) throw new SessionError('SESSION_SELF', 'That is this session itself: a message to it would be typed into your own conversation', 409);
     if (entry.task_archived) throw new SessionError('SESSION_TASK_ARCHIVED', `The task "${oneLine(entry.task_title, 80)}" is archived; restore it first. tcli never makes a new task`, 409);
     if (entry.agent !== 'claude' && given.shell !== true) throw new SessionError('SESSION_SHELL', 'That session is a plain shell: the text would run as a command. Add --shell only when the user asked for a command there', 409);
     const me = identity();
     const senderKey = `${me.instance_id}|${caller.task_id}|${caller.terminal_id}`;
     const pairKey = `${senderKey}>${engine.instance_id}|${entry.task_id}|${entry.terminal_id}`;
-    checkLimits(senderKey, pairKey);
+    checkLimits(senderKey, pairKey, options.limits || limits);
     let names = { task_title: '', title: '' };
     try { names = senderNames(caller.task_id, caller.terminal_id) || names; } catch { /* the ids are enough */ }
-    const origin = given.plain === true || entry.agent !== 'claude' ? '' : `${originLine({ engine: me.name, taskId: caller.task_id, terminalId: caller.terminal_id, taskTitle: names.task_title, terminalTitle: names.title })}\n`;
+    const origin = given.plain === true || entry.agent !== 'claude' ? '' : `${options.origin || originLine({ engine: me.name, taskId: caller.task_id, terminalId: caller.terminal_id, taskTitle: names.task_title, terminalTitle: names.title })}\n`;
     const text = `${origin}${given.text}`;
-    if (text.length > TEXT_MAX) throw new SessionError('TEXT_TOO_LONG', `The message is ${text.length} characters with its origin line; at most ${TEXT_MAX} (shorten it, or add --plain)`, 400);
+    if (!options.textMax && text.length > TEXT_MAX) throw new SessionError('TEXT_TOO_LONG', `The message is ${text.length} characters with its origin line; at most ${TEXT_MAX} (shorten it, or add --plain)`, 400);
     const target = { engine: engine.name, instance_id: engine.instance_id, task_id: Number(entry.task_id), task_title: entry.task_title, terminal_id: entry.terminal_id, title: entry.title, agent: entry.agent, state: entry.state };
     const order = {
       task_id: Number(entry.task_id), terminal_id: entry.terminal_id, text, busy_wait_min: wait, title: oneLine(entry.title, 40) || null,
@@ -246,7 +253,7 @@ function createSessionMessages({
     const id = randomId();
     const run = { owner: senderKey, target, view: { state: 'waiting', terminal_id: entry.terminal_id, rebound: false, resumed: false, started: false, wait_until: null }, handle: null, endedAt: 0, waiters: new Set() };
     runs.set(id, run);
-    const note = `Message from ${oneLine([names.task_title, names.title].filter(Boolean).join(' / '), 120) || 'another session'} (${me.name}/${caller.task_id}:${caller.terminal_id}) via tcli: ${oneLine(given.text, 200)}`;
+    const note = `${options.note || `Message from ${oneLine([names.task_title, names.title].filter(Boolean).join(' / '), 120) || 'another session'} (${me.name}/${caller.task_id}:${caller.terminal_id}) via tcli`}: ${oneLine(given.text, 200)}`;
     const hooks = {
       onProgress: info => {
         run.view = { ...run.view, wait_until: info.wait_until || run.view.wait_until, terminal_id: info.terminal_id || run.view.terminal_id, ...(info.rebound_from ? { rebound: true, rebound_from: info.rebound_from, resumed: info.resumed === true } : {}) };
@@ -349,4 +356,4 @@ function recordOnSessionTask({ main = () => require('./attention-main').getAtten
   };
 }
 
-module.exports = { createSessionMessages, getSessionMessages, recordOnSessionTask, originLine, SessionError, LIMITS, TEXT_MAX, WAIT_DEFAULT_MIN, WAIT_MAX_MIN, RUN_ID };
+module.exports = { createSessionMessages, getSessionMessages, recordOnSessionTask, originLine, SessionError, LIMITS, PERSON_LIMITS, TEXT_MAX, MAP_TEXT_MAX, WAIT_DEFAULT_MIN, WAIT_MAX_MIN, RUN_ID };

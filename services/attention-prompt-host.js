@@ -9,6 +9,7 @@
 const CAPABILITY = 'attention:prompt-delivery';
 const KEEP_MS = 6 * 60 * 60 * 1000; // an ended run is kept this long for the main to read
 const MAX_RUNS = 200;
+const PROMPT_TEXT_MAX = 21000; // a message sent from a mind map (20000 characters and its origin line; docs/design/mind-map-session-links.md)
 const MAX_WAIT_MS = 25_000;
 const TERMINAL_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const TASK_ID = /^\d{1,15}$/;
@@ -18,12 +19,12 @@ class PromptHostError extends Error {
   constructor(code, message, statusCode = 400) { super(message); this.code = code; this.statusCode = statusCode; }
 }
 
-// The body of POST /prompt-runs, checked: { task_id, terminal_id, text (1..4000), agent_session?: { agent, id }, busy_wait_min? (0..240), title? (<= 80),
+// The body of POST /prompt-runs, checked: { task_id, terminal_id, text (1..21000), agent_session?: { agent, id }, busy_wait_min? (0..240), title? (<= 80),
 // open?: false (`tcli session send --no-open`: a session that is not running is not opened, the run fails with 'not_open') }.
 function cleanStart(body) {
   const given = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
   if (!TASK_ID.test(String(given.task_id)) || typeof given.terminal_id !== 'string' || !TERMINAL_ID.test(given.terminal_id)) throw new PromptHostError('VALIDATION_FAILED', 'A prompt needs the session it is sent to');
-  if (typeof given.text !== 'string' || !given.text.trim() || given.text.length > 4000) throw new PromptHostError('VALIDATION_FAILED', 'A prompt is 1 to 4000 characters');
+  if (typeof given.text !== 'string' || !given.text.trim() || given.text.length > PROMPT_TEXT_MAX) throw new PromptHostError('VALIDATION_FAILED', `A prompt is 1 to ${PROMPT_TEXT_MAX} characters`);
   let wait = 30;
   if (given.busy_wait_min !== undefined && given.busy_wait_min !== null) {
     if (!Number.isInteger(given.busy_wait_min) || given.busy_wait_min < 0 || given.busy_wait_min > 240) throw new PromptHostError('VALIDATION_FAILED', 'The wait is 0 to 240 minutes');

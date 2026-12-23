@@ -12,6 +12,7 @@ import { buildXmind, describeLost, XmindError, XMIND_LIMITS } from './xmind.mjs'
 import { FormatError, docFromNodes, firstRootTitle, importFile, parseOutline, toFreeMind, toMarkdown, toOpml, toOutlineText } from './formats.mjs';
 import { PasteError, topicsFromClipboard } from './clipboard.mjs';
 import { createNotePanel } from './note-panel.js';
+import { createSessionPanel } from './session-panel.js';
 import { LAST_KEY, VIEWS_KEY, formatLast, parseLast, parseViews, rememberView, resolveLast, viewOf } from './view-memory.mjs';
 import mapTitle from '../../lib/mindmap-title.js';
 
@@ -203,7 +204,7 @@ function download(content, name, type = 'application/vnd.xmind.workbook') {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}, sources: given, tasks = null, open: openTarget = null }) {
+export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}, sources: given, tasks = null, sessions = null, open: openTarget = null }) {
   let disposed = false;
   let screen = 'list';
   let current = null; // { id, src, title, editor, saver, ... } the open map and the service it is on
@@ -244,7 +245,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
 
   // ── Dialogs (inside the view, so the terminal and its keys stay out of it) ──
   // `menu`: an element to drop a menu from (an MD2 menu under it), or 'sheet' (a bottom sheet, on touch); the content is then a list of items.
-  function openDialog(titleText, content, buttons, { onDismiss, onClosed, beforeKey, menu = null } = {}) {
+  function openDialog(titleText, content, buttons, { onDismiss, onClosed, beforeKey, menu = null, autoFocus = 'first' } = {}) {
     if (dialog) dialog.close();
     const opener = document.activeElement;
     const sheet = menu === 'sheet';
@@ -292,8 +293,8 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     document.addEventListener('keydown', onKey, true);
     dialog = { box, close: dismiss };
     pushLayers();
-    const input = box.querySelector('input, textarea');
-    const first = input || [...box.querySelectorAll('button')].find(n => !n.disabled);
+    const input = autoFocus === 'none' ? null : box.querySelector('input, textarea');
+    const first = autoFocus === 'none' ? null : input || [...box.querySelectorAll('button')].find(n => !n.disabled);
     if (first) first.focus();
     if (input && input.select) input.select();
     return { close, dismiss, box };
@@ -840,6 +841,8 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
         onTopicMenu: info => { if (state === current && screen === 'editor') openTopicMenu(state, info); },
         onBack: () => { void leaveEditor(); },
         tasks,
+        sessions,
+        onSessionMenu: (anchor, topicId) => { if (state === current && screen === 'editor') sessionPanel.menu(state, anchor, topicId); },
         onTaskMenu: (anchor, topicId) => { if (state === current && screen === 'editor') openTaskMenu(state, anchor, topicId); },
         isBlocked: () => Boolean(dialog) || notes.holdsFocus(),
         notify: text => say(text, 'error'),
@@ -1030,8 +1033,10 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     const touch = matchMedia('(pointer: coarse)').matches;
     const name = info.title.length > 60 ? `${info.title.slice(0, 59)}\u2026` : info.title;
     const own = taskEntries(state, info.nodeData.id);
+    const bound = sessionPanel.entries(state, info.nodeData.id);
     openMenu(info.anchor, name || tr('Topic'), [
       ...(own.length ? [...own, { divider: true }] : []),
+      ...(bound.length ? [...bound, { divider: true }] : []),
       { id: 'mm-topic-note', label: 'Note', hint: 'Write or read it as Markdown', run: () => openInfo(state, 'note') },
       { divider: true },
       { id: 'mm-topic-copy-path', label: 'Copy path', run: () => { void copyTopic(state, () => info.path); } },
@@ -1043,6 +1048,9 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       touch ? { caption: 'The file goes to the share sheet: save it to Files, send it, or open it in another app.' } : null,
     ]);
   }
+  // ── Topics bound to sessions (docs/design/mind-map-session-links.md; session-panel.js) ──
+  const sessionPanel = createSessionPanel({ sessions, el, tr, say, openDialog, openMenu, call, raw, current: () => current, sameMap: state => sameMap(state) });
+
   // ── Topics linked to tasks ("Topics linked to tasks" in docs/design/mind-maps.md). Everything about tasks comes through `options.tasks`. ──
   const creating = new Set(); // topic ids whose task is being made: no second one meanwhile
   // The open map may have been read again meanwhile (a newer version): the same map counts, not the same object.
@@ -1226,6 +1234,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       item('Picture\u2026', () => pictureInput.click(), !hasSel),
       // The keyboard's way to the task entries of the topic menu.
       tasks && tasks.available ? item('Task\u2026', () => { const tpc = editor.selected(); if (tpc && current) openTaskMenu(current, moreButton, tpc.nodeObj.id); }, !hasSel) : null,
+      sessions && sessions.available ? item('Session\u2026', () => { const tpc = editor.selected(); if (tpc && current) sessionPanel.menu(current, moreButton, tpc.nodeObj.id); }, !hasSel) : null,
       editor.hasPicture() ? item('Remove picture', () => { void editor.removePicture(); }) : null,
       sizeGroup,
       item('Copy topic', () => act('copyTopics'), !hasSel),
@@ -1370,6 +1379,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       document.removeEventListener('keydown', onListKey, true);
       if (dialog) { const { close } = dialog; close(); }
       notes.destroy();
+      sessionPanel.destroy();
       rememberCurrentView();
       if (current && current.saver && current.saver.dirty) void current.saver.flush({ keepalive: true });
       if (current && current.saver) current.saver.dispose();

@@ -9,6 +9,7 @@ import { addNotice, makeNotice, newest, removeKeys, removeNotice } from './notic
 import { createBackLayers } from './back.mjs';
 import { startAttentionFeed } from './attention-feed.mjs';
 import { createMapTaskLinks } from './map-task-links.mjs';
+import { createMapSessionLinks } from './map-session-links.mjs';
 import { startNeeds } from './needs-sheet-state.mjs';
 import { startBrowserRequests } from './attention-browser-requests.mjs';
 import { startPlanUsage } from './plan-usage-feed.mjs';
@@ -240,6 +241,7 @@ onSubsChange(back.sync);
 startAttentionFeed(ui, { t, api });
 // Mind map topics linked to tasks (map-task-links.mjs): h5.js hands this to the mind map view as `options.tasks`.
 ui.mapTasks = createMapTaskLinks(ui, { t, api });
+ui.mapSessions = createMapSessionLinks(ui, { t, api });
 // The Needs you sheet (needs-sheet-state.mjs): its open and close actions, the shortcut Cmd or Ctrl+Shift+Y and the one-time tip "Swipe up on the bar for what needs you".
 startNeeds(ui, { t, apple: /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '') });
 // Browser requests that wait for the person: one event notice per request, answered from the notice or from its card in T-Attention ("Browser

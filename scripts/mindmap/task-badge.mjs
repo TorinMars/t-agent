@@ -70,6 +70,6 @@ export const TASK_TITLE_MAX = 300; // characters: the task service's limit (`LIM
 export const REASON_MAX = 200;
 export const clipTaskTitle = text => Array.from(String(text || '').trim()).slice(0, TASK_TITLE_MAX).join('').trim();
 
-// A save of this editor says it keeps the `task` field of topics, so the service does not have to guard it against an older page.
-export const SAVE_FEATURES = ['task'];
+// A save of this editor says it keeps the `task`, `session` and `sent` fields of topics, so the service does not have to guard them against an older page.
+export const SAVE_FEATURES = ['task', 'session'];
 export const saveBody = body => ({ ...body, features: [...SAVE_FEATURES] });

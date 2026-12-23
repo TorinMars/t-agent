@@ -37,6 +37,17 @@ let fakeSync = null;
 // A stand-in for this machine's tasks (`--task`), the engine 'here' owning them.
 const taskRows = new Map([[5, { id: 5, title: 'Task five', meta: { keep: 1 } }], [6, { id: 6, title: 'Task six', meta: null }]]);
 let taskWriteFails = false;
+// A stand-in for the message service of `tcli session` (services/session-messages.js), for `topic bind` and `topic send`.
+const sends = [];
+let sendState = 'sent';
+const fakeMessages = () => ({
+  resolve: async (caller, target) => {
+    if (target !== 'Release agent') throw Object.assign(new Error('Session not found'), { statusCode: 404, code: 'SESSION_NOT_FOUND' });
+    return { engine: { instance_id: 'here', name: 'T01' }, entry: { task_id: 5, terminal_id: 't-1', title: 'Release agent', task_title: 'Task five', agent: 'claude', state: 'idle' } };
+  },
+  send: async (caller, body, options) => { sends.push({ target: body.target, text: body.text, origin: options.origin }); return { run_id: 'sm_0123456789abcdef', state: sendState, target: {} }; },
+  status: async () => ({ state: sendState, ...(sendState === 'failed' ? { reason: 'busy_timeout' } : {}) }),
+});
 const fakeTasks = {
   self: () => 'here', owner: () => 'here',
   get: id => (taskRows.has(id) ? { ...taskRows.get(id) } : null),
@@ -52,7 +63,7 @@ const passOn = (req, res) => res.status(418).json({ passed_on: true, path: req.p
 
 test.before(async () => {
   const app = express();
-  app.use('/api/tcli', createMindmapRelayRouter({ db, verifyToken, service: flaky, sync: () => fakeSync, tasks: () => fakeTasks }));
+  app.use('/api/tcli', createMindmapRelayRouter({ db, verifyToken, service: flaky, sync: () => fakeSync, tasks: () => fakeTasks, messages: fakeMessages }));
   app.use(passOn);
   server = await listen(app);
   base = `http://127.0.0.1:${server.address().port}`;
@@ -733,4 +744,36 @@ test('server.js: the relay sits before the parsers and the gates, and tcli mindm
   await run('rm', id, '--yes');
   assert.equal((await fetch(`${origin}/api/mindmaps/${id}`)).status, 404);
   assert.ok(!output.includes(token), 'the token is never logged');
+});
+
+test('topic bind, send and unbind: the nearest bound topic, --yes, the sent marks, a failed send', async () => {
+  const id = idOf((await ok('create', 'Work list')).out);
+  await ok('topic', 'add', id, 'Work list', 'Release');
+  const work = topicIdOf((await ok('show', id)).out, 'Release');
+  await ok('topic', 'add', id, work, 'Write the note', '--note', 'Say what changed.');
+  const bound = await ok('topic', 'bind', id, work, 'Release agent');
+  assert.match(bound.out, /Bound \[[\w-]+\] to T01\/5:t-1 \(Task five \/ Release agent\)/);
+  assert.match((await ok('show', id)).out, /session:here\/5:t-1/);
+  assert.notEqual((await mm('topic', 'bind', id, work, 'nobody')).code, 0);
+
+  const preview = await mm('topic', 'send', id, 'Write the note');
+  assert.equal(preview.code, 1);
+  assert.match(preview.err, /Not sent\. It would send to here\/5:t-1, bound to "Release":\n\nWrite the note\n\nSay what changed\.\n\nAdd --yes/);
+  assert.equal(sends.length, 0);
+  assert.match((await ok('topic', 'send', id, 'Write the note', '--yes')).out, /Sent to here\/5:t-1/);
+  assert.deepEqual(sends.map(entry => [entry.target, entry.text, entry.origin]), [['here/5:t-1', 'Write the note\n\nSay what changed.', '[From the mind map "Work list", topic "Release"]']]);
+  assert.match((await ok('show', id)).out, /Write the note.*sent:\d{4}-\d\d-\d\dT\d\d:\d\dZ/);
+
+  sendState = 'failed';
+  const failed = await mm('topic', 'send', id, work, '--with-subtopics', '--yes');
+  assert.notEqual(failed.code, 0);
+  assert.match(failed.err, /busy_timeout/);
+  sendState = 'sent';
+  assert.equal(((await ok('show', id)).out.match(/sent:/g) || []).length, 1, 'no mark for what was not sent');
+
+  await ok('topic', 'unbind', id, work);
+  assert.doesNotMatch((await ok('show', id)).out, /session:/);
+  const unbound = await mm('topic', 'send', id, 'Write the note', '--yes');
+  assert.equal(unbound.code, 1);
+  assert.match(unbound.err, /No session is bound/);
 });

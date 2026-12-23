@@ -81,6 +81,19 @@ html[data-input="touch"] .mm-select { min-height: 44px; }
 .mm-task-check svg, .mm-task-warning svg { width: 12px; height: 12px; }
 /* A finger's hit area around the small mark; it does not change the layout. */
 @media (pointer: coarse) { .mm-canvas .me-tpc .mm-task[role="button"]::before { content: ''; position: absolute; inset: -13px -13px -13px -4px; } }
+/* The mark of a topic bound to a session: the task mark's pill, after it. */
+.mm-canvas .me-tpc .mm-session { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 18px; height: 18px; box-sizing: border-box; margin-left: 6px; padding: 0 7px; vertical-align: middle; border: 1px solid transparent; border-radius: 9px; font-size: 11px; font-weight: 500; line-height: 16px; letter-spacing: .02em; white-space: nowrap; color: var(--mm-task-grey); background: rgba(18, 18, 18, .92); pointer-events: auto; cursor: pointer; }
+.mm-canvas .me-tpc .mm-session:not(:has(.mm-task-word)) { width: 18px; padding: 0; }
+.mm-canvas .me-tpc .mm-session[role="img"] { cursor: default; }
+.mm-canvas .me-tpc .mm-session[data-tone="working"] { color: var(--mm-task-working); }
+.mm-canvas .me-tpc .mm-session[data-tone="notice"] { color: #fff; background: var(--mm-task-notice); border-color: rgba(255, 255, 255, .5); }
+.mm-canvas .me-tpc .mm-session[data-tone="missing"] { color: var(--mm-task-missing); }
+.mm-session-glyph { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; font-size: 12px; line-height: 12px; }
+.mm-session-glyph svg { width: 12px; height: 12px; }
+/* A topic that was sent: a quiet check beside the text (MD2 disabled text), no pill. */
+.mm-canvas .me-tpc .mm-sent { display: inline-flex; width: 14px; height: 14px; margin-left: 6px; vertical-align: middle; color: rgba(255, 255, 255, .5); pointer-events: auto; }
+.mm-sent svg { width: 14px; height: 14px; }
+@media (pointer: coarse) { .mm-canvas .me-tpc .mm-session[role="button"]::before { content: ''; position: absolute; inset: -13px -13px -13px -4px; } .mm-canvas .me-tpc .mm-task ~ .mm-session[role="button"]::before { left: -3px; } }
 .mm-canvas .mm-drop-in { outline: 2px solid #90caf9; outline-offset: 2px; }
 .mm-canvas .mm-drop-before { box-shadow: 0 -3px 0 #90caf9; }
 .mm-canvas .mm-drop-after { box-shadow: 0 3px 0 #90caf9; }
@@ -135,6 +148,21 @@ html[data-input="touch"] .mm-select { min-height: 44px; }
 .mm-task-pick .mm-menu-label, #mm-task-info .mm-menu-label { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #mm-task-info, #mm-task-info:disabled { color: rgba(255, 255, 255, .87); }
 #mm-task-info .mm-menu-hint { color: rgba(255, 255, 255, .7); }
+#mm-session-info, #mm-session-info:disabled { color: rgba(255, 255, 255, .87); }
+#mm-session-info .mm-menu-hint { color: rgba(255, 255, 255, .7); }
+#mm-session-info .mm-menu-label, .mm-session-pick .mm-menu-label, #mm-session-send .mm-menu-label { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mm-session-meta { display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; }
+.mm-session-meta .mm-menu-hint { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The send dialog: the message takes the room there is, so the switch, the state line and the buttons stay above the on-screen keyboard. */
+.mm-dialog:has(.mm-send) { max-width: 480px; max-height: 100%; }
+.mm-send { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.mm-send-text { min-height: 72px; flex: 0 1 auto; font-family: inherit; line-height: 1.5; resize: none; }
+.mm-switch-row { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding: 0 4px; color: #fff; font: inherit; font-size: 14px; background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
+.mm-switch-row:focus-visible { outline: 2px solid #90caf9; }
+.mm-switch { position: relative; flex: none; width: 36px; height: 14px; border-radius: 7px; background: rgba(255, 255, 255, .3); }
+.mm-switch::after { content: ''; position: absolute; top: -3px; left: -1px; width: 20px; height: 20px; border-radius: 50%; background: #e0e0e0; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); transition: transform .15s cubic-bezier(.4, 0, .2, 1); }
+.mm-switch-row[aria-checked="true"] .mm-switch { background: rgba(144, 202, 249, .5); }
+.mm-switch-row[aria-checked="true"] .mm-switch::after { transform: translateX(18px); background: #90caf9; }
 /* A file dragged over the list. */
 .mm-list { position: relative; }
 .mm-drop { display: none; position: absolute; inset: 8px; z-index: 5; align-items: center; justify-content: center; border: 2px dashed rgba(144, 202, 249, .6); border-radius: 8px; color: #90caf9; font-size: 14px; background: rgba(18, 18, 18, .88); pointer-events: none; }

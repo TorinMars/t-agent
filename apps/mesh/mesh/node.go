@@ -47,6 +47,8 @@ type Node struct {
 	dialOut  func(network, target string) (net.Conn, error) // real sockets; tests give their own to newNode
 	mu       sync.Mutex
 	closed   bool
+
+	beforePingRead func() // tests only: runs after an echo is sent, before its reply is read; nil otherwise
 }
 
 // New brings the member up: WireGuard to the hub, the userspace stack, the inbound forwarders.
@@ -159,16 +161,6 @@ func (n *Node) DialContext(ctx context.Context, network, address string) (net.Co
 		return n.tnet.DialUDPAddrPort(netip.AddrPortFrom(n.self, 0), ap)
 	}
 	return nil, fmt.Errorf("network %q not supported", network)
-}
-
-// Ping sends ICMP echo requests through the mesh and returns the round trip times (0 = lost).
-func (n *Node) Ping(target netip.Addr, count int, timeout time.Duration) ([]time.Duration, error) {
-	pc, err := n.tnet.DialPingAddr(n.self, target)
-	if err != nil {
-		return nil, err
-	}
-	defer pc.Close()
-	return pingLoop(pc, count, timeout)
 }
 
 // target decides where an inbound flow to dst goes. ok=false: refuse it.

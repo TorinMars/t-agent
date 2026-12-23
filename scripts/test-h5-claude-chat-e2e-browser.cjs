@@ -376,21 +376,34 @@ const SHOTS3 = SHOTS ? path.join(SHOTS, '..', 'fix3') : null;
 const shot3 = async (page, name) => { if (SHOTS3) { fs.mkdirSync(SHOTS3, { recursive: true }); await sleep(400); // a menu has faded in
   await page.screenshot({ path: path.join(SHOTS3, `${name}.png`) }); } };
 const chosen = async id => { const { info } = await snapshot(id); return [info.model, info.effort]; };
-// The one menu of model, effort, mode and context (a popover, or a sheet on a phone).
+// The one menu of model, effort and mode (a popover, or a sheet on a phone). Effort and the permission mode have a list behind their row.
 async function openMenu(view) {
   if (await view.page.locator('#h5-chat-settings').count()) return;
   await view.press(view.page.locator('#h5-chat-selector'));
   await view.page.locator('#h5-chat-settings').waitFor();
 }
+// Escape closes a row's list first, then the menu.
 async function closeMenu(view) {
-  await view.page.keyboard.press('Escape');
-  await view.page.locator('#h5-chat-settings').waitFor({ state: 'detached' });
+  const menu = view.page.locator('#h5-chat-settings');
+  for (let press = 0; press < 3 && await menu.count(); press += 1) {
+    await view.page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached', timeout: 2000 }).catch(() => {});
+  }
+  await menu.waitFor({ state: 'detached' });
 }
-async function pick(view, selector, picture) {
+async function openChoices(view, row) {
+  await openMenu(view);
+  await view.press(view.page.locator(`#h5-chat-${row}`));
+  await view.page.locator('#h5-chat-submenu').waitFor();
+}
+// A choice closes the whole menu.
+async function pick(view, choice, picture) {
   await openMenu(view);
   if (picture) await shot3(view.page, picture);
-  await view.press(view.page.locator(`#h5-chat-settings ${selector}`));
-  await closeMenu(view);
+  const row = /^\[data-(effort|mode)=/.exec(choice);
+  if (row) await openChoices(view, row[1]);
+  await view.press(view.page.locator(`${row ? '#h5-chat-submenu' : '#h5-chat-model'} ${choice}`));
+  await view.page.locator('#h5-chat-settings').waitFor({ state: 'detached' });
 }
 const selector = (view, words) => view.page.locator('.h5-chat-selector', { hasText: words }).waitFor();
 
@@ -527,20 +540,24 @@ async function computer(browser) {
   await openMenu(view);
   await page.locator('.h5-chat-next', { hasText: 'next answer' }).waitFor();
   await shot3(page, 'computer-menu-effort-running');
-  await view.press(page.locator('#h5-chat-effort [data-effort="low"]'));
+  await pick(view, '[data-effort="low"]');
   await until(async () => (await snapshot(first)).info.effort === 'low', 'the effort during a turn');
-  // A model without effort says why in the place of the levels.
-  await view.press(page.locator('#h5-chat-model [data-model="haiku"]'));
+  // A model without effort says why in the row's second line.
+  await pick(view, '[data-model="haiku"]');
+  await openMenu(view);
   await page.locator('#h5-chat-effort', { hasText: 'This model has no effort levels' }).waitFor();
-  await view.press(page.locator('#h5-chat-model [data-model="opus"]'));
-  await page.locator('#h5-chat-effort [data-effort="low"]').waitFor();
+  await closeMenu(view);
+  await pick(view, '[data-model="opus"]');
+  await openMenu(view);
+  await page.locator('#h5-chat-effort', { hasText: 'Low' }).waitFor();
   await closeMenu(view);
   // A second device shows the same.
   const other = await openPage(browser, false);
   await showSession(other, first);
   await openMenu(other);
-  await other.page.locator('#h5-chat-effort [data-effort="low"].Mui-selected').waitFor();
   assert.equal(await other.page.locator('#h5-chat-model [data-model="opus"][aria-checked="true"]').count(), 1);
+  await openChoices(other, 'effort');
+  await other.page.locator('#h5-chat-submenu [data-effort="low"][aria-checked="true"]').waitFor();
   await other.context.close();
   await send(view, 'Reply with the word queued, take this back.');
   await page.locator('.h5-chat-queued', { hasText: 'take this back' }).waitFor();
@@ -590,11 +607,11 @@ async function computer(browser) {
   assert.ok(calls.some(([name, value]) => name === 'setModel' && value === 'opus'));
   assert.ok(calls.some(([name, value]) => name === 'setPermissionMode' && value === 'plan'));
   assert.equal((await snapshot(first)).info.allow_bypass, false);
-  await openMenu(view);
-  assert.equal(await view.page.locator('#h5-chat-mode [data-mode="bypassPermissions"]').count(), 0, 'not offered');
+  await openChoices(view, 'mode');
+  assert.equal(await view.page.locator('#h5-chat-submenu [data-mode="bypassPermissions"]').count(), 0, 'not offered');
   // The server refuses it whatever the page asks: the page shows its message.
   await view.page.route('**/chat/settings', route => route.continue({ postData: JSON.stringify({ permission_mode: 'bypassPermissions' }) }));
-  await view.page.locator('#h5-chat-mode [data-mode="default"]').click();
+  await view.page.locator('#h5-chat-submenu [data-mode="default"]').click();
   await view.page.getByText('Skipping all confirmations is only available').waitFor();
   await view.page.unroute('**/chat/settings');
   await closeMenu(view);
@@ -791,8 +808,8 @@ async function chinese(browser, id) {
   await view.page.locator('.h5-chat-status[data-state="waiting"]', { hasText: '\u7b49' }).waitFor();
   await assertHeaderFits(view.page, 'Chinese');
   await shot(view, 'real-phone-zh.png');
-  await openMenu(view);
-  await view.page.locator('#h5-chat-effort [data-effort="high"]', { hasText: '\u9ad8' }).waitFor();
+  await openChoices(view, 'effort');
+  await view.page.locator('#h5-chat-submenu [data-effort="high"]', { hasText: '\u9ad8' }).waitFor();
   await shot3(view.page, 'phone-menu-zh');
   await closeMenu(view);
   await view.page.locator('.h5-chat-deny').tap();

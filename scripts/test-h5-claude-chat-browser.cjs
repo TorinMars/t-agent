@@ -106,6 +106,134 @@ async function turn(engine) {
   engine.chat.push({ type: 'sdk', message: fx.userResult('toolu_l1', 'a\nb\nc') });
 }
 
+// The rows Claude Code lists: the short ones first, then the older versions.
+const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const listed = (id, name, description, resolved = id, efforts = LEVELS) => ({ id, name, description, resolved, efforts });
+const [OPUS, FABLE, SONNET, HAIKU] = ['For complex work and everyday tasks', 'For your toughest challenges', 'Most efficient for simpler tasks', 'Fastest for quick answers'];
+const LIST = [
+  listed('opus', 'Opus 5.6', OPUS, 'claude-opus-5-6'), listed('fable', 'Fable 5.2', FABLE, 'claude-fable-5-2'),
+  listed('sonnet', 'Sonnet 5.6', SONNET, 'claude-sonnet-5-6'), listed('haiku', 'Haiku 5.5', HAIKU, 'claude-haiku-5-5'),
+  listed('claude-opus-5-5', 'Opus 5.5', OPUS), listed('claude-haiku-4-5-20251001', 'Haiku 4.5', HAIKU, 'claude-haiku-4-5-20251001', []),
+  listed('claude-opus-4-6', 'Opus 4.6', OPUS, 'claude-opus-4-6', ['low', 'medium', 'high', 'max']),
+];
+const setInfo = (engine, change) => { Object.assign(engine.chat.info, change); engine.chat.push({ type: 'info', info: engine.chat.info }); };
+const ids = locator => locator.evaluateAll(nodes => nodes.map(node => node.dataset.model));
+const focused = page => page.evaluate(() => document.activeElement && (document.activeElement.id || Object.values(document.activeElement.dataset)[0] || ''));
+
+async function selectorMenu(engine, page) {
+  const before = engine.chat.info.models;
+  const sent = () => calls(engine, '/settings').map(call => call.body);
+  const menu = page.locator('#h5-chat-settings');
+  const list = page.locator('#h5-chat-model');
+  const sub = page.locator('#h5-chat-submenu');
+  const chip = page.locator('#h5-chat-selector');
+  const open = async () => { await chip.click(); await menu.waitFor(WAIT); await settled(page); };
+  const gone = () => menu.waitFor({ state: 'detached', ...WAIT });
+  setInfo(engine, { models: LIST });
+  await page.locator('.h5-chat-selector', { hasText: 'Sonnet 5.6' }).waitFor(WAIT);
+  assert.ok(!(await chip.textContent()).includes('\u00b7'), 'no dot on the chip');
+  assert.notEqual(await chip.locator('> span').first().evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)', 'a filled chip');
+  await shot(page, 'chat-selector.png');
+  await open();
+  // One row per family with its description, a check on the current one; then the rows with a list. A turn runs: from the next answer.
+  assert.deepEqual(await ids(list.locator('[data-model]')), ['fable', 'opus', 'sonnet', 'haiku']);
+  assert.match(await list.locator('[data-model="fable"]').textContent(), /Fable 5\.2.*For your toughest challenges/);
+  assert.deepEqual(await ids(list.locator('[data-model][aria-checked="true"]')), ['sonnet']);
+  assert.deepEqual(await list.locator('[id^="h5-chat-"]').evaluateAll(nodes => nodes.map(node => node.id)), ['h5-chat-effort', 'h5-chat-mode', 'h5-chat-more']);
+  assert.match(await page.locator('#h5-chat-effort').textContent(), /Effort.*Medium/);
+  assert.match(await page.locator('#h5-chat-mode').textContent(), /Permission mode.*Default/);
+  assert.equal(await page.locator('.h5-chat-next').count(), 1);
+  assert.ok(!(await menu.textContent()).includes('Context'), 'the context use is not here');
+  await shot(page, 'chat-menu.png');
+  // Resting on a row opens its list beside the menu; on another row it goes.
+  await page.locator('#h5-chat-more').hover();
+  await sub.waitFor(WAIT);
+  assert.deepEqual(await ids(sub.locator('[data-model]')), ['claude-opus-5-5', 'claude-haiku-4-5-20251001', 'claude-opus-4-6']);
+  await settled(page);
+  const [main, beside] = [await menu.boundingBox(), await sub.boundingBox()];
+  assert.ok(beside.x + beside.width <= main.x + 2 || beside.x >= main.x + main.width - 2, `beside the menu (${main.x} ${beside.x})`);
+  assert.ok(beside.x >= 0 && beside.x + beside.width <= 1440 && beside.y >= 0 && beside.y + beside.height <= 900, 'on the screen');
+  await shot(page, 'chat-menu-more.png');
+  await list.locator('[data-model="opus"]').hover();
+  await sub.waitFor({ state: 'detached', ...WAIT });
+  await page.locator('#h5-chat-mode').hover();
+  await sub.waitFor(WAIT);
+  await page.keyboard.press('Escape'); // closes the list alone
+  await sub.waitFor({ state: 'detached', ...WAIT });
+  assert.equal(await menu.count(), 1);
+  await page.keyboard.press('Escape');
+  await gone();
+  // With the keys: down to Effort, Right into its list, Left back to the row, Enter in again, Escape back.
+  await open();
+  await until(async () => (await focused(page)) === 'sonnet', 'the current model has the focus');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await focused(page), 'h5-chat-effort');
+  await page.keyboard.press('ArrowRight');
+  await until(async () => (await focused(page)) === 'medium', 'the current level');
+  await shot(page, 'chat-menu-effort.png');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await focused(page), 'high');
+  await page.keyboard.press('ArrowLeft');
+  await sub.waitFor({ state: 'detached', ...WAIT });
+  assert.equal(await focused(page), 'h5-chat-effort');
+  await page.keyboard.press('Enter');
+  await until(async () => (await focused(page)) === 'medium', 'Enter opens it');
+  await page.keyboard.press('Escape');
+  await sub.waitFor({ state: 'detached', ...WAIT });
+  assert.equal(await focused(page), 'h5-chat-effort');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await until(async () => (await focused(page)) === 'default', 'the current mode');
+  await shot(page, 'chat-menu-mode.png');
+  assert.match(await sub.textContent(), /Claude plans and changes nothing/);
+  assert.equal(await sub.locator('[data-mode="bypassPermissions"]').count(), 0, 'not offered unless allowed');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await gone();
+  assert.deepEqual(sent(), []);
+  // A choice applies it and closes the whole menu. A model of More models is then also the last row of the first list.
+  await open();
+  await page.locator('#h5-chat-more').click();
+  await sub.locator('[data-model="claude-opus-4-6"]').click();
+  await gone();
+  await sub.waitFor({ state: 'detached', ...WAIT });
+  await page.locator('.h5-chat-selector', { hasText: 'Opus 4.6' }).waitFor(WAIT);
+  await open();
+  assert.deepEqual(await ids(list.locator('[data-model]')), ['fable', 'opus', 'sonnet', 'haiku', 'claude-opus-4-6']);
+  assert.deepEqual(await ids(list.locator('[data-model][aria-checked="true"]')), ['claude-opus-4-6']);
+  await page.locator('#h5-chat-effort').click();
+  assert.deepEqual(await sub.locator('[data-effort]').evaluateAll(nodes => nodes.map(node => node.dataset.effort)), ['low', 'medium', 'high', 'max']);
+  await sub.locator('[data-effort="high"]').click();
+  await gone();
+  await open();
+  await page.locator('#h5-chat-mode').click();
+  await sub.locator('[data-mode="plan"]').click();
+  await gone();
+  assert.deepEqual(sent(), [{ model: 'claude-opus-4-6' }, { effort: 'high' }, { permission_mode: 'plan' }]);
+  // A model without effort: the row is off and says why.
+  setInfo(engine, { model: 'claude-haiku-4-5-20251001' });
+  await page.locator('.h5-chat-selector', { hasText: 'Haiku 4.5' }).waitFor(WAIT);
+  await open();
+  assert.equal(await page.locator('#h5-chat-effort').getAttribute('aria-disabled'), 'true');
+  assert.match(await page.locator('#h5-chat-effort').textContent(), /This model has no effort levels/);
+  await shot(page, 'chat-menu-no-effort.png');
+  await page.keyboard.press('Escape');
+  await gone();
+  // Another provider with no list: one line, the effort off, no More models.
+  setInfo(engine, { models: [], model: 'glm-9', backend: 'glm' });
+  await page.locator('.h5-chat-selector', { hasText: 'glm-9' }).waitFor(WAIT);
+  await open();
+  assert.equal(await list.locator('[data-model]').count(), 0);
+  assert.match(await list.textContent(), /This provider chooses its model itself.*This provider chooses the effort itself/);
+  assert.equal(await page.locator('#h5-chat-more').count(), 0);
+  await shot(page, 'chat-menu-no-models.png');
+  await page.keyboard.press('Escape');
+  await gone();
+  setInfo(engine, { models: before, model: 'claude-opus-5-6', backend: null });
+  await page.locator('#h5-chat-selector[aria-label="Model and mode: Opus 5.6 \u00b7 High"]').waitFor(WAIT);
+}
+
 async function computer(browser, base, engine) {
   const t = await openPage(browser, base, true);
   const { page } = t;
@@ -237,27 +365,12 @@ async function computer(browser, base, engine) {
   engine.chat.resolve('req-9', 'denied');
   await page.locator('.h5-chat-request').waitFor({ state: 'detached', ...WAIT });
 
-  // One menu: model, effort, mode and context; also during a turn.
-  await page.locator('#h5-chat-selector').click();
-  await page.locator('#h5-chat-settings').waitFor(WAIT);
-  const order = await page.locator('#h5-chat-settings [id^="h5-chat-"]').evaluateAll(nodes => nodes.map(node => node.id));
-  assert.deepEqual(order, ['h5-chat-model', 'h5-chat-effort', 'h5-chat-mode', 'h5-chat-context']);
-  assert.match(await page.locator('#h5-chat-context').textContent(), /38% used.*76k \/ 200k/);
-  assert.equal(await page.locator('.h5-chat-next').count(), 1, 'a turn runs: from the next answer');
-  await page.locator('#h5-chat-model [data-model="claude-opus-5-6"]').click();
-  await until(() => calls(engine, '/settings').length === 1, 'model');
-  await page.locator('#h5-chat-effort [data-effort="high"]').click();
-  await until(() => calls(engine, '/settings').length === 2, 'effort');
-  assert.equal(await page.locator('#h5-chat-mode [data-mode="bypassPermissions"]').count(), 0, 'not offered unless allowed');
-  await page.locator('#h5-chat-mode [data-mode="plan"]').click();
-  await until(() => calls(engine, '/settings').length === 3, 'mode');
-  assert.deepEqual(calls(engine, '/settings').map(call => call.body), [{ model: 'claude-opus-5-6' }, { effort: 'high' }, { permission_mode: 'plan' }]);
-  await page.keyboard.press('Escape');
-  await page.locator('#h5-chat-selector[aria-label="Model and mode: Opus 5.6 \u00b7 High"]').waitFor(WAIT);
+  await selectorMenu(engine, page);
 
   // Plus has every tool of the terminal's row; slash has the session's commands.
   await page.locator('#h5-chat-plus').click();
   for (const id of ['h5-chat-add-image', 'h5-chat-add-commands', 'h5-chat-add-docs', 'h5-chat-add-recent', 'h5-attention', 'h5-translate-send']) await page.locator(`#${id}`).waitFor(WAIT);
+  assert.match(await page.locator('.h5-chat-context-line').textContent(), /38% used.*76k \/ 200k/);
   assert.equal(await page.locator('#h5-voice').isVisible(), true);
   assert.deepEqual(await page.locator('#h5-image, #h5-design, #h5-cycle, #h5-more, #h5-commands').evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().width > 1).map(node => `${node.id} ${node.getBoundingClientRect().width}`)), [], 'the old tool row is gone');
   await page.keyboard.press('Escape');
@@ -334,9 +447,21 @@ async function phone(browser, base, engine) {
   await shot(page, 'chat-phone.png');
   await page.locator('#h5-translate-input').fill('');
   await page.locator('#h5-chat-selector').tap();
-  await page.locator('#h5-chat-settings #h5-chat-mode [data-mode="acceptEdits"]').tap();
+  // The sheet shows a row's list in place, under a back arrow; Back returns to the first list; a choice closes the sheet.
+  await page.locator('#h5-chat-settings #h5-chat-mode').tap();
+  await page.locator('#h5-chat-back').waitFor(WAIT);
+  assert.equal(await page.locator('#h5-chat-model').count(), 0, 'in place of the first list');
+  assert.equal(await page.locator('.MuiDrawer-root').count(), 1, 'no sheet over a sheet');
+  for (const box of [await page.locator('#h5-chat-back').boundingBox(), await page.locator('#h5-chat-submenu [data-mode="plan"]').boundingBox()]) assert.ok(box.height >= 44);
+  await page.locator('#h5-chat-back').tap();
+  await page.locator('#h5-chat-model').waitFor(WAIT);
+  await page.locator('#h5-chat-effort').tap();
+  await page.locator('#h5-chat-submenu [data-effort="high"]').waitFor(WAIT);
+  await page.goBack(); // the system's Back: to the first list, the sheet stays
+  await page.locator('#h5-chat-model').waitFor(WAIT);
+  await page.locator('#h5-chat-mode').tap();
+  await page.locator('#h5-chat-submenu [data-mode="acceptEdits"]').tap();
   await until(() => calls(engine, '/settings').some(call => call.body.permission_mode === 'acceptEdits'), 'mode from the phone');
-  await page.keyboard.press('Escape');
   await page.locator('#h5-chat-settings').waitFor({ state: 'detached', ...WAIT });
   engine.chat.setState('waiting');
   engine.chat.ask(fx.PERMISSION);
@@ -390,6 +515,12 @@ async function chinese(browser, base, engine) {
   assert.ok(buttons.length >= 9, `buttons ${buttons.length}`);
   assert.deepEqual(buttons.filter(button => button.cut || button.left < 0 || button.right > 360), []);
   await shot(page, 'chat-phone-zh-360.png');
+  setInfo(engine, { models: LIST });
+  await page.locator('#h5-chat-selector').tap();
+  await page.locator('#h5-chat-model [data-model="opus"]', { hasText: '\u9002\u5408\u590d\u6742\u5de5\u4f5c' }).waitFor(WAIT);
+  await page.locator('#h5-chat-more', { hasText: '\u66f4\u591a\u6a21\u578b' }).waitFor(WAIT);
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-chat-settings').waitFor({ state: 'detached', ...WAIT });
   assert.deepEqual(t.errors, []);
   await t.context.close();
 }

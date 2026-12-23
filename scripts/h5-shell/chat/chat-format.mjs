@@ -214,21 +214,52 @@ export const modesOf = info => MODES.filter(([id]) => id !== 'bypassPermissions'
 export function modelLabel(info) {
   const id = str(info && info.model);
   if (!id) return '';
-  const listed = info && Array.isArray(info.models) ? info.models.find(model => model && model.id === id) : null;
+  const listed = listedModel(info && info.models, id);
   if (listed && listed.name) return listed.name;
   const hit = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?/.exec(id);
   return hit ? `${hit[1][0].toUpperCase()}${hit[1].slice(1)} ${hit[2]}${hit[3] ? `.${hit[3]}` : ''}` : id;
 }
 export const EFFORTS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high'], ['max', 'Max']];
 export const effortLabel = level => { const hit = EFFORTS.find(([id]) => id === level); return hit ? hit[1] : 'Default'; };
-// The entry of the model list the session's model is: by its id, else by family (the process reports "claude-opus-5-6", the list names "opus"),
+// The family of a model: the word after an optional "claude-" ("claude-opus-5-6", "opus" and "claude-opus" are all "opus").
+export const modelFamily = id => (/^(?:claude-)?([a-z]+)/i.exec(str(id)) || [])[1]?.toLowerCase() || str(id);
+const undated = id => str(id).replace(/-\d{8}$/, '');
+// The listed model an id names: by its id, else by the full id an alias stands for, else either of them without a date. "default" is matched by
+// those only when no model of its own is.
+function listedModel(list, id) {
+  const models = (Array.isArray(list) ? list : []).filter(Boolean);
+  const own = [...models.filter(model => model.id !== 'default'), ...models.filter(model => model.id === 'default')];
+  return models.find(model => model.id === id) || own.find(model => model.resolved === id)
+    || own.find(model => undated(model.id) === undated(id) || (model.resolved && undated(model.resolved) === undated(id))) || null;
+}
+// The entry of the model list the session's model is: as listedModel, else by family (the process reports "claude-opus-5-6", the list names "opus"),
 // else, while none is chosen, the list's own "default".
 export function modelEntry(info) {
   const models = info && Array.isArray(info.models) ? info.models : [];
   const id = str(info && info.model);
   if (!id) return models.find(model => model.id === 'default') || null;
-  const family = (/^claude-([a-z]+)/.exec(id) || [])[1];
-  return models.find(model => model.id === id) || (family ? models.find(model => model.id.startsWith(family) || model.id.startsWith(`claude-${family}`)) : null) || null;
+  const family = modelFamily(id);
+  return listedModel(models, id) || models.find(model => model.id !== 'default' && modelFamily(model.id) === family) || null;
+}
+// What the selector's menu lists: { main, more, current }. `main` has the first listed model of each family (fable, opus, sonnet, haiku, then the
+// others as listed), after "default" if the list has one; `more` has every other model as listed. A current model of `more` is also the last of `main`.
+const FAMILY_ORDER = ['fable', 'opus', 'sonnet', 'haiku'];
+export function modelMenu(info) {
+  const models = (info && Array.isArray(info.models) ? info.models : []).filter(model => model && model.id);
+  const current = modelEntry(info);
+  const families = new Map();
+  const more = [];
+  for (const model of models) {
+    if (model.id === 'default') continue;
+    const family = modelFamily(model.id);
+    if (families.has(family)) more.push(model);
+    else families.set(family, model);
+  }
+  const rank = family => (FAMILY_ORDER.includes(family) ? FAMILY_ORDER.indexOf(family) : FAMILY_ORDER.length);
+  const main = [...models.filter(model => model.id === 'default'), ...[...families.keys()].sort((a, b) => rank(a) - rank(b)).map(family => families.get(family))];
+  const extra = current && more.find(model => model.id === current.id);
+  if (extra) main.push(extra);
+  return { main, more, current };
 }
 // The effort levels to offer: { levels, reason }. No levels: the control is off and `reason` says why.
 export function effortsOf(info) {

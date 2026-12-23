@@ -373,6 +373,66 @@ test('a listed model keeps one short description and the id it stands for, when 
   assert.deepEqual(odd, { id: 'sonnet', name: 'sonnet', efforts: [] });
 });
 
+test('the suggested next message is kept in info until the next one goes, and the branch comes with info', async () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-chat-repo-'));
+  fs.mkdirSync(path.join(repo, '.git'));
+  fs.writeFileSync(path.join(repo, '.git/HEAD'), 'ref: refs/heads/feat/one\n');
+  const t = setup({ launch: { cwd: repo } });
+  const events = t.watch();
+  await t.say('hi');
+  const query = t.sdk.last();
+  assert.equal(query.options.promptSuggestions, true);
+  const info = () => t.host.snapshot(1, 'a').info;
+  assert.equal(info().branch, 'feat/one');
+  query.init();
+  query.state('running');
+  query.result();
+  query.state('idle');
+  fs.writeFileSync(path.join(repo, '.git/HEAD'), 'ref: refs/heads/two\n');
+  await until(() => t.host.snapshot(1, 'a').state === 'idle', 'idle');
+  query.emit({ type: 'prompt_suggestion', suggestion: `  Run the tests\n${'x'.repeat(3000)}` });
+  await until(() => info().suggestion, 'the suggestion');
+  assert.equal(info().suggestion.length, 2000);
+  assert.ok(info().suggestion.startsWith('Run the tests\n'));
+  assert.ok(events.some(event => event.type === 'info' && event.info.suggestion), 'sent to the page');
+  assert.ok(!events.some(event => event.type === 'sdk' && event.message.type === 'prompt_suggestion'));
+  await t.say('and then');
+  assert.equal(info().suggestion, null, 'dropped when a message goes');
+  // One that arrives while the next turn runs is too late.
+  query.state('running');
+  query.emit({ type: 'prompt_suggestion', suggestion: 'late' });
+  query.result();
+  query.state('idle');
+  await until(() => t.host.snapshot(1, 'a').state === 'idle', 'idle again');
+  assert.equal(info().suggestion, null);
+  assert.equal(info().branch, 'two', 'read again after a turn');
+  fs.rmSync(repo, { recursive: true, force: true });
+  t.host.dispose();
+});
+
+test('one running task is stopped; a task that is gone, ended or cannot be stopped is refused', async () => {
+  const t = setup();
+  await t.say('delegate');
+  const query = t.sdk.last();
+  assert.equal(t.host.snapshot(1, 'a').info.stop_task, true);
+  query.init();
+  query.state('running');
+  query.emit({ type: 'system', subtype: 'task_started', task_id: 'a1', task_type: 'local_agent', description: 'Look', tool_use_id: 'toolu_1' });
+  query.emit({ type: 'system', subtype: 'task_started', task_id: 'b1', task_type: 'local_bash', description: 'npm test', is_backgrounded: true });
+  const tasks = () => t.host.snapshot(1, 'a').tasks;
+  await until(() => tasks().length === 2, 'the tasks');
+  assert.deepEqual(await t.host.stopTask(1, 'a', 'a1'), { ok: true });
+  assert.deepEqual(query.calls.filter(call => call[0] === 'stopTask'), [['stopTask', 'a1']]);
+  await until(() => tasks()[0].status === 'stopped', 'stopped');
+  await assert.rejects(t.host.stopTask(1, 'a', 'a1'), { message: 'CHAT_TASK_NOT_RUNNING', statusCode: 409 });
+  await assert.rejects(t.host.stopTask(1, 'a', 'nothing'), { message: 'CHAT_TASK_NOT_FOUND', statusCode: 404 });
+  query.stopTask = async () => { throw new Error('not this kind'); };
+  await assert.rejects(t.host.stopTask(1, 'a', 'b1'), { message: 'CHAT_TASK_NOT_STOPPABLE', statusCode: 409 });
+  delete query.stopTask;
+  await assert.rejects(t.host.stopTask(1, 'a', 'b1'), { message: 'CHAT_TASK_NOT_STOPPABLE' });
+  t.host.dispose();
+});
+
 test('a reader comes back with its cursor: replay, reset when too old, reset after a restart of the server', async () => {
   const t = setup({ host: { logLimits: { maxEvents: 6 } } });
   await t.say('hi');

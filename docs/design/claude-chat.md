@@ -234,6 +234,25 @@ Capability `terminal:claude-chat-progress`. In the snapshot and as events:
   `task_*` messages. `GET …/chat/tasks/<id>/output` -> `{ id, output, truncated }`: the last 64 KiB of the reported file, secrets masked; 404
   `CHAT_TASK_NOT_FOUND`.
 
+Capability `terminal:claude-chat-stop-task`. `POST …/chat/tasks/<id>/stop` stops one running sub-agent or background command with the SDK's
+`stopTask` -> `{ ok: true }`; its `task_notification` then says `stopped`. 404 `CHAT_TASK_NOT_FOUND`, 409 `CHAT_TASK_NOT_RUNNING` (ended already, or
+no process), 409 `CHAT_TASK_NOT_STOPPABLE` (the SDK refuses it). `info.stop_task: true` says that the engine can do it. The SDK option
+`perTaskStopAffordance` is not declared, so Stop of a turn still ends the background tasks too.
+
+## The branch
+
+`info.branch`: the branch of the working folder, read from `.git/HEAD` without running git (`lib/git-branch.js`; a `.git` file of a linked worktree
+or submodule is followed into the repository's `.git`; a detached head gives the short commit), when the chat starts and after each turn. No key
+where the folder is no repository; `null` when there was one and it is gone.
+
+## Suggested next message
+
+The host asks for it with the SDK option `promptSuggestions`. A `prompt_suggestion` message after a turn becomes `info.suggestion` (at most 2,000
+characters), so a page that opens later has it; it is not sent on as an `sdk` event, and one that arrives while the next turn runs or a message waits
+is dropped. It becomes `null` when a message is sent or a turn starts. The SDK makes it with one small extra request per turn, which reuses the
+turn's prompt cache. It does not come on the first turn, after an API error, in plan mode or near a usage limit, and the person switches it off with
+`promptSuggestionEnabled: false` in their Claude settings or the env var `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false`.
+
 ## Search and export
 
 Capability `terminal:claude-chat-search`. `GET …/chat/search?q=&limit=&before=` -> `{ matches: [{ id, uuid, kind, tool_name?, parent_tool_use_id,

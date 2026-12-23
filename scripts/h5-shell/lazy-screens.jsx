@@ -119,6 +119,7 @@ export const MouseBallScreen = screen(() => import('./screen-mouse-ball.jsx'), '
 
 // The parts of a Claude chat's composer (ChatComposer.jsx): drawn only while one is shown.
 export const ChatToolsScreen = screen(() => import('./ChatComposer.jsx'), 'ChatTools', state => Boolean(state.chatView), () => {});
+export const ChatStatusScreen = screen(() => import('./ChatComposer.jsx'), 'ChatStatusRow', state => Boolean(state.chat), () => {});
 export const ChatSuggestionsScreen = screen(() => import('./ChatComposer.jsx'), 'ChatSuggestions', state => Boolean(state.chat), () => {});
 
 // "Updated to v…" (UpdatedNotice.jsx): no button opens it. The updater calls this when the update status says the person has a notice to see; the

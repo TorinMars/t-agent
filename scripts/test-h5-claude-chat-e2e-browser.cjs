@@ -376,7 +376,7 @@ const SHOTS3 = SHOTS ? path.join(SHOTS, '..', 'fix3') : null;
 const shot3 = async (page, name) => { if (SHOTS3) { fs.mkdirSync(SHOTS3, { recursive: true }); await sleep(400); // a menu has faded in
   await page.screenshot({ path: path.join(SHOTS3, `${name}.png`) }); } };
 const chosen = async id => { const { info } = await snapshot(id); return [info.model, info.effort]; };
-// The one menu of model, effort and mode (a popover, or a sheet on a phone). Effort and the permission mode have a list behind their row.
+// The menu of model and effort (a popover, or a sheet on a phone); Effort has a list behind its row. The mode has a control and menu of its own.
 async function openMenu(view) {
   if (await view.page.locator('#h5-chat-settings').count()) return;
   await view.press(view.page.locator('#h5-chat-selector'));
@@ -398,9 +398,15 @@ async function openChoices(view, row) {
 }
 // A choice closes the whole menu.
 async function pick(view, choice, picture) {
+  if (/^\[data-mode=/.test(choice)) {
+    await view.press(view.page.locator('#h5-chat-mode'));
+    await view.press(view.page.locator(`#h5-chat-mode-menu ${choice}`));
+    await view.page.locator('#h5-chat-mode-menu').waitFor({ state: 'detached' });
+    return;
+  }
   await openMenu(view);
   if (picture) await shot3(view.page, picture);
-  const row = /^\[data-(effort|mode)=/.exec(choice);
+  const row = /^\[data-(effort)=/.exec(choice);
   if (row) await openChoices(view, row[1]);
   await view.press(view.page.locator(`${row ? '#h5-chat-submenu' : '#h5-chat-model'} ${choice}`));
   await view.page.locator('#h5-chat-settings').waitFor({ state: 'detached' });
@@ -598,7 +604,7 @@ async function computer(browser) {
   assert.equal(sent.filter(text => text.includes('once more')).length, 1);
   assert.ok((await view.requests).some(url => /\/chat\/events\?after=\d+/.test(url)), 'the stream starts after a sequence number');
 
-  // ── The model and mode menu, and a refused mode ──
+  // ── The model menu, the mode menu and a refused mode ──
   await pick(view, '[data-model="opus"]');
   await until(async () => (await snapshot(first)).info.model === 'opus', 'the model at the server');
   await pick(view, '[data-mode="plan"]');
@@ -607,14 +613,15 @@ async function computer(browser) {
   assert.ok(calls.some(([name, value]) => name === 'setModel' && value === 'opus'));
   assert.ok(calls.some(([name, value]) => name === 'setPermissionMode' && value === 'plan'));
   assert.equal((await snapshot(first)).info.allow_bypass, false);
-  await openChoices(view, 'mode');
-  assert.equal(await view.page.locator('#h5-chat-submenu [data-mode="bypassPermissions"]').count(), 0, 'not offered');
+  await view.page.locator('#h5-chat-mode').click();
+  await view.page.locator('#h5-chat-mode-menu').waitFor();
+  assert.equal(await view.page.locator('#h5-chat-mode-menu [data-mode="bypassPermissions"]').count(), 0, 'not offered');
   // The server refuses it whatever the page asks: the page shows its message.
   await view.page.route('**/chat/settings', route => route.continue({ postData: JSON.stringify({ permission_mode: 'bypassPermissions' }) }));
-  await view.page.locator('#h5-chat-submenu [data-mode="default"]').click();
+  await view.page.locator('#h5-chat-mode-menu [data-mode="default"]').click();
   await view.page.getByText('Skipping all confirmations is only available').waitFor();
   await view.page.unroute('**/chat/settings');
-  await closeMenu(view);
+  await view.page.locator('#h5-chat-mode-menu').waitFor({ state: 'detached' });
   assert.equal((await snapshot(first)).info.permission_mode, 'plan', 'nothing changed');
 
   // ── The other ways a message reaches a chat: another session (tcli session send) and a scheduled prompt ──

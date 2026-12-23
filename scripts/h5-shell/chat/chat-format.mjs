@@ -272,3 +272,73 @@ export function effortsOf(info) {
 // The short name for the phone's chip, which has little room: the family, without version and remarks ("Sonnet 5.6 (1M)" -> "Sonnet").
 export const shortModel = info => modelLabel(info).replace(/\s*\(.*\)$/, '').replace(/\s+[\d.]+$/, '');
 export const contextPercent = info => (info && info.context && info.context.total > 0 ? Math.round((info.context.used / info.context.total) * 100) : null);
+
+// ── The status row under the composer ──
+// What the row shortens in `width` px, in this order: the folder's name, the branch's name to its icon, the model to its family, the mode to an icon.
+export const statusShape = width => ({
+  folder: width >= 520 ? 'full' : 'short',
+  branch: width >= 460 ? 'name' : 'icon',
+  model: width >= 360 ? 'full' : 'family',
+  mode: width >= 300 ? 'name' : 'icon',
+});
+
+// When a message was sent: "14:05", with the day before it when that is not today.
+export function clockTime(at, lang = 'en', now = Date.now()) {
+  if (!Number.isFinite(at) || at <= 0) return '';
+  const date = new Date(at);
+  const locale = lang === 'zh' ? 'zh-CN' : 'en-GB';
+  const time = date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false });
+  return date.toDateString() === new Date(now).toDateString() ? time : `${date.toLocaleDateString(locale, { month: 'short', day: 'numeric' })} ${time}`;
+}
+
+// ── What goes on behind the answer ──
+const LIVE_TASKS = new Set(['running', 'pending', 'paused']);
+// The sub-agents and background commands of a conversation, from the calls in it and the server's task list:
+// [{ key, taskId, kind: 'agent' | 'command', item, task, state: 'running' | 'done' | 'failed' | 'stopped', startedAt, endedAt }].
+// A command that runs in the foreground is the running step itself, not a task. The line above the composer and the panel both read this.
+export function taskList(items, tasks) {
+  const calls = new Map((items || []).filter(item => item.kind === 'tool').map(item => [item.id, item]));
+  const seen = new Set();
+  const list = [];
+  for (const task of tasks || []) {
+    const item = calls.get(task.tool_use_id) || null;
+    const kind = /agent|workflow/i.test(task.type || '') || (item && AGENT_TOOLS.has(item.name)) ? 'agent' : 'command';
+    const state = LIVE_TASKS.has(task.status) ? 'running' : task.status === 'completed' ? 'done' : task.status === 'failed' ? 'failed' : 'stopped';
+    if (item) seen.add(item.id);
+    if (kind === 'command' && !task.background && (state !== 'running' || (item && item.status === 'running'))) continue;
+    list.push({ key: item ? item.key : `task:${task.id}`, taskId: task.id, kind, item, task, state, startedAt: task.started_at || (item && item.startedAt) || null, endedAt: task.ended_at || null });
+  }
+  for (const item of items || []) {
+    if (item.kind !== 'tool' || !AGENT_TOOLS.has(item.name) || seen.has(item.id)) continue;
+    const state = item.status === 'running' ? 'running' : item.status === 'error' ? 'failed' : item.status === 'stopped' ? 'stopped' : 'done';
+    list.push({ key: item.key, taskId: null, kind: 'agent', item, task: null, state, startedAt: item.startedAt || null, endedAt: item.endedAt || null });
+  }
+  return list;
+}
+// The words for what runs: [[sentence with {1}, count]], singular and plural apart.
+export function workingWords(running) {
+  const agents = running.filter(entry => entry.kind === 'agent').length;
+  const commands = running.length - agents;
+  return [
+    agents ? [agents === 1 ? '{1} subagent working' : '{1} subagents working', agents] : null,
+    commands ? [commands === 1 ? '{1} background task running' : '{1} background tasks running', commands] : null,
+  ].filter(Boolean);
+}
+
+// ── The changes of a turn ──
+const EDITS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
+// The files the calls of one turn changed: { files: [{ path, plus, minus }], commands }, or null without an edit that worked. `commands`: the turn
+// also ran commands, which can change files that no call names. Counts are of the lines of the edits, not of the file.
+export function changedFiles(calls) {
+  const files = new Map();
+  let commands = false;
+  for (const call of calls) {
+    if (call.name === 'Bash') commands = true;
+    if (!EDITS.has(call.name) || call.status !== 'done') continue;
+    const summary = toolSummary(call.name, call.input);
+    if (!summary.path) continue;
+    const file = files.get(summary.path) || { path: summary.path, plus: 0, minus: 0 };
+    files.set(summary.path, { path: file.path, plus: file.plus + summary.plus, minus: file.minus + summary.minus });
+  }
+  return files.size ? { files: [...files.values()], commands } : null;
+}

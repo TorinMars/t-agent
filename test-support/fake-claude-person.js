@@ -223,6 +223,8 @@ function createFakePerson() {
     await listener(query, { hook_event_name: 'UserPromptSubmit', prompt: text });
     await reply(query, text);
     query.result({ session_id: me.id, total_cost_usd: 0.01, duration_ms: 100, usage: { input_tokens: 5, output_tokens: 5 }, modelUsage: { fake: { inputTokens: 5 * (me.turns = (me.turns || 0) + 1), outputTokens: 5 * me.turns } } });
+    // The SDK's suggested next message follows the result, only when it was asked for.
+    if (query.options.promptSuggestions && /suggest/i.test(text)) query.emit({ type: 'prompt_suggestion', session_id: me.id, suggestion: 'Now run the tests too' });
     await hook(query, 'stop');
     await listener(query, { hook_event_name: 'Stop' });
     query.state('idle');

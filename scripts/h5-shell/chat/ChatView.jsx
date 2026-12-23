@@ -14,15 +14,10 @@ import { ChatList, column } from './ChatList.jsx';
 import { ChatPanel } from './ChatPanel.jsx';
 import { ChatRequest } from './ChatRequest.jsx';
 import { ChatRow, Spinner } from './chat-rows.jsx';
+import { Since } from './Since.jsx';
 import { currentTool, isActive, queuedMessages, toRows } from './chat-state.mjs';
-import { duration, toolLabel, toolSummary } from './chat-format.mjs';
+import { AGENT_TOOLS, taskList, toolLabel, toolSummary, workingWords } from './chat-format.mjs';
 import { errorSentence } from './chat-api.mjs';
-
-function Elapsed({ since }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
-  return since ? <Box component="span" sx={{ ml: 'auto', pl: 1, flex: '0 0 auto', fontSize: 12, color: 'text.disabled' }}>{duration(Math.max(0, now - since), t)}</Box> : null;
-}
 
 const LINE = { display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 1, width: '100%', minWidth: 0, minHeight: 32, textAlign: 'left', fontSize: 14, lineHeight: '20px', color: 'text.secondary', borderRadius: 1, [TOUCH]: { minHeight: 44 } };
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
@@ -30,7 +25,8 @@ const DOING = { Bash: 'Running {1}', Read: 'Reading {1}', Edit: 'Editing {1}', M
 const WAITING = { permission: 'Waiting for your permission', question: 'Waiting for your answer', plan: 'Waiting for you to approve the plan' };
 const Waiting = () => <Box component="span" aria-hidden="true" sx={{ flex: '0 0 auto', width: 10, height: 10, mx: '3px', borderRadius: '50%', bgcolor: 'notice.main' }} />;
 
-// The one line at the end of the transcript: what Claude does now, or why it stopped. On a phone a tap on it opens the panel's sheet.
+// The one line above the composer: what goes on now (the running step, the sub-agents and background tasks at work), or why it stopped. A tap opens
+// the panel while such tasks run; on a phone at any time.
 function RunningLine({ chat, view, cwd, phone, onPanel }) {
   if (view.unsupported || view.failed) return null;
   if (chat.state === 'error' && chat.error) {
@@ -41,27 +37,31 @@ function RunningLine({ chat, view, cwd, phone, onPanel }) {
       </Box>
     );
   }
-  const background = chat.tasks.filter(task => task.status === 'running').length;
-  const tool = currentTool(chat);
+  const running = taskList(chat.items, chat.tasks).filter(entry => entry.state === 'running');
+  const working = workingWords(running).map(([words, count]) => tfill(words, count)).join(' \u00B7 ');
+  const current = currentTool(chat);
+  // A sub-agent is said by the count of the ones at work.
+  const tool = current && !AGENT_TOOLS.has(current.name) ? current : null;
   let body = null;
   let state = chat.state;
   if (!view.loading && !view.connected) body = <span>{t('Reconnecting…')}</span>;
   else if (chat.state === 'starting') body = <><Spinner /><span>{t('Starting…')}</span></>;
   else if (chat.state === 'running') {
     const subject = tool ? toolSummary(tool.name, tool.input, cwd).text : '';
+    const words = [tool ? tfill(DOING[tool.name] || 'Using {1}', subject || toolLabel(tool.name)) : '', working].filter(Boolean).join(' \u00B7 ');
     body = (
       <>
         <Spinner />
-        <Box component="span" sx={ELLIPSIS}>{tool ? <span translate="no">{tfill(DOING[tool.name] || 'Using {1}', subject || toolLabel(tool.name))}</span> : t('Working…')}</Box>
-        <Elapsed since={(tool && tool.startedAt) || chat.turnStartedAt} />
+        <Box component="span" sx={ELLIPSIS}>{words ? <span translate="no">{words}</span> : t('Working…')}</Box>
+        <Since at={(tool && tool.startedAt) || (working ? running[0].startedAt : chat.turnStartedAt)} />
       </>
     );
   } else if (chat.state === 'waiting') body = <><Waiting /><span>{t(WAITING[chat.pending[0] && chat.pending[0].kind] || 'Waiting for you')}</span></>;
   else if (chat.state === 'stopped') {
     body = <><span>{t('Stopped')}</span><Button size="small" className="h5-chat-continue" onClick={() => document.getElementById('h5-translate-input')?.focus()} sx={{ minHeight: 24, py: 0, px: 0.5, [TOUCH]: { minHeight: 44 } }}>{t('Continue')}</Button></>;
-  } else if (background) { body = <><Spinner /><span>{tfill('{1} background tasks running', background)}</span></>; state = 'background'; }
+  } else if (working) { body = <><Spinner /><Box component="span" translate="no" sx={ELLIPSIS}>{working}</Box></>; state = 'background'; }
   if (!body) return null;
-  const tap = phone && chat.state !== 'stopped';
+  const tap = (phone || running.length > 0) && chat.state !== 'stopped';
   return (
     <Box component={tap ? ButtonBase : 'div'} className="h5-chat-status" role="status" data-state={state} {...(tap ? { component: ButtonBase, onClick: onPanel, 'aria-haspopup': 'dialog' } : {})} sx={LINE}>
       {body}
@@ -115,9 +115,10 @@ function Queue({ items, takeBack }) {
   );
 }
 
-export function ChatView({ controller, openFile, onStatus, edit, panel }) {
+export function ChatView({ controller, openFile, openChange, onStatus, edit, panel }) {
   const view = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const panelOpen = useSyncExternalStore(panel.subscribe, panel.get);
+  const panelFocus = useSyncExternalStore(panel.subscribe, panel.focus);
   const phone = !useMediaQuery('(min-width: 900px)', { noSsr: true });
   const { chat } = view;
   const [open, setOpen] = useState(() => new Set());
@@ -142,7 +143,9 @@ export function ChatView({ controller, openFile, onStatus, edit, panel }) {
   const showMore = useCallback((key, part) => setMore(was => new Map(was).set(key, new Set([...(was.get(key) || []), part]))), []);
   const cwd = (info && info.cwd) || '';
   const retry = useCallback(text => { controller.send({ text }).catch(error => controller.notify(error.message)); }, [controller]);
-  const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, takeBack: id => controller.takeBack(id), edit, retry }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry]);
+  const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry, openChange, panel]);
+  const stopTask = useCallback(id => { void controller.stopTask(id); }, [controller]);
+  const output = useCallback(id => controller.api.output(id), [controller]);
   const older = useCallback(() => { void controller.older(); }, [controller]);
   const renderRow = useCallback(row => <ChatRow row={row} ctx={ctx} />, [ctx]);
   const footer = <Box sx={{ pb: 1.5 }}><RunningLine chat={chat} view={view} cwd={cwd} phone={phone} onPanel={panel.toggle} /></Box>;
@@ -154,7 +157,7 @@ export function ChatView({ controller, openFile, onStatus, edit, panel }) {
       {empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} footer={footer} />}
       <Queue items={queued} takeBack={id => controller.takeBack(id)} />
       <ChatRequest pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />
-      <ChatPanel open={panelOpen} phone={phone} chat={chat} cwd={cwd} onClose={panel.close} />
+      <ChatPanel open={panelOpen} phone={phone} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
     </Box>
   );
 }

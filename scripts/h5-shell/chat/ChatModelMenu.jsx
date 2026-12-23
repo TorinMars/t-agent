@@ -1,11 +1,12 @@
-// The selector of a Claude chat's composer and its menu ("The selector" in docs/design/claude-chat-page.md): a chip with the model and the effort; the
-// menu has one row per model family and the rows Effort, Permission mode and More models, each with a list of its own (a second surface beside the
-// row on a computer, in place in the phone's sheet).
+// The model and the permission mode in the row under a Claude chat's composer ("The selector" in docs/design/claude-chat-page.md). The selector says
+// the model and the effort; its menu has one row per model family and the rows Effort and More models, each with a list of its own (a second surface
+// beside the row on a computer, in place in the phone's sheet). The mode is a control of its own beside it, with a short menu.
 import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
+import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import MenuList from '@mui/material/MenuList';
 import Paper from '@mui/material/Paper';
@@ -21,7 +22,7 @@ const MODE_NOTES = {
   default: 'Claude asks before it changes files or runs commands', acceptEdits: 'File edits need no permission', plan: 'Claude plans and changes nothing',
   auto: 'Claude decides what needs your permission', bypassPermissions: 'Nothing asks for permission', dontAsk: 'What is not allowed already is refused',
 };
-const TITLES = { effort: 'Effort', mode: 'Permission mode', more: 'More models' };
+const TITLES = { effort: 'Effort', more: 'More models' };
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 // The current choice is told by its check, not by a tint; the keyboard's focus keeps one.
 const ROW = {
@@ -31,9 +32,11 @@ const ROW = {
 };
 const SECOND = { display: 'block', fontSize: 12, lineHeight: '18px', color: 'text.secondary' };
 const QUIET = { px: 2, py: 0.75, fontSize: 12, lineHeight: '18px', color: 'text.disabled' };
-// Under 380px the chip says the model's family; under 340px it is an icon.
-const NARROW = '@media (max-width: 379.98px)';
-const TINY = '@media (max-width: 339.98px)';
+// A control of the status row: quiet words, no surface of its own; 44px to touch without making the row taller.
+const PLAIN = {
+  minWidth: 0, height: 28, px: 0.5, gap: 0.5, borderRadius: 1, fontSize: 12, whiteSpace: 'nowrap', [TOUCH]: { minWidth: 44, height: 44 },
+  '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } }, '&[aria-expanded="true"]': { bgcolor: 'action.hover' },
+};
 const HOVER_OPEN_MS = 150;
 const HOVER_CLOSE_MS = 250;
 
@@ -54,7 +57,7 @@ function choice({ key, on, first, second, firstProps, color, onClick, ...data })
   );
 }
 
-export function Selector({ ui, chat, phone }) {
+export function Selector({ ui, chat, phone, family = false }) {
   const [anchor, setAnchor] = useState(null);
   const [sub, setSub] = useState(null); // a computer's second surface: { id, row, focus }
   const [view, setView] = useState(null); // the list a phone's sheet shows in place of the first one
@@ -64,7 +67,6 @@ export function Selector({ ui, chat, phone }) {
   const { main, more, current } = modelMenu(info);
   const { levels, reason } = effortsOf(info);
   const mode = info.permission_mode || 'default';
-  const bypass = mode === 'bypassPermissions';
   const effort = levels.includes(info.effort) ? t(effortLabel(info.effort)) : '';
   const model = modelLabel(info) || t('Model');
   const label = [model, effort].filter(Boolean).join(' · ');
@@ -89,14 +91,14 @@ export function Selector({ ui, chat, phone }) {
   });
 
   // A row that opens a list: its name, the current value and a chevron; why it is off, when it is.
-  const openRow = (id, value, { off = '', color = '' } = {}) => (
+  const openRow = (id, value, { off = '' } = {}) => (
     <MenuItem key={id} id={`h5-chat-${id}`} disabled={Boolean(off)} aria-haspopup="menu" aria-expanded={Boolean(sub && sub.id === id)} sx={ROW}
       onClick={event => { if (phone) setView(id); else openSub(id, event.currentTarget, true); }}
       onKeyDown={event => { if (!phone && event.key === 'ArrowRight') { event.preventDefault(); openSub(id, event.currentTarget, true); } }}
       onMouseEnter={event => { const row = event.currentTarget; if (!phone) wait(HOVER_OPEN_MS, () => openSub(id, row, false)); }}
     >
       {twoLines(t(TITLES[id]), off ? t(off) : '')}
-      {value ? <Box component="span" sx={{ flex: '0 1 auto', ...ELLIPSIS, color: color || 'text.secondary' }}>{value}</Box> : null}
+      {value ? <Box component="span" sx={{ flex: '0 1 auto', ...ELLIPSIS, color: 'text.secondary' }}>{value}</Box> : null}
       <Box component="span" aria-hidden="true" sx={{ flex: '0 0 auto', display: 'inline-flex', color: 'text.secondary', ml: -1 }}><Icon name="treeChevron" size={12} /></Box>
     </MenuItem>
   );
@@ -106,26 +108,19 @@ export function Selector({ ui, chat, phone }) {
     main.length ? null : <Box component="li" role="none" key="none" disabled sx={QUIET}>{t('This provider chooses its model itself')}</Box>,
     <Divider key="after-models" />,
     openRow('effort', reason ? '' : effort || t('Default'), { off: reason || '' }),
-    openRow('mode', t(modeLabel(mode)), { color: bypass ? 'error.main' : '' }),
     more.length ? <Divider key="after-rows" /> : null,
     more.length ? openRow('more', '') : null,
   ].filter(Boolean);
 
   const listOf = id => {
     if (id === 'effort') return levels.map(level => choice({ key: level, on: level === info.effort, first: t(effortLabel(level)), onClick: () => choose({ effort: level }), 'data-effort': level }));
-    if (id === 'mode') {
-      return modesOf(info).map(([key, name]) => choice({
-        key, on: key === mode, first: t(name), second: t(MODE_NOTES[key]), color: key === 'bypassPermissions' ? 'error.main' : '',
-        onClick: () => choose({ permission_mode: key }), 'data-mode': key,
-      }));
-    }
     return more.map(modelRow);
   };
 
   const quiet = chat.running ? <Box className="h5-chat-next" sx={{ ...QUIET, pb: 0 }}>{t('Applies from the next answer')}</Box> : null;
   const firstList = autoFocus => (
     <MenuList
-      id="h5-chat-model" autoFocusItem={autoFocus} aria-label={t('Model and mode')}
+      id="h5-chat-model" autoFocusItem={autoFocus} aria-label={t('Model and effort')}
       onKeyDown={event => {
         if (event.key === 'Tab') { event.preventDefault(); close(); }
         // Escape with the second surface open closes only that one.
@@ -138,20 +133,10 @@ export function Selector({ ui, chat, phone }) {
 
   return (
     <>
-      <ButtonBase id="h5-chat-selector" className="h5-chat-selector" aria-haspopup="dialog" aria-expanded={Boolean(anchor)} aria-label={`${t('Model and mode')}: ${label}`} title={label} data-mode={mode}
-        onClick={event => { setView(null); setSub(null); setAnchor(event.currentTarget); }}
-        sx={theme => ({
-          order: 6, flex: '0 1 auto', minWidth: 36, height: 36, borderRadius: `${theme.chat.radius.inner}px`, [TOUCH]: { minWidth: 44, height: 44 },
-          '@media (hover: hover)': { '&:hover > span': { backgroundImage: `linear-gradient(${theme.palette.action.hover}, ${theme.palette.action.hover})` } },
-          '& > span': anchor ? { backgroundImage: `linear-gradient(${theme.palette.action.hover}, ${theme.palette.action.hover})` } : null,
-        })}
-      >
-        <Box component="span" sx={theme => ({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: 32, px: 1.25, boxSizing: 'border-box', borderRadius: `${theme.chat.radius.inner}px`, bgcolor: theme.chat.raised, fontSize: 13, whiteSpace: 'nowrap', color: bypass ? 'error.main' : 'text.primary', [NARROW]: { px: 1 } })}>
-          <Box component="span" translate="no" sx={{ ...ELLIPSIS, [NARROW]: { display: 'none' } }}>{model}</Box>
-          <Box component="span" translate="no" sx={{ display: 'none', ...ELLIPSIS, [NARROW]: { display: 'inline' }, [TINY]: { display: 'none' } }}>{shortModel(info) || t('Model')}</Box>
-          {effort ? <Box component="span" sx={{ flex: '0 0 auto', color: bypass ? 'error.main' : 'text.secondary', [NARROW]: { display: 'none' } }}>{effort}</Box> : null}
-          <Box component="span" sx={{ display: 'none', [TINY]: { display: 'inline-flex' } }}><Icon name="setting" size={20} /></Box>
-        </Box>
+      <ButtonBase id="h5-chat-selector" className="h5-chat-selector" aria-haspopup="dialog" aria-expanded={Boolean(anchor)} aria-label={`${t('Model and effort')}: ${label}`} title={label}
+        onClick={event => { setView(null); setSub(null); setAnchor(event.currentTarget); }} sx={{ ...PLAIN, flex: '0 1 auto', color: 'text.primary' }}>
+        <Box component="span" translate="no" sx={ELLIPSIS}>{family ? shortModel(info) || t('Model') : model}</Box>
+        {effort ? <Box component="span" sx={{ flex: '0 0 auto', color: 'text.secondary' }}>{effort}</Box> : null}
       </ButtonBase>
       {phone ? (
         <BottomSheet
@@ -162,7 +147,7 @@ export function Selector({ ui, chat, phone }) {
             if (event.nativeEvent) event.nativeEvent.h5Step = true;
             setView(null);
           }}
-          slotProps={{ paper: { id: 'h5-chat-settings', 'aria-label': t('Model and mode'), sx: { maxHeight: '85dvh', overflowY: 'auto', backgroundImage: 'none' } } }}
+          slotProps={{ paper: { id: 'h5-chat-settings', 'aria-label': t('Model and effort'), sx: { maxHeight: '85dvh', overflowY: 'auto', backgroundImage: 'none' } } }}
         >
           <Box className="h5-chat-settings-menu" sx={{ pb: 'env(safe-area-inset-bottom)' }}>
             {view ? (
@@ -180,7 +165,7 @@ export function Selector({ ui, chat, phone }) {
         <>
           <Popover
             open={Boolean(anchor)} anchorEl={anchor} onClose={close} disableEnforceFocus anchorOrigin={{ vertical: 'top', horizontal: 'right' }} transformOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-            slotProps={{ paper: { id: 'h5-chat-settings', role: 'dialog', 'aria-label': t('Model and mode'), sx: theme => ({ width: 300, maxHeight: '80vh', overflowY: 'auto', borderRadius: `${theme.chat.radius.card}px` }) } }}
+            slotProps={{ paper: { id: 'h5-chat-settings', role: 'dialog', 'aria-label': t('Model and effort'), sx: theme => ({ width: 300, maxHeight: '80vh', overflowY: 'auto', borderRadius: `${theme.chat.radius.card}px` }) } }}
           >
             <Box className="h5-chat-settings-menu">{quiet}{firstList(Boolean(anchor) && !sub)}</Box>
           </Popover>
@@ -200,6 +185,39 @@ export function Selector({ ui, chat, phone }) {
             ) : null}
           </Popper>
         </>
+      )}
+    </>
+  );
+}
+
+// The permission mode: its short name; a tap opens the modes, each with what it means. Skip permissions is in the error colour.
+export function ModeControl({ ui, chat, phone, icon }) {
+  const [anchor, setAnchor] = useState(null);
+  const info = chat.info || {};
+  const mode = info.permission_mode || 'default';
+  const name = t(modeLabel(mode));
+  const label = `${t('Permission mode')}: ${name}`;
+  const close = () => setAnchor(null);
+  const list = modesOf(info).map(([key, words]) => choice({
+    key, on: key === mode, first: t(words), second: t(MODE_NOTES[key]), color: key === 'bypassPermissions' ? 'error.main' : '',
+    onClick: () => { ui.actions.chatSettings({ permission_mode: key }); close(); }, 'data-mode': key,
+  }));
+  return (
+    <>
+      <ButtonBase id="h5-chat-mode" aria-haspopup="menu" aria-expanded={Boolean(anchor)} aria-label={label} title={label} data-mode={mode} onClick={event => setAnchor(event.currentTarget)}
+        sx={{ ...PLAIN, flex: '0 0 auto', color: mode === 'bypassPermissions' ? 'error.main' : 'text.secondary' }}>
+        {icon ? <Icon name="shield" size={16} /> : name}
+      </ButtonBase>
+      {phone ? (
+        <BottomSheet open={Boolean(anchor)} onClose={close} slotProps={{ paper: { id: 'h5-chat-mode-menu', 'aria-label': t('Permission mode'), sx: { maxHeight: '85dvh', overflowY: 'auto', backgroundImage: 'none' } } }}>
+          <Box data-sheet-grip="" component="h2" sx={{ m: 0, px: 2, py: 1, typography: 'subtitle1' }}>{t('Permission mode')}</Box>
+          <MenuList aria-label={t('Permission mode')} sx={{ pb: 'env(safe-area-inset-bottom)' }}>{list}</MenuList>
+        </BottomSheet>
+      ) : (
+        <Menu open={Boolean(anchor)} anchorEl={anchor} onClose={close} anchorOrigin={{ vertical: 'top', horizontal: 'right' }} transformOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+          slotProps={{ paper: { id: 'h5-chat-mode-menu', sx: theme => ({ width: 300, borderRadius: `${theme.chat.radius.card}px` }) }, list: { 'aria-label': t('Permission mode') } }}>
+          {list}
+        </Menu>
       )}
     </>
   );

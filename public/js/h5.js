@@ -3060,6 +3060,7 @@
         base,
         notify: message => tell(message, 'error'),
         openFile: path => openChatFile(mine, path),
+        openChange: path => openChatChange(mine, path),
         // "Edit" of an earlier message: its text goes into the box again; nothing of the conversation changes.
         edit: text => { if (chat !== mine) return; setBox(text); translateInput.focus({ preventScroll: true }); },
         // The row was deleted or became a terminal: the list is read again, which shows what is there.
@@ -3119,6 +3120,16 @@
     if (target.absolute) { void openFileSheet(target.absolute, { link: true, absolute: true, from: mine.source }); return; }
     const elsewhere = row && row.work_dir && row.work_dir !== taskDir(task) ? mine.terminalId : null;
     void openFileSheet(target.relative || '.', { link: true, directory: !target.relative, terminal: elsewhere, terminalDir: row && row.work_dir });
+  }
+
+  // A file of "View changes": in the Editor, with its changes against git when it has some; outside the Editor's folder, in the file viewer.
+  function openChatChange(mine, path) {
+    if (chat !== mine || !task || typeof TerminalFileLinks === 'undefined') return;
+    const row = terminals.find(item => item.terminal_id === mine.terminalId);
+    const cwd = (mine.status && mine.status.info && mine.status.info.cwd) || (row && row.work_dir) || taskDir(task);
+    const target = mine.source === source && TerminalFileLinks.locatePath(path, taskDir(task), cwd, {});
+    if (target && !target.absolute && target.relative) ui.actions.openEditor({ path: target.relative, diff: true });
+    else openChatFile(mine, path);
   }
 
   // Images of a chat message wait beside the box until it is sent, per session (not in the draft that follows the session: they stay on this page).

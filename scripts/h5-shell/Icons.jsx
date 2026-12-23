@@ -182,7 +182,8 @@ PATHS.noteShrink = 'M881.7 187.4l-45.1-45.1a8.03 8.03 0 00-11.3 0L667.8 299.9l-5
 // (stroke 1.5, round caps and joins, no fill), so they match the weight of the library icons at 22px. They use the standard keyboard symbols.
 export const DRAWN = {
   // Claude chat (the library's bulb, robot, unordered-list and layout icons are not in this repository; drawn on the same grid): a run command, a
-  // thought, a sub-agent, a to-do list, the side panel, the command slash, send and jump down.
+  // thought, a sub-agent, a to-do list, the side panel, the command slash, send and jump down; the status row's git branch.
+  branch: 'M7 4.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M7 15.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M17 6.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M7 8.5v7 M17 10.5c0 3.5-4 3-10 5',
   chatRun: 'M4 5h16v14H4z M7.5 9.5l3 2.5-3 2.5 M12.5 15h4',
   chatThought: 'M12 3.5a5.5 5.5 0 0 0-3 10.1V16h6v-2.4a5.5 5.5 0 0 0-3-10.1z M9.5 19.5h5',
   chatAgent: 'M6 8h12v10H6z M12 4.5V8 M9.5 12v1 M14.5 12v1 M3.5 11.5v3 M20.5 11.5v3',

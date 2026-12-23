@@ -107,7 +107,7 @@ const CHAT = {
   column: 760, side: 320, gutter: 16,
   code: '#1e1e1e', card: '#232323', bubble: '#2c2c2c', raised: '#333333', line: 'rgba(255, 255, 255, 0.16)', lineFocus: 'rgba(255, 255, 255, 0.32)',
   body: 'rgba(255, 255, 255, 0.9)', accent: blue[400], shadow: '0 2px 10px rgba(0, 0, 0, 0.35)',
-  radius: { message: 18, composer: 20, composerTouch: 22, request: 16, card: 12, inner: 8, chip: 18 },
+  radius: { message: 18, composer: 14, composerTouch: 16, request: 16, card: 12, inner: 8, chip: 18 },
 };
 
 const OPTIONS = {

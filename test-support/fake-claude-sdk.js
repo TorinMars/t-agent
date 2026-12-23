@@ -27,6 +27,11 @@ function createQuery({ prompt, options }, sdk) {
       }
     },
     async interrupt() { query.calls.push(['interrupt']); },
+    // As the real one: the task then reports that it stopped.
+    async stopTask(id) {
+      query.calls.push(['stopTask', id]);
+      query.emit({ type: 'system', subtype: 'task_notification', task_id: id, status: 'stopped', output_file: '', summary: '' });
+    },
     async setModel(model) { query.calls.push(['setModel', model]); },
     async setPermissionMode(mode) { query.calls.push(['setPermissionMode', mode]); },
     async applyFlagSettings(settings) { query.calls.push(['applyFlagSettings', settings]); },

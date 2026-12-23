@@ -9,16 +9,21 @@ import { PRESENCE_MS, createChatController, createId } from './chat-api.mjs';
 
 const CLIENT = createId(); // one per page load: how the server tells this view from another
 
-export function createChatView(host, { base, onStatus, openFile, onGone, onSwitched, notify, edit }) {
+export function createChatView(host, { base, onStatus, openFile, openChange, onGone, onSwitched, notify, edit }) {
   const controller = createChatController({ base, client: CLIENT, onGone, onSwitched, notify });
   controller.notify = notify;
   // Whether the side panel (a phone's sheet) is open: the header's button and the running line change it.
   const listeners = new Set();
   let shownPanel = false;
-  const setPanel = open => { shownPanel = open; for (const listener of [...listeners]) listener(); };
-  const panel = { get: () => shownPanel, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); }, toggle: () => setPanel(!shownPanel), close: () => setPanel(false) };
+  let focused = null; // the task a row asked the panel to show: { key, seq }
+  let seq = 0;
+  const setPanel = open => { shownPanel = open; if (!open) focused = null; for (const listener of [...listeners]) listener(); };
+  const panel = {
+    get: () => shownPanel, focus: () => focused, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
+    toggle: () => setPanel(!shownPanel), close: () => setPanel(false), show: key => { seq += 1; focused = { key, seq }; setPanel(true); },
+  };
   const root = createRoot(host);
-  root.render(<PageTheme><ChatView controller={controller} openFile={openFile} onStatus={onStatus} edit={edit} panel={panel} /></PageTheme>);
+  root.render(<PageTheme><ChatView controller={controller} openFile={openFile} openChange={openChange} onStatus={onStatus} edit={edit} panel={panel} /></PageTheme>);
   // Presence: the notifiers send nothing for a session a page shows. Told when the value changes and again while visible (the server forgets it
   // after 50 s); `keepalive` when the page is left.
   let shown = null;

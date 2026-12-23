@@ -1173,7 +1173,7 @@ const editLayout = page => page.evaluate(() => {
       await settledPanel();
       // The panel every app has: the whole height and width right of the rail.
       const sheetBox = await panel.evaluate(node => { const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, radius: getComputedStyle(node).borderTopLeftRadius }; });
-      assert.deepEqual(sheetBox, { x: 72, y: 0, width: 1440 - 72, height: 900, radius: '0px' }, 'the whole window right of the rail');
+      assert.deepEqual(sheetBox, { x: 48, y: 0, width: 1440 - 48, height: 900, radius: '0px' }, 'the whole window right of the rail');
       // Nothing below is squeezed: the same boxes and the same terminal cols, no PTY resize.
       await page.waitForTimeout(300);
       assert.deepEqual(await layout(), layoutBefore, 'the page, the terminal, the bottom row and the chat keep their width');
@@ -1287,7 +1287,7 @@ const editLayout = page => page.evaluate(() => {
       await attentionPage.locator('#h5-plugins-notifiers .h5-plugin-notifier[data-name="telegram"]').click();
       await page.locator('.h5-plugin-page[data-name="telegram"] #h5-plugin-config-telegram-callSeconds').waitFor();
       const pageBox = await pluginPage(page, 'telegram').locator('.h5-sheet-panel').boundingBox();
-      assert.deepEqual(pageBox, { x: 72, y: 0, width: 1368, height: 900 }, 'the panel right of the rail');
+      assert.deepEqual(pageBox, { x: 48, y: 0, width: 1392, height: 900 }, 'the panel right of the rail');
       assert.deepEqual(await pluginsFit(page), []);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-attention-plugin-detail.png') });
       await closePluginPage(page);

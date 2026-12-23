@@ -12,7 +12,7 @@
   --h5-accent: #90caf9;
   --h5-pressed: #1976d2;
   --h5-danger: #f44336;
-  --h5-nav-width: 0px; /* the navigation rail of the wide layout (72px while it is shown: html[data-nav-rail], Columns.jsx NavRail) */
+  --h5-nav-width: 0px; /* the navigation rail of the wide layout (48px on a computer, 72px in touch input mode, while it is shown: html[data-nav-rail], NavRail.jsx) */
   --h5-sidebar-width: 304px; /* the permanent task list of the wide layout */
   --h5-drawer-width: min(320px, calc(100vw - 56px)); /* the task drawer of a phone (an MD2 modal navigation drawer) */
 }
@@ -169,11 +169,14 @@ html[data-listen-bar][data-bnav] #h5-attention-sheet { bottom: calc(var(--h5-bna
 
 /* Responsive layout ("Page layout" in docs/design/page-navigation.md).
    - Phone (under 900px): the page fills the window; the task list slides over it (a Material UI temporary drawer).
-   - Wide (900px and up, a computer or a landscape tablet), left to right: the navigation rail (72px), the task list as a permanent
+   - Wide (900px and up, a computer or a landscape tablet), left to right: the navigation rail (48px with a pointer, 72px in touch input mode), the task list as a permanent
      sidebar (304px, foldable), then the header, the terminal or chat and the bottom row; the touch keys and draft box are limited to 960px (the computer row spans the width). h5.js
      (`isWide`) and the shell use the same breakpoint. */
 @media (min-width: 900px) {
   html[data-nav-rail] { --h5-nav-width: 72px; }
+  html[data-nav-rail][data-input="pointer"] { --h5-nav-width: 48px; }
+  /* The chat's side panel title row lines up with the 40px session header of a computer. */
+  html[data-input="pointer"] .h5-chat-panel > div:first-child { height: 40px; }
   .h5-app { inset: 0 0 auto calc(var(--h5-nav-width) + var(--h5-sidebar-width)); width: auto; }
   /* A chat's side panel (chat/ChatPanel.jsx): the session area gets narrower by its width (theme.chat.side). */
   html[data-chat-panel] .h5-app { right: 320px; }
@@ -261,3 +264,27 @@ html[data-listen-bar][data-bnav] #h5-attention-sheet { bottom: calc(var(--h5-bna
 :is(.h5-file-text, .h5-proto-code-colors) .hljs-strong { font-weight: bold; }
 /* A task being dragged by its grip (TaskDrawer.jsx useTaskDrag): the grabbing hand everywhere, and no text selection. */
 html[data-task-drag="pointer"], html[data-task-drag="pointer"] * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
+
+/* The Mac app's merged title bar ("The merged title bar" in docs/design/mac-app.md, the contract, and in docs/design/page-navigation.md, the page's
+   side). The app sets data-window-chrome="merged", --ta-window-buttons-width and --ta-window-top-row on <html>; without them nothing here applies.
+   The window buttons lie over the top left corner: the top row is as high as the app says and what stands at its left moves right of the buttons by
+   what the rail (--h5-nav-width, 0 on a narrow window) and the task list do not already cover. In full screen the width is 0 and every rule below
+   comes to the layout without the attribute. */
+.h5-nav-drag { display: none; }
+html[data-window-chrome="merged"] .h5-nav-drag { display: block; position: absolute; top: 0; left: 0; right: 0; height: var(--ta-window-top-row, 40px); }
+/* The rail's first item starts below the top row. */
+html[data-window-chrome="merged"] #h5-columns-nav { padding-top: max(8px, min(var(--ta-window-top-row, 40px), var(--ta-window-buttons-width, 0px) * 100)); }
+/* The task list's title row. */
+html[data-window-chrome="merged"] #h5-tasks .h5-sheet-header { min-height: var(--ta-window-top-row, 40px); padding-left: max(16px, calc(var(--ta-window-buttons-width, 0px) - var(--h5-nav-width))); }
+/* The title rows of the panels (TopLayer.jsx), of the pages in them and of the sheets over the terminal, and of full-screen dialogs. */
+html[data-window-chrome="merged"] :is(.h5-layer[data-full] [data-layer-bar], .h5-design-panel [data-layer-bar], .h5-all-apps-header) { padding-left: max(16px, calc(var(--ta-window-buttons-width, 0px) - var(--h5-nav-width))); }
+html[data-window-chrome="merged"] header.h5-sheet-header { padding-left: max(0px, calc(var(--ta-window-buttons-width, 0px) - var(--h5-nav-width))); }
+/* The mind map's own title rows (scripts/mindmap/). */
+html[data-window-chrome="merged"] #h5-mindmap .mm-top { padding-left: max(8px, calc(var(--ta-window-buttons-width, 0px) - var(--h5-nav-width))); }
+/* The session header: its buttons start right of the window's when the task list is folded away, or on a narrow window. */
+@media (min-width: 900px) {
+  html[data-window-chrome="merged"] .h5-header > .MuiToolbar-root { padding-left: max(8px, calc(var(--ta-window-buttons-width, 0px) - var(--h5-nav-width) - var(--h5-sidebar-width))); }
+}
+@media (max-width: 899.98px) {
+  html[data-window-chrome="merged"] .h5-header > .MuiToolbar-root { padding-left: max(4px, var(--ta-window-buttons-width, 0px)); }
+}

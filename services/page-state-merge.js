@@ -22,7 +22,7 @@
 //   stays cleared when another engine sends its older copy, also an entry this side never had (a task it may not see, an engine that was away
 //   longer than a tombstone lives); an entry noted after the clear (a newer version) stays. The tombstones also clear the list of an older engine
 //   that drops the unknown `cleared`. "Remove from Recent and Clear list" in docs/design/shared-page-state.md.
-const RECENT_KEEP = 24; // the page shows RECENT_MAX (12) of the entries it can name; twice that here, so one side's cap never drops the other's latest
+const RECENT_KEEP = 60; // the page shows RECENT_MAX (30) of the entries it can name; twice that here, so one side's cap never drops the other's latest
 const GONE_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 const GONE_MAX = 200;
 const KEYS_MAX = 128;

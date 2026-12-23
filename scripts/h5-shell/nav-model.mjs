@@ -3,8 +3,10 @@
 // destinations and apps (lib/apps-registry.mjs). See "Navigation rail" in docs/design/page-navigation.md.
 import { appById, appIdsFor, navigation, navItem, pinnedItem } from './apps-registry.mjs';
 
-// The navigation rail of the page (NAV_WIDTH px on the left, full height, wide layout only).
-export const NAV_WIDTH = 72; // px
+// The navigation rail of the page (on the left, full height, wide layout only): icons over labels in touch input mode, icons only on a computer
+// (`isCompact`). The page's own offsets use `--h5-nav-width` (public/css/h5.css), which holds the same two numbers.
+export const NAV_WIDTH = 72; // px, touch input mode
+export const NAV_WIDTH_COMPACT = 48; // px, a computer
 
 // ── The navigation rail ──
 // The arrow keys move the focus between the rail's destinations (Up / Left: the previous, Down / Right: the next, wrapping; Home / End: the first and
@@ -55,8 +57,8 @@ export function railApps({ pins = [], on = null, learnOn = true } = {}) {
 }
 export const railDestinations = (options = {}) => [...RAIL_DESTINATIONS, ...railApps(options)];
 // How many of `count` app items fit in `height` px, keeping a place for the Apps button after them.
-export function railFit(height, count) {
-  const places = Math.floor((height + RAIL_GAP_PX) / (RAIL_ITEM_PX + RAIL_GAP_PX)) - 1;
+export function railFit(height, count, { item = RAIL_ITEM_PX, gap = RAIL_GAP_PX } = {}) {
+  const places = Math.floor((height + gap) / (item + gap)) - 1;
   return Math.max(0, Math.min(count, places || 0));
 }
 // Whether the Apps button stands for the current page: an app is open (`view`) and has no item of its own among `shown` (the views of the items drawn).

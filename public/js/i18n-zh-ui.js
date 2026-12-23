@@ -5981,6 +5981,8 @@ I18n.add({
   "A request of an agent session that waits for you can also be answered on the page of a linked device.": "代理会话里等你确认的请求，也可以在已连接设备的页面上回答。",
   "That device takes answers on its own page only": "该设备只接受在它自己的页面上回答",
   "This device runs an older version: answer on its own page": "此设备版本较旧：请在它自己的页面上回答",
+  // The time column of the computer's Recent list (RecentRow.jsx): the key says what the word is short for.
+  'now, short': '刚刚', 'minutes, short': '分', 'hours, short': '时', 'days, short': '天',
 });
 // The status line and the folded steps of a Claude chat ("The status line" in docs/design/claude-chat-page.md).
 I18n.add({

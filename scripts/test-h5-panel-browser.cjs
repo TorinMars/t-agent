@@ -196,7 +196,7 @@ async function computer(browser, viewport, shots) {
     await openApp(page, app);
     const got = await measure(page, app);
     if (shots && SHOTS) await page.screenshot({ path: path.join(SHOTS, `panel-${app.key}.png`) });
-    assert.deepEqual(got.paper, { x: 72, y: 0, w: viewport.width - 72, h: viewport.height, right: viewport.width, bottom: viewport.height }, `${size} ${app.key}: the whole height and width right of the rail`);
+    assert.deepEqual(got.paper, { x: 48, y: 0, w: viewport.width - 48, h: viewport.height, right: viewport.width, bottom: viewport.height }, `${size} ${app.key}: the whole height and width right of the rail`);
     first = first || got;
     for (const key of ['titleX', 'titleY', 'closeX', 'closeY']) assert.ok(Math.abs(got[key] - first[key]) <= 2, `${size} ${app.key}: ${key} is ${got[key]}, as ${first[key]} of Settings`);
     assert.equal(await terminalSize(page), terminal, `${size} ${app.key}: the terminal keeps its size`);
@@ -297,7 +297,7 @@ async function motion(browser, reducedMotion) {
       await settle(page);
       const seen = await frames();
       const parts = seen.flatMap(frame => Object.entries(frame));
-      for (const [name, at] of parts) assert.deepEqual([at.x, at.y], [72, 0], `${label}: ${name} does not move`);
+      for (const [name, at] of parts) assert.deepEqual([at.x, at.y], [48, 0], `${label}: ${name} does not move`);
       const partly = seen.filter(frame => frame[part] && frame[part].opacity > 0 && frame[part].opacity < 1).length;
       if (reducedMotion) assert.equal(parts.filter(([, at]) => at.opacity > 0.01 && at.opacity < 0.99).length, 0, `${label}: immediate`);
       else assert.ok(partly > 0, `${label}: it is seen to fade (${JSON.stringify(seen.slice(0, 12))})`);

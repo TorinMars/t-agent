@@ -218,7 +218,7 @@ async function assertAligned(page, selector, label, x, width) {
 
 // Both sheets follow the terminal area on a wide screen, also while they are open.
 async function checkTerminalAlignment(browser) {
-  const RAIL = 72; // the navigation rail
+  const RAIL = 48; // the navigation rail of a computer
   const SIDEBAR = RAIL + 304; // the rail and the task list
   const { context, page, errors } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false });
   const views = [

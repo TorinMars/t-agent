@@ -352,7 +352,7 @@ async function testComputer(browser) {
   await page.locator('#h5-attention-view [data-value="calendar"]').click();
   await page.locator('#h5-attention-calendar[data-layout="wide"]').waitFor();
   const box = await page.locator(`${SHEET} .h5-attention-panel`).boundingBox();
-  assert.deepEqual([box.x, box.y, box.width, box.height], [72, 0, 1368, 900], 'the panel: the whole window right of the rail');
+  assert.deepEqual([box.x, box.y, box.width, box.height], [48, 0, 1392, 900], 'the panel: the whole window right of the rail');
   const panel = await page.locator('#h5-cal-panel').boundingBox();
   assert.equal(Math.round(panel.width), 320);
   // Chips in the cells: two and "+1 more"; the lunar day in the corner.

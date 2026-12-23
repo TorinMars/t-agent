@@ -407,7 +407,7 @@ async function wideChecks(browser) {
   await waitAll(page);
   // A panel right of the rail, the whole height, over the page.
   const paper = await page.locator('.h5-all-apps-paper').boundingBox();
-  assert.ok(Math.abs(paper.width - 440) < 2 && Math.abs(paper.x - 72) < 1 && paper.y === 0 && paper.height === 900, `a panel beside the rail: ${JSON.stringify(paper)}`);
+  assert.ok(Math.abs(paper.width - 440) < 2 && Math.abs(paper.x - 48) < 1 && paper.y === 0 && paper.height === 900, `a panel beside the rail: ${JSON.stringify(paper)}`);
   // The arrow keys move over the tiles as a grid: the first tile has the focus.
   const focused = () => page.evaluate(() => document.activeElement.closest('[data-id]') && document.activeElement.closest('[data-id]').dataset.id);
   await page.waitForFunction(() => document.activeElement.closest('.h5-all-apps-tile'));

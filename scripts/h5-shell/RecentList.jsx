@@ -16,13 +16,13 @@ import { filterRecent, recentRows } from './recent-rows.mjs';
 import { NextWaiting, RecentRow, useMinute, whenText } from './RecentRow.jsx';
 import { nextWaitingRow } from './waiting.mjs';
 import { shallowEqual } from './store.mjs';
-import { TOUCH } from './theme.mjs';
+import { TOUCH, isCompact } from './theme.mjs';
 import { useStore } from './use-store.mjs';
 import { useListMotion } from './list-motion.mjs';
 
 const RECENT_MOTION = quiet => ({ rows: '.h5-recent-row[data-key]', key: el => el.dataset.key, quiet, scroller: '#h5-recent-list' });
 // What the tab reads; it is drawn only while the tab is shown (the By task tab reads none of it).
-const RECENT = state => ({ recent: state.recent, shownTarget: state.shownTarget, taskList: state.taskList, activity: state.terminalActivity, live: state.terminalLive, attention: state.attention, waitSince: state.waitSince, waitNames: state.waitNames });
+const RECENT = state => ({ recent: state.recent, shownTarget: state.shownTarget, taskList: state.taskList, activity: state.terminalActivity, live: state.terminalLive, attention: state.attention, waitSince: state.waitSince, waitNames: state.waitNames, compact: isCompact(state) });
 
 // The tab's list: its caption, the rows the search keeps, or why there are none. Every recent session gets its task, device and state;
 // the state is the header's and the switcher's rule (session-state.mjs `columnStatus`: the activity feeds and the T-Attention items), so it follows the pushed
@@ -59,18 +59,19 @@ export function RecentList({ ui, query, rename }) {
   return (
     <>
       {next ? <NextWaiting next={next} onOpen={() => ui.actions.openRow(next.ref, { kind: 'terminal', id: next.terminalId })} /> : null}
-      {/* "Clear list" empties the list except the shown session (h5.js `clearRecent`; a snackbar offers Undo). Only the list changes. */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 34, pl: 1.5, pr: 0, pt: 0.5, pb: 0.25 }}>
+      {/* "Clear list" empties the list except the shown session (h5.js `clearRecent`; a snackbar offers Undo). Only the list changes. A computer has
+          no caption line: its "Clear list" is in the list options beside the search field (TaskDrawer.jsx). */}
+      {state.compact ? null : <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 34, pl: 1.5, pr: 0, pt: 0.5, pb: 0.25 }}>
         <Typography id="h5-recent-caption" variant="caption" component="p" color="text.secondary" sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('Sessions you used, most recent first')}</Typography>
         {all.some(row => !row.current) ? (
           <Button id="h5-recent-clear" size="small" onClick={() => ui.actions.clearRecent()} sx={{ flex: '0 0 auto', minWidth: 0, px: 0.75, [TOUCH]: { minHeight: 44, px: 1 } }}>{t('Clear list')}</Button>
         ) : null}
-      </Box>
+      </Box>}
       {rows.length ? (
-        <Box component="ul" ref={listRef} aria-labelledby="h5-recent-caption" sx={{ position: 'relative', listStyle: 'none', m: 0, p: 0 }}>
+        <Box component="ul" ref={listRef} aria-labelledby={state.compact ? undefined : 'h5-recent-caption'} aria-label={state.compact ? t('Sessions you used, most recent first') : undefined} sx={{ position: 'relative', listStyle: 'none', m: 0, p: 0 }}>
           {rows.map(row => {
             const renaming = rename && rename.rename && rename.rename.task === row.ref && rename.rename.kind === 'terminal' && String(rename.rename.id) === row.terminalId ? rename : null;
-            return <RecentRow key={row.key} row={row} when={whenText(row, now)} ui={ui} rename={renaming} />;
+            return <RecentRow key={row.key} row={row} when={whenText(row, now, state.compact)} longWhen={state.compact ? whenText(row, now) : ''} ui={ui} rename={renaming} compact={state.compact} />;
           })}
         </Box>
       ) : <Typography className="h5-list-note" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>{t('No matching sessions')}</Typography>}

@@ -63,6 +63,8 @@ A write that changes another engine or device through a page route (the shared c
 | `translation.api-key` | page | shared | Translation API key (Settings, Translation and voice input) |
 | `translation.endpoint` | page | shared | Translation endpoint (Settings, Translation and voice input) |
 | `voice.enabled` | normal | shared | Voice input |
+| `voice.provider` | normal | shared | Recognition engine |
+| `voice.tencent-model` | normal | shared | Tencent Cloud model |
 | `voice.language` | normal | shared | Voice input language |
 | `voice.model` | normal | shared | Voice input model |
 | `voice.hot-words` | normal | shared | Hot words |

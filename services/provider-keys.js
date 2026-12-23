@@ -5,6 +5,8 @@
 //   bailian    `learn-voice:<owner>`      { bailian: { apiKey, workspace } }  (group learn-voice)    the voice input's key (`speech:<owner>`, group voice)
 //   deepseek   `claude-backends:<owner>`  { deepseek: { apiKey, model, smallModel } } (group claude-backends)   the translator's DeepSeek key (`translator:<owner>`, group translate)
 //   glm        `agent-backends:<owner>`   { glm: { apiKey, codingPlanKey, ... } } (group agent-backends)       the translator's GLM key (`translator:<owner>`, group translate)
+//   cos        `oss-images:<owner>`   the Tencent Cloud COS settings (group oss): SecretId, SecretKey and the bucket, read by the voice input
+//                                     with cos() below. Read only here: it is written by services/oss-images.js alone and has no old copy.
 //
 // The rules (all of them keep what an older linked engine reads, because the old rows keep their shape and their sync groups):
 //  - ensure(): while the provider's place has no key and an old copy has one, the old copy is copied into the provider's place (once; it is a no-op after
@@ -88,8 +90,18 @@ function createProviderKeys({ db, sessionSecret }) {
     return true;
   }
 
+  // The Tencent Cloud key of the COS settings (services/oss-images.js): { secretId, secretKey, bucket }, or null without both halves.
+  function cos(owner) {
+    const stored = readKey(`oss-images:${owner}`);
+    if (!stored) return null;
+    const service = require('./oss-images').fromStored(stored).providers.cos;
+    return isUsable(service.accessKeyId) && isUsable(service.accessKeySecret)
+      ? { secretId: service.accessKeyId, secretKey: service.accessKeySecret, bucket: service.bucket } : null;
+  }
+
   return {
     PROVIDERS,
+    cos,
     get,
     legacy,
     ensure,

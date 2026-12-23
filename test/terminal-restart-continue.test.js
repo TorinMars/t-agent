@@ -34,6 +34,8 @@ const until = async (check, ms = 5000) => {
   return check();
 };
 const FAST = { minAgeMs: 0, intervalMs: 150, pollMs: 15 };
+// A shell's screen is read after its start, not at once: Continue says BUSY until Claude's input box is there.
+const atInputBox = (terminal, made) => until(() => terminal.promptState(made.task.id, made.id) === 'idle');
 const REFUSAL = 'That session is running in the background (c1a0de00-1111-4000-8000-000000000001). Run `claude attach c1a0de00-1111-4000-8000-000000000001` to open it, or `claude stop c1a0de00-1111-4000-8000-000000000001` first.\r\n';
 
 // One "process": a fresh copy of the terminal module with its own mock shells. `foreground` names what holds the foreground of the next shells.
@@ -397,6 +399,7 @@ test('the detail names each interrupted session; Continue types the same prompt 
   assert.match(session.task_title, /^continue /);
   assert.ok(session.title && session.at > 0);
   assert.equal(second.terminal.restartDetail([999999]).sessions.length, 0, 'a linked engine sees only its tasks');
+  assert.ok(await atInputBox(second.terminal, made));
   second.shells[0].process = 'zsh';
   assert.deepEqual({ ...second.terminal.continueInterrupted(made.task.id, made.id) }, { ok: false, code: 'SHELL_PROMPT' });
   second.shells[0].process = 'claude';
@@ -484,6 +487,7 @@ test('a second restart lists what nobody handled, keeps Continue for it and repl
   assert.deepEqual([session.terminal_id, session.outcome, session.earlier, session.settled], [made.id, 'off', true, false]);
   assert.equal(two.second.terminal.restartReportView().interrupted, 1);
   assert.equal(two.second.terminal.activityExtra([made.task.id]).restart_marks[made.task.id][made.id], 'off');
+  assert.ok(await atInputBox(two.second.terminal, made));
   assert.equal(two.second.terminal.continueInterrupted(made.task.id, made.id).ok, true, 'the 30 minute rule is not for the person');
   assert.equal(stateOf(UNSETTLED), null, 'settled: not kept');
   assert.ok(await until(() => items()[1].status === 'done'));

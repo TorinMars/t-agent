@@ -9,7 +9,7 @@ import hljs from 'highlight.js/lib/core';
 import cssLanguage from 'highlight.js/lib/languages/css';
 import javascriptLanguage from 'highlight.js/lib/languages/javascript';
 import xmlLanguage from 'highlight.js/lib/languages/xml';
-import { named, t } from './common.jsx';
+import { named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
 import { tf } from './prototype-words.mjs';
@@ -124,7 +124,7 @@ export function CodePane({ edit, screen, onPreview = null }) {
           <ToggleButton id="h5-proto-code-css" value="css" sx={{ px: 1.5, textTransform: 'none', [TOUCH]: { minHeight: 44 } }}>{'CSS'}</ToggleButton>
         </ToggleButtonGroup>
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography variant="caption" component="div" noWrap>{edit.file === 'css' ? t('Shared CSS') : screen.name}</Typography>
+          <Typography variant="caption" component="div" noWrap>{edit.file === 'css' ? t('Shared CSS') : keep(screen.name)}</Typography>
           <Typography id="h5-proto-code-size" variant="caption" component="div" noWrap color={size > limit ? 'error.main' : 'text.secondary'}>{tf('{1} of {2}', sizeText(size), sizeText(limit))}</Typography>
         </Box>
         <IconButton id="h5-proto-code-reload" onClick={edit.reload} sx={{ [TOUCH]: { width: 44, height: 44 } }} {...named(t('Reload the preview and run its scripts'))}><Icon name="reload" size={20} /></IconButton>

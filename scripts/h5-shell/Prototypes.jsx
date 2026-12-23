@@ -30,7 +30,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
-import { PulseBadge, api, errorText, named, t } from './common.jsx';
+import { PulseBadge, api, errorText, named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './prototype-icons.mjs';
 import { LayerSub, TopLayer } from './TopLayer.jsx';
@@ -213,7 +213,7 @@ function ProtoList({ ui, state, list, sessions, phone, onOpen, onClose, onMadeIn
                   <Box key={item.id} component="li" className="h5-proto-row" data-id={item.id} sx={{ listStyle: 'none', ...(phone ? {} : { minWidth: 0, border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden' }), ...ROW_ITEM }}>
                     <ListItemButton id={`h5-proto-row-${item.id}`} onClick={() => onOpen(item.id)} sx={{ gap: 2, px: 2, minHeight: 64, [TOUCH]: { minHeight: 64 }, [POINTER]: { gap: 1, py: 0, minHeight: DENSE_ROW.line - 1, minWidth: 0 } }}>
                       <ListItemIcon sx={{ minWidth: 0, color: 'text.secondary', [POINTER]: { width: DENSE_ROW.tile, justifyContent: 'center', '& svg': { width: 18, height: 18 } } }}><Icon name={DEVICE_ICON[item.device] || 'devicePhone'} size={24} /></ListItemIcon>
-                      <ListItemText primary={item.title} secondary={`${screensText(item.screens)} · ${editedText(item.updatedAt)}`} sx={ROW_TEXT} slotProps={{ primary: { variant: 'subtitle1', noWrap: true }, secondary: { variant: 'body2', noWrap: true } }} />
+                      <ListItemText primary={item.title} secondary={`${screensText(item.screens)} · ${editedText(item.updatedAt)}`} sx={ROW_TEXT} slotProps={{ primary: { variant: 'subtitle1', noWrap: true, translate: 'no' }, secondary: { variant: 'body2', noWrap: true } }} />
                       {item.comments.open ? (
                         <PulseBadge className="h5-proto-count" badgeContent={item.comments.open} max={99} color="error" overlap="circular" sx={{ mr: 1, '& .MuiBadge-badge': { typography: 'caption', fontWeight: 500 }, [POINTER]: { mr: 0.5, '& svg': { width: 18, height: 18 }, '& .MuiBadge-badge': { minWidth: 14, height: 14, px: 0.25, fontSize: 10, lineHeight: 1 } } }}>
                           <Box component="span" role="img" aria-label={item.comments.open === 1 ? t('1 open comment') : tf('{1} open comments', item.comments.open)} sx={{ display: 'inline-flex', color: 'text.secondary' }}><Icon name="comment" size={24} /></Box>
@@ -222,7 +222,7 @@ function ProtoList({ ui, state, list, sessions, phone, onOpen, onClose, onMadeIn
                     </ListItemButton>
                     {session ? (
                       <Box sx={{ pl: 7, pr: 2, pb: 1.25, mt: -0.5, [POINTER]: { display: 'flex', flex: '0 1 auto', minWidth: 0, maxWidth: '30%', pl: 0, pr: 1, pb: 0, mt: 0 } }}>
-                        <Chip className="h5-proto-madein" size="small" variant="outlined" clickable onClick={() => onMadeIn(session)} label={tf('Made in {1}', sessionName(session))} sx={{ maxWidth: '100%', [POINTER]: { height: 22 } }} />
+                        <Chip className="h5-proto-madein" size="small" variant="outlined" clickable onClick={() => onMadeIn(session)} label={tf('Made in {1}', keep(sessionName(session)))} sx={{ maxWidth: '100%', [POINTER]: { height: 22 } }} />
                       </Box>
                     ) : null}
                     {phone ? <Divider component="div" sx={{ [POINTER]: { display: 'none' } }} /> : null}
@@ -699,7 +699,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
         <Toolbar sx={{ gap: 0.5, minHeight: phone ? 56 : 48, [TOUCH]: { minHeight: 56 }, px: { xs: 1, sm: 2 } }}>
           <IconButton id="h5-proto-back" onClick={onBack} sx={{ ml: -0.5 }} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
           <Box sx={{ flex: 1, minWidth: 0, mx: 0.5 }}>
-            <Typography id="h5-proto-title" variant="subtitle1" component="h1" noWrap sx={{ fontWeight: 500, lineHeight: 1.3 }}>{title}</Typography>
+            <Typography id="h5-proto-title" translate="no" variant="subtitle1" component="h1" noWrap sx={{ fontWeight: 500, lineHeight: 1.3 }}>{title}</Typography>
             {proto ? (
               <Typography id="h5-proto-subtitle" variant="caption" color="text.secondary" noWrap component="div">
                 <ButtonBase id="h5-proto-version-button" aria-haspopup="dialog" aria-expanded={versionsOpen} onClick={toggleVersions} title={t('Version history')}
@@ -777,7 +777,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
           {proto && !screens.length ? (
             <Box id="h5-proto-empty" sx={{ m: 'auto', textAlign: 'center', color: 'text.secondary', px: 3 }}>
               <Typography variant="body1">{t('No screens yet. The agent adds them with tcli proto push.')}</Typography>
-              {proto.createdBy ? <Chip size="small" variant="outlined" sx={{ mt: 2 }} clickable disabled={!session} onClick={() => session && onMadeIn(session)} label={session ? tf('Made in {1}', sessionName(session)) : t('Made in a session')} /> : null}
+              {proto.createdBy ? <Chip size="small" variant="outlined" sx={{ mt: 2 }} clickable disabled={!session} onClick={() => session && onMadeIn(session)} label={session ? tf('Made in {1}', keep(sessionName(session))) : t('Made in a session')} /> : null}
             </Box>
           ) : null}
           {proto && screens.length && overviewShown ? (
@@ -858,7 +858,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
         slotProps={{ paper: { sx: { backgroundImage: overlay(8), maxWidth: 320 } } }}>
         {pinNote ? (
           <Box sx={{ p: 2 }}>
-            <Typography variant="body2" sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{pinNote.comment.text}</Typography>
+            <Typography variant="body2" translate="no" sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{pinNote.comment.text}</Typography>
             <Typography variant="caption" color="text.secondary">{`${pinNote.comment.author === 'agent' ? t('Agent') : t('You')} · ${agoText(pinNote.comment.at)} · ${pinNote.comment.status === 'open' ? t('Open') : t('Resolved')}`}</Typography>
           </Box>
         ) : null}
@@ -881,7 +881,7 @@ function ScreenFrame({ frame, scale, screen, srcdoc, draw, frameRef, swipeRef, z
         boxSx={{ '@keyframes h5ProtoForward': { from: { opacity: 0, transform: `translateX(${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } },
           '@keyframes h5ProtoBack': { from: { opacity: 0, transform: `translateX(-${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } } }}>
         {/* The screen: sandboxed (no allow-same-origin, no forms, no popups, no top navigation), the CSP of the srcdoc allows no network. */}
-        <iframe key={`${screen.id}:${srcdoc.length}:${draw}`} ref={frameRef} className="h5-proto-screen" title={screen.name} sandbox="allow-scripts" srcDoc={srcdoc} onLoad={onLoad}
+        <iframe key={`${screen.id}:${srcdoc.length}:${draw}`} ref={frameRef} className="h5-proto-screen" translate="no" title={screen.name} sandbox="allow-scripts" srcDoc={srcdoc} onLoad={onLoad}
           style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff', animation }} />
         <Box className="h5-proto-pins" sx={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
           {pins.map(comment => {
@@ -920,7 +920,7 @@ function Screens({ screens, current, canBack, onPick, onBack, flow, tools = null
       <Box sx={{ display: 'flex', gap: 1, flex: '1 1 auto', minWidth: 0 }}>
         {screens.map(item => (
           <Chip key={item.id} className="h5-proto-chip" data-screen={item.id} clickable color={item.id === current ? 'primary' : 'default'} variant={item.id === current ? 'filled' : 'outlined'} aria-current={item.id === current ? 'true' : undefined}
-            label={item.name} onClick={() => onPick(item.id)} sx={{ flex: '0 0 auto', maxWidth: 200, [TOUCH]: { minHeight: 44, borderRadius: 22 } }} />
+            label={item.name} translate="no" onClick={() => onPick(item.id)} sx={{ flex: '0 0 auto', maxWidth: 200, [TOUCH]: { minHeight: 44, borderRadius: 22 } }} />
         ))}
       </Box>
       {tools}
@@ -940,13 +940,13 @@ function Overview({ proto, frame, current, onPick }) {
         const links = flowOf(screen, proto.screens);
         return (
           <Card key={screen.id} className="h5-proto-card" data-screen={screen.id} variant="outlined" sx={{ width: cardWidth, borderColor: screen.id === current ? 'primary.main' : 'divider', backgroundImage: overlay(1) }}>
-            <CardActionArea onClick={() => onPick(screen.id)} aria-label={screen.name} sx={{ display: 'block' }}>
+            <CardActionArea onClick={() => onPick(screen.id)} translate="no" aria-label={screen.name} sx={{ display: 'block' }}>
               <Box sx={{ width: cardWidth, height, overflow: 'hidden', position: 'relative', bgcolor: '#fff' }}>
                 <iframe title="" tabIndex={-1} aria-hidden="true" sandbox="allow-scripts" srcDoc={srcdocOf({ html: screen.html, css: proto.css })}
                   style={{ width: frame.width, height: frame.height, border: 0, transform: `scale(${scale})`, transformOrigin: '0 0', pointerEvents: 'none', display: 'block', background: '#fff' }} />
               </Box>
               <Box sx={{ px: 1.5, py: 1 }}>
-                <Typography variant="subtitle2" noWrap>{screen.name}</Typography>
+                <Typography variant="subtitle2" translate="no" noWrap>{screen.name}</Typography>
                 <Typography className="h5-proto-card-links" variant="caption" color="text.secondary" noWrap component="div">{links.length ? `→ ${links.map(link => link.name).join(', ')}` : ' '}</Typography>
               </Box>
             </CardActionArea>
@@ -983,7 +983,7 @@ function CommentsPanel({ proto, screens, focus, onShow, onReply, onStatus, onRev
           </Typography>
         ) : groups.map(group => (
           <Box key={group.screen || 'removed'} className="h5-proto-group" data-screen={group.screen}>
-            <Typography variant="overline" color="text.secondary" sx={{ display: 'block', px: 2, pt: 1.5 }}>{group.removed ? t('Removed screens') : group.name}</Typography>
+            <Typography variant="overline" color="text.secondary" translate={group.removed ? undefined : 'no'} sx={{ display: 'block', px: 2, pt: 1.5 }}>{group.removed ? t('Removed screens') : group.name}</Typography>
             {group.comments.map(comment => <CommentRow key={comment.id} comment={comment} focused={focus === comment.id} onShow={onShow} onReply={onReply} onStatus={onStatus} />)}
           </Box>
         ))}
@@ -991,7 +991,7 @@ function CommentsPanel({ proto, screens, focus, onShow, onReply, onStatus, onRev
       <Box sx={{ flex: '0 0 auto', p: 2, borderTop: 1, borderColor: 'divider', pb: sheet ? 'max(16px, env(safe-area-inset-bottom))' : 2 }}>
         <Button id="h5-proto-revise" variant="contained" fullWidth disabled={!open || asking} onClick={onRevise} sx={{ [TOUCH]: { minHeight: 44 } }}>{t('Ask the agent to revise')}</Button>
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75, textAlign: 'center' }}>
-          {session ? tf('Sends one message to {1}', sessionName(session)) : t('Choose the session to ask')}
+          {session ? tf('Sends one message to {1}', keep(sessionName(session))) : t('Choose the session to ask')}
         </Typography>
       </Box>
     </Box>
@@ -1010,13 +1010,13 @@ function CommentRow({ comment, focused, onShow, onReply, onStatus }) {
       <ButtonBase onClick={() => onShow(comment)} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.25, width: '100%', textAlign: 'left', borderRadius: 1, [TOUCH]: { minHeight: 44 } }}>
         <Box component="span" sx={theme => ({ flex: '0 0 auto', width: 24, height: 24, borderRadius: '50%', display: 'grid', placeItems: 'center', font: '600 12px/1 system-ui, sans-serif', bgcolor: comment.status === 'open' ? theme.palette.primary.main : theme.palette.grey[600], color: theme.palette.common.white })}>{comment.n}</Box>
         <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
-          <Typography className="h5-proto-comment-text" variant="body2" component="span" sx={{ display: 'block', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{comment.text}</Typography>
+          <Typography className="h5-proto-comment-text" translate="no" variant="body2" component="span" sx={{ display: 'block', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{comment.text}</Typography>
           <Typography variant="caption" color="text.secondary" component="span" sx={{ display: 'block' }}>{`${author(comment.author)} · ${agoText(comment.at)} · ${t(DEVICE_WORD[comment.device] || 'Phone')} · v${comment.version}`}</Typography>
         </Box>
       </ButtonBase>
       {comment.replies.map(reply => (
         <Box key={reply.id} className="h5-proto-reply" data-author={reply.author} sx={{ ml: 4.5, mt: 1 }}>
-          <Typography variant="body2" sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{reply.text}</Typography>
+          <Typography variant="body2" translate="no" sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{reply.text}</Typography>
           <Typography variant="caption" color="text.secondary">{`${author(reply.author)} · ${agoText(reply.at)}`}</Typography>
         </Box>
       ))}
@@ -1085,7 +1085,7 @@ function SessionPicker({ open, sessions, onClose, onChoose }) {
             {list.map(session => (
               <ListItemButton key={session.target} className="h5-proto-pick" data-target={session.target} selected={chosen === session.target} onClick={() => setChosen(session.target)} sx={{ minHeight: 56, [TOUCH]: { minHeight: 56 } }}>
                 <Radio edge="start" checked={chosen === session.target} tabIndex={-1} disableRipple inputProps={{ 'aria-hidden': true }} />
-                <ListItemText primary={sessionName(session) || session.target} secondary={session.engine} slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }} />
+                <ListItemText translate="no" primary={sessionName(session) || session.target} secondary={session.engine} slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }} />
               </ListItemButton>
             ))}
           </List>

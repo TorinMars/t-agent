@@ -72,7 +72,7 @@ export function TokenList({ opened }) {
           {tokens && tokens.length ? tokens.map(token => (
             <Paper key={token.id} variant="outlined" className="h5-attention-token" data-id={token.id} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, p: 1 }}>
               <Box sx={{ minWidth: 0 }}>
-                <Typography component="strong" variant="body2" sx={{ display: 'block', fontWeight: 500, overflowWrap: 'anywhere' }}>{token.name}</Typography>
+                <Typography component="strong" variant="body2" sx={{ display: 'block', fontWeight: 500, overflowWrap: 'anywhere' }} translate="no">{token.name}</Typography>
                 <Typography variant="caption" component="small" color="text.secondary" sx={{ display: 'block', overflowWrap: 'anywhere' }}>
                   {`${t('Created')} ${when(token.created_at)} · ${token.last_used_at ? `${t('Last used')} ${when(token.last_used_at)}` : t('Never used')}`}
                 </Typography>

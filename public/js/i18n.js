@@ -10,7 +10,8 @@
 // The language is also kept in the `ta-lang` cookie, so the server leaves the dictionaries out of the pages for English readers (lib/static-assets.js).
 // When Chinese is wanted and the page came without them (the cookie was not set yet), they are fetched here and the page is translated again.
 // User content (Markdown documents, terminals, the editor, task / file names ...) is never translated: it is excluded by
-// the SKIP selector below or by translate="no".
+// the SKIP selector below or by translate="no" (no exact key and no pattern of any dictionary applies to such a node), and where it is only a part of a
+// translated string (a sentence or a label that names it) by I18n.keep().
 (() => {
   const KEY = 'ta-lang';
   const LANGS = ['en', 'zh'];
@@ -71,13 +72,23 @@
     return core;
   }
 
+  // The person's own words inside a string that is translated (a name in a sentence, a title composed with a label). keep() puts an invisible mark
+  // (U+2063) around them; t() takes the marked part out before any dictionary looks at the string and puts it back as it was, marks included, so a
+  // second pass over the same text (the observer sees its own change) leaves it alone too. In English nothing is marked.
+  const MARK = '\u2063';
+  const MARKED = /\u2063([^\u2063]*)\u2063/g;
+  const keep = value => (lang === 'zh' && value !== undefined && value !== null && value !== '' ? `${MARK}${String(value).split(MARK).join('')}${MARK}` : value);
+
   function t(text) {
     if (lang !== 'zh' || typeof text !== 'string' || !LETTER.test(text)) return text;
     const cached = cache.get(text);
     if (cached !== undefined) return cached;
-    const [, lead, core, tail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text);
+    const kept = [];
+    const masked = text.includes(MARK) ? text.replace(MARKED, whole => `${MARK}${kept.push(whole) - 1}${MARK}`) : text;
+    const [, lead, core, tail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(masked);
     const translated = translateCore(norm(core), 0);
-    const result = translated === norm(core) ? text : lead + translated + tail;
+    const rebuilt = translated === norm(core) ? masked : lead + translated + tail;
+    const result = kept.length ? rebuilt.replace(MARKED, (all, index) => kept[Number(index)]) : rebuilt;
     if (cache.size > 3000) cache.clear();
     cache.set(text, result);
     return result;
@@ -104,7 +115,7 @@
   // Translate, speech and upload call the server from separate scripts with no shared request helper, so they all come here.
   const errorOf = body => (body && body.error === 'LINKED_PROVIDER_OFFLINE' && body.provider ? `${body.provider} is offline, so this is not available right now` : body && body.error);
 
-  const api = { t, add, set, get: () => lang, toggle: () => set(lang === 'en' ? 'zh' : 'en'), languages: () => LANGS.slice(), errorOf };
+  const api = { t, keep, add, set, get: () => lang, toggle: () => set(lang === 'en' ? 'zh' : 'en'), languages: () => LANGS.slice(), errorOf };
 
   if (HAS_DOM) {
     const ATTRS = ['title', 'placeholder', 'aria-label', 'data-tip', 'alt'];

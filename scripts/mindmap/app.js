@@ -18,6 +18,8 @@ import { LAST_KEY, VIEWS_KEY, formatLast, parseLast, parseViews, rememberView, r
 import mapTitle from '../../lib/mindmap-title.js';
 
 const tr = text => (typeof I18n !== 'undefined' ? I18n.t(text) : text);
+// The person's own words inside a translated sentence or a dialog's title (I18n.keep, public/js/i18n.js).
+const keep = value => (typeof I18n !== 'undefined' && I18n.keep ? I18n.keep(value) : value);
 // The services whose maps are listed (`sources` of the mount options, in the one order of devices, by name): { key, label, base, online, instanceId }.
 // `label` is the device's name (this machine's engine name too); `base` is where that service's maps are (`/api/mindmaps` here,
 // `/api/remote-servers/:id/mindmaps` for a connected service, same shapes); `instanceId` gives its tag the colour it has in the task list. Without the
@@ -636,14 +638,14 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     // A company computer whose home is away lists the maps it has (opened here lately, or made here), and says so.
     if (syncOn() && syncInfo.cache_only && syncInfo.home_online === false && syncInfo.home_name) {
       const waitingCount = Number(syncInfo.waiting) || 0;
-      const text = `${tr(`${syncInfo.home_name} can't be reached. These are the maps opened on this computer lately; changes are kept here and move to ${syncInfo.home_name} when it is back.`)}${waitingCount ? ` ${tr(`${waitingCount} changes wait.`)}` : ''}`;
+      const text = `${tr(`${keep(syncInfo.home_name)} can't be reached. These are the maps opened on this computer lately; changes are kept here and move to ${keep(syncInfo.home_name)} when it is back.`)}${waitingCount ? ` ${tr(`${waitingCount} changes wait.`)}` : ''}`;
       parts.push(el('p', { class: 'mm-banner', role: 'status', 'data-part': 'home-offline', text }));
     }
     // The main engine keeps the maps and cannot be reached: this engine keeps none, so the list is empty and says why (no "No mind maps yet" under it).
     const mainAway = syncOn() && Boolean(syncInfo.main) && syncInfo.main.self === false && syncInfo.main.online === false;
     if (mainAway) {
       const name = syncInfo.main.name || tr('The main engine');
-      parts.push(el('p', { class: 'mm-banner', role: 'status', 'data-part': 'main-offline', text: tr(`${name}, the main engine, is offline. Mind maps open again when it is back.`) }));
+      parts.push(el('p', { class: 'mm-banner', role: 'status', 'data-part': 'main-offline', text: tr(`${keep(name)}, the main engine, is offline. Mind maps open again when it is back.`) }));
     }
     if (maps.length) parts.push(el('div', { class: 'mm-section-rows', role: 'list' }, ...maps.map(({ src, map }) => mapRow(src, map, tagged))));
     else if (mainAway && !waiting.length) { /* the banner says it */ }
@@ -707,7 +709,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     });
   }
   function deleteMap(src, map) {
-    confirmDialog(tr('Delete map'), `${tr('Delete this map? This cannot be undone.')} ${map.title || ''}`, tr('Delete'), async () => {
+    confirmDialog(tr('Delete map'), `${tr('Delete this map? This cannot be undone.')} ${keep(map.title || '')}`, tr('Delete'), async () => {
       try {
         await call('DELETE', `${src.base}/${encodeURIComponent(map.id)}`);
         clearDraft(src.key, map.id);
@@ -1075,7 +1077,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
       showEditor(map, state.src);
       const next = current;
       if (next && picked) void next.ready.then(() => { if (next === current && next.editor) next.editor.selectTopic(picked.at(-1).id); });
-      if (from) say(tr(`Updated to the version saved on ${from}`), 'info');
+      if (from) say(tr(`Updated to the version saved on ${keep(from)}`), 'info');
     } catch (error) { say(messageFor(error, state.src), 'error'); }
   }
 
@@ -1099,7 +1101,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     const from = typeof head.by_name === 'string' && head.by_name ? head.by_name : tr('another device');
     const busy = state.saver.dirty || notes.unsaved() || state.editor.isEditing() || document.activeElement === titleField || Boolean(dialog);
     if (!busy) { await reloadMap(state, { from }); return; }
-    newerText.textContent = tr(`A newer version was saved on ${from}.`);
+    newerText.textContent = tr(`A newer version was saved on ${keep(from)}.`);
     newerBar.hidden = false;
   }
   let pollTimer = null;
@@ -1162,7 +1164,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     const name = info.title.length > 60 ? `${info.title.slice(0, 59)}\u2026` : info.title;
     const own = taskEntries(state, info.nodeData.id);
     const bound = sessionPanel.entries(state, info.nodeData.id);
-    openMenu(info.anchor, name || tr('Topic'), [
+    openMenu(info.anchor, keep(name) || tr('Topic'), [
       ...(own.length ? [...own, { divider: true }] : []),
       ...(bound.length ? [...bound, { divider: true }] : []),
       { id: 'mm-topic-note', label: 'Note', hint: 'Write or read it as Markdown', run: () => openInfo(state, 'note') },
@@ -1181,7 +1183,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   function markDone(state, topicId) {
     const moved = state.editor && state.editor.markDone(topicId);
     if (!moved) return;
-    say(tr(`Moved to \u201c${moved.name}\u201d`), 'success', { action: { label: 'Undo', run: () => { if (state === current) moved.undo(); } } });
+    say(tr(`Moved to \u201c${keep(moved.name)}\u201d`), 'success', { action: { label: 'Undo', run: () => { if (state === current) moved.undo(); } } });
   }
   // ── Topics bound to sessions (docs/design/mind-map-session-links.md; session-panel.js) ──
   const sessionPanel = createSessionPanel({ sessions, el, tr, say, openDialog, openMenu, call, raw, current: () => current, sameMap: state => sameMap(state) });

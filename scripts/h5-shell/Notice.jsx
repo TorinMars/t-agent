@@ -181,7 +181,7 @@ function ActionRows({ notice, onRun }) {
             display: 'flex', width: '100%', justifyContent: 'flex-start', minHeight: theme.notices.rowHeight, px: 2, typography: 'body1',
             ...(action.tone === 'danger' ? { color: 'error.light' } : null), borderTop: index ? `1px solid ${theme.notices.row}` : 0, '&:active': { bgcolor: theme.notices.row },
           })}
-        >{action.raw ? action.label : t(action.label)}</ButtonBase>
+        >{action.raw ? <span translate="no">{action.label}</span> : t(action.label)}</ButtonBase>
       ))}
     </Box>
   );
@@ -217,7 +217,7 @@ function Card({ notice, now, leaving, role, onOpen, onDismiss, onRun }) {
                 key={action.label} className="h5-notice-action-button" data-action={action.label} size="small" variant={primary ? 'contained' : 'text'} color={primary ? 'primary' : 'inherit'}
                 onClick={event => { event.stopPropagation(); onRun(notice, action); }}
                 sx={primary ? { minWidth: 0, px: 1.5, py: 0.25 } : theme => ({ minWidth: 0, px: 1.5, py: 0.25, bgcolor: theme.notices.row, borderRadius: '8px', '&:hover': { bgcolor: theme.notices.tile } })}
-              >{action.raw ? action.label : t(action.label)}</Button>
+              >{action.raw ? <span translate="no">{action.label}</span> : t(action.label)}</Button>
             );
           })}
         </Box>
@@ -294,7 +294,7 @@ function Capsule({ notice, leaving, role, onDismiss, onRun, onHold }) {
 }
 function CapsuleAction({ notice, action, onRun }) {
   return (
-    <Button className="h5-notice-action-button" data-action={action.label} size="small" color="primary" onClick={() => onRun(notice, action)} sx={{ flex: '0 0 auto', minWidth: 0, px: 1, fontWeight: 600, '&:hover': { bgcolor: 'transparent' }, [TOUCH]: { minWidth: 44 } }}>{action.raw ? action.label : t(action.label)}</Button>
+    <Button className="h5-notice-action-button" data-action={action.label} size="small" color="primary" onClick={() => onRun(notice, action)} sx={{ flex: '0 0 auto', minWidth: 0, px: 1, fontWeight: 600, '&:hover': { bgcolor: 'transparent' }, [TOUCH]: { minWidth: 44 } }}>{action.raw ? <span translate="no">{action.label}</span> : t(action.label)}</Button>
   );
 }
 

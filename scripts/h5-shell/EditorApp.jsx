@@ -19,7 +19,7 @@ import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
 import { useTheme } from '@mui/material/styles';
 import { gotoLine, openSearchPanel } from '@codemirror/search';
-import { api, errorText, named, t, tfill } from './common.jsx';
+import { api, errorText, named, t, tfill, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
 import { TopLayer } from './TopLayer.jsx';
@@ -260,7 +260,7 @@ export function EditorPage({ state, ui }) {
   const saveError = (path, code) => {
     const reason = code === 'FILE_FORBIDDEN' || code === 'ENGINE_SCOPE_REQUIRED' ? t('You have no permission to write this file. Your text is kept.')
       : code === 'FILE_TOO_LARGE' ? t('The file is larger than 5 MB') : errorText({ message: code });
-    ui.notify(`${t('Could not save')} ${baseName(path)}: ${reason}`, 'error');
+    ui.notify(`${t('Could not save')} ${keep(baseName(path))}: ${reason}`, 'error');
   };
   const save = async (path, options) => {
     const current = live.current.ws;
@@ -377,10 +377,10 @@ export function EditorPage({ state, ui }) {
           if (!ok) return;
           await current.destroy(path, folder);
         } else if (result.trashId) {
-          ui.notify(tfill('Deleted {1}', baseName(path)), 'info', { ms: UNDO_MS, action: { label: 'Undo', run: () => {
+          ui.notify(tfill('Deleted {1}', keep(baseName(path))), 'info', { ms: UNDO_MS, action: { label: 'Undo', run: () => {
             void current.restore(result.trashId, path).then(done, error => ui.notify(`${t('Could not undo')}: ${error.message === 'FILE_EXISTS' ? t('This name is already taken') : errorText(error)}`, 'error'));
           } } });
-        } else ui.notify(tfill('Deleted {1}', baseName(path)), 'info');
+        } else ui.notify(tfill('Deleted {1}', keep(baseName(path))), 'info');
         done();
       } catch (error) { failed('Could not delete it', error); }
     },

@@ -116,6 +116,9 @@ html[data-voice-off] .h5-voice, html[data-voice-off] #h5-line-mic { display: non
 @media (prefers-reduced-motion: reduce) { .h5-voice.listening::after, .h5-translate-input.translating::after { animation: none; opacity: .8; } }
 .h5-keys { user-select: none; -webkit-user-select: none; }
 
+/* A search field that draws its own clear button (an end adornment) hides the browser's, or there are two. A field without one keeps the browser's. */
+.MuiInputBase-root:has(.MuiInputAdornment-positionEnd) input[type="search"]::-webkit-search-cancel-button { display: none; }
+
 /* A shell notebook (h5.js `showNotebook`; the view's own styles come with its bundle, scripts/notebook/notebook.css): over the terminal area, its top and height set by fitNotebookView. */
 .h5-notebook { position: fixed; top: 0; left: 0; right: 0; height: 100dvh; z-index: 107; width: 100%; background: var(--h5-bg); color: var(--h5-text);
   padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }

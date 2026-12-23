@@ -27,7 +27,7 @@ export function RejectDialog({ item, onCancel, onReject }) {
       <Box component="form" onSubmit={event => { event.preventDefault(); if (reason.trim()) onReject(reason.trim()); }}>
         <DialogTitle id="h5-attention-reject-title">{t('Add a reason')}</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <DialogContentText variant="body2" sx={{ color: 'text.primary' }}>{item.title}</DialogContentText>
+          <DialogContentText variant="body2" translate="no" sx={{ color: 'text.primary' }}>{item.title}</DialogContentText>
           <Box sx={{ mt: 1 }}><Field id="h5-attention-reject-reason" label="Reason" value={reason} onChange={event => setReason(event.target.value)} autoFocus htmlInput={{ maxLength: 400 }} /></Box>
         </DialogContent>
         <DialogActions>

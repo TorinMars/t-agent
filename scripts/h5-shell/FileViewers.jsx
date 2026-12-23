@@ -60,7 +60,7 @@ export function ImageView({ src, name, onView, onFailed }) {
           id="h5-file-image-open" focusRipple aria-label={t('View image')} title={t('View image')} aria-haspopup="dialog" onClick={() => onView({ kind: 'img', src, alt: name, name, download: src })}
           sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 1, cursor: 'zoom-in', '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main', outlineOffset: 2 } }}
         >
-          <Box component="img" id="h5-file-image" src={src} alt={name} draggable={false} onLoad={loaded} onError={failed}
+          <Box component="img" id="h5-file-image" translate="no" src={src} alt={name} draggable={false} onLoad={loaded} onError={failed}
             sx={{ ...CHECKERBOARD, display: 'block', maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto', objectFit: 'contain' }}
           />
         </ButtonBase>
@@ -75,7 +75,7 @@ export function ImageView({ src, name, onView, onFailed }) {
 export function PdfView({ src, name }) {
   return (
     <Box className="h5-file-viewer" data-kind="pdf" sx={{ ...FILL, display: 'flex', bgcolor: '#525659' }}>
-      <Box component="iframe" id="h5-file-pdf" src={src} title={name} sx={{ flex: '1 1 auto', border: 0, width: '100%', height: '100%', display: 'block' }} />
+      <Box component="iframe" id="h5-file-pdf" translate="no" src={src} title={name} sx={{ flex: '1 1 auto', border: 0, width: '100%', height: '100%', display: 'block' }} />
     </Box>
   );
 }
@@ -91,13 +91,13 @@ export function MediaView({ kind, src, name, onFailed }) {
   if (kind === 'audio') {
     return (
       <Box className="h5-design-body h5-file-viewer" data-kind="audio" sx={{ ...FILL, display: 'flex', alignItems: 'center', justifyContent: 'center', p: 3 }}>
-        <Box component="audio" id="h5-file-audio" controls preload="metadata" src={src} aria-label={name} onError={failed} sx={{ width: '100%', maxWidth: 560 }} />
+        <Box component="audio" id="h5-file-audio" translate="no" controls preload="metadata" src={src} aria-label={name} onError={failed} sx={{ width: '100%', maxWidth: 560 }} />
       </Box>
     );
   }
   return (
     <Box className="h5-file-viewer" data-kind="video" sx={{ ...FILL, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: '#000' }}>
-      <Box component="video" id="h5-file-video" controls playsInline preload="metadata" src={src} aria-label={name} onError={failed} sx={{ display: 'block', maxWidth: '100%', maxHeight: '100%' }} />
+      <Box component="video" id="h5-file-video" translate="no" controls playsInline preload="metadata" src={src} aria-label={name} onError={failed} sx={{ display: 'block', maxWidth: '100%', maxHeight: '100%' }} />
     </Box>
   );
 }
@@ -144,7 +144,7 @@ export const withPreviewCsp = content => {
 export function HtmlPreview({ content, name }) {
   return (
     <Box className="h5-file-viewer" data-kind="html" sx={{ ...FILL, display: 'flex', bgcolor: '#fff' }}>
-      <Box component="iframe" id="h5-file-html" sandbox="" referrerPolicy="no-referrer" srcDoc={withPreviewCsp(content)} title={name} sx={{ flex: '1 1 auto', border: 0, width: '100%', height: '100%', display: 'block', bgcolor: '#fff' }} />
+      <Box component="iframe" id="h5-file-html" sandbox="" referrerPolicy="no-referrer" translate="no" srcDoc={withPreviewCsp(content)} title={name} sx={{ flex: '1 1 auto', border: 0, width: '100%', height: '100%', display: 'block', bgcolor: '#fff' }} />
     </Box>
   );
 }

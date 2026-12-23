@@ -6,6 +6,8 @@ import { topicLabel } from './topic-menu.mjs';
 import { shortName, tagColor } from '../h5-shell/task-order.mjs';
 import { SEND_MAX, boundTopic, buildMessage, filterSessions, hasUnsent, sendState, sessionName, stateText } from './session-send.mjs';
 
+const keep = value => (typeof I18n !== 'undefined' && I18n.keep ? I18n.keep(value) : value);
+
 // The views that are open, so a send that fails after its view was left (or the map was read again) still finds the map on screen.
 const openViews = new Set();
 
@@ -64,7 +66,7 @@ export function createSessionPanel({ sessions, el, tr, say, openDialog, openMenu
     if (bound !== node) {
       const entry = node.sent
         ? sendEntry('mm-session-send', tr('Send again\u2026'), 'topic')
-        : sendEntry('mm-session-send', `${tr('Send to')} ${name}\u2026`, 'topic');
+        : sendEntry('mm-session-send', `${tr('Send to')} ${keep(name)}\u2026`, 'topic');
       return [entry, clear, bind('Bind a session\u2026')].filter(Boolean);
     }
     const info = { id: 'mm-session-info', info: true, raw: true, disabled: true, label: resolved && resolved.state === 'missing' ? tr('Session not found') : name, hint: stateText(resolved, tr) };
@@ -196,7 +198,7 @@ export function createSessionPanel({ sessions, el, tr, say, openDialog, openMenu
       });
     };
     const name = sessionName(resolve(ref), tr);
-    handle = openDialog(`${tr('Send to')} ${name}`, el('div', { class: 'mm-send' }, area, toggle, over, line),
+    handle = openDialog(`${tr('Send to')} ${keep(name)}`, el('div', { class: 'mm-send' }, area, toggle, over, line),
       [{ label: tr('Cancel') }, { label: tr('Send'), primary: true, keepOpen: true, run: close => { void send(close); } }], { onClosed: () => { if (stop) stop(); stop = null; }, autoFocus: 'none' });
     button = handle.box.querySelector('.mm-btn-primary');
     button.id = 'mm-send-go';

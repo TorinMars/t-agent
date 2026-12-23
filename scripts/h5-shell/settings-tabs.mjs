@@ -9,6 +9,7 @@
 import { selectable } from './device-target.mjs';
 import { orderDevices } from './device-order.mjs';
 import { GROUPS } from './settings-groups.mjs';
+import { keep } from './keep.mjs';
 
 const plain = text => text;
 export const SHARED_TAB = 'shared';
@@ -216,10 +217,10 @@ export function tabEntries(devices, { localName = '', t = plain, shared = true }
   for (const device of devices || []) {
     const offline = device.supported === null || !device.online;
     const company = device.supported !== false && !offline && device.company_computer === true;
-    const note = device.supported === false ? t(`Update ${device.name} first`) : offline ? t('Offline') : company ? t('Company computer') : '';
-    const title = device.supported === false ? t(`${device.name} is too old to be changed from here. Update ${device.name} first.`)
-      : offline ? t(`${device.name} is offline. Its settings can be read and saved again once it is back online.`)
-        : t(`These settings are read and saved on ${device.name}`);
+    const note = device.supported === false ? t(`Update ${keep(device.name)} first`) : offline ? t('Offline') : company ? t('Company computer') : '';
+    const title = device.supported === false ? t(`${keep(device.name)} is too old to be changed from here. Update ${keep(device.name)} first.`)
+      : offline ? t(`${keep(device.name)} is offline. Its settings can be read and saved again once it is back online.`)
+        : t(`These settings are read and saved on ${keep(device.name)}`);
     entries.push({ value: String(device.id), label: device.name, note, disabled: !selectable(device), title, local: false, company });
   }
   return [
@@ -236,7 +237,7 @@ export function tabHint(tab, devices, { t = plain, shared = true, main = '' } = 
   if (tab === LOCAL_TAB) return t(localText(shared));
   const device = deviceOfTab(tab, devices);
   if (!device) return '';
-  return device.online ? t(`These settings are read and saved on ${device.name}`) : t(`${device.name} is offline. Its settings can be read and saved again once it is back online.`);
+  return device.online ? t(`These settings are read and saved on ${keep(device.name)}`) : t(`${keep(device.name)} is offline. Its settings can be read and saved again once it is back online.`);
 }
 
 // Whether a scope label says nothing the tab does not say already: its scope is the tab's, and for a per-device label it names the tab's device (a

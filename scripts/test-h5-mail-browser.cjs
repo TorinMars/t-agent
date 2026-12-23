@@ -402,6 +402,14 @@ const calls = (model, prefix) => model.calls.filter(call => call.startsWith(pref
       await page.locator('.h5-mail-row').nth(1).click();
       await page.waitForFunction(() => document.querySelector('.h5-mail-right .h5-mail-title').textContent === 'Lunch on Friday?');
       assert.equal(await page.locator('.h5-mail-right .h5-mail-frame').getAttribute('sandbox'), SANDBOX);
+      // A text-only message: the page's own background and text colour, not a white sheet.
+      const textFrame = page.locator('.h5-mail-right .h5-mail-frame');
+      assert.equal(await textFrame.getAttribute('data-text'), 'true');
+      const pageBackground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      await page.waitForTimeout(400);
+      const drawn = await frameOf(page).evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.body).color, document.body.innerText]);
+      assert.deepEqual(drawn.slice(0, 2), [pageBackground, 'rgb(255, 255, 255)']);
+      assert.match(drawn[2], /See you soon/);
       assert.equal(await page.locator('.h5-mail-row').nth(1).evaluate(row => row.classList.contains('Mui-selected')), true);
       await shot('message-1440');
       // Archive on a computer moves to the next message.

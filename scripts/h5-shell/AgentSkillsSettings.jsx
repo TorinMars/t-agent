@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
-import { Pill, errorText, t } from './common.jsx';
+import { Pill, errorText, t, keep } from './common.jsx';
 import { Feedback, Hint, Section, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
@@ -128,7 +128,7 @@ function AgentSkillsPart({ opened, call, remote, name }) {
   };
   return (
     <Section id="agent-skills" title="Agent skills" aside={<ScopeLabel />}>
-      <Hint>{remote ? t(`Skills teach Claude Code to use T-Agent’s commands. They are installed on ${name}.`) : t('Skills teach Claude Code to use T-Agent’s commands. They are installed on the machine that runs this Client.')}</Hint>
+      <Hint>{remote ? t(`Skills teach Claude Code to use T-Agent’s commands. They are installed on ${keep(name)}.`) : t('Skills teach Claude Code to use T-Agent’s commands. They are installed on the machine that runs this Client.')}</Hint>
       <Hint id="h5-agent-skills-status-help">{t('The state of each skill on this device. Install and Update here act on this device only.')}</Hint>
       <Box id="h5-agent-skills" aria-busy={data ? 'false' : 'true'} sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
         {data ? list.map(skill => <SkillCard key={skill.name} skill={skill} busy={busy} onInstall={() => void run(skill.name)} />) : <Hint id="h5-agent-skills-loading">{t('Loading…')}</Hint>}

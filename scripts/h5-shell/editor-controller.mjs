@@ -4,6 +4,7 @@
 import { api, t } from './common.jsx';
 import { createWorkspace } from './editor-workspace.mjs';
 import { AUTOSAVE_KEY, LAYOUT_KEY, WRAP_KEY, decodeLayout, encodeLayout, taskKey } from './editor-shared.mjs';
+import { keep } from './keep.mjs';
 
 const memory = new Map(); // a page without the shared page state (a harness): kept for the page's life
 export const shared = {
@@ -50,7 +51,7 @@ export async function settleUnsaved(ui, list) {
   for (const item of dirty) {
     const result = await item.ws.save(item.path);
     if (!result.ok && !result.skipped) {
-      ui.notify(`${t('Could not save')}: ${item.path}`, 'error');
+      ui.notify(`${t('Could not save')}: ${keep(item.path)}`, 'error');
       return false;
     }
   }

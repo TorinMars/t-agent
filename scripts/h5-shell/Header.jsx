@@ -60,9 +60,23 @@ function InputBlockRow({ ui, remember }) {
 }
 
 // The computer header of a Claude session shows the switch as words while there is room, else as two icons with titles. It goes by what is really left
-// ("Two views of one session" in docs/design/claude-chat-page.md): a cut session name turns the words into icons; the words come back when the free space after
-// the names holds what they add.
+// ("Two views of one session" in docs/design/claude-chat-page.md): a cut task or session name turns the words into icons; the words come back when the free
+// space after the names holds what they add.
 const WORDS_EXTRA = 56;
+// The two names of a Claude session share the room, each cut with an ellipsis. Neither is cut below a floor: the task's name keeps about 8 characters,
+// the session's about 4 (a session name of up to 8 characters stays whole, as a task's does).
+const WHOLE_CHARS = 8;
+const headOf = (name, keep) => { const chars = Array.from(name); return chars.length > WHOLE_CHARS ? `${chars.slice(0, keep).join('')}…` : name; };
+// The width of such a head, read from a hidden copy of it in the same type.
+function useHeadWidth(on) {
+  const sizer = useRef(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const next = on && sizer.current ? Math.ceil(sizer.current.getBoundingClientRect().width) : 0;
+    if (next !== width) setWidth(next);
+  });
+  return [width, sizer];
+}
 const NARROW_BAR = 700; // below it: no device tag (the sidebar has it) and no search icon (Ctrl or Cmd+K), Plan usage without its numbers
 const isCut = node => Boolean(node) && node.scrollWidth > node.clientWidth + 1;
 function useIconSwitch(on) {
@@ -74,9 +88,10 @@ function useIconSwitch(on) {
   const measure = useCallback(() => {
     if (!bar.current || !spare.current) return;
     const name = bar.current.querySelector('#h5-session-name'); // the task's name may be cut: it gives way first
-    const at = `${bar.current.clientWidth}:${name ? name.scrollWidth : 0}`;
-    const cut = isCut(name);
-    const free = spare.current.getBoundingClientRect().width + (bar.current.querySelector('#h5-task-name')?.getBoundingClientRect().width || 0);
+    const task = bar.current.querySelector('#h5-task-name');
+    const at = `${bar.current.clientWidth}:${name ? name.scrollWidth : 0}:${task ? task.scrollWidth : 0}`;
+    const cut = isCut(name) || isCut(task);
+    const free = spare.current.getBoundingClientRect().width;
     setNarrow(bar.current.clientWidth < NARROW_BAR);
     setIcons(now => {
       if (cut) {
@@ -116,8 +131,12 @@ export function Header({ ui }) {
   const wide = state.wide;
   const claude = wide && Boolean(state.viewSwitch || state.chat);
   const [iconSwitch, narrowBar, barRef, spareRef] = useIconSwitch(wide && Boolean(state.viewSwitch));
-  // A Claude session's name keeps its room: the task's name gives way first.
-  const nameFirst = claude ? { task: { flex: '0 100000 auto' }, session: { flex: '0 1 auto' } } : null;
+  const taskName = state.taskName || t('Choose a task');
+  const tight = claude && narrowBar; // the two names need the gaps too
+  const [taskMin, taskSizer] = useHeadWidth(claude);
+  const [sessionMin, sessionSizer] = useHeadWidth(claude && Boolean(state.sessionName));
+  // A Claude session's header: the two names give way together, neither below its first characters.
+  const shared = claude ? { task: { minWidth: taskMin }, session: { flex: '0 1 auto', minWidth: sessionMin } } : null;
   const docked = wide && !state.sidebarCollapsed; // the permanent sidebar is shown, so the task name opens nothing
   const fold = state.sidebarCollapsed ? 'Expand the sidebar' : 'Collapse the sidebar';
   const tag = state.tag;
@@ -132,7 +151,6 @@ export function Header({ ui }) {
     <Typography id="h5-task-service" className="h5-task-service" variant="caption" component="span" color="primary.light" noWrap translate="no" title={state.sourceLabel}
       sx={{ flex: '0 1 auto', maxWidth: '40%', fontWeight: 500 }}>{state.sourceLabel}</Typography>
   ) : null;
-  const taskName = state.taskName || t('Choose a task');
   const nb = state.notebook;
   if (nb) return <NotebookHeader ui={ui} state={state} wide={wide} docked={docked} fold={fold} device={device} />;
   const collapsed = !wide && state.typing;
@@ -141,7 +159,7 @@ export function Header({ ui }) {
       sx={{ flex: '0 0 auto', position: 'relative', zIndex: 3, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', ...(collapsed ? COLLAPSED_HEADER : null) }}>
       {/* 47px + the 1px line = 48px on a computer and on a collapsed phone header; 55px + 1px = 56px on a phone (the skeleton in h5.html has the same heights). */}
       {/* A phone chat's buttons touch (44px targets), so that the status line keeps room for the session name and the state word. */}
-      <Toolbar ref={barRef} variant="dense" disableGutters sx={{ minHeight: wide || collapsed ? 47 : 55, px: wide ? 1 : 0.5, gap: wide ? 1 : state.chat ? 0 : 0.5 }}>
+      <Toolbar ref={barRef} variant="dense" disableGutters sx={{ minHeight: wide || collapsed ? 47 : 55, px: wide ? 1 : 0.5, gap: wide ? (tight ? 0.5 : 1) : state.chat ? 0 : 0.5 }}>
         {wide ? (
           // Wide layout: fold the permanent sidebar away and back (the state is remembered; entry.jsx `toggleSidebar`).
           <IconButton id="h5-sidebar-toggle" {...named(t(fold))} aria-expanded={!state.sidebarCollapsed} aria-controls="h5-tasks" onClick={() => ui.actions.toggleSidebar()} sx={{ color: 'text.secondary' }}>
@@ -156,19 +174,20 @@ export function Header({ ui }) {
         {wide ? (
           <ButtonBase
             id="h5-open-tasks" className="h5-task-button" aria-expanded={state.tasksOpen && !state.sidebarCollapsed} aria-haspopup="dialog" aria-controls="h5-tasks"
-            onClick={() => ui.actions.openTasks()} tabIndex={docked ? -1 : 0}
-            sx={theme => ({ flex: '0 1 auto', minWidth: 0, height: 36, justifyContent: 'flex-start', gap: 1, px: 1, borderRadius: 1, textAlign: 'left', pointerEvents: docked ? 'none' : 'auto',
-              '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } }, '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } })}
+            onClick={() => { if (!docked) ui.actions.openTasks(); }} tabIndex={docked ? -1 : 0} disableRipple={docked}
+            // Docked, it opens nothing and looks like plain text; it still takes the pointer, so that a cut name shows its whole text (title).
+            sx={theme => ({ flex: '0 1 auto', minWidth: 0, height: 36, justifyContent: 'flex-start', gap: tight ? 0.5 : 1, px: tight ? 0.5 : 1, borderRadius: 1, textAlign: 'left', overflow: 'hidden', cursor: docked ? 'default' : 'pointer',
+              '@media (hover: hover)': { '&:hover': { bgcolor: docked ? 'transparent' : 'action.hover' } }, '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } })}
           >
             {state.hasTarget ? <StateDot ui={ui} /> : null}
             {narrowBar && docked ? null : device}
             <BackendBadge backend={state.backend} onClick={state.backendSwitch ? () => ui.actions.openBackendSwitch() : undefined} />
             <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="span" noWrap translate={state.taskName ? 'no' : undefined}
-              sx={{ flex: '0 1 auto', minWidth: 0, fontWeight: 500, ...nameFirst?.task }}>{taskName}</Typography>
+              title={taskName} sx={{ flex: '0 1 auto', minWidth: 0, fontWeight: 500, ...shared?.task }}>{taskName}</Typography>
             {state.sessionName ? (
-              <Typography className="h5-task-subline" variant="body2" component="span" color="text.secondary" noWrap sx={{ flex: '0 100 auto', minWidth: 0, display: 'flex', gap: 0.5, ...nameFirst?.session }}>
+              <Typography className="h5-task-subline" variant="body2" component="span" color="text.secondary" noWrap sx={{ flex: '0 100 auto', minWidth: 0, display: 'flex', gap: 0.5, ...shared?.session }}>
                 <span aria-hidden="true">·</span>
-                <Box id="h5-session-name" className="h5-session-name" component="span" translate="no" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{state.sessionName}</Box>
+                <Box id="h5-session-name" className="h5-session-name" component="span" translate="no" title={state.sessionName} sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{state.sessionName}</Box>
               </Typography>
             ) : <Box id="h5-session-name" className="h5-session-name" component="span" hidden />}
           </ButtonBase>
@@ -199,6 +218,14 @@ export function Header({ ui }) {
           <>
             {state.hasTarget ? <StateHint ui={ui} agent={state.agent} /> : null}
             <Box ref={spareRef} sx={{ flex: '1 1 auto' }} />
+            {claude ? (
+              <>
+                <Typography ref={taskSizer} className="h5-task-min" variant="subtitle1" component="span" aria-hidden="true" translate="no"
+                  sx={{ ...SIZER, fontWeight: 500 }}>{headOf(taskName, WHOLE_CHARS)}</Typography>
+                <Typography ref={sessionSizer} className="h5-session-min" variant="body2" component="span" aria-hidden="true" translate="no"
+                  sx={{ ...SIZER, display: 'flex', gap: 0.5 }}><span>·</span><span>{headOf(state.sessionName || '', 4)}</span></Typography>
+              </>
+            ) : null}
           </>
         ) : null}
         {wide && state.terminalWidth ? <WidthButton width={state.terminalWidth} ui={ui} /> : null}
@@ -219,6 +246,8 @@ export function Header({ ui }) {
   );
 }
 
+// A copy that is only measured: out of the flow, not seen, not read.
+const SIZER = { position: 'absolute', top: 0, left: 0, visibility: 'hidden', pointerEvents: 'none', whiteSpace: 'nowrap' };
 const WAITING_BADGE_SX = { '& .MuiBadge-badge': { typography: 'caption', fontSize: 10, fontWeight: 500, height: 16, minWidth: 16, px: 0.5, pointerEvents: 'none' } };
 // The collapsed phone header keeps Plan usage mounted (its details may be anchored to it) and only hides it; New session and the search icon go with it (they are back when the keyboard is).
 const COLLAPSED_HEADER = { '& #h5-usage, & #h5-search, & #h5-header-new-session': { display: 'none' } };

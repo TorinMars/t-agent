@@ -207,6 +207,7 @@ without `force` even when no process runs). The answer comes after the old way h
   follows. When the input box does not show within 3 minutes, or the person used the session first, nothing is typed and the terminal shows a bar
   ("Your last turn was cut off and was not continued...", control message `continue_skipped`, also in `history`) until a turn starts. Switching back
   before it was typed cancels it. An idle switch sends nothing. Waiting messages are never typed: they go back into the page's input box.
+- **The Recent list** follows: the page that switched updates the session's entry at once, shown or not (`noteSwitched` in h5.js), and a page that shows a session switched elsewhere notes it when its view follows (`noteShown`). Other devices get it through the shared page state ("Data" in shared-page-state.md). A switch no page performs (`tcli`) of a session no page shows reaches the entry when the session is next shown.
 - **The page's events.** `switched` on the chat stream, close code 4011 on the terminal socket. Another page also sees `ui` change in the terminal list.
 - **One writer.** While a switch runs, a message is 409 `CHAT_SWITCHING`, no terminal starts for the row, and a second switch is `CHAT_SWITCHING`.
 - **Refused.** `CHAT_SWITCH_UNSUPPORTED` (not a Claude session with a conversation id, the default terminal), `TASK_ARCHIVED`,

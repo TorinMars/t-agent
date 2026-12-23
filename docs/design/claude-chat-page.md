@@ -8,7 +8,7 @@ A session that runs Claude through the SDK on the server and is shown as a conve
 
 - A row is `agent: 'claude'` with `ui: 'chat'`. Rows of an older engine never have `ui`.
 - **One kind, two views** (the owner's decision, 2026-12-23: "I do not want this way of creating a session. I only need to be able to switch the view"). New session and "Start with" of the New task dialog offer one "Claude session", which starts in the terminal view. The chat is a view the session is switched to ("One kind, two views" below). The creation API still takes `{ agent: 'claude', ui: 'chat' }` (engines, `tcli`, tests), and rows made as chats stay chats.
-- Where a row's kind is named it says "Claude · Terminal" or "Claude · Chat" (`kindName` of `session-kind.mjs`). The glyph shows the view: the `message` icon in Claude's colour for a chat (drawn kind `claude-chat`). Recent entries carry `ui: 'chat'` (`page-state.js`, `recent-sessions.mjs`; the server's merge must keep the field).
+- Where a row's kind is named it says "Claude · Terminal" or "Claude · Chat" (`kindName` of `session-kind.mjs`). The glyph shows the view: the `message` icon in Claude's colour for a chat (drawn kind `claude-chat`). Recent entries carry `ui: 'chat'` (`page-state.js`, `recent-sessions.mjs`; the server's merge must keep the field) and follow a switch: one that went back to the terminal says `ui: 'terminal'`, stored and never drawn ("Switching between terminal and chat" in claude-chat.md).
 - What needs a terminal screen is not there in the chat view: the function key row, both keyboard keys, the on-screen keyboard, the mouse handle and ball, the copy view, terminal search, the width button, the input block, and in menus Switch backend, Fork, Restart and browser workflows.
 
 ## One kind, two views

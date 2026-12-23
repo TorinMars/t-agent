@@ -78,3 +78,12 @@ test('a row carries the backend tag of Claude entries; the stored official is ne
   ], { tasks: [{ source: 'local', id: '1', title: 'T' }] });
   assert.deepEqual(rows.map(row => row.backend), ['glm', null]);
 });
+
+test('a row is drawn as a chat only for chat: the stored terminal is never drawn', async () => {
+  const { recentRows } = await load();
+  const rows = recentRows([
+    { sourceKey: 'local', taskId: '1', terminalId: 'a', title: 'A', agent: 'claude', ui: 'chat', lastUsed: 9 },
+    { sourceKey: 'local', taskId: '1', terminalId: 'b', title: 'B', agent: 'claude', ui: 'terminal', lastUsed: 8 },
+  ], { tasks: [{ source: 'local', id: '1', title: 'T' }] });
+  assert.deepEqual(rows.map(row => row.ui), ['chat', undefined]);
+});

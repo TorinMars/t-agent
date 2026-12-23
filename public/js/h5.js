@@ -1291,6 +1291,20 @@
   // The `backend` of the Recent entry of a session shown by its row: the tag it has, else (it went back to Official: its entry still names a backend) the explicit
   // 'official', stored and never drawn, so the tag goes away on every device; a session that never had one keeps no field.
   const noteBackend = (row, prior) => (ui.backend.backendOf(row) ? { backend: row.backend } : prior && prior.backend && row.agent === 'claude' ? { backend: 'official' } : {});
+  // The `ui` of the Recent entry the same way: 'chat' for a chat, else (its entry named a view: the session was switched) the explicit 'terminal', stored and
+  // never drawn; a session that was never a chat keeps no field.
+  const noteUi = (row, prior) => (row.ui === 'chat' ? { ui: 'chat' } : prior && prior.ui && row.agent === 'claude' ? { ui: 'terminal' } : {});
+  // A session switched from this page, shown or not (the menu of another row): its entry follows at once ("Switching between terminal and chat").
+  function noteSwitched(from, taskId, id, to) {
+    const key = ui.recent.key({ sourceKey: from.key, taskId: String(taskId), terminalId: id });
+    const old = recentList.find(entry => ui.recent.key(entry) === key);
+    const updated = old && { ...old, ...noteUi({ agent: 'claude', ui: to }, old) };
+    if (!updated || updated.ui === old.ui) return;
+    const was = recentList;
+    recentList = was.map(entry => (entry === old ? updated : entry));
+    sendRecent(was, recentList);
+    publishRecent();
+  }
   let recentShownKey = null; // the entry this page showed last: when it is still the first, leaving it stamps the time it was last used (`leave`)
   let notedHere = new Map(); // the sessions this page came to since it opened (or came back), with their entry before that: the "Continue" hint reads those
   function noteShown(target, row) {
@@ -1309,7 +1323,7 @@
     const fresh = recentShownKey !== ui.recent.key(target);
     if (fresh && !notedHere.has(ui.recent.key(target))) notedHere.set(ui.recent.key(target), recentList.find(entry => ui.recent.key(entry) === ui.recent.key(target)) || null);
     const seen = drafts && (fresh || !same) ? { client: drafts.kind, device: drafts.device } : same ? { client: before.client, device: before.device } : {};
-    const next = ui.recent.note(recentList, { ...target, title: row ? row.title || '' : same ? before.title : '', agent: row ? row.agent || null : same ? before.agent : null, ...((row ? row.ui : same && before.ui) === 'chat' ? { ui: 'chat' } : {}), ...(row ? noteBackend(row, recentList.find(entry => ui.recent.key(entry) === ui.recent.key(target))) : same && before.backend ? { backend: before.backend } : {}), ...seen }, undefined, { now: Date.now(), leave });
+    const next = ui.recent.note(recentList, { ...target, title: row ? row.title || '' : same ? before.title : '', agent: row ? row.agent || null : same ? before.agent : null, ...noteUi(row, recentList.find(entry => ui.recent.key(entry) === ui.recent.key(target))), ...(row ? noteBackend(row, recentList.find(entry => ui.recent.key(entry) === ui.recent.key(target))) : same && before.backend ? { backend: before.backend } : {}), ...seen }, undefined, { now: Date.now(), leave });
     recentShownKey = ui.recent.key(target);
     if (!same && ui.get().switcher) ui.actions.closeSwitcher(); // shown another way (the task list, T-Attention): the switcher is out of date
     if (next === recentList) return;
@@ -3125,6 +3139,7 @@
         const row = (rows || []).find(entry => entry.terminal_id === id);
         if (row) { if (to === 'chat') row.ui = 'chat'; else delete row.ui; }
       }
+      noteSwitched(from, taskId, id, to);
       if (drafts && Array.isArray(answer.returned) && answer.returned.length) {
         drafts.append({ ident: sharedEntry({ sourceKey: from.key, taskId: String(taskId), terminalId: id, title: '' }), pageKey: ui.recent.key({ sourceKey: from.key, taskId: String(taskId), terminalId: id }) }, answer.returned.join('\n\n'));
       }

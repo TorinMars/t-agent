@@ -65,8 +65,9 @@
   // 'official' (stored, never drawn: a session that went back to Official loses its tag on every device).
   const BACKEND_IDS = ['deepseek', 'glm', 'official'];
   const backendOn = entry => (entry.agent === 'claude' && BACKEND_IDS.includes(entry.backend) ? { backend: entry.backend } : {});
-  // A Claude session shown in the chat view (`ui: 'chat'`), carried both ways when present.
-  const uiOn = entry => (entry.ui === 'chat' ? { ui: 'chat' } : {});
+  // The view of a Claude session, carried both ways when present: `ui: 'chat'`, or the explicit 'terminal' (stored, never drawn: a session that went
+  // back to the terminal stops being drawn as a chat on every device).
+  const uiOn = entry => (entry.ui === 'chat' || (entry.agent === 'claude' && entry.ui === 'terminal') ? { ui: entry.ui } : {});
   // A page entry { sourceKey, taskId, terminalId, title, agent, lastUsed } as a shared one { instance, task, terminal, title, agent, used }.
   function toShared(entry, sources, now = Date.now()) {
     if (!entry) return null;

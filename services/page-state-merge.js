@@ -97,9 +97,10 @@ function cleanRecentChange(raw) {
     used: used === null ? 0 : used, gone: false, ...backendOn(raw), ...uiOn(raw), ...seenOn(raw),
   };
 }
-// A Claude session shown in the chat view (`ui: 'chat'`, "Claude chat sessions" in docs/design/claude-chat.md). Absent for a terminal session.
+// The view a Claude session runs in ("Switching between terminal and chat" in docs/design/claude-chat.md): `ui: 'chat'`, or the explicit 'terminal'
+// of a session that was a chat before (stored, never drawn). Absent for a session that was never a chat.
 function uiOn(raw) {
-  return raw.agent === 'claude' && raw.ui === 'chat' ? { ui: 'chat' } : {};
+  return raw.agent === 'claude' && (raw.ui === 'chat' || raw.ui === 'terminal') ? { ui: raw.ui } : {};
 }
 // The backend a Claude session runs on (the blue "DeepSeek" or "GLM" tag of the Recent list; "Tags" in docs/design/agent-backends.md): kept only for agent
 // claude and a known backend, or the explicit 'official' (stored, never drawn: a session that went back to Official loses its tag on every device).
@@ -117,8 +118,9 @@ function seenOn(raw) {
 // The backend belongs to the session, not to one version of its entry: a Claude session that ran on DeepSeek or GLM keeps it when the entry that wins has none
 // (an equal-version echo or a newer entry from a peer or page that does not know the field and dropped it). Deterministic and the same from both sides,
 // so the merge stays commutative and an echo changes nothing. A tombstone, another agent or a loser without a backend leaves the winner as it is; a winner that says 'official' (it went back) keeps saying so.
-// The view (`ui`) is kept the same way: a session is a chat or a terminal for its whole life, so an entry from a side that does not know the field
-// does not turn a chat into a terminal.
+// The view (`ui`) is kept the same way: an entry from a side that does not know the field does not turn a chat into a terminal. A session that was
+// switched back to the terminal says 'terminal', which is never filled over. (An older side drops that value, so its newer entry can be filled with an
+// older 'chat' again; accepted.)
 function keepBackend(winner, loser) {
   if (!winner || winner.gone || !BACKEND_AGENTS.has(winner.agent) || !loser || loser.gone || loser.agent !== winner.agent) return winner;
   const backend = !winner.backend && loser.backend ? { backend: loser.backend } : {};

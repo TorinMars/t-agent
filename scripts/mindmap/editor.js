@@ -11,8 +11,8 @@ import { CLIPBOARD_TYPE, clipboardPayload, topicsFromClipboard } from './clipboa
 import { parseTransform, transformOf } from './view-memory.mjs';
 import { IMAGE, ImageError, compressImage, imageChars, pictureSizes } from './image.mjs';
 import { attachPictureTools, naturalSize } from './picture-tools.js';
-import { linkOf } from './links.mjs';
-import { topicHtml } from './markdown.mjs';
+import { linkOf, singleWebLink } from './links.mjs';
+import { markdownLink, topicHtml } from './markdown.mjs';
 import { subtreeDoc, topicLabel, topicPath } from './topic-menu.mjs';
 import { noteExcerpt } from './note.mjs';
 
@@ -272,6 +272,9 @@ export async function createEditor(host, doc, handlers) {
   const root = () => mind.findEle(mind.nodeData.id);
   function ensure() { if (!current()) select(root()); return current(); }
   const finishEdit = () => { const box = editBox(); if (box) box.blur(); };
+  // The edit box of a topic and that topic's id (the library uses the same box id for the label of an arrow or a summary).
+  let topicBox = null;
+  let topicBoxId = null;
 
   // A topic opened for editing is the only place the on-screen keyboard is asked for; this call is synchronous, inside the tap or click that asked for it.
   function editTopic(tpc, { typed = false } = {}) {
@@ -359,6 +362,7 @@ export async function createEditor(host, doc, handlers) {
   async function pasteFromMenu() {
     const read = await readSystemClipboard();
     if (read && buffer && read.text.trim() === clipboardPayload(buffer)['text/plain'].trim()) { pasteNodes(buffer); return; }
+    if (read && handlers.askLinkName && singleWebLink(read)) { pasteLinkAsTopic(read); return; }
     if (read && pasteFound(read)) return;
     if (buffer && buffer.length) pasteNodes(buffer);
   }
@@ -390,10 +394,11 @@ export async function createEditor(host, doc, handlers) {
     mind.copyNodes(clean.map(nodeObj => ({ nodeObj })), target);
     return target;
   }
-  // `forms`: { custom, html, text } read from the clipboard. Returns whether something was pasted (or refused with a message).
-  function pasteFound(forms) {
+  // `forms`: { custom, html, text } read from the clipboard; `named`: the text of the one new topic instead (a pasted link that got a name). Returns whether
+  // something was pasted (or refused with a message).
+  function pasteFound(forms, named = '') {
     let found;
-    try { found = topicsFromClipboard(forms, { parseHtml }); } catch (error) { handlers.notify(handlers.t(error.message || 'These topics cannot be pasted')); return true; }
+    try { found = named ? { nodes: [{ topic: named, children: [] }], exact: false, topics: 1 } : topicsFromClipboard(forms, { parseHtml }); } catch (error) { handlers.notify(handlers.t(error.message || 'These topics cannot be pasted')); return true; }
     if (!found) return false;
     let target;
     try { target = pasteNodes(found.nodes); } catch { handlers.notify(handlers.t('These topics cannot be pasted')); return true; }
@@ -402,6 +407,55 @@ export async function createEditor(host, doc, handlers) {
       const name = String(target && target.nodeObj ? target.nodeObj.topic : '').slice(0, 40);
       handlers.info(handlers.t(found.topics === 1 ? `Pasted 1 topic under \u201c${name}\u201d` : `Pasted ${found.topics} topics under \u201c${name}\u201d`));
     }
+    return true;
+  }
+
+  // One web link pasted on a selected topic: its name is asked first ("Naming a pasted link" in docs/design/mind-maps.md). `name` is null when the person
+  // wants the address alone, which then pastes as any text does.
+  function pasteLinkAsTopic(forms) {
+    const url = singleWebLink(forms);
+    const tpc = ensure();
+    if (!tpc) return;
+    const id = tpc.nodeObj.id;
+    handlers.askLinkName(url, {}, name => {
+      if (disposed) return;
+      const target = pathTo(id) && showTopic(id);
+      if (target && current() !== target) { mind.clearSelection(); select(target); }
+      const link = name === null ? url : markdownLink(name, url);
+      pasteFound(forms, link === url ? '' : link);
+    });
+  }
+  // The same while the topic's text is being edited. The dialog takes the focus, which would end the edit: the box gets the topic's stored text back first, so
+  // that ending it records nothing, and the whole new text is then one change (one undo step). After it the topic is in editing again, the caret after the link.
+  function pasteLinkIntoBox(box, forms) {
+    const url = singleWebLink(forms);
+    const id = topicBoxId;
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !box.contains(sel.getRangeAt(0).commonAncestorContainer)) return false;
+    const range = sel.getRangeAt(0);
+    const selected = range.toString();
+    // A mark in place of the selection, to read what is before and after it as the box's own commit reads the text (`innerText`, line breaks included).
+    const mark = document.createTextNode('\uE000');
+    range.deleteContents();
+    range.insertNode(mark);
+    const [head, tail = ''] = box.innerText.split('\uE000');
+    const data = pathTo(id).at(-1);
+    // A new topic still holding its first words is selected as a whole: those words are no name for the link.
+    const initial = selected === handlers.t('New topic') && !head && !tail ? '' : selected;
+    box.textContent = data.topic;
+    finishEdit();
+    handlers.askLinkName(url, { initial }, name => {
+      if (disposed || !pathTo(id)) return;
+      const insert = name === null ? forms.text.replace(/\r\n?/g, '\n') : markdownLink(name, url);
+      const full = head + insert + tail;
+      const text = full.trim();
+      const caret = Math.max(0, Math.min(text.length, head.length + insert.length - (full.length - full.trimStart().length)));
+      const tpc = showTopic(id);
+      if (text !== tpc.nodeObj.topic) mind.reshapeNode(tpc, { topic: text });
+      editTopic(mind.findEle(id));
+      const next = editBox();
+      if (next && next.firstChild) window.getSelection().collapse(next.firstChild, caret);
+    });
     return true;
   }
 
@@ -539,10 +593,17 @@ export async function createEditor(host, doc, handlers) {
     await resizePicture(tpc, { width: choice.width, height: choice.height });
   }
   function onPaste(event) {
-    if (disposed || handlers.isBlocked() || isTextTarget(event) || !event.clipboardData) return;
+    if (disposed || handlers.isBlocked() || !event.clipboardData) return;
     const data = event.clipboardData;
     const get = type => { try { return data.getData(type) || ''; } catch { return ''; } };
     const forms = { custom: get(CLIPBOARD_TYPE), html: get('text/html'), text: get('text/plain') };
+    const link = handlers.askLinkName ? singleWebLink(forms) : '';
+    const box = editBox();
+    if (link && box && box === topicBox && box.contains(event.target)) {
+      if (pasteLinkIntoBox(box, forms)) { event.preventDefault(); event.stopPropagation(); }
+      return;
+    }
+    if (isTextTarget(event)) return;
     // A picture alone (a screenshot, "Copy image") goes on the selected topic. Text with a picture (a page copied from a browser) stays text, as before.
     if (!forms.custom && !forms.text.trim()) {
       const file = [...(data.files || [])].find(item => /^image\//.test(item.type));
@@ -551,7 +612,7 @@ export async function createEditor(host, doc, handlers) {
     if (!forms.custom && !forms.html && !forms.text.trim()) return;
     event.preventDefault();
     event.stopPropagation();
-    pasteFound(forms);
+    if (link) pasteLinkAsTopic(forms); else pasteFound(forms);
   }
 
   // The picture of the selected topic gets a remove button and a resize handle ("Pictures on topics" in docs/design/mind-maps.md).
@@ -562,7 +623,10 @@ export async function createEditor(host, doc, handlers) {
   };
   pictureTools = attachPictureTools(mind, host, { target: pictureTarget, resize: (tpc, size) => resizePicture(tpc, size), remove: tpc => removePicture(tpc), t: handlers.t });
 
-  const onOperation = op => { if (op.name !== 'beginEdit') changed(); pictureTools.refresh(); };
+  const onOperation = op => {
+    if (op.name === 'beginEdit') { topicBox = editBox(); topicBoxId = op.target.id; } else changed();
+    pictureTools.refresh();
+  };
   mind.bus.addListener('operation', onOperation);
   const onSelection = () => { queueMicrotask(() => { if (!disposed) { handlers.onSelection(); pictureTools.refresh(); } }); };
   for (const name of ['selectNodes', 'selectNewNode', 'unselectNodes']) mind.bus.addListener(name, onSelection);

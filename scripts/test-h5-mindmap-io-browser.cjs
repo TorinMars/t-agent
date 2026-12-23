@@ -96,6 +96,15 @@ const tree = node => ({ t: node.topic, c: (node.children || []).map(tree) });
 const flat = node => [node.topic, ...(node.children || []).flatMap(flat)];
 const lastMap = server => [...server.maps.values()].at(-1);
 const bodyHas = (page, re) => page.waitForFunction(source => new RegExp(source).test(document.body.textContent), re.source);
+const until = async done => { for (let i = 0; i < 160 && !done(); i += 1) await new Promise(resolve => setTimeout(resolve, 50)); };
+// A paste with these forms on an element; answers whether the page took it over.
+const pasteOn = (page, selector, forms) => page.evaluate(([target, f]) => {
+  const data = new DataTransfer();
+  for (const [type, value] of Object.entries(f)) data.setData(type, value);
+  const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+  document.querySelector(target).dispatchEvent(event);
+  return event.defaultPrevented;
+}, [selector, forms]);
 const backToList = async page => { await page.locator('#mm-back').click(); await page.locator('.mm-row').first().waitFor(); };
 
 // A map with notes, a link, a folded branch and an arrow, stored on the mocked server and opened.
@@ -339,6 +348,191 @@ const CASES = {
     const count = (await topicTexts(page)).length;
     await page.keyboard.press(`${mod}+z`);
     await page.waitForFunction(n => document.querySelectorAll('.mm-canvas .me-tpc').length === n - 2, count);
+    await context.close();
+  },
+
+  async 'computer: a pasted link gets a name: a new child of the selected topic'(browser) {
+    const { context, page, server } = await openPage(browser, { touch: false });
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+    const map = await openSample(page, server);
+    const url = `https://example.com/a/${'long-'.repeat(30)}end`;
+    const scope = () => map.data.nodeData.children[0].children.map(node => node.topic);
+    const ask = async () => {
+      await page.locator('.me-tpc', { hasText: 'Scope' }).first().click();
+      await pasteOn(page, '.mm-canvas', { 'text/plain': ` ${url}\n` });
+      await page.locator('#mm-link-name').waitFor();
+    };
+    const added = async (count, expected, how) => {
+      await page.locator('#mm-link-name').waitFor({ state: 'detached' });
+      await until(() => scope().length === count);
+      check(scope().at(-1) === expected, `${how}: ${JSON.stringify(scope())}`);
+    };
+
+    await ask();
+    const shown = await page.evaluate(() => {
+      const caption = document.querySelector('#mm-link-url');
+      return { title: caption.title, cut: caption.scrollWidth > caption.clientWidth, focused: document.activeElement.id, value: document.activeElement.value, placeholder: document.activeElement.placeholder,
+        buttons: [...document.querySelectorAll('.mm-dialog-actions button')].map(b => b.textContent), heading: document.querySelector('.mm-dialog-title').textContent };
+    });
+    check(shown.heading === 'Name this link' && shown.title === url && shown.cut && shown.focused === 'mm-link-name' && shown.value === '' && shown.placeholder === 'Link name', `the dialog: ${JSON.stringify(shown)}`);
+    check(JSON.stringify(shown.buttons) === JSON.stringify(['Paste address only', 'Add']), `the buttons: ${shown.buttons}`);
+    // A paste inside the dialog's field is the browser's: no second dialog, nothing taken.
+    check(await pasteOn(page, '#mm-link-name', { 'text/plain': url }) === false && await page.locator('#mm-link-name').count() === 1, 'a paste in the field stays there');
+    await page.keyboard.type('Spec page');
+    // Enter that ends an input method composition does not submit.
+    await page.evaluate(() => document.querySelector('#mm-link-name').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true })));
+    check(await page.locator('#mm-link-name').count() === 1, 'a composing Enter does not submit');
+    await page.keyboard.press('Enter');
+    await added(3, `[Spec page](${url})`, 'named');
+    check(await page.locator(`.mm-canvas a.mm-link[href="${url}"]`, { hasText: 'Spec page' }).count() === 1, 'drawn as a link');
+    await bodyHas(page, /Pasted 1 topic under “Scope”/);
+    await page.keyboard.press(`${mod}+z`);
+    await until(() => scope().length === 2);
+
+    // Every other way out pastes the address alone, as before.
+    await ask();
+    await page.keyboard.press('Enter');
+    await added(3, url, 'an empty name');
+    await ask();
+    await page.keyboard.type('dropped');
+    await page.keyboard.press('Escape');
+    await added(4, url, 'Escape');
+    await ask();
+    await page.locator('#mm-link-plain').click();
+    await added(5, url, 'Paste address only');
+    await ask();
+    await page.locator('.mm-dialog-wrap').click({ position: { x: 20, y: 300 } });
+    await added(6, url, 'a press outside');
+
+    // Paste topic of the More menu asks too.
+    await page.evaluate(value => navigator.clipboard.writeText(value), url);
+    await page.locator('.me-tpc', { hasText: 'Scope' }).first().click();
+    await page.locator('#mm-more').click();
+    await page.locator('.mm-menu-item', { hasText: 'Paste topic' }).click();
+    await page.locator('#mm-link-name').fill('From the menu');
+    await page.locator('#mm-link-add').click();
+    await added(7, `[From the menu](${url})`, 'the More menu');
+
+    // Other text asks nothing.
+    await page.locator('.me-tpc', { hasText: 'Login page' }).click();
+    await pasteOn(page, '.mm-canvas', { 'text/plain': `see ${url}` });
+    await pasteOn(page, '.mm-canvas', { 'text/plain': `${url}\n${url}` });
+    await until(() => map.data.nodeData.children[0].children[0].children.length === 3);
+    check(await page.locator('#mm-link-name').count() === 0, 'no dialog for other text');
+    await context.close();
+  },
+
+  async 'computer: a link pasted into the text being edited gets a name at the caret'(browser) {
+    const { context, page, server } = await openPage(browser, { touch: false });
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+    const map = await openSample(page, server);
+    const url = 'https://example.com/doc';
+    const scope = () => map.data.nodeData.children[0].children.map(node => node.topic);
+    const timeline = () => map.data.nodeData.children[1].topic;
+    const old = timeline();
+    const editing = () => page.evaluate(() => {
+      const box = document.querySelector('#input-box');
+      if (!box) return null;
+      const sel = window.getSelection();
+      const range = sel.getRangeAt(0).cloneRange();
+      range.selectNodeContents(box);
+      range.setEnd(sel.focusNode, sel.focusOffset);
+      return { text: box.textContent, caret: range.toString().length, focused: document.activeElement === box, collapsed: sel.isCollapsed };
+    });
+    const edit = async name => {
+      await page.locator('.me-tpc', { hasText: name }).first().click();
+      await page.keyboard.press('F2');
+      await page.locator('#input-box').waitFor();
+    };
+    const ask = async () => { await pasteOn(page, '#input-box', { 'text/plain': url }); await page.locator('#mm-link-name').waitFor(); };
+
+    // In the middle of typed text.
+    await edit('Timeline');
+    await page.keyboard.type('see  now');
+    for (let i = 0; i < 4; i += 1) await page.keyboard.press('ArrowLeft');
+    await ask();
+    check(await page.locator('#mm-link-name').inputValue() === '', 'nothing was selected');
+    await page.keyboard.type('Docs');
+    await page.keyboard.press('Enter');
+    let box = await editing();
+    const full = `see [Docs](${url}) now`;
+    check(box && box.text === full && box.caret === full.length - 4 && box.focused && box.collapsed, `editing again: ${JSON.stringify(box)}`);
+    await page.keyboard.press('Escape');
+    await until(() => timeline() === full);
+    await page.keyboard.press(`${mod}+z`); // one step takes the typed words and the link away
+    await until(() => timeline() === old);
+    check(timeline() === old, `one undo step: ${timeline()}`);
+
+    // Selected text is the starting name; leaving the dialog puts the address in its place.
+    await edit('Timeline');
+    await page.keyboard.type('read the docs');
+    for (let i = 0; i < 4; i += 1) await page.keyboard.press('Shift+ArrowLeft');
+    await ask();
+    check(await page.locator('#mm-link-name').inputValue() === 'docs', 'the selection is the starting name');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('!');
+    await page.keyboard.press('Enter');
+    await until(() => timeline() === `read the [docs](${url})!`);
+    check(timeline() === `read the [docs](${url})!`, `typing goes on after the link: ${timeline()}`);
+    for (const [how, leave] of [['Escape', () => page.keyboard.press('Escape')], ['a press outside', () => page.locator('.mm-dialog-wrap').click({ position: { x: 20, y: 300 } })]]) {
+      await edit('read the');
+      await page.keyboard.type('at  end');
+      for (let i = 0; i < 4; i += 1) await page.keyboard.press('ArrowLeft');
+      await ask();
+      await leave();
+      box = await editing();
+      check(box && box.text === `at ${url} end` && box.caret === 3 + url.length && box.focused, `${how}: ${JSON.stringify(box)}`);
+      await page.keyboard.press('Enter');
+      await until(() => timeline() === `at ${url} end`);
+      await page.keyboard.press(`${mod}+z`);
+      await until(() => timeline().startsWith('read the'));
+    }
+
+    // Ordinary text in the box is the browser's: no dialog.
+    await edit('read the');
+    check(await pasteOn(page, '#input-box', { 'text/plain': 'two\nlines' }) === false && await page.locator('#mm-link-name').count() === 0, 'other text is left to the browser');
+    await page.keyboard.press('Escape');
+
+    // A topic just made, its first words still selected: one topic with the link, and the field starts empty.
+    for (const [name, expected] of [['First link', `[First link](${url})`], ['', url]]) {
+      const before = scope().length;
+      await page.locator('.me-tpc', { hasText: 'Scope' }).first().click();
+      await page.keyboard.press('Tab');
+      await page.locator('#input-box').waitFor();
+      await ask();
+      check(await page.locator('#mm-link-name').inputValue() === '', 'the first words of a new topic are no name');
+      await page.keyboard.type(name);
+      await page.keyboard.press('Enter');
+      box = await editing();
+      check(box && box.text === expected && box.caret === expected.length, `a new topic: ${JSON.stringify(box)}`);
+      await page.keyboard.press('Enter');
+      await until(() => scope().length === before + 1 && scope().at(-1) === expected);
+      check(scope().length === before + 1 && scope().at(-1) === expected, `one new topic: ${JSON.stringify(scope())}`);
+    }
+    await context.close();
+  },
+
+  async 'phone: a link pasted while editing is named, and editing goes on'(browser) {
+    const { context, page, server } = await openPage(browser, { touch: true });
+    const map = server.make('Q1 launch', JSON.parse(JSON.stringify(SAMPLE)));
+    await openView(page, true);
+    await page.locator('.mm-row-open', { hasText: 'Q1 launch' }).first().tap();
+    await page.locator('.me-tpc', { hasText: 'Scope' }).waitFor();
+    const url = 'https://example.com/phone';
+    for (const [button, expected] of [['#mm-link-add', `[Phone](${url})`], ['#mm-link-plain', url], [null, url]]) {
+      await page.locator('.me-tpc', { hasText: 'Timeline' }).or(page.locator('.me-tpc', { hasText: 'Phone' })).or(page.locator('.me-tpc', { hasText: url })).first().tap();
+      await page.locator('#mm-action-edit').tap();
+      await page.locator('#input-box').waitFor();
+      await pasteOn(page, '#input-box', { 'text/plain': url });
+      await page.locator('#mm-link-name').fill('Phone');
+      if (button) await page.locator(button).tap(); else await page.locator('.mm-dialog-wrap').tap({ position: { x: 20, y: 150 } });
+      await page.locator('#mm-link-name').waitFor({ state: 'detached' });
+      await page.waitForTimeout(400); // a late click of the tap must not end the edit
+      const box = await page.evaluate(() => { const node = document.querySelector('#input-box'); return node && { text: node.textContent, focused: document.activeElement === node }; });
+      check(box && box.text === expected && box.focused, `${button || 'a tap outside'}: ${JSON.stringify(box)}`);
+      await page.evaluate(() => document.querySelector('#input-box')?.blur());
+      await until(() => map.id && server.maps.get(map.id).data.nodeData.children[1].topic === expected);
+    }
     await context.close();
   },
 

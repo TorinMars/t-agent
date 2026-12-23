@@ -3,6 +3,7 @@
 // line of text, so only the inline forms are read; headings, lists, tables, pictures and code fences stay plain text. No state.
 //   parseInline(text) -> a tree of { type: 'text', text } | { type: 'code', text } | { type: 'strong' | 'em' | 'del', children }
 //                        | { type: 'link', url, bare, label, children }
+//   markdownLink(name, url) -> `[name](url)` as it is written into a topic for a pasted link, or the address alone for an empty name
 //   inlineText(text)  -> the text as shown, without the markers (the drag ghost)
 //   topicHtml(text)   -> the HTML the library puts in the topic: built from elements and text nodes, so every piece of the text is escaped by the DOM serializer.
 // What is read: **bold** and __bold__, *italic* and _italic_, ~~strikethrough~~, `code`, [label](url) and bare http(s) addresses, and a backslash before one of
@@ -186,6 +187,33 @@ const isPlain = tree => tree.every(node => node.type === 'text');
 const textOf = tree => tree.map(node => (node.children ? textOf(node.children) : node.text)).join('');
 
 export const inlineText = text => textOf(parseInline(text));
+
+// The address as `[label](address)` can hold it: `markdownTarget` needs the round brackets balanced, so the ones without a partner are percent-encoded.
+function balanced(url) {
+  const chars = [...url];
+  const open = [];
+  chars.forEach((ch, i) => {
+    if (ch === '(') open.push(i);
+    else if (ch === ')') { if (open.length) open.pop(); else chars[i] = '%29'; }
+  });
+  for (const i of open) chars[i] = '%28';
+  return chars.join('');
+}
+
+// A link with a name, for the topic's text ("Naming a pasted link" in docs/design/mind-maps.md). A label holds no square brackets (a backslash does not help
+// there), so they become round ones; a name that would be read as markup is escaped with backslashes, any other is stored as typed.
+export function markdownLink(name, url) {
+  const clean = [...String(name ?? '').replace(/\s+/g, ' ').trim().replace(/\[/g, '(').replace(/\]/g, ')')];
+  const fits = shown => (shown.length > MAX_LABEL ? '' : shown); // the limit is on the stored label, in UTF-16 units
+  for (let size = Math.min(clean.length, MAX_LABEL); size > 0; size -= 1) {
+    const plain = clean.slice(0, size).join('').trim();
+    const label = fits(textOf(parseInline(plain, { links: false })) === plain ? plain : plain.replace(/[\\*_~`]/g, '\\$&'));
+    if (!label) continue;
+    const address = balanced(url);
+    return validUrl(address) ? `[${label}](${address})` : url;
+  }
+  return url;
+}
 
 const TAGS = { strong: 'strong', em: 'em', del: 'del' };
 

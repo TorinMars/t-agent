@@ -225,6 +225,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   let importTarget = null;
   let dialog = null; // the open dialog: { close }
   let notes = null; // the note panel, made with the view
+  let dismissNaming = null; // the open "Name this link" dialog: leaving the map answers it first, so the paste is not lost
   // `options`: the notice's own, such as `action: { label, run }` (`ui.notify`).
   const say = (text, kind, options) => (options ? notify(text, kind, options) : notify(text, kind));
   root.replaceChildren();
@@ -251,7 +252,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     const opener = document.activeElement;
     const sheet = menu === 'sheet';
     const box = el('div', { class: menu ? (sheet ? 'mm-sheet' : 'mm-popmenu') : 'mm-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': titleText });
-    const wrap = el('div', { class: menu ? (sheet ? 'mm-dialog-wrap mm-sheet-wrap' : 'mm-dialog-wrap mm-menu-wrap') : 'mm-dialog-wrap', onPointerdown: e => { if (e.target === wrap) dismiss(); } }, box);
+    const wrap = el('div', { class: menu ? (sheet ? 'mm-dialog-wrap mm-sheet-wrap' : 'mm-dialog-wrap mm-menu-wrap') : 'mm-dialog-wrap', onPointerdown: e => { if (e.target === wrap) { e.preventDefault(); dismiss(); } } }, box); // no mouse events after it: what the dismissal focused keeps the focus
     const close = () => {
       if (!dialog || dialog.box !== box) return;
       dialog = null;
@@ -287,7 +288,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     if (!menu || sheet) box.append(el('h2', { class: sheet ? 'mm-sheet-title' : 'mm-dialog-title', text: titleText }));
     if (content) box.append(content);
     if (buttons && buttons.length) {
-      box.append(el('div', { class: 'mm-dialog-actions' }, ...buttons.map(b => el('button', { type: 'button', class: b.primary ? 'mm-btn mm-btn-primary' : b.danger ? 'mm-btn mm-btn-danger' : 'mm-btn', text: b.label, onClick: () => { if (b.keepOpen) b.run(close); else { close(); b.run && b.run(); } } }))));
+      box.append(el('div', { class: 'mm-dialog-actions' }, ...buttons.map(b => el('button', { type: 'button', id: b.id, class: b.primary ? 'mm-btn mm-btn-primary' : b.danger ? 'mm-btn mm-btn-danger' : 'mm-btn', text: b.label, onClick: () => { if (b.keepOpen) b.run(close); else { close(); b.run && b.run(); } } }))));
     }
     root.append(wrap);
     if (menu && !sheet) placeMenu(box, menu);
@@ -339,6 +340,24 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     if (!multiline) input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); submit(handle.close); } });
     handle = openDialog(titleText, input, [{ label: tr('Cancel') }, { label, primary: true, keepOpen: true, run: submit }]);
     return handle;
+  }
+
+  // The name of a pasted link ("Naming a pasted link" in docs/design/mind-maps.md). `done` is called once: with the name, or with null for the address
+  // alone (any way of leaving the dialog). A callback and not a promise: the editor acts within the same key press or tap, and before it is destroyed.
+  function linkNameDialog(url, { initial = '' } = {}, done) {
+    let answered = false;
+    const answer = name => { if (!answered) { answered = true; dismissNaming = null; done(name); } };
+    const input = el('input', { class: 'mm-input', type: 'text', id: 'mm-link-name', placeholder: tr('Link name'), 'aria-label': tr('Link name') });
+    input.value = initial;
+    const submit = close => { const name = input.value; close(); answer(name); };
+    let handle = null;
+    input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); e.stopPropagation(); submit(handle.close); } });
+    const address = el('p', { class: 'mm-dialog-caption mm-naming-url', id: 'mm-link-url', title: url, translate: 'no', text: url });
+    handle = openDialog(tr('Name this link'), el('div', { class: 'mm-naming' }, address, input), [
+      { id: 'mm-link-plain', label: tr('Paste address only'), run: () => answer(null) },
+      { id: 'mm-link-add', label: tr('Add'), primary: true, keepOpen: true, run: submit },
+    ], { onDismiss: () => answer(null) });
+    dismissNaming = handle.dismiss;
   }
 
   // ── List ──
@@ -858,6 +877,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
         onSessionMenu: (anchor, topicId) => { if (state === current && screen === 'editor') sessionPanel.menu(state, anchor, topicId); },
         onTaskMenu: (anchor, topicId) => { if (state === current && screen === 'editor') openTaskMenu(state, anchor, topicId); },
         isBlocked: () => Boolean(dialog) || notes.holdsFocus(),
+        askLinkName: linkNameDialog,
         notify: text => say(text, 'error'),
         info: text => say(text, 'success'),
       });
@@ -1294,6 +1314,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
     if (!state || state.leaving) return;
     state.leaving = true;
     if (!notes.close()) { state.leaving = false; return; } // a note over its limit stays open
+    if (dismissNaming) dismissNaming();
     if (state.editor) state.editor.finishEdit();
     commitTitle();
     if (state.saver && state.saver.dirty) {

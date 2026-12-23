@@ -69,3 +69,57 @@ test('what is shown: the label as typed, a long bare address cut to one line', a
   assert.equal(long.length, BARE_LIMIT);
   assert.ok(long.endsWith('\u2026'));
 });
+
+test('a paste of one web link alone is told apart from other text', async () => {
+  const { singleWebLink } = await load;
+  assert.equal(singleWebLink({ text: '  https://a.test/x?q=1#y\n' }), 'https://a.test/x?q=1#y');
+  assert.equal(singleWebLink({ text: 'HTTP://A.TEST', html: '<a href="http://a.test">A</a>' }), 'HTTP://A.TEST');
+  for (const text of ['', 'plain words', 'see https://a.test', 'https://a.test now', 'https://a.test\nhttps://b.test', 'mailto:a@b.test', 'ftp://a.test', 'https://', '[a](https://a.test)']) {
+    assert.equal(singleWebLink({ text }), '', text);
+  }
+  assert.equal(singleWebLink({ custom: '{"magic":1}', text: 'https://a.test' }), '', 'copied topics');
+});
+
+// What a named link must be: one link with that address, shown by the view as `shown`.
+async function named(name, url, shown, address = url) {
+  const { parseLinks, MAX_LABEL } = await load;
+  const { markdownLink, parseInline, inlineText } = await import('../scripts/mindmap/markdown.mjs');
+  const text = markdownLink(name, url);
+  const parts = parseLinks(text);
+  assert.equal(parts.length, 1, text);
+  assert.equal(parts[0].url, address, text);
+  assert.equal(parts[0].bare, false, text);
+  assert.ok(parts[0].label.length <= MAX_LABEL, text);
+  assert.deepEqual(parseInline(text).map(node => [node.type, node.url]), [['link', address]], text);
+  assert.equal(inlineText(text), shown, text);
+  return text;
+}
+
+test('a named link is stored as markdown and shows the name', async () => {
+  assert.equal(await named('  Project\n\t board ', 'https://a.test/b', 'Project board'), '[Project board](https://a.test/b)');
+  assert.equal(await named('a_b (v2)', 'https://a.test', 'a_b (v2)'), '[a_b (v2)](https://a.test)', 'a name that reads as typed is not escaped');
+  await named('\u770b\u677f', 'https://a.test', '\u770b\u677f');
+});
+
+test('a name with brackets or markup still makes one link', async () => {
+  await named('[draft] plan', 'https://a.test', '(draft) plan');
+  for (const name of ['**bold**', '`code`', '*a* ~~b~~ _c_', 'ends with \\', 'a\\*b', 'see https://other.test', '](https://other.test)']) {
+    await named(name, 'https://a.test', name.replace(/\[/g, '(').replace(/\]/g, ')'));
+  }
+});
+
+test('a long name is cut to the label limit and an unbalanced address is encoded', async () => {
+  const { MAX_LABEL, validUrl } = await load;
+  await named('x'.repeat(MAX_LABEL + 50), 'https://a.test', 'x'.repeat(MAX_LABEL));
+  // Escaping makes a label longer: the name is cut further, so that what is stored stays within the limit.
+  await named('`a` '.repeat(MAX_LABEL), 'https://a.test', '`a` '.repeat(MAX_LABEL).slice(0, 333).trim());
+  await named('a', 'https://a.test/x_(y)', 'a');
+  await named('a', 'https://a.test/1)', 'a', 'https://a.test/1%29');
+  await named('a', 'https://a.test/((2)', 'a', 'https://a.test/%28(2)');
+  assert.ok(validUrl('https://a.test/1%29'));
+});
+
+test('an empty name leaves the address alone', async () => {
+  const { markdownLink } = await import('../scripts/mindmap/markdown.mjs');
+  for (const name of ['', '   \n ', null, undefined]) assert.equal(markdownLink(name, 'https://a.test/x)'), 'https://a.test/x)');
+});

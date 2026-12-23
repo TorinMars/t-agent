@@ -1,6 +1,7 @@
 // Web links in the text of a topic ("Inline markdown in topic text" in docs/design/mind-maps.md). Display only: the stored topic text stays what the person typed
 // (the editor, the export, the search and the sync all use that raw text). Pure parsing here, no state; markdown.mjs builds the whole inline view on top of it.
 //   parseLinks(text) -> [{ text } | { link: true, label, url, bare }]  (a markdown link `[label](url)` or a bare address; only http: and https:)
+//   singleWebLink(forms) -> the address when a paste is one web link alone, else '' ("Naming a pasted link" there).
 //   validUrl, trimBare, markdownTarget, linkLabel: the pieces markdown.mjs shares; linkOf: the link under a click.
 
 const MAX_URL = 2048; // the same limit as the topic's own link field (`safeLink` in doc.mjs)
@@ -16,6 +17,12 @@ const TRAILING = /[.,;:!?'"]$/;
 export function validUrl(value) {
   if (typeof value !== 'string' || !value || value.length > MAX_URL || !/^https?:\/\/[^\s\u0000-\u001f\u007f]+$/i.test(value)) return false;
   try { const parsed = new URL(value); return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname); } catch { return false; }
+}
+
+// `forms`: what the clipboard holds, as `topicsFromClipboard` takes it. One http(s) address alone, with no whitespace inside and no topics of ours.
+export function singleWebLink({ custom = '', text = '' } = {}) {
+  const value = String(text).trim();
+  return !custom && validUrl(value) ? value : '';
 }
 
 const count = (text, ch) => { let n = 0; for (const c of text) if (c === ch) n += 1; return n; };

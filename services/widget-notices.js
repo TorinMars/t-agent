@@ -2,7 +2,8 @@
 //
 // The `widget` notifier (plugins/notifiers/widget) pushes one notice per message it is given; the window reads them with
 // GET /api/attention/widget/notices?after=<seq> (routes/attention-widget.js) on its 5 s refresh. Kept only in memory, on this machine: at most
-// NOTICES_MAX, none older than NOTICE_MAX_AGE_MS. A notice is never relayed to another device (services/attention-relay.js relays Telegram only).
+// NOTICES_MAX, none older than NOTICE_MAX_AGE_MS. The engine that makes a notice hands it to the linked engines too (services/attention-relay.js), and each
+// puts its own into its own queue.
 //
 // A notice (the contract the window reads, keep it exact):
 //   { seq, at, kind: 'item' | 'direct' | 'test', title, text, from, status, key, target, seconds }
@@ -10,9 +11,9 @@
 //   at       when it was pushed, ISO 8601
 //   title    one line, at most 200 characters
 //   text     at most 500 characters, may have line breaks, trimmed
-//   from     who sent it (a direct message's `from`, or the linked device), one line of at most 80 characters, or null
+//   from     who sent it (a direct message's `from`, after `From device <name>` for a notice of a linked device), one line of at most 80 characters, or null
 //   status   the item status for kind 'item' (waiting_user, review, done, failed ...), else null
-//   key      the window's item key ('local:12') for kind 'item', else null
+//   key      the window's item key ('local:12', 'remote:3:12') for kind 'item', else null
 //   target   the absolute http(s) address to open on a click (no user name or password), or null
 //   seconds  how long to show it; 0 = until it is clicked or closed
 //

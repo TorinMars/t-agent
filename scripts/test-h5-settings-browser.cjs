@@ -287,7 +287,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.click('#h5-vi-save');
     await page.waitForFunction(() => window.calls.some(call => call.method === 'PUT' && call.url === '/api/speech/config'));
     const viPut = (await calls()).find(call => call.method === 'PUT' && call.url === '/api/speech/config');
-    assert.deepEqual(viPut.body, { region: 'intl', language: 'en', model: 'asr-1', endpoint: 'wss://mine.example/ws', noiseThreshold: '0.3', hotwords: 'Claude\nT-Agent', vocabularyId: '' });
+    assert.deepEqual(viPut.body, { provider: 'bailian', region: 'intl', language: 'en', model: 'asr-1', endpoint: 'wss://mine.example/ws', noiseThreshold: '0.3', hotwords: 'Claude\nT-Agent', vocabularyId: '' });
     await page.waitForFunction(() => document.getElementById('h5-vi-key').textContent === 'Key from Alibaba Cloud › Bailian');
     // With only the server's environment key the line says so (key_from is null).
     await page.evaluate(() => { state.vi.has_key = true; state.vi.key_from = null; state.vi.keySource = 'environment'; });

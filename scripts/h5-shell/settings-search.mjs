@@ -15,6 +15,7 @@ export const PART_INFO = {
   bailian: { title: 'Bailian', hint: 'Used by the Bailian voice of English learning and by voice input. The key and the workspace must belong to the region chosen here.', keywords: ['Alibaba Cloud', 'Model Studio', 'DashScope', 'API key', 'workspace', 'voice', 'region', 'Learn'] },
   deepseek: { title: 'DeepSeek', hint: 'Where Claude sessions send their requests. Choose it in New session, or switch a running session from its More menu.', keywords: ['API key', 'model', 'Claude Code', 'backend', 'provider', 'Anthropic'] },
   glm: { title: 'GLM', hint: 'Where Claude sessions send their requests. Choose it in New session, or switch a running session from its More menu.', keywords: ['Zhipu', 'API key', 'Coding Plan', 'model', 'region', 'Claude Code', 'backend', 'provider'] },
+  'linked-answers': { title: 'Accept answers to requests from linked devices', hint: 'A request of an agent session that waits for you can also be answered on the page of a linked device.', keywords: ['allow', 'deny', 'approval', 'linked device'] },
   'restart-continue': { title: 'Continue interrupted sessions after a restart', hint: 'When the service restarts in the middle of a Claude turn, the session is resumed and told to continue. Sessions that wait for your answer are not continued.', keywords: ['restart', 'resume', 'interrupted', 'crash', 'update', 'continue'] },
   'agent-skills-wanted': { title: 'Skills on every device', hint: 'Turned-on skills are installed on every linked device; turned-off ones are removed.', keywords: ['skill', 'Claude', 'tcli', 't-attention', 'browser', 'install'] },
   'agent-skills': { title: 'Agent skills', keywords: ['skill', 'Claude', 'tcli', 't-attention'] },
@@ -154,7 +155,7 @@ export function highlight(text, tokens) {
 
 // The results for a query, best first (equal scores keep the order of the page: group by group, as PARTS lists them). `tab`: the tab shown now (null without
 // tabs); `shared`: there is a Shared tab; `devices` and `localName` name the tab of a result ("Shared", this device's engine name). Each result:
-// { id, title (translated), pieces (for the highlight), group, groupTitle (with the plugin's page: "Plugin market › Browser extension"), section, page (the
+// { id, title (translated), pieces (for the highlight), group, groupTitle (with the plugin's page: "Apps and plugins › Browser extension"), section, page (the
 // plugin page it opens, '' for none), tab (the tab it opens, null without tabs), tabLabel ('' without tabs) }.
 export function searchSettings(query, { t = plain, tab = null, shared = true, devices = [], localName = '' } = {}) {
   const tokens = queryTokens(query);

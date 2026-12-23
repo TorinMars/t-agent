@@ -30,6 +30,7 @@ const FIELDS = Object.freeze([
   { key: 'downloads.askEachTime', clean: off },
   { key: 'defaultZoom', clean: oneOf(ZOOM_LEVELS, DEFAULT_ZOOM) },
   { key: 'newTab.hidden', clean: hosts }, // sites removed from the tiles of the New Tab page
+  { key: 'diagnostics.enabled', clean: on }, // errors and extension events go to the main engine (diag-host.js)
 ]);
 
 const read = (object, key) => key.split('.').reduce((value, part) => (value && typeof value === 'object' ? value[part] : undefined), object);

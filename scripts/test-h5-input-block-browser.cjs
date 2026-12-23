@@ -41,12 +41,21 @@ async function openPage(browser, server, { viewport = { width: 1280, height: 720
     });
     window.WebSocket = class {
       constructor(url) {
-        this.url = url; this.readyState = 0; this.sent = []; this.speech = url.includes('speech.example');
+        this.url = url; this.readyState = 0; this.sent = []; this.tencent = url.startsWith('wss://asr.cloud.tencent.com/'); this.speech = this.tencent || url.includes('speech.example');
         (this.speech ? (window.speech ||= []) : window.sockets).push(this);
-        setTimeout(() => { if (this.readyState === 0) { this.readyState = 1; this.onopen?.(); } }, 0);
+        setTimeout(() => {
+          if (this.readyState !== 0) return;
+          this.readyState = 1;
+          this.onopen?.();
+          // Tencent Cloud accepts (or refuses) with its first message.
+          if (this.tencent) this.emit(JSON.stringify({ code: window.tencentCode || 0, message: 'first answer' }));
+        }, 0);
       }
       send(data) {
         this.sent.push(typeof data === 'string' ? data : new TextDecoder().decode(data));
+        if (this.tencent && data === '{"type":"end"}') {
+          setTimeout(() => this.emit(JSON.stringify({ code: 0, result: { voice_text_str: window.lastWords, slice_type: 2, index: 0 }, final: 1 })), 150);
+        }
         const reply = event => setTimeout(() => this.emit(JSON.stringify(event)), 20);
         if (this.speech && typeof data === 'string' && data.includes('run-task')) reply({ header: { event: 'task-started' } });
         // The speech service takes a moment to finish: the last words arrive after the release.
@@ -87,8 +96,8 @@ async function openPage(browser, server, { viewport = { width: 1280, height: 720
     if (url.pathname === '/api/tasks/terminal-subagents') return json({});
     if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'claude', title: 'Claude 1', agent: 'claude' }, { terminal_id: 'shell', title: 'Shell 1' }]);
     if (url.pathname === '/api/translate') { const { text } = route.request().postDataJSON(); server.translations.push(text); return json({ text: 'Translated text', translated: true }); }
-    if (url.pathname === '/api/speech/token') return json({ url: 'wss://speech.example/ws', token: 't', model: 'm', language: 'zh' });
-    if (url.pathname === '/api/translate/config') return json({ review_before_send: false });
+    if (url.pathname === '/api/speech/token') return json(server.tencent ? { provider: 'tencent', url: 'wss://asr.cloud.tencent.com/asr/v2/1250000000?signature=s', model: '16k_zh_en' } : { url: 'wss://speech.example/ws', token: 't', model: 'm', language: 'zh' });
+    if (url.pathname === '/api/translate/config') return json(server.config || { enabled: true, hasApiKey: true, review_before_send: false });
     if (url.pathname === '/api/oss/config') return json({ enabled: false });
     if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
     return json({ error: 'not mocked' }, 404);
@@ -590,7 +599,7 @@ function cardKit(page, server) {
       await left.context.close();
     }
 
-    // ── Claude's question folds an open box and shows no bottom bar; it does not open again ──
+    // ── Claude's question folds an open box and shows no bottom bar; it opens again when the question is over ──
     {
       const server = { translations: [], question: null };
       const { context, page } = await openPage(browser, server);
@@ -612,8 +621,9 @@ function cardKit(page, server) {
       server.question = null;
       await page.evaluate(() => { const visibility = value => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value }); document.dispatchEvent(new Event('visibilitychange')); }; visibility('hidden'); visibility('visible'); });
       await page.waitForFunction(() => { const state = window.H5UI.get(); const t = state.shownTarget; const now = t && state.terminalActivity && state.terminalActivity[t.sourceKey] && state.terminalActivity[t.sourceKey][t.taskId]; return !(now && now[t.terminalId] === 'select'); }, null, { timeout: 5000 });
-      await page.waitForTimeout(600);
-      assert.equal((await place(page)).mode, 'collapsed', 'it does not open again by itself');
+      await modeIs(page, 'open');
+      await settle(page);
+      assert.equal(await focusOf(page), 'field', 'the question is over: it opens again, the focus in it');
       await context.close();
     }
 
@@ -880,6 +890,324 @@ function cardKit(page, server) {
       await page.keyboard.press('a');
       await page.waitForFunction(() => !document.querySelector('.h5-ib-caption'));
       assert.equal((await resizesOf(page)).length, before, 'voice sends no resize');
+      await context.close();
+    }
+
+    // ── Voice with Tencent Cloud as the engine: hold and release sends what the service says last; a refusal is told ──
+    {
+      const server = { translations: [], question: null, tencent: true };
+      const { context, page } = await openPage(browser, server, { storage: CLEAR });
+      await claudeOn(page);
+      await page.locator(handle).click();
+      await modeIs(page, 'open');
+      await settle(page);
+      await page.evaluate(() => { window.lastWords = 'from tencent'; });
+      const at = centre(await rect(page, '#h5-line-mic'));
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await page.waitForFunction(() => /release to send$/.test(document.querySelector('.h5-ib-caption')?.textContent || ''), null, { timeout: 8000 });
+      await page.waitForTimeout(500);
+      await page.evaluate(() => window.speech.at(-1).emit(JSON.stringify({ code: 0, result: { voice_text_str: 'from', slice_type: 1, index: 0 } })));
+      await inputIs(page, 'from');
+      await page.mouse.up();
+      await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('Translated text')), null, { timeout: 8000 });
+      assert.deepEqual(server.translations, ['from tencent'], 'the last result is waited for and sent');
+      assert.equal(await page.evaluate(() => window.speech.at(-1).url), 'wss://asr.cloud.tencent.com/asr/v2/1250000000?signature=s', 'the signed address as it is');
+      const frames = await page.evaluate(() => window.speech.at(-1).sent);
+      assert.ok(frames.length > 2 && frames.at(-1) === '{"type":"end"}', 'audio frames, then the end');
+      await page.evaluate(() => { window.tencentCode = 4003; });
+      await page.locator('#h5-line-mic').click({ delay: 500 });
+      // Told as a notice of the page, like every other error of the service.
+      await page.getByText('Speech recognition is not enabled for this Tencent Cloud account', { exact: false }).first().waitFor({ timeout: 8000 });
+      assert.equal(await page.locator('#h5-line-mic').getAttribute('data-state'), 'idle');
+      await context.close();
+    }
+
+    // ── The choice bubbles of the held mic: which there are, the default, one outcome each, far, gone, a session change ──
+    {
+      const server = { translations: [], question: null };
+      const { context, page } = await openPage(browser, server, { storage: CLEAR });
+      await claudeOn(page);
+      await page.locator(handle).click();
+      await modeIs(page, 'open');
+      await settle(page);
+      await ontoPrompt(page);
+      const config = review => ({ enabled: true, hasApiKey: true, review_before_send: review });
+      const bubbles = () => page.evaluate(() => [...document.querySelectorAll('[data-voice-bubble]')].map(node => `${node.dataset.voiceBubble}${node.hasAttribute('data-default') ? '*' : ''}${node.hasAttribute('data-chosen') ? '!' : ''}`));
+      const gone = () => page.locator('.h5-voice-bubbles').waitFor({ state: 'detached', timeout: 5000 });
+      const terminalSent = async () => (await page.evaluate(() => window.sockets.flatMap(socket => socket.sent))).filter(item => !item.startsWith('{')).join('|');
+      const reset = () => page.evaluate(() => {
+        const input = document.getElementById('h5-translate-input');
+        input.value = '';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        for (const socket of window.sockets) socket.sent.length = 0;
+      });
+      // Holds the mic with `words` to be recognised, waits for the bubbles.
+      const hold = async words => {
+        await reset();
+        server.translations.length = 0;
+        await page.evaluate(value => { window.lastWords = value; }, words);
+        const at = centre(await rect(page, '#h5-line-mic'));
+        await page.mouse.move(at.x, at.y);
+        await page.mouse.down();
+        await page.locator('[data-voice-bubble]').first().waitFor({ timeout: 8000 });
+        await page.waitForTimeout(400);
+        return at;
+      };
+      const slide = async id => {
+        const to = centre(await rect(page, `[data-voice-bubble="${id}"]`));
+        await page.mouse.move(to.x, to.y, { steps: 5 });
+        await page.locator(`[data-voice-bubble="${id}"][data-chosen]`).waitFor({ timeout: 3000 });
+      };
+      const sent = () => page.waitForFunction(() => window.sockets.at(-1).sent.includes('\r'), null, { timeout: 8000 });
+      const quiet = async label => {
+        await page.waitForTimeout(500);
+        assert.equal(await terminalSent(), '', `${label}: nothing went to the terminal`);
+      };
+
+      // Four bubbles, the default marked by the setting, inside the terminal area, above the line at the mic.
+      server.config = config(false);
+      const at = await hold('plain words');
+      assert.deepEqual(await bubbles(), ['translate-box', 'translate-send*', 'spoken-box', 'spoken-send']);
+      const [group, mic, line, a] = [await rect(page, '.h5-voice-bubbles'), await rect(page, '#h5-line-mic'), await rect(page, '#h5-bottom'), await area(page)];
+      await settle(page);
+      await page.waitForFunction(() => document.getAnimations().every(animation => !animation.id.startsWith('h5-motion:voice')));
+      const still = await rect(page, '.h5-voice-bubbles');
+      near(still.right, mic.right, 1, 'right edges on each other');
+      assert.ok(still.bottom <= line.top - 4 && still.left >= a.left && still.top >= a.top && still.right <= a.right, `above the line, inside the area ${JSON.stringify({ group, still, line, a })}`);
+      near((await rect(page, '[data-voice-bubble="translate-box"]')).height, 28, 0.5, '28px with a pointer');
+      assert.match(await caption(page), /^Listening 0:0\d · release to send$/);
+      await shot(page, 'bubbles');
+      await slide('spoken-box');
+      assert.equal(await caption(page), 'Release: as spoken, into the box');
+      await shot(page, 'bubbles-chosen');
+      await page.mouse.move(at.x, at.y, { steps: 5 });
+      await page.waitForFunction(() => !document.querySelector('[data-chosen]'));
+      // A plain release with "Review before sending" off: translate and send.
+      await page.mouse.up();
+      await sent();
+      assert.deepEqual(server.translations, ['plain words']);
+      assert.match(await terminalSent(), /Translated text/);
+      await gone();
+
+      // The four in touch sizes, for the screenshot (see the two-bubble case below).
+      await page.evaluate(() => { document.documentElement.dataset.input = 'touch'; });
+      await hold('for a finger');
+      near((await rect(page, '[data-voice-bubble="spoken-box"]')).height, 44, 0.5, '44px for a finger');
+      await shot(page, 'bubbles-touch');
+      await slide('spoken-box');
+      await shot(page, 'bubbles-touch-chosen');
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      await gone();
+      await page.evaluate(() => { document.documentElement.dataset.input = 'pointer'; });
+
+      // Review on: the default is "into the box", and a plain release does that.
+      server.config = config(true);
+      await hold('review words');
+      assert.deepEqual(await bubbles(), ['translate-box*', 'translate-send', 'spoken-box', 'spoken-send']);
+      assert.match(await caption(page), /release to translate into the box$/);
+      await page.mouse.up();
+      await inputIs(page, 'Translated text');
+      await quiet('review default');
+      await gone();
+
+      // Translate and send, whatever the setting.
+      await hold('send these');
+      await slide('translate-send');
+      assert.equal(await caption(page), 'Release: translate and send');
+      await page.mouse.up();
+      await sent();
+      assert.deepEqual(server.translations, ['send these']);
+      assert.match(await terminalSent(), /Translated text/);
+      await inputIs(page, '');
+      await gone();
+
+      // Translate into the box, whatever the setting; Enter then sends it as it is.
+      server.config = config(false);
+      await hold('box these');
+      await slide('translate-box');
+      assert.equal(await caption(page), 'Release: translate, into the box');
+      await page.mouse.up();
+      await inputIs(page, 'Translated text');
+      await quiet('translate into the box');
+      assert.deepEqual(server.translations, ['box these']);
+      assert.equal(await focusOf(page), 'field');
+      await page.keyboard.press('Enter');
+      await sent();
+      assert.deepEqual(server.translations, ['box these'], 'the reviewed translation is not translated again');
+
+      // As spoken, into the box.
+      await hold('keep spoken');
+      await slide('spoken-box');
+      await page.mouse.up();
+      await inputIs(page, 'keep spoken');
+      await quiet('as spoken into the box');
+      assert.deepEqual(server.translations, []);
+      await gone();
+
+      // As spoken, send.
+      await hold('send spoken');
+      await slide('spoken-send');
+      assert.equal(await caption(page), 'Release: as spoken, send');
+      await page.mouse.up();
+      await sent();
+      assert.deepEqual(server.translations, []);
+      assert.match(await terminalSent(), /send spoken/);
+      await inputIs(page, '');
+
+      // Far from the mic and every bubble: nothing is sent, the text stays.
+      const from = await hold('stays here');
+      await page.mouse.move(from.x - 500, from.y - 40, { steps: 5 });
+      await page.mouse.up();
+      await inputIs(page, 'stays here');
+      await quiet('far release');
+      await gone();
+
+      // Escape, then the session changes during a hold: the bubbles go, nothing is sent anywhere.
+      await hold('escaped');
+      await page.keyboard.press('Escape');
+      await gone();
+      await page.mouse.up();
+      await quiet('escape');
+      const moved = await hold('never sent');
+      await slide('spoken-send');
+      await page.evaluate(() => [...document.querySelectorAll('#h5-tasks .h5-terminal-main')].find(node => node.textContent.includes('Shell 1')).click());
+      await gone();
+      await page.mouse.move(moved.x, moved.y);
+      await page.mouse.up();
+      await page.waitForTimeout(800);
+      assert.doesNotMatch(await terminalSent(), /never sent/);
+      assert.deepEqual(server.translations, []);
+      await context.close();
+
+      // Without a translator: two bubbles, a plain release sends what was said.
+      server.config = { enabled: false, hasApiKey: false, review_before_send: true };
+      const bare = await openPage(browser, server, { storage: CLEAR });
+      await claudeOn(bare.page);
+      await bare.page.locator(handle).click();
+      await modeIs(bare.page, 'open');
+      await settle(bare.page);
+      await bare.page.evaluate(() => { window.lastWords = 'no translator'; });
+      const spot = centre(await rect(bare.page, '#h5-line-mic'));
+      await bare.page.mouse.move(spot.x, spot.y);
+      await bare.page.mouse.down();
+      await bare.page.locator('[data-voice-bubble]').first().waitFor({ timeout: 8000 });
+      await bare.page.waitForTimeout(400);
+      assert.deepEqual(await bare.page.evaluate(() => [...document.querySelectorAll('[data-voice-bubble]')].map(node => `${node.textContent}${node.hasAttribute('data-default') ? '*' : ''}`)), ['To input box', 'Send*']);
+      await shot(bare.page, 'bubbles-two');
+      // The touch sizes of the theme (the line itself is there in pointer mode only, so the page's mode is set by hand, before a new hold places the group).
+      await bare.page.keyboard.press('Escape');
+      await bare.page.mouse.up();
+      await bare.page.locator('.h5-voice-bubbles').waitFor({ state: 'detached', timeout: 5000 });
+      await bare.page.evaluate(() => { const input = document.getElementById('h5-translate-input'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); document.documentElement.dataset.input = 'touch'; });
+      await bare.page.mouse.move(spot.x, spot.y);
+      await bare.page.mouse.down();
+      await bare.page.locator('[data-voice-bubble]').first().waitFor({ timeout: 8000 });
+      await bare.page.waitForTimeout(400);
+      near((await rect(bare.page, '[data-voice-bubble="spoken-box"]')).height, 44, 0.5, '44px for a finger');
+      assert.ok((await rect(bare.page, '.h5-voice-bubbles')).bottom <= (await rect(bare.page, '#h5-bottom')).top - 4, 'above the line');
+      await shot(bare.page, 'bubbles-two-touch');
+      await bare.page.evaluate(() => { document.documentElement.dataset.input = 'pointer'; });
+      await bare.page.mouse.up();
+      await bare.page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('no translator')), null, { timeout: 8000 });
+      assert.deepEqual(server.translations, []);
+      await bare.context.close();
+    }
+
+    // ── The line that Claude's question folded comes back when the question is over ──
+    {
+      const server = { translations: [], question: null };
+      const { context, page } = await openPage(browser, server, { storage: CLEAR });
+      await claudeOn(page);
+      // The shown session's question, set in the page's state (and in the mock, so a poll says the same).
+      const ask = async kind => {
+        server.question = kind;
+        await page.evaluate(value => {
+          const state = window.H5UI.get();
+          const at = state.shownTarget;
+          const all = state.terminalActivity || {};
+          const source = all[at.sourceKey] || {};
+          window.H5UI.set({ terminalActivity: { ...all, [at.sourceKey]: { ...source, [at.taskId]: { ...source[at.taskId], [at.terminalId]: value || 'done' } } } });
+        }, kind);
+      };
+      const stays = async (mode, label) => {
+        await page.waitForTimeout(600);
+        assert.equal((await place(page)).mode, mode, label);
+      };
+      const open = async () => {
+        await page.locator(handle).click();
+        await modeIs(page, 'open');
+        await settle(page);
+      };
+
+      await open();
+      await page.keyboard.type('keep the draft');
+      await page.evaluate(() => document.getElementById('h5-translate-input').setSelectionRange(2, 2));
+      await ask('select');
+      await modeIs(page, 'collapsed');
+      await settle(page);
+      assert.equal(await focusOf(page), 'terminal');
+      await ask(null);
+      await modeIs(page, 'open');
+      await settle(page);
+      assert.equal(await focusOf(page), 'field', 'the focus is back in the field');
+      assert.deepEqual(await page.evaluate(() => { const i = document.getElementById('h5-translate-input'); return [i.value, i.selectionStart, i.selectionEnd]; }), ['keep the draft', 14, 14], 'the draft, the caret at its end');
+
+      // Two questions in a row: folded between them, open once at the end.
+      await ask('select');
+      await modeIs(page, 'collapsed');
+      await ask(null);
+      await ask('accept');
+      await stays('collapsed', 'the second question keeps it folded');
+      await ask(null);
+      await modeIs(page, 'open');
+      await settle(page);
+
+      // Folded by the person before the question: it stays folded.
+      await page.keyboard.press('Escape');
+      await modeIs(page, 'collapsed');
+      await settle(page);
+      await ask('select');
+      await page.waitForTimeout(200);
+      await ask(null);
+      await stays('collapsed', 'it was folded before');
+
+      // Opened by the person during the question, then folded again: their choice wins.
+      await open();
+      await ask('select');
+      await modeIs(page, 'collapsed');
+      await settle(page);
+      await open();
+      await page.locator(handle).click();
+      await modeIs(page, 'collapsed');
+      await settle(page);
+      await ask(null);
+      await stays('collapsed', 'the person folded it during the question');
+
+      // The focus was put elsewhere: it opens and leaves the focus there.
+      await open();
+      await ask('select');
+      await modeIs(page, 'collapsed');
+      await settle(page);
+      await page.evaluate(() => { const other = document.createElement('input'); other.id = 'elsewhere'; document.body.appendChild(other); other.focus(); });
+      await ask(null);
+      await modeIs(page, 'open');
+      await settle(page);
+      assert.equal(await focusOf(page), 'elsewhere');
+      await page.evaluate(() => document.getElementById('elsewhere').remove());
+
+      // Another session in between: not reopened.
+      await ask('select');
+      await modeIs(page, 'collapsed');
+      await settle(page);
+      server.question = null;
+      await page.locator('#h5-tasks .h5-terminal-main', { hasText: 'Shell 1' }).click();
+      await page.waitForFunction(() => !document.getElementById('h5-bottom').hasAttribute('data-block'));
+      await page.locator('#h5-tasks .h5-terminal-main', { hasText: 'Claude 1' }).click();
+      await claudeOn(page);
+      await ask(null);
+      await stays('collapsed', 'the session changed in between');
       await context.close();
     }
 

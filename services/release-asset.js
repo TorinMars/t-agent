@@ -1,6 +1,7 @@
 'use strict';
 // One way to fetch a release asset, for the Android app, its R8 mapping and the private network helper ("Release assets" in
-// docs/design/update-check-and-versions.md): this engine's own release store, then the main engine when the update source is the main one, then GitHub.
+// docs/design/update-check-and-versions.md): this engine's own release store, then the main engine when the setting "Get updates from" is it, then GitHub,
+// then (Automatic) the main engine when GitHub does not give the file.
 // Every caller checks what it gets (a SHA-256 of the release), whatever the source.
 const fs = require('node:fs');
 const https = require('node:https');
@@ -86,16 +87,32 @@ function createReleaseAssets({
   async function open({ repository, version, name, headers = {} }) {
     const own = store().file(version, name);
     if (own) return fromFile(own, headers.Range);
-    try {
-      const from = await source().resolve();
-      if (from.source === 'main' && !from.error) {
+    // The main engine's answer when it has the file (200, 206 or 416), else null.
+    const fromPeer = async look => {
+      try {
+        const from = await look(source());
+        if (!from || from.source !== 'main' || from.error) return null;
         // No If-Range: the tunnel of a link refuses it, and the caller checks the SHA-256 of the whole file.
         const response = await peerOpen(from.peer, `${ROUTE}/assets/${version}/${encodeURIComponent(name)}`, { headers: headers.Range ? { Range: headers.Range } : {} });
         if ([200, 206, 416].includes(response.statusCode)) return response;
         response.resume();
-      }
-    } catch (error) { console.warn(`[release-asset] ${name} of ${version} from the main engine: ${error.message}`); }
-    return fromGithub(repository, version, name, headers);
+      } catch (error) { console.warn(`[release-asset] ${name} of ${version} from the main engine: ${error.message}`); }
+      return null;
+    };
+    const chosen = await fromPeer(found => found.resolve());
+    if (chosen) return chosen;
+    let response = null;
+    let failure = null;
+    try { response = await fromGithub(repository, version, name, headers); }
+    catch (error) { failure = error; }
+    if (response && [200, 206, 416].includes(response.statusCode)) return response;
+    const other = await fromPeer(found => found.fallback());
+    if (other) {
+      if (response) response.resume();
+      return other;
+    }
+    if (failure) throw failure;
+    return response;
   }
 
   return { open };

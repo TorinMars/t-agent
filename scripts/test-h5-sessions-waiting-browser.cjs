@@ -216,14 +216,20 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
       if (!(await page.evaluate(() => document.body.classList.contains('h5-tasks-open')))) await page.locator('#h5-open-tasks').tap();
       await page.locator('#h5-tasks .h5-terminal-row', { hasText: name }).locator('.h5-terminal-more').tap();
       await page.locator('#h5-session-menu').waitFor({ state: 'visible' });
-      await page.locator('#h5-session-menu [role="menuitem"]', { hasText: label }).tap();
+      const item = page.locator('#h5-session-menu [role="menuitem"]', { hasText: label });
+      if (!(await item.count())) await page.locator('#h5-session-menu [aria-haspopup="menu"]').tap();
+      await item.tap();
     };
     await page.locator('#h5-open-tasks').tap();
     await page.locator('#h5-tasks .h5-terminal-row', { hasText: 'Claude work' }).locator('.h5-terminal-more').tap();
     await page.locator('#h5-session-menu').waitFor({ state: 'visible' });
     const rowItems = await page.locator('#h5-session-menu [role="menuitem"]').allTextContents();
-    for (const label of ['Copy text', 'Rename', 'Remember this', 'Switch backend…', 'Fork to another backend…', 'Restart in the working directory', 'Delete session']) assert.ok(rowItems.includes(label), `the row menu has ${label} (${rowItems.join(', ')})`);
+    for (const label of ['Rename', 'Switch backend…', 'More', 'Delete session']) assert.ok(rowItems.includes(label), `the row menu has ${label} (${rowItems.join(', ')})`);
     assert.equal(await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Delete session' }).evaluate(el => getComputedStyle(el).color), 'rgb(244, 67, 54)', 'Delete session in the error colour');
+    await page.locator('#h5-session-menu [aria-haspopup="menu"]').tap();
+    await page.locator('#h5-session-menu [data-track-detail="Back"]').waitFor();
+    const moreItems = await page.locator('#h5-session-menu [role="menuitem"]').allTextContents();
+    for (const label of ['Copy text', 'Remember this', 'Fork to another backend…', 'Restart in the working directory']) assert.ok(moreItems.includes(label), `behind More there is ${label} (${moreItems.join(', ')})`);
     // Copy text opens the copy view of the shown session.
     await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Copy text' }).tap();
     await page.locator('#h5-copy-title').waitFor({ state: 'visible' });

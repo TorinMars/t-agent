@@ -71,6 +71,12 @@ module.exports = {
       inputs: ['apps/browser/**', 'test/fixtures/browser-extensions/**'],
       toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
     },
+    // The chrome.* behaviour of extensions in the real app: offscreen document, event listeners, webRequest and the windows they open.
+    {
+      file: 'test/browser-app-extension-api-electron.test.js',
+      inputs: ['apps/browser/**', 'test/fixtures/browser-extensions/**'],
+      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
+    },
     // The toolbar and daily use of the app: completion, suggestions, downloads, the New Tab page, the language, gestures.
     {
       file: 'test/browser-app-toolbar-electron.test.js',
@@ -106,6 +112,12 @@ module.exports = {
     {
       file: 'test/browser-app-sites-electron.test.js',
       inputs: ['apps/browser/**', 'lib/browser-shared/**', 'services/browser-bridge.js', 'test/fixtures/browser-app-leave/**'],
+      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
+    },
+    // The diagnostics (docs/design/browser-app-diagnostics.md): the real app with a failing test extension, delivery to the store, the switch.
+    {
+      file: 'test/browser-app-diagnostics-electron.test.js',
+      inputs: ['apps/browser/**', 'services/browser-bridge.js', 'services/browser-diag.js', 'test/fixtures/browser-app-diagnostics/**'],
       toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
     },
     // Item 1.7: the packaging of T-Agent Browser.app (scripts/build-browser-app.js, its certificate helper and icon). Everywhere the injected-tools cases
@@ -203,14 +215,14 @@ module.exports = {
     {
       name: 'learn-and-listen',
       sources: [H + 'Learn*.jsx', H + 'learn-*.mjs', H + 'screen-learn*.jsx', H + 'ListenDock.jsx', H + 'listen-dock.mjs', H + 'key-feedback.mjs', H + 'key-haptics.mjs', 'routes/learn*.js', 'services/learn*.js',
-        'services/phonetics.js', 'services/speech.js', 'routes/speech.js', 'public/js/learn-collect.js', 'public/js/voice-*.js', 'public/js/word-translate.js'],
-      tests: ['scripts/test-h5-learn*-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs', 'scripts/test-h5-voice-toggle-browser.cjs',
+        'services/phonetics.js', 'services/speech.js', 'services/speech-tencent.js', 'routes/speech.js', 'public/js/learn-collect.js', 'public/js/voice-*.js', 'public/js/word-translate.js'],
+      tests: ['scripts/test-h5-learn*-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs', 'scripts/test-h5-voice-toggle-browser.cjs', 'scripts/test-h5-voice-engine-browser.cjs',
         'scripts/test-voice-keep-mic-browser.cjs', 'scripts/test-word-translate-browser.cjs', 'scripts/test-h5-link-shared-browser.cjs'],
     },
     {
       name: 'settings',
       sources: [H + 'Settings*.jsx', 'services/claude-backends.js', 'routes/claude-backends.js', 'lib/claude-backends.js', H + 'screen-settings.jsx', H + 'settings-*.mjs', H + 'ScopeLabel.jsx', H + 'DeviceTarget.jsx', H + 'device-*.mjs', H + 'MainEngine.jsx', H + 'main-engine*.mjs', H + 'core-fetch.mjs', H + 'page-scope.mjs', H + 'VersionUpdates.jsx', H + 'AgentChanges.jsx',
-        H + 'KeyboardSettings.jsx', H + 'MouseHandleSettings.jsx', H + 'StorageSettings.jsx', H + 'TranslateSettings.jsx', H + 'VoiceSettings.jsx', H + 'WorkdirSettings.jsx', H + 'BailianSettings.jsx', H + 'bailian-status.mjs', H + 'KeyFrom.jsx', H + 'screen-dialogs.jsx', H + 'oss-test.mjs', H + 'passkey-hint.mjs', H + 'unsaved-cards.mjs', 'routes/device-settings.js', 'routes/settings-sync.js', 'services/settings-sync*.js', 'lib/settings-registry.js', 'services/agent-settings.js', 'routes/tcli-settings.js', 'lib/internal-request.js', 'scripts/tcli-settings.js'],
+        H + 'KeyboardSettings.jsx', H + 'MouseHandleSettings.jsx', H + 'StorageSettings.jsx', H + 'TranslateSettings.jsx', H + 'VoiceSettings.jsx', H + 'WorkdirSettings.jsx', H + 'BailianSettings.jsx', H + 'bailian-status.mjs', H + 'KeyFrom.jsx', H + 'screen-dialogs.jsx', H + 'oss-test.mjs', H + 'passkey-hint.mjs', H + 'unsaved-cards.mjs', 'routes/device-settings.js', 'routes/settings-sync.js', 'services/settings-sync*.js', 'lib/settings-registry.js', 'services/agent-settings.js', 'routes/tcli-settings.js', 'lib/internal-request.js', 'scripts/tcli-settings.js', 'routes/setting-requests.js', 'services/linked-answers.js', H + 'LinkedAnswersSettings.jsx'],
       tests: ['scripts/test-h5-settings*-browser.cjs', 'scripts/test-h5-device-settings-browser.cjs', 'scripts/test-h5-agent-settings-browser.cjs'],
     },
     {
@@ -299,7 +311,7 @@ module.exports = {
         'scripts/test-h5-warm-terminals-browser.cjs', 'scripts/test-h5-resize-sync-browser.cjs', 'scripts/test-h5-compact-draft-browser.cjs', 'scripts/test-h5-claude-backend-browser.cjs', 'scripts/test-h5-deepseek-recent-e2e-browser.cjs', 'scripts/test-h5-continue-drafts-browser.cjs',
         'scripts/test-h5-initial-command-browser.cjs', 'scripts/test-h5-translate-append-browser.cjs', 'scripts/test-h5-paste-fold-browser.cjs', 'scripts/test-h5-translate-review-browser.cjs', 'scripts/test-h5-peek-after-switch-browser.cjs',
         'scripts/test-h5-viewport-collapse-browser.cjs', 'scripts/test-h5-open-link-browser.cjs', 'scripts/test-h5-own-link-browser.cjs', 'scripts/test-h5-open-terminal-link-browser.cjs',
-        'scripts/test-h5-file-links-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-h5-voice-toggle-browser.cjs',
+        'scripts/test-h5-file-links-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-h5-voice-toggle-browser.cjs', 'scripts/test-h5-voice-engine-browser.cjs',
         'scripts/test-voice-keep-mic-browser.cjs', 'scripts/test-word-translate-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs', 'scripts/test-h5-fan-browser.cjs', 'scripts/test-h5-input-block-browser.cjs', 'scripts/test-h5-study-browser.cjs', 'scripts/test-h5-study-place-browser.cjs', 'scripts/test-h5-study-keys-browser.cjs', 'scripts/test-h5-study-agent-browser.cjs', 'scripts/test-h5-study-sentence-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs',
         'scripts/test-h5-no-default-terminal-browser.cjs', 'scripts/test-h5-restart-recover-browser.cjs', 'scripts/test-h5-restart-report-browser.cjs', 'scripts/test-h5-name-ask-browser.cjs'],
     },

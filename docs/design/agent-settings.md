@@ -24,10 +24,22 @@ A write that changes another engine or device through a page route (the shared c
 ## The confirmation
 
 - The request is kept in memory on the engine of the session. It reaches the pages in the activity snapshot (`setting_requests`), and is drawn by the cards and notices of the browser requests (`attention-browser-requests.mjs`): the session, the setting, the old and new value, Deny and Allow once. A value over 120 characters or of several lines is shown whole under the question as a line diff (`-` removed, `+` added), scrolled inside the card, and its notice has no buttons.
-- Only the signed-in person answers: `POST /api/agent-changes/requests/:id/answer`, behind the login and the same-origin rule. A terminal token, an attention token and an engine link reach no route that answers. A page of another engine shows the request without buttons.
+- Only the signed-in person answers. On the engine that holds the request: `POST /api/agent-changes/requests/:id/answer`, behind the login and the same-origin rule. On the page of a linked engine: see "Answering from a linked engine". A terminal token, an attention token and a CLI token reach no route that answers.
 - It ends with its answer, after 5 minutes, when its command stops asking or its terminal ends, and as `stale` when the value changed while it waited.
-- A session cannot press the button with its browser control unseen: every acting command on T-Agent's own page is the `own_page` question, which is never "Always allow" (`test/own-page-question.test.js`). The own page is the addresses T-Agent knows it is served from, with every loopback name of the computer.
-- Known limits: another alias that leads to this computer (`*.localhost`, another host name of the network) is not known as the own page. in the local-only access mode every program on the computer is the signed-in person to the page API, so the confirmation protects the `tcli` paths only. There is no phone push for a request, as for browser requests.
+- A session cannot press the button with its browser control unseen: every acting command on T-Agent's own page is the `own_page` question, which is never "Always allow" (`test/own-page-question.test.js`). The own pages are the addresses of this engine (with every loopback name of the computer) and those of the linked engines, whose pages answer too (`services/own-addresses.js`, the welcome's `own_origins`, at most 64).
+- Known limits: another alias that leads to this computer (`*.localhost`, another host name of the network) is not known as the own page. In the local-only access mode every program on the computer is the signed-in person to the page API, so the confirmation protects the `tcli` paths only. There is no phone push for a request, as for browser requests.
+
+## Answering from a linked engine
+
+The person may work on engine K01 with a session that runs on engine TM1 (the owner's decision, 2026-12-23). Deny and Allow once are then on K01's page too, under the same conditions as on TM1's (a long value: buttons on the card, none on the notice). It covers settings and operations.
+
+- **The path of an answer.** The press posts to K01's own server, `POST /api/remote-servers/:id/setting-requests/:requestId/answer` (`routes/setting-requests.js`): the person's sign-in and same origin. K01's server calls TM1's `POST /v1/setting-requests/:requestId/answer` with the service link's token (through the tunnel when the link has one). TM1 applies it exactly as a local answer.
+- **What K01 refuses.** A terminal, attention, CLI or engine token (none is a sign-in); another origin; a page route run inside the process for an agent session (`PERSON_ONLY`); an engine without the capability (501 `SETTING_REQUESTS_UNSUPPORTED`). K01 has no `/v1` route that forwards, so nothing is relayed twice.
+- **What TM1 refuses.** Any token that is not of a live service link (403 `LINKED_ONLY`); a request it does not hold, or of a task hidden from that link (404 `APPROVAL_NOT_FOUND`); the switch off (403 `LINKED_ANSWERS_OFF`). A second answer and an expired request get the answers of the local route (`won: false`).
+- **The switch.** "Accept answers to requests from linked devices", Settings, Account and security, Shared (`security.linked-answers`, `/api/linked-answers`): on by default, one choice for every linked engine (settings sync group `linked-answers`), and turning it on from a session asks the person. While it is off, a linked page shows "Answer on the own page of {1}." and the request itself carries `linked_answer: false`.
+- **Older engines.** TM1 lists `setting-requests:answer` in `/v1/info` for the token of a live link only, so an older TM1, and the page of a plain remote connection, shows no buttons. An older K01 has no buttons.
+- **The record** of TM1 keeps `answered_on: { name, instance_id }`, taken from the link record and never from the request; the page says "Allowed on K01", `tcli settings history` "answered on K01".
+- **Known limits.** TM1 now trusts K01's server to pass on the person's answer: whoever controls a linked engine's server could answer. A linked engine already has full admin over the link ([service-links.md](service-links.md)), and the switch is there for who does not want this. The switch travels with the settings sync, so it is a choice of the person, not a barrier against a linked engine. A program with shell access to a linked engine's data could read the link's token there. `own_page` covers the engine of the session and the engines linked to it: a browser driven by a session of an engine that is not linked to K01 does not ask it on K01's page. The addresses of the linked engines reach a paired browser when it connects, so an engine linked afterwards counts from the next connection.
 
 ## Record and Undo
 
@@ -63,6 +75,8 @@ A write that changes another engine or device through a page route (the shared c
 | `translation.api-key` | page | shared | Translation API key (Settings, Translation and voice input) |
 | `translation.endpoint` | page | shared | Translation endpoint (Settings, Translation and voice input) |
 | `voice.enabled` | normal | shared | Voice input |
+| `voice.provider` | normal | shared | Recognition engine |
+| `voice.tencent-model` | normal | shared | Tencent Cloud model |
 | `voice.language` | normal | shared | Voice input language |
 | `voice.model` | normal | shared | Voice input model |
 | `voice.hot-words` | normal | shared | Hot words |
@@ -109,6 +123,7 @@ A write that changes another engine or device through a page route (the shared c
 | `backends.glm.small-model` | normal | shared | GLM small model |
 | `backends.glm.region` | confirm | shared | GLM region |
 | `security.access-alerts` | normal or confirm | shared | Alert me about new devices (confirm to turn off) |
+| `security.linked-answers` | normal or confirm | shared | Accept answers to requests from linked devices (confirm to turn on) |
 | `security.password` | page | device | Sign-in (Settings, Account and security) |
 | `security.authenticator` | page | device | Authenticator (Settings, Account and security) |
 | `security.passkeys` | page | device | Passkeys (Settings, Account and security) |

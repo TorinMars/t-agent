@@ -169,6 +169,27 @@ async function openPage(browser, wide) {
     await settled(page);
   };
   const rowItem = label => page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: label }).first();
+  // What is behind "More" (a submenu on the computer, in the popup's place on a phone): "Fork to another backend…" and "Restart" among them.
+  const rowMore = async () => {
+    await press(page.locator('#h5-session-menu [aria-haspopup="menu"]'));
+    await page.locator(wide ? '#h5-session-submenu' : '#h5-session-menu [data-track-detail="Back"]').waitFor(SHORT);
+    await settled(page);
+  };
+  // The texts of both levels of the menu that is open.
+  const allItems = async () => {
+    const texts = () => page.locator('#h5-session-menu-actions [role="menuitem"]').allTextContents();
+    const first = await texts();
+    if (!first.includes('More')) return { first, second: [] };
+    await rowMore();
+    return { first, second: wide ? await page.locator('#h5-session-submenu [role="menuitem"]').allTextContents() : (await texts()).filter(text => text !== 'Back') };
+  };
+  // Closes the menu from either level.
+  const closeRowMenu = async () => {
+    const second = page.locator('#h5-session-submenu, #h5-session-menu [data-track-detail="Back"]');
+    if (await second.count()) { await page.keyboard.press('Escape'); await second.first().waitFor({ state: 'detached' }); }
+    await page.keyboard.press('Escape');
+    await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached', ...SHORT });
+  };
   const openDialog = async (label = 'Switch backend…') => {
     await rowMenu();
     await press(rowItem(label));
@@ -184,7 +205,7 @@ async function openPage(browser, wide) {
     node.dataset.backend, node.querySelector('input').disabled, node.querySelector('.h5-backend-note').textContent, Boolean(node.querySelector('.h5-backend-now')),
   ]));
   const tag = () => page.locator('.h5-header .h5-backend-badge');
-  return { context, page, server, pageErrors, wide, press, openSheet, closeSheet, show, more, closeMenu, rowMenu, rowItem, openDialog, closeDialog, notes, tag };
+  return { context, page, server, pageErrors, wide, press, openSheet, closeSheet, show, more, closeMenu, rowMenu, rowItem, rowMore, allItems, closeRowMenu, openDialog, closeDialog, notes, tag };
 }
 
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name) }); };
@@ -199,12 +220,12 @@ async function whoChecks(t) {
   assert.equal(await page.locator('#h5-session-backend, #h5-session-fork').count(), 0, `${size}: the header menu has no backend rows`);
   await closeMenu();
   await t.rowMenu();
-  const labels = await page.locator('#h5-session-menu-actions [role="menuitem"]').allTextContents();
-  assert.equal(labels[labels.indexOf('Switch backend…') + 1], 'Fork to another backend…', `${size}: Fork comes right after Switch backend`);
-  assert.ok(labels.indexOf('Switch backend…') < labels.indexOf('Restart in the working directory'), `${size}: before the stopping items`);
   assert.equal(await t.rowItem('Switch backend…').getAttribute('aria-disabled'), null, `${size}: a local Claude session can switch`);
-  await page.keyboard.press('Escape');
-  await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached', ...SHORT });
+  const both = await t.allItems();
+  assert.equal(both.first[both.first.indexOf('Switch backend…') + 1], 'More', `${size}: Switch backend is on the first level, before More`);
+  assert.ok(both.second.includes('Fork to another backend…'), `${size}: Fork is behind More`);
+  assert.ok(both.second.indexOf('Fork to another backend…') < both.second.indexOf('Restart in the working directory'), `${size}: before the stopping item`);
+  await t.closeRowMenu();
   await t.closeSheet();
   assert.equal(await tag().count(), 0, `${size}: Official has no tag`);
   // The session row's menu in the task list.
@@ -214,9 +235,7 @@ async function whoChecks(t) {
     await page.locator('#h5-session-menu-actions').waitFor(SHORT);
     const items = await page.locator('#h5-session-menu-actions [role="menuitem"]').allTextContents();
     assert.equal(items.includes('Switch backend…'), has, `${size}: the row menu of ${title} ${has ? 'has' : 'has no'} "Switch backend…" (${items.join(' | ')})`);
-    if (has) assert.ok(items.indexOf('Switch backend…') < items.indexOf('Restart in the working directory'), `${size}: it comes before the stopping items`);
-    await page.keyboard.press('Escape');
-    await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached', ...SHORT });
+    await t.closeRowMenu();
   }
   await t.closeSheet();
 }
@@ -368,8 +387,7 @@ async function forkChecks(t) {
   await page.waitForFunction(() => { const ui = window.H5UI.get(); return ui.shownTarget && ui.shownTarget.sourceKey === 'local' && ui.shownTarget.terminalId === 'cl1'; }, null, SHORT);
   await settled(page);
   await t.rowMenu();
-  const labels = await page.locator('#h5-session-menu-actions [role="menuitem"]').allTextContents();
-  assert.ok(labels.indexOf('Fork to another backend…') === labels.indexOf('Switch backend…') + 1, `${size}: "Fork to another backend…" comes right after "Switch backend…"`);
+  await t.rowMore();
   assert.equal(await t.rowItem('Fork to another backend…').getAttribute('aria-disabled'), null);
   await press(t.rowItem('Fork to another backend…'));
   await page.locator('#h5-backend-switch .h5-backend-option').first().waitFor(SHORT);
@@ -412,10 +430,9 @@ async function forkChecks(t) {
   for (const [title, has] of [['Claude 1', true], ['Terminal 1', false], ['Old agent 2', false]]) {
     await press(page.locator('#h5-tasks .h5-terminal-row', { hasText: title }).first().locator('.h5-terminal-more'));
     await page.locator('#h5-session-menu-actions').waitFor(SHORT);
-    const items = await page.locator('#h5-session-menu-actions [role="menuitem"]').allTextContents();
-    assert.equal(items.some(item => item.startsWith('Fork to another backend')), has, `${size}: the row menu of ${title} ${has ? 'has' : 'has no'} the fork row`);
-    await page.keyboard.press('Escape');
-    await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached', ...SHORT });
+    const { first, second } = await t.allItems();
+    assert.equal([...first, ...second].some(item => item.startsWith('Fork to another backend')), has, `${size}: the row menu of ${title} ${has ? 'has' : 'has no'} the fork row`);
+    await t.closeRowMenu();
   }
   await t.closeSheet();
 }
@@ -458,6 +475,7 @@ async function engineChecks(t) {
   assert.equal(await page.locator('.h5-header .h5-backend-badge').textContent(), 'GLM', `${size}: the tag is GLM`);
   // K02 forks through the proxy's create route (its session is the one shown: it was just switched to GLM).
   await t.rowMenu();
+  await t.rowMore();
   await press(t.rowItem('Fork to another backend…'));
   await page.locator('#h5-backend-switch .h5-backend-option').first().waitFor(SHORT);
   await settled(page);
@@ -484,11 +502,11 @@ async function engineChecks(t) {
   await closeDialog();
   // The fork row is off on K01 too (no terminal:fork), with the reason; nothing is sent when it is opened anyway.
   await t.rowMenu();
+  await t.rowMore();
   const forkItem = t.rowItem('Fork to another backend');
   assert.equal(await forkItem.getAttribute('aria-disabled'), 'true', `${size}: the fork row is off on K01`);
   assert.equal((await forkItem.textContent()).trim(), 'Fork to another backend: K01 needs an update first', `${size}: with the reason`);
-  await page.keyboard.press('Escape');
-  await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached', ...SHORT });
+  await t.closeRowMenu();
   await t.closeSheet();
   await page.evaluate(() => window.H5UI.actions.openBackendFork());
   await page.locator('#h5-backend-switch-error').waitFor(SHORT);

@@ -85,6 +85,7 @@ Commands                                   help topic
   download wait|list|get                   downloads
   workflow list|show|make|save|rm          workflow
   workflow run|runs|schema                 workflow
+  diag list|show|summary                   tcli browser diag help
 
   <target> is e12 (a ref of the last snapshot),
   css:<selector>, text:<visible text> or x,y.
@@ -1045,10 +1046,14 @@ function createBrowserGroup(h) {
   const DOWNLOAD = require('./tcli-browser-downloads').createDownloadCommands(h, { cmd, request, print, common, timeoutOf, prune });
   const WORKFLOW = require('./tcli-browser-workflows').createWorkflowCommands(h, { cmd, request, print, common, timeoutOf, prune, oneLine, quote });
 
+  // tcli browser diag ... (scripts/tcli-browser-diag.js): what T-Agent Browser recorded, on the main engine.
+  const DIAG = require('./tcli-browser-diag').createDiagCommands(h);
+
   const SUBGROUPS = { net: NET, record: RECORD, ...(Object.keys(DOWNLOAD).length ? { download: DOWNLOAD } : {}), ...(Object.keys(WORKFLOW).length ? { workflow: WORKFLOW } : {}) };
 
   // tcli browser <command> [...]: called by scripts/tcli.js after it handled `help`.
   async function run(commandName, rest, ctx) {
+    if (commandName === 'diag') return DIAG.run(rest, ctx);
     let command = COMMANDS[commandName];
     let args = rest;
     let label = commandName;

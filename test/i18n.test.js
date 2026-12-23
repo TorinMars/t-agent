@@ -95,7 +95,7 @@ for (const page of ['h5.html', 'login.html']) {
     const I18n = load('zh');
     const { document } = parseHTML(fs.readFileSync(path.join(ROOT, 'public', page), 'utf8'));
     // Names of keys, products, files and commands are the same in both languages.
-    const SAME = /^(T-Agent|Tasks|Claude Code|Codex|Esc|Tab|Ctrl|Shift|Alt|Enter|Backspace|Command ⌘|Option ⌥|Option \+ ↑|Arrow(Left|Right|Up|Down)|\ud83d[\udcd8\udd16].*|root|Torin.s Tasks|https?:\/\/.*|app\.example\.com|frps Token|TAFS1:.*|.*\.md|[a-z_]+)$/;
+    const SAME = /^(T-Agent|Tasks|Claude Code|Codex|Esc|Tab|Ctrl|Shift|Alt|Enter|Backspace|Command ⌘|Option ⌥|Option \+ ↑|Arrow(Left|Right|Up|Down)|\ud83d[\udcd8\udd16].*|root|Torin.s Tasks|https?:\/\/.*|app\.example\.com|frps Token|App ID|TAFS1:.*|.*\.md|[a-z_]+)$/;
     const missing = [];
     const check = text => {
       const value = text.replace(/\s+/g, ' ').trim();
@@ -154,7 +154,7 @@ test('h5 shell: every text the Material UI shell shows has a Chinese translation
     for (const match of attention.matchAll(/\b(?:\w+|label):\s*'([A-Z][^']*)'/g)) found.add(unescape(match[1]));
     for (const match of attention.matchAll(/\bt\('([^']*)'\)/g)) found.add(unescape(match[1]));
   }
-  const SAME = /^(Tasks|T-Attention|Esc|Tab|Ctrl|Alt|Shift|Enter|Paste|Image|English|\^C|Anthropic|DeepSeek|GLM|VS Code|Claude|Claude Code|Telegram)$/; // product names are the same in Chinese
+  const SAME = /^(Tasks|T-Attention|Esc|Tab|Ctrl|Alt|Shift|Enter|Paste|Image|English|\^C|Anthropic|DeepSeek|GLM|VS Code|Claude|Claude Code|Telegram|App ID)$/; // product names are the same in Chinese
   const missing = [...found].filter(text => /[A-Za-z]{3}/.test(text) && !text.includes('${') && !SAME.test(text) && I18n.t(text) === text);
   assert.ok(found.size > 60, `found ${found.size} texts to look at`);
   assert.deepEqual(missing, []);

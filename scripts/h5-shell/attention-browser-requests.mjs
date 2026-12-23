@@ -46,6 +46,14 @@ export function phraseOf(request, { tf = identityTf } = {}) {
 
 // A request about a setting or an operation of T-Agent (`kind: 'setting'`, "tcli settings" in docs/design/agent-settings.md): `what` 'change' has the
 // old and new value, 'operation' has what it is about in `new_text`. Without `answer_base` it is another engine's and is answered there.
+export const LINKED_ANSWERS = 'setting-requests:answer';
+// Where this page answers such a request, or null: `source` is the engine that holds it ({ key, activityBase, capabilities }). This engine's own at its
+// route. A linked engine's through this server, when that engine offers it (the capability) and its switch is on (`linked_answer` of the request).
+export function settingAnswerBase(request, source) {
+  if (source.key === 'local') return '/api/agent-changes/requests';
+  const offered = request.linked_answer === true && Array.isArray(source.capabilities) && source.capabilities.includes(LINKED_ANSWERS);
+  return offered ? `${source.activityBase}/setting-requests` : null;
+}
 const answerable = request => request.answer_base !== null;
 function settingTitle(request, { t, tf }) {
   return request.what === 'operation'
@@ -206,6 +214,8 @@ export function errorOf(code) {
     case 'APPROVAL_NOT_FOUND': return 'This request is gone';
     case 'BROWSER_NOT_CONNECTED': return 'The browser is not connected';
     case 'BROWSER_TIMEOUT': return 'The browser did not answer';
+    case 'LINKED_ANSWERS_OFF': return 'That device takes answers on its own page only';
+    case 'SETTING_REQUESTS_UNSUPPORTED': return 'This device runs an older version: answer on its own page';
     case 'BROWSER_APPROVALS_UNSUPPORTED': return 'This device runs an older version without browser requests; update it first';
     default: return 'The answer could not be sent';
   }
@@ -231,21 +241,23 @@ export async function sendAnswer(ui, request, answer, { api, t = identity } = {}
 // its terminal instead (Terminal.jsx `SessionRequest`): it raises no notice, its notice goes when its session is opened, and it gets one when the
 // person leaves that session unanswered. Returns a function that stops it.
 export function startBrowserRequests(ui, { api, t = identity, tf = identityTf } = {}) {
-  const raised = new Set();
+  const raised = new Map(); // key -> whether its notice has buttons (a linked engine's request gets them once that engine's capabilities are read)
   const sync = () => {
     const state = ui.get();
     const onScreen = new Set(requestsOfSession(state.browserRequests, state.shownTarget).map(requestKey));
     const requests = (Array.isArray(state.browserRequests) ? state.browserRequests : []).filter(request => !onScreen.has(requestKey(request)));
     const live = new Set(requests.map(requestKey));
-    for (const key of [...raised]) {
+    for (const key of [...raised.keys()]) {
       if (live.has(key)) continue;
       raised.delete(key);
       ui.dismissNotices(key);
     }
     for (const request of requests) {
       const key = requestKey(request);
-      if (raised.has(key)) continue; // a request that only changed (its countdown, its site) raises nothing new
-      raised.add(key);
+      const buttons = answerable(request);
+      if (raised.get(key) === buttons) continue; // a request that only changed (its countdown, its site) raises nothing new
+      if (raised.has(key)) ui.dismissNotices(key);
+      raised.set(key, buttons);
       const notice = noticeOf(request, { phone: state.input === 'touch', t, tf, now: Date.now() });
       ui.notifyEvent({
         kind: 'attention', key, title: notice.title, message: notice.message, time: request.created_at,

@@ -498,7 +498,7 @@ GROUPS.site = require('./tcli-site').GROUP;
 
 // Groups in their own modules get the shared helpers and run their commands themselves (`run(command, args, ctx)`).
 const helpers = { send, readJson, failureOf, networkFailure, CliError, usage, EXIT, humanSize };
-GROUPS.browser = require('./tcli-browser').createBrowserGroup(helpers);
+GROUPS.browser = require('./tcli-browser').createBrowserGroup({ ...helpers, parseArgs, callJson });
 GROUPS.notify = require('./tcli-notify').createNotifyGroup({ ...helpers, parseArgs, callJson });
 GROUPS.mindmap = require('./tcli-mindmap').createMindmapGroup({ ...helpers, parseArgs, callJson });
 GROUPS.proto = require('./tcli-proto').createProtoGroup({ ...helpers, parseArgs, callJson });

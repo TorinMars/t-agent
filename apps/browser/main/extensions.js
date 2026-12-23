@@ -9,6 +9,8 @@
 //   - Toolbar: the UI windows draw the browser-action buttons themselves from actions(); a click calls the library's activateClick (popup or onClicked).
 //   - The Chrome Web Store: webstore.js downloads and verifies, extension-access.js words what an extension asks for, confirm-window.js asks the
 //     person, and updates are looked for after the start and about every 6 hours. An update that wants more access waits for the person.
+//   - chrome.windows.create with the extension's own page: a popup window of extension-popup.js, or a browser window with that page as a tab.
+//   - The library's events cannot be removed and it hides one native event: two preloads around the library's own put that right.
 //   - chrome.offscreen: Electron's is a stub, so offscreen-preload.js sends the calls here and the document opens as a hidden extension page.
 // The library's `ctx` (its store and router) and `api` are TypeScript-private; the few places that use them are marked LIBRARY INTERNAL and the
 // version is pinned (package.json) so an upgrade is a deliberate step with the tests as the check.
@@ -19,6 +21,7 @@ const { internalPageName } = require('./tab-model');
 const webstore = require('./webstore');
 const { accessOf, widened, isWider, describeAccess, unsupportedOf, localizedName } = require('./extension-access');
 const { askConfirmation } = require('./confirm-window');
+const { createPopupWindows } = require('./extension-popup');
 
 const NOT_ON = 'Extension support is off. Turn it on in the Extensions page and restart the browser.';
 const POPUP_FALLBACK_SIZE = Object.freeze({ width: 400, height: 500 });
@@ -41,6 +44,7 @@ function createExtensionHost({ session, browser, store, settings, saveSettings, 
   let extensions = null;         // the ElectronChromeExtensions instance (null while off)
   let started = false;
   const api = browser.extensionApi;
+  const popups = createPopupWindows({ session, electron: require('electron'), headless, openUrl: url => api.createTab({ url }) });
   const installing = new Set();  // store ids being added right now
   let checking = null;           // the running update check
   let updateError = null;        // why the last check or update failed
@@ -73,6 +77,8 @@ function createExtensionHost({ session, browser, store, settings, saveSettings, 
   // ---- the library, wired to the tab model -------------------------------------------------------------------------------------------
   function createLibrary() {
     const { ElectronChromeExtensions } = loadLibrary();
+    // Preloads run in the order of their registration, and the library registers its own in the constructor.
+    registerPreload('ta-ext-native', 'extension-native-preload.js');
     extensions = new ElectronChromeExtensions({
       session,
       // chrome.tabs.create: a tab of the window with this id (or the window in front), through the same code as New Tab.
@@ -82,7 +88,7 @@ function createExtensionHost({ session, browser, store, settings, saveSettings, 
         return [result.contents, result.win];
       },
       selectTab(contents) { api.activateTab(contents); },
-      removeTab(contents) { api.closeTab(contents); },
+      removeTab(contents) { const popup = popups.ofContents(contents); if (popup) popup.close(); else api.closeTab(contents); },
       // chrome.windows.create: a window whose first tab is the first address (more addresses are not opened).
       async createWindow(details) {
         const first = Array.isArray(details && details.url) ? details.url[0] : details && details.url;
@@ -91,6 +97,7 @@ function createExtensionHost({ session, browser, store, settings, saveSettings, 
       removeWindow(win) { api.closeWindow(win); },
       // A restored tab's page is not loaded yet: report its saved address and title, and that it is discarded; also the real place in the strip.
       assignTabDetails(details, contents) {
+        if (popups.ofContents(contents)) { details.index = 0; details.active = true; return; }
         const tab = api.describeTab(contents);
         if (!tab) return;
         details.index = tab.index;
@@ -98,6 +105,8 @@ function createExtensionHost({ session, browser, store, settings, saveSettings, 
         if (tab.pending) { details.url = tab.url; details.title = tab.title; details.discarded = true; }
       },
     });
+    registerPreload('ta-ext-events', 'extension-events-preload.js');
+    patchWindows();
     // LIBRARY INTERNAL: the library caches a window's details (with its tab list) when the window is first seen and refreshes them only on a resize,
     // so chrome.windows.getAll({ populate: true }) would show no tabs. Forget the cached details whenever a tab comes or goes.
     const store = extensions.ctx.store;
@@ -122,6 +131,80 @@ function createExtensionHost({ session, browser, store, settings, saveSettings, 
         if (!headless) popup.show();
       }, popupFallbackMs);
       if (popup.browserWindow) popup.browserWindow.once('closed', () => clearTimeout(timer));
+    });
+  }
+
+  function registerPreload(id, file) {
+    for (const type of ['frame', 'service-worker']) session.registerPreloadScript({ id: `${id}-${type}`, type, filePath: path.join(__dirname, file) });
+  }
+
+  // chrome.windows.create: a page of the calling extension is opened here, everything else is the library's own create (which resolves relative
+  // addresses and refuses chrome: and javascript:). A file: address and another extension's page are refused.
+  async function createWindowCall(event, details = {}) {
+    const windows = extensions.api.windows; // LIBRARY INTERNAL
+    const first = Array.isArray(details.url) ? details.url[0] : details.url;
+    if (typeof first !== 'string' || !first) return windows.create(event, details);
+    const target = new URL(first, event.extension.url);
+    const own = target.protocol === 'chrome-extension:' && target.host === event.extension.id;
+    if (!own) {
+      if (target.protocol === 'chrome-extension:' || target.protocol === 'file:') throw new Error('This address cannot be opened by the extension');
+      return windows.create(event, details);
+    }
+    const known = extensions.ctx.store; // LIBRARY INTERNAL
+    if (details.type !== 'popup' && details.type !== 'panel') {
+      const { win, contents } = await api.createExtensionPageWindow(target.href);
+      if (!contents) throw new Error('The window was closed');
+      known.addWindow(win);
+      await pageLoaded(contents);
+      extensions.api.tabs.onUpdated(contents.id); // LIBRARY INTERNAL: the address and title of the loaded page
+      known.windowDetailsCache.clear();
+      return windows.getWindowDetails(win);
+    }
+    const { win, loaded } = popups.open({ extensionId: event.extension.id, url: target.href, details, near: api.frontWindow() });
+    const contents = win.webContents;
+    extensions.addTab(contents, win);
+    await loaded;
+    if (win.isDestroyed()) throw new Error('The window was closed');
+    extensions.api.tabs.onUpdated(contents.id); // LIBRARY INTERNAL: the address and title of the loaded page
+    return windows.getWindowDetails(win);
+  }
+
+  const pageLoaded = contents => new Promise(resolve => {
+    if (contents.isDestroyed() || !contents.isLoading()) { resolve(); return; }
+    contents.once('did-stop-loading', () => resolve());
+    contents.once('destroyed', () => resolve());
+  });
+
+  // LIBRARY INTERNAL: what the library's windows and tabs calls get wrong for the windows above.
+  function patchWindows() {
+    const { windows, tabs } = extensions.api;
+    const { router } = extensions.ctx;
+    const create = windows.createWindowDetails.bind(windows);
+    windows.createWindowDetails = win => {
+      const details = create(win);
+      if (popups.has(win)) details.type = 'popup';
+      return details;
+    };
+    // The cached details of a popup would keep its first size, address and focus.
+    const cached = windows.getWindowDetails.bind(windows);
+    windows.getWindowDetails = win => (popups.has(win) ? windows.createWindowDetails(win) : cached(win));
+    // A window or tab closed by an extension is reported twice (by the call and by the close): once is enough.
+    for (const part of [windows, tabs]) {
+      const removed = new Set();
+      const onRemoved = part.onRemoved.bind(part);
+      part.onRemoved = id => { if (!removed.has(id)) { removed.add(id); onRemoved(id); } };
+    }
+    router.handle('windows.create', createWindowCall);
+    // In a popup "the current window" and "the current tab" are its own, not the window focused last.
+    const popupOf = event => (event.type === 'frame' ? popups.ofContents(event.sender) : null);
+    router.handle('windows.getCurrent', event => { const win = popupOf(event); return win ? windows.getWindowDetails(win) : windows.getLastFocused(event); });
+    router.handle('tabs.getCurrent', event => (popupOf(event) ? tabs.getTabDetails(event.sender) : tabs.getCurrent(event)));
+    router.handle('windows.update', async (event, windowId, properties = {}) => {
+      const result = await windows.update(event, windowId, properties);
+      const win = windows.getWindowFromId(windowId);
+      if (!win || !popups.has(win)) return result;
+      popups.update(win, properties);
+      return windows.createWindowDetails(win);
     });
   }
 
@@ -216,6 +299,7 @@ function createExtensionHost({ session, browser, store, settings, saveSettings, 
     const extension = loaded.get(key);
     if (!extension) return;
     closeOffscreen(extension.id);
+    popups.closeOf(extension.id);
     loaded.delete(key);
     try { sessionExtensions.removeExtension(extension.id); } catch { /* already gone */ }
   }
@@ -517,6 +601,7 @@ function createExtensionHost({ session, browser, store, settings, saveSettings, 
     // The clipboard permissions of the profile session ask this (permissions.js).
     manifestPermissions,
     isRunning: () => running,
+    router: () => (extensions ? extensions.ctx.router : null), // LIBRARY INTERNAL: diag-host.js records the calls that fail
     // For tests and the Extensions page: the web contents of the open popup, if any.
     popupContents: () => {
       const popup = extensions && extensions.api.browserAction.popup;

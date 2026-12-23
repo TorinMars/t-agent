@@ -257,4 +257,6 @@ test('the output of relayed and other outcomes', () => {
   assert.deepEqual(describe({ notifier: 'telegram', outcome: 'relay_failed', detail: 'The sender device needs a T-Agent update', via: 'T01' }), { text: 'failed through T01: The sender device needs a T-Agent update', sent: false, failed: true });
   assert.equal(describe({ notifier: 'telegram', outcome: 'relay_offline', detail: 'REMOTE_OFFLINE', via: 'T01' }).text, 'failed: the sender device T01 is offline');
   assert.equal(describe({ notifier: 'email', outcome: 'skipped', detail: 'turned off' }).text, 'skipped: turned off');
+  assert.equal(formatResults([{ notifier: 'widget', outcome: 'sent', also_on: ['K01', 'T01'] }]), 'widget  sent (also on K01, T01)');
+  assert.deepEqual(describe({ notifier: 'widget', outcome: 'error', detail: 'no window', also_on: ['K01'] }), { text: 'failed here: no window (also on K01)', sent: true, failed: false });
 });

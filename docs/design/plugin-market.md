@@ -57,7 +57,7 @@ The group "Plugin management" of the device tab is gone. Info has **Plugins on t
 
 ## Old ids and search
 
-- `settingsTarget` (`settings-target.mjs`) returns `{ group, section, page? }`: a part that now lives in a plugin page opens the Plugin market with that page and scrolls to the part (`PARTS` in `settings-tabs.mjs` carries the page as a third element). `plugin:<name>` and `plugin:feature:<x>` open a page directly.
+- `settingsTarget` (`settings-target.mjs`) returns `{ group, section, page? }`: a part that now lives in a plugin page opens Apps and plugins with that page and scrolls to the part (`PARTS` in `settings-tabs.mjs` carries the page as a third element). `plugin:<name>` and `plugin:feature:<x>` open a page directly.
 - Old ids keep working: `plugin-management` and `plugin-market` (the group), `browser-ext`, `widget-enabled`, `listeners`, `telegram`, `notify-rules`, `attention-summary`, `learn-enabled` … (the page that holds them), `agent-skills` and `attention-skill` (the Claude group).
-- Settings search (`settings-search.mjs`) finds the parts inside the pages and shows the place as "Plugin market › <page title>".
+- Settings search (`settings-search.mjs`) finds the parts inside the pages and shows the place as "Apps and plugins › <page title>".
 - T-Attention's first-run guide (`AttentionGuide.jsx`) and `openAttentionPluginPage` (`attention-slots.mjs`) still land on Telegram's page: inside Settings through the opener the group registers, else through `openSettings('telegram')`.

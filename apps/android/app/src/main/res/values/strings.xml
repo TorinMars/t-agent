@@ -1034,10 +1034,14 @@
     <string name="bt_battery_devices_off">Turn the reminder on to see the connected devices.</string>
     <string name="bt_battery_devices_bluetooth_off">Bluetooth is off.</string>
     <string name="bt_battery_devices_none">No Bluetooth device is connected.</string>
+    <string name="bt_battery_devices_none_seen">No connected device has been seen yet.</string>
+    <string name="bt_battery_section_paired">Paired, not connected</string>
+    <string name="bt_battery_section_paired_untold">Paired</string>
+    <string name="bt_battery_paired_untold_detail">This phone does not tell which of these devices are connected.</string>
     <string name="bt_battery_unnamed">Bluetooth device</string>
     <string name="bt_battery_level">%1$d%%</string>
     <string name="bt_battery_no_level">Level not reported</string>
-    <string name="bt_battery_no_level_detail">Android passes a level on when the device reports one, which may be a while after it connects. Some devices never report it.</string>
+    <string name="bt_battery_no_level_detail">A level shows once the device reports it to Android. Many watches and bands tell it only to their maker’s app.</string>
     <string name="bt_battery_outro">Device names and levels stay on this phone.</string>
     <string name="bt_battery_channel">Bluetooth battery</string>
     <string name="bt_battery_channel_detail">A connected Bluetooth device is running low</string>

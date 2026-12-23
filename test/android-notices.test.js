@@ -761,7 +761,7 @@ test('no app anywhere: nothing is recorded for a status change; an engine that l
   assert.equal(ok.outcome, 'sent');
   assert.equal(noticesOf(b)[0].from, 'A');
   // The relay refuses a bad notifier or reason as before.
-  await assert.rejects(b.relay.accept(linkA, { notifier: 'widget', mode: 'message', reason: 'direct', message: { text: 'x' } }), error => error.statusCode === 400);
+  await assert.rejects(b.relay.accept(linkA, { notifier: 'email', mode: 'message', reason: 'direct', message: { text: 'x' } }), error => error.statusCode === 400);
 });
 
 test('an engine that may have an app (not asked yet, or asked a while ago) is tried; one that said it has none is not', async t => {
@@ -788,7 +788,7 @@ test('the status of an engine tells whether its app is connected', async t => {
   const a = await makeDevice(t, 'A');
   link(a, b);
   const status = () => fetch(`${b.url}/v1/attention/notify-relay/status`, { headers: { authorization: `Bearer ${b.links[0].token}` } }).then(response => response.json());
-  assert.deepEqual((await status()).notifiers, { telegram: { ready: false }, android: { ready: false } });
+  assert.deepEqual((await status()).notifiers, { telegram: { ready: false }, android: { ready: false }, widget: { ready: false } });
   b.connect();
   assert.deepEqual((await status()).notifiers.android, { ready: true });
   // Switched off in the plugin settings: not ready.

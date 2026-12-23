@@ -147,7 +147,7 @@ function historyText(answer) {
   if (!answer.changes.length) return 'No changes yet';
   return answer.changes.map(item => {
     const what = item.kind === 'setting' ? `${item.setting}: ${short(item.old_text)} -> ${short(item.new_text)}` : `${item.title}${item.subject ? `: ${item.subject}` : ''}`;
-    const marks = [item.result === 'applied' ? '' : item.result === 'started' ? 'started, how it ended is not recorded' : item.result, item.undone_at ? 'undone' : item.undoable ? 'can be undone' : ''].filter(Boolean).join(', ');
+    const marks = [item.result === 'applied' ? '' : item.result === 'started' ? 'started, how it ended is not recorded' : item.result, item.answered_on && item.answered_on.name ? `answered on ${item.answered_on.name}` : '', item.undone_at ? 'undone' : item.undoable ? 'can be undone' : ''].filter(Boolean).join(', ');
     return `${item.id}  ${item.at.slice(0, 16).replace('T', ' ')}  ${item.engine ? `${item.engine}  ` : ''}${what}${marks ? `  (${marks})` : ''}`;
   }).join('\n');
 }
@@ -350,7 +350,7 @@ function createSystemGroup(shared) {
       `Version   ${answer.version || update.current_version || update.local_version || '?'}`,
       update.latest_version || update.remote_version ? `Latest    ${update.latest_version || update.remote_version}` : null,
       update.state ? `State     ${update.state}` : null,
-      update.source === 'main' ? `Updates   from the main engine ${update.source_engine || ''}`.trimEnd() : update.source === 'github' ? 'Updates   from GitHub' : null,
+      update.source === 'main' ? `Updates   from the main engine ${update.source_engine || ''}`.trimEnd() + (update.source_note === 'GITHUB_UNREADABLE' ? ' (GitHub could not be read)' : '') : update.source === 'github' ? 'Updates   from GitHub' : null,
       /^UPDATE_MAIN_/.test(update.error || '') ? `Problem   ${update.error === 'UPDATE_MAIN_UNREACHABLE' ? `${update.source_engine || 'The main engine'} cannot be reached` : update.error}` : null,
       update.update_available !== undefined ? `Update    ${update.update_available ? 'available' : 'none'}` : null,
     ].filter(Boolean).join('\n');

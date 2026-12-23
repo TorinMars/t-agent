@@ -753,7 +753,7 @@
   }
   // The live region of the task list (TaskDrawer.jsx) says where a session went.
   const sayOrder = text => { const node = document.getElementById('h5-task-order-live'); if (node) node.textContent = text; };
-  // "Move up" / "Move down" in the "⋯" of a session row (`openTerminalMenu`, `openOtherMenu`): each only where the row can go that way.
+  // "Move up" / "Move down" behind "More" in the "⋯" of a session row of the task list (`openTerminalMenu`, `openOtherMenu`): each only where the row can go that way.
   function sessionSteps(from, item, id) {
     const rows = ordersTerminals(from) ? sessionRows(from, item) : null;
     const at = rows ? rows.findIndex(row => row.terminal_id === id) : -1;
@@ -1434,7 +1434,7 @@
     const rows = await api('GET', `${from.tasksBase}/${item.id}/terminals`).catch(() => null);
     const entry = Array.isArray(rows) ? rows.find(candidate => String(candidate.terminal_id) === String(row.id)) : null;
     if (!entry) { if (Array.isArray(rows)) changeRecent({ from, taskId: item.id }, row.id, null); return; } // gone meanwhile
-    if (anchor && anchor.isConnected && !ui.get().menu) openOtherMenu(from, item, row, entry, anchor, { recent: true });
+    if (anchor && anchor.isConnected && !ui.get().menu) openOtherMenu(from, item, entry, anchor, { recent: true });
   };
   ui.actions.openSwitcher = () => {
     if (ui.get().switcher) return;
@@ -1452,7 +1452,7 @@
     else ui.actions.openSwitcher();
   };
   // The "⋯" of a session row, of the task the row is under (`ref`), which may not be the selected one.
-  // `opts.recent`: opened from a row of the Recent tab (it adds "Remove from Recent").
+  // `opts.recent`: opened from a row of the Recent tab (it adds "Remove from Recent" and has no "Move up" / "Move down").
   ui.actions.rowMore = (ref, row, anchor, opts = {}) => {
     const hit = resolveRef(ref);
     if (!hit) return;
@@ -1465,7 +1465,7 @@
     const peek = peeks.get(taskRef(from, item.id));
     if (!peek) return;
     const entry = peek.terminals.find(candidate => candidate.terminal_id === row.id);
-    if (entry) openOtherMenu(from, item, row, entry, anchor, opts);
+    if (entry) openOtherMenu(from, item, entry, anchor, opts);
   };
   // Resolves to whether the task was made (the shell then empties its input).
   // workDir: an absolute path, or empty for the default rule (a folder named after the task under the tasks folder); the default is never sent.
@@ -2222,8 +2222,9 @@
   // The typed name, as the server will keep it (an empty name: `ui.sessionName.defaultName` of the task in `startSession`, else the server's "Terminal N" / "Claude N").
   const takeName = () => newName.replace(/\s+/g, ' ').trim();
   // items: [label, run, kind, create, quick, disabled, look]; kind 'danger' is drawn as a warning, 'raw' is a name that is not translated; create: Enter in the name field runs it;
-  // quick: the item is a choice of the keyboard list (`pick` in the state), and Enter on it runs `quick` instead of `run`; look (the New session dialog only):
-  // { icon, note }, the mark at the start of the row ('claude', 'shell', 'notebook' or 'back') and a second line already in the page's language.
+  // quick: the item is a choice of the keyboard list (`pick` in the state), and Enter on it runs `quick` instead of `run`; look: in the New session dialog
+  // { icon, note }, the mark at the start of the row ('claude', 'shell', 'notebook' or 'back') and a second line already in the page's language; in the popup
+  // { level: 1 } an item behind the 'more' row (`sessionMenu`) and { rule: true } a divider above the item.
   // naming: the New session dialog of the task `menuTask`, with the optional name field above the choices; `extra` adds its own fields (the task's title and service,
   // the sub-list shown, busy and error).
   // anchor: the "⋯" of a session row: the actions are a popup under it instead of the sheet from the bottom.
@@ -2231,7 +2232,7 @@
     menuRuns = items.map(item => (item[5] ? null : item[1])); // item[5]: disabled
     menuCreate = items.findIndex(item => item[3]);
     menuQuick = items.map(item => item[4] || null);
-    ui.set({ menu: { title, items: items.map(([label, , kind, , quick, disabled, look]) => ({ label, kind: kind || null, pick: Boolean(quick), disabled: Boolean(disabled), icon: (look && look.icon) || null, note: (look && look.note) || '', more: Boolean(look && look.more), backend: (look && look.backend) || null })), rename: null, renameValue: '', naming, task: naming ? menuTask : null, name: newName, anchor, ...extra } });
+    ui.set({ menu: { title, items: items.map(([label, , kind, , quick, disabled, look]) => ({ label, kind: kind || null, pick: Boolean(quick), disabled: Boolean(disabled), icon: (look && look.icon) || null, note: (look && look.note) || '', more: Boolean(look && look.more), backend: (look && look.backend) || null, level: (look && look.level) || 0, rule: Boolean(look && look.rule) })), rename: null, renameValue: '', naming, task: naming ? menuTask : null, name: newName, anchor, ...extra } });
   }
   // The rename field takes the place of the row in the task list ({ kind, id, task } of the row, `task` being its ref: `default` is a terminal id in every task); the sheet of
   // actions goes away.
@@ -2253,52 +2254,67 @@
     const shown = ui.get().menu;
     readInfo(from).then(() => { if (ui.get().menu === shown) reopen(); }, () => {});
   }
+  // The "⋯" of a session row has two levels (TermMenu.jsx): `first` and then "More", which opens `rare` and, below a divider, `restart`; `last`
+  // (Remove from Recent stays in `first`, Delete session is `last`, below a divider). A second level of one item is that item in the place of "More".
+  const looked = ([label, run, kind, create, quick, disabled, look], extra) => [label, run, kind, create, quick, disabled, { ...look, ...extra }];
+  function sessionMenu(first, rare, restart, last) {
+    const second = [...rare, ...(rare.length ? restart.map(item => looked(item, { rule: true })) : restart)];
+    const more = second.length > 1;
+    return [...first, ...(more ? [['More', null, 'more']] : second), ...last.map(item => looked(item, { rule: true })), ...(more ? second.map(item => looked(item, { level: 1 })) : [])];
+  }
   // "Delete session" (not "Delete"): beside "Remove from Recent" the two must not be mixed up.
   function openTerminalMenu(row, anchor, { recent = false } = {}) {
     menuRow = row;
     const target = menuScope = { from: source, taskId: task.id, row };
     // "Copy text" is for the terminal that is open (the copy view reads its buffer); the long press on the terminal body is the other way in.
     const open = row.terminal_id === terminalId && session && !session.disposed;
-    showMenu(row.title, [
-      ...(open ? [['Copy text', () => { closeTerminalMenu(); closeTasks(); openCopy(); }]] : []),
-      // Agent terminals too: a name given here is kept (title_custom) and wins over the Claude session title from then on.
-      ['Rename', () => askRename(row.title)],
-      ...startCommandSteps(target),
-      ['Remember this', () => askRemember(source, task, row.terminal_id, row.title)],
-      ['Reopen', () => { closeTerminalMenu(); closeTasks(); switchTerminal(row); }],
-      ...sessionSteps(source, task, row.terminal_id),
-      ...(recent ? removeStep(source, task.id, row.terminal_id) : []),
-      ...viewStep(source, task, row),
-      ...switchBackendStep(source, task, row),
-      ...forkStep(source, task, row),
-      ...(row.ui === 'chat' ? [] : [['Restart in the working directory', () => void restartTerminal(target), 'danger']]),
-      ['Delete session', () => void deleteTerminal(target), 'danger'],
-    ], { anchor });
+    // The order of the rows inside the task is changed from the task list only: Recent is ordered by time.
+    showMenu(row.title, sessionMenu(
+      [
+        // Agent terminals too: a name given here is kept (title_custom) and wins over the Claude session title from then on.
+        ['Rename', () => askRename(row.title)],
+        ...viewStep(source, task, row),
+        ...switchBackendStep(source, task, row),
+        ...(recent ? removeStep(source, task.id, row.terminal_id) : []),
+      ],
+      [
+        ...(open ? [['Copy text', () => { closeTerminalMenu(); closeTasks(); openCopy(); }]] : []),
+        ['Remember this', () => askRemember(source, task, row.terminal_id, row.title)],
+        ...startCommandSteps(target),
+        ...forkStep(source, task, row),
+        ['Reopen', () => { closeTerminalMenu(); closeTasks(); switchTerminal(row); }],
+        ...(recent ? [] : sessionSteps(source, task, row.terminal_id)),
+      ],
+      row.ui === 'chat' ? [] : [['Restart in the working directory', () => void restartTerminal(target), 'danger']],
+      [['Delete session', () => void deleteTerminal(target), 'danger']],
+    ), { anchor });
     refreshStartCommandMenu(target, () => openTerminalMenu(row, anchor, { recent }));
   }
   // A remote Engine that says what it can do and does not list 'terminal:control' cannot restart or delete a terminal; one that has not said is asked (it answers with an error).
   const controlsTerminals = from => from.key === 'local' || !Array.isArray(from.capabilities) || from.capabilities.includes('terminal:control');
-  // The actions of a session of a task that is not selected. Open is the same as a tap on the row; Rename, Restart and Delete go to the row's own Engine and task
+  // The actions of a session of a task that is not selected (a press on its row opens it): Rename, Restart and Delete go to the row's own Engine and task
   // (`target`) and leave the task, the terminal and the socket that are shown alone.
-  function openOtherMenu(from, item, row, entry, anchor, { recent = false } = {}) {
+  function openOtherMenu(from, item, entry, anchor, { recent = false } = {}) {
     menuRow = entry;
     const target = menuScope = { from, taskId: item.id, row: entry, taskTitle: item.title };
-    showMenu(entry.title, [
-      ['Rename', () => askRename(entry.title)],
-      ...startCommandSteps(target),
-      ['Remember this', () => askRemember(from, item, entry.terminal_id, entry.title)],
-      ['Open', () => { closeTerminalMenu(); ui.actions.openRow(taskRef(from, item.id), { kind: row.kind, id: row.id }); }],
-      ...sessionSteps(from, item, entry.terminal_id),
-      ...(recent ? removeStep(from, item.id, entry.terminal_id) : []),
-      ...viewStep(from, item, entry),
-      ...switchBackendStep(from, item, entry),
-      ...forkStep(from, item, entry),
-      ...(controlsTerminals(from) ? [
-        ...(entry.ui === 'chat' ? [] : [['Restart in the working directory', () => void restartTerminal(target), 'danger']]),
-        ['Delete session', () => void deleteTerminal(target), 'danger'],
-      ] : []),
-    ], { anchor });
-    refreshStartCommandMenu(target, () => openOtherMenu(from, item, row, entry, anchor, { recent }));
+    const controls = controlsTerminals(from);
+    showMenu(entry.title, sessionMenu(
+      [
+        ['Rename', () => askRename(entry.title)],
+        ...viewStep(from, item, entry),
+        ...switchBackendStep(from, item, entry),
+        ...(recent ? removeStep(from, item.id, entry.terminal_id) : []),
+      ],
+      [
+        ['Remember this', () => askRemember(from, item, entry.terminal_id, entry.title)],
+        ...startCommandSteps(target),
+        ...forkStep(from, item, entry),
+        ...(recent ? [] : sessionSteps(from, item, entry.terminal_id)),
+      ],
+      controls && entry.ui !== 'chat' ? [['Restart in the working directory', () => void restartTerminal(target), 'danger']] : [],
+      controls ? [['Delete session', () => void deleteTerminal(target), 'danger']] : [],
+    ), { anchor });
+    refreshStartCommandMenu(target, () => openOtherMenu(from, item, entry, anchor, { recent }));
   }
   // ── "Remember this" ("Remember this" in docs/design/usage-time-page.md): a note of the person's own with the time, the task and the session ──
   // From a session's "⋯" (its row) or a task's "⋯": the dialog of the task dialogs chunk
@@ -4249,6 +4265,14 @@
   // The running ('running', also a running sub-agent), waiting ('select' / 'accept': at that kind of question) and finished-not-seen ('done') terminals of
   // every listed service, for the session header, the Recent list and the switcher (session-state.mjs
   // `columnStatus`): `state.terminalActivity` = { sourceKey: { taskId: { terminalId: state } } }. Set only when it changed.
+  // A linked engine that says a request of it can be answered from here, while what is known of it does not list that (not read yet, or updated since):
+  // its info is read once per request and the list is published again.
+  const answeringAsked = new Set();
+  function learnAnswering(from, request) {
+    if (ui.settingAnswerBase(request, from) !== null || answeringAsked.has(`${from.key} ${request.id}`)) return;
+    answeringAsked.add(`${from.key} ${request.id}`);
+    readInfo(from).then(publishActivity, () => { /* an older or offline Engine: no buttons */ });
+  }
   function publishActivity() {
     const all = {};
     for (const from of listedSources()) {
@@ -4282,9 +4306,11 @@
       const listed = new Set(from.tasks.map(item => String(item.id)));
       for (const request of Array.isArray(snap.browser_requests) ? snap.browser_requests : []) {
         if (!request || !listed.has(String(request.task_id))) continue;
-        requests.push({ ...request, source: from.key, engine_name: from.name || from.label, answer_base: request.kind === 'setting'
-          // Only the engine's own page answers a request about its settings: a linked one's is shown without buttons.
-          ? (from.key === 'local' ? '/api/agent-changes/requests' : null)
+        const setting = request.kind === 'setting';
+        // A linked engine's request about its settings has buttons only when that engine takes the answer from here (`ui.settingAnswerBase`).
+        if (setting && from.key !== 'local' && request.linked_answer === true) learnAnswering(from, request);
+        requests.push({ ...request, source: from.key, engine_name: from.name || from.label, answer_base: setting
+          ? ui.settingAnswerBase(request, from)
           : from.key === 'local' ? '/api/browser-approvals' : `${from.activityBase}/browser-approvals` });
       }
     }
@@ -5259,7 +5285,9 @@
   }
   // The end of the last answer as the buffer TerminalTranslate.context reads, so the same lines are left out of a chat as of a terminal.
   const textBuffer = value => { const lines = String(value).split('\n'); return { length: lines.length, getLine: y => ({ isWrapped: false, translateToString: () => lines[y] }) }; };
-  async function submitBox(translateFirst) {
+  // `toBox`, for one Translate action only (the bubbles of the held mic, InputLine.jsx): true puts the English in the box and sends nothing, false sends it,
+  // whatever "Review before sending" says; undefined follows the setting, which this never changes.
+  async function submitBox(translateFirst, toBox) {
     const typed = translateInput.value;
     const text = typed.trim();
     const mine = chat; // a chat session takes the box as a message of its own
@@ -5267,7 +5295,10 @@
     if (!text) translateFirst = false;
     const blocks = pastedBlocks(); // as they are now: the box may change while the translation runs
     // A reviewed translation without Chinese in it: the Translate action sends the box as it is (the send arrow's path), it does not translate again.
-    if (translateFirst && stillTranslation(typed) && !TerminalTranslate.hasChinese(typed)) translateFirst = false;
+    if (translateFirst && stillTranslation(typed) && !TerminalTranslate.hasChinese(typed)) {
+      if (toBox === true) return; // asked for the translation in the box: it is there
+      translateFirst = false;
+    }
     const target = mine || session;
     if (!mine && !connected(target)) { notSent(); return; }
     const draftId = drafts ? drafts.id : '';
@@ -5282,12 +5313,14 @@
         // The task and the end of the terminal go with the text, so the model knows what "this" and "the window" are ("Session context" in docs/design/page-terminal-and-bottom-bar.md).
         const context = window.TerminalTranslate ? TerminalTranslate.context(mine ? textBuffer(mine.view ? mine.view.context() : '') : target.term && target.term.buffer && target.term.buffer.active, taskTitle) : null;
         // The switch is read at the same time as the translation, so it costs no waiting; a read that fails counts as off.
-        const reviewing = api('GET', '/api/translate/config').then(config => Boolean(config && config.review_before_send === true), () => false);
+        const reviewing = typeof toBox === 'boolean' ? Promise.resolve(toBox)
+          : api('GET', '/api/translate/config').then(config => Boolean(config && config.review_before_send === true), () => false);
         const result = await api('POST', '/api/translate', context ? { text, context } : { text });
         outgoing = result && result.text;
         translated = Boolean(result && result.translated !== false);
         if (!pasteText(outgoing)) throw new Error('Translation result is empty');
         if (PasteFold) outgoing = PasteFold.restore(outgoing, text, blocks); // the markers come back as they were, or their blocks go at the end
+        if (!translated && toBox === true) return; // nothing to translate (English already): it stays in the box
         if (translated && await reviewing) { // review mode: the English goes into the box, nothing is sent
           if (translateInput.value !== typed) { tell('The text changed while it was translating; press Translate again', 'info'); return; }
           const english = String(outgoing).replace(/\r\n?/g, '\n').trim();
@@ -5337,6 +5370,7 @@
     }
   }
   translateForm.addEventListener('submit', event => { event.preventDefault(); void submitBox(false); }); // the send arrow: as typed
+  ui.actions.translateDraft = toBox => void submitBox(true, toBox);
   ui.actions.refitDraft = () => { autosize(); relayoutBar(); }; // the input line: its font, row height or width changed
   // The keys of the box (the user's rule; there is one box for the phone and the computer layouts):
   // - Enter from a hardware keyboard is the translate-and-send button (the same submitBox, so an empty box or a running translation does nothing). It never adds a line.

@@ -266,6 +266,7 @@ async function editChecks({ page, server, press, openSheet, row, wide }) {
   const field = dialog.getByRole('textbox');
   const openEdit = async title => {
     await openMenu(title);
+    await press(page.locator('#h5-session-menu [aria-haspopup="menu"]'));
     await press(edit);
     await dialog.waitFor(SHORT);
     await page.waitForFunction(() => {
@@ -301,16 +302,23 @@ async function editChecks({ page, server, press, openSheet, row, wide }) {
 
   for (const agent of ['claude', 'notebook']) {
     await openMenu('release-notes', agent);
+    // What is behind "More" too (a second level of one item is on the first level already).
+    const second = page.locator('#h5-session-menu [aria-haspopup="menu"]');
+    const opened = await second.count();
+    if (opened) await press(second);
     assert.equal(await edit.count(), 0, `no editor for ${agent}`);
+    if (opened) await page.keyboard.press('Escape'); // back to the first level
     await page.keyboard.press('Escape');
     await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached', ...SHORT });
   }
 
   await openMenu('Remote 7');
+  await press(page.locator('#h5-session-menu [aria-haspopup="menu"]'));
   const update = page.getByRole('menuitem', { name: 'This computer needs an update first', exact: true });
   await update.waitFor(SHORT);
   assert.equal(await update.isDisabled(), true);
   assert.equal(await edit.count(), 0);
+  await page.keyboard.press('Escape'); // back to the first level
   await page.keyboard.press('Escape');
   await page.locator('#h5-session-menu-actions').waitFor({ state: 'detached', ...SHORT });
 

@@ -133,7 +133,7 @@ const DATA_EVENTS = Object.freeze({
 const SETTINGS_CHANNELS = Object.freeze({
   state: 'settings:state',          // ()                        { search: { engine, customUrl } }
   setSearch: 'settings:set-search', // ({ engine, customUrl? })  { ok, search, error? }: the choice in effect afterwards; a refused request changes nothing
-  set: 'settings:set',              // (key, value)             one of language, startup, searchSuggestions, downloads.askEachTime, defaultZoom, bookmarksBar
+  set: 'settings:set',              // (key, value)             one of language, startup, searchSuggestions, downloads.askEachTime, defaultZoom, bookmarksBar, diagnostics.enabled
   chooseFolder: 'settings:choose-folder', // ()                  the native folder dialog for downloads
   resetFolder: 'settings:reset-folder',   // ()                  back to the Downloads folder
   makeDefault: 'settings:make-default',   // ()                  "Make T-Agent Browser the default browser"

@@ -447,6 +447,7 @@ async function main() {
     };
     let saved = await remember(async () => {
       await page.locator(`.h5-terminal-row[data-session="${tid}"] .h5-terminal-more`).click();
+      await page.locator('#h5-session-menu [aria-haspopup="menu"]').click();
       await page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Remember this' }).click();
     }, 'The build needs the cache warmed first');
     assert.deepEqual([saved.task, saved.session, saved.source], [TASK, SESSION, 'person'], 'the session note names the task and session');
@@ -562,6 +563,7 @@ async function main() {
     // Remember this from the session menu, by touch.
     await showTasks(phone, true);
     await press(phone, true, phone.locator(`.h5-terminal-row[data-session="${tid}"] .h5-terminal-more`));
+    await press(phone, true, phone.locator('#h5-session-menu [aria-haspopup="menu"]'));
     await press(phone, true, phone.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Remember this' }));
     await phone.locator('#h5-task-dialog.h5-remember-dialog').waitFor({ state: 'visible' });
     await settled(phone);

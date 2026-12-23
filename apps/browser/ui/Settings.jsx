@@ -180,6 +180,14 @@ export function Settings({ api }) {
             {has('history') && <LinkRow id="clearDataRow" primary="Clear browsing data" onClick={() => goTo('tagent-browser://history/?clear=1')} />}
           </Section>
 
+          <Section id="diagnosticsTitle" title="Diagnostics">
+            <SwitchRow id="diagnosticsRow" primary="Send diagnostic information"
+              secondary={state.diagnostics.enabled
+                ? 'Diagnostic information is being sent to the main engine: errors of the browser and of extensions, failed calls of extensions, and extension changes. Web addresses are cut to the site name. Page contents, passwords, cookies and the clipboard are never recorded.'
+                : 'Diagnostic information is not recorded and not sent.'}
+              checked={state.diagnostics.enabled} onChange={value => set('diagnostics.enabled', value)} />
+          </Section>
+
           <Section id="moreTitle" title="Extensions and connection">
             {has('extensions') && <LinkRow id="extensionsRow" primary="Extensions" onClick={() => goTo('tagent-browser://extensions/')} />}
             <LinkRow id="pairingRow" primary="T-Agent Connection…" onClick={() => run(api.settings.openPairing())} />

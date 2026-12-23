@@ -80,6 +80,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/SharedClipboard.kt` | Pure. The shared clipboard on the phone: the requests to the engine, its answers, which entry goes onto the phone's clipboard, the size limits and how a send ended |
 | `app/src/main/java/local/tagent/android/core/ClipBubble.kt` | Pure. The bubble at the floating line: when it shows, its preview, its timings and swipe, its place, what a tap ends as |
 | `app/src/main/java/local/tagent/android/core/BluetoothBattery.kt` | Pure. The Bluetooth battery reminder: when to remind, what is remembered of a device, and the reading of hands-free battery reports |
+| `app/src/main/java/local/tagent/android/core/BluetoothDevices.kt` | Pure. The lists of the Bluetooth battery screen: connected, paired but not connected, and which devices a fresh look takes out |
 | `app/src/main/java/local/tagent/android/core/MihomoApi.kt` | Pure. The core's controller: paths and bodies, the proxy groups with their last delays, the delay and traffic answers, speed and byte texts |
 | `app/src/main/java/local/tagent/android/core/VpnReload.kt` | Pure. Taking a changed profile into the running core without a restart: the plan (reload, nothing to do or restart, by which top-level keys of the config differ) and the choices of the select groups to put back |
 | `app/src/main/java/local/tagent/android/core/LogTail.kt` | Pure. The last lines of the core's log (colour codes dropped, long lines cut) |
@@ -109,7 +110,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/NotificationsActivity.kt` | App settings › Notifications: the switch, Notification in the status bar (shown or hidden), the connection, battery and maker hints, the test notification, why the phone stays quiet, calls and the test call |
 | `app/src/main/java/local/tagent/android/SkipAdsActivity.kt` | App settings › Skip ads: the service, the rules on the engine (built-in, sets, import, export, convert, update), the counts and apps of this phone, the apps where skipping is off |
 | `app/src/main/java/local/tagent/android/AdbActivity.kt` | App settings › Remote ADB: the switch, the auto-off time, the state of the adb ports, the pairing dialog and the engine, and the commands to run on the computer |
-| `app/src/main/java/local/tagent/android/BluetoothBatteryActivity.kt` | App settings › Bluetooth battery: the switch, the level to remind at, the connected devices with their level |
+| `app/src/main/java/local/tagent/android/BluetoothBatteryActivity.kt` | App settings › Bluetooth battery: the switch, the level to remind at, the connected devices with their level, the other paired devices |
 | `app/src/main/java/local/tagent/android/BluetoothBatteryMonitor.kt` | The receiver of connections and battery levels, registered while the reminder is on; posts and removes the notification |
 | `app/src/main/java/local/tagent/android/AdbForwardService.kt` | Remote ADB: the foreground service that finds the adb daemon's ports (NsdManager), keeps one WebSocket to the main engine and copies the engine's streams to 127.0.0.1:<port>; shares the ongoing row |
 | `app/src/main/java/local/tagent/android/AdbRuntime.kt` | Remote ADB: the saved switch and auto-off time, and the live state the screen and the ongoing row read |
@@ -283,6 +284,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/SharedClipboardTest.kt` | The shared clipboard: the receive rule and the phone's own entries, the size limits, the requests, the answers, the send results, the event and the row's button |
 | `app/src/test/java/local/tagent/android/core/ClipBubbleTest.kt` | The bubble: when it shows, the preview cut, the timer, the swipe, the tap outcome, the place |
 | `app/src/test/java/local/tagent/android/core/BluetoothBatteryTest.kt` | The reminder rule and the battery reports |
+| `app/src/test/java/local/tagent/android/core/BluetoothDevicesTest.kt` | Those lists |
 | `app/src/main/cpp/launcher.c`, `app/src/main/cpp/CMakeLists.txt` | The fd launcher (C, NDK): starts the VPN core with the tun descriptor left open for it |
 | `core/` | tagent-core, the VPN core (Go, GPL-3.0, its own `LICENSE` and `NOTICE`): mihomo pinned in `go.mod` and used unmodified, the capture (`capture/`, `tunhook/`), the control socket (`control/`), the UID client (`uid/`), the protect hook and its connection check (`protect/`), the trust store (`certs/`: Go's roots pointed at Android's CA store) |
 | `../../scripts/android-app/build-core.js` | Builds tagent-core for linux/arm64 before every build (cached by the hash of its source) and writes its licence notice (nothing of it is committed) |

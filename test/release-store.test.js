@@ -74,7 +74,7 @@ test('the Android app and the network helper use that one way, and keep their ow
   await store.put('1.0.0', 't-agent-1.0.0.json', Readable.from([JSON.stringify(meta)]));
   await store.put('1.0.0', 'tagent-mesh-darwin-arm64', Readable.from([helper]));
   await store.put('1.0.0', 'tagent-mesh-darwin-arm64.sha256', Readable.from([`${sha(helper)}  tagent-mesh-darwin-arm64\n`]));
-  const assets = createReleaseAssets({ store: () => store, source: () => ({ resolve: async () => ({ source: 'github' }) }), token: () => '', get: async () => answer(404) });
+  const assets = createReleaseAssets({ store: () => store, source: () => ({ resolve: async () => ({ source: 'github' }), fallback: async () => null }), token: () => '', get: async () => answer(404) });
   const dir = path.join(root, 'android');
   await fetchRelease({ repository: 'o/r', version: '1.0.0', dir, open: assetOpener(assets, 'o/r', '1.0.0') });
   assert.deepEqual(fs.readFileSync(path.join(dir, 't-agent.apk')), apk);
@@ -86,10 +86,33 @@ test('the Android app and the network helper use that one way, and keep their ow
   assert.deepEqual(fs.readFileSync((await binary.ensure(), binary.path())), helper);
 });
 
+test('Automatic: GitHub is asked first, and the main engine only when GitHub does not give the file', async () => {
+  const asked = [];
+  let github = () => answer(200, 'from github');
+  let other = { source: 'main', error: null, peer: {} };
+  const assets = createReleaseAssets({
+    store: () => newStore(), token: () => '', source: () => ({ resolve: async () => ({ source: 'github' }), fallback: async () => other }),
+    peerOpen: async () => { asked.push('main'); return answer(200, 'from main'); },
+    get: async () => { asked.push('github'); return github(); },
+  });
+  const open = () => assets.open({ repository: 'o/r', version: '1.0.0', name: 'a.bin' });
+  assert.equal(await text(await open()), 'from github');
+  assert.deepEqual(asked.splice(0), ['github']);
+  github = () => answer(404);
+  assert.equal(await text(await open()), 'from main');
+  assert.deepEqual(asked.splice(0), ['github', 'main']);
+  github = () => { throw new Error('ENOTFOUND'); };
+  assert.equal(await text(await open()), 'from main');
+  other = null;
+  await assert.rejects(open, /ENOTFOUND/);
+  github = () => answer(404);
+  assert.equal((await open()).statusCode, 404);
+});
+
 test('a private repository: the asset is read through the API with the token, which the storage it redirects to never gets', async () => {
   const asked = [];
   const assets = createReleaseAssets({
-    store: () => newStore(), source: () => ({ resolve: async () => ({ source: 'github' }) }), token: () => 'secret',
+    store: () => newStore(), source: () => ({ resolve: async () => ({ source: 'github' }), fallback: async () => null }), token: () => 'secret',
     get: async (url, headers) => {
       asked.push([url.host, url.pathname, headers.Authorization || null, headers.Range || null]);
       if (url.pathname.endsWith('/releases/tags/v1.0.0')) return answer(200, JSON.stringify({ assets: [{ name: 'a.bin', url: 'https://api.github.com/repos/o/r/releases/assets/7' }] }));

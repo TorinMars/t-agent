@@ -1,7 +1,9 @@
 // The "⋯" of a session row (scripts/h5-shell/TermMenu.jsx, `SessionPopup`) in real Chromium at 390px (touch) and 1440px (mouse): a popup right under the button,
 // right-aligned to it and inside the screen, turned over above the button when there is no room below (a short window, the on-screen keyboard), for a session of
 // the selected task and of another task; every way it closes; the rename field keeping the focus; and the "⋯" of a task, which opens the same popup under its button.
-// H5_SHOT_DIR=<dir> saves a screenshot of the popup at 390px there.
+// Its two levels: the rare actions behind "More", a submenu beside the popup with a pointer (hover, click, the keys) and the popup's own place under a
+// "Back" row with touch input or where there is no room beside it; a second level of one item is that item.
+// H5_SHOT_DIR=<dir> saves screenshots of both levels there.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -10,9 +12,11 @@ const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const pageErrors = [];
-const TASKS = [{ id: 1, title: 'Alpha', status: 'doing' }, { id: 2, title: 'Beta', status: 'doing' }];
+const TASKS = [{ id: 1, title: 'Alpha', status: 'doing' }, { id: 2, title: 'Beta', status: 'doing' }, { id: 3, title: 'Gamma', status: 'doing' }];
 const terminals = (id, count) => Array.from({ length: count }, (_, i) => ({ terminal_id: i ? `t${id}-${i + 1}` : 'default', title: `Terminal ${i + 1}` }));
-const LISTS = { 1: terminals(1, 30), 2: terminals(2, 14) }; // Beta is long, so its first row can be scrolled to the top of the list
+const LISTS = { 1: terminals(1, 30), 2: terminals(2, 14), 3: [{ terminal_id: 'g1', title: 'Chat one', agent: 'claude', ui: 'chat' }] }; // Beta is long, so its first row can be scrolled to the top of the list
+LISTS[1][2] = { ...LISTS[1][2], title: 'Claude work', agent: 'claude' };
+const RESTART = 'Restart in the working directory';
 
 async function openPage(browser, wide) {
   const context = await browser.newContext({ viewport: wide ? { width: 1440, height: 900 } : { width: 390, height: 844 }, ...(wide ? {} : { isMobile: true, hasTouch: true }), ...(process.env.H5_SHOT_DIR ? { deviceScaleFactor: 3 } : {}) });
@@ -97,6 +101,109 @@ async function setup(page, h, wide) {
   await page.waitForFunction(() => !document.getAnimations().some(animation => animation.playState === 'running' && animation.effect.getComputedTiming().iterations !== Infinity));
 }
 
+// The second level of the open menu: beside the popup with a pointer, in its place with touch. The menu is left open on its first level (a computer: the
+// submenu closed with ArrowLeft, the focus on "More").
+async function secondLevel(page, h, wide, label, expected, name, index) {
+  const more = page.locator('#h5-session-menu [aria-haspopup="menu"]');
+  const sub = page.locator('#h5-session-submenu');
+  const back = page.locator('#h5-session-menu [data-track-detail="Back"]');
+  const under = page.locator(wide ? '#h5-session-submenu > [role="menuitem"]' : '#h5-session-menu-actions > [role="menuitem"]:not([data-track-detail="Back"])');
+  await h.press(more);
+  await (wide ? sub : back).waitFor();
+  await h.settled();
+  assert.deepEqual(await under.allTextContents(), expected, `${label}: behind More`);
+  const looks = await under.evaluateAll(nodes => nodes.map(node => ({ danger: node.classList.contains('danger'), color: getComputedStyle(node).color, height: node.getBoundingClientRect().height, ruled: node.classList.contains('MuiMenuItem-divider') })));
+  assert.deepEqual(looks.map(item => item.danger), expected.map(text => text === RESTART), `${label}: only Restart is a danger item`);
+  assert.equal(looks.at(-1).color, 'rgb(244, 67, 54)', `${label}: in the error colour`);
+  assert.deepEqual(looks.map(item => item.ruled), expected.map((text, at) => at === expected.length - 2), `${label}: a divider above Restart`);
+  const boxes = await h.boxes(name, index);
+  if (wide) {
+    assert.equal(await back.count(), 0, `${label}: no Back row with a pointer`);
+    const place = await page.evaluate(() => {
+      const box = node => { const r = node.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+      return { paper: box(document.querySelector('.h5-session-menu-paper')), sub: box(document.querySelector('.h5-session-submenu-paper')), more: box(document.querySelector('#h5-session-menu [aria-haspopup="menu"]')), first: box(document.querySelector('#h5-session-submenu [role="menuitem"]')), width: innerWidth, height: innerHeight };
+    });
+    assert.ok(place.sub.left >= place.paper.right - 1 || place.sub.right <= place.paper.left + 1, `${label}: the submenu is beside the popup ${JSON.stringify(place)}`);
+    assert.ok(place.sub.left >= 0 && place.sub.right <= place.width && place.sub.top >= 0 && place.sub.bottom <= place.height, `${label}: inside the window ${JSON.stringify(place)}`);
+    assert.ok(Math.abs(place.first.top - place.more.top) <= 2 || place.sub.bottom >= place.height - 9, `${label}: its first item is level with "More" ${JSON.stringify(place)}`);
+    if (process.env.H5_SHOT_DIR) await page.screenshot({ path: path.join(process.env.H5_SHOT_DIR, `session-menu-1440-${name === 'Beta' ? 'other' : 'row'}${index}.png`) });
+    await page.keyboard.press('ArrowLeft');
+    await sub.waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-haspopup')), 'menu', `${label}: the focus is back on "More"`);
+  } else {
+    assert.equal(await sub.count(), 0, `${label}: no submenu with touch`);
+    assert.equal((await h.items.allTextContents())[0], 'Back', `${label}: the first row goes back`);
+    for (const item of boxes.items) assert.ok(item.height >= 44, `${label}: a 44px item (${item.height})`);
+    assertInside(boxes, `${label} second level`);
+    if (process.env.H5_SHOT_DIR) await page.screenshot({ path: path.join(process.env.H5_SHOT_DIR, `session-menu-390-second-${name === 'Beta' ? 'other' : 'row'}${index}.png`) });
+    await back.tap();
+    await more.waitFor();
+  }
+  await h.settled();
+}
+
+// The submenu with the keys and the pointer alone.
+async function submenuInput(page, h, label) {
+  const more = page.locator('#h5-session-menu [aria-haspopup="menu"]');
+  const sub = page.locator('#h5-session-submenu');
+  const focused = () => page.evaluate(() => document.activeElement.textContent);
+  await h.open('Phone terminals', 1);
+  await more.hover();
+  await sub.waitFor();
+  assert.equal(await more.getAttribute('aria-expanded'), 'true', `${label}: a resting pointer opens it`);
+  await page.locator('#h5-session-submenu > [role="menuitem"]').first().hover();
+  await page.waitForTimeout(450);
+  assert.equal(await sub.count(), 1, `${label}: it stays while the pointer is in it`);
+  await h.items.filter({ hasText: 'Rename' }).hover();
+  await sub.waitFor({ state: 'detached', timeout: 2000 });
+  await page.keyboard.press('Escape');
+  await h.gone('Escape');
+  for (const [open, close] of [['ArrowRight', 'ArrowLeft'], ['Enter', 'Escape']]) {
+    await h.open('Phone terminals', 1);
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await focused(), 'More', `${label}: the arrows reach More`);
+    await page.keyboard.press(open);
+    await sub.waitFor();
+    await page.waitForFunction(() => document.activeElement.closest('#h5-session-submenu'));
+    assert.equal(await focused(), 'Remember this', `${label}: ${open} moves into the submenu`);
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await focused(), 'Start command…', `${label}: the arrows move inside it`);
+    await page.keyboard.press(close);
+    await sub.waitFor({ state: 'detached' });
+    assert.equal(await h.popup.count(), 1, `${label}: ${close} closes only the submenu`);
+    assert.equal(await focused(), 'More', `${label}: and returns to More`);
+    await page.keyboard.press('Escape');
+    await h.gone('Escape');
+  }
+  // Choosing an item of the submenu closes both.
+  await h.open('Phone terminals', 1);
+  await more.click();
+  await page.locator('#h5-session-submenu [role="menuitem"]', { hasText: 'Remember this' }).click();
+  await h.gone('choosing in the submenu');
+  await page.locator('#h5-remember-text').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-task-dialog').waitFor({ state: 'detached' });
+  // A narrow window with a mouse has no room beside the popup: the second level takes its place, and the keys go back.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(350);
+  if (!(await page.locator('#h5-tasks').isVisible())) await page.locator('#h5-open-tasks').click();
+  await h.list('Phone terminals').locator('.h5-terminal-row').nth(29).waitFor();
+  await h.settled();
+  await h.open('Phone terminals', 1);
+  await more.click();
+  await page.locator('#h5-session-menu [data-track-detail="Back"]').waitFor();
+  assert.equal(await sub.count(), 0, `${label}: no submenu without room`);
+  await h.settled();
+  assertInside(await h.boxes('Phone terminals', 1), `${label} narrow window`);
+  await page.keyboard.press('Escape');
+  await more.waitFor();
+  assert.equal(await h.popup.count(), 1, `${label}: Escape goes back to the first level`);
+  await page.keyboard.press('Escape');
+  await h.gone('Escape');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(350);
+}
+
 async function run(browser, wide) {
   const label = wide ? 'PC 1440px' : 'phone 390px';
   const { context, page } = await openPage(browser, wide);
@@ -123,14 +230,31 @@ async function run(browser, wide) {
   const first = await page.evaluate(() => window.firstBox);
   const last = (await h.boxes(SELECTED, 1)).items.at(-1);
   assert.ok(first.transform === 'none' && Math.abs(first.top - last.top) <= 1 && Math.abs(first.bottom - last.bottom) <= 1, `${label}: the items are in their final place from the first frame ${JSON.stringify([first, last])}`);
-  assert.deepEqual(await h.items.allTextContents(), ['Rename', 'Start command…', 'Remember this', 'Reopen', 'Move up', 'Move down', 'Restart in the working directory', 'Delete session'], `${label}: the actions (a middle session also moves up and down)`);
-  assert.deepEqual(await h.items.evaluateAll(nodes => nodes.map(node => node.classList.contains('danger'))), [false, false, false, false, false, false, true, true], `${label}: the danger style`);
+  assert.deepEqual(await h.items.allTextContents(), ['Rename', 'More', 'Delete session'], `${label}: the first level`);
   assert.equal(await page.locator('#h5-session-menu-actions').getAttribute('aria-label'), 'Terminal 2', `${label}: the list is named after the session`);
   assert.equal(await page.locator('#h5-term-menu .h5-menu-panel').count(), 0, `${label}: no sheet from the bottom`);
   if (!wide) for (const item of (await h.boxes(SELECTED, 1)).items) assert.ok(item.height >= 44, `${label}: a 44px item (${item.height})`);
   if (!wide && process.env.H5_SHOT_DIR) await page.screenshot({ path: path.join(process.env.H5_SHOT_DIR, 'session-menu-390.png') });
+  await secondLevel(page, h, wide, label, ['Remember this', 'Start command…', 'Reopen', 'Move up', 'Move down', RESTART], SELECTED, 1);
   await page.keyboard.press('Escape');
   await h.gone('Escape');
+  // A Claude session: its view and its backend stay on the first level.
+  await h.open(SELECTED, 2);
+  assert.deepEqual(await h.items.allTextContents(), ['Rename', 'Switch to chat', 'Switch backend…', 'More', 'Delete session'], `${label}: the first level of a Claude session`);
+  if (!wide && process.env.H5_SHOT_DIR) await page.screenshot({ path: path.join(process.env.H5_SHOT_DIR, 'session-menu-390-claude.png') });
+  await secondLevel(page, h, wide, label, ['Remember this', 'Fork to another backend…', 'Reopen', 'Move up', 'Move down', RESTART], SELECTED, 2);
+  await page.keyboard.press('Escape');
+  await h.gone('Escape');
+  // A second level of one item is that item.
+  await page.locator('#h5-task-list').evaluate(node => { node.scrollTop = 1e6; });
+  await h.press(page.locator('.h5-task-item', { hasText: 'Gamma' }));
+  await h.list('Gamma').locator('.h5-terminal-row').first().waitFor();
+  await h.open('Gamma', 0);
+  assert.deepEqual(await h.items.allTextContents(), ['Rename', 'Switch to terminal', 'Remember this', 'Delete session'], `${label}: one rare action takes the place of "More"`);
+  await page.keyboard.press('Escape');
+  await h.gone('Escape');
+  await h.press(page.locator('.h5-task-item', { hasText: 'Gamma' }));
+  await h.list('Gamma').waitFor({ state: 'detached' });
 
   await page.evaluate(() => { document.getElementById('h5-task-list').scrollTop = 1e6; });
   await h.press(page.locator('.h5-task-item', { hasText: 'Beta' }));
@@ -138,7 +262,8 @@ async function run(browser, wide) {
   await h.more('Beta', 0).evaluate(node => node.scrollIntoView({ block: 'start' }));
   await h.open('Beta', 0);
   assertBelow(await h.boxes('Beta', 0), `${label} other task`);
-  assert.deepEqual(await h.items.allTextContents(), ['Rename', 'Start command…', 'Remember this', 'Open', 'Move down', 'Restart in the working directory', 'Delete session'], `${label}: the actions of another task (its first session moves down)`);
+  assert.deepEqual(await h.items.allTextContents(), ['Rename', 'More', 'Delete session'], `${label}: the first level for another task`);
+  await secondLevel(page, h, wide, label, ['Remember this', 'Start command…', 'Move down', RESTART], 'Beta', 0);
   await page.keyboard.press('Escape');
   await h.gone('Escape');
   await h.press(page.locator('.h5-task-item', { hasText: 'Beta' }));
@@ -213,6 +338,8 @@ async function run(browser, wide) {
   assert.ok(Math.abs(taskBoxes.paper.top - taskBoxes.button.bottom) <= 3 && Math.abs(taskBoxes.paper.right - taskBoxes.button.right) <= 3, `${label}: the task menu sits under its button ${JSON.stringify(taskBoxes)}`);
   await page.keyboard.press('Escape');
   await h.gone('Escape on the task menu');
+
+  if (wide) await submenuInput(page, h, label);
 
   // ── The last row of a short window: above the button, not cut off ──
   await page.setViewportSize({ width: wide ? 1440 : 390, height: 460 });

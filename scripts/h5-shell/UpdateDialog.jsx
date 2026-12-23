@@ -279,7 +279,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
             {published ? <Detail label="Published" id="h5-update-published">{formatTime(published)}</Detail> : null}
           </Box>
         ) : null}
-        {shown && !waiting && !pending && sourceNote(shown, tfill) ? <Typography id="h5-update-source-note" variant="body2" color="text.secondary" sx={{ mb: 1 }}>{sourceNote(shown, tfill)}</Typography> : null}
+        {shown && ((!waiting && !pending) || shown.source_note === 'GITHUB_UNREADABLE') && sourceNote(shown, tfill) ? <Typography id="h5-update-source-note" variant="body2" color="text.secondary" sx={{ mb: 1 }}>{sourceNote(shown, tfill)}</Typography> : null}
         {notes && /^https?:\/\//.test(notes) ? <Typography variant="body2" sx={{ mb: 1, '& > a': { [TOUCH]: HIT_44 } }}><a id="h5-update-notes" href={notes} target="_blank" rel="noopener noreferrer">{t('View GitHub release notes ↗')}</a></Typography> : null}
         {view.phase === 'current' ? <Typography id="h5-update-state" role="status">{pending ? t('Checking…') : waiting ? tfill('{1} is available. This engine can update after {2} has updated.', waiting.version, waiting.name) : t('Already up to date')}</Typography> : null}
         {view.phase === 'restart' ? (

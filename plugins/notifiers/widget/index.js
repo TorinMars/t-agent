@@ -1,8 +1,9 @@
 // T-Attention notifier: a bubble beside the T-Attention desktop window on this Mac (widgets/macos/*.swift).
-// It never sends anything over the network: each message becomes one notice in the in-memory queue of services/widget-notices.js, which the window
+// It never sends anything over the network itself: each message becomes one notice in the in-memory queue of services/widget-notices.js, which the window
 // reads every 5 s (GET /api/attention/widget/notices). A click on the bubble opens the notice's `target`. Ready only on macOS, in a server that may
 // start the window, with the window switched on and running (services/attention-widget.js state()); otherwise skipped like any notifier that is
-// not set up. It is local to each Mac: services/attention-relay.js relays Telegram only, so a linked device never sends a bubble for another one.
+// not set up. A notice is shown on every linked engine of the person: the engine that decides hands it to the others (services/attention-relay.js), and
+// each calls notify() here with `origin` ({ name, key: the item's key in this window or null }).
 // A bubble cannot ring, so the manifest allows only "message" and "off", and a call that still arrives falls back to a message.
 // Settings (manifest.json): `seconds`, how long a bubble stays ('0': until it is closed). A direct message with `keep` stays until it is closed.
 
@@ -82,26 +83,38 @@ function createWidgetNotifier(options = {}) {
   const pageOf = link => { const base = baseOf(link); return base ? lib().safeTarget(`${base.replace(/\/+$/, '')}/`) : null; };
   const directTarget = link => lib().safeTarget(link) || pageOf('');
 
+  const fromDevice = origin => (origin && textOf(origin.name) ? `From device ${textOf(origin.name)}` : '');
+  // A notice from a linked engine: a page path of the item's link is a page of that engine, so it is only used under that engine's page address.
+  function receivedTarget(item, link) {
+    const { safeTarget, resolvePath } = lib();
+    const own = item && typeof item.link_url === 'string' ? item.link_url.trim() : '';
+    const resolved = own.startsWith('/') ? resolvePath(own, safeTarget(link)) : safeTarget(own);
+    return resolved || directTarget(link);
+  }
+
   function itemNotice({ item, link, origin, seconds }) {
+    let key = Number.isSafeInteger(item.id) ? `local:${item.id}` : null;
+    if (origin) key = textOf(origin.key) || null;
     return {
       kind: 'item',
       title: textOf(item.title) || statusLabel(item),
       text: itemText(item),
-      from: origin && typeof origin === 'object' ? textOf(origin.name) || null : null,
+      from: fromDevice(origin) || null,
       status: textOf(item.status) || null,
-      key: Number.isSafeInteger(item.id) ? `local:${item.id}` : null,
-      target: itemTarget(item, link),
+      key,
+      target: origin ? receivedTarget(item, link) : itemTarget(item, link),
       seconds,
     };
   }
-  function directNotice({ message, link, seconds }) {
+  function directNotice({ message, link, origin, seconds }) {
     const text = textOf(message && message.text);
     if (!text) throw new WidgetNoticeError('The message has no text');
     return {
       kind: 'direct',
       title: textOf(message.title) || DIRECT_TITLE,
       text,
-      from: textOf(message.from) || null,
+      // The device first: the line is cut at 80 characters.
+      from: [fromDevice(origin), textOf(message.from)].filter(Boolean).join(' \u00b7 ') || null,
       status: null,
       key: null,
       target: directTarget(link),
@@ -114,7 +127,7 @@ function createWidgetNotifier(options = {}) {
     const why = whyNotReady();
     if (why) throw new WidgetNoticeError(why, 409);
     const seconds = secondsOf(settingsOf(config, values));
-    const notice = reason === 'direct' ? directNotice({ message, link, seconds }) : itemNotice({ item: item || {}, link, origin, seconds });
+    const notice = reason === 'direct' ? directNotice({ message, link, origin, seconds }) : itemNotice({ item: item || {}, link, origin, seconds });
     notices().push(notice);
     return mode === 'call' ? { fallback: 'message', error: 'The desktop window cannot make calls' } : { outcome: 'sent' };
   }

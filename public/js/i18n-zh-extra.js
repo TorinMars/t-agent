@@ -586,6 +586,7 @@ I18n.add({
   'Answer on the own page of {1}.': '请在 {1} 自己的页面上回答。',
   'T-Agent · {1} · {2} · {3} · {4}': 'T-Agent · {1} · {2} · {3} · {4}',
   "Updates come from {1}.": "更新来自 {1}。",
+  "GitHub could not be read, so this engine uses {1}.": "无法读取 GitHub，所以本引擎使用 {1}。",
   "{1} (main engine)": "{1}（主引擎）",
   "{1} cannot give updates yet (an older version, or not a Git install), so this engine uses GitHub.": "{1} 还不能提供更新（版本较旧，或不是 Git 安装），所以本引擎使用 GitHub。",
   "{1} has not updated yet. A new version appears here after it has.": "{1} 尚未更新。它更新之后，这里才会出现新版本。",
@@ -607,4 +608,9 @@ I18n.add({
   "The package from {1} does not match its checksum. Nothing was changed.": "来自 {1} 的安装包与校验值不一致。未做任何改动。",
   "The download from {1} is too large. Nothing was changed.": "来自 {1} 的下载内容过大。未做任何改动。",
   "{1} could not give the update. See the log of that engine.": "{1} 无法提供更新。请查看该引擎的日志。",
+});
+// Where a change of an agent session was answered (Settings, Changes by agent sessions; AgentChanges.jsx).
+I18n.add({
+  'Allowed on {1}': '在 {1} 上允许',
+  'Denied on {1}': '在 {1} 上拒绝',
 });

@@ -123,8 +123,8 @@ async function scenario(browser, wide) {
   const posted = [];
   page.on('request', request => { if (/\/api\/translate$|\/terminals?(\/|$)/.test(new URL(request.url()).pathname) && request.method() === 'POST') posted.push(request.url()); });
   await page.locator('#h5-translate-input').fill('hello');
-  await page.locator('#h5-translate-send').click();
-  await page.locator('#h5-translate-input').press('Control+Enter');
+  await page.locator('#h5-translate-button').click(); // Translate and send
+  await page.locator('#h5-translate-input').press('Alt+Enter'); // send as typed
   await settle(page);
   assert.equal(await page.locator('#h5-translate-input').inputValue(), 'hello', `${label}: the text stays`);
   assert.deepEqual([posted, sockets], [[], []], `${label}: nothing is sent`);

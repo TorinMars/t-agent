@@ -17,7 +17,7 @@ object VpnRestore {
     enum class Action { NOTHING, START, ASK }
 
     /** Why a restore cannot start the VPN without the person (the text of the notification and of the VPN screen's problem line). */
-    enum class Missing { CORE, PROFILE, CONSENT, REFUSED, TOO_OFTEN }
+    enum class Missing { CORE, PROFILE, OTHER_VPN, CONSENT, REFUSED, TOO_OFTEN }
 
     data class Decision(val action: Action, val missing: Missing? = null)
 
@@ -27,11 +27,13 @@ object VpnRestore {
      * a missing piece needs the person, so the app asks with a notification instead. Nothing either when the private network's tunnel is coming back or is up
      * ([meshComingBack], [MeshRestore]): Android allows one VPN, and the tunnel that was up when the process ended goes first.
      */
-    fun decide(wantedOn: Boolean, consentGranted: Boolean, hasProfile: Boolean, coreInstalled: Boolean, alreadyRunning: Boolean, meshComingBack: Boolean = false): Decision = when {
+    fun decide(wantedOn: Boolean, hasProfile: Boolean, coreInstalled: Boolean, alreadyRunning: Boolean, meshComingBack: Boolean = false, other: OtherVpn = OtherVpn.NONE, consent: () -> Boolean): Decision = when {
         !wantedOn || alreadyRunning || meshComingBack -> Decision(Action.NOTHING)
         !coreInstalled -> Decision(Action.ASK, Missing.CORE)
         !hasProfile -> Decision(Action.ASK, Missing.PROFILE)
-        !consentGranted -> Decision(Action.ASK, Missing.CONSENT)
+        // Another VPN is left alone; the consent is not even asked about then, since prepare() would take its slot.
+        VpnSlot.step(VpnPath.VPN_RESTORE, other, false) != SlotStep.PREPARE -> Decision(Action.ASK, Missing.OTHER_VPN)
+        !consent() -> Decision(Action.ASK, Missing.CONSENT)
         else -> Decision(Action.START)
     }
 

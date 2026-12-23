@@ -3,7 +3,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import TextField from './TextField.jsx';
-import { api, errorText, t } from './common.jsx';
+import { api, errorText, t, keep } from './common.jsx';
 import { Actions, Hint, Section, SwitchRow } from './Form.jsx';
 import { AppSheet } from './AppSheet.jsx';
 import { isApp } from './store.mjs';
@@ -90,7 +90,7 @@ export function MeshSection({ ui, active }) {
         {mesh.members.length ? mesh.members.map(member => (
           <Box key={member.id} className="h5-mesh-member" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, minHeight: 32 }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, alignItems: 'baseline' }}>
-              <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{member.name || member.id}{member.self ? ` (${t('this computer')})` : ''}</Typography>
+              <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{keep(member.name || member.id)}{member.self ? ` (${t('this computer')})` : ''}</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'right' }}>{member.address} · {t(agoText(member.lastHandshake))}</Typography>
             </Box>
             {member.kind === 'phone' ? (

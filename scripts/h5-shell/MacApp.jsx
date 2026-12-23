@@ -130,7 +130,7 @@ export function MacAppSection({ opened }) {
         ) : null}
         {app.installed && app.path ? (
           <ListItem disableGutters>
-            <ListItemText primary={t('Installed at')} secondary={app.path} slotProps={{ primary: { variant: 'body2', color: 'text.secondary' }, secondary: { id: 'h5-mac-app-path', variant: 'body2', color: 'text.primary', sx: { overflowWrap: 'anywhere' } } }} />
+            <ListItemText primary={t('Installed at')} secondary={app.path} slotProps={{ primary: { variant: 'body2', color: 'text.secondary' }, secondary: { id: 'h5-mac-app-path', translate: 'no', variant: 'body2', color: 'text.primary', sx: { overflowWrap: 'anywhere' } } }} />
           </ListItem>
         ) : null}
         <CopyItem id="h5-mac-app-command" label={app.installed && !appCurrent(app, server.version) ? t('Rebuild and install it in a terminal on this Mac:') : t('Build and install it in a terminal on this Mac:')} value={buildCommand(server.install_dir)} />

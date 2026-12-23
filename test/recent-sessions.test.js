@@ -25,12 +25,12 @@ test('a shown session goes first, an older copy of it goes away, and nothing cha
 
 test('at most RECENT_MAX entries are kept, the oldest go', async () => {
   const { noteRecent, RECENT_MAX } = await load();
-  assert.equal(RECENT_MAX, 12);
+  assert.equal(RECENT_MAX, 30);
   let list = [];
-  for (let index = 0; index < 20; index += 1) list = noteRecent(list, entry('local', 1, `t${index}`));
+  for (let index = 0; index < 40; index += 1) list = noteRecent(list, entry('local', 1, `t${index}`));
   assert.equal(list.length, RECENT_MAX);
-  assert.equal(list[0].terminalId, 't19');
-  assert.equal(list.at(-1).terminalId, 't8');
+  assert.equal(list[0].terminalId, 't39');
+  assert.equal(list.at(-1).terminalId, 't10');
   assert.equal(noteRecent([], entry('local', 1, 'x'), 3).length, 1);
 });
 
@@ -79,7 +79,7 @@ test('the stored form survives a round trip; bad data reads as an empty list, du
     { sourceKey: 'local', taskId: 1, terminalId: 'a', agent: 'vim', title: 7 },
     { sourceKey: 'local', taskId: '1', terminalId: 'a' },
     { sourceKey: '', taskId: 1, terminalId: 'b' },
-    ...Array.from({ length: 20 }, (_, index) => ({ sourceKey: 'local', taskId: 2, terminalId: `t${index}` })),
+    ...Array.from({ length: 40 }, (_, index) => ({ sourceKey: 'local', taskId: 2, terminalId: `t${index}` })),
   ]);
   const read = parseRecent(messy);
   assert.equal(read.length, RECENT_MAX);
@@ -216,4 +216,17 @@ test('a switch of the view is a change of the first entry, both ways; the explic
   assert.equal(cleanEntry(claude({ ui: 'terminal' })).ui, 'terminal');
   assert.equal(cleanEntry(claude({ ui: 'other' })).ui, undefined);
   assert.equal(cleanEntry(entry('local', 1, 'v2', { ui: 'terminal' })).ui, undefined, 'a plain terminal has no view');
+});
+
+test('the size is the same everywhere it is kept: the page state holds RECENT_MAX for the page and twice that on the server, so nothing cuts it back', async () => {
+  const { RECENT_MAX, parseRecent, serializeRecent } = await load();
+  const pageSide = require('../public/js/page-state.js');
+  const merge = require('../services/page-state-merge');
+  const id = '11111111-1111-4111-8111-111111111111';
+  const sources = [{ key: 'local', instanceId: id }];
+  const shared = Array.from({ length: 45 }, (_, index) => ({ instance: id, task: '1', terminal: `t${index}`, title: '', agent: null, used: 1000 - index }));
+  assert.equal(pageSide.recentForPage(shared, sources).length, RECENT_MAX);
+  assert.ok(merge.RECENT_KEEP >= 2 * RECENT_MAX);
+  const list = Array.from({ length: 35 }, (_, index) => entry('local', 1, `t${index}`));
+  assert.equal(parseRecent(serializeRecent(list)).length, RECENT_MAX);
 });

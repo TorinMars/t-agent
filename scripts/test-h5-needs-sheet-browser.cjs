@@ -209,6 +209,15 @@ async function phoneChecks(browser) {
   assert.deepEqual(await rowIds(page), [1, 2, 3, 6, 7], 'the question first, then the reviews, in the order of the page\'s Needs you section');
   assert.deepEqual(await buttonsOf(page, 1), ['handled', 'open-session']);
   assert.deepEqual(await buttonsOf(page, 2), ['confirm', 'reject']);
+  // Text buttons at the right end of the meta line, 44px high for a finger.
+  const meta = await page.locator('#h5-needs-sheet .h5-needs-row[data-key="local:2"]').evaluate(row => {
+    const rect = selector => row.querySelector(selector).getBoundingClientRect();
+    const buttons = [...row.querySelectorAll('.h5-needs-action')];
+    return { right: rect('.h5-needs-actions').right, row: row.getBoundingClientRect().right, caption: rect('.h5-needs-caption'), actions: rect('.h5-needs-actions'), heights: buttons.map(el => el.getBoundingClientRect().height), text: buttons.every(el => el.classList.contains('MuiButton-text')) };
+  });
+  assert.ok(meta.text, 'text buttons, as on the page');
+  assert.ok(meta.heights.every(height => height >= 43.99), `44px: ${meta.heights}`);
+  assert.ok(meta.row - meta.right <= 9 && meta.actions.left >= meta.caption.right - 1, 'at the right end of the meta line');
   assert.equal(await page.locator('#h5-needs-sheet .h5-needs-row[data-key="local:2"] [data-action="reject"]').textContent(), 'Send back');
   assert.equal(await page.locator('#h5-needs-sheet .h5-needs-row[data-key="local:1"] .h5-needs-detail').textContent(), 'Run npm test?');
   const bodyBox = await rectOf(page, '#h5-needs-body');
@@ -455,7 +464,7 @@ async function wideChecks(browser) {
   await page.waitForFunction(() => !window.H5UI.get().needsOpen);
   // The rail's Attention item opens the page (not the sheet).
   await page.waitForTimeout(400);
-  await page.locator('#h5-nav-attention').click({ position: { x: 20, y: 40 } });
+  await page.locator('#h5-nav-attention').click({ position: { x: 16, y: 32 } });
   await page.waitForFunction(() => window.H5UI.get().attention.open);
   assert.equal(await needsOpen(page), false, 'the rail item opens the page');
   // The two take turns: the shortcut closes the page and opens the sheet; the page opened again closes the sheet.

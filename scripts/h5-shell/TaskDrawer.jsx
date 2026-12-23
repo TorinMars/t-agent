@@ -19,11 +19,12 @@ import ButtonBase from '@mui/material/ButtonBase';
 import TextField from './TextField.jsx';
 import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
-import { DialogError, DomIcon, Reveal, api, deviceParts, deviceText, t, terminalMark, useShared } from './common.jsx';
+import { DialogError, DomIcon, Reveal, api, deviceParts, deviceText, t, terminalMark, useShared, keep } from './common.jsx';
 import { writeShared } from './shared-store.mjs';
 import { shortName, tagColor } from './task-order.mjs';
 import { stateWord } from './session-state.mjs';
-import { CUT_FIRST, ONE_LINE_ROW, ON_ROW_CAPTION, TOUCH } from './theme.mjs';
+import { COMPACT, CUT_FIRST, ONE_LINE_ROW, ON_ROW_CAPTION, TOUCH, isCompact } from './theme.mjs';
+import { switcherCards } from './recent-sessions.mjs';
 import { Icon } from './Icons.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { ArchivedTasks } from './ArchivedTasks.jsx';
@@ -343,7 +344,7 @@ export function NewSessionDialog({ state, ui }) {
           >
             {item.icon && !(sub && raw) ? <ChoiceMark icon={item.icon} /> : <Box component="span" sx={{ flex: '0 0 auto', width: 20 }} />}
             <Box
-              component="span" className="h5-choice-label" id={beingMade ? 'h5-new-session-busy' : undefined} role={beingMade ? 'status' : undefined} title={raw ? item.label : undefined}
+              component="span" className="h5-choice-label" id={beingMade ? 'h5-new-session-busy' : undefined} role={beingMade ? 'status' : undefined} title={raw ? keep(item.label) : undefined}
               sx={raw ? { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } : { flex: '0 0 auto', whiteSpace: 'nowrap', fontWeight: 500 }}
             >
               {beingMade ? t('Creating\u2026') : label}
@@ -497,13 +498,19 @@ export function RenameRow({ menu, ui, row }) {
 // service saves the order and the task has two or more terminals) a terminal row is held to drag it among the task's own rows (`SESSION_DRAG`); while a
 // row of the list is being renamed, none of them moves. The rows never select text or show the touch callout, so a long press is only the drag.
 const HELD_ROW_SX = { userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' };
-function Sessions({ ui, taskId, sessions, menu, drag, hot }) {
+// The state words of a row that a computer's list never cuts: the session's name is cut first ("The compact layout" in docs/design/page-task-list.md).
+const wholeState = row => (!row.line && row.status && row.status !== 'idle' ? t(stateWord(STATE_WORDS, row.status, row.waiting)) : '');
+function Sessions({ ui, taskId, sessions, menu, drag, hot, compact }) {
   const renaming = Boolean(menu && menu.rename && menu.rename.task === taskId);
   const movable = row => Boolean(sessions.movable && !renaming && row.kind === 'terminal');
   return (
-    <List className="h5-terminal-list" data-task={taskId} role="group" aria-label={sessions.label} dense disablePadding sx={{ ml: 2, mr: 0.5, pb: 0.5 }}>
+    <List className="h5-terminal-list" data-task={taskId} role="group" aria-label={keep(sessions.label)} dense disablePadding sx={compact ? BAND_SESSIONS_SX : { ml: 2, mr: 0.5, pb: 0.5 }}>
       {sessions.note ? <Typography className="h5-peek-note" variant="body2" color="text.secondary" sx={{ px: 1, py: 0.75 }}>{t(sessions.note)}</Typography> : null}
-      {sessions.rows.map(row => (
+      {sessions.rows.map(row => {
+        const whole = compact ? wholeState(row) : '';
+        const folder = whole && row.otherDir ? row.otherDir.replace(/\/+$/, '').split('/').pop() || row.otherDir : '';
+        const note = whole ? folder : rowNote(row);
+        return (
         <React.Fragment key={`${row.kind}:${row.id}`}>
         {row.more && menu && menu.rename && menu.rename.task === taskId && menu.rename.kind === row.kind && menu.rename.id === row.id ? <RenameRow menu={menu} ui={ui} row={row} /> : (
         <Box
@@ -522,15 +529,16 @@ function Sessions({ ui, taskId, sessions, menu, drag, hot }) {
             <Box component="span" sx={VISUALLY_HIDDEN}>{`${rowSpoken(row)}, `}</Box>
             {/* One line: the name keeps its room, the note after it takes what is left and is cut first. */}
             <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'center', gap: 0.75, whiteSpace: 'nowrap' }}>
-              <Box component="span" className="h5-terminal-name" sx={{ flex: '0 1 auto', minWidth: 0, typography: 'body2', fontWeight: row.current ? 500 : 400, overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.title}</Box>
+              <Box component="span" className="h5-terminal-name" translate="no" sx={{ flex: '0 1 auto', minWidth: 0, typography: 'body2', fontWeight: row.current ? 500 : 400, overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.title}</Box>
               {/* The blue tag of a Claude session on another backend (DeepSeek), after its name. */}
               <BackendBadge backend={row.backend} />
-              {rowNote(row) || row.interrupted ? (
+              {whole ? <Box component="span" className="h5-terminal-state" sx={{ ...ON_ROW_CAPTION, flex: '0 0 auto', typography: 'caption', color: STATE_TEXT[row.status] }}>{whole}</Box> : null}
+              {note || row.interrupted ? (
                 <Box component="span" sx={CUT_FIRST.slot}>
-                <Box component="span" className="h5-terminal-sub" title={row.otherDir ? `${t('Directory')}: ${row.otherDir}` : undefined} sx={{ ...ON_ROW_CAPTION, ...CUT_FIRST.text, typography: 'caption', color: row.status ? STATE_TEXT[row.status] : 'text.secondary' }}>
-                  {rowNote(row)}
+                <Box component="span" className="h5-terminal-sub" title={row.otherDir ? `${t('Directory')}: ${row.otherDir}` : undefined} sx={{ ...ON_ROW_CAPTION, ...CUT_FIRST.text, typography: 'caption', color: row.status && !whole ? STATE_TEXT[row.status] : 'text.secondary' }}>
+                  {note}
                   {/* A restart cut this session off and the person has not opened it since ("Telling the person" in docs/design/terminals.md). */}
-                  {row.interrupted ? <Box component="span" className="h5-terminal-interrupted" sx={{ color: 'text.secondary' }}>{rowNote(row) ? ' \u00B7 ' : ''}{t('Interrupted by a restart')}</Box> : null}
+                  {row.interrupted ? <Box component="span" className="h5-terminal-interrupted" sx={{ color: 'text.secondary' }}>{note ? ' \u00B7 ' : ''}{t('Interrupted by a restart')}</Box> : null}
                 </Box>
                 </Box>
               ) : null}
@@ -543,7 +551,8 @@ function Sessions({ ui, taskId, sessions, menu, drag, hot }) {
           ) : null}
         </Box>)}
         </React.Fragment>
-      ))}
+        );
+      })}
     </List>
   );
 }
@@ -564,14 +573,15 @@ export function SessionKindIcon({ agent, title, size = 28, children }) {
 // `title`), in the colour its instance id gives it on every client (task-order.mjs). An offline device's tag is muted (dashed, disabled text). With the
 // task's sessions open (`expanded`) the tag shows it in the same width: its 1px border takes the tag's own colour (solid; the text colour for an
 // offline tag) and the tint gets stronger.
-export function DeviceTag({ device, unplaced, expanded }) {
+export function DeviceTag({ device, unplaced, expanded, plain = false }) {
   const parts = deviceParts(device);
   const { index, color, background, open } = tagColor(device.instanceId);
   const title = [deviceText(device), device.offline ? t('Offline') : '', unplaced ? t('Its tasks can be moved once this device is updated') : ''].filter(Boolean).join(' · ');
+  const marked = expanded && !plain; // a computer's task line says "open" with its chevron: its tag stays plain
   const look = device.offline
-    ? (expanded ? { color: 'text.secondary', bgcolor: 'action.selected', borderColor: 'text.secondary', borderStyle: 'dashed' }
+    ? (marked ? { color: 'text.secondary', bgcolor: 'action.selected', borderColor: 'text.secondary', borderStyle: 'dashed' }
       : { color: 'text.disabled', bgcolor: 'transparent', borderColor: 'divider', borderStyle: 'dashed' })
-    : (expanded ? { color, bgcolor: open, borderColor: color } : { color, bgcolor: background, borderColor: 'transparent' });
+    : (marked ? { color, bgcolor: open, borderColor: color } : { color, bgcolor: background, borderColor: 'transparent' });
   return (
     <Box
       component="span" className="h5-device-tag" data-source={device.key} data-color={index} data-offline={device.offline ? 'true' : undefined}
@@ -679,13 +689,13 @@ const GRIP_SX = {
   '&:focus-visible': { outline: 'none' },
   '&:focus-visible > .h5-device-tag': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
 };
-function TaskTag({ task, ui, drag }) {
-  const tag = <DeviceTag device={task.device} unplaced={task.unplaced} expanded={task.expanded} />;
+function TaskTag({ task, ui, drag, plain }) {
+  const tag = <DeviceTag device={task.device} unplaced={task.unplaced} expanded={task.expanded} plain={plain} />;
   if (task.movable) {
     return (
       <Box
         component="button" type="button" className="h5-task-tag" aria-roledescription="sortable"
-        aria-label={t(`${deviceParts(task.device).name}, drag to reorder`)} {...drag.grip(task)} sx={GRIP_SX}
+        aria-label={t(`${keep(deviceParts(task.device).name)}, drag to reorder`)} {...drag.grip(task)} sx={GRIP_SX}
       >
         {tag}
       </Box>
@@ -702,11 +712,11 @@ function OfflineNotes({ names }) {
     <Alert
       key={name} severity="info" variant="standard" className="h5-offline-note" icon={<Icon name="infoCircle" size={18} />}
       sx={{ mx: 0.5, mb: 1, typography: 'body2', overflowWrap: 'anywhere' }}
-    >{t(`${name} is offline. Its tasks are shown as they were and open again when it is back.`)}</Alert>
+    >{t(`${keep(name)} is offline. Its tasks are shown as they were and open again when it is back.`)}</Alert>
   ));
 }
 
-function Tasks({ taskList, rename, searching, ui, query, drag, sessionDrag, hot }) {
+function Tasks({ taskList, rename, searching, ui, query, drag, sessionDrag, hot, compact }) {
   const { note, tasks } = taskList;
   if (note) return <Typography className="h5-list-note" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>{t(note)}</Typography>;
   const notes = <OfflineNotes key="offline-notes" names={taskList.offline} />;
@@ -723,7 +733,7 @@ function Tasks({ taskList, rename, searching, ui, query, drag, sessionDrag, hot 
   // there the row keeps its chevron, so whether a task is open still shows.
   return [notes, ...shown.map(task => (
     <TaskRow
-      key={task.ref} task={task} ui={ui} drag={drag} sessionDrag={sessionDrag} hot={hot && hot.task === task.ref ? hot.key : null}
+      key={task.ref} task={task} ui={ui} drag={drag} sessionDrag={sessionDrag} hot={hot && hot.task === task.ref ? hot.key : null} compact={compact}
       // The rename field of a session row: only the task it is under gets the menu.
       menu={rename && rename.rename.task === task.ref ? rename : null}
     />
@@ -741,12 +751,36 @@ const sessionsText = count => `${count} ${t(count === 1 ? 'session' : 'sessions'
 const taskState = task => (task.pending ? 'waiting' : task.running ? 'running' : null);
 const becameWaiting = (now, before) => now === 'waiting' && before !== 'waiting';
 
+// The task list of a computer (the owner's "4 Band" of prototype pr-ocy2nvb72j, 2026-12-23; "The compact layout" in docs/design/page-task-list.md): a
+// task's line is a faint band across the list's whole width that sticks to the top while its sessions scroll under it, the sessions on the plain
+// background. The line starts with a chevron (no tile) and ends with the device tag and the state square, whose place the "+" and the "⋯" take
+// while the pointer is over the line or the focus is inside it. The selected line keeps the selected look over the band.
+const BAND_GROUP_SX = { position: 'relative', '.h5-task + &': { mt: 0.5 } };
+const BAND_SESSIONS_SX = { mx: 0.5, pb: 0, '& .h5-terminal-row': { scrollMarginTop: ONE_LINE_ROW.height }, '& .h5-backend-badge': { fontSize: 12 } };
+const bandHeadSx = (selected, movable) => theme => ({
+  position: 'sticky', top: 0, zIndex: 5, display: 'flex', alignItems: 'center', gap: 1, pl: 1.5, pr: 1.5, borderRadius: 0, bgcolor: COMPACT.band,
+  boxShadow: `${selected ? `inset 3px 0 0 ${theme.palette.primary.main}, ` : ''}0 1px 2px rgba(0, 0, 0, 0.5)`,
+  ...(selected ? { backgroundImage: `linear-gradient(${alpha(theme.palette.primary.main, 0.12)}, ${alpha(theme.palette.primary.main, 0.12)})` } : { '@media (hover: hover)': { '&:hover': { bgcolor: COMPACT.bandHover } } }),
+  ...(movable ? HELD_ROW_SX : {}),
+  // What the line ends with: the tag and the square, under the two buttons until the pointer or the focus comes (opacity, so nothing moves). The tag
+  // that has the keyboard focus (the drag grip) stays, with the square.
+  '& .h5-task-acts': { opacity: 0 }, // still on top and clickable: a mouse is over the line, so sees them, before it can press
+  '&:hover, &:has(:focus-visible)': {
+    '& .h5-task-acts': { opacity: 1 },
+    '& .h5-task-tag, & .h5-task-slot': { opacity: 0, pointerEvents: 'none' },
+  },
+  '&:has(.h5-task-tag:focus-visible)': {
+    '& .h5-task-acts': { opacity: 0, pointerEvents: 'none' },
+    '& .h5-task-tag, & .h5-task-slot': { opacity: 1, pointerEvents: 'auto' },
+  },
+});
+
 // One task row with its sessions. h5.js keeps the row object of a task that did not change (store.mjs `share`) and the drag props are stable
 // (`useListDrag`), so a change of one task (a pushed activity state, a session opened) draws that row alone.
 // On a computer the row's "+" (New session) and "⋯" appear while the pointer is over its line or the focus is inside it, in a space kept for them (where
 // the status dot is shown otherwise); on a touch screen there is one "⋯" (44px), whose menu starts with New session (h5.js `taskMore`). Both "⋯" open a
 // menu under the button, as a session row's does.
-const TaskRow = React.memo(function TaskRow({ task, ui, drag, sessionDrag, menu, hot }) {
+const TaskRow = React.memo(function TaskRow({ task, ui, drag, sessionDrag, menu, hot, compact }) {
   countRender('TaskRow');
   const state = taskState(task);
   // A task that starts to need the person: its dot pulses once ("The page's own motion" in docs/design/page-motion.md).
@@ -754,21 +788,33 @@ const TaskRow = React.memo(function TaskRow({ task, ui, drag, sessionDrag, menu,
   usePulse(() => rowRef.current && rowRef.current.querySelector(':scope > .h5-task-head .h5-task-state'), state, becameWaiting);
   // The selected look goes to the shown session when it is listed under the row, else to the task itself.
   const selectedHere = task.selected && !(task.expanded && task.sessions && task.sessions.rows.some(row => row.current));
+  const tag = task.device ? <TaskTag task={task} ui={ui} drag={drag} plain={compact} /> : null;
+  const square = state && task.add ? (
+    <StateSquare className="h5-task-state" data-state={state} look={sessionLook({ status: state })} aria-hidden="true"
+      sx={compact ? {} : { position: 'absolute', right: 10, top: 'calc(50% - 6px)', transition: 'opacity 120ms ease-out', [TOUCH]: { position: 'relative', right: 'auto', top: 'auto', mr: 0.5 } }} />
+  ) : null;
+  // "+" (pointer input only) left of "⋯" (move, rename, working directory, archive, delete), which stays at the right end of the row
+  const buttons = task.add ? (
+    <>
+      <IconButton className="h5-task-add h5-row-act" size="small" sx={{ p: 0.5, [TOUCH]: { display: 'none' } }} aria-label={t('New session')} title={t('New session') + NEW_SESSION_KEYS} aria-haspopup="dialog" onClick={() => ui.actions.addSession(task.ref)}><Icon name="add" size={18} /></IconButton>
+      <IconButton className="h5-task-more h5-row-act" size="small" sx={{ p: 0.5 }} aria-label={t('Task actions')} title={t('Task actions')} aria-haspopup="menu" onClick={event => ui.actions.taskMore(task.ref, event.currentTarget)}><Icon name="taskMore" size={20} /></IconButton>
+    </>
+  ) : null;
   return (
     <Box
       ref={rowRef} className="h5-task" data-ref={task.ref} data-source={task.source} data-movable={task.movable ? 'true' : undefined}
-      sx={{ position: 'relative', ...(task.expanded ? { borderBottom: 1, borderColor: 'divider', '&:last-of-type': { borderBottom: 0 } } : {}) }}
+      sx={compact ? BAND_GROUP_SX : { position: 'relative', ...(task.expanded ? { borderBottom: 1, borderColor: 'divider', '&:last-of-type': { borderBottom: 0 } } : {}) }}
     >
       {/* A row that can be moved is held on its line to drag it (the tag drags at once): no text selection or touch callout, but it still scrolls. */}
       <Box
         className={task.add ? 'h5-task-head h5-task-row' : 'h5-task-head'} data-selected={selectedHere ? 'true' : undefined} {...(task.movable ? drag.hold() : {})}
-        sx={theme => ({
+        sx={compact ? bandHeadSx(selectedHere, task.movable) : theme => ({
           display: 'flex', alignItems: 'center', gap: 1, pl: 1, pr: 0.5, borderRadius: 2, [TOUCH]: { pr: 0 },
           ...(selectedHere ? SELECTED_SX(theme) : HOVER_SX), ...REVEAL_SX, ...(task.movable ? HELD_ROW_SX : {}),
           '@media (hover: hover)': { '&:hover .h5-task-state': { opacity: 0 } }, '&:has(:focus-visible) .h5-task-state': { opacity: 0 },
         })}
       >
-        {task.device ? <TaskTag task={task} ui={ui} drag={drag} /> : null}
+        {compact ? null : tag}
         <ListItemButton
           component="button" className="h5-task-item" aria-current={task.selected ? 'true' : undefined} aria-expanded={task.stale ? undefined : task.expanded}
           disabled={Boolean(task.stale)} data-offline={task.offline ? 'true' : undefined}
@@ -776,8 +822,8 @@ const TaskRow = React.memo(function TaskRow({ task, ui, drag, sessionDrag, menu,
           sx={{ flex: '1 1 auto', minWidth: 0, minHeight: ONE_LINE_ROW.height, py: 0, px: 0.5, borderRadius: 2, textAlign: 'left', '&:hover': { bgcolor: 'transparent' }, '&.Mui-disabled': { opacity: 1 }, ...(task.offline ? { color: 'text.disabled' } : {}), [TOUCH]: { minHeight: ONE_LINE_ROW.touchHeight } }}
         >
           <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, width: '100%', minWidth: 0 }}>
-            {task.device ? null : <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', transform: task.expanded ? 'rotate(90deg)' : 'none' }}><Icon name="treeChevron" size={14} /></Box>}
-            <Box component="span" className="h5-task-title" title={task.title} sx={TASK_TITLE_SX}>{task.title}</Box>
+            {task.device && !compact ? null : <Box component="span" className="h5-task-chevron" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', color: 'text.secondary', transform: task.expanded ? 'rotate(90deg)' : 'none' }}><Icon name="treeChevron" size={14} /></Box>}
+            <Box component="span" className="h5-task-title" translate="no" title={task.title} sx={TASK_TITLE_SX}>{task.title}</Box>
             {/* The number of sessions, quiet: the words are its tooltip and what a screen reader hears. */}
             {task.count != null ? (
               <>
@@ -788,16 +834,21 @@ const TaskRow = React.memo(function TaskRow({ task, ui, drag, sessionDrag, menu,
             {task.offline && task.count == null ? <Box component="span" className="h5-task-offline" sx={{ ...ON_ROW_CAPTION, flex: '0 0 auto', typography: 'caption', color: 'text.disabled' }}>{t('offline')}</Box> : null}
           </Box>
         </ListItemButton>
-        {task.add ? (
+        {compact ? (
+          // The tag (also the drag grip) and the square, with the two buttons over them.
+          <Box className="h5-task-trail" sx={{ flex: '0 0 auto', alignSelf: 'stretch', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 1, minWidth: 56, '& .h5-device-tag': { fontSize: 12 } }}>
+            {tag}
+            <Box component="span" className="h5-task-slot" sx={{ flex: '0 0 auto', display: 'flex', width: 12, height: 12 }}>{square}</Box>
+            {buttons ? <Box className="h5-task-actions h5-task-acts" sx={{ position: 'absolute', zIndex: 2, right: -4, top: 0, bottom: 0, display: 'flex', alignItems: 'center', gap: 0.25 }}>{buttons}</Box> : null}
+          </Box>
+        ) : task.add ? (
           <Box className="h5-task-actions" sx={{ flex: '0 0 auto', position: 'relative', display: 'flex', alignItems: 'center', gap: 0.25 }}>
-            {state ? <StateSquare className="h5-task-state" data-state={state} look={sessionLook({ status: state })} aria-hidden="true" sx={{ position: 'absolute', right: 10, top: 'calc(50% - 6px)', transition: 'opacity 120ms ease-out', [TOUCH]: { position: 'relative', right: 'auto', top: 'auto', mr: 0.5 } }} /> : null}
-            {/* "+" (pointer input only) left of "⋯" (move, rename, working directory, archive, delete), which stays at the right end of the row */}
-            <IconButton className="h5-task-add h5-row-act" size="small" sx={{ p: 0.5, [TOUCH]: { display: 'none' } }} aria-label={t('New session')} title={t('New session') + NEW_SESSION_KEYS} aria-haspopup="dialog" onClick={() => ui.actions.addSession(task.ref)}><Icon name="add" size={18} /></IconButton>
-            <IconButton className="h5-task-more h5-row-act" size="small" sx={{ p: 0.5 }} aria-label={t('Task actions')} title={t('Task actions')} aria-haspopup="menu" onClick={event => ui.actions.taskMore(task.ref, event.currentTarget)}><Icon name="taskMore" size={20} /></IconButton>
+            {square}
+            {buttons}
           </Box>
         ) : null}
       </Box>
-      {task.expanded && task.sessions ? <Sessions ui={ui} taskId={task.ref} sessions={task.sessions} menu={menu} drag={sessionDrag} hot={hot} /> : null}
+      {task.expanded && task.sessions ? <Sessions ui={ui} taskId={task.ref} sessions={task.sessions} menu={menu} drag={sessionDrag} hot={hot} compact={compact} /> : null}
     </Box>
   );
 });
@@ -879,7 +930,7 @@ export function NewTaskDialog({ state, ui }) {
               helperText={remembered ? <span id="h5-new-task-on-help">{t('The machine you chose last time')}</span> : null}
               slotProps={{ inputLabel: { shrink: true }, htmlInput: { 'aria-label': t('Create on') } }}
             >
-              {targets.map(source => <option key={source.key} value={source.key}>{deviceText(source)}</option>)}
+              {targets.map(source => <option key={source.key} value={source.key} translate="no">{deviceText(source)}</option>)}
             </TextField>
           ) : null}
           <TextField
@@ -948,6 +999,7 @@ function Panel({ ui, wide }) {
   countRender('TaskPanel');
   const [query, setQuery] = useState('');
   const tab = useShared(TAB_KEY) === 'recent' ? 'recent' : 'tasks';
+  const compact = useStore(ui, isCompact);
   const skew = useStore(ui, SKEW); // an engine runs an older version (Update.jsx): the banner below the title
   const recent = tab === 'recent';
   // The text typed in the search (the action is optional: a page that does not load h5.js has no session search): h5.js reads the sessions of every task for it (also of the closed ones) once the typing paused, and lets them go when the search ends.
@@ -997,7 +1049,7 @@ function Panel({ ui, wide }) {
   return (
     <Box sx={theme => ({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, ...DRAG_SX(theme) })}>
       {/* The top of the list: the title with New task at its right, the tabs, then the search field with the list options at its end. */}
-      <Box className="h5-sheet-header" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 48, pl: 2, pr: 1, [TOUCH]: { minHeight: 56 } }}>
+      <Box className="h5-sheet-header" data-window-drag sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 48, pl: 2, pr: 1, [TOUCH]: { minHeight: 56 } }}>
         <Typography id="h5-tasks-title" variant="h6" component="h2" sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('Tasks')}</Typography>
         {wide ? <Button id="h5-add-task" color="primary" size="medium" startIcon={<Icon name="add" size={18} />} aria-haspopup="dialog" onClick={() => ui.actions.openNewTask()} sx={{ flex: '0 0 auto', px: 1.25 }}>{t('New task')}</Button> : null}
         {wide ? null : <IconButton id="h5-close-tasks" aria-label={t('Close')} title={t('Close')} onClick={() => ui.actions.closeTasks()}><Icon name="close" size={20} /></IconButton>}
@@ -1021,6 +1073,7 @@ function Panel({ ui, wide }) {
                 sx: {
                   typography: 'body2', bgcolor: 'action.hover', '& input': { py: 1 }, '& input::-webkit-search-cancel-button': { display: 'none' },
                   '&:not(.Mui-focused):not(:hover) .MuiOutlinedInput-notchedOutline': { borderColor: 'transparent' },
+                  ...(compact ? { height: COMPACT.field, '& input': { py: 0, height: '100%', boxSizing: 'border-box' } } : {}),
                 },
               },
               htmlInput: { id: 'h5-task-search-input', 'aria-label': t('Search sessions') },
@@ -1039,6 +1092,8 @@ function Panel({ ui, wide }) {
             <MenuItem id="h5-expand-all" disabled={recent} onClick={option(() => ui.actions.expandAll())} sx={{ typography: 'body2', [TOUCH]: { minHeight: 36 } }}>{t('Expand all')}</MenuItem>
             <MenuItem id="h5-collapse-all" disabled={recent} onClick={option(() => ui.actions.collapseAll())} sx={{ typography: 'body2', [TOUCH]: { minHeight: 36 } }}>{t('Collapse all')}</MenuItem>
             {/* While the last restart left sessions that are not settled ("The list and the reminder" in docs/design/terminals.md). */}
+            {/* A computer has no caption line over the Recent list: "Clear list" is here (h5.js `clearRecent`; a capsule offers Undo). */}
+            {compact && recent ? <MenuItem id="h5-recent-clear" disabled={!switcherCards(ui.get().recent, ui.get().shownTarget).some(card => !card.current)} onClick={option(() => ui.actions.clearRecent())} sx={{ typography: 'body2', [TOUCH]: { minHeight: 36 } }}>{t('Clear list')}</MenuItem> : null}
             {state.restartPending ? <MenuItem id="h5-restart-menu" onClick={option(() => ui.actions.openRestartList())} sx={{ typography: 'body2', [TOUCH]: { minHeight: 36 } }}>{t('Interrupted by the restart')}</MenuItem> : null}
           </Menu>
         </Box>
@@ -1049,12 +1104,12 @@ function Panel({ ui, wide }) {
       {/* Basis 0: a long list (many open tasks) scrolls inside its own space instead of squeezing the rows below it (the settings row). Dragging, the
           rename field kept in view and the Archived section belong to the By task tab; the Recent tab is its own list. */}
       {recent ? (
-        <Box id="h5-recent-list" role="tabpanel" aria-labelledby="h5-tab-recent" className="h5-recent-list" sx={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto', px: 1, pb: 0.5 }}>
+        <Box id="h5-recent-list" role="tabpanel" aria-labelledby="h5-tab-recent" className="h5-recent-list" sx={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto', px: 1, pb: 0.5, ...(compact ? { '& .h5-backend-badge, & .h5-device-tag': { fontSize: 12 } } : {}) }}>
           <RecentScreen ui={ui} query={query} rename={state.rename} />
         </Box>
       ) : (
-        <List id="h5-task-list" ref={listRef} className="h5-task-list" role="tabpanel" aria-labelledby="h5-tab-tasks" disablePadding sx={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto', px: 0.5, pb: 0.5 }}>
-          <Tasks taskList={state.taskList} rename={state.rename} searching={state.searching} ui={ui} query={query} drag={drag} sessionDrag={sessionDrag} hot={hot} />
+        <List id="h5-task-list" ref={listRef} className="h5-task-list" role="tabpanel" aria-labelledby="h5-tab-tasks" disablePadding sx={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto', px: compact ? 0 : 0.5, pb: 0.5, ...(compact ? { '& > #h5-archived': { mx: 0.5 } } : {}) }}>
+          <Tasks taskList={state.taskList} rename={state.rename} searching={state.searching} ui={ui} query={query} drag={drag} sessionDrag={sessionDrag} hot={hot} compact={compact} />
           {/* Archived tasks are not searched: the entry goes away while a search is on. */}
           {query.trim() ? null : <ArchivedTasks archived={state.archived} ui={ui} />}
         </List>

@@ -12,7 +12,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
-import { named, t } from './common.jsx';
+import { named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { overlay } from './overlay.mjs';
 import { useStore } from './use-store.mjs';
@@ -21,7 +21,7 @@ const TOUCH = 'html[data-input="touch"] &';
 const SWITCH_TO = { chat: 'Switch to chat', terminal: 'Switch to terminal' };
 const SWITCHING = { chat: 'Switching to chat…', terminal: 'Switching to terminal…' };
 const other = view => (view === 'chat' ? 'terminal' : 'chat');
-const reasonOf = off => (!off ? '' : off.code === 'CAPABILITY' ? t(`${off.engine} needs an update first`) : t(off.message));
+const reasonOf = off => (!off ? '' : off.code === 'CAPABILITY' ? t(`${keep(off.engine)} needs an update first`) : t(off.message));
 
 // The control. `phone` (the first key of the tool row, drawn with `sx`): one button that shows the view it switches to; else (the header of the wide
 // layout) the two views side by side, the current one selected.

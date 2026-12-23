@@ -60,18 +60,18 @@ const BoardFrame = memo(({ item, screen, html, css, frame, active, live, editing
       sx={{ position: 'absolute', left: item.x, top: item.y, width: item.width, height: item.height }}>
       <Typography className="h5-proto-board-name" variant="caption" noWrap component="div" color={active ? 'primary.main' : 'text.secondary'}
         sx={{ position: 'absolute', left: 0, bottom: `calc(100% + ${LABEL_GAP}px / var(--h5-cs))`, width: `calc(${item.width}px * var(--h5-cs))`, height: LABEL_HEIGHT, lineHeight: `${LABEL_HEIGHT}px`,
-          transform: 'scale(calc(1 / var(--h5-cs)))', transformOrigin: '0 100%', fontWeight: active ? 500 : 400, pointerEvents: 'none' }}>{screen.name}</Typography>
+          transform: 'scale(calc(1 / var(--h5-cs)))', transformOrigin: '0 100%', fontWeight: active ? 500 : 400, pointerEvents: 'none' }} translate="no">{screen.name}</Typography>
       <DeviceFrame frame={frame} scale={1} name={screen.name}>
         {!live ? (
-          <Box className="h5-proto-board-placeholder" sx={{ width: frame.width, height: frame.height, display: 'grid', placeItems: 'center', bgcolor: 'grey.200', color: 'grey.700', fontSize: 32, px: 2, textAlign: 'center', overflow: 'hidden' }}>{screen.name}</Box>
+          <Box className="h5-proto-board-placeholder" translate="no" sx={{ width: frame.width, height: frame.height, display: 'grid', placeItems: 'center', bgcolor: 'grey.200', color: 'grey.700', fontSize: 32, px: 2, textAlign: 'center', overflow: 'hidden' }}>{screen.name}</Box>
         ) : edited ? (
           // The screen being edited: sandboxed like every screen (no allow-same-origin); it takes the pointer and the keys.
-          <iframe key={`live:${screen.id}:${liveDoc.length}:${draw}`} ref={frameRef} className="h5-proto-screen" title={screen.name} sandbox="allow-scripts" srcDoc={liveDoc} onLoad={onLoad}
+          <iframe key={`live:${screen.id}:${liveDoc.length}:${draw}`} ref={frameRef} className="h5-proto-screen" translate="no" title={screen.name} sandbox="allow-scripts" srcDoc={liveDoc} onLoad={onLoad}
             style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff' }} />
         ) : <Picture html={html} css={css} frame={frame} />}
       </DeviceFrame>
       {!edited ? (
-        <ButtonBase className="h5-proto-board-hit" aria-label={screen.name} aria-pressed={active} disableRipple
+        <ButtonBase className="h5-proto-board-hit" translate="no" aria-label={screen.name} aria-pressed={active} disableRipple
           onClick={() => onPick(screen.id)} onDoubleClick={() => onOpen(screen.id)}
           onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); onOpen(screen.id); } }}
           sx={theme => ({ position: 'absolute', inset: 0, borderRadius: `${frame.rounded}px`, cursor: 'default',

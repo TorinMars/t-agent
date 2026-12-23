@@ -10,7 +10,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import TextField from './TextField.jsx';
 import Typography from '@mui/material/Typography';
-import { DialogError, t } from './common.jsx';
+import { DialogError, t, keep } from './common.jsx';
 import { folderFollowsTitle, folderNameProblem, folderParts, joinFolder, titleToSlug } from './task-rename.mjs';
 import { MoveTaskDialog } from './MoveTask.jsx';
 
@@ -142,7 +142,7 @@ export function TaskDialog({ state, ui }) {
           <DialogTitle id="h5-task-dialog-title">{t('Edit working directory')}</DialogTitle>
           <DialogContent>
             {service}
-            <DialogContentText variant="body2" sx={{ mb: 1.5, overflowWrap: 'anywhere' }}>{dialog.title}</DialogContentText>
+            <DialogContentText variant="body2" translate="no" sx={{ mb: 1.5, overflowWrap: 'anywhere' }}>{dialog.title}</DialogContentText>
             <TextField
               id="h5-task-workdir" autoFocus fullWidth size="small" label={t('Working directory')} value={dir} onChange={event => setDir(event.target.value)}
               error={Boolean(dialog.error)} helperText={dialog.error ? t(dialog.error) : t('Docs and the terminal use this directory; existing DESIGN.md, README.md and AGENTS.md are used first and created if missing')}
@@ -226,13 +226,13 @@ export function TaskDialog({ state, ui }) {
           <DialogTitle id="h5-task-dialog-title">{t('Delete task')}</DialogTitle>
           <DialogContent>
             {service}
-            <DialogContentText id="h5-task-delete-text" sx={{ overflowWrap: 'anywhere' }}>{`${t('Delete task')} “${dialog.title}”? ${t('The task record and its to-dos will be deleted.')}`}</DialogContentText>
+            <DialogContentText id="h5-task-delete-text" sx={{ overflowWrap: 'anywhere' }}>{`${t('Delete task')} “${keep(dialog.title)}”? ${t('The task record and its to-dos will be deleted.')}`}</DialogContentText>
             {dialog.workDir ? (
               <>
                 <FormControlLabel control={<Checkbox checked={alsoDir} onChange={event => setAlsoDir(event.target.checked)} slotProps={{ input: { id: 'h5-task-delete-dir' } }} />} label={t('Also delete the directory')} />
                 {alsoDir ? (
                   <Typography id="h5-task-delete-dir-path" variant="body2" color="error" sx={{ overflowWrap: 'anywhere' }}>
-                    <code>{dialog.workDir}</code><br />{t('The directory and everything in it will be permanently deleted and cannot be recovered.')}
+                    <code translate="no">{dialog.workDir}</code><br />{t('The directory and everything in it will be permanently deleted and cannot be recovered.')}
                   </Typography>
                 ) : null}
               </>

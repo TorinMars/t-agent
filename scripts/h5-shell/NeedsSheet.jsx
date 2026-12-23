@@ -14,7 +14,7 @@ import { NEEDS_SIDE_WIDTH, NEEDS_STOPS, needsRows, workingCount } from './needs-
 import { NeedsList, sessionFinder } from './NeedsList.jsx';
 import { TOUCH } from './theme.mjs';
 
-// The Needs you sheet ("The Needs you sheet" in docs/design/page-attention.md): what needs the person, from T-Attention's data, without leaving the
+// The Needs you sheet ("The Needs you sheet" in docs/design/page-attention-needs.md): what needs the person, from T-Attention's data, without leaving the
 // session. On a phone a bottom sheet with two stops (BottomSheet.jsx `stops`: half height, then full), opened by a swipe up on the bottom bar
 // (BarGestures.jsx), the shortcut or the bar's hidden button; on the wide layout a 400px side sheet from the right, opened by the shortcut (Cmd or
 // Ctrl+Shift+Y) and by a click on the rail's Attention badge. Both draw the same header, list (NeedsList.jsx) and footer. Header: "Needs you" and the

@@ -18,7 +18,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import Typography from '@mui/material/Typography';
-import { api, t } from './common.jsx';
+import { api, t, keep } from './common.jsx';
 import { PageTheme } from './PageTheme.jsx';
 
 const tf = (template, ...values) => t(template).replace(/\{(\d)\}/g, (all, number) => String(values[Number(number) - 1]));
@@ -43,10 +43,10 @@ function UpdatedNoticeDialog({ notice, onExited }) {
       <DialogTitle id="h5-updated-title">{tf('Updated to v{1}', notice.version)}</DialogTitle>
       <DialogContent>
         <DialogContentText id="h5-updated-body" variant="body2">
-          {tf('T-Agent on {1} was updated on {2}, from v{3}.', notice.engine_name || t('This computer'), updatedWhen(notice.updated_at), notice.previous_version)}
+          {tf('T-Agent on {1} was updated on {2}, from v{3}.', keep(notice.engine_name) || t('This computer'), updatedWhen(notice.updated_at), notice.previous_version)}
         </DialogContentText>
         {linked.map(row => (
-          <DialogContentText key={row.id} className="h5-updated-linked" variant="body2" sx={{ mt: 1 }}>{tf('{1} was also updated to v{2}.', row.name, row.version)}</DialogContentText>
+          <DialogContentText key={row.id} className="h5-updated-linked" variant="body2" sx={{ mt: 1 }}>{tf('{1} was also updated to v{2}.', keep(row.name), row.version)}</DialogContentText>
         ))}
         {notes.length ? (
           <>

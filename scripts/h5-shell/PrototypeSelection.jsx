@@ -366,7 +366,7 @@ export function useHandles({ edit, screenId, view, item, frame, stageRef, hidden
         {shown ? (
           <>
             <Box className={several ? 'h5-proto-select-all' : 'h5-proto-select-box'} sx={{ ...thin(shown), ...(several ? { borderStyle: 'dashed' } : {}) }} />
-            {several ? null : <Box className="h5-proto-select-label" sx={{ ...tag, left: shown.x, top: shown.y >= 24 ? shown.y - 20 : shown.y + 4, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', bgcolor: 'primary.main', color: 'primary.contrastText' }}>{about.label}</Box>}
+            {several ? null : <Box className="h5-proto-select-label" translate="no" sx={{ ...tag, left: shown.x, top: shown.y >= 24 ? shown.y - 20 : shown.y + 4, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', bgcolor: 'primary.main', color: 'primary.contrastText' }}>{about.label}</Box>}
             {/* While distances show, their numbers have the room. */}
             {gaps.length ? null : (
               <Box className="h5-proto-select-size" sx={{ ...tag, left: shown.x + shown.width / 2, top: shown.y + shown.height + 8, transform: 'translateX(-50%)', bgcolor: 'primary.main', color: 'primary.contrastText' }}>

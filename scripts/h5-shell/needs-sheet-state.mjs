@@ -1,4 +1,4 @@
-// The open state of the Needs you sheet and what starts it besides the bar's swipe ("The Needs you sheet" in docs/design/page-attention.md): the actions
+// The open state of the Needs you sheet and what starts it besides the bar's swipe ("The Needs you sheet" in docs/design/page-attention-needs.md): the actions
 // `openNeeds`, `closeNeeds` and `toggleNeeds` (the store's `needsOpen`), the keyboard shortcut (Cmd or Ctrl+Shift+Y) and the one-time tip. The sheet itself is
 // NeedsSheet.jsx (a lazy chunk); the swipe is BarGestures.jsx.
 import { needsTotal } from './attention-browser-requests.mjs';

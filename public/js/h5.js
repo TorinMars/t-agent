@@ -18,6 +18,8 @@
   const APPLE = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
   const tell = (message, type = 'info') => notify(message, type);
   const tr = text => (typeof I18n !== 'undefined' ? I18n.t(text) : text);
+  // The person's own words inside a sentence or title that is translated (I18n.keep, public/js/i18n.js).
+  const keep = value => (typeof I18n !== 'undefined' && I18n.keep ? I18n.keep(value) : value);
   const errorOf = body => (typeof I18n !== 'undefined' ? I18n.errorOf(body) : body && body.error);
   const SUBMIT_DELAY_MS = 120; // type the text first, then Enter, so a TUI does not see a pasted newline
   const DEFAULT_GROUPS = [
@@ -1364,7 +1366,7 @@
     const name = top.title || (taskRow ? taskRow.title : '') || tr('Terminal');
     const resume = () => ui.actions.openRow(`${top.sourceKey}|${top.taskId}`, { kind: 'terminal', id: top.terminalId });
     // An event notice: a session offered from another device ("In-app notices" in docs/design/toast.md); a tap or Open resumes it.
-    ui.notifyEvent({ title: `${tr('Continue')} · ${name}`, message: window.TAContinue.lastViewedText(hint.client, hint.at, now), kind: 'session', open: resume, actions: [{ label: 'Open', run: resume }], ms: window.TAContinue.HINT_MS });
+    ui.notifyEvent({ title: `${tr('Continue')} · ${keep(name)}`, message: window.TAContinue.lastViewedText(hint.client, hint.at, now), kind: 'session', open: resume, actions: [{ label: 'Open', run: resume }], ms: window.TAContinue.HINT_MS });
   }
   if (!hintDone) {
     PageState.subscribe(what => { if (!what) { hintFresh = true; maybeHint(); } });
@@ -1548,7 +1550,7 @@
       ...(archives(from) ? [['Archive', () => void askArchive(from, item)]] : []),
       ['Delete', () => { closeTerminalMenu(); ui.set({ taskDialog: dialogFor('delete', from, item) }); }, 'danger'],
     ];
-    showMenu(serviceOf(from) ? `${item.title} \u00B7 ${serviceOf(from)}` : item.title, anchor ? items.filter(entry => !entry[5]) : items, { anchor });
+    showMenu(keep(serviceOf(from) ? `${item.title} \u00B7 ${serviceOf(from)}` : item.title), anchor ? items.filter(entry => !entry[5]) : items, { anchor });
   };
   async function moveTask(from, item, status) {
     closeTerminalMenu();
@@ -1914,7 +1916,7 @@
     }
     const shown = isShown(from, taskId);
     if (open) ui.set({ taskDialog: null });
-    tell(`Moved \u201C${move.title}\u201D to ${name}`, 'success');
+    tell(`Moved \u201C${keep(move.title)}\u201D to ${keep(name)}`, 'success');
     const to = move.target && sources.find(item => item.instanceId && item.instanceId === move.target.instance_id);
     await Promise.all([loadSource(from), to ? loadSource(to) : null]);
     const item = to && findTask(to, move.new_task_id);
@@ -2274,7 +2276,7 @@
     // "Copy text" is for the terminal that is open (the copy view reads its buffer); the long press on the terminal body is the other way in.
     const open = row.terminal_id === terminalId && session && !session.disposed;
     // The order of the rows inside the task is changed from the task list only: Recent is ordered by time.
-    showMenu(row.title, sessionMenu(
+    showMenu(keep(row.title), sessionMenu(
       [
         // Agent terminals too: a name given here is kept (title_custom) and wins over the Claude session title from then on.
         ['Rename', () => askRename(row.title)],
@@ -2303,7 +2305,7 @@
     menuRow = entry;
     const target = menuScope = { from, taskId: item.id, row: entry, taskTitle: item.title };
     const controls = controlsTerminals(from);
-    showMenu(entry.title, sessionMenu(
+    showMenu(keep(entry.title), sessionMenu(
       [
         ['Rename', () => askRename(entry.title)],
         ...viewStep(from, item, entry),
@@ -2500,7 +2502,7 @@
     for (const item of found.items) {
       if (item.paused) continue;
       try { await api('POST', `${item.base}/${encodeURIComponent(item.id)}/pause`, { reason: bound.PAUSE_REASON }); paused += 1; }
-      catch (error) { tell(`${tr('Could not pause the scheduled task')} ${item.title}: ${error.message}`, 'error'); }
+      catch (error) { tell(`${tr('Could not pause the scheduled task')} ${keep(item.title)}: ${error.message}`, 'error'); }
     }
     return { go: true, paused, asked: true };
   }
@@ -2797,8 +2799,8 @@
       // The backend of the Claude row is its segmented control: no tag and no caption of its own.
       const caption = KIND_NOTES[name] ? tr(KIND_NOTES[name]) : '';
       const mark = { icon: name };
-      if (!runsAgent(from, name)) return [label, null, null, false, null, true, { ...mark, note: known ? tr(`${sourceName(from)} needs an update first`) : caption }];
-      if (!ui.backend.rowRuns(from, agent, choice)) return [label, null, null, false, null, true, { ...mark, note: known ? tr(`${sourceName(from)} needs an update first`) : caption }];
+      if (!runsAgent(from, name)) return [label, null, null, false, null, true, { ...mark, note: known ? tr(`${keep(sourceName(from))} needs an update first`) : caption }];
+      if (!ui.backend.rowRuns(from, agent, choice)) return [label, null, null, false, null, true, { ...mark, note: known ? tr(`${keep(sourceName(from))} needs an update first`) : caption }];
       return [label, () => void openAgentSessions(name, label), null, false, () => void startSession(ui.backend.createOptions(agent, choice)), false, { ...mark, note: caption, more: true }];
     };
     showSessionMenu(null, [
@@ -3337,7 +3339,7 @@
     const rowLook = (row, text) => ({ icon: name, note: text });
     const resume = (title, row, kindName, text) => (ui.backend.resumeRuns(from, agent, row)
       ? [title, start(row.id, row.backend), kindName, false, null, false, rowLook(row, text)]
-      : [title, null, kindName, false, null, true, rowLook(row, known ? tr(`${sourceName(from)} needs an update first`) : text)]);
+      : [title, null, kindName, false, null, true, rowLook(row, known ? tr(`${keep(sourceName(from))} needs an update first`) : text)]);
     // A notebook's row says its file and when it last changed ("release-check.ipynb · 11-23 14:21"); New notebook makes notebooks/<name>.ipynb.
     const withBackend = (row, text) => { const name = ui.backend.backendOf(row) && ui.backend.BACKENDS[row.backend].badge; return name ? [name, text].filter(Boolean).join(' \u00b7 ') : text; };
     const note = row => (agent === 'notebook' ? [String(row.id || '').split('/').pop(), sessionTime(row.updated_at)].filter(Boolean).join(' \u00b7 ') : sessionTime(row.updated_at));
@@ -4045,9 +4047,9 @@
   // The notice names the sessions that need the person, from the list of interrupted sessions; an engine that cannot say (an older one) gets the counts only.
   async function tellRestart(from, report) {
     const detail = await readRestartDetail(from);
-    const need = TARestart.needNames(detail);
-    const stopped = TARestart.stoppedNames(detail);
-    const where = from === LOCAL ? '' : ` \u00B7 ${from.label}`;
+    const need = TARestart.needNames(detail).map(keep);
+    const stopped = TARestart.stoppedNames(detail).map(keep);
+    const where = from === LOCAL ? '' : ` \u00B7 ${keep(from.label)}`;
     ui.notifyEvent({
       title: `${tr(TARestart.REPORT_TITLE)}${where}`, message: TARestart.reportSentences(report, need, stopped).map(sentence => tr(sentence)).join(' '), kind: 'session', key: `restart-report:${from.key}:${report.boot_id}`,
       ...(need.length || stopped.length ? { open: () => ui.actions.openRestartList(), actions: [{ label: 'Show', run: () => ui.actions.openRestartList() }], ms: 30000 } : null),
@@ -4395,7 +4397,7 @@
       const found = findTask(item.from, item.taskId);
       const where = [found && found.title, serviceOf(item.from)].filter(Boolean).join(' \u00B7 ');
       const open = () => openNameAsk(item);
-      ui.notifyEvent({ title: tr('Name this session'), message: where, kind: 'session', key: item.key, open, actions: [{ label: 'Name', run: open }], ms: 15000 });
+      ui.notifyEvent({ title: tr('Name this session'), message: keep(where), kind: 'session', key: item.key, open, actions: [{ label: 'Name', run: open }], ms: 15000 });
     }
   }
   ui.actions.syncNaming = syncNaming;

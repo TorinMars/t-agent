@@ -6,7 +6,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import Link from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
 import TextField from './TextField.jsx';
-import { api, confirmAsk, t } from './common.jsx';
+import { api, confirmAsk, t, keep } from './common.jsx';
 import { Actions, Feedback, Field, Hint, MinorHeading, SubHeading, failure, useFeedback } from './Form.jsx';
 import { loginInProgress } from './plugins-model.mjs';
 import { SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
@@ -79,7 +79,7 @@ function RelayPart({ relay, status, busy, run, logout }) {
   return (
     <Box id="h5-tg-relay" data-role="relaying" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       <Typography id="h5-tg-relay-note" variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-        {t(`Telegram notifications are sent through ${sender.name}`)}
+        {t(`Telegram notifications are sent through ${keep(sender.name)}`)}
         {' · '}
         <Box component="span" id="h5-tg-relay-online" sx={{ color: sender.online ? 'success.main' : 'warning.main' }}>{t(sender.online ? 'Online' : 'Offline')}</Box>
       </Typography>
@@ -162,7 +162,7 @@ function TelegramPart({ telegram, relay, onChanged }) {
     <>
       <SubHeading>{telegram.label}</SubHeading>
       <Hint id="h5-tg-state">{status.loggedIn
-        ? `${t('Account 1:')} ${account ? `${account.name}${account.username ? ` (@${account.username})` : ''}` : ''} ${status.phone || ''}`
+        ? `${t('Account 1:')} ${account ? `${keep(account.name)}${account.username ? ` (@${account.username})` : ''}` : ''} ${status.phone || ''}`
         : t('Not logged in')}</Hint>
       <RelayPart relay={relay} status={status} busy={busy} run={run} logout={logout} />
       {relaying && !status.loggedIn && !loginHere && !['code', 'password', 'qr'].includes(status.step) ? (
@@ -220,7 +220,7 @@ function TelegramPart({ telegram, relay, onChanged }) {
       {status.loggedIn && !relaying ? (
         <>
           <Field id="h5-tg-target" label="Account 2 (username or user id)" value={target} onChange={event => setTarget(event.target.value)} placeholder="@username" />
-          <Hint id="h5-tg-target-state">{status.target ? `${t('Sends to:')} ${status.target.name}${status.target.username ? ` (@${status.target.username})` : ''}` : t('No account 2 chosen yet')}</Hint>
+          <Hint id="h5-tg-target-state">{status.target ? `${t('Sends to:')} ${keep(status.target.name)}${status.target.username ? ` (@${status.target.username})` : ''}` : t('No account 2 chosen yet')}</Hint>
           <Hint>{t('For calls, account 2 must allow calls from account 1 (Privacy and Security > Calls); saving account 1 as a contact helps. The call only rings: there is no voice. It hangs up when answered, declined or after the ring time.')}</Hint>
           <Actions>
             <Button id="h5-tg-test" disabled={busy || !status.target} onClick={() => void test('message')}>{t('Send test message')}</Button>
@@ -331,7 +331,7 @@ function RulesPart({ data, onChanged }) {
           <Box id="h5-notify-recent" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
             {data.recent.slice(0, 10).map((entry, index) => (
               <Typography key={index} variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-                {`${new Date(entry.at).toLocaleString()} · ${entry.item_id === null ? t('Agent message') : `#${entry.item_id} ${t(STATUS_LABELS[entry.status] || entry.status)}`} · ${outcomeLabel(entry)}${entry.via ? ` · ${t(`Through ${entry.via}`)}` : ''}${entry.origin ? ` · ${t(`From ${entry.origin}`)}` : ''}`}
+                {`${new Date(entry.at).toLocaleString()} · ${entry.item_id === null ? t('Agent message') : `#${entry.item_id} ${t(STATUS_LABELS[entry.status] || entry.status)}`} · ${outcomeLabel(entry)}${entry.via ? ` · ${t(`Through ${keep(entry.via)}`)}` : ''}${entry.origin ? ` · ${t(`From ${keep(entry.origin)}`)}` : ''}`}
               </Typography>
             ))}
           </Box>

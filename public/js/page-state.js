@@ -25,7 +25,7 @@
   const CACHE_KEY = 'ta-page-state';
   const IMPORTED_KEY = 'ta-page-state-imported'; // the parts of this browser's old state already sent: 'keys', 'codec', 'recent'
   const MOVED = [
-    'h5-task-list-tab', 'h5-columns', 'h5-sidebar-collapsed', 'h5-design-outline', 'h5-attention-collapsed', 'h5-attention-add-on', 'h5-attention-view', 'h5-needs-tip', 'h5-chat-swipe-tip', 'h5-bar-notice', 'h5-attention-cal-view', 'h5-listen-position', 'h5-create-on', 'h5-create-start', 'h5-fan-layout', 'new-session-backend', 'h5-mindmap-last',
+    'h5-task-list-tab', 'h5-columns', 'h5-sidebar-collapsed', 'h5-design-outline', 'h5-attention-collapsed', 'h5-attention-add-on', 'h5-attention-view', 'h5-needs-tip', 'h5-chat-swipe-tip', 'h5-bar-notice', 'h5-attention-cal-view', 'h5-attention-guide-open', 'h5-listen-position', 'h5-create-on', 'h5-create-start', 'h5-fan-layout', 'new-session-backend', 'h5-mindmap-last',
     'h5-tasks-expanded',
     'ta-saved-commands-used', 'h5-mindmap-list-folded', 'word-translate', 'ta-lang', 'ta-start-commands',
     'h5-apps-pinned', 'h5-apps-recent', 'h5-apps-known',
@@ -42,8 +42,8 @@
     try { return JSON.parse(text); } catch { return null; }
   };
   const COLUMN_PREFIX = 'h5-column:';
-  const RECENT_MAX = 12;
-  const LOCAL_MAX = 24;
+  const RECENT_MAX = 30;
+  const LOCAL_MAX = 60;
   const SEND_MS = 800;
   const READ_GAP_MS = 3000;
   const POLL_MS = 60000;

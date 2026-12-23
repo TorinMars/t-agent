@@ -4,7 +4,7 @@ import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
 import CircularProgress from '@mui/material/CircularProgress';
 import Typography from '@mui/material/Typography';
-import { api, t, tfill, Pill } from './common.jsx';
+import { api, t, tfill, Pill, keep } from './common.jsx';
 import { errorLabel as engineErrorLabel } from './engine-errors.mjs';
 import { readLinks } from './service-links-read.mjs';
 import { checkFailureKind, checkFailureText, lastCheckedText, withinLimit } from './update-check-failure.mjs';
@@ -256,7 +256,7 @@ function progressText(row) {
   if (row.phase === 'asking') return t('Asking it to update when idle…');
   if (row.phase === 'waiting') return row.line;
   if (row.phase === 'done') return t(`Updated to ${row.current || row.target}`);
-  if (row.phase === 'held') return [`${row.current} → ${row.target}`, tfill('Waits for {1} to update first', row.after)].join(' · ');
+  if (row.phase === 'held') return [`${row.current} → ${row.target}`, tfill('Waits for {1} to update first', keep(row.after))].join(' · ');
   if (row.line) return row.line;
   return t(row.reason || 'Remote engine update failed');
 }

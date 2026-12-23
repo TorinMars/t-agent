@@ -13,7 +13,7 @@ import { requestKey, sendAnswer } from './attention-browser-requests.mjs';
 import { reasonBody, rejectBody } from './attention-undo.mjs';
 
 // The row buttons of T-Attention that the T-Attention panel (Attention.jsx) and the Needs you sheet (NeedsSheet.jsx) share, so a button does the same in both
-// places ("The Needs you sheet" in docs/design/page-attention.md): Confirm (Review -> Done, with the notice and Undo), Reject (Review -> Working with the note
+// places ("The Needs you sheet" in docs/design/page-attention-needs.md): Confirm (Review -> Done, with the notice and Undo), Reject (Review -> Working with the note
 // "Rejected", the notice offers "Add a reason" and Undo), Handled (Needs you -> Working with a note), Mark as done and Mark as not done; and the answer of a
 // browser request. One request at a time per task, the change is drawn at once and put back when it fails.
 
@@ -27,7 +27,7 @@ export function RejectDialog({ item, onCancel, onReject }) {
       <Box component="form" onSubmit={event => { event.preventDefault(); if (reason.trim()) onReject(reason.trim()); }}>
         <DialogTitle id="h5-attention-reject-title">{t('Add a reason')}</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <DialogContentText variant="body2" sx={{ color: 'text.primary' }}>{item.title}</DialogContentText>
+          <DialogContentText variant="body2" translate="no" sx={{ color: 'text.primary' }}>{item.title}</DialogContentText>
           <Box sx={{ mt: 1 }}><Field id="h5-attention-reject-reason" label="Reason" value={reason} onChange={event => setReason(event.target.value)} autoFocus htmlInput={{ maxLength: 400 }} /></Box>
         </DialogContent>
         <DialogActions>

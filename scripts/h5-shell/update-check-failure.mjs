@@ -1,3 +1,4 @@
+import { keep } from './keep.mjs';
 // What the page says when an engine's update check failed ("A check that fails" in docs/design/update-check-and-versions.md). The engine reports one of two
 // short codes (UPDATE_CHECK_NETWORK: GitHub could not be reached; UPDATE_CHECK_FAILED: anything else); an engine on an older version reports the code of
 // the step that failed (GIT_FETCH_FAILED, VERSION_REQUEST_TIMEOUT), and a check that got no answer from the engine in time ends with REMOTE_TIMEOUT.
@@ -16,8 +17,8 @@ export function checkFailureKind(code) {
 // `tf(template, ...values)` fills {1}; `name` is the engine's name.
 export function checkFailureText(kind, name, tf) {
   return kind === 'network'
-    ? tf("Can't reach GitHub from {1}. Check the network or proxy of that computer.", name)
-    : tf('Could not check for updates on {1}.', name);
+    ? tf("Can't reach GitHub from {1}. Check the network or proxy of that computer.", keep(name))
+    : tf('Could not check for updates on {1}.', keep(name));
 }
 
 // "Last checked 3 h ago" of the last check that worked; '' when there was none.

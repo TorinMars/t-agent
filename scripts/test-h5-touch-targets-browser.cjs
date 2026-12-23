@@ -91,9 +91,9 @@ async function openPage(browser, viewport) {
       const count = 7;
       assert.equal(row2.length, count, `${viewport.width}px: ${count} buttons in row 2`);
       assert.ok(row2.every((b, i) => b.width >= MIN - 0.01 && b.height >= MIN - 0.01 && b.left >= 0 && b.right <= viewport.width && (i === 0 || row2[i - 1].right <= b.left + 0.01)), `${viewport.width}px: row 2 has ${count} 44px buttons in the screen: ${JSON.stringify(row2.map(b => Math.round(b.width * 10) / 10))}`);
-      // Row 1: 44px high keys (the seven keys and More keys) with a gap between them.
+      // Row 1: 44px keys (the seven keys and More keys), side by side and never on top of each other (their drawn faces are 4px apart).
       const keys = await page.evaluate(() => [...document.querySelectorAll('#h5-keys-main button')].map(b => b.getBoundingClientRect()).map(b => ({ left: b.left, right: b.right, width: b.width, height: b.height })));
-      assert.ok(keys.every((b, i) => b.height >= MIN && b.width >= MIN && (i === 0 || i === keys.length - 1 || b.left - keys[i - 1].right >= 3.99)), `${viewport.width}px: row 1 keys are 44px with gaps (More keys is pinned and may overlap the scrolled keys): ${JSON.stringify(keys.map(b => [Math.round(b.left), Math.round(b.width), Math.round(b.height)]))}`);
+      assert.ok(keys.every((b, i) => b.height >= MIN && b.width >= MIN && (i === 0 || i === keys.length - 1 || b.left - keys[i - 1].right >= -0.01)), `${viewport.width}px: row 1 keys are 44px and apart (More keys is pinned and may overlap the scrolled keys): ${JSON.stringify(keys.map(b => [Math.round(b.left), Math.round(b.width), Math.round(b.height)]))}`);
       assert.equal(keys.length, 8, `${viewport.width}px: row 1 has seven keys and More keys`);
       assert.ok(main.length >= 10, 'the main screen has its controls');
       // The copy bar (a program's OSC 52 copy without a recent gesture, with a long text): Copy and Cancel own 44px targets; Cancel closes it.

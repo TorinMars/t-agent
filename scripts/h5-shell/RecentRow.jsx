@@ -23,11 +23,20 @@ import { kindName, kindOfSession } from './session-kind.mjs';
 import { quietWord, sessionLook } from './session-look.mjs';
 import { StateSquare, TileState } from './SessionIndicator.jsx';
 
-// "Current", "2 min ago", "yesterday", ... (translated piece by piece: the number stays as it is).
-export function whenText(row, now) {
-  if (row.current) return t('Current');
+// A short word of the computer's time column: its dictionary key says what it is short for, and English shows `english`.
+const shortWord = (key, english) => { const word = t(key); return word === key ? english : word; };
+const SHORT_UNITS = { 'min ago': ['minutes, short', 'm'], 'h ago': ['hours, short', 'h'], 'days ago': ['days, short', 'd'], yesterday: ['days, short', 'd'] };
+
+// "Current", "2 min ago", "yesterday", ... (translated piece by piece: the number stays as it is). `short` (a computer's list, a 30px column): "now",
+// "2m", "10h", "1d"; the shown session and "just now" are both "now" (the row's highlight already marks the shown one).
+export function whenText(row, now, short = false) {
+  if (row.current) return short ? shortWord('now, short', 'now') : t('Current');
   const when = recentWhen(row.lastUsed, now);
   if (!when) return '';
+  if (short) {
+    const unit = SHORT_UNITS[when.word];
+    return unit ? `${when.count || 1}${shortWord(...unit)}` : shortWord('now, short', 'now');
+  }
   return when.count ? `${when.count} ${t(when.word)}` : t(when.word);
 }
 
@@ -41,13 +50,22 @@ export function useMinute() {
   return now;
 }
 
+// The task's name of a computer's row is drawn only when about five characters of it fit (a name of five or fewer: the whole of it), else not at all.
+// No measuring: the text sits after an empty first item of a wrapping one-line box and goes to the hidden second line when its minimum does not fit.
+function taskFit(title) {
+  const chars = Array.from(title);
+  if (chars.length <= 5) return { flex: '0 0 auto' };
+  const width = chars.slice(0, 5).reduce((sum, char) => sum + (char.codePointAt(0) > 0x2e7f ? 1 : 0.56), 0.8);
+  return { flex: '1 1 0', minWidth: `${width.toFixed(2)}em` };
+}
+const FIT_SLOT = { flex: '1 1 0', minWidth: 0, height: 20, overflow: 'hidden', display: 'flex', flexWrap: 'wrap', alignContent: 'flex-start', '&::before': { content: '""', height: 20 } };
 const ROW_KEYS = ['key', 'ref', 'terminalId', 'agent', 'ui', 'backend', 'name', 'named', 'taskTitle', 'status', 'waiting', 'open', 'offline', 'current'];
-const sameRow = (a, b) => a.ui === b.ui && a.when === b.when && a.rename === b.rename && a.sheet === b.sheet && a.selected === b.selected
+const sameRow = (a, b) => a.ui === b.ui && a.when === b.when && a.compact === b.compact && a.longWhen === b.longWhen && a.rename === b.rename && a.sheet === b.sheet && a.selected === b.selected
   && ROW_KEYS.every(key => a.row[key] === b.row[key]) && (a.row.device === b.row.device || shallowEqual(a.row.device, b.row.device));
 
 // One row, one line (ONE_LINE_ROW: 32px; 44px on a touch screen). It is drawn again only when what it shows changed, so one pushed activity draws one row.
 // `sheet`: { onOpen(), onRemove() } in the sheet, else null (the tab). `selected`: the keyboard selection of the sheet.
-export const RecentRow = React.memo(function RecentRow({ row, when, ui, rename, sheet = null, selected = false }) {
+export const RecentRow = React.memo(function RecentRow({ row, when, ui, rename, sheet = null, selected = false, compact = false, longWhen = '' }) {
   countRender('RecentRow');
   const target = { kind: 'terminal', id: row.terminalId };
   if (rename) return <RenameRow menu={rename} ui={ui} row={row} />;
@@ -79,14 +97,14 @@ export const RecentRow = React.memo(function RecentRow({ row, when, ui, rename, 
         <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'center', gap: 0.75, whiteSpace: 'nowrap' }}>
           <Box component="span" className="h5-recent-name" translate="no" sx={{ flex: '0 1 auto', minWidth: 0, typography: 'body2', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.named ? row.name : t(row.name)}</Box>
           {/* The task's name takes what the name leaves, so it is cut first; empty, it still pushes the tags and the time to the right. */}
-          <Box component="span" sx={CUT_FIRST.slot}>
-            {row.taskTitle ? <Box component="span" className="h5-recent-task" translate="no" title={row.taskTitle} sx={{ ...ON_ROW_CAPTION, ...CUT_FIRST.text, typography: 'caption', color: 'text.secondary' }}>{row.taskTitle}</Box> : null}
+          <Box component="span" sx={compact ? FIT_SLOT : CUT_FIRST.slot}>
+            {row.taskTitle ? <Box component="span" className="h5-recent-task" translate="no" title={row.taskTitle} sx={{ ...ON_ROW_CAPTION, ...(compact ? { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: '20px', ...taskFit(row.taskTitle) } : CUT_FIRST.text), typography: 'caption', ...(compact ? { lineHeight: '20px' } : {}), color: 'text.secondary' }}>{row.taskTitle}</Box> : null}
           </Box>
           {/* Only a linked engine is named: a row without a tag is on this page's engine, and the room goes to the two names (the owner, 2026-12-23). */}
           {row.device && !row.device.local ? <DeviceTag device={row.device} /> : null}
           <BackendBadge backend={row.backend} />
           {/* In the tab the time keeps at least the width of the "⋯" that takes its place. */}
-          {when || !sheet ? <Box component="span" className="h5-recent-when" sx={{ ...ON_ROW_CAPTION, flex: '0 0 auto', minWidth: sheet ? 0 : 28, textAlign: 'right', typography: 'caption', color: 'text.secondary', transition: 'opacity 120ms ease-out' }}>{when}</Box> : null}
+          {when || !sheet ? <Box component="span" className="h5-recent-when" title={longWhen || undefined} sx={{ ...ON_ROW_CAPTION, flex: '0 0 auto', minWidth: sheet ? 0 : compact ? 30 : 28, fontVariantNumeric: 'tabular-nums', textAlign: 'right', typography: 'caption', color: 'text.secondary', transition: 'opacity 120ms ease-out' }}>{when}</Box> : null}
         </Box>
         <Box component="span" className="h5-recent-state" sx={VISUALLY_HIDDEN}>{state}</Box>
       </ListItemButton>

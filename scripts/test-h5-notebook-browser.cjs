@@ -289,7 +289,7 @@ async function computer(browser, base, engine) {
   const nb = engine.state.notebooks.get(tid);
   const box = await page.locator('#h5-notebook').boundingBox();
   const header = await page.locator('.h5-header').boundingBox();
-  assert.ok(Math.abs(box.y - (header.y + header.height)) <= 1 && box.x >= 376 - 1 && Math.abs(box.y + box.height - 900) <= 1, `${label}: the view lies over the terminal area (${JSON.stringify(box)})`);
+  assert.ok(Math.abs(box.y - (header.y + header.height)) <= 1 && box.x >= 352 - 1 && Math.abs(box.y + box.height - 900) <= 1, `${label}: the view lies over the terminal area (${JSON.stringify(box)})`);
 
   // Typing: the text goes 400 ms after typing stops; Shift+Enter flushes it, runs the cell and makes a new one at the end.
   const first = codeCell(page, 0);

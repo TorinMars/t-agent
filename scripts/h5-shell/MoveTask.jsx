@@ -17,7 +17,7 @@ import LinearProgress from '@mui/material/LinearProgress';
 import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
 import Typography from '@mui/material/Typography';
-import { DialogError, Pill, t } from './common.jsx';
+import { DialogError, Pill, t, keep } from './common.jsx';
 import { orderDevices } from './device-order.mjs';
 
 // The sentence of each refusal and failure the server gives (services/task-move.js).
@@ -76,14 +76,14 @@ function ProgressDialog({ dialog, ui, close }) {
   const determinate = progress.phase === 'copying' || ended;
   return (
     <Dialog id="h5-task-dialog" open onClose={close} fullWidth maxWidth="xs" aria-labelledby="h5-task-dialog-title">
-      <DialogTitle id="h5-task-dialog-title" sx={{ overflowWrap: 'anywhere' }}>{t(`Moving “${dialog.title}” to ${target}`)}</DialogTitle>
+      <DialogTitle id="h5-task-dialog-title" sx={{ overflowWrap: 'anywhere' }}>{t(`Moving “${keep(dialog.title)}” to ${keep(target)}`)}</DialogTitle>
       <DialogContent>
         {!ended ? (
           <>
             <LinearProgress id="h5-move-progress" variant={determinate ? 'determinate' : 'indeterminate'} value={value} sx={{ mt: 1, borderRadius: 1 }} />
             <Typography id="h5-move-phase" variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>{phaseLine(progress)}</Typography>
             <Typography id="h5-move-note" variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
-              {t(`The task stays on ${dialog.from} until everything has arrived and was checked. You can close this; the move goes on.`)}
+              {t(`The task stays on ${keep(dialog.from)} until everything has arrived and was checked. You can close this; the move goes on.`)}
             </Typography>
           </>
         ) : null}
@@ -126,7 +126,7 @@ export function MoveTaskDialog({ dialog, ui, close }) {
       <DialogTitle id="h5-task-dialog-title">{t('Move task')}</DialogTitle>
       <DialogContent>
         <Typography id="h5-move-text" variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-          {t(`“${dialog.title}” moves from ${dialog.from} to another machine with its folder, documents and agent sessions.`)}
+          {t(`“${keep(dialog.title)}” moves from ${keep(dialog.from)} to another machine with its folder, documents and agent sessions.`)}
         </Typography>
         {dialog.stage === 'loading' ? <Typography id="h5-move-loading" role="status" variant="body2" color="text.secondary" sx={{ mt: 2 }}>{t('Checking the task…')}</Typography> : null}
         {dialog.stage === 'ready' && !targets.length ? <Typography id="h5-move-none" variant="body2" sx={{ mt: 2 }}>{t('No linked machine can take this task.')}</Typography> : null}

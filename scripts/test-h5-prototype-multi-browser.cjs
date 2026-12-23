@@ -259,7 +259,7 @@ const MANY = `<title>Many</title>\n<main style="display:flex;flex-wrap:wrap;gap:
     await count(1);
     await labelled('main');
     // ...and from beside the frames (the gap to the next one).
-    const beside = screen.x + screen.width + 30;
+    const beside = screen.x + screen.width + 40; // more than one step of the drag, so the first move is still beside the frame
     await none();
     await drag({ x: beside, y: b.y + 10 }, { x: screen.x + 60, y: c.y + 10 }, async () => { await page.locator('.h5-proto-marquee').waitFor(); });
     await count(2);

@@ -313,11 +313,11 @@ function checkLine(g, label, { words = true } = {}) {
       await context.close();
     }
 
-    // ── 1440x900 (pointer): the computer's header is unchanged ──
+    // ── 1440x900 (pointer): the computer's compact header ──
     {
       const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
       const g = await header(page);
-      assert.equal(g.bar.height, 48, 'the 48px bar');
+      assert.equal(g.bar.height, 40, 'the 40px bar');
       assert.ok(g.width, '"Wide terminal" is in the bar');
       assert.equal(await page.evaluate(() => [document.getElementById('h5-term-width').nextElementSibling.id, document.getElementById('h5-header-new-session').nextElementSibling.id, document.getElementById('h5-search').nextElementSibling.id, document.getElementById('h5-usage').nextElementSibling.id].join(' ')), 'h5-header-new-session h5-search h5-usage h5-header-more',
         'Wide terminal, New session, Search, Plan usage, More');

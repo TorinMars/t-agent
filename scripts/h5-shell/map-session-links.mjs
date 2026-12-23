@@ -1,3 +1,4 @@
+import { keep } from './keep.mjs';
 // The page's side of mind map topics bound to agent sessions (docs/design/mind-map-session-links.md): the object the mind map view gets as `options.sessions`
 // (`ui.mapSessions`, h5.js `openMindmaps`). A reference `{ instance, task, terminal }` names a session by the instance id of its engine; it is mapped here to
 // the page's own source key and never the other way round. Names and whether a session runs come from GET /api/mindmap-sessions/sessions (read when something
@@ -127,7 +128,7 @@ export function createMapSessionLinks(ui, { api, t = text => text, now = () => D
     return (error && error.data && error.data.message) || t('The message could not be sent.');
   };
   const sentNotice = ref => ui.notify(nameOf(ref), 'success', { lead: 'Sent to', action: { label: 'Open', run: () => { open(ref); } } });
-  const failedNotice = (ref, run) => ui.notify(reasonText(run), 'error', { event: { title: `${t('Not sent')} \u00b7 ${nameOf(ref)}`, kind: 'session', open: () => { open(ref); } } });
+  const failedNotice = (ref, run) => ui.notify(reasonText(run), 'error', { event: { title: `${t('Not sent')} \u00b7 ${keep(nameOf(ref))}`, kind: 'session', open: () => { open(ref); } } });
 
   // Follows a run that waits for the session until it ends.
   async function follow(runId) {

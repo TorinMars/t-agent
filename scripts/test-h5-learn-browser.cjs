@@ -277,12 +277,12 @@ async function toTerminal(page) {
       const learn = page.locator('#h5-nav-learn');
       assert.equal(await learn.getAttribute('aria-label'), 'Learn');
       assert.equal(await text(page, '#h5-nav-learn .h5-nav-label'), 'Learn');
-      assert.equal((await rect(page, '#h5-nav-learn')).h, 56);
+      assert.equal((await rect(page, '#h5-nav-learn')).h, 40);
       await learn.click();
       await page.locator('#h5-learn').waitFor({ state: 'visible' });
       assert.equal(await learn.getAttribute('aria-current'), 'page', 'Learn is the current destination');
       assert.equal(await page.locator('#h5-nav-sessions').getAttribute('aria-current'), null);
-      assert.deepEqual(await rect(page, '#h5-learn'), { x: 72, y: 0, w: 1440 - 72, h: 900, bottom: 900 }, 'a page right of the rail');
+      assert.deepEqual(await rect(page, '#h5-learn'), { x: 48, y: 0, w: 1440 - 48, h: 900, bottom: 900 }, 'a page right of the rail');
       // The home numbers.
       await page.locator('#h5-learn-due').waitFor();
       assert.equal(await text(page, '#h5-learn-due'), '18');

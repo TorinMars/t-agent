@@ -9,6 +9,7 @@ import { coreFetch } from './core-fetch.mjs';
 import { arrive, usePulse } from './motion.mjs';
 
 export const t = text => (typeof I18n !== 'undefined' ? I18n.t(text) : text);
+export { keep } from './keep.mjs';
 // A text with {1}, {2} ... filled in after the translation of the template (the dictionaries are keyed by the template).
 export const tfill = (template, ...values) => t(template).replace(/\{(\d)\}/g, (all, number) => String(values[Number(number) - 1]));
 // The one confirm dialog of the page (Confirm.jsx, entry.jsx `ui.confirm`): `await confirmAsk({ title, body, confirmLabel, destructive })` is true when the

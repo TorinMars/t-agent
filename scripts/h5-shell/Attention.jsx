@@ -17,7 +17,7 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
-import { Pill, api, deviceParts, deviceText, errorText, named, t, useShared } from './common.jsx';
+import { Pill, api, deviceParts, deviceText, errorText, named, t, useShared, keep } from './common.jsx';
 import { baseOf } from './attention-feed.mjs';
 import { needsTotal, requestKey } from './attention-browser-requests.mjs';
 import { BrowserRequestCard } from './AttentionBrowserRequests.jsx';
@@ -48,7 +48,7 @@ import { AttentionFab } from './AttentionFab.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
 import { AttentionSearch } from './AttentionSearch.jsx';
 import { normalizeRun, wantLog } from './attention-runs.mjs';
-import { FadeThrough, TOUCH } from './theme.mjs';
+import { DENSE_SIZES, FadeThrough, TOUCH } from './theme.mjs';
 import { REDUCED } from './motion.mjs';
 import { StateSquare } from './SessionIndicator.jsx';
 import { sessionLook } from './session-look.mjs';
@@ -251,14 +251,14 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
         openProps={openProps} check={{ label: mark, done, onClick: toggle }} tag={tag} status={TIMED.has(section) ? null : item.status}
         struck={done || item.status === 'cancelled'} title={{ done }}
         head={{
-          hint: node && node.parent ? `↳ ${node.parent.title}` : null, dueNow: isDueReminder(item), frequency: <FrequencyMark item={item} />,
+          hint: node && node.parent ? `↳ ${keep(node.parent.title)}` : null, dueNow: isDueReminder(item), frequency: <FrequencyMark item={item} />,
           session: session ? <SessionChip session={session} shown={shown} dense /> : null, sessionName: session ? sessionName(session) : null,
           source: item.source && item.source !== 'user' ? item.source : null, priority, priorityColor: PRIORITY_COLOR[item.priority],
           due: item.due_date ? `${t('Due')} ${item.due_date}` : null, late,
         }}
         second={{
           item, detail, detailColor: detail ? DETAIL_COLOR[detail.kind] || REASON_COLOR[item.status] : null, result: second ? second.text : null, line, waiting,
-          pending: pending ? t(`Will be sent to ${ownerName}`) : null, dropped: dropped ? t(`Not sent: it was changed on ${ownerName} first`) : null,
+          pending: pending ? t(`Will be sent to ${keep(ownerName)}`) : null, dropped: dropped ? t(`Not sent: it was changed on ${keep(ownerName)} first`) : null,
         }}
         actions={buttons || laterButton ? <Box className="h5-attention-actions" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5, ml: 'auto' }}>{buttons}{laterButton}</Box> : null}
         buttons={icons}
@@ -278,26 +278,26 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
           {...openProps} sx={{ flex: '0 0 auto', minWidth: 0, display: 'block', py: 1, pl: 0.5, pr: fold || linked || session || mapTarget ? 0.5 : 2 }}
         >
           {node && node.parent ? (
-            <Box className="h5-attention-parent-hint" sx={{ typography: 'caption', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <Box className="h5-attention-parent-hint" translate="no" sx={{ typography: 'caption', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {'↳ '}{node.parent.title}
             </Box>
           ) : null}
           <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75, minWidth: 0 }}>
             {tag ? <Box component="span" className="h5-attention-engine" sx={{ flex: '0 0 auto', display: 'inline-flex', mt: '0.5px' }}><DeviceTag device={tag} /></Box> : null}
-            <Box className="h5-attention-title" sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body1', lineHeight: 1.4, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', color: done || item.status === 'cancelled' ? 'text.secondary' : 'text.primary', textDecoration: done ? 'line-through' : 'none' }}>{item.title}</Box>
+            <Box className="h5-attention-title" translate="no" sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body1', lineHeight: 1.4, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', color: done || item.status === 'cancelled' ? 'text.secondary' : 'text.primary', textDecoration: done ? 'line-through' : 'none' }}>{item.title}</Box>
           </Box>
           {detail ? (
-            <Box className={detail.kind === 'progress' ? 'h5-attention-progress' : 'h5-attention-reason'} data-kind={detail.kind} sx={{ mt: 0.25, typography: 'body2', color: DETAIL_COLOR[detail.kind] || REASON_COLOR[item.status], overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <Box className={detail.kind === 'progress' ? 'h5-attention-progress' : 'h5-attention-reason'} data-kind={detail.kind} translate={detail.kind === 'confirm' ? undefined : 'no'} sx={{ mt: 0.25, typography: 'body2', color: DETAIL_COLOR[detail.kind] || REASON_COLOR[item.status], overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {detail.kind === 'confirm' ? t(detail.text) : detail.text}
             </Box>
           ) : null}
           {line ? <ScheduleLine line={line} /> : null}
           {/* A prompt that waits for its session to be idle: the engine's deadline in this device's time (`wait_until`). */}
           {item.wait_until ? <Box className="h5-attention-waiting" role="status" sx={{ mt: 0.25, typography: 'body2', color: 'info.light', overflowWrap: 'anywhere' }}>{waiting}</Box> : null}
-          {second ? <Box className="h5-attention-result" sx={{ mt: 0.25, typography: 'body2', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{second.text}</Box> : null}
+          {second ? <Box className="h5-attention-result" translate="no" sx={{ mt: 0.25, typography: 'body2', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{second.text}</Box> : null}
           {/* A change made here while the item's device was offline: shown at once, sent when it is back (or not sent, when it was changed there first). */}
-          {pending ? <Box className="h5-attention-pending" sx={{ mt: 0.25, typography: 'caption', color: 'info.light', overflowWrap: 'anywhere' }}>{t(`Will be sent to ${ownerName}`)}</Box> : null}
-          {dropped ? <Box className="h5-attention-dropped" sx={{ mt: 0.25, typography: 'caption', color: 'warning.light', overflowWrap: 'anywhere' }}>{t(`Not sent: it was changed on ${ownerName} first`)}</Box> : null}
+          {pending ? <Box className="h5-attention-pending" sx={{ mt: 0.25, typography: 'caption', color: 'info.light', overflowWrap: 'anywhere' }}>{t(`Will be sent to ${keep(ownerName)}`)}</Box> : null}
+          {dropped ? <Box className="h5-attention-dropped" sx={{ mt: 0.25, typography: 'caption', color: 'warning.light', overflowWrap: 'anywhere' }}>{t(`Not sent: it was changed on ${keep(ownerName)} first`)}</Box> : null}
           {/* The meta line: the status pill, the time of the last change, the source, the priority and the due date. */}
           <Box className="h5-attention-meta" sx={{ mt: 0.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 0.75, rowGap: 0.5, typography: 'caption', color: 'text.secondary' }}>
               {TIMED.has(section) ? null : <Pill className="h5-attention-status" data-status={item.status} label={t(STATUS_LABELS[item.status] || 'To do')} tone={STATUS_TONE[item.status] || 'default'} sx={PILL_SX} />}
@@ -348,7 +348,7 @@ function Node({ node, group, ctx }) {
       />
       {count && open ? (
         <Box
-          className="h5-attention-level" data-level={`${group}:${collapseId(item)}`} role="list" aria-label={item.title}
+          className="h5-attention-level" data-level={`${group}:${collapseId(item)}`} role="list" aria-label={keep(item.title)}
           sx={{ position: 'relative', ...(node.depth < MAX_INDENT ? { '&::before': { content: '""', position: 'absolute', left: `${(ctx.dense ? DENSE.indent : CIRCLE_X) + node.indent * INDENT_PX}px`, top: 0, bottom: 0, borderLeft: 1, borderColor: 'divider', pointerEvents: 'none' } } : {}) }}
         >
           {children.map(child => <Node key={keyOf(child.item)} node={child} group={group} ctx={ctx} />)}
@@ -416,7 +416,7 @@ function WhenChip({ at, label, onChange, disabled }) {
 
 // `sheet`: the add sheet of a phone ("Adding on a phone" in docs/design/page-attention.md) draws it as a form in a bottom sheet instead of a row at the
 // top of the list; `draft` ({ title, setTitle, when, setWhen }) keeps what was typed while that sheet is closed, and `onAdded` closes it after an add.
-function QuickAdd({ ui, engines, sources, sheet = false, draft = null, onAdded = null }) {
+function QuickAdd({ ui, engines, sources, line = false, sheet = false, draft = null, onAdded = null }) {
   const [ownTitle, setOwnTitle] = useState('');
   const [ownWhen, setOwnWhen] = useState(null); // { at: Date, label } or null (None)
   const title = draft ? draft.title : ownTitle;
@@ -456,32 +456,35 @@ function QuickAdd({ ui, engines, sources, sheet = false, draft = null, onAdded =
       else if (inputRef.current) inputRef.current.focus(); // the input stays enabled: the keyboard of a phone stays open
     }
   };
+  // With a pointer on the wide layout the field, its button and "When" are one line of the dense field's height ("Dense rows with a pointer").
+  const chip = timed ? <WhenChip at={when && when.at} label={when ? when.label : ''} onChange={setWhen} disabled={busy} /> : null;
   return (
-    <Box id="h5-attention-add-box" sx={sheet ? { flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 1, px: 2, pt: 0.5, pb: 2 } : { flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 0.5, pl: 2, pr: 1, py: 1, borderBottom: 1, borderColor: 'divider' }}>
+    <Box id="h5-attention-add-box" data-line={line ? 'true' : undefined} sx={sheet ? { flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 1, px: 2, pt: 0.5, pb: 2 } : { flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 0.5, pl: 2, pr: 1, py: line ? 0.5 : 1, borderBottom: 1, borderColor: 'divider' }}>
       {sheet ? <Typography id="h5-attention-add-title" variant="h6" component="h2">{t('Add a task')}</Typography> : null}
       <Box component="form" id="h5-attention-add-form" onSubmit={event => void submit(event)} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <OutlinedInput
           id="h5-attention-add-input" size="small" fullWidth value={title} onChange={event => setTitle(event.target.value)} placeholder={t('Add a task')} inputRef={inputRef} autoFocus={sheet}
-          inputProps={{ 'aria-label': t('Add a task'), maxLength: 300, enterKeyHint: 'done' }} sx={{ flex: '1 1 auto', minWidth: 0 }}
+          inputProps={{ 'aria-label': t('Add a task'), maxLength: 300, enterKeyHint: 'done' }} sx={{ flex: '1 1 auto', minWidth: 0, ...(line ? { height: DENSE_SIZES.field } : {}) }}
         />
         {engines.length > 1 ? (
           <NativeSelect
             value={engine} onChange={event => choose(event.target.value)} disabled={busy} disableUnderline
             inputProps={{ id: 'h5-attention-add-on', 'aria-label': t('Add on'), title: deviceText(picked) }}
-            sx={{ flex: '0 0 auto', maxWidth: 120, typography: 'body2', color: 'text.secondary', '& select': { py: 0, minHeight: 44, boxSizing: 'border-box', display: 'flex', alignItems: 'center', textOverflow: 'ellipsis' } }}
+            sx={{ flex: '0 0 auto', maxWidth: 120, typography: 'body2', color: 'text.secondary', '& select': { py: 0, minHeight: line ? DENSE_SIZES.field : 44, boxSizing: 'border-box', display: 'flex', alignItems: 'center', textOverflow: 'ellipsis' } }}
           >
-            {engines.map(entry => <option key={entry.key} value={entry.key}>{`${t('on')} ${entry.local && !entry.name ? deviceParts(entry).name : shortName(deviceParts(entry).name, 12)}`}</option>)}
+            {engines.map(entry => <option key={entry.key} value={entry.key}>{`${t('on')} ${entry.local && !entry.name ? deviceParts(entry).name : keep(shortName(deviceParts(entry).name, 12))}`}</option>)}
           </NativeSelect>
         ) : null}
-        {sheet ? null : <IconButton id="h5-attention-add" type="submit" {...named(t('Add task'))} disabled={busy || !title.trim()}><Icon name="add" size={22} /></IconButton>}
+        {sheet ? null : <IconButton id="h5-attention-add" type="submit" {...named(t('Add task'))} disabled={busy || !title.trim()} sx={line ? { width: DENSE_SIZES.field, height: DENSE_SIZES.field, p: 0 } : null}><Icon name="add" size={22} /></IconButton>}
+        {line ? chip : null}
       </Box>
       {/* The sheet's row of its own: When on the left, Add at the right (a contained button: the form creates a task). */}
       {sheet ? (
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-          {timed ? <WhenChip at={when && when.at} label={when ? when.label : ''} onChange={setWhen} disabled={busy} /> : <span />}
+          {chip || <span />}
           <Button id="h5-attention-add" type="submit" form="h5-attention-add-form" variant="contained" disabled={busy || !title.trim()} sx={{ minHeight: 44 }}>{t('Add task')}</Button>
         </Box>
-      ) : timed ? <WhenChip at={when && when.at} label={when ? when.label : ''} onChange={setWhen} disabled={busy} /> : null}
+      ) : line ? null : chip}
     </Box>
   );
 }
@@ -553,7 +556,7 @@ const DROP_SX = theme => ({
 const HEAD_SX = { px: 2, gap: 1, minHeight: 44, pt: 1, boxSizing: 'border-box', display: 'flex', alignItems: 'center', typography: 'overline', fontWeight: 500, lineHeight: 1.5, color: 'text.secondary' };
 const DENSE_HEAD_SX = { ...HEAD_SX, minHeight: DENSE.row, pt: 0 };
 const sizeOf = nodes => nodes.reduce((count, node) => count + 1 + sizeOf(node.children), 0);
-function HomeSections({ home, timed, closed, items, movable, showClosed, setShowClosed, requests, onAnswerRequest, busyOf, ctx }) {
+function HomeSections({ needCount, home, timed, closed, items, movable, showClosed, setShowClosed, requests, onAnswerRequest, busyOf, ctx }) {
   const headSx = ctx.dense ? DENSE_HEAD_SX : HEAD_SX;
   const hintOf = key => (movable ? <Box component="span" className="h5-attention-drop-hint" aria-hidden="true" sx={{ ml: 'auto', pl: 1, textTransform: 'none' }}>{`→ ${t(STATUS_LABELS[statusOfGroup(key)])}`}</Box> : null);
   const drawn = new Set();
@@ -569,7 +572,7 @@ function HomeSections({ home, timed, closed, items, movable, showClosed, setShow
           <Box className={movable ? 'h5-attention-group-title h5-attention-drop' : 'h5-attention-group-title'} data-group={section.key} sx={headSx}>
             <Dot section={section.key} />
             <Box component="span" className="h5-attention-group-label" sx={{ minWidth: 0, color: 'text.primary' }}>{t(section.label)}</Box>
-            <Box component="span" className="h5-attention-group-count" sx={{ fontVariantNumeric: 'tabular-nums' }}>{sizeOf(section.nodes)}</Box>
+            <Box component="span" className="h5-attention-group-count" sx={{ fontVariantNumeric: 'tabular-nums' }}>{section.key === 'needs_you' ? needCount : sizeOf(section.nodes)}</Box>
             {hintOf(section.key)}
           </Box>
           {/* Browser requests come first in "Needs you", above its rows (they are not T-Attention items: no row menu, no pill, no drag). */}
@@ -636,7 +639,7 @@ function ListState({ id, icon, title, hint, children }) {
 // The scrolling list of the sections. It is drawn inside the sheet, so the drag (and its touchmove guard) is set up when the list is there.
 const PAGE_TRANSITION = { transition: FadeThrough };
 const ATTENTION_MOTION = { rows: '.h5-attention-node[data-key]', key: el => el.dataset.key, quiet: '' };
-function GroupList({ dense = false, room = false, ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, busy, move, open, requests, onAnswerRequest, busyOf, sessionOf: sessionFor, shownOf, jump, hint }) {
+function GroupList({ needCount, dense = false, room = false, ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, busy, move, open, requests, onAnswerRequest, busyOf, sessionOf: sessionFor, shownOf, jump, hint }) {
   const listRef = useRef(null);
   const hostRef = useRef(null);
   const liveRef = useRef(null);
@@ -661,7 +664,7 @@ function GroupList({ dense = false, room = false, ui, attention, groups, home, t
             {attention.mainOffline.pending.length ? (
               <Box component="ul" id="h5-attention-main-waiting" sx={{ m: 0, mt: 1, pl: 2, textAlign: 'left', typography: 'body2', color: 'text.secondary', maxWidth: 320 }}>
                 {attention.mainOffline.pending.slice(0, 8).map((entry, index) => (
-                  <li key={`${entry.at}-${index}`}>{entry.title ? `${t(WAITING_KINDS[entry.kind] || 'Change')}: ${entry.title}` : t(WAITING_KINDS[entry.kind] || 'Change')}</li>
+                  <li key={`${entry.at}-${index}`}>{entry.title ? `${t(WAITING_KINDS[entry.kind] || 'Change')}: ${keep(entry.title)}` : t(WAITING_KINDS[entry.kind] || 'Change')}</li>
                 ))}
               </Box>
             ) : null}
@@ -675,14 +678,14 @@ function GroupList({ dense = false, room = false, ui, attention, groups, home, t
         {/* An engine whose list could not be read (the others go on); it is read again as its stream reconnects. */}
         {failed.map(entry => (
           <Box key={entry.key} className="h5-attention-failed" data-engine={entry.key} role="status" sx={{ px: 2, py: 1, typography: 'caption', color: 'text.secondary', borderBottom: 1, borderColor: 'divider', overflowWrap: 'anywhere' }}>
-            {t(`Could not load ${entry.name}`)}
+            {t(`Could not load ${keep(entry.name)}`)}
           </Box>
         ))}
         {/* An engine whose items are its read copies as of a time: it is offline (changes to them are sent when it is back), or known only through another
             device (read only). */}
         {offline.map(entry => (
           <Box key={entry.key} className="h5-attention-offline" data-engine={entry.key} role="status" sx={{ px: 2, py: 1, typography: 'caption', color: 'text.secondary', borderBottom: 1, borderColor: 'divider', overflowWrap: 'anywhere' }}>
-            <Box component="span" sx={{ color: 'warning.light' }}>{t(entry.linked ? `${entry.name} is offline` : `${entry.name} is not linked to this device`)}</Box>
+            <Box component="span" sx={{ color: 'warning.light' }}>{t(entry.linked ? `${keep(entry.name)} is offline` : `${keep(entry.name)} is not linked to this device`)}</Box>
             {entry.asOf ? <Box component="span" className="h5-attention-as-of" title={when(entry.asOf)}>{` · ${t(`Its tasks as of ${shortTime(entry.asOf)}`)}`}</Box> : null}
             {entry.linked ? ` · ${t('Changes are sent when it is back')}` : ''}
           </Box>
@@ -691,13 +694,13 @@ function GroupList({ dense = false, room = false, ui, attention, groups, home, t
           <ListState id="h5-attention-empty" icon="attentionDone" title={t('No tasks yet')} hint={t('Tasks that agents report, and the ones you add above, show up here.')} />
         ) : null}
         {items.length || requests.length ? (
-          <HomeSections home={home} timed={timed} closed={groups.find(group => group.key === 'closed')} items={items} movable={movable} showClosed={showClosed} setShowClosed={setShowClosed}
+          <HomeSections needCount={needCount} home={home} timed={timed} closed={groups.find(group => group.key === 'closed')} items={items} movable={movable} showClosed={showClosed} setShowClosed={setShowClosed}
             requests={requests} onAnswerRequest={onAnswerRequest} busyOf={busyOf} ctx={ctx} />
         ) : null}
         {/* The side panel (mouse): how a row of a session works, since its Details button shows only on hover and focus. */}
         {hint ? (
           <Box id="h5-attention-hint" sx={{ mx: 2, my: 1.5, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, typography: 'caption', color: 'text.secondary' }}>
-            {t('Click a row with a session chip to open it')}{' \u00b7 '}
+            {t(dense ? 'Click a row with a session chip to open it' : 'Tap a row with a session chip to open it')}{' \u00b7 '}
             <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex' }}><Icon name="infoCircle" size={14} /></Box>{t('for details')}
           </Box>
         ) : null}
@@ -787,7 +790,7 @@ export function AttentionPanel({ state, ui }) {
     if (!side) { setEditing(null); ui.actions.closeAttention(); }
     ui.actions.openRow(session.taskId, { kind: 'terminal', id: session.terminalId });
     const key = keyOf(entry);
-    if (!side) ui.notify(t(`Opened from T-Attention: ${entry.title}`), 'info', { action: { label: 'Details', run: () => ui.actions.openAttention({ item: key }) } });
+    if (!side) ui.notify(t(`Opened from T-Attention: ${keep(entry.title)}`), 'info', { action: { label: 'Details', run: () => ui.actions.openAttention({ item: key }) } });
   };
   // The item a key names, or a bare id (an older caller: a task of this machine).
   const find = ref => {
@@ -912,6 +915,18 @@ export function AttentionPanel({ state, ui }) {
   );
   // Search: the same items in both views ("Search" in docs/design/page-attention-calendar.md).
   const searchButton = <IconButton id="h5-attention-search" {...named(t('Search'))} onClick={() => setSearching(true)}><Icon name="search" size={22} /></IconButton>;
+  // List | Calendar: one exclusive toggle. With a pointer on the wide layout it stands in the panel's title row, else in a row of its own under the header.
+  const inTitle = side && dense;
+  const viewToggle = (
+    <ToggleButtonGroup
+      id="h5-attention-view" exclusive size="small" fullWidth={!side} value={calendar ? 'calendar' : 'list'} aria-label={t('View')}
+      onChange={(event, value) => { if (value) writeShared(VIEW_KEY, value); }}
+      sx={inTitle ? { flex: '0 0 auto', width: 180, ml: 1, '& .MuiToggleButton-root': { height: DENSE_SIZES.button, py: 0 } } : side ? { width: 220 } : null}
+    >
+      <ToggleButton value="list" data-value="list" sx={{ flex: '1 1 0' }}>{t('List')}</ToggleButton>
+      <ToggleButton value="calendar" data-value="calendar" sx={{ flex: '1 1 0' }}>{t('Calendar')}</ToggleButton>
+    </ToggleButtonGroup>
+  );
   const contents = (
     <>
       {side ? null : (
@@ -924,18 +939,9 @@ export function AttentionPanel({ state, ui }) {
           {searchButton}
         </Box>
       )}
-      {/* List | Calendar: one exclusive toggle under the header, full width on a phone. */}
-      <Box sx={{ flex: '0 0 auto', px: 2, py: 1, borderBottom: 1, borderColor: 'divider' }}>
-        <ToggleButtonGroup
-          id="h5-attention-view" exclusive size="small" fullWidth={!side} value={calendar ? 'calendar' : 'list'} aria-label={t('View')}
-          onChange={(event, value) => { if (value) writeShared(VIEW_KEY, value); }} sx={side ? { width: 220 } : null}
-        >
-          <ToggleButton value="list" data-value="list" sx={{ flex: '1 1 0' }}>{t('List')}</ToggleButton>
-          <ToggleButton value="calendar" data-value="calendar" sx={{ flex: '1 1 0' }}>{t('Calendar')}</ToggleButton>
-        </ToggleButtonGroup>
-      </Box>
+      {inTitle ? null : <Box sx={{ flex: '0 0 auto', px: 2, py: 1, borderBottom: 1, borderColor: 'divider' }}>{viewToggle}</Box>}
       {/* A new task can go to this machine and to every engine whose list was read. */}
-      {calendar || !side ? null : <Box sx={{ flex: '0 0 auto', width: '100%', maxWidth: PANEL_CONTENT_WIDTH }}><QuickAdd ui={ui} sources={state.sources} engines={engines.filter(engine => engine.key === 'local' || engine.ready)} /></Box>}
+      {calendar || !side ? null : <Box sx={{ flex: '0 0 auto', width: '100%', maxWidth: PANEL_CONTENT_WIDTH }}><QuickAdd ui={ui} line={dense} sources={state.sources} engines={engines.filter(engine => engine.key === 'local' || engine.ready)} /></Box>}
       {attention.status === 'loading' ? <LinearProgress id="h5-attention-loading" aria-label={t('Loading…')} sx={{ flex: '0 0 auto' }} /> : null}
       {calendar ? (
         <AttentionCalendar
@@ -944,7 +950,7 @@ export function AttentionPanel({ state, ui }) {
         />
       ) : null}
       {calendar ? null : <GroupList
-        dense={dense} room={!side} ui={ui} attention={attention} groups={groups} home={home} timed={timed} lineOf={lineOf} laterOf={laterOf} items={items} fieldsOf={fieldsOf} movable={movable} movableOf={movableOf} tagOf={tagOf} nameOf={nameOf} dismiss={dismiss} showClosed={showClosed} setShowClosed={setShowClosed}
+        needCount={needCount} dense={dense} room={!side} ui={ui} attention={attention} groups={groups} home={home} timed={timed} lineOf={lineOf} laterOf={laterOf} items={items} fieldsOf={fieldsOf} movable={movable} movableOf={movableOf} tagOf={tagOf} nameOf={nameOf} dismiss={dismiss} showClosed={showClosed} setShowClosed={setShowClosed}
         collapsed={collapsed} toggleCollapsed={toggleCollapsed} onOpen={setEditing} act={act} busy={busy} move={move} open={open} requests={requests} onAnswerRequest={answerRequest} busyOf={answeringOf}
         sessionOf={sessionFor} shownOf={shownOf} jump={jump} hint={side && items.some(entry => !['done', 'failed', 'cancelled'].includes(entry.status) && sessionFor(entry))}
       />}
@@ -978,7 +984,7 @@ export function AttentionPanel({ state, ui }) {
     return (
       <TopLayer
         id="h5-attention-sheet" surface="attention" open={open} wide onClose={close} title={<span translate="no">T-Attention</span>} titleId="h5-attention-title" closeId="h5-attention-close"
-        extra={<>{countsLine}{searchButton}</>} paperClassName="h5-attention-panel" paperProps={{ 'data-view': calendar ? 'calendar' : 'list' }}
+        afterTitle={inTitle ? viewToggle : null} extra={<>{countsLine}{searchButton}</>} paperClassName="h5-attention-panel" paperProps={{ 'data-view': calendar ? 'calendar' : 'list' }}
       >
         {contents}
       </TopLayer>

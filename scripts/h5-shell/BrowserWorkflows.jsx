@@ -12,7 +12,7 @@ import IconButton from '@mui/material/IconButton';
 import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
 import Typography from '@mui/material/Typography';
-import { Pill, DialogError, api, confirmAsk, errorText, named, t } from './common.jsx';
+import { Pill, DialogError, api, confirmAsk, errorText, named, t, keep } from './common.jsx';
 import { Feedback, Field, Hint, Section, SettingsNav, useFeedback } from './Form.jsx';
 import TextField from './TextField.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
@@ -171,7 +171,7 @@ function WorkflowDialog({ id, engine, onClose, onChanged }) {
                 <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', '& > *': { flex: '1 1 140px', minWidth: 0 } }}>
                   {names.map(item => (
                     <TextField
-                      key={item.name} id={`h5-workflow-input-${item.name}`} label={item.label || item.name} size="small" fullWidth autoComplete="off" className="h5-workflow-input"
+                      key={item.name} id={`h5-workflow-input-${item.name}`} label={keep(item.label || item.name)} size="small" fullWidth autoComplete="off" className="h5-workflow-input"
                       value={form.values[item.name] === undefined ? '' : form.values[item.name]} onChange={event => setValue(item.name, event.target.value)}
                       slotProps={{ htmlInput: { maxLength: 500, autoCapitalize: 'off', spellCheck: false } }}
                     />
@@ -312,7 +312,7 @@ function NewDialog({ engine, onClose, onCreated }) {
                     );
                   })}
                 </RadioGroup>
-              ) : <Hint id="h5-workflow-new-empty">{device ? t(`No recordings on ${device}`) : t('No recordings on this device')}</Hint>}
+              ) : <Hint id="h5-workflow-new-empty">{device ? t(`No recordings on ${keep(device)}`) : t('No recordings on this device')}</Hint>}
               <Typography variant="caption" color="text.secondary" component="p" sx={{ m: 0 }}>{t('No recording of what you want? Ask an agent session: “record what I do on this page”. It opens the page in its own window, you do the steps, it stops the recording.')}</Typography>
               {error ? <DialogError id="h5-workflow-new-error">{error}</DialogError> : null}
             </>

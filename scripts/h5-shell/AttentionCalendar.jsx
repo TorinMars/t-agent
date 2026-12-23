@@ -15,7 +15,7 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
-import { DialogError, deviceParts, deviceText, errorText, named, t, useShared } from './common.jsx';
+import { DialogError, deviceParts, deviceText, errorText, named, t, useShared, keep } from './common.jsx';
 import { writeShared } from './shared-store.mjs';
 import { DeviceTag } from './TaskDrawer.jsx';
 import { shortName } from './task-order.mjs';
@@ -71,7 +71,7 @@ function AgendaRow({ event, tag, onOpen, act }) {
         <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
             {tag ? <Box component="span" sx={{ flex: '0 0 auto', display: 'inline-flex' }}><DeviceTag device={tag} /></Box> : null}
-            <Box className="h5-cal-event-title" sx={{ minWidth: 0, typography: 'body1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</Box>
+            <Box className="h5-cal-event-title" translate="no" sx={{ minWidth: 0, typography: 'body1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</Box>
           </Box>
           <Box className="h5-cal-event-line" sx={{ typography: 'body2', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {line || (schedule ? <Words tokens={schedule.rule && schedule.rule.freq === 'yearly' ? yearlyWords(schedule) : ruleTokens(schedule)} /> : null)}
@@ -110,7 +110,7 @@ function DayAgenda({ date, events, tagOf, onOpen, act, undated, onUndated, wide,
           {upcoming.length ? upcoming.map(event => (
             <ListItemButton key={`${event.key}:${event.date}`} className="h5-cal-coming-row" data-key={event.key} data-date={event.date} onClick={() => onOpen(event.key)} sx={{ minHeight: 40, px: 0, gap: 1 }}>
               <KindDot kind={event.kind} />
-              <Box sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body2', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{`${dayWords(event.date, true)} · `}<span>{event.item.title}</span></Box>
+              <Box sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body2', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{`${dayWords(event.date, true)} · `}<span translate="no">{event.item.title}</span></Box>
               <Box component="span" sx={{ flex: '0 0 auto', typography: 'caption', color: theme => (event.lunar ? HUE(theme, event.kind).light : theme.palette.text.secondary) }}>{event.lunar ? t('Lunar') : event.time || t(event.kind === 'todo' ? 'To do' : 'All day')}</Box>
             </ListItemButton>
           )) : <Typography variant="body2" color="text.secondary">{t('Nothing in the next 45 days')}</Typography>}
@@ -213,7 +213,7 @@ function UndatedDialog({ items, tagOf, onOpen, onClose }) {
           {items.map(item => (
             <ListItemButton key={keyOf(item)} role="listitem" className="h5-cal-undated-row" data-key={keyOf(item)} onClick={() => onOpen(keyOf(item))} sx={{ gap: 1, minHeight: 44 }}>
               {tagOf(engineOf(item)) ? <DeviceTag device={tagOf(engineOf(item))} /> : null}
-              <Box sx={{ minWidth: 0, typography: 'body1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</Box>
+              <Box translate="no" sx={{ minWidth: 0, typography: 'body1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</Box>
             </ListItemButton>
           ))}
         </Box>
@@ -319,7 +319,7 @@ function NewEventDialog({ ui, state, engines, date, slot, wide, onClose }) {
             inputProps={{ id: 'h5-cal-new-on', 'aria-label': t('Add on'), title: deviceText(picked) }}
             sx={{ alignSelf: 'flex-start', maxWidth: 220, typography: 'body2', color: 'text.secondary', '& select': { py: 0, minHeight: 44, boxSizing: 'border-box', display: 'flex', alignItems: 'center' } }}
           >
-            {engines.map(entry => <option key={entry.key} value={entry.key}>{`${t('on')} ${entry.local && !entry.name ? deviceParts(entry).name : shortName(deviceParts(entry).name, 16)}`}</option>)}
+            {engines.map(entry => <option key={entry.key} value={entry.key}>{`${t('on')} ${entry.local && !entry.name ? deviceParts(entry).name : keep(shortName(deviceParts(entry).name, 16))}`}</option>)}
           </NativeSelect>
         ) : null}
         <Field id="h5-cal-new-name" label={occasion ? 'Name' : 'Title'} value={form.title} onChange={event => put('title', event.target.value)} htmlInput={{ maxLength: 300 }} autoFocus />

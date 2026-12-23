@@ -9,7 +9,8 @@
 
 import { backendOf } from './agent-backend.mjs';
 
-export const RECENT_MAX = 12;
+// 30 since 2026-12-23 (12 before): the compact list of a computer shows about 22 rows at 900px of height, and more on a taller window.
+export const RECENT_MAX = 30;
 const AGENTS = new Set(['claude', 'notebook']);
 const CLIENTS = new Set(['phone', 'computer', 'mac', 'home']);
 const DEVICE = /^[a-z0-9]{8,32}$/;

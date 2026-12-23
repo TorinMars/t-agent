@@ -12,6 +12,12 @@ export const TOUCH = 'html[data-input="touch"] &';
 // The one-line rows of the task list and of the Recent list (TaskDrawer.jsx, RecentRow.jsx): their height with a pointer and in touch input mode,
 // and the kind tile at their start ("Task list look" in docs/design/page-task-list.md).
 export const ONE_LINE_ROW = { height: 32, touchHeight: 44, tile: 20 };
+// The compact layout of a computer (wide layout with a pointer; `isCompact`), the owner's choice from prototypes pr-uabvx7wc98 and pr-ocy2nvb72j,
+// 2026-12-23 ("The compact layout" in docs/design/page-navigation.md): the session header and its buttons, the rail with icons only and its items,
+// the search field of the list, and the band behind a task row (the dark theme's 1dp surface, opaque because the row is sticky).
+export const COMPACT = { header: 40, button: 32, railItem: 40, field: 32, band: '#1e1e1e', bandHover: '#2a2a2a' };
+export const isCompact = state => Boolean(state.wide) && state.input === 'pointer';
+
 // The sizes of the dense layout of a computer's pointer (the owner's decision, 2026-12-24; "The dense theme" in docs/design/page-dialogs.md), in one
 // place, also read as `theme.dense`. `row` / `twoLines`: a list row of one line and of two; `menuItem`, `menuPad`: a line of a menu and the space above
 // and below its list; `titleRow`: the panel's title row; `dialogRow`: a dialog's title row and actions row; `field`: a small field or button over a
@@ -24,8 +30,9 @@ export const DENSE_SIZES = Object.freeze({
 // size under TOUCH.
 const POINTER_STYLE = 'html[data-input="pointer"] &';
 // Dialogs, inside one that is not full screen (a full-screen form keeps its sizes; a bottom sheet is no dialog). `:where` adds no specificity: a
-// dialog's own `sx` (a row with no padding, a title beside its close button) still wins. The `*` keeps emotion from reading a selector that
-// starts with `:` as a pseudo-class of the element itself.
+// dialog's own `sx` on that row's box (no padding, a title beside its close button) still wins; the rules for what is inside it (the action buttons,
+// the close button and h6 of a title) win over that part's plain `sx`. The `*` keeps emotion from reading a selector that starts with `:` as a
+// pseudo-class of the element itself.
 export const DENSE_DIALOG = '*:where(html[data-input="pointer"] .MuiDialog-paper:not(.MuiDialog-paperFullScreen)) &';
 // The sides of a row of its own inside a dialog, level with the title and the content: 24px, 16px with a pointer.
 export const DIALOG_SIDE = { px: 3, [DENSE_DIALOG]: { px: 2 } };

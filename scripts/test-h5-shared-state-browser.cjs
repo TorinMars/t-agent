@@ -211,7 +211,8 @@ async function refocus(page) {
     await t01.page.waitForFunction(want => window.H5UI.get().recent.map(entry => `${entry.sourceKey}|${entry.taskId}|${entry.terminalId}`).join() === want, tBefore, { timeout: 2000 });
     // Clear list on T01 (the button of its Recent tab): only T01's shown session is left in the shared list; the phone follows; Undo refills both.
     await t01.page.locator('#h5-tab-recent').click();
-    await t01.page.locator('#h5-recent-clear').click();
+    await t01.page.locator('#h5-task-list-more').click();
+    await t01.page.locator('#h5-task-list-menu #h5-recent-clear').click();
     const tShown = await t01.page.evaluate(() => { const s = window.H5UI.get().shownTarget; return `${s.sourceKey}|${s.taskId}|${s.terminalId}`; });
     await until(() => sharedIds().join() === `T|${tShown.split('|').slice(1).join('|')}`, 'only the shown session of T01 in the shared state');
     await k01.page.waitForFunction(() => !window.H5UI.get().recent.some(entry => entry.sourceKey === 'local' && entry.terminalId === 'k1'), null, { timeout: 2000 });

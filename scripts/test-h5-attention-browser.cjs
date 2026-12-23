@@ -1173,7 +1173,7 @@ const editLayout = page => page.evaluate(() => {
       await settledPanel();
       // The panel every app has: the whole height and width right of the rail.
       const sheetBox = await panel.evaluate(node => { const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, radius: getComputedStyle(node).borderTopLeftRadius }; });
-      assert.deepEqual(sheetBox, { x: 72, y: 0, width: 1440 - 72, height: 900, radius: '0px' }, 'the whole window right of the rail');
+      assert.deepEqual(sheetBox, { x: 48, y: 0, width: 1440 - 48, height: 900, radius: '0px' }, 'the whole window right of the rail');
       // Nothing below is squeezed: the same boxes and the same terminal cols, no PTY resize.
       await page.waitForTimeout(300);
       assert.deepEqual(await layout(), layoutBefore, 'the page, the terminal, the bottom row and the chat keep their width');
@@ -1287,7 +1287,7 @@ const editLayout = page => page.evaluate(() => {
       await attentionPage.locator('#h5-plugins-notifiers .h5-plugin-notifier[data-name="telegram"]').click();
       await page.locator('.h5-plugin-page[data-name="telegram"] #h5-plugin-config-telegram-callSeconds').waitFor();
       const pageBox = await pluginPage(page, 'telegram').locator('.h5-sheet-panel').boundingBox();
-      assert.deepEqual(pageBox, { x: 72, y: 0, width: 1368, height: 900 }, 'the panel right of the rail');
+      assert.deepEqual(pageBox, { x: 48, y: 0, width: 1392, height: 900 }, 'the panel right of the rail');
       assert.deepEqual(await pluginsFit(page), []);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-attention-plugin-detail.png') });
       await closePluginPage(page);
@@ -1312,6 +1312,13 @@ const editLayout = page => page.evaluate(() => {
       assert.ok(look.bg !== 'rgba(0, 0, 0, 0)' && /inset/.test(look.shadow) && /3px 0px 0px/.test(look.shadow), `the selected look: ${JSON.stringify(look)}`);
       assert.equal(await row(page, 2).locator('.h5-attention-open').getAttribute('aria-current'), 'true');
       assert.equal(await page.locator('#h5-attention-hint').count(), 1, 'the side panel says how a session row works');
+      // The words follow the input: "Click" with a pointer, "Tap" with a finger on a wide screen.
+      const hint = () => page.locator('#h5-attention-hint').textContent();
+      assert.match(await hint(), /^Click a row with a session chip to open it/);
+      await page.evaluate(() => window.H5UI.set({ input: 'touch' }));
+      await page.waitForFunction(() => document.getElementById('h5-attention-hint').textContent.startsWith('Tap a row with a session chip to open it'));
+      await page.evaluate(() => window.H5UI.set({ input: 'pointer' }));
+      await page.waitForFunction(() => document.getElementById('h5-attention-hint').textContent.startsWith('Click'));
       // The Details button shows on hover and on keyboard focus; its place is kept, so nothing moves.
       await page.mouse.move(10, 890);
       await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="1"] .h5-attention-details')).opacity) === 0);

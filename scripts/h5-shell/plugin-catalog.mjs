@@ -12,6 +12,7 @@
 //   learn    false while English learning is turned off (state.learnEnabled)
 
 import { appById } from './apps-registry.mjs';
+import { keep } from './keep.mjs';
 
 const plain = text => text;
 const list = value => (Array.isArray(value) ? value : []);
@@ -86,7 +87,7 @@ export const STATE_TONE = { builtin: 'default', installed: 'success', installing
 export function deviceRows(name, engines, { t = plain } = {}) {
   return list(engines).map(engine => {
     const one = engineState(engine, name);
-    const line = one.state === 'old' ? t(`${engine.name} needs an update to install plugins from here`)
+    const line = one.state === 'old' ? t(`${keep(engine.name)} needs an update to install plugins from here`)
       : one.state === 'failed' ? (one.message || t('Failed'))
         : one.version && (one.state === 'installed' || one.state === 'builtin') ? `${t(STATE_TEXT[one.state])} · ${one.version}` : t(STATE_TEXT[one.state] || STATE_TEXT.unknown);
     return { key: engine.key, name: engine.name, self: engine.self, state: one.state, tone: STATE_TONE[one.state] || 'default', label: t(STATE_TEXT[one.state] || STATE_TEXT.unknown), line, retry: one.retry };
@@ -98,7 +99,7 @@ function engineChips(name, engines, { t = plain } = {}) {
   const states = list(engines).map(engine => ({ engine, ...engineState(engine, name) }));
   const chips = [];
   const failed = states.filter(item => item.state === 'failed').map(item => item.engine.name);
-  if (failed.length) chips.push({ key: 'failed', label: t(`Failed on ${failed.join(', ')}`), tone: 'error' });
+  if (failed.length) chips.push({ key: 'failed', label: t(`Failed on ${keep(failed.join(', '))}`), tone: 'error' });
   if (states.some(item => item.state === 'installing' || item.state === 'pending')) chips.push({ key: 'installing', label: t('Installing…'), tone: 'primary' });
   if (states.some(item => item.state === 'old')) chips.push({ key: 'old', label: t('Not on every device'), tone: 'warning' });
   return chips;

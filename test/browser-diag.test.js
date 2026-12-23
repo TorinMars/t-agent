@@ -19,6 +19,8 @@ const EXT = 'abcdefghijklmnopabcdefghijklmnop';
 const T0 = Date.parse('2026-12-20T10:00:00Z');
 const DAY = 86_400_000;
 const temp = t => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-diag-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true })); return dir; };
+// A string with the shape of a credential, put together at run time so that no file holds one.
+const sample = (prefix, length, filler = 'aB3dE5fG7h') => prefix + filler.repeat(Math.ceil(length / filler.length)).slice(0, length);
 let seq = 0;
 const event = (patch = {}) => {
   seq += 1;
@@ -38,8 +40,13 @@ test('a web address keeps only the scheme and the host; an extension page keeps 
 
 test('tokens, mail addresses, UUIDs, passwords and cookie headers become placeholders; names of code stay', () => {
   assert.equal(scrubText('for ann.lee+x@mail.example.co.uk and 3f2b8c1a-9d4e-4f6a-8b2c-1a2b3c4d5e6f'), 'for <email> and <uuid>');
-  assert.equal(scrubText('jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl end'), 'jwt <token> end');
-  assert.equal(scrubText('key sk_live_4eC39HqLyjWZp9dc4eC39HqL'), 'key <token>');
+  const jwt = [{ alg: 'none' }, { sub: '1' }].map(part => Buffer.from(JSON.stringify(part)).toString('base64url')).concat(sample('', 12)).join('.');
+  assert.equal(scrubText(`jwt ${jwt} end`), 'jwt <token> end');
+  for (const [prefix, length, filler] of [
+    ['sk_' + 'live_', 24], ['sk_' + 'test_', 24], ['rk_' + 'live_', 24], ['gh' + 'p_', 36], ['gh' + 'o_', 36], ['github_' + 'pat_', 60],
+    ['AK' + 'IA', 16, 'QW3RT5YU7P'], ['AK' + 'IA', 16, 'QWERTYUPLK'], ['AI' + 'za', 35], ['sk' + '-', 40], ['sk' + '-ant-api03-', 40],
+  ]) assert.equal(scrubText(`key ${sample(prefix, length, filler)} end`), 'key <token> end', prefix);
+  assert.doesNotMatch(scrubText(`key ${sample('xox' + 'b-123456789012-', 24)}`), /aB3d/);
   assert.equal(scrubText('hash 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b'), 'hash <token>');
   assert.equal(scrubText('{"password":"hunter2 two","username": "ann"}'), '{"password":<redacted>,"username": <redacted>}');
   assert.equal(scrubText('Cookie: sid=topsecret; theme=dark'), 'Cookie: <redacted>');

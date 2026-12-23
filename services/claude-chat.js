@@ -56,12 +56,19 @@ const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 const FALLBACK_MODELS = [
   { id: 'opus', name: 'Opus', efforts: [...EFFORTS] }, { id: 'sonnet', name: 'Sonnet', efforts: [...EFFORTS] }, { id: 'haiku', name: 'Haiku', efforts: [] },
 ];
-// The SDK's ModelInfo as the page gets it: `efforts` are the levels the model supports, none for a model without effort.
-const modelsOf = list => (Array.isArray(list) ? list : []).filter(model => model && model.value).map(model => ({
-  id: model.value, name: model.displayName || model.value,
-  efforts: !model.supportsEffort ? [] : Array.isArray(model.supportedEffortLevels) && model.supportedEffortLevels.length
-    ? model.supportedEffortLevels.filter(level => EFFORTS.has(level)) : [...EFFORTS],
-}));
+// The SDK's ModelInfo as the page gets it: `efforts` are the levels the model supports, none for a model without effort; `description` (one line)
+// and `resolved` (the full id an alias stands for) only when Claude Code gives them.
+const MAX_DESCRIPTION = 120;
+const modelsOf = list => (Array.isArray(list) ? list : []).filter(model => model && model.value).map(model => {
+  const description = typeof model.description === 'string' ? model.description.trim().slice(0, MAX_DESCRIPTION).trim() : '';
+  return {
+    id: model.value, name: model.displayName || model.value,
+    efforts: !model.supportsEffort ? [] : Array.isArray(model.supportedEffortLevels) && model.supportedEffortLevels.length
+      ? model.supportedEffortLevels.filter(level => EFFORTS.has(level)) : [...EFFORTS],
+    ...(description ? { description } : {}),
+    ...(typeof model.resolvedModel === 'string' && model.resolvedModel ? { resolved: model.resolvedModel } : {}),
+  };
+});
 const PRIORITIES = new Set(['next', 'later']);
 
 const SIGNED_OUT_MESSAGE = 'Claude is not signed in on this computer. Sign in from a Claude terminal, then send the message again.';
@@ -1120,4 +1127,4 @@ function createAttentionReporter({ main = () => require('./attention-main').getA
   };
 }
 
-module.exports = { createClaudeChatHost, createAttentionReporter, readMessage, cleanMessage, MAX_LIVE, IDLE_MS };
+module.exports = { createClaudeChatHost, createAttentionReporter, readMessage, modelsOf, cleanMessage, MAX_LIVE, IDLE_MS };

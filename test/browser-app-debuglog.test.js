@@ -269,7 +269,7 @@ test('the switch is off by default and is stored with the other settings', t => 
   assert.deepEqual(loadSettings({ fs, dir }).debugLog, { enabled: true, since: 1234 });
 });
 
-function host(t, { settings = normalizeSettings({}), diagnosticsOn = true } = {}) {
+function host(t, { settings = normalizeSettings({}), diagnosticsOn = true, headless = true } = {}) {
   const { time, fs: stamped, timers, now } = clock();
   const userData = temp(t);
   const registered = new Set();
@@ -283,11 +283,12 @@ function host(t, { settings = normalizeSettings({}), diagnosticsOn = true } = {}
   const diagnostics = createDiagnostics({ app, userData, enabled: diagnosticsOn, processRef: Object.assign(new EventEmitter(), { versions: {} }), log: consoleRef });
   diagnostics.watchSession(session);
   const listeners = {};
-  const seen = { copied: '', changed: 0, saved: [] };
+  const seen = { copied: '', shown: [], changed: 0, saved: [] };
   const tab = { session, mainFrame: { url: 'https://example.org/login?x=1' } };
   const log = createDebugLog({
-    electron: { ipcMain: { on: (channel, fn) => { listeners[channel] = fn; } }, clipboard: { writeText: text => { seen.copied = text; } }, shell: { showItemInFolder() {} } },
-    session, userData, settings, diagnostics, fs: stamped, now, timers, consoleRef, headless: true,
+    electron: { ipcMain: { on: (channel, fn) => { listeners[channel] = fn; } } },
+    clipboard: { writeText: text => { seen.copied = text; } }, shell: { showItemInFolder: file => { seen.shown.push(file); } },
+    session, userData, settings, diagnostics, fs: stamped, now, timers, consoleRef, headless,
     saveSettings: next => seen.saved.push(JSON.parse(JSON.stringify(next.debugLog))),
     changed: () => { seen.changed += 1; },
     browser: { allShells: () => [{ tabs: { ownsContents: contents => contents === tab } }] },
@@ -351,6 +352,22 @@ test('on: each kind of line is written, and the debug-only ones never reach the 
   assert.equal(h.consoleRef.warn, original);
   popup.emit('console-message', { level: 'info', message: 'after' });
   assert.equal(fs.existsSync(h.dir), false);
+});
+
+test('Copy takes the last 200 lines, and Show in Finder asks for the current file, never without a window', t => {
+  for (const headless of [false, true]) {
+    const h = host(t, { headless });
+    h.log.show();
+    assert.equal(h.log.copy(), 0, 'off');
+    h.settings.debugLog = { enabled: true, since: 0 };
+    h.log.apply();
+    for (let i = 0; i < 250; i += 1) h.consoleRef.warn(`line ${i}`);
+    assert.equal(h.log.copy(), 200);
+    assert.match(h.seen.copied, /line 249\n$/);
+    assert.doesNotMatch(h.seen.copied, /line 49\n/);
+    h.log.show();
+    assert.deepEqual(h.seen.shown, headless ? [] : [h.log.path()]);
+  }
 });
 
 test('the log works while nothing is sent to the engine', t => {

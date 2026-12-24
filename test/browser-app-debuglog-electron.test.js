@@ -139,11 +139,13 @@ test('T-Agent Browser writes its debug log only while the person has it on', { t
       assert.equal(fs.statSync(logFile).mode & 0o777, 0o600);
     });
 
-    await t.test('the copy button puts the lines on the clipboard', async () => {
+    // What Copy writes is checked in browser-app-debuglog.test.js with a stand-in. Here only that the button reaches the app, which holds what it
+    // copies in memory (uiWindow): no test touches the computer's own. "Show in Finder" is not pressed.
+    await t.test('the copy button is enabled and answers', async () => {
+      assert.equal(await app.evaluate(() => globalThis.__taMemoryClipboard === true), true, 'the stand-in of uiWindow is in place');
+      assert.equal(await settings("document.getElementById('copyDebugLog').disabled"), false);
       await settings("document.getElementById('copyDebugLog').click()");
-      const text = await until(() => app.evaluate(({ clipboard }) => clipboard.readText()), 'the clipboard');
-      assert.ok(text.trim().split('\n').length <= 200);
-      assert.match(text, /webauthn http:\/\/localhost get rpId=/);
+      assert.equal(await until(() => settings("document.getElementById('debugLogCopied') && document.getElementById('debugLogCopied').textContent"), 'the answer'), 'Copied');
     });
 
     await t.test('switched off, the files are removed and a page opened afterwards has no observer', async () => {

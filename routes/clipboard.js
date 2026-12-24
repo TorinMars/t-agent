@@ -4,6 +4,7 @@
 //   createClipboardRelayRouter, mounted at /api/tcli (`tcli clip`: the terminal credential, this machine only).
 const express = require('express');
 const { isPhoneDevice } = require('../services/clipboard-phones');
+const { fromThisMachine } = require('../lib/terminal-relay-auth');
 const { ClipboardError, withoutEndNewline, MAX_TEXT_BYTES, MAX_IMAGE_BYTES } = require('../services/clipboard-store');
 
 const MAX_WAIT_S = 25;
@@ -40,11 +41,16 @@ function sendImage(res, store, entry) {
   res.set('Cache-Control', 'private, max-age=86400').set('X-Content-Type-Options', 'nosniff').type(entry.mime).send(store.readBlob(entry.blob));
 }
 
-function createEntry(clipboard, body, source) {
+// `here`: made on this computer, so its edge line shows no bubble for it.
+function createEntry(clipboard, body, source, here = false) {
   if (!clipboard.enabled()) throw new ClipboardError('CLIPBOARD_OFF', 'The app Shared clipboard is off', 409);
-  const { row, added } = clipboard.store.add(inputOf(body), source);
-  // The same content again is still written to this computer's clipboard.
-  if (!added) clipboard.apply([row]);
+  const add = () => {
+    const made = clipboard.store.add(inputOf(body), source);
+    // The same content again is still written to this computer's clipboard.
+    if (!made.added) clipboard.apply([made.row]);
+    return made;
+  };
+  const { row, added } = here ? clipboard.quietly(add) : add();
   return { entry: clipboard.store.view(row), added };
 }
 
@@ -104,7 +110,7 @@ function createClipboardRouter({
       : { kind: 'web', id: me.instance_id, name: given.name || 'Web page' };
     if (phone && !phones().shares(source.id)) throw new ClipboardError('CLIPBOARD_PAUSED', 'Sharing is off for this phone', 409);
     if (phone && DEVICE_ID.test(device)) phones().seen(device, given.name);
-    return createEntry(clipboard(), req.body, source);
+    return createEntry(clipboard(), req.body, source, !phone && fromThisMachine(req));
   }));
   router.delete('/entries/:id', handle(req => {
     const undo = clipboard().store.remove(req.params.id);
@@ -152,7 +158,7 @@ function createClipboardRelayRouter({
   router.post('/clip', gate, express.json({ limit: BODY_LIMIT }), handle(req => {
     const me = self();
     // `tcli clip set` sets the clipboard of this computer too, so its source is not the engine itself.
-    return createEntry(clipboard(), req.body, { kind: 'web', id: me.instance_id, name: `${me.name} (tcli)` });
+    return createEntry(clipboard(), req.body, { kind: 'web', id: me.instance_id, name: `${me.name} (tcli)` }, true);
   }));
   router.delete('/clip', gate, handle(() => ({ ok: true, removed: clipboard().store.clearAll() })));
   // `tcli clip rm` and `restore`: the delete and the Undo of the page, entry by entry. The ids are in the body and never in the path, where an

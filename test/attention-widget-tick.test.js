@@ -184,10 +184,10 @@ test('tick: one answer with the list, notices, activity and prefs; nothing chang
 
   const first = await call('GET', `${base}/tick`);
   assert.equal(first.status, 200);
-  assert.deepEqual(Object.keys(first.body).sort(), ['activity', 'etag', 'list', 'notices', 'prefs', 'updated_at']);
+  assert.deepEqual(Object.keys(first.body).sort(), ['activity', 'clips', 'etag', 'list', 'notices', 'prefs', 'updated_at']);
   assert.match(first.body.etag, /^[A-Za-z0-9_-]{22}$/);
   assert.deepEqual(first.body.notices, { seq: 0, notices: [] });
-  assert.deepEqual(first.body.prefs, { hotkeys: true, dim_when_idle: true, show_activity: true, line_pass_through: true });
+  assert.deepEqual(first.body.prefs, { hotkeys: true, dim_when_idle: true, show_activity: true, line_pass_through: true, clip_bubble: true });
   assert.deepEqual(first.body.activity.terminals, []);
   assert.deepEqual(laptop.calls.map(entry => entry.path), ['?limit=1000&recent_finished=50', '?status=done,failed,cancelled&limit=1000'],
     'a service not known yet: both reads, in parallel');
@@ -356,7 +356,7 @@ test('tick: the prefs are kept, and a save on the settings card is in the next t
   const put = await fetch(`${card}/settings`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dim_when_idle: false }) });
   assert.equal(put.status, 200);
   const prefs = (await call('GET', `${base}/tick`)).body.prefs;
-  assert.deepEqual(prefs, { hotkeys: true, dim_when_idle: false, show_activity: false, line_pass_through: true });
+  assert.deepEqual(prefs, { hotkeys: true, dim_when_idle: false, show_activity: false, line_pass_through: true, clip_bubble: true });
   settings.save({ show_activity: true, dim_when_idle: true });
 });
 

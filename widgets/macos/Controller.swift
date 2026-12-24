@@ -137,6 +137,8 @@ final class WidgetController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
+    let clips = ClipState()  // the bubble with what another device copied (ClipBubble.swift)
+
     // Part C: the live agent activity (GET /activity) on the line and at the top of the panel.
     let live = LiveActivity()
     /// Whether the live activity is shown and polled (`show_activity` of GET /prefs; the prefs code sets it).
@@ -164,6 +166,7 @@ final class WidgetController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ticks.enabled = true  // Part E: GET /tick, the four endpoints only for an older T-Agent
         addTimer(refreshInterval) { [weak self] in self?.poll() }
         addTimer(tickInterval) { [weak self] in self?.tick() }
+        startClips()
         loadStrings()
         poll()
         startPreferences()  // Part D
@@ -177,6 +180,7 @@ final class WidgetController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         hideBubble()
+        closeClip(animated: false)
     }
 
     func addTimer(_ interval: TimeInterval, _ body: @escaping () -> Void) {

@@ -20,6 +20,9 @@ const EXTENSIONS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/tiff': 'tif
 function createSharedClipboard({ db, store, watcherFor, enabled, identity, now = Date.now, tickMs = TICK_MS, event = () => {}, log = message => console.warn(message) }) {
   let written = { hash: '', at: 0, created: 0 };
   let lastLocalAt = 0;
+  let live = false; // on and shared, as the last tick saw it (asked often, so without a query)
+  let quiet = false;
+  const arrived = new Set();
   const share = () => { const value = readState(db, DEVICE_KEY); return !(isPlainObject(value) && value.share === false); };
   const active = () => Boolean(enabled()) && share();
   const self = () => { const me = identity(); return { kind: 'engine', id: me.instance_id, name: me.name }; };
@@ -37,6 +40,7 @@ function createSharedClipboard({ db, store, watcherFor, enabled, identity, now =
   }
   const watcher = watcherFor(onCopy);
 
+  const contentOf = row => (row.kind === 'image' ? { kind: 'image', path: store.blobPath(row.blob), mime: row.mime } : { kind: 'text', text: row.text });
   // Writes the newest of the arrived rows to this Mac's clipboard, when it was made elsewhere, is fresh and is newer than what was copied or written here.
   function apply(rows) {
     if (!active()) return null;
@@ -45,10 +49,23 @@ function createSharedClipboard({ db, store, watcherFor, enabled, identity, now =
       && now() - row.created_at < FRESH_MS && row.created_at > lastLocalAt && row.created_at > written.created);
     const row = candidates.sort((a, b) => b.created_at - a.created_at)[0];
     if (!row) return null;
-    const content = row.kind === 'image' ? { kind: 'image', path: store.blobPath(row.blob), mime: row.mime } : { kind: 'text', text: row.text };
-    if (!watcher.write(content)) return null;
+    if (!watcher.write(contentOf(row))) return null;
     written = { hash: row.hash, at: now(), created: row.created_at };
+    if (!quiet) for (const listener of arrived) { try { listener(row); } catch (error) { log(`Clipboard: ${error.message}`); } }
     return row;
+  }
+  // An entry that a person on this Mac adds (its own page, `tcli clip set`): written like any other, but not told to onArrived.
+  function quietly(work) {
+    quiet = true;
+    try { return work(); } finally { quiet = false; }
+  }
+  // Puts an entry on this Mac's clipboard again (a click on the bubble at the edge line), whatever was copied since. Resolves when it is there.
+  async function rewrite(id) {
+    if (!active()) throw new ClipboardError('CLIPBOARD_OFF', 'The app Shared clipboard is off', 409);
+    const row = store.get(id);
+    if (!row || row.deleted) throw new ClipboardError('CLIPBOARD_NOT_FOUND', 'There is no such entry', 404);
+    if (!await watcher.put(contentOf(row))) throw new ClipboardError('CLIPBOARD_NOT_WRITTEN', 'The clipboard could not be written', 503);
+    written = { hash: row.hash, at: now(), created: Math.max(written.created, row.created_at) };
   }
   // A new entry made through this engine's API (page, phone, tcli) is written here too; rows of a peer are written by the sync's announce.
   const unsubscribe = store.onChange(({ local, rows }) => {
@@ -66,7 +83,8 @@ function createSharedClipboard({ db, store, watcherFor, enabled, identity, now =
     const on = Boolean(enabled());
     if (lastEnabled !== null && on !== lastEnabled) event();
     lastEnabled = on;
-    if (active()) void watcher.start(); else watcher.stop();
+    live = on && share();
+    if (live) void watcher.start(); else watcher.stop();
     if (now() - sweptAt > SWEEP_MS) { sweptAt = now(); try { store.sweep(); } catch (error) { log(`Clipboard: ${error.message}`); } }
   }
   function start() {
@@ -78,6 +96,7 @@ function createSharedClipboard({ db, store, watcherFor, enabled, identity, now =
   function stop() {
     if (timer) clearInterval(timer);
     timer = null;
+    live = false;
     watcher.stop();
   }
   function setShare(value) {
@@ -92,7 +111,10 @@ function createSharedClipboard({ db, store, watcherFor, enabled, identity, now =
     return { share: share(), state, error: state === 'error' ? watcher.error : '' };
   }
 
-  return { store, enabled: () => Boolean(enabled()), device, setShare, start, stop, tick, apply, onCopy, close: () => { stop(); unsubscribe(); } };
+  // Tells about each entry of another device at the moment it is written to this Mac's clipboard: the row. -> unsubscribe.
+  const onArrived = listener => { arrived.add(listener); return () => arrived.delete(listener); };
+
+  return { live: () => live, onArrived, quietly, rewrite, store, enabled: () => Boolean(enabled()), device, setShare, start, stop, tick, apply, onCopy, close: () => { stop(); unsubscribe(); } };
 }
 
 let shared = null;

@@ -4,6 +4,7 @@
 // execFile (no window is ever opened and swiftc never runs), and the mount order in a real server.js.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -393,7 +394,7 @@ test('settings: echoed with the launcher status, validated, and the switch start
   const launcher = fakeLauncher();
   const { base } = await widgetApp({ launcher });
   let answer = await call('GET', `${base}/settings`);
-  assert.deepEqual(answer.body, { enabled: true, language: 'auto', hotkeys: true, dim_when_idle: true, show_activity: true, line_pass_through: true, platform_supported: true, swiftc: true, running: true, building: false, last_error: null });
+  assert.deepEqual(answer.body, { enabled: true, language: 'auto', hotkeys: true, dim_when_idle: true, show_activity: true, line_pass_through: true, clip_bubble: true, platform_supported: true, swiftc: true, running: true, building: false, last_error: null, clip_active: false });
   assert.equal(answer.headers.get('cache-control'), 'no-store');
   answer = await call('PUT', `${base}/settings`, { enabled: false });
   assert.equal(answer.body.enabled, false);
@@ -405,7 +406,7 @@ test('settings: echoed with the launcher status, validated, and the switch start
   answer = await call('PUT', `${base}/settings`, { enabled: true });
   assert.deepEqual(launcher.enabledCalls, [false, true]);
   assert.equal(answer.body.running, true);
-  for (const body of [{ enabled: 'yes' }, { language: 'fr' }, [1], { hotkeys: 1 }, { dim_when_idle: 'false' }, { show_activity: null }, { line_pass_through: 'off' }]) {
+  for (const body of [{ enabled: 'yes' }, { language: 'fr' }, [1], { hotkeys: 1 }, { dim_when_idle: 'false' }, { show_activity: null }, { line_pass_through: 'off' }, { clip_bubble: 1 }]) {
     const refused = await call('PUT', `${base}/settings`, body);
     assert.equal(refused.status, 400, JSON.stringify(body));
     assert.equal(refused.body.error, 'VALIDATION_FAILED');
@@ -422,7 +423,7 @@ test('prefs: the window preferences, saved on the settings card and read by the 
   let prefs = await call('GET', `${base}/prefs`, undefined, AUTH);
   assert.equal(prefs.status, 200);
   assert.equal(prefs.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(prefs.body, { hotkeys: true, dim_when_idle: true, show_activity: true, line_pass_through: true });
+  assert.deepEqual(prefs.body, { hotkeys: true, dim_when_idle: true, show_activity: true, line_pass_through: true, clip_bubble: true });
   let answer = await call('PUT', `${base}/settings`, { hotkeys: false, show_activity: false });
   assert.equal(answer.status, 200);
   assert.equal(answer.body.hotkeys, false);
@@ -430,12 +431,12 @@ test('prefs: the window preferences, saved on the settings card and read by the 
   assert.equal(answer.body.show_activity, false);
   assert.deepEqual(launcher.enabledCalls, [], 'a preference does not start or stop the window');
   prefs = await call('GET', `${base}/prefs`, undefined, AUTH);
-  assert.deepEqual(prefs.body, { hotkeys: false, dim_when_idle: true, show_activity: false, line_pass_through: true });
+  assert.deepEqual(prefs.body, { hotkeys: false, dim_when_idle: true, show_activity: false, line_pass_through: true, clip_bubble: true });
   answer = await call('PUT', `${base}/settings`, { dim_when_idle: 'no' });
   assert.equal(answer.status, 400);
   assert.equal(answer.body.message, 'dim_when_idle must be true or false');
   answer = await call('PUT', `${base}/settings`, { dim_when_idle: false, hotkeys: true });
-  assert.deepEqual((await call('GET', `${base}/prefs`, undefined, AUTH)).body, { hotkeys: true, dim_when_idle: false, show_activity: false, line_pass_through: true });
+  assert.deepEqual((await call('GET', `${base}/prefs`, undefined, AUTH)).body, { hotkeys: true, dim_when_idle: false, show_activity: false, line_pass_through: true, clip_bubble: true });
   // The Chinese of the message comes from the "{1} must be true or false" template.
   const sandbox = { TALocalKeys: { get: () => 'zh', set() {} } };
   sandbox.window = sandbox;
@@ -529,6 +530,11 @@ test('launcher: builds once, spawns with the parent pid, the url and a new token
   assert.equal((await kit.launcher.status()).line_pass_blocked, true);
   kit.launcher.noteLineBlocked(false);
   assert.equal('line_pass_blocked' in (await kit.launcher.status()), false);
+  // The same for the Accessibility permission of the clipboard bubble (/tick?paste=0|1).
+  kit.launcher.noteClipPaste(false);
+  assert.equal((await kit.launcher.status()).clip_paste, false);
+  kit.launcher.noteClipPaste(null);
+  assert.equal('clip_paste' in (await kit.launcher.status()), false);
   // The swiftc stub itself is never run: only xcode-select and xcrun find it.
   assert.ok(!kit.calls.exec.some(entry => entry.file === '/usr/bin/swiftc'));
 
@@ -555,6 +561,14 @@ test('launcher: builds once, spawns with the parent pid, the url and a new token
   fs.utimesSync(path.join(kit.sourceDir, 'Model.swift'), future, future);
   assert.equal(kit.launcher.rebuildReason(), null);
   fs.writeFileSync(kit.launcher.paths.stampFile, JSON.stringify({ version: '1.0.0' }));
+  assert.equal(kit.launcher.rebuildReason(), 'version changed');
+  // Another version with the same sources keeps the binary, and with it the person's Accessibility permission.
+  const names = ['Model.swift', 'main.swift'];
+  const hash = crypto.createHash('sha256');
+  for (const name of names) hash.update(name).update('\0').update(fs.readFileSync(path.join(kit.sourceDir, name))).update('\0');
+  fs.writeFileSync(kit.launcher.paths.stampFile, JSON.stringify({ version: '1.0.0', sources: names, source_hash: hash.digest('hex') }));
+  assert.equal(kit.launcher.rebuildReason(), null);
+  fs.writeFileSync(kit.launcher.paths.stampFile, JSON.stringify({ version: '1.0.0', sources: names, source_hash: 'other' }));
   assert.equal(kit.launcher.rebuildReason(), 'version changed');
   fs.rmSync(kit.launcher.paths.binary);
   assert.equal(kit.launcher.rebuildReason(), 'missing');

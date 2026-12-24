@@ -315,6 +315,7 @@ func displayOrder(_ items: [WidgetItem], _ section: Section, engines: [EngineInf
 /// `terminal` is Open session named "Open terminal" for a script's terminal; `open` and `done` are bubble buttons.
 enum RowAction: String {
     case confirm, reject, handled, link, session, reply, sendNow, runAgain, terminal, open, done
+    case allow  // the notice about the Accessibility permission (ClipBubble.swift)
 
     var label: String {
         switch self {
@@ -329,6 +330,7 @@ enum RowAction: String {
         case .terminal: return L("Open terminal")
         case .open: return L("Open")
         case .done: return L("Done")
+        case .allow: return L("Open System Settings")
         }
     }
 
@@ -348,6 +350,7 @@ enum RowAction: String {
         case .terminal: return "terminal"
         case .open: return "arrow.up.right.square"
         case .done: return "checkmark"
+        case .allow: return "gearshape"
         }
     }
 }

@@ -184,6 +184,7 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `widget.dim-when-idle` | normal | device, `--engine` | Dim the window when idle |
 | `widget.show-activity` | normal | device, `--engine` | Show activity in the window |
 | `widget.line-pass-through` | normal | device, `--engine` | Clicks pass through the line |
+| `widget.clip-bubble` | normal | device, `--engine` | Show copies at the edge line |
 | `connection.public-address` | confirm | device, `--engine` | Public address |
 | `connection.one-way` | page | device | One-way connections and tokens (Settings, Connection details, Advanced) |
 | `connection.connect` | page | device | Connect a remote engine (Settings, Connection details (pairing code)) |

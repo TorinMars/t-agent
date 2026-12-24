@@ -155,5 +155,13 @@
   "Next: {1}",
   "then {1}",
   "More",
-  "Drag to move the line"
+  "Drag to move the line",
+  "Pasted",
+  "Copied",
+  "Could not copy",
+  "Picture",
+  "Copied on {1}: {2}. Click to paste or copy.",
+  "Paste into the focused field",
+  "Typing into the field needs the Accessibility permission for t-attention-widget.",
+  "Open System Settings"
 ]

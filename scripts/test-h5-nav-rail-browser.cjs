@@ -276,7 +276,7 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.equal((await rect(page, '.h5-header')).h, 56, 'a 56px app bar');
       const menu = page.locator('#h5-open-tasks');
       assert.equal(await menu.evaluate(el => el.tagName), 'BUTTON');
-      assert.equal(await menu.getAttribute('aria-label'), 'Tasks');
+      assert.match(await menu.getAttribute('aria-label'), /^Tasks(, |$)/, 'named Tasks, with what waits after it (the mark of the menu button)');
       assert.equal(await menu.getAttribute('aria-haspopup'), 'dialog');
       assert.equal(await menu.getAttribute('aria-expanded'), 'false');
       assert.equal(await page.locator('#h5-task-name').textContent(), 'Fix login');

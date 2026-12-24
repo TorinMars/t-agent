@@ -75,7 +75,8 @@ const REST = { header: '.h5-header', terminal: '#h5-terminal', composer: '#h5-tr
 async function rest(view, gone, what) {
   const there = await view.page.evaluate(parts => Object.keys(parts).filter(key => { const node = document.querySelector(parts[key]); return node && node.isConnected; }), REST);
   assert.deepEqual(there, Object.keys(REST).filter(key => !gone.includes(key)), `${what}: the rest of the page (${view.name})`);
-  assert.ok(await view.page.locator(view.wide ? '#h5-rail, .h5-rail, #h5-nav-settings' : '#h5-bnav').first().isVisible(), `${what}: the navigation (${view.name})`);
+  // A phone has no bottom navigation: its way to the drawer and the rail in it is the menu button of the session header (the edge swipe when the header itself failed).
+  if (view.wide || !gone.includes('header')) assert.ok(await view.page.locator(view.wide ? '#h5-rail, .h5-rail, #h5-nav-settings' : '#h5-open-tasks').first().isVisible(), `${what}: the navigation (${view.name})`);
 }
 
 // The part fails; the line stands in its place, with the first line of the error, and the error is one of the page's errors.

@@ -999,6 +999,8 @@ function Panel({ ui, wide }) {
   const state = useStore(ui, PANEL, shallowEqual);
   countRender('TaskPanel');
   const [query, setQuery] = useState('');
+  // A phone under 360px: the list beside the drawer's rail is 215px and "Search sessions" is cut in the field; the short word fits (the field keeps its full name).
+  const tiny = useMediaQuery('(max-width: 359.98px)', { noSsr: true });
   const tab = useShared(TAB_KEY) === 'recent' ? 'recent' : 'tasks';
   const compact = useStore(ui, isCompact);
   const skew = useStore(ui, SKEW); // an engine runs an older version (Update.jsx): the banner below the title
@@ -1062,7 +1064,7 @@ function Panel({ ui, wide }) {
       <Box className="h5-task-search" sx={{ px: 1.5, pt: 0.5, pb: 1 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
           <TextField
-            size="small" fullWidth type="search" placeholder={t('Search sessions')} value={query} onChange={event => setQuery(event.target.value)}
+            size="small" fullWidth type="search" placeholder={t(tiny && !wide ? 'Search' : 'Search sessions')} value={query} onChange={event => setQuery(event.target.value)}
             onKeyDown={searchKey} onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)}
             slotProps={{
               input: {

@@ -299,6 +299,9 @@ Both give up with 504 `CHAT_SEARCH_TIMEOUT` ("Reading transcripts"); history wit
   stops it, a request makes it wait. The hooks of the process report through the same hook route with the session's token, and `reportHook` gives them to
   this tracker; both say the same, and a report twice changes nothing. The dots, the unread "done", the waiting kind, live lists, "Update all", usage
   time and `promptState` read it like a terminal's.
+- **Open and background work.** A chat has no terminal socket, so the activity feed's `live` lists it while its Claude process runs or while a page has its
+  event stream open (`watched` of `host.sessions()`); the host reports a change when the first page arrives and the last leaves. The background tasks and
+  sub-agents of a chat are counts in memory, so the stream reads them with every message (`liveSubagents`), not with the 5s timer that reads transcripts.
 - **T-Attention.** Questions and plans are reported by the `PreToolUse` hooks of the Claude listener, which run under the SDK: the host does not double
   them. Whether the `Notification` hook for a permission prompt fires under the SDK is not certain, so for `permission` requests the host itself sets the
   task `claude:<session id>` to `waiting_user` with the reason "Claude needs your permission to use <Tool>", on the main engine when tasks live there,

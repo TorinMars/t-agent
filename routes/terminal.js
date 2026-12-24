@@ -2365,7 +2365,7 @@ function endNamingRequest(taskId, id) {
  *  Only a terminal whose shell is alive and that is bound to a Claude session (agent_session_id) can have any. The count reads the session the live shell
  *  really runs (after /clear, the cleared one), not only the binding. Commands, tasks and monitors die with the Claude process, so they do not count once the
  *  terminal is back at the shell prompt. */
-function backgroundSnapshot(taskIds, home) {
+function backgroundSnapshot(taskIds, home, { chats = true } = {}) {
   const result = {};
   const wanted = taskIds ? new Set(taskIds.map(String)) : null; // null: every task (the push stream's shared refresh)
   // The logs live under the directory the terminal's Claude runs in (its own directory, not the task's current one).
@@ -2382,7 +2382,7 @@ function backgroundSnapshot(taskIds, home) {
     if (counts.total) (result[row.task_id] ||= {})[row.terminal_id] = counts;
   }
   // A Claude chat says itself what still runs in the background.
-  for (const item of chatHost ? chatHost.sessions() : []) {
+  for (const item of chats && chatHost ? chatHost.sessions() : []) {
     if (!item.background || (wanted && !wanted.has(String(item.taskId)))) continue;
     (result[item.taskId] ||= {})[item.terminalId] = { subagents: item.subagents, shells: item.shells, monitors: 0, tasks: item.background - item.subagents - item.shells, total: item.background };
   }
@@ -2391,12 +2391,20 @@ function backgroundSnapshot(taskIds, home) {
 
 /** The count of each terminal that has background work, whatever its kind: { [taskId]: { [terminalId]: count } }. The name stays `subagents` for the pages and the
  *  Android app that read `terminal-subagents` and the `subagents` of the activity stream: they only ask whether the number is above 0 ("running"). */
-function subagentSnapshot(taskIds, home) {
+function subagentSnapshot(taskIds, home, options) {
   const result = {};
-  const all = backgroundSnapshot(taskIds, home);
+  const all = backgroundSnapshot(taskIds, home, options);
   for (const [taskId, terminals] of Object.entries(all)) {
     for (const [terminalId, counts] of Object.entries(terminals)) (result[taskId] ||= {})[terminalId] = counts.total;
   }
+  return result;
+}
+
+// The counts of the chats alone, which the host holds in memory: the push stream reads them for every message.
+function chatSubagentSnapshot(taskIds) {
+  const wanted = new Set(taskIds.map(Number));
+  const result = {};
+  for (const item of chatHost ? chatHost.sessions() : []) if (item.background && wanted.has(item.taskId)) (result[item.taskId] ||= {})[item.terminalId] = item.background;
   return result;
 }
 
@@ -2447,7 +2455,8 @@ function updateIdleTerminals() {
 const pushedActivity = createActivityStream({
   activity: activitySnapshot,
   waitingKinds: waitingKindSnapshot,
-  subagents: () => subagentSnapshot(null),
+  subagents: () => subagentSnapshot(null, undefined, { chats: false }),
+  liveSubagents: chatSubagentSnapshot,
   extra: activityExtra,
 });
 // Every change of the activity (a tracker's state, a terminal that ends, a notebook cell) is also told to the listeners of onActivityChanged (the
@@ -2567,7 +2576,7 @@ function liveTerminalIds(taskId) {
   return ids;
 }
 
-// The terminals of the given tasks whose process runs now (the same ones as liveTerminalIds), ids sorted so an unchanged set reads the same.
+// The terminals of the given tasks whose process runs now (the ones of liveTerminalIds, and the chats a page has open), ids sorted so an unchanged set reads the same.
 function liveSnapshot(taskIds) {
   const wanted = new Set();
   for (const taskId of taskIds) wanted.add(Number(taskId));
@@ -2575,7 +2584,8 @@ function liveSnapshot(taskIds) {
   const add = (taskId, id) => { (result[taskId] ||= []).push(id); };
   for (const s of sessions.values()) if (wanted.has(s.taskId) && s.pty && !s.startupError && !s.exiting) add(s.taskId, s.terminalId);
   if (notebookKernels) for (const taskId of wanted) for (const id of notebookKernels.liveIds(taskId)) add(taskId, id);
-  if (chatHost) for (const item of chatHost.sessions()) if (item.live && wanted.has(item.taskId)) add(item.taskId, item.terminalId);
+  // A chat also counts while a page has it open (its event stream), as a terminal's shell runs whether a turn does or not.
+  if (chatHost) for (const item of chatHost.sessions()) if ((item.live || item.watched) && wanted.has(item.taskId)) add(item.taskId, item.terminalId);
   for (const taskId of Object.keys(result)) result[taskId] = [...new Set(result[taskId])].sort();
   return result;
 }

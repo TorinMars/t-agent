@@ -139,3 +139,23 @@ test('extra adds its fields only when it has some, a change of them is pushed af
   });
   req.emit('close');
 });
+
+test('counts held in memory are in the snapshot of the same change, not of the next refresh', async () => {
+  let state = 'running';
+  let background = {};
+  const hub = createActivityStream({
+    activity: () => ({ 1: { chat: state } }), subagents: () => ({ 1: { term: 2 } }), liveSubagents: () => background, subagentMs: 60000, debounceMs: 1,
+  });
+  const { req, res } = fakeStream();
+  hub.serve(req, res, () => [1]);
+  state = 'done';
+  background = { 1: { chat: 1 } };
+  hub.notify();
+  await tick(20);
+  assert.deepEqual(res.events().at(-1).subagents, { 1: { term: 2, chat: 1 } });
+  background = {};
+  hub.notify();
+  await tick(20);
+  assert.deepEqual(res.events().at(-1).subagents, { 1: { term: 2 } });
+  req.emit('close');
+});

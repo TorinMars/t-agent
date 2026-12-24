@@ -152,3 +152,28 @@ test('the default T-Attention reporter reaches the service of this computer', as
   await report({ sessionId: 'no-such-session', state: 'waiting', request: { kind: 'permission', tool_name: 'Bash', input: {} } });
   assert.deepEqual(warnings, []);
 });
+
+test('the activity feed of the server lists a chat a page has open as live, and its background work at once', async () => {
+  await withFakeModule(async sdk => {
+    const host = chat.createClaudeChatHost({ adapter: terminal.chatAdapter });
+    terminal.setChatHost(host);
+    try {
+      const id = newChat();
+      const live = () => (terminal.activityExtra([task.id]).live || {})[task.id] || [];
+      assert.ok(!live().includes(id));
+      const stream = host.subscribe(task.id, id, 0, () => {});
+      assert.ok(live().includes(id), 'open in a page, no process yet');
+      assert.ok(!terminal.liveTerminalIds(task.id).includes(id), 'nothing has the folder open');
+      stream.unsubscribe();
+      assert.ok(!live().includes(id));
+      host.submit(task.id, id, { id: 'a', text: 'hi' });
+      await until(() => sdk.queries.length, 'the query');
+      sdk.last().emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'b1', task_type: 'local_bash' }] });
+      await until(() => host.sessions().some(item => item.background), 'the background task');
+      assert.equal(terminal.subagentSnapshot([task.id])[task.id][id], 1, 'the polled answer says it too');
+    } finally {
+      host.dispose();
+      terminal.setChatHost(null);
+    }
+  });
+});

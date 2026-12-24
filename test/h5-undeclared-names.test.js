@@ -31,7 +31,7 @@ const OWN = {
   TALocalKeys: js('local-keys'), TAPasskey: js('passkey-codec'), TARestart: js('restart-recover'), TerminalClipboard: js('terminal-clipboard'),
   TerminalFileLinks: js('terminal-file-links'), TerminalGestures: js('terminal-gestures'), TerminalIme: js('terminal-ime'), TerminalImePairs: js('terminal-ime-pairs'),
   TerminalInputLine: js('terminal-input-line'), TerminalKeys: js('terminal-keys'), TerminalOwner: js('terminal-owner'), TerminalProtocol: js('terminal-protocol'),
-  TerminalTranslate: js('terminal-translate'), TerminalViewport: js('terminal-viewport'), VoiceOverlay: js('voice-overlay'),
+  TerminalTranslate: js('terminal-translate'), TerminalViewport: js('terminal-viewport'),
   notify: 'scripts/h5-shell/entry.jsx', // window.notify
   MindMapUI: 'package.json', NotebookUI: 'package.json', // the --global-name of their builds
 };

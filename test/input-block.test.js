@@ -1,6 +1,6 @@
 // The rules of the input block on the left edge (scripts/h5-shell/input-block.mjs; "The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md): when
 // the mode is on (every combination of its inputs), the stored distance and its bad values, the clamp for a tall box and a short window, the stored value kept while only
-// the shown one is clamped, a drag, the mouse handle's right inset and its left-edge clearance, the one-row size, the snap to the row grid, the held mic and its choice bubbles, the reopen after Claude's question and the shortcuts. The real page is scripts/test-h5-input-block-browser.cjs.
+// the shown one is clamped, a drag, the mouse handle's right inset and its left-edge clearance, the one-row size, the snap to the row grid, the recording clock, the reopen after Claude's question and the shortcuts. The real page is scripts/test-h5-input-block-browser.cjs.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -231,66 +231,16 @@ test("the voice shortcut is Ctrl+' and nothing else", async () => {
   assert.equal(isVoiceShortcut(null), false);
 });
 
-test('the held mic: a release more than 32px from the icon sends nothing, a short press with nothing heard records nothing', async () => {
-  const { micFar, micShort, clockText } = await load();
-  const icon = { left: 100, top: 50, right: 124, bottom: 65 };
-  assert.equal(micFar({ x: 112, y: 57 }, icon), false, 'on it');
-  assert.equal(micFar({ x: 124 + 32, y: 57 }, icon), false, '32px is still on');
-  assert.equal(micFar({ x: 124 + 33, y: 57 }, icon), true);
-  assert.equal(micFar({ x: 100 - 33, y: 57 }, icon), true);
-  assert.equal(micFar({ x: 112, y: 50 - 33 }, icon), true);
-  assert.equal(micFar({ x: 124 + 24, y: 65 + 24 }, icon), true, 'the straight distance counts: 33.9px');
-  assert.equal(micShort(299, false), true);
-  assert.equal(micShort(300, false), false);
-  assert.equal(micShort(100, true), false, 'something was recognised');
+test('the recording clock and what the bubbles need of the Translation settings', async () => {
+  const { clockText, voiceTranslation } = await load();
   assert.equal(clockText(0), '0:00');
   assert.equal(clockText(7400), '0:07');
   assert.equal(clockText(65000), '1:05');
-});
-
-test('the choice bubbles of the held mic: which there are and which a plain release does', async () => {
-  const { voiceTranslation, voiceBubbles, plainRelease } = await load();
   assert.equal(voiceTranslation(null), null);
   assert.deepEqual(voiceTranslation({ enabled: true, hasApiKey: true }), { translate: true, review: false });
   assert.deepEqual(voiceTranslation({ enabled: false, hasApiKey: true, review_before_send: true }), { translate: false, review: true });
   assert.equal(voiceTranslation({ enabled: true, hasApiKey: false }).translate, false);
   assert.equal(voiceTranslation({ enabled: false, shared_from: 'K01' }).translate, true, 'a linked engine translates');
-  const seen = translation => voiceBubbles(translation).map(b => `${b.id}:${b.label}${b.default ? '*' : ''}`);
-  assert.deepEqual(seen({ translate: true, review: false }), ['translate-box:To input box', 'translate-send:Send*', 'spoken-box:To input box', 'spoken-send:Send']);
-  assert.deepEqual(seen({ translate: true, review: true }), ['translate-box:To input box*', 'translate-send:Send', 'spoken-box:To input box', 'spoken-send:Send']);
-  assert.deepEqual(seen({ translate: false, review: true }), ['spoken-box:To input box', 'spoken-send:Send*']);
-  assert.deepEqual(voiceBubbles(null), [], 'not known: no bubbles');
-  assert.equal(plainRelease(null), 'default');
-  assert.equal(plainRelease({ translate: true, review: true }), 'default');
-  assert.equal(plainRelease({ translate: false }), 'spoken-send');
-});
-
-test('where the held pointer is: a bubble under it or near it, the mic, or far', async () => {
-  const { voicePoint } = await load();
-  const mic = { left: 200, top: 100, right: 224, bottom: 116 };
-  const bubbles = [{ id: 'a', left: 80, top: 30, right: 150, bottom: 58 }, { id: 'b', left: 154, top: 62, right: 224, bottom: 90 }];
-  const at = (x, y, list = bubbles) => voicePoint({ x, y }, mic, list);
-  assert.equal(at(100, 40), 'a');
-  assert.equal(at(70, 40), 'a', 'within 12px');
-  assert.equal(at(67, 40), 'far', '13px, and far from the mic');
-  assert.equal(at(210, 108), 'mic');
-  assert.equal(at(210, 96), 'mic', 'nearer the mic than a bubble');
-  assert.equal(at(210, 92), 'b', 'nearer a bubble than on the mic');
-  assert.equal(at(256, 108), 'mic', '32px from the mic');
-  assert.equal(at(257, 108), 'far');
-  assert.equal(at(100, 40, []), 'far', 'no bubbles shown');
-});
-
-test('the bubbles are placed above the line at the mic, inside the terminal area', async () => {
-  const { bubblePlace } = await load();
-  const area = { left: 0, top: 0, right: 800, bottom: 600 };
-  const mic = { left: 770, top: 500, right: 794, bottom: 516 };
-  const size = { area, width: 200, height: 72 };
-  assert.deepEqual(bubblePlace({ mic, ...size }), { left: 594, top: 422 });
-  assert.deepEqual(bubblePlace({ mic, top: 468, ...size }), { left: 594, top: 390 }, 'a draft of several lines is not covered');
-  assert.deepEqual(bubblePlace({ mic: { left: 770, top: 20, right: 794, bottom: 36 }, ...size }), { left: 594, top: 42 }, 'no room above: below the mic');
-  assert.equal(bubblePlace({ mic: { left: 90, top: 500, right: 114, bottom: 516 }, ...size }).left, 4, 'kept inside on the left');
-  assert.equal(bubblePlace({ mic: { left: 790, top: 500, right: 814, bottom: 516 }, ...size }).left, 596, 'and on the right');
 });
 
 test('a line the question folded comes back only when nothing else happened', async () => {

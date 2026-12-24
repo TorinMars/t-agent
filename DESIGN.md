@@ -136,7 +136,7 @@
 | File | What is in it | Size |
 | --- | --- | --- |
 | [browser-app.md](docs/design/browser-app.md) | T-Agent Browser: an independent, Electron-built Mac browser per engine, the system default, driven by the same `tcli browser` v1 wire and permission gate as the Chrome extension; build-or-adopt evaluation, process model, packaging and the phase plan. | 55 KB |
-| [browser-app-updates.md](docs/design/browser-app-updates.md) | T-Agent Browser is rebuilt after a T-Agent update and installed while it is closed: the source hash, the build tools, the signature rule, the state on the Settings card. | 5 KB |
+| [browser-app-updates.md](docs/design/browser-app-updates.md) | T-Agent Browser is rebuilt after a T-Agent update and installed while it is closed, or on request with a restart and a progress view: the source hash, the build tools, the signature rule, the two files between service and app, the state on the Settings card. | 12 KB |
 | [browser-app-shell.md](docs/design/browser-app-shell.md) | T-Agent Browser, the shell: the process model and the IPC surface, the skeleton (item 1.1), the menu bar and shortcuts (item 1.3), the tab and window model (item 1.2). | 18 KB |
 | [browser-app-engine-connection.md](docs/design/browser-app-engine-connection.md) | T-Agent Browser, Phase 2: pairing with the engine, the wire, the permission gate drawn in the app, downloads. | 34 KB |
 | [browser-app-extensions.md](docs/design/browser-app-extensions.md) | T-Agent Browser, Chrome extension support (item E.1: store, toolbar, clipboard, offscreen shim, Extensions page), Chrome Web Store install and updates, and the Bitwarden check. | 23 KB |

@@ -13,6 +13,10 @@
 //   node scripts/build-browser-app.js --install-only [--expect-hash <hex>] [--only-if-closed]
 //                                                     install the bundle already built in dist/ (services/browser-app-autobuild.js); with
 //                                                     --only-if-closed nothing is replaced while the installed app runs (exit code 3)
+//   node scripts/build-browser-app.js --stage-only [--expect-hash <hex>]   the first half of an install while the app runs: check dist/ and copy it
+//                                                     next to the installed app (prints "progress {json}" lines; nothing is replaced)
+//   node scripts/build-browser-app.js --finish-only [--expect-hash <hex>] [--only-if-closed]   the second half: rename the staged copy into place
+//                                                     ("Asking to restart, with progress" in docs/design/browser-app-updates.md)
 //
 // Steps: @electron/packager (apps/browser/node_modules, the pinned devDependency) copies the Electron runtime of the installed `electron` version
 // and the app (apps/browser, production dependencies only, in an asar archive; apps/browser/ui/ is included when it exists) into a staging folder
@@ -99,7 +103,7 @@ function copySharedHook(root) {
 const archOf = arch => (arch === 'x86_64' ? 'x64' : arch);
 
 function parseArgs(argv) {
-  const options = { arch: archOf(process.arch), install: false, installDir: null, selfTest: true, adHoc: false, help: false, installOnly: false, expectHash: null, onlyIfClosed: false };
+  const options = { arch: archOf(process.arch), install: false, installDir: null, selfTest: true, adHoc: false, help: false, installOnly: false, stageOnly: false, finishOnly: false, expectHash: null, onlyIfClosed: false };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     const value = () => {
@@ -112,6 +116,8 @@ function parseArgs(argv) {
     else if (arg === '--no-self-test') options.selfTest = false;
     else if (arg === '--ad-hoc') options.adHoc = true;
     else if (arg === '--install-only') options.installOnly = true;
+    else if (arg === '--stage-only') options.stageOnly = true;
+    else if (arg === '--finish-only') options.finishOnly = true;
     else if (arg === '--only-if-closed') options.onlyIfClosed = true;
     else if (arg === '--expect-hash' || arg.startsWith('--expect-hash=')) options.expectHash = value();
     else if (arg === '--arch' || arg.startsWith('--arch=')) {
@@ -132,7 +138,9 @@ const USAGE = `Usage: npm run build:browser-app [-- options]
   --no-self-test          do not start the built app to check it
   --install-only          install the app already built in dist/, without building
   --expect-hash <hex>     with --install-only: only a bundle with this source hash
-  --only-if-closed        with --install-only: replace nothing while the installed app runs (exit code 3)
+  --only-if-closed        with --install-only or --finish-only: replace nothing while the installed app runs (exit code 3)
+  --stage-only            check dist/ and copy it next to the installed app, without replacing it (prints progress lines)
+  --finish-only           rename the staged copy into place
 `;
 
 function readVersion(root) {
@@ -327,6 +335,109 @@ async function bundleIdOf(plist, run) {
   return converted.stdout.trim() || null;
 }
 
+// The copy that waits next to the installed app between the two phases of an install (stageApp, finishApp).
+const STAGED_NAME = `.${APP_NAME}.app.staged`;
+const PROGRESS_MS = 150;
+
+// The bytes of every regular file below `dir` (links are not followed).
+function treeSize(dir) {
+  let total = 0;
+  let names;
+  try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch { return 0; }
+  for (const entry of names) {
+    const file = path.join(dir, entry.name);
+    if (entry.isDirectory()) total += treeSize(file);
+    else if (entry.isFile()) { try { total += fs.lstatSync(file).size; } catch { /* just written or gone */ } }
+  }
+  return total;
+}
+
+const shownPath = (installDir, dest) => (installDir === path.join(os.homedir(), 'Applications') ? `~/Applications/${APP_NAME}.app` : dest);
+
+// What is at `dest` may be replaced only when it is nothing or this app. Returns whether there is one.
+async function replaceable(dest, shown, run) {
+  let existing = null;
+  try { existing = fs.lstatSync(dest); } catch { /* not there */ }
+  if (!existing) return false;
+  const id = existing.isDirectory() ? await bundleIdOf(path.join(dest, 'Contents', 'Info.plist'), run) : null;
+  if (id !== BUNDLE_ID) {
+    throw new BuildError(`${shown} exists but is not this app (bundle id ${id ? `"${id}"` : 'unknown'}, expected "${BUNDLE_ID}"). Move it away, then install again.`);
+  }
+  return true;
+}
+
+// The first phase of an install while the app runs: the built bundle is checked (hash, codesign --verify), copied next to the installed app and
+// checked again there. The installed app is not touched. `onProgress({ step: 'checking' | 'copying', copied, total })`. A failure, or an ended
+// process, leaves at most the staged copy, which the service removes. Resolves the staged path.
+async function stageApp({
+  app = path.join(ROOT, 'dist', `${APP_NAME}.app`),
+  installDir = path.join(os.homedir(), 'Applications'),
+  expectHash = null,
+  env = process.env,
+  onProgress = () => {},
+} = {}) {
+  const run = createRunner(env);
+  const dest = path.join(installDir, `${APP_NAME}.app`);
+  const staged = path.join(installDir, STAGED_NAME);
+  onProgress({ step: 'checking', copied: 0, total: 0 });
+  await checkBuilt({ app, expectHash, env });
+  await replaceable(dest, shownPath(installDir, dest), run);
+  fs.mkdirSync(installDir, { recursive: true });
+  fs.rmSync(staged, { recursive: true, force: true });
+  const total = treeSize(app);
+  const report = () => onProgress({ step: 'copying', copied: Math.min(treeSize(staged), total), total });
+  report();
+  const timer = setInterval(report, PROGRESS_MS);
+  try {
+    await must(run, 'ditto', 'ditto', [app, staged], { timeout: PACKAGE_TIMEOUT_MS });
+    clearInterval(timer);
+    onProgress({ step: 'copying', copied: total, total });
+    await checkBuilt({ app: staged, expectHash, env });
+    await run('xattr', ['-dr', 'com.apple.quarantine', staged]); // "no such xattr" is not an error
+  } catch (error) {
+    fs.rmSync(staged, { recursive: true, force: true });
+    throw error;
+  } finally { clearInterval(timer); }
+  return staged;
+}
+
+// The second phase: the staged copy takes the installed app's place by two renames (with onlyIfClosed only while no process of it runs).
+async function finishApp({
+  installDir = path.join(os.homedir(), 'Applications'),
+  expectHash = null,
+  env = process.env,
+  pid = process.pid,
+  onlyIfClosed = false,
+  log = message => console.log(message),
+} = {}) {
+  const run = createRunner(env);
+  const dest = path.join(installDir, `${APP_NAME}.app`);
+  const staged = path.join(installDir, STAGED_NAME);
+  const shown = shownPath(installDir, dest);
+  if (!fs.existsSync(path.join(staged, 'Contents', 'Info.plist'))) throw new BuildError('There is no staged copy to install');
+  if (expectHash) {
+    const found = await run('plutil', ['-extract', INFO_KEY, 'raw', '-o', '-', path.join(staged, 'Contents', 'Info.plist')]);
+    if (found.error || found.stdout.trim() !== expectHash) throw new BuildError('The staged copy is not from the expected source');
+  }
+  const existing = await replaceable(dest, shown, run);
+  if (onlyIfClosed && existing) {
+    const result = await run('pgrep', ['-f', runningPattern(dest)]);
+    if (!(result.error && result.code === 1)) throw new AppRunningError(`${APP_NAME} is running; it was not replaced`);
+  }
+  const old = path.join(installDir, `.${APP_NAME}.app.old-${pid}`);
+  try {
+    if (existing) fs.renameSync(dest, old);
+    try { fs.renameSync(staged, dest); } catch (error) {
+      if (existing) fs.renameSync(old, dest);
+      throw error;
+    }
+  } finally {
+    fs.rmSync(old, { recursive: true, force: true });
+  }
+  log(`Installed ${shown}`);
+  return dest;
+}
+
 // Copies <app> to <installDir>/T-Agent Browser.app (default ~/Applications). An existing copy is replaced only when it is this app (bundle id
 // local.t-agent.browser); anything else there is left alone and the install stops. The copy is made next to the final place and renamed into it.
 // Resolves the installed path.
@@ -341,15 +452,8 @@ async function installApp({
   const run = createRunner(env);
   if (!fs.existsSync(path.join(app, 'Contents', 'Info.plist'))) throw new BuildError(`Nothing to install: ${app} was not built`);
   const dest = path.join(installDir, `${APP_NAME}.app`);
-  const shown = installDir === path.join(os.homedir(), 'Applications') ? `~/Applications/${APP_NAME}.app` : dest;
-  let existing = null;
-  try { existing = fs.lstatSync(dest); } catch { /* not there */ }
-  if (existing) {
-    const id = existing.isDirectory() ? await bundleIdOf(path.join(dest, 'Contents', 'Info.plist'), run) : null;
-    if (id !== BUNDLE_ID) {
-      throw new BuildError(`${shown} exists but is not this app (bundle id ${id ? `"${id}"` : 'unknown'}, expected "${BUNDLE_ID}"). Move it away, then install again.`);
-    }
-  }
+  const shown = shownPath(installDir, dest);
+  const existing = await replaceable(dest, shown, run);
   // Whether the installed app runs; only "no process matches" (pgrep exit code 1) counts as closed.
   const assertClosed = async () => {
     if (!onlyIfClosed || !existing) return;
@@ -400,6 +504,18 @@ async function main(argv = process.argv.slice(2), { env = process.env, log = mes
     const options = parseArgs(argv);
     if (options.help) { log(USAGE.trimEnd()); return 0; }
     const installDir = options.installDir || env.TA_BROWSER_APP_INSTALL_DIR || path.join(os.homedir(), 'Applications');
+    const app_ = () => path.join(buildOptions.distDir || path.join(buildOptions.root || ROOT, 'dist'), `${APP_NAME}.app`);
+    if (options.stageOnly) {
+      await stageApp({
+        app: app_(), installDir, expectHash: options.expectHash, env,
+        onProgress: progress => log(`progress ${JSON.stringify(progress)}`), ...installOptions,
+      });
+      return 0;
+    }
+    if (options.finishOnly) {
+      await finishApp({ installDir, expectHash: options.expectHash, env, log, onlyIfClosed: options.onlyIfClosed, ...installOptions });
+      return 0;
+    }
     if (options.installOnly) {
       const app = path.join(buildOptions.distDir || path.join(buildOptions.root || ROOT, 'dist'), `${APP_NAME}.app`);
       await checkBuilt({ app, expectHash: options.expectHash, env });
@@ -417,4 +533,4 @@ async function main(argv = process.argv.slice(2), { env = process.env, log = mes
 
 if (require.main === module) main().then(code => { process.exitCode = code; });
 
-module.exports = { buildApp, installApp, main, parseArgs, chooseSigning, extraInfo, devicePlistKeys, defaultBrowserPlistKeys, BuildError, buildHelper, ARCHS, BUNDLE_ID, APP_NAME, CATEGORY, IGNORE, SELF_TEST_OK, HELPER_NAME, AppRunningError, EXIT_APP_RUNNING };
+module.exports = { buildApp, installApp, stageApp, finishApp, STAGED_NAME, main, parseArgs, chooseSigning, extraInfo, devicePlistKeys, defaultBrowserPlistKeys, BuildError, buildHelper, ARCHS, BUNDLE_ID, APP_NAME, CATEGORY, IGNORE, SELF_TEST_OK, HELPER_NAME, AppRunningError, EXIT_APP_RUNNING };

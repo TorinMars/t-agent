@@ -421,6 +421,134 @@ test('the server stops: a waiting step never runs, a running build gets SIGTERM,
   assert.equal(ready.service.state().state, 'ready');
 });
 
+// A world whose app runs and whose new bundle waits (ready).
+async function readyWorld(options = {}) {
+  const w = world({ running: true, ...options });
+  w.staged = path.join(w.home, 'Applications', autobuild.STAGED_NAME);
+  w.stageNow = () => w.put(w.staged, { CFBundleIdentifier: 'local.t-agent.browser', [INFO_KEY]: w.hash });
+  await w.service.start();
+  const done = w.fire(autobuild.DELAY_MS);
+  await succeed(w, 1);
+  await done;
+  w.states = [];
+  w.service.onChange(state => w.states.push(state.state === 'installing' ? `${state.step} ${state.percent}` : state.state));
+  return w;
+}
+const stageChild = async (w, count = 2) => {
+  const spawned = await w.spawned(count);
+  assert.ok(spawned.args.includes('--stage-only'));
+  return spawned;
+};
+const progress = (child, value) => child.stdout.emit('data', `progress ${JSON.stringify(value)}\n`);
+const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+
+test('asked to restart: stage with progress, wait for the app to end, finish; the 60 s way stays out', async () => {
+  const w = await readyWorld();
+  assert.deepEqual(await w.service.startUpdate(), { ok: true });
+  assert.equal(w.pending(autobuild.POLL_MS), undefined, 'the look for a closed app is off');
+  const { child, args } = await stageChild(w);
+  assert.deepEqual(args.slice(4), ['--stage-only', '--expect-hash', w.hash, '--install-dir', path.dirname(w.bundle)]);
+  assert.equal(JSON.parse(fs.readFileSync(w.lock, 'utf8')).pid, 4242);
+  progress(child, { step: 'checking', copied: 0, total: 0 });
+  progress(child, { step: 'copying', copied: 40, total: 100 });
+  w.stageNow();
+  child.emit('close', 0, null);
+  await w.service.idle();
+  assert.deepEqual([w.service.state().state, w.service.state().step, w.service.state().percent], ['installing', 'restarting', 100]);
+  assert.deepEqual(w.states, ['checking 0', 'copying 40', 'restarting 100']);
+  // Still running: looked at again every 300 ms; told that it quits, then gone: finish.
+  await w.fire(autobuild.EXIT_POLL_MS);
+  assert.deepEqual(w.service.quitting(), { ok: true });
+  assert.deepEqual(w.service.cancelUpdate().ok, false, 'no cancel after the app was told to quit');
+  w.running = false;
+  const step = w.fire(autobuild.EXIT_POLL_MS);
+  const finish = await w.spawned(3);
+  assert.deepEqual(finish.args.slice(4, 6), ['--finish-only', '--only-if-closed']);
+  w.installedNow();
+  finish.child.emit('close', 0, null);
+  assert.equal((await step).state, 'updated');
+  assert.ok(!fs.existsSync(w.lock));
+});
+
+test('asked to restart: the app that does not end in 30 s keeps the old version, the staged copy goes', async () => {
+  const w = await readyWorld();
+  await w.service.startUpdate();
+  const { child } = await stageChild(w);
+  w.stageNow();
+  child.emit('close', 0, null);
+  await w.service.idle();
+  w.clock += autobuild.EXIT_WAIT_MS;
+  const state = await w.fire(autobuild.EXIT_POLL_MS);
+  assert.deepEqual([state.state, state.reason], ['ready', 'T-Agent Browser did not close in time']);
+  assert.ok(!fs.existsSync(w.staged) && !fs.existsSync(w.lock));
+  assert.ok(w.pending(autobuild.POLL_MS), 'the look for a closed app is back');
+});
+
+test('asked to restart: a failed stage keeps the bundle waiting; a weaker staged copy fails for good; cancel removes the copy', async () => {
+  const broken = await readyWorld();
+  await broken.service.startUpdate();
+  let spawned = await stageChild(broken);
+  broken.stageNow();
+  spawned.child.stderr.emit('data', 'codesign --verify failed: invalid signature\n');
+  spawned.child.emit('close', 1, null);
+  await broken.service.idle();
+  assert.equal(broken.service.state().state, 'ready');
+  assert.match(broken.service.state().reason, /codesign --verify failed/);
+  assert.ok(!fs.existsSync(broken.staged) && !fs.existsSync(broken.lock));
+
+  const weaker = await readyWorld({ signature: CERT, builtSignature: CERT });
+  await weaker.service.startUpdate();
+  spawned = await stageChild(weaker);
+  weaker.stageNow();
+  weaker.builtSignature = ADHOC;
+  spawned.child.emit('close', 0, null);
+  await weaker.service.idle();
+  assert.equal(weaker.service.state().state, 'failed');
+  assert.ok(!fs.existsSync(weaker.staged));
+
+  const stopped = await readyWorld();
+  await stopped.service.startUpdate();
+  spawned = await stageChild(stopped);
+  stopped.stageNow();
+  assert.deepEqual(stopped.service.cancelUpdate(), { ok: true });
+  assert.deepEqual(stopped.kills, [[spawned.child.pid, 'SIGTERM']]);
+  spawned.child.emit('close', null, 'SIGTERM');
+  await stopped.service.idle();
+  assert.deepEqual([stopped.service.state().state, stopped.service.state().reason], ['ready', null]);
+  assert.ok(!fs.existsSync(stopped.staged) && !fs.existsSync(stopped.lock));
+  assert.deepEqual(stopped.service.quitting().ok, false);
+  // Also after the copy, while waiting for the app.
+  await stopped.service.startUpdate();
+  spawned = await stageChild(stopped, 3);
+  stopped.stageNow();
+  spawned.child.emit('close', 0, null);
+  await stopped.service.idle();
+  assert.deepEqual(stopped.service.cancelUpdate(), { ok: true });
+  assert.ok(!fs.existsSync(stopped.staged));
+});
+
+test('asked to restart: only when a bundle waits and the lock is free; a staged copy left behind goes at the start and the stop', async () => {
+  const idle = world({ installedHash: 'same' });
+  await idle.service.start();
+  assert.deepEqual(await idle.service.startUpdate(), { ok: false, reason: 'No new version is waiting' });
+  const held = await readyWorld();
+  fs.writeFileSync(held.lock, JSON.stringify({ pid: 9999, at: new Date(held.clock).toISOString() }));
+  assert.deepEqual(await held.service.startUpdate(), { ok: false, reason: 'Another T-Agent server is rebuilding the app' });
+
+  const left = world({ installedHash: 'same' });
+  const staged = path.join(left.home, 'Applications', autobuild.STAGED_NAME);
+  left.put(staged, {});
+  await left.service.start();
+  assert.ok(!fs.existsSync(staged));
+  const stopping = await readyWorld();
+  await stopping.service.startUpdate();
+  await stageChild(stopping);
+  stopping.stageNow();
+  stopping.service.stop();
+  assert.ok(!fs.existsSync(stopping.staged) && !fs.existsSync(stopping.lock));
+  await settle();
+});
+
 test('off switches and other platforms; server.js starts and stops it', async () => {
   for (const env of [{ NODE_ENV: 'test' }, { TA_BROWSER_APP_AUTOBUILD: '0' }, { TA_BROWSER_APP_AUTOBUILD: 'false' }, { TA_BROWSER_APP_AUTOBUILD: 'off' }, { CI: 'true' }, { TA_PEER_TASK: '7' }, { TA_HOOK_TOKEN: 'x' }]) {
     const w = world({ env });

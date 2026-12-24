@@ -66,6 +66,7 @@ const COMMANDS = Object.freeze({
   bookmarkDeleted: 'bookmarkDeleted',  // { ids, title }               a menu of the bar deleted a bookmark or folder: the bar offers Undo
   windowButtons: 'windowButtons',  // { visible }                  the macOS traffic lights came over the tab strip, or left it (full screen)
   addressDone: 'addressDone',    // {}                               "Paste and Go" navigated: the address field lets go
+  update: 'update',              // { waiting, notice }              a new version waits, or the restart for one just happened (update-host.js)
 });
 
 // The chrome UI's own state (item 1.4): what the main process decides and the UI only draws.
@@ -79,6 +80,8 @@ const CHROME_CHANNELS = Object.freeze({
   historyMenu: 'chrome:history-menu',    // (id, 'back'|'forward') the tab's history list as a native menu; resolves to the number of entries
   downloadsState: 'chrome:downloads',    // ()                    { visible, active, percent, unseen } for the download button
   downloadsMenu: 'chrome:downloads-menu', // ()                   the last downloads of this run as a native menu
+  update: 'chrome:update',               // ()                    { waiting: version | null, notice: { ok, version, reason } | null }
+  updateOpen: 'chrome:update-open',      // ('dialog'|'notice')   the update button, or the notice that the update failed
 });
 
 // The New Tab page (tagent-browser://newtab); requests count only from the main frame of a tab that shows it and that no agent session has.
@@ -188,10 +191,16 @@ const SITE_CHANNELS = Object.freeze({
   open: 'chrome:site-settings', // ()                  UI only: opens the site settings page at the site of the window's active tab
   clear: 'data:clear',    // ({ range, history, cookies, cache, downloads })  { ok, history, downloads }
 });
+// The update dialog (update-host.js): only that window's own page. `model` goes from the main process to it.
+const UPDATE_CHANNELS = Object.freeze({
+  info: 'update:info',     // ()                              what to show: { view: 'ask' | 'progress' | 'failed', ... }
+  action: 'update:action', // ('later' | 'restart' | 'cancel')
+  model: 'update:model',   // (model)                         the view changed
+});
 // The sign-in window (signin-window.js): only that window's own page.
 const SIGNIN_CHANNELS = Object.freeze({
   info: 'signin:info',     // ()                              { host, realm, proxy }
   answer: 'signin:answer', // ({ username, password } | null)  the window closes
 });
 
-module.exports = { SITE_CHANNELS, SIGNIN_CHANNELS, MENU_CHANNELS, NEWTAB_CHANNELS, GATE_CHANNELS, GATE_EVENT_CHANNEL, CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, SETTINGS_CHANNELS, EXTENSION_CHANNELS, CONFIRM_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };
+module.exports = { UPDATE_CHANNELS, SITE_CHANNELS, SIGNIN_CHANNELS, MENU_CHANNELS, NEWTAB_CHANNELS, GATE_CHANNELS, GATE_EVENT_CHANNEL, CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, SETTINGS_CHANNELS, EXTENSION_CHANNELS, CONFIRM_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };

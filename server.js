@@ -980,6 +980,8 @@ macAppAutobuild.setShared(macAppRebuild);
 const browserAppAutobuild = require('./services/browser-app-autobuild');
 const browserAppRebuild = browserAppAutobuild.createBrowserAppAutobuild({ dataDir: dataHome.paths().root });
 browserAppAutobuild.setShared(browserAppRebuild);
+// The running app hears that a new version waits and may ask to restart for it, through files (services/browser-app-update-link.js).
+const browserAppUpdateLink = require('./services/browser-app-update-link').createUpdateLink({ autobuild: browserAppRebuild });
 
 server.listen(config.port, config.host, () => {
   const listeningPort = server.address().port;
@@ -1116,6 +1118,7 @@ server.listen(config.port, config.host, () => {
   // T-Agent.app: looked at now, rebuilt about a minute later when its shell code changed; never delays or stops the server.
   void macAppRebuild.start().catch(() => {});
   void browserAppRebuild.start().catch(() => {});
+  browserAppUpdateLink.start();
   console.log(`             LAN: http://${getLocalIP()}:${listeningPort}`);
   const clientAuth = getClientAuth();
   if (clientAuth.accessMode() === 'local') {
@@ -1158,5 +1161,5 @@ server.listen(config.port, config.host, () => {
 });
 
 // Do not let a terminal's foreground job (an agent that ignores SIGHUP holds its session lock) become an orphan after the Client exits.
-process.on('exit', () => { try { require('./services/mesh').sharedMesh().shutdownSync(); } catch { /* the helper ends with its parent's pipes */ } try { require('./services/vpn-core').sharedVpnCore().shutdownSync(); } catch { /* the next start kills a twin left behind */ } usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); macAppRebuild.stop(); browserAppRebuild.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/attention-main').getAttentionMain().stop(); require('./services/personal-home').getPersonalHome().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
+process.on('exit', () => { try { require('./services/mesh').sharedMesh().shutdownSync(); } catch { /* the helper ends with its parent's pipes */ } try { require('./services/vpn-core').sharedVpnCore().shutdownSync(); } catch { /* the next start kills a twin left behind */ } usageClock.stop(); const publisher = appInfo.sharedPublisher(); if (publisher) publisher.stop(); terminal.shutdownTerminals(); require('./services/agent-usage').stopShared(); browserBridge.closeAll(); attentionWidget.stop(); macAppRebuild.stop(); browserAppUpdateLink.stop(); browserAppRebuild.stop(); attentionMarket.stop(); serviceLinks.stop(); require('./services/task-order').getTaskOrder().stop(); require('./services/settings-sync').getSettingsSync().stop(); if (config.learnSyncEnabled) require('./services/learn-sync').getLearnSync().stop(); if (config.usageSyncEnabled) usageSync().stop(); if (config.usageSyncEnabled) usageTimeSync().stop(); usageDigest.stop(); if (config.attentionCopyEnabled) require('./services/attention-copy').getAttentionCopy().stop(); if (config.mindmapSyncEnabled) require('./services/mindmap-sync').getMindmapSync().stop(); require('./services/attention-main').getAttentionMain().stop(); require('./services/personal-home').getPersonalHome().stop(); require('./services/learn-analysis').stopShared(); require('./services/learn-pick').stopShared(); require('./services/learn-prefill').stopShared(); require('./services/attention-scheduler').sharedScheduler().stop(); });
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { terminal.markStopping(); process.exit(0); });

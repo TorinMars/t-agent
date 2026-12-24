@@ -196,6 +196,8 @@ const shot = async (page, name) => {
         ['installing_tools', { state: 'installing_tools', at }, 'Getting the build tools\u2026'],
         ['building', { state: 'building', at }, 'Building the new version\u2026'],
         ['ready', { state: 'ready', at }, 'The new version is ready. It is installed when T-Agent Browser is closed.'],
+        ['installing', { state: 'installing', at, step: 'copying', percent: 40 }, 'Installing the new version: Copying (40%)'],
+        ['installing', { state: 'installing', at, step: 'restarting', percent: 100 }, 'Installing the new version: Restarting'],
         ['updated', { state: 'updated', at }, 'Updated to the new version'],
         ['failed', failed, 'Could not update the app: The build took longer than 20 minutes'],
       ];

@@ -255,7 +255,7 @@ test('install copies with ditto into the chosen folder, replaces only this app, 
 });
 
 test('main: options, --install-dir builds and installs, errors give exit code 1', async () => {
-  assert.deepEqual(parseArgs([]), { arch: process.arch === 'x64' ? 'x64' : process.arch, install: false, installDir: null, selfTest: true, adHoc: false, help: false, installOnly: false, expectHash: null, onlyIfClosed: false });
+  assert.deepEqual(parseArgs([]), { arch: process.arch === 'x64' ? 'x64' : process.arch, install: false, installDir: null, selfTest: true, adHoc: false, help: false, installOnly: false, stageOnly: false, finishOnly: false, expectHash: null, onlyIfClosed: false });
   assert.equal(parseArgs(['--arch', 'x86_64']).arch, 'x64');
   assert.equal(parseArgs(['--arch=arm64', '--no-self-test', '--ad-hoc']).selfTest, false);
   const withDir = parseArgs(['--install-dir', '/x/y']);
@@ -315,6 +315,56 @@ test('--install-only installs the built bundle of the expected source, and with 
     assert.equal(await run(['--only-if-closed']), 0);
     assert.ok(!fs.existsSync(path.join(dest, 'Contents', 'old-marker')));
     assert.deepEqual([parseArgs(['--install-only', '--expect-hash=ab']).installOnly, parseArgs(['--expect-hash', 'ab']).expectHash], [true, 'ab']);
+  } finally { fx.cleanup(); }
+});
+
+test('two phases: --stage-only checks and copies next to the installed app with progress, --finish-only renames it into place', async () => {
+  const fx = fixture();
+  try {
+    const { sourceHash } = await buildApp(fx.options());
+    const installDir = path.join(fx.dir, 'Applications');
+    const dest = path.join(installDir, 'T-Agent Browser.app');
+    const staged = path.join(installDir, build.STAGED_NAME);
+    await installApp({ app: fx.app, installDir, env: fx.options().env, log: () => {} });
+    fs.writeFileSync(path.join(dest, 'Contents', 'old-marker'), 'old');
+    const lines = [];
+    const errors = [];
+    const run = (args, env = {}) => main([...args, '--install-dir', installDir], {
+      env: { ...fx.env, ...env }, log: line => lines.push(line), error: line => errors.push(line), buildOptions: { root: fx.root },
+    });
+    const untouched = () => { assert.ok(fs.existsSync(path.join(dest, 'Contents', 'old-marker')), 'the installed app is untouched'); assert.deepEqual(fs.readdirSync(installDir), ['T-Agent Browser.app']); };
+    // A wrong hash, a broken signature or a failed copy stops the stage phase and leaves nothing behind.
+    assert.equal(await run(['--stage-only', '--expect-hash', 'other']), 1);
+    assert.match(errors.at(-1), /not from the expected source/);
+    assert.equal(await run(['--stage-only'], { FAKE_VERIFY_FAIL: '1' }), 1);
+    assert.match(errors.at(-1), /codesign --verify failed/);
+    assert.equal(await run(['--stage-only'], { FAKE_DITTO_FAIL: '1' }), 1);
+    untouched();
+    assert.equal(await run(['--finish-only']), 1);
+    assert.match(errors.at(-1), /no staged copy/);
+
+    lines.length = 0;
+    assert.equal(await run(['--stage-only', '--expect-hash', sourceHash]), 0, errors.join('\n'));
+    const progress = lines.filter(line => line.startsWith('progress ')).map(line => JSON.parse(line.slice(9)));
+    assert.equal(progress[0].step, 'checking');
+    const copying = progress.filter(entry => entry.step === 'copying');
+    assert.ok(copying.length >= 2 && copying[0].copied === 0 && copying.at(-1).copied === copying.at(-1).total && copying.at(-1).total > 0);
+    assert.ok(fs.existsSync(staged) && fs.existsSync(path.join(dest, 'Contents', 'old-marker')), 'staged beside, nothing replaced');
+    assert.equal(fx.calls().filter(call => call.tool === 'pgrep').length, 0);
+    // Finish refuses while the app runs, then installs.
+    fs.rmSync(path.join(fx.dir, 'pgrep-count'), { force: true });
+    assert.equal(await run(['--finish-only', '--only-if-closed'], { FAKE_RUNNING_FROM: '1' }), 3);
+    assert.ok(fs.existsSync(staged) && fs.existsSync(path.join(dest, 'Contents', 'old-marker')));
+    fs.rmSync(path.join(fx.dir, 'pgrep-count'));
+    assert.equal(await run(['--finish-only', '--only-if-closed', '--expect-hash', 'other']), 1);
+    assert.equal(await run(['--finish-only', '--only-if-closed', '--expect-hash', sourceHash]), 0, errors.join('\n'));
+    assert.deepEqual(fs.readdirSync(installDir), ['T-Agent Browser.app']);
+    assert.ok(!fs.existsSync(path.join(dest, 'Contents', 'old-marker')));
+    // Another app of that name is not replaced, not even staged beside.
+    fs.writeFileSync(path.join(dest, 'Contents', 'Info.plist'), 'CFBundleIdentifier=com.example.other\n');
+    assert.equal(await run(['--stage-only']), 1);
+    assert.match(errors.at(-1), /is not this app/);
+    assert.deepEqual(fs.readdirSync(installDir), ['T-Agent Browser.app']);
   } finally { fx.cleanup(); }
 });
 

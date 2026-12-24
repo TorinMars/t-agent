@@ -32,8 +32,11 @@ test('every item has a unique id and either a role, an action, or a submenu; lab
 
 test('the app menu has About, Settings (Cmd+,), Make Default Browser (item 1.6), Services, Hide, Hide Others, Show All and Quit', () => {
   const app = template[0].submenu.filter(item => item.type !== 'separator');
-  assert.deepEqual(app.map(item => item.role || item.action), ['about', 'openSettings', 'siteSettings', 'makeDefaultBrowser', 'openImport', 'services', 'hide', 'hideOthers', 'unhide', 'quit']);
+  assert.deepEqual(app.map(item => item.role || item.action), ['about', 'restartToUpdate', 'openSettings', 'siteSettings', 'makeDefaultBrowser', 'openImport', 'services', 'hide', 'hideOthers', 'unhide', 'quit']);
   assert.equal(byId('settings').accelerator, 'CmdOrCtrl+,');
+  // "Restart to update" shows only while a new version waits (main/update-host.js).
+  assert.equal(byId('restartToUpdate').hidden, true);
+  assert.ok(!buildTemplate({ updateWaiting: true })[0].submenu.find(item => item.id === 'restartToUpdate').hidden);
 });
 
 test('File, Edit, View, History, Bookmarks and Window carry the requested accelerators', () => {

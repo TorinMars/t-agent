@@ -17,7 +17,7 @@ const ACTIONS = Object.freeze([
   'reload', 'forceReload', 'stop', 'actualSize', 'zoomIn', 'zoomOut', 'devTools',
   'back', 'forward', 'home', 'bookmarkThisPage', 'toggleBookmarksBar', 'openHistory', 'openDownloads', 'openBookmarks', 'openImport',
   'selectNextTab', 'selectPreviousTab', 'selectTab', 'selectLastTab', 'openExtensions', 'openPairing', 'help', 'makeDefaultBrowser',
-  'siteSettings',
+  'siteSettings', 'restartToUpdate',
   // Tabs and pages (tab-menus.js replaces these through `handlers`).
   'savePage', 'viewSource', 'duplicateTab', 'pinTab', 'muteTab', 'reopenClosedEntry',
 ]);
@@ -47,13 +47,14 @@ function addTabItems(template, closedTabs) {
 }
 
 // The menu as data. Item fields: id (unique), label, accelerator, role | action (+ args), hidden, type: 'separator', submenu.
-function buildTemplate({ appName = 'T-Agent Browser', closedTabs = [] } = {}) {
+function buildTemplate({ appName = 'T-Agent Browser', closedTabs = [], updateWaiting = false } = {}) {
   const sep = id => ({ id, type: 'separator' });
   const tabByNumber = [1, 2, 3, 4, 5, 6, 7, 8].map(n => twin(`selectTab${n}`, `CmdOrCtrl+${n}`, 'selectTab', [n - 1]));
   return addTabItems([
     {
       id: 'app', label: appName, submenu: [
         { id: 'about', label: `About ${appName}`, role: 'about' },
+        { id: 'restartToUpdate', label: 'Restart to update\u2026', action: 'restartToUpdate', ...(updateWaiting ? {} : { hidden: true }) }, // update-host.js
         sep('sepAppSettings'),
         { id: 'settings', label: 'Settings\u2026', accelerator: 'CmdOrCtrl+,', action: 'openSettings' }, // tagent-browser://settings
         { id: 'siteSettings', label: 'Site Settings\u2026', action: 'siteSettings' }, // tagent-browser://site-settings (site-host.js)
@@ -261,6 +262,7 @@ function createDispatcher({ current, zoom, openWindow = () => {}, handlers = {} 
     openDownloads: () => {}, // likewise
     openBookmarks: () => {}, // likewise
     openImport: () => {}, // likewise
+    restartToUpdate: () => {}, // replaced by the update host (update-host.js) through `handlers`
     toggleBookmarksBar: () => {}, // replaced by the window manager (window.js) through `handlers`
 
     selectNextTab: selectRelative(1),
@@ -334,9 +336,9 @@ function toElectronItems(items, dispatch, t = text => text) {
 }
 
 // The Electron part: builds and sets the application menu. `dispatcher` is createDispatcher(...).
-function installMenu(dispatcher, { appName, closedTabs } = {}) {
+function installMenu(dispatcher, { appName, closedTabs, updateWaiting } = {}) {
   const { Menu } = require('electron');
-  const menu = Menu.buildFromTemplate(toElectronItems(buildTemplate({ appName, closedTabs }), dispatcher.dispatch, i18n.t));
+  const menu = Menu.buildFromTemplate(toElectronItems(buildTemplate({ appName, closedTabs, updateWaiting }), dispatcher.dispatch, i18n.t));
   Menu.setApplicationMenu(menu);
   return menu;
 }

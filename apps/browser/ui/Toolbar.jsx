@@ -164,6 +164,26 @@ function BookmarkStar({ api, tab }) {
   );
 }
 
+// A new version of the browser waits (main/update-host.js): the button that opens its dialog, and after the restart one short notice.
+function UpdateButton({ api }) {
+  const [update, setUpdate] = useState({ waiting: null, notice: null });
+  useEffect(() => {
+    if (!api.chrome.update) return undefined;
+    api.chrome.update().then(setUpdate).catch(() => {});
+    return api.page.on('update', setUpdate);
+  }, [api]);
+  const { waiting, notice } = update;
+  return (
+    <>
+      {notice && notice.ok && <Box id="updateNotice" role="status" data-ok="true" sx={{ flex: 'none', fontSize: 12, color: 'success.main', whiteSpace: 'nowrap', px: 1 }}>{`Updated to ${notice.version}`}</Box>}
+      {notice && !notice.ok && (
+        <Button id="updateNotice" data-ok="false" size="small" color="error" title={notice.reason || undefined} onClick={() => api.chrome.updateOpen('notice')} sx={{ flex: 'none', height: 32, whiteSpace: 'nowrap' }}>The update could not be installed</Button>
+      )}
+      {waiting !== null && <IconButton id="updateButton" aria-label="Restart to update" title="Restart to update" onClick={() => api.chrome.updateOpen('dialog')} sx={{ ...NAV, color: 'primary.main' }}><Icon name="sync" size={20} /></IconButton>}
+    </>
+  );
+}
+
 // The suggestions under the address field: bookmarks and history, then the search engine's (when its setting is on). The page in front is hidden
 // while the list is open (the main process does it through setOverlay), because a web view cannot be drawn over; the list is drawn by this page on
 // the dark window beneath.
@@ -295,6 +315,7 @@ export function Toolbar({ api, state, tab, zoom, zoomShown, height, panelOpen = 
       <StoreButton api={api} tab={tab} />
       <DownloadButton api={api} />
       <ExtensionButtons api={api} />
+      <UpdateButton api={api} />
       {onPanel && <IconButton id="sessionPanelToggle" aria-label="Session panel" title="Session panel" aria-pressed={panelOpen} onClick={onPanel} sx={{ ...NAV, color: panelOpen ? 'primary.main' : 'text.primary' }}><Icon name="shield" size={20} /></IconButton>}
       {tab && tab.loading && <LinearProgress sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 2 }} />}
     </Paper>

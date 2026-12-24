@@ -6,7 +6,7 @@
 // - typing and sending (translated; the arrow held for half a second: translated), a long draft that grows upward, Stop while Claude works, a request card and
 //   thumbnails above the row, the model, mode and limit of the footer, the mark that only gives the focus;
 // - the tools: a phone's plus opens the floating window (the commands, an image, Docs), a computer's plus and a right click the dense menu;
-// - Recent sessions by a pull up on the row and on the footer; the microphone held and released translates and sends;
+// - Recent sessions by a pull up on the row and on the footer; the microphone held and released sends as spoken;
 // - the switch "Input line over the prompt" off brings the classic composer and its status line back, and on again the row.
 // SCREENSHOTS=<dir> saves the pictures, with the chat and the terminal side by side (`side-<phone|computer>.png`).
 'use strict';
@@ -471,7 +471,7 @@ async function fingers(browser, base, engine) {
   engine.chat.setState('idle');
   await page.locator('#h5-chat-stop').waitFor({ state: 'detached', ...WAIT });
   assert.deepEqual([calls(engine, '/messages').map(call => call.body.text), engine.state.translations.filter(text => text === 'git status')], [['Translated text'], ['git status']], 'held: translated and sent, once');
-  // The microphone: it keeps the finger; released far from it nothing is sent; released in place the words are translated and sent.
+  // The microphone: it keeps the finger; released far from it nothing is sent; released in place the words are sent as spoken.
   const mic = await middle('#h5-line-mic');
   const listening = () => page.waitForFunction(() => document.getElementById('h5-voice').voiceInput.state === 'listening', null, { timeout: 8000 });
   const quiet = () => page.waitForFunction(() => document.getElementById('h5-voice').voiceInput.state === 'idle', null, { timeout: 8000 });
@@ -483,7 +483,7 @@ async function fingers(browser, base, engine) {
   await shot(page, 'phone-voice');
   await touch('touchEnd');
   await until(() => calls(engine, '/messages').length === 2, 'the words are sent');
-  assert.deepEqual([calls(engine, '/messages')[1].body.text, engine.state.translations], ['Translated text', ['run the tests']]);
+  assert.deepEqual([calls(engine, '/messages')[1].body.text, engine.state.translations], ['run the tests', []]);
   await quiet();
   await touch('touchStart', mic.x, mic.y);
   await listening();

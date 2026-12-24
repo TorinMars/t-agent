@@ -518,13 +518,13 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
         const at = centre(await rect(page, '#h5-line-mic'));
         await page.mouse.move(at.x, at.y);
         await page.mouse.down();
-        await page.waitForFunction(() => /^Listening 0:0\d · release to translate and send$/.test(document.querySelector('.h5-ib-caption')?.textContent || ''), null, { timeout: 8000 });
+        await page.waitForFunction(() => /^Listening 0:0\d · release to send$/.test(document.querySelector('.h5-ib-caption')?.textContent || ''), null, { timeout: 8000 });
         await page.waitForTimeout(500);
         return at;
       };
       const said = text => page.evaluate(words => window.speech.at(-1).emit(JSON.stringify({ header: { event: 'result-generated' }, payload: { output: { sentence: { text: words, sentence_id: 1, sentence_end: false } } } })), text);
 
-      // Held: recording; released on the icon: waits for the last words, then translates and sends with what was typed.
+      // Held: recording; released on the icon: waits for the last words, then sends as spoken with what was typed, without a translation.
       await page.keyboard.type('typed ');
       await holdMic();
       await said('and spoken');
@@ -538,8 +538,8 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await shot(page, 'listening');
       await page.evaluate(() => { window.lastWords = 'and spoken words'; });
       await page.mouse.up();
-      await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('Translated text')), null, { timeout: 8000 });
-      assert.deepEqual(server.translations, ['typed and spoken words'], 'the words still being recognised are not lost');
+      await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('typed and spoken words')), null, { timeout: 8000 });
+      assert.deepEqual(server.translations, [], 'sent as spoken, and the words still being recognised are not lost');
       await inputIs(page, '');
 
       // Released far from the icon and from every bubble: the recording stops, nothing is sent, the text stays.
@@ -554,7 +554,8 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await page.mouse.up();
       await inputIs(page, 'typed before thrown away');
       await page.waitForFunction(() => !document.querySelector('.h5-ib-caption'));
-      assert.equal(server.translations.length, 1, 'nothing was sent');
+      assert.equal((await sentOf(page)).filter(item => item.includes('thrown')).length, 0, 'nothing was sent');
+      assert.equal(server.translations.length, 0);
 
       // Escape while holding does the same.
       await page.evaluate(() => { document.getElementById('h5-translate-input').value = ''; window.lastWords = 'escaped'; });
@@ -562,7 +563,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await page.keyboard.press('Escape');
       await page.mouse.up();
       await inputIs(page, 'escaped');
-      assert.equal(server.translations.length, 1);
+      assert.equal(server.translations.length, 0);
       assert.equal((await place(page)).mode, 'open', 'and the line stays open');
 
       // A short click starts a hands-free recording, as Ctrl+' does; Escape stops it and nothing is sent.
@@ -573,7 +574,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !document.querySelector('.h5-ib-caption'));
       assert.equal(await page.inputValue('#h5-translate-input'), 'still here');
-      assert.equal(server.translations.length, 1);
+      assert.equal(server.translations.length, 0);
       assert.equal((await place(page)).mode, 'open');
 
       // Ctrl+' from the folded line: opens it and listens; Esc stops only; the next Esc folds.
@@ -605,7 +606,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await page.waitForTimeout(300);
       await page.keyboard.press('Control+\'');
       await inputIs(page, 'stopped by key');
-      assert.equal(server.translations.length, 1, 'stopping sends nothing');
+      assert.equal(server.translations.length, 0, 'stopping sends nothing');
       await page.evaluate(() => { const input = document.getElementById('h5-translate-input'); input.value = ''; window.lastWords = 'sent by enter'; });
       await openMenu(page);
       await page.locator('#h5-line-voice').click();
@@ -618,7 +619,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await page.locator('#h5-translate-input').focus();
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('sent by enter')), null, { timeout: 8000 });
-      assert.equal(server.translations.length, 1, 'Enter sends as spoken, without a translation');
+      assert.equal(server.translations.length, 0, 'Enter sends as spoken, without a translation');
       await inputIs(page, '');
       await page.evaluate(() => { window.lastWords = 'sent by alt enter'; });
       await page.locator('#h5-translate-input').focus();
@@ -626,8 +627,8 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await page.waitForFunction(() => document.querySelector('.h5-ib-caption')?.textContent.startsWith('Listening'), null, { timeout: 8000 });
       await page.waitForTimeout(300);
       await page.keyboard.press('Alt+Enter');
-      await page.waitForFunction(() => window.sockets.at(-1).sent.filter(item => item.includes('Translated text')).length >= 2, null, { timeout: 8000 });
-      assert.deepEqual(server.translations.slice(1), ['sent by alt enter'], 'Alt+Enter translates and sends');
+      await page.waitForFunction(() => window.sockets.at(-1).sent.filter(item => item.includes('Translated text')).length >= 1, null, { timeout: 8000 });
+      assert.deepEqual(server.translations, ['sent by alt enter'], 'Alt+Enter translates and sends');
 
       // A blocked microphone: told in the line, gone at the next key.
       // (The microphone kept ready from the recording before is let go first, or no new one would be asked for.)
@@ -655,13 +656,13 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       const at = centre(await rect(page, '#h5-line-mic'));
       await page.mouse.move(at.x, at.y);
       await page.mouse.down();
-      await page.waitForFunction(() => /release to translate and send$/.test(document.querySelector('.h5-ib-caption')?.textContent || ''), null, { timeout: 8000 });
+      await page.waitForFunction(() => /release to send$/.test(document.querySelector('.h5-ib-caption')?.textContent || ''), null, { timeout: 8000 });
       await page.waitForTimeout(500);
       await page.evaluate(() => window.speech.at(-1).emit(JSON.stringify({ code: 0, result: { voice_text_str: 'from', slice_type: 1, index: 0 } })));
       await inputIs(page, 'from');
       await page.mouse.up();
-      await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('Translated text')), null, { timeout: 8000 });
-      assert.deepEqual(server.translations, ['from tencent'], 'the last result is waited for and sent');
+      await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('from tencent')), null, { timeout: 8000 });
+      assert.deepEqual(server.translations, [], 'the last result is waited for and sent as spoken');
       assert.equal(await page.evaluate(() => window.speech.at(-1).url), 'wss://asr.cloud.tencent.com/asr/v2/1250000000?signature=s', 'the signed address as it is');
       const frames = await page.evaluate(() => window.speech.at(-1).sent);
       assert.ok(frames.length > 2 && frames.at(-1) === '{"type":"end"}', 'audio frames, then the end');

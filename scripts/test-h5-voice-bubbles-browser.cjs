@@ -3,7 +3,7 @@
 // and a fake speech service.
 // - A phone, 390 and 320 wide, real touches (CDP), English and Chinese: holding the microphone of the input row (and, with the row turned off, of the classic
 //   bar) brings four separate pills and the listening line, inside
-//   the screen and off the microphone; letting go in place translates and sends; each of the four bubbles does its outcome; sliding away sends nothing and
+//   the screen and off the microphone; letting go in place sends as spoken, with no translation; each of the four bubbles does its outcome; sliding away sends nothing and
 //   keeps the text; a tap records nothing; a cancelled touch and a hidden page stop without sending; without a translator two pills;
 //   reduced motion.
 // - A computer, a mouse: the input line's mic held (the caption is the listening line, the pills clear the line), Escape, a click for a hands-free recording
@@ -20,7 +20,7 @@ const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://localhost:4611'; // localhost: the microphone needs a secure page
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const SHOTS = process.env.H5_SHOT_DIR || '';
-const OUTCOMES = ['translate-send', 'translate-box', 'spoken-send', 'spoken-box'];
+const OUTCOMES = ['spoken-send', 'spoken-box', 'translate-send', 'translate-box']; // from the microphone outward
 const pageErrors = [];
 
 // The page's WebSocket: terminals are recorded in `window.sockets`, the speech service answers a finished recording with `window.lastWords`.
@@ -197,7 +197,7 @@ async function phone(browser, { width, height, lang, classic = false }) {
   const zh = lang === 'zh';
   const label = `phone ${width} ${lang}${classic ? ' classic bar' : ''}`;
   const name = `${width}-${lang}${classic ? '-classic' : ''}`;
-  const server = { translations: [], config: { enabled: true, hasApiKey: true, review_before_send: true } }; // "Review before sending" on: letting go in place still sends
+  const server = { translations: [], config: { enabled: true, hasApiKey: true, review_before_send: true } }; // "Review before sending" on: letting go in place still sends, as spoken
   const session = await openPage(browser, server, { viewport: { width, height }, touch: true, lang, classic });
   const { page } = session;
   const kit = phoneKit(session, server, mic);
@@ -210,8 +210,8 @@ async function phone(browser, { width, height, lang, classic = false }) {
   assert.equal(seen.phase, 'hold');
   assert.deepEqual(seen.pills.map(pill => pill.id), OUTCOMES);
   assert.deepEqual(seen.pills.map(pill => pill.text), zh
-    ? ['\u7ffb\u8bd1 \u00b7 \u53d1\u9001', '\u7ffb\u8bd1 \u00b7 \u5230\u8f93\u5165\u6846', '\u539f\u6587 \u00b7 \u53d1\u9001', '\u539f\u6587 \u00b7 \u5230\u8f93\u5165\u6846']
-    : ['Translate \u00b7 Send', 'Translate \u00b7 To input box', 'As spoken \u00b7 Send', 'As spoken \u00b7 To input box']);
+    ? ['\u539f\u6587 \u00b7 \u53d1\u9001', '\u539f\u6587 \u00b7 \u5230\u8f93\u5165\u6846', '\u7ffb\u8bd1 \u00b7 \u53d1\u9001', '\u7ffb\u8bd1 \u00b7 \u5230\u8f93\u5165\u6846']
+    : ['As spoken \u00b7 Send', 'As spoken \u00b7 To input box', 'Translate \u00b7 Send', 'Translate \u00b7 To input box']);
   assert.ok(seen.pills.every(pill => Math.abs(pill.height - 36) < 0.6), `${label}: 36px pills for a finger`);
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('[data-voice-bubble]')).borderRadius), '18px');
   assert.equal(Boolean(seen.status), classic, 'the row says it in its own caption');
@@ -219,16 +219,16 @@ async function phone(browser, { width, height, lang, classic = false }) {
     const row = await rect(page, '#h5-bottom');
     assert.ok(seen.pills.every(pill => pill.bottom <= row.top - 7.5), `${label}: the pills are above the row`);
   }
-  assert.match(seen.words, zh ? /^\u6b63\u5728\u542c \d:\d\d \u00b7 \u677e\u624b\u7ffb\u8bd1\u5e76\u53d1\u9001$/ : /^Listening \d:\d\d \u00b7 release to translate and send$/);
+  assert.match(seen.words, zh ? /^\u6b63\u5728\u542c \d:\d\d \u00b7 \u677e\u624b\u53d1\u9001$/ : /^Listening \d:\d\d \u00b7 release to send$/);
   assert.ok(seen.pills.every(pill => pill.bottom <= (seen.pills[0].bottom + 0.5)), `${label}: the first pill is the nearest to the microphone`);
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('[data-voice-bubble]')].map(node => `${node.hasAttribute('data-default') ? 'd' : ''}${node.hasAttribute('data-lit') ? 'l' : ''}`)), ['dl', '', '', ''], 'the plain pill is outlined and lit');
   assert.equal(await page.locator('.vi-wave:not([hidden])').count(), 0, 'no floating wave with the bubbles');
   await shot(page, `${name}-held`);
-  // Letting go in place: translate and send at once.
+  // Letting go in place: the spoken text goes out unchanged, with no translation request.
   await kit.up();
   await sentToTerminal(page);
-  assert.deepEqual(server.translations, ['in place words']);
-  assert.match(await terminalSent(page), /Translated text/);
+  assert.deepEqual(server.translations, []);
+  assert.match(await terminalSent(page), /in place words/);
   await boxIs(page, '');
   await gone(page);
 
@@ -334,7 +334,7 @@ async function phone(browser, { width, height, lang, classic = false }) {
   assert.deepEqual(server.translations, []);
 
   // A recording started for the person by another part (the Voice tool of the floating window "Keys and tools" and the handle's menu click the
-  // button without a pointer): the pills are buttons at the microphone, a tap on one ends with it, a tap on the microphone translates and sends,
+  // button without a pointer): the pills are buttons at the microphone, a tap on one ends with it, a tap on the microphone sends as spoken,
   // and a second click of that tool only stops (the text stays).
   const byTool = async words => {
     await reset(page, server);
@@ -356,7 +356,8 @@ async function phone(browser, { width, height, lang, classic = false }) {
   await tapAt(centre(await rect(page, mic)));
   await sentToTerminal(page);
   await gone(page);
-  assert.deepEqual(server.translations, ['ended on the microphone']);
+  assert.deepEqual(server.translations, []);
+  assert.match(await terminalSent(page), /ended on the microphone/);
   await byTool('the tool again');
   await page.evaluate(() => document.getElementById('h5-voice').click());
   await gone(page);
@@ -436,7 +437,7 @@ async function computer(browser) {
   let at = await hold('line words');
   const seen = await checkPlace(page, mic, 'the line');
   assert.equal(seen.status, null, 'the line has its caption');
-  assert.match(await caption(), /^Listening \d:\d\d \u00b7 release to translate and send$/);
+  assert.match(await caption(), /^Listening \d:\d\d \u00b7 release to send$/);
   assert.ok(seen.pills.every(pill => Math.abs(pill.height - 28) < 0.6), '28px pills with a pointer');
   const line = await rect(page, '#h5-bottom');
   assert.ok(seen.pills.every(pill => pill.bottom <= line.top - 8), 'the pills are above the line');
@@ -444,7 +445,8 @@ async function computer(browser) {
   await shot(page, 'computer-line-held');
   await page.mouse.up();
   await sentToTerminal(page);
-  assert.deepEqual(server.translations, ['line words']);
+  assert.deepEqual(server.translations, []);
+  assert.match(await terminalSent(page), /line words/);
   await gone(page);
 
   at = await hold('line to box');
@@ -532,11 +534,12 @@ async function computer(browser) {
   await boxIs(page, 'Translated text');
   await quiet(page, 'hands-free: translate, to the input box');
 
-  // A click on the microphone itself: translate and send.
+  // A click on the microphone itself: send as spoken.
   await click('mic again');
   await page.locator(mic).click();
   await sentToTerminal(page);
-  assert.deepEqual(server.translations, ['mic again']);
+  assert.deepEqual(server.translations, []);
+  assert.match(await terminalSent(page), /mic again/);
   await gone(page);
 
   // Ctrl+' starts the same hands-free recording with its pills; Escape stops it and the text stays.
@@ -565,25 +568,27 @@ async function computer(browser) {
   await p.waitForFunction(() => document.getElementById('h5-voice').voiceInput.state === 'listening', null, { timeout: 8000 });
   await p.waitForTimeout(450);
   const held = await checkPlace(p, '#h5-voice', 'the classic bar');
-  assert.match(held.status.text, /^Listening \d:\d\d \u00b7 release to translate and send$/);
+  assert.match(held.status.text, /^Listening \d:\d\d \u00b7 release to send$/);
   await shot(p, 'computer-bar-held');
   await p.mouse.up();
   await sentToTerminal(p);
-  assert.deepEqual(server.translations, ['bar words']);
+  assert.deepEqual(server.translations, []);
+  assert.match(await terminalSent(p), /bar words/);
   await gone(p);
-  // A click: hands-free, the pills are buttons, the listening line says what the microphone does; a click on it translates and sends.
+  // A click: hands-free, the pills are buttons, the listening line says what the microphone does; a click on it sends as spoken.
   await reset(p, server);
   await p.evaluate(() => { window.lastWords = 'bar click'; });
   await p.locator('#h5-voice').click();
   await p.locator('.h5-voice-choices[data-phase="tap"] [data-voice-bubble]').first().waitFor({ timeout: 8000 });
   await p.waitForFunction(() => document.getElementById('h5-voice').voiceInput.state === 'listening', null, { timeout: 8000 });
   const tapped = await checkPlace(p, '#h5-voice', 'the classic bar, hands-free');
-  assert.match(tapped.status.text, /click the microphone to translate and send$/);
+  assert.match(tapped.status.text, /click the microphone to send$/);
   assert.equal(await p.locator('#h5-voice').getAttribute('title'), 'Voice input: click to send');
   await shot(p, 'computer-bar-hands-free');
   await p.locator('#h5-voice').click();
   await sentToTerminal(p);
-  assert.deepEqual(server.translations, ['bar click']);
+  assert.deepEqual(server.translations, []);
+  assert.match(await terminalSent(p), /bar click/);
   await gone(p);
   await reset(p, server);
   await p.evaluate(() => { window.lastWords = 'bar pick'; });
@@ -644,20 +649,20 @@ async function chatComposer(browser, classic = false) {
     const seen = await checkPlace(page, mic, classic ? 'the chat composer' : 'the chat row');
     assert.deepEqual(seen.pills.map(pill => pill.id), OUTCOMES);
     assert.equal(Boolean(seen.status), classic, 'the row says it in its own caption');
-    assert.match(seen.words, /release to translate and send$/);
+    assert.match(seen.words, /release to send$/);
     await shot(page, classic ? 'chat-classic-held' : 'chat-held');
     await kit.up();
     await page.waitForFunction(() => document.getElementById('h5-translate-input').value === '' && !window.H5UI.get().translating, null, { timeout: 8000 });
     await gone(page);
-    assert.deepEqual(translations, ['chat words']);
-    assert.deepEqual(messages(), ['Translated text'], 'in place: the translation went out as a chat message');
+    assert.deepEqual(translations, []);
+    assert.deepEqual(messages(), ['chat words'], 'in place: the spoken text went out as a chat message');
 
     at = await kit.hold('chat keeps it');
     await kit.onto(at, 'spoken-box');
     await kit.up();
     await boxIs(page, 'chat keeps it');
     await page.waitForTimeout(400);
-    assert.deepEqual(messages(), ['Translated text'], 'to the input box: nothing more is sent');
+    assert.deepEqual(messages(), ['chat words'], 'to the input box: nothing more is sent');
     assert.equal(await focusInBox(page), true, 'the focus is in the composer');
 
     at = await kit.hold('chat as spoken');
@@ -665,7 +670,15 @@ async function chatComposer(browser, classic = false) {
     await kit.up();
     await page.waitForFunction(() => document.getElementById('h5-translate-input').value === '', null, { timeout: 8000 });
     await page.waitForTimeout(300);
-    assert.deepEqual(messages(), ['Translated text', 'chat as spoken']);
+    assert.deepEqual(messages(), ['chat words', 'chat as spoken']);
+
+    at = await kit.hold('chat translated');
+    await kit.onto(at, 'translate-send');
+    await kit.up();
+    await page.waitForFunction(() => document.getElementById('h5-translate-input').value === '' && !window.H5UI.get().translating, null, { timeout: 8000 });
+    await page.waitForTimeout(300);
+    assert.deepEqual(translations, ['chat translated']);
+    assert.deepEqual(messages(), ['chat words', 'chat as spoken', 'Translated text'], 'the bubble "Translate \u00b7 Send" translates');
     await context.close();
   } finally {
     chat.drop();

@@ -121,7 +121,7 @@ export function useLineVoice(ui, { block, open, question, target, fixed = false 
       if (control.state === 'idle' && !now.current.sending) return;
       take(event);
       if (event.repeat || now.current.sending) return;
-      finishAndSend(event.altKey ? 'default' : 'spoken-send'); // Enter: as spoken; Option/Alt+Enter: translate, then send
+      finishAndSend(event.altKey ? 'translate' : 'spoken-send'); // Enter: as spoken; Option/Alt+Enter: translate, then send
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);

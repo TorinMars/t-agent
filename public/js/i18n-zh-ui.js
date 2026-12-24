@@ -5984,8 +5984,6 @@ I18n.add({
   "That session is a plain shell.": "该会话是普通终端。",
   "Too many messages. Wait a moment and try again.": "消息太多，请稍后再试。",
   "Listening {1} · release to send": "正在听 {1} · 松手发送",
-  "Listening {1} · release to translate and send": "正在听 {1} · 松手翻译并发送",
-  "Listening {1} · click the microphone to translate and send": "正在听 {1} · 点麦克风翻译并发送",
   "Listening {1} · click the microphone to send": "正在听 {1} · 点麦克风发送",
   "Translate · Send": "翻译 · 发送",
   "Translate · To input box": "翻译 · 到输入框",

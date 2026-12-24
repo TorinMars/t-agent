@@ -557,7 +557,7 @@
     <string name="vpn_state_stopping">正在停止</string>
     <string name="vpn_problem">VPN 无法运行</string>
     <string name="vpn_comes_back">重启手机和更新后会自动恢复。</string>
-    <string name="vpn_carries_mesh">同时承载异地组网</string>
+    <string name="vpn_carries_mesh">同时承载私有网络</string>
     <string name="vpn_autostart">允许 T-Agent 自启动</string>
     <string name="vpn_autostart_detail">在小米、OPPO、vivo 和华为手机上，请允许 T-Agent 自启动，否则系统重启后不会启动它。</string>
     <string name="vpn_replace_other">这会关闭当前开着的 VPN（例如 Clash）。Android 同一时间只允许一个 VPN。</string>
@@ -928,14 +928,15 @@
     <string name="mesh_line_not_joined">未加入</string>
     <string name="mesh_line_off">已加入 · 未开启</string>
     <string name="mesh_line_up">已开启</string>
-    <string name="mesh_intro">让这部手机加入你的私有网络：手机上所有 App 都能访问你的其他设备和家里的网络，其他设备也能访问这部手机。它使用 Android 的 VPN，只用于组网，其余流量不受影响。它不会一直开着：你打开它，或别的设备需要这部手机时才会启动，空闲一段时间后自动停止（时间见下方）。</string>
+    <string name="mesh_intro">让这部手机加入你的私有网络：手机上的应用可以访问你的其他设备和家里的网络。你打开它，或别的设备需要这部手机时启动。</string>
     <string name="mesh_switch">私有网络</string>
     <string name="mesh_state_not_registered">打开后加入主引擎的网络</string>
     <string name="mesh_state_off">未开启。你打开它，或别的设备需要这部手机时会自动启动。</string>
     <string name="mesh_state_starting">正在启动…</string>
     <string name="mesh_state_up">已开启</string>
     <string name="mesh_state_up_vpn">已开启，经由 T-Agent VPN</string>
-    <string name="mesh_via_vpn_limit">经由 VPN 时，其他设备不能主动连到这台手机。</string>
+    <string name="mesh_via_vpn_limit">它经由 T-Agent VPN 运行。其他设备不能主动连到这台手机，不走这个 VPN 的应用访问不到私有网络。</string>
+    <string name="mesh_via_own_vpn">它使用自己的 Android VPN，只用于私有网络，其他设备可以连到这台手机。下面的“空闲时停止”此时生效。</string>
     <string name="mesh_state_stopping">正在停止…</string>
     <string name="mesh_state_error">因故障已停止</string>
     <string name="mesh_no_engine">还没有配对任何引擎。</string>
@@ -956,6 +957,7 @@
     <string name="mesh_section_settings">设置</string>
     <string name="mesh_idle">空闲时停止</string>
     <string name="mesh_idle_never">从不</string>
+    <string name="mesh_idle_via_vpn">你打开的：一直开着。别的设备启动的：过了这段时间后停止。</string>
     <plurals name="mesh_idle_minutes">
         <item quantity="other">没有流量 %1$d 分钟后</item>
     </plurals>

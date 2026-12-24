@@ -172,4 +172,36 @@ class MeshBesideTest {
             MihomoApi.hidden = null
         }
     }
+
+    @Test
+    fun `a wake holds it only when the switch was off`() {
+        // Switched off: the wake holds it. Switched on (up or waiting to come back): a wake does not make it "woken".
+        assertTrue(MeshHold.wokenOnly(current = false, on = false, source = MeshSource.REMOTE))
+        assertFalse(MeshHold.wokenOnly(current = false, on = true, source = MeshSource.REMOTE))
+        // A second wake of a woken one leaves it woken.
+        assertTrue(MeshHold.wokenOnly(current = true, on = true, source = MeshSource.REMOTE))
+        // The person turns it on: theirs.
+        assertFalse(MeshHold.wokenOnly(current = true, on = true, source = MeshSource.PERSON))
+        assertFalse(MeshHold.wokenOnly(current = true, on = false, source = MeshSource.PERSON))
+    }
+
+    @Test
+    fun `the idle time ends only a woken one`() {
+        val last = 1_000L
+        assertFalse(MeshHold.ends(true, last + 599, last, 10))
+        assertTrue(MeshHold.ends(true, last + 600, last, 10))
+        // A later packet or wake counts from there again.
+        assertFalse(MeshHold.ends(true, last + 600, last + 300, 10))
+        // Switched on by the person: never for being idle; "never": not even a woken one.
+        assertFalse(MeshHold.ends(false, last + 100_000, last, 10))
+        assertFalse(MeshHold.ends(true, last + 100_000, last, 0))
+    }
+
+    @Test
+    fun `the chosen mode is written again when the private network goes`() {
+        for (mode in listOf("global", "direct")) {
+            assertEquals("rule", built(profile, mode = mode)["mode"])
+            assertEquals(mode, built(profile, mesh = null, mode = mode)["mode"])
+        }
+    }
 }

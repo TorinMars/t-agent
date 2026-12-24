@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -23,17 +24,49 @@ type Proxy struct {
 	d              Dialer
 	wg             sync.WaitGroup
 	user, password string // when set, SOCKS5 asks for them (RFC 1929) and HTTP CONNECT is refused
+	// With a password (the phone's member) a UDP association is also narrow: it ends when no datagram comes within udpFirst, and a datagram goes only
+	// to a destination that udpAllowed takes (the networks of the private network).
+	udpFirst   time.Duration
+	udpAllowed func(netip.Addr) bool
 }
 
-func ListenProxy(addr string, d Dialer) (*Proxy, error) { return ListenProxyAuth(addr, d, "", "") }
+// udpFirstDatagram is how long an association of a proxy with a password waits for its first datagram.
+const udpFirstDatagram = 10 * time.Second
 
-// ListenProxyAuth is ListenProxy that serves only a SOCKS5 client with this name and password (both empty: no authentication).
-func ListenProxyAuth(addr string, d Dialer, user, password string) (*Proxy, error) {
+func ListenProxy(addr string, d Dialer) (*Proxy, error) { return listenProxy(&Proxy{d: d}, addr) }
+
+// ListenProxyAuth is ListenProxy that serves only a SOCKS5 client with this name and password, and whose UDP relay sends only into networks
+// (prefixes; see udpAssociate).
+func ListenProxyAuth(addr string, d Dialer, user, password string, networks []string) (*Proxy, error) {
+	p := &Proxy{d: d, user: user, password: password}
+	if user != "" {
+		var nets []netip.Prefix
+		for _, n := range networks {
+			pf, err := netip.ParsePrefix(n)
+			if err != nil {
+				return nil, fmt.Errorf("network %q: %w", n, err)
+			}
+			nets = append(nets, pf.Masked())
+		}
+		p.udpFirst = udpFirstDatagram
+		p.udpAllowed = func(a netip.Addr) bool {
+			for _, pf := range nets {
+				if pf.Contains(a.Unmap()) {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	return listenProxy(p, addr)
+}
+
+func listenProxy(p *Proxy, addr string) (*Proxy, error) {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
-	p := &Proxy{ln: ln, d: d, user: user, password: password}
+	p.ln = ln
 	go p.serve()
 	return p, nil
 }
@@ -258,7 +291,8 @@ func (p *Proxy) authenticate(c net.Conn, br *bufio.Reader, methods []byte) bool 
 	return true
 }
 
-// udpAssociate relays datagrams between the client's UDP socket and mesh UDP flows, one flow per destination.
+// udpAssociate relays datagrams between the client's UDP socket and mesh UDP flows, one flow per destination. The client is the first sender on
+// 127.0.0.1: a datagram of any other sender is dropped without an answer. The relay socket closes with the control connection.
 func (p *Proxy) udpAssociate(c net.Conn, br *bufio.Reader) {
 	pc, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -270,6 +304,13 @@ func (p *Proxy) udpAssociate(c net.Conn, br *bufio.Reader) {
 	var mu sync.Mutex
 	flows := map[string]net.Conn{}
 	var client *net.UDPAddr
+	closed := false
+	// No datagram at all: the association ends, and with it the control connection.
+	var idle *time.Timer
+	if p.udpFirst > 0 {
+		idle = time.AfterFunc(p.udpFirst, func() { pc.Close(); c.Close() })
+		defer idle.Stop()
+	}
 	go func() {
 		buf := make([]byte, 65535)
 		for {
@@ -277,9 +318,15 @@ func (p *Proxy) udpAssociate(c net.Conn, br *bufio.Reader) {
 			if err != nil {
 				return
 			}
+			if !from.IP.Equal(net.IPv4(127, 0, 0, 1)) {
+				continue
+			}
 			mu.Lock()
 			if client == nil {
 				client = from
+				if idle != nil {
+					idle.Stop()
+				}
 			}
 			isClient := client.String() == from.String()
 			mu.Unlock()
@@ -290,9 +337,18 @@ func (p *Proxy) udpAssociate(c net.Conn, br *bufio.Reader) {
 			if err != nil {
 				continue
 			}
+			if p.udpAllowed != nil {
+				if ip, err := netip.ParseAddr(host); err != nil || !p.udpAllowed(ip) {
+					continue
+				}
+			}
 			data := append([]byte(nil), buf[off:n]...)
 			key := net.JoinHostPort(host, fmt.Sprint(port))
 			mu.Lock()
+			if closed {
+				mu.Unlock()
+				return
+			}
 			f := flows[key]
 			if f == nil {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -341,6 +397,7 @@ func (p *Proxy) udpAssociate(c net.Conn, br *bufio.Reader) {
 		}
 	}
 	mu.Lock()
+	closed = true
 	for _, f := range flows {
 		f.Close()
 	}

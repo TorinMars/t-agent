@@ -16,6 +16,7 @@ import local.tagent.android.core.Capture
 import local.tagent.android.core.Json
 import local.tagent.android.core.LogTail
 import local.tagent.android.core.MeshHandover
+import local.tagent.android.core.MeshHold
 import local.tagent.android.core.MeshKeepalive
 import local.tagent.android.core.MeshReason
 import local.tagent.android.core.MeshReport
@@ -745,14 +746,29 @@ class MihomoVpnService : VpnService() {
 
     private val keepaliveCheck = Runnable { queue { meshKeepalive() } }
 
-    /** After a wake: the keepalive while the wake and the traffic are recent; one check every [MeshIdle.CHECK_MS] only while it is on. */
+    /**
+     * After a wake: the keepalive while the wake and the traffic are recent, and the end of a network that is up only because of a wake ([MeshHold]). One
+     * check every [MeshIdle.CHECK_MS] only while one of the two holds.
+     */
     private fun meshKeepalive() {
         main.removeCallbacks(keepaliveCheck)
-        if (!beside.running || MeshRuntime.wokenSec <= 0) return
-        val status = beside.status()
-        val seconds = MeshKeepalive.seconds(System.currentTimeMillis() / 1000, MeshRuntime.wokenSec, status?.lastTrafficSec ?: 0L, MeshStore(this).idleMinutes)
-        beside.keepalive(seconds)
-        if (seconds == 0) MeshRuntime.wokenSec = 0 else main.postDelayed(keepaliveCheck, MeshIdle.CHECK_MS)
+        if (!beside.running) return
+        val store = MeshStore(this)
+        if (MeshRuntime.wokenSec <= 0 && !store.wokenOnly) return
+        meshRead() // the last packet counts as use
+        val now = System.currentTimeMillis() / 1000
+        if (MeshHold.ends(store.wokenOnly, now, MeshRuntime.lastActivitySec, store.idleMinutes)) {
+            // As the idle stop of the private network's own VPN: no restore, the switch off.
+            MeshRestorer.stopped(this, MeshReason.IDLE)
+            meshOff(MeshReason.IDLE)
+            return
+        }
+        if (MeshRuntime.wokenSec > 0) {
+            val seconds = MeshKeepalive.seconds(now, MeshRuntime.wokenSec, MeshRuntime.lastActivitySec, store.idleMinutes)
+            beside.keepalive(seconds)
+            if (seconds == 0) MeshRuntime.wokenSec = 0
+        }
+        if (MeshRuntime.wokenSec > 0 || store.wokenOnly) main.postDelayed(keepaliveCheck, MeshIdle.CHECK_MS)
     }
 
     private fun meshRead() {

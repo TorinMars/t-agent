@@ -99,7 +99,7 @@ object MeshNets {
 
 /**
  * The keepalive beside the VPN: none while nobody asks (nothing is sent but what a packet needs), 25 s after a wake, for the idle time counted from the wake
- * or the last packet ("never" keeps it). The helper itself is not stopped for being idle.
+ * or the last packet ("never" keeps it). Whether the private network itself stops for being idle is [MeshHold].
  */
 object MeshKeepalive {
     const val SECONDS = 25
@@ -110,6 +110,25 @@ object MeshKeepalive {
         MeshIdle.shouldStop(nowSec, maxOf(wokenSec, lastTrafficSec), idleMinutes) -> 0
         else -> SECONDS
     }
+}
+
+/**
+ * Who holds the private network on: the person's switch, or only a wake of another device. A network that is up only because of a wake ("woken only") ends
+ * after the idle time, in either way, and the switch is off again as before the wake; one the person turned on stays on beside the VPN.
+ */
+object MeshHold {
+    /**
+     * Whether it is woken only, after a start that [source] asks for. [on]: the switch was on already (up, or waiting to come back), and then a wake changes
+     * nothing: [current] stays.
+     */
+    fun wokenOnly(current: Boolean, on: Boolean, source: MeshSource): Boolean = when {
+        source != MeshSource.REMOTE -> false
+        on -> current
+        else -> true
+    }
+
+    /** Whether the idle time takes it down now. [lastActivitySec]: the later of the start, the last wake and the last packet through the mesh. */
+    fun ends(wokenOnly: Boolean, nowSec: Long, lastActivitySec: Long, idleMinutes: Int): Boolean = wokenOnly && MeshIdle.shouldStop(nowSec, lastActivitySec, idleMinutes)
 }
 
 /** The changes between the two ways ("Together with the T-Agent VPN"). "On" is the private network's switch: it was up and no orderly stop ended it. */

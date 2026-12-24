@@ -139,6 +139,7 @@ object MeshRestorer {
         val wasUp = MeshRestore.afterStop(store.wasUp, reason)
         store.wasUp = wasUp
         if (!wasUp) {
+            store.wokenOnly = false
             store.askedBack = false
             Notifier(context).clearMeshRestore()
         }

@@ -117,7 +117,7 @@ class MeshActivity : SettingsScreen() {
                 MeshController.stop(this, MeshReason.PERSON)
             }
         }
-        if (MeshRuntime.up && MeshRuntime.beside) note(getString(R.string.mesh_via_vpn_limit))
+        if (MeshRuntime.up) note(getString(if (MeshRuntime.beside) R.string.mesh_via_vpn_limit else R.string.mesh_via_own_vpn))
         reasonText(MeshRuntime.problem)?.let { note(it, error = true) }
         if (MeshRuntime.up) note(getString(if (MeshRuntime.restored) R.string.mesh_came_back else R.string.mesh_comes_back))
 
@@ -134,7 +134,10 @@ class MeshActivity : SettingsScreen() {
         }
 
         section(R.string.mesh_section_settings)
-        row(getString(R.string.mesh_idle), idleText(store.idleMinutes)) { chooseIdle(store) }
+        // Beside the T-Agent VPN the idle time ends only what another device started.
+        val idle = idleText(store.idleMinutes)
+        val idleLine = if (MeshRuntime.beside && store.idleMinutes > 0) "$idle\n${getString(R.string.mesh_idle_via_vpn)}" else idle
+        row(getString(R.string.mesh_idle), idleLine) { chooseIdle(store) }
         switchRow(getString(R.string.mesh_allow_wake), getString(R.string.mesh_allow_wake_detail), store.allowWakeOverVpn) { toggle ->
             store.allowWakeOverVpn = toggle.isChecked
         }
@@ -159,6 +162,7 @@ class MeshActivity : SettingsScreen() {
     private fun startByPerson() {
         val app = applicationContext
         val store = MeshStore(app)
+        store.wokenOnly = false // the person holds it now (MeshHold)
         if (store.registration == null) {
             busy = true
             joinProblem = null

@@ -10,6 +10,7 @@ import local.tagent.android.core.EngineEvent
 import local.tagent.android.core.EngineStore
 import local.tagent.android.core.MeshPolicy
 import local.tagent.android.core.MeshReason
+import local.tagent.android.core.MeshHold
 import local.tagent.android.core.MeshRegistration
 import local.tagent.android.core.MeshReport
 import local.tagent.android.core.MeshSource
@@ -136,6 +137,8 @@ object MeshController {
         }
         // Another VPN is looked for first: asking about the consent takes its slot (VpnSlot).
         val decision = MeshPolicy.decide(MeshSource.REMOTE, store.registration != null, MeshRuntime.up, otherVpn(app), store.allowWakeOverVpn) { consentGranted(app) }
+        // A wake that starts it while the switch is off holds it only for the idle time (MeshHold).
+        if (decision is MeshStart.Start) store.wokenOnly = MeshHold.wokenOnly(store.wokenOnly, store.wasUp, MeshSource.REMOTE)
         when (decision) {
             is MeshStart.AlreadyUp -> if (MeshRuntime.beside) {
                 wakeBeside(app, request.id)

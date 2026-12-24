@@ -39,6 +39,11 @@ class MeshStore(context: Context) {
         get() = MeshRestore.wanted(prefs.getString(KEY_WAS_UP)?.let { it == "on" }, helperPid)
         set(value) = prefs.putString(KEY_WAS_UP, if (value) "on" else "off")
 
+    /** It is up only because another device asked ([local.tagent.android.core.MeshHold]): the idle time ends it. Per phone, like [wasUp]. */
+    var wokenOnly: Boolean
+        get() = prefs.getBoolean(KEY_WOKEN_ONLY, false)
+        set(value) = prefs.putBoolean(KEY_WOKEN_ONLY, value)
+
     /** The recent restores that count against the limit (wall clock). */
     var restartTimes: List<Long>
         get() = VpnRestore.decodeTimes(prefs.getString(KEY_RESTARTS))
@@ -52,6 +57,7 @@ class MeshStore(context: Context) {
     /** Forgets the registration and the key pair (the engine removed this phone): a later join makes a new pair. */
     fun forget() {
         prefs.remove(KEY_WAS_UP)
+        prefs.remove(KEY_WOKEN_ONLY)
         prefs.remove(KEY_PID)
         prefs.remove(KEY_RESTARTS)
         prefs.remove(KEY_ASKED)
@@ -101,6 +107,7 @@ class MeshStore(context: Context) {
         const val KEY_BESIDE = "beside_pid"
         const val KEY_REQUEST = "last_request"
         const val KEY_WAS_UP = "was_up"
+        const val KEY_WOKEN_ONLY = "woken_only"
         const val KEY_RESTARTS = "restart_times"
         const val KEY_ASKED = "asked_back"
     }

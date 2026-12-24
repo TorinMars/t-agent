@@ -129,7 +129,7 @@ func newNode(cfg Config, dialOut func(network, target string) (net.Conn, error))
 		return nil, err
 	}
 	if cfg.ProxyPort > 0 {
-		p, err := ListenProxyAuth("127.0.0.1:"+strconv.Itoa(cfg.ProxyPort), n, cfg.ProxyUser, cfg.ProxyPassword)
+		p, err := ListenProxyAuth("127.0.0.1:"+strconv.Itoa(cfg.ProxyPort), n, cfg.ProxyUser, cfg.ProxyPassword, cfg.AllowedIPs)
 		if err != nil {
 			n.dev.Close()
 			return nil, err

@@ -345,7 +345,9 @@ test('android: no user-facing English literals in the Kotlin', () => {
   const SINK = /(?:\b(?:setText|setTitle|setMessage|setContentTitle|setContentText|setSubText|setTicker|setPositiveButton|setNegativeButton|setNeutralButton|linesDialog|row|actionRow|section)\(\s*|Toast\.makeText\([^,]+,\s*|(?<!layout)\.(?:text|title|subtitle|label|hint|contentDescription|stateDescription)\s*=\s*|\b(?:contentDescription|hint)\s*=\s*)"((?:[^"\\]|\\.)*)"/g;
   // Deliberate English in the core: logs, the copied diagnostics (Battery, Last selection), and names that are data (stored or sent to the engine).
   const CORE_DATA = new Set(['PowerReport.kt', 'BallShot.kt', 'CoreProtect.kt', 'SelfRoute.kt', 'LogTail.kt']);
-  const CORE_DATA_LINES = [/const val UNNAMED = /, /const val FALLBACK = /, /var name = "Imported rules"/, /file\["name"\] = "T-Agent rules"/, /"(?:IP-CIDR|NETWORK),/]; // the last: rules written into the VPN core's configuration
+  const CORE_DATA_LINES = [/const val UNNAMED = /, /const val FALLBACK = /, /var name = "Imported rules"/, /file\["name"\] = "T-Agent rules"/];
+  // Rules written into the VPN core's configuration, in the one file that writes them.
+  const CORE_RULES = { file: 'core/MeshBeside.kt', line: /rules\.add\("(?:IP-CIDR|NETWORK),/ };
   const offenders = [];
   for (const file of files) {
     const relative = path.relative(source, file).split(path.sep).join('/');
@@ -355,7 +357,7 @@ test('android: no user-facing English literals in the Kotlin', () => {
       for (const match of line.matchAll(SINK)) {
         if (/[A-Za-z]{2}/.test(match[1].replace(/\$\{[^}]*\}|\$\w+/g, ''))) offenders.push(`${relative}:${index + 1}: ${match[0]}`);
       }
-      if (!relative.startsWith('core/') || CORE_DATA.has(relative.slice(5)) || CORE_DATA_LINES.some(rule => rule.test(line))) return;
+      if (!relative.startsWith('core/') || CORE_DATA.has(relative.slice(5)) || CORE_DATA_LINES.some(rule => rule.test(line)) || (relative === CORE_RULES.file && CORE_RULES.line.test(line))) return;
       // DeltaRefused(reason): the reason of a delta update that is given up (the download then falls back to the whole file), never shown.
       if (/\b(?:Log\.[diwev]|log|appLog|throw|require|check|error)\(|Exception\(|DeltaRefused\(/.test(line)) return;
       for (const literal of line.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {

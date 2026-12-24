@@ -546,7 +546,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       assert.ok(active.keys.top - active.form.bottom <= 12, 'right above the keys, not floating away');
       assert.ok(active.root.bottom <= active.keys.top + 1 && active.keys.bottom <= active.voice.top + 1, 'the box is above the function keys, and the action row below them');
       // ONE row ("Draft box"): the text field on the left, then the two send actions on its bottom line: "Send as is" (an icon button) and the primary "Send".
-      // The tool row keeps all seven tools while the box is shown: no button appears or disappears.
+      // The tool row keeps all six tools while the box is shown: no button appears or disappears.
       assert.ok(Math.abs(active.send.bottom - active.root.bottom) <= 1 && active.send.left >= active.root.right - 1 && active.send.bottom <= active.keys.top + 1, 'the send actions sit at the right of the text, on its row, inside the draft box');
       assert.ok(Math.abs(active.send.top - active.translate.top) <= 1 && active.send.right <= active.translate.left + 1, '"Send as is" is left of "Send" on one line');
       assert.ok(active.translate.right <= 390 && active.translate.right >= 390 - 16 && active.send.height >= 44 && active.translate.height >= 44 && active.send.width >= 44, 'right-aligned, fit the screen and finger-sized');
@@ -555,7 +555,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       assert.deepEqual([looks.send.text, looks.send.label, looks.send.type, looks.send.form], ['', 'Send as is', 'submit', 'h5-translate'], '"Send as is" is the form\'s submit, an icon button named "Send as is"');
       assert.ok(/MuiIconButton-root/.test(looks.send.classes) && /MuiButton-contained/.test(looks.translate.classes) && /MuiButton-colorPrimary/.test(looks.translate.classes), 'a secondary icon action and one primary contained "Send"');
       assert.deepEqual([looks.translate.text, looks.translate.label, looks.aa], ['Send', 'Translate and send', 0], 'the primary button says "Send" and is named "Translate and send"; no "Aa" mark any more');
-      assert.equal(await page.evaluate(() => [...document.querySelectorAll('#h5-actions > button, #h5-actions > label')].filter(el => el.getBoundingClientRect().width > 0).length), 7, 'the tool row keeps its seven tools while the draft box is shown');
+      assert.equal(await page.evaluate(() => [...document.querySelectorAll('#h5-actions > button, #h5-actions > label')].filter(el => el.getBoundingClientRect().width > 0).length), 6, 'the tool row keeps its six tools while the draft box is shown');
       assert.ok(active.root.width > 200 && active.root.left >= 0 && active.root.right <= active.send.left, 'the field takes the free width left of the buttons');
       assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.h5-translate-input')).borderTopLeftRadius), '8px', 'the text field has the theme\'s 8px corners');
       // The terminal is moved, not resized: same box, same element height, same rows, no resize message; it only moves up.
@@ -1818,9 +1818,9 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       await narrow.page.waitForFunction(() => !document.getAnimations().some(a => a.playState === 'running') && !document.querySelector('.h5-bar-moving'), null, { timeout: 3000 });
       const row = await narrow.page.evaluate(() => { const r = id => document.getElementById(id).getBoundingClientRect(); const ids = ['h5-image', 'h5-commands', 'h5-voice', 'h5-translate-send', 'h5-translate-button'];
         const boxes = [...document.querySelectorAll('#h5-actions button, #h5-actions [role="button"]')].map(b => b.getBoundingClientRect()).filter(box => box.width > 0);
-        return { allEight: [...document.querySelectorAll('#h5-actions > button, #h5-actions > label')].filter(el => el.getBoundingClientRect().width >= 44).length === 7, inside: ids.every(id => r(id).left >= 0 && r(id).right <= innerWidth && r(id).width >= 32 && r(id).height >= 40), overflow: document.documentElement.scrollWidth > innerWidth, noOverlap: boxes.every((box, i) => i === 0 || boxes[i - 1].right <= box.left + 0.5) };
+        return { allEight: [...document.querySelectorAll('#h5-actions > button, #h5-actions > label')].filter(el => el.getBoundingClientRect().width >= 44).length === 6, inside: ids.every(id => r(id).left >= 0 && r(id).right <= innerWidth && r(id).width >= 32 && r(id).height >= 40), overflow: document.documentElement.scrollWidth > innerWidth, noOverlap: boxes.every((box, i) => i === 0 || boxes[i - 1].right <= box.left + 0.5) };
       });
-      assert.deepEqual(row, { allEight: true, inside: true, overflow: false, noOverlap: true }, 'at 360px all seven tools stay (44px each) and the send actions of the draft box fit');
+      assert.deepEqual(row, { allEight: true, inside: true, overflow: false, noOverlap: true }, 'at 360px all six tools stay (44px each) and the send actions of the draft box fit');
       await narrow.context.close();
     }
 

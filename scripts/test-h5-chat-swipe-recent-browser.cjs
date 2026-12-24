@@ -246,6 +246,7 @@ async function phone(browser, base, engine) {
   assert.equal(await page.locator('#h5-chat-plus-menu [role="menuitem"]', { hasText: 'Recent sessions' }).count(), 0);
   await page.keyboard.press('Escape');
   await quiet(page);
+  await page.evaluate(() => window.H5UI.clearNotices()); // the error of the microphone above stays until closed, over the header
   await page.locator('#h5-title-switch').tap();
   await atRest(page);
   await closeSheet(page);

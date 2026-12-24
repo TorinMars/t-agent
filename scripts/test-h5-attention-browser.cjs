@@ -1132,10 +1132,10 @@ const editLayout = page => page.evaluate(() => {
       assert.deepEqual(errors, []);
       await context.close();
     }
-    // At 360px the seven tools fit too, and the saved commands list has no Docs entry.
+    // At 360px the six tools fit too, and the saved commands list has no Docs entry.
     {
       const { context, page, errors } = await openPage(browser, { viewport: { width: 360, height: 740 } });
-      assert.equal((await row2(page)).length, 7);
+      assert.equal((await row2(page)).length, 6);
       await page.locator('#h5-commands').tap();
       await page.locator('.h5-add-menu').waitFor();
       assert.equal(await page.locator('#h5-commands-docs').count(), 0);

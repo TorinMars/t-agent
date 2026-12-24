@@ -57,7 +57,7 @@ refusal of the Engine keeps its sentence, code and index. Per-task visibility co
 ## Move
 
 The manifest of a task move carries the links in order with `added_by`; the target checks each URL again. A target from before task links ignores the
-field, so the move succeeds and the links are not there; a source from before sends none ([task-move.md](task-move.md)).
+field, so the move succeeds and the links are not there (the move dialog says so before the move); a source from before sends none ([task-move.md](task-move.md)).
 
 ## tcli
 
@@ -67,9 +67,43 @@ and for another one, the level of `tcli task rename` (a link is small and easy t
 
 ## The page
 
-The page side (showing and editing the links) is built next, on this contract.
+The owner approved the design on 2026-12-24 (prototypes pr-6nb1hg2ubl for a computer, pr-ame0a4je20 for a phone). The numbers are in one theme entry,
+`theme.taskLinks` (`theme.mjs`). Nothing of the feature is kept in the browser.
+
+- **State and requests** (`public/js/h5.js`): `state.taskLinks` is the shown task's `{ ref, title, ok, hint, links }`; a link is marked `own` when it
+  is a page of this T-Agent. It is read from the task list the page holds and kept up by the answers of the page's own changes. `ui.actions` has
+  `openLinksList`, `openTaskLinks` (the dialog), `saveTaskLinks`, `removeTaskLink`, `openTaskLink` and `linkIndex` (the search).
+- **The bar** (computer, `TaskLinks.jsx` `TaskLinkBar`, `#h5-tasklink-bar`): under the session header over the terminal or the chat, only for a task with
+  links. 26px (44px in touch input mode), the header's surface and bottom rule. An item is a real `<a href>` with a 14px link icon and the name in
+  12px secondary text, 24px high, at most 140px; its `title` is the name and the URL; a link to a page of this T-Agent shows a small "T" tile. The
+  items that do not fit are behind a "+N" pill (`#h5-tasklink-more`), which opens the Links menu (`fitCount` in `task-links-model.mjs`): the bar never
+  wraps or scrolls. A pencil button at its right end (`#h5-tasklink-edit`, as in the prototype) opens the dialog. The terminal takes the change of room
+  like any other.
+- **Phone**: a task with links has a link button with their number beside it in the header (`#h5-header-links`, left of More), and no bar. It opens
+  `LinksSheet` (`TaskLinksDialog.jsx`, the shared `BottomSheet`): one row per link with icon, name and host, then "Add links…" and "Edit links…".
+  A tap opens and closes the sheet; a long press opens the link's own menu.
+- **The Links menu** (computer, `#h5-tasklinks-menu`, 320px): a row per link with icon, name and host, a divider, "Add links…" and "Edit links…". The
+  header's More menu has "Links" (menu on a computer, sheet on a phone) for a task with links and "Add links…" (the dialog) for one without
+  (`#h5-header-links-item`). The task menu of the list has "Links…" (the dialog).
+- **A link's own menu** (right click on an item or a menu row, long press on a phone's row; `#h5-tasklink-menu`): Open, Copy link ("Link copied"),
+  Edit… and Remove. Remove acts at once; the capsule "Link removed" has Undo, which posts the removed entry back at its place.
+- **The dialog** (`TaskLinksDialog.jsx` `LinksDialog`, `#h5-tasklinks-dialog`, "Links of <task>"; 560px on a computer, 16px margins on a phone): a row per
+  link with a handle, the name, the URL (monospace, secondary) and a remove button; name over URL with 44px targets on a phone; "added by Claude /
+  Codex / an agent" under a link a program added. One field takes pasted links, one per line: on a paste or Enter every valid line becomes a row and
+  other lines stay with "Not a link: …". The handle is dragged with a mouse or a finger (`list-drag.jsx`) or moved with Arrow up and down. Save is
+  off until something changed and sends the merge (`PUT` with `seen`); Cancel and Escape drop the changes. A refusal of the server is shown in the
+  dialog and nothing is lost.
+- **Opening**: a link to a page of this T-Agent opens in place ([open-links.md](open-links.md)); any other goes through `OpenLink.open`. A middle
+  click and a Cmd or Ctrl click on an outside link stay the browser's.
+- **Search** (Ctrl or Cmd+K): the links of all tasks are a group of their own, found by name, host and task title (`command-index.mjs`).
+- **Freshness**: there is no push. After its own change the page takes the answer. It reads the shown task's links again when the window gets the
+  focus or becomes visible, when the Links menu or sheet opens, and when the shown session stops running (where `tcli task link add` usually ran);
+  the dialog reads them when it opens. There is no polling.
+- **Older engines**: for a task of an engine that does not list `tasks:links` (or after `LINKS_UNSUPPORTED`) there is no bar and no button, and the
+  menu entries are off with "This engine's version does not support links yet" (an offline engine has its usual words).
 
 ## Tests
 
 `test/task-link.test.js` (the module), `test/task-links.test.js` (routes on the three APIs, the merge, the limits, cascade, the capability),
-`test/task-move.test.js` (links move), `test/tcli-settings.test.js` (the commands).
+`test/task-move.test.js` (links move), `test/tcli-settings.test.js` (the commands), `test/task-links-page.test.js` (the fit of the bar, the dialog's
+rows, the search group), `scripts/test-h5-task-links-browser.cjs` (the page on a computer and a phone, an older engine, the Chinese interface).

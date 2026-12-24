@@ -242,6 +242,8 @@ test('a move: folder, links, modes, .git, a large file in chunks, sessions, rows
   assert.equal(preview.body.folder.files, 7);
   assert.deepEqual(preview.body.sessions, { claude: 1, codex: 0, missing: 0 }, 'a Codex or OpenCode row has no session to carry');
   assert.deepEqual(preview.body.targets.map(target => [target.name, target.supported, target.refusal]), [['K01', true, null]]);
+  assert.ok(preview.body.links > 0, 'the dialog knows the task has links');
+  assert.deepEqual(preview.body.targets.map(target => target.task_links), [true], 'and which target keeps them');
   const started = await A.page('POST', `/${seed.taskId}/move`, { target: B.instanceId });
   assert.equal(started.status, 202, JSON.stringify(started.body));
   const again = await A.page('POST', `/${seed.taskId}/move`, { target: B.instanceId });

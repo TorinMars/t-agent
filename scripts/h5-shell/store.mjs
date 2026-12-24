@@ -129,8 +129,12 @@ export const initialState = () => ({
   backendSwitch: null, // the open Switch backend dialog (BackendSwitch.jsx; h5.js `openBackendSwitch`), else null
   terminalAgent: null, // 'claude' / 'notebook' when the current session is that agent's, null for a plain shell: picks the presets of the saved commands list
   terminalCell: 0, // the shown terminal's cell height in CSS px (h5.js `publishCell`), 0 while it is hidden or not measured: the input row is one of them high (input-block.mjs `boxSize`)
-  terminalPromptRow: null, // how many rows of the shown terminal's screen are under Claude's prompt row (h5.js `readPromptRow`), null while not known: the input row lies on it
+  terminalPromptRow: null, // how many rows of the shown terminal's screen are under Claude's input (h5.js `readPromptRow`), null while not known: the input row lies on it
   terminalPromptGone: null, // h5.js `readPromptRow`: true, the live screen has no prompt row; false, it has one; null, not read (scrolled back)
+  terminalPromptKind: null, // 'prompt' or 'option' (the text field of an option in a dialog) of the last input the shown terminal had (h5.js `readPromptRow`)
+  terminalPromptLeft: 0, // where that input's text begins, as a share of the terminal's width: the row starts there
+  terminalPromptCell: 0, // one column, as the same share: the width of the program's own marker left of the text is two
+  terminalPromptLines: 1, // the rows of the program's own input
   terminalPromptHad: false, // the shown terminal has had a prompt row on its screen
   promptAway: false, // the prompt row has been gone for a moment (input-block.mjs `createAwayGate`, written by Terminal.jsx): no input row, and on a touch screen the keys of FloatKeysGate.jsx
   // The shell notebook shown instead of a terminal (h5.js `showNotebook`): { path, saved, live, kernel: { text, tone } | null }; null when none is. The

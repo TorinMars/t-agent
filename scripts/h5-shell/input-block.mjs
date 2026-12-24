@@ -89,28 +89,9 @@ export function rightInset({ area, handle, bottom, height }) {
 }
 
 // ── Following Claude's prompt row ──
-// Claude Code's footer grows and shrinks (it lists the running background agents under the prompt row), so the prompt row moves. The line follows it: h5.js reads the
-// drawn rows of the shown terminal after each redraw, `findPromptRow` says where the prompt is, and `followWanted` turns that into the row's bottom edge.
-//
-// The footer as Claude Code 2.1.357 draws it: a rule row (box-drawing dashes, sometimes with a label near its right end), the prompt row (❯ and a no-break space;
-// ! in shell mode), the prompt's own further rows (indented, or empty), a rule row, then the status rows. Earlier messages of the person also start with ❯ but have no
-// rules around them, and the rows of a dialog or a list are not directly under a rule.
-export const PROMPT_SCAN_ROWS = 80; // only this many rows at the bottom of the screen can hold the footer: the work per redraw is bounded
-const RULE_ROW = /^\u2500{4,}/;
-const PROMPT_ROW = /^[\u276f!](?:[ \u00a0]|$)/;
-const PROMPT_MORE = /^(?:\s|$)/; // a further row of the prompt
-// `rows`: the rows of the visible screen as strings, top first. -> the index of the prompt row (the first row of the prompt area), the lowest one that fits, or null.
-export function findPromptRow(rows) {
-  const first = Math.max(0, rows.length - PROMPT_SCAN_ROWS);
-  for (let at = rows.length - 2; at > first; at -= 1) {
-    if (!PROMPT_ROW.test(rows[at]) || !RULE_ROW.test(rows[at - 1])) continue;
-    for (let below = at + 1; below < rows.length; below += 1) {
-      if (RULE_ROW.test(rows[below])) return at;
-      if (!PROMPT_MORE.test(rows[below])) break;
-    }
-  }
-  return null;
-}
+// Claude Code's footer grows and shrinks (it lists the running background agents under the prompt row), so the prompt row moves. The line follows it: h5.js asks the
+// recogniser of public/js/terminal-input-line.js where the program's input line is after each redraw of the shown terminal ("Finding the program's input line" in
+// docs/design/page-terminal-and-bottom-bar.md), and `followWanted` turns that into the row's bottom edge.
 
 // The distance the row is placed at, or null while there is nowhere to put it (no prompt row was ever known). `row`: how many rows of the screen are under the
 // prompt row, null while it is not known; `cell`: the row height; `gap`: from the area's bottom up to the drawn screen's bottom edge; `last`: where it was
@@ -120,13 +101,24 @@ export function followWanted({ row = null, cell = 0, gap = 0, last = null } = {}
   return Number.isFinite(last) ? last : null;
 }
 
-// A tap on the terminal's own input (a folded row on a touch screen): is `y` (page px) on Claude's prompt row? `bottom`: the page y of the drawn screen's
-// bottom edge; `row` and `cell` as above. A finger is wider than a terminal row, so one row above and one below count too (`slack` rows; the tap target is then
-// three rows, about 48px).
-export function onPromptRow(y, { bottom, row = null, cell = 0, slack = 1 } = {}) {
+// The tap area of an input line on a touch screen: nothing is drawn, a tap inside it is a tap on the line. At least `TAP_BAND` high, centred on the line
+// (`top`, `bottom`: page px). `limit`: where something else's tap area begins below the line (a chat's footer words): the band ends there and grows upward.
+export const TAP_BAND = 44;
+export function tapBand({ top, bottom, limit = null } = {}) {
+  if (!Number.isFinite(top) || !Number.isFinite(bottom) || !(bottom > top)) return null;
+  const height = Math.max(TAP_BAND, bottom - top);
+  const low = Math.min((top + bottom + height) / 2, Number.isFinite(limit) ? limit : Infinity);
+  return { top: low - height, bottom: low };
+}
+
+// A tap on the terminal's own input (a folded row on a touch screen): is `y` (page px) on Claude's prompt? `bottom`: the page y of the drawn screen's bottom
+// edge; `row`, `cell` and `lines` (the input's rows) as above. A finger is wider than a terminal row, so one row above and one below count too (`slack` rows),
+// and never less than the tap band.
+export function onPromptRow(y, { bottom, row = null, cell = 0, lines = 1, slack = 1 } = {}) {
   if (!Number.isInteger(row) || !(cell > 0) || !Number.isFinite(bottom) || !Number.isFinite(y)) return false;
-  const low = bottom - row * cell;
-  return y >= low - (1 + slack) * cell && y < low + slack * cell;
+  const middle = bottom - (row + lines / 2) * cell;
+  const half = Math.max(TAP_BAND / 2, (lines / 2 + slack) * cell);
+  return y >= middle - half && y < middle + half;
 }
 
 // Where the browser request card of the session shown sits (Terminal.jsx `SessionRequest`): `bottom`, the distance in px from the bottom of the terminal area to the
@@ -173,7 +165,7 @@ export function voiceTranslation(config) {
 // Claude Code puts other screens in the prompt's place (background tasks, a picker such as /model or /resume, the transcript, help): the row is not drawn then.
 // It redraws its footer often, so one frame without a prompt row means nothing: the row goes only after the prompt was absent for `PROMPT_SETTLE_MS`, and comes
 // back at once. `see(gone)`, what h5.js read on the screen: true, no prompt row on the live screen; false, there is one; null, not read (scrolled back into the
-// history, where the terminal still has its prompt): no news. `onChange(away)` hears the settled answer.
+// history, where the terminal still has its prompt, or it cannot be told): no news. `onChange(away)` hears the settled answer.
 export const PROMPT_SETTLE_MS = 200;
 export function createAwayGate({ onChange, ms = PROMPT_SETTLE_MS, timers = globalThis }) {
   let timer = null;

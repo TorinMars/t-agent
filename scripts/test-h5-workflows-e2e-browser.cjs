@@ -65,6 +65,7 @@ console.log('FAKE-CLAUDE-READY');
 // Claude's input box: T-Agent types a prompt only there.
 const rule = '\\u2500'.repeat(40);
 console.log(rule + '\\n\\u276f \\n' + rule);
+process.stdout.write('\\x1b[2A\\r\\x1b[2C'); // the cursor on the prompt row, as Claude Code leaves it
 // A typed line starts a turn, as Claude Code's UserPromptSubmit hook says (event=start); the Stop hook (event=stop) ends it 4 s later.
 const hook = event => fetch(process.env.TA_HOOK_URL + '&event=' + event, { method: 'POST', headers: { 'X-TA-Token': process.env.TA_HOOK_TOKEN } }).catch(() => {});
 process.stdin.on('data', chunk => {

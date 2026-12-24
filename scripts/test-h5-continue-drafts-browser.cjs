@@ -46,7 +46,7 @@ async function openPage(browser, { origin, own, other, otherId, otherName, viewp
   await page.addInitScript(() => {
     window.sent = [];
     window.WebSocket = class {
-      constructor(url) { this.url = url; this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen?.(); this.onmessage?.({ data: JSON.stringify({ type: 'history', data: `${'\r\n'.repeat(12)}${'\u2500'.repeat(30)}\r\n\u276f\u00a0\r\n${'\u2500'.repeat(30)}` /* Claude's prompt: the input row lies on it */, cols: 60, rows: 20 }) }); }, 0); }
+      constructor(url) { window.socket = this; this.url = url; this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen?.(); this.onmessage?.({ data: JSON.stringify({ type: 'history', data: `${'\r\n'.repeat(12)}${'\u2500'.repeat(30)}\r\n\u276f\u00a0\r\n${'\u2500'.repeat(30)}\x1b[1A\r\x1b[2C` /* Claude's prompt, the cursor on it: the input row lies on it */, cols: 60, rows: 20 }) }); }, 0); }
       send(data) { window.sent.push(String(data)); }
       close() { this.readyState = 3; }
     };
@@ -187,6 +187,17 @@ async function typeInBox(page, text, { blur = true } = {}) {
     await typeInBox(pc.page, 'Newer words on the computer');
     await phone.page.waitForFunction(() => document.getElementById('h5-draft-note')?.textContent === 'Use the draft from your computer', null, { timeout: 3000 });
     assert.equal(await boxText(phone.page), 'My own words on the phone', 'own text kept');
+    // Another screen in the prompt's place (no row): the offer is not seen and takes no tap; it is there again with the row.
+    const screen = data => phone.page.evaluate(text => window.socket.onmessage({ data: JSON.stringify({ type: 'history', data: text, cols: 60, rows: 20 }) }), data);
+    const offered = () => phone.page.evaluate(() => { const node = document.getElementById('h5-draft-use'); if (!node) return false; const r = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); });
+    const blockIs = mode => phone.page.waitForFunction(want => document.getElementById('h5-bottom').getAttribute('data-block') === want, mode, { timeout: 4000 });
+    await screen('\x1b[?25l  Background tasks\r\n\u276f npm run dev\r\n');
+    await blockIs('none');
+    assert.equal(await offered(), false, 'no offer over the list');
+    await screen(`${'\r\n'.repeat(12)}${'\u2500'.repeat(30)}\r\n\u276f\u00a0\r\n${'\u2500'.repeat(30)}\x1b[1A\r\x1b[2C\x1b[?25h`);
+    await blockIs('open');
+    await phone.page.waitForFunction(() => document.getElementById('h5-draft-note')?.textContent === 'Use the draft from your computer', null, { timeout: 3000 });
+    assert.equal(await offered(), true, 'the offer is back with the row');
     await phone.page.evaluate(() => document.getElementById('h5-translate-input').focus());
     await phone.page.waitForTimeout(300);
     await shot(phone.page, 'continue-draft-offer-390.png');

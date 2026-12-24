@@ -494,6 +494,7 @@ function createTabs({ win, session, topInset, emit, onEmpty, allocateId, windowI
       return tab ? { ...tab, index: model.indexOf(id[0]), active: model.activeId === id[0], pending: pending.has(id[0]) } : null;
     },
     layout,
+    isPageFullScreen: () => fullScreenId !== null, // a video in full screen: no dialog comes up over it (update-host.js)
     // Item 1.4: the UI strip grows or shrinks (the bookmarks bar); the tab views follow at once.
     setTopInset(value) { topInset = value; layout(); },
     // Item 1.5: hides the active tab's page while the address suggestions are open (a web view cannot be drawn over); false shows it again.

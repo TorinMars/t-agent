@@ -10,7 +10,7 @@ applyLanguage(ipcRenderer.sendSync('i18n:language'));
 const EVENT_CHANNEL = 'tabs:event';
 const EVENT_NAMES = ['created', 'closed', 'activated', 'title', 'url', 'loading', 'favicon', 'moved', 'flags', 'agent', 'security'];
 const COMMAND_CHANNEL = 'page:command';
-const COMMAND_NAMES = ['focusAddress', 'openFind', 'found', 'zoom', 'bookmarksBar', 'bookmarkDeleted', 'windowButtons', 'addressDone'];
+const COMMAND_NAMES = ['focusAddress', 'openFind', 'found', 'zoom', 'bookmarksBar', 'bookmarkDeleted', 'windowButtons', 'addressDone', 'update'];
 
 const EXTENSION_EVENT_CHANNEL = 'extensions:event';
 const EXTENSION_EVENT_NAMES = ['actions', 'changed'];
@@ -147,6 +147,8 @@ contextBridge.exposeInMainWorld('tagentBrowser', Object.freeze({
     historyMenu: (id, direction) => ipcRenderer.invoke('chrome:history-menu', ids(id), direction === 'forward' ? 'forward' : 'back'),
     downloads: () => ipcRenderer.invoke('chrome:downloads'),
     downloadsMenu: () => ipcRenderer.invoke('chrome:downloads-menu'),
+    update: () => ipcRenderer.invoke('chrome:update'),
+    updateOpen: what => ipcRenderer.invoke('chrome:update-open', what === 'notice' ? 'notice' : 'dialog'),
   }),
   bookmarks,
   history,

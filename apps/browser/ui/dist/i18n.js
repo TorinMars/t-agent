@@ -6380,8 +6380,6 @@ I18n.add({
   "That session is a plain shell.": "\u8be5\u4f1a\u8bdd\u662f\u666e\u901a\u7ec8\u7aef\u3002",
   "Too many messages. Wait a moment and try again.": "\u6d88\u606f\u592a\u591a\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002",
   "Listening {1} \u00b7 release to send": "\u6b63\u5728\u542c {1} \u00b7 \u677e\u624b\u53d1\u9001",
-  "Listening {1} \u00b7 release to translate and send": "\u6b63\u5728\u542c {1} \u00b7 \u677e\u624b\u7ffb\u8bd1\u5e76\u53d1\u9001",
-  "Listening {1} \u00b7 click the microphone to translate and send": "\u6b63\u5728\u542c {1} \u00b7 \u70b9\u9ea6\u514b\u98ce\u7ffb\u8bd1\u5e76\u53d1\u9001",
   "Listening {1} \u00b7 click the microphone to send": "\u6b63\u5728\u542c {1} \u00b7 \u70b9\u9ea6\u514b\u98ce\u53d1\u9001",
   "Translate \u00b7 Send": "\u7ffb\u8bd1 \u00b7 \u53d1\u9001",
   "Translate \u00b7 To input box": "\u7ffb\u8bd1 \u00b7 \u5230\u8f93\u5165\u6846",

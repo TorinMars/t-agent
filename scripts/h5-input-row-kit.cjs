@@ -377,4 +377,25 @@ const promptOf = page => page.evaluate(() => {
   const style = getComputedStyle(node);
   return { owner: node.dataset.owner || '', color: style.color, background: style.backgroundColor, text: node.textContent, label: node.getAttribute('aria-label'), left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, hidden: style.visibility === 'hidden' };
 });
-module.exports = { ontoPrompt, focusIs, SHOTS, CLEAR, columnCovered, around, STREAM, near, pageErrors, useOrigin, openPage, rect, area, place, sentOf, resizesOf, focusOf, shot, drawPrompt, screenOf, onRow, drawFooter, drawBoxed, drawDialog, dialogField, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, cellOf, centre, reload, cardKit, launch, promptOf };
+// In touch input mode a tap 12px above and below the input line's cell is a tap on the line (the tap band, Terminal.jsx `BottomArea`): nothing is drawn there.
+// A vertical drag from the band is no tap. -> nothing; the field is left without the focus.
+async function tapBandChecks(page, { below = true, label = '' } = {}) {
+  const line = await rect(page, '#h5-translate');
+  const x = line.left + 40;
+  const blur = async () => { await page.evaluate(() => document.activeElement.blur()); await focusIs(page, 'none'); };
+  for (const y of [line.top - 12, ...(below ? [line.bottom + 12] : [])]) {
+    await blur();
+    await page.touchscreen.tap(x, y);
+    await focusIs(page, 'field', `${label}: a tap ${y < line.top ? 'above' : 'below'} the line`);
+  }
+  await blur();
+  const client = await page.context().newCDPSession(page);
+  const y = line.top - 12;
+  await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (let step = 1; step <= 6; step++) await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - step * 12 }] });
+  await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await client.detach();
+  await page.waitForTimeout(200);
+  assert.equal(await focusOf(page), 'none', `${label}: a drag from the band is no tap`);
+}
+module.exports = { tapBandChecks, ontoPrompt, focusIs, SHOTS, CLEAR, columnCovered, around, STREAM, near, pageErrors, useOrigin, openPage, rect, area, place, sentOf, resizesOf, focusOf, shot, drawPrompt, screenOf, onRow, drawFooter, drawBoxed, drawDialog, dialogField, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, cellOf, centre, reload, cardKit, launch, promptOf };

@@ -149,6 +149,11 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       assert.equal(await columnCovered(page, false), true, 'the terminal\'s own rule and prompt are not seen beside the draft');
       await shot(page, 'three-lines');
 
+      // With a pointer nothing grows: a click one row above the line is the terminal's.
+      const above = await rect(page, '#h5-translate');
+      await page.mouse.click(above.left + 40, above.top - 8);
+      await focusIs(page, 'terminal', 'a click above the line goes to the terminal');
+      await page.locator('#h5-translate-input').click();
       // A click on Claude's mark folds our row away: Claude's own input shows with its own cursor, nothing is drawn, the draft is kept, the focus in the terminal.
       await page.locator('#h5-row-prompt').click();
       await modeIs(page, 'collapsed');

@@ -34,7 +34,7 @@ import { KEY, KEYS, KeyButtons, MORE_KEYS, useKeyPress } from './key-pad.jsx';
 import { DENSE_SIZES, TOUCH } from './theme.mjs';
 import { columnStatus } from './session-state.mjs';
 import { DURATION, EASING, play } from './motion.mjs';
-import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, inputRowKind, isOpenShortcut, onPromptRow, promptTap, requestPlace, rightInset, rowMode, rowOwner, QUESTION_SETTLE_MS, reopenAfterQuestion, clampBottom, createAwayGate, followWanted } from './input-block.mjs';
+import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, inputRowKind, isOpenShortcut, onPromptRow, promptTap, requestPlace, rightInset, rowMode, rowOwner, QUESTION_SETTLE_MS, reopenAfterQuestion, clampBottom, createAwayGate, followWanted, tapBand } from './input-block.mjs';
 import { ChatPrompt, FoldNote, LineEnd, RowPrompt, RowStop, focusBox, inBar, useLineVoice } from './InputLine.jsx';
 import { OPTIONS_EVENT, fanOn, handleShown } from './handle-options.mjs';
 import { useTheme } from '@mui/material/styles';
@@ -615,21 +615,49 @@ export function BottomArea({ ui }) {
       if (!screen || (event.target.closest && event.target.closest('#h5-bottom, button, a'))) return;
       const selection = window.getSelection && window.getSelection();
       if (selection && !selection.isCollapsed) return;
-      if (!onPromptRow(event.clientY, { bottom: screen.getBoundingClientRect().bottom, row: state.terminalPromptRow, cell: state.terminalCell })) return;
+      if (!onPromptRow(event.clientY, { bottom: screen.getBoundingClientRect().bottom, row: state.terminalPromptRow, cell: state.terminalCell, lines: state.terminalPromptLines })) return;
       if (ui.actions.rowKeyboard) ui.actions.rowKeyboard(modeNow.current.keyboardUp === 'terminal' ? null : 'terminal');
     };
     area.addEventListener('click', tap);
     return () => area.removeEventListener('click', tap);
-  }, [ui, mode, pointer, state.terminalPromptRow, state.terminalCell]);
+  }, [ui, mode, pointer, state.terminalPromptRow, state.terminalCell, state.terminalPromptLines]);
   // Folded on a touch screen, a swipe up from the terminal's own prompt row opens Recent sessions, as from our row (ComposerGestures.jsx asks here).
   useEffect(() => {
     if (mode !== 'collapsed' || pointer) return undefined;
     ui.actions.onFoldedPrompt = y => {
       const screen = drawnScreen();
-      return Boolean(screen) && onPromptRow(y, { bottom: screen.getBoundingClientRect().bottom, row: state.terminalPromptRow, cell: state.terminalCell });
+      return Boolean(screen) && onPromptRow(y, { bottom: screen.getBoundingClientRect().bottom, row: state.terminalPromptRow, cell: state.terminalCell, lines: state.terminalPromptLines });
     };
     return () => { delete ui.actions.onFoldedPrompt; };
-  }, [ui, mode, pointer, state.terminalPromptRow, state.terminalCell]);
+  }, [ui, mode, pointer, state.terminalPromptRow, state.terminalCell, state.terminalPromptLines]);
+  const [tapped, setTapped] = useState(false); // our empty row over typed text was tapped (`hollow`)
+  // A touch screen, our row drawn (over the program's input, docked or in a chat): a tap near its line is a tap on it (input-block.mjs `tapBand`). Nothing is
+  // added to the page, so a drag, a long press and every control keep what they do; only a tap on the terminal or on the empty room around the row is taken.
+  const banded = !pointer && (mode === 'open' || mode === 'dock' || mode === 'chat');
+  useEffect(() => {
+    if (!banded) return undefined;
+    const taken = event => {
+      const target = event.target.closest ? event.target : null;
+      if (!target || target.closest('button, a, input, textarea, label, summary, [role="button"], [role="menu"], [role="dialog"], .MuiCard-root')) return false;
+      const bar = root.current;
+      if (!bar || !(mode === 'chat' ? target === bar || target.closest('#h5-bottom, #h5-terminal') : target === bar || target.closest('.h5-xterm'))) return false;
+      const line = (mode === 'open' ? bar : document.getElementById('h5-translate')).getBoundingClientRect();
+      const footer = mode === 'chat' ? document.querySelector('.h5-chat-footer-info') : null;
+      const band = tapBand({ top: line.top, bottom: line.bottom, limit: footer ? footer.getBoundingClientRect().top - state.terminalCell : null });
+      return Boolean(band) && event.clientY >= band.top && event.clientY < band.bottom;
+    };
+    // The press is kept from the terminal (it would take the focus, and tell a program that reads the mouse).
+    const press = event => { if (taken(event)) { event.preventDefault(); event.stopPropagation(); } };
+    const tap = event => {
+      const selection = window.getSelection && window.getSelection();
+      if ((selection && !selection.isCollapsed) || !taken(event)) return;
+      setTapped(true);
+      focusBox();
+    };
+    document.addEventListener('mousedown', press, true);
+    document.addEventListener('click', tap, true);
+    return () => { document.removeEventListener('mousedown', press, true); document.removeEventListener('click', tap, true); };
+  }, [banded, mode, state.terminalCell]);
   // Another screen in the prompt's place, on a touch screen: a tap on the terminal shows the terminal's keyboard, and a second one hides it (the small group of
   // keys for the list is FloatKeysGate.jsx's).
   const tapForKeys = away && !pointer && !state.question && state.terminalPromptHad;
@@ -786,7 +814,6 @@ export function BottomArea({ ui }) {
     setLineMenu(at => (at ? null : { left: Math.round(box.right), top: Math.round(box.top) }));
   } : floatTools ? () => { if (typeof ui.actions.toggleKeysTools === 'function') ui.actions.toggleKeysTools(); } : null;
   // Our row is empty and the program's own input holds text: the row draws nothing (`BLOCK_SURFACE`), until a tap on it, a draft or a recording.
-  const [tapped, setTapped] = useState(false);
   useEffect(() => { if (!state.promptText) setTapped(false); }, [state.promptText]);
   const hollow = floating && mode === 'open' && state.promptText && !state.draftHeld && !tapped && !state.translating && voice.state === 'idle' && !voice.message;
   const osk = state.osk && !pointer && !state.chat ? <TerminalKeyboard ui={ui} /> : null;

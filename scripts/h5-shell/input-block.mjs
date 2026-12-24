@@ -101,13 +101,24 @@ export function followWanted({ row = null, cell = 0, gap = 0, last = null } = {}
   return Number.isFinite(last) ? last : null;
 }
 
-// A tap on the terminal's own input (a folded row on a touch screen): is `y` (page px) on Claude's prompt row? `bottom`: the page y of the drawn screen's
-// bottom edge; `row` and `cell` as above. A finger is wider than a terminal row, so one row above and one below count too (`slack` rows; the tap target is then
-// three rows, about 48px).
-export function onPromptRow(y, { bottom, row = null, cell = 0, slack = 1 } = {}) {
+// The tap area of an input line on a touch screen: nothing is drawn, a tap inside it is a tap on the line. At least `TAP_BAND` high, centred on the line
+// (`top`, `bottom`: page px). `limit`: where something else's tap area begins below the line (a chat's footer words): the band ends there and grows upward.
+export const TAP_BAND = 44;
+export function tapBand({ top, bottom, limit = null } = {}) {
+  if (!Number.isFinite(top) || !Number.isFinite(bottom) || !(bottom > top)) return null;
+  const height = Math.max(TAP_BAND, bottom - top);
+  const low = Math.min((top + bottom + height) / 2, Number.isFinite(limit) ? limit : Infinity);
+  return { top: low - height, bottom: low };
+}
+
+// A tap on the terminal's own input (a folded row on a touch screen): is `y` (page px) on Claude's prompt? `bottom`: the page y of the drawn screen's bottom
+// edge; `row`, `cell` and `lines` (the input's rows) as above. A finger is wider than a terminal row, so one row above and one below count too (`slack` rows),
+// and never less than the tap band.
+export function onPromptRow(y, { bottom, row = null, cell = 0, lines = 1, slack = 1 } = {}) {
   if (!Number.isInteger(row) || !(cell > 0) || !Number.isFinite(bottom) || !Number.isFinite(y)) return false;
-  const low = bottom - row * cell;
-  return y >= low - (1 + slack) * cell && y < low + slack * cell;
+  const middle = bottom - (row + lines / 2) * cell;
+  const half = Math.max(TAP_BAND / 2, (lines / 2 + slack) * cell);
+  return y >= middle - half && y < middle + half;
 }
 
 // Where the browser request card of the session shown sits (Terminal.jsx `SessionRequest`): `bottom`, the distance in px from the bottom of the terminal area to the

@@ -10,7 +10,7 @@
 // to the right the drawer, the send arrow held sends as typed; footers of different heights; a plain shell has the row docked, with the terminal's keyboard under it; the switch off keeps the classic
 // bar with its key row and tools row. H5_SHOT_DIR=<dir> saves screenshots (3x).
 const assert = require('node:assert/strict');
-const { ontoPrompt, focusIs, CLEAR, columnCovered, around, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, dialogField, drawList, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf } = require('./h5-input-row-kit.cjs');
+const { ontoPrompt, focusIs, CLEAR, columnCovered, around, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, tapBandChecks, dialogField, drawList, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf } = require('./h5-input-row-kit.cjs');
 useOrigin('http://localhost:4598');
 const GREEN = 'rgb(102, 187, 106)';
 const KEYBOARD = 300; // the system keyboard's height in the stub
@@ -79,6 +79,10 @@ async function phone(browser, width, zh) {
   assert.deepEqual([look.micAbove, look.micBelow, look.markAbove, look.markBelow, look.markRight], ['h5-line-mic', 'h5-line-mic', 'h5-row-prompt', 'h5-row-prompt', ''], `${label}: the tap areas of the mic and the mark are 44px high around the row; the field begins right after the mark`);
   assert.deepEqual([look.plus, look.send], [0, 0], `${label}: no plus on a phone with its handle, no send arrow while empty`);
   await shot(page, `${tag}-ours`);
+
+  // Near the line is on the line.
+  await tapBandChecks(page, { label });
+  await onPrompt(page, under);
 
   // A tap on the row: the field takes the focus (the system keyboard comes); the terminal is moved, not resized, and the row goes with its prompt row.
   await page.locator('#h5-translate-input').tap();
@@ -175,6 +179,13 @@ async function phone(browser, width, zh) {
   await page.touchscreen.tap(width / 2, promptRow.top - 200);
   await page.waitForTimeout(300);
   assert.equal((await stateOf(page)).osk, false, `${label}: the rest of the terminal is not the input`);
+  // 12px above its line is on it too.
+  await page.touchscreen.tap(width / 2, promptRow.top - 12);
+  await oskIs(page, true);
+  await onPrompt(page, under);
+  await page.touchscreen.tap(width / 2, (await rowTop(page)) + 4);
+  await oskIs(page, false);
+  await page.waitForTimeout(100);
   await page.touchscreen.tap(width / 2, promptRow.top + promptRow.height / 2);
   await oskIs(page, true);
   await onPrompt(page, under);

@@ -83,6 +83,14 @@ test('a tap on the prompt mark hands the row over; a keyboard that is up is swap
   assert.deepEqual(promptTap({ mode: 'none', touch: true, keyboard: 'terminal' }), { open: true, focus: null, keyboard: 'terminal' }, 'nothing is drawn: nothing changes');
 });
 
+test('the tap band of an input line: 44px centred on it, ended by what lies below', async () => {
+  const { tapBand } = await load();
+  assert.deepEqual(tapBand({ top: 100, bottom: 116 }), { top: 86, bottom: 130 });
+  assert.deepEqual(tapBand({ top: 100, bottom: 116, limit: 116 }), { top: 72, bottom: 116 }, 'it grows upward instead');
+  assert.deepEqual(tapBand({ top: 100, bottom: 160 }), { top: 100, bottom: 160 }, 'a taller box is its own band');
+  assert.equal(tapBand({ top: 100, bottom: 100 }), null, 'a line that is not drawn has none');
+});
+
 test('a tap on the terminal\'s own prompt row: the row and one row of slack above and below', async () => {
   const { onPromptRow } = await load();
   // The screen's bottom edge at y 700, rows of 15px, two rows under the prompt row: the prompt row is 655..670.
@@ -93,7 +101,9 @@ test('a tap on the terminal\'s own prompt row: the row and one row of slack abov
   assert.equal(onPromptRow(639, at), false);
   assert.equal(onPromptRow(686, at), false);
   assert.equal(onPromptRow(660, { ...at, slack: 0 }), true);
-  assert.equal(onPromptRow(654, { ...at, slack: 0 }), false);
+  assert.equal(onPromptRow(654, { ...at, slack: 0 }), true, 'never less than the 44px tap band');
+  assert.equal(onPromptRow(639, { ...at, slack: 0 }), false);
+  assert.equal(onPromptRow(626, { ...at, lines: 3 }), true, 'an input of three rows (625..670) has its row above');
   assert.equal(onPromptRow(660, { ...at, row: null }), false, 'no prompt row known');
   assert.equal(onPromptRow(660, { ...at, cell: 0 }), false);
   assert.equal(onPromptRow(NaN, at), false);

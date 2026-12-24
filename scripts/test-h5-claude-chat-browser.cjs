@@ -667,7 +667,7 @@ async function parts(browser, base, engine, wide, width = 390) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     const bar = await page.locator('#h5-translate').boundingBox();
     assert.ok(bar.x >= 0 && bar.x + bar.width <= width, `the row fits (${bar.width})`);
-    for (const id of ['#h5-line-tools', '.h5-chat-status', '#h5-chat-selector', '#h5-line-mic', '#h5-chat-prompt']) {
+    for (const id of ['#h5-line-tools', '#h5-chat-tasks', '#h5-chat-selector', '#h5-line-mic', '#h5-chat-prompt']) {
       const box = await page.locator(id).boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= width + 0.5, `${id} is inside`);
     }

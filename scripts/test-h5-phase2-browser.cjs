@@ -31,9 +31,9 @@ function freshServer() {
     update: { status: 'available', is_update_admin: true, local_version: '2.87.12', remote_version: '2.88.0', notice_version: null, install_type: 'git', version_url: 'https://github.com/o/r/raw/main/VERSION.json', last_checked_at: '2026-11-05T10:00:00Z', check_interval_seconds: 3600, remote_manifest: { release_url: 'https://github.com/o/r/releases/tag/v2.88.0', published_at: '2026-11-05T09:00:00Z' }, log: [] },
     afterApply: null,
     tasks: [
-      { id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login', archived_at: null },
-      { id: 2, title: 'Write docs', status: 'doing', work_dir: '/work/docs', archived_at: null },
-      { id: 3, title: 'Notes', status: 'todo', work_dir: null, archived_at: null },
+      { id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login', archived_at: null, links: [] },
+      { id: 2, title: 'Write docs', status: 'doing', work_dir: '/work/docs', archived_at: null, links: [] },
+      { id: 3, title: 'Notes', status: 'todo', work_dir: null, archived_at: null, links: [] },
     ],
     nextTask: 10,
   };
@@ -109,7 +109,7 @@ async function openPage(browser, { viewport, touch }) {
     if (p === '/api/tasks' && method === 'GET') return json(server.tasks);
     if (p === '/api/tasks' && method === 'POST') {
       if (body.work_dir && !body.work_dir.startsWith('/')) return json({ error: 'work_dir must be an absolute path' }, 400);
-      const created = { id: server.nextTask++, title: body.title, status: 'todo', work_dir: body.work_dir || `/home/t/tasks/${body.title.replace(/\s+/g, '-')}`, archived_at: null };
+      const created = { id: server.nextTask++, title: body.title, status: 'todo', work_dir: body.work_dir || `/home/t/tasks/${body.title.replace(/\s+/g, '-')}`, archived_at: null, links: [] };
       server.tasks.push(created);
       return json(created, 201);
     }
@@ -397,7 +397,7 @@ async function checkTasks(page, label, touch) {
 
   // Move to a group.
   await taskMenu(page, 'Fix login');
-  assert.deepEqual(await page.locator('#h5-session-menu-actions [role="menuitem"]').allTextContents(), [...(touch ? ['New session'] : []), 'Move to', 'Rename', 'Remember this', 'Edit working directory', 'Archive', 'Delete']);
+  assert.deepEqual(await page.locator('#h5-session-menu-actions [role="menuitem"]').allTextContents(), [...(touch ? ['New session'] : []), 'Move to', 'Rename', 'Remember this', 'Edit working directory', 'Links\u2026', 'Archive', 'Delete']);
   await shot(page, `${label}-task-menu`);
   // Level two: the groups, the current one ticked; with a pointer a submenu beside the menu, on a touch screen in its place under "Back".
   await menuItem(page, 'Move to').click();

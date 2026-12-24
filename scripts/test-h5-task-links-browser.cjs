@@ -63,11 +63,13 @@ const SAMPLE = [
 const addSample = (id, list = SAMPLE) => send('POST', `/api/tasks/${id}/links`, { links: list.map(([url, name, by]) => ({ url, name, added_by: by || '' })) });
 
 async function openPage(browser, { width, height, phone = false, lang = 'en' }) {
-  const context = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 3 } : { deviceScaleFactor: 2 }), permissions: ['clipboard-read', 'clipboard-write'] });
+  const context = await browser.newContext({ viewport: { width, height }, ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 3 } : { deviceScaleFactor: 2 }) });
   await context.addCookies([{ name: 'ta-lang', value: lang, url: base }]);
   await context.addInitScript(language => {
     try { localStorage.setItem('ta-lang', language); } catch { /* not the page origin */ }
     window.__opened = [];
+    // The person's clipboard is never written: what the page copies is kept here.
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.__copied = String(text); } } });
     window.open = url => { window.__opened.push(String(url)); return null; };
   }, lang);
   const page = await context.newPage();
@@ -112,6 +114,7 @@ async function computer(browser) {
   // "Add links…" of the header: paste several lines and a line that is not a link.
   await moreMenu(page);
   assert.equal(await page.locator('#h5-header-links-item').textContent(), 'Add links\u2026');
+  assert.equal(await page.locator('#h5-header-links-item').getAttribute('aria-disabled'), null, 'a current server keeps links');
   await shot(page, 'pc-empty');
   await page.locator('#h5-header-links-item').click();
   await dialog(page).waitFor();
@@ -199,7 +202,7 @@ async function computer(browser) {
   await shot(page, 'pc-link-menu');
   await page.locator('#h5-tasklink-menu [data-item="copy"]').click();
   await page.waitForFunction(() => (window.H5UI.get().notice || {}).message === 'Link copied', null, WAIT);
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'https://docs.acme.dev/web-console/layout-tidy-up');
+  assert.equal(await page.evaluate(() => window.__copied), 'https://docs.acme.dev/web-console/layout-tidy-up');
   await item('CI run 9931').click({ button: 'right' });
   await page.locator('#h5-tasklink-menu [data-item="remove"]').click();
   await page.waitForFunction(() => (window.H5UI.get().notice || {}).message === 'Link removed', null, WAIT);
@@ -265,7 +268,9 @@ async function computer(browser) {
   await closed(page.locator('#h5-tasklinks-menu .h5-tasklinks-row').first());
   await page.locator('.h5-task-row', { hasText: 'WEB-CONSOLE' }).first().hover();
   await page.locator('.h5-task-row', { hasText: 'WEB-CONSOLE' }).first().locator('.h5-task-more').click();
-  await page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: 'Links\u2026' }).click();
+  const entry = page.locator('#h5-session-menu-actions [role="menuitem"]', { hasText: 'Links\u2026' });
+  assert.notEqual(await entry.getAttribute('aria-disabled'), 'true', 'the task menu entry is on');
+  await entry.click();
   await dialog(page).locator('.h5-tasklink-row').first().waitFor();
   await page.locator('#h5-tasklinks-cancel').click();
   await closed(dialog(page));

@@ -720,7 +720,7 @@ export function BottomArea({ ui }) {
           elements h5.js and voice-input.js hold are never remounted. */}
       <Box className="h5-composer" sx={state.chat ? CHAT_BOX : { display: 'contents' }}>
         {state.chat ? <PartBoundary ui={ui} inline resetKey={state.chatImages} sx={{ order: -2, flex: '1 0 100%', bgcolor: 'transparent' }}><ChatImages images={state.chatImages} ui={ui} /></PartBoundary> : null}
-        <TranslateBar state={state} pointer={pointer} single={rowTree} ui={ui} end={lineOn ? <LineEnd ui={ui} voice={voice} translating={state.translating} draft={state.draftHeld} tools={rowTools} /> : null} />
+        <TranslateBar state={state} pointer={pointer} single={rowTree} ui={ui} end={lineOn ? <LineEnd ui={ui} voice={voice} pointer={pointer} translating={state.translating} draft={state.draftHeld} tools={rowTools} /> : null} />
         {rowTree || state.chat ? null : <KeyBar state={state} ui={ui} />}
         <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={rowTree ? 'single' : 'phone'} narrowBy={block ? false : null}
           line={block ? { at: lineMenu, close: () => setLineMenu(null), recording: voice.state === 'listening' || voice.state === 'connecting', voice: () => { focusBox(); voice.toggle(); }, collapse: mode === 'open' ? closeBox : null } : null} />

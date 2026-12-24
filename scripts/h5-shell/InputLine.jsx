@@ -134,7 +134,7 @@ export function useLineVoice(ui, { block, open, question, target }) {
 // (`#h5-translate-button`: translate, then send; h5.js hears its click on the bottom area). The arrow stays in the tree without a size while there is no text,
 // so the voice outcomes can press it. `tools`: what the "+" before the mic does (a computer: the tools' menu, opened at the button; a touch screen whose
 // handle is hidden or has no fan: the floating window of keys and tools), null for no "+". `before`: a control a host puts left of the send arrow (a chat's Stop).
-export function LineEnd({ ui, voice, translating, draft = false, tools = null, before = null }) {
+export function LineEnd({ ui, voice, translating, pointer = true, draft = false, tools = null, before = null }) {
   const listening = voice.state === 'listening';
   const [since, setSince] = useState(0);
   const [at, setAt] = useState(0);
@@ -163,7 +163,7 @@ export function LineEnd({ ui, voice, translating, draft = false, tools = null, b
             : kind === 'translating' ? t('Translating…') : '';
   // The caption takes room from the draft: its wrapped lines are measured again.
   useLayoutEffect(() => { if (ui.actions.refitDraft) ui.actions.refitDraft(); }, [ui, kind, words.length]);
-  const title = listening && voice.mode === 'free' ? t('Voice input: click to send') : t('Voice input: click or hold to speak');
+  const title = t(!pointer ? 'Voice input: hold to speak, release to send' : listening && voice.mode === 'free' ? 'Voice input: click to send' : 'Voice input: click or hold to speak');
   const sendShown = draft && !kind;
   return (
     <Box className="h5-ib-end" sx={END}>

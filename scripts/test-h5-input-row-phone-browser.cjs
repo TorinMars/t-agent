@@ -10,7 +10,7 @@
 // to the right the drawer, the send arrow held sends as typed; footers of different heights; a plain shell has the row docked, with the terminal's keyboard under it; the switch off keeps the classic
 // bar with its key row and tools row. H5_SHOT_DIR=<dir> saves screenshots (3x).
 const assert = require('node:assert/strict');
-const { ontoPrompt, focusIs, CLEAR, columnCovered, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf } = require('./h5-input-row-kit.cjs');
+const { ontoPrompt, focusIs, CLEAR, columnCovered, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, drawList, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf } = require('./h5-input-row-kit.cjs');
 useOrigin('http://localhost:4598');
 const GREEN = 'rgb(102, 187, 106)';
 const RED = 'rgb(244, 67, 54)';
@@ -209,6 +209,50 @@ async function phone(browser, width, zh) {
   await context.close();
 }
 
+// Another screen in the prompt's place (background tasks): no row, the small group of keys, a tap on the terminal for its keyboard; then the prompt is back.
+async function list(browser) {
+  const server = { translations: [], question: null };
+  const { context, page } = await openPage(browser, server, { viewport: { width: 390, height: 760 }, touch: true, storage: CLEAR });
+  await claudeOn(page);
+  // Before any prompt was drawn (a session that starts): no row, and no keys either.
+  await drawList(page);
+  await page.waitForTimeout(600);
+  assert.equal(await page.locator('#h5-float-ask').count(), 0, 'no keys before there was a prompt');
+  let under = await drawFooter(page, 0);
+  await modeIs(page, 'open');
+  await onPrompt(page, under);
+  await page.locator('#h5-translate-input').tap();
+  await keyboard(page, KEYBOARD);
+  await page.keyboard.type('half a thought');
+  await drawList(page);
+  await modeIs(page, 'none');
+  assert.equal((await promptOf(page)).hidden, true);
+  assert.notEqual(await page.evaluate(() => document.activeElement.id), 'h5-translate-input', 'the field lets the focus go');
+  await keyboard(page, 0);
+  await page.waitForFunction(() => window.H5UI.get().softKeyboard === false);
+  await page.locator('#h5-float-ask').waitFor({ state: 'visible' });
+  await page.waitForTimeout(400);
+  await shot(page, 'phone-390-background-tasks');
+  const sent = (await sentOf(page)).length;
+  await page.locator('#h5-float-ask button[data-key="Enter"]').tap();
+  await page.waitForFunction(count => window.sockets.at(-1).sent.length > count, sent);
+  const at = await screenOf(page);
+  await page.touchscreen.tap(120, at.top + 100);
+  await oskIs(page, true);
+  await page.waitForTimeout(400);
+  await page.touchscreen.tap(120, at.top + 100);
+  await oskIs(page, false);
+  under = await drawFooter(page, 0);
+  await modeIs(page, 'open');
+  await onPrompt(page, under);
+  await inputIs(page, 'half a thought');
+  await page.locator('#h5-float-ask').waitFor({ state: 'detached' });
+  assert.notEqual(await page.evaluate(() => document.activeElement.id), 'h5-translate-input', 'no keyboard comes by itself');
+  await page.waitForTimeout(400);
+  await shot(page, 'phone-390-background-tasks-closed');
+  await context.close();
+}
+
 // Fingers on the row (CDP): a pull up that starts on the row, on its mark or, folded, on the terminal's prompt row opens Recent sessions; a swipe to the
 // right pulls the drawer out; a small move stays a tap; the microphone keeps the finger; the send arrow held sends as typed.
 async function fingers(browser, terminal) {
@@ -329,6 +373,7 @@ async function noHandle(browser) {
     await phone(browser, 320, false);
     await phone(browser, 390, true);
     await phone(browser, 320, true);
+    await list(browser);
     await fingers(browser, 'Claude 1');
     await fingers(browser, 'Shell 1');
     await noHandle(browser);

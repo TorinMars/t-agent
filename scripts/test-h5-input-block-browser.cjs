@@ -10,7 +10,7 @@
 // scripts/test-h5-voice-bubbles-browser.cjs); reduced motion; a plain shell has the row docked under the terminal;
 // Chinese; a narrow window; the switch off keeps the classic bar. No PTY resize but the mode's own. H5_SHOT_DIR=<dir> saves screenshots.
 const assert = require('node:assert/strict');
-const { ontoPrompt, focusIs, area, CLEAR, columnCovered, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, focusOf, shot, screenOf, onRow, drawFooter, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, centre, cardKit, launch, promptOf } = require('./h5-input-row-kit.cjs');
+const { ontoPrompt, focusIs, area, CLEAR, columnCovered, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, focusOf, shot, screenOf, onRow, drawFooter, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, centre, cardKit, launch, promptOf } = require('./h5-input-row-kit.cjs');
 useOrigin('http://localhost:4597');
 const GREEN = 'rgb(102, 187, 106)'; // the theme's success colour: our row
 const RED = 'rgb(244, 67, 54)'; // the theme's error colour: the terminal's own input
@@ -787,6 +787,94 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !document.getElementById('h5-bottom').hasAttribute('data-block'));
       assert.equal(await page.evaluate(() => localStorage.getItem('h5-input-block')), 'off');
+      await context.close();
+    }
+
+    // ── Another screen in the prompt's place (background tasks, a picker): no row, the keys go to the terminal; the row is back with the draft and the focus ──
+    {
+      const server = { translations: [], question: null };
+      const { context, page } = await openPage(browser, server, { storage: CLEAR });
+      const ask = asker(page, server);
+      await ontoPrompt(page);
+      await page.locator('#h5-translate-input').click();
+      await page.keyboard.type('half a thought');
+      await focusIs(page, 'field');
+      await drawList(page);
+      await modeIs(page, 'none');
+      assert.equal((await promptOf(page)).hidden, true, 'no mark over the list');
+      await focusIs(page, 'terminal', 'the focus is in the terminal');
+      const sent = (await sentOf(page)).length;
+      await page.keyboard.press('ArrowDown');
+      await page.waitForFunction(count => window.sockets.at(-1).sent.slice(count).some(item => item.includes('[B')), sent);
+      await page.keyboard.press('Control+;');
+      await focusIs(page, 'terminal', 'no row to bring back');
+      assert.equal(await page.locator('#h5-float-ask').count(), 0, 'a computer has a keyboard');
+      await shot(page, 'background-tasks');
+      let under = await drawFooter(page, 0);
+      await modeIs(page, 'open');
+      await onPrompt(page, under);
+      await inputIs(page, 'half a thought');
+      await focusIs(page, 'field', 'back with the focus it had');
+      await shot(page, 'background-tasks-closed');
+
+      // One frame without a prompt row hides nothing.
+      await page.evaluate(() => {
+        window.modes = [];
+        const bar = document.getElementById('h5-bottom');
+        new MutationObserver(() => window.modes.push(bar.getAttribute('data-block'))).observe(bar, { attributes: true, attributeFilter: ['data-block'] });
+      });
+      await drawList(page);
+      await page.waitForFunction(() => window.H5UI.get().terminalPromptGone === true);
+      await drawFooter(page, 0);
+      await page.waitForTimeout(600);
+      assert.deepEqual(await page.evaluate(() => window.modes), [], 'the row did not blink');
+      await focusIs(page, 'field');
+
+      // The focus was in the terminal: the row comes back without taking it.
+      await page.evaluate(() => window.terms.at(-1).focus());
+      await drawList(page);
+      await modeIs(page, 'none');
+      await drawFooter(page, 0);
+      await modeIs(page, 'open');
+      await page.waitForTimeout(300);
+      await focusIs(page, 'terminal', 'it did not have the focus');
+
+      // A dialog of Claude's is both a question and a screen without a prompt: back only when the prompt is.
+      await page.locator('#h5-translate-input').click();
+      await drawList(page);
+      await modeIs(page, 'none');
+      await ask('select');
+      await ask(null);
+      await page.waitForTimeout(500);
+      assert.equal((await place(page)).mode, 'none', 'answered, but the prompt is not back yet');
+      under = await drawFooter(page, 0);
+      await modeIs(page, 'open');
+      await focusIs(page, 'field');
+
+      // Folded: no prompt row, no mark; it comes back folded.
+      await page.locator('#h5-row-prompt').click();
+      await modeIs(page, 'collapsed');
+      await drawList(page);
+      await modeIs(page, 'none');
+      assert.equal((await promptOf(page)).hidden, true);
+      await drawFooter(page, 0);
+      await modeIs(page, 'collapsed');
+      await page.locator('#h5-row-prompt').click();
+      await modeIs(page, 'open');
+
+      // Scrolled back into the history the prompt is still there: the row stays. Away, then scrolled back: it stays away.
+      await page.evaluate(() => new Promise(done => window.terms.at(-1).write(`\x1b[2J${Array.from({ length: 80 }, (_, i) => `output ${i}`).join('\r\n')}\r\n`, done)));
+      under = await drawFooter(page, 0);
+      await onPrompt(page, under);
+      await page.evaluate(() => window.terms.at(-1).scrollLines(-30));
+      await page.waitForTimeout(600);
+      assert.equal((await place(page)).mode, 'open', 'scrolled back, it stays');
+      await page.evaluate(() => window.terms.at(-1).scrollToBottom());
+      await drawList(page);
+      await modeIs(page, 'none');
+      await page.evaluate(() => window.terms.at(-1).scrollLines(-30));
+      await page.waitForTimeout(600);
+      assert.equal((await place(page)).mode, 'none', 'scrolled back from the list');
       await context.close();
     }
 

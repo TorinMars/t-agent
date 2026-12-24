@@ -197,6 +197,11 @@ const drawFooter = (page, agents) => page.evaluate(count => new Promise(done => 
   const rows = ['\u276f The service restarted, look again.', '', '\u25cf I checked the list page. Every row is now one line high.', '', '\u2500'.repeat(term.cols - 20) + ' Layout tidy-up \u2500\u2500', '\u276f\u00a0', ...under];
   term.write(`\x1b[2J\x1b[${term.rows - rows.length + 1};1H${rows.join('\r\n')}`, () => done(under.length));
 }), agents);
+// A screen Claude Code puts in the prompt's place (made-up background tasks): a list with a "❯" selection mark on one line and no rules around it.
+const drawList = page => page.evaluate(() => new Promise(done => {
+  const rows = ['  Background tasks', '  2 active shells', '', '\u276f npm run dev (running)', '  npm run watch (running)', '', '  \u2191/\u2193 to select \u00b7 Enter to view \u00b7 Esc to close'];
+  window.terms.at(-1).write(`\x1b[2J\x1b[${window.terms.at(-1).rows - rows.length + 1};1H${rows.join('\r\n')}`, done);
+}));
 // The row stands on the terminal row that has `under` rows of the screen below it (folded, its prompt mark too).
 const onPrompt = (page, under) => page.waitForFunction(count => {
   const screen = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect();
@@ -303,4 +308,4 @@ const promptOf = page => page.evaluate(() => {
   return { owner: node.dataset.owner || '', color: getComputedStyle(node).color, label: node.getAttribute('aria-label'), dot: Boolean(node.querySelector('.h5-ib-dot')), hollow: Boolean(node.querySelector('svg.h5-ib-hollow path[fill="none"]')), glyph: getComputedStyle(node.querySelector('.h5-ib-glyph')).visibility,
     dotLook: node.querySelector('.h5-ib-dot') ? (d => [d.backgroundColor, parseFloat(d.width), d.borderTopWidth])(getComputedStyle(node.querySelector('.h5-ib-dot'))) : null, left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, hidden: getComputedStyle(node).visibility === 'hidden' };
 });
-module.exports = { ontoPrompt, focusIs, SHOTS, CLEAR, columnCovered, STREAM, near, pageErrors, useOrigin, openPage, rect, area, place, sentOf, resizesOf, focusOf, shot, drawPrompt, screenOf, onRow, drawFooter, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, cellOf, centre, reload, cardKit, launch, promptOf };
+module.exports = { ontoPrompt, focusIs, SHOTS, CLEAR, columnCovered, STREAM, near, pageErrors, useOrigin, openPage, rect, area, place, sentOf, resizesOf, focusOf, shot, drawPrompt, screenOf, onRow, drawFooter, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, cellOf, centre, reload, cardKit, launch, promptOf };

@@ -38,6 +38,9 @@ test('what is drawn: our row, the folded mark, nothing for a question or before 
   assert.equal(rowMode({ kind: 'prompt', open: false, placed: true, question: true }), 'none');
   assert.equal(rowMode({ kind: 'dock', open: false, placed: false, question: true }), 'dock', 'a docked row is always there');
   assert.equal(rowMode({ kind: 'prompt' }), 'none', 'a new page: open, not placed yet');
+  assert.equal(rowMode({ kind: 'prompt', open: true, placed: true, away: true }), 'none', 'another screen is in the prompt\'s place');
+  assert.equal(rowMode({ kind: 'prompt', open: false, placed: true, away: true }), 'none', 'no folded mark either');
+  assert.equal(rowMode({ kind: 'dock', away: true }), 'dock');
 });
 
 test('whose input the prompt mark shows', async () => {
@@ -286,4 +289,51 @@ test('the row is placed on the prompt row and keeps its last place while the row
   assert.equal(followWanted({ row: 4, cell: 0, gap: 3 }), null, 'no cell height');
   assert.equal(followWanted({ row: 4, cell: 17, gap: NaN, last: 9 }), 9, 'no drawn screen');
   assert.equal(followWanted(), null);
+});
+
+// Timers by hand: `run(ms)` lets the time pass.
+function clock() {
+  let now = 0;
+  let next = 0;
+  const waiting = new Map();
+  return {
+    setTimeout: (fn, ms) => { waiting.set(++next, { at: now + ms, fn }); return next; },
+    clearTimeout: id => { waiting.delete(id); },
+    run(ms) {
+      now += ms;
+      for (const [id, item] of [...waiting]) if (item.at <= now) { waiting.delete(id); item.fn(); }
+    },
+  };
+}
+
+test('the prompt is gone only after a settle time without it at the live bottom, and is back at once', async () => {
+  const { createAwayGate, PROMPT_SETTLE_MS } = await load();
+  assert.ok(PROMPT_SETTLE_MS >= 150 && PROMPT_SETTLE_MS <= 250);
+  const timers = clock();
+  const heard = [];
+  const gate = createAwayGate({ onChange: away => heard.push(away), timers });
+  gate.see(false);
+  gate.see(true);
+  timers.run(16);
+  gate.see(false); // one frame without it
+  timers.run(1000);
+  assert.deepEqual(heard, [], 'a frame in between hides nothing');
+  gate.see(true);
+  timers.run(PROMPT_SETTLE_MS - 1);
+  gate.see(true); // a second redraw without it does not restart the wait
+  assert.deepEqual(heard, []);
+  timers.run(1);
+  assert.deepEqual(heard, [true]);
+  gate.see(null); // scrolled back into the history: no news
+  timers.run(1000);
+  assert.deepEqual(heard, [true], 'still away');
+  gate.see(false);
+  assert.deepEqual(heard, [true, false], 'back at once');
+  gate.see(null);
+  timers.run(1000);
+  assert.deepEqual(heard, [true, false], 'scrolled back with the prompt: the row stays');
+  gate.see(true);
+  gate.reset(); // another session is shown
+  timers.run(1000);
+  assert.deepEqual(heard, [true, false], 'the wait ends with its session');
 });

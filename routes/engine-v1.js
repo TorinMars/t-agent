@@ -70,7 +70,7 @@ router.use('/device-settings', require('./device-settings').createEngineDeviceSe
 router.use('/sign-in-handover', require('./sign-in-handover').createEngineSignInHandoverRouter());
 // Remote ADB: the state of the phone's connection, for a linked engine's tcli (routes/remote-adb.js; its stream is a WebSocket in server.js's upgrade).
 router.use('/remote-adb', require('./remote-adb').createEngineAdbRouter());
-// Updates through the main engine: the version, the code and the release assets this engine gives its linked engines (routes/update-source.js), link
+// Updates through the main engine: the version, the code, the release assets and held browser app source archives this engine gives its linked engines (routes/update-source.js), link
 // tokens with `files:read` only, and only while this engine is the main one.
 router.use('/update-source', require('./update-source').createEngineUpdateSourceRouter());
 // Mind maps of this service, for the other services connected to it (routes/mindmap.js, the same router and service as /api/mindmaps). The token is checked

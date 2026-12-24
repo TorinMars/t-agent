@@ -17,8 +17,8 @@ const useOrigin = origin => { ORIGIN = origin; };
 // The terminals of the one task: a Claude session and a plain shell. `server.question` is the state of the Claude session: null, 'select' or 'accept'.
 // `requests`: the page's pushed activity stream (scripts/h5-activity-stream-mock.cjs) and the engine's identity, for the browser request card of the session shown;
 // `server.answers` lists the answers posted to /api/browser-approvals/<id>/answer.
-async function openPage(browser, server, { viewport = { width: 1280, height: 720 }, touch = false, storage = {}, reduced = false, terminal = 'Claude 1', requests = false, locale = undefined, shell = '', abort = null } = {}) {
-  const context = await browser.newContext({ viewport, deviceScaleFactor: SHOTS ? (touch ? 3 : 2) : 1, reducedMotion: reduced ? 'reduce' : 'no-preference', ...(locale ? { locale } : {}), ...(touch ? { isMobile: true, hasTouch: true } : {}) });
+async function openPage(browser, server, { viewport = { width: 1280, height: 720 }, touch = false, storage = {}, reduced = false, terminal = 'Claude 1', requests = false, locale = undefined, shell = '', abort = null, scale = 0 } = {}) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: scale || (SHOTS ? (touch ? 3 : 2) : 1), reducedMotion: reduced ? 'reduce' : 'no-preference', ...(locale ? { locale } : {}), ...(touch ? { isMobile: true, hasTouch: true } : {}) });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(saved => {
@@ -232,9 +232,8 @@ const drawDialog = (page, field) => page.evaluate(on => new Promise(done => {
 }), field);
 // The row stands on the terminal row that has `under` rows of the screen below it (folded, the button on the marker too).
 const onPrompt = (page, under) => page.waitForFunction(count => {
-  const screen = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect();
-  const cell = screen.height / window.terms.at(-1).rows;
-  return Math.abs(document.getElementById('h5-bottom').getBoundingClientRect().bottom - (screen.bottom - count * cell)) < 0.8;
+  const rows = document.querySelector('.h5-xterm:not([hidden]) .xterm-rows').children;
+  return Math.abs(document.getElementById('h5-bottom').getBoundingClientRect().bottom - rows[rows.length - 1 - count].getBoundingClientRect().bottom) < 0.1;
 }, under, { timeout: 4000 });
 // A dialog's free-text field takes the row: the prompt's draft is set aside, the field's text goes to the terminal with Enter, and the draft is back with the
 // prompt. `ask(kind)`: Claude's question as the page's activity says it; `gone()`: checked while the highlight is elsewhere.
@@ -368,7 +367,8 @@ async function focusIs(page, want, message) {
   }, want, { timeout: 3000 }).catch(() => {});
   assert.equal(await focusOf(page), want, message);
 }
-const launch = () => chromium.launch({ headless: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
+// `args`: more of Chromium's switches.
+const launch = (args = []) => chromium.launch({ headless: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', ...args], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
 // The button on the prompt mark (over the program's own marker it draws nothing; a docked row's draws the mark): whose input the row is, and its box.
 const promptOf = page => page.evaluate(() => {
   const node = document.getElementById('h5-row-prompt');

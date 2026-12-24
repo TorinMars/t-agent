@@ -239,6 +239,8 @@ test('a line the question folded comes back only when nothing else happened', as
 test('the row is placed on the prompt row and keeps its last place while the row is unknown', async () => {
   const { followWanted } = await load();
   assert.equal(followWanted({ row: 4, cell: 17, gap: 3 }), 71);
+  assert.equal(followWanted({ row: 4, cell: 17, gap: 3, drawn: 70.5 }), 70.5, 'the drawn row wins over rows times cell');
+  assert.equal(followWanted({ row: null, cell: 17, gap: 3, drawn: 70.5, last: 9 }), 9, 'no prompt row: a drawn box is nothing');
   assert.equal(followWanted({ row: 0, cell: 17, gap: 3, last: 200 }), 3);
   assert.equal(followWanted({ row: 4, cell: 17, gap: 203 }), 271, 'the terminal moved up for a keyboard: the row goes with it');
   assert.equal(followWanted({ row: null, cell: 17, gap: 3, last: 71 }), 71, 'unknown: where it was drawn last');

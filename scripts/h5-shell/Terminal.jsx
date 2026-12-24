@@ -347,6 +347,15 @@ function readBoxes() {
   return { area: { left: a.left, top: a.top, right: a.right, bottom: a.bottom }, app: { left: p.left, right: p.right, bottom: p.bottom } };
 }
 const drawnScreen = () => document.querySelector('#h5-terminal .h5-xterm:not([hidden]) .xterm-screen');
+// The box of the drawn row with `under` rows of the screen below it, or null. xterm stacks its rows from the top, each at the layout's own rounding of a
+// fractional height, so a row is not where `screen.bottom - under * cell` puts it: at a fractional device pixel ratio the two are a pixel or two apart, and
+// the program's cursor shows above our row. Only the row itself says where it is.
+function drawnRow(screen, under) {
+  const rows = screen && Number.isInteger(under) && under >= 0 ? screen.querySelector('.xterm-rows') : null;
+  const row = rows && rows.children[rows.children.length - 1 - under];
+  const box = row ? row.getBoundingClientRect() : null;
+  return box && box.height > 0 ? box : null;
+}
 
 // Places the row over Claude's prompt row. `floating`: the row is over the terminal (not docked); `promptRow`: the rows under Claude's prompt row (h5.js
 // `readPromptRow`), null while it is not known; `session`: the one shown, so a place is never kept from another session.
@@ -365,7 +374,8 @@ function useRowPlace(root, ui, floating, mode, cell, promptRow, field, session) 
     const over = now.current.option ? height - (now.current.lines || 1) * (now.current.cell || height) : 0;
     const screen = drawnScreen();
     const drawn = screen ? screen.getBoundingClientRect() : null;
-    const wanted = followWanted({ row: now.current.promptRow, cell: now.current.cell, gap: drawn ? area.bottom - drawn.bottom : NaN, last: last.current.session === now.current.session ? last.current.bottom : null });
+    const row = drawnRow(screen, now.current.promptRow);
+    const wanted = followWanted({ row: now.current.promptRow, cell: now.current.cell, gap: drawn ? area.bottom - drawn.bottom : NaN, drawn: row ? area.bottom - row.bottom : null, last: last.current.session === now.current.session ? last.current.bottom : null });
     if (wanted !== null) last.current = { session: now.current.session, bottom: wanted };
     const bottom = clampBottom(wanted === null ? 0 : wanted - Math.max(0, over), height, area);
     const open = node.getAttribute('data-block') === 'open';
@@ -376,7 +386,7 @@ function useRowPlace(root, ui, floating, mode, cell, promptRow, field, session) 
     node.style.setProperty('--h5-ib-mark', `${drawn ? Number((2 * (now.current.column || 0) * drawn.width).toFixed(2)) : 0}px`);
     node.style.setProperty('--h5-ib-lines', String(now.current.lines || 1));
     node.style.left = `${Number((left - app.left).toFixed(2))}px`;
-    node.style.bottom = `${Number((app.bottom - area.bottom + bottom).toFixed(2))}px`; // a row edge may be between two px
+    node.style.bottom = `${Number((app.bottom - area.bottom + bottom).toFixed(6))}px`; // a row edge is between two px (the layout's 1/64), and is kept exactly
     const inset = open ? rightInset({ area, handle: handleBox(), bottom, height }) : 0;
     node.style.right = open ? `${Math.round(app.right - area.right + inset)}px` : 'auto';
     // A draft longer than the program's input lies over the terminal's output: those lines are covered over the whole width (`BLOCK_SURFACE`), from the
@@ -483,7 +493,8 @@ const BLOCK_SURFACE = theme => ({
   '&[data-block="open"][data-hollow]': {
     bgcolor: 'transparent',
     '& #h5-translate': { bgcolor: 'transparent' },
-    '& #h5-translate-input, & .h5-translate-input textarea': { caretColor: 'transparent', '&::placeholder': { color: 'transparent' } },
+    // (Under `#h5-translate`: the row's own colours for the hint, `ROW_FORM`, would otherwise win and print it over the program's text.)
+    '& #h5-translate #h5-translate-input, & #h5-translate .h5-translate-input textarea': { caretColor: 'transparent', '&::placeholder': { color: 'transparent' } },
     '& .h5-ib-end': { visibility: 'hidden' },
   },
   // Docked under a terminal without Claude's prompt: one row of the page layout in the terminal's colours. A draft of several lines grows upward over the

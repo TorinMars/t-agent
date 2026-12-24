@@ -313,7 +313,10 @@
     }
     const hidden = (pinned ? Math.max(0, closedTerminalHeight - (terminalHost.clientHeight - oskCover())) : 0) + barExtra;
     const screen = el.querySelector('.xterm-screen');
-    const shift = TerminalViewport.keyboardShift(session.term, screen ? screen.clientHeight : 0, hidden);
+    // A whole number of device pixels: moved by a part of one (300px at a ratio of 2.625 is 787.5 of them), the terminal's rows are painted a device pixel off
+    // the place their boxes report, and the input row, placed by that report, does not cover them.
+    const dots = window.devicePixelRatio || 1;
+    const shift = Math.round(TerminalViewport.keyboardShift(session.term, screen ? screen.clientHeight : 0, hidden) * dots) / dots;
     if (pinned) {
       el.style.height = `${closedTerminalHeight - 6}px`; // the terminal sits 4px from the top and 2px from the bottom of its box
       el.style.bottom = 'auto';
@@ -3552,16 +3555,18 @@
       if (s === session) { layoutWide(s); publishCell(s); }
     });
   }
-  // The shown terminal's cell height in CSS px (the drawn screen's height over its rows) goes to `state.terminalCell`, which keeps the last measure while the terminal is hidden (0 until the first one): the input row
+  // The shown terminal's cell height in CSS px (the height of a drawn row: not the screen's height over its rows, which the layout's rounding of each row leaves a
+  // fraction apart) goes to `state.terminalCell`, which keeps the last measure while the terminal is hidden (0 until the first one): the input row
   // is one of these high, like a row of Claude Code's own prompt ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md). It is measured when the
   // terminal is fitted (a new session, another one shown, a font size change, the input mode) and when the drawn screen changes size (`s.cellObserver`), never by a timer.
   function publishCell(s) {
     if (s.disposed || s !== session) return;
     readPromptRow(s);
     const screen = s.el.querySelector('.xterm-screen');
-    const high = screen && !s.el.hidden ? screen.getBoundingClientRect().height : 0;
-    const cell = high > 0 && s.term.rows > 0 ? high / s.term.rows : 0;
+    const row = screen && !s.el.hidden ? screen.querySelector('.xterm-rows > div') : null;
+    const cell = row ? row.getBoundingClientRect().height : 0;
     if (cell > 0 && ui.get().terminalCell !== cell) ui.set({ terminalCell: cell });
+    if (ui.actions.placeInputRow) ui.actions.placeInputRow(); // the rows were drawn anew: the input row goes with its prompt row
     // How the terminal looks, for the input line that stands over it (InputLine.jsx): the theme's colours and the font.
     const { theme = TERMINAL_THEME, fontFamily, fontSize } = s.term.options;
     const look = ui.get().terminalLook;

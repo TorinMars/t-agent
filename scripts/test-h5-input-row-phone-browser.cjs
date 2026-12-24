@@ -7,7 +7,7 @@
 // with the draft; a keyboard that is up is swapped in place: the terminal's own keyboard floats over the terminal, which is moved and not resized, as high
 // as the system keyboard was, so the row does not move; a tap on the terminal's own prompt row shows and hides the terminal's keyboard; Claude's question
 // hides the row; with the handle hidden or its fan off the row has a plus for the floating window of keys and tools; a pull up on the row opens Recent sessions, a swipe
-// to the right the drawer, the send arrow held sends as typed; footers of different heights; a plain shell has the row docked, with the terminal's keyboard under it; the switch off keeps the classic
+// to the right the drawer, the send arrow held translates and sends; footers of different heights; a plain shell has the row docked, with the terminal's keyboard under it; the switch off keeps the classic
 // bar with its key row and tools row. H5_SHOT_DIR=<dir> saves screenshots (3x).
 const assert = require('node:assert/strict');
 const { ontoPrompt, focusIs, CLEAR, columnCovered, around, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, grownChecks, tapBandChecks, dialogField, drawList, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf } = require('./h5-input-row-kit.cjs');
@@ -68,12 +68,12 @@ async function phone(browser, width, zh) {
     const prompt = document.getElementById('h5-row-prompt').getBoundingClientRect();
     return { font: style.fontFamily === xterm.fontFamily && style.fontSize === `${xterm.fontSize}px`, placeholder: input.placeholder, fits: input.scrollWidth <= input.clientWidth + 1, micWidth: mic.width, micHeight: mic.height,
       micAbove: hit(mic.left + mic.width / 2, mic.top - 12), micBelow: hit(mic.left + mic.width / 2, mic.bottom + 12), markAbove: hit(prompt.left + 4, prompt.top - 12), markBelow: hit(prompt.left + 4, prompt.bottom + 12), markRight: hit(prompt.right + 6, prompt.top + 4),
-      plus: document.querySelectorAll('#h5-line-tools').length, send: document.getElementById('h5-translate-button').getBoundingClientRect().width };
+      plus: document.querySelectorAll('#h5-line-tools').length, send: document.getElementById('h5-translate-send').getBoundingClientRect().width };
   });
   assert.ok(look.font, `${label}: the terminal's font and size`);
   assert.ok(look.fits, `${label}: the hint fits the row (${look.placeholder})`);
   if (zh) assert.ok(/[\u4e00-\u9fff]/.test(look.placeholder) && /[\u4e00-\u9fff]/.test(mark.label), `${label}: Chinese words`);
-  else assert.ok(['Chinese → English, then send', 'Chinese → English'].includes(look.placeholder), look.placeholder);
+  else assert.ok(['Hold Send to translate', 'Chinese → English'].includes(look.placeholder), look.placeholder);
   near(look.micWidth, 44, 0.5, `${label}: the mic's box is 44px wide`);
   near(look.micHeight, screen.cell, 0.6, `${label}: and drawn one row high`);
   assert.deepEqual([look.micAbove, look.micBelow, look.markAbove, look.markBelow, look.markRight], ['h5-line-mic', 'h5-line-mic', 'h5-row-prompt', 'h5-row-prompt', ''], `${label}: the tap areas of the mic and the mark are 44px high around the row; the field begins right after the mark`);
@@ -95,7 +95,7 @@ async function phone(browser, width, zh) {
   assert.ok((await rect(page, '#h5-bottom')).bottom + under * screen.cell <= 760 - KEYBOARD + 1, `${label}: the row and the footer rows are above the keyboard`);
   assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('h5-translate-input')).caretColor), GREEN, `${label}: a green caret`);
   await page.keyboard.type(zh ? '\u5148\u770b\u4e00\u4e0b\u8d39\u7528' : 'Also check the fee');
-  const arrow = await rect(page, '#h5-translate-button');
+  const arrow = await rect(page, '#h5-translate-send');
   near(arrow.width, 44, 0.5, `${label}: the send arrow's box is 44px wide`);
   assert.ok((await rect(page, '#h5-line-mic')).right <= arrow.left + 0.5, `${label}: the mic is left of the arrow`);
   await shot(page, `${tag}-typing`);
@@ -158,10 +158,10 @@ async function phone(browser, width, zh) {
   assert.equal(await page.evaluate(() => document.getElementById('h5-translate-input').value), zh ? '\u5148\u770b\u4e00\u4e0b\u8d39\u7528' : 'Also check the fee', `${label}: the draft is kept`);
   await settle(page);
 
-  // The send arrow translates and sends; on a phone the keyboard goes after a send.
-  await page.locator('#h5-translate-button').tap();
-  await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('Translated text')), null, { timeout: 5000 });
-  assert.equal(server.translations.length, 1, `${label}: one translation`);
+  // A tap on the send arrow sends the text as typed; on a phone the keyboard goes after a send.
+  await page.locator('#h5-translate-send').tap();
+  await page.waitForFunction(text => window.sockets.at(-1).sent.some(item => item.includes(text)), zh ? '\u5148\u770b\u4e00\u4e0b\u8d39\u7528' : 'Also check the fee', { timeout: 5000 });
+  assert.equal(server.translations.length, 0, `${label}: no translation`);
   await inputIs(page, '');
   await focusIs(page, 'none', `${label}: the field lets the focus go after a send`);
   await keyboard(page, 0);
@@ -274,7 +274,7 @@ async function list(browser) {
 }
 
 // Fingers on the row (CDP): a pull up that starts on the row, on its mark or, folded, on the terminal's prompt row opens Recent sessions; a swipe to the
-// right pulls the drawer out; a small move stays a tap; the microphone keeps the finger; the send arrow held sends as typed.
+// right pulls the drawer out; a small move stays a tap; the microphone keeps the finger; the send arrow held translates and sends.
 async function fingers(browser, terminal) {
   const server = { translations: [], question: null };
   const { context, page } = await openPage(browser, server, { viewport: { width: 390, height: 760 }, touch: true, storage: CLEAR, terminal });
@@ -350,21 +350,23 @@ async function fingers(browser, terminal) {
   await touch('touchEnd');
   await page.waitForFunction(() => document.getElementById('h5-voice').voiceInput.state === 'idle', null, { timeout: 8000 });
   assert.deepEqual(server.translations, []);
-  // The arrow held: as typed, once, without a translation; a tap translates.
+  // The arrow held for half a second translates and sends, once; a tap sends as typed.
   await page.locator('#h5-translate-input').fill('git status');
-  await page.locator('#h5-translate-button[data-shown]').waitFor();
-  assert.match(await page.locator('#h5-translate-button').getAttribute('aria-label'), /Hold: send as typed/);
-  const arrow = await middle('#h5-translate-button');
-  const typed = () => page.evaluate(() => window.sockets.at(-1).sent.filter(item => item.includes('git status')).length);
+  await page.locator('#h5-translate-send[data-shown]').waitFor();
+  assert.match(await page.locator('#h5-translate-send').getAttribute('aria-label'), /Hold: translate and send/);
+  const arrow = await middle('#h5-translate-send');
+  const typed = text => page.evaluate(value => window.sockets.at(-1).sent.filter(item => item.includes(value)).length, text);
   await touch('touchStart', arrow.x, arrow.y);
   await page.waitForTimeout(700);
   await touch('touchEnd');
   await inputIs(page, '');
+  await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('Translated text')), null, { timeout: 5000 });
+  assert.deepEqual(server.translations, ['git status'], `${label}: held, translated once`);
   // A new press right after that release (its own click is dropped, for at most 300 ms) is a press of its own.
   await page.locator('#h5-translate-input').fill('git diff');
-  await page.locator('#h5-translate-button[data-shown]').tap();
-  await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('Translated text')), null, { timeout: 5000 });
-  assert.deepEqual([await typed(), server.translations], [1, ['git diff']], `${label}: held, the text goes as typed, once; a tap right after it translates and sends`);
+  await page.locator('#h5-translate-send[data-shown]').tap();
+  await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('git diff')), null, { timeout: 5000 });
+  assert.deepEqual([await typed('git diff'), await typed('Translated text'), server.translations], [1, 1, ['git status']], `${label}: a tap right after the hold sends as typed`);
   await context.close();
 }
 

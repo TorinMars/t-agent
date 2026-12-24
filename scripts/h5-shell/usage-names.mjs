@@ -174,7 +174,7 @@ const LABELS = {
   'h5-tg-qr-start': 'Log in with a QR code', 'h5-tg-relay-test': 'Send test message', 'h5-tg-save': 'Save', 'h5-tg-start': 'Send code', 'h5-tg-test': 'Send test message',
   'h5-tg-test-call': 'Test call', 'h5-tg-use-here': 'Use this device as the sender', 'h5-tg-use-phone': 'Use phone number instead', 'h5-tg-use-qr': 'Use a QR code instead',
   'h5-tg-verify': 'Log in', 'h5-title-switch': 'Recent sessions', 'h5-token-copy': 'Copy', 'h5-token-create': 'Generate pairing code', 'h5-tr-clear': 'Delete all settings',
-  'h5-tr-review': 'Review before sending', 'h5-tr-review-row': 'Review before sending', 'h5-tr-save': 'Save', 'h5-translate-button': 'Send', 'h5-translate-send': 'Send as typed',
+  'h5-tr-review': 'Review before sending', 'h5-tr-review-row': 'Review before sending', 'h5-tr-save': 'Save', 'h5-translate-button': 'Translate and send', 'h5-translate-send': 'Send',
   'h5-update': 'Update', 'h5-update-all': 'Update all', 'h5-update-close': 'Close', 'h5-update-dismiss': 'Close', 'h5-update-force-retry': 'Choose force update…',
   'h5-update-linked-retry': 'Try again', 'h5-update-now': 'Force update now', 'h5-update-retry': 'Try again', 'h5-updated-close': 'Close', 'h5-upload-cancel': 'Cancel', 'h5-usage': 'Plan usage',
   'h5-usage-chip': 'Usage chip', 'h5-usage-clear': 'Clear', 'h5-usage-clear-cancel': 'Cancel', 'h5-usage-clear-confirm': 'Clear', 'h5-usage-day': 'Day', 'h5-usage-days-chart': 'Chart',
@@ -198,7 +198,7 @@ const LABELS = {
 // Names written for reading; they win over LABELS and are shown without the part of the page before them.
 export const NAMES = {
   'h5-cal-views': 'Calendar views', 'h5-attention-view': 'T-Attention view', 'h5-usage-unused-more': 'Show all unused controls',
-  'h5-translate-button': 'Send', 'h5-translate-send': 'Send as typed', 'h5-more-send': 'Send as typed', 'h5-cycle': 'Recent sessions',
+  'h5-translate-button': 'Translate and send', 'h5-translate-send': 'Send', 'h5-more-send': 'Send as typed', 'h5-cycle': 'Recent sessions',
   'h5-commands': 'Saved commands', 'h5-more-commands': 'Saved commands', 'h5-more': 'More tools', 'h5-voice': 'Voice input', 'h5-image': 'Upload image or file',
   'h5-design': 'Docs', 'h5-more-docs': 'Docs', 'h5-attention': 'Attention', 'h5-more-cycle': 'Next running or pending session', 'h5-more-keyboard': 'Terminal keyboard',
   'action:keyboard': 'Terminal keyboard', 'action:draft': 'Draft keyboard', 'action:more': 'More', 'action:width': 'Wide terminal', 'action:maximize': 'Maximize column',

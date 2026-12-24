@@ -85,7 +85,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
         const style = getComputedStyle(input);
         const f = getComputedStyle(form);
         const xterm = window.terms.at(-1).options;
-        const send = document.getElementById('h5-translate-button');
+        const send = document.getElementById('h5-translate-send');
         return { font: style.fontFamily === xterm.fontFamily, size: style.fontSize === `${xterm.fontSize}px`, line: parseFloat(style.lineHeight), height: input.getBoundingClientRect().height, caret: style.caretColor,
           placeholder: input.placeholder, background: f.backgroundColor, radius: f.borderRadius, shadow: f.boxShadow, border: f.borderTopWidth + f.borderBottomWidth, outline: getComputedStyle(input).outlineStyle,
           mic: document.querySelectorAll('#h5-line-mic').length, send: send.getBoundingClientRect().width, sendHidden: getComputedStyle(send).visibility, buttons: [...form.querySelectorAll('button')].map(node => node.id) };
@@ -94,46 +94,55 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       near(look.line, screen.cell, 0.6, 'the terminal\'s row height');
       near(look.height, screen.cell, 0.6, 'the field is one row');
       assert.equal(look.caret, GREEN, 'a thin green caret');
-      assert.equal(look.placeholder, 'Chinese → English, then send');
+      assert.match(look.placeholder, /^Enter sends, (Option|Alt)\+Enter translates$/);
       assert.equal(look.background, 'rgb(18, 18, 18)', 'the terminal\'s own background, opaque');
       assert.deepEqual([look.radius, look.shadow, look.border, look.outline], ['0px', 'none', '0px0px', 'none'], 'no card, no border, no focus ring');
       assert.deepEqual([look.mic, look.send, look.sendHidden], [1, 0, 'hidden'], 'the mic; no send arrow while the row is empty');
-      assert.deepEqual(look.buttons, ['h5-line-tools', 'h5-line-mic', 'h5-translate-button'], 'the tools\' plus, the mic and the send arrow: nothing else in the row');
+      assert.deepEqual(look.buttons, ['h5-line-tools', 'h5-line-mic', 'h5-translate-send'], 'the tools\' plus, the mic and the send arrow: nothing else in the row');
       assert.equal((await resizesOf(page)).length, before, 'the row coming resized nothing');
       await shot(page, 'ours');
 
-      // Typing: the send arrow comes; Enter translates and sends; the row stays ours with the focus.
+      // Typing: the send arrow comes; Enter sends as typed; the row stays ours with the focus.
       await page.keyboard.type('\u5148\u770b\u4e00\u4e0b\u8d39\u7528');
-      const arrow = await rect(page, '#h5-translate-button');
+      const arrow = await rect(page, '#h5-translate-send');
       near(arrow.width, 24, 0.5, 'the send arrow, 24px wide');
       near(arrow.height, screen.cell, 0.6, 'and one row high');
-      assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('h5-translate-button')).color), 'rgb(144, 202, 249)', 'in the primary colour');
+      assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('h5-translate-send')).color), 'rgb(144, 202, 249)', 'in the primary colour');
       // The plus opens the tools' menu (the right click opens the same).
       await page.locator('#h5-line-tools').click();
-      await page.locator('#h5-translate-send').waitFor({ state: 'visible' });
+      await page.locator('#h5-translate-button').waitFor({ state: 'visible' });
       assert.equal(await page.locator('#h5-line-commands').isVisible(), true);
       await page.waitForTimeout(300);
       await shot(page, 'tools-menu');
       await page.keyboard.press('Escape');
-      await page.locator('#h5-translate-send').waitFor({ state: 'hidden' });
+      await page.locator('#h5-translate-button').waitFor({ state: 'hidden' });
       await focusIs(page, 'field');
       await shot(page, 'typed');
+      const sentAs = text => page.waitForFunction(value => window.sockets.at(-1).sent.some(item => item.includes(value)), text, { timeout: 5000 });
       await page.keyboard.press('Enter');
-      await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('Translated text')), null, { timeout: 5000 });
-      assert.deepEqual(server.translations, ['\u5148\u770b\u4e00\u4e0b\u8d39\u7528'], 'Enter translates');
+      await sentAs('\u5148\u770b\u4e00\u4e0b\u8d39\u7528');
+      assert.deepEqual(server.translations, [], 'Enter sends the typed text unchanged, without a translation');
       await inputIs(page, '');
       assert.equal((await place(page)).mode, 'open');
       await focusIs(page, 'field', 'the focus stays after a send');
-      // The arrow does the same; Alt+Enter sends as typed.
-      await page.keyboard.type('\u7b2c\u4e8c\u53e5');
-      await page.locator('#h5-translate-button').click();
-      await page.waitForFunction(() => window.H5UI && window.sockets.at(-1).sent.filter(item => item.includes('Translated text')).length === 2, null, { timeout: 5000 });
-      assert.equal(server.translations.length, 2);
+      // The arrow does the same.
+      await page.keyboard.type('arrow words');
+      await page.locator('#h5-translate-send').click();
+      await sentAs('arrow words');
+      assert.deepEqual(server.translations, [], 'the arrow translates nothing');
       await inputIs(page, '');
-      await page.keyboard.type('plain words');
+      // Alt+Enter translates and sends the result; the menu row does too.
+      const translated = count => page.waitForFunction(wanted => window.sockets.at(-1).sent.filter(item => item.includes('Translated text')).length === wanted, count, { timeout: 5000 });
+      await page.keyboard.type('\u7b2c\u4e8c\u53e5');
       await page.keyboard.press('Alt+Enter');
-      await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('plain words')), null, { timeout: 5000 });
-      assert.equal(server.translations.length, 2, 'Alt+Enter translates nothing');
+      await translated(1);
+      assert.deepEqual(server.translations, ['\u7b2c\u4e8c\u53e5'], 'Alt+Enter translates');
+      await inputIs(page, '');
+      await page.keyboard.type('by menu');
+      await page.locator('#h5-line-tools').click();
+      await page.locator('#h5-translate-button').click();
+      await translated(2);
+      assert.deepEqual(server.translations.slice(1), ['by menu'], 'the menu row translates');
       await inputIs(page, '');
 
       // A draft of several lines adds a row per line, upward; the bottom edge stays on the prompt row.
@@ -146,6 +155,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       const grown = await place(page);
       near(grown.b.bottom, open.b.bottom, 0.6, 'the bottom edge did not move');
       near((await promptOf(page)).bottom, grown.b.bottom, 0.6, 'the button stays on Claude\'s row, the last one');
+      await page.waitForTimeout(300); // the menu has faded out
       assert.equal(await columnCovered(page, false), true, 'the terminal\'s own rule and prompt are not seen beside the draft');
       await shot(page, 'three-lines');
       // Every line the draft adds covers the whole width, up to the most it takes on this window; then it scrolls inside.
@@ -432,7 +442,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await openMenu(page);
       const rows = await page.locator('#h5-more-menu [role="menuitem"]:visible').evaluateAll(items => items.map(node => [node.id, node.textContent]));
       assert.deepEqual(rows, [['h5-line-image', 'Upload image or file'], ['h5-line-voice', 'Voice inputCtrl+\''], ['h5-line-commands', 'Saved commands'], ['h5-line-docs', 'Docs'],
-        ['h5-line-recent', 'Recent sessions'], ['h5-translate-send', 'Send as typed, without translating'], ['h5-line-collapse', 'Use the terminal\'s own inputEsc']]);
+        ['h5-line-recent', 'Recent sessions'], ['h5-translate-button', 'Translate and send'], ['h5-line-collapse', 'Use the terminal\'s own inputEsc']]);
       await page.waitForTimeout(350);
       await shot(page, 'menu');
       await page.keyboard.press('Escape');
@@ -476,15 +486,15 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await page.waitForFunction(() => Boolean(window.H5UI.get().design && window.H5UI.get().design.open));
       await context.close();
 
-      // Send as typed, and Collapse.
+      // Translate and send from the right click menu, and Collapse.
       const again = await openPage(browser, server);
       await ontoPrompt(again.page);
       await modeIs(again.page, 'open');
       await settle(again.page);
       await again.page.keyboard.type('raw text');
       await openMenu(again.page);
-      await again.page.locator('#h5-translate-send').click();
-      await again.page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('raw text')));
+      await again.page.locator('#h5-translate-button').click();
+      await again.page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('Translated text')));
       await openMenu(again.page);
       await again.page.locator('#h5-line-collapse').click();
       await modeIs(again.page, 'collapsed');
@@ -585,7 +595,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await modeIs(page, 'collapsed');
       await settle(page);
 
-      // Ctrl+' again stops; Enter while listening waits for the finish and sends.
+      // Ctrl+' again stops; Enter while listening waits for the finish and sends as spoken, Alt+Enter translates and sends.
       await page.keyboard.press('Control+;');
       await modeIs(page, 'open');
       await settle(page);
@@ -607,8 +617,17 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await page.locator('#h5-line-collapse').waitFor({ state: 'hidden' });
       await page.locator('#h5-translate-input').focus();
       await page.keyboard.press('Enter');
+      await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('sent by enter')), null, { timeout: 8000 });
+      assert.equal(server.translations.length, 1, 'Enter sends as spoken, without a translation');
+      await inputIs(page, '');
+      await page.evaluate(() => { window.lastWords = 'sent by alt enter'; });
+      await page.locator('#h5-translate-input').focus();
+      await page.keyboard.press('Control+\'');
+      await page.waitForFunction(() => document.querySelector('.h5-ib-caption')?.textContent.startsWith('Listening'), null, { timeout: 8000 });
+      await page.waitForTimeout(300);
+      await page.keyboard.press('Alt+Enter');
       await page.waitForFunction(() => window.sockets.at(-1).sent.filter(item => item.includes('Translated text')).length >= 2, null, { timeout: 8000 });
-      assert.deepEqual(server.translations.slice(1), ['sent by enter']);
+      assert.deepEqual(server.translations.slice(1), ['sent by alt enter'], 'Alt+Enter translates and sends');
 
       // A blocked microphone: told in the line, gone at the next key.
       // (The microphone kept ready from the recording before is let go first, or no new one would be asked for.)
@@ -736,7 +755,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       assert.equal(await columnCovered(page, true), true, 'nor the shell\'s lines beside a docked draft');
       await shot(page, 'shell-typing');
       await page.fill('#h5-translate-input', 'ls -la');
-      await page.keyboard.press('Alt+Enter');
+      await page.keyboard.press('Enter');
       await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('ls -la')), null, { timeout: 5000 });
       // The mark again hands the focus to the terminal; Esc does the same. The row stays.
       await page.locator('#h5-row-prompt').click();
@@ -786,7 +805,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await page.waitForTimeout(300);
       await drawFooter(page, 0);
       await page.waitForTimeout(200);
-      const off = await page.evaluate(() => { const bar = document.getElementById('h5-bottom'); return { block: bar.getAttribute('data-block'), single: bar.hasAttribute('data-single'), height: bar.getBoundingClientRect().height, mark: document.querySelectorAll('#h5-row-prompt').length, send: document.getElementById('h5-translate-button').textContent }; });
+      const off = await page.evaluate(() => { const bar = document.getElementById('h5-bottom'); return { block: bar.getAttribute('data-block'), single: bar.hasAttribute('data-single'), height: bar.getBoundingClientRect().height, mark: document.querySelectorAll('#h5-row-prompt').length, send: document.getElementById('h5-translate-send').textContent }; });
       assert.deepEqual([off.block, off.single, off.mark, off.send], [null, true, 0, 'Send'], 'the classic bar');
       near(off.height, 57, 1, 'its 56px row');
       await page.locator('#h5-header-more').click();

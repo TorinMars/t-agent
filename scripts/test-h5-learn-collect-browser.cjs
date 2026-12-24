@@ -77,15 +77,22 @@ async function openPage(browser, device, { collect = true } = {}) {
 }
 
 const typedToTerminal = page => page.evaluate(() => window.sockets.at(-1).sent.filter(item => !item.startsWith('{')));
+// Translate and send, the owner's decision of 2026-12-24 (the plain send is as typed): Option/Alt+Enter on a computer, the send arrow held on a touch screen.
+async function translateSend(page) {
+  const own = page.locator('.h5-draft-actions #h5-translate-button'); // the classic touch draft box keeps its own Send
+  if (await own.isVisible()) return own.click();
+  if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) return page.locator('#h5-translate-send').click({ delay: 650 });
+  return page.locator('#h5-translate-input').press('Alt+Enter');
+}
 // Types the text and presses the button; returns what reached the terminal and how long the text and its Enter took to get there.
 async function press(page, input, button, text) {
   const before = (await typedToTerminal(page)).length;
   if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) await input.focus();
   else await input.click();
   await input.fill(text);
-  if (button === '#h5-translate-send' && await page.locator('#h5-more').isVisible()) await page.locator('#h5-more').click();
   const started = Date.now();
-  await page.locator(button).click();
+  if (button === '#h5-translate-button') await translateSend(page);
+  else await page.locator(button).click(); // the plain send, as typed
   await page.waitForFunction(count => window.sockets.at(-1).sent.filter(item => !item.startsWith('{')).length >= count + 2, before);
   const elapsed = Date.now() - started;
   return { sent: (await typedToTerminal(page)).slice(before), elapsed };

@@ -398,7 +398,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await visitAll(page);
       const cycle = page.locator('#h5-cycle');
       const ids = await page.evaluate(() => [...document.querySelectorAll('#h5-bottom button, #h5-bottom label')].filter(el => el.getBoundingClientRect().width > 0 && !el.closest('.h5-add-menu')).map(el => el.id));
-      assert.deepEqual(ids, ['h5-image', 'h5-voice', 'h5-commands', 'h5-design', 'h5-cycle', 'h5-more', 'h5-translate-button'], 'the switch button is in the row, between Docs and More tools');
+      assert.deepEqual(ids, ['h5-image', 'h5-voice', 'h5-commands', 'h5-design', 'h5-cycle', 'h5-more', 'h5-translate-send'], 'the switch button is in the row, between Docs and More tools');
       assert.equal(await page.locator('#h5-more .MuiBadge-badge').count(), 0, 'More tools carries no count');
       const size = await cycle.boundingBox();
       assert.ok(Math.abs(size.width - 40) <= 1 && Math.abs(size.height - 40) <= 1, `a 40px icon button like the others: ${JSON.stringify(size)}`);

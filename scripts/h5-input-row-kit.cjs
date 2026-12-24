@@ -263,7 +263,7 @@ async function dialogField(page, { ask, gone = async () => {} }) {
   await field().click();
   await page.keyboard.type('my own answer');
   const before = (await sentOf(page)).length;
-  await page.keyboard.press('Alt+Enter'); // send as typed
+  await page.keyboard.press('Enter'); // send as typed
   await page.waitForFunction(count => window.sockets.at(-1).sent.slice(count).includes('\r'), before, { timeout: 4000 });
   assert.deepEqual((await sentOf(page)).slice(before).filter(item => !item.startsWith('{')), ['my own answer', '\r'], 'the text and Enter, nothing else');
   await inputIs(page, '');
@@ -280,7 +280,7 @@ async function dialogField(page, { ask, gone = async () => {} }) {
 const openMenu = async page => {
   const box = await rect(page, '#h5-translate');
   await page.mouse.click(box.left + 120, box.bottom - box.height / (box.height > 20 ? 3 : 2), { button: 'right' });
-  await page.locator('#h5-translate-send').waitFor({ state: 'visible' });
+  await page.locator('#h5-translate-button').waitFor({ state: 'visible' });
 };
 const inputIs = (page, value) => page.waitForFunction(want => document.getElementById('h5-translate-input').value === want, value, { timeout: 5000 });
 const caption = page => page.evaluate(() => document.querySelector('.h5-ib-caption')?.textContent || '');

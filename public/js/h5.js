@@ -5520,15 +5520,16 @@
     const keys = text.replace(/\n/g, '\r');
     return send(target, asPaste(target, text) ? `\x1b[200~${keys}\x1b[201~` : keys);
   }
-  // Two ways to send what is in the box. Translate button: translate first, then send the English result (sendTranslation). Send arrow: send the text as typed
-  // (sendTyped), with no translation and no request to the translator. Both are followed by one Enter (after text already on the input line, the translation
+  // Two ways to send what is in the box. The plain send (Enter, the send arrow: `#h5-translate-send`, the form's submit) sends the text as typed (sendTyped), with
+  // no translation and no request to the translator. Translate and send (Option/Alt+Enter, `#h5-translate-button`, the menu row) translates first, then sends the
+  // English result (sendTranslation). The owner's decision, 2026-12-24. Both are followed by one Enter (after text already on the input line, the translation
   // goes on a new line first, so that Enter sends both). A box with only spaces sends nothing.
   // The box never blocks typing: while a translation runs the user can keep typing; after the send only the text that was sent is taken out of the box, and the
   // focus stays in the box. When the translation fails nothing is sent, the error is shown and the text stays in the box.
   //
   // "Review before sending" (the switch of the Translation settings, `review_before_send` of GET /api/translate/config): the Translate action puts the English in the
   // box and sends nothing; the person reads it and edits it. `review` remembers { chinese, english } while the box is still that translation (or an edit of it).
-  // While it is, the Translate action (the button, or Enter from a hardware keyboard) SENDS the box as it is, with no new request, as the send arrow does, and
+  // While it is, the Translate action (the button, or Option/Alt+Enter from a hardware keyboard) SENDS the box as it is, with no new request, as the plain send does, and
   // hands the pair (the text that went out, the remembered Chinese) to the Learn collection; if the box has Chinese in it again, Translate translates as usual.
   // Escape in the box, while it holds the unchanged English, puts the Chinese back. Clearing the box or typing something else drops the memory. "Review before
   // sending" in docs/design/page-terminal-and-bottom-bar.md.
@@ -5601,7 +5602,7 @@
           const english = String(outgoing).replace(/\r\n?/g, '\n').trim();
           review = { chinese: typed, english };
           setBox(english);
-          tell(hardwareEnter() ? 'Translated: check it, then press Enter or Translate to send. Esc puts your text back.' : 'Translated: check it, then tap Translate to send', 'success');
+          tell(hardwareEnter() ? 'Translated: check it, then press Enter to send. Esc puts your text back.' : 'Translated: check it, then tap Send', 'success');
           return;
         }
       } else if (!mine && !typedText(typed).trim()) throw new Error('Nothing to send');
@@ -5613,7 +5614,7 @@
       }
       // Sent after a real translation: the sentence becomes a study card ("Collection hooks" in docs/design/learn-english.md), in the background.
       if (translated && window.LearnCollect) window.LearnCollect.sentence(withoutMarkers(outgoing, blocks), withoutMarkers(text, blocks), taskTitle);
-      // A reviewed translation sent with the send arrow: the text that went out and the Chinese it came from.
+      // A reviewed translation sent with the plain send: the text that went out and the Chinese it came from.
       if (fromReview && window.LearnCollect) window.LearnCollect.sentence(withoutMarkers(text, blocks), withoutMarkers(fromReview.chinese, blocks), taskTitle);
       review = null;
       const now = translateInput.value; // typed on while the translation ran: keep what came after the sent text
@@ -5625,7 +5626,7 @@
       // touch screen the on-screen keyboard stays open and the box stays shown. The bar buttons keep the box's focus on press (mousedown is cancelled), and
       // the focus is put back here in case something else took it.
       // Exception (the user's rules, 2026-11-28 and 2026-12-06): on a touch screen with its on-screen keyboard up, a send that finished closes the keyboard
-      // (the box is blurred, so a third-party keyboard goes down too), both translate-and-send and the send arrow. A computer and a hardware keyboard
+      // (the box is blurred, so a third-party keyboard goes down too), both translate-and-send and the plain send. A computer and a hardware keyboard
       // keep the focus.
       const closeKeyboard = !hardwareEnter();
       if (target === (mine ? chat : session) && !target.disposed && !closeKeyboard) {
@@ -5647,14 +5648,14 @@
       ui.set({ translating: false });
     }
   }
-  translateForm.addEventListener('submit', event => { event.preventDefault(); void submitBox(false); }); // the send arrow: as typed
+  translateForm.addEventListener('submit', event => { event.preventDefault(); void submitBox(false); }); // the plain send: as typed
   ui.actions.translateDraft = toBox => void submitBox(true, toBox);
   ui.actions.refitDraft = () => { autosize(); relayoutBar(); }; // the input line: its font, row height or width changed
   // The keys of the box (the user's rule; there is one box for the phone and the computer layouts):
-  // - Enter from a hardware keyboard is the translate-and-send button (the same submitBox, so an empty box or a running translation does nothing). It never adds a line.
+  // - Enter from a hardware keyboard sends the text as typed (the same submitBox, so an empty box or a running translation does nothing). It never adds a line.
   // - Enter from an on-screen keyboard stays a new line (the browser inserts it): that keyboard has no other way to make one, and the buttons are right there.
   // - Cmd+Enter or Ctrl+Enter inserts a new line at the caret, replacing a selection. Only a hardware keyboard can press them. Browsers do nothing for these, so it is done here.
-  // - Shift+Enter is a new line (the browser's own). Option+Enter (Alt+Enter) is the send arrow, as typed.
+  // - Shift+Enter is a new line (the browser's own). Option+Enter (Alt+Enter) translates and sends.
   // - An Enter that confirms an IME candidate is left alone in every combination: isComposing, or keyCode 229 (Safari ends the composition before this keydown).
   // A browser cannot name the keyboard, so "hardware" is: a computer (pointer mode), or a touch device where a hardware key was seen (`hasKeyboard`, entry.jsx) and no
   // on-screen keyboard is open right now (`hasKeyboard` is never cleared, so a keyboard taken away later must not turn the on-screen Return into a send).
@@ -5725,7 +5726,7 @@
     if (event.metaKey || event.ctrlKey) { event.preventDefault(); insertNewline(); return; }
     if (!event.altKey && !hardwareEnter()) return; // the on-screen Return: the browser's new line
     event.preventDefault();
-    if (!event.repeat) void submitBox(!event.altKey); // a held key sends once
+    if (!event.repeat) void submitBox(event.altKey); // a held key sends once
   });
   // An image copied and pasted (or dropped) into the box is uploaded like "Upload image or file" and its link is put into the box at the caret, so text can
   // be added around it before sending ("Images in the text box" in docs/design/page-terminal-and-bottom-bar.md). Text paste is not touched. A failed
@@ -5808,8 +5809,8 @@
     sweep();
     ui.actions.useDraft = () => drafts.useOffer();
   }
-  // Send (translate, then send) sits in the draft box on a touch screen and in the row on a computer, so it is remounted when the input mode changes:
-  // its click is heard on the bottom area, which stays.
+  // The draft box's own Send (translate, then send) is remounted when the input mode changes, so its click is heard on the bottom area, which stays. The plain
+  // send buttons (`#h5-translate-send`) submit the form; the menu rows, drawn outside this area, call `translateDraft` themselves.
   bottomArea.addEventListener('click', event => { if (event.target.closest && event.target.closest('#h5-translate-button')) void submitBox(true); });
   // The draft box is hidden (no height) until it has the focus, a button is pressed, voice is recording or a translation runs (CSS only, see TranslateBar). It covers the terminal:
   // the page layout reserves nothing for it (`--h5-bar-extra` is a negative top margin of `#h5-bottom`), so no fit and no PTY resize happens. The terminal is moved up by the

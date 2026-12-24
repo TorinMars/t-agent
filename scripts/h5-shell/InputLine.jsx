@@ -32,7 +32,7 @@ export const inBar = node => node === document.body || node === document.documen
 export function useLineVoice(ui, { block, open, question, target, fixed = false }) {
   const isOpen = useCallback(() => fixed || blockOpen(), [fixed]);
   const [state, setState] = useState('idle'); // the state of voice-input.js: idle, connecting, listening, stopping
-  const [message, setMessage] = useState(''); // why it could not start
+  const [message, setMessage] = useState(''); // why it could not start, or why nothing was heard
   const hold = useVoiceHold(); // the held mic, the hands-free recording and the send that waits for the last words
   const sending = hold.sending;
   const mode = hold.phase === 'hold' ? 'hold' : 'free';
@@ -61,10 +61,10 @@ export function useLineVoice(ui, { block, open, question, target, fixed = false 
       if (now.current.block && event.detail.state === 'connecting' && !isOpen()) setBlockOpen(true);
     };
     const failed = event => {
-      const { denied, notConfigured } = event.detail;
-      if (!now.current.block || !isOpen() || !(denied || notConfigured)) return; // the page's own notice
+      const { denied, notConfigured, silent, message: said } = event.detail;
+      if (!now.current.block || !isOpen() || !(denied || notConfigured || silent)) return; // the page's own notice
       event.preventDefault();
-      setMessage(denied ? BLOCKED : NOT_SET_UP);
+      setMessage(denied ? BLOCKED : silent ? said : NOT_SET_UP); // a recording without any sound brings its own words
     };
     button.addEventListener('voice-state', changed);
     button.addEventListener('voice-fail', failed);

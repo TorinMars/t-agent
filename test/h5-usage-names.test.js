@@ -82,6 +82,29 @@ test('every recorded control of the sources has a name, in English and Chinese',
   assert.deepEqual([...untranslated], [], 'add the Chinese to public/js/i18n-zh-ui.js');
 });
 
+// A repeated key in an object literal is legal and the later entry wins without a word, so the file is read as text: the object cannot show it.
+test('the tables of names have no key twice', () => {
+  const source = fs.readFileSync(path.join(shell, 'usage-names.mjs'), 'utf8');
+  const twice = [];
+  (function walk(node) {
+    if (!node || typeof node.type !== 'string') return;
+    if (node.type === 'ObjectExpression') {
+      const seen = new Set();
+      for (const property of node.properties) {
+        if (!property.key) continue;
+        const key = property.key.value ?? property.key.name;
+        if (seen.has(key)) twice.push(`${key} (line ${property.loc.start.line})`);
+        seen.add(key);
+      }
+    }
+    for (const [field, child] of Object.entries(node)) {
+      if (field === 'loc') continue;
+      if (Array.isArray(child)) child.forEach(walk); else if (child && typeof child.type === 'string') walk(child);
+    }
+  })(parse(source, { sourceType: 'module' }).program);
+  assert.deepEqual(twice, [], 'give each key of scripts/h5-shell/usage-names.mjs one entry');
+});
+
 test('unknown keys fall back to a tidy form, and the rows of objects are one', async () => {
   const { controlName, groupKey, tidy } = await import('../scripts/h5-shell/usage-names.mjs');
   const plain = text => text;

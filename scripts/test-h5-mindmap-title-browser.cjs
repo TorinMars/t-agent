@@ -96,7 +96,7 @@ async function openPage(browser, world, { touch = false } = {}) {
     window.WebSocket.OPEN = 1;
     window.WebSocket.CONNECTING = 0;
   });
-  await page.route(`${ORIGIN}/**`, route => serve(world, route));
+  await page.route(`${ORIGIN}/**`, async route => { if (new URL(route.request().url()).pathname === '/h5') await new Promise(r => setTimeout(r, 600)); return serve(world, route); });
   const load = async () => {
     await page.goto(`${ORIGIN}/h5`);
     await page.waitForFunction(() => typeof window.notify === 'function');
@@ -212,6 +212,9 @@ async function computerCase(browser) {
   // was open last ("The map open last" in docs/design/mind-maps.md), so the person goes back to the list first: the reload then opens on the list.
   await page.locator('#mm-back').click();
   await page.locator('#mm-new').waitFor();
+  // The list shows at once, but the editor's history entry is taken off a moment later by an asynchronous history.go (scripts/h5-shell/back.mjs):
+  // the entry of the mind map view (layer 1) is what is left. A navigation started before that traversal ends is aborted by it (net::ERR_ABORTED).
+  await page.waitForFunction(() => history.state && history.state.h5Layer === 1);
   await t.load();
   await t.openView();
   await t.rowIn(id, 5000);

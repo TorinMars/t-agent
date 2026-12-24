@@ -16,6 +16,7 @@ import Paper from '@mui/material/Paper';
 import ToggleButton from '@mui/material/ToggleButton';
 import { Pill, api, named, t, tfill } from './common.jsx';
 import { keep } from './keep.mjs';
+import { PartBoundary } from './PartBoundary.jsx';
 import CircularProgress from '@mui/material/CircularProgress';
 import { cutTitleProps } from './cut-title.mjs';
 import { Icon } from './Icons.jsx';
@@ -47,23 +48,26 @@ export function TerminalArea({ ui }) {
   countRender('TerminalArea');
   return (
     <Box component="main" className="h5-terminal" id="h5-terminal">
-      {state.empty ? (
-        <div className="h5-empty" id="h5-empty">
-          <span>{t(state.empty)}</span>
-          {state.emptyCreate ? <Button id="h5-empty-new" variant="outlined" onClick={() => ui.actions.newSessionFromEmpty()}>{t('New session')}</Button> : null}
-        </div>
-      ) : null}
-      {/* The copy bar, one for every copy from the terminal (public/js/terminal-clipboard.js): kind 'ask' is a program's copy without a recent
-          gesture of the user (nothing is written before Copy); kind 'tap' is a copy the browser refused to write (a page selection or a program's
-          copy alike), written inside this tap. The preview is one line, cut to the bar's width; later output cannot change it.
-          It is a filled blue bar (`notice` in theme.mjs, white text) so it stands out from the dark terminal: the copy icon, a title line,
-          the preview, then Copy (a white filled button) and Cancel (a text button). Keyed by the request, so each new request slides in and
-          pulses once (h5.css; off with reduced motion). It hides by itself after `bar.ttl`, shown by a countdown line. */}
-      {state.clipboard ? <ClipboardBar key={state.clipboard.id} bar={state.clipboard} ui={ui} /> : null}
-      {state.openLink ? <OpenLinkBar key={state.openLink.id} bar={state.openLink} ui={ui} /> : null}
-      {linkLost(state.link, state.shownTarget) ? <LostBanner link={state.link} ui={ui} /> : null}
-      <SessionRequest state={state} ui={ui} />
-      <ViewOverlayScreen state={state} ui={ui} />
+      {/* Inside the element, which also holds the terminal itself (h5.js puts it there): a bar that cannot be drawn leaves the terminal. */}
+      <PartBoundary ui={ui} inline sx={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 3 }}>
+        {state.empty ? (
+          <div className="h5-empty" id="h5-empty">
+            <span>{t(state.empty)}</span>
+            {state.emptyCreate ? <Button id="h5-empty-new" variant="outlined" onClick={() => ui.actions.newSessionFromEmpty()}>{t('New session')}</Button> : null}
+          </div>
+        ) : null}
+        {/* The copy bar, one for every copy from the terminal (public/js/terminal-clipboard.js): kind 'ask' is a program's copy without a recent
+            gesture of the user (nothing is written before Copy); kind 'tap' is a copy the browser refused to write (a page selection or a program's
+            copy alike), written inside this tap. The preview is one line, cut to the bar's width; later output cannot change it.
+            It is a filled blue bar (`notice` in theme.mjs, white text) so it stands out from the dark terminal: the copy icon, a title line,
+            the preview, then Copy (a white filled button) and Cancel (a text button). Keyed by the request, so each new request slides in and
+            pulses once (h5.css; off with reduced motion). It hides by itself after `bar.ttl`, shown by a countdown line. */}
+        {state.clipboard ? <ClipboardBar key={state.clipboard.id} bar={state.clipboard} ui={ui} /> : null}
+        {state.openLink ? <OpenLinkBar key={state.openLink.id} bar={state.openLink} ui={ui} /> : null}
+        {linkLost(state.link, state.shownTarget) ? <LostBanner link={state.link} ui={ui} /> : null}
+        <SessionRequest state={state} ui={ui} />
+        <ViewOverlayScreen state={state} ui={ui} />
+      </PartBoundary>
     </Box>
   );
 }
@@ -719,7 +723,7 @@ export function BottomArea({ ui }) {
       {/* The composer of a chat; for a terminal the wrapper is not there for the layout (`display: contents`). It stays in the tree, so that the
           elements h5.js and voice-input.js hold are never remounted. */}
       <Box className="h5-composer" sx={state.chat ? CHAT_BOX : { display: 'contents' }}>
-        {state.chat ? <ChatImages images={state.chatImages} ui={ui} /> : null}
+        {state.chat ? <PartBoundary ui={ui} inline resetKey={state.chatImages} sx={{ order: -2, flex: '1 0 100%', bgcolor: 'transparent' }}><ChatImages images={state.chatImages} ui={ui} /></PartBoundary> : null}
         <TranslateBar state={state} pointer={pointer} single={pointer} ui={ui} end={mode === 'open' ? <LineEnd ui={ui} voice={voice} translating={state.translating} /> : null} />
         {pointer || state.chat ? null : <KeyBar state={state} ui={ui} />}
         <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={pointer ? 'single' : 'phone'} narrowBy={block ? false : null}

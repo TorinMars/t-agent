@@ -255,10 +255,11 @@ async function run(browser, seeded, wide) {
 
   // Mind maps: the list, the open map's title and a topic.
   await act('openMindmaps');
-  // A computer opens the map looked at last; the list is then folded away.
   await page.locator('.mm-row-title').first().waitFor({ state: 'attached' });
   assert.equal(clean(await page.locator('.mm-row-title').first().textContent()), 'Menu', `${where}: mind map list`);
-  if (await page.locator('.mm-row').first().isVisible()) {
+  // The computer (the second run) opens by itself the map the phone run looked at last and folds the list away, a moment after the list
+  // shows: a row that is visible now is not one to click. The phone has no map to open yet and stays on the list.
+  if (!wide) {
     await look('maps');
     await press(page.locator('.mm-row', { hasText: 'Menu' }).first());
   }

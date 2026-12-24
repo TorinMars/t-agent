@@ -491,12 +491,16 @@ async function testEditingPhone(browser) {
   const start = { x: dentist.x + dentist.width / 2, y: dentist.y + 12 };
   const before = await page.locator('#h5-cal-hours').evaluate(el => el.scrollTop);
   const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
-  for (let i = 1; i <= 8; i += 1) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x, y: start.y - i * 12 }] });
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  // The events are sent in one go, without waiting for each answer: a block is lifted when the finger rests on it (LONG_PRESS_MS), and on a
+  // loaded machine the waits alone were long enough to make this a long press. The scroll itself arrives some time after the last event.
+  await Promise.all([
+    cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] }),
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map(i => cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x, y: start.y - i * 12 }] })),
+    cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
+  ]);
   await cdp.detach();
-  await page.waitForTimeout(150);
-  assert.ok(await page.locator('#h5-cal-hours').evaluate(el => el.scrollTop) > before, 'the grid scrolled');
+  await page.waitForFunction(top => document.getElementById('h5-cal-hours').scrollTop > top, before, { timeout: 10000 })
+    .catch(() => assert.fail('the grid scrolled'));
   assert.equal(patches(world).length, 0);
   assert.equal(await page.locator('.h5-cal-lifted').count(), 0);
   // A long press lifts the block and a drag to another day and time saves at once: one PATCH, the length kept; Undo sends the old time back.

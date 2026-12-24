@@ -9,6 +9,7 @@ const path = require('node:path');
 const doc = require('../lib/prototype-doc');
 const compare = require('../lib/prototype-diff');
 const { appFirstLink } = require('../lib/app-first-link');
+const { describeAnchor } = require('../lib/prototype-anchor');
 
 const ID = /pr-[a-z0-9]{10}/;
 const FOLDER_FILES = /^(?:[^/\\]+\.html?|style\.css|screens\.json)$/i;
@@ -37,6 +38,12 @@ Design
   shot <prototype>       a PNG of a screen: look at
     --screen S --device D --out file.png
                          your own design
+    --comment 3 | 3,5 | all
+                         look at a comment: the screen
+                         as it was at the tap, its place
+                         ringed (all: the open ones)
+    --version N | latest another version (a comment:
+                         the one it was made on)
   open <prototype> [--screen S]   print the link
     --web                the plain page address (the
                          link opens the T-Agent app
@@ -59,7 +66,8 @@ History
                          version ("Restored version n")
 
 Comments
-  comments <prototype>   the user's comments
+  comments <prototype>   the user's comments, and what
+                         each one is about
     --open (default) | --all
   reply <prototype> <comment> --text T
   resolve <prototype> <comment> [--note T]
@@ -164,8 +172,26 @@ version 3 the newest again as a new version.
 Each comment has a number (#3), the screen, the place on
 it (x and y as a percentage of the screen), the device
 and version it was left on, the text, and its replies.
-tcli proto shot <id> --screen <screen> shows the screen;
-the place tells you which element the comment is about.
+Below it is what was tapped:
+  on <button.primary> "Pay"  at <path>
+                      the element, its text, a CSS path
+  the words tapped    inside a long text
+  under "Your order"  the heading or label above it
+  scrolled 588 px in main.stage
+                      what was scrolled, and how far
+A comment without these lines is an older one: only its
+percentages are known, and they do not count what was
+scrolled inside a box of the screen.
+
+LOOK at the place before you change anything:
+  tcli proto shot <id> --comment 3      one picture
+  tcli proto shot <id> --comment all --out <folder>
+  tcli proto shot <id> --comment 3 --version latest
+It draws the version the comment was made on, scrolled
+as it was, with a ring on the place. "place uncertain":
+the element is not on the screen as it opens (it needs a
+tap or some typing first), or that version has it not.
+In --json: "anchor" (the fields) and "where" (the lines).
 
 For each open comment: change the design, push a new
 version with a --message that says what you did, then
@@ -222,7 +248,8 @@ function createProtoGroup({ parseArgs, callJson, usage, EXIT, CliError }) {
 
   // The one-line description of a comment for the lists.
   const commentLine = comment => `#${comment.n} [${comment.status}] ${comment.screen} (${percent(comment.x)}, ${percent(comment.y)}) ${comment.device} v${comment.version} by ${comment.author}: ${String(comment.text).replace(/\s+/g, ' ')}`;
-  const commentLines = comment => [commentLine(comment), ...(comment.replies || []).map(reply => `    ${reply.author} ${shortDate(reply.at)}: ${String(reply.text).replace(/\s+/g, ' ')}`)];
+  const whereOf = comment => describeAnchor(comment.anchor, doc.DEVICES[comment.device]);
+  const commentLines = comment => [commentLine(comment), ...whereOf(comment).map(line => `    ${line}`), ...(comment.replies || []).map(reply => `    ${reply.author} ${shortDate(reply.at)}: ${String(reply.text).replace(/\s+/g, ' ')}`)];
 
   async function list(ctx, argv) {
     const { flags, positional } = parseArgs(argv, {});
@@ -403,7 +430,7 @@ function createProtoGroup({ parseArgs, callJson, usage, EXIT, CliError }) {
     const id = protoIdOf(positional[0], usage);
     const prototype = await callJson(ctx.relay(), 'GET', path_(id));
     const shown = flags.all ? prototype.comments : prototype.comments.filter(comment => comment.status === 'open');
-    if (flags.json) { ctx.out(JSON.stringify({ id, title: prototype.title, version: prototype.version, comments: shown }, null, 2)); return EXIT.ok; }
+    if (flags.json) { ctx.out(JSON.stringify({ id, title: prototype.title, version: prototype.version, comments: shown.map(comment => (comment.anchor ? { ...comment, where: whereOf(comment) } : comment)) }, null, 2)); return EXIT.ok; }
     if (!shown.length) { ctx.out(flags.all ? `No comments on ${id}` : `No open comments on ${id}`); return EXIT.ok; }
     ctx.out([`${prototype.title} (${id}, version ${prototype.version}): ${shown.length} ${flags.all ? '' : 'open '}comment${shown.length === 1 ? '' : 's'}`, ...shown.flatMap(commentLines)].join('\n'));
     return EXIT.ok;
@@ -448,39 +475,141 @@ function createProtoGroup({ parseArgs, callJson, usage, EXIT, CliError }) {
   }
   const noBrowser = (id, link) => new CliError(`shot needs Playwright's Chromium on this engine, and it is not installed. Open the prototype in the browser instead: tcli browser open "${link || `<link from tcli proto open ${id}>`}" and then tcli browser shot (see the browser skill)`, EXIT.server, { error: 'SHOT_UNAVAILABLE', message: 'Playwright Chromium is not installed on this engine' });
 
-  async function shot(ctx, argv) {
-    const { flags, positional } = parseArgs(argv, { values: ['screen', 'device', 'out', 'scale'] });
-    if (positional.length !== 1) throw usage('Usage: tcli proto shot <prototype> [--screen S] [--device phone|tablet|desktop] [--out file.png] [--scale 1|2] [--json]');
-    if (flags.device !== undefined && !doc.DEVICE_NAMES.includes(flags.device)) throw usage(`--device is one of ${doc.DEVICE_NAMES.join(', ')}`);
-    if (flags.scale !== undefined && !['1', '2'].includes(flags.scale)) throw usage('--scale is 1 or 2');
-    const id = protoIdOf(positional[0], usage);
-    const prototype = await callJson(ctx.relay(), 'GET', path_(id));
-    if (!prototype.screens.length) throw new CliError(`${id} has no screens yet: tcli proto push`, EXIT.notFound, { error: 'SCREEN_NOT_FOUND', message: 'No screens yet' });
-    const wanted = flags.screen || prototype.start || prototype.screens[0].id;
-    const screen = prototype.screens.find(entry => entry.id === wanted);
-    if (!screen) throw new CliError(`No screen "${wanted}" in ${id}: ${prototype.screens.map(entry => entry.id).join(', ')}`, EXIT.notFound, { error: 'SCREEN_NOT_FOUND', message: `No screen "${wanted}"` });
-    const chromium = typeof ctx.chromium === 'function' ? ctx.chromium() : loadChromium(); // ctx.chromium: the tests' hook
-    if (!chromium) throw noBrowser(id, pageLinkWith(prototype, wanted));
-    const size = doc.DEVICES[flags.device || prototype.device];
-    const out = flags.out ? path.resolve(ctx.cwd || process.cwd(), flags.out) : path.join(os.tmpdir(), `tagent-proto-${id}-${screen.id}-${Date.now()}.png`);
-    const html = doc.srcdocOf({ html: screen.html, css: prototype.css });
-    const attribute = html.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-    const host = `<!doctype html><html><body style="margin:0;background:#fff"><iframe id="f" sandbox="allow-scripts" style="border:0;display:block;width:${size.width}px;height:${size.height}px" srcdoc="${attribute}"></iframe></body></html>`;
+  // The page a screen is drawn in for a picture: the same sandboxed iframe as on the Prototypes page.
+  async function openScreen(browser, { html, css, size, scale }) {
+    const page = await browser.newPage({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: scale });
+    const attribute = doc.srcdocOf({ html, css }).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    await page.setContent(`<!doctype html><html><body style="margin:0;background:#fff"><iframe id="f" sandbox="allow-scripts" style="border:0;display:block;width:${size.width}px;height:${size.height}px" srcdoc="${attribute}"></iframe></body></html>`, { waitUntil: 'load' });
+    await page.waitForTimeout(250); // the screen's own scripts and fonts settle
+    return page;
+  }
+  async function savePicture(page, size, out) {
+    const png = await page.screenshot({ type: 'png', clip: { x: 0, y: 0, width: size.width, height: size.height } });
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, png);
+  }
+  async function withBrowser(chromium, run) {
     let browser;
     try {
       browser = await chromium.launch({ headless: true });
-      const page = await browser.newPage({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: Number(flags.scale || 1) });
-      await page.setContent(host, { waitUntil: 'load' });
-      await page.waitForTimeout(250); // the screen's own scripts and fonts settle
-      const png = await page.screenshot({ type: 'png', clip: { x: 0, y: 0, width: size.width, height: size.height } });
-      fs.mkdirSync(path.dirname(out), { recursive: true });
-      fs.writeFileSync(out, png);
+      return await run(browser);
     } catch (error) {
       throw new CliError(`shot failed: ${String(error && error.message ? error.message : error).split('\n')[0]}`, EXIT.server, { error: 'SHOT_FAILED', message: 'The screenshot failed' });
     } finally {
       if (browser) await browser.close().catch(() => {});
     }
-    return done(ctx, flags, { id, screen: screen.id, device: flags.device || prototype.device, path: out }, out);
+  }
+
+  const SHOT_USAGE = 'Usage: tcli proto shot <prototype> [--screen S | --comment 3|3,5|all] [--version N|latest] [--device phone|tablet|desktop] [--out file.png] [--scale 1|2] [--json]';
+  async function shot(ctx, argv) {
+    const { flags, positional } = parseArgs(argv, { values: ['screen', 'device', 'out', 'scale', 'comment', 'version'] });
+    if (positional.length !== 1 || (flags.comment !== undefined && flags.screen !== undefined)) throw usage(SHOT_USAGE);
+    if (flags.device !== undefined && !doc.DEVICE_NAMES.includes(flags.device)) throw usage(`--device is one of ${doc.DEVICE_NAMES.join(', ')}`);
+    if (flags.scale !== undefined && !['1', '2'].includes(flags.scale)) throw usage('--scale is 1 or 2');
+    const version = flags.version === undefined ? '' : versionRefOf(flags.version, usage, { allowLatest: true });
+    const id = protoIdOf(positional[0], usage);
+    const relay = ctx.relay();
+    const prototype = await callJson(relay, 'GET', path_(id));
+    if (!prototype.screens.length) throw new CliError(`${id} has no screens yet: tcli proto push`, EXIT.notFound, { error: 'SCREEN_NOT_FOUND', message: 'No screens yet' });
+    const chromiumOf = screenId => {
+      const chromium = typeof ctx.chromium === 'function' ? ctx.chromium() : loadChromium(); // ctx.chromium: the tests' hook
+      if (!chromium) throw noBrowser(id, pageLinkWith(prototype, screenId));
+      return chromium;
+    };
+    if (flags.comment !== undefined) return shotComments(ctx, { flags, version, id, relay, prototype, chromiumOf });
+    const source = version && version !== 'latest' && version !== prototype.version ? await callJson(relay, 'GET', `${path_(id)}/versions/${version}`) : prototype;
+    const wanted = flags.screen || source.start || source.screens[0].id;
+    const screen = source.screens.find(entry => entry.id === wanted);
+    if (!screen) throw new CliError(`No screen "${wanted}" in ${id}: ${source.screens.map(entry => entry.id).join(', ')}`, EXIT.notFound, { error: 'SCREEN_NOT_FOUND', message: `No screen "${wanted}"` });
+    const chromium = chromiumOf(wanted);
+    const size = doc.DEVICES[flags.device || source.device];
+    const out = flags.out ? path.resolve(ctx.cwd || process.cwd(), flags.out) : path.join(os.tmpdir(), `tagent-proto-${id}-${screen.id}-${Date.now()}.png`);
+    await withBrowser(chromium, async browser => savePicture(await openScreen(browser, { html: screen.html, css: source.css, size, scale: Number(flags.scale || 1) }), size, out));
+    return done(ctx, flags, { id, screen: screen.id, device: flags.device || source.device, path: out }, out);
+  }
+
+  // ---- shot --comment: the screen as it was at the tap, with a ring on the place ("tcli proto" in docs/design/prototypes.md) ----
+  // Runs in the picture's page: asks the screen to show the comment (the bridge's tagent-proto-show) and draws the ring. Returns the state of its place.
+  function showInPage({ comment, same, restore }) {
+    /* global window, document */
+    return new Promise(resolve => {
+      const frame = document.getElementById('f');
+      let place = null;
+      let meta = null;
+      const finish = () => {
+        window.removeEventListener('message', hear);
+        clearTimeout(timer);
+        const found = place && (place.state === 'on' || place.state === 'out');
+        const x = found ? place.x : comment.x * frame.clientWidth;
+        const y = found ? place.y : comment.y * (meta ? meta.height : frame.clientHeight) - (meta ? meta.scrollY : 0);
+        const state = found ? place.state : comment.anchor ? 'uncertain' : 'fractions';
+        const ring = document.createElement('div');
+        ring.style.cssText = `position:fixed;left:${x - 16}px;top:${y - 16}px;width:32px;height:32px;box-sizing:border-box;border-radius:50%;border:3px ${state === 'uncertain' ? 'dashed #e65100' : 'solid #1565c0'};box-shadow:0 0 0 2px #fff,inset 0 0 0 1px #fff`;
+        const label = document.createElement('div'); // beside the ring, so that what was tapped stays in sight
+        label.textContent = `#${comment.n}${state === 'uncertain' ? ' ?' : ''}`;
+        label.style.cssText = `position:fixed;${x > frame.clientWidth - 70 ? `right:${frame.clientWidth - x + 18}px` : `left:${x + 18}px`};top:${Math.max(2, y - 30)}px;padding:2px 6px;border-radius:9px;background:${state === 'uncertain' ? '#e65100' : '#1565c0'};color:#fff;font:600 13px/16px system-ui,sans-serif;box-shadow:0 0 0 2px #fff`;
+        document.body.append(ring, label);
+        resolve(state);
+      };
+      const hear = event => {
+        if (event.source !== frame.contentWindow || !event.data) return;
+        if (event.data.type === 'tagent-proto-places' && Array.isArray(event.data.places)) place = event.data.places[0] || null;
+        else if (event.data.type === 'tagent-proto-meta') meta = event.data;
+        else if (event.data.type === 'tagent-proto-shown') finish();
+      };
+      const timer = setTimeout(finish, 5000); // a screen that does not answer
+      window.addEventListener('message', hear);
+      const post = message => frame.contentWindow.postMessage(message, '*');
+      if (comment.anchor) post({ type: 'tagent-proto-pins', pins: [{ id: comment.id, anchor: comment.anchor, same }] });
+      post({ type: 'tagent-proto-show', id: comment.id, anchor: comment.anchor || null, y: comment.y, same, restore });
+    });
+  }
+  const PLACE_WORDS = { on: 'on its element', out: 'at the edge of the box it is scrolled out of', uncertain: 'place uncertain: its element is not on this screen as it opens', fractions: 'by its percentages only (an older comment)' };
+
+  async function shotComments(ctx, { flags, version, id, relay, prototype, chromiumOf }) {
+    const all = flags.comment.trim().toLowerCase() === 'all';
+    const ids = all ? [] : [...new Set(flags.comment.split(',').map(ref => commentIdOf(ref, usage)))];
+    const missing = ids.find(ref => !prototype.comments.some(comment => comment.id === ref));
+    if (missing) throw new CliError(`No comment #${missing.slice(1)} on ${id} (tcli proto comments --all lists them)`, EXIT.notFound, { error: 'COMMENT_NOT_FOUND', message: 'Comment not found' });
+    const chosen = prototype.comments.filter(comment => (all ? comment.status === 'open' : ids.includes(comment.id)));
+    if (!chosen.length) { ctx.out(flags.json ? JSON.stringify({ id, shots: [] }, null, 2) : `No open comments on ${id}`); return EXIT.ok; }
+    const sources = new Map([[prototype.version, prototype]]);
+    const sourceOf = async comment => {
+      const n = version === 'latest' ? prototype.version : version || comment.version;
+      if (!sources.has(n)) {
+        try { sources.set(n, await callJson(relay, 'GET', `${path_(id)}/versions/${n}`)); } catch (error) {
+          if (version || !(error instanceof CliError) || error.exit !== EXIT.notFound) throw error;
+          return { n: prototype.version, source: prototype }; // version n is not kept any more
+        }
+      }
+      return { n, source: sources.get(n) };
+    };
+    const jobs = [];
+    for (const comment of chosen) {
+      const { n, source } = await sourceOf(comment);
+      const screen = source.screens.find(entry => entry.id === comment.screen);
+      jobs.push({ comment, n, source, screen, size: flags.device ? doc.DEVICES[flags.device] : (comment.anchor && comment.anchor.frame) || doc.DEVICES[comment.device] || doc.DEVICES[prototype.device] });
+    }
+    const drawn = jobs.filter(job => job.screen);
+    if (!drawn.length) throw new CliError(`The screen of ${jobs.map(job => `#${job.comment.n} (${job.comment.screen})`).join(', ')} is not in version ${jobs[0].n} of ${id}`, EXIT.notFound, { error: 'SCREEN_NOT_FOUND', message: 'The screen of the comment is not in that version' });
+    const chromium = chromiumOf(drawn[0].screen.id);
+    const given = flags.out ? path.resolve(ctx.cwd || process.cwd(), flags.out) : '';
+    const fileOf = job => (!given ? path.join(os.tmpdir(), `tagent-proto-${id}-comment-${job.comment.n}-${Date.now()}.png`) : jobs.length > 1 || !/\.png$/i.test(given) ? path.join(given, `comment-${job.comment.n}.png`) : given);
+    const shots = [];
+    await withBrowser(chromium, async browser => {
+      for (const job of drawn) {
+        const page = await openScreen(browser, { html: job.screen.html, css: job.source.css, size: job.size, scale: Number(flags.scale || 1) });
+        const { id: commentId, n, x, y, anchor } = job.comment;
+        const place = await page.evaluate(showInPage, { comment: { id: commentId, n, x, y, anchor: anchor || null }, same: job.n === job.comment.version, restore: true });
+        const out = fileOf(job);
+        await savePicture(page, job.size, out);
+        await page.close();
+        shots.push({ comment: n, screen: job.screen.id, version: job.n, width: job.size.width, height: job.size.height, place, path: out });
+      }
+    });
+    const lines = shots.map(entry => `${entry.path}  #${entry.comment} ${entry.screen} v${entry.version}: ${PLACE_WORDS[entry.place]}`);
+    for (const job of jobs) if (!job.screen) lines.push(`#${job.comment.n}: no picture, the screen "${job.comment.screen}" is not in version ${job.n}`);
+    return done(ctx, flags, { id, shots }, lines.join('\n'));
   }
 
   const COMMANDS = { list, show, new: create, push, pull, shot, open: openLink, versions, diff, restore, comments, reply, resolve, rm: remove };

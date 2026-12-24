@@ -5,6 +5,7 @@
 import 'react-dom';
 import 'react-dom/client';
 import './App.jsx';
+import './PartBoundary.jsx';
 import './store.mjs';
 import './back.mjs';
 import './view-switch.mjs';

@@ -16,6 +16,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const dataHome = require('../lib/data-home');
 const doc = require('../lib/prototype-doc');
+const { AnchorError, readAnchor } = require('../lib/prototype-anchor');
 
 const { LIMITS, DEVICE_NAMES, SCREEN_ID, PROTOTYPE_ID } = doc;
 const DIR_MODE = 0o700;
@@ -94,7 +95,8 @@ function cleanCss(value) {
   return value;
 }
 
-// A pin of a person or an agent: where (fractions of the screen), on which device and version, and the text.
+// A pin of a person or an agent: where (fractions of the screen; `anchor`: the element that was tapped, lib/prototype-anchor.js), on which device and version,
+// and the text.
 function cleanComment(body, { screens, device, version, author }) {
   if (!isObject(body)) throw invalid('The comment is not valid');
   const screen = typeof body.screen === 'string' ? body.screen : '';
@@ -106,7 +108,17 @@ function cleanComment(body, { screens, device, version, author }) {
   const text = typeof body.text === 'string' ? body.text.trim() : '';
   if (!text) throw invalid('The comment is empty');
   if ([...text].length > LIMITS.commentChars) throw invalid(`The comment is longer than ${LIMITS.commentChars} characters`);
-  return { screen, x: fraction(body.x, 'x'), y: fraction(body.y, 'y'), device: cleanDevice(body.device, device), version, text, author };
+  let anchor;
+  try { anchor = readAnchor(body.anchor); } catch (error) {
+    if (error instanceof AnchorError) throw invalid(error.message);
+    throw error;
+  }
+  return { screen, x: fraction(body.x, 'x'), y: fraction(body.y, 'y'), device: cleanDevice(body.device, device), version, text, author, ...(anchor ? { anchor } : {}) };
+}
+// A comment of another engine's record: its anchor is checked like a new one; one that is not valid is left out (the fractions stay).
+function importedComment(comment) {
+  const { anchor: sent, ...rest } = comment;
+  try { const anchor = readAnchor(sent); return anchor ? { ...rest, anchor } : rest; } catch { return rest; }
 }
 
 function cleanReply(body) {
@@ -429,7 +441,7 @@ function createPrototypeService({ dataDir, now = () => new Date(), log = message
       if ((await ids()).length >= limits.prototypes) throw new PrototypeError(409, 'PROTOTYPE_LIMIT', `There are already ${limits.prototypes} prototypes; remove one first`);
       const screens = input.content.screens.length ? cleanScreens(input.content.screens) : [];
       const css = cleanCss(input.content.css);
-      const comments = Array.isArray(input.meta.comments) ? input.meta.comments.filter(isObject) : [];
+      const comments = Array.isArray(input.meta.comments) ? input.meta.comments.filter(isObject).map(importedComment) : [];
       const at = stamp();
       const meta = {
         id, title: oneLine(input.meta.title, limits.titleChars, 'title', { required: true }), description: oneLine(input.meta.description, limits.descriptionChars, 'description'),

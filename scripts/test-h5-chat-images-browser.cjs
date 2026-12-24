@@ -5,68 +5,18 @@
 // SCREENSHOTS=<dir> saves pictures. Claude is never started.
 'use strict';
 const assert = require('node:assert/strict');
-const crypto = require('node:crypto');
-const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
 const { chromium } = require('playwright');
 const { settled } = require('./browser-test-wait.cjs');
 const { unmarked } = require('./browser-test-text.cjs');
-const { serverEnv } = require('../test-support/agent-homes');
+const { startChatServer, until } = require('../test-support/fake-chat-server');
 
-const root = path.resolve(__dirname, '..');
 const SHOTS = process.env.SCREENSHOTS || '';
 const TASK = 'Images task';
 const MARK = '\u2063';
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 // The names are texts the Chinese dictionaries know: a name that is not kept would be translated.
 const NAMES = ['Release notes', 'Delete 3 files', 'chart.png'];
-
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-chat-images-'));
-let server = null;
-let output = '';
-let base = '';
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-async function until(check, what, ms = 20_000) {
-  const end = Date.now() + ms;
-  for (;;) {
-    const value = await check();
-    if (value) return value;
-    if (Date.now() > end) throw new Error(`Timed out: ${what}`);
-    await sleep(50);
-  }
-}
-
-async function startServer() {
-  const [data, home, work] = ['data', 'claude-home', 'work'].map(name => path.join(temp, name));
-  for (const made of [data, home, work, path.join(temp, 'home')]) fs.mkdirSync(made, { recursive: true });
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(TA_|TAGENT_|T_AGENT_|CLAUDE|ANTHROPIC_)/.test(key)));
-  server = spawn(process.execPath, ['-r', path.join(root, 'scripts', 'claude-chat-real-check-server.js'), path.join(root, 'server.js')], {
-    cwd: root, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true,
-    env: serverEnv({
-      HOME: path.join(temp, 'home'), CLAUDE_CONFIG_DIR: home, HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', ACCESS_MODE: 'local', SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
-      T_AGENT_DATA_DIR: data, TAGENT_HOME: data, T_AGENT_DB_PATH: path.join(data, 'db.sqlite'), TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', AUTH_USERS: '',
-      UPDATE_CHECK_ENABLED: 'false', SETTINGS_SYNC_ENABLED: 'false', TA_WIDGET_DISABLED: '1', TA_MAC_APP_AUTOBUILD: '0', TA_CLAUDE_HOME_UNTOUCHED: '1',
-      TA_CHAT_CHECK: '1', TA_CHAT_CHECK_FAKE: '1',
-    }, env),
-  });
-  for (const pipe of [server.stdout, server.stderr]) pipe.on('data', part => { output = (output + part).slice(-20_000); });
-  base = `http://127.0.0.1:${await until(() => /Server running at http:\/\/localhost:(\d+)/.exec(output)?.[1], 'the server', 30_000)}`;
-}
-async function stopServer() {
-  if (!server || server.exitCode !== null) return;
-  const gone = new Promise(resolve => server.once('exit', resolve));
-  server.kill('SIGTERM');
-  await Promise.race([gone, sleep(8000)]);
-  try { process.kill(-server.pid, 'SIGKILL'); } catch { /* the group is gone */ }
-}
-async function api(method, url, body) {
-  const response = await fetch(base + url, { method, headers: { Origin: base, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
-  const text = await response.text();
-  assert.ok(response.ok, `${method} ${url} answered ${response.status} ${text}`);
-  return text ? JSON.parse(text) : null;
-}
 
 // An image pasted or dropped into the box, as the browser hands it over (made in the page: the clipboard of the computer is not touched).
 const give = (page, kind, names) => page.locator('#h5-translate-input').evaluate((box, { kind, names, png }) => {
@@ -79,7 +29,7 @@ const give = (page, kind, names) => page.locator('#h5-translate-input').evaluate
     : new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
 }, { kind, names, png: PNG });
 
-async function images(browser, { width, height, touch, zh }, task, terminal) {
+async function images(browser, base, { width, height, touch, zh }, task, terminal) {
   const name = `${touch ? 'phone' : 'computer'}${zh ? '-zh' : ''}`;
   const context = await browser.newContext({ viewport: { width, height }, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS ? { deviceScaleFactor: 2 } : {}), ...(zh ? { locale: 'zh-CN' } : {}) });
   const page = await context.newPage();
@@ -158,27 +108,27 @@ async function images(browser, { width, height, touch, zh }, task, terminal) {
 }
 
 async function main() {
-  await startServer();
-  const task = (await api('POST', '/api/tasks', { title: TASK, work_dir: path.join(temp, 'work') })).id;
-  const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
+  const server = await startChatServer('ta-chat-images-');
+  let browser = null;
   const failed = [];
   try {
+    const task = (await server.api('POST', '/api/tasks', { title: TASK, work_dir: server.work })).id;
+    browser = await chromium.launch({ headless: true });
     // English first: the language is shared by the engine, so a page opened after the first Chinese one is Chinese (it reloads itself).
     for (const zh of [false, true]) {
       for (const view of [{ width: 390, height: 844, touch: true }, { width: 1440, height: 900, touch: false }]) {
-        const terminal = (await api('POST', `/api/tasks/${task}/terminals`, { agent: 'claude', ui: 'chat' })).terminal_id;
-        await images(browser, { ...view, zh }, task, terminal).catch(error => { console.error(error.message); failed.push(error); });
+        const terminal = (await server.api('POST', `/api/tasks/${task}/terminals`, { agent: 'claude', ui: 'chat' })).terminal_id;
+        await images(browser, server.base, { ...view, zh }, task, terminal).catch(error => { console.error(error.message); failed.push(error); });
       }
     }
     assert.equal(failed.length, 0, `${failed.length} of 4 views failed`);
-  } finally { await browser.close(); }
+  } catch (error) {
+    console.error(server.output().slice(-2000));
+    throw error;
+  } finally {
+    if (browser) await browser.close();
+    await server.stop();
+  }
 }
 
-main().catch(error => {
-  console.error(error);
-  console.error(output.slice(-2000));
-  process.exitCode = 1;
-}).finally(async () => {
-  await stopServer();
-  fs.rmSync(temp, { recursive: true, force: true });
-});
+main().catch(error => { console.error(error); process.exitCode = 1; });

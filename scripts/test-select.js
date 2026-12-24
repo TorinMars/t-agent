@@ -191,6 +191,8 @@ function selectChanged({ files, changed, manifest, readText, loads = null }) {
       covered = true;
       for (const script of browser) add('browser', script, `shell-wide: ${file} (the build outputs are shell-wide without load records)`);
     }
+    // Unit tests that read whole folders (`sourceScans`): selected, but the file is not covered by them.
+    for (const scan of isOutput ? [] : manifest.sourceScans || []) if (fileSet.has(scan.test) && matchesAny(file, scan.sources)) add('unit', scan.test, `reads every source of the page: ${file}`);
     // Tests that name the file by its path or its base name in a string (they read it with fs or load it with vm).
     for (const test of [...unit, ...browser]) if (namesFile(text(test), file)) hit(kindOf(test), test, `names ${file}`);
     if (!isDoc) {
@@ -241,6 +243,10 @@ function checkAreaCoverage({ files, manifest }) {
     for (const glob of area.sources) if (!files.some(file => matchesGlob(file, glob))) deadGlobs.push(`${area.name} sources: ${glob}`);
   }
   for (const glob of manifest.shellWide) if (!files.some(file => matchesGlob(file, glob))) deadGlobs.push(`shell-wide: ${glob}`);
+  for (const scan of manifest.sourceScans || []) {
+    if (!files.includes(scan.test)) deadGlobs.push(`source scan test: ${scan.test}`);
+    for (const glob of scan.sources) if (!files.some(file => matchesGlob(file, glob))) deadGlobs.push(`source scan sources: ${glob}`);
+  }
   for (const entry of manifest.extensionTests || []) {
     for (const glob of entry.tests) if (!files.some(file => isExtensionTest(file) && matchesGlob(file, glob))) deadGlobs.push(`${entry.name} extension tests: ${glob}`);
     for (const glob of entry.sources) if (!files.some(file => matchesGlob(file, glob))) deadGlobs.push(`${entry.name} extension sources: ${glob}`);

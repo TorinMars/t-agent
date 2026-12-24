@@ -75,7 +75,7 @@ The app has its own repository, `TorinMars/t-browser`. T-Agent keeps only a pin 
 
 **Changing the pin** (by hand, a reviewed change). `node scripts/browser-app-pin.js <version>` gets `t-browser-<version>.pin.json` of the release (`--from <file>` reads a local one), downloads the archive once, checks size, SHA-256 and that the unpacked source hashes to `source_hash`, writes `browser-app.pin.json` and updates the copies in `lib/browser-app-contract/` from that source. `--check` validates the committed pin without the network.
 
-**Cost of the first build.** The pinned source's `package-lock.json` also names the UI and test packages, so the first `npm ci` on an engine is large; later releases with an unchanged lock file reuse the tools.
+**Cost of the first build.** The pinned source's `package-lock.json` also names the UI and test packages, so the first `npm ci` on an engine is large. The copy of tools needs a byte-equal lock file, and a release's lock file names the app's version, so from one release to the next `npm ci` runs again (npm's cache spares most of the download); comparing the lock files without that field would change it. Each kept source folder holds its tools and its built app, a few hundred MB.
 
 **The pin** (`validatePin`), exactly these fields: `repository` (`owner/name`), `version` (`X.Y.Z`), `tag` (`v<version>`), `commit` (40 hex), `asset` (`t-browser-<version>-src.tar.gz`), `size` (at most 64 MiB), `sha256` and `source_hash` (64 hex). Anything else, an unknown field included, is `PIN_INVALID`. `source_hash` is t-browser's source hash of the unpacked archive; it is passed on, not computed here.
 

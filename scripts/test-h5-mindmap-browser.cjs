@@ -113,6 +113,10 @@ async function openPage(browser, { touch }) {
   });
   await page.goto(`${ORIGIN}/h5`);
   await page.waitForFunction(() => window.sockets.length > 0 && window.sockets[0].readyState === 1);
+  // The shell's bar becomes the docked input row a moment after the start, the terminal gets taller and the page sends a second size: a case that counts
+  // what the terminal was sent starts after that.
+  await page.waitForFunction(() => document.getElementById('h5-bottom')?.dataset.block === 'dock');
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   return { context, page, server };
 }
 

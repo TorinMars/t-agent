@@ -164,7 +164,7 @@ test('a slow git is cut after 1.5 s: the update is still sent, without files, an
   const dir = fresh('data');
   configure(dir, fake.url);
   const bin = fresh('slow-git-bin');
-  fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nsleep 5\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nexec sleep 5\n', { mode: 0o755 });
   try {
     const result = await hook(dir, { session_id: 'ctx-3', cwd: fresh('work'), hook_event_name: 'Stop', last_assistant_message: 'Finished.' }, { PATH: `${bin}:${path.dirname(process.execPath)}:/usr/bin:/bin` });
     assert.deepEqual([result.code, result.out], [0, '']);

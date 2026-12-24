@@ -131,14 +131,18 @@ async function round(browser, files, server, options) {
     const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
     await chat.page.evaluate(url => { window.failPart = 'ChatImages'; window.H5UI.set({ chatImages: [{ id: 1, url, name: 'chart.png' }] }); }, PNG);
     await line(chat.page).waitFor();
-    assert.deepEqual(chat.errors.splice(0), ['Made to fail: ChatImages']);
+    // Disarmed at once; the line stays until the images change. A message that is sent changes them (h5.js `publishChatImages`), and an armed part
+    // would then fail and report again, at any later moment of this round.
+    await chat.page.evaluate(() => { window.failPart = null; });
+    assert.ok(chat.errors.length >= 1 && chat.errors.every(error => error === 'Made to fail: ChatImages'), JSON.stringify(chat.errors));
+    chat.errors.length = 0;
     await rest(chat, [], 'ChatImages');
     assert.ok(await chat.page.locator('.h5-chat-root').isVisible());
     await shot(chat, 'ChatImages');
     await chat.page.locator('#h5-translate-input').fill('Still here');
     await chat.page.locator('#h5-translate-input').press('Enter');
     await chat.page.locator('.h5-chat-user', { hasText: 'Still here' }).first().waitFor();
-    await chat.page.evaluate(() => { window.failPart = null; window.H5UI.set({ chatImages: [] }); });
+    await chat.page.evaluate(() => { window.H5UI.set({ chatImages: [] }); });
     await line(chat.page).waitFor({ state: 'detached' });
     // The conversation, a React root of its own.
     await inline(chat, 'ChatView', []);

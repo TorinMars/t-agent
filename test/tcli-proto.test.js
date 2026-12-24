@@ -356,3 +356,39 @@ test('shot: a PNG of the screen when this install has Playwright and its browser
   assert.ok(info.path.startsWith(work) && fs.existsSync(info.path));
   fs.unlinkSync(info.path);
 });
+
+// A comment that was made where the content of a box was scrolled: the words of its place, and the picture of it.
+test('a comment with an anchor: its place in words and in --json, and shot --comment', async t => {
+  const id = json(await tcli(['proto', 'new', '--title', 'Places', '--json'])).id;
+  const rows = Array.from({ length: 40 }, (_, n) => `<div class="row">Row ${n + 1}</div>`).join('');
+  const home = `<title>Home</title><style>body{margin:0}.stage{height:800px;overflow:auto}.row{height:40px}</style><main class="stage"><h2>Log</h2>${rows}</main>`;
+  await service.push(id, { screens: [{ id: 'home', html: home }, { id: 'old', html: '<p>x</p>' }] });
+  const anchor = { path: 'body > main > div:nth-of-type(31)', tag: 'div', name: 'div.row', text: 'Row 31', only: true, near: 'Log', ox: 0.25, oy: 0.5, frame: { width: 390, height: 844 },
+    scrolls: [{ path: 'body > main', name: 'main.stage', top: 700, left: 0, height: 1650, width: 390, viewHeight: 800, viewWidth: 390 }] };
+  await service.addComment(id, { screen: 'home', x: 0.25, y: 0.6, text: 'This row', anchor });
+  await service.addComment(id, { screen: 'home', x: 0.5, y: 0.5, text: 'Without' });
+  await service.addComment(id, { screen: 'old', x: 0.5, y: 0.5, text: 'A screen that goes' });
+  const words = (await tcli(['proto', 'comments', id])).out;
+  assert.ok(words.includes(['#1 [open] home (25%, 60%) phone v1 by person: This row', '    on <div.row> "Row 31"  at body > main > div:nth-of-type(31)', '    under "Log"', '    scrolled 700 px in main.stage (1650 px of content, 800 px in sight)', '#2 [open] home (50%, 50%) phone v1 by person: Without', '#3 '].join('\n')), words);
+  const listed = json(await tcli(['proto', 'comments', id, '--json'])).comments;
+  assert.deepEqual([listed[0].anchor.text, listed[0].where.length, 'where' in listed[1]], ['Row 31', 3, false]);
+  assert.match(TOPICS.comments, /shot <id> --comment 3/);
+
+  assert.equal((await tcli(['proto', 'shot', id, '--comment', '9'])).code, 3);
+  assert.equal((await tcli(['proto', 'shot', id, '--comment', '1', '--screen', 'home'])).code, 1);
+  assert.equal((await tcli(['proto', 'shot', id, '--comment', 'x'])).code, 1);
+  if (!BROWSERS || !fs.existsSync(require('playwright').chromium.executablePath())) { t.diagnostic('Playwright or its Chromium is not installed here: the real shots were not run'); return; }
+  await service.push(id, { screens: [{ id: 'home', html: '<p>All new</p>' }] }); // version 2: without the row
+  const out = path.join(work, 'places');
+  const all = json(await tcli(['proto', 'shot', id, '--comment', 'all', '--out', out, '--json']));
+  assert.deepEqual(all.shots.map(entry => [entry.comment, entry.version, entry.place, path.basename(entry.path)]), [[1, 1, 'on', 'comment-1.png'], [2, 1, 'fractions', 'comment-2.png'], [3, 1, 'fractions', 'comment-3.png']]);
+  const png = fs.readFileSync(all.shots[0].path);
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [390, 844]);
+  const latest = await tcli(['proto', 'shot', id, '--comment', '1,3', '--version', 'latest', '--out', out]);
+  assert.equal(latest.code, 0, latest.err);
+  assert.match(latest.out, /comment-1\.png {2}#1 home v2: place uncertain/);
+  assert.match(latest.out, /#3: no picture, the screen "old" is not in version 2/);
+  const one = path.join(work, 'one.png');
+  assert.match((await tcli(['proto', 'shot', id, '--comment', '#1', '--out', one])).out, /one\.png {2}#1 home v1: on its element/);
+  assert.ok(fs.existsSync(one));
+});

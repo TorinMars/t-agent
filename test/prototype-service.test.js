@@ -155,6 +155,31 @@ test('a delete moves the folder to trash, and a missing or corrupt prototype is 
   assert.deepEqual(await service.list(), []);
 });
 
+test('the anchor of a comment: kept through replies, resolving and pushes, checked, and never needed', async () => {
+  const service = fresh();
+  const { id } = await service.create({ title: 'Anchors', device: 'phone' });
+  await service.push(id, { screens: screens('home') });
+  const pin = { screen: 'home', x: 0.5, y: 0.5, text: 'here' };
+  const anchor = { path: 'body > h1', tag: 'h1', name: 'h1.big', text: 'home', ox: 0.5, oy: 0.25, scrolls: [], frame: { width: 390, height: 844 } };
+  const made = await service.addComment(id, { ...pin, anchor: { ...anchor, script: 'x' } });
+  assert.deepEqual(made.anchor, anchor);
+  await service.addReply(id, 'c1', { text: 'ok' }, { author: 'agent' });
+  await service.setStatus(id, 'c1', { status: 'resolved' });
+  await service.push(id, { screens: screens('home', 'cart') });
+  assert.deepEqual((await service.get(id)).comments[0].anchor, anchor);
+  const old = await service.addComment(id, pin);
+  assert.ok(!('anchor' in old), 'a comment without one is as it always was');
+  assert.ok(!('anchor' in await service.addComment(id, { ...pin, anchor: null })));
+  for (const bad of ['x', [], { ...anchor, path: 'a:hover' }, { ...anchor, ox: '1' }, { ...anchor, junk: 'x'.repeat(20000) }]) await rejects(service.addComment(id, { ...pin, anchor: bad }), 400, 'INVALID_PROTOTYPE');
+  // The hand-over keeps it; one that is not valid is left out, and its comment stays.
+  const record = await service.exportRecord(id);
+  record.meta.comments[1] = { ...record.meta.comments[1], anchor: { path: '*' } };
+  const to = fresh();
+  await to.importRecord({ meta: record.meta, content: record.content });
+  const moved = (await to.get(id)).comments;
+  assert.deepEqual([moved.length, moved[0].anchor, 'anchor' in moved[1], moved[1].text], [3, anchor, false, 'here']);
+});
+
 test('the hand-over: a record exported here is imported there with its id, comments and current version', async () => {
   const from = fresh();
   const to = fresh();

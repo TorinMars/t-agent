@@ -350,7 +350,8 @@ export function mountView(host, options) {
     if (follow) toEnd();
     else if (output && !atEnd()) pill.hidden = false;
   }
-  const endSizes = new ResizeObserver(() => { if (follow && !destroyed) toEnd(); });
+  // An output that shrank to its last lines can leave nothing below: the pill goes then.
+  const endSizes = new ResizeObserver(() => { if (destroyed) return; if (follow) toEnd(); else if (atEnd()) pill.hidden = true; });
   endSizes.observe(column);
   endSizes.observe(scroller);
 

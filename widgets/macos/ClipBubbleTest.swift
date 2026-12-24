@@ -15,6 +15,7 @@ private final class FakePaster: ClipPaster {
         done(seen)
     }
     func askPermission() { asked += 1 }
+    func postPaste() { pastes += 1 }
 }
 
 func clipBubbleSelfTest(_ check: (String, Bool) -> Void) {

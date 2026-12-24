@@ -159,11 +159,11 @@ Tests: `ClipBubbleTest.swift` (in the window's `--self-test`), `test/clip-bubble
 
 ## The history panel on the Mac
 
-A panel with the interaction of the open-source clipboard manager Maccy (MIT), over our own shared clipboard: what was copied on every device of the person, not a history of its own. The engine's part ("The API of the panel") is built; the native panel in the desktop window is built next, against that API.
+A panel with the interaction of the open-source clipboard manager Maccy (MIT), over our own shared clipboard: what was copied on every device of the person, not a history of its own. The engine answers "The API of the panel"; the panel is native, in the desktop window (`widgets/macos`, "What was built" below).
 
 **Where it lives.** In the T-Attention desktop window of a Mac (`widgets/macos`, AppKit; [attention-desktop-window.md](attention-desktop-window.md)): it runs all the time, registers global shortcuts without a permission, talks to this Mac's engine and already asks for the Accessibility permission for pasting. The panel is native and dark, in the window's material. It exists only while the Shared clipboard app is on. Its shortcut has a switch among the window's preferences (`clip_history`, "Clipboard history with Shift+Command+V", on by default, kept on this Mac; `widget.clip-history` of `tcli settings`).
 
-**Opening and closing.** Shift+Command+V opens it at the pointer (top left corner at the pointer, moved to stay inside the visible frame of that screen), and closes it. The app in front stays in front and keeps its cursor: the panel takes the keyboard without activating the window's app. It closes on Escape (the first one closes, it does not clear the search), on a click outside, when another app takes the keyboard, and after copying or pasting; the search is dropped. With Shift+Command still held after opening, each further press of V moves the highlight one row down (wrapping); letting go then copies the highlighted row and closes. Letting go without a second press does nothing.
+**Opening and closing.** Shift+Command+V opens it at the pointer (top left corner at the pointer, moved to stay inside the visible frame of that screen), and closes it. The app in front stays in front and keeps its cursor: the panel takes the keyboard without activating the window's app. It closes on Escape (the first one closes, it does not clear the search), on a click outside, when another app takes the keyboard, and after copying or pasting; the search is dropped. With Shift+Command still held after opening, each further press of V moves the highlight one row down (wrapping); letting go of both then copies the highlighted row and closes. Letting go without a second press does nothing. It also closes when the screen locks or sleeps, and when its switch or the app goes off.
 
 **Choosing an entry only copies it.** Return and a click copy it to this Mac's clipboard and close; the person pastes with Command+V. This is the main path and what the footer shows first. Option+Return and Option+click copy and paste, as an extra.
 
@@ -190,6 +190,18 @@ A panel with the interaction of the open-source clipboard manager Maccy (MIT), o
 **Pins** are those of the shared history ("Pins"): the same on every device, shown first on the app's page too.
 
 **Pasting** needs the Accessibility permission of the desktop window, the one the bubble uses. Without it the entry is copied, the panel stays open and its footer says "Copied. Allow pasting in System Settings" with "Open Settings".
+
+**What was built.** `ClipHistory.swift` (the rules without a window: the answers, the shown rows, the marks and the cut in the middle, the keys, the places, hold and cycle), `ClipHistoryModel.swift` (the state, the requests and actions, the preview), `ClipHistoryViews.swift` (the panel and the preview, laid out from frames), `ClipHistoryKeys.swift` (the events). Choices made while building:
+
+- The panel is a non-activating panel that may become key, as the pinned task panel is; the preview is a second panel that never takes the keyboard. Both are dark in both appearances.
+- It reads `GET /` when it opens (the last list, kept in memory, shows at once), then holds `GET /changes`. The server's search is asked 200 ms after typing only when the loaded rows do not say everything (the history goes on, or a row is truncated); the loaded rows filter at once. More pages come when the end of the list is scrolled into view.
+- The preview's picture and the thumbnails are made from the row's file (`image`); a text longer than the row is asked once for the preview. A picture's row is always 44 pt, a smaller thumbnail included.
+- Option+Return posts Command+V to whatever has the keyboard after the panel has closed, without looking for a text field first (unlike the bubble): terminals and web editors often do not say which field has the focus. It needs the Accessibility permission.
+- Option+Delete deletes the entry, as in Maccy and in the footer, so it does not delete a word in the search field (Control+U empties the field). Command+A, C, X, V and Z work in the field (this app has no Edit menu; Command+C or X with a pin of that letter copies the pin). While an input method composes, every key is its own.
+- A second press of V reaches the window as the registered shortcut; only the modifiers are watched, by a local monitor of the panel's own events.
+- The shortcut is registered while `clip_history`, the window's global shortcuts and the app are on; the tick says the app is on in `clips.app` (`clips.active` also depends on the bubble's switch). A registration the system refuses is reported once on stderr and tried again only after it was off.
+
+Tests: `ClipHistoryTest.swift` (in the window's `--self-test`: the rules, and the panel offscreen against a stand-in for T-Agent); `--render-sample` draws `clip-*.png`. **Not tried:** the panel on screen with the real keyboard, pointer and clipboard, the shortcut's registration, an input method composing, VoiceOver, pasting into a real app, over a full-screen app and on a second display.
 
 **Not taken from Maccy:** paste without formatting (entries are plain text and pictures), fuzzy and regular-expression search, sort orders, popup positions, the menu bar icon, ignore lists (one shared history with its own rules), and copying the search text on Return with no match. Control+letter is never a pin's shortcut, so Ctrl+N, P, J, K and U keep their meaning. Copying an entry does not move it in the history; a new pin goes to the end of the pinned group.
 
@@ -219,7 +231,7 @@ A **row**: `{ id, kind: "text" | "image", text, truncated, tail, snippet, pin, p
 
 - `current`: the id of the entry that is on this Mac's clipboard now (the last one this Mac copied or the engine wrote, while it is a live entry), else `null`. It is kept in memory: `null` after a restart until the next copy, and while this Mac's sharing is off. A copy the engine cannot see (files in Finder) does not clear it.
 - `enabled`: the app is on; `share`: this Mac's switch; `state`: the watcher's state ("The Mac helper"). With `share` false the list is shown but a copy is refused.
-- The preference: `prefs.clip_history` of the tick (boolean, default true). The engine does not check it on these routes; the window registers the shortcut while it is true and the tick's app is on.
+- The preference: `prefs.clip_history` of the tick (boolean, default true). The engine does not check it on these routes; the window registers the shortcut while it is true, its global shortcuts are on and the tick's `clips.app` (the app Shared clipboard is on; an older engine sends none) is true.
 - Opening the app's page (Command+, and "Open its page"): the page address `<base>/?clipboard=1` (handled by `lib/own-link.js`), opened like the window opens its other pages.
 - Paging: ask with `before` while `more` is true. A search is a new `GET /` with `q`.
 

@@ -4,6 +4,13 @@ Newest first. The current version is in `VERSION.json`; the "Recent versions" li
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## The clipboard history panel of the Mac (2026-12-24, branch `feat/clip-history`, not merged or released)
+
+- Built: pins and the panel's API (schema 33), and the native panel in the desktop window on Shift+Command+V (`widgets/macos/ClipHistory*.swift`; "The history panel on the Mac" in `docs/design/shared-clipboard.md`). The tick has `clips.app`.
+- NOT verified: the panel on a real screen (keyboard without activating the app, the shortcut and hold-and-cycle, clicks outside, over a full-screen app, a second display), an input method composing, VoiceOver, a real paste with the Accessibility permission. Only `--self-test` and `--render-sample` were run.
+- After the update the window is rebuilt: the Accessibility permission of `t-attention-widget` has to be given again before Option+Return or the bubble can paste.
+- Another clipboard manager that holds Shift+Command+V (Maccy set to it) keeps the key; the window says so on stderr only.
+
 ## The choice bubbles of the microphone (2026-12-24, branch `feat/voice-bubbles`, not merged or released)
 
 - Built: holding any microphone of the session's input records, four separate pills come out of it, and letting go in place translates and sends ("The choice bubbles of the microphone" in `docs/design/page-terminal-and-bottom-bar.md`; `voice-bubbles.mjs`, `voice-hold.mjs`, `VoiceBubbles.jsx`). `voice-input.js` hands each press over with the event `voice-press`; the dimmed hold-to-talk screen (`voice-overlay.js`) is gone.

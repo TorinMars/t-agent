@@ -1026,7 +1026,7 @@ function createAttentionWidgetRoutes({
 
   // The window's one request every 5 s: GET /tick?after=<notice seq>&items=<etag>[&activity=0][&line=blocked][&paste=0|1] ->
   //   { etag, list: the answer of GET /items, or null when `items` is that etag; notices: the answer of GET /notices?after;
-  //     activity: the answer of GET /activity, or null with activity=0; prefs: the answer of GET /prefs; clips: { active }: whether to ask GET /clips; updated_at }.
+  //     activity: the answer of GET /activity, or null with activity=0; prefs: the answer of GET /prefs; clips: { active, app }: whether to ask GET /clips, and whether the app Shared clipboard is on; updated_at }.
   // `etag` names the list's content (items, engines, failed). A value of `items` that is no etag counts as none: the list is sent.
   api.get('/tick', handle(async (req, res) => {
     const after = afterOf(req.query.after);
@@ -1040,7 +1040,7 @@ function createAttentionWidgetRoutes({
       notices: notices.list({ after }),
       activity: req.query.activity === '0' ? null : tickActivity(),
       prefs: keptPrefs(),
-      clips: { active: clipsActive() },
+      clips: { active: clipsActive(), app: Boolean(clips().appOn?.()) },
       updated_at: now().toISOString(),
     });
   }));

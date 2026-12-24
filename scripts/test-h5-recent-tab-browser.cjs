@@ -1,7 +1,8 @@
 // The Recent tab of the task list (RecentList.jsx, "Recent tab" in docs/design/page-task-list.md) in real Chromium with mocked servers, on a computer
 // (1440x900, the permanent sidebar) and a phone (390x844, touch, the drawer): the two tabs By task and Recent under the title, the arrow keys between
 // them, the chosen tab remembered across a reload; the empty state; the rows of the recent sessions in the switcher's order (the shown one first and
-// selected, then the most recently used) with their name, device tag, task, state and time; the search field and the Running / Needs you chips with
+// selected, then the most recently used) with their name, device tag, task, state and time (the same short text on every device, in both
+// languages, in the Recent sessions sheet too: `checkTimes`); the search field and the Running / Needs you chips with
 // their counts applied to the rows; a click opens the session (on a phone it closes the drawer) and the selected row follows it; the "⋯" menu of a row
 // with Rename in place; Expand all / Collapse all disabled on Recent. Remove from Recent and Clear list ("Remove from Recent and Clear list" in
 // docs/design/shared-page-state.md): the item above the renamed "Delete session" (not for the shown session), the row leaves the list and the snackbar's
@@ -29,13 +30,14 @@ const ACTIVITY = { 2: { d1: 'done' } };
 const REMOTE_ACTIVITY = { 5: { k1: 'running' } };
 const GROUPS = [{ key: 'doing', name: 'In progress', sort_order: 1 }];
 
-async function openPage(browser, viewport, { touch }) {
+async function openPage(browser, viewport, { touch, chinese = false }) {
   const context = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS ? { deviceScaleFactor: touch ? 3 : 1 } : {}) });
   const page = await context.newPage();
   const errors = [];
   const renames = [];
   const writes = []; // every request that deletes, restarts or ends a session (none may come from Remove from Recent or Clear list)
   page.on('pageerror', error => errors.push(error.message));
+  if (chinese) await page.addInitScript(() => { try { localStorage.setItem('ta-lang', 'zh'); } catch { /* none */ } });
   await page.addInitScript(() => {
     window.FakeSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen?.(); this.onmessage?.({ data: JSON.stringify({ type: 'history', data: '$ ', cols: 60, rows: 20 }) }); }, 0); }
@@ -114,9 +116,62 @@ const keys = async page => (await rows(page)).map(row => row.key);
 const waitKeys = (page, want) => page.waitForFunction(list => [...document.querySelectorAll('#h5-recent-list .h5-recent-row')].map(row => row.dataset.key).join() === list.join(), want, { timeout: 10000 });
 const ORDER = ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'];
 
+// The times of the Recent tab and of the Recent sessions sheet are one short text on every device (the owner's request, 2026-12-24): the same four
+// ages on a phone and on a computer, in English and Chinese, with the long text as the tooltip and as the text a screen reader gets.
+const AGES = [0, 59.5 * 60e3, 10 * 3600e3 + 60e3, 26 * 86400e3 + 60e3];
+const TIMES = {
+  en: { short: ['now', '59m', '10h', '26d'], long: ['Current', '59 min ago', '10 h ago', '26 days ago'] },
+  zh: { short: ['\u521a\u521a', '59\u5206', '10\u65f6', '26\u5929'], long: ['\u5f53\u524d', '59 \u5206\u949f\u524d', '10 \u5c0f\u65f6\u524d', '26 \u5929\u524d'] },
+};
+const times = (page, list) => page.evaluate(selector => [...document.querySelectorAll(`${selector} .h5-recent-row`)].map(row => {
+  const when = row.querySelector('.h5-recent-when');
+  const box = when.getBoundingClientRect();
+  const button = row.querySelector('.h5-recent-more, .h5-recent-remove')?.getBoundingClientRect();
+  return { short: when.textContent, title: when.title, hidden: when.getAttribute('aria-hidden'), long: row.querySelector('.h5-recent-ago')?.textContent, width: box.width, right: Math.round(box.right), fits: when.scrollWidth <= Math.ceil(box.width), overlap: button ? Math.round(box.right - button.left) : null };
+}), list);
+async function checkTimes(browser, { touch, chinese }) {
+  const { context, page, errors } = await openPage(browser, touch ? { width: 390, height: 844 } : { width: 1440, height: 900 }, { touch, chinese });
+  const where = `${touch ? 'phone' : 'computer'}-${chinese ? 'zh' : 'en'}`;
+  const want = TIMES[chinese ? 'zh' : 'en'];
+  await page.locator('#h5-tasks').waitFor({ state: 'visible' });
+  if (touch) await page.evaluate(() => window.H5UI.actions.closeTasks());
+  await visitAll(page);
+  if (touch) await page.evaluate(() => window.H5UI.actions.openTasks());
+  await page.locator('#h5-tab-recent').click();
+  await waitKeys(page, ORDER);
+  // The sheet keeps the list it opened with, and opening it reads the stored list again: the ages are set in the same step.
+  const age = open => page.evaluate(([ages, sheet]) => {
+    if (sheet) window.H5UI.actions.openSwitcher();
+    window.H5UI.set({ recent: window.H5UI.get().recent.map((entry, index) => ({ ...entry, lastUsed: Date.now() - ages[index] })) });
+  }, [AGES, open]);
+  await age(false);
+  await page.waitForTimeout(400);
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `times-tab-${where}.png`) });
+  const tab = await times(page, '#h5-recent-list');
+  if (touch) { await page.evaluate(() => window.H5UI.actions.closeTasks()); await page.waitForTimeout(400); }
+  await age(true);
+  await page.locator('#h5-switcher').waitFor({ state: 'visible' });
+  await page.waitForTimeout(400); // the 225ms rise
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `times-sheet-${where}.png`) });
+  const sheet = await times(page, '#h5-switcher');
+  for (const [name, list] of [['tab', tab], ['sheet', sheet]]) {
+    const say = `${where} ${name}: ${JSON.stringify(list)}`;
+    assert.deepEqual(list.map(row => row.short), want.short, say);
+    assert.deepEqual(list.map(row => row.title), want.long, say);
+    assert.deepEqual(list.map(row => row.long), want.long.map(text => `${text}, `), say);
+    assert.ok(list.every(row => row.hidden === 'true'), `a screen reader hears only the long text: ${say}`);
+    assert.ok(list.every(row => row.width === 30 && row.fits && row.right === list[0].right), `one column of 30px that holds the text: ${say}`);
+    if (touch || name === 'sheet') assert.ok(list.every(row => row.overlap === null || row.overlap <= 0), `beside the button of the row, not under it: ${say}`);
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
+    for (const chinese of [false, true]) for (const touch of [true, false]) await checkTimes(browser, { touch, chinese });
+
     // ── Computer ──
     {
       const { context, page, errors, renames, writes } = await openPage(browser, { width: 1440, height: 900 }, { touch: false });
@@ -150,7 +205,7 @@ const ORDER = ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'];
         ['Terminal 1', 'Fix login', 'Idle', 'idle'],
       ], 'names, tasks, states');
       assert.deepEqual(seen.map(row => row.tag), ['', 'K01', '', ''], 'only the linked engine is named: a row of this engine has no tag');
-      assert.equal(seen[0].when, 'now', 'a computer writes short times; the shown session says now');
+      assert.equal(seen[0].when, 'now', 'short times; the shown session says now');
       assert.ok(seen.slice(1).every(row => row.when === 'now'), `the others say when they were used: ${seen.map(row => row.when)}`);
       assert.deepEqual(seen.map(row => row.current), [true, false, false, false]);
       assert.ok(seen[0].selectedBg && !seen[1].selectedBg, 'the shown session has the selected look');

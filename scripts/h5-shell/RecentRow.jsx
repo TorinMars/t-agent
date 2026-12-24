@@ -1,5 +1,5 @@
 // One row of the recent sessions, drawn by the "Recent" tab of the task list (RecentList.jsx) and by the Recent sessions sheet (Switcher.jsx): the
-// session's tile with its state dot, its name, the task's name, the device tag (a linked engine only) and backend tag and when it was last used ("Current" for the shown one), all on
+// session's tile with its state dot, its name, the task's name, the device tag (a linked engine only) and backend tag and when it was last used (a short text, "5m"), all on
 // one line; the state word is read out only (the dot shows it) ("Rows" in docs/design/session-switcher.md, "Recent tab" in docs/design/page-task-list.md). In the tab the row ends with the
 // "..." menu (`recentMore`) and a tap opens the session; in the sheet (`sheet` given) the row ends with the "Remove from Recent" button (not on the current
 // session) and `selected` marks the row that holds the keyboard selection.
@@ -22,21 +22,22 @@ import { kindName, kindOfSession } from './session-kind.mjs';
 import { quietWord, sessionLook } from './session-look.mjs';
 import { StateSquare, TileState } from './SessionIndicator.jsx';
 
-// A short word of the computer's time column: its dictionary key says what it is short for, and English shows `english`.
+// A short word of the time column: its dictionary key says what it is short for, and English shows `english`.
 const shortWord = (key, english) => { const word = t(key); return word === key ? english : word; };
 const SHORT_UNITS = { 'min ago': ['minutes, short', 'm'], 'h ago': ['hours, short', 'h'], 'days ago': ['days, short', 'd'], yesterday: ['days, short', 'd'] };
 
-// "Current", "2 min ago", "yesterday", ... (translated piece by piece: the number stays as it is). `short` (a computer's list, a 30px column): "now",
-// "2m", "10h", "1d"; the shown session and "just now" are both "now" (the row's highlight already marks the shown one).
-export function whenText(row, now, short = false) {
-  if (row.current) return short ? shortWord('now, short', 'now') : t('Current');
-  const when = recentWhen(row.lastUsed, now);
-  if (!when) return '';
-  if (short) {
-    const unit = SHORT_UNITS[when.word];
-    return unit ? `${when.count || 1}${shortWord(...unit)}` : shortWord('now, short', 'now');
-  }
-  return when.count ? `${when.count} ${t(when.word)}` : t(when.word);
+// When a row was last used, as the two texts it takes: `when`, the short one that is drawn on every device ("now", "2m", "10h", "1d"; the shown session
+// and "just now" are both "now", the row's highlight already marks the shown one), and `longWhen`, its tooltip and what a screen reader says ("Current",
+// "2 min ago", "yesterday"; translated piece by piece: the number stays as it is). Both empty for an entry with no time.
+export function whenTexts(row, now) {
+  if (row.current) return { when: shortWord('now, short', 'now'), longWhen: t('Current') };
+  const used = recentWhen(row.lastUsed, now);
+  if (!used) return { when: '', longWhen: '' };
+  const unit = SHORT_UNITS[used.word];
+  return {
+    when: unit ? `${used.count || 1}${shortWord(...unit)}` : shortWord('now, short', 'now'),
+    longWhen: used.count ? `${used.count} ${t(used.word)}` : t(used.word),
+  };
 }
 
 // The time words are drawn again once a minute while the tab is shown (a row whose words did not change is not drawn again).
@@ -64,7 +65,7 @@ const sameRow = (a, b) => a.ui === b.ui && a.when === b.when && a.compact === b.
 
 // One row, one line (ONE_LINE_ROW: 32px; 44px on a touch screen). It is drawn again only when what it shows changed, so one pushed activity draws one row.
 // `sheet`: { onOpen(), onRemove() } in the sheet, else null (the tab). `selected`: the keyboard selection of the sheet.
-export const RecentRow = React.memo(function RecentRow({ row, when, ui, rename, sheet = null, selected = false, compact = false, longWhen = '' }) {
+export const RecentRow = React.memo(function RecentRow({ row, when, longWhen, ui, rename, sheet = null, selected = false, compact = false }) {
   countRender('RecentRow');
   const target = { kind: 'terminal', id: row.terminalId };
   if (rename) return <RenameRow menu={rename} ui={ui} row={row} />;
@@ -102,9 +103,10 @@ export const RecentRow = React.memo(function RecentRow({ row, when, ui, rename, 
           {/* Only a linked engine is named: a row without a tag is on this page's engine, and the room goes to the two names (the owner, 2026-12-23). */}
           {row.device && !row.device.local ? <DeviceTag device={row.device} /> : null}
           <BackendBadge backend={row.backend} />
-          {/* In the tab the time keeps at least the width of the "⋯" that takes its place. */}
-          {when || !sheet ? <Box component="span" className="h5-recent-when" title={longWhen || undefined} sx={{ ...ON_ROW_CAPTION, flex: '0 0 auto', minWidth: sheet ? 0 : compact ? 30 : 28, fontVariantNumeric: 'tabular-nums', textAlign: 'right', typography: 'caption', color: 'text.secondary', transition: 'opacity 120ms ease-out' }}>{when}</Box> : null}
+          {/* One 30px column, in the tab also the room of the "⋯" that takes its place; the hidden long text below is the one that is read out. */}
+          <Box component="span" className="h5-recent-when" aria-hidden="true" title={longWhen || undefined} sx={{ ...ON_ROW_CAPTION, flex: '0 0 auto', minWidth: 30, fontVariantNumeric: 'tabular-nums', textAlign: 'right', typography: 'caption', color: 'text.secondary', transition: 'opacity 120ms ease-out' }}>{when}</Box>
         </Box>
+        {longWhen ? <Box component="span" className="h5-recent-ago" sx={VISUALLY_HIDDEN}>{`${longWhen}, `}</Box> : null}
         <Box component="span" className="h5-recent-state" sx={VISUALLY_HIDDEN}>{state}</Box>
       </ListItemButton>
       {sheet ? (

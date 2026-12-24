@@ -4697,7 +4697,7 @@
     };
     setTimeout(focusSearch, 0);
   }, true);
-  // Cmd+J (Apple) or Ctrl+J (others) opens and closes the Recent sessions sheet of the single view. Ctrl+J is the terminal's line feed, so on other systems
+  // Cmd+J (Apple) or Ctrl+J (others) opens the Recent sessions sheet of the single view. Ctrl+J is the terminal's line feed, so on other systems
   // Ctrl+J works only outside the terminal (as Ctrl+K above), and Ctrl+Shift+J works also inside it (it would be sent to the terminal as the same key
   // otherwise). It does nothing with a dialog, a menu, a drawer or the copy view open (the sheet itself is not one: the key closes it).
   document.addEventListener('keydown', event => {
@@ -4708,7 +4708,8 @@
     if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden), dialog[open]') || ui.get().copyText !== null) return;
     event.preventDefault();
     event.stopPropagation();
-    if (ui.get().switcher) ui.actions.closeSwitcher(); else ui.actions.openSwitcher();
+    // Pressed again in touch input mode (a tablet's keyboard) it is another press of an opener (the previous session); with a pointer it closes the sheet.
+    if (!ui.get().switcher) ui.actions.openSwitcher(); else if (ui.get().input !== 'pointer') ui.actions.pressSwitcher(); else ui.actions.closeSwitcher();
   }, true);
   // Cmd+Shift+O (Apple) or Ctrl+Shift+O (others) opens the New session dialog for the task shown, on its own service, also from inside the terminal: this listens
   // in the capture phase, before xterm (Ctrl+O alone stays the terminal's). The browser's own Cmd/Ctrl+Shift+O (the bookmarks manager in Chrome and Firefox) is

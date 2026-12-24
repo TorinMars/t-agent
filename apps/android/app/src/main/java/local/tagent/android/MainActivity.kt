@@ -275,7 +275,8 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         updater.listener = null
         controller?.stop()
         round?.cancel()
-        if (isFinishing) page.destroy()
+        // Also when the activity is only recreated: the old page's pending timer pause would stop the new page ("The page in the background").
+        page.destroy()
         super.onDestroy()
     }
 

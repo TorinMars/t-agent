@@ -1487,3 +1487,15 @@ test('the Bluetooth battery reminder: its receiver, its notification tap, and a 
   assert.doesNotMatch(read(path.join(MAIN, 'AndroidManifest.xml')), /BluetoothBatteryDebugReceiver/, 'the release build has no made-up devices');
   assert.match(read(path.join(MAIN, '..', 'debug', 'AndroidManifest.xml')), /\.BluetoothBatteryDebugReceiver"\s+android:exported="true"\s+android:permission="android\.permission\.DUMP"/);
 });
+
+test('the page\'s timers (a process-wide switch): every destroyed activity destroys its page, and a page in front always resumes them', () => {
+  const activity = read(path.join(KOTLIN, 'MainActivity.kt'));
+  const page = read(path.join(KOTLIN, 'WebPage.kt'));
+  const destroyed = activity.slice(activity.indexOf('override fun onDestroy()')).split('super.onDestroy()')[0];
+  assert.match(destroyed, /^\s+page\.destroy\(\)$/m);
+  for (const name of ['cameToFront', 'destroy']) {
+    const body = page.match(new RegExp(`\\n    fun ${name}\\(\\) \\{\\n([\\s\\S]*?)\\n    \\}`))[1];
+    assert.match(body, /main\.removeCallbacks\(pauseTimersLater\)/, `${name} drops the pending pause`);
+    assert.match(body, /^ {8}webView\.resumeTimers\(\)$/m, `${name} resumes without a condition`);
+  }
+});

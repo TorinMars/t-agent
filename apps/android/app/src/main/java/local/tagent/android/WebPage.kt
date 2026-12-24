@@ -223,13 +223,12 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
 
     // ---- The page in the background ("The page in the background" in docs/design/android-app.md) ----
 
-    /** Whether this page paused the web views' timers (a process-wide switch of the WebView). */
-    private var timersPaused = false
+    // The timers are a process-wide switch of the WebView: a pause from any page stops every page, so a page in front resumes them
+    // whoever paused them, and a destroyed page takes its pending pause with it.
     private val pauseTimersLater = Runnable {
         // Not while the page waits for a file the person is picking (or a photo being taken): its answer must run at once.
         if (openPick?.answered == false) return@Runnable
         webView.pauseTimers()
-        timersPaused = true
         PowerCounters.pagePaused()
     }
 
@@ -247,19 +246,13 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
     /** The app is in front again: the timers run again before the page is shown (it then reconnects what it closed). */
     fun cameToFront() {
         main.removeCallbacks(pauseTimersLater)
-        if (timersPaused) {
-            timersPaused = false
-            webView.resumeTimers()
-        }
+        webView.resumeTimers()
     }
 
     fun destroy() {
         main.removeCallbacks(pauseTimersLater)
-        if (timersPaused) {
-            // Process-wide: a page made later must not start with paused timers.
-            timersPaused = false
-            webView.resumeTimers()
-        }
+        // A page made later must not start with paused timers.
+        webView.resumeTimers()
         openPick?.answer(null)
         openPick = null
         speechBridge?.destroy()

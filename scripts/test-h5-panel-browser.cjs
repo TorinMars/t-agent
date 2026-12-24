@@ -320,8 +320,15 @@ async function phone(browser) {
   await page.locator('#h5-usage-time-page .MuiDialog-paperFullScreen').waitFor({ state: 'visible' });
   await closeAll(page);
   await openApp(page, byKey('attention'));
-  await page.locator('#h5-attention-sheet header #h5-attention-close').waitFor({ state: 'visible' });
+  // T-Attention is a destination's page: the menu button in place of a close button, and the drawer's Sessions leads out of it.
+  await page.locator('#h5-attention-sheet #h5-attention-menu').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#h5-attention-close').count(), 0, 'no close button on a phone');
   assert.equal(await page.locator('#h5-panel-plate').count(), 0, 'no plate on a phone');
+  await settle(page);
+  await page.locator('#h5-attention-menu').tap();
+  await page.locator('#h5-drawer-rail .h5-nav-item[data-view="sessions"]').tap();
+  await page.locator('#h5-attention-sheet').waitFor({ state: 'detached' });
+  await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
   await context.close();
 }
 

@@ -172,7 +172,10 @@ async function stateLooks(view, at, name) {
   await looks(view, other, 'need', `${name}: a question`);
   await open(view, at, chat);
   await looks(view, other, 'need', `${name}: a question, not shown`, { header: false });
-  await view.page.locator('.h5-waiting-badge .MuiBadge-badge:not(.MuiBadge-invisible)').first().waitFor({ state: 'attached' });
+  // The count of waiting sessions: on the menu button of a phone, on the Sessions item of a computer's rail.
+  const waitingMark = view.page.locator(view.touch ? '#h5-open-tasks .h5-waiting-badge .MuiBadge-badge:not(.MuiBadge-invisible)' : '#h5-nav-waiting:not(.MuiBadge-invisible)');
+  await waitingMark.waitFor({ state: 'visible' });
+  assert.equal(await waitingMark.textContent(), '1', `${name}: one session waits`);
   await view.page.waitForFunction(wanted => window.H5UI.get().recent.some(entry => entry.terminalId === wanted), other);
   await view.page.evaluate(() => window.H5UI.actions.openSwitcher());
   const sheetRow = `.h5-switcher-sheet .h5-recent-row[data-key*="${other}"]`;

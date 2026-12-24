@@ -23,14 +23,18 @@ import { TOUCH } from './theme.mjs';
 // It opens at half. A drag up from half goes to full, a drag down from full goes to half and further closes it; where the content scrolls it keeps
 // scrolling (at full, a drag up; at half, only a drag that starts on the grip or the header, or in content at its top, moves the sheet down). A sheet
 // without `stops` keeps its one stop.
-export function BottomSheet({ open, onClose, grip = true, stops = null, slotProps = {}, children, ...props }) {
+// It lies at the z-index of a modal, like the phone's navigation drawer (TaskDrawer.jsx): a sheet that opens while the drawer is open (a notice's tap, the drawer's own
+// menu) is the later one in the page and so on top of it, never under it. A caller's `sx` can raise it further.
+const ROOT_SX = { zIndex: theme => theme.zIndex.modal };
+
+export function BottomSheet({ open, onClose, grip = true, stops = null, slotProps = {}, sx = null, children, ...props }) {
   const [paper, setPaper] = useState(null);
   useSheetDrag(paper, { open, onClose, stops });
   const own = slotProps.paper || {};
   const gripNode = grip ? <SheetGrip sx={grip === true ? undefined : grip} /> : null;
   return (
     <Drawer
-      {...props} anchor="bottom" open={open} onClose={onClose}
+      {...props} anchor="bottom" open={open} onClose={onClose} sx={[ROOT_SX, ...(Array.isArray(sx) ? sx : [sx])]}
       slotProps={{
         ...slotProps,
         paper: {

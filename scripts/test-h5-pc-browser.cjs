@@ -164,7 +164,7 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       const bottom = await page.evaluate(() => ({ terminal: document.querySelector('.h5-terminal').getBoundingClientRect().bottom, box: document.getElementById('h5-translate').getBoundingClientRect().top }));
       assert.ok(bottom.terminal <= bottom.box + 1, `${label}: the resting draft box has its own room below the terminal (${JSON.stringify(bottom)})`);
       assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.h5-xterm:not([hidden]) .xterm-rows')).fontSize), '13px', `${label}: 13px terminal font`);
-      assert.equal(await page.locator('#h5-voice').getAttribute('title'), 'Voice input: click to start speaking', `${label}: voice is click to start / stop`);
+      assert.equal(await page.locator('#h5-voice').getAttribute('title'), 'Voice input: click or hold to speak', `${label}: voice is click to start / stop, or hold`);
       // Icon buttons: the native title is the tooltip (no MUI Tooltip any more), the same text as the aria-label; no MUI tooltip opens on hover.
       for (const [id, name] of [['h5-design', 'Docs'], ['h5-attention', 'Attention'], ['h5-commands', 'Saved commands'], ['h5-image', 'Upload image or file'], ['h5-header-more', 'More'], ['h5-nav-settings', 'Settings']]) {
         assert.equal(await page.locator(`#${id}`).getAttribute('title'), name, `${label}: #${id} has its title`);

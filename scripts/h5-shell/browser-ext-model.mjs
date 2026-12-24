@@ -40,31 +40,6 @@ export function newlyPaired(before, browsers) {
   return (Array.isArray(browsers) ? browsers : []).find(browser => browser && !known.has(browser.browser_id)) || null;
 }
 
-// The states of the app's automatic rebuild that can still change by themselves.
-export const updatePending = update => Boolean(update) && ['waiting', 'installing_tools', 'building', 'ready', 'installing'].includes(update.state);
-
-// The command that builds and installs the app by hand, run from the install folder (a folder with other characters is quoted).
-export function updateCommand(installDir) {
-  const word = !installDir ? '' : /^[A-Za-z0-9_./~+-]+$/.test(installDir) ? installDir : `'${String(installDir).replace(/'/g, "'\\''")}'`;
-  return `${word ? `cd ${word} && ` : ''}npm run build:browser-app -- --install`;
-}
-
-// The line of the automatic rebuild as [palette path, text], or null (idle, nothing known). `t` translates.
-export function updateLine(update, { t = text => text, time = value => shortTime(value) } = {}) {
-  if (!update) return null;
-  if (update.state === 'installing_tools') return ['text.secondary', t('Getting the build tools…')];
-  if (update.state === 'waiting' || update.state === 'building') return ['text.secondary', t('Building the new version…')];
-  if (update.state === 'ready') return ['text.secondary', t('The new version is ready. It is installed when T-Agent Browser is closed.')];
-  if (update.state === 'installing') {
-    const step = update.step === 'copying' ? `${t('Copying')} (${Number(update.percent) || 0}%)` : t(update.step === 'restarting' ? 'Restarting' : 'Checking the new version');
-    return ['text.secondary', `${t('Installing the new version')}: ${step}`];
-  }
-  if (update.state === 'updated') return ['success.main', `${t('Updated to the new version')}${time(update.at) ? ` · ${time(update.at)}` : ''}`];
-  if (update.state === 'failed') return ['error.main', t(`Could not update the app: ${update.reason || t('Unknown')}`)];
-  if (update.state === 'skipped' && update.reason) return ['text.secondary', t(update.reason)];
-  return null;
-}
-
 // The answer of GET /api/browser-ext in the shape the page uses.
 export function normalizeStatus(data) {
   const browsers = data && Array.isArray(data.browsers) ? data.browsers.filter(browser => browser && typeof browser.browser_id === 'string') : [];
@@ -77,6 +52,5 @@ export function normalizeStatus(data) {
     defaultKind: data && (data.default_kind === 'extension' || data.default_kind === 'app') ? data.default_kind : null,
     appInstalled: Boolean(data && data.app_installed),
     appProfileDir: data && typeof data.app_profile_dir === 'string' ? data.app_profile_dir : '',
-    appUpdate: data && data.app_update && typeof data.app_update.state === 'string' ? data.app_update : null,
   };
 }

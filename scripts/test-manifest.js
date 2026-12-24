@@ -120,6 +120,12 @@ module.exports = {
       inputs: ['apps/browser/**', 'services/browser-bridge.js', 'services/browser-diag.js', 'test/fixtures/browser-app-diagnostics/**'],
       toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
     },
+    // The debug log (browser-app-diagnostics.md): the real app with a made-up extension that replaces navigator.credentials.
+    {
+      file: 'test/browser-app-debuglog-electron.test.js',
+      inputs: ['apps/browser/**', 'test/fixtures/browser-app-passkeys/**'],
+      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
+    },
     // Item 1.7: the packaging of T-Agent Browser.app (scripts/build-browser-app.js, its certificate helper and icon). Everywhere the injected-tools cases
     // run; on a Mac with `cd apps/browser && npm install` done, one real ad-hoc build with its --self-test (a few minutes the first time). VERSION.json
     // is not an input: every release changes it and only the version in Info.plist would differ.

@@ -59,19 +59,19 @@ function createDataApi({ bookmarks, history, downloads, control, chrome = null, 
 }
 
 // The settings a request may set by name: [its place in the settings file, the check of the value].
-const SETTABLE = Object.freeze(['language', 'startup', 'searchSuggestions', 'downloads.askEachTime', 'defaultZoom', 'bookmarksBar', 'diagnostics.enabled']);
+const SETTABLE = Object.freeze(['language', 'startup', 'searchSuggestions', 'downloads.askEachTime', 'defaultZoom', 'bookmarksBar', 'diagnostics.enabled', 'debugLog.enabled']);
 
 // The functions behind SETTINGS_CHANNELS. `settings` is the object of browser-settings.js that the whole app shares, so a change counts at once
 // for every window; a refused request, or one that cannot be written, leaves the previous choice.
 //   extra     () => more of the state the page shows (the download folder in effect, the default browser, the pages that exist)
 //   effects   { [key]: value => ... } what a change does at once
-//   actions   { chooseFolder(), resetFolder(), makeDefault(), openPairing(), clearFolder() }: the buttons of the page
+//   actions   { chooseFolder(), resetFolder(), makeDefault(), openPairing(), copyDebugLog(), showDebugLog() }: the buttons of the page
 function createSettingsApi({ settings, saveSettings, changed = () => {}, extra = () => ({}), effects = {}, actions = {} }) {
   const state = () => {
     const whole = normalizeSettings(settings);
     return {
       search: whole.search, language: whole.language, startup: whole.startup, searchSuggestions: whole.searchSuggestions,
-      downloads: whole.downloads, defaultZoom: whole.defaultZoom, bookmarksBar: whole.bookmarksBar, diagnostics: whole.diagnostics, ...extra(),
+      downloads: whole.downloads, defaultZoom: whole.defaultZoom, bookmarksBar: whole.bookmarksBar, diagnostics: whole.diagnostics, debugLog: whole.debugLog, ...extra(),
     };
   };
   // Writes one setting; false when the file cannot be written (the previous value stays).
@@ -79,6 +79,7 @@ function createSettingsApi({ settings, saveSettings, changed = () => {}, extra =
     const [top, part] = key.split('.');
     const previous = settings[top];
     settings[top] = part ? { ...previous, [part]: value } : value;
+    if (key === 'debugLog.enabled') settings[top] = { enabled: value, since: 0 }; // the 24 hours count from now (debug-log-host.js)
     try { saveSettings(settings); } catch { settings[top] = previous; return false; }
     if (effects[key]) effects[key](value);
     changed();
@@ -106,6 +107,8 @@ function createSettingsApi({ settings, saveSettings, changed = () => {}, extra =
     [SETTINGS_CHANNELS.resetFolder]: () => (store('downloads.folder', '') ? { ok: true, ...state() } : failed()),
     [SETTINGS_CHANNELS.makeDefault]: async () => { if (actions.makeDefault) await actions.makeDefault(); return { ok: true, ...state() }; },
     [SETTINGS_CHANNELS.openPairing]: () => { if (actions.openPairing) actions.openPairing(); return { ok: true, ...state() }; },
+    [SETTINGS_CHANNELS.copyDebugLog]: () => ({ ok: true, copied: actions.copyDebugLog ? actions.copyDebugLog() : 0, ...state() }),
+    [SETTINGS_CHANNELS.showDebugLog]: () => { if (actions.showDebugLog) actions.showDebugLog(); return { ok: true, ...state() }; },
   };
 }
 
@@ -139,7 +142,7 @@ function openInternal(browser, name) {
 // Returns { menuHandlers, stores, flush, stop }; menuHandlers go into createDispatcher({ handlers }).
 //   holds          (webContents) => true when an agent session has that tab: choices of the person are refused from it
 //   isAgentDownload  (item, webContents) => true when an agent session started the download
-//   hooks          { makeDefault(), openPairing(), zoomChanged(), diagnosticsChanged(on) }: what the Settings page's buttons and choices do outside this host
+//   hooks          { makeDefault(), openPairing(), zoomChanged(), diagnosticsChanged(on), debugLogChanged(), debugLogPath(), copyDebugLog(), showDebugLog() }: what the Settings page's buttons and choices do outside this host
 function createDataHost({ electron, session, browser, userData, settings, saveSettings, headless = false, now = Date.now, holds = () => false, isAgentDownload = () => false, hooks = {}, extensionIds = () => [] }) {
   const { app, ipcMain, webContents, shell, Notification } = electron;
   const { installInternalPages } = require('./internal-pages');
@@ -238,12 +241,14 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
       defaultBrowser: app.isDefaultProtocolClient ? app.isDefaultProtocolClient('http') : null,
       pages: [...INTERNAL_NAMES],
       zoomLevels: [...ZOOM_LEVELS],
+      debugLogPath: hooks.debugLogPath ? hooks.debugLogPath() : '',
     }),
     effects: {
       bookmarksBar: visible => browser.setBookmarksBar(visible),
       language: choice => i18n.setLanguage(i18n.effectiveLanguage(choice, app.getLocale())),
       defaultZoom: () => { if (hooks.zoomChanged) hooks.zoomChanged(); },
       'diagnostics.enabled': value => { if (hooks.diagnosticsChanged) hooks.diagnosticsChanged(value); },
+      'debugLog.enabled': () => { if (hooks.debugLogChanged) hooks.debugLogChanged(); },
     },
     actions: {
       chooseFolder: async event => {
@@ -256,6 +261,8 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
       },
       makeDefault: () => (hooks.makeDefault ? hooks.makeDefault() : undefined),
       openPairing: () => { if (hooks.openPairing) hooks.openPairing(); },
+      copyDebugLog: () => (hooks.copyDebugLog ? hooks.copyDebugLog() : 0),
+      showDebugLog: () => { if (hooks.showDebugLog) hooks.showDebugLog(); },
     },
   });
   // What an agent session's tab may not do: open a downloaded file, or change a setting.
@@ -317,6 +324,7 @@ function createDataHost({ electron, session, browser, userData, settings, saveSe
     menuHandlers,
     stores: { bookmarks, history, downloads },
     onBookmarksChange: listener => { bookmarkListeners.add(listener); },
+    settingsChanged: () => notify(DATA_EVENTS.settings),
     control,
     flush: () => { downloads.flush(); },
     stop: () => { history.close(); },

@@ -2,13 +2,16 @@
 // The Electron side of the diagnostics of T-Agent Browser ("Diagnostics" in docs/design/browser-app-diagnostics.md): it listens where errors
 // appear and hands them to diag-recorder.js, which scrubs, counts and keeps them until the engine has them. It only listens: no listener here
 // changes what the browser does. What it does not listen to is not recorded: the pages of web sites, the content scripts of extensions (their
-// lines belong to the site's page), and the log, info and debug lines of anything.
+// lines belong to the site's page), and the log, info and debug lines of anything. The person's debug log (debug-log-host.js) is told of what is
+// recorded here and, only while it is on, of more lines (setSink); those stay on this computer and never enter this record.
 const path = require('node:path');
 const { createRecorder, createUploader } = require('./diag-recorder');
+const { cleanEvent } = require('./diag-scrub');
 
 const UI_DIR = path.join(__dirname, '..', 'ui');
 const SNAPSHOT_MS = 15_000;
 const SERVICE_WORKER_LEVELS = Object.freeze({ 2: 'warning', 3: 'error' });
+const WORKER_DEBUG_LEVELS = Object.freeze({ 0: 'debug', 1: 'info' }); // only for the debug log
 const EXTENSION = /^chrome-extension:\/\/([a-p]{32})(\/|$)/;
 
 // Where the lines of a web contents come from: 'ui' (the browser's windows and own pages), 'extension:<id>', or null (a web page: not ours).
@@ -81,9 +84,15 @@ function createDiagnostics({ app, fs = require('node:fs'), userData, enabled = t
     const known = Object.values(recorder.known() || {}).find(entry => entry.id === id);
     return known ? { name: known.name, version: known.version } : {};
   };
+  let sink = null; // the debug log, while it is on
   const record = safe(event => {
     const id = /^extension:(.*)$/.exec(event.source || '');
-    recorder.record(id ? { ...event, ext: event.ext || extensionOf(id[1]) } : event);
+    const whole = id ? { ...event, ext: event.ext || extensionOf(id[1]) } : event;
+    recorder.record(whole);
+    // Each occurrence, also while nothing is recorded for the engine; scrubbed by the same function.
+    const at = new Date().toISOString();
+    const cleaned = sink && cleanEvent({ ...whole, id: '0'.repeat(16), t: at });
+    if (cleaned) sink.event(cleaned);
   });
 
   // ---- The main process ----
@@ -101,10 +110,14 @@ function createDiagnostics({ app, fs = require('node:fs'), userData, enabled = t
   const onContents = safe((_event, contents) => {
     contents.on('console-message', safe(details => {
       const level = details.level;
-      if (level !== 'warning' && level !== 'error') return;
-      const source = sourceOfUrl(contents.getURL(), uiDir);
-      if (!source) return;
-      const extension = source.startsWith('extension:');
+      const serious = level === 'warning' || level === 'error';
+      if (!serious && !sink) return;
+      const url = contents.getURL();
+      const source = sourceOfUrl(url, uiDir);
+      const extension = Boolean(source) && source.startsWith('extension:');
+      if (sink && !serious && extension) sink.extensionLine(source, level, details.message, extensionOf(source.slice('extension:'.length)));
+      if (sink && serious && !source && /^https?:/i.test(url)) sink.pageLine(url, level, details.message);
+      if (!serious || !source) return;
       const uncaught = level === 'error' && /^Uncaught/.test(details.message);
       record({
         kind: extension ? (uncaught ? 'ext-error' : 'ext-console') : 'console', source, level, message: details.message,
@@ -137,7 +150,12 @@ function createDiagnostics({ app, fs = require('node:fs'), userData, enabled = t
   };
   const onWorkerLine = safe((_event, details) => {
     const level = SERVICE_WORKER_LEVELS[details.level];
-    if (!level) return;
+    if (!level) {
+      const quiet = sink && WORKER_DEBUG_LEVELS[details.level];
+      const owner = quiet && workerId(details.versionId, details.sourceUrl);
+      if (owner) sink.extensionLine(`extension:${owner}`, quiet, details.message, extensionOf(owner));
+      return;
+    }
     const id = workerId(details.versionId, details.sourceUrl);
     if (!id) return; // a web site's own worker
     const uncaught = level === 'error' && /^Uncaught/.test(details.message);
@@ -158,10 +176,12 @@ function createDiagnostics({ app, fs = require('node:fs'), userData, enabled = t
   });
 
   // ---- Installed, updated, enabled, disabled, removed, failed to load ----
+  let seen = null; // the last look, for the debug log while the record is off
   const look = safe(() => {
-    if (!extensionHost || !recorder.isEnabled()) return;
-    const before = recorder.known();
+    if (!extensionHost || (!recorder.isEnabled() && !sink)) return;
+    const before = recorder.isEnabled() ? recorder.known() : seen;
     const { events, next } = lifeEvents(before, extensionHost.state().extensions);
+    seen = next;
     if (JSON.stringify(before) !== JSON.stringify(next)) recorder.setKnown(next);
     for (const item of events) record({ kind: 'ext-life', source: `extension:${item.id}`, level: item.failed ? 'error' : 'info', message: item.message, ext: { name: item.name, version: item.version } });
   });
@@ -187,6 +207,8 @@ function createDiagnostics({ app, fs = require('node:fs'), userData, enabled = t
     recorder,
     record,
     apiCall,
+    // { event(cleaned), extensionLine(source, level, message, ext), pageLine(url, level, message) } or null: the debug log.
+    setSink(next) { sink = next; },
     // The profile session: the lines and the life of the extensions' workers.
     watchSession(target) {
       session = target;

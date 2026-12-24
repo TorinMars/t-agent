@@ -110,6 +110,8 @@ if (window.location.protocol === 'tagent-browser:' && window === window.top) {
       resetFolder: () => ipcRenderer.invoke('settings:reset-folder'),
       makeDefault: () => ipcRenderer.invoke('settings:make-default'),
       openPairing: () => ipcRenderer.invoke('settings:open-pairing'),
+      copyDebugLog: () => ipcRenderer.invoke('settings:copy-debug-log'),
+      showDebugLog: () => ipcRenderer.invoke('settings:show-debug-log'),
     }),
     data: Object.freeze({
       on(name, callback) {

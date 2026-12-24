@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { SPRING_EASING, SPRING_MS, prefersReducedMotion } from './motion.mjs';
 import { claimGesture, velocityOf } from './sheet-drag.mjs';
-import { claimEdge, drawerOffset, inEdge, releaseDrawer, translateXOf } from './drag-model.mjs';
+import { appOffset, claimEdge, drawerOffset, inEdge, releaseDrawer, translateXOf } from './drag-model.mjs';
 import { phoneView } from './nav-model.mjs';
 
 // The finger on the Sessions drawer of a phone ("The Sessions drawer follows the finger" in docs/design/page-navigation.md): a swipe from the left
@@ -17,6 +17,9 @@ import { phoneView } from './nav-model.mjs';
 // on the wide layout, on the mouse handle or the ball, on something that scrolls sideways and is not at its start,
 // and on a terminal that is panned sideways (its own pan goes back). It starts in a strip a little inside the edge (`EDGE` in drag-model.mjs): the
 // first 24px are the system's back swipe.
+//
+// In the Android app with "Left edge opens the task list" on (docs/design/android-edge-drawer.md) the app sets `window.tagentEdge` and the strip starts
+// at 0; a swipe the system took as a Back gesture drives the same drawer through `window.h5EdgeDrawer`.
 
 const ROOT = 'h5-tasks';
 const DRAWER_WIDTH = 320; // px: the drawer's width on a wide phone, min(320px, 100vw - 56px) in h5.css
@@ -44,12 +47,18 @@ function scrolledSideways(target) {
 // Is the wide terminal panned (its screen moved left, h5.js `setOffset`)?
 const terminalPanned = () => [...document.querySelectorAll('.h5-terminal .xterm-screen')].some(screen => /translateX\(-/.test(screen.style.transform));
 
+// What the Android app says: `{ on, keyboard }`, undefined anywhere else.
+const appEdge = () => window.tagentEdge;
+// The Android app's `tagentApp` listener (the iPhone app has a script message instead, so nothing is posted there).
+const androidApp = () => (Object.prototype.hasOwnProperty.call(window, 'tagentApp') ? window.tagentApp : null);
+
 // May a touch in the edge strip start the drawer now?
 function edgeAllowed(state, target) {
   if (state.wide || state.tasksOpen) return false;
   const view = phoneView({ settingsOpen: state.settingsOpen, attentionOpen: Boolean(state.attention && state.attention.open), app: state.app });
   if (view !== 'sessions') return false;
-  if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden), #h5-switcher')) return false; // a sheet, a dialog, a menu or the switcher is on top
+  if (document.querySelector(`.MuiModal-root:not(.MuiModal-hidden):not(#${ROOT}), #h5-switcher`)) return false; // a sheet, a dialog, a menu or the switcher is on top
+  if (appEdge()?.on && appEdge().keyboard) return false; // the on-screen keyboard is up: the edge does nothing
   if (!(target instanceof Element) || target.closest(NO_EDGE) || scrolledSideways(target) || terminalPanned()) return false;
   return true;
 }
@@ -155,7 +164,7 @@ export function DrawerGestures({ ui }) {
         } else if (g.held) place(parts, offset, size);
         return;
       }
-      if (!inEdge(touch.clientX) || !edgeAllowed(state, target)) return;
+      if (!inEdge(touch.clientX, Boolean(appEdge()?.on)) || !edgeAllowed(state, target)) return;
       g = { kind: 'edge', id: touch.identifier, x0: touch.clientX, y0: touch.clientY, dx: 0, size: 0, offset: 0, current: 0, origin: 'closed', held: false, closing: false, samples: [], mode: null, parts: null, target };
     };
     const onMove = event => {
@@ -185,11 +194,64 @@ export function DrawerGestures({ ui }) {
       follow(event.timeStamp || performance.now());
     };
     const onEnd = event => finish(event, event.type === 'touchend');
+    // The Android app's Back gesture from the left edge: 'start', 'move' (x: the finger, progress: the system's), 'commit', 'cancel', and 'open' for a
+    // Back that came without them. Answers 'ok' or, when the edge may not open the drawer here, 'no'.
+    let driven = null; // { current, size, parts, x, progress }
+    const drawn = () => {
+      if (!driven) return;
+      driven.parts = driven.parts || partsOf();
+      driven.size = driven.parts ? driven.parts.paper.offsetWidth : drawerWidth();
+      driven.current = appOffset({ x: driven.x, progress: driven.progress, size: driven.size });
+      if (driven.parts) place(driven.parts, driven.current, driven.size);
+    };
+    // The drawer may be on its way because of this very swipe: the page saw its first moves before the system took the touch.
+    const takeOver = y => {
+      const state = ui.get();
+      const own = g && g.kind === 'edge' && g.mode === 'drawer';
+      if (own) g = null;
+      else if (!edgeAllowed(state, document.elementFromPoint(1, Math.max(0, y)) || document.body)) return false;
+      if (!ui.get().tasksOpen) ui.actions.openTasks();
+      return true;
+    };
+    window.h5EdgeDrawer = (step, x = 0, y = 0, progress = 0) => {
+      if (step === 'start') {
+        driven = null;
+        if (!takeOver(y)) return 'no';
+        driven = { current: 0, size: 0, parts: null, x, progress };
+        drawn();
+        queueMicrotask(drawn);
+        return 'ok';
+      }
+      if (step === 'open') {
+        const parts = partsOf();
+        const from = g && g.kind === 'edge' && g.mode === 'drawer' ? g.current : null;
+        if (!takeOver(y)) return 'no';
+        if (parts && from !== null) glide(parts, from); // else MUI's own slide opens it
+        return 'ok';
+      }
+      const done = driven;
+      if (!done) return 'no';
+      if (step === 'move') {
+        done.x = x;
+        done.progress = progress;
+        drawn();
+        return 'ok';
+      }
+      driven = null;
+      if (step === 'commit') {
+        if (!ui.get().tasksOpen) ui.actions.openTasks();
+        const parts = done.parts || partsOf();
+        if (parts) glide(parts, done.current);
+      } else if (ui.get().tasksOpen) ui.actions.closeTasks(); // MUI's slide goes on from where the gesture left it
+      return 'ok';
+    };
+    androidApp()?.postMessage('edge:ready');
     document.addEventListener('touchstart', onStart, { capture: true, passive: true });
     document.addEventListener('touchmove', onMove, { capture: true, passive: false });
     document.addEventListener('touchend', onEnd, { capture: true });
     document.addEventListener('touchcancel', onEnd, { capture: true });
     return () => {
+      delete window.h5EdgeDrawer;
       document.removeEventListener('touchstart', onStart, true);
       document.removeEventListener('touchmove', onMove, true);
       document.removeEventListener('touchend', onEnd, true);

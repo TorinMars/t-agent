@@ -22,6 +22,8 @@ sealed class PageMessage {
     data class Haptic(val style: HapticStyle) : PageMessage()
     object HideKeyboard : PageMessage()
     object AppSettings : PageMessage()
+    /** The page's shell is drawn and takes the left edge's drawer calls (`edge:ready` on `tagentApp`; [EdgeDrawer]). */
+    object EdgeReady : PageMessage()
     /** The page opens the native screen of an Android-only app (`openApp:<registry id>` on `tagentApp`; [AppDoors]). The id is well formed; this version may not know it. */
     data class OpenApp(val id: String) : PageMessage()
     /** The page's language (the person's choice, `lang:en` or `lang:zh` on `tagentApp`): the app's per-app language follows it ([AppLanguages.decide]). */
@@ -78,7 +80,7 @@ object UrlPolicy {
     /**
      * Checks one message of the page. Only the main frame of the server's own origin may send; the body must be exactly what the listener
      * expects. `tagentOpen` takes an http(s) address (at most 4096 characters, with a host, no user or password, no spaces or control
-     * characters); `tagentGesture` takes "none" or "x,y,width,height" (GestureRect.parse); `tagentShot` takes a picture's id (32 hex digits, ShotHandoff.ID); `tagentSpeech` takes one JSON command (SpeechMessages.parse); `tagentApp` takes "settings", "openApp:<id>" (AppDoors), "lang:en" or "lang:zh"; the others take a fixed word. Anything else is null and nothing happens.
+     * characters); `tagentGesture` takes "none" or "x,y,width,height" (GestureRect.parse); `tagentShot` takes a picture's id (32 hex digits, ShotHandoff.ID); `tagentSpeech` takes one JSON command (SpeechMessages.parse); `tagentApp` takes "settings", "edge:ready", "openApp:<id>" (AppDoors), "lang:en" or "lang:zh"; the others take a fixed word. Anything else is null and nothing happens.
      */
     fun pageMessage(name: String, body: String?, isMainFrame: Boolean, sourceOrigin: String, server: String): PageMessage? {
         if (!isMainFrame || body == null || !Urls.sameOrigin(sourceOrigin, server)) return null
@@ -98,6 +100,7 @@ object UrlPolicy {
             MESSAGE_KEYBOARD -> if (body == "hide") PageMessage.HideKeyboard else null
             MESSAGE_APP -> when {
                 body == "settings" -> PageMessage.AppSettings
+                body == "edge:ready" -> PageMessage.EdgeReady
                 body.startsWith(AppDoors.PREFIX) -> AppDoors.idOf(body)?.let { PageMessage.OpenApp(it) }
                 else -> AppLanguages.parsePageBody(body)?.let { PageMessage.Language(it) }
             }

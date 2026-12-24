@@ -89,6 +89,7 @@ class EngineStore(private val store: KeyValueStore) {
         const val ENGINE_KEY = "tagent.engine.v1"
         const val LOCK_KEY = "tagent.lock.enabled"
         const val AUTO_INSTALL_KEY = "tagent.update.autoInstall"
+        const val EDGE_DRAWER_KEY = "tagent.edgeDrawer"
         const val NOTIFY_ENABLED_KEY = "tagent.notify.enabled"
         const val NOTIFY_SEQ_KEY = "tagent.notify.seq"
         const val NOTIFY_BASE_KEY = "tagent.notify.base"
@@ -122,6 +123,14 @@ class EngineStore(private val store: KeyValueStore) {
     var autoInstallUpdates: Boolean
         get() = store.getBoolean(AUTO_INSTALL_KEY, true)
         set(value) = store.putBoolean(AUTO_INSTALL_KEY, value)
+
+    /**
+     * The switch "Left edge opens the task list" of App settings: on by default. Per device on purpose ("One experience on every device and engine" in
+     * AGENTS.md): whether a swipe from the edge means Back depends on this phone's navigation mode and its maker. It stays when the person signs out.
+     */
+    var edgeDrawer: Boolean
+        get() = store.getBoolean(EDGE_DRAWER_KEY, true)
+        set(value) = store.putBoolean(EDGE_DRAWER_KEY, value)
 
     /** The switch "Notifications" of App settings: on after the sign-in. */
     var notificationsEnabled: Boolean

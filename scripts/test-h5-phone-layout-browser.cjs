@@ -41,7 +41,7 @@ const PICTURE = png(1200, 800);
 const DESIGN = '# Design\n\nIntro of the design.\n\n![the big picture](img/big.png)\n\nMore text after the picture.\n';
 const ATTENTION_ITEMS = Array.from({ length: 26 }, (_, i) => ({ id: i + 1, title: `Task number ${i + 1}`, status: 'open', priority: 'none', source: 'user', updated_at: AT, created_at: AT }));
 
-async function openPage(browser, { viewport = { width: 390, height: 844 }, touch = true, reduced = false, storage = {} } = {}) {
+async function openPage(browser, { viewport = { width: 390, height: 844 }, touch = true, reduced = false, storage = {}, android = false } = {}) {
   const context = await browser.newContext({ viewport, reducedMotion: reduced ? 'reduce' : 'no-preference', ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS ? { deviceScaleFactor: 3 } : {}) });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -61,6 +61,8 @@ async function openPage(browser, { viewport = { width: 390, height: 844 }, touch
     };
   }, storage);
   await page.addInitScript(activityStreamMock);
+  // The Android app's listener, as its web view has it.
+  if (android) await page.addInitScript(() => { window.appMessages = []; window.tagentApp = { postMessage: body => window.appMessages.push(body) }; });
   await page.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
     const p = url.pathname;
@@ -343,6 +345,92 @@ async function drawerGestures(browser, reduced) {
   await context.close();
 }
 
+// The Android app with "Left edge opens the task list" on: the strip starts at the edge, and a Back gesture from the left edge drives the drawer through
+// `window.h5EdgeDrawer`, called here the way the app calls it (docs/design/android-edge-drawer.md).
+async function appEdgeChecks(browser, reduced) {
+  const near = (value, expected, within, what) => assert.ok(Math.abs(value - expected) <= within, `${what}: ${value} is not within ${within} of ${expected}`);
+  const { context, page } = await openPage(browser, { reduced, android: true });
+  const finger = fingers(page, context);
+  await showTerminal(page);
+  const size = 320;
+  await page.waitForFunction(() => window.appMessages.includes('edge:ready'));
+  const call = (...args) => page.evaluate(list => window.h5EdgeDrawer(...list), args);
+  const say = (on, keyboard) => page.evaluate(([a, b]) => { window.tagentEdge = { on: a, keyboard: b }; }, [on, keyboard]);
+
+  // Before the app says so, and with the switch off, the strip is the browser's: nothing from the first 24px.
+  for (const state of [null, false]) {
+    if (state !== null) await say(state, false);
+    await finger.drag({ x: 4, y: 400 }, { x: 250, y: 400 }, { steps: 8, hold: 100 });
+    await page.waitForTimeout(150);
+    assert.equal(await tasksOpen(page), false, `no drawer from the edge: ${state}`);
+  }
+  await say(true, false);
+  await finger.drag({ x: 2, y: 400 }, { x: 260, y: 400 }, { steps: 10, hold: 120 });
+  await waitDrawerSettled(page);
+  assert.equal(await tasksOpen(page), true, 'in the app a swipe from the edge opens it');
+  assert.equal(await call('start', 30, 400, 0.1), 'no', 'open already: the edge does nothing');
+  await page.evaluate(() => window.H5UI.actions.closeTasks());
+  await waitDrawerGone(page);
+
+  // The Back gesture: the drawer follows the finger's place, and the system's commit or cancel settles it.
+  assert.equal(await call('start', 0, 400, 0), 'ok');
+  await page.waitForSelector('#h5-tasks > .MuiDrawer-paper');
+  assert.equal(await call('move', 150, 400, 0.3), 'ok');
+  await page.waitForTimeout(60);
+  near((await paperBox(page)).x, 150 - size, 3, 'as much of it shows as the finger is from the edge');
+  assert.equal((await paperBox(page)).transition, 'none');
+  await call('move', 0, 400, 0.5);
+  await page.waitForTimeout(60);
+  near((await paperBox(page)).x, -size / 2, 3, 'without a place, the progress');
+  await call('commit');
+  await waitDrawerSettled(page);
+  assert.equal(await tasksOpen(page), true, 'committed: open');
+  assert.equal(await call('move', 10, 400, 0.1), 'no', 'nothing after the end');
+  await page.evaluate(() => window.H5UI.actions.closeTasks());
+  await waitDrawerGone(page);
+  await call('start', 0, 400, 0);
+  await call('move', 200, 400, 0.4);
+  await call('cancel');
+  await waitDrawerGone(page);
+  assert.equal(await tasksOpen(page), false, 'cancelled: closed');
+
+  // A Back that came without the gesture's steps.
+  assert.equal(await call('open'), 'ok');
+  await waitDrawerSettled(page);
+  assert.equal(await tasksOpen(page), true);
+  // The app's Back asks the page first: it closes its top layer itself, and says when there is none (then the app does what it did before).
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => window.h5PageBack()), true);
+  await waitDrawerGone(page);
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => window.h5PageBack()), false);
+
+  // The system took a touch the page had begun to follow: the gesture takes the drawer over, and the end of the touch does not close it.
+  await finger.drag({ x: 4, y: 400 }, { x: 40, y: 400 }, { steps: 4, up: false });
+  await page.waitForSelector('#h5-tasks > .MuiDrawer-paper');
+  assert.equal(await call('start', 40, 400, 0.05), 'ok');
+  await finger.up();
+  await call('commit');
+  await waitDrawerSettled(page);
+  assert.equal(await tasksOpen(page), true, 'one swipe, one drawer');
+  await page.evaluate(() => window.H5UI.actions.closeTasks());
+  await waitDrawerGone(page);
+
+  // Where the page's own edge swipe does not start, the gesture does nothing either: the keyboard up, another destination, a dialog.
+  await say(true, true);
+  assert.equal(await call('start', 0, 400, 0), 'no', 'the keyboard is up');
+  await finger.drag({ x: 4, y: 400 }, { x: 260, y: 400 }, { steps: 8, hold: 100 });
+  assert.equal(await tasksOpen(page), false);
+  await say(true, false);
+  await page.evaluate(() => window.H5UI.actions.openAttention());
+  await page.waitForFunction(() => window.H5UI.get().attention.open);
+  assert.equal(await call('open'), 'no', 'not over T-Attention');
+  assert.equal(await tasksOpen(page), false);
+  await page.evaluate(() => window.H5UI.actions.closeAttention());
+  await page.waitForFunction(() => !window.H5UI.get().attention.open && !document.querySelector('.MuiModal-root:not(.MuiModal-hidden)'));
+  await context.close();
+}
+
 // T-Attention: the round + and the add sheet on a phone, the row at the top on a computer.
 async function attentionChecks(browser, reduced) {
   const { context, page, attention } = await openPage(browser, { reduced });
@@ -617,6 +705,8 @@ async function viewerChecks(browser, reduced) {
     await drawerChecks(browser);
     await drawerGestures(browser, false);
     await drawerGestures(browser, true);
+    await appEdgeChecks(browser, false);
+    await appEdgeChecks(browser, true);
     await attentionChecks(browser, false);
     await attentionChecks(browser, true);
     await calendarChecks(browser, false);

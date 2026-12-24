@@ -18,6 +18,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -35,7 +36,10 @@ import local.tagent.android.core.AppDoors
 import local.tagent.android.core.AppLanguage
 import local.tagent.android.core.AppSettings
 import local.tagent.android.core.AppUpdate
+import local.tagent.android.core.BackChoice
+import local.tagent.android.core.BackEdge
 import local.tagent.android.core.BackGuard
+import local.tagent.android.core.EdgeDrawer
 import local.tagent.android.core.EngineStore
 import local.tagent.android.core.LockPolicy
 import local.tagent.android.core.NoticeTarget
@@ -112,6 +116,9 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     /** The version whose "ready" message was shown in this run of the app. */
     private var offeredVersion: String? = null
     private val backGuard = BackGuard()
+    /** The same rule for a touch that began in the system's left edge zone ("The left edge" in docs/design/android-edge-drawer.md). */
+    private val edgeGuard = BackGuard()
+    private var keyboardUp = false
 
     private var permissionCallback: ((Map<String, Boolean>) -> Unit)? = null
     private var chooserCallback: ((Int, Intent?) -> Unit)? = null
@@ -173,6 +180,11 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
             view.setPadding(bars.left, bars.top, bars.right, max(bars.bottom, keyboard.bottom))
+            val up = insets.isVisible(WindowInsetsCompat.Type.ime())
+            if (up != keyboardUp) {
+                keyboardUp = up
+                syncEdge()
+            }
             WindowInsetsCompat.CONSUMED
         }
 
@@ -184,9 +196,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         setUpOfflineView()
         cancelSignIn.setOnClickListener { cancelSigningIn() }
         lockView.findViewById<View>(R.id.lock_unlock).setOnClickListener { authenticate() }
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = onBack()
-        })
+        onBackPressedDispatcher.addCallback(this, backCallback)
 
         if (LockPolicy.locksAtLaunch(store.lockEnabled)) showLock(authenticate = true)
         route()
@@ -293,6 +303,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     /** The page may take the ball's picture (`tagentShot`) only while the engine's page is in front: no lock cover, no other screen. */
     private fun syncBall() {
         if (!::page.isInitialized) return
+        syncEdge()
         FloatBallHub.pageInFront(resumed && shownScreen == Screen.PAGE && signingIn == null && lockView.visibility != View.VISIBLE)
     }
 
@@ -559,6 +570,8 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
 
     override fun onSettingsRequested() = openAppSettings(null)
 
+    override fun onEdgeReady() = syncEdge()
+
     /**
      * The page's All apps, search or Manage apps opens an Android-only app (`openApp:<id>`): its native screen opens at once, and Back returns to the page. An id this
      * version does not know (an app of a later version) is ignored and logged.
@@ -814,16 +827,102 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (::page.isInitialized) {
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> backGuard.touchDown(page.onMouseHandle(event.rawX, event.rawY))
-                MotionEvent.ACTION_UP -> backGuard.touchUp(SystemClock.uptimeMillis())
-                MotionEvent.ACTION_CANCEL -> backGuard.touchCancel(SystemClock.uptimeMillis())
+                MotionEvent.ACTION_DOWN -> {
+                    val onHandle = page.onMouseHandle(event.rawX, event.rawY)
+                    backGuard.touchDown(onHandle)
+                    edgeGuard.touchDown(!onHandle && EdgeDrawer.atLeftEdge(event.x, leftGestureInset(), resources.displayMetrics.density))
+                }
+                MotionEvent.ACTION_UP -> {
+                    backGuard.touchUp(SystemClock.uptimeMillis())
+                    edgeGuard.touchUp(SystemClock.uptimeMillis())
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    backGuard.touchCancel(SystemClock.uptimeMillis())
+                    edgeGuard.touchCancel(SystemClock.uptimeMillis())
+                }
             }
         }
         return super.dispatchTouchEvent(event)
     }
 
+    private fun leftGestureInset(): Int = ViewCompat.getRootWindowInsets(window.decorView)?.getInsets(WindowInsetsCompat.Type.systemGestures())?.left ?: 0
+
+    // ---- The left edge drawer (docs/design/android-edge-drawer.md) ----
+
+    /** The switch is on and the engine's page is what the person sees, with its shell drawn: anywhere else Back is as always. */
+    private fun edgeActive(): Boolean = ::page.isInitialized && ::store.isInitialized && store.edgeDrawer && page.drawerReady &&
+        shownScreen == Screen.PAGE && signingIn == null && lockView.visibility != View.VISIBLE
+
+    /** Gives the system the strip to leave to the page, and the page the start of its own strip and whether the keyboard is up. */
+    private fun syncEdge() {
+        if (!::page.isInitialized) return
+        page.setEdgeStrip(edgeActive())
+        if (page.drawerReady) page.runAppScript(EdgeDrawer.stateScript(store.edgeDrawer, keyboardUp)) { }
+    }
+
+    private fun drive(step: EdgeDrawer.Step, event: BackEventCompat? = null) {
+        val (x, y) = event?.let { page.toPage(it.touchX, it.touchY) } ?: (0 to 0)
+        page.runAppScript(EdgeDrawer.driveScript(step, x, y, event?.progress ?: 0f)) { }
+    }
+
+    /**
+     * Android 14 and later say which edge a Back gesture started at and follow it (`android:enableOnBackInvokedCallback` of this activity): one that started
+     * at the left edge drives the page's drawer and is never a Back. A Back without an edge (older systems, some makers' gestures, the navigation bar's
+     * button, a key) is decided by where the last touch began.
+     */
+    private val backCallback = object : OnBackPressedCallback(true) {
+        private var edge = BackEdge.NONE
+        private var driving = false
+
+        override fun handleOnBackStarted(backEvent: BackEventCompat) {
+            val said = when (backEvent.swipeEdge) {
+                BackEventCompat.EDGE_LEFT -> BackEdge.LEFT
+                BackEventCompat.EDGE_RIGHT -> BackEdge.RIGHT
+                else -> BackEdge.NONE
+            }
+            edge = EdgeDrawer.edgeOf(said, backEvent.touchX, backEvent.touchY)
+            driving = edge == BackEdge.LEFT && edgeActive() && !backGuard.blocks(SystemClock.uptimeMillis())
+            if (driving) drive(EdgeDrawer.Step.START, backEvent)
+        }
+
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            if (driving) drive(EdgeDrawer.Step.MOVE, backEvent)
+        }
+
+        override fun handleOnBackCancelled() {
+            if (driving) drive(EdgeDrawer.Step.CANCEL)
+            edge = BackEdge.NONE
+            driving = false
+            edgeGuard.touchDown(false) // the gesture was given up: the next Back is its own
+        }
+
+        override fun handleOnBackPressed() {
+            val from = edge
+            val driven = driving
+            edge = BackEdge.NONE
+            driving = false
+            if (driven) {
+                edgeGuard.touchDown(false)
+                drive(EdgeDrawer.Step.COMMIT)
+                return
+            }
+            val now = SystemClock.uptimeMillis()
+            if (backGuard.blocks(now)) return
+            val choice = EdgeDrawer.choose(edgeActive(), from, edgeGuard.blocks(now))
+            edgeGuard.touchDown(false)
+            if (choice == BackChoice.DRAWER) drive(EdgeDrawer.Step.OPEN) else onBack()
+        }
+    }
+
+    /**
+     * The app's Back. With the left edge feature on, the page is asked first to close its top layer itself: a drawer the app opened has no touch of the person
+     * on the page behind it, and the web view's Back would skip its history entry and leave the app ("The right edge" in docs/design/android-edge-drawer.md).
+     */
     private fun onBack() {
-        if (backGuard.blocks(SystemClock.uptimeMillis())) return
+        if (edgeActive()) page.runAppScript(EdgeDrawer.PAGE_BACK_SCRIPT) { answer -> if (answer != "true") leave() } else leave()
+    }
+
+    private fun leave() {
         when {
             lockView.visibility == View.VISIBLE -> moveTaskToBack(true)
             signingIn != null -> cancelSigningIn()

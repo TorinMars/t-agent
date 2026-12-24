@@ -73,6 +73,13 @@ export function createBackLayers({ win = window, doc = document, extra = () => [
   schedule();
 
   return {
+    // A back press the page does itself: true when a layer was open (its entry is popped, so `onPop` closes it). For the Android app (`window.h5PageBack`,
+    // docs/design/android-edge-drawer.md): a layer opened without a touch on the page has an entry the web view's own Back would skip; `history.back` does not.
+    pop() {
+      if (!depth) return false;
+      history.back();
+      return true;
+    },
     sync: schedule,
     get depth() { return depth; },
     dispose() { win.removeEventListener('popstate', onPop); children.disconnect(); classes.disconnect(); },

@@ -281,7 +281,10 @@ test('the page bridge: exactly seven listeners, named as the page calls them', (
   assert.match(page, /systemGestureExclusionRects/);
   const activity = read(path.join(KOTLIN, 'MainActivity.kt'));
   assert.match(activity, /override fun dispatchTouchEvent/);
-  assert.match(activity, /if \(backGuard\.blocks\(SystemClock\.uptimeMillis\(\)\)\) return/);
+  assert.match(activity, /if \(backGuard\.blocks\(now\)\) return/);
+  // The left edge ("The left edge opens the task list" in docs/design/android-edge-drawer.md): its Back callback needs the new Back of Android 14.
+  assert.match(activity, /override fun handleOnBackStarted/);
+  assert.match(read(path.join(MAIN, 'AndroidManifest.xml')), /android:name="\.MainActivity"\s+android:exported="true"\s+android:enableOnBackInvokedCallback="true"/);
 });
 
 test('notifications: the live connection and the VPN share one ongoing row (one id, one channel, one builder)', () => {

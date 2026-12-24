@@ -284,7 +284,7 @@ const TYPING_HIDES_ROWS = { '&[data-typing] #h5-keys, &[data-typing] #h5-actions
 const BOTTOM = state => ({
   input: state.input, terminalAgent: state.terminalAgent, terminalCell: state.terminalCell, terminalPromptRow: state.terminalPromptRow, terminalPromptKind: state.terminalPromptKind, terminalPromptLeft: state.terminalPromptLeft, terminalPromptCell: state.terminalPromptCell, terminalPromptLines: state.terminalPromptLines, terminalPromptGone: state.terminalPromptGone, terminalPromptHad: Boolean(state.terminalPromptHad), promptAway: Boolean(state.promptAway), translating: state.translating, osk: state.osk, mods: state.mods, keyboard: state.keyboard,
   idle: Boolean(state.empty && state.emptyCreate && !state.taskName), // nothing is chosen: the bar is not shown (a task without a terminal keeps it)
-  softKeyboard: Boolean(state.softKeyboard), draftHeld: Boolean(state.draftHeld), terminalLook: state.terminalLook, promptText: Boolean(state.terminalPromptText),
+  softKeyboard: Boolean(state.softKeyboard), draftHeld: Boolean(state.draftHeld), draftChinese: Boolean(state.draftChinese), terminalLook: state.terminalLook, promptText: Boolean(state.terminalPromptText),
   shown: state.shownTarget ? [state.shownTarget.sourceKey, state.shownTarget.taskId, state.shownTarget.terminalId].join('/') : '',
   wide: state.wide, viewSwitch: state.viewSwitch, viewBusy: state.viewBusy, chat: Boolean(state.chat), chatRunning: Boolean(state.chat && state.chat.running), chatImages: state.chatImages,
   chatView: state.chat || null, // the composer of a chat (ChatComposer.jsx) draws the model, the mode and the folder from it
@@ -863,7 +863,7 @@ export function BottomArea({ ui }) {
           elements h5.js and voice-input.js hold are never remounted. */}
       <Box className="h5-composer" sx={state.chat && !block ? CHAT_BOX : { display: 'contents' }}>
         {state.chat ? <PartBoundary ui={ui} inline resetKey={state.chatImages} sx={block ? CHAT_IMAGES_ROW : { order: -2, flex: '1 0 100%', bgcolor: 'transparent' }}><ChatImages row={block} images={state.chatImages} ui={ui} /></PartBoundary> : null}
-        <TranslateBar state={state} pointer={pointer} single={rowTree} line={block} ui={ui} end={lineOn ? <LineEnd ui={ui} voice={voice} pointer={pointer} translating={state.translating} draft={state.draftHeld || Boolean(chatRow && state.chatImages && state.chatImages.length)} tools={rowTools}
+        <TranslateBar state={state} pointer={pointer} single={rowTree} line={block} ui={ui} end={lineOn ? <LineEnd ui={ui} voice={voice} pointer={pointer} translating={state.translating} draft={state.draftHeld || Boolean(chatRow && state.chatImages && state.chatImages.length)} chinese={state.draftChinese} tools={rowTools}
           before={chatRow && state.chatRunning ? <RowStop onStop={() => ui.actions.chatStop()} /> : null} /> : null} />
         {rowTree || state.chat ? null : <KeyBar state={state} ui={ui} />}
         <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={rowTree ? 'single' : 'phone'} narrowBy={block ? false : null}
@@ -1354,7 +1354,7 @@ const DRAFT_ON = {
   },
 };
 // The draft box takes anything: no length cap, no character filter, and it stays editable while a translation runs (only the send buttons wait).
-// The keyboard settings are the platform defaults (Enter is a new line), so the user's own keyboard, IME, autocorrect and dictation work as usual.
+// The keyboard settings are the platform defaults (only the Return key says Send: h5.js), so the user's own keyboard, IME, autocorrect and dictation work as usual.
 export function TranslateBar({ state, pointer = false, single = false, line = false, ui = null, end = null }) {
   const row = single;
   const boxed = state.chat && !line; // the classic composer of a chat; with the input row the chat's box is the row's
@@ -1363,7 +1363,7 @@ export function TranslateBar({ state, pointer = false, single = false, line = fa
   const suggestion = chat && !chat.request && !chat.running && chat.info && chat.info.suggestion ? chat.info.suggestion : '';
   // What the empty box says: the keys on a computer, the arrow's hold on the input row of a touch screen; the classic touch draft box keeps its own words (its
   // primary Send translates).
-  const plain = t(pointer ? (APPLE ? 'Enter sends, Option+Enter translates' : 'Enter sends, Alt+Enter translates') : line ? 'Hold Send to translate' : 'Chinese → English, then send');
+  const plain = t(pointer ? (APPLE ? 'Enter sends, Option+Enter translates' : 'Enter sends, Alt+Enter translates') : line ? 'Hold Send: new line' : 'Chinese → English, then send');
   const words = !state.chat ? plain
     : chat.request ? t(line && !pointer ? 'Reply to Claude' : 'You can also reply to Claude directly…')
       : chat.running ? t(pointer ? 'Enter to queue' : 'Add to the queue')
@@ -1377,7 +1377,7 @@ export function TranslateBar({ state, pointer = false, single = false, line = fa
     <OutlinedInput
       id="h5-translate-input" className={`h5-translate-input${state.translating ? ' translating' : ''}`} fullWidth size="small" inputComponent="textarea"
       placeholder={placeholder}
-      inputProps={{ rows: 1, enterKeyHint: 'enter', translate: suggestion ? 'no' : undefined, 'aria-label': t(state.chat ? 'Message to Claude' : 'Text for the terminal, sent as typed or translated to English first'), style: { resize: 'none' } }}
+      inputProps={{ rows: 1, enterKeyHint: 'send', translate: suggestion ? 'no' : undefined, 'aria-label': t(state.chat ? 'Message to Claude' : 'Text for the terminal, sent as typed or translated to English first'), style: { resize: 'none' } }}
       sx={boxed ? CHAT_INPUT : single ? SINGLE_INPUT : PHONE_INPUT}
     />
   );

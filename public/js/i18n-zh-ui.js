@@ -864,7 +864,7 @@ I18n.add({
   "Chinese → English, then send": "输入中文，翻译成英文后发送",
   "Enter sends, Option+Enter translates": "Enter 发送，Option+Enter 翻译",
   "Enter sends, Alt+Enter translates": "Enter 发送，Alt+Enter 翻译",
-  "Hold Send to translate": "按住发送键可翻译",
+  "Hold Send: new line": "按住发送键换行",
   "Chinese → English": "中文 → 英文",
   "Choose an answer": "请选择一个答案",
   "Answer question {1}": "请回答第 {1} 题",
@@ -1126,7 +1126,8 @@ I18n.add({
   "List the sessions": "列出会话",
   "Input": "输入",
   "Translate and send": "翻译并发送",
-  "Send. Hold: translate and send": "发送。按住：翻译后发送",
+  "Send. Hold: new line": "发送。按住：换行",
+  "EN": "译",
   "Translate to English and send": "翻译成英文并发送",
   "Send as is": "按原文发送",
   // The bottom area's More tools menu

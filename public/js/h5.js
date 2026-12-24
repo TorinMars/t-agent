@@ -3799,6 +3799,14 @@
       event.stopImmediatePropagation();
       void upload(s, files.map(entry => entry.getAsFile()));
     }, true);
+    // Files dropped on the terminal are uploaded too (without this the browser opens the file and leaves the page); the link goes where typing goes.
+    el.addEventListener('dragover', event => { if ([...(event.dataTransfer?.types || [])].includes('Files')) event.preventDefault(); });
+    el.addEventListener('drop', event => {
+      const files = [...(event.dataTransfer?.files || [])];
+      if (!files.length) return;
+      event.preventDefault();
+      void upload(s, files);
+    });
     // An input method's auto-paired “” or 【】 followed by its Left key becomes one character (terminal-ime-pairs.js); all of xterm's data goes through it.
     s.imePairs = TerminalImePairs.attach(term, data => typed(s, data));
     term.onData(data => s.imePairs.forward(data));
@@ -6191,7 +6199,7 @@
     return true;
   };
 
-  // Uploads one File or several (an array, in order): the picker, a paste into the terminal or the box, a drop on the box and the Paste sheet all come here. More than
+  // Uploads one File or several (an array, in order): the picker, a paste or drop onto the terminal or the box and the Paste sheet all come here. More than
   // UPLOAD_MAX_FILES are refused before anything is read. The OSS settings are read once for the batch; the files then go up one after another,
   // and an empty or failed file does not stop the others. The links of the files that went up are delivered together at the end.
   function upload(target, files, options = {}) {

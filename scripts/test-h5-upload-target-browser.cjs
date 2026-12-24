@@ -1,6 +1,6 @@
 // Where an uploaded file's link goes ("Where an uploaded file's link goes" in docs/design/page-terminal-and-bottom-bar.md) in real headless Chromium, on a
 // phone (touch, 390px) and on a computer: into our input while it is the active one (the row over the prompt, the docked row or the classic draft box the
-// person was last in), else into the terminal; for the picker, a paste and the Paste sheet; decided when the upload is delivered, never into another
+// person was last in), else into the terminal; for the picker, a paste, a drop and the Paste sheet; decided when the upload is delivered, never into another
 // session's field. The kit is scripts/h5-input-row-kit.cjs; the upload service is a stand-in and the clipboard a stub in the page.
 const assert = require('node:assert/strict');
 const { CLEAR, pageErrors, useOrigin, openPage, focusOf, drawFooter, onPrompt, modeIs, claudeOn, launch } = require('./h5-input-row-kit.cjs');
@@ -67,6 +67,7 @@ const gesture = (page, type, selector) => page.evaluate(([kind, sel, bytes]) => 
   node.dispatchEvent(event);
   return event.defaultPrevented;
 }, [type, selector, PNG]);
+const TERMINAL_AREA = '.h5-xterm:not([hidden]) .xterm-screen';
 const TERMINAL_INPUT = '.h5-xterm:not([hidden]) textarea';
 // The clipboard of the Paste action, a stub in the page: `read` answers with a picture, or refuses so the Paste sheet opens.
 async function clipboardPaste(page, mode) {
@@ -110,6 +111,7 @@ async function overPrompt(browser, touch) {
   const ways = {
     picker: () => pick(page),
     'paste into the terminal': () => gesture(page, 'paste', TERMINAL_INPUT),
+    'drop on the terminal': () => gesture(page, 'drop', TERMINAL_AREA),
     'Paste with a picture': () => clipboardPaste(page, 'image'),
     'Paste sheet': () => clipboardPaste(page, 'deny'),
   };

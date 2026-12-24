@@ -132,8 +132,8 @@
 | Shell notebook: Run all | forward | not looked up | `runAll` (Ant Design ForwardOutlined) |
 | Shell notebook: Stop, stop button of a running cell, Stop shell | border | not looked up | `stopSquare` (Ant Design BorderOutlined) |
 | The English coach: Stop (the composer's button while she answers, 18px in an outlined round button) / Review (the quick row, 18px) / Listen (the quick row, 18px) | border / history / the Listen headphones | not looked up / the Learn icon of Daily review / the Learn icon of Listen | `stopSquare` (as Stop of the shell notebook) / `learnHistory` / `learnListen` |
-| Shell notebook: a cell that ended with exit 0 | check | not looked up | `check` (Ant Design CheckOutlined), 14px in the success colour |
-| Shell notebook: Restart shell, menu items Rename / Download .ipynb / Clear outputs | reload, edit, download, close | as listed above | the existing `reload`, `edit`, `download`, `close`; + Code, + Text, + Cell and Clear outputs are text labels |
+| Shell notebook: the prompt row's "+" menu / a cell's menu button | plus / more | not looked up | the existing `add` / `taskMore` (the prompt mark "❯" and the result's "✓" are text) |
+| Shell notebook: Restart shell, menu items Rename / Download .ipynb / Clear outputs | reload, edit, download, close | as listed above | the existing `reload`, `edit`, `download`, `close`; + Code and + Text are text labels |
 | Terminal width switch (header, Fit / Wide) | column-width | not looked up (Ant Design `ColumnWidthOutlined`, the same outline as in collection 9402) | `columnWidth` in `Icons.jsx`, 22px |
 | Remove from Recent (the x of a row of the Recent sessions sheet, `.h5-recent-remove`) | close | 4767096 | `close`, 18px; 32px button with a pointer, 44px on touch |
 | Opens a menu or sheet below (decorative) | down | not looked up (Ant Design `DownOutlined`, the same icon as in collection 9402) | `down` in `Icons.jsx`, 12px |

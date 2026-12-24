@@ -13,19 +13,19 @@ export function codeNumber(cells, id) {
   return 0;
 }
 
-// The shell's state, as the chip of the header says it: { text, tone } with tone 'running' | 'idle' | 'starting' | 'stopped'.
-// "zsh · Running cell 3", "zsh · Waiting for input", "zsh · Starting", "zsh · Idle", "Shell stopped".
+// The shell's state, as the header and the footer row say it: { text, tone } with tone 'running' | 'waiting' | 'starting' | 'idle' | 'stopped'.
+// "zsh · running cell 3", "zsh · waiting for input", "zsh · starting", "zsh · idle", "shell stopped".
 export function kernelStatus(kernel, cells) {
   const shell = (kernel && kernel.shell) || 'shell';
   const state = kernel ? kernel.state : 'stopped';
-  if (!kernel || state === 'stopped') return { text: 'Shell stopped', tone: 'stopped' };
-  if (state === 'starting') return { text: `${shell} · Starting`, tone: 'starting' };
+  if (!kernel || state === 'stopped') return { text: 'shell stopped', tone: 'stopped' };
+  if (state === 'starting') return { text: `${shell} · starting`, tone: 'starting' };
   if (state === 'busy') {
-    if (kernel.waiting_input) return { text: `${shell} · Waiting for input`, tone: 'running' };
+    if (kernel.waiting_input) return { text: `${shell} · waiting for input`, tone: 'waiting' };
     const n = kernel.running ? codeNumber(cells, kernel.running) : 0;
-    return { text: n ? `${shell} · Running cell ${n}` : `${shell} · Running`, tone: 'running' };
+    return { text: n ? `${shell} · running cell ${n}` : `${shell} · running`, tone: 'running' };
   }
-  return { text: `${shell} · Idle`, tone: 'idle' };
+  return { text: `${shell} · idle`, tone: 'idle' };
 }
 
 // The second line of a notebook's row in the task list: "Notebook · Running cell 3" / "Notebook · Idle" / "Notebook · Shell stopped".
@@ -38,14 +38,14 @@ export function rowLine(kernel, cells) {
   return kernel.state === 'starting' ? 'Notebook · Starting' : 'Notebook · Idle';
 }
 
-// "0.3 s", "12 s", "2 min 5 s", "1 h 2 min".
+// "0.3s", "12s", "2m 5s", "1h 2m": short, as a shell's right prompt writes it.
 export function durationText(ms) {
   const value = Math.max(0, Number(ms) || 0);
-  if (value < 10000) return `${(Math.round(value / 100) / 10).toFixed(1)} s`;
+  if (value < 10000) return `${(Math.round(value / 100) / 10).toFixed(1)}s`;
   const seconds = Math.round(value / 1000);
-  if (seconds < 60) return `${seconds} s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
-  return `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min`;
+  if (seconds < 60) return `${seconds}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
 }
 // The time running so far: "0:38", "12:05", "1:02:03".
 export function elapsedText(ms) {
@@ -77,40 +77,171 @@ export function programOf(source) {
   return '';
 }
 
-// The parts of the line under a cell (its meta line), already whole sentences: { tone, parts: [text], check, kind }.
-// tone: 'done' | 'failed' | 'stopped' | 'running' | 'queued' | 'muted'; `after`: the cell number a queued cell waits for (0: none known).
-export function metaOf(cell, { now = Date.now(), after = 0, stoppedRun = false, kernelStopped = false } = {}) {
-  if (!cell || cell.type !== 'code') return null;
-  const ended = clockText(cell.ended_at);
+// What stands at the right of a command's first line: { tone, parts, spin, title }. The view translates each part and joins them with " · ".
+// tone (also the colour of the prompt mark): 'ok' | 'failed' | 'stopped' | 'running' | 'queued' | 'none'. `title`: the tooltip, "Run 3 · 14:20".
+export function resultOf(cell, { now = Date.now() } = {}) {
+  if (!cell || cell.type !== 'code') return { tone: 'none', parts: [], title: [] };
   const took = Number.isFinite(cell.duration_ms) ? durationText(cell.duration_ms) : '';
-  const join = parts => parts.filter(Boolean);
+  const title = [Number.isInteger(cell.count) ? `Run ${cell.count}` : '', clockText(cell.ended_at)].filter(Boolean);
+  const answer = (tone, ...parts) => ({ tone, parts: parts.filter(Boolean), title });
+  const ok = () => answer('ok', took ? `✓ ${took}` : '✓');
+  const failed = () => answer('failed', cell.exit === null ? 'failed' : `exit ${cell.exit}`, took);
   switch (cell.state) {
-    case 'running': return { tone: 'running', parts: ['Running', elapsedText(now - (cell.started_at || now)), 'Ctrl+C stops it'] };
-    case 'queued': return { tone: 'queued', parts: [after ? `Queued · runs after cell ${after}` : 'Queued'] };
-    case 'done': return { tone: 'done', check: true, parts: join([`Exit ${cell.exit === null ? 0 : cell.exit}`, took, ended]) };
-    case 'failed': return { tone: 'failed', parts: join([cell.exit === null ? 'Failed' : `Exit ${cell.exit}`, took, ended, stoppedRun ? 'Run all stopped here' : '']) };
-    case 'stopped': return { tone: 'stopped', parts: join(['Stopped (Ctrl+C)', took, 'the shell keeps its state']) };
-    case 'interrupted': return { tone: 'muted', parts: [kernelStopped ? 'Not finished: the shell was stopped' : 'Not finished: the shell was restarted'] };
-    case 'fullscreen': return { tone: 'muted', parts: join([took, ended]) };
-    default: return null;
+    case 'running': return { tone: 'running', parts: [elapsedText(now - (cell.started_at || now))], title, spin: true };
+    case 'queued': return answer('queued', 'queued');
+    case 'done': return ok();
+    case 'failed': return failed();
+    case 'stopped':
+    case 'fullscreen': return answer('stopped', 'stopped', took);
+    case 'interrupted': return answer('stopped', 'not finished', took);
+    default:
+      // A cell that waited in the queue and was cancelled keeps the result of its run before.
+      if (!Number.isInteger(cell.count) || !Number.isInteger(cell.exit)) return answer('none');
+      return cell.exit === 0 ? ok() : failed();
   }
 }
 
-// What the gutter of a code cell says: "[3]", "[*]" while it runs, "[ ]" queued or never run.
-export function countLabel(cell) {
-  if (!cell || cell.type !== 'code') return '';
-  if (cell.state === 'running') return '[*]';
-  if (cell.state === 'queued') return '[ ]';
-  return Number.isInteger(cell.count) ? `[${cell.count}]` : '[ ]';
+// The cell of the prompt row: the last of the cells shown when it is a code cell that never ran; else null (the row is empty).
+export function draftOf(cells) {
+  const last = cells[cells.length - 1];
+  if (!last || last.type !== 'code') return null;
+  return last.count === null && last.state === 'idle' && !(last.lines && last.lines.length) ? last : null;
 }
 
-// The cell a queued cell runs after: the one before it in the kernel's queue, or the running one when it is first. 0 when not known.
-export function queuedAfter(kernel, cells, id) {
-  if (!kernel) return 0;
-  const queue = Array.isArray(kernel.queue) ? kernel.queue : [];
-  const at = queue.indexOf(id);
-  const before = at > 0 ? queue[at - 1] : at === 0 ? kernel.running : null;
-  return before ? codeNumber(cells, before) : 0;
+// Whether the shell would ask for more after this text, so Enter adds a line instead of running: an open quote, a here-document without its end
+// line, a trailing backslash, pipe, && or ||, or a for / while / until / if / case / { / ( that is not closed. When in doubt the answer is false:
+// Enter runs and the shell says what is wrong (Cmd/Ctrl+Enter always runs).
+const OPENERS = { if: 'fi', for: 'done', while: 'done', until: 'done', select: 'done', case: 'esac', '{': '}' };
+const CLOSERS = new Set(['fi', 'done', 'esac', '}']);
+const BEFORE_COMMAND = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '{', '!', 'time']);
+export function isUnfinished(source) {
+  const text = String(source == null ? '' : source);
+  const stack = []; // the closers still expected
+  const heredocs = []; // { end, tabs } waiting for their bodies at the next line end
+  let command = true; // the next word stands where a command does
+  let last = ''; // the last token that is not a line end
+  let word = '';
+  let quoted = false; // the word has a quoted or escaped part, so it is no keyword
+  let doubt = false;
+  let i = 0;
+  const endWord = () => {
+    if (!word && !quoted) return;
+    const value = quoted ? '' : word;
+    const top = stack[stack.length - 1];
+    if (command) {
+      if (Object.hasOwn(OPENERS, value)) stack.push(OPENERS[value]);
+      else if (CLOSERS.has(value)) { if (top === value) stack.pop(); else doubt = true; }
+    } else if (value === 'esac' && top === 'esac') stack.pop();
+    command = command && BEFORE_COMMAND.has(value);
+    last = 'word';
+    word = '';
+    quoted = false;
+  };
+  // The index after the quote that starts at `from`, or -1 when it is not closed.
+  const closeQuote = (from, escapes) => {
+    for (let j = from + 1; j < text.length; j++) {
+      if (escapes && text[j] === '\\') j += 1;
+      else if (text[j] === text[from]) return j + 1;
+    }
+    return -1;
+  };
+  while (i < text.length) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (ch === '\\') {
+      if (i + 1 >= text.length) return true;
+      if (next === '\n') { if (i + 2 >= text.length) return true; i += 2; continue; }
+      word += next;
+      quoted = true;
+      i += 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const end = closeQuote(i, ch !== "'" || word.endsWith('$'));
+      if (end < 0) return true;
+      quoted = true;
+      i = end;
+      continue;
+    }
+    // ${…} and $((…)) hold signs that mean something else there.
+    if (ch === '$' && (next === '{' || (next === '(' && text[i + 2] === '('))) {
+      const mark = next === '{' ? '}' : '))';
+      const end = text.indexOf(mark, i + 2);
+      if (end < 0) return false;
+      quoted = true;
+      i = end + mark.length;
+      continue;
+    }
+    if (ch === '(' && next === '(' && !word) {
+      const end = text.indexOf('))', i + 2);
+      if (end < 0) return false;
+      i = end + 2;
+      command = false;
+      last = 'word';
+      continue;
+    }
+    if (ch === '#' && !word && !quoted) {
+      const end = text.indexOf('\n', i);
+      i = end < 0 ? text.length : end;
+      continue;
+    }
+    if (ch === '<' && next === '<') {
+      endWord();
+      if (text[i + 2] === '<') { i += 3; continue; } // a here-string
+      const found = /^<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([^\s;&|<>()'"]+))/.exec(text.slice(i));
+      if (!found) return false;
+      heredocs.push({ end: found[2] ?? found[3] ?? found[4], tabs: found[1] === '-' });
+      i += found[0].length;
+      command = false;
+      last = 'word';
+      continue;
+    }
+    if (ch === ' ' || ch === '\t') { endWord(); i += 1; continue; }
+    if (ch === '\n') {
+      endWord();
+      command = true;
+      i += 1;
+      while (heredocs.length) {
+        const doc = heredocs.shift();
+        let found = false;
+        while (i < text.length && !found) {
+          const end = text.indexOf('\n', i);
+          const line = text.slice(i, end < 0 ? text.length : end);
+          found = (doc.tabs ? line.replace(/^\t+/, '') : line) === doc.end;
+          i = end < 0 ? text.length : end + 1;
+        }
+        if (!found) return true;
+      }
+      continue;
+    }
+    if (ch === ';' || ch === '&' || ch === '|') {
+      if (ch === '&' && (text[i - 1] === '>' || text[i - 1] === '<' || next === '>')) { word += ch; i += 1; continue; } // 2>&1, &>file
+      endWord();
+      const two = ch + (next || '');
+      const op = ['&&', '||', '|&', ';;', ';&'].includes(two) ? two : ch;
+      i += op.length;
+      last = op;
+      command = true;
+      continue;
+    }
+    if (ch === '(' || ch === ')') {
+      endWord();
+      if (stack[stack.length - 1] !== 'esac') { // the patterns of a case end in a ")" of their own
+        if (ch === '(') stack.push(')');
+        else if (stack[stack.length - 1] === ')') stack.pop();
+        else return false;
+      }
+      command = true;
+      last = ch;
+      i += 1;
+      continue;
+    }
+    word += ch;
+    i += 1;
+  }
+  endWord();
+  if (doubt) return false;
+  return heredocs.length > 0 || stack.length > 0 || ['|', '||', '&&', '|&'].includes(last);
 }
 
 // ── Shell highlighting of the code editor ("Code editor" in docs/design/shell-notebook-page.md) ──

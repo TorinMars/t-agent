@@ -228,10 +228,30 @@ const INPUT_ROW = {
   edge: 4, foot: 4, footTouch: 12,
 };
 
+// The shell notebook ("The look" in docs/design/shell-notebook-page.md; the owner's decision, 2026-12-25, prototypes pr-4zsxv8rfwz and
+// pr-ywxjd9nkbt): a terminal whose history can be edited. Read as `theme.notebook`; the view is plain DOM, so every value is also a CSS variable
+// `--h5-nb-<name>` on :root (scripts/notebook/notebook.css). The font, its size and the row height are the terminal's, passed to the view by the
+// page. `command` / `output` / `dim`: the three text levels; `ok`, `error`, `stopped`: the prompt mark; `resultFailed`: the result's words;
+// `rule`, `footer`, `caret`, `send`: the prompt row, as the input row's; `pad`: the side room (`padTouch` in touch input mode); `columns`: the
+// widest the transcript gets, in characters; `tap` / `tapTouch`: the box of a cell's and the row's controls; `selectWidth`: the rule of the
+// selected cell and of a failed output.
+const NOTEBOOK = {
+  bg: base.palette.background.default, paper: '#1e1e1e', menu: '#2c2c2c', hover: base.palette.action.hover, divider: base.palette.divider, scrim: 'rgba(0, 0, 0, 0.32)',
+  shadow: '0 8px 24px rgba(0, 0, 0, 0.55)', radius: '8px',
+  command: base.palette.text.primary, output: base.palette.text.secondary, dim: base.palette.text.disabled, primary: base.palette.primary.main,
+  ok: base.palette.success.main, error: base.palette.error.main, stopped: base.palette.warning.main, resultFailed: base.palette.error.light,
+  keyword: base.palette.primary.main, string: '#a5d6a7', variable: '#ce93d8',
+  rule: INPUT_ROW.rule, footer: INPUT_ROW.footer, caret: INPUT_ROW.ours, send: INPUT_ROW.send,
+  ui: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', text: '14px', textLine: 1.5, small: '12px',
+  pad: '12px', padTouch: '8px', columns: 120, tap: `${INPUT_ROW.tap}px`, tapTouch: `${INPUT_ROW.tapTouch}px`, menuRow: `${DENSE_SIZES.menuItem}px`, selectWidth: '2px',
+};
+const NOTEBOOK_VARS = Object.fromEntries(Object.entries(NOTEBOOK).map(([name, value]) => [`--h5-nb-${name.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}`, String(value)]));
+
 const OPTIONS = {
   palette,
   sessionState: SESSION_STATE,
   inputRow: INPUT_ROW,
+  notebook: NOTEBOOK,
   typography: CHAT_TYPE,
   dense: DENSE_SIZES,
   notices: NOTICES,
@@ -241,7 +261,7 @@ const OPTIONS = {
   components: {
     ...DIALOGS,
     ...MENUS,
-    MuiCssBaseline: { styleOverrides: { ':root': { '--h5-open': SESSION_STATE.open, '--h5-run-tail': SESSION_STATE.runTail, '--h5-run-mid': SESSION_STATE.runMid, '--h5-run-head': SESSION_STATE.runHead, '--h5-run-still': SESSION_STATE.runStill, '--h5-need': SESSION_STATE.need } } },
+    MuiCssBaseline: { styleOverrides: { ':root': { '--h5-open': SESSION_STATE.open, '--h5-run-tail': SESSION_STATE.runTail, '--h5-run-mid': SESSION_STATE.runMid, '--h5-run-head': SESSION_STATE.runHead, '--h5-run-still': SESSION_STATE.runStill, '--h5-need': SESSION_STATE.need, ...NOTEBOOK_VARS } } },
     MuiTypography: { variants: TEXT_COLORS },
     // A disabled button is grey whatever its colour was (the study bubble's "I don't know" after a reveal looked blue), and a ripple a tap left on it is gone at once.
     MuiButton: {

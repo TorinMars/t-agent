@@ -67,12 +67,14 @@ async function waitMeta(cell, pattern, message) {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
 }
+// Types a command in the prompt row and runs it: it moves up as the n-th code cell of the transcript.
 async function runInCell(page, n, text) {
+  const row = page.locator('#h5-notebook textarea.nb-row-input');
+  await row.click();
+  await page.keyboard.type(text);
+  await row.press('Enter');
   const cell = codeCell(page, n);
   await cell.waitFor(WAIT);
-  await cell.locator('textarea.nb-input').click();
-  await page.keyboard.type(text);
-  await cell.locator('textarea.nb-input').press('Shift+Enter');
   return cell;
 }
 
@@ -106,7 +108,7 @@ async function main() {
 
     // State carries over between cells; the start file's noise and prompt stay out.
     const c1 = await runInCell(page, 0, 'export GREETING=hello-from-cell-1; cd /; mkdir -p "$OLDPWD/sub"; cd "$OLDPWD/sub"');
-    await waitMeta(c1, /Exit 0/, 'cell 1 ends with exit 0');
+    await waitMeta(c1, /✓/, 'cell 1 ends with exit 0');
     const c2 = await runInCell(page, 1, 'echo "$GREETING"; basename "$PWD"; printf "\\033[31mred\\033[0m\\n"');
     const out2 = await waitOutput(c2, /hello-from-cell-1\nsub\nred/, 'cell 2 sees the variable and the directory of cell 1');
     assert.ok(!/says hello|fancy|\[right\]/.test(out2), `no start file noise or prompt in the output: ${out2}`);
@@ -114,7 +116,7 @@ async function main() {
 
     // A failed cell.
     const c3 = await runInCell(page, 2, 'echo failing >&2; false');
-    await waitMeta(c3, /Exit 1/, 'cell 3 fails with exit 1');
+    await waitMeta(c3, /exit 1/, 'cell 3 fails with exit 1');
 
     // A second page on the same notebook sees the same cells and the live output.
     const two = await openPage(browser, server.base);
@@ -140,8 +142,8 @@ async function main() {
     // Stop a long cell: it ends as stopped, and the shell keeps its state.
     const c5 = await runInCell(page, 4, 'echo started; sleep 30');
     await waitOutput(c5, /started/, 'the long cell started');
-    await page.locator('#h5-notebook .nb-toolbar button', { hasText: 'Stop' }).click();
-    await waitMeta(c5, /Stopped/, 'Stop ends the cell');
+    await page.locator('#h5-notebook-stop').click();
+    await waitMeta(c5, /stopped/, 'Stop ends the cell');
     const c6 = await runInCell(page, 5, 'echo "still $GREETING"');
     await waitOutput(c6, /still hello-from-cell-1/, 'the shell kept its state after Stop');
 

@@ -3062,8 +3062,25 @@
     notebookHost.style.top = `${top}px`;
     notebookHost.style.height = `${Math.max(0, bottom - top)}px`;
   }
-  // What the page header shows for the notebook (Header.jsx): its path and save state, the shell's state, and its menu.
-  const notebookHeader = status => ({ path: (status && status.path) || '', saved: (status && status.saved) || '', live: Boolean(status && status.live), kernel: status ? status.kernel : null });
+  // What the page header shows for the notebook (Header.jsx): its path and save state, the shell's state, its buttons and its menu.
+  const notebookHeader = status => ({
+    path: (status && status.path) || '', saved: (status && status.saved) || '', live: Boolean(status && status.live), everLive: Boolean(status && status.everLive),
+    kernel: status ? status.kernel : null, running: Boolean(status && status.running), queued: (status && status.queued) || 0, code: (status && status.code) || 0,
+  });
+  // The terminal's look for the notebook: its font and size, and the row height xterm gives that font (measured, `publishChatLook`).
+  function notebookTerm() {
+    publishChatLook();
+    return { font: TERMINAL_FONT_FAMILY, size: terminalFontSize(), row: ui.get().terminalCell };
+  }
+  // The capsule of a cell deleted in the notebook ("Delete with Undo" in docs/design/shell-notebook-page.md): `end` runs once the capsule is gone.
+  // The capsule goes before its action runs, so the end waits a turn and an Undo comes first. Answers a function that takes it down.
+  function notebookUndoable(text, undo, end, ms) {
+    const id = ui.notify(text, 'info', { ms, action: { label: 'Undo', run: undo } });
+    if (!id) return null;
+    const shown = () => (ui.get().notices || []).some(notice => notice.id === id);
+    const stop = ui.subscribe(() => { if (shown()) return; stop(); queueMicrotask(end); });
+    return () => { stop(); ui.dismissNotice(id); };
+  }
   function showNotebook(row) {
     const from = source;
     const current = task;
@@ -3081,7 +3098,7 @@
     notebook = mine;
     mine.view = Notebook.mount(notebookHost, {
       api: notebookApi, base: `${from.tasksBase}/${current.id}/notebooks/${encodeURIComponent(row.terminal_id)}`, notebookId: row.terminal_id,
-      title: row.title, taskTitle: current.title, active: true,
+      title: row.title, active: true, term: notebookTerm(), undoable: notebookUndoable, reducedMotion,
       notify: (message, kind) => tell(message, kind || 'error'),
       onTitle: title => {
         const entry = isShown(from, current.id) ? terminals.find(item => item.terminal_id === row.terminal_id) : null;
@@ -3135,7 +3152,8 @@
     ui.set({ menu: { title: row.title, items: [], rename: { kind: 'terminal', id: row.terminal_id, task: taskRef(source, task.id) }, renameValue: row.title, naming: false, task: null, name: '', anchor: null } });
     return true;
   }
-  // The menu of the page header while a notebook is shown (Header.jsx): Rename, Download .ipynb, Clear outputs, Stop shell, Restart shell.
+  // The buttons and the menu of the page header while a notebook is shown (Header.jsx): Run all, Stop, Rename, Download .ipynb, Clear outputs,
+  // Stop shell, Restart shell.
   ui.actions.notebookAction = name => {
     if (name === 'rename') { renameShown(); return; }
     if (notebook) notebook.view.action(name);
@@ -6274,6 +6292,7 @@
     lastInput = input;
     if (session && !session.disposed) { session.term.options.fontSize = terminalFontSize(); refit(session); }
     if (chat) publishChatLook();
+    if (notebook) notebook.view.setTerminal(notebookTerm());
     fitViewport();
     autosize();
     void syncWakeLock();

@@ -126,7 +126,7 @@ const LABELS = {
   'h5-mesh-switch-row': 'Private network', 'h5-mesh-wake': 'Wake', 'h5-more': 'More tools', 'h5-more-commands': 'Saved commands', 'h5-more-docs': 'Docs', 'h5-move-stop': 'Stop move',
   'h5-move-target-option': 'Company computer', 'h5-name-ask-save': 'Name', 'h5-name-ask-skip': 'Skip', 'h5-nav-item': 'Needs you', 'h5-nav-settings': 'Settings',
   'h5-needs-action': 'Request action', 'h5-needs-new-task': 'New task', 'h5-needs-open': 'Open', 'h5-needs-working': 'T-Attention', 'h5-new-task-cancel': 'Cancel', 'h5-new-task-create': 'Create',
-  'h5-notebook-action': 'Notebook action', 'h5-notice-action-button': 'Notice action', 'h5-notice-clear': 'Clear all', 'h5-notice-close': 'Close', 'h5-notice-less': 'Show less',
+  'h5-notebook-action': 'Notebook action', 'h5-notebook-run-all': 'Run all', 'h5-notebook-stop': 'Stop', 'h5-notice-action-button': 'Notice action', 'h5-notice-clear': 'Clear all', 'h5-notice-close': 'Close', 'h5-notice-less': 'Show less',
   'h5-notice-message': 'Open the notice', 'h5-notice-more': 'Show more', 'h5-notify-save': 'Save', 'h5-on': 'Search result', 'h5-open-link-copy': 'Copy', 'h5-open-link-dismiss': 'Dismiss',
   'h5-open-link-open': 'Open', 'h5-open-tasks': 'Tasks', 'h5-oss-agent-enabled': 'Let agent sessions manage OSS files (tcli)', 'h5-pairing-close': 'Done', 'h5-pairing-copy': 'Copied',
   'h5-pairing-new': 'New code', 'h5-passkey-add': 'Add a passkey', 'h5-passkey-more': 'Passkey actions', 'h5-passkey-remove': 'Remove', 'h5-passkey-remove-cancel': 'Cancel',

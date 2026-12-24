@@ -12,7 +12,7 @@ import { Icon } from '../Icons.jsx';
 import { usePlanFigure } from '../PlanUsage.jsx';
 import { TOUCH } from '../theme.mjs';
 import { useStore } from '../use-store.mjs';
-import { AGENT_TOOLS, contextPercent, folderLabel, folderName, folderSplit, statusShape, taskList, workingWords } from './chat-format.mjs';
+import { AGENT_TOOLS, contextPercent, folderLabel, folderName, folderSplit, inBackground, statusShape, taskList, workingWords } from './chat-format.mjs';
 import { errorSentence } from './chat-api.mjs';
 import { isActive } from './chat-state.mjs';
 import { ModeControl, Selector } from './ChatModelMenu.jsx';
@@ -61,8 +61,8 @@ export function fitStatus(row) {
 
 // What goes on now: the turn and how long it has run, the sub-agents and background tasks at work, what Claude waits for, why it stopped. Null when
 // nothing does. A tap opens the panel while such tasks run; on a phone at any time.
-// `Busy`: the progress mark of the line that says it.
-export function activity(chat, view, Busy = Spinner) {
+// `Busy`: the progress mark of the line that says it. `apart`: the background tasks are said by a part of their own (the footer rows), not here.
+export function activity(chat, view, Busy = Spinner, apart = false) {
   if (chat.state === 'error' && chat.error) {
     const signedOut = chat.error.code === 'CHAT_SIGNED_OUT';
     return {
@@ -70,7 +70,7 @@ export function activity(chat, view, Busy = Spinner) {
       body: <span>{signedOut ? t('Claude is signed out. Open a Claude terminal session and run /login') : t(chat.error.message || errorSentence(chat.error))}{chat.error.detail ? <span translate="no">{` · ${chat.error.detail}`}</span> : null}</span>,
     };
   }
-  const running = taskList(chat.items, chat.tasks).filter(entry => entry.state === 'running');
+  const running = taskList(chat.items, chat.tasks).filter(entry => entry.state === 'running' && !(apart && inBackground(entry)));
   const working = workingWords(running).map(([words, count]) => tfill(words, count)).join(' · ');
   const tap = running.length > 0;
   if (!view.loading && !view.connected) return { state: chat.state, tap, body: <span>{t('Reconnecting…')}</span> };
@@ -127,12 +127,20 @@ function ContextRing({ info }) {
 
 // "Limit 78%" near the usage limit (from 80% of the plan, or when Claude Code warned); a tap opens the plan usage. A computer's header has the number
 // already, so there it shows only when the header has none.
+const near = (figure, chat) => Boolean(chat.limit) || Boolean(figure && figure.level !== 'normal');
+const usedOf = (figure, chat) => (figure ? figure.used : chat.limit && chat.limit.utilization ? Math.round(chat.limit.utilization * 100) : null);
+const nearWords = used => (used === null ? t('Limit') : tfill('Limit {1}%', used));
 export function useLimit(ui, chat, wide) {
   const figure = usePlanFigure(ui);
-  const near = Boolean(chat.limit) || Boolean(figure && figure.level !== 'normal');
-  if (!near || (wide && figure)) return null;
-  const used = figure ? figure.used : chat.limit.utilization ? Math.round(chat.limit.utilization * 100) : null;
-  return { words: used === null ? t('Limit') : tfill('Limit {1}%', used), color: figure && figure.level === 'error' ? 'error.light' : 'warning.light' };
+  if (!near(figure, chat) || (wide && figure)) return null;
+  return { words: nearWords(usedOf(figure, chat)), color: figure && figure.level === 'error' ? 'error.light' : 'warning.light' };
+}
+// The plan's usage in the model's line of the footer: "29%" whenever it is known, "Limit 83%" in the warning or the error colour near the limit.
+export function useFooterLimit(ui, chat) {
+  const figure = usePlanFigure(ui);
+  const used = usedOf(figure, chat);
+  if (near(figure, chat)) return { near: true, words: nearWords(used), color: figure && figure.level === 'error' ? 'error.light' : 'warning.main' };
+  return used === null ? null : { near: false, words: `${used}%`, color: '' };
 }
 function Limit({ ui, chat, wide }) {
   const limit = useLimit(ui, chat, wide);

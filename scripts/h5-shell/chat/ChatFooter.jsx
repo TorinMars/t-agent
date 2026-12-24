@@ -1,7 +1,8 @@
 // The two footer rows under a Claude chat's input row ("The footer rows" in docs/design/claude-chat-page.md): what Claude Code's own footer is in a terminal, in
-// the terminal's font and height, dim. The first: the permission mode and what goes on now (the turn, the sub-agents and background tasks at work, what Claude
-// waits for, an error). The second: the working folder, its git branch, the context used, the limit near its end, then the model and the effort. Drawn by the
-// chat view into the bottom area (`#h5-chat-footer`, Terminal.jsx `BottomArea`), whose font, colours and row height (`--h5-ib-*`) it takes.
+// the terminal's font and height. The first: the model, the effort and the plan's usage, bold, one button for the menu of the model; at its right end, dim, the
+// working folder, its git branch and the context used. The second: the permission mode in Claude Code's words, the background tasks at work, and what goes on
+// now (the turn, what Claude waits for, an error). Drawn by the chat view into the bottom area (`#h5-chat-footer`, Terminal.jsx `BottomArea`), whose font,
+// colours and row height (`--h5-ib-*`) it takes.
 import { useLayoutEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -9,10 +10,10 @@ import CircularProgress from '@mui/material/CircularProgress';
 import { keep, t, tfill } from '../common.jsx';
 import { TOUCH } from '../theme.mjs';
 import { useStore } from '../use-store.mjs';
-import { contextPercent, folderLabel, folderName, folderSplit, statusShape } from './chat-format.mjs';
+import { contextPercent, folderLabel, folderName, folderSplit, inBackground, statusShape, taskList, workingWords } from './chat-format.mjs';
 import { isActive } from './chat-state.mjs';
 import { ModeControl, Selector } from './ChatModelMenu.jsx';
-import { activity, useLimit } from './ChatStatusRow.jsx';
+import { activity, useFooterLimit } from './ChatStatusRow.jsx';
 
 const ROW = 'var(--h5-ib-row, 16px)';
 const CUT = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
@@ -31,8 +32,18 @@ const control = up => theme => ({
 });
 const LINE = { display: 'flex', alignItems: 'center', minWidth: 0, height: ROW, whiteSpace: 'nowrap' };
 
-// What the second row gives up when it is too narrow for its parts (the folder's own name counts as whole only uncut), in this order: the branch, the context,
-// then the whole name of the model (it is cut).
+// What the second row gives up when it is too narrow, in this order: the running time, then the end of the mode's words (its colour, label and title say it).
+const STATE_DROPS = { '&[data-drop~="seconds"] .h5-chat-since': { display: 'none' }, '&[data-drop~="mode"] > #h5-chat-mode': { flex: '0 1 auto', minWidth: '4ch' } };
+export function fitState(line) {
+  line.dataset.drop = '';
+  const cut = () => line.scrollWidth > line.clientWidth + 1 || [...line.querySelectorAll('[data-fit]')].some(node => node.scrollWidth > node.clientWidth + 1);
+  if (!cut()) return;
+  line.dataset.drop = 'seconds';
+  if (cut()) line.dataset.drop = 'seconds mode';
+}
+
+// What the first row gives up when it is too narrow for its parts (the folder's own name counts as whole only uncut), in this order: the branch, the context,
+// then the end of the model's name (it is cut).
 export const FOOTER_DROPS = ['branch', 'context', 'model'];
 export function fitFooter(line) {
   const dropped = [];
@@ -59,7 +70,7 @@ function Folder({ ui, cwd, short, touch }) {
   );
   const place = { flex: '0 1 auto', minWidth: 'var(--h5-chat-folder-least)', maxWidth: '40ch' };
   return touch ? <Box component="span" id="h5-chat-folder" className="h5-chat-folder" title={words} sx={{ ...CUT, ...place }}>{text}</Box> : (
-    <ButtonBase id="h5-chat-folder" className="h5-chat-folder" aria-label={`${t('Working directory')} ${words}`} title={words} onClick={() => ui.actions.openDesign()} sx={[control(false), place]}>{text}</ButtonBase>
+    <ButtonBase id="h5-chat-folder" className="h5-chat-folder" aria-label={`${t('Working directory')} ${words}`} title={words} onClick={() => ui.actions.openDesign()} sx={[control(true), place]}>{text}</ButtonBase>
   );
 }
 
@@ -67,54 +78,64 @@ export function ChatFooter({ ui, chat, view, phone, onPanel }) {
   const wide = useStore(ui, state => state.wide);
   const touch = useStore(ui, state => state.input !== 'pointer');
   const line = useRef(null);
+  const state = useRef(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const node = line.current;
     if (!node) return undefined;
     setWidth(node.clientWidth);
     if (typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(() => { setWidth(node.clientWidth); fitFooter(node); });
+    const observer = new ResizeObserver(() => { setWidth(node.clientWidth); fitFooter(node); if (state.current) fitState(state.current); });
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
   useLayoutEffect(() => { if (line.current) fitFooter(line.current); });
+  useLayoutEffect(() => { if (state.current) fitState(state.current); });
   const info = chat.info || {};
   const shape = statusShape(width || (wide ? 760 : 360));
-  const limit = useLimit(ui, chat, wide);
-  const now = activity(chat, view, Busy);
+  const limit = useFooterLimit(ui, chat);
+  const now = activity(chat, view, Busy, true);
   const tap = now && !now.stopped && !now.error && (phone || now.tap);
+  const beside = taskList(chat.items, chat.tasks).filter(inBackground);
   const chosen = { info, running: isActive(chat.state) };
+  const mode = info.permission_mode || 'default';
   const percent = contextPercent(info);
   const context = percent === null ? '' : tfill('{1} of the context used', `${percent}%`);
-  const bypass = info.permission_mode === 'bypassPermissions';
   const parts = [
     info.cwd ? ['folder', <Folder ui={ui} cwd={info.cwd} short={shape.folder === 'short'} touch={touch} />] : null,
     info.branch ? ['branch', <Box component="span" className="h5-chat-branch" translate="no" title={`${t('Git branch')} ${keep(info.branch)}`} sx={{ ...CUT, maxWidth: '24ch' }}>{info.branch}</Box>] : null,
     context ? ['context', <Box component="span" className="h5-chat-context" title={context} data-percent={percent} sx={percent >= 80 ? { color: 'warning.light' } : undefined}>{`${t('Context')} ${percent}%`}</Box>] : null,
-    limit ? ['limit', (
-      <ButtonBase className="h5-chat-limit" aria-label={`${t('Plan usage')}: ${limit.words}`} title={t('Plan usage')} aria-haspopup="dialog" onClick={() => ui.actions.openPlanUsage && ui.actions.openPlanUsage()}
-        sx={[control(false), { color: limit.color, '@media (hover: hover)': { '&:hover': { color: limit.color } } }]}><span>{limit.words}</span></ButtonBase>
-    )] : null,
-    ['model', <Selector ui={ui} chat={chosen} phone={!wide} short={shape.model === 'short'} line sx={[control(false), { color: 'var(--h5-ib-fg)' }]} />],
   ].filter(Boolean);
   return (
     <Box className="h5-chat-footer" sx={{ isolation: 'isolate', color: theme => theme.inputRow.footer }}>
-      <Box className="h5-chat-footer-mode" sx={{ ...LINE, ...(now && now.error ? { height: 'auto', alignItems: 'flex-start', whiteSpace: 'normal' } : null) }}>
-        <ModeControl ui={ui} chat={chosen} phone={!wide} line sx={[control(true), { flex: '0 0 auto' }, bypass ? { color: 'error.main' } : null]} />
+      <Box ref={line} className="h5-chat-footer-info" style={{ '--h5-chat-folder-least': `${Math.min(6, folderName(info.cwd || '').length)}ch` }} data-shape={`${shape.folder} ${shape.model}`}
+        sx={{ ...LINE, '& > [data-part]': { display: 'flex', flex: '0 0 auto', minWidth: 0 }, '& > [data-part="folder"]': { flex: '0 1 auto', minWidth: 'calc(var(--h5-chat-folder-least) + 2ch)' }, '&[data-drop~="branch"] > [data-part="branch"], &[data-drop~="context"] > [data-part="context"]': { display: 'none' }, '&[data-drop~="model"] > [data-part="model"]': { flex: '0 1 auto' } }}>
+        <Box component="span" data-part="model">
+          <Selector ui={ui} chat={chosen} phone={!wide} short={shape.model === 'short'} line limit={limit} sx={[control(true), theme => ({ color: theme.inputRow.model, fontWeight: 700, '@media (hover: hover)': { '&:hover': { color: theme.inputRow.model, textDecoration: 'underline', textUnderlineOffset: '2px' } } })]} />
+        </Box>
+        {parts.map(([name, part], index) => <Box key={name} component="span" data-part={name} sx={index ? undefined : { ml: 'auto', pl: '2ch' }}>{index ? DOT : null}{part}</Box>)}
+      </Box>
+      <Box ref={state} className="h5-chat-footer-mode" sx={{ ...LINE, ...STATE_DROPS, ...(now && now.error ? { height: 'auto', alignItems: 'flex-start', whiteSpace: 'normal' } : null) }}>
+        <ModeControl ui={ui} chat={chosen} phone={!wide} line sx={[control(false), { flex: '0 0 auto', '& > .h5-chat-mode-words': CUT }, theme => (theme.inputRow.mode[mode] ? { color: theme.inputRow.mode[mode], '@media (hover: hover)': { '&:hover': { color: theme.inputRow.mode[mode], textDecoration: 'underline', textUnderlineOffset: '2px' } } } : null)]} />
+        {beside.length ? (
+          <>
+            {DOT}
+            <ButtonBase id="h5-chat-tasks" className="h5-chat-tasks" aria-haspopup="dialog" title={workingWords(beside).map(([words, count]) => tfill(words, count)).join(' \u00b7 ')} data-count={beside.length} onClick={onPanel}
+              sx={[control(false), theme => ({ flex: '0 0 auto', color: theme.inputRow.tasks, '@media (hover: hover)': { '&:hover': { color: theme.inputRow.tasks, textDecoration: 'underline', textUnderlineOffset: '2px' } } })]}>
+              <span translate="no">{tfill(beside.length === 1 ? '{1} background task' : '{1} background tasks', beside.length)}</span>
+            </ButtonBase>
+          </>
+        ) : null}
         {now ? (
           <>
             {DOT}
             <Box component={tap ? ButtonBase : 'div'} className="h5-chat-status" role="status" data-state={now.state} {...(tap ? { onClick: onPanel, 'aria-haspopup': 'dialog' } : {})}
-              sx={[control(true), { display: 'flex', alignItems: 'center', gap: '1ch', flex: '0 1 auto', '& .h5-chat-since': { font: 'inherit', color: 'inherit' } }, now.error ? { height: 'auto', whiteSpace: 'normal', color: 'error.main', overflowWrap: 'anywhere' } : null]}>
+              sx={[control(false), { display: 'flex', alignItems: 'center', gap: '1ch', flex: '0 1 auto', '& .h5-chat-since': { font: 'inherit', color: 'inherit' } }, now.error ? { height: 'auto', whiteSpace: 'normal', color: 'error.main', overflowWrap: 'anywhere' } : null]}>
               {now.body}
             </Box>
-            {now.stopped ? <>{DOT}<ButtonBase className="h5-chat-continue" onClick={() => document.getElementById('h5-translate-input')?.focus()} sx={[control(true), { color: 'primary.main' }]}><span>{t('Continue')}</span></ButtonBase></> : null}
+            {now.stopped ? <>{DOT}<ButtonBase className="h5-chat-continue" onClick={() => document.getElementById('h5-translate-input')?.focus()} sx={[control(false), { color: 'primary.main' }]}><span>{t('Continue')}</span></ButtonBase></> : null}
           </>
         ) : null}
-      </Box>
-      <Box ref={line} className="h5-chat-footer-info" style={{ '--h5-chat-folder-least': `${Math.min(6, folderName(info.cwd || '').length)}ch` }} data-shape={`${shape.folder} ${shape.model}`}
-        sx={{ ...LINE, '& > [data-part]': { display: 'flex', flex: '0 0 auto', minWidth: 0 }, '& > [data-part="folder"]': { flex: '0 1 auto', minWidth: 'var(--h5-chat-folder-least)' }, '&[data-drop~="branch"] > [data-part="branch"], &[data-drop~="context"] > [data-part="context"]': { display: 'none' }, '&[data-drop~="model"] > [data-part="model"]': { flex: '0 1 auto' } }}>
-        {parts.map(([name, part], index) => <Box key={name} component="span" data-part={name}>{index ? DOT : null}{part}</Box>)}
       </Box>
     </Box>
   );

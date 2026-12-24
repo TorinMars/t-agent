@@ -222,12 +222,15 @@ const SESSION_STATE = {
 // `markEdge` px edge in the terminal's background). `hint`: the row's placeholder. `send`: the send arrow. `icon`: the size of the row's controls, drawn in a
 // `tap` wide box (`tapTouch` in touch input mode, where the box is also that high around the row). `noteMs`: how long the caption "Terminal's input" stays
 // after a fold on a touch screen. `dockPad`: the room above and below a docked row. The chat's bottom, where the page draws what Claude Code draws in a terminal:
-// `rule`: the two lines around the row; `footer`: the footer rows' text; `edge`: the room at the sides (the terminal's own, h5.css `.h5-xterm`); `foot`: the room
+// `rule`: the two lines around the row; `footer`: the footer rows' text; `model` (and the plan's usage),
+// `effort`, `tasks` and `mode`: the parts Claude Code colours there (a mode that is not named is in the colour of the row); `edge`: the room at the sides (the terminal's own, h5.css `.h5-xterm`); `foot`: the room
 // under the footer rows (`footTouch` in touch input mode, where the taps of the last row need it).
 const INPUT_ROW = {
   ours: SESSION_STATE.open, terminal: base.palette.error.main, idle: base.palette.text.disabled, mark: grey[300], hint: base.palette.text.disabled, send: base.palette.primary.main,
   stroke: 0.9, strokeFine: 1, icon: 14, tap: 24, tapTouch: 44, markSize: 5, markEdge: 1.5, noteMs: 1600, dockPad: 4,
-  rule: '#888888', footer: '#999999', edge: 4, foot: 4, footTouch: 8,
+  rule: '#888888', footer: '#999999', model: base.palette.warning.light, effort: grey[200], tasks: base.palette.info.main,
+  mode: { auto: base.palette.warning.main, bypassPermissions: base.palette.error.main },
+  edge: 4, foot: 4, footTouch: 8,
 };
 
 const OPTIONS = {

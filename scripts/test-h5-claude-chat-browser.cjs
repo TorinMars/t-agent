@@ -150,7 +150,7 @@ async function selectorMenu(engine, page) {
   setInfo(engine, { models: LIST });
   await page.locator('.h5-chat-selector', { hasText: 'Sonnet 5.6' }).waitFor(WAIT);
   await page.mouse.move(2, 2);
-  assert.match(await chip.textContent(), /^Sonnet 5\.6 \u00b7 Medium/, 'the model and the effort');
+  assert.match(await chip.textContent(), /^Sonnet 5\.6 Medium/, 'the model and the effort');
   assert.equal(await chip.evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)', 'plain words, no surface');
   await shot(page, 'chat-selector.png');
   await open();
@@ -226,7 +226,7 @@ async function selectorMenu(engine, page) {
   await shot(page, 'chat-mode-menu.png');
   await modes.locator('[data-mode="plan"]').click();
   await modes.waitFor({ state: 'detached', ...WAIT });
-  assert.match(await page.locator('#h5-chat-mode').textContent(), /Plan$/);
+  assert.match(await page.locator('#h5-chat-mode').textContent(), /plan mode on$/);
   assert.deepEqual(sent(), [{ model: 'claude-opus-4-6' }, { effort: 'high' }, { permission_mode: 'plan' }]);
   // A model without effort: the row is off and says why.
   setInfo(engine, { model: 'claude-haiku-4-5-20251001' });
@@ -465,7 +465,7 @@ async function computer(browser, base, engine) {
 
 // Every control on the screen owns a 44px circle around its centre (what takes the tap there, not only its box). The input row and its footer rows stand as close as
 // a terminal's rows and share the room between them: their reach is checked in scripts/test-h5-chat-row-browser.cjs.
-const ROW_CONTROL = /^(Type in the input line|Message to Claude|Tools|Voice input|Stop|Permission mode|Plan usage|Model and effort|Translate)/;
+const ROW_CONTROL = /^(Type in the input line|Message to Claude|Tools|Voice input|Stop|Permission mode|Plan usage|Model and effort|Translate|Working|Starting|Waiting|Reconnecting|Running|Continue|\d+ (background|subagent))/;
 async function fingertips(page, state) {
   await settled(page);
   const inRow = await page.locator('#h5-bottom[data-block="chat"]').count();
@@ -743,7 +743,7 @@ async function quiet(browser, base, engine, width = 393, classic = false) {
   await page.locator('.h5-chat-limit', { hasText: 'Limit 83%' }).waitFor(WAIT);
   assert.equal(await page.locator('.h5-chat-note', { hasText: 'usage limit' }).count(), 0);
   setInfo(engine, { permission_mode: 'bypassPermissions', allow_bypass: true });
-  await page.locator('#h5-chat-mode', { hasText: 'Skip permissions' }).waitFor(WAIT);
+  await page.locator('#h5-chat-mode', { hasText: classic ? 'Skip permissions' : 'bypass permissions on' }).waitFor(WAIT);
   if (classic) {
     await fingertips(page, 'the status line');
     const status = await page.locator('.h5-chat-statusrow').boundingBox();
@@ -1030,11 +1030,14 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   const task = (id, use, type, description, extra = {}) => ({ id, tool_use_id: use, type, description, status: 'running', background: true, started_at: Date.now() - 191000, ended_at: null, summary: null, ...extra });
   engine.chat.tasks = [task('a1', 'toolu_a1', 'local_agent', 'Fix the README')];
   engine.chat.push({ type: 'tasks', tasks: engine.chat.tasks });
-  await page.locator('.h5-chat-status', { hasText: zh ? '1 \u4e2a\u5b50\u4ee3\u7406\u5728\u5de5\u4f5c' : '1 subagent working' }).waitFor(WAIT);
+  // The classic line says it in the status; the footer row counts what runs in the background after the mode.
+  const beside = classic ? page.locator('.h5-chat-status', { hasText: zh ? '1 \u4e2a\u5b50\u4ee3\u7406\u5728\u5de5\u4f5c' : '1 subagent working' }) : page.locator('#h5-chat-tasks', { hasText: zh ? '1 \u4e2a\u540e\u53f0\u4efb\u52a1' : '1 background task' });
+  await beside.waitFor(WAIT);
   await shot(page, `row-${name}-working.png`);
   // Stop ends the turn only: the line goes on saying what runs, and opens the panel.
   engine.chat.setState('idle');
-  await page.locator('.h5-chat-status[data-state="background"]', { hasText: zh ? '1 \u4e2a\u5b50\u4ee3\u7406\u5728\u5de5\u4f5c' : '1 subagent working' }).waitFor(WAIT);
+  if (classic) await page.locator('.h5-chat-status[data-state="background"]').waitFor(WAIT); else await page.locator('.h5-chat-status').waitFor({ state: 'detached', ...WAIT });
+  await beside.waitFor(WAIT);
   await shot(page, `row-${name}-after-stop.png`);
   engine.chat.setState('running');
   // The sub-agent's row in the answer leads to it in the panel.

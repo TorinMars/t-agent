@@ -27,6 +27,8 @@ const SHOTS = process.env.SCREENSHOTS || '';
 const WAIT = { timeout: 10000 };
 const CWD = '/work/fix-login';
 const GREEN = 'rgb(102, 187, 106)';
+// The theme's `inputRow`: the model and the plan's usage, the effort, the rows' text, a warning (and the auto mode), the background tasks.
+const [YELLOW, LIGHT, DIM, WARNING, CYAN] = ['rgb(255, 183, 77)', 'rgb(238, 238, 238)', 'rgb(153, 153, 153)', 'rgb(255, 167, 38)', 'rgb(41, 182, 246)'];
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const { near } = kit;
 
@@ -124,7 +126,7 @@ const frameOf = page => page.evaluate(() => {
   const bar = document.getElementById('h5-bottom');
   const b = bar.getBoundingClientRect();
   const f = document.getElementById('h5-translate').getBoundingClientRect();
-  const rows = ['.h5-chat-footer-mode', '.h5-chat-footer-info'].map(name => { const node = document.querySelector(name); const r = node.getBoundingClientRect(); const s = getComputedStyle(node); return { top: r.top, height: r.height, left: r.left, right: r.right, font: s.fontFamily, size: s.fontSize, color: s.color, over: node.scrollWidth - node.clientWidth, drop: node.dataset.drop || '' }; });
+  const rows = ['.h5-chat-footer-info', '.h5-chat-footer-mode'].map(name => { const node = document.querySelector(name); const r = node.getBoundingClientRect(); const s = getComputedStyle(node); return { top: r.top, height: r.height, left: r.left, right: r.right, font: s.fontFamily, size: s.fontSize, color: s.color, over: node.scrollWidth - node.clientWidth, drop: node.dataset.drop || '' }; });
   const parts = [...document.querySelectorAll('.h5-chat-footer-info > [data-part]')].map(node => { const r = node.getBoundingClientRect(); return { name: node.dataset.part, left: r.left, right: r.right }; }).filter(part => part.right > part.left);
   return { top: f.top - b.top, bar: { left: b.left, right: b.right, top: b.top, bottom: b.bottom }, formBottom: f.bottom, rows, parts, window: { width: innerWidth, height: innerHeight }, terminal: document.getElementById('h5-terminal').getBoundingClientRect().bottom };
 });
@@ -180,7 +182,14 @@ async function look(browser, base, engine, view) {
     assert.ok(row.over <= 1, `it fits, ${box}`);
   }
   frame.parts.forEach((part, i) => assert.ok(part.left >= -0.5 && part.right <= width + 0.5 && (!i || part.left >= frame.parts[i - 1].right - 0.5), `in a row, ${box}`));
-  assert.ok(frame.parts.some(part => part.name === 'folder') && frame.parts.some(part => part.name === 'model'), box);
+  assert.ok(frame.parts[0].name === 'model' && frame.parts.some(part => part.name === 'folder'), `the model first, ${box}`);
+  // The words of both rows begin under the first letter of the draft; the folder's group ends at the right end of the first row.
+  const place = await page.evaluate(() => { const left = node => node.getBoundingClientRect().left; const a = left(document.getElementById('h5-terminal')); return [left(document.querySelector('.h5-chat-model-name')) - a, left(document.querySelector('.h5-chat-mode-words')) - a]; });
+  for (const at of place) near(at, seen.text, 1, `under the draft's first letter, ${box}`);
+  near(frame.parts.at(-1).right, frame.rows[0].right, 1, `the folder's group at the right end, ${box}`);
+  // The model's line: bold, in the warm yellow of the theme, the effort lighter; the mode in Claude Code's words, dim.
+  const words = await page.evaluate(() => { const of = selector => { const node = document.querySelector(selector); const s = getComputedStyle(node); return [node.textContent, s.color, s.fontWeight]; }; return { name: of('.h5-chat-model-name'), effort: of('.h5-chat-model-effort'), mode: of('#h5-chat-mode') }; });
+  assert.deepEqual(words, { name: ['Sonnet 5.6', YELLOW, '700'], effort: [zh ? ' \u4e2d' : ' Medium', LIGHT, '700'], mode: [zh ? '\u2016 \u624b\u52a8\u6a21\u5f0f' : '\u2016 manual mode on', DIM, '400'] }, name);
   assert.ok(frame.bar.bottom <= frame.window.height + 0.5 && Math.abs(frame.terminal - frame.bar.top) < 1.5, `the conversation ends at the rule, ${box}`);
   assert.equal(await page.locator('.h5-chat-statusrow, #h5-chat-plus').count(), 0, `${name}: the classic composer's line and plus are gone`);
   await shot(page, `${name}-idle`);
@@ -196,7 +205,7 @@ async function look(browser, base, engine, view) {
 
   // A long draft grows upward; the mark stays on its first line and the rows under it stay.
   const input = page.locator('#h5-translate-input');
-  const under = async () => (await rect(page, '.h5-chat-footer-mode')).top;
+  const under = async () => (await rect(page, '.h5-chat-footer-info')).top;
   const before = { under: await under(), form: await rect(page, '#h5-translate') };
   await input.fill('Look once more.\nToo tall still.\nMake it one line.');
   await until(async () => (await rect(page, '#h5-translate')).height > twin.cell * 2.5, `${name}: it grows`);
@@ -215,7 +224,7 @@ async function look(browser, base, engine, view) {
   await input.fill('');
   await until(async () => Math.abs((await rect(page, '#h5-translate')).height - twin.cell) < 1, `${name}: one row again`);
 
-  // Claude works: Stop at the row's end, what goes on in the first footer row, the limit in its colour in the second.
+  // Claude works: Stop at the row's end, what goes on in the second footer row, the limit in its colour in the model's line.
   engine.chat.setState('running');
   engine.chat.push({ type: 'user', id: 'u1', text: 'Look again.', images: 0, source: 'page' });
   await page.locator('#h5-chat-stop').waitFor(WAIT);
@@ -223,6 +232,26 @@ async function look(browser, base, engine, view) {
   engine.chat.push({ type: 'sdk', message: { type: 'rate_limit_event', rate_limit_info: { status: 'allowed_warning', utilization: 0.83 } } });
   await page.locator('.h5-chat-footer-info .h5-chat-limit', { hasText: '83%' }).waitFor(WAIT);
   assert.equal(await page.locator('.h5-chat-limit').count(), 1, `${name}: the limit is said once at the bottom`);
+  assert.match(await page.locator('#h5-chat-selector').textContent(), zh ? /^Sonnet 5\.6 \u4e2d \u2022 .*83%$/ : /^Sonnet 5\.6 Medium \u2022 Limit 83%$/, `${name}: the model's line`);
+  assert.equal(await page.locator('.h5-chat-limit').evaluate(node => getComputedStyle(node).color), WARNING, `${name}: the limit in the warning colour`);
+  // Background tasks: counted after the mode in their colour, a press opens the panel.
+  const task = id => ({ id, tool_use_id: null, type: 'local_bash', description: `npm run ${id}`, status: 'running', background: true, started_at: Date.now() - 5000, ended_at: null, summary: null });
+  engine.chat.tasks = [task('watch'), task('serve'), task('docs')];
+  engine.chat.push({ type: 'tasks', tasks: engine.chat.tasks });
+  setInfo(engine, { permission_mode: 'auto' });
+  const tasks = page.locator('#h5-chat-tasks[data-count="3"]');
+  await tasks.waitFor(WAIT);
+  await page.locator('#h5-chat-mode[data-mode="auto"]').waitFor(WAIT);
+  assert.equal(await tasks.textContent(), zh ? '3 \u4e2a\u540e\u53f0\u4efb\u52a1' : '3 background tasks');
+  assert.match(await page.locator('.h5-chat-footer-mode').textContent(), zh ? /^\u25b8\u25b8 \u81ea\u52a8\u6a21\u5f0f \u00b7 3/ : /^\u25b8\u25b8 auto mode on \u00b7 3 background tasks \u00b7 /, `${name}: the order of the second row`);
+  assert.deepEqual([await tasks.evaluate(node => getComputedStyle(node).color), await page.locator('#h5-chat-mode').evaluate(node => getComputedStyle(node).color)], [CYAN, WARNING], `${name}: the colours of the tasks and of the auto mode`);
+  await settled(page);
+  await shot(page, `${name}-tasks`);
+  await t.press(tasks);
+  await page.locator('#h5-chat-panel .h5-chat-panel-head').first().waitFor(WAIT);
+  await settled(page);
+  if (touch) await page.touchscreen.tap(width / 2, 60); else await page.locator('#h5-chat-panel-close').click();
+  await page.locator('#h5-chat-panel').waitFor({ state: 'detached', ...WAIT });
   await settled(page);
   const working = await frameOf(page);
   assert.ok(working.rows.every(row => row.over <= 1 && Math.abs(row.height - twin.cell) < 0.6 && row.right <= width + 0.5), `${name}: working near the limit fits ${JSON.stringify(working)}`);
@@ -231,9 +260,13 @@ async function look(browser, base, engine, view) {
   await page.locator('#h5-chat-mode[data-mode="bypassPermissions"]').waitFor(WAIT);
   await settled(page);
   const full = await frameOf(page);
+  assert.ok(await tasks.evaluate(node => node.getBoundingClientRect().right <= innerWidth && node.scrollWidth <= node.clientWidth + 1), `${name}: the count of the tasks stays whole`);
   assert.ok(full.rows.every(row => row.over <= 1 && Math.abs(row.height - twin.cell) < 0.6 && row.right <= width + 0.5), `${name}: the longest mode fits ${JSON.stringify(full)}`);
   await shot(page, `${name}-bypass`);
   setInfo(engine, { permission_mode: 'default' });
+  engine.chat.tasks = [];
+  engine.chat.push({ type: 'tasks', tasks: [] });
+  await page.locator('#h5-chat-tasks').waitFor({ state: 'detached', ...WAIT });
   const [stop, line] = [await rect(page, '#h5-chat-stop'), await rect(page, '#h5-translate')];
   assert.ok(stop.left > width / 2 && stop.right <= width + 0.5 && Math.abs((stop.top + stop.bottom) / 2 - (line.top + line.bottom) / 2) <= 1, `${name}: Stop at the row's end ${JSON.stringify(stop)}`);
   await shot(page, `${name}-working`);

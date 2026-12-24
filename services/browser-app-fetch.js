@@ -2,7 +2,7 @@
 // The T-Agent Browser source of a pinned t-browser release ("The app's source from a pinned t-browser release" in
 // docs/design/browser-app-updates.md): the pin is checked, the release's source archive is downloaded from GitHub (else from the main engine) into
 // <data home>/browser-app/archives/, checked by size and SHA-256, and unpacked into <data home>/browser-app/src/.
-// Not used yet: nothing outside the tests requires this module until the switch adds the pin. Nothing runs at load and nothing is scheduled.
+// The pin is browser-app.pin.json in the install folder (readPin). Nothing runs at load and nothing is scheduled.
 const nodeFs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -15,6 +15,7 @@ const { SHA256, browserAppDir, archivesDir, sourcesDir, sourceName, archiveFile 
 const { readSourceTar, MAX_BYTES } = require('../lib/source-tar');
 const { pidAlive } = require('../lib/data-home');
 
+const PIN_FILE = 'browser-app.pin.json';
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 const MAX_ARCHIVE_BYTES = 64 * 1024 * 1024;
@@ -63,6 +64,17 @@ function validatePin(pin) {
   if (!isText('sha256', SHA256)) bad('sha256');
   if (!isText('source_hash', SHA256)) bad('source_hash');
   return Object.freeze(Object.fromEntries(PIN_KEYS.map(key => [key, pin[key]])));
+}
+
+// The checked pin of the install folder `root`: null when there is none, PIN_INVALID when it cannot be used.
+function readPin(root = path.resolve(__dirname, '..'), fs = nodeFs) {
+  let value = null;
+  try { value = JSON.parse(fs.readFileSync(path.join(root, PIN_FILE), 'utf8')); }
+  catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw new BrowserAppFetchError('PIN_INVALID', { cause: error, reason: 'not readable JSON' });
+  }
+  return validatePin(value);
 }
 
 const assetUrl = pin => `https://github.com/${pin.repository}/releases/download/${pin.tag}/${pin.asset}`;
@@ -276,4 +288,8 @@ function createBrowserAppFetch({
   return { ensureArchive, ensureSource, prune };
 }
 
-module.exports = { createBrowserAppFetch, validatePin, assetUrl, BrowserAppFetchError, MAX_ARCHIVE_BYTES, RETRY_FIRST_MS, RETRY_MAX_MS };
+// The one fetcher of this process on the data home: the rebuild and the main engine's route share its downloads and its pause after a failure.
+let shared = null;
+const sharedBrowserAppFetch = () => (shared ||= createBrowserAppFetch());
+
+module.exports = { createBrowserAppFetch, sharedBrowserAppFetch, readPin, PIN_FILE, validatePin, assetUrl, BrowserAppFetchError, MAX_ARCHIVE_BYTES, RETRY_FIRST_MS, RETRY_MAX_MS };

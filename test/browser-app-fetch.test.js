@@ -329,6 +329,7 @@ test('an engine gets the archive the main engine holds, under the guards of the 
     },
     serviceLinks: () => ({ linkForToken: () => (state.linked ? { id: 'l1', name: 'worker' } : null) }),
     mainEngine: () => ({ isMainSelf: () => state.isMain }),
+    ownPin: () => null,
   }));
   const server = http.createServer(app);
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -375,4 +376,53 @@ test('an engine gets the archive the main engine holds, under the guards of the 
   const { root, fetcher } = setup({ status: 500, fromMain: (sha256, file, options) => source().browserArchive(sha256, file, options) });
   const found = await fetcher.ensureSource(pin);
   assert.equal(found.dir.startsWith(root), true);
+});
+
+// The main engine fetches its own pin's archive when a linked engine asks for it and it is not held yet.
+test('the route downloads its own pinned archive on demand, once for requests at the same time, and only that one', async t => {
+  const pin = pinFor(good);
+  const home = tmp();
+  const calls = [];
+  let status = 500;
+  let release = null;
+  const gate = () => new Promise(resolve => { release = resolve; });
+  let waiting = null;
+  const fetcher = createBrowserAppFetch({
+    root: home, fromMain: async () => false, log() {},
+    request: async url => { calls.push(url); if (waiting) await waiting; return answer(status, status === 200 ? good : null); },
+  });
+  const app = express();
+  app.use('/v1/update-source', createEngineUpdateSourceRouter({
+    dataRoot: () => home, log() {}, ownPin: () => pin, fetcher: () => fetcher,
+    serve: () => ({ acquire: () => () => {} }),
+    requireEngineAuth: () => (req, res, next) => { req.engineAuth = { tokenId: 't' }; next(); },
+    serviceLinks: () => ({ linkForToken: () => ({ id: 'l1' }) }),
+    mainEngine: () => ({ isMainSelf: () => true }),
+  }));
+  const server = http.createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+  const get = name => fetch(`http://127.0.0.1:${server.address().port}/v1/update-source/browser-app/${name}`);
+  t.mock.method(console, 'error', () => {});
+
+  assert.equal((await get('f'.repeat(64))).status, 404);
+  assert.equal(calls.length, 0, 'another SHA-256 is never downloaded');
+  const failed = await get(pin.sha256);
+  assert.deepEqual([failed.status, (await failed.json()).error], [502, 'BROWSER_APP_ARCHIVE_UNAVAILABLE']);
+  assert.deepEqual(listing(path.join(home, 'browser-app', 'archives')), []);
+  assert.equal((await get(pin.sha256)).status, 502, 'the failure is not taken for success');
+
+  // A fresh fetcher stands for the time after the pause; the two requests share one download.
+  const second = createBrowserAppFetch({ root: home, fromMain: async () => false, log() {}, request: async url => { calls.push(url); await waiting; return answer(200, good); } });
+  Object.assign(fetcher, second);
+  const before = calls.length;
+  waiting = gate();
+  const both = [get(pin.sha256), get(`${pin.sha256}/info`)];
+  while (calls.length === before) await new Promise(resolve => setTimeout(resolve, 5));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  release();
+  const [file, info] = await Promise.all(both);
+  assert.deepEqual(Buffer.from(await file.arrayBuffer()), good);
+  assert.deepEqual(await info.json(), { sha256: pin.sha256, size: good.length });
+  assert.equal(calls.length, before + 1);
 });

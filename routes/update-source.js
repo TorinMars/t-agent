@@ -7,7 +7,8 @@
 //   GET /bundle?commit=&base= -> the Git bundle         GET /archive?commit= -> the tar.gz
 //   GET /assets/:version/:name/info -> { version, name, size, sha256 }     GET /assets/:version/:name -> the file (Range), from the release store
 //   GET /browser-app/:sha256/info -> { sha256, size }     GET /browser-app/:sha256 -> the file (Range), a T-Agent Browser source archive this engine holds
-//     (404 BROWSER_APP_ARCHIVE_NOT_FOUND; "The app's source from a pinned t-browser release" in docs/design/browser-app-updates.md)
+//     (404 BROWSER_APP_ARCHIVE_NOT_FOUND; the archive of this engine's own pin is downloaded when asked and not held, 502
+//     BROWSER_APP_ARCHIVE_UNAVAILABLE when that fails; "The app's source from a pinned t-browser release" in docs/design/browser-app-updates.md)
 //
 // Page side (createUpdateSourceSettingsRouter, /api/system/update-source and, for a linked device's page, /v1/device-settings/system/update-source):
 //   GET -> { setting, source, note, error, engine_name }      PUT { source: 'auto' | 'main' | 'github' }
@@ -32,6 +33,8 @@ function createEngineUpdateSourceRouter(options = {}) {
     serve = () => require('../services/update-serve').sharedUpdateServe(),
     store = () => require('../services/release-store').sharedReleaseStore(),
     dataRoot = () => require('../lib/data-home').paths().root,
+    ownPin = () => require('../services/browser-app-fetch').readPin(),
+    fetcher = () => require('../services/browser-app-fetch').sharedBrowserAppFetch(),
     serviceLinks = () => require('../services/service-links').getServiceLinks(),
     mainEngine = () => require('../services/main-engine').getMainEngine(),
     requireEngineAuth = require('../middleware/engine-auth'),
@@ -97,20 +100,34 @@ function createEngineUpdateSourceRouter(options = {}) {
     sendFile(res, found.file);
   }));
   // A held archive is named by its SHA-256, so the name is all that is asked; the asking engine checks the bytes.
-  const browserArchive = req => {
-    const missing = Object.assign(new Error('BROWSER_APP_ARCHIVE_NOT_FOUND'), { statusCode: 404 });
-    const file = archiveFile(dataRoot(), req.params.sha256);
+  const held = sha256 => {
+    const file = archiveFile(dataRoot(), sha256);
     let stat = null;
     try { stat = file && fs.lstatSync(file); } catch { /* not held */ }
-    if (!stat || !stat.isFile()) throw missing;
-    return { file, sha256: req.params.sha256, size: stat.size };
+    return stat && stat.isFile() ? { file, sha256, size: stat.size } : null;
+  };
+  // Only the SHA-256 of this engine's own pin is downloaded when it is not held.
+  const browserArchive = async req => {
+    const { sha256 } = req.params;
+    let found = held(sha256);
+    if (!found) {
+      let pin = null;
+      try { pin = ownPin(); } catch (error) { console.error('[update-source] the browser app pin cannot be used:', error.reason || error.code); }
+      if (pin && pin.sha256 === sha256) {
+        try { await fetcher().ensureArchive(pin); }
+        catch (error) { throw Object.assign(new Error('BROWSER_APP_ARCHIVE_UNAVAILABLE'), { statusCode: 502, details: error.code }); }
+        found = held(sha256);
+      }
+    }
+    if (!found) throw Object.assign(new Error('BROWSER_APP_ARCHIVE_NOT_FOUND'), { statusCode: 404 });
+    return found;
   };
   router.get('/browser-app/:sha256/info', limited(async (req, res) => {
-    const { sha256, size } = browserArchive(req);
+    const { sha256, size } = await browserArchive(req);
     res.json({ sha256, size });
   }));
   router.get('/browser-app/:sha256', limited(async (req, res) => {
-    const found = browserArchive(req);
+    const found = await browserArchive(req);
     res.set('X-Content-Sha256', found.sha256);
     if (!req.headers.range) log(`[update-source] a browser app source archive (${found.size} bytes) for ${req.serviceLink.name || req.serviceLink.id}`);
     sendFile(res, found.file);

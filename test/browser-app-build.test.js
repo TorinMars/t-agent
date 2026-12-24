@@ -439,7 +439,7 @@ test('the app has --self-test, the package pins its packager, and dist/ is ignor
   assert.match(pkg.devDependencies['@electron/packager'], /^\d+\.\d+\.\d+$/, 'pinned to one version');
   assert.match(pkg.devDependencies.electron, /^\d+\.\d+\.\d+$/);
   assert.match(fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8'), /^dist\/$/m);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts['build:browser-app'], 'node scripts/build-browser-app.js');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts['build:browser-app'], 'node scripts/browser-app.js'); // the wrapper over the pinned source's build script
   for (const file of ['install.sh', 'bootstrap.sh', 'services/update-manager.js', 'server.js']) {
     assert.doesNotMatch(fs.readFileSync(path.join(ROOT, file), 'utf8'), /build-browser-app|build:browser-app/, `${file} never builds the app itself (services/browser-app-autobuild.js does, after the server started)`);
   }

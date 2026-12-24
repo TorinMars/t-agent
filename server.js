@@ -978,7 +978,9 @@ macAppAutobuild.setShared(macAppRebuild);
 // An installed "T-Agent Browser.app" likewise (services/browser-app-autobuild.js; "Automatic rebuild after an update" in
 // docs/design/browser-app-updates.md). The new version is installed only while the app is closed. Off with TA_BROWSER_APP_AUTOBUILD=0.
 const browserAppAutobuild = require('./services/browser-app-autobuild');
-const browserAppRebuild = browserAppAutobuild.createBrowserAppAutobuild({ dataDir: dataHome.paths().root });
+const browserAppRebuild = browserAppAutobuild.createBrowserAppAutobuild({
+  dataDir: dataHome.paths().root, fetcher: require('./services/browser-app-fetch').sharedBrowserAppFetch(),
+});
 browserAppAutobuild.setShared(browserAppRebuild);
 // The running app hears that a new version waits and may ask to restart for it, through files (services/browser-app-update-link.js).
 const browserAppUpdateLink = require('./services/browser-app-update-link').createUpdateLink({ autobuild: browserAppRebuild });

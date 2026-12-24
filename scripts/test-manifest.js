@@ -404,7 +404,7 @@ module.exports = {
     { name: 'misc-pages', sources: ['routes/system.js', 'lib/update-*.js'], tests: ['scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs'] },
     // T-Agent Browser, the Electron app (docs/design/browser-app.md). It has no page screen: its tests are unit tests of test/ (selected through what they
     // require) and the expensive ones above, so the area names no browser script; it only claims its sources.
-    { name: 'browser-app', sources: ['apps/browser/**', 'scripts/build-browser-app.js', 'scripts/browser-app-cert.js', 'scripts/browser-app/**', 'lib/browser-app-source.js', 'services/browser-app-autobuild.js'], tests: [] },
+    { name: 'browser-app', sources: ['apps/browser/**', 'scripts/build-browser-app.js', 'scripts/browser-app-cert.js', 'scripts/browser-app/**', 'lib/browser-app-source.js', 'services/browser-app-autobuild.js', 'lib/browser-app-tools.js', 'scripts/browser-app.js', 'scripts/browser-app-pin.js', 'browser-app.pin.json'], tests: [] },
     // Agent backends (docs/design/agent-backends.md). The base branch lists the one page source it adds; the packages extend this block (package A: all planned files).
     {
       name: 'agent-backends',

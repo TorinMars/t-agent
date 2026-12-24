@@ -1,7 +1,7 @@
-// services/browser-app-autobuild.js and lib/browser-app-source.js: the automatic rebuild of an installed T-Agent Browser.app after an update
-// ("Automatic rebuild after an update" in docs/design/browser-app.md). Everything outside is injected: the platform, the environment, the home
-// and /Applications folders (temporary ones), spawn (fake children, so nothing is built or installed), execFile (pgrep, codesign, lipo), the
-// Info.plist reader, the timers and the clock.
+// services/browser-app-autobuild.js and lib/browser-app-source.js: the automatic rebuild of an installed T-Agent Browser.app from the pinned
+// t-browser release ("Automatic rebuild after an update" in docs/design/browser-app-updates.md). Everything outside is injected: the platform, the
+// environment, the home, /Applications and data folders (temporary ones), the pin, the fetcher of the source (no network), spawn (fake children, so
+// nothing is built, copied or installed), execFile (pgrep, codesign, lipo), the Info.plist reader, the timers and the clock.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -10,6 +10,8 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { browserAppSourceHash, sourceInputs, runningPattern, INFO_KEY, PACKAGE_IGNORE, SHARED_COPIES } = require('../lib/browser-app-source');
 const autobuild = require('../services/browser-app-autobuild');
+const { createBrowserAppFetch, BrowserAppFetchError, readPin } = require('../services/browser-app-fetch');
+const { sourcesDir, sourceName } = require('../lib/browser-app-archives');
 const build = require('../scripts/build-browser-app');
 const { requiresRestart } = require('../lib/update-impact');
 
@@ -31,11 +33,22 @@ function sourceRoot() {
   write(root, 'VERSION.json', JSON.stringify({ app_version: '3.2.1' }));
   return root;
 }
-// What `npm ci` leaves behind.
-function installTools(root) {
-  write(root, 'apps/browser/node_modules/.package-lock.json', JSON.stringify({ packages: { 'node_modules/electron': { version: '45.8.2' }, 'node_modules/@electron/packager': { version: '20.3.1' } } }));
-  write(root, 'apps/browser/node_modules/electron/package.json', '{}');
-  write(root, 'apps/browser/node_modules/@electron/packager/dist/index.js', '');
+// What `npm ci` leaves behind in the pinned source folder `dir`.
+function installTools(dir) {
+  write(dir, 'node_modules/.package-lock.json', JSON.stringify({ packages: { 'node_modules/electron': { version: '45.8.2' }, 'node_modules/@electron/packager': { version: '20.3.1' } } }));
+  write(dir, 'node_modules/electron/package.json', '{}');
+  write(dir, 'node_modules/@electron/packager/dist/index.js', '');
+}
+// A pin of a made-up release; `digit` makes another release's hashes.
+const pinOf = (version = '3.0.0', digit = 'a') => ({
+  repository: 'TorinMars/t-browser', version, tag: `v${version}`, commit: 'c'.repeat(40), asset: `t-browser-${version}-src.tar.gz`,
+  size: 10, sha256: digit.repeat(64), source_hash: `${digit}${digit}`.repeat(32).replace(/^./, 'f'),
+});
+const sourceDirOf = (dataDir, pin) => path.join(sourcesDir(dataDir), sourceName(pin));
+// The unpacked source, as the fetch service leaves it.
+function putSource(dir, lock = LOCKFILE) {
+  for (const name of ['package.json', 'main/index.js', 'scripts/build-browser-app.js']) write(dir, name, `// ${name}\n`);
+  write(dir, 'package-lock.json', JSON.stringify(lock));
 }
 
 test('the source hash covers what the package is built from, and nothing else', () => {
@@ -78,7 +91,7 @@ test('the source hash covers what the package is built from, and nothing else', 
 });
 
 test('an update that changes only the app’s inputs restarts the server, so the check runs', async () => {
-  for (const file of ['apps/browser/main/index.js', 'apps/browser/ui/dist/ui.js', 'apps/browser/package-lock.json', 'lib/browser-shared/risk.js', 'extensions/chrome/page.js', 'scripts/browser-app/make-icon.js']) {
+  for (const file of ['apps/browser/main/index.js', 'apps/browser/ui/dist/ui.js', 'apps/browser/package-lock.json', 'browser-app.pin.json', 'lib/browser-shared/risk.js', 'extensions/chrome/page.js', 'scripts/browser-app/make-icon.js']) {
     const git = async args => (args[0] === 'diff' ? `${file}\0` : JSON.stringify(args[1].startsWith('a:') ? { v: 1 } : { v: 2 }));
     assert.equal(await requiresRestart(git, 'a', 'b'), true, file);
   }
@@ -87,20 +100,33 @@ test('an update that changes only the app’s inputs restarts the server, so the
 const CERT = 'Executable=/x\nIdentifier=local.t-agent.browser\nAuthority=T-Agent Browser Local Signing\n';
 const ADHOC = 'Executable=/x\nIdentifier=local.t-agent.browser\nSignature=adhoc\n';
 
-// A world: the source, a home with or without an installed app, a data folder, fake tools and timers.
+// A world: an install folder, a home with or without an installed app, a data folder with the pinned source, fake tools and timers.
 function world({ installedHash = 'old', bundleId = 'local.t-agent.browser', installed = true, tools = true, env = { pm_id: '3' }, platform = 'darwin', arch = 'arm64',
-  running = false, signature = ADHOC, builtSignature = null, dataDir = null, root = null, home = null } = {}) {
-  const w = { root: root || sourceRoot(), home: home || folder('home'), system: folder('system'), dataDir: dataDir || folder('data'), spawns: [], timers: [], logs: [], kills: [], tools: [], running, signature, builtSignature: builtSignature || signature, arch, clock: Date.parse('2026-12-23T10:00:00Z') };
-  if (tools) installTools(w.root);
-  w.hash = browserAppSourceHash({ root: w.root });
+  running = false, signature = ADHOC, builtSignature = null, dataDir = null, root = null, home = null, pin = pinOf(), pinned = null, source = true } = {}) {
+  const w = { root: root || folder('root'), home: home || folder('home'), system: folder('system'), dataDir: dataDir || folder('data'), spawns: [], timers: [], logs: [], kills: [], tools: [], fetched: [], pruned: [], fetchError: null, running, signature, builtSignature: builtSignature || signature, arch, pin, clock: Date.parse('2026-12-23T10:00:00Z') };
+  w.hash = pin.source_hash;
+  w.source = sourceDirOf(w.dataDir, pin);
+  if (source) putSource(w.source);
+  if (tools) installTools(w.source);
   w.bundle = path.join(w.home, 'Applications', 'T-Agent Browser.app');
-  w.dist = path.join(w.root, 'dist', 'T-Agent Browser.app');
+  w.dist = path.join(w.source, 'dist', 'T-Agent Browser.app');
+  w.script = path.join(w.source, 'scripts', 'build-browser-app.js');
   w.put = (app, info) => write(app, 'Contents/Info.plist', JSON.stringify(info));
   w.built = (hash = w.hash) => w.put(w.dist, { CFBundleIdentifier: 'local.t-agent.browser', [INFO_KEY]: hash });
   w.installedNow = (hash = w.hash) => w.put(w.bundle, { CFBundleIdentifier: 'local.t-agent.browser', [INFO_KEY]: hash });
   if (installed && !home) w.put(w.bundle, { CFBundleIdentifier: bundleId, ...(installedHash ? { [INFO_KEY]: installedHash === 'same' ? w.hash : installedHash } : {}) });
+  w.fetcher = {
+    ensureSource: async value => {
+      w.fetched.push(value.version);
+      if (w.fetchError) throw w.fetchError;
+      putSource(w.source);
+      return { dir: w.source };
+    },
+    prune: pins => w.pruned.push(pins.map(value => value && value.version)),
+  };
   w.service = autobuild.createBrowserAppAutobuild({
     dataDir: w.dataDir, root: w.root, platform, env, arch, homedir: () => w.home, systemApps: w.system, pid: 4242, execPath: '/opt/node/bin/node',
+    pinned: pinned || (() => w.pin), fetcher: w.fetcher,
     spawn: (file, args, options) => {
       const child = new EventEmitter();
       child.stdout = new EventEmitter();
@@ -178,8 +204,9 @@ test('another hash, the app closed: build without --install after the delay, the
   const done = w.fire(autobuild.DELAY_MS);
   const { file, args, options } = await w.spawned(1);
   assert.equal(file, '/usr/bin/nice');
-  assert.deepEqual(args, ['-n', '10', '/opt/node/bin/node', path.join(w.root, 'scripts', 'build-browser-app.js'), '--arch', 'arm64']);
-  assert.deepEqual([options.cwd, options.detached], [w.root, true]);
+  assert.deepEqual(args, ['-n', '10', '/opt/node/bin/node', w.script, '--arch', 'arm64']);
+  assert.deepEqual([options.cwd, options.detached], [w.source, true]);
+  assert.deepEqual(w.fetched, ['3.0.0'], 'the source was asked for before the build');
   assert.deepEqual(Object.keys(options.env).sort(), ['ELECTRON_GET_USE_PROXY', 'HOME', 'NO_PROXY', 'PATH', 'https_proxy']);
   assert.match(options.env.PATH, /^\/opt\/homebrew\/bin:\/opt\/node\/bin:/);
   assert.equal(w.service.state().state, 'building');
@@ -187,10 +214,13 @@ test('another hash, the app closed: build without --install after the delay, the
   assert.ok(w.pending(20 * 60 * 1000), 'a 20 minute limit');
   await succeed(w, 1);
   const install = await w.spawned(2);
-  assert.deepEqual(install.args, ['-n', '10', '/opt/node/bin/node', path.join(w.root, 'scripts', 'build-browser-app.js'), '--install-only', '--only-if-closed', '--expect-hash', w.hash, '--install-dir', path.dirname(w.bundle)]);
+  assert.deepEqual(install.args, ['-n', '10', '/opt/node/bin/node', w.script, '--install-only', '--only-if-closed', '--expect-hash', w.hash, '--install-dir', path.dirname(w.bundle)]);
+  assert.equal(install.options.cwd, w.source);
   await installs(w, 2);
   const state = await done;
-  assert.deepEqual([state.state, state.version], ['updated', '3.2.1']);
+  assert.deepEqual([state.state, state.version], ['updated', '3.0.0'], 'the app’s version, from the pin');
+  assert.deepEqual(w.pruned, [['3.0.0', null]], 'older sources go after the install');
+  assert.equal(w.record().installed_pin.version, '3.0.0');
   assert.ok(!fs.existsSync(w.lock));
   assert.equal(w.record().hash, w.hash);
   assert.equal(fs.statSync(path.join(w.dataDir, autobuild.STATE_FILE)).mode & 0o777, 0o600);
@@ -272,16 +302,16 @@ test('the signature never gets weaker', async () => {
   assert.match(autobuild.signatureProblem(autobuild.parseSignature('garbage'), autobuild.parseSignature(ADHOC)), /could not be read/);
 });
 
-test('missing or outdated build tools: npm ci first; its failure and its time limit say how to do it by hand', async () => {
+test('missing or outdated build tools: npm ci first, in the source folder; its failure and its time limit say how to do it by hand', async () => {
   const ok = world({ tools: false });
   await ok.service.start();
   const done = ok.fire(autobuild.DELAY_MS);
   const ci = await ok.spawned(1);
   assert.deepEqual(ci.args, ['-n', '10', 'npm', 'ci', '--include=dev', '--no-audit', '--no-fund']);
-  assert.equal(ci.options.cwd, path.join(ok.root, 'apps', 'browser'));
+  assert.equal(ci.options.cwd, ok.source);
   assert.equal(ok.service.state().state, 'installing_tools');
   assert.ok(ok.pending(15 * 60 * 1000), 'a 15 minute limit');
-  installTools(ok.root);
+  installTools(ok.source);
   ci.child.emit('close', 0, null);
   await succeed(ok, 2);
   await installs(ok, 3);
@@ -289,7 +319,7 @@ test('missing or outdated build tools: npm ci first; its failure and its time li
 
   // Another version than package-lock.json names counts as missing.
   const old = world();
-  write(old.root, 'apps/browser/node_modules/.package-lock.json', JSON.stringify({ packages: { 'node_modules/electron': { version: '1.0.0' } } }));
+  write(old.source, 'node_modules/.package-lock.json', JSON.stringify({ packages: { 'node_modules/electron': { version: '1.0.0' } } }));
   await old.service.start();
   const failing = old.fire(autobuild.DELAY_MS);
   const run = await old.spawned(1);
@@ -298,7 +328,7 @@ test('missing or outdated build tools: npm ci first; its failure and its time li
   run.child.emit('close', 1, null);
   const state = await failing;
   assert.equal(state.state, 'failed');
-  assert.equal(state.reason, 'Could not install the build tools (npm error network unreachable). To do it by hand: cd apps/browser && npm install');
+  assert.equal(state.reason, 'Could not install the build tools (npm error network unreachable). To do it by hand: npm run build:browser-app -- --install');
   assert.equal(old.service.state().install_dir, old.root);
   assert.equal(old.spawns.length, 1, 'no build');
 
@@ -310,6 +340,149 @@ test('missing or outdated build tools: npm ci first; its failure and its time li
   assert.deepEqual(slow.kills, [[hung.child.pid, 'SIGKILL']]);
   hung.child.emit('close', null, 'SIGKILL');
   assert.match((await late).reason, /took longer than 15 minutes/);
+});
+
+// An earlier release's source folder with tools.
+function earlier(dataDir, lock = LOCKFILE) {
+  const dir = sourceDirOf(dataDir, pinOf('2.9.0', 'b'));
+  putSource(dir, lock);
+  installTools(dir);
+  return dir;
+}
+
+test('tools of an earlier source folder with a byte-equal lock file are cloned with cp -Rc; no npm ci', async () => {
+  const w = world({ tools: false });
+  const before = earlier(w.dataDir);
+  await w.service.start();
+  const done = w.fire(autobuild.DELAY_MS);
+  const copy = await w.spawned(1);
+  const temp = path.join(sourcesDir(w.dataDir), '.tools.partial-4242');
+  assert.deepEqual(copy.args, ['-n', '10', '/bin/cp', '-Rc', path.join(before, 'node_modules'), temp]);
+  assert.equal(w.service.state().state, 'installing_tools');
+  fs.cpSync(path.join(before, 'node_modules'), temp, { recursive: true }); // what cp would have done
+  copy.child.emit('close', 0, null);
+  const build = await w.spawned(2);
+  assert.ok(build.args.includes('--arch'), 'the build, no npm ci');
+  assert.ok(fs.existsSync(path.join(w.source, 'node_modules', 'electron', 'package.json')));
+  assert.ok(!fs.existsSync(temp));
+  w.built();
+  build.child.emit('close', 0, null);
+  await installs(w, 3);
+  assert.equal((await done).state, 'updated');
+});
+
+test('another lock file, or a copy that fails, means npm ci', async () => {
+  const other = world({ tools: false });
+  earlier(other.dataDir, { ...LOCKFILE, lockfileVersion: 3 });
+  await other.service.start();
+  const done = other.fire(autobuild.DELAY_MS);
+  const ci = await other.spawned(1);
+  assert.equal(ci.args[3], 'ci');
+  ci.child.emit('close', 1, null);
+  await done;
+
+  const broken = world({ tools: false });
+  earlier(broken.dataDir);
+  await broken.service.start();
+  const running = broken.fire(autobuild.DELAY_MS);
+  (await broken.spawned(1)).child.emit('close', 1, null);
+  const next = await broken.spawned(2);
+  assert.equal(next.args[3], 'ci');
+  assert.ok(!fs.existsSync(path.join(broken.source, 'node_modules')));
+  next.child.emit('close', 1, null);
+  await running;
+});
+
+test('no app installed: nothing is fetched; no pin or a pin that is not valid: idle with a reason', async () => {
+  const none = world({ installed: false, source: false, tools: false });
+  await none.service.start();
+  assert.deepEqual([none.fetched, none.spawns.length, none.timers.length, fs.existsSync(path.join(none.dataDir, 'browser-app'))], [[], 0, 0, false]);
+  const missing = world({ pinned: () => null });
+  assert.deepEqual([(await missing.service.start()).state, missing.service.state().reason], ['idle', 'There is no pin for the browser app in this install']);
+  const root = folder('badpin');
+  write(root, 'browser-app.pin.json', '{"version":"3.0.0"}');
+  const invalid = world({ pinned: () => readPin(root) });
+  assert.deepEqual([(await invalid.service.start()).state, invalid.service.state().reason], ['idle', 'The pin of the browser app is not valid']);
+  write(root, 'browser-app.pin.json', 'not json');
+  assert.throws(() => readPin(root), error => error.code === 'PIN_INVALID');
+  assert.equal(readPin(folder('nopin')), null);
+  for (const w of [missing, invalid]) assert.deepEqual([w.timers.length, w.spawns.length, w.fetched], [0, 0, []]);
+});
+
+test('a download that fails is waiting with a retry at retry_at, never a stored failure; the retry goes on to the build', async () => {
+  const w = world({ tools: true });
+  const error = new BrowserAppFetchError('DOWNLOAD_FAILED');
+  error.retry_at = w.clock + 60_000;
+  w.fetchError = error;
+  await w.service.start();
+  const states = [];
+  w.service.onChange(state => states.push(state.state));
+  const state = await w.fire(autobuild.DELAY_MS);
+  assert.deepEqual([state.state, state.reason, state.retry_at], ['waiting', 'The source of the browser app could not be downloaded', new Date(error.retry_at).toISOString()]);
+  assert.deepEqual(states, ['fetching', 'waiting']);
+  assert.ok(!fs.existsSync(path.join(w.dataDir, autobuild.STATE_FILE)), 'nothing is stored');
+  assert.ok(!fs.existsSync(w.lock));
+  assert.equal(w.spawns.length, 0);
+  assert.ok(w.pending(60_000), 'tried again at retry_at');
+  w.fetchError = null;
+  w.clock = error.retry_at;
+  const done = w.fire(60_000);
+  await succeed(w, 1);
+  await installs(w, 2);
+  assert.equal((await done).state, 'updated');
+  assert.deepEqual(w.fetched, ['3.0.0', '3.0.0']);
+});
+
+test('which errors of the fetch are kept for the pin', async () => {
+  for (const code of ['CHECKSUM_MISMATCH', 'ARCHIVE_UNSAFE', 'SOURCE_INCOMPLETE']) {
+    const w = world();
+    w.fetchError = new BrowserAppFetchError(code);
+    await w.service.start();
+    assert.equal((await w.fire(autobuild.DELAY_MS)).state, 'failed', code);
+    assert.equal(w.record().hash, w.hash);
+    const next = world({ dataDir: w.dataDir, root: w.root, home: w.home });
+    assert.equal((await next.service.start()).state, 'failed', `${code}: not tried again`);
+    assert.equal(next.timers.length, 0);
+  }
+  for (const code of ['SIZE_MISMATCH', 'STORE_FAILED']) {
+    const w = world();
+    w.fetchError = new BrowserAppFetchError(code);
+    await w.service.start();
+    assert.equal((await w.fire(autobuild.DELAY_MS)).state, 'waiting', code);
+    assert.ok(w.pending(60_000), 'a retry time of its own');
+  }
+});
+
+test('the real fetch service: an unreachable GitHub is waiting, a wrong checksum is failed', async () => {
+  for (const [status, body, expected] of [[503, null, 'waiting'], [200, 'x'.repeat(10), 'failed']]) {
+    const w = world({ source: false, tools: false });
+    const fetcher = createBrowserAppFetch({
+      root: w.dataDir, now: () => w.clock, fromMain: async () => false, log() {},
+      request: async () => ({ status, headers: {}, body: require('node:stream').Readable.from(body ? [Buffer.from(body)] : []) }),
+    });
+    w.fetcher.ensureSource = pin => fetcher.ensureSource(pin);
+    await w.service.start();
+    const state = await w.fire(autobuild.DELAY_MS);
+    assert.equal(state.state, expected, String(status));
+    assert.equal(w.spawns.length, 0);
+  }
+});
+
+test('the next pin keeps the one installed before it', async () => {
+  const first = world();
+  await first.service.start();
+  const done = first.fire(autobuild.DELAY_MS);
+  await succeed(first, 1);
+  await installs(first, 2);
+  await done;
+  const second = world({ dataDir: first.dataDir, root: first.root, home: first.home, pin: pinOf('3.0.1', 'd') });
+  await second.service.start();
+  const next = second.fire(autobuild.DELAY_MS);
+  await succeed(second, 1);
+  await installs(second, 2);
+  await next;
+  assert.deepEqual(second.pruned, [['3.0.1', '3.0.0']]);
+  assert.equal(second.record().previous_pin.version, '3.0.0');
 });
 
 test('a failure is kept for its source hash and tried again for another one; paths are cleaned; a build without the hash fails', async () => {
@@ -327,12 +500,11 @@ test('a failure is kept for its source hash and tried again for another one; pat
   const next = world({ dataDir: w.dataDir, root: w.root, home: w.home });
   assert.deepEqual([(await next.service.start()).state, next.service.state().reason], ['failed', state.reason]);
   assert.equal(next.timers.length, 0);
-  write(w.root, 'apps/browser/main/index.js', '// new\n');
-  const changed = world({ dataDir: w.dataDir, root: w.root, home: w.home });
+  const changed = world({ dataDir: w.dataDir, root: w.root, home: w.home, pin: pinOf('3.0.1', 'd') });
   assert.equal((await changed.service.start()).state, 'waiting');
   const again = changed.fire(autobuild.DELAY_MS);
   (await changed.spawned(1)).child.emit('close', 0, null);
-  assert.match((await again).reason, /does not carry the new source hash/);
+  assert.match((await again).reason, /does not carry the new source hash/, 'the built hash is not the pin’s');
 });
 
 test('the time limit of the build ends its process group', async () => {
@@ -348,7 +520,7 @@ test('the time limit of the build ends its process group', async () => {
 
 test('staging folders of ended builds are removed, and only those', async () => {
   const w = world();
-  const dist = path.join(w.root, 'dist');
+  const dist = path.join(w.source, 'dist');
   const outside = folder('outside');
   write(outside, 'keep', 'x');
   const stage = name => write(dist, `${name}/out/file`, 'x');
@@ -374,10 +546,10 @@ test('staging folders of ended builds are removed, and only those', async () => 
   await stopped.service.start();
   stopped.fire(autobuild.DELAY_MS);
   await stopped.spawned(1);
-  write(stopped.root, 'dist/.build-browser-5000/out/file', 'x');
-  write(stopped.root, 'dist/.build-browser-9999/out/file', 'x');
+  write(stopped.source, 'dist/.build-browser-5000/out/file', 'x');
+  write(stopped.source, 'dist/.build-browser-9999/out/file', 'x');
   stopped.service.stop();
-  assert.deepEqual(fs.readdirSync(path.join(stopped.root, 'dist')), ['.build-browser-9999']);
+  assert.deepEqual(fs.readdirSync(path.join(stopped.source, 'dist')), ['.build-browser-9999']);
 });
 
 test('the lock: a live one is respected, a stale one taken over', async () => {
@@ -467,6 +639,7 @@ test('asked to restart: stage with progress, wait for the app to end, finish; th
   w.installedNow();
   finish.child.emit('close', 0, null);
   assert.equal((await step).state, 'updated');
+  assert.deepEqual(w.pruned, [['3.0.0', null]], 'older sources go after this way too');
   assert.ok(!fs.existsSync(w.lock));
 });
 
@@ -563,7 +736,7 @@ test('off switches and other platforms; server.js starts and stops it', async ()
   assert.equal(linux.service.state(), null);
   assert.equal(autobuild.hostArch('ia32'), null);
   const server = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
-  assert.match(server, /createBrowserAppAutobuild\(\{ dataDir: dataHome\.paths\(\)\.root \}\)/);
+  assert.match(server, /createBrowserAppAutobuild\(\{\s*dataDir: dataHome\.paths\(\)\.root, fetcher: require\('\.\/services\/browser-app-fetch'\)\.sharedBrowserAppFetch\(\),/);
   assert.match(server, /browserAppRebuild\.stop\(\);/);
   assert.ok(server.indexOf('void browserAppRebuild.start()') > server.indexOf('server.listen('));
 });

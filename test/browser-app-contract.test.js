@@ -5,15 +5,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { run, parseArgs, FILES } = require('../scripts/sync-browser-app-contract');
+const { run: checkPin } = require('../scripts/browser-app-pin');
+const { readPin } = require('../services/browser-app-fetch');
 
 const ROOT = path.join(__dirname, '..');
 const CONTRACT = path.join(ROOT, 'lib', 'browser-app-contract');
 const FROZEN = path.join(ROOT, 'apps', 'browser');
 const read = file => fs.readFileSync(file, 'utf8');
-
-test('the copies equal apps/browser/main while the frozen app is here', { skip: !fs.existsSync(FROZEN) && 'apps/browser is removed' }, () => {
-  for (const name of FILES) assert.equal(read(path.join(CONTRACT, name)), read(path.join(FROZEN, 'main', name)), name);
-});
 
 test('the copies load, and require only each other and Node', () => {
   for (const name of FILES) {
@@ -75,14 +73,11 @@ test('check names missing and differing copies, write brings them in sync', t =>
   assert.equal(read(copy('tab-model.js')), '// tab-model.js\n');
 });
 
-test('without a folder the source is apps/browser/main, and it is named', t => {
-  const { root, browser, lines, call, copy } = folders(t);
+test('without a folder nothing is taken as the source', t => {
+  const { lines, call, copy } = folders(t);
   assert.equal(call({}), 2);
-  assert.match(lines[0], /apps\/browser is gone/);
-  fs.cpSync(path.join(browser, 'main'), path.join(root, 'apps', 'browser', 'main'), { recursive: true });
-  assert.equal(call({}), 0);
-  assert.equal(lines[0], `source: ${path.join(root, 'apps', 'browser', 'main')}`);
-  assert.equal(read(copy('diag-scrub.js')), '// diag-scrub.js\n');
+  assert.match(lines[0], /--from/);
+  assert.equal(fs.existsSync(copy('tab-model.js')), false);
 });
 
 test('a folder without the files is refused and nothing is written', t => {
@@ -100,10 +95,16 @@ test('the command line takes --check and --from', () => {
   assert.equal(parseArgs(['--chek']), null);
 });
 
-// Comment lines may differ: t-browser names its own paths in them.
-const code = file => read(file).split('\n').filter(line => !line.trimStart().startsWith('//')).join('\n');
-const checkout = process.env.T_BROWSER_DIR;
+// T_BROWSER_DIR: a t-browser checkout or an unpacked release archive. Only the pinned release's version has to be equal.
+const source = process.env.T_BROWSER_DIR;
+const atPin = () => { try { return JSON.parse(read(path.join(source, 'package.json'))).version === readPin(ROOT).version; } catch { return false; } };
 
-test('the copies hold the code of a real t-browser checkout', { skip: !checkout && 'set T_BROWSER_DIR to a t-browser checkout' }, () => {
-  for (const name of FILES) assert.equal(code(path.join(CONTRACT, name)), code(path.join(checkout, 'main', name)), name);
+test('the copies equal the pinned t-browser source', { skip: (!source || !atPin()) && 'set T_BROWSER_DIR to the source of the pinned release' }, () => {
+  for (const name of FILES) assert.equal(read(path.join(CONTRACT, name)), read(path.join(source, 'main', name)), name);
+});
+
+test('the committed pin is valid', async () => {
+  const lines = [];
+  assert.equal(await checkPin({ check: true, log: line => lines.push(line), error: line => lines.push(line) }), 0, lines.join('\n'));
+  assert.match(lines[0], /^browser-app\.pin\.json: TorinMars\/t-browser v\d+\.\d+\.\d+/);
 });

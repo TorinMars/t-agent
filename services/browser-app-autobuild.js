@@ -1,6 +1,10 @@
-// Rebuilds and reinstalls an installed "T-Agent Browser.app" after an update when its build inputs changed. See "Automatic rebuild after an
-// update" in docs/design/browser-app-updates.md. The shape is services/mac-app-autobuild.js; what differs:
-// - the build needs apps/browser/node_modules (Electron and the packager), so `npm ci` runs there first when it is missing or out of date;
+// Rebuilds and reinstalls an installed "T-Agent Browser.app" when the t-browser release pinned in browser-app.pin.json has another source than the
+// app was built from. See "Automatic rebuild after an update" in docs/design/browser-app-updates.md. The shape is services/mac-app-autobuild.js;
+// what differs:
+// - the source is the pinned release's archive, unpacked in the data home (services/browser-app-fetch.js); a download that fails is `waiting` with
+//   a retry, never a stored failure;
+// - the build needs that folder's node_modules (Electron and the packager): copied from an earlier source folder with the same lock file, else
+//   `npm ci` runs there first;
 // - the build runs without --install, and the new bundle is installed only while the app is closed (an Electron app keeps loading files from its
 //   bundle): until then the state is `ready` and `pgrep` looks every POLL_MS;
 // - the signature must not get weaker (saved passwords and cookies are tied to it): an app signed with a certificate is only replaced by a
@@ -8,14 +12,18 @@
 // The app, while it runs, may ask to restart and update (startUpdate, cancelUpdate, quitting; "Asking to restart, with progress" in the design
 // doc; services/browser-app-update-link.js hands it over through two files): the install then runs in two phases, stage and finish.
 //
-// state(): { state: 'idle'|'waiting'|'installing_tools'|'building'|'ready'|'installing'|'updated'|'failed'|'skipped', at, version, reason,
-// step?, percent? (while installing: 'checking'|'copying'|'restarting'), log_tail?, install_dir? } in GET /api/browser-ext as `app_update`; null off macOS. Never runs with NODE_ENV=test, TA_BROWSER_APP_AUTOBUILD=0, in CI, or
-// in a server started by hand in a T-Agent terminal (no PM2). It never blocks the start and never throws.
+// state(): { state: 'idle'|'waiting'|'fetching'|'installing_tools'|'building'|'ready'|'installing'|'updated'|'failed'|'skipped', at, version,
+// reason, retry_at? (waiting for a download), step?, percent? (while installing: 'checking'|'copying'|'restarting'), log_tail?, install_dir? } in
+// GET /api/browser-ext as `app_update`; null off macOS. `version` is the app's own (the pin's). Never runs with NODE_ENV=test,
+// TA_BROWSER_APP_AUTOBUILD=0, in CI, or in a server started by hand in a T-Agent terminal (no PM2). It never blocks the start and never throws.
 const childProcess = require('node:child_process');
 const nodeFs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { INFO_KEY, APP_NAME, browserAppSourceHash, runningPattern } = require('../lib/browser-app-source');
+const { INFO_KEY, APP_NAME, runningPattern } = require('../lib/browser-app-source');
+const { toolsReady, reusableTools, copyCommand, npmFor, NPM_CI } = require('../lib/browser-app-tools');
+const { sourcesDir, sourceName } = require('../lib/browser-app-archives');
+const { createBrowserAppFetch, validatePin, readPin } = require('./browser-app-fetch');
 const { scrubber, tailOf, reasonOf } = require('./mac-app-autobuild');
 const { readPlistWithPlutil } = require('./app-info');
 
@@ -25,6 +33,10 @@ const BUNDLE_NAME = `${APP_NAME}.app`;
 const STATE_FILE = 'browser-app-autobuild.json';
 const LOCK_FILE = 'browser-app-autobuild.lock';
 const DELAY_MS = 90 * 1000;
+const FETCH_ALLOWANCE_MS = 10 * 60 * 1000; // for the lock's age: the download before the tools and the build
+const FETCH_RETRY_MS = 60 * 1000; // when the fetch service gives no time of its own
+// The errors of the fetch that another try cannot change: they are kept for the pin. Every other one is tried again.
+const FETCH_FINAL = Object.freeze(['CHECKSUM_MISMATCH', 'ARCHIVE_UNSAFE', 'SOURCE_INCOMPLETE']);
 const POLL_MS = 60 * 1000;
 const TOOLS_TIMEOUT_MS = 15 * 60 * 1000;
 const TIMEOUT_MS = 20 * 60 * 1000;
@@ -36,7 +48,7 @@ const STAGED_NAME = `.${APP_NAME}.app.staged`; // scripts/build-browser-app.js
 const OUTPUT_KEEP = 16 * 1024;
 const EXIT_APP_RUNNING = 3; // scripts/build-browser-app.js --only-if-closed
 const STAGING = /^\.build-browser-([1-9]\d*)$/; // the build script's staging folder in dist/, named after its pid
-const STATES = ['idle', 'waiting', 'installing_tools', 'building', 'ready', 'installing', 'updated', 'failed', 'skipped'];
+const STATES = ['idle', 'waiting', 'fetching', 'installing_tools', 'building', 'ready', 'installing', 'updated', 'failed', 'skipped'];
 const PROXY_NAMES = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'];
 const HAND_COMMAND = 'npm run build:browser-app -- --install';
 
@@ -48,6 +60,9 @@ function blockedReason(env) {
   if ((env.TA_PEER_TASK || env.TA_HOOK_TOKEN) && env.pm_id === undefined) return 'Off: the server runs inside a T-Agent terminal';
   return null;
 }
+
+// A pin remembered in the state file, or null when it is not one (the file is only a record).
+const safePin = value => { try { return value ? validatePin(value) : null; } catch { return null; } };
 
 // process.arch -> the --arch of the build script; null for one the app is not built for.
 const hostArch = arch => (arch === 'arm64' || arch === 'x64' ? arch : null);
@@ -87,9 +102,10 @@ function createBrowserAppAutobuild({
   spawn = childProcess.spawn,
   execFile = childProcess.execFile,
   readPlist = readPlistWithPlutil,
-  sourceHash = () => browserAppSourceHash({ root }),
   fs = nodeFs,
   now = Date.now,
+  pinned = () => readPin(root, fs),
+  fetcher = createBrowserAppFetch({ root: dataDir, fs, now }),
   schedule = setTimeout,
   cancel = clearTimeout,
   delayMs = DELAY_MS,
@@ -105,9 +121,7 @@ function createBrowserAppAutobuild({
   const blocked = blockedReason(env);
   const stateFile = path.join(dataDir, STATE_FILE);
   const lockFile = path.join(dataDir, LOCK_FILE);
-  const appDir = path.join(root, 'apps', 'browser');
   const bundle = () => path.join(homedir(), 'Applications', BUNDLE_NAME);
-  const distBundle = path.join(root, 'dist', BUNDLE_NAME);
   const executable = app => path.join(app, 'Contents', 'MacOS', APP_NAME);
   const scrub = text => {
     const dir = tmpdir();
@@ -116,8 +130,15 @@ function createBrowserAppAutobuild({
     return scrubber({ homedir: homedir(), tmpdirs: [dir, real, `/private${dir}`] })(text);
   };
   let current = { state: 'idle', at: null, version: null, reason: blocked || null };
+  let pin = null; // the checked pin of this install, from start()
   let hash = null;
   let version = null;
+  // The pinned source folder (there the app is the folder itself), its build script and the bundle the build writes; set with the pin.
+  let appDir = null;
+  let buildScript = null;
+  let distBundle = null;
+  let installedPin = null; // the pin of the last finished install
+  let previousPin = null; // the one before it: its source folder and archive are kept too
   let timer = null;
   let child = null;
   let stopped = false;
@@ -132,13 +153,14 @@ function createBrowserAppAutobuild({
   function setState(next, { persist = false } = {}) {
     current = {
       state: next.state, at: iso(), version, reason: next.reason || null, ...(next.log_tail ? { log_tail: next.log_tail } : {}),
+      ...(next.retry_at ? { retry_at: new Date(next.retry_at).toISOString() } : {}),
       ...(next.step ? { step: next.step, percent: next.percent || 0 } : {}),
     };
     if (persist) {
       try {
         fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
         const temp = `${stateFile}.${pid}.tmp`;
-        fs.writeFileSync(temp, `${JSON.stringify({ ...current, hash }, null, 2)}\n`, { mode: 0o600 });
+        fs.writeFileSync(temp, `${JSON.stringify({ ...current, hash, installed_pin: installedPin, previous_pin: previousPin }, null, 2)}\n`, { mode: 0o600 });
         fs.renameSync(temp, stateFile);
       } catch (error) { log(`[browser-app] could not save ${STATE_FILE}: ${error.message}`); }
     }
@@ -192,7 +214,7 @@ function createBrowserAppAutobuild({
         const age = holder && holder.at ? now() - Date.parse(holder.at) : Infinity;
         const live = holder && Number.isInteger(holder.pid) && holder.pid !== pid && isAlive(holder.pid);
         // A lock of a process that is gone, or older than the tools and the build can take, is stale.
-        if (live && age < toolsTimeoutMs + timeoutMs + 60 * 1000) return false;
+        if (live && age < FETCH_ALLOWANCE_MS + toolsTimeoutMs + timeoutMs + 60 * 1000) return false;
         try { fs.rmSync(lockFile, { force: true }); } catch { /* taken again below */ }
       }
     }
@@ -220,21 +242,6 @@ function createBrowserAppAutobuild({
     const text = `${result.stdout}\n${result.stderr}`;
     const signature = parseSignature(text);
     return result.error && signature.kind !== 'unsigned' ? { kind: 'unknown', authority: null, identifier: null } : signature;
-  }
-
-  // Whether apps/browser/node_modules holds what package-lock.json names (npm records what it installed in node_modules/.package-lock.json).
-  function toolsReady() {
-    const lock = readJson(path.join(appDir, 'package-lock.json'));
-    const have = readJson(path.join(appDir, 'node_modules', '.package-lock.json'));
-    if (!lock || !lock.packages || !have || !have.packages) return false;
-    for (const [name, entry] of Object.entries(lock.packages)) {
-      if (!name.startsWith('node_modules/')) continue;
-      const found = have.packages[name];
-      if (!found) { if (entry.optional || entry.devOptional || entry.peer) continue; return false; }
-      if (found.version !== entry.version) return false;
-    }
-    return fs.existsSync(path.join(appDir, 'node_modules', 'electron', 'package.json'))
-      && fs.existsSync(path.join(appDir, 'node_modules', '@electron', 'packager', 'dist', 'index.js'));
   }
 
   // The environment of the children: what the tools need and the proxy settings, nothing else (no tokens of the server).
@@ -289,8 +296,6 @@ function createBrowserAppAutobuild({
   const whyOf = result => (result.error ? result.error.message
     : reasonOf(result.stderr) || (result.signal ? `stopped by ${result.signal}` : `exit code ${result.code}`));
 
-  const buildScript = path.join(root, 'scripts', 'build-browser-app.js');
-
   // The bundle already built in dist/ when it can be installed as it is: the wanted source, this Mac's architecture, a signature that will do.
   async function builtBundleReady(buildArch) {
     const built = await bundleInfo(distBundle);
@@ -320,25 +325,62 @@ function createBrowserAppAutobuild({
     }
   }
 
-  // npm ci when needed, then the build. Returns false when it ended in another state.
+  // The pinned source in the data home. A download that fails is tried again later and never kept as a failure. False when it ended in another state.
+  async function fetchSource() {
+    setState({ state: 'fetching' });
+    try { await fetcher.ensureSource(pin); } catch (error) {
+      if (stopped) return false;
+      const reason = error.message;
+      log(`[browser-app] no source of ${BUNDLE_NAME} ${version}: ${error.code || ''}${error.reason ? ` (${error.reason})` : ''} ${scrub(reason)}`);
+      if (FETCH_FINAL.includes(error.code)) { fail(reason); return false; }
+      const retryAt = Number.isFinite(error.retry_at) ? error.retry_at : now() + FETCH_RETRY_MS;
+      setState({ state: 'waiting', reason: scrub(reason), retry_at: retryAt });
+      later(Math.max(retryAt - now(), 1000), update);
+      return false;
+    }
+    return !stopped;
+  }
+
+  // Copies the tools of an earlier source folder with the same lock file, under a temporary name outside the source folder (a half copy in it
+  // would change what the build hashes), then renames. Returns whether the tools are whole afterwards.
+  async function copyTools() {
+    const from = reusableTools(sourcesDir(dataDir), appDir, { fs });
+    if (!from) return false;
+    const temp = path.join(sourcesDir(dataDir), `.tools.partial-${pid}`);
+    try {
+      fs.rmSync(temp, { recursive: true, force: true });
+      const result = await runChild(copyCommand(path.join(from, 'node_modules'), temp), { cwd: appDir, limitMs: toolsTimeoutMs });
+      if (stopped || !result.ok) return false;
+      fs.rmSync(path.join(appDir, 'node_modules'), { recursive: true, force: true });
+      fs.renameSync(temp, path.join(appDir, 'node_modules'));
+      return toolsReady(appDir, { fs });
+    } catch (error) {
+      log(`[browser-app] could not copy the build tools: ${scrub(error.message)}`);
+      return false;
+    } finally { try { fs.rmSync(temp, { recursive: true, force: true }); } catch { /* removed by the next cleaning up */ } }
+  }
+
+  // The tools when needed, then the build. Returns false when it ended in another state.
   async function build(buildArch) {
     removeLeftovers();
-    if (!toolsReady()) {
+    if (!toolsReady(appDir, { fs })) {
       setState({ state: 'installing_tools' }, { persist: true });
-      log('[browser-app] installing the build tools in apps/browser (npm ci)');
-      const beside = path.join(path.dirname(execPath), 'npm');
-      const npm = fs.existsSync(beside) ? beside : 'npm';
-      const result = await runChild([npm, 'ci', '--include=dev', '--no-audit', '--no-fund'], { cwd: appDir, limitMs: toolsTimeoutMs });
+      const copied = await copyTools();
       if (stopped) return false;
-      if (!result.ok) {
-        const why = result.timedOut ? `took longer than ${Math.round(toolsTimeoutMs / 60000)} minutes` : whyOf(result);
-        fail(`Could not install the build tools (${why}). To do it by hand: cd apps/browser && npm install`, result.output);
-        return false;
+      if (!copied) {
+        log('[browser-app] installing the build tools of the pinned source (npm ci)');
+        const result = await runChild([npmFor(execPath, { fs }), ...NPM_CI], { cwd: appDir, limitMs: toolsTimeoutMs });
+        if (stopped) return false;
+        if (!result.ok) {
+          const why = result.timedOut ? `took longer than ${Math.round(toolsTimeoutMs / 60000)} minutes` : whyOf(result);
+          fail(`Could not install the build tools (${why}). To do it by hand: ${HAND_COMMAND}`, result.output);
+          return false;
+        }
       }
     }
     setState({ state: 'building' }, { persist: true });
-    log(`[browser-app] building ${BUNDLE_NAME} ${version || ''} for ${buildArch}: its sources changed`);
-    const ending = runChild([execPath, buildScript, '--arch', buildArch], { cwd: root, limitMs: timeoutMs });
+    log(`[browser-app] building ${BUNDLE_NAME} ${version} for ${buildArch}: the pinned source changed`);
+    const ending = runChild([execPath, buildScript, '--arch', buildArch], { cwd: appDir, limitMs: timeoutMs });
     buildPid = child ? child.pid : null; // nice execs node: the same pid
     const result = await ending;
     if (stopped) return false;
@@ -356,6 +398,16 @@ function createBrowserAppAutobuild({
     const problem = signatureProblem(await signatureOf(bundle()), await signatureOf(distBundle));
     if (problem) { fail(problem, result.output); return false; }
     return true;
+  }
+
+  // The new version is in place: it is said, and the source folders and archives of older releases go (this pin and the one before stay).
+  function installed() {
+    if (installedPin && installedPin.sha256 !== pin.sha256) previousPin = installedPin;
+    installedPin = pin;
+    log(`[browser-app] ${BUNDLE_NAME} updated to ${version}`);
+    const done = setState({ state: 'updated' }, { persist: true });
+    try { fetcher.prune([pin, previousPin]); } catch (error) { log(`[browser-app] could not remove older sources: ${error.code || error.message}`); }
+    return done;
   }
 
   function later(ms, step) {
@@ -384,18 +436,16 @@ function createBrowserAppAutobuild({
     let locked;
     try { locked = takeLock(); } catch (error) { return setState({ state: 'skipped', reason: scrub(`Could not take the build lock: ${error.message}`) }); }
     if (!locked) return waitForClose();
-    let result;
     try {
-      result = await runChild([execPath, buildScript, '--install-only', '--only-if-closed', '--expect-hash', hash, '--install-dir', path.dirname(bundle())],
-        { cwd: root, limitMs: INSTALL_TIMEOUT_MS });
+      const result = await runChild([execPath, buildScript, '--install-only', '--only-if-closed', '--expect-hash', hash, '--install-dir', path.dirname(bundle())],
+        { cwd: appDir, limitMs: INSTALL_TIMEOUT_MS });
+      if (stopped) return current;
+      if (result.code === EXIT_APP_RUNNING && !result.timedOut) return waitForClose();
+      if (!result.ok) return fail(result.timedOut ? 'Installing the new version took too long' : whyOf(result), result.output);
+      const after = await bundleInfo(bundle());
+      if (!after || after.hash !== hash) return fail('The install finished, but the installed app does not carry the new source hash', result.output);
+      return installed(); // the lock is held while older sources are removed
     } finally { releaseLock(); }
-    if (stopped) return current;
-    if (result.code === EXIT_APP_RUNNING && !result.timedOut) return waitForClose();
-    if (!result.ok) return fail(result.timedOut ? 'Installing the new version took too long' : whyOf(result), result.output);
-    const after = await bundleInfo(bundle());
-    if (!after || after.hash !== hash) return fail('The install finished, but the installed app does not carry the new source hash', result.output);
-    log(`[browser-app] ${BUNDLE_NAME} updated to ${version}`);
-    return setState({ state: 'updated' }, { persist: true });
   }
 
   // ---- The update the running app asked for ----------------------------------------------------------------------------------------
@@ -448,7 +498,7 @@ function createBrowserAppAutobuild({
     if (mine.cancelled) return giveUp();
     if (before) return giveUpForGood(before);
     const result = await runChild([execPath, buildScript, '--stage-only', '--expect-hash', hash, '--install-dir', path.dirname(bundle())],
-      { cwd: root, limitMs: INSTALL_TIMEOUT_MS, onLine: line => noteProgress(mine, line) });
+      { cwd: appDir, limitMs: INSTALL_TIMEOUT_MS, onLine: line => noteProgress(mine, line) });
     if (stopped) return current;
     if (mine.cancelled) return giveUp();
     if (!result.ok) return giveUp(result.timedOut ? 'Copying the new version took too long' : whyOf(result));
@@ -482,15 +532,15 @@ function createBrowserAppAutobuild({
   async function finishPhase(mine) {
     mine.phase = 'finishing';
     const result = await runChild([execPath, buildScript, '--finish-only', '--only-if-closed', '--expect-hash', hash, '--install-dir', path.dirname(bundle())],
-      { cwd: root, limitMs: INSTALL_TIMEOUT_MS });
+      { cwd: appDir, limitMs: INSTALL_TIMEOUT_MS });
     if (stopped) return current;
     if (result.code === EXIT_APP_RUNNING && !result.timedOut) return giveUp('T-Agent Browser was opened again before the new version was in place');
     if (!result.ok) return giveUpForGood(result.timedOut ? 'Installing the new version took too long' : whyOf(result), result.output);
     const after = await bundleInfo(bundle());
     if (!after || after.hash !== hash) return giveUpForGood('The install finished, but the installed app does not carry the new source hash', result.output);
+    const done = installed();
     endSession();
-    log(`[browser-app] ${BUNDLE_NAME} updated to ${version}`);
-    return setState({ state: 'updated' }, { persist: true });
+    return done;
   }
 
   // The app asks to restart and update. Resolves { ok } once the work started (it goes on in the background), or { ok: false, reason }.
@@ -551,7 +601,7 @@ function createBrowserAppAutobuild({
     try { locked = takeLock(); } catch (error) { return setState({ state: 'skipped', reason: scrub(`Could not take the build lock: ${error.message}`) }); }
     if (!locked) return setState({ state: 'skipped', reason: 'Another T-Agent server is rebuilding the app' });
     let built;
-    try { built = await builtBundleReady(buildArch) || await build(buildArch); } finally { releaseLock(); }
+    try { built = await builtBundleReady(buildArch) || (await fetchSource() && await build(buildArch)); } finally { releaseLock(); }
     return built && !stopped ? install() : current;
   }
 
@@ -560,15 +610,23 @@ function createBrowserAppAutobuild({
     if (!supported) return null;
     if (blocked || stopped || timer || running) return current;
     try {
-      const release = readJson(path.join(root, 'VERSION.json'));
-      version = (release && release.app_version) || null;
       removeStagedLeftover();
-      hash = sourceHash();
-      if (!hash) return setState({ state: 'idle', reason: 'The app source is missing from this install' });
+      try { pin = pinned(); } catch (error) {
+        log(`[browser-app] the pin cannot be used: ${error.reason || error.code || error.message}`);
+        return setState({ state: 'idle', reason: 'The pin of the browser app is not valid' });
+      }
+      if (!pin) return setState({ state: 'idle', reason: 'There is no pin for the browser app in this install' });
+      hash = pin.source_hash;
+      version = pin.version;
+      appDir = path.join(sourcesDir(dataDir), sourceName(pin));
+      buildScript = path.join(appDir, 'scripts', 'build-browser-app.js');
+      distBundle = path.join(appDir, 'dist', BUNDLE_NAME);
+      const record = readJson(stateFile);
+      installedPin = safePin(record && record.installed_pin);
+      previousPin = safePin(record && record.previous_pin);
       const decision = await decide();
       if (decision.action !== 'update') return setState(decision);
-      // A failure for this same source is not tried again; a start with another hash tries once more.
-      const record = readJson(stateFile);
+      // A failure for this same source is not tried again; a start with another pin tries once more.
       if (record && record.state === 'failed' && record.hash === hash) {
         current = { state: 'failed', at: record.at || null, version: record.version || version, reason: record.reason || null, ...(record.log_tail ? { log_tail: String(record.log_tail) } : {}) };
         return current;
@@ -595,7 +653,7 @@ function createBrowserAppAutobuild({
     }
     if (session) { if (session.timer) cancel(session.timer); session = null; removeStaged(); }
     releaseLock();
-    if (['waiting', 'installing_tools', 'building', 'installing'].includes(current.state)) current = { ...current, state: 'skipped', reason: 'The server stopped first' };
+    if (['waiting', 'fetching', 'installing_tools', 'building', 'installing'].includes(current.state)) current = { ...current, state: 'skipped', reason: 'The server stopped first' };
   }
 
   // install_dir is the folder of the command the page offers after a failure.
@@ -612,4 +670,4 @@ let shared = null;
 const setShared = instance => { shared = instance; };
 const sharedAutobuild = () => shared;
 
-module.exports = { EXIT_POLL_MS, EXIT_WAIT_MS, STAGED_NAME, createBrowserAppAutobuild, blockedReason, hostArch, parseSignature, signatureProblem, setShared, sharedAutobuild, STATES, DELAY_MS, POLL_MS, TOOLS_TIMEOUT_MS, TIMEOUT_MS, STATE_FILE, LOCK_FILE, NICENESS };
+module.exports = { FETCH_FINAL, EXIT_POLL_MS, EXIT_WAIT_MS, STAGED_NAME, createBrowserAppAutobuild, blockedReason, hostArch, parseSignature, signatureProblem, setShared, sharedAutobuild, STATES, DELAY_MS, POLL_MS, TOOLS_TIMEOUT_MS, TIMEOUT_MS, STATE_FILE, LOCK_FILE, NICENESS };

@@ -5,6 +5,7 @@ import { afterKey, afterPaste, hidesAfterDraftSend } from './osk-hide.mjs';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.jsx';
+import { PartBoundary } from './PartBoundary.jsx';
 import { createStore, initialState, isApp } from './store.mjs';
 import { addNotice, makeNotice, newest, removeKeys, removeNotice } from './notices-model.mjs';
 import { createBackLayers } from './back.mjs';
@@ -241,7 +242,7 @@ startAppsNav(ui, { api, t });
 onShared(() => { const collapsed = readCollapsed(); if (collapsed !== ui.get().sidebarCollapsed) ui.set({ sidebarCollapsed: collapsed }); });
 
 const root = createRoot(document.getElementById('h5-root'));
-flushSync(() => root.render(<App ui={ui} />));
+flushSync(() => root.render(<PartBoundary ui={ui} inline root><App ui={ui} /></PartBoundary>)); // each part has a boundary of its own (App.jsx); this one is for App itself
 
 // The back button closes the open sheet, dialog or menu (scripts/h5-shell/back.mjs). The modals, the panel of the wide layout included, are found by themselves.
 const back = createBackLayers({

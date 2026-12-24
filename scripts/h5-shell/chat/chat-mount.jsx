@@ -5,6 +5,7 @@ import '../shell-core.mjs';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { PageTheme } from '../PageTheme.jsx';
+import { PartBoundary } from '../PartBoundary.jsx';
 import { ChatView } from './ChatView.jsx';
 import { PRESENCE_MS, createAhead, createChatController, createId } from './chat-api.mjs';
 import { createChatCache } from './chat-cache.mjs';
@@ -34,7 +35,7 @@ export function createChatView(host, { ui, base, onStatus, openFile, openChange,
   };
   const root = createRoot(host);
   // Drawn now, not in a later turn of the event loop: a kept conversation is there in the frame of the click.
-  flushSync(() => root.render(<PageTheme><ChatView ui={ui} controller={controller} openFile={openFile} openChange={openChange} openLink={openLink} onStatus={onStatus} edit={edit} panel={panel} memory={memory} /></PageTheme>));
+  flushSync(() => root.render(<PageTheme><PartBoundary ui={ui} inline><ChatView ui={ui} controller={controller} openFile={openFile} openChange={openChange} openLink={openLink} onStatus={onStatus} edit={edit} panel={panel} memory={memory} /></PartBoundary></PageTheme>));
   // Presence: the notifiers send nothing for a session a page shows. Told when the value changes and again while visible (the server forgets it
   // after 50 s); `keepalive` when the page is left.
   let shown = null;

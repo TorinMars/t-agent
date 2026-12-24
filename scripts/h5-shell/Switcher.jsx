@@ -33,6 +33,9 @@ const OPEN_KEYS = ['recent', 'shownTarget', 'taskList', 'terminalActivity', 'ter
 const SHEET_WIDE = 560; // the sheet on a computer
 const SHEET_SHARE = 0.6; // at most this part of the screen's height, then the list scrolls
 const NO_TASKS = [];
+// Where the focus goes when the sheet closes: the Recent button of the tools row (a pointer), else the header's title, which opens the sheet too (touch
+// input mode has no button; "Swipe up for Recent sessions" in docs/design/session-switcher.md).
+const opener = () => document.getElementById('h5-cycle') || document.getElementById('h5-title-switch');
 const OUT_OF_SIGHT = { transform: 'translateY(100%)' };
 const UNSEEN = { opacity: 0 };
 
@@ -52,7 +55,7 @@ export function Switcher({ state, ui }) {
   return <OpenSwitcher key={state.switcher.seq} ui={ui} switcher={state.switcher} />;
 }
 
-// The place of the sheet's scrim: the terminal area (computer) or everything above the tool row (touch), measured from the page itself, kept current.
+// The place of the sheet's scrim: the terminal area (computer) or the whole page with its bottom rows (touch), measured from the page itself, kept current.
 function useArea(touch) {
   const [area, setArea] = useState(null);
   useLayoutEffect(() => {
@@ -62,10 +65,10 @@ function useArea(touch) {
       const box = app.getBoundingClientRect();
       const terminal = document.getElementById('h5-terminal');
       const top = touch || !terminal ? box.top : terminal.getBoundingClientRect().top;
-      // A chat has no tool row (`#h5-actions` has no box of its own there): on a touch screen the sheet covers the composer and ends at its bar's bottom.
-      const chat = touch && app.querySelector('#h5-bottom[data-chat]');
-      const edge = chat || document.getElementById(touch ? 'h5-actions' : 'h5-bottom');
-      const bottom = !edge ? box.bottom : chat ? edge.getBoundingClientRect().bottom : edge.getBoundingClientRect().top;
+      // Touch: the sheet covers the bottom rows too and stands on the bottom edge, in a terminal as in a chat: the finger that pulls it up starts on those
+      // rows, and there is no Recent button to keep in sight (2026-12-24). A computer: it ends above the one row, whose Recent button stays reachable.
+      const bar = document.getElementById('h5-bottom');
+      const bottom = !bar ? box.bottom : touch ? bar.getBoundingClientRect().bottom : bar.getBoundingClientRect().top;
       const next = { left: Math.round(box.left), top: Math.round(top), width: Math.round(box.width), height: Math.max(0, Math.round(bottom - top)) };
       setArea(before => (before && before.left === next.left && before.top === next.top && before.width === next.width && before.height === next.height ? before : next));
     };
@@ -125,7 +128,7 @@ function OpenSwitcher({ ui, switcher }) {
     const row = rows[index];
     if (!row || leaving.current) { if (!row) close(); return; }
     leaving.current = true;
-    document.getElementById('h5-cycle')?.focus({ preventScroll: true }); // the focus leaves the sheet before it goes (the terminal may take it next)
+    opener()?.focus({ preventScroll: true }); // the focus leaves the sheet before it goes (the terminal may take it next)
     if (!row.current) ui.actions.openRow(row.ref, { kind: 'terminal', id: row.terminalId });
     close();
   };
@@ -158,7 +161,7 @@ function OpenSwitcher({ ui, switcher }) {
   useLayoutEffect(() => () => {
     const active = document.activeElement;
     const root = rootRef.current;
-    if (!active || active === document.body || (root && root.contains(active))) document.getElementById('h5-cycle')?.focus({ preventScroll: true });
+    if (!active || active === document.body || (root && root.contains(active))) opener()?.focus({ preventScroll: true });
   }, []);
   // A list taller than the sheet scrolls; one that fits lets a swipe down anywhere on the sheet close it (touch-action).
   useLayoutEffect(() => {

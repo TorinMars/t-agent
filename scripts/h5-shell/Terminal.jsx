@@ -1001,8 +1001,9 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
       <IconButton id="h5-voice" className="h5-voice" sx={state.chat ? CHAT_VOICE : look} title={t(pointer ? 'Voice input: click to start speaking' : 'Voice input: hold to speak, release to stop')} aria-label={t('Voice input')} aria-pressed="false"><Icon name="voice" size={size} /></IconButton>
       {single && !narrow && !state.chat ? commandsButton : null}
       {(phone || (single && !narrow)) && !state.chat ? docsButton : null}
-      {/* Recent sessions: the session switcher (Switcher.jsx); a press while it is open switches to its selected row. */}
-      {state.chat ? null : <IconButton
+      {/* Recent sessions: the session switcher (Switcher.jsx); a press while it is open switches to its selected row. Not in touch input mode (the
+          owner's decision, 2026-12-24): there a swipe up from these rows opens the sheet, as in a chat (ComposerGestures.jsx). */}
+      {state.chat || phone ? null : <IconButton
         id="h5-cycle" data-action="cycle" sx={look} {...named(recent)} aria-haspopup="dialog" aria-expanded={switcherOpen ? 'true' : 'false'}
         aria-controls={switcherOpen ? 'h5-switcher' : undefined} onClick={() => ui.actions.pressSwitcher()}
       ><Icon name="cycleSessions" size={size} /></IconButton>}

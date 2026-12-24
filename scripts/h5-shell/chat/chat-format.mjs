@@ -211,6 +211,13 @@ export const MODES = [
   ['default', 'Default'], ['acceptEdits', 'Accept edits'], ['plan', 'Plan'], ['auto', 'Auto'], ['bypassPermissions', 'Skip permissions'],
 ];
 export const modeLabel = mode => { const hit = MODES.find(([id]) => id === mode); return hit ? hit[1] : mode === 'dontAsk' ? 'Never ask' : String(mode || 'Default'); };
+// The mode in the footer row, in Claude Code's own words and with its marks (code.claude.com/docs/en/permission-modes): two arrows before a mode that goes on
+// by itself, a pause before one that asks. The marks are signs no phone draws as an emoji.
+const MODE_LINES = {
+  default: ['\u2016', 'manual mode on'], acceptEdits: ['\u25b8\u25b8', 'accept edits on'], plan: ['\u2016', 'plan mode on'], auto: ['\u25b8\u25b8', 'auto mode on'],
+  bypassPermissions: ['\u25b8\u25b8', 'bypass permissions on'], dontAsk: ['\u25b8\u25b8', "don't ask on"],
+};
+export const modeLine = mode => MODE_LINES[mode] || ['\u2016', modeLabel(mode)];
 // Skip permissions is offered only when the session says it is allowed (or is in it already).
 export const allowsBypass = info => Boolean(info && info.allow_bypass === true);
 export const modesOf = info => MODES.filter(([id]) => id !== 'bypassPermissions' || allowsBypass(info));
@@ -339,6 +346,8 @@ export function taskList(items, tasks) {
   }
   return list;
 }
+// Works on beside the conversation: what the footer row counts as "N background tasks" (a sub-agent the turn waits for is not one).
+export const inBackground = entry => entry.state === 'running' && Boolean(entry.task && entry.task.background);
 // The words for what runs: [[sentence with {1}, count]], singular and plural apart.
 export function workingWords(running) {
   const agents = running.filter(entry => entry.kind === 'agent').length;

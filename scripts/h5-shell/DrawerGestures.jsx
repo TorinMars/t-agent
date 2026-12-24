@@ -33,7 +33,7 @@ const DRAWER_WIDTH = 320; // px: the drawer's width on a wide phone, min(320px, 
 // The width the page gives the drawer, for the moments before its paper is drawn.
 const drawerWidth = () => Math.min(DRAWER_WIDTH, window.innerWidth - 56);
 const NO_EDGE = '#h5-mouse-handle, #h5-mouse-ball, [data-no-edge-swipe]';
-const ROW_STARTS = '#h5-actions, .h5-chat-statusrow, #h5-bottom[data-block] #h5-translate, #h5-row-prompt';
+const ROW_STARTS = '#h5-actions, .h5-chat-statusrow, #h5-chat-footer, #h5-bottom[data-block] #h5-translate, #h5-row-prompt, #h5-chat-prompt';
 
 // The drawer's root, paper and scrim, or null while none is drawn.
 function partsOf() {

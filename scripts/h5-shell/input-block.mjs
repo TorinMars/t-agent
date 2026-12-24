@@ -19,22 +19,27 @@ export function boxSize(cell) {
   return { height: measured ? cell : BLOCK.ROW_FALLBACK, measured };
 }
 
-// Which row a session gets: 'prompt' (a Claude terminal: over Claude's prompt row), 'dock' (any other terminal: one row under it), or null (no terminal shown, a
-// chat view, or the device switch off: the classic bottom bar). The same on a phone and on a computer, at any width.
+// Which row a session gets: 'prompt' (a Claude terminal: over Claude's prompt row), 'dock' (any other terminal: one row under it), 'chat' (a Claude chat: the
+// same row at the bottom of the page, between two rules, with footer rows of the page's own under it), or null (no session shown, or the device switch off:
+// the classic bottom bar or composer). The same on a phone and on a computer, at any width.
 export function inputRowKind({ shown = false, agent = null, chat = false, enabled = true } = {}) {
-  if (!shown || chat || enabled === false) return null;
+  if (!shown || enabled === false) return null;
+  if (chat) return 'chat';
   return agent === 'claude' ? 'prompt' : 'dock';
 }
 
 // What `#h5-bottom` draws (`data-block`). Over the prompt: 'open' (our row), 'collapsed' (folded: only the prompt mark, over Claude's own), or 'none' while there
 // is no prompt row to lie on (Claude asks a question, the live screen shows something else in the prompt's place (`away`), or no prompt row was ever seen in this
-// session). Docked, the row is always there.
+// session). Docked and in a chat the row is always there.
 export function rowMode({ kind = null, open = true, placed = false, question = false, away = false } = {}) {
   if (!kind) return null;
-  if (kind === 'dock') return 'dock';
+  if (kind === 'dock' || kind === 'chat') return kind;
   if (question || away || !placed) return 'none';
   return open ? 'open' : 'collapsed';
 }
+
+// Does the row lie inside the terminal area, over the terminal? Docked and in a chat it is a row of the page under that area.
+export const rowOverTerminal = mode => Boolean(mode) && mode !== 'dock' && mode !== 'chat';
 
 // Whose input the prompt mark shows: 'ours' (green: the page's row), 'terminal' (red: the program's own input), or 'idle' (dim: a docked row without the focus).
 export function rowOwner({ mode = null, focused = false } = {}) {

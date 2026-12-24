@@ -595,7 +595,9 @@ async function computer(browser) {
 }
 
 // ── A chat's composer on a phone: the same microphone; what is sent is a chat message ──
-async function chatComposer(browser) {
+// `classic`: the switch "Input line over the prompt" is off, the chat has the composer with the page's own button; else the chat's input row.
+async function chatComposer(browser, classic = false) {
+  const mic = classic ? '#h5-voice' : '#h5-line-mic';
   const chat = fx.createChatStub({ history: fx.historyMessages('/home/t/self'), info: { ...fx.INFO, cwd: '/home/t/self' }, pageSize: 500 });
   const terminals = [{ terminal_id: 't1', title: 'Chat one', agent: 'claude', ui: 'chat', session_id: 'sess-t1', work_dir: '/home/t/self' }];
   const translations = [];
@@ -621,7 +623,7 @@ async function chatComposer(browser) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: SHOTS ? 3 : 1 });
     const page = await context.newPage();
     page.on('pageerror', error => pageErrors.push(error.message));
-    await page.addInitScript(fakeSockets, {});
+    await page.addInitScript(fakeSockets, classic ? { 'h5-input-block': 'off' } : {});
     await page.goto(`${base}/h5`);
     const cdp = await context.newCDPSession(page);
     await page.locator('.h5-header').waitFor({ timeout: 10000 });
@@ -635,14 +637,15 @@ async function chatComposer(browser) {
     await page.locator('.h5-chat-answer').first().waitFor({ timeout: 10000 });
     await page.waitForTimeout(500);
     const server = { translations };
-    const kit = phoneKit({ page, cdp }, server);
+    const kit = phoneKit({ page, cdp }, server, mic);
     const messages = () => chat.calls.filter(call => call.method === 'POST' && call.path.endsWith('/messages')).map(call => call.body.text);
 
     let at = await kit.hold('chat words');
-    const seen = await checkPlace(page, '#h5-voice', 'the chat composer');
+    const seen = await checkPlace(page, mic, classic ? 'the chat composer' : 'the chat row');
     assert.deepEqual(seen.pills.map(pill => pill.id), OUTCOMES);
-    assert.match(seen.status.text, /release to translate and send$/);
-    await shot(page, 'chat-held');
+    assert.equal(Boolean(seen.status), classic, 'the row says it in its own caption');
+    assert.match(seen.words, /release to translate and send$/);
+    await shot(page, classic ? 'chat-classic-held' : 'chat-held');
     await kit.up();
     await page.waitForFunction(() => document.getElementById('h5-translate-input').value === '' && !window.H5UI.get().translating, null, { timeout: 8000 });
     await gone(page);
@@ -681,6 +684,7 @@ async function chatComposer(browser) {
     await reducedMotion(browser);
     await computer(browser);
     await chatComposer(browser);
+    await chatComposer(browser, true);
     assert.deepEqual(pageErrors, [], 'no page errors');
     console.log('voice bubbles browser test passed');
   } finally {

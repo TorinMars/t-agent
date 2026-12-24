@@ -50,7 +50,7 @@ const HEADER = state => {
 };
 // "Input line over the prompt" (`#h5-input-block`), a switch in its row: whether a terminal session has the page's input as one row over the prompt
 // ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md) or the classic bottom bar. This device's choice (browser storage
-// `h5-input-block`, input-block-state.mjs): a phone and a computer may differ, and the person sets it here for the device in hand. Shown while a terminal is
+// `h5-input-block`, input-block-state.mjs): a phone and a computer may differ, and the person sets it here for the device in hand. A chat follows it too. Shown while a session is
 // shown, on a phone and on a computer; a tap flips it and the menu stays.
 function InputBlockRow({ remember }) {
   const on = useSyncExternalStore(subscribeBlock, blockEnabled, () => true);
@@ -248,7 +248,7 @@ export function Header({ ui }) {
         <NewSessionButton ui={ui} touch={state.touch} />
         {narrowBar ? null : <SearchButton ui={ui} />}
         <PlanUsageButton ui={ui} phone={!wide} compact={narrowBar} />
-        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : width} remember={state.hasTarget} chat={Boolean(state.chat)}
+        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : width} remember={state.hasTarget}
           offerNew={!wide && tiny} offerSearch={narrowBar || (!wide && tiny)} />
       </Toolbar>
     </AppBar>
@@ -414,12 +414,11 @@ function StateWord({ ui }) {
 // On a phone, while a terminal is shown (`width`, h5.js `state.terminalWidth`), the terminal width comes first (`#h5-term-width`, "Terminal width:
 // 160 columns" with a ›, its icon in the primary colour while Wide): it replaces this menu with the width choices (`WidthMenu` with its Back row, at the
 // same place), since the bar has no room for the computer's switch.
-// After it, while a terminal is shown (`remember`), the "Input line over the prompt" switch (`InputBlockRow`). The mouse handle's options are in
+// After it, while a session is shown (`remember`; a terminal or a chat), the "Input line over the prompt" switch (`InputBlockRow`). The mouse handle's options are in
 // Settings, "Mouse handle" (MouseHandleSettings.jsx), not here.
 // The session's own actions (Rename, Copy text, Restart, Switch backend, Fork, Remember this, Delete session) are not here: they are in the session row's
 // menu in the task list, on a phone and on a computer ("Session actions" in docs/design/page-terminal-and-bottom-bar.md).
-function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, chat = false, offerNew = false, offerSearch = false }) {
-  const terminalRows = remember && !chat; // the input row belongs to a terminal screen
+function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, offerNew = false, offerSearch = false }) {
   const anchor = useRef(null);
   const [open, setOpen] = useState(false);
   const [widthOpen, setWidthOpen] = useState(false);
@@ -461,7 +460,7 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', ml: 2 }}><Icon name="treeChevron" size={16} /></Box>
           </MenuItem>
         ) : null}
-        <InputBlockRow remember={terminalRows} />
+        <InputBlockRow remember={remember} />
         {remember ? (
           <MenuItem id="h5-header-editor" onClick={() => { setOpen(false); ui.actions.openEditor(); }} sx={TOUCH_ROW}>
             <ListItemIcon><Icon name="edit" size={20} /></ListItemIcon>

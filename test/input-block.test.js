@@ -22,7 +22,8 @@ test('a terminal session gets the row on a phone and on a computer: over the pro
   assert.equal(inputRowKind({ shown: true, agent: null }), 'dock', 'a plain shell');
   assert.equal(inputRowKind({ shown: true, agent: 'codex' }), 'dock', 'a terminal without Claude\'s prompt row');
   assert.equal(inputRowKind({ shown: false, agent: 'claude' }), null, 'nothing is shown');
-  assert.equal(inputRowKind({ shown: true, agent: 'claude', chat: true }), null, 'a chat keeps its composer');
+  assert.equal(inputRowKind({ shown: true, agent: 'claude', chat: true }), 'chat', 'a Claude chat: the same row under the conversation');
+  assert.equal(inputRowKind({ shown: true, agent: 'claude', chat: true, enabled: false }), null, 'the switch is off: the classic composer');
   assert.equal(inputRowKind({ shown: true, agent: 'claude', enabled: false }), null, 'the switch is off: the classic bar');
   assert.equal(inputRowKind({ shown: true, agent: null, enabled: false }), null);
   assert.equal(inputRowKind(), null);
@@ -41,6 +42,12 @@ test('what is drawn: our row, the folded mark, nothing for a question or before 
   assert.equal(rowMode({ kind: 'prompt', open: true, placed: true, away: true }), 'none', 'another screen is in the prompt\'s place');
   assert.equal(rowMode({ kind: 'prompt', open: false, placed: true, away: true }), 'none', 'no folded mark either');
   assert.equal(rowMode({ kind: 'dock', away: true }), 'dock');
+  assert.equal(rowMode({ kind: 'chat', open: false, placed: false, question: true }), 'chat', 'a chat\'s row is always there, never folded, also while a request waits');
+});
+
+test('only the row on the prompt lies over the terminal', async () => {
+  const { rowOverTerminal } = await load();
+  assert.deepEqual(['open', 'collapsed', 'none', 'dock', 'chat', null].map(mode => rowOverTerminal(mode)), [true, true, true, false, false, false]);
 });
 
 test('whose input the prompt mark shows', async () => {

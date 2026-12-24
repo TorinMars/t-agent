@@ -1,10 +1,10 @@
-// The swipe up on a chat's composer that opens the Recent sessions sheet ("Swipe up on the composer" in docs/design/claude-chat-page.md), in real
+// The swipe up on a chat's bottom rows (the input row and the footer rows) that opens the Recent sessions sheet ("Swipe up on the composer" in docs/design/claude-chat-page.md), in real
 // headless Chromium against a stand-in engine with the `/chat` routes of test-support/claude-chat-fixtures.js; Claude is never started. Touches are sent
 // through CDP with their own times.
-// - 390x844 (touch): a slow drag from the composer or from the status line opens the sheet and the sheet follows the finger on the way; a short drag goes
-//   back; a quick flick opens; a touch on the microphone, on the bottom bar, sideways, with the plus menu open or on text that can still scroll opens
+// - 390x844 (touch): a slow drag from the input row or from a footer row opens the sheet and the sheet follows the finger on the way; a short drag goes
+//   back; a quick flick opens; a touch on the microphone, on the bottom bar, sideways, with a menu open or on text that can still scroll opens
 //   nothing; text at its end does; with the keyboard up the field is blurred and the sheet opens; a row switches the session; a tap still focuses the box;
-//   reduced motion; the plus menu's "Recent sessions" shows the same sheet. The one-time tip is shown once, also after a reload.
+//   reduced motion; the header's title shows the same sheet. The one-time tip is shown once, also after a reload.
 // - 1440x900 (a pointer): no gesture and no tip.
 // SCREENSHOTS=<dir> saves the pictures.
 const assert = require('node:assert/strict');
@@ -163,31 +163,33 @@ async function phone(browser, base, engine) {
   assert.equal(await open(page), true, 'a flick opens it');
   await closeSheet(page);
 
-  // From the status line above the box, from plus and from beside them.
-  const status = await centre(page, '.h5-chat-statusrow');
+  // From the footer rows, from plus and from beside them.
+  const status = await centre(page, '.h5-chat-footer-info');
   await flick(t, status, up(status, 90));
   await atRest(page);
   await closeSheet(page);
-  const plus = await centre(page, '#h5-chat-plus');
+  const plus = await centre(page, '#h5-line-tools');
   await flick(t, plus, up(plus, 90));
   await atRest(page);
-  assert.equal(await page.locator('#h5-chat-add-menu').count(), 0, 'the drag from plus is no tap on it');
+  assert.equal(await page.locator('#h5-float-keys').count(), 0, 'the drag from plus is no tap on it');
   await closeSheet(page);
 
   // The microphone, a sideways move from the box, a move down.
-  const voice = await centre(page, '#h5-voice');
+  const voice = await centre(page, '#h5-line-mic');
   await drag(t, voice, up(voice, 300));
   await nothing(page, 'the microphone');
   await page.evaluate(() => { document.querySelector('.h5-voice')?.classList.remove('listening'); });
-  await drag(t, box, { x: box.x + 120, y: box.y - 30 });
+  await drag(t, box, { x: box.x - 120, y: box.y - 30 });
   await nothing(page, 'a sideways move');
   await drag(t, status, { x: status.x, y: status.y + 80 });
   await nothing(page, 'a move down');
   await quiet(page);
-  // A swipe to the right on the status line pulls the navigation drawer out; from the box it does not (the box keeps its own moves).
+  // A swipe to the right on a footer row pulls the navigation drawer out; from the text that has the focus it does not (the finger moves the caret).
+  await page.locator('#h5-translate-input').focus();
   await drag(t, box, { x: box.x + 150, y: box.y });
   await page.waitForTimeout(350);
-  assert.equal(await page.evaluate(() => window.H5UI.get().tasksOpen), false, 'the box is not a start zone of the drawer');
+  assert.equal(await page.evaluate(() => window.H5UI.get().tasksOpen), false, 'the text with the focus is not a start zone of the drawer');
+  await page.evaluate(() => document.activeElement.blur());
   await drag(t, { x: status.x - 80, y: status.y }, { x: status.x + 150, y: status.y });
   await page.waitForFunction(() => window.H5UI.get().tasksOpen);
   await page.locator('#h5-drawer-rail').waitFor(WAIT);
@@ -235,15 +237,13 @@ async function phone(browser, base, engine) {
   await page.setViewportSize({ width: 390, height: 844 });
   await settled(page);
 
-  // The plus menu has the same sheet for the one who cannot swipe; a menu that is open keeps the gesture off.
+  // A menu that is open keeps the gesture off.
   await page.waitForTimeout(400); // the click of the last let-go is no longer swallowed
-  await page.locator('#h5-chat-plus').tap();
-  await page.locator('#h5-chat-plus-menu:not(.MuiModal-hidden)').waitFor(WAIT);
+  await page.locator('#h5-chat-mode').tap();
+  await page.locator('#h5-chat-mode-menu').waitFor(WAIT);
   await settled(page);
   await drag(t, box, up(box, 400));
-  await nothing(page, 'under the plus menu');
-  // In touch input mode the plus menu has no "Recent sessions" (the swipe and the header's title open the sheet).
-  assert.equal(await page.locator('#h5-chat-plus-menu [role="menuitem"]', { hasText: 'Recent sessions' }).count(), 0);
+  await nothing(page, 'under a menu');
   await page.keyboard.press('Escape');
   await quiet(page);
   await page.evaluate(() => window.H5UI.clearNotices()); // the error of the microphone above stays until closed, over the header
@@ -284,7 +284,7 @@ async function reduced(browser, base) {
   const { page } = t;
   await show(t, 't2');
   await show(t, 't1');
-  const at = await centre(page, '.h5-chat-statusrow');
+  const at = await centre(page, '.h5-chat-footer-info');
   await drag(t, at, up(at, 60), { end: false });
   await page.locator('.h5-switcher-sheet').waitFor(WAIT);
   const area = await page.locator('#h5-switcher').evaluate(node => node.getBoundingClientRect().bottom);

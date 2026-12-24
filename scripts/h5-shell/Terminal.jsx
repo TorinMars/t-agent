@@ -35,10 +35,10 @@ import { DENSE_SIZES, TOUCH } from './theme.mjs';
 import { columnStatus } from './session-state.mjs';
 import { DURATION, EASING, play } from './motion.mjs';
 import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, inputRowKind, isOpenShortcut, onPromptRow, promptTap, requestPlace, rightInset, rowMode, rowOwner, QUESTION_SETTLE_MS, reopenAfterQuestion, clampBottom, createAwayGate, followWanted } from './input-block.mjs';
-import { FoldNote, LineEnd, RowPrompt, focusBox, inBar, useLineVoice } from './InputLine.jsx';
+import { ChatPrompt, FoldNote, LineEnd, RowPrompt, RowStop, focusBox, inBar, useLineVoice } from './InputLine.jsx';
 import { OPTIONS_EVENT, fanOn, handleShown } from './handle-options.mjs';
 import { useTheme } from '@mui/material/styles';
-import { blockEnabled, blockOpen, boxRange, handleBox, setBlockOpen, setBoxRange, subscribe as subscribeBlock, subscribeHandle, subscribeRange } from './input-block-state.mjs';
+import { blockEnabled, blockOpen, boxRange, handleBox, setBlockOpen, setBoxRange, setFooterSlot, subscribe as subscribeBlock, subscribeHandle, subscribeRange } from './input-block-state.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 
@@ -330,7 +330,9 @@ const SINGLE_ROW = { boxSizing: 'border-box', height: 57, display: 'flex', align
 // - 'open': our row, one terminal row over Claude's prompt row, from the terminal's first text column to the right edge (InputLine.jsx);
 // - 'collapsed': folded, only the prompt mark, over Claude's own mark: the terminal's input shows;
 // - 'none': nothing is drawn (Claude asks a question, another screen is in the prompt's place, or no prompt row was seen yet);
-// - 'dock': a terminal without Claude's prompt: one row under the terminal, in the page layout.
+// - 'dock': a terminal without Claude's prompt: one row under the terminal, in the page layout;
+// - 'chat': a Claude chat ("The composer" in docs/design/claude-chat-page.md): the same row at the bottom of the page. What Claude Code draws around the row in
+//   a terminal is the page's here: a rule above and below it (one cell high each, the line in the middle) and the footer rows (chat/ChatFooter.jsx).
 // Over the prompt it is taken out of the page layout (`position: absolute`), so the terminal keeps the whole height and typing, growing and folding never resize
 // it; only the mode itself does. Its left, right and bottom are written straight to the element (`apply`), so following the prompt costs no React drawing.
 
@@ -449,7 +451,7 @@ const BLOCK_SURFACE = theme => ({
   color: 'var(--h5-ib-fg, var(--h5-text))', fontFamily: 'var(--h5-ib-font, monospace)', fontSize: 'var(--h5-ib-size, 13px)', fontWeight: 400, lineHeight: ROW, letterSpacing: 0, fontVariantLigatures: 'none',
   '& #h5-actions': { position: 'absolute', left: 0, bottom: 0, width: '1px', height: '1px', overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none', p: 0 },
   // Over xterm's helper layer (z-index 5): its hidden textarea is one cell wide at the program's cursor, which is where the row begins.
-  '&:not([data-block="dock"])': { position: 'absolute', zIndex: 6 },
+  '&:not([data-block="dock"]):not([data-block="chat"])': { position: 'absolute', zIndex: 6 },
   '&[data-block="collapsed"], &[data-block="none"]': {
     width: 'auto', height: ROW,
     '& #h5-translate': { width: 0, minWidth: 0, flex: '0 0 0', ...COLLAPSED },
@@ -477,7 +479,21 @@ const BLOCK_SURFACE = theme => ({
     '& #h5-translate': { ...ROW_FORM(theme), mt: 'calc(var(--h5-bar-extra, 0px) * -1)' },
     '& #h5-osk': { flex: '1 0 100%', bgcolor: 'background.paper', backgroundImage: 'var(--Paper-overlay)' },
   },
+  // A chat, in the page layout: the images that wait, a rule, the row, a rule, the footer rows and, in an empty chat, the suggestions. A draft of several lines
+  // adds a row per line upward, and the conversation above gets that much shorter.
+  '&[data-block="chat"]': {
+    position: 'relative', flex: '0 0 auto', width: '100%', display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', alignItems: 'start', bgcolor: 'var(--h5-ib-bg, var(--h5-bg))',
+    px: `${theme.inputRow.edge}px`,
+    '&::before, &::after': { content: '""', gridColumn: '1 / -1', height: ROW, background: `linear-gradient(${theme.inputRow.rule}, ${theme.inputRow.rule}) center / 100% 1px no-repeat` },
+    '&::before': { order: 1 }, '& .h5-chat-prompt': { order: 2 }, '& #h5-translate': { ...ROW_FORM(theme), order: 3, mr: `${-theme.inputRow.edge}px` }, '&::after': { order: 4 },
+    // A request card stands on the rule itself: the half row above the line goes (the line stays where it is).
+    '&[data-request]::before': { height: `calc(${ROW} / 2)`, backgroundPosition: 'top' },
+  },
 });
+// The rows of a chat's bottom that are not the row itself. The footer rows begin on the terminal's third cell, as Claude Code's do.
+const CHAT_IMAGES_ROW = { order: 0, gridColumn: '1 / -1', bgcolor: 'transparent' };
+const CHAT_FOOTER = { order: 5, gridColumn: '1 / -1', minWidth: 0, pl: '2ch' };
+const CHAT_UNDER = { order: 6, gridColumn: '1 / -1', fontFamily: theme => theme.typography.fontFamily, letterSpacing: 'normal' };
 // The terminal's own keyboard over the terminal (a touch screen, the row over the prompt): fixed to the bottom of the page, over the whole width.
 // It takes no room in the layout: h5.js moves the terminal up by its height instead (`holdTerminalSize`), so the terminal is not resized and the row does not
 // jump. It is at least as high as the system keyboard was when last seen (`--h5-keyboard`, h5.js `fitViewport`), with its rows stretched over that height, so a
@@ -536,8 +552,10 @@ export function BottomArea({ ui }) {
     ...(look ? { '--h5-ib-bg': look.background, '--h5-ib-fg': look.foreground, '--h5-ib-font': look.font, '--h5-ib-size': `${look.size}px` } : {}),
   } : undefined;
   useLayoutEffect(() => { if (block && ui.actions.refitDraft) ui.actions.refitDraft(); }, [ui, block, mode, size.height, look]); // the draft's rows are measured again
-  const lineOn = boxOpen || mode === 'dock'; // our row is drawn
-  const voice = useLineVoice(ui, { block, open: lineOn, question: option ? '' : state.question || (away ? 'away' : ''), target: state.shown });
+  const chatRow = mode === 'chat';
+  const lineOn = boxOpen || mode === 'dock' || chatRow; // our row is drawn
+  // (A chat asks with its own card, and what is sent meanwhile waits: its row takes everything.)
+  const voice = useLineVoice(ui, { block, open: lineOn, question: chatRow || option ? '' : state.question || (away ? 'away' : ''), target: state.shown, fixed: chatRow });
   // The tools of the row with a mouse: its right click menu (CompactTools), opened where the pointer is. A touch screen keeps the long press for the
   // system's own menu (Paste); its tools are in the handle's floating window.
   const [lineMenu, setLineMenu] = useState(null);
@@ -756,11 +774,11 @@ export function BottomArea({ ui }) {
   const typing = !rowTree && state.keyboard === 'draft' && state.softKeyboard;
   const owner = rowOwner({ mode, focused: state.keyboard === 'draft' });
   // The "+" of our row: on a computer the tools' menu, opened at the button (the right click opens the same); on a touch screen only while the handle is
-  // hidden, its fan is off, or no handle is drawn at all, where it shows the handle's floating window of keys and tools (built with the handle: only when that action is there).
+  // hidden, its fan is off, or no handle is drawn at all (a chat never has one), where it shows the handle's floating window of keys and tools (built with the handle: only when that action is there).
   const theme = useTheme();
   const handleOptions = useSyncExternalStore(subscribeHandleOptions, handleOptionsNow, () => 'on');
-  const noHandle = useNoHandle(block && !pointer && state.keyboard !== 'draft' && !state.osk);
-  const floatTools = !pointer && (handleOptions === 'off' || (noHandle && typeof ui.actions.toggleKeysTools === 'function'));
+  const noHandle = useNoHandle(block && !chatRow && !pointer && state.keyboard !== 'draft' && !state.osk);
+  const floatTools = !pointer && (chatRow || handleOptions === 'off' || (noHandle && typeof ui.actions.toggleKeysTools === 'function'));
   const rowTools = !block ? null : pointer ? anchor => {
     const box = anchor.getBoundingClientRect();
     focusBox();
@@ -779,26 +797,29 @@ export function BottomArea({ ui }) {
       // Nothing is open to receive what is typed (no session, or a task without a terminal): the bar is not shown. It stays in the tree (h5.js and
       // voice-input.js hold its elements).
       data-idle={state.idle ? '' : undefined}
-      data-chat={state.chat ? '' : undefined}
-      // A chat's bar is its composer: a rounded field in the middle of the column (`CHAT_BAR`).
-      sx={block ? [BAR_SURFACE, BLOCK_SURFACE, mode === 'dock' && !pointer && !state.softKeyboard && !state.osk ? { pb: 'env(safe-area-inset-bottom)' } : null] : state.chat ? [CHAT_BAR, { pt: state.chatView && state.chatView.request ? 0 : 0.5, pb: pointer || state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)' }] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', ...DRAFT_ON, ...TYPING_HIDES_ROWS }}
+      data-chat={state.chat ? '' : undefined} data-request={chatRow && state.chatView && state.chatView.request ? '' : undefined}
+      // A chat's bar with the row switched off is its classic composer: a rounded field in the middle of the column (`CHAT_BAR`).
+      sx={block ? [BAR_SURFACE, BLOCK_SURFACE, chatRow ? { pb: theme => (pointer ? `${theme.inputRow.foot}px` : state.softKeyboard ? 0 : `max(env(safe-area-inset-bottom), ${theme.inputRow.footTouch}px)`) } : null, mode === 'dock' && !pointer && !state.softKeyboard && !state.osk ? { pb: 'env(safe-area-inset-bottom)' } : null] : state.chat ? [CHAT_BAR, { pt: state.chatView && state.chatView.request ? 0 : 0.5, pb: pointer || state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)' }] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', ...DRAFT_ON, ...TYPING_HIDES_ROWS }}
     >
       {list}
       <UploadRow ui={ui} />
-      {/* Over the program's input the mark is the program's own, with an invisible button on it; a docked row draws its mark; a dialog's field has none. */}
-      {block && !option ? <RowPrompt owner={owner} zone={floating} onTap={tapPrompt} /> : null}
+      {/* A chat draws its own mark. Over the program's input the mark is the program's own, with an invisible button on it; a docked row draws its mark; a dialog's field has none. */}
+      {chatRow ? <ChatPrompt /> : block && !option ? <RowPrompt owner={owner} zone={floating} onTap={tapPrompt} /> : null}
       {block && mode === 'collapsed' ? <FoldNote onRule={state.promptText} since={foldedAt} ms={theme.inputRow.noteMs} /> : null}
       {/* The composer of a chat; for a terminal the wrapper is not there for the layout (`display: contents`). It stays in the tree, so that the
           elements h5.js and voice-input.js hold are never remounted. */}
-      <Box className="h5-composer" sx={state.chat ? CHAT_BOX : { display: 'contents' }}>
-        {state.chat ? <PartBoundary ui={ui} inline resetKey={state.chatImages} sx={{ order: -2, flex: '1 0 100%', bgcolor: 'transparent' }}><ChatImages images={state.chatImages} ui={ui} /></PartBoundary> : null}
-        <TranslateBar state={state} pointer={pointer} single={rowTree} ui={ui} end={lineOn ? <LineEnd ui={ui} voice={voice} pointer={pointer} translating={state.translating} draft={state.draftHeld} tools={rowTools} /> : null} />
+      <Box className="h5-composer" sx={state.chat && !block ? CHAT_BOX : { display: 'contents' }}>
+        {state.chat ? <PartBoundary ui={ui} inline resetKey={state.chatImages} sx={block ? CHAT_IMAGES_ROW : { order: -2, flex: '1 0 100%', bgcolor: 'transparent' }}><ChatImages row={block} images={state.chatImages} ui={ui} /></PartBoundary> : null}
+        <TranslateBar state={state} pointer={pointer} single={rowTree} line={block} ui={ui} end={lineOn ? <LineEnd ui={ui} voice={voice} pointer={pointer} translating={state.translating} draft={state.draftHeld || Boolean(chatRow && state.chatImages && state.chatImages.length)} tools={rowTools}
+          before={chatRow && state.chatRunning ? <RowStop onStop={() => ui.actions.chatStop()} /> : null} /> : null} />
         {rowTree || state.chat ? null : <KeyBar state={state} ui={ui} />}
         <CompactTools state={state} ui={ui} onMenu={onMenu} menu={menu} pointer={pointer} mode={rowTree ? 'single' : 'phone'} narrowBy={block ? false : null}
           line={block ? { at: lineMenu, close: () => setLineMenu(null), recording: voice.state === 'listening' || voice.state === 'connecting', voice: () => { focusBox(); voice.toggle(); }, collapse: mode === 'open' ? closeBox : null } : null} />
       </Box>
+      {/* A chat's footer rows are drawn into this by the chat view (chat/ChatView.jsx). */}
+      {chatRow ? <Box id="h5-chat-footer" ref={setFooterSlot} sx={CHAT_FOOTER} /> : null}
       {/* An empty chat: the composer stands in the middle of the column, the suggestions under it. */}
-      {state.chat && state.chatView.empty && !state.softKeyboard ? <Box className="h5-chat-under" sx={{ flex: '0 0 auto', width: '100%', height: { xs: '26vh', md: '36vh' } }}><ChatSuggestionsScreen state={state} ui={ui} /></Box> : null}
+      {state.chat && state.chatView.empty && !state.softKeyboard ? <Box className="h5-chat-under" sx={[{ flex: '0 0 auto', width: '100%', height: { xs: '26vh', md: '36vh' } }, block ? CHAT_UNDER : null]}><ChatSuggestionsScreen state={state} ui={ui} /></Box> : null}
       {/* The terminal's own keyboard: in the layout under the bar or the docked row; over the terminal while the row lies over the prompt. */}
       {osk && floating ? <OskFloat ui={ui}>{osk}</OskFloat> : osk}
     </Paper>
@@ -838,15 +859,17 @@ function OskFloat({ ui, children }) {
 }
 
 // The images that go with the next chat message: small pictures over the box, each with a remove button (h5.js `addChatImages`).
-function ChatImages({ images, ui }) {
+function ChatImages({ images, ui, row = false }) {
   if (!images || !images.length) return null;
   return (
-    <Box id="h5-chat-images" sx={{ order: -2, display: 'flex', flexWrap: 'wrap', gap: 1, px: 1, pt: 1, flex: '1 0 100%' }}>
+    <Box id="h5-chat-images" sx={{ order: -2, display: 'flex', flexWrap: 'wrap', gap: 1, px: 1, pt: 1, flex: '1 0 100%', ...(row ? { ...CHAT_IMAGES_ROW, px: '2ch', [TOUCH]: { gap: 2, pt: 1.5 } } : null) }}>
       {images.map(image => (
         <Box key={image.id} className="h5-chat-image" sx={{ position: 'relative', width: 48, height: 48 }}>
           <Box component="img" src={image.url} alt={keep(image.name)} sx={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 1, display: 'block' }} />
           <IconButton {...named(t('Remove image'))} onClick={() => ui.actions.chatImageRemove(image.id)}
-            sx={{ position: 'absolute', top: -8, right: -8, width: 24, height: 24, bgcolor: 'background.paper', '&:hover': { bgcolor: 'background.paper' }, [TOUCH]: { width: 32, height: 32, top: -12, right: -12 } }}>
+            sx={[{ position: 'absolute', top: -8, right: -8, width: 24, height: 24, bgcolor: 'background.paper', '&:hover': { bgcolor: 'background.paper' }, [TOUCH]: { width: 32, height: 32, top: -12, right: -12 } },
+              // Over the row the button is a small disc in the terminal's colour, whatever the size of its tap area, so the picture stays seen.
+              row ? { bgcolor: 'transparent', '&:hover': { bgcolor: 'transparent' }, '&::before': { content: '""', position: 'absolute', width: 20, height: 20, borderRadius: '50%', bgcolor: 'var(--h5-ib-bg, var(--h5-bg))' }, '& svg': { position: 'relative' } } : null]}>
             <Icon name="close" size={14} />
           </IconButton>
         </Box>
@@ -1073,7 +1096,7 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
     <Box
       ref={ref} className={`h5-actions h5-tools-${state.chat ? 'chat' : mode}`} id="h5-actions" role="toolbar" aria-label={t('Input')}
       onMouseDown={event => { if (event.target.closest('button, label')) event.preventDefault(); }}
-      sx={state.chat ? CHAT_TOOLS : single ? { display: 'flex', alignItems: 'center', gap: 0.5, flex: '0 0 auto' }
+      sx={state.chat && !line ? CHAT_TOOLS : single ? { display: 'flex', alignItems: 'center', gap: 0.5, flex: '0 0 auto' }
         : { display: 'flex', alignItems: 'center', px: 0.5, py: 0.25, borderTop: 1, borderColor: 'divider' }}
     >
       {/* A Claude session: the one-tap switch to its other view, first on the row, in the terminal and in the chat ("One kind, two views" in
@@ -1126,12 +1149,12 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
           slotProps={{ paper: { sx: { minWidth: line ? 336 : 260, maxWidth: 'calc(100vw - 16px)' } }, list: { 'aria-label': t(line ? 'Input tools' : 'More tools'), dense: pointer } }}
         >{menuItems}</Menu>
       )}
-      {state.chat ? <ChatSend state={state} ui={ui} onMenu={onMenu} /> : null}
+      {state.chat && line ? <ChatToolsScreen state={state} ui={ui} onMenu={onMenu} line={line} /> : state.chat ? <ChatSend state={state} ui={ui} onMenu={onMenu} /> : null}
     </Box>
   );
 }
 
-// The ends of a chat's one-line composer around the box: plus (ChatComposer.jsx) at the left, then Stop and the round Send (translate, then send, as
+// The ends of a chat's classic composer (the input row switched off) around the box: plus (ChatComposer.jsx) at the left, then Stop and the round Send (translate, then send, as
 // in a terminal) at the right, after Voice. With nothing typed a running turn shows Stop in Send's place.
 function ChatSend({ state, ui, onMenu }) {
   const ready = Boolean(state.draftHeld || (state.chatImages && state.chatImages.length));
@@ -1152,7 +1175,7 @@ function ChatSend({ state, ui, onMenu }) {
     </>
   );
 }
-// The chat's bar and its composer (`theme.chat`): the column, the field's surface, hairline, radius and shadow.
+// The chat's bar and its classic composer (`theme.chat`): the column, the field's surface, hairline, radius and shadow.
 const CHAT_BAR = theme => ({
   position: 'relative', zIndex: 3, flex: '0 0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%', boxSizing: 'border-box',
   overflow: 'visible', bgcolor: 'background.default', backgroundImage: 'none', boxShadow: 'none', px: 1, [theme.breakpoints.up('sm')]: { px: 2 },
@@ -1278,32 +1301,35 @@ const DRAFT_ON = {
 };
 // The draft box takes anything: no length cap, no character filter, and it stays editable while a translation runs (only the send buttons wait).
 // The keyboard settings are the platform defaults (Enter is a new line), so the user's own keyboard, IME, autocorrect and dictation work as usual.
-export function TranslateBar({ state, pointer = false, single = false, ui = null, end = null }) {
+export function TranslateBar({ state, pointer = false, single = false, line = false, ui = null, end = null }) {
   const row = single;
+  const boxed = state.chat && !line; // the classic composer of a chat; with the input row the chat's box is the row's
   const chat = state.chat ? state.chatView : null;
   // With a request open: a reply; while a turn runs: what sending does now; else the suggested next message, on one line.
   const suggestion = chat && !chat.request && !chat.running && chat.info && chat.info.suggestion ? chat.info.suggestion : '';
-  const words = !state.chat ? t('Chinese → English, then send')
-    : chat.request ? t('You can also reply to Claude directly…')
+  const plain = t('Chinese → English, then send');
+  const words = !state.chat ? plain
+    : chat.request ? t(line && !pointer ? 'Reply to Claude' : 'You can also reply to Claude directly…')
       : chat.running ? t(pointer ? 'Enter to queue' : 'Add to the queue')
-        : suggestion || t('Message Claude');
+        : suggestion || (line ? plain : t('Message Claude'));
   // In a chat's one-line box every placeholder is cut to what it shows.
-  const fitted = useFitted(state.chat ? words : '');
-  const draftWords = useShortIfCut(state.chat ? '' : words, t('Chinese → English'));
-  const placeholder = state.chat ? fitted || words : draftWords;
+  const own = state.chat && words !== plain;
+  const fitted = useFitted(own ? words : '');
+  const draftWords = useShortIfCut(own ? '' : words, t('Chinese → English'));
+  const placeholder = own ? fitted || words : draftWords;
   const input = (
     <OutlinedInput
       id="h5-translate-input" className={`h5-translate-input${state.translating ? ' translating' : ''}`} fullWidth size="small" inputComponent="textarea"
       placeholder={placeholder}
       inputProps={{ rows: 1, enterKeyHint: 'enter', translate: suggestion ? 'no' : undefined, 'aria-label': t(state.chat ? 'Message to Claude' : 'Chinese input, translated to English and sent to the terminal'), style: { resize: 'none' } }}
-      sx={state.chat ? CHAT_INPUT : single ? SINGLE_INPUT : PHONE_INPUT}
+      sx={boxed ? CHAT_INPUT : single ? SINGLE_INPUT : PHONE_INPUT}
     />
   );
   return (
     <Box
       component="form" className={`h5-translate${state.translating ? ' translating' : ''}`} id="h5-translate" autoComplete="off"
       onMouseDown={event => { if (event.target.closest('button')) event.preventDefault(); }}
-      sx={state.chat ? { position: 'relative', flex: '1 1 0', minWidth: 0 } : single ? SINGLE_BOX : { position: 'relative', ...COLLAPSED }}
+      sx={boxed ? { position: 'relative', flex: '1 1 0', minWidth: 0 } : single ? SINGLE_BOX : { position: 'relative', ...COLLAPSED }}
     >
       {ui ? <DraftNote ui={ui} row={row} /> : null}
       <DraftRow state={state} input={input} row={row || state.chat} />

@@ -3,13 +3,13 @@
 // tip is shown. ComposerGestures.jsx touches; "Swipe up for Recent sessions" in docs/design/session-switcher.md.
 
 // Where the swipe may start, a list of selectors per view. A new bottom row joins its view's list (and nothing else changes).
-//   chat: the composer box and the status line above it.
+//   chat: the input row with its prompt mark, the images over it and the footer rows under it (with the row switched off: the classic composer box and the status line above it).
 //   terminal: the function key rows (`#h5-keys`, the second row `#h5-keys-extra` is inside it), the tools row (`#h5-actions`) and the draft box
 //   (`#h5-translate`) while it is shown. With the input row over the prompt there are no rows of buttons: the row (`#h5-translate`) and its prompt mark
 //   (`#h5-row-prompt`) are the zone, and folded the terminal's own prompt row (`ui.actions.onFoldedPrompt`, Terminal.jsx). The page's own keyboard (`#h5-osk`) is no part of it: its keys press on the touch itself.
 // The bottom safe-area inset is the padding of `#h5-bottom`, outside every one of these, so the system's home gesture keeps its strip.
 export const RECENT_ZONES = {
-  chat: ['#h5-bottom[data-chat] .h5-composer', '.h5-chat-statusrow'],
+  chat: ['#h5-bottom[data-chat] .h5-composer', '#h5-chat-prompt', '#h5-chat-footer', '.h5-chat-statusrow'],
   terminal: ['#h5-bottom:not([data-chat]) #h5-keys', '#h5-bottom:not([data-chat]) #h5-actions', '#h5-bottom:not([data-chat]) #h5-translate', '#h5-bottom:not([data-chat]) #h5-row-prompt'],
 };
 export const RECENT_ZONE = [...RECENT_ZONES.chat, ...RECENT_ZONES.terminal].join(', ');

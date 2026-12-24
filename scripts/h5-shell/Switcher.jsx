@@ -24,6 +24,7 @@ import { NextWaiting, RecentRow, useMinute, whenTexts } from './RecentRow.jsx';
 import { recentRows } from './recent-rows.mjs';
 import { moveSelection, recentKey, removableAt, selectionAfterRemove, startIndex } from './recent-sessions.mjs';
 import { SoftFade, TOUCH } from './theme.mjs';
+import { rowOverTerminal } from './input-block.mjs';
 import { nextWaitingRow } from './waiting.mjs';
 import { useStoreKeys } from './use-store.mjs';
 import { useReducedMotion } from './motion.mjs';
@@ -71,7 +72,7 @@ function useArea(touch) {
       // rows, and there is no Recent button to keep in sight (2026-12-24). A computer: it ends above the one row, whose Recent button stays reachable.
       const bar = document.getElementById('h5-bottom');
       // The input row over the prompt lies inside the terminal, with the footer under it: the sheet covers it and stands on the terminal's bottom edge.
-      const floats = bar && bar.hasAttribute('data-block') && bar.getAttribute('data-block') !== 'dock';
+      const floats = bar && rowOverTerminal(bar.getAttribute('data-block'));
       const bottom = !bar ? box.bottom : floats ? (touch || !terminal ? box.bottom : terminal.getBoundingClientRect().bottom) : touch ? bar.getBoundingClientRect().bottom : bar.getBoundingClientRect().top;
       const next = { left: Math.round(box.left), top: Math.round(top), width: Math.round(box.width), height: Math.max(0, Math.round(bottom - top)) };
       setArea(before => (before && before.left === next.left && before.top === next.top && before.width === next.width && before.height === next.height ? before : next));

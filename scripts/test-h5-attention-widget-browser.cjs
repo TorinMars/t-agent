@@ -17,7 +17,7 @@ const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const SHOTS = process.env.H5_SHOT_DIR || '';
-const BASE_SETTING = { enabled: true, language: 'auto', hotkeys: true, dim_when_idle: true, show_activity: true, platform_supported: true, swiftc: true, running: true, building: false, last_error: null };
+const BASE_SETTING = { enabled: true, language: 'auto', hotkeys: true, dim_when_idle: true, show_activity: true, line_pass_through: true, platform_supported: true, swiftc: true, running: true, building: false, last_error: null };
 
 async function openPage(browser, { wide = false, chinese = false, model }) {
   const context = await browser.newContext({ viewport: wide ? { width: 1440, height: 900 } : { width: 390, height: 844 }, ...(wide ? {} : { isMobile: true, hasTouch: true }), ...(SHOTS && !wide ? { deviceScaleFactor: 3 } : {}) });
@@ -117,12 +117,12 @@ async function assertFits(page, label) {
       assert.deepEqual(order, [0, true, true], 'the language, then This device, then the switch');
       assert.match(await page.locator('#h5-plugin-device-title').textContent(), /^This device · \S/);
       // The window preferences: echoed, saved at once one by one.
-      for (const id of ['hotkeys', 'dim-when-idle', 'show-activity']) assert.equal(await page.isChecked(`#h5-attention-widget-${id}`), true, id);
+      for (const id of ['hotkeys', 'dim-when-idle', 'show-activity', 'line-pass-through']) assert.equal(await page.isChecked(`#h5-attention-widget-${id}`), true, id);
       assert.equal(await page.getAttribute('#h5-attention-widget-hotkeys', 'aria-label'), 'Global shortcuts (Ctrl+Option+T panel, Ctrl+Option+N new task)');
       assert.equal(await page.getAttribute('#h5-attention-widget-dim-when-idle', 'aria-label'), 'Fade when idle');
       assert.equal(await page.getAttribute('#h5-attention-widget-show-activity', 'aria-label'), 'Show working agents');
       assert.match(await page.locator('#h5-attention-widget-login').innerText(), /pm2 startup and pm2 save/);
-      for (const [id, field] of [['hotkeys', 'hotkeys'], ['dim-when-idle', 'dim_when_idle'], ['show-activity', 'show_activity']]) {
+      for (const [id, field] of [['hotkeys', 'hotkeys'], ['dim-when-idle', 'dim_when_idle'], ['show-activity', 'show_activity'], ['line-pass-through', 'line_pass_through']]) {
         const before = model.calls.length;
         await press(page.locator(`#h5-attention-widget-${id}`));
         await page.waitForFunction(count => document.getElementById('h5-attention-widget-feedback').innerText === 'Saved', before);
@@ -167,6 +167,14 @@ async function assertFits(page, label) {
       await page.waitForFunction(() => /Running$/.test(document.getElementById('h5-attention-widget-status').innerText), null, { timeout: 15000 });
       assert.equal(model.calls.filter(call => call === 'PUT {"enabled":true}').length, 1);
 
+      // A window that cannot watch the pointer: the card says why clicks do not pass through.
+      model.setting = { ...BASE_SETTING, line_pass_blocked: true };
+      await closeGroup();
+      await openGroup();
+      await page.waitForFunction(() => Boolean(document.getElementById('h5-attention-widget-line-blocked')));
+      assert.equal(await page.locator('#h5-attention-widget-line-blocked').innerText(), 'Clicks cannot pass through on this Mac: the pointer cannot be watched');
+      await assertFits(page, 'phone, blocked');
+
       // A window that stopped: its error is shown.
       model.setting = { ...BASE_SETTING, running: false, last_error: 'The window stopped (exit code 3)' };
       await closeGroup();
@@ -199,20 +207,20 @@ async function assertFits(page, label) {
       await openShared();
       await page.waitForFunction(() => document.getElementById('h5-attention-widget-language'));
       assert.equal(await page.isDisabled('#h5-attention-widget-language'), true);
-      for (const id of ['hotkeys', 'dim-when-idle', 'show-activity']) assert.equal(await page.isDisabled(`#h5-attention-widget-${id}`), true, id);
+      for (const id of ['hotkeys', 'dim-when-idle', 'show-activity', 'line-pass-through']) assert.equal(await page.isDisabled(`#h5-attention-widget-${id}`), true, id);
       assert.deepEqual(errors, []);
       await context.close();
     }
     {
       // A server from before the preferences: only the switch.
       const setting = { ...BASE_SETTING };
-      delete setting.hotkeys; delete setting.dim_when_idle; delete setting.show_activity;
+      delete setting.hotkeys; delete setting.dim_when_idle; delete setting.show_activity; delete setting.line_pass_through;
       const model = { setting, calls: [], reads: 0 };
       const { context, page, errors, openGroup } = await openPage(browser, { wide: true, model });
       await openGroup();
       await page.waitForFunction(() => Boolean(document.getElementById('h5-attention-widget-status')));
       assert.equal(await page.locator('#h5-attention-widget-enabled').count(), 1);
-      for (const id of ['hotkeys', 'dim-when-idle', 'show-activity']) assert.equal(await page.locator(`#h5-attention-widget-${id}`).count(), 0, id);
+      for (const id of ['hotkeys', 'dim-when-idle', 'show-activity', 'line-pass-through']) assert.equal(await page.locator(`#h5-attention-widget-${id}`).count(), 0, id);
       assert.deepEqual(errors, []);
       await context.close();
     }

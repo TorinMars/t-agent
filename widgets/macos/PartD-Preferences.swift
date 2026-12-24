@@ -4,7 +4,7 @@ import Carbon  // RegisterEventHotKey: global shortcuts without the Accessibilit
 
 // MARK: - Part D: shortcuts and preferences
 //
-// - Preferences: { hotkeys, dim_when_idle, show_activity }, in every tick (Part E); from a T-Agent without /tick, GET
+// - Preferences: { hotkeys, dim_when_idle, show_activity, line_pass_through }, in every tick (Part E); from a T-Agent without /tick, GET
 //   /api/attention/widget/prefs at start and every 5 s. A 404 of /prefs (an older T-Agent) means the defaults (all on) and
 //   the next try after prefsRetryDelay; any other failure keeps what is in effect.
 // - Global shortcuts (Carbon RegisterEventHotKey, no Accessibility permission): Ctrl+Option+T opens the panel and keeps it
@@ -27,6 +27,7 @@ struct WindowPrefs: Equatable {
     var hotkeys = true
     var dimWhenIdle = true
     var showActivity = true
+    var linePassThrough = true  // LinePointer.swift
 }
 
 /// A JSON true or false (not a number).
@@ -39,7 +40,8 @@ func jsonBool(_ value: Any?) -> Bool? {
 func decodeWindowPrefs(_ data: Data) -> WindowPrefs? {
     guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
     return WindowPrefs(hotkeys: jsonBool(object["hotkeys"]) ?? true, dimWhenIdle: jsonBool(object["dim_when_idle"]) ?? true,
-                       showActivity: jsonBool(object["show_activity"]) ?? true)
+                       showActivity: jsonBool(object["show_activity"]) ?? true,
+                       linePassThrough: jsonBool(object["line_pass_through"]) ?? true)
 }
 
 /// When GET /prefs is asked and what an answer means.
@@ -310,6 +312,7 @@ extension WidgetController {
         let before = partD.prefs
         partD.prefs = next
         showActivity = next.showActivity
+        applyLinePassThrough()
         partD.hotKeysWanted = next.hotkeys
         if !options.offscreen {  // --self-test and --render-sample never take the keyboard of the whole system
             if next.hotkeys { partD.hotKeys.register() } else { partD.hotKeys.unregister() }
@@ -421,8 +424,8 @@ extension WidgetController {
             self.pinPanel(focusSearch: false)
         }
         let top = root.bounds.height
-        // The top row: "Tasks" and the count at the left (the field in its place while searching), the magnifier and +
-        // at the right.
+        // The top row: "Tasks" and the count at the left (the field in its place while searching), the magnifier, + and
+        // "..." at the right. The row left of the buttons drags the line (LinePointer.swift).
         let button = partD.searchButton
         button.target = self
         button.action = #selector(searchButtonClicked)
@@ -435,10 +438,14 @@ extension WidgetController {
         ])
         let heading = partD.heading
         heading.lineBreakMode = .byTruncatingTail
-        heading.frame = NSRect(x: detailPadding, y: top - 6 - 20, width: detailWidth - detailPadding - 8 - 22 - 2 - 22 - 6, height: 18)
+        heading.frame = NSRect(x: detailPadding, y: top - 6 - 20, width: detailWidth - detailPadding - 8 - 22 * 3 - 2 * 2 - 6, height: 18)
         heading.autoresizingMask = [.minYMargin]
         root.addSubview(heading)
-        field.frame = NSRect(x: detailPadding - 2, y: top - 6 - 22, width: detailWidth - detailPadding - 8 - 22 - 2 - 22 - 4, height: 22)
+        buildTitleControls()
+        hover.handle.frame = NSRect(x: 0, y: top - searchBarHeight, width: detailWidth - 8 - 22 * 3 - 2 * 2 - 2, height: searchBarHeight)
+        hover.handle.autoresizingMask = [.minYMargin]
+        root.addSubview(hover.handle)  // over the heading, under the field
+        field.frame = NSRect(x: detailPadding - 2, y: top - 6 - 22, width: detailWidth - detailPadding - 8 - 22 * 3 - 2 * 2 - 4, height: 22)
         field.autoresizingMask = [.minYMargin]
         field.isHidden = true
         root.addSubview(field)

@@ -55,6 +55,7 @@ final class WidgetController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var detailRoot: HoverView?
     let lineView = LineView(frame: NSRect(origin: .zero, size: widgetSize))
     var linePlace: LinePlace?  // where the line rests; nil until restoreLine()
+    lazy var placeStore: PlaceStore = defaults  // where the place is kept; --self-test replaces it
     /// The connected displays; --self-test replaces them.
     var lineScreens: () -> [LineScreen] = { connectedLineScreens() }
     let scrollView = NSScrollView()
@@ -76,6 +77,8 @@ final class WidgetController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var contentHeight: CGFloat = 120
     var hideTimer: Timer?
     var dragging = false
+    var detailShown = false  // showDetail until hideDetail (the panel is never on screen offscreen)
+    let hover = LinePointerState()  // the pointer on the line, the panel's drag area and "..." (LinePointer.swift)
     var rowViews: [String: TaskRowView] = [:]
     var sectionTitles: [String: NSView] = [:]  // keyed by the key of the section's first row
     var sectionHeaders: [Section: NSView] = [:]  // each section's title, and the Finished header

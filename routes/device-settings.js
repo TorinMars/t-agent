@@ -43,7 +43,7 @@ const ALLOWLIST = Object.freeze([
   { method: 'PUT', path: /^\/claude-chat-settings$/, body: ['max_live'] },
   { method: 'GET', path: /^\/attention\/widget\/settings$/, body: null },
   // The window switch and its preferences only: its language is a shared setting (settings sync), changed on this device's page.
-  { method: 'PUT', path: /^\/attention\/widget\/settings$/, body: ['enabled', 'hotkeys', 'dim_when_idle', 'show_activity'], timeoutMs: 20_000 },
+  { method: 'PUT', path: /^\/attention\/widget\/settings$/, body: ['enabled', 'hotkeys', 'dim_when_idle', 'show_activity', 'line_pass_through'], timeoutMs: 20_000 },
   // The "Company computer" flag (routes/device-tier.js, services/device-tier.js).
   { method: 'GET', path: /^\/device-tier$/, body: null },
   { method: 'PUT', path: /^\/device-tier$/, body: ['company_computer'] },

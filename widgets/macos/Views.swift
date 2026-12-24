@@ -46,16 +46,29 @@ class HoverView: NSView {
     override func mouseExited(with event: NSEvent) { onExit() }
 }
 
-/// The collapsed window: a press and a move drags the window.
+/// The collapsed window: a press and a move drags the window (while clicks do not pass through it, LinePointer.swift).
 final class DragView: HoverView {
     var onDragBegin: () -> Void = {}
     var onDragMove: () -> Void = {}
     var onDragEnd: () -> Void = {}
+    /// VoiceOver's press and "show menu": the line needs no pointer press for either.
+    var onPressAction: () -> Void = {}
+    var onShowMenu: () -> Void = {}
     private var startMouse: NSPoint?
     private var startOrigin = NSPoint.zero
     private var moved = false
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func accessibilityPerformPress() -> Bool {
+        onPressAction()
+        return true
+    }
+
+    override func accessibilityPerformShowMenu() -> Bool {
+        onShowMenu()
+        return true
+    }
 
     // Labels must not swallow the clicks that drag the window or open its menu.
     override func hitTest(_ point: NSPoint) -> NSView? {

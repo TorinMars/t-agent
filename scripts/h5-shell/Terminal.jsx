@@ -439,14 +439,16 @@ const BLOCK_SURFACE = theme => ({
     '& #h5-upload-row': { right: 'auto', width: 360, maxWidth: 'calc(100vw - 32px)' },
   },
   '&[data-block="none"] .h5-ib-prompt': { visibility: 'hidden' },
-  '&[data-block="open"]': { width: 'auto', minHeight: ROW, '& #h5-translate': ROW_FORM(theme) },
+  // The whole box has the terminal's colour: beside a draft of several lines the column under the mark hides the terminal's own rule and prompt.
+  '&[data-block="open"]': { width: 'auto', minHeight: ROW, bgcolor: 'var(--h5-ib-bg, var(--h5-bg))', '& #h5-translate': ROW_FORM(theme) },
   // Docked under a terminal without Claude's prompt: one row of the page layout in the terminal's colours. A draft of several lines grows upward over the
   // terminal (`--h5-bar-extra`, h5.js `syncBar`), which is not resized for it; the terminal's own keyboard (touch) takes its room under the row.
   '&[data-block="dock"]': {
     position: 'relative', flex: '0 0 auto', flexWrap: 'wrap', alignItems: 'flex-start', bgcolor: 'var(--h5-ib-bg, var(--h5-bg))',
     pl: `${theme.inputRow.dockPad}px`, pt: `${theme.inputRow.dockPad}px`,
     '& .h5-ib-prompt, & #h5-translate': { mb: `${theme.inputRow.dockPad}px` },
-    '& .h5-ib-prompt': { alignSelf: 'flex-end' },
+    // (A draft of several lines lies over the terminal: the column above the mark is covered with it.)
+    '& .h5-ib-prompt': { alignSelf: 'flex-end', '&::before': { content: '""', position: 'absolute', left: -theme.inputRow.dockPad, right: 0, bottom: '100%', height: 'var(--h5-bar-extra, 0px)', bgcolor: 'var(--h5-ib-bg, var(--h5-bg))' } },
     '& #h5-translate': { ...ROW_FORM(theme), mt: 'calc(var(--h5-bar-extra, 0px) * -1)' },
     '& #h5-osk': { flex: '1 0 100%', bgcolor: 'background.paper', backgroundImage: 'var(--Paper-overlay)' },
   },

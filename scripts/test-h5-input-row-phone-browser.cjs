@@ -10,7 +10,7 @@
 // to the right the drawer, the send arrow held sends as typed; footers of different heights; a plain shell has the row docked, with the terminal's keyboard under it; the switch off keeps the classic
 // bar with its key row and tools row. H5_SHOT_DIR=<dir> saves screenshots (3x).
 const assert = require('node:assert/strict');
-const { ontoPrompt, focusIs, CLEAR, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf } = require('./h5-input-row-kit.cjs');
+const { ontoPrompt, focusIs, CLEAR, columnCovered, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf } = require('./h5-input-row-kit.cjs');
 useOrigin('http://localhost:4598');
 const GREEN = 'rgb(102, 187, 106)';
 const RED = 'rgb(244, 67, 54)';
@@ -100,6 +100,7 @@ async function phone(browser, width, zh) {
   await page.locator('#h5-translate-input').fill('one\ntwo\nthree\nfour\nfive\nsix');
   await page.waitForFunction(cell => Math.abs(document.getElementById('h5-bottom').getBoundingClientRect().height - 4 * cell) < 1.5, screen.cell);
   await onPrompt(page, under);
+  assert.equal(await columnCovered(page, false), true, `${label}: the terminal's own rule and prompt are not seen beside the draft`);
   await shot(page, `${tag}-long`);
   await page.locator('#h5-translate-input').fill(zh ? '\u5148\u770b\u4e00\u4e0b\u8d39\u7528' : 'Also check the fee');
   await page.waitForFunction(cell => Math.abs(document.getElementById('h5-bottom').getBoundingClientRect().height - cell) < 1, screen.cell);

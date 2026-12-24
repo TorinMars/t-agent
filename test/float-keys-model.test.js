@@ -44,6 +44,15 @@ test('the free area: under the header, above the prompt and footer rows of a ter
   assert.equal(freeArea(short, { cell: 17, promptRow: 30 }).bottom, 188 - 40 - 4, 'the kept rows never take more than 40% of the area');
 });
 
+test('the input row over the prompt: the window stands above it, or under the footer when the prompt is high in the terminal', async () => {
+  const { areaBesideRow, FLOAT } = await load('float-keys-model.mjs');
+  const area = { left: 0, top: 88, right: 390, bottom: 844 };
+  assert.deepEqual(areaBesideRow(area, { top: 700, bottom: 714 }, { cell: 14, height: 230 }), { ...area, bottom: 686 }, 'above, less the rule');
+  assert.deepEqual(areaBesideRow(area, { top: 116, bottom: 130 }, { cell: 14, height: 230 }), { ...area, top: 130 + FLOAT.FOOT_ROWS * 14 }, 'a fresh session: under the footer');
+  assert.equal(areaBesideRow(area, { top: 380, bottom: 394 }, { cell: 14, height: 230 }).bottom, 366, 'above while it fits there');
+  assert.equal(areaBesideRow({ ...area, bottom: 400 }, { top: 300, bottom: 314 }, { cell: 14, height: 230 }).bottom, 286, 'it fits nowhere: the taller part');
+});
+
 test('the place: by default above the prompt with room for the handle, a dragged one is kept wholly inside, the keyboard only moves it up', async () => {
   const { freeArea, windowSize, windowCentre, floatPlaceFor, fitHeight } = await load('float-keys-model.mjs');
   const size = windowSize({ touch: true });

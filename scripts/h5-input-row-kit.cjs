@@ -169,6 +169,17 @@ const drawPrompt = (page, first) => page.evaluate(top => {
 // The drawn rows of the shown terminal: { top, cell, count, left }.
 const screenOf = page => page.evaluate(() => { const r = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect(); const count = window.terms.at(-1).rows; return { top: r.top, bottom: r.bottom, left: r.left, cell: r.height / count, count }; });
 const onRow = (screen, y) => Math.abs((y - screen.top) / screen.cell - Math.round((y - screen.top) / screen.cell)) * screen.cell;
+// Beside a draft of several lines nothing of the terminal is seen in the column under (over the prompt) or above (docked) the mark: at a point of that column the
+// row's own box or its cover is on top, in the terminal's colour.
+const columnCovered = (page, docked) => page.evaluate(dock => {
+  const bar = document.getElementById('h5-bottom');
+  const mark = document.getElementById('h5-row-prompt');
+  const form = document.getElementById('h5-translate').getBoundingClientRect();
+  const seen = value => { const c = getComputedStyle(value.node, value.part).backgroundColor; return c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)'; };
+  if (!dock) return seen({ node: bar, part: null }) && Math.abs(bar.getBoundingClientRect().height - form.height) < 1.5;
+  const cover = getComputedStyle(mark, '::before');
+  return seen({ node: mark, part: '::before' }) && Math.abs(parseFloat(cover.height) + mark.getBoundingClientRect().height - form.height) < 1.5;
+}, docked);
 const CLEAR = { 'h5-mouse-handle': JSON.stringify({ x: 1, y: 0.2 }), 'h5-chat-swipe-tip': '1' }; // the mouse handle high up, away from the prompt row; the tip about the swipe was seen
 // Claude Code's footer as version 2.1.357 draws it, at the bottom of the screen: a rule, the "❯" row (a no-break space after it), a rule, two status rows and, with
 // background agents, an empty row and one row for "main" and each agent. Returns the rows under the prompt row.
@@ -286,4 +297,4 @@ const promptOf = page => page.evaluate(() => {
   return { owner: node.dataset.owner || '', color: getComputedStyle(node).color, label: node.getAttribute('aria-label'), dot: Boolean(node.querySelector('.h5-ib-dot')), hollow: Boolean(node.querySelector('svg.h5-ib-hollow path[fill="none"]')), glyph: getComputedStyle(node.querySelector('.h5-ib-glyph')).visibility,
     dotLook: node.querySelector('.h5-ib-dot') ? (d => [d.backgroundColor, parseFloat(d.width), d.borderTopWidth])(getComputedStyle(node.querySelector('.h5-ib-dot'))) : null, left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, hidden: getComputedStyle(node).visibility === 'hidden' };
 });
-module.exports = { ontoPrompt, focusIs, SHOTS, CLEAR, STREAM, near, pageErrors, useOrigin, openPage, rect, area, place, sentOf, resizesOf, focusOf, shot, drawPrompt, screenOf, onRow, drawFooter, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, cellOf, centre, reload, cardKit, launch, promptOf };
+module.exports = { ontoPrompt, focusIs, SHOTS, CLEAR, columnCovered, STREAM, near, pageErrors, useOrigin, openPage, rect, area, place, sentOf, resizesOf, focusOf, shot, drawPrompt, screenOf, onRow, drawFooter, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, cellOf, centre, reload, cardKit, launch, promptOf };

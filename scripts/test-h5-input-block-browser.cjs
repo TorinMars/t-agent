@@ -10,7 +10,7 @@
 // scripts/test-h5-voice-bubbles-browser.cjs); reduced motion; a plain shell has the row docked under the terminal;
 // Chinese; a narrow window; the switch off keeps the classic bar. No PTY resize but the mode's own. H5_SHOT_DIR=<dir> saves screenshots.
 const assert = require('node:assert/strict');
-const { ontoPrompt, focusIs, area, CLEAR, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, focusOf, shot, screenOf, onRow, drawFooter, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, centre, cardKit, launch, promptOf } = require('./h5-input-row-kit.cjs');
+const { ontoPrompt, focusIs, area, CLEAR, columnCovered, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, focusOf, shot, screenOf, onRow, drawFooter, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, centre, cardKit, launch, promptOf } = require('./h5-input-row-kit.cjs');
 useOrigin('http://localhost:4597');
 const GREEN = 'rgb(102, 187, 106)'; // the theme's success colour: our row
 const RED = 'rgb(244, 67, 54)'; // the theme's error colour: the terminal's own input
@@ -146,6 +146,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       const grown = await place(page);
       near(grown.b.bottom, open.b.bottom, 0.6, 'the bottom edge did not move');
       near((await promptOf(page)).top, grown.b.top, 0.6, 'the mark stands at the first line');
+      assert.equal(await columnCovered(page, false), true, 'the terminal\'s own rule and prompt are not seen beside the draft');
       await shot(page, 'three-lines');
 
       // A click on the mark folds our row away: Claude's own input shows, a red mark over Claude's, the draft kept, the focus in the terminal.
@@ -715,6 +716,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       near(grown.b.top, docked.b.top, 0.6, 'the docked row keeps its room');
       near((await rect(page, '#h5-translate')).bottom, docked.b.bottom - 4, 0.8, 'the draft grows upward');
       assert.equal((await resizesOf(page)).length, before, 'no resize while typing');
+      assert.equal(await columnCovered(page, true), true, 'nor the shell\'s lines beside a docked draft');
       await shot(page, 'shell-typing');
       await page.fill('#h5-translate-input', 'ls -la');
       await page.keyboard.press('Alt+Enter');

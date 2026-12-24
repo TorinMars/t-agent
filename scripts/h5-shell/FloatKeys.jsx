@@ -30,7 +30,8 @@ import { intersect } from './mouse-ball-model.mjs';
 import { shallowEqual } from './store.mjs';
 import { TOUCH } from './theme.mjs';
 import { useStore } from './use-store.mjs';
-import { ASK_KEYS, CHAT_KEYS, FLOAT, MAIN_KEYS, askCentre, askSize, fitHeight, floatPlaceFor, floatTools, freeArea, moreKeys, toolsEnv, windowCentre, windowSize } from './float-keys-model.mjs';
+import { subscribeRange } from './input-block-state.mjs';
+import { ASK_KEYS, CHAT_KEYS, FLOAT, MAIN_KEYS, areaBesideRow, askCentre, askSize, fitHeight, floatPlaceFor, floatTools, freeArea, moreKeys, toolsEnv, windowCentre, windowSize } from './float-keys-model.mjs';
 import { floatPlace, setFloatPlace, setFloatShown } from './float-keys-state.mjs';
 
 const NAME = 'Keys and tools';
@@ -52,13 +53,15 @@ function viewportRect() {
 }
 // The visible session area: the terminal box (a chat is drawn in it too) within the visual viewport, as the mouse handle reads it (MouseBall.jsx `geometry`).
 // The bottom bar can stand over the box's lower part (a chat's composer, a draft that grew upward) and a chat has its status row above it: the area ends
-// where the first of them begins.
+// where the first of them begins. The input row over the prompt (`data-block` other than `dock`) stands inside the terminal instead: `row` is then its box.
 function sessionArea() {
   const box = document.getElementById('h5-terminal');
   const area = box ? intersect(rectOf(box), viewportRect()) : null;
   if (!area) return null;
+  const bar = document.getElementById('h5-bottom');
+  if (bar && bar.dataset.block && bar.dataset.block !== 'dock' && bar.getClientRects().length) return { ...area, row: bar.dataset.block === 'none' ? null : rectOf(bar) };
   let bottom = area.bottom;
-  for (const el of [document.getElementById('h5-bottom'), document.querySelector('.h5-chat-statusrow')]) {
+  for (const el of [bar, document.querySelector('.h5-chat-statusrow')]) {
     const top = el && el.getClientRects().length ? el.getBoundingClientRect().top : Infinity;
     if (top > area.top && top < bottom) bottom = top;
   }
@@ -105,7 +108,7 @@ function usePlacing(node, size, centreOf, { chat, cell, promptRow }, deps) {
     const el = node.current;
     const area = el ? sessionArea() : null;
     if (!area) { if (el) el.removeAttribute('data-placed'); return; }
-    const free = freeArea(area, { chat, cell, promptRow });
+    const free = area.row ? freeArea(areaBesideRow(area, area.row, { cell, height: size.height }), { chat: true }) : freeArea(area, { chat, cell, promptRow });
     const box = { width: size.width, height: fitHeight(free, size) };
     const centre = centreOf(free, box);
     at.current = { free, centre, size: box };
@@ -119,6 +122,7 @@ function usePlacing(node, size, centreOf, { chat, cell, promptRow }, deps) {
     const again = () => run.current();
     const vv = window.visualViewport;
     window.addEventListener('resize', again);
+    const stopRow = subscribeRange(again); // the input row over the prompt moved or grew
     if (vv) { vv.addEventListener('resize', again); vv.addEventListener('scroll', again); }
     const box = document.getElementById('h5-terminal');
     const bar = document.getElementById('h5-bottom');
@@ -126,6 +130,7 @@ function usePlacing(node, size, centreOf, { chat, cell, promptRow }, deps) {
     const status = document.querySelector('.h5-chat-statusrow');
     if (observer) { observer.observe(box); if (bar) observer.observe(bar); if (status) observer.observe(status); }
     return () => {
+      stopRow();
       window.removeEventListener('resize', again);
       if (vv) { vv.removeEventListener('resize', again); vv.removeEventListener('scroll', again); }
       if (observer) observer.disconnect();

@@ -476,7 +476,7 @@ async function run(browser, touch) {
 // terminal, under the header, the preview is cut with an ellipsis, the title is whole, the buttons wrap under the text at the right and are 44 px.
 async function narrow(browser) {
   const { page, context, errors } = await openPage(browser, true, { width: 320, height: 568 });
-  await page.locator('[data-action="keyboard"]').tap();
+  await page.evaluate(() => window.H5UI.actions.key({ action: 'keyboard' })); // what the keyboard button of the handle's floating window does; the input row is docked over the keyboard
   await page.locator('#h5-osk').waitFor({ state: 'visible' });
   await page.clock.fastForward(1600); // a time window of the page: its clock jumps (the test clock is installed)
   await page.evaluate(() => navigator.clipboard.writeText('before'));
@@ -499,10 +499,10 @@ async function narrow(browser) {
       bar: { left: bar.left, right: bar.right, top: bar.top, bottom: bar.bottom }, terminal: { left: terminal.left, right: terminal.right, top: terminal.top, bottom: terminal.bottom }, headerBottom: header.bottom,
       cut: text.scrollWidth > text.clientWidth + 1, titleWhole: title.scrollWidth <= title.clientWidth + 1,
       copy: { w: copy.width, h: copy.height, top: copy.top, right: copy.right }, cancel: { w: cancel.width, h: cancel.height, right: cancel.right }, bodyBottom: body.bottom,
-      osk: document.querySelector('[data-action="keyboard"]').getAttribute('aria-pressed'), oskTop: box(document.querySelector('#h5-osk')).top,
+      osk: window.H5UI.get().osk, row: document.getElementById('h5-bottom').dataset.block, oskTop: box(document.querySelector('#h5-osk')).top,
     };
   });
-  assert.equal(fit.osk, 'true', '320px: the on-screen keyboard is open');
+  assert.deepEqual([fit.osk, fit.row], [true, 'dock'], '320px: the on-screen keyboard is open under the docked input row');
   assert.ok(fit.bar.bottom <= fit.oskTop, `320px: the bar is above the on-screen keyboard ${JSON.stringify(fit)}`);
   assert.ok(fit.bar.left >= 0 && fit.bar.right <= 320 && fit.bar.left >= fit.terminal.left && fit.bar.right <= fit.terminal.right, `320px: the bar fits the width ${JSON.stringify(fit)}`);
   assert.ok(fit.bar.top >= fit.headerBottom && fit.bar.bottom <= fit.terminal.bottom, `320px: the bar is inside the terminal, under the header ${JSON.stringify(fit)}`);

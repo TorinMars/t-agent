@@ -78,6 +78,16 @@ export function freeArea(area, { chat = false, cell = 0, promptRow = null } = {}
   return { left: area.left + FLOAT.MARGIN, top: area.top + FLOAT.MARGIN, right: area.right - FLOAT.MARGIN, bottom: area.bottom - foot - FLOAT.MARGIN };
 }
 
+// The input row lies over the prompt inside the area (`row`: its { top, bottom }): the part above it, less one terminal row (the rule), when a window of `height`
+// fits there, else the taller of the parts above and below (below: less the footer's rows). In a fresh session the prompt stands high in the terminal.
+export function areaBesideRow(area, row, { cell = 0, height = 0 } = {}) {
+  const line = cell > 0 ? cell : FLOAT.CELL_PX;
+  const above = { ...area, bottom: Math.min(area.bottom, row.top - line) };
+  const below = { ...area, top: Math.max(area.top, row.bottom + FLOAT.FOOT_ROWS * line) };
+  const tall = part => part.bottom - part.top;
+  return tall(above) >= height + 2 * FLOAT.MARGIN || tall(above) >= tall(below) ? above : below;
+}
+
 // The stored place ({ x, y }, the window's centre as fractions of the free area, or null: never moved) is read and written by float-keys-state.mjs.
 // The centre of the window of `size` at `place` in the free area `free`, kept wholly inside (the handle's clamp). Never moved: at the bottom of the free area
 // (right above the prompt), its right edge HANDLE_ROOM from the right so the mouse handle at its default place stays free.

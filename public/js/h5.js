@@ -3573,7 +3573,8 @@
   // frame that shows the new rows). The recogniser is public/js/terminal-input-line.js, asked only about agent programs: a shell's prompt is not Claude's.
   // `terminalPromptGone`: true, the live screen has no input line of the program; false, it has one; null, not read (scrolled back, or it cannot be told).
   // `terminalPromptHad`: this terminal has shown one before. The input is Claude's prompt or the text field of an option in one of its dialogs
-  // (`terminalPromptKind`, 'prompt' | 'option'; `terminalPromptLeft`, where the field's text begins as a share of the width, 0 for the prompt); both are kept
+  // (`terminalPromptKind`, 'prompt' | 'option'); `terminalPromptRow` counts the rows under its last one, `terminalPromptLines` its rows, `terminalPromptLeft`
+  // is where its text begins and `terminalPromptCell` one column, both as shares of the width (the row covers the text's cells only). All but the row are kept
   // while there is none, so a row that is about to go (input-block.mjs `createAwayGate`) does not move. A search field is no input for the row.
   function readPromptRow(s) {
     if (s.disposed || s !== session) return;
@@ -3587,11 +3588,11 @@
       const found = TerminalInputLine.recognise(buffer, { cursorVisible: s.cursor.visible(), profiles });
       // `text`: does Claude's own input hold text (its grey suggestion is none)? The row's prompt mark says so while the row covers it.
       if (found.state === 'input' && found.kind !== 'search') {
-        row = s.term.rows - 1 - found.row;
+        row = s.term.rows - 1 - found.lastRow;
         text = found.hasText;
         gone = false;
         s.promptSeen = true;
-        s.field = { kind: found.kind, left: found.kind === 'option' ? found.column / s.term.cols : 0 };
+        s.field = { kind: found.kind, lines: found.lastRow - found.firstRow + 1, left: found.column / s.term.cols, cell: 1 / s.term.cols };
         if (found.kind === 'option') enterOptionBox(s);
         else { s.optionDraft = null; if (optionBox && optionBox.s === s) leaveOptionBox(false); } // the dialog is over
       } else if (found.state !== 'unknown') gone = true;
@@ -3599,8 +3600,10 @@
     const had = Boolean(s.promptSeen);
     const kind = s.field ? s.field.kind : null;
     const left = s.field ? s.field.left : 0;
+    const lines = s.field ? s.field.lines : 1;
+    const cell = s.field ? s.field.cell : 0;
     const now = ui.get();
-    if (now.terminalPromptKind !== kind || now.terminalPromptLeft !== left || now.terminalPromptRow !== row || Boolean(now.terminalPromptText) !== text || now.terminalPromptGone !== gone || now.terminalPromptHad !== had) ui.set({ terminalPromptRow: row, terminalPromptKind: kind, terminalPromptLeft: left, terminalPromptText: text, terminalPromptGone: gone, terminalPromptHad: had });
+    if (now.terminalPromptKind !== kind || now.terminalPromptLeft !== left || now.terminalPromptLines !== lines || now.terminalPromptCell !== cell || now.terminalPromptRow !== row || Boolean(now.terminalPromptText) !== text || now.terminalPromptGone !== gone || now.terminalPromptHad !== had) ui.set({ terminalPromptRow: row, terminalPromptKind: kind, terminalPromptLeft: left, terminalPromptLines: lines, terminalPromptCell: cell, terminalPromptText: text, terminalPromptGone: gone, terminalPromptHad: had });
   }
   ui.actions.readPromptRow = () => { if (session) readPromptRow(session); };
   function refit(s) { // a hidden one has no size

@@ -1,5 +1,5 @@
-// The parts of the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md): the prompt mark at its left that says whose input
-// the row is and folds it (`RowPrompt`), the right end with the caption, the mic and the send arrow (`LineEnd`), and the voice input behind the mic
+// The parts of the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md): the button on the prompt mark that hands the row over
+// (`RowPrompt`), the right end with the caption, the mic and the send arrow (`LineEnd`), and the voice input behind the mic
 // (`useLineVoice`). The row itself is the page's own draft box, restyled (Terminal.jsx `BLOCK_SURFACE`). The pure rules are in input-block.mjs; recording is
 // public/js/voice-input.js, followed here through the events on its button (`#h5-voice`, kept in the page and not shown); the held mic and
 // its choice bubbles are voice-hold.mjs and VoiceBubbles.jsx.
@@ -251,43 +251,51 @@ const SEND_SX = [TAP, theme => ({
   '&:not([data-shown])': { width: 0, overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none', [TOUCH]: { width: 0 } },
 })];
 
-// The prompt mark at the row's left (`#h5-row-prompt`), on the terminal's own cells: the prompt glyph and the space after it. Whose input the row is
-// (`owner`: input-block.mjs `rowOwner`; the theme's `inputRow`): ours is the terminal's own glyph, FILLED, in green; the terminal's is the same shape HOLLOW,
-// in red (an outline drawn as an SVG one cell wide: a text stroke is not the same in every browser), so the two differ without the hue; a docked row without
-// the focus is the dim glyph. A tap folds our row away or brings it back. `mark`: the other side holds text too (one light dot at the mark's upper right, the
-// same in both states). In touch input mode its tap area is 44px high around the glyph (`::after`) and as wide as the mark up to the page's edge: the field
-// begins right after it.
+// The button that hands the row over (`#h5-row-prompt`). Whose input it is, is told by the cursor alone: ours has the green caret on an opaque row, the
+// terminal's own shows with its own cursor and no row. Over the program's input (`zone`) the button draws nothing: it lies on the program's own marker, the two
+// cells left of the text (`--h5-ib-mark`, Terminal.jsx `useRowPlace`), 44px high in touch input mode. Under a plain shell the docked row draws its mark: the
+// prompt glyph, green with the focus, dim without (`owner`: input-block.mjs `rowOwner`; the theme's `inputRow`). A click or tap folds our row away or brings it
+// back; with a pointer a drag that starts on the zone is given to the terminal, which selects text.
 const OWNER_NAME = { ours: 'Use the terminal\'s own input', terminal: 'Use the input line', idle: 'Type in the input line' };
-const OWNER_MARK = { ours: 'Use the terminal\'s own input (it holds text)', terminal: 'Use the input line (draft kept)' };
-export function RowPrompt({ owner, mark = false, onTap }) {
-  const name = t((mark && OWNER_MARK[owner]) || OWNER_NAME[owner] || OWNER_NAME.ours);
+const DRAG_SLOP = 4;
+// A press that moves is a selection, not a click: the button steps out of the way and the terminal under it gets the press where it began.
+function passDrag(event) {
+  if (event.pointerType !== 'mouse' || event.button !== 0) return;
+  const button = event.currentTarget;
+  const start = { x: event.clientX, y: event.clientY };
+  const stop = () => { window.removeEventListener('pointermove', move, true); window.removeEventListener('pointerup', stop, true); button.style.pointerEvents = ''; };
+  const move = next => {
+    if (button.style.pointerEvents === 'none' || Math.hypot(next.clientX - start.x, next.clientY - start.y) <= DRAG_SLOP) return;
+    button.style.pointerEvents = 'none';
+    const under = document.elementFromPoint(start.x, start.y);
+    if (under) under.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window, clientX: start.x, clientY: start.y, button: 0, buttons: 1, detail: 1 }));
+  };
+  window.addEventListener('pointermove', move, true);
+  window.addEventListener('pointerup', stop, true);
+}
+export function RowPrompt({ owner, zone = false, onTap }) {
+  const name = t(OWNER_NAME[owner] || OWNER_NAME.ours);
   return (
     <ButtonBase
-      className="h5-ib-prompt" id="h5-row-prompt" data-owner={owner || undefined} aria-label={name} title={owner === 'terminal' ? `${name} (${SHORTCUT_LABEL})` : owner === 'ours' ? `${name} (Esc)` : name}
-      aria-pressed={owner === 'ours'} aria-controls="h5-translate" onClick={onTap} onMouseDown={event => event.preventDefault()} sx={PROMPT}
+      className="h5-ib-prompt" id="h5-row-prompt" data-owner={owner || undefined} data-zone={zone ? '' : undefined} aria-label={name} title={owner === 'terminal' ? `${name} (${SHORTCUT_LABEL})` : owner === 'ours' ? `${name} (Esc)` : name}
+      aria-pressed={owner === 'ours'} aria-controls="h5-translate" onClick={onTap} onMouseDown={event => event.preventDefault()} onPointerDown={zone ? passDrag : undefined} sx={zone ? ZONE : PROMPT}
     >
-      <span className="h5-ib-glyph" aria-hidden="true">{'\u276f\u00a0'}</span>
-      {owner === 'terminal' ? (
-        <svg className="h5-ib-hollow" aria-hidden="true" viewBox="0 0 10 16" preserveAspectRatio="xMidYMid meet">
-          <path d="M1.7 1.8 L4.3 1.8 L8.2 8 L4.3 14.2 L1.7 14.2 L5.6 8 Z" fill="none" stroke="currentColor" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-        </svg>
-      ) : null}
-      {mark ? <Box component="span" className="h5-ib-dot" aria-hidden="true" sx={DOT} /> : null}
+      {zone ? null : <span className="h5-ib-glyph" aria-hidden="true">{'\u276f\u00a0'}</span>}
     </ButtonBase>
   );
 }
+const TAP_AREA = theme => ({ content: '""', position: 'absolute', left: -4, right: 0, top: `calc((var(--h5-ib-row) - ${theme.inputRow.tapTouch}px) / 2)`, height: theme.inputRow.tapTouch });
 const PROMPT = theme => ({
   position: 'relative', flex: '0 0 auto', alignSelf: 'flex-start', display: 'block', height: 'var(--h5-ib-row)', p: 0, m: 0, borderRadius: 0, font: 'inherit', lineHeight: 'var(--h5-ib-row)', whiteSpace: 'pre', textAlign: 'left',
   bgcolor: 'var(--h5-ib-bg, var(--h5-bg))', color: theme.inputRow.idle, overflow: 'visible', '@media (pointer: fine)': { cursor: 'pointer' },
   '&[data-owner="ours"]': { color: theme.inputRow.ours },
-  // The terminal's: the glyph keeps its two cells and is not drawn; the outline lies on its first cell.
-  '&[data-owner="terminal"]': { color: theme.inputRow.terminal, '& .h5-ib-glyph': { visibility: 'hidden' } },
-  '& .h5-ib-hollow': { position: 'absolute', left: 0, top: 0, width: '50%', height: '100%', strokeWidth: theme.inputRow.stroke, '@media (pointer: fine)': { strokeWidth: theme.inputRow.strokeFine } },
-  [TOUCH]: { '&::after': { content: '""', position: 'absolute', left: -4, right: 0, top: `calc((var(--h5-ib-row) - ${theme.inputRow.tapTouch}px) / 2)`, height: theme.inputRow.tapTouch } },
+  [TOUCH]: { '&::after': TAP_AREA(theme) },
 });
-const DOT = theme => ({
-  position: 'absolute', top: -3, left: 'calc(50% + 1px)', width: theme.inputRow.markSize, height: theme.inputRow.markSize, boxSizing: 'content-box', borderRadius: '50%', bgcolor: theme.inputRow.mark,
-  border: `${theme.inputRow.markEdge}px solid var(--h5-ib-bg, var(--h5-bg))`, pointerEvents: 'none',
+// On the first row of the program's input (a draft of ours grows above it).
+const ZONE = theme => ({
+  position: 'absolute', right: '100%', bottom: 'calc((var(--h5-ib-lines, 1) - 1) * var(--h5-ib-row))', width: 'var(--h5-ib-mark, 2ch)', height: 'var(--h5-ib-row)', minWidth: 0, p: 0, m: 0, borderRadius: 0, overflow: 'visible',
+  '@media (pointer: fine)': { cursor: 'pointer' },
+  [TOUCH]: { '&::after': { ...TAP_AREA(theme), left: 0 } },
 });
 
 // The caption "Terminal's input" after a fold on a touch screen: at the right end of the folded row, or on the rule above it when the terminal's own input
@@ -300,7 +308,7 @@ export function FoldNote({ since, ms, onRule = false }) {
   useLayoutEffect(() => {
     const box = node.current && node.current.firstElementChild;
     const mark = document.getElementById('h5-row-prompt');
-    const cell = mark ? mark.getBoundingClientRect().width / 2 : 0; // the mark is two cells wide
+    const cell = mark ? mark.getBoundingClientRect().width / 2 : 0; // the marker's button is two cells wide
     if (!box || !(cell > 0)) return;
     box.style.width = '';
     const words = box.getBoundingClientRect();
@@ -325,7 +333,7 @@ export function FoldNote({ since, ms, onRule = false }) {
 }
 // As wide as the terminal area from the mark on (`--h5-ib-span`, Terminal.jsx `useRowPlace`), the words at its right end on the terminal's background.
 const NOTE = theme => ({
-  position: 'absolute', left: 0, bottom: 0, '&[data-rule]': { bottom: '100%' }, width: 'var(--h5-ib-span, 100%)', height: 'var(--h5-ib-row)', boxSizing: 'border-box', textAlign: 'right', pointerEvents: 'none',
+  position: 'absolute', left: 0, bottom: 0, '&[data-rule]': { bottom: 'calc(var(--h5-ib-lines, 1) * var(--h5-ib-row))' }, width: 'var(--h5-ib-span, 100%)', height: 'var(--h5-ib-row)', boxSizing: 'border-box', textAlign: 'right', pointerEvents: 'none',
   fontFamily: theme.typography.fontFamily, ...theme.typography.caption, lineHeight: 'var(--h5-ib-row)', color: 'text.secondary', whiteSpace: 'nowrap',
   '& > span': { display: 'inline-block', boxSizing: 'border-box', height: '100%', verticalAlign: 'top', pl: 1, pr: 1.5, bgcolor: 'var(--h5-ib-bg, var(--h5-bg))' },
 });

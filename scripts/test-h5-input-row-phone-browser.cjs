@@ -10,10 +10,9 @@
 // to the right the drawer, the send arrow held sends as typed; footers of different heights; a plain shell has the row docked, with the terminal's keyboard under it; the switch off keeps the classic
 // bar with its key row and tools row. H5_SHOT_DIR=<dir> saves screenshots (3x).
 const assert = require('node:assert/strict');
-const { ontoPrompt, focusIs, CLEAR, columnCovered, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, dialogField, drawList, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf } = require('./h5-input-row-kit.cjs');
+const { ontoPrompt, focusIs, CLEAR, columnCovered, around, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, dialogField, drawList, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf } = require('./h5-input-row-kit.cjs');
 useOrigin('http://localhost:4598');
 const GREEN = 'rgb(102, 187, 106)';
-const RED = 'rgb(244, 67, 54)';
 const KEYBOARD = 300; // the system keyboard's height in the stub
 const oskOf = page => rect(page, '#h5-osk-float');
 const keyboard = (page, height) => page.evaluate(value => window.setKeyboard(value), height);
@@ -51,12 +50,13 @@ async function phone(browser, width, zh) {
   const cellWidth = await page.evaluate(() => document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect().width / window.terms.at(-1).cols);
   const open = await place(page);
   near(open.b.height, screen.cell, 0.6, `${label}: exactly one terminal row high`);
-  near(open.b.left, screen.left, 0.5, `${label}: from the terminal's first column`);
+  near(open.b.left, screen.left + 2 * cellWidth, 0.6, `${label}: from where the program's text begins`);
   near(open.b.right, open.a.right, 0.5, `${label}: to the right edge`);
   await focusIs(page, 'none', `${label}: nothing takes the focus by itself`);
   assert.deepEqual(await stateOf(page), { osk: false, keyboard: null, soft: false }, `${label}: no keyboard by itself`);
   const mark = await promptOf(page);
-  assert.deepEqual([mark.owner, mark.color, mark.hollow, mark.dot], ['ours', GREEN, false, false], `${label}: the green, filled mark`);
+  assert.deepEqual([mark.owner, mark.text, mark.background], ['ours', '', 'rgba(0, 0, 0, 0)'], `${label}: no mark of ours, a clear button on Claude's`);
+  assert.deepEqual(await around(page), { left: 'mark', above: 'terminal', below: 'terminal' }, `${label}: only the text's cells are covered`);
   near(mark.width, 2 * cellWidth, 0.6, `${label}: two cells`);
   near(mark.height, screen.cell, 0.6, `${label}: one row`);
   const look = await page.evaluate(() => {
@@ -67,7 +67,7 @@ async function phone(browser, width, zh) {
     const hit = (x, y) => { const node = document.elementFromPoint(x, y); return node && node.closest('button') ? node.closest('button').id : ''; };
     const prompt = document.getElementById('h5-row-prompt').getBoundingClientRect();
     return { font: style.fontFamily === xterm.fontFamily && style.fontSize === `${xterm.fontSize}px`, placeholder: input.placeholder, fits: input.scrollWidth <= input.clientWidth + 1, micWidth: mic.width, micHeight: mic.height,
-      micAbove: hit(mic.left + mic.width / 2, mic.top - 12), micBelow: hit(mic.left + mic.width / 2, mic.bottom + 12), markAbove: hit(prompt.left + 12, prompt.top - 12), markBelow: hit(prompt.left + 12, prompt.bottom + 12), markRight: hit(prompt.left + 30, prompt.top + 4),
+      micAbove: hit(mic.left + mic.width / 2, mic.top - 12), micBelow: hit(mic.left + mic.width / 2, mic.bottom + 12), markAbove: hit(prompt.left + 4, prompt.top - 12), markBelow: hit(prompt.left + 4, prompt.bottom + 12), markRight: hit(prompt.right + 6, prompt.top + 4),
       plus: document.querySelectorAll('#h5-line-tools').length, send: document.getElementById('h5-translate-button').getBoundingClientRect().width };
   });
   assert.ok(look.font, `${label}: the terminal's font and size`);
@@ -128,8 +128,8 @@ async function phone(browser, width, zh) {
   near(await rowTop(page), typingTop, 1, `${label}: the row did not move in the swap`);
   await onPrompt(page, under);
   const folded = await promptOf(page);
-  assert.deepEqual([folded.owner, folded.color, folded.hollow, folded.glyph, folded.dot], ['terminal', RED, true, 'hidden', true], `${label}: the red, hollow mark, with the dot of the kept draft`);
-  near((await rect(page, '#h5-bottom')).width, folded.width, 0.6, `${label}: nothing else on that row`);
+  assert.deepEqual([folded.owner, folded.text, folded.background], ['terminal', '', 'rgba(0, 0, 0, 0)'], `${label}: the terminal's input: nothing drawn`);
+  near((await rect(page, '#h5-bottom')).width, 0, 0.6, `${label}: the row is not drawn`);
   await focusIs(page, 'none');
   assert.equal(await page.locator('#h5-line-mic').count(), 0, `${label}: no mic on the terminal's input`);
   await shot(page, `${tag}-swap-osk`);
@@ -169,7 +169,6 @@ async function phone(browser, width, zh) {
   await modeIs(page, 'collapsed');
   await page.waitForTimeout(700);
   assert.deepEqual(await stateOf(page), { osk: false, keyboard: null, soft: false }, `${label}: no keyboard comes by itself`);
-  assert.equal((await promptOf(page)).dot, false, `${label}: no dot without a draft`);
   await shot(page, `${tag}-folded`);
   // A tap on the terminal's own input (Claude's prompt row) shows the terminal's keyboard; a tap higher up in the terminal does not.
   const promptRow = await rect(page, '#h5-row-prompt');
@@ -398,7 +397,7 @@ async function noHandle(browser) {
       near(docked.b.top, docked.a.bottom, 0.5, 'under the terminal');
       near(docked.b.height, screen.cell + 8, 0.8, 'one row and its 4px above and below');
       const idle = await promptOf(page);
-      assert.deepEqual([idle.owner, idle.hollow], ['idle', false], 'dim without the focus');
+      assert.deepEqual([idle.owner, idle.text], ['idle', '\u276f\u00a0'], 'a docked row draws its mark, dim without the focus');
       assert.notEqual(idle.color, GREEN);
       assert.equal(await page.evaluate(() => document.querySelectorAll('#h5-keys').length), 0, 'no key row');
       await shot(page, 'phone-shell-idle');

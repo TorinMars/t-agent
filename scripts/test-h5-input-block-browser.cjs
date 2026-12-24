@@ -4,16 +4,15 @@
 // 1280 x 720, no touch, a Claude terminal: no bottom bar, no handle and no gutter; our row lies exactly on Claude's prompt row, one terminal row high, in the
 // terminal's font, with a green prompt mark, the hint, the mic and (with text) the send arrow; it takes the focus; typing, translating and sending keep it;
 // a draft grows a row per line upward; a click on the mark, or Esc, folds it (a red mark over Claude's own, nothing else on that row) and a click or Ctrl+;
-// brings it back with the draft; the mark's dot says the other side holds text; the row follows the footer as it grows and shrinks and stays when scrolled
+// brings it back with the draft; an empty row leaves text typed into the terminal seen; the row follows the footer as it grows and shrinks and stays when scrolled
 // back; the mouse handle's inset; Claude's question hides it and it comes back with the focus; the browser request card; the right click's tools; the mic
 // (hold, release far, a short click, Ctrl+', a blocked microphone, another session meanwhile; the choice bubbles are in
 // scripts/test-h5-voice-bubbles-browser.cjs); reduced motion; a plain shell has the row docked under the terminal;
 // Chinese; a narrow window; the switch off keeps the classic bar. No PTY resize but the mode's own. H5_SHOT_DIR=<dir> saves screenshots.
 const assert = require('node:assert/strict');
-const { ontoPrompt, focusIs, area, CLEAR, columnCovered, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, focusOf, shot, screenOf, onRow, drawBoxed, dialogField, drawDialog, drawFooter, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, centre, cardKit, launch, promptOf } = require('./h5-input-row-kit.cjs');
+const { ontoPrompt, focusIs, area, CLEAR, columnCovered, around, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, focusOf, shot, screenOf, onRow, drawBoxed, dialogField, drawDialog, drawFooter, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, centre, cardKit, launch, promptOf } = require('./h5-input-row-kit.cjs');
 useOrigin('http://localhost:4597');
 const GREEN = 'rgb(102, 187, 106)'; // the theme's success colour: our row
-const RED = 'rgb(244, 67, 54)'; // the theme's error colour: the terminal's own input
 const handleShown = page => page.waitForFunction(() => document.getElementById('h5-mouse-handle')?.style.display === 'block', null, { timeout: 5000 });
 // The shown session's question, set in the page's state (and in the mock, so a poll says the same).
 const asker = (page, server) => async kind => {
@@ -69,16 +68,17 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       const cols = await page.evaluate(() => window.terms.at(-1).cols);
       const cellWidth = await page.evaluate(() => document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect().width / window.terms.at(-1).cols);
       const open = await place(page);
-      near(open.b.left, screen.left, 0.5, 'the row starts at the terminal\'s first text column');
+      near(open.b.left, screen.left + 2 * cellWidth, 0.6, 'the row starts where Claude\'s text does: the two cells of its mark are left alone');
       near(open.b.right, open.a.right, 0.5, 'and goes to the right edge of the terminal area');
       near(open.b.height, screen.cell, 0.6, 'it is exactly one terminal row high');
       assert.ok(onRow(screen, open.b.top) < 0.6 && onRow(screen, open.b.bottom) < 0.6, 'it covers a whole row');
       await focusIs(page, 'field', 'on a computer our row takes the focus');
       const mark = await promptOf(page);
-      assert.deepEqual([mark.owner, mark.color, mark.dot, mark.label, mark.hollow, mark.glyph], ['ours', GREEN, false, 'Use the terminal\'s own input', false, 'visible'], 'a green, filled mark: the row is ours');
-      near(mark.left, screen.left, 0.5, 'the mark stands on Claude\'s own');
+      assert.deepEqual([mark.owner, mark.label, mark.text, mark.background], ['ours', 'Use the terminal\'s own input', '', 'rgba(0, 0, 0, 0)'], 'our row draws no mark: a clear button lies on Claude\'s own');
+      near(mark.left, screen.left, 0.5, 'on Claude\'s mark');
       near(mark.width, 2 * cellWidth, 0.6, 'the glyph and the space after it: two cells');
       near(mark.height, screen.cell, 0.6, 'one row');
+      assert.deepEqual(await around(page), { left: 'mark', above: 'terminal', below: 'terminal' }, 'nothing else of the page lies over the terminal');
       const look = await page.evaluate(() => {
         const form = document.getElementById('h5-translate');
         const input = document.getElementById('h5-translate-input');
@@ -145,23 +145,21 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await page.waitForFunction(cell => Math.abs(document.getElementById('h5-bottom').getBoundingClientRect().height - 3 * cell) < 1.5, screen.cell);
       const grown = await place(page);
       near(grown.b.bottom, open.b.bottom, 0.6, 'the bottom edge did not move');
-      near((await promptOf(page)).top, grown.b.top, 0.6, 'the mark stands at the first line');
+      near((await promptOf(page)).bottom, grown.b.bottom, 0.6, 'the button stays on Claude\'s row, the last one');
       assert.equal(await columnCovered(page, false), true, 'the terminal\'s own rule and prompt are not seen beside the draft');
       await shot(page, 'three-lines');
 
-      // A click on the mark folds our row away: Claude's own input shows, a red mark over Claude's, the draft kept, the focus in the terminal.
+      // A click on Claude's mark folds our row away: Claude's own input shows with its own cursor, nothing is drawn, the draft is kept, the focus in the terminal.
       await page.locator('#h5-row-prompt').click();
       await modeIs(page, 'collapsed');
       const folded = await promptOf(page);
-      assert.deepEqual([folded.owner, folded.color, folded.dot, folded.label, folded.hollow, folded.glyph], ['terminal', RED, true, 'Use the input line (draft kept)', true, 'hidden'], 'a red, hollow mark with the dot: the terminal\'s input, our draft waits');
-      assert.deepEqual(folded.dotLook.slice(0, 2), ['rgb(224, 224, 224)', 5], 'one light dot, 5px');
-      assert.ok(parseFloat(folded.dotLook[2]) >= 1, 'with a dark edge');
+      assert.deepEqual([folded.owner, folded.label, folded.text, folded.background], ['terminal', 'Use the input line', '', 'rgba(0, 0, 0, 0)'], 'the terminal\'s input');
       assert.equal(await page.locator('#h5-row-note').count(), 0, 'no caption with a mouse');
       near(folded.left, screen.left, 0.5, 'on Claude\'s own mark');
       near(folded.bottom, open.b.bottom, 0.6, 'on the prompt row');
       near(folded.width, 2 * cellWidth, 0.6, 'two cells');
       const bar = await rect(page, '#h5-bottom');
-      near(bar.width, folded.width, 0.6, 'nothing else of that row is touched');
+      near(bar.width, 0, 0.6, 'the row is not drawn');
       assert.equal(await page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y).closest('.h5-xterm')), [folded.right + 30, folded.top + folded.height / 2]), true, 'the rest of the row is the terminal\'s');
       await focusIs(page, 'terminal', 'the terminal has the focus');
       assert.equal(await page.locator('#h5-line-mic').count(), 0, 'no mic and no hint on the terminal\'s input');
@@ -179,23 +177,28 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       assert.equal(await page.evaluate(() => document.getElementById('h5-translate-input').value), 'line one\nline two\nline three', 'the draft is kept');
       await focusIs(page, 'field');
       await page.fill('#h5-translate-input', '');
-      // Esc in the field folds; Ctrl+; from the terminal brings it back with the focus. Without a draft the red mark has no dot.
+      // Esc in the field folds; Ctrl+; from the terminal brings it back with the focus.
       await page.keyboard.press('Escape');
       await modeIs(page, 'collapsed');
       await focusIs(page, 'terminal');
-      assert.deepEqual([(await promptOf(page)).dot, (await promptOf(page)).label], [false, 'Use the input line']);
+      assert.equal((await promptOf(page)).label, 'Use the input line');
       await page.keyboard.press('Control+;');
       await modeIs(page, 'open');
       await settle(page);
       await focusIs(page, 'field');
 
-      // Claude's own input holds text under our row: the green mark gets the dot. Claude's grey suggestion is no text.
+      // Claude's own input holds text under our empty row: nothing is drawn over it. Claude's grey suggestion is no text, and is covered.
+      const drawn = () => page.evaluate(() => ({ hollow: document.getElementById('h5-bottom').hasAttribute('data-hollow'), background: getComputedStyle(document.getElementById('h5-bottom')).backgroundColor, field: getComputedStyle(document.getElementById('h5-translate')).backgroundColor }));
       await typeInPrompt(page, under, 'typed into Claude');
-      await page.waitForFunction(() => Boolean(document.querySelector('#h5-row-prompt .h5-ib-dot')), null, { timeout: 4000 });
-      assert.equal((await promptOf(page)).label, 'Use the terminal\'s own input (it holds text)');
-      await shot(page, 'other-side-holds-text');
+      await page.waitForFunction(() => document.getElementById('h5-bottom').hasAttribute('data-hollow'), null, { timeout: 4000 });
+      assert.deepEqual(await drawn(), { hollow: true, background: 'rgba(0, 0, 0, 0)', field: 'rgba(0, 0, 0, 0)' });
+      await shot(page, 'terminal-holds-text');
+      await page.keyboard.type('a');
+      await page.waitForFunction(() => !document.getElementById('h5-bottom').hasAttribute('data-hollow'), null, { timeout: 4000 });
+      assert.match((await drawn()).background, /^rgb\(/, 'a draft of ours covers it');
+      await page.fill('#h5-translate-input', '');
       await typeInPrompt(page, under, '\x1b[2mTry "fix the tests"\x1b[0m');
-      await page.waitForFunction(() => !document.querySelector('#h5-row-prompt .h5-ib-dot'), null, { timeout: 4000 });
+      await page.waitForFunction(() => !document.getElementById('h5-bottom').hasAttribute('data-hollow'), null, { timeout: 4000 });
       assert.equal((await resizesOf(page)).length, before, 'nothing of all this resized the terminal');
       await context.close();
     }
@@ -749,7 +752,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       const screen = await screenOf(page);
       const row = await place(page);
       near(row.b.height, screen.cell, 0.6, 'one row in a 540px window');
-      near(row.b.left, screen.left, 0.5, 'at the first column');
+      near(row.b.left, screen.left + 2 * (screen.right - screen.left) / await page.evaluate(() => window.terms.at(-1).cols), 0.6, 'after Claude\'s mark');
       const words = await page.evaluate(() => ({ hint: document.getElementById('h5-translate-input').placeholder, mark: document.getElementById('h5-row-prompt').getAttribute('aria-label'), mic: document.getElementById('h5-line-mic').getAttribute('aria-label') }));
       assert.ok(/[\u4e00-\u9fff]/.test(words.hint) && /[\u4e00-\u9fff]/.test(words.mark) && /[\u4e00-\u9fff]/.test(words.mic), `Chinese names (${JSON.stringify(words)})`);
       assert.ok(await page.evaluate(() => { const input = document.getElementById('h5-translate-input'); return input.scrollWidth <= input.clientWidth + 1; }), 'the hint fits the row');
@@ -910,6 +913,20 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       const before = (await sentOf(page)).length;
       await page.keyboard.press('ArrowUp');
       await page.waitForFunction(count => window.sockets.at(-1).sent.slice(count).some(item => item.includes('[A')), before, { timeout: 3000 });
+      // A permission dialog after Tab (made-up text): the field is what follows "No, ", and that label stays the terminal's.
+      await page.evaluate(() => new Promise(done => {
+        const term = window.terms.at(-1);
+        const rows = ['\u2500'.repeat(term.cols - 1), '  Run command', '', '    npm test', '', '  Do you want to proceed?', '    1. Yes', "    2. Yes, and don't ask again", ' \u276f 3. \x1b[38;5;153mNo, \x1b[39m\x1b[2mand tell Claude what to do differently\x1b[22m', '', '  Esc to cancel'];
+        const top = term.rows - rows.length + 1;
+        term.write(`\x1b[?25l\x1b[2J\x1b[${top};1H${rows.join('\r\n')}\x1b[${top + 8};11H\x1b[?25h`, done);
+      }));
+      await modeIs(page, 'open');
+      await onPrompt(page, 2);
+      const screen = await screenOf(page);
+      const cell = (screen.right - screen.left) / await page.evaluate(() => window.terms.at(-1).cols);
+      await page.waitForFunction(x => Math.abs(document.getElementById('h5-bottom').getBoundingClientRect().left - x) < 1, screen.left + 10 * cell, { timeout: 4000 }); // after "No, "
+      assert.deepEqual(await around(page), { left: 'terminal', above: 'terminal', below: 'terminal' });
+      await shot(page, 'dialog-permission');
       await context.close();
     }
 

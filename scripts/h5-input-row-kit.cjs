@@ -171,23 +171,33 @@ const drawPrompt = (page, first) => page.evaluate(top => {
 // The drawn rows of the shown terminal: { top, cell, count, left }.
 const screenOf = page => page.evaluate(() => { const r = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect(); const count = window.terms.at(-1).rows; return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, cell: r.height / count, count }; });
 const onRow = (screen, y) => Math.abs((y - screen.top) / screen.cell - Math.round((y - screen.top) / screen.cell)) * screen.cell;
-// Beside a draft of several lines nothing of the terminal is seen in the column under (over the prompt) or above (docked) the mark: at a point of that column the
-// row's own box or its cover is on top, in the terminal's colour.
+// A draft of several lines hides the terminal where its text is. Over the prompt the row's own opaque box covers the text's cells, one program row per line, and
+// the marker's button stays on the program's row (the last one); docked, the column above the mark is covered as well.
 const columnCovered = (page, docked) => page.evaluate(dock => {
   const bar = document.getElementById('h5-bottom');
   const mark = document.getElementById('h5-row-prompt');
   const form = document.getElementById('h5-translate').getBoundingClientRect();
-  // The middle and the last line at the mark's column belong to the row (its opaque box), and the one mark stands on the first line (docked: the last).
   const at = mark.getBoundingClientRect();
   const line = at.height;
-  const inRow = y => { const hit = document.elementFromPoint(at.left + 3, y); return Boolean(hit) && bar.contains(hit); };
-  if (!dock && !(inRow(form.top + line * 1.5) && inRow(form.bottom - line / 2))) return false;
-  if (Math.abs(dock ? at.bottom - form.bottom : at.top - form.top) > 1 || document.querySelectorAll('.h5-ib-glyph').length !== 1) return false;
-  const seen = value => { const c = getComputedStyle(value.node, value.part).backgroundColor; return c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)'; };
-  if (!dock) return seen({ node: bar, part: null }) && Math.abs(bar.getBoundingClientRect().height - form.height) < 1.5;
+  const inRow = (x, y) => { const hit = document.elementFromPoint(x, y); return Boolean(hit) && bar.contains(hit); };
+  const seen = (node, part) => { const c = getComputedStyle(node, part).backgroundColor; return c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)'; };
+  if (!dock) {
+    const box = bar.getBoundingClientRect();
+    return inRow(box.left + 3, form.top + line * 1.5) && inRow(box.left + 3, form.bottom - line / 2) && Math.abs(at.bottom - form.bottom) <= 1 && seen(bar, null) && Math.abs(box.height - form.height) < 1.5 && !document.querySelector('.h5-ib-glyph');
+  }
+  if (!inRow(at.left + 3, form.bottom - line / 2) || Math.abs(at.bottom - form.bottom) > 1 || document.querySelectorAll('.h5-ib-glyph').length !== 1) return false;
   const cover = getComputedStyle(mark, '::before');
-  return seen({ node: mark, part: '::before' }) && Math.abs(parseFloat(cover.height) + mark.getBoundingClientRect().height - form.height) < 1.5;
+  return seen(mark, '::before') && Math.abs(parseFloat(cover.height) + at.height - form.height) < 1.5;
 }, docked);
+// What a pointer meets around the row over the prompt: left of its text (the program's marker), and on the rows above and below it, 20px in from its left edge
+// (the tap areas of the controls at the right end reach further). 'terminal', 'mark' (the button on the program's marker) or 'row'.
+const around = page => page.evaluate(() => {
+  const box = document.getElementById('h5-bottom').getBoundingClientRect();
+  const screen = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect();
+  const cell = screen.height / window.terms.at(-1).rows;
+  const what = (x, y) => { const node = document.elementFromPoint(x, y); return !node ? '' : node.closest('#h5-row-prompt') ? 'mark' : node.closest('#h5-bottom') ? 'row' : node.closest('.h5-xterm') ? 'terminal' : node.id || node.tagName; };
+  return { left: what(box.left - 3, box.bottom - cell / 2), above: what(box.left + 20, box.top - cell / 2), below: what(box.left + 20, box.bottom + cell / 2) };
+});
 const CLEAR = { 'h5-mouse-handle': JSON.stringify({ x: 1, y: 0.2 }), 'h5-chat-swipe-tip': '1' }; // the mouse handle high up, away from the prompt row; the tip about the swipe was seen
 // Claude Code's footer as version 2.1.357 draws it, at the bottom of the screen: a rule, the "❯" row (a no-break space after it), a rule, two status rows and, with
 // background agents, an empty row and one row for "main" and each agent. Returns the rows under the prompt row.
@@ -220,7 +230,7 @@ const drawDialog = (page, field) => page.evaluate(on => new Promise(done => {
   const top = term.rows - rows.length + 1;
   term.write(`\x1b[?25l\x1b[2J\x1b[${top};1H${rows.join('\r\n')}${on ? `\x1b[${top + 5};8H\x1b[?25h` : `\x1b[${top + 3};3H`}`, () => done(2));
 }), field);
-// The row stands on the terminal row that has `under` rows of the screen below it (folded, its prompt mark too).
+// The row stands on the terminal row that has `under` rows of the screen below it (folded, the button on the marker too).
 const onPrompt = (page, under) => page.waitForFunction(count => {
   const screen = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect();
   const cell = screen.height / window.terms.at(-1).rows;
@@ -246,6 +256,10 @@ async function dialogField(page, { ask, gone = async () => {} }) {
   const screen = await screenOf(page);
   const cell = (screen.right - screen.left) / await page.evaluate(() => window.terms.at(-1).cols);
   assert.ok(Math.abs((await rect(page, '#h5-bottom')).left - (screen.left + 7 * cell)) < 1, 'the row begins where the field does');
+  // Only the field's cells are covered: the option's number, the other options, the dialog's frame and footer are the terminal's, and there is no mark.
+  assert.deepEqual(await around(page), { left: 'terminal', above: 'terminal', below: 'terminal' });
+  assert.equal(await page.locator('#h5-row-prompt').count(), 0, 'no button over a dialog');
+  await shot(page, `dialog-field-${await page.evaluate(() => window.innerWidth)}`);
   await field().click();
   await page.keyboard.type('my own answer');
   const before = (await sentOf(page)).length;
@@ -261,7 +275,7 @@ async function dialogField(page, { ask, gone = async () => {} }) {
   await modeIs(page, 'open');
   await onPrompt(page, again);
   await inputIs(page, 'the prompt draft');
-  near((await rect(page, '#h5-bottom')).left, screen.left, 1, 'back over the prompt');
+  near((await rect(page, '#h5-bottom')).left, screen.left + 2 * cell, 1, 'back over the prompt');
 }
 const openMenu = async page => {
   const box = await rect(page, '#h5-translate');
@@ -355,12 +369,12 @@ async function focusIs(page, want, message) {
   assert.equal(await focusOf(page), want, message);
 }
 const launch = () => chromium.launch({ headless: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
-// The prompt mark: whose input the row is, its colour and its box.
+// The button on the prompt mark (over the program's own marker it draws nothing; a docked row's draws the mark): whose input the row is, and its box.
 const promptOf = page => page.evaluate(() => {
   const node = document.getElementById('h5-row-prompt');
   if (!node) return null;
   const r = node.getBoundingClientRect();
-  return { owner: node.dataset.owner || '', color: getComputedStyle(node).color, label: node.getAttribute('aria-label'), dot: Boolean(node.querySelector('.h5-ib-dot')), hollow: Boolean(node.querySelector('svg.h5-ib-hollow path[fill="none"]')), glyph: getComputedStyle(node.querySelector('.h5-ib-glyph')).visibility,
-    dotLook: node.querySelector('.h5-ib-dot') ? (d => [d.backgroundColor, parseFloat(d.width), d.borderTopWidth])(getComputedStyle(node.querySelector('.h5-ib-dot'))) : null, left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, hidden: getComputedStyle(node).visibility === 'hidden' };
+  const style = getComputedStyle(node);
+  return { owner: node.dataset.owner || '', color: style.color, background: style.backgroundColor, text: node.textContent, label: node.getAttribute('aria-label'), left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, hidden: style.visibility === 'hidden' };
 });
-module.exports = { ontoPrompt, focusIs, SHOTS, CLEAR, columnCovered, STREAM, near, pageErrors, useOrigin, openPage, rect, area, place, sentOf, resizesOf, focusOf, shot, drawPrompt, screenOf, onRow, drawFooter, drawBoxed, drawDialog, dialogField, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, cellOf, centre, reload, cardKit, launch, promptOf };
+module.exports = { ontoPrompt, focusIs, SHOTS, CLEAR, columnCovered, around, STREAM, near, pageErrors, useOrigin, openPage, rect, area, place, sentOf, resizesOf, focusOf, shot, drawPrompt, screenOf, onRow, drawFooter, drawBoxed, drawDialog, dialogField, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, cellOf, centre, reload, cardKit, launch, promptOf };

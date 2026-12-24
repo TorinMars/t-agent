@@ -4,6 +4,8 @@
 // `fanEnv(ui)` says which functions this page has now (the buttons of the others are left out, not greyed); `runFan(ui, id)` runs one inside the pointerup
 // of the lift, so the browser still counts the user activation (the file picker, the clipboard, the microphone).
 
+import { floatShown, toggleFloat } from './float-keys-state.mjs';
+
 // The reference of the task the page shows (`sourceKey|taskId`, as CommandBar.jsx builds it for its New session suggestion), or null.
 const shownTask = state => (state.shownTarget && state.shownTarget.sourceKey && state.shownTarget.taskId ? `${state.shownTarget.sourceKey}|${state.shownTarget.taskId}` : null);
 
@@ -27,6 +29,7 @@ export function fanEnv(ui, doc = typeof document === 'undefined' ? null : docume
     width: has('toggleTerminalWidth') && Boolean(state.terminalWidth),
     study: Boolean(options.study) && state.learnEnabled !== false,
     studyOn: Boolean(options.studyOn), // the fan's Study button is switched on (study-session.mjs `mode`)
+    floatOn: floatShown(), // the floating window "Keys and tools" is shown on this device (float-keys-state.mjs): its button says so
   };
 }
 
@@ -43,6 +46,7 @@ export const FAN_RUN = Object.freeze({
   copy: ui => ui.actions.openCopy(), // the copy view ("Copy text" behind "More" in the session menu)
   width: ui => ui.actions.toggleTerminalWidth(), // Fit to screen and Wide
   esc: ui => ui.actions.key({ key: 'Escape' }), // the Esc key of the key row
+  float: () => { toggleFloat(); }, // as `ui.actions.toggleKeysTools` (FloatKeysGate.jsx): the floating window "Keys and tools" (FloatKeys.jsx): shown becomes hidden, hidden becomes shown
   keyboard: ui => ui.actions.key({ action: 'keyboard' }), // the terminal's on-screen keyboard key
   customize: ui => { if (typeof ui.actions.openFanButtons === 'function') ui.actions.openFanButtons(); }, // the dialog "Fan buttons" (FanButtons.jsx)
   settings: ui => ui.actions.openSettings('mouse-handle'), // Settings, "Mouse handle", where the handle's options are (MouseHandleSettings.jsx)

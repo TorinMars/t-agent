@@ -1,7 +1,7 @@
 // "Fan buttons": the dialog where the person chooses what each of the 13 slots of the handle's long-press fan does ("Customizable buttons" in
 // docs/design/page-terminal-mouse-ball.md). Opened by the fan's "Customize buttons" button (`ui.actions.openFanButtons`, registered here while the handle is drawn). A
 // bottom sheet (the shared `BottomSheet`) on a phone, a centred dialog on a computer, the one dialog pattern of docs/design/page-dialogs.md. The slots are listed
-// as the fan has them, the inner arc then the outer arc, each with a select of every function the fan knows; the colour dot is the function's own group. A change
+// as the fan has them, the inner arc then the outer arc, each with a select of every function the fan knows (15 for the 13 slots); the colour dot is the function's own group. A change
 // takes effect at once and is kept in the shared page state (fan-layout.mjs `LAYOUT_KEY`), so every device and engine shows the same fan. "Restore defaults" clears it.
 import { useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
@@ -69,6 +69,8 @@ function Content({ layout, onRestore, onClose, phone }) {
       ) : <DialogTitle id={TITLE_ID}>{t('Fan buttons')}</DialogTitle>}
       <DialogContent dividers sx={phone ? { flex: '1 1 auto' } : undefined}>
         <DialogContentText variant="body2" sx={{ mb: 2 }}>{t('Choose what each button of the handle’s fan does. A function sits in one place: choosing one that is used elsewhere swaps the two.')}</DialogContentText>
+        {/* A layout chosen before the function existed does not hold it: one line says that it is there to choose. */}
+        {layout.includes('float') ? null : <DialogContentText id="h5-fan-buttons-new" variant="body2" sx={{ mb: 2 }}>{t('New: “Keys and tools” shows a floating window of keys and tools over the session. It is in no slot of your fan yet; choose it for a slot below.')}</DialogContentText>}
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
           <Typography variant="overline" color="text.secondary">{t('Inner arc')}</Typography>
           {slots.slice(0, INNER).map(slot => <SlotRow key={slot} slot={slot} layout={layout} />)}

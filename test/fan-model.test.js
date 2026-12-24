@@ -216,10 +216,10 @@ test('the pill goes over the fan on the free side for an arc button and beside a
 });
 
 test('the content: the fixed order, 13 + 5, and what the page, the engine or the device does not have is left out, not greyed', async () => {
-  const { fanContent, flatItems, ARC_ITEMS, COLUMN_ITEMS } = await load('fan-items.mjs');
+  const { fanContent, flatItems, itemById, ARC_ITEMS, COLUMN_ITEMS } = await load('fan-items.mjs');
   const all = { touch: true, sessions: true, needs: true, newSession: true, docs: true, commands: true, voice: true, copy: true, width: true, study: true };
   const full = fanContent(all);
-  assert.deepEqual(full.arc.map(i => i.id), ['scroll', 'mouse', 'sessions', 'needs', 'newSession', 'docs', 'commands', 'customize', 'voice', 'paste', 'copy', 'width', 'esc']);
+  assert.deepEqual(full.arc.map(i => i.id), ['scroll', 'mouse', 'sessions', 'needs', 'newSession', 'docs', 'commands', 'customize', 'voice', 'paste', 'copy', 'width', 'float']);
   assert.deepEqual(full.column.map(i => i.id), ['hide', 'move', 'study', 'settings', 'keyboard']);
   assert.equal(ARC_ITEMS.length, 13);
   const noTask = fanContent({ ...all, newSession: false }).arc.map(i => i.id);
@@ -235,6 +235,12 @@ test('the content: the fixed order, 13 + 5, and what the page, the engine or the
   assert.equal(off.on, undefined);
   const on = fanContent({ ...all, studyOn: true }).column.find(i => i.id === 'study');
   assert.deepEqual([on.on, on.note, on.label, on.icon], [true, 'On. Tap to switch it off', 'Study mode', 'learn']);
+  // Keys and tools is the switch of the floating window: marked `on`, named "Hide keys and tools", with its note while the window is shown on this device; Esc left the default fan and stays a function.
+  assert.equal(fanContent(all).arc.find(i => i.id === 'float').on, undefined);
+  const shown = fanContent({ ...all, floatOn: true }).arc.find(i => i.id === 'float');
+  assert.deepEqual([shown.on, shown.note, shown.label, shown.icon, shown.group], [true, 'Shown. Choose it again to hide it', 'Hide keys and tools', 'fanKeys', 'input']);
+  assert.equal(fanContent({ ...all, floatOn: true }, ['float', 'esc']).arc[0].on, true, 'in a slot of the person\'s own layout too');
+  assert.equal(itemById('esc').text, 'Esc');
   // The stay-down buttons are Scroll, Mouse and Move only.
   assert.deepEqual([...ARC_ITEMS, ...COLUMN_ITEMS].filter(i => i.stay).map(i => i.id), ['scroll', 'mouse', 'move']);
   // Groups: the five hues, no other.
@@ -245,7 +251,7 @@ test('the content: the fixed order, 13 + 5, and what the page, the engine or the
   assert.equal(computer.arc.some(i => i.id === 'customize'), true, 'Customize buttons needs nothing: it is always there');
   assert.deepEqual(computer.column.map(i => i.id), ['hide', 'move', 'study', 'settings']);
   assert.equal(fanContent({ ...all, sessions: false, voice: false }).arc.length, 11);
-  assert.equal(fanContent({}).arc.map(i => i.id).join(), 'scroll,mouse,customize,paste,esc', 'with nothing known: only what needs no page function');
+  assert.equal(fanContent({}).arc.map(i => i.id).join(), 'scroll,mouse,customize,paste,float', 'with nothing known: only what needs no page function');
   for (const item of [...ARC_ITEMS, ...COLUMN_ITEMS]) assert.ok(item.label && item.note && item.group, `${item.id} has a name, a line and a group`);
 });
 
@@ -261,13 +267,13 @@ test('the actions: each button runs the page\'s own action, read at the lift, an
   const voice = { disabled: false, click: () => calls.push('voice') };
   const doc = { getElementById: id => (id === 'h5-voice' ? voice : id === 'h5-image-picker' ? {} : null), documentElement: { hasAttribute: () => false } };
   const env = fanEnv(ui, doc);
-  assert.deepEqual(env, { touch: true, sessions: true, needs: true, newSession: true, docs: true, commands: true, voice: true, copy: true, width: true, study: false, studyOn: false });
+  assert.deepEqual(env, { touch: true, sessions: true, needs: true, newSession: true, docs: true, commands: true, voice: true, copy: true, width: true, study: false, studyOn: false, floatOn: false });
   assert.equal(fanEnv(ui, doc, { study: true }).study, true, 'Study mode: the learning settings have the field (the setting itself may be off)');
   assert.equal(fanEnv(ui, doc, { study: true, studyOn: true }).studyOn, true, 'Study mode: the button is switched on');
   assert.equal(fanEnv({ actions, get: () => ({ input: 'touch', learnEnabled: false }) }, doc, { study: true }).study, false, 'the Learn app is off: no Study mode');
   assert.equal(runFan(ui, 'study', doc), false, 'Study mode is the handle\'s own button (MouseBall.jsx), not a page action');
   for (const id of Object.keys(FAN_RUN)) assert.equal(runFan(ui, id, doc), true, id);
-  assert.deepEqual(calls, ['switcher', 'needs', 'new:local|7:replace', 'docs', 'commands', 'key:{"action":"draft"}', 'voice', 'key:{"action":"paste"}', 'copy', 'width', 'key:{"key":"Escape"}', 'key:{"action":"keyboard"}', 'fan buttons', 'settings:mouse-handle']);
+  assert.deepEqual(calls, ['switcher', 'needs', 'new:local|7:replace', 'docs', 'commands', 'key:{"action":"draft"}', 'voice', 'key:{"action":"paste"}', 'copy', 'width', 'key:{"key":"Escape"}', 'key:{"action":"keyboard"}', 'fan buttons', 'settings:mouse-handle'], 'Keys and tools (`float`) is no page action: it switches the window (test/float-keys-model.test.js)');
   assert.equal(fanEnv({ actions, get: () => ({ input: 'touch' }) }, doc).newSession, false, 'no shown task: no New session');
   assert.equal(fanEnv({ actions: {}, get: () => ({ input: 'touch', shownTarget: { sourceKey: 'local', taskId: 7 } }) }, doc).newSession, false, 'no addSession: no New session');
   assert.equal(runFan(ui, 'scroll', doc), false, 'the handle\'s own buttons are not page actions');

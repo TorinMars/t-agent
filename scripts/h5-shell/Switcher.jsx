@@ -20,7 +20,7 @@ import Typography from '@mui/material/Typography';
 import { t } from './common.jsx';
 import { columnStatus } from './session-state.mjs';
 import { openIn } from './session-look.mjs';
-import { NextWaiting, RecentRow, useMinute, whenText } from './RecentRow.jsx';
+import { NextWaiting, RecentRow, useMinute, whenTexts } from './RecentRow.jsx';
 import { recentRows } from './recent-rows.mjs';
 import { moveSelection, recentKey, removableAt, selectionAfterRemove, startIndex } from './recent-sessions.mjs';
 import { SoftFade, TOUCH } from './theme.mjs';
@@ -216,7 +216,7 @@ function OpenSwitcher({ ui, switcher }) {
       <Box ref={listRef} component="ul" className="h5-switcher-list" aria-label={t('Recent sessions')} sx={{ listStyle: 'none', m: 0, p: 0, px: 1, pb: 1, flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain' }}>
         {rows.map((row, index) => (
           <RecentRow
-            key={row.key} row={row} when={whenText(row, now)} ui={ui} selected={index === selected}
+            key={row.key} row={row} {...whenTexts(row, now)} ui={ui} selected={index === selected}
             sheet={{ onOpen: () => choose(index), onRemove: () => remove(index) }}
           />
         ))}

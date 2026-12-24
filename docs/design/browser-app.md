@@ -2,6 +2,8 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
+**Status 2026-12-24.** The app now lives in `TorinMars/t-browser`; `apps/browser/` here is frozen until it is removed, and the paths below still name it. The server loads its copies in `lib/browser-app-contract/` (kept by `scripts/sync-browser-app-contract.js`). Steps: done, 1 (first t-browser release) and 2 (these copies); open, 3 (fetching a pinned release), 4 (builds use the pin), 5 (removing `apps/browser/`), 6 (routine checks).
+
 The decisions of the user (2026-12-18, final; background in `docs/HANDOFF.md`'s history for this date): T-Agent Browser is a separate desktop application, macOS only for now, built with Electron. Each engine (a computer that runs T-Agent, such as TM1 or K01) has its own copy of it on its own computer. It is the system default browser on that computer: links from Mail, Messages, a terminal program and any other program arrive in it. Agent sessions of that engine drive it, and the person uses it too, on that same computer, with the same tabs; there is no use of one engine's browser from another engine and no streaming of its screen into the T-Agent page. It replaces the Chrome-extension route of `tcli browser` for sessions on a computer where it is installed, by reusing the extension's wire contract, permission gate, site library, recordings and workflows wherever the design below lets it.
 
 **Decisions of 2026-12-18 and 2026-12-19** (the user's; they change the plan below where they say so):

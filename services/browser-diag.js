@@ -5,11 +5,11 @@
 // until then. Reading (`tcli browser diag`) goes the same way, so any engine shows the main one's record.
 //
 // Storage: JSON lines in <data home>/browser-diag/diag-YYYY-MM-DD.jsonl (the day it was received, mode 0600), kept 14 days, at most `dayBytes` a
-// day. No database table and no state key. What arrives is scrubbed again with the browser's own rules (apps/browser/main/diag-scrub.js): the
+// day. No database table and no state key. What arrives is scrubbed again with the browser's own rules (lib/browser-app-contract/diag-scrub.js, a copy of the t-browser file): the
 // engine does not rely on the sender having done it.
 const fs = require('node:fs');
 const path = require('node:path');
-const { cleanEvent, KINDS } = require('../apps/browser/main/diag-scrub');
+const { cleanEvent, KINDS } = require('../lib/browser-app-contract/diag-scrub');
 
 const FEATURE = 'browser-diag';
 const REQUEST = 'diag.upload';

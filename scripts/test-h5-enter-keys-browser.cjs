@@ -1,7 +1,7 @@
 // The Enter keys of the draft box (#h5-translate-input) in real Chromium, with real key presses and a real IME composition (CDP). On a computer: Enter sends the text as typed,
 // Option/Alt+Enter translates and sends, Cmd/Ctrl+Enter and Shift+Enter make a new line at the caret and keep the caret visible, Enter that confirms an IME candidate does nothing, an empty box and a
-// running translation make both do nothing. On a touch device the on-screen Return stays a new line (an open on-screen keyboard is a shorter viewport at the same width)
-// and a hardware Enter sends as typed. The server is mocked (no data folder is used).
+// running translation make both do nothing. On a touch device the on-screen Return sends as typed too (an open on-screen keyboard is a shorter viewport at the same width),
+// and so does a hardware Enter. The server is mocked (no data folder is used).
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -298,19 +298,20 @@ async function touchDevice(browser) {
   const { context, page, input } = await openPage(browser, { viewport: { width, height }, touch: true });
   assert.equal(await page.evaluate(() => document.documentElement.dataset.input), 'touch');
 
-  // The on-screen keyboard is open: Return is a new line, nothing is sent, and it does not count as a hardware keyboard.
+  // The on-screen keyboard is open: Return sends as typed, once, and it does not count as a hardware keyboard.
   {
     const sends = (await typedToTerminal(page)).length;
     const asked = translations.length;
     await input.focus();
     await setHeight(page, width, height - 320);
+    assert.equal(await input.getAttribute('enterkeyhint'), 'send', 'the key says Send');
     await page.keyboard.type('phone');
     await page.keyboard.press('Enter');
-    await page.keyboard.type('line');
-    assert.equal(await input.inputValue(), 'phone\nline', 'the on-screen Return is a new line');
-    await noSend(page, sends, asked, 'the on-screen Return');
+    await waitForSends(page, sends + 2);
+    assert.deepEqual((await typedToTerminal(page)).slice(sends), ['phone', '\r'], 'the on-screen Return sends as typed');
+    assert.equal(await input.inputValue(), '');
+    assert.equal(translations.length, asked, 'no translate request');
     assert.equal(await hardwareSeen(page), false, 'on-screen keys are not a hardware keyboard');
-    await input.fill('');
     await setHeight(page, width, height);
   }
 
@@ -340,17 +341,17 @@ async function touchDevice(browser) {
     await input.fill('');
   }
 
-  // A hardware keyboard was seen earlier and is gone now: an open on-screen keyboard keeps its Return as a new line.
+  // A hardware keyboard was seen earlier and is gone now: the Return of an open on-screen keyboard sends as well, with the Shift it may report.
   {
     const sends = (await typedToTerminal(page)).length;
     const asked = translations.length;
     await input.focus();
     await setHeight(page, width, height - 320);
     await page.keyboard.type('later');
-    await page.keyboard.press('Enter');
-    assert.equal(await input.inputValue(), 'later\n', 'the on-screen Return stays a new line after a hardware keyboard was seen');
-    await noSend(page, sends, asked, 'the on-screen Return after a hardware keyboard was seen');
-    await input.fill('');
+    await page.keyboard.press('Shift+Enter');
+    await waitForSends(page, sends + 2);
+    assert.deepEqual((await typedToTerminal(page)).slice(sends), ['later', '\r'], 'the on-screen Return sends after a hardware keyboard was seen');
+    assert.equal(translations.length, asked, 'no translate request');
     await setHeight(page, width, height);
   }
   await context.close();

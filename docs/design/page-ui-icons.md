@@ -174,6 +174,7 @@
 | Stop a Claude chat turn (beside the send button) | border | - | `stopSquare`, shared with the notebook's Stop |
 
 The Learn page's own icons live in `scripts/h5-shell/learn-icons.mjs`, not in `Icons.jsx`: `Icons.jsx` is in the first screen, whose size is capped (`test/page-bundles.test.js`), and only the Learn chunk draws them. The module adds them to `PATHS` when the chunk loads, so `<Icon name>` draws them like any other icon.
+| The input row's "Translate and send" (`#h5-line-translate`, a touch screen, only for a text with Chinese) | none | none | text label "EN", the one Chinese character for "translate" in the Chinese interface; 14px, the row's line |
 | Terminal on-screen keyboard: letters, digits, symbols, `123`, `ABC`, `#+=`, Space | none | none | text labels (the layer keys are named "Numbers and symbols", "Letters", "More symbols") |
 | Ctrl+C | none | none | text "^C" |
 | Editor app: its navigation item and Open editor / Edit | self-drawn `code` / edit | 4766959 (edit) | `code` in the registry; `edit` 20px in the menu, 22px in the viewer header |

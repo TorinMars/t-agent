@@ -86,11 +86,12 @@ async function draw(page, rows, [column, row], bracketed) {
   await page.evaluate(([x, y]) => window.sockets.at(-1).emit(`\r\x1b[2K\x1b[${y + 1};${x + 1}H`), [column, row]);
   await page.waitForFunction(text => !document.querySelector('.h5-xterm:not([hidden]) .xterm-rows').textContent.includes(text), sentinel);
 }
-// Translate and send, the owner's decision of 2026-12-24 (the plain send is as typed): Option/Alt+Enter on a computer, the send arrow held on a touch screen.
+// Translate and send, the owner's decision of 2026-12-24 (the plain send is as typed): Option/Alt+Enter on a computer; on a touch screen the row's "Translate and send"
+// button, which is there only for a text with Chinese, so another text is translated by the action behind it.
 async function translateSend(page) {
   const own = page.locator('.h5-draft-actions #h5-translate-button'); // the classic touch draft box keeps its own Send
   if (await own.isVisible()) return own.click();
-  if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) return page.locator('#h5-translate-send').click({ delay: 650 });
+  if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) return page.evaluate(() => { const own = document.getElementById('h5-line-translate'); if (own) own.click(); else window.H5UI.actions.translateDraft(); });
   return page.locator('#h5-translate-input').press('Alt+Enter');
 }
 async function press(page, input, button, text) {

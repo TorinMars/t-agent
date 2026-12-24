@@ -123,9 +123,19 @@ export function useLineVoice(ui, { block, open, question, target, fixed = false 
       if (event.repeat || now.current.sending) return;
       finishAndSend(event.altKey ? 'translate' : 'spoken-send'); // Enter: as spoken; Option/Alt+Enter: translate, then send
     };
+    // The on-screen keyboard that gives no usable keydown for Return (keyCode 229, or Shift with its capitals on): the same as that Enter above.
+    const lineBreak = event => {
+      if (event.inputType !== 'insertLineBreak' || event.isComposing || event.target.id !== 'h5-translate-input' || !isOpen()) return;
+      if (ui.get().input === 'pointer' || ui.get().hasKeyboard) return; // a keyboard's Shift+Enter is a new line
+      const control = recording();
+      if (!control || (control.state === 'idle' && !now.current.sending)) return;
+      take(event);
+      if (!now.current.sending) finishAndSend('spoken-send');
+    };
     window.addEventListener('keydown', key, true);
-    return () => window.removeEventListener('keydown', key, true);
-  }, [block, toggle, finishAndSend, giveUp, isOpen]);
+    window.addEventListener('beforeinput', lineBreak, true);
+    return () => { window.removeEventListener('keydown', key, true); window.removeEventListener('beforeinput', lineBreak, true); };
+  }, [ui, block, toggle, finishAndSend, giveUp, isOpen]);
 
   // A press on the mic: hold to talk, or a click for hands-free (voice-hold.mjs).
   const press = event => { if (event.button === 0) setMessage(''); pressMic(event); };
@@ -133,12 +143,12 @@ export function useLineVoice(ui, { block, open, question, target, fixed = false 
   return { state, mode, sending, message, hold, toggle, press };
 }
 
-// Touch: the send arrow held for `HOLD_SEND_MS` translates and sends (`translateDraft`, as the computer menu's "Translate and send"), with a tick;
-// the click of that press is then nothing (`quietRelease`). A finger that moves away, or a shorter press, is not a hold.
-const HOLD_SEND_MS = 500;
+// Touch: the send arrow held for `HOLD_LINE_MS` makes a new line at the caret (the Return of the on-screen keyboard sends), with a tick; the click of
+// that press is then nothing (`quietRelease`). A finger that moves away, or a shorter press, is not a hold.
+const HOLD_LINE_MS = 500;
 const HOLD_SLOP = 10;
-// The message is on its way while the finger is still down, and the row has changed under it: in a chat Stop now stands where the arrow was, so the click of
-// the release would stop the turn just started. That one click is dropped; the next press, however soon, is the person's and works.
+// The row may have changed under the finger by the time it lifts, so the click of that release is dropped; the next press, however soon, is the person's
+// and works.
 const RELEASE_MS = 300;
 function quietRelease() {
   let timer = 0;
@@ -157,7 +167,7 @@ function quietRelease() {
   window.addEventListener('click', drop, true);
   for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, up, true);
 }
-function useHoldSend(ui, on) {
+function useHoldLine(ui, on) {
   const hold = useRef({ timer: 0, x: 0, y: 0 });
   const stop = useCallback(() => clearTimeout(hold.current.timer), []);
   useEffect(() => stop, [stop]);
@@ -170,8 +180,8 @@ function useHoldSend(ui, on) {
       hold.current.timer = setTimeout(() => {
         quietRelease();
         keyTick();
-        if (ui.actions.translateDraft) ui.actions.translateDraft();
-      }, HOLD_SEND_MS);
+        if (ui.actions.insertNewline) ui.actions.insertNewline();
+      }, HOLD_LINE_MS);
     },
     onPointerMove: event => { if (Math.hypot(event.clientX - hold.current.x, event.clientY - hold.current.y) > HOLD_SLOP) stop(); },
     onPointerUp: stop, onPointerCancel: stop, onPointerLeave: stop,
@@ -180,10 +190,11 @@ function useHoldSend(ui, on) {
 }
 
 // The right end of the row: the caption (the recording, the translation, why the mic could not start), the mic and, while the row holds text, the send arrow
-// (`#h5-translate-send`: the plain send, as typed, by the form's submit; held on a touch screen: translate, then send). The arrow stays in the tree without a size while there is no text,
+// (`#h5-translate-send`: the plain send, as typed, by the form's submit; held on a touch screen: a new line). On a touch screen, while the text holds Chinese
+// (`chinese`), a "Translate and send" button stands left of the arrow (`#h5-line-translate`). The arrow stays in the tree without a size while there is no text,
 // so the voice outcomes can press it. `tools`: what the "+" before the mic does (a computer: the tools' menu, opened at the button; a touch screen whose
 // handle is hidden or has no fan: the floating window of keys and tools), null for no "+". `before`: a control a host puts left of the send arrow (a chat's Stop).
-export function LineEnd({ ui, voice, translating, pointer = true, draft = false, tools = null, before = null }) {
+export function LineEnd({ ui, voice, translating, pointer = true, draft = false, chinese = false, tools = null, before = null }) {
   const listening = voice.state === 'listening';
   const [since, setSince] = useState(0);
   const [at, setAt] = useState(0);
@@ -211,13 +222,17 @@ export function LineEnd({ ui, voice, translating, pointer = true, draft = false,
           : kind === 'listening' ? tfill('Listening {1} · Esc to stop', clockText(at - since))
             : kind === 'translating' ? t('Translating…') : '';
   // The caption takes room from the draft: its wrapped lines are measured again.
-  useLayoutEffect(() => { if (ui.actions.refitDraft) ui.actions.refitDraft(); }, [ui, kind, words.length]);
-  const title = t(!pointer ? 'Voice input: hold to speak, release to send' : listening && voice.mode === 'free' ? 'Voice input: click to send' : 'Voice input: click or hold to speak');
   const sendShown = draft && !kind;
-  const holdSend = useHoldSend(ui, !pointer);
-  const sendName = t(pointer ? 'Send' : 'Send. Hold: translate and send');
+  const translateShown = !pointer && sendShown && chinese;
+  useLayoutEffect(() => { if (ui.actions.refitDraft) ui.actions.refitDraft(); }, [ui, kind, words.length, sendShown, translateShown]);
+  const title = t(!pointer ? 'Voice input: hold to speak, release to send' : listening && voice.mode === 'free' ? 'Voice input: click to send' : 'Voice input: click or hold to speak');
+  const holdLine = useHoldLine(ui, !pointer);
+  const sendName = t(pointer ? 'Send' : 'Send. Hold: new line');
+  // A finger on a control of the row leaves the focus in the field, so the on-screen keyboard stays. Cancelling `mousedown` (each control does, for a
+  // mouse) is not enough on Android: its long press moves the focus by itself unless `pointerdown` is cancelled. The click still comes.
+  const keepFocus = pointer ? undefined : event => { if (event.target.closest('button')) event.preventDefault(); };
   return (
-    <Box className="h5-ib-end" sx={END}>
+    <Box className="h5-ib-end" sx={END} onPointerDown={keepFocus}>
       {words ? <Box component="span" className="h5-ib-caption" role="status" aria-live={kind === 'listening' && !picked ? 'off' : 'polite'} data-kind={kind} sx={[CAPTION, (kind === 'error' || voice.hold.pick === 'cancel') && { color: 'error.main' }]}>{words}</Box> : null}
       {tools ? (
         <ButtonBase id="h5-line-tools" className="h5-ib-tools" aria-label={t('Tools')} title={t('Tools')} aria-haspopup="menu" onClick={event => tools(event.currentTarget)} onMouseDown={event => event.preventDefault()} sx={TAP}>
@@ -233,8 +248,13 @@ export function LineEnd({ ui, voice, translating, pointer = true, draft = false,
         onClick={event => { if (event.detail === 0) voice.toggle(); }} onMouseDown={event => event.preventDefault()} sx={MIC_SX}
       ><Icon name="voice" size={14} /></ButtonBase>
       {before}
+      {translateShown ? (
+        <ButtonBase id="h5-line-translate" className="h5-ib-translate" type="button" disabled={translating} aria-label={t('Translate and send')} title={t('Translate and send')}
+          onClick={() => { if (ui.actions.translateDraft) ui.actions.translateDraft(); }} onMouseDown={event => event.preventDefault()} sx={TRANSLATE_SX}
+        >{t('EN')}</ButtonBase>
+      ) : null}
       <ButtonBase
-        id="h5-translate-send" className="h5-ib-send" type="button" disabled={translating} aria-label={sendName} title={sendName} {...holdSend}
+        id="h5-translate-send" className="h5-ib-send" type="button" disabled={translating} aria-label={sendName} title={sendName} {...holdLine}
         onClick={() => document.getElementById('h5-translate')?.requestSubmit()}
         aria-hidden={sendShown ? undefined : true} tabIndex={sendShown ? 0 : -1} data-shown={sendShown ? '' : undefined} onMouseDown={event => event.preventDefault()} sx={SEND_SX}
       ><Icon name="send" size={14} /></ButtonBase>
@@ -271,6 +291,8 @@ const MIC_SX = [TAP, {
   },
 }];
 const STOP_SX = [TAP, { color: 'text.primary' }];
+// "Translate and send": a text label in the size of the row's icons, on the row's own line.
+const TRANSLATE_SX = [TAP, { typography: 'button', fontSize: 14, lineHeight: 'var(--h5-ib-row)', letterSpacing: 0, textTransform: 'none', '&.Mui-disabled': { color: 'text.disabled' } }];
 // The send arrow, in the primary colour; without a size while the row holds no text.
 const SEND_SX = [TAP, theme => ({
   color: theme.inputRow.send, '&:hover': { color: theme.inputRow.send }, '&.Mui-disabled': { color: 'text.disabled' },

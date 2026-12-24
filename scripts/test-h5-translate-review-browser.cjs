@@ -237,7 +237,7 @@ const activeId = page => page.evaluate(() => document.activeElement && document.
       const asked = requests.length;
       await touch.input.focus(); // on a touch screen the box is hidden until it has the focus
       await touch.input.fill('one');
-      await touch.page.locator('#h5-translate-send').click({ delay: 650 }); // held: translate
+      await touch.page.evaluate(() => window.H5UI.actions.translateDraft()); // translate: the English text has no button of its own
       await waitFor(async () => (await touch.input.inputValue()) === 'Fix this window', 'touch: the English is in the box');
       await touch.page.locator('.h5-notice-capsule .h5-notice-message', { hasText: 'Translated: check it, then tap Send' }).waitFor({ timeout: 5000 });
       assert.equal(requests.length, asked + 1);

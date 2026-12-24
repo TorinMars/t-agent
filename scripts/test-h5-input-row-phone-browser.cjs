@@ -2,12 +2,12 @@
 // prompt" in docs/design/page-terminal-and-bottom-bar.md) in real headless Chromium with a touch screen at 390 and 320px, in English and in Chinese
 // (scripts/h5-input-row-kit.cjs; the computer is scripts/test-h5-input-block-browser.cjs). The system keyboard is a stub of the visual viewport.
 // A Claude terminal has no key row and no tools row: our row lies on Claude's prompt row, one terminal row high, with the green mark, the hint and the mic,
-// and no keyboard comes by itself; a tap on the row gives the field the focus (the system keyboard); the send arrow translates and sends; a long draft
+// and no keyboard comes by itself; a tap on the row gives the field the focus (the system keyboard); the send arrow sends; a long draft
 // grows upward to four rows; a tap on the mark folds it (the red hollow mark, the caption "Terminal's input" for a moment) and a tap again brings it back
 // with the draft; a keyboard that is up is swapped in place: the terminal's own keyboard floats over the terminal, which is moved and not resized, at its
 // own height, so the row stands directly above whichever keyboard is up; the keys of its top row and its Hide key; a tap on the terminal's own prompt row shows and hides the terminal's keyboard; Claude's question
 // hides the row; with the handle hidden or its fan off the row has a plus for the floating window of keys and tools; a pull up on the row opens Recent sessions, a swipe
-// to the right the drawer, the send arrow held translates and sends; footers of different heights; a plain shell has the row docked, with the terminal's keyboard under it; the switch off keeps the classic
+// to the right the drawer, the send arrow held makes a new line; Return of the system keyboard sends and a text with Chinese has its Translate button; footers of different heights; a plain shell has the row docked, with the terminal's keyboard under it; the switch off keeps the classic
 // bar with its key row and tools row. First: the mouse handle lies over the row (keyboard down and up) and under the drawer, Recent sessions, a menu and
 // the saved commands list. H5_SHOT_DIR=<dir> saves screenshots (3x).
 const assert = require('node:assert/strict');
@@ -124,7 +124,7 @@ async function phone(browser, width, zh) {
   assert.ok(look.font, `${label}: the terminal's font and size`);
   assert.ok(look.fits, `${label}: the hint fits the row (${look.placeholder})`);
   if (zh) assert.ok(/[\u4e00-\u9fff]/.test(look.placeholder) && /[\u4e00-\u9fff]/.test(mark.label), `${label}: Chinese words`);
-  else assert.ok(['Hold Send to translate', 'Chinese → English'].includes(look.placeholder), look.placeholder);
+  else assert.ok(['Hold Send: new line', 'Chinese → English'].includes(look.placeholder), look.placeholder);
   near(look.micWidth, 44, 0.5, `${label}: the mic's box is 44px wide`);
   near(look.micHeight, screen.cell, 0.6, `${label}: and drawn one row high`);
   assert.deepEqual([look.micAbove, look.micBelow, look.markAbove, look.markBelow, look.markRight], ['h5-line-mic', 'h5-line-mic', 'h5-row-prompt', 'h5-row-prompt', ''], `${label}: the tap areas of the mic and the mark are 44px high around the row; the field begins right after the mark`);
@@ -154,6 +154,20 @@ async function phone(browser, width, zh) {
   near(arrow.width, 44, 0.5, `${label}: the send arrow's box is 44px wide`);
   assert.ok((await rect(page, '#h5-line-mic')).right <= arrow.left + 0.5, `${label}: the mic is left of the arrow`);
   await shot(page, `${tag}-typing`);
+  // "Translate and send" is there only while the text holds Chinese: a short label between the mic and the arrow.
+  const translate = page.locator('#h5-line-translate');
+  for (const [text, chinese] of [['Check it', false], ['Check \u8d39', true], ['Check ', false], ['\u5148\u770b\u4e00\u4e0b\u8d39\u7528', true]]) {
+    await page.locator('#h5-translate-input').fill(text);
+    await translate.waitFor({ state: chinese ? 'visible' : 'detached', timeout: 4000 });
+    if (text !== 'Check ') await shot(page, `${tag}-row-${chinese ? 'chinese' : 'english'}`);
+  }
+  assert.deepEqual([await translate.textContent(), await translate.getAttribute('aria-label'), await translate.getAttribute('title')], zh ? ['\u8bd1', '\u7ffb\u8bd1\u5e76\u53d1\u9001', '\u7ffb\u8bd1\u5e76\u53d1\u9001'] : ['EN', 'Translate and send', 'Translate and send'], `${label}: its label and name`);
+  const boxes = await Promise.all(['#h5-line-mic', '#h5-line-translate', '#h5-translate-send'].map(id => rect(page, id)));
+  near(boxes[1].width, 44, 0.5, `${label}: 44px wide`);
+  assert.ok(boxes[0].right <= boxes[1].left + 0.5 && boxes[1].right <= boxes[2].left + 0.5, `${label}: mic, translate, arrow`);
+  near(boxes[1].top, boxes[2].top, 0.5, `${label}: on the row's line`);
+  assert.ok((await rect(page, '#h5-translate-input')).right <= boxes[0].left + 0.5, `${label}: the controls do not lie on the text`);
+  await page.locator('#h5-translate-input').fill(zh ? '\u5148\u770b\u4e00\u4e0b\u8d39\u7528' : 'Also check the fee');
 
   // A long draft grows upward, to four rows on a phone, then scrolls inside; the bottom edge stays on the prompt row.
   await page.locator('#h5-translate-input').fill('one\ntwo\nthree\nfour\nfive\nsix');
@@ -347,7 +361,7 @@ async function list(browser) {
 }
 
 // Fingers on the row (CDP): a pull up that starts on the row, on its mark or, folded, on the terminal's prompt row opens Recent sessions; a swipe to the
-// right pulls the drawer out; a small move stays a tap; the microphone keeps the finger; the send arrow held translates and sends.
+// right pulls the drawer out; a small move stays a tap; the microphone keeps the finger; the send arrow held makes a new line.
 async function fingers(browser, terminal) {
   const server = { translations: [], question: null };
   const { context, page } = await openPage(browser, server, { viewport: { width: 390, height: 760 }, touch: true, storage: CLEAR, terminal });
@@ -423,23 +437,23 @@ async function fingers(browser, terminal) {
   await touch('touchEnd');
   await page.waitForFunction(() => document.getElementById('h5-voice').voiceInput.state === 'idle', null, { timeout: 8000 });
   assert.deepEqual(server.translations, []);
-  // The arrow held for half a second translates and sends, once; a tap sends as typed.
+  // The arrow held for half a second makes a new line and sends nothing; a tap right after it sends as typed.
   await page.locator('#h5-translate-input').fill('git status');
   await page.locator('#h5-translate-send[data-shown]').waitFor();
-  assert.match(await page.locator('#h5-translate-send').getAttribute('aria-label'), /Hold: translate and send/);
+  assert.match(await page.locator('#h5-translate-send').getAttribute('aria-label'), /Hold: new line/);
   const arrow = await middle('#h5-translate-send');
   const typed = text => page.evaluate(value => window.sockets.at(-1).sent.filter(item => item.includes(value)).length, text);
   await touch('touchStart', arrow.x, arrow.y);
   await page.waitForTimeout(700);
   await touch('touchEnd');
-  await inputIs(page, '');
-  await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('Translated text')), null, { timeout: 5000 });
-  assert.deepEqual(server.translations, ['git status'], `${label}: held, translated once`);
+  await inputIs(page, 'git status\n');
+  await page.waitForTimeout(400);
+  assert.equal(await typed('git status'), 0, `${label}: held, nothing sent`);
   // A new press right after that release (its own click is dropped, for at most 300 ms) is a press of its own.
   await page.locator('#h5-translate-input').fill('git diff');
   await page.locator('#h5-translate-send[data-shown]').tap();
   await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('git diff')), null, { timeout: 5000 });
-  assert.deepEqual([await typed('git diff'), await typed('Translated text'), server.translations], [1, 1, ['git status']], `${label}: a tap right after the hold sends as typed`);
+  assert.deepEqual([await typed('git diff'), server.translations], [1, []], `${label}: a tap right after the hold sends as typed`);
   await context.close();
 }
 
@@ -537,6 +551,101 @@ async function handleLayer(browser, height) {
   await context.close();
 }
 
+// The Return of the on-screen keyboard and the presses on the row's controls, with that keyboard up.
+async function returns(browser) {
+  const server = { translations: [], question: null, config: { enabled: true, hasApiKey: true, review_before_send: true } };
+  const { context, page } = await openPage(browser, server, { viewport: { width: 390, height: 760 }, touch: true, storage: CLEAR });
+  await ontoPrompt(page);
+  const field = page.locator('#h5-translate-input');
+  assert.equal(await field.getAttribute('enterkeyhint'), 'send', 'the key says Send');
+  const up = async () => {
+    await field.tap();
+    await focusIs(page, 'field');
+    await keyboard(page, KEYBOARD);
+    await page.waitForFunction(() => window.H5UI.get().softKeyboard === true);
+  };
+  const down = async () => { await keyboard(page, 0); await page.waitForFunction(() => window.H5UI.get().softKeyboard === false); };
+  // What reached the terminal since `from`, after things had the time to happen twice.
+  const since = async from => { await page.waitForTimeout(400); return (await sentOf(page)).slice(from).filter(item => !item.startsWith('{')); };
+  const press = kind => field.evaluate((el, what) => {
+    const key = extra => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true, ...extra }));
+    const line = () => el.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertLineBreak', bubbles: true, cancelable: true }));
+    if (what === 'composing') { key({ keyCode: 229, isComposing: true }); key({ isComposing: true }); }
+    else if (what === 'beforeinput') { key({ key: 'Unidentified', keyCode: 229 }); line(); }
+    else if (what === 'both') { key(); line(); }
+  }, kind);
+  // Each way of pressing Return sends the text once and empties the field.
+  for (const [kind, act] of [['key', () => page.keyboard.press('Enter')], ['beforeinput', () => press('beforeinput')], ['both', () => press('both')]]) {
+    await up();
+    await field.fill(`ls ${kind}`);
+    const from = (await sentOf(page)).length;
+    await act();
+    assert.deepEqual(await since(from), [`ls ${kind}`, '\r'], `${kind}: sent once`);
+    await inputIs(page, '');
+    await down();
+  }
+  await up();
+  let from = (await sentOf(page)).length;
+  await page.keyboard.press('Enter');
+  await press('beforeinput');
+  assert.deepEqual(await since(from), [], 'Return in an empty field sends nothing');
+  await inputIs(page, '');
+  await field.fill('ni');
+  await press('composing');
+  assert.deepEqual(await since(from), [], 'an Enter of a composition sends nothing');
+  await inputIs(page, 'ni');
+  // Pasted text keeps its line breaks and is not a Return.
+  await field.fill('');
+  await field.evaluate(el => { el.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertFromPaste', data: 'a\nb', bubbles: true, cancelable: true })); });
+  await page.keyboard.insertText('a\nb');
+  assert.deepEqual(await since(from), [], 'a paste sends nothing');
+  await inputIs(page, 'a\nb');
+
+  // No press on a control takes the focus: its pointerdown is cancelled (a long press on Android moves the focus otherwise).
+  await page.evaluate(() => {
+    window.presses = [];
+    window.blurs = 0;
+    window.addEventListener('pointerdown', event => { const button = event.target.closest('button'); if (button) setTimeout(() => window.presses.push([button.id, event.defaultPrevented])); }, true);
+    document.getElementById('h5-translate-input').addEventListener('blur', () => { window.blurs += 1; });
+  });
+  const cdp = await context.newCDPSession(page);
+  const hold = async selector => {
+    const r = await rect(page, selector);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.left + r.width / 2, y: r.top + r.height / 2 }] });
+    await page.waitForTimeout(900);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  await field.fill('first');
+  await hold('#h5-translate-send');
+  assert.deepEqual(await since(from), [], 'the held arrow and its release send nothing');
+  await inputIs(page, 'first\n');
+  await focusIs(page, 'field', 'the held arrow keeps the focus');
+  await page.keyboard.type('\u4f60');
+  await page.locator('#h5-line-translate').tap();
+  await inputIs(page, 'Translated text'); // "Review before sending": the English comes into the field
+  assert.deepEqual(server.translations, ['first\n\u4f60'], 'the button translates');
+  await focusIs(page, 'field', 'the translate button keeps the focus');
+  assert.equal(await page.locator('#h5-line-translate').count(), 0, 'no button for the English');
+  // The microphone held, then slid far away: nothing is sent, so what is checked is the press itself.
+  const mic = await rect(page, '#h5-line-mic');
+  const at = (x, y) => [{ x, y }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(mic.left + mic.width / 2, mic.top + mic.height / 2) });
+  await page.waitForFunction(() => document.getElementById('h5-voice').voiceInput.state === 'listening', null, { timeout: 8000 });
+  await page.waitForTimeout(600);
+  await focusIs(page, 'field', 'the held microphone keeps the focus');
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(30, 100) });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForFunction(() => document.getElementById('h5-voice').voiceInput.state === 'idle', null, { timeout: 8000 });
+  await focusIs(page, 'field', 'and after it');
+  assert.equal(await page.evaluate(() => window.blurs), 0, 'the field never lost the focus');
+  await field.fill('git status');
+  from = (await sentOf(page)).length;
+  await page.locator('#h5-translate-send').tap();
+  assert.deepEqual(await since(from), ['git status', '\r'], 'a tap on the arrow sends as typed');
+  assert.deepEqual(await page.evaluate(() => window.presses), ['h5-translate-send', 'h5-line-translate', 'h5-line-mic', 'h5-translate-send'].map(id => [id, true]), 'every press is cancelled at pointerdown');
+  await context.close();
+}
+
 (async () => {
   const browser = await launch();
   try {
@@ -546,6 +655,7 @@ async function handleLayer(browser, height) {
     await phone(browser, 320, false);
     await phone(browser, 390, true);
     await phone(browser, 320, true);
+    await returns(browser);
     await list(browser);
     await dialog(browser);
     await fingers(browser, 'Claude 1');

@@ -919,15 +919,15 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       await input.blur();
     }
 
-    // The on-screen Return is a new line in the box and never sends (the viewport is made shorter, as an open on-screen keyboard does); a hardware Enter is below.
-    // Several lines reach the terminal as one paste (or joined, see below).
+    // The draft box while the on-screen keyboard is up (the viewport is made shorter); what its Return sends is in scripts/test-h5-enter-keys-browser.cjs and the
+    // phone input row's script. Several lines reach the terminal as one paste (or joined, see below).
     {
       const input = page.locator('#h5-translate-input');
       const requests = translateRequests.length;
       const inputs = (await sent()).length;
       const oneLine = await input.evaluate(el => el.getBoundingClientRect().height);
       await input.focus();
-      assert.equal(await input.getAttribute('enterkeyhint'), 'enter', 'the on-screen Enter key is a new-line key');
+      assert.equal(await input.getAttribute('enterkeyhint'), 'send', 'the on-screen Enter key says Send');
       const fullSize = page.viewportSize();
       await page.setViewportSize({ width: fullSize.width, height: fullSize.height - 300 });
       // Wait for the page's own resize handler (it sets --h5-height and notes the open keyboard), not only for the browser's viewport.
@@ -939,22 +939,22 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       assert.ok(await page.locator('#h5-translate-button').isVisible(), 'Send stays above the keyboard');
       assert.ok(await page.locator('#h5-translate-send').isVisible(), 'Send as is stays above the keyboard');
       await page.keyboard.type('MULTI one');
-      await page.keyboard.press('Enter');
-      await page.keyboard.press('Shift+Enter');
+      await page.keyboard.press('Control+Enter');
+      await page.keyboard.press('Control+Enter');
       await page.keyboard.type('two');
-      assert.equal(await input.inputValue(), 'MULTI one\n\ntwo', 'Enter and Shift+Enter both insert a new line');
+      assert.equal(await input.inputValue(), 'MULTI one\n\ntwo', 'Ctrl+Enter inserts a new line');
       await barSettled();
       const grown = await input.evaluate(el => ({ height: el.getBoundingClientRect().height, overflowY: getComputedStyle(el).overflowY }));
       assert.ok(grown.height > oneLine + 10, `the box grows after new lines (${oneLine} to ${grown.height})`);
-      await page.keyboard.press('Enter');
+      await page.keyboard.press('Control+Enter');
       await page.keyboard.type('three');
-      await page.keyboard.press('Enter');
+      await page.keyboard.press('Control+Enter');
       await page.keyboard.type('four');
       await barSettled();
       const many = await input.evaluate(el => ({ height: el.getBoundingClientRect().height, overflowY: getComputedStyle(el).overflowY }));
-      assert.ok(many.height > grown.height + 15 && many.overflowY === 'auto', 'five lines from Enter: four are shown, then the box scrolls inside');
-      assert.equal(translateRequests.length, requests, 'Enter sends no translate request');
-      assert.equal((await sent()).length, inputs, 'Enter writes nothing to the terminal');
+      assert.ok(many.height > grown.height + 15 && many.overflowY === 'auto', 'five lines: four are shown, then the box scrolls inside');
+      assert.equal(translateRequests.length, requests, 'a new line sends no translate request');
+      assert.equal((await sent()).length, inputs, 'a new line writes nothing to the terminal');
       // Enter that confirms an IME composition neither sends nor adds a line.
       const before = await input.inputValue();
       await input.evaluate(el => {

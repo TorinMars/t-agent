@@ -5600,6 +5600,9 @@
     // Whether the box holds text, for the small dot on the Draft keyboard key while the touch draft box is hidden (Terminal.jsx).
     const held = Boolean(translateInput.value && translateInput.value.trim());
     if (Boolean(ui.get().draftHeld) !== held) ui.set({ draftHeld: held });
+    // Whether it holds Chinese: the input row of a touch screen then has its "Translate and send" button (InputLine.jsx).
+    const chinese = held && Boolean(window.TerminalTranslate) && TerminalTranslate.hasChinese(translateInput.value);
+    if (Boolean(ui.get().draftChinese) !== chinese) ui.set({ draftChinese: chinese });
   }
   function autosize() {
     const input = translateInput;
@@ -5845,10 +5848,14 @@
   ui.actions.translateDraft = toBox => void submitBox(true, toBox);
   ui.actions.refitDraft = () => { autosize(); relayoutBar(); }; // the input line: its font, row height or width changed
   // The keys of the box (the user's rule; there is one box for the phone and the computer layouts):
-  // - Enter from a hardware keyboard sends the text as typed (the same submitBox, so an empty box or a running translation does nothing). It never adds a line.
-  // - Enter from an on-screen keyboard stays a new line (the browser inserts it): that keyboard has no other way to make one, and the buttons are right there.
+  // - Enter sends the text as typed (the same submitBox, so an empty box or a running translation does nothing). It never adds a line. That is a hardware
+  //   keyboard's Enter and the Return of an on-screen keyboard alike (the owner's decision, 2026-12-25).
   // - Cmd+Enter or Ctrl+Enter inserts a new line at the caret, replacing a selection. Only a hardware keyboard can press them. Browsers do nothing for these, so it is done here.
-  // - Shift+Enter is a new line (the browser's own). Option+Enter (Alt+Enter) translates and sends.
+  // - A hardware keyboard: Shift+Enter is a new line (the browser's own), Option+Enter (Alt+Enter) translates and sends.
+  // - An on-screen keyboard makes a new line by holding the send arrow (InputLine.jsx). Its Shift is not read: a keyboard with its capitals on can report
+  //   Shift with Return.
+  // - Some on-screen keyboards give no usable keydown for Return (keyCode 229): the `beforeinput` of the line break sends then. Pasted or dropped text is
+  //   not such an input and keeps its line breaks.
   // - An Enter that confirms an IME candidate is left alone in every combination: isComposing, or keyCode 229 (Safari ends the composition before this keydown).
   // A browser cannot name the keyboard, so "hardware" is: a computer (pointer mode), or a touch device where a hardware key was seen (`hasKeyboard`, entry.jsx) and no
   // on-screen keyboard is open right now (`hasKeyboard` is never cleared, so a keyboard taken away later must not turn the on-screen Return into a send).
@@ -5862,8 +5869,11 @@
       if (handler) handler.postMessage('hide');
     } catch { /* not the app */ }
   };
+  let addingLine = false; // our own new line is not a Return
   function insertNewline() {
     const input = translateInput;
+    if (document.activeElement !== input) input.focus({ preventScroll: true });
+    addingLine = true;
     // insertText is what typing does: it keeps the undo history and fires `input`, which runs autosize.
     let inserted = false;
     try { inserted = document.execCommand('insertText', false, '\n'); } catch { /* not supported: below */ }
@@ -5871,8 +5881,13 @@
       input.setRangeText('\n', input.selectionStart, input.selectionEnd, 'end');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     }
+    addingLine = false;
     revealCaret(input);
   }
+  ui.actions.insertNewline = insertNewline; // the held send arrow of the input row
+  // Return was taken by its keydown: a keyboard that reports the line break all the same is not sent twice.
+  const RETURN_ECHO_MS = 100;
+  let returnAt = -RETURN_ECHO_MS;
   // At its height cap the box scrolls inside, and autosize (which collapses the box to measure it, during the `input` event) loses the scroll the browser just made
   // for the caret. A copy of the text up to the caret, wrapped at the same width, gives the caret's line; only that line is scrolled into view.
   function revealCaret(input) {
@@ -5915,11 +5930,18 @@
       if (ui.actions.collapseInputBlock) ui.actions.collapseInputBlock();
       return;
     }
-    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || event.shiftKey) return;
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || (event.shiftKey && hardwareEnter())) return;
     if (event.metaKey || event.ctrlKey) { event.preventDefault(); insertNewline(); return; }
-    if (!event.altKey && !hardwareEnter()) return; // the on-screen Return: the browser's new line
     event.preventDefault();
+    returnAt = performance.now();
     if (!event.repeat) void submitBox(event.altKey); // a held key sends once
+  });
+  translateInput.addEventListener('beforeinput', event => {
+    if (event.inputType !== 'insertLineBreak' || event.isComposing || addingLine || hardwareEnter()) return;
+    event.preventDefault();
+    if (performance.now() - returnAt < RETURN_ECHO_MS) return;
+    returnAt = performance.now();
+    void submitBox(false);
   });
   // An image copied and pasted (or dropped) into the box is uploaded like "Upload image or file" and its link is put into the box at the caret, so text can
   // be added around it before sending ("Images in the text box" in docs/design/page-terminal-and-bottom-bar.md). Text paste is not touched. A failed

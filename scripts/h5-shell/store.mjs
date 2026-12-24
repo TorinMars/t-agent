@@ -130,6 +130,9 @@ export const initialState = () => ({
   terminalAgent: null, // 'claude' / 'notebook' when the current session is that agent's, null for a plain shell: picks the presets of the saved commands list
   terminalCell: 0, // the shown terminal's cell height in CSS px (h5.js `publishCell`), 0 while it is hidden or not measured: the input row is one of them high (input-block.mjs `boxSize`)
   terminalPromptRow: null, // how many rows of the shown terminal's screen are under Claude's prompt row (h5.js `readPromptRow`), null while not known: the input row lies on it
+  terminalPromptGone: null, // h5.js `readPromptRow`: true, the live screen has no prompt row; false, it has one; null, not read (scrolled back)
+  terminalPromptHad: false, // the shown terminal has had a prompt row on its screen
+  promptAway: false, // the prompt row has been gone for a moment (input-block.mjs `createAwayGate`, written by Terminal.jsx): no input row, and on a touch screen the keys of FloatKeysGate.jsx
   // The shell notebook shown instead of a terminal (h5.js `showNotebook`): { path, saved, live, kernel: { text, tone } | null }; null when none is. The
   // session header shows it (Header.jsx) and its menu acts on it (`ui.actions.notebookAction`).
   notebook: null,

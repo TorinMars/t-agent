@@ -161,6 +161,8 @@ test('while Claude asks: four keys at the bottom right, only in touch input mode
   assert.equal(askShown({ touch: true, chat: false, question: 'select', shown: false }), true);
   assert.equal(askShown({ touch: true, chat: false, question: 'accept', shown: false }), true);
   assert.equal(askShown({ touch: true, chat: false, question: '', shown: false }), false, 'gone after the answer');
+  assert.equal(askShown({ touch: true, chat: false, question: '', away: true, shown: false }), true, 'a list in the place of the prompt');
+  assert.equal(askShown({ touch: false, chat: false, question: '', away: true, shown: false }), false);
   assert.equal(askShown({ touch: true, chat: false, question: 'select', shown: true }), false, 'the window has the keys already');
   assert.equal(askShown({ touch: false, chat: false, question: 'select', shown: false }), false, 'a computer has a keyboard');
   assert.equal(askShown({ touch: true, chat: true, question: 'select', shown: false }), false, 'a chat asks with its own card');

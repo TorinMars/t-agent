@@ -39,13 +39,15 @@ function createEngine() {
   const doc = nb => ({ id: nb.id, task_id: nb.task_id, title: nb.title, path: nb.path, folder: nb.folder, revision: nb.revision, kernel: nb.kernel, cells: nb.cells });
   const send = (nb, event) => { for (const res of nb.clients) res.write(`data: ${JSON.stringify(event)}\n\n`); };
   const cellOf = (nb, id) => nb.cells.find(cell => cell.id === id);
-  const patch = (nb, id, change) => { Object.assign(cellOf(nb, id), change); send(nb, { type: 'cell', id, patch: change }); };
-  const output = (nb, id, from, lines) => { const cell = cellOf(nb, id); cell.lines = cell.lines.slice(0, from).concat(lines); send(nb, { type: 'output', id, from, lines, dropped: cell.dropped }); };
+  // A running cell that is deleted lives on until its run ends, as in the engine (services/notebook-kernels.js keeps the run's cell object).
+  const liveCell = (nb, id) => cellOf(nb, id) || (nb.current && nb.current.id === id ? nb.current : null);
+  const patch = (nb, id, change) => { Object.assign(liveCell(nb, id), change); send(nb, { type: 'cell', id, patch: change }); };
+  const output = (nb, id, from, lines) => { const cell = liveCell(nb, id); cell.lines = cell.lines.slice(0, from).concat(lines); send(nb, { type: 'output', id, from, lines, dropped: cell.dropped }); };
   const kernel = (nb, change) => { Object.assign(nb.kernel, change); send(nb, { type: 'kernel', kernel: nb.kernel }); };
   const later = ms => new Promise(resolve => setTimeout(resolve, ms));
 
   function finish(nb, id, exit, end) {
-    const cell = cellOf(nb, id);
+    const cell = liveCell(nb, id);
     const ended = Date.now();
     patch(nb, id, { state: end, exit, ended_at: ended, duration_ms: ended - cell.started_at });
     const cleared = end === 'failed' || end === 'stopped' || end === 'interrupted';
@@ -92,7 +94,8 @@ function createEngine() {
     const counter = nb.kernel.counter + 1;
     patch(nb, id, { state: 'running', count: counter, started_at: Date.now(), exit: null, ended_at: null, duration_ms: null });
     kernel(nb, { state: 'busy', running: id, queue: nb.kernel.queue.slice(1), counter });
-    void execute(nb, cellOf(nb, id));
+    nb.current = cellOf(nb, id);
+    void execute(nb, nb.current);
   }
   function applyOps(nb, list) {
     for (const op of list) {
@@ -661,6 +664,7 @@ async function longOutput(t, engine, nb) {
   await waitFor(page, atEnd);
   await page.locator('#h5-notebook .nb-pill').waitFor({ state: 'hidden', ...WAIT });
   await page.locator('#h5-notebook-stop').click();
+  await until(() => !nb.kernel.running, 'the long command is stopped'); // the next part replaces the cells
 }
 
 async function textCells(t, engine, nb) {

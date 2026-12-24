@@ -292,6 +292,8 @@ async function headers(browser, at, { width, height, touch, zh }) {
     await open(view, at, id);
     await page.locator('.h5-header #h5-usage .h5-usage-bar').first().waitFor();
     await until(async () => (await inHeader(view)) === 'open', `${kind} open`, 10_000);
+    // "Open" is shown before the terminal is drawn; a computer's "Wide terminal" comes with its first size, and the names give it 32px.
+    if (kind === 'terminal' && !touch) await page.locator('.h5-header #h5-term-width').waitFor();
     await settled(page);
     await page.mouse.move(width / 2, height / 2);
     seen[kind] = await boxes(view);

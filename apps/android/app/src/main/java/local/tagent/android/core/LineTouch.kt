@@ -126,8 +126,8 @@ data class LinePlan(
 
 /** What a touch on the line means. The service acts on each one ([LineTouch]); which action a slot runs is the assignment's ([GestureAssignment]). */
 sealed class LineEvent {
-    /** A slot of a tap fired: [GestureSlot.TAP] or [GestureSlot.DOUBLE_TAP]. */
-    data class Tapped(val slot: GestureSlot) : LineEvent()
+    /** A slot of a tap fired: [GestureSlot.TAP] or [GestureSlot.DOUBLE_TAP]; (x, y) is where the finger of that tap went down. */
+    data class Tapped(val slot: GestureSlot, val x: Float, val y: Float) : LineEvent()
 
     /** Held still: the fan of all actions opens ([LinePlan.fan]) with the finger at (x, y); the touch goes on as [FanMove] and [FanEnd], or [LineTouch.fanToTool] / [LineTouch.fanToPlace]. */
     data class FanOpen(val x: Float, val y: Float) : LineEvent()
@@ -186,6 +186,7 @@ sealed class LineEvent {
  * - Held still for [Config.longPressMs] (within [Config.holdSlop]) is the fan ([LinePlan.fan]) or "Place the line"; [fanToTool] and [fanToPlace] hand an open
  *   fan's touch over.
  * - A tap and a double tap as the ball had them: nothing when neither does something; at once when the double tap does nothing; else it waits for a second one.
+ *   A tap that passes to the window below is told only while no finger is on the line: a waiting one that a new touch overtakes is dropped.
  */
 class LineTouch(private val config: Config) {
     /** [density] px per dp; every distance is made from [PullRules] and [MouseRules] by it. The times are [PullRules]'. */
@@ -231,6 +232,9 @@ class LineTouch(private val config: Config) {
     private var still = true
     private var tapWaitsUntil: Long? = null
     private var waitingTapFires = false
+    private var waitingTapPasses = false
+    private var waitingX = 0f
+    private var waitingY = 0f
     private var second = false
 
     /** The stage now (NONE when no pull runs). */
@@ -257,7 +261,7 @@ class LineTouch(private val config: Config) {
         if (phase != Phase.IDLE) out += cancel(t)
         val waiting = tapWaitsUntil
         second = waiting != null && t <= waiting
-        if (waiting != null && !second && waitingTapFires) out += LineEvent.Tapped(GestureSlot.TAP)
+        if (waiting != null && !second) out += waitingTapDuringTouch()
         tapWaitsUntil = null
         plan = touchPlan
         phase = Phase.DOWN
@@ -353,7 +357,7 @@ class LineTouch(private val config: Config) {
                 val waiting = tapWaitsUntil
                 if (waiting != null && t >= waiting) {
                     tapWaitsUntil = null
-                    if (waitingTapFires) out += LineEvent.Tapped(GestureSlot.TAP)
+                    if (waitingTapFires) out += LineEvent.Tapped(GestureSlot.TAP, waitingX, waitingY)
                 }
             }
             else -> Unit
@@ -390,12 +394,15 @@ class LineTouch(private val config: Config) {
     private fun tap(t: Long): List<LineEvent> {
         val r = plan.recognition
         return when {
-            second -> listOf(LineEvent.Tapped(GestureSlot.DOUBLE_TAP))
+            second -> listOf(LineEvent.Tapped(GestureSlot.DOUBLE_TAP, fromX, fromY))
             !r.tapsMatter -> emptyList()
-            !r.tapWaits -> listOf(LineEvent.Tapped(GestureSlot.TAP))
+            !r.tapWaits -> listOf(LineEvent.Tapped(GestureSlot.TAP, fromX, fromY))
             else -> {
                 tapWaitsUntil = t + config.doubleTapMs
                 waitingTapFires = r.tapFires
+                waitingTapPasses = r.tapPasses
+                waitingX = fromX
+                waitingY = fromY
                 emptyList()
             }
         }
@@ -405,8 +412,12 @@ class LineTouch(private val config: Config) {
     private fun firstTapIfWaiting(): List<LineEvent> {
         if (!second) return emptyList()
         second = false
-        return if (waitingTapFires) listOf(LineEvent.Tapped(GestureSlot.TAP)) else emptyList()
+        return waitingTapDuringTouch()
     }
+
+    // The waiting tap, told while another finger is already on the line: not one that passes to the window below (performing it would end this touch).
+    private fun waitingTapDuringTouch(): List<LineEvent> =
+        if (waitingTapFires && !waitingTapPasses) listOf(LineEvent.Tapped(GestureSlot.TAP, waitingX, waitingY)) else emptyList()
 
     /** Where the pull stands at (x, y) and time t, from the state now (the region and stage it is in, with their hysteresis); nothing is changed. */
     private data class Pull(

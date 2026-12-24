@@ -38,6 +38,7 @@ import local.tagent.android.core.LineSettings
 import local.tagent.android.core.PageSize
 import local.tagent.android.core.PartLook
 import local.tagent.android.core.StatusScreen
+import local.tagent.android.core.TapPass
 import local.tagent.android.core.Unavailable
 import kotlin.math.roundToInt
 
@@ -391,6 +392,7 @@ class FloatBallActivity : SettingsScreen() {
         box.removeAllViews()
         parent = box
         try {
+            tapPassRow()
             val now = status
             when {
                 now == null -> row(getString(R.string.settings_float_ball_status), getString(R.string.settings_float_ball_status_none))
@@ -410,6 +412,15 @@ class FloatBallActivity : SettingsScreen() {
         } finally {
             parent = null
         }
+    }
+
+    /** Says when a tap on the line cannot be passed to the app below until the service is turned off and on ([TapPass.needsRestart]). */
+    private fun tapPassRow() {
+        val granted = AccessibilityState.capabilities(this, FloatBallService::class.java.name)
+        val tap = FloatBallSettings(PrefsStore(this, FloatBallSettings.PREFS)).gestures[GestureSlot.TAP]
+        val can = granted != null && granted and AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES != 0
+        if (!TapPass.needsRestart(accessibilityServiceOn(FloatBallService::class.java.name), tap, can, TapPassOutcome.refused)) return
+        row(getString(R.string.settings_float_ball_status), getString(R.string.settings_float_ball_tap_pass_blocked)) { openAccessibilitySettings() }
     }
 
     private fun open(screen: StatusScreen) {

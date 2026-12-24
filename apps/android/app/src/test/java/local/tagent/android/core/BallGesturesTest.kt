@@ -10,7 +10,7 @@ class BallGesturesTest {
     @Test
     fun theDefaultsAreTheUsersTable() {
         val d = GestureAssignment.DEFAULT
-        assertEquals(GestureAction.NONE, d[GestureSlot.TAP])
+        assertEquals(GestureAction.PASS_TAP, d[GestureSlot.TAP])
         assertEquals(GestureAction.NONE, d[GestureSlot.DOUBLE_TAP])
         assertEquals(GestureAction.BACK, d[GestureSlot.SIDE_SHORT])
         assertEquals(GestureAction.HOME, d[GestureSlot.SIDE_LONG])
@@ -28,7 +28,8 @@ class BallGesturesTest {
         for (slot in GestureSlot.entries.filter { it != GestureSlot.HOLD }) {
             val choices = BallGestures.choices(slot)
             assertFalse("$slot cannot take the tool", GestureAction.SELECT in choices)
-            assertEquals(GestureAction.entries.size - 1, choices.size)
+            // All but the tool; passing the tap on only for the Tap slot.
+            assertEquals(GestureAction.entries.size - (if (slot == GestureSlot.TAP) 1 else 2), choices.size)
             assertEquals(GestureAction.NONE, choices.first())
         }
         // A not allowed pair is the slot's default.
@@ -75,8 +76,10 @@ class BallGesturesTest {
     @Test
     fun recognitionFollowsTheAssignment() {
         val d = BallGestures.recognition(GestureAssignment.DEFAULT)
-        assertFalse("no tap does anything: taps are not looked at", d.tapsMatter)
-        assertFalse(d.tapWaits)
+        assertTrue("the tap passes on", d.tapsMatter && d.tapFires && d.tapPasses)
+        assertFalse("no double tap: it passes at the lift", d.tapWaits)
+        val noTap = BallGestures.recognition(GestureAssignment.DEFAULT.with(GestureSlot.TAP, GestureAction.NONE))
+        assertFalse("no tap does anything: taps are not looked at", noTap.tapsMatter || noTap.tapPasses)
         assertTrue("the hold opens the tool: its timer runs", d.holdTool)
         assertTrue("Back and Home: a threshold", d.sideSplit)
         assertFalse("up and up long both open T-Agent: no threshold, no tick", d.upSplit)
@@ -84,7 +87,7 @@ class BallGesturesTest {
         val tapOnly = BallGestures.recognition(GestureAssignment.DEFAULT.with(GestureSlot.TAP, GestureAction.HOME))
         assertTrue(tapOnly.tapsMatter && tapOnly.tapFires)
         assertFalse("no double tap: the tap is not delayed", tapOnly.tapWaits)
-        val double = BallGestures.recognition(GestureAssignment.DEFAULT.with(GestureSlot.DOUBLE_TAP, GestureAction.LOCK_SCREEN))
+        val double = BallGestures.recognition(GestureAssignment.DEFAULT.with(GestureSlot.TAP, GestureAction.NONE).with(GestureSlot.DOUBLE_TAP, GestureAction.LOCK_SCREEN))
         assertTrue(double.tapWaits)
         assertFalse("the single tap is None: told to nobody", double.tapFires)
         val shortNone = BallGestures.recognition(GestureAssignment.DEFAULT.with(GestureSlot.SIDE_SHORT, GestureAction.NONE))
@@ -92,6 +95,45 @@ class BallGesturesTest {
         val same = BallGestures.recognition(GestureAssignment.DEFAULT.with(GestureSlot.DOWN_LONG, GestureAction.RECENTS))
         assertFalse(same.downSplit)
         assertFalse(BallGestures.recognition(GestureAssignment.DEFAULT.with(GestureSlot.HOLD, GestureAction.NONE)).holdTool)
+    }
+
+    @Test
+    fun passingTheTapOnIsTheTapSlotsDefaultAndNoOtherSlotsChoice() {
+        assertEquals("passTap", GestureAction.PASS_TAP.key)
+        for (slot in GestureSlot.entries) assertEquals(slot == GestureSlot.TAP, BallGestures.allowed(slot, GestureAction.PASS_TAP))
+        // A missing word is the default; another choice and None stay as stored; an unknown word is the default.
+        fun tap(word: String?) = BallGestures.read { if (it == BallGestures.storeKey(GestureSlot.TAP)) word else null }[GestureSlot.TAP]
+        assertEquals(GestureAction.PASS_TAP, tap(null))
+        assertEquals(GestureAction.PASS_TAP, tap("teleport"))
+        assertEquals(GestureAction.NONE, tap("none"))
+        assertEquals(GestureAction.HOME, tap("home"))
+        // Stored for another slot it is that slot's default.
+        assertEquals(GestureAction.NONE, BallGestures.read { if (it == BallGestures.storeKey(GestureSlot.DOUBLE_TAP)) "passTap" else null }[GestureSlot.DOUBLE_TAP])
+        assertFalse("it needs the point of the tap, not the gate of the other actions", BallGestures.runs(GestureAction.PASS_TAP, locked = false, api = 34, canScreenshot = true))
+    }
+
+    @Test
+    fun aTapIsPassedOnOnlyWithNothingElseGoingOn() {
+        fun allowed(locked: Boolean = false, finger: Boolean = false, fan: Boolean = false, ball: Boolean = false, placing: Boolean = false, passing: Boolean = false) =
+            TapPass.allowed(locked, finger, fan, ball, placing, passing)
+        assertTrue(allowed())
+        assertFalse(allowed(locked = true))
+        assertFalse(allowed(finger = true))
+        assertFalse(allowed(fan = true))
+        assertFalse(allowed(ball = true))
+        assertFalse(allowed(placing = true))
+        assertFalse(allowed(passing = true))
+        assertTrue("the line never stays untouchable for long", TapPass.SAFETY_MS in (TapPass.SETTLE_MS + TapPass.TAP_MS + 1)..3000)
+    }
+
+    @Test
+    fun theServiceIsToBeTurnedOffAndOnWhenPassingIsSetAndCannotWork() {
+        val pass = GestureAction.PASS_TAP
+        assertTrue(TapPass.needsRestart(serviceOn = true, tap = pass, granted = false, lastRefused = false))
+        assertTrue(TapPass.needsRestart(serviceOn = true, tap = pass, granted = true, lastRefused = true))
+        assertFalse(TapPass.needsRestart(serviceOn = true, tap = pass, granted = true, lastRefused = false))
+        assertFalse(TapPass.needsRestart(serviceOn = false, tap = pass, granted = false, lastRefused = true))
+        assertFalse(TapPass.needsRestart(serviceOn = true, tap = GestureAction.NONE, granted = false, lastRefused = true))
     }
 
     @Test

@@ -194,9 +194,11 @@ const HANDLE_FAN = {
 // cards, the person's message), the hairline of the request card, the radii, the height of a step row, and the `accent` dot of a request that waits (its halo is
 // `notice.main`). The chat's bottom is the input row (`INPUT_ROW` below). Only the classic composer (the switch "Input line over the prompt" off) uses `lineFocus`,
 // `shadow`, `radius.composer`, `radius.composerTouch` and `status`.
+// The family the terminal draws with (h5.js `TERMINAL_FONT_FAMILY`, the same literal).
+const TERMINAL_FONT = 'Menlo, Monaco, "Courier New", monospace';
 const CHAT_TYPE = {
   chat: { fontSize: '14px', lineHeight: 1.5, letterSpacing: 0, fontWeight: 400 },
-  chatMono: { fontFamily: 'Menlo, Monaco, "Courier New", monospace', fontSize: '12px', lineHeight: '20px', letterSpacing: 0, fontWeight: 400 },
+  chatMono: { fontFamily: TERMINAL_FONT, fontSize: '12px', lineHeight: '20px', letterSpacing: 0, fontWeight: 400 },
 };
 const CHAT = {
   column: 760, side: 320, gutter: 16, gutterTouch: 12,
@@ -253,6 +255,17 @@ const NOTEBOOK = {
 };
 const NOTEBOOK_VARS = Object.fromEntries(Object.entries(NOTEBOOK).map(([name, value]) => [`--h5-nb-${name.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}`, String(value)]));
 
+// The page's own on-screen keyboard ("Terminal on-screen keyboard" in docs/design/page-terminal-and-bottom-bar.md; the owner's request, 2026-12-25,
+// prototype pr-0jpnh375gl): flat keys on the terminal's surface in the terminal's font. Read as `theme.osk`. `key` high (the gaps between the keys
+// belong to them: `rowGap`, `keyGap`), `padX` / `padBottom` around the rows; `letter`, `label` (a function key), `space` (the word on the Space key)
+// are font sizes and `icon` the icon of a function key. `fill` a letter key and Space, `fnFill` a function key, `tint` Enter and Shift while on,
+// `down` a pressed key. `topRow` / `topIcon`: the row of terminal keys on top of the terminal's keyboard (key-pad.jsx `OskKeys`).
+const OSK = {
+  font: TERMINAL_FONT, surface: 'var(--h5-bg)', key: 42, radius: '6px', letter: '18px', label: '13px', space: '11px', icon: 20,
+  rowGap: 6, keyGap: 5, padX: 4, padBottom: 8, topRow: 40, topIcon: 18,
+  fill: base.palette.action.hover, fnFill: 'rgba(255, 255, 255, 0.04)', tint: alpha(base.palette.primary.main, 0.16), down: 'rgba(255, 255, 255, 0.24)',
+};
+
 // The web links of a task ("The page" in docs/design/task-links.md; the owner's approved prototypes pr-6nb1hg2ubl and pr-ame0a4je20, 2026-12-24): the
 // computer's link bar under the session header (`bar`, `barTouch` in touch input mode), its items (`item` high with a `icon` link icon and `fontSize`
 // text, at most `maxWidth` wide) and the width of the Links menu.
@@ -263,6 +276,7 @@ const OPTIONS = {
   taskLinks: TASK_LINKS,
   sessionState: SESSION_STATE,
   inputRow: INPUT_ROW,
+  osk: OSK,
   notebook: NOTEBOOK,
   typography: CHAT_TYPE,
   dense: DENSE_SIZES,

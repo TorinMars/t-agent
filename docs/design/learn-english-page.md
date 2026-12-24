@@ -173,7 +173,7 @@
   without `new_left` in the summary (an older server) nothing. Learn settings have NEW WORDS (below).
 - **The page's own keyboard** (touch screen; `useLearnKeys` and `LearnKeys` in `Learn.jsx`, `#h5-learn-keys`): without a hardware keyboard (input
   mode not `pointer` and no `hasKeyboard`) the answer fields of Spell, Fill the gap, Dictation (and the hidden Build) have `inputmode="none"` (like the xterm
-  textarea), so the system keyboard never opens; T-Agent's keyboard (the terminal's `Keyboard` of `Osk.jsx`: same look, Shift one-shot or caps
+  textarea), so the system keyboard never opens; T-Agent's keyboard (the terminal's `Keyboard` of `Osk.jsx`: same flat look from `theme.osk`, no row of terminal keys, its own bottom rows, Shift one-shot or caps
   lock on a double tap, Backspace repeating after 400 ms every 60 ms, keys that never take the focus) sits at the bottom of the mode, where the
   system keyboard would be. Single words (`data-kind="letters"`): `qwertyuiop` / `asdfghjkl` / Shift `zxcvbnm` Backspace / apostrophe, hyphen and
   Hide at the right; on a phone three rows instead (`asdfghjkl'` / Shift `zxcvbnm-` Backspace, Hide an icon button in the pinned actions; "Compact

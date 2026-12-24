@@ -287,9 +287,6 @@
     const wasOpen = keyboardOpen;
     keyboardOpen = fullHeight - height > KEYBOARD_MIN_SHRINK;
     if (ui.get().softKeyboard !== keyboardOpen) ui.set({ softKeyboard: keyboardOpen }); // the shell's rows and sheets follow it
-    // The system keyboard's height as last seen: the terminal's own keyboard is at least that high while the input row lies over the prompt, so a swap of
-    // the two leaves the row where it is (Terminal.jsx `OSK_FLOAT`). Not kept: the next page measures again.
-    if (keyboardOpen) document.documentElement.style.setProperty('--h5-keyboard', `${Math.round(fullHeight - height)}px`);
     if (wasOpen !== keyboardOpen) keyboardSwap(keyboardOpen);
     if (wasOpen && !keyboardOpen) {
       // The keyboard went away: the translate box returns to rest at once (no timer; blur runs the focusout handler, which collapses the box, the bar and the terminal
@@ -4850,7 +4847,7 @@
   // The two keyboards of a touch screen with the input row over the prompt ("The two keyboards" in docs/design/page-terminal-and-bottom-bar.md): the system
   // keyboard types into our row, the terminal's own keyboard into the terminal. `rowKeyboard(which)` brings 'terminal', 'system' or none (null). A swap
   // waits for the system keyboard: the terminal's comes when the system one is down, and goes when the system one is up (or after OSK_SWAP_MS where the
-  // browser tells nothing), so the terminal is never moved for both at once and the row stays where it is.
+  // browser tells nothing), so the terminal is never moved for both at once; the row then stands on the keyboard that is up, whatever its height.
   const OSK_SWAP_MS = 600;
   let oskSwap = null; // 'show' or 'hide': what waits for the system keyboard
   let oskSwapTimer = 0;

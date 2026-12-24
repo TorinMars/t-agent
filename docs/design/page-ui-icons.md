@@ -126,7 +126,8 @@
 | Delete | none | none | text "Del" |
 | Shift | self-drawn `keyShift` | none | self-drawn: a hollow up arrow (drawn at 26px, like Tab) |
 | Draft box (touch): Send as is | `keyEnter` | 4767097 | library icon (the return arrow, as the Enter key: the text goes in as typed), 22px in a 44px icon button, `aria-label` = `title` "Send as is" |
-| Terminal on-screen keyboard: Shift / Backspace / Enter | `keyShift` / `keyBackspace` / `keyEnter` | none / none / 4767097 | the same icons as row 1 (Shift 24px, the others 22px), `aria-label` = `title` |
+| Terminal on-screen keyboard: Shift / Backspace / Enter | `keyShift` / `keyBackspace` / `keyEnter` | none / none / 4767097 | the same icons as row 1, 20px (`theme.osk.icon`), `aria-label` = `title` |
+| Terminal on-screen keyboard, top row: the arrows / Hide keyboard | `keyArrowLeft` / `keyArrowDown` / `keyArrowUp` / `keyArrowRight` / `down` | as row 1 / — | library icons, 18px; Hide keyboard is the `down` chevron of the Learn practice's Hide keyboard, `aria-label` = `title` "Hide keyboard". Esc, Tab, Ctrl and Alt are text |
 | Terminal on-screen keyboard: Caps lock | self-drawn `keyCapsLock` | none | self-drawn: the Shift arrow, shorter, over a bar (Shift tapped twice) |
 | Session kind mark: Shell notebook (task rows, Recent, the Recent sessions sheet, the New session dialog, the notebook's session header) | self-drawn `notebook` | none | self-drawn: a lab flask on the 24 grid (neck 9-15 at y3, body widening to y21 with rounded corners, a liquid line at y15), stroke 1.5, round caps and joins, `currentColor`; the library's experiment icon has bubbles that blur at 18px |
 | Shell notebook: Run, run button of a cell | caret-right | not looked up | `play` (Ant Design CaretRightOutlined) |

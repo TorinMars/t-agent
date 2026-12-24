@@ -18,7 +18,7 @@ const {
 } = require('../lib/version-utils');
 const { copyRelease, stageArchive, stageGithubArchive } = require('./archive-updater');
 const { createUpdateSource } = require('./update-source');
-const { createUpdatePrepare, removeStalePrefetchFolders, PREFETCH_PREFIX } = require('./update-prepare');
+const { createUpdatePrepare, updatesMayTouchCheckout, removeStalePrefetchFolders, PREFETCH_PREFIX } = require('./update-prepare');
 const { prepareWorkspace, trackedChanges, dirtyError } = require('../lib/git-update-workspace');
 const { createUpdateWhenIdle, RESTART_REQUIRED, DEFAULT_QUIET_MS } = require('./update-when-idle');
 const { detectSupervisor } = require('../lib/update-supervisor');
@@ -225,6 +225,9 @@ function safeError(error) {
 
 // `quiet`: the check is not part of an update (the timer, or the page asking). It runs every half hour and nearly always finds nothing, so the starts and
 // ends of its Git commands stay out of the service log (they used to be about 14 lines per check); a failure is printed as before.
+// A server a test started reads what its checkout already has and fetches nothing ("Where it never runs" in docs/design/update-check-and-versions.md).
+const checkoutWritable = () => updatesMayTouchCheckout(process.env, process.argv || []);
+
 async function runCheck({ force = false, quiet = false } = {}) {
   const git = quiet ? quietGit : execGit;
   const local = readLocalManifest();
@@ -247,10 +250,12 @@ async function runCheck({ force = false, quiet = false } = {}) {
   const readGithub = async () => {
     if (gitInstall) {
       // `+`: the tracking ref follows GitHub also when a bundle of the main engine set it to a commit GitHub does not have.
-      await withDeadline(
-        git(['fetch', config.gitRemote, `+refs/heads/${config.gitBranch}:refs/remotes/${config.gitRemote}/${config.gitBranch}`], FETCH_TIMEOUT_MS, { env: CHECK_FETCH_ENV }),
-        FETCH_TIMEOUT_MS + FETCH_GRACE_MS,
-      );
+      if (checkoutWritable()) {
+        await withDeadline(
+          git(['fetch', config.gitRemote, `+refs/heads/${config.gitBranch}:refs/remotes/${config.gitRemote}/${config.gitBranch}`], FETCH_TIMEOUT_MS, { env: CHECK_FETCH_ENV }),
+          FETCH_TIMEOUT_MS + FETCH_GRACE_MS,
+        );
+      }
       const target = `${config.gitRemote}/${config.gitBranch}`;
       const manifestText = await git(['show', `${target}:VERSION.json`]);
       result = { manifest: validateVersionManifest(JSON.parse(manifestText)) };
@@ -289,7 +294,7 @@ async function runCheck({ force = false, quiet = false } = {}) {
     // Only a newer version is fetched: a main engine that has not updated yet offers nothing.
     const newer = compareSemver(offered.manifest.app_version, local.app_version) > 0;
     if (gitInstall) {
-      if (newer) commit = await updateSource.fetchCommit(git, from, offered, { remote: config.gitRemote, branch: config.gitBranch });
+      if (newer && checkoutWritable()) commit = await updateSource.fetchCommit(git, from, offered, { remote: config.gitRemote, branch: config.gitBranch });
       restartRequired = await requiresRestart(git, runningCommit, commit || 'HEAD');
       await lookForRestart();
     } else pending = await pendingRestart(git);
@@ -638,6 +643,7 @@ const preparation = createUpdatePrepare({
   db,
   git: silentGit,
   isGit: () => installationType() === 'git',
+  allowed: checkoutWritable,
   runningCommit,
   remote: config.gitRemote,
   branch: config.gitBranch,
@@ -656,7 +662,7 @@ async function prepareInBackground() {
   if (state.remote_version !== version) await preparation.prepare(checkedSource);
 }
 const background = {
-  view: () => ({ enabled: preparation.enabled(), supported: installationType() === 'git' }),
+  view: () => ({ enabled: preparation.enabled(), supported: preparation.supported() }),
   async set(enabled) {
     await preparation.setEnabled(enabled);
     // Turned on: what is known to be available is downloaded now.

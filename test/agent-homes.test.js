@@ -73,6 +73,7 @@ test('serverEnv switches off the start-up jobs that run real programs, also for 
   assert.equal(require('../services/agent-usage').scheduleEnabled(env), false);
   assert.match(require('../services/attention-widget').blockedReason(env), /TA_WIDGET_DISABLED/);
   assert.match(require('../services/mac-app-autobuild').blockedReason(env), /TA_MAC_APP_AUTOBUILD/);
+  assert.equal(env.UPDATE_CHECK_ENABLED, 'false');
   // A test of one of these jobs names its switch.
   assert.equal(serverEnv({ AGENT_USAGE_SCHEDULE: 'on' }, base).AGENT_USAGE_SCHEDULE, 'on');
 });

@@ -10,6 +10,8 @@ const VoiceOverlay = (() => {
     let root, bubble, bars, cancelPill, textPill, hint;
     let levels = new Array(BARS).fill(0);
     let current = 'send';
+    let live = false; // whether the microphone is recording; until then the bubble is grey and the arc says it is starting
+    const say = () => { hint.textContent = tr(!live && current === 'send' ? 'Starting the microphone…' : LABELS[current]); };
     function build() {
       root = document.createElement('div');
       root.className = 'vo-overlay';
@@ -63,7 +65,13 @@ const VoiceOverlay = (() => {
         root.dataset.zone = next;
         cancelPill.classList.toggle('active', next === 'cancel');
         textPill.classList.toggle('active', next === 'text');
-        hint.textContent = tr(LABELS[next]);
+        say();
+      },
+      mic(on) {
+        if (!root) return;
+        live = on;
+        root.dataset.mic = on ? 'recording' : 'starting';
+        say();
       },
       zoneAt(x, y) {
         if (!root || root.hidden) return 'send';

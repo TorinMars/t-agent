@@ -108,7 +108,12 @@ html[data-input="touch"] .h5-terminal:has(#h5-view-bar) .h5-chat { top: 66px; }
 }
 .h5-translate-input textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* the hint stays on one line on a narrow phone */
 .h5-voice { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
-.h5-voice.listening { color: #e5484d; position: relative; }
+/* Three looks (voice-input.js), told apart without reading: starting (the microphone is not live yet, do not speak) is a hollow grey ring round a grey
+   icon; listening (speech is kept) is a solid red fill with a white icon and the glow above; working (after the stop) is a faint icon with neither.
+   Colour and fill only (inset shadow), so no box moves. Important: the bar and the composer colour their buttons themselves. */
+.h5-voice.starting { color: #9e9e9e !important; background-color: transparent !important; box-shadow: inset 0 0 0 2px rgba(158, 158, 158, .7) !important; }
+.h5-voice.listening { color: #fff !important; background-color: #d32f2f !important; position: relative; }
+.h5-voice.working { color: #9e9e9e !important; background-color: transparent !important; opacity: .45; }
 /* Voice input turned off in Settings (voice-input.js sets the attribute): no microphone anywhere (the other tools share the free room). */
 html[data-voice-off] .h5-voice, html[data-voice-off] #h5-line-mic { display: none !important; }
 /* The input line (the input block, InputLine.jsx) shows a running translation as a dimmed draft and a caption: no glow, nothing loops. */
@@ -162,6 +167,8 @@ html[data-input="touch"] .terminal-owner-prompt button { min-height: 44px; }
 .vo-bubble::after { content: ""; position: absolute; left: 50%; bottom: -9px; width: 18px; height: 18px; margin-left: -9px; border-radius: 3px; background: inherit; transform: rotate(45deg); }
 .vo-meter { display: flex; align-items: center; justify-content: center; gap: 3px; height: 36px; }
 .vo-meter i { display: block; width: 3px; height: 4px; border-radius: 2px; background: #14532d; transition: height .08s linear; }
+.vo-overlay[data-mic="starting"] .vo-bubble { background: #6b6b6f; }
+.vo-overlay[data-mic="starting"] .vo-meter i { background: #2a2a2c; }
 .vo-overlay[data-zone="cancel"] .vo-bubble { background: #e5484d; }
 .vo-overlay[data-zone="cancel"] .vo-meter i { background: #5a1a1d; }
 .vo-pills { position: absolute; left: 0; right: 0; bottom: 19vh; display: flex; justify-content: space-between; gap: 16px; padding: 0 20px; }

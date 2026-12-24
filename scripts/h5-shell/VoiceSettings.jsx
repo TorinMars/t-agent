@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
+import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Divider from '@mui/material/Divider';
 import Typography from '@mui/material/Typography';
@@ -32,6 +33,61 @@ function VoiceSwitch() {
     </>
   );
 }
+
+// Keeping the microphone ready (voice-input.js): for a while after a recording, or all the time. Both belong to this device and apply at once.
+function ReadySwitches() {
+  const Voice = window.VoiceInput;
+  const stay = useSyncExternalStore(listener => (Voice ? Voice.onStayReady(listener) : () => {}), () => Boolean(Voice && Voice.stayReady));
+  const keep = useSyncExternalStore(listener => (Voice ? Voice.onKeepWarm(listener) : () => {}), () => Boolean(Voice && Voice.keepWarm));
+  if (!Voice || !Voice.canKeepWarm()) return null;
+  return (
+    <>
+      <SwitchRow
+        inputId="h5-vi-stay" label={t('Stay ready after speaking')} checked={stay} onChange={on => Voice.setStayReady(on)}
+        secondary={t('For 20 seconds after a recording the microphone stays ready, so the next one starts at once. The browser’s microphone indicator stays on for those seconds.')}
+        aside={<ScopeLabel scope="device" subject="Staying ready after speaking" follow={false} />}
+      />
+      <SwitchRow
+        inputId="h5-vi-keep" label={t('Keep the microphone ready')} checked={keep} onChange={on => Voice.setKeepWarm(on)}
+        secondary={t('Recording always starts at once, but the browser’s microphone indicator stays on all the time and other sound on this device may be affected. The microphone is let go while the page is hidden.')}
+        aside={<ScopeLabel scope="device" subject="Keeping the microphone ready" follow={false} />}
+      />
+      <Divider sx={{ mx: -2 }} />
+    </>
+  );
+}
+
+const KIND_TEXT = { cold: 'cold start', intent: 'ready on approach', after: 'still ready', always: 'always ready' };
+// How long the last recordings of this device took to start: one line each, newest first, the milliseconds in columns. Times only (voice-input.js keeps no
+// audio and no text).
+function StartTimes() {
+  const Voice = window.VoiceInput;
+  const list = useSyncExternalStore(listener => (Voice ? Voice.onTimings(listener) : () => {}), () => (Voice ? Voice.timings : null));
+  if (!list || !list.length) return null;
+  const ms = value => (value === null ? '–' : value);
+  const clock = at => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  return (
+    <>
+      <Typography variant="subtitle2" component="h4">{t('Start delay')}</Typography>
+      <Hint>{t('Milliseconds from the press until the microphone recorded, the first audio was sent and the service was ready.')}</Hint>
+      <Box component="table" id="h5-vi-times" sx={TIMES}>
+        <thead><tr><th>{t('Time')}</th><th>{t('Start')}</th><th>{t('mic')}</th><th>{t('sent')}</th><th>{t('ready')}</th></tr></thead>
+        <tbody>
+          {list.map(item => (
+            <tr key={item.at}><td>{clock(item.at)}</td><td>{t(KIND_TEXT[item.kind])}</td><td>{ms(item.mic)}</td><td>{ms(item.sent)}</td><td>{ms(item.ready)}</td></tr>
+          ))}
+        </tbody>
+      </Box>
+    </>
+  );
+}
+const TIMES = {
+  width: '100%', maxWidth: 440, borderCollapse: 'collapse', typography: 'caption', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
+  '& th, & td': { p: 0, pl: 1, lineHeight: '20px', textAlign: 'right' },
+  '& th': { color: 'text.secondary', fontWeight: 500 },
+  '& th:nth-of-type(-n+2), & td:nth-of-type(-n+2)': { textAlign: 'left' },
+  '& th:first-of-type, & td:first-of-type': { pl: 0 },
+};
 
 export function VoiceSection({ opened }) {
   const [config, setConfig] = useState({ providers: {}, regions: {}, languages: {}, keySource: 'none', keyFrom: null, hasKey: false, shared: null, provider: 'bailian', effectiveTencentModel: '', effectiveTencentAppId: '' });
@@ -97,6 +153,7 @@ export function VoiceSection({ opened }) {
     <Section id="voice" title="Voice input" aside={<ScopeLabel id="voice" scope="shared" />}>
       <SharedFrom id="h5-vi-shared" from={config.shared} />
       <VoiceSwitch />
+      <ReadySwitches />
       {/* The switch above is this browser's own and stays usable; the rest is core configuration (locked while shared settings cannot be changed). */}
       <CoreLock part="voice">
         <TextField id="h5-vi-provider" select label={t('Recognition engine')} size="small" fullWidth value={form.provider} onChange={set('provider')} slotProps={{ select: { native: true } }}>
@@ -142,6 +199,7 @@ export function VoiceSection({ opened }) {
         <Feedback id="h5-vi-feedback" feedback={feedback} />
         <SyncNote id="h5-vi-sync" note={synced} />
       </CoreLock>
+      <StartTimes />
     </Section>
   );
 }

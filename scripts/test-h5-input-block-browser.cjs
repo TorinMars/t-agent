@@ -896,7 +896,7 @@ function cardKit(page, server) {
       await said('and spoken');
       await inputIs(page, 'typed and spoken');
       assert.equal(await page.locator('#h5-line-mic').getAttribute('data-state'), 'on');
-      assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('h5-line-mic')).color), 'rgb(244, 67, 54)', 'the icon is in the error colour');
+      assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('h5-line-mic'), '::before').backgroundColor), 'rgb(244, 67, 54)', 'a solid disc in the error colour');
       assert.equal(await page.locator('.vi-wave:visible').count(), 0, 'no floating wave over the hidden button');
       const text = await rect(page, '#h5-translate-input');
       const words = await rect(page, '.h5-ib-caption');
@@ -979,7 +979,8 @@ function cardKit(page, server) {
       assert.deepEqual(server.translations.slice(1), ['sent by enter']);
 
       // A blocked microphone: told in the line, gone at the next key.
-      await page.evaluate(() => { window.denyMic = true; });
+      // (The microphone kept ready from the recording before is let go first, or no new one would be asked for.)
+      await page.evaluate(() => { window.VoiceInput.setStayReady(false); window.denyMic = true; });
       await page.locator('#h5-line-mic').click({ delay: 400 });
       await page.waitForFunction(() => document.querySelector('.h5-ib-caption[data-kind="error"]'), null, { timeout: 5000 });
       assert.equal(await caption(page), 'Microphone blocked. Allow it in the browser\'s site settings.');

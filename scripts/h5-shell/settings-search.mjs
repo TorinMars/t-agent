@@ -29,7 +29,7 @@ export const PART_INFO = {
   'browser-skill': { title: 'Browser skill', keywords: ['skill', 'Claude', 'tcli browser', 'browser', 'install'] },
   'browser-workflows': { title: 'Browser workflows', keywords: ['workflow', 'recording', 'tcli browser workflow', 'browser'] },
   'browser-sites': { title: 'Site library', keywords: ['site', 'website', 'tcli site', 'browser'] },
-  voice: { title: 'Voice input', hint: 'Applies at once on this device, without Save. When off, the microphone buttons are hidden and the microphone is not used.', keywords: ['voice', 'microphone', 'speech', 'dictation', 'Alibaba Cloud', 'DashScope', 'hot words', 'noise'] },
+  voice: { title: 'Voice input', hint: 'Applies at once on this device, without Save. When off, the microphone buttons are hidden and the microphone is not used.', keywords: ['voice', 'microphone', 'speech', 'dictation', 'Alibaba Cloud', 'DashScope', 'hot words', 'noise', 'Start delay', 'Stay ready after speaking', 'Keep the microphone ready'] },
   translate: { title: 'Translation', hint: 'The key of each provider is typed once, in its own group, stored encrypted and never sent to the browser. The selected provider is used after saving. Only input with Chinese is translated; terminals on remote engines work too.', keywords: ['translate', 'API key', 'provider', 'endpoint', 'model'] },
   'session-view': { title: 'Claude sessions on this device open in', keywords: ['Terminal', 'Chat'] },
   'key-haptics': { title: 'Vibration on key taps', keywords: ['haptic', 'vibrate', 'keyboard', 'keys'] },

@@ -127,6 +127,14 @@ export function switcherCards(list, shown) {
 // Where the sheet opens: the previous session (index 1) when the top row is the current one, else the top row.
 export const startIndex = cards => (cards.length > 1 && cards[0].current ? 1 : 0);
 
+// The row selected when the sheet opens. In touch input mode it is the shown session's row, the first one (the owner's decision, 2026-12-25); with a
+// pointer, and when the shown session has no row, it is `startIndex`.
+export const openingIndex = (cards, { touch = false } = {}) => (touch && cards[0]?.current ? 0 : startIndex(cards));
+
+// The row another press of an opener opens while the sheet is open: the selected one. In touch input mode a selection the person has not moved (`touched`,
+// the keys) is on the shown session, so the press means the previous session (`startIndex`).
+export const pressTarget = (selected, { touched = false, touch = false, rows = [] } = {}) => (touch && !touched ? startIndex(rows) : selected);
+
 // The selection after a key: `delta` rows down (+1) or up (-1), wrapping at both ends. With no rows it is 0.
 export const moveSelection = (index, delta, count) => (count > 0 ? (((Number(index) || 0) + delta) % count + count) % count : 0);
 

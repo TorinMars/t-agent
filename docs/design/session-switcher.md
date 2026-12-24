@@ -26,9 +26,12 @@ remove and the card that grew into the page.
   `state.taskList`, or the terminals of its task are known (the selected task, an expanded one) and it is not among them. Only sessions gone for sure
   become tombstones (see there); an offline device keeps its sessions.
 - **Opening** (`ui.actions.pressSwitcher`): the first press opens it (`openSwitcher`: the focused input is blurred and the terminal's own keyboard closed
-  first; `state.switcher` is `{ seq, press }`, nothing else is handed over); a press while it is open counts in `state.switcher.press` and switches to the
-  selected row, so two quick presses go to the previous session and two more come back. The button has no count and no badge; it is `aria-haspopup="dialog"`
-  with `aria-expanded` (the selected look of the row's tools) while open. The title of the phone header (`#h5-title-switch`) and **Cmd+J** open it too (below).
+  first; `state.switcher` is `{ seq, press }`, nothing else is handed over); a press while it is open counts in `state.switcher.press` and, so that two quick
+  presses go to the previous session and two more come back in every input mode, switches to: with a pointer the selected row; in touch input mode the
+  previous session while the keys have not moved the selection (which then sits on the current row), else the selected row (`pressTarget`; the owner's
+  decision, 2026-12-25). The button has no count and no badge; it is `aria-haspopup="dialog"`
+  with `aria-expanded` (the selected look of the row's tools) while open. The title of the phone header (`#h5-title-switch`) and **Cmd+J** open it too (below). In touch input mode the open sheet and its scrim cover
+  the title and the handle's fan, so there a tap where they are is a tap on the scrim (it closes); the other press is Cmd/Ctrl+J of a hardware keyboard.
 - **Place**: computer (input mode `pointer`): the button is in the bottom row between Docs and "More tools" (40px), also in the narrow row; the sheet's
   area is the terminal area, between the header and the bottom row. Touch (since 2026-12-24): no button; the area is the whole page down to the bottom edge of `#h5-bottom`, over the key and tools rows of a
   terminal as over a chat's composer (the finger that pulls the sheet up starts on those rows). Measured from the page (`#h5-app`,
@@ -55,13 +58,16 @@ remove and the card that grew into the page.
   the task's name, the device tag of a linked engine (a row without one is on this page's engine; the owner's decision, 2026-12-23), the backend tag and when (the tab's short text, "now", "1m", with the long one as the tooltip); the state word is read out only. The rows are `recentRows`
   (recent-rows.mjs) of the opened list in the Recent tab's order and rules (`columnStatus`), so the state follows the activity feed with no polling. The
   current session is first and has no remove button. A row ends with the icon button "Remove from Recent" (`.h5-recent-remove`, the Ant Design `close`
-  icon, `aria-label` and `title`; 32px with a pointer, 44px on touch; not a Tab stop) in place of the tab's "..." menu. The previous session (the one a
-  second press opens; `startIndex`) is selected when the sheet opens: highlighted (`data-selected`) and holding the focus; it moves with the keys.
+  icon, `aria-label` and `title`; 32px with a pointer, 44px on touch; not a Tab stop) in place of the tab's "..." menu. When the sheet opens one row is
+  selected: highlighted (`data-selected`) and holding the focus; it moves with the keys (`openingIndex`). With a pointer it is the previous session (the
+  one a second press opens; `startIndex`). In touch input mode, however the sheet was opened, it is the current session's row, the first one (the owner's
+  decision, 2026-12-25); when the shown session has no row in the list it is what `startIndex` gives (the top row).
   Rows are 32px with a pointer, 44px on touch (`ONE_LINE_ROW`). The first row "Next session that needs you · <name>" (`#h5-switcher-next`, `NextWaiting` of
   RecentRow.jsx, the same as `#h5-recent-next`) opens the session that has waited longest (`waiting.mjs` `nextWaitingRow`); it is not part of the
   keyboard selection.
-- **Choosing**: a tap or click on a row, Enter on the selected row, or another press of the switch button opens that session (`ui.actions.openRow`, the
-  task list's path; other engines too) and closes the sheet; the current session's row only closes it. The focus goes to the button first, so on a
+- **Choosing**: a tap or click on a row or Enter on the selected row opens that session (`ui.actions.openRow`, the
+  task list's path; other engines too) and closes the sheet; the current session's row only closes it, so in touch input mode Enter right after opening only
+  closes. Another press of an opener is as in "Opening": in touch input mode it still goes to the previous session (the owner's decision, 2026-12-25). The focus goes to the button first, so on a
   computer the terminal takes it as after any switch.
 - **Closing without switching**: a tap or click on the scrim, Escape, the back button (`entry.jsx` names it as a back layer of back.mjs), or on a touch
   screen a swipe down on the handle and title (or anywhere on the sheet when the list does not scroll): more than 80px, or a quick flick; a shorter swipe
@@ -70,8 +76,9 @@ remove and the card that grew into the page.
 - **Keys** (a computer; the sheet holds the focus, one Tab stop): Up / Down move the selection and wrap (`moveSelection`), Home / End jump, Enter opens
   the selected row, Delete or Backspace removes it (not the current session; `selectionAfterRemove` hands the selection to the row that took its place),
   Escape closes.
-- **Shortcut** (2026-12-01, B3 of the interaction pass, h5.js next to Cmd/Ctrl+K, which opens the search and command bar): **Cmd+J** on Apple systems, **Ctrl+J** elsewhere opens and closes the
-  sheet of the single view, with a hardware keyboard or a pointer (`deskKeys`). Ctrl+J is the terminal's line feed, so the rule of Cmd/Ctrl+K applies:
+- **Shortcut** (2026-12-01, B3 of the interaction pass, h5.js next to Cmd/Ctrl+K, which opens the search and command bar): **Cmd+J** on Apple systems, **Ctrl+J** elsewhere opens the
+  sheet of the single view, with a hardware keyboard or a pointer (`deskKeys`). Pressed again it closes the sheet with a pointer; in touch input mode (a
+  tablet or phone with a keyboard) it is another press and goes to the previous session (2026-12-25; Escape closes). Ctrl+J is the terminal's line feed, so the rule of Cmd/Ctrl+K applies:
   on other systems Ctrl+J works only while the focus is outside the terminal (`.xterm`), and **Ctrl+Shift+J** works anywhere (it is also DevTools' key
   in some browsers; the page prevents it when it gets the key). On a Mac Ctrl+J is never taken. It does nothing with a dialog, drawer or the copy view open
   (the sheet itself is not one: the key closes it), or in the mind map view.
@@ -79,16 +86,15 @@ remove and the card that grew into the page.
   its place; "Remove from Recent and Clear list" in [shared-page-state.md](shared-page-state.md)). The rows are the ones of the opening still in
   `state.recent`, so Undo or a change on another device shows at once. The x of a row, Delete / Backspace on the selected row, and "Clear list" do it.
 - **Screen readers**: a modal dialog (`role="dialog"`, `aria-modal`, "Recent sessions"); each row a button named by its content (kind, name, task, device, when, state).
-- Tests: `test/recent-sessions.test.js` (order, duplicates, the limit, gone sessions, other engines, the stored form, the rows, the start on the previous
-  session, the selection with wrap, the removal rule, the "next session that needs you" row), `scripts/test-h5-switcher-browser.cjs` (phone 390x844: place
-  on the bottom edge, 8px corners, scrim, handle, rows and their order, no remove on the current row, 44px targets, selection and focus, the waiting row, a
-  second press, a tap on a row, Back, scrim, swipe down and a short swipe, Escape, remove with Undo, Clear list with Undo, a short screen: 60% and scroll;
+- Tests: `test/recent-sessions.test.js` (order, duplicates, the limit, gone sessions, other engines, the stored form, the rows, the opening row and the press per input mode, the selection with wrap, the removal rule, the "next session that needs you" row), `scripts/test-h5-switcher-browser.cjs` (phone 390x844: place
+  on the bottom edge, 8px corners, scrim, handle, rows and their order, no remove on the current row, 44px targets, the current row selected and focused, the waiting row, a
+  second press, Enter and Delete on the current row, Cmd/Ctrl+J, a tap on a row, Back, scrim, swipe down and a short swipe, Escape, remove with Undo, Clear list with Undo, a short screen: 60% and scroll;
   reduced motion; computer 1440x900: 560px centred, above the bottom row, the key line, Up / Down with wrap, Home / End, Delete and Backspace, Enter, the x,
   Cmd/Ctrl+J and its guards, 1920x1080, the narrow row).
 
 ## Swipe up for Recent sessions
 
-The owner's decisions of 2026-12-24: on a phone the swipe up from the bottom no longer opens "Needs you" (that went with the bottom bar) but the Recent sessions sheet; a chat has no Recent button; a terminal's Recent button goes too, "the terminal and the chat work the same: both are pulled up from the bottom". So in touch input mode (phones and tablets) the tools row has no `#h5-cycle` and a chat's plus menu no "Recent sessions"; with a pointer both stay as they were (the computer is not decided). The handle's fan keeps its "Recent sessions" button, the header's title and Cmd/Ctrl+J are unchanged.
+The owner's decisions of 2026-12-24: on a phone the swipe up from the bottom no longer opens "Needs you" (that went with the bottom bar) but the Recent sessions sheet; a chat has no Recent button; a terminal's Recent button goes too, "the terminal and the chat work the same: both are pulled up from the bottom". So in touch input mode (phones and tablets) the tools row has no `#h5-cycle` and a chat's plus menu no "Recent sessions"; with a pointer both stay as they were (the computer is not decided). The handle's fan keeps its "Recent sessions" button, the header's title and Cmd/Ctrl+J are unchanged. The sheet opens with the current session's row selected, not the previous one, whichever of these opened it (the owner's decision, 2026-12-25; "Rows" above).
 
 - **One gesture, a zone per view** (`ComposerGestures.jsx`; the zones are `RECENT_ZONES` in `composer-swipe.mjs`, a list of selectors per view, and a new bottom row joins by adding its selector there): a chat: the input row (`#h5-bottom[data-chat] .h5-composer`) with its mark (`#h5-chat-prompt`) and the footer rows (`#h5-chat-footer`), with the classic composer its box and the status line above it (`.h5-chat-statusrow`); a terminal: the function key rows (`#h5-keys`, the second row inside it), the tools row (`#h5-actions`) and the draft box while it is shown (`#h5-translate`); with the input row over the prompt ("The input row over the prompt" in [page-terminal-and-bottom-bar.md](page-terminal-and-bottom-bar.md)) the row in every state (`#h5-translate`), its prompt mark (`#h5-row-prompt`) and, folded, the terminal's own prompt row (`ui.actions.onFoldedPrompt`: by its place, a row of slack above and below); each under `#h5-bottom:not([data-chat])`. The page's own keyboard (`#h5-osk`) is no part of it (its keys press on the touch itself). The bottom safe-area inset is the padding of `#h5-bottom`, outside every zone, so the system's home gesture keeps its strip. The terminal above the rows keeps its own scroll and selection.
 - **Claimed only by an upward move** (`pullSheetUp` in `sheet-pull.mjs`, `claimGesture`): past 6px and more up than sideways. A sideways move stays with what is under the finger: the key row's own scroll, the drawer's swipe to the right on the tools row or the status line ("The swipe on the bottom row" in [page-navigation.md](page-navigation.md)); a move down is nothing. A claimed swipe presses nothing: the keys and the tools act on their click, which the let-go cancels.

@@ -185,6 +185,7 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `widget.show-activity` | normal | device, `--engine` | Show activity in the window |
 | `widget.line-pass-through` | normal | device, `--engine` | Clicks pass through the line |
 | `widget.clip-bubble` | normal | device, `--engine` | Show copies at the edge line |
+| `widget.clip-history` | normal | device, `--engine` | Clipboard history with Shift+Command+V |
 | `connection.public-address` | confirm | device, `--engine` | Public address |
 | `connection.one-way` | page | device | One-way connections and tokens (Settings, Connection details, Advanced) |
 | `connection.connect` | page | device | Connect a remote engine (Settings, Connection details (pairing code)) |

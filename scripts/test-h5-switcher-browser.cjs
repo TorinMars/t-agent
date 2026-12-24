@@ -1,8 +1,9 @@
 // The Recent sessions sheet (Switcher.jsx, "Session switcher" in docs/design/session-switcher.md) in real Chromium with mocked servers, on a phone
 // (390x844, touch) and a computer (1440x900, a mouse). The switch button (#h5-cycle) opens a bottom sheet over the terminal area, above the tool row (the
 // pressed button stays visible): 8px top corners, a handle, the title with "Clear list", "Next session that needs you" while a session waits, then one row
-// per session (the rows of the Recent tab), the current one first without a remove button, the previous one selected. A second press of the button, a tap on
-// a row, Enter switch; a tap on the scrim, a swipe down, Back and Escape close without switching. The x of a row removes it from the list (Undo in a
+// per session (the rows of the Recent tab), the current one first without a remove button. With a pointer the previous one is selected, in touch input mode
+// the current one (the owner's decision, 2026-12-25). A second press (of the button; on a phone the action, or Cmd/Ctrl+J) goes to the previous session, a
+// tap on a row or Enter opens that row; a tap on the scrim, a swipe down, Back and Escape close without switching. The x of a row removes it from the list (Undo in a
 // snackbar), "Clear list" empties it. The phone sheet is as wide as the screen and at most 60% of its height, then the list scrolls; the computer sheet is
 // 560px wide, centred on the terminal area, with the keys Up / Down (wrapping), Home / End, Enter, Delete and Escape and a line that names them; Cmd+J (Ctrl+J
 // outside the terminal on other systems, Ctrl+Shift+J anywhere) opens and closes it and does nothing with a dialog open. Reduced motion: no slide.
@@ -188,8 +189,8 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       assert.equal(list[0].current, true);
       assert.equal(list[0].when, 'now', 'short times, as in the Recent tab');
       assert.equal(list[0].remove, null, 'the current session has no remove button');
-      assert.equal(list[1].selected, true, 'the previous session is selected');
-      assert.equal(list[1].focused, true, 'and holds the focus');
+      assert.deepEqual(list.map(row => row.selected), [true, false, false, false], 'the current session is selected');
+      assert.equal(list[0].focused, true, 'and holds the focus');
       assert.equal(list[1].name, 'Build shell');
       assert.equal(list[1].tag, 'K01');
       assert.deepEqual(list.filter(row => row.key.startsWith('local|')).map(row => row.tag), [null, null, null], 'a row of this engine has no tag');
@@ -209,7 +210,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       assert.ok(box.height <= 844 * 0.6 + 1, 'at most 60% of the screen');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'recent-sheet-phone.png') });
 
-      // A second press of the button switches to the previous session (the selected row).
+      // A second press switches to the previous session, though the current row is selected.
       await cycle.tap();
       await waitShown(page, 'Build server', 'k1');
       await waitClosed(page);
@@ -218,6 +219,40 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await cycle.tap();
       await waitShown(page, 'Fix login', 'c1');
       await waitClosed(page);
+
+      // Enter on the selected (current) row only closes the sheet.
+      await cycle.tap();
+      await switcher(page).waitFor();
+      await settled(page);
+      await page.keyboard.press('Enter');
+      await waitClosed(page);
+      assert.deepEqual(await shown(page), { terminal: 'c1', task: 'Fix login' }, 'Enter on the current row does not switch');
+      // Delete on it does nothing, and once the keys moved the selection a second press opens the selected row.
+      await cycle.tap();
+      await switcher(page).waitFor();
+      await settled(page);
+      await page.keyboard.press('Delete');
+      await page.waitForTimeout(150);
+      assert.equal((await rows(page)).length, 4, 'the current session cannot be removed');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      await cycle.tap();
+      await waitShown(page, 'Write docs', 'd1');
+      await waitClosed(page);
+      await page.evaluate(() => window.H5UI.actions.openRow('local|1', { kind: 'terminal', id: 'c1' }));
+      await waitShown(page, 'Fix login', 'c1');
+
+      // Cmd/Ctrl+J from a hardware keyboard: pressed again it goes to the previous session, as another press.
+      const shortcut = await page.evaluate(() => (/Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '') ? 'Meta+j' : 'Control+Shift+J'));
+      await page.keyboard.press(shortcut);
+      await switcher(page).waitFor();
+      await settled(page);
+      assert.equal(await selectedKey(page), 'local|1|c1');
+      await page.keyboard.press(shortcut);
+      await waitShown(page, 'Write docs', 'd1');
+      await waitClosed(page);
+      await page.evaluate(() => window.H5UI.actions.openRow('local|1', { kind: 'terminal', id: 'c1' }));
+      await waitShown(page, 'Fix login', 'c1');
 
       // A tap on a row opens that session and closes the sheet.
       await cycle.tap();
@@ -289,12 +324,12 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       await page.locator('#h5-title-switch').tap();
       await switcher(page).waitFor();
       await settled(page);
-      assert.equal(await selectedKey(page), 'local|1|c1');
+      assert.equal(await selectedKey(page), 'local|2|d1');
       await page.locator('#h5-switcher .h5-recent-row[data-key="local|1|c1"] .h5-recent-remove').tap();
       await page.waitForFunction(() => !document.querySelector('#h5-switcher .h5-recent-row[data-key="local|1|c1"]'));
       list = await rows(page);
       assert.deepEqual(keysOf(list), ['local|2|d1', 'remote:7|5|k1', 'local|1|default'], 'only that row went');
-      assert.equal(list.find(row => row.selected).key, 'remote:7|5|k1', 'the next row holds the selection');
+      assert.equal(list.find(row => row.selected).key, 'local|2|d1', 'the current row keeps the selection');
       assert.ok(!(await page.evaluate(() => window.H5UI.get().recent.map(entry => `${entry.sourceKey}|${entry.taskId}|${entry.terminalId}`))).includes('local|1|c1'), 'it left the Recent list');
       assert.deepEqual(await shown(page), { terminal: 'd1', task: 'Write docs' }, 'the shown session did not change');
       const snack = page.locator('.h5-notice-action', { hasText: 'Removed from Recent' });
@@ -351,7 +386,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
         return { inside: row.top >= list.top - 1 && row.bottom <= list.bottom + 1, root: document.getElementById('h5-switcher').scrollTop };
       });
       assert.deepEqual(await rowInList(), { inside: true, root: 0 }, 'the selected row is in view when the sheet opens');
-      for (let index = 0; index < 2; index += 1) await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('End');
       await page.waitForTimeout(100);
       assert.deepEqual(await rowInList(), { inside: true, root: 0 }, 'the last row scrolls into view inside the list');
       assert.ok(small.height <= 340 * 0.6 + 1, `at most 60% of a short screen: ${small.height}`);

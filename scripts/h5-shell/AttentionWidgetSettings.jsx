@@ -10,7 +10,7 @@ import { CoreLock, useDeviceTarget } from './DeviceTarget.jsx';
 
 // The "Desktop window (macOS)" plugin of the Plugin market (its page, PluginPage.jsx): the switch of the native floating window (services/attention-widget.js), the
 // language it shows, the window's preferences (global shortcuts, fading when idle, the working agents section) and a status line. GET / PUT
-// /api/attention/widget/settings { enabled, language, hotkeys, dim_when_idle, show_activity, line_pass_through, platform_supported, swiftc, running, building, last_error, line_pass_blocked?, clip_bubble, clip_active, clip_paste? }. Read each time the group opens (`opened` goes up), saved at once without Save. An older server answers 404: nothing is drawn.
+// /api/attention/widget/settings { enabled, language, hotkeys, dim_when_idle, show_activity, line_pass_through, platform_supported, swiftc, running, building, last_error, line_pass_blocked?, clip_bubble, clip_history, clip_active, clip_paste? }. Read each time the group opens (`opened` goes up), saved at once without Save. An older server answers 404: nothing is drawn.
 // See "T-Attention desktop window (macOS)" in docs/design/attention-desktop-window.md.
 const SETTINGS_URL = '/api/attention/widget/settings';
 const LANGUAGES = [['auto', 'Same as this page'], ['en', 'English'], ['zh', 'Chinese']];
@@ -22,7 +22,15 @@ const PREFS = [
   ['show_activity', 'Show working agents'],
   ['line_pass_through', 'Clicks pass through the line'],
   ['clip_bubble', 'Show copies at the edge line'],
+  ['clip_history', 'Clipboard history with Shift+Command+V'],
 ];
+
+// What the history panel of the shared clipboard needs ("The history panel on the Mac" in docs/design/shared-clipboard.md).
+export function clipHistoryHint(setting) {
+  if (!setting.running) return 'Needs the desktop window to be running';
+  if (!setting.clip_active) return 'Needs the Shared clipboard app, with this computer sharing its clipboard';
+  return 'Opens the history at the pointer';
+}
 
 // What the bubble of the shared clipboard at the line needs, or whether a click on it types into the focused field ("The bubble at the Mac's edge line"
 // in docs/design/shared-clipboard.md).
@@ -110,7 +118,7 @@ function WidgetPart({ opened, call, remote, name, side, bare = false }) {
               aside={<ScopeLabel id="widget-enabled" subject="On or off" />}
             />
             {PREFS.filter(([key]) => setting[key] !== null).map(([key, text]) => (
-              <SwitchRow key={key} inputId={`h5-attention-widget-${key.replace(/_/g, '-')}`} label={t(text)} secondary={key === 'clip_bubble' ? t(clipBubbleHint(setting)) : null} checked={setting[key]} disabled={busy || !usable} onChange={on => void save({ [key]: on })} />
+              <SwitchRow key={key} inputId={`h5-attention-widget-${key.replace(/_/g, '-')}`} label={t(text)} secondary={key === 'clip_bubble' ? t(clipBubbleHint(setting)) : key === 'clip_history' ? t(clipHistoryHint(setting)) : null} checked={setting[key]} disabled={busy || !usable} onChange={on => void save({ [key]: on })} />
             ))}
           </Box>
           {/* Only on this Mac's own page: System Settings opens on the Mac itself. */}

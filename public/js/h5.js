@@ -4697,7 +4697,7 @@
     };
     setTimeout(focusSearch, 0);
   }, true);
-  // Cmd+J (Apple) or Ctrl+J (others) opens and closes the Recent sessions sheet of the single view. Ctrl+J is the terminal's line feed, so on other systems
+  // Cmd+J (Apple) or Ctrl+J (others) opens the Recent sessions sheet of the single view. Ctrl+J is the terminal's line feed, so on other systems
   // Ctrl+J works only outside the terminal (as Ctrl+K above), and Ctrl+Shift+J works also inside it (it would be sent to the terminal as the same key
   // otherwise). It does nothing with a dialog, a menu, a drawer or the copy view open (the sheet itself is not one: the key closes it).
   document.addEventListener('keydown', event => {
@@ -4708,7 +4708,8 @@
     if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden), dialog[open]') || ui.get().copyText !== null) return;
     event.preventDefault();
     event.stopPropagation();
-    if (ui.get().switcher) ui.actions.closeSwitcher(); else ui.actions.openSwitcher();
+    // Pressed again in touch input mode (a tablet's keyboard) it is another press of an opener (the previous session); with a pointer it closes the sheet.
+    if (!ui.get().switcher) ui.actions.openSwitcher(); else if (ui.get().input !== 'pointer') ui.actions.pressSwitcher(); else ui.actions.closeSwitcher();
   }, true);
   // Cmd+Shift+O (Apple) or Ctrl+Shift+O (others) opens the New session dialog for the task shown, on its own service, also from inside the terminal: this listens
   // in the capture phase, before xterm (Ctrl+O alone stays the terminal's). The browser's own Cmd/Ctrl+Shift+O (the bookmarks manager in Chrome and Firefox) is
@@ -5372,6 +5373,7 @@
     else if (kind === 'learn') ui.actions.openLearn(value === 'coach' ? 'chat' : value);
     else if (kind === 'mail') ui.actions.openMail(value);
     else if (kind === 'restart') ui.actions.openRestartList();
+    else if (kind === 'clipboard') ui.actions.openClipboard();
     else if (value === 'service') ui.actions.openServiceSettings();
     else ui.actions.openSettings(value);
   }
@@ -6525,7 +6527,7 @@
     const attentionAsked = 'attention' in asked;
     const mapAsked = 'map' in asked;
     // A link to a destination page. On a phone the drawer lies over every page, so it does not open by itself over one, asked for here or shown already.
-    const pageAsked = attentionAsked || mapAsked || ['proto', 'mail', 'settings', 'learn'].some(kind => kind in asked);
+    const pageAsked = attentionAsked || mapAsked || ['proto', 'mail', 'settings', 'learn', 'clipboard'].some(kind => kind in asked);
     const pageShown = () => { const s = ui.get(); return Boolean(s.settingsOpen || s.app || (s.attention && s.attention.open)); };
     // The link of the T-Attention task of a restart (?restartList=<instance id>): the list of interrupted sessions opens.
     if ('restart' in asked) setTimeout(() => ui.actions.openRestartList(), 0);
@@ -6536,6 +6538,8 @@
     if (asked.proto) setTimeout(() => ui.actions.openPrototypes(asked.proto), 0);
     // A link to the inbox (?mail=1) or to a message of it (?mail=<message id>): the Mail page opens; a value that is not an id opens the inbox.
     if (asked.mail) setTimeout(() => ui.actions.openMail(asked.mail), 0);
+    // A link to the Shared clipboard page (?clipboard=1, "Open its page" of the history panel on the Mac).
+    if (asked.clipboard) setTimeout(() => ui.actions.openClipboard(), 0);
     // A link to a part of Settings (?settings=android-app): the sheet opens on that group or part (an id it does not know shows the sheet as it is).
     // ?settings=service is the phone apps' "Service settings" when they load the page: the sheet as it is, also inside the app.
     if (asked.settings === 'service') setTimeout(() => ui.actions.openServiceSettings(), 0);

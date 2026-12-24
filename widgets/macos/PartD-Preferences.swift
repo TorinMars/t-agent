@@ -4,11 +4,12 @@ import Carbon  // RegisterEventHotKey: global shortcuts without the Accessibilit
 
 // MARK: - Part D: shortcuts and preferences
 //
-// - Preferences: { hotkeys, dim_when_idle, show_activity, line_pass_through, clip_bubble }, in every tick (Part E); from a T-Agent without /tick, GET
+// - Preferences: { hotkeys, dim_when_idle, show_activity, line_pass_through, clip_bubble, clip_history }, in every tick (Part E); from a T-Agent without /tick, GET
 //   /api/attention/widget/prefs at start and every 5 s. A 404 of /prefs (an older T-Agent) means the defaults (all on) and
 //   the next try after prefsRetryDelay; any other failure keeps what is in effect.
 // - Global shortcuts (Carbon RegisterEventHotKey, no Accessibility permission): Ctrl+Option+T opens the panel and keeps it
 //   open (with the keyboard in the search field) until pressed again, Esc or a click elsewhere; Ctrl+Option+N opens New task.
+//   Shift+Command+V opens the clipboard history (ClipHistoryModel.swift) while clip_history, hotkeys and the app are on.
 //   A shortcut another app holds is reported once on stderr. Never registered with --self-test or --render-sample.
 // - Fade when idle: the line goes to idleAlpha after idleFadeDelay without the pointer over the line or the panel, without a
 //   new notice and without a rise of the Needs you count (at once with Reduce motion).
@@ -29,6 +30,7 @@ struct WindowPrefs: Equatable {
     var showActivity = true
     var linePassThrough = true  // LinePointer.swift
     var clipBubble = true  // ClipBubble.swift
+    var clipHistory = true  // ClipHistoryModel.swift
 }
 
 /// A JSON true or false (not a number).
@@ -42,7 +44,8 @@ func decodeWindowPrefs(_ data: Data) -> WindowPrefs? {
     guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
     return WindowPrefs(hotkeys: jsonBool(object["hotkeys"]) ?? true, dimWhenIdle: jsonBool(object["dim_when_idle"]) ?? true,
                        showActivity: jsonBool(object["show_activity"]) ?? true,
-                       linePassThrough: jsonBool(object["line_pass_through"]) ?? true, clipBubble: jsonBool(object["clip_bubble"]) ?? true)
+                       linePassThrough: jsonBool(object["line_pass_through"]) ?? true, clipBubble: jsonBool(object["clip_bubble"]) ?? true,
+                       clipHistory: jsonBool(object["clip_history"]) ?? true)
 }
 
 /// When GET /prefs is asked and what an answer means.
@@ -119,11 +122,23 @@ func displayKey(of screen: NSScreen) -> String {
 
 /// The global shortcuts. The raw value is the hot key id.
 enum HotKeyAction: UInt32 {
-    case togglePanel = 1, newTask = 2
+    case togglePanel = 1, newTask = 2, clipHistory = 3
 
-    var keyCode: UInt32 { UInt32(self == .togglePanel ? kVK_ANSI_T : kVK_ANSI_N) }
-    var modifiers: UInt32 { UInt32(controlKey | optionKey) }
-    var name: String { self == .togglePanel ? "Ctrl+Option+T" : "Ctrl+Option+N" }
+    var keyCode: UInt32 {
+        switch self {
+        case .togglePanel: return UInt32(kVK_ANSI_T)
+        case .newTask: return UInt32(kVK_ANSI_N)
+        case .clipHistory: return UInt32(kVK_ANSI_V)
+        }
+    }
+    var modifiers: UInt32 { self == .clipHistory ? UInt32(cmdKey | shiftKey) : UInt32(controlKey | optionKey) }
+    var name: String {
+        switch self {
+        case .togglePanel: return "Ctrl+Option+T"
+        case .newTask: return "Ctrl+Option+N"
+        case .clipHistory: return "Shift+Command+V"
+        }
+    }
 }
 
 let hotKeySignature: OSType = 0x5441_4857  // 'TAHW'
@@ -135,10 +150,9 @@ final class HotKeyCenter {
     private var handler: EventHandlerRef?
     private var warned = Set<UInt32>()
     private(set) var registered = false
+    private var clipRef: EventHotKeyRef?
 
-    func register() {
-        guard !registered else { return }
-        registered = true
+    private func installHandler() {
         if handler == nil {
             var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
             InstallEventHandler(GetApplicationEventTarget(), { _, event, user in
@@ -154,17 +168,38 @@ final class HotKeyCenter {
                 return noErr
             }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
         }
-        for action in [HotKeyAction.togglePanel, .newTask] {
-            var ref: EventHotKeyRef?
-            let status = RegisterEventHotKey(action.keyCode, action.modifiers, EventHotKeyID(signature: hotKeySignature, id: action.rawValue),
-                                             GetApplicationEventTarget(), 0, &ref)
-            if status == noErr, let ref = ref {
-                refs.append(ref)
-            } else if warned.insert(action.rawValue).inserted {
-                FileHandle.standardError.write(Data("T-Attention window: the shortcut \(action.name) is taken by another app (\(status))\n".utf8))
-            }
+    }
+
+    private func add(_ action: HotKeyAction) -> EventHotKeyRef? {
+        installHandler()
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(action.keyCode, action.modifiers, EventHotKeyID(signature: hotKeySignature, id: action.rawValue),
+                                         GetApplicationEventTarget(), 0, &ref)
+        if status == noErr, let ref = ref { return ref }
+        if warned.insert(action.rawValue).inserted {
+            FileHandle.standardError.write(Data("T-Attention window: the shortcut \(action.name) is taken by another app (\(status))\n".utf8))
+        }
+        return nil
+    }
+
+    func register() {
+        guard !registered else { return }
+        registered = true
+        refs = [HotKeyAction.togglePanel, .newTask].compactMap { add($0) }
+    }
+
+    /// The history's shortcut has its own switch. A refused registration is tried again only after it was turned off and on.
+    func setClipHistory(_ on: Bool) {
+        if !on {
+            if let ref = clipRef { UnregisterEventHotKey(ref) }
+            clipRef = nil
+            clipAsked = false
+        } else if !clipAsked {
+            clipAsked = true
+            clipRef = add(.clipHistory)
         }
     }
+    private var clipAsked = false
 
     func unregister() {
         for ref in refs { UnregisterEventHotKey(ref) }
@@ -316,6 +351,7 @@ extension WidgetController {
         applyLinePassThrough()
         if !next.clipBubble { closeClip(animated: false) }
         partD.hotKeysWanted = next.hotkeys
+        syncClipShortcut()
         if !options.offscreen {  // --self-test and --render-sample never take the keyboard of the whole system
             if next.hotkeys { partD.hotKeys.register() } else { partD.hotKeys.unregister() }
         }
@@ -332,6 +368,8 @@ extension WidgetController {
     func hotKeyPressed(_ action: HotKeyAction) {
         noteActivity()
         switch action {
+        case .clipHistory:
+            clipShortcutPressed()
         case .togglePanel:
             if partD.pinned { unpinPanel() } else if overlay == nil { pinPanel(focusSearch: true) }
         case .newTask:
@@ -674,7 +712,9 @@ func partDSelfTest(_ check: (String, Bool) -> Void) {
     check("keys: other keys pass", panelKeyAction(keyCode: 0, characters: "a", flags: [], queryEmpty: true, pinned: true) == .pass)
     check("hotkeys: Ctrl+Option+T and Ctrl+Option+N", HotKeyAction.togglePanel.keyCode == UInt32(kVK_ANSI_T)
           && HotKeyAction.newTask.keyCode == UInt32(kVK_ANSI_N) && HotKeyAction.newTask.modifiers == UInt32(controlKey | optionKey)
-          && HotKeyAction(rawValue: 1) == .togglePanel && HotKeyAction(rawValue: 3) == nil)
+          && HotKeyAction(rawValue: 1) == .togglePanel && HotKeyAction(rawValue: 4) == nil)
+    check("hotkeys: Shift+Command+V", HotKeyAction.clipHistory.keyCode == UInt32(kVK_ANSI_V)
+          && HotKeyAction.clipHistory.modifiers == UInt32(cmdKey | shiftKey))
 
     // Displays.
     let wide = NSRect(x: 0, y: 0, width: 1440, height: 900)

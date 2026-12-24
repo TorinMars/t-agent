@@ -1,8 +1,9 @@
 // The Recent sessions sheet ("Session switcher" in docs/design/session-switcher.md): the switch button (`#h5-cycle`, Terminal.jsx) opens the recently
 // shown sessions as a list in a sheet that rises from the bottom of the terminal area: 8px top corners, a drag handle, the title with "Clear list", the
 // first row "Next session that needs you" when a session waits, then one row per session, most recent first (the rows of the Recent tab, RecentRow.jsx).
-// The current session is first and has no remove button; the previous session (the one a second press of the switch button opens) is selected when the
-// sheet opens and holds the keyboard selection. A tap on a row, Enter or another press of the switch button opens that session and closes the sheet; a tap
+// The current session is first and has no remove button. The row selected when the sheet opens holds the keyboard selection: with a pointer the previous
+// session (the one a second press of the switch button opens); in touch input mode the current session's row, and another press still opens the previous
+// one while the selection was not moved (the owner's decision, 2026-12-25). A tap on a row, Enter or another press opens a session and closes the sheet; a tap
 // on the scrim, a swipe down, the back button (back.mjs: a layer) or Escape close it without switching. The x of a row removes it from the list only
 // (h5.js `removeRecent`, with Undo in a snackbar). On a computer: Up / Down move the selection (it wraps), Home / End jump, Delete or Backspace removes the
 // selected row, and a line at the bottom names the keys.
@@ -22,7 +23,7 @@ import { columnStatus } from './session-state.mjs';
 import { openIn } from './session-look.mjs';
 import { NextWaiting, RecentRow, useMinute, whenTexts } from './RecentRow.jsx';
 import { recentRows } from './recent-rows.mjs';
-import { moveSelection, recentKey, removableAt, selectionAfterRemove, startIndex } from './recent-sessions.mjs';
+import { moveSelection, openingIndex, pressTarget, recentKey, removableAt, selectionAfterRemove } from './recent-sessions.mjs';
 import { SoftFade, TOUCH } from './theme.mjs';
 import { rowOverTerminal } from './input-block.mjs';
 import { nextWaitingRow } from './waiting.mjs';
@@ -114,7 +115,8 @@ function OpenSwitcher({ ui, switcher }) {
     openOf: entry => openIn((state.terminalLive || {})[entry.sourceKey], entry.taskId, entry.terminalId),
   }), [entries, state.shownTarget, tasks, state.terminalActivity, state.terminalLive, items]);
   const count = rows.length;
-  const [sel, setSel] = useState(() => startIndex(recentRows(opened, { shown: state.shownTarget })));
+  const [sel, setSel] = useState(() => openingIndex(recentRows(opened, { shown: state.shownTarget }), { touch }));
+  const moved = useRef(false); // the keys moved the selection
   const selRef = useRef(sel);
   selRef.current = sel;
   const selected = Math.min(sel, Math.max(0, count - 1));
@@ -144,12 +146,12 @@ function OpenSwitcher({ ui, switcher }) {
     setSel(selRef.current > index ? selRef.current - 1 : selRef.current === index ? selectionAfterRemove(index, count - 1) : selRef.current);
     rootRef.current?.focus({ preventScroll: true }); // the focus effect moves it on to the selected row
   };
-  // Another press of the switch button while open: the selected row (the previous session, unless the keys moved it).
+  // Another press of an opener while open: the selected row, or in touch input mode the previous session while the keys have not moved the selection.
   const pressSeen = useRef(switcher.press);
   useEffect(() => {
     if (switcher.press === pressSeen.current) return;
     pressSeen.current = switcher.press;
-    choose(selectedRef.current);
+    choose(pressTarget(selectedRef.current, { touched: moved.current, touch, rows }));
   });
   // The focus: onto the selected row when it opens and as the selection moves; back to the switch button when it closes (unless something else, the
   // terminal after a switch, has taken it already). The selected row scrolls into view inside the list only (`showRow`): `scrollIntoView` scrolls every
@@ -186,10 +188,11 @@ function OpenSwitcher({ ui, switcher }) {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
     if (event.key === 'Tab') { event.preventDefault(); return; } // one stop: the selected row (a modal keeps the focus)
     if (leaving.current || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key === 'ArrowDown') { event.preventDefault(); setSel(moveSelection(selected, 1, count)); }
-    else if (event.key === 'ArrowUp') { event.preventDefault(); setSel(moveSelection(selected, -1, count)); }
-    else if (event.key === 'Home') { event.preventDefault(); setSel(0); }
-    else if (event.key === 'End') { event.preventDefault(); setSel(Math.max(0, count - 1)); }
+    const move = index => { event.preventDefault(); moved.current = true; setSel(index); };
+    if (event.key === 'ArrowDown') move(moveSelection(selected, 1, count));
+    else if (event.key === 'ArrowUp') move(moveSelection(selected, -1, count));
+    else if (event.key === 'Home') move(0);
+    else if (event.key === 'End') move(Math.max(0, count - 1));
     else if (event.key === 'Enter' && !event.target.closest('.h5-recent-main')) { event.preventDefault(); choose(selected); } // a row's own Enter is its click
     else if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); remove(selected); }
   };

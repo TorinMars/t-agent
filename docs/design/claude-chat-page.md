@@ -172,7 +172,15 @@ A request is a card that sits on the top edge of the composer, with a dot in the
 
 ## The header
 
-On a phone a chat's header is one 49px line: the kind tile with its state border, the task's name (cut with an ellipsis; a tap switches the session), the device tag, New session (hidden below 360px) and More. The session's name and the plan usage are in More ("task · session", and "Plan usage" with the figure); it does not collapse while the keyboard is up. On a computer the header is as for every session, with the panel button; model, effort and mode are on the status line. The "New session" dialog offers no model for a Claude terminal, so it offers none for a chat either.
+A chat session's header is a terminal session's header on every device and width (the owner's decision, 2026-12-24; it replaces the earlier one-line 49px phone header): the same component path, height, rows, controls, order and sizes, the same collapse while the keyboard is up and the same items behind More on a narrow phone. Switching between Terminal and Chat changes the selected side of the control and nothing else. The status line under the task's name shows the state tile, the device tag and the session's name, and the header carries "Plan usage". The status line above the composer ([The status line](#the-status-line)) stays as it is, so near the limit a phone shows the plan's percentage twice.
+
+What differs, each because a chat has no terminal:
+
+- No "Wide terminal", in the bar or in More, and no input block.
+- The blue backend tag does not open "Switch backend".
+- A computer has the side panel button ("Activity panel") in the place of the width switch.
+
+Regression: `scripts/test-h5-chat-state-browser.cjs` (terminal and chat headers compared part by part at 390, 360, 320px and on a computer, in both languages, with the keyboard up).
 
 ## Phone
 
@@ -217,6 +225,8 @@ The two views: `test/h5-view-switch.test.js` (the device's memory and decisions)
 The fixtures' stand-in engine lives only in the tests; the page has no stand-in of its own.
 
 ## Checked against the real server
+
+`scripts/test-h5-chat-state-browser.cjs` uses the real server and a second one linked to it: the state looks of a chat tile, coming back to a chat, and the two headers part by part.
 
 `scripts/test-h5-claude-chat-e2e-browser.cjs` runs the real server with temporary data and agent homes, the scripted stand-in in the place of the Agent
 SDK (the preload of `scripts/claude-chat-real-check.js`, so the host, routes and event stream are the real ones) and the real page at 1440x900 and 390x844

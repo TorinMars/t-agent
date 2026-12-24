@@ -237,6 +237,8 @@
     <!-- App settings, the first level and its screens ("The settings tree" in docs/design/android-app-settings.md) -->
     <string name="settings_vpn">VPN</string>
     <string name="settings_account">账号和安全</string>
+    <string name="settings_edge_drawer">左边缘打开任务列表</string>
+    <string name="settings_edge_drawer_detail">从屏幕左边缘滑动会打开任务列表，而不是返回。右边缘仍然是返回。</string>
     <string name="settings_service">服务设置</string>
     <string name="settings_about">关于</string>
     <string name="settings_vpn_line_no_profile">关闭 · 还没有配置</string>

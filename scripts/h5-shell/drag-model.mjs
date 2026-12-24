@@ -9,7 +9,8 @@ import { SHEET_DRAG, closeDistance } from './sheet-drag.mjs';
 // The gesture starts a little inside the edge: the first `from` px belong to the system (iOS Safari's back swipe, Android's gesture navigation), and
 // the strip ends at `to` so the terminal keeps its own touches. A touch that starts in the strip and goes mostly right opens the drawer.
 export const EDGE = { from: 24, to: 64 };
-export const inEdge = x => x >= EDGE.from && x <= EDGE.to;
+// In the Android app with "Left edge opens the task list" on (docs/design/android-edge-drawer.md) the edge is the page's: the strip starts at 0.
+export const inEdge = (x, app = false) => x >= (app ? 0 : EDGE.from) && x <= EDGE.to;
 
 // What a move of the finger from the start of a touch in the edge strip is: 'drawer' (right, more than up or down), 'native' (anything else: the page
 // or the terminal keeps the touch) or null (too early to say).
@@ -30,6 +31,14 @@ export function releaseDrawer({ offset, size, velocity = 0, origin = 'open' }) {
   if (velocity <= -SHEET_DRAG.flick && shown >= SHEET_DRAG.flickMinPx) return 'open'; // and one toward opening
   if (origin === 'open') return offset >= closeDistance(size) ? 'close' : 'open';
   return shown >= closeDistance(size) ? 'open' : 'close';
+}
+
+// ---- The app's Back gesture from the left edge ----
+// Where the drawer is while the Android app drives it: the finger's place `x` (CSS px from the page's left edge) is how much of it shows, so it follows
+// the finger 1:1; without one the system's `progress` (0 to 1, not 1:1 with the finger) says the share. Returns the `offset` of `drawerOffset`.
+export function appOffset({ x, progress = 0, size }) {
+  const shown = Number.isFinite(x) && x > 0 ? x : progress * size;
+  return drawerOffset(size, -shown, size);
 }
 
 // ---- A transform that is on its way ----

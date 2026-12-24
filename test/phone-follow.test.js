@@ -18,6 +18,20 @@ test('the edge strip starts inside the system gesture area and ends before the t
   assert.equal(inEdge(EDGE.to), true);
   assert.equal(inEdge(EDGE.to + 1), false);
   assert.equal(inEdge(200), false);
+  // In the Android app with the edge to the page, the strip starts at the edge.
+  assert.equal(inEdge(0, true), true);
+  assert.equal(inEdge(EDGE.from - 1, true), true);
+  assert.equal(inEdge(EDGE.to + 1, true), false);
+});
+
+test('the app\'s Back gesture drives the drawer by the finger, else by the progress', async () => {
+  const { appOffset, releaseDrawer } = await load('drag-model.mjs');
+  assert.equal(appOffset({ x: 150, progress: 0.9, size: 320 }), 170, 'the finger\'s place says how much shows');
+  assert.equal(appOffset({ x: 500, size: 320 }), 0, 'never past open');
+  assert.equal(appOffset({ x: 0, progress: 0.25, size: 320 }), 240, 'no finger: the progress');
+  assert.equal(appOffset({ x: NaN, size: 320 }), 320, 'nothing yet: not shown');
+  // The system decides a Back gesture (commit or cancel): the drawer's own let-go rule is not asked, but stays what it was.
+  assert.equal(releaseDrawer({ offset: 170, size: 320, origin: 'closed' }), 'open');
 });
 
 test('an edge touch is the drawer\'s only when it goes mostly to the right', async () => {

@@ -260,6 +260,8 @@ const back = createBackLayers({
 });
 ui.subscribe(back.sync);
 onSubsChange(back.sync);
+// The Android app asks the page to take its Back first (docs/design/android-edge-drawer.md); a browser never calls it.
+window.h5PageBack = () => back.pop();
 
 // T-Attention: the list, its live stream and the reminders run from the start (the badge on the Attention button); the panel is drawn when opened.
 startAttentionFeed(ui, { t, api });

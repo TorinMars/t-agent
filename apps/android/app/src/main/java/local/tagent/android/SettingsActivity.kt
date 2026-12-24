@@ -83,6 +83,11 @@ class SettingsActivity : SettingsScreen() {
         list.removeAllViews()
         val state = readState()
         for (item in AppSettings.ITEMS) {
+            // The one switch of this level: what the left screen edge does in the app's main page (docs/design/android-edge-drawer.md).
+            if (item == SettingsItem.SERVICE) {
+                val edge = switchRow(getString(R.string.settings_edge_drawer), getString(R.string.settings_edge_drawer_detail), store.edgeDrawer) { toggle -> store.edgeDrawer = toggle.isChecked }
+                withIcon(edge, R.drawable.ic_settings_edge)
+            }
             val (title, icon) = when (item) {
                 SettingsItem.VPN -> R.string.settings_vpn to R.drawable.ic_vpn_tile
                 SettingsItem.SKIP_ADS -> R.string.settings_skip_ads to R.drawable.ic_settings_skip

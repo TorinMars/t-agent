@@ -49,6 +49,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import local.tagent.android.core.AppLanguage
+import local.tagent.android.core.EdgeDrawer
 import local.tagent.android.core.FilePick
 import local.tagent.android.core.GestureRect
 import local.tagent.android.core.HapticStyle
@@ -78,6 +79,9 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
 
         /** The page asked for the native screen of an Android-only app (`tagentApp` `openApp:<id>`, core/AppDoors.kt); [id] is a well-formed registry id, possibly unknown to this version. */
         fun onOpenAppRequested(id: String)
+
+        /** The page's shell is drawn (`tagentApp` `edge:ready`): the left edge drawer can be used. */
+        fun onEdgeReady()
 
         /** The page told its language, the person's choice (`tagentApp` `lang:en` / `lang:zh`). */
         fun onPageLanguage(language: AppLanguage)
@@ -152,6 +156,10 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         view.setDownloadListener { url, agent, disposition, mime, _ -> download(url, agent, disposition, mime) }
         container.addView(view)
         webView = view
+        // The strip is placed by the height: again after a rotation, the keyboard or a split screen.
+        view.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (edgeStrip && bottom - top != oldBottom - oldTop) view.post { if (view === webView) applyGestureArea() }
+        }
         bridgeRule = null
         if (server.isNotEmpty()) registerBridge(Urls.originRule(server))
     }
@@ -163,6 +171,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
         webView.destroy()
         speechBridge?.pageChanged()
         gestureArea = null // the new page reports its handle again
+        drawerReady = false
         create()
         again?.let { webView.loadUrl(it) }
     }
@@ -185,6 +194,7 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
 
     /** Empties the page (sign out, cancel). */
     fun blank() {
+        drawerReady = false
         setGestureArea(null)
         webView.stopLoading()
         webView.loadUrl("about:blank")
@@ -213,13 +223,12 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
 
     // ---- The page in the background ("The page in the background" in docs/design/android-app.md) ----
 
-    /** Whether this page paused the web views' timers (a process-wide switch of the WebView). */
-    private var timersPaused = false
+    // The timers are a process-wide switch of the WebView: a pause from any page stops every page, so a page in front resumes them
+    // whoever paused them, and a destroyed page takes its pending pause with it.
     private val pauseTimersLater = Runnable {
         // Not while the page waits for a file the person is picking (or a photo being taken): its answer must run at once.
         if (openPick?.answered == false) return@Runnable
         webView.pauseTimers()
-        timersPaused = true
         PowerCounters.pagePaused()
     }
 
@@ -237,19 +246,13 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
     /** The app is in front again: the timers run again before the page is shown (it then reconnects what it closed). */
     fun cameToFront() {
         main.removeCallbacks(pauseTimersLater)
-        if (timersPaused) {
-            timersPaused = false
-            webView.resumeTimers()
-        }
+        webView.resumeTimers()
     }
 
     fun destroy() {
         main.removeCallbacks(pauseTimersLater)
-        if (timersPaused) {
-            // Process-wide: a page made later must not start with paused timers.
-            timersPaused = false
-            webView.resumeTimers()
-        }
+        // A page made later must not start with paused timers.
+        webView.resumeTimers()
         openPick?.answer(null)
         openPick = null
         speechBridge?.destroy()
@@ -287,6 +290,10 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
             is PageMessage.Haptic -> haptic(accepted.style)
             PageMessage.HideKeyboard -> hideKeyboard()
             PageMessage.AppSettings -> host.onSettingsRequested()
+            PageMessage.EdgeReady -> {
+                drawerReady = true
+                host.onEdgeReady()
+            }
             is PageMessage.OpenApp -> host.onOpenAppRequested(accepted.id)
             is PageMessage.Language -> host.onPageLanguage(accepted.language)
             is PageMessage.GestureArea -> setGestureArea(accepted.rect)
@@ -328,16 +335,40 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
 
     private fun applyGestureArea() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-        val rect = gestureArea
         val scale = webView.resources.displayMetrics.density
-        webView.systemGestureExclusionRects = if (rect == null) emptyList() else listOf(
+        // The handle's box, then what is left of the left edge's budget for the drawer's strip (EdgeDrawer.strip).
+        val strip = if (edgeStrip) EdgeDrawer.strip((webView.height / scale).toInt(), gestureArea) else null
+        webView.systemGestureExclusionRects = listOfNotNull(gestureArea, strip).map { rect ->
             Rect(
                 (rect.x * scale).toInt(),
                 (rect.y * scale).toInt(),
                 ((rect.x + rect.width) * scale).toInt() + 1,
                 ((rect.y + rect.height) * scale).toInt() + 1,
-            ),
-        )
+            )
+        }
+    }
+
+    // ---- The left edge drawer (docs/design/android-edge-drawer.md) ----
+
+    /** The page's shell said it takes the drawer calls; false from the start of the next page load. */
+    var drawerReady = false
+        private set
+
+    private var edgeStrip = false
+
+    /** Asks the system for the left edge strip, or gives it back. */
+    fun setEdgeStrip(on: Boolean) {
+        if (on == edgeStrip) return
+        edgeStrip = on
+        applyGestureArea()
+    }
+
+    /** A point of the window (dp of the window's pixels) as CSS pixels of the page. */
+    fun toPage(windowX: Float, windowY: Float): Pair<Int, Int> {
+        val origin = IntArray(2)
+        webView.getLocationInWindow(origin)
+        val scale = webView.resources.displayMetrics.density
+        return ((windowX - origin[0]) / scale).toInt() to ((windowY - origin[1]) / scale).toInt()
     }
 
     /** Whether a point of the screen (a touch's raw coordinates) lies on the page's mouse handle. */
@@ -424,6 +455,8 @@ class WebPage(private val activity: AppCompatActivity, private val container: Fr
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             failedMainFrame = false
+            drawerReady = false // the new page says so itself
+            setEdgeStrip(false)
             speechBridge?.pageChanged() // a new page: what the old one was reading stops
         }
 

@@ -235,6 +235,8 @@
     <!-- App settings, the first level and its screens ("The settings tree" in docs/design/android-app-settings.md) -->
     <string name="settings_vpn">VPN</string>
     <string name="settings_account">Account and security</string>
+    <string name="settings_edge_drawer">Left edge opens the task list</string>
+    <string name="settings_edge_drawer_detail">A swipe from the left screen edge opens the task list instead of going back. The right edge still goes back.</string>
     <string name="settings_service">Service settings</string>
     <string name="settings_about">About</string>
     <string name="settings_vpn_line_no_profile">Off · no profile yet</string>

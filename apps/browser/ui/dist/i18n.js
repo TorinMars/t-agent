@@ -4382,6 +4382,7 @@ I18n.add({
   "Default thinking effort": "\u9ed8\u8ba4\u601d\u8003\u5f3a\u5ea6",
   "Default approval level": "\u9ed8\u8ba4\u5ba1\u6279\u7b49\u7ea7",
   "Claude Code\u2019s default": "Claude Code \u9ed8\u8ba4",
+  "Fable": "Fable",
   "Opus": "Opus",
   "Sonnet": "Sonnet",
   "Haiku": "Haiku",

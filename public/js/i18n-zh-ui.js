@@ -3986,6 +3986,7 @@ I18n.add({
   "Default thinking effort": "默认思考强度",
   "Default approval level": "默认审批等级",
   "Claude Code’s default": "Claude Code 默认",
+  "Fable": "Fable",
   "Opus": "Opus",
   "Sonnet": "Sonnet",
   "Haiku": "Haiku",

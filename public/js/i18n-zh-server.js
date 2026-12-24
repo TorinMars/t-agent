@@ -402,7 +402,7 @@ I18n.add({
   "Session records older than this are removed.": "超过天数的会话记录会被清理。",
   "Session retention (days)": "会话保留天数",
   "Skip all confirmations": "跳过所有确认",
-  "sonnet / opus / haiku or a full model ID": "sonnet / opus / haiku 或完整模型 ID",
+  "fable / opus / sonnet / haiku or a full model ID": "fable / opus / sonnet / haiku 或完整模型 ID",
   "Status line command": "状态栏命令",
   "Terminal {1}": "终端 {1}",
   "Terminal 1": "终端 1",

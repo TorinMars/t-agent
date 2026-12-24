@@ -182,7 +182,7 @@ const LABELS = {
   'h5-usage-recording-open': 'Usage recording', 'h5-usage-refresh': 'Refreshing…', 'h5-usage-session': 'Session', 'h5-usage-task': 'Task', 'h5-usage-time-clear': 'Clear',
   'h5-usage-time-clear-cancel': 'Cancel', 'h5-usage-time-clear-confirm': 'Clear', 'h5-usage-time-enabled': 'Record time', 'h5-usage-time-export': 'Export JSON',
   'h5-usage-time-export-csv': 'Export CSV', 'h5-usage-time-open': 'Open Usage time', 'h5-version-skew-close': 'Close', 'h5-version-skew-update': 'Update', 'h5-version-update': 'Check for updates',
-  'h5-vi-clear': 'Delete all settings', 'h5-vi-enabled': 'Enable voice input', 'h5-vi-save': 'Save', 'h5-vi-test': 'Testing…', 'h5-view-ask-cancel': 'Cancel', 'h5-view-ask-switch': 'Switch',
+  'h5-vi-clear': 'Delete all settings', 'h5-vi-enabled': 'Enable voice input', 'h5-vi-keep': 'Keep the microphone ready', 'h5-vi-stay': 'Stay ready after speaking', 'h5-vi-save': 'Save', 'h5-vi-test': 'Testing…', 'h5-view-ask-cancel': 'Cancel', 'h5-view-ask-switch': 'Switch',
   'h5-view-bar-close': 'Dismiss', 'h5-view-bar-switch': 'Switch view', 'h5-view-toggle': 'Switch view', 'h5-viewer-actual': 'Actual size', 'h5-viewer-close': 'Close',
   'h5-viewer-download': 'Download original', 'h5-viewer-next': 'Previous picture', 'h5-viewer-prev': 'Previous picture', 'h5-viewer-zoom-in': 'Zoom in', 'h5-viewer-zoom-level': 'Fit to screen',
   'h5-viewer-zoom-out': 'Zoom out', 'h5-voice': 'Voice input', 'h5-voice-bubble': 'Voice input', 'h5-vscode-button': 'VS Code', 'h5-vscode-done': 'Done', 'h5-vscode-recheck': 'Check again',

@@ -991,7 +991,7 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
         />
       </IconButton>
       {phone && !state.chat ? commandsButton : null}
-      {/* voice-input.js owns this button's title (hold-to-talk on touch, click to start and stop on a computer) and its `listening` class. */}
+      {/* voice-input.js owns this button's title (hold-to-talk on touch, click to start and stop on a computer) and its `starting` and `listening` classes. */}
       <IconButton id="h5-voice" className="h5-voice" sx={state.chat ? CHAT_VOICE : look} title={t(pointer ? 'Voice input: click to start speaking' : 'Voice input: hold to speak, release to stop')} aria-label={t('Voice input')} aria-pressed="false"><Icon name="voice" size={size} /></IconButton>
       {single && !narrow && !state.chat ? commandsButton : null}
       {(phone || (single && !narrow)) && !state.chat ? docsButton : null}
@@ -1170,7 +1170,7 @@ function useShortIfCut(long, short) {
 const COLLAPSED = { maxHeight: 0, overflow: 'hidden', m: 0, p: 0, border: 0 };
 const SHOWN = { maxHeight: 'none', overflow: 'visible', px: 1, py: 1 };
 const DRAFT_ON = {
-  '&:has(#h5-translate:focus-within), &:has(#h5-translate[data-hold]), &:has(#h5-translate.translating), &:has(.h5-voice.listening)': {
+  '&:has(#h5-translate:focus-within), &:has(#h5-translate[data-hold]), &:has(#h5-translate.translating), &:has(.h5-voice.starting), &:has(.h5-voice.listening)': {
     '& #h5-translate': SHOWN, '& .h5-draft-actions': { display: 'flex' },
   },
 };
@@ -1316,6 +1316,9 @@ const KEY = {
 // Each key ticks on its press (pointerdown, once per press; the arrows and Backspace repeat while held, below) as strongly as Settings → Touch, sound and vibration says for this
 // device, like the keys of the page's own keyboard (Osk.jsx `keyTick`; "Vibration on key taps" in docs/design/key-haptics.md).
 const tickKey = event => { if (event.button <= 0 && event.target.closest && event.target.closest('button')) keyTick(); };
+// The microphone of a voice input button is live (voice-input.js, a bubbling event): a tick on a phone, as strong as this device's key vibration (nothing on a
+// computer or when it is off).
+if (typeof document !== 'undefined') document.addEventListener('voice-live', () => keyTick());
 // Holding an arrow or Backspace repeats it, with the timing of the on-screen keyboard's Backspace (Osk.jsx). A key is pressed by its click, so a scroll of
 // the row (the pointer is cancelled or moves away) presses nothing; a key held until its first repeat has pressed already, and its click is dropped.
 const REPEAT_KEYS = new Set(['ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight', 'Backspace']);

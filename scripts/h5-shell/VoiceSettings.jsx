@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
+import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Divider from '@mui/material/Divider';
 import Typography from '@mui/material/Typography';
@@ -29,6 +30,51 @@ function VoiceSwitch() {
         aside={<ScopeLabel scope="device" subject="Voice input on or off" follow={false} />}
       />
       <Divider sx={{ mx: -2 }} />
+    </>
+  );
+}
+
+// Keeping the microphone ready (voice-input.js): for a while after a recording, or all the time. Both belong to this device and apply at once.
+function ReadySwitches() {
+  const Voice = window.VoiceInput;
+  const stay = useSyncExternalStore(listener => (Voice ? Voice.onStayReady(listener) : () => {}), () => Boolean(Voice && Voice.stayReady));
+  const keep = useSyncExternalStore(listener => (Voice ? Voice.onKeepWarm(listener) : () => {}), () => Boolean(Voice && Voice.keepWarm));
+  if (!Voice || !Voice.canKeepWarm()) return null;
+  return (
+    <>
+      <SwitchRow
+        inputId="h5-vi-stay" label={t('Stay ready after speaking')} checked={stay} onChange={on => Voice.setStayReady(on)}
+        secondary={t('For 20 seconds after a recording the microphone stays ready, so the next one starts at once. The browser’s microphone indicator stays on for those seconds.')}
+        aside={<ScopeLabel scope="device" subject="Staying ready after speaking" follow={false} />}
+      />
+      <SwitchRow
+        inputId="h5-vi-keep" label={t('Keep the microphone ready')} checked={keep} onChange={on => Voice.setKeepWarm(on)}
+        secondary={t('Recording always starts at once, but the browser’s microphone indicator stays on all the time and other sound on this device may be affected. The microphone is let go while the page is hidden.')}
+        aside={<ScopeLabel scope="device" subject="Keeping the microphone ready" follow={false} />}
+      />
+      <Divider sx={{ mx: -2 }} />
+    </>
+  );
+}
+
+const KIND_TEXT = { cold: 'cold start', intent: 'ready on approach', after: 'still ready', always: 'always ready' };
+// How long the last recordings of this device took to start: one line each, newest first. Times only (voice-input.js keeps no audio and no text).
+function StartTimes() {
+  const Voice = window.VoiceInput;
+  const list = useSyncExternalStore(listener => (Voice ? Voice.onTimings(listener) : () => {}), () => (Voice ? Voice.timings : null));
+  if (!list || !list.length) return null;
+  const ms = value => (value === null ? '–' : `${value} ms`);
+  return (
+    <>
+      <Typography variant="subtitle2" component="h4">{t('Start delay')}</Typography>
+      <Hint>{t('Milliseconds from the press until the microphone recorded, the first audio was sent and the service was ready.')}</Hint>
+      <Box component="ul" id="h5-vi-times" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+        {list.map(item => (
+          <Typography component="li" variant="caption" key={item.at} sx={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}>
+            {`${new Date(item.at).toLocaleTimeString()} · ${t(KIND_TEXT[item.kind])} · ${t('mic')} ${ms(item.mic)} · ${t('sent')} ${ms(item.sent)} · ${t('ready')} ${ms(item.ready)}`}
+          </Typography>
+        ))}
+      </Box>
     </>
   );
 }
@@ -97,6 +143,7 @@ export function VoiceSection({ opened }) {
     <Section id="voice" title="Voice input" aside={<ScopeLabel id="voice" scope="shared" />}>
       <SharedFrom id="h5-vi-shared" from={config.shared} />
       <VoiceSwitch />
+      <ReadySwitches />
       {/* The switch above is this browser's own and stays usable; the rest is core configuration (locked while shared settings cannot be changed). */}
       <CoreLock part="voice">
         <TextField id="h5-vi-provider" select label={t('Recognition engine')} size="small" fullWidth value={form.provider} onChange={set('provider')} slotProps={{ select: { native: true } }}>
@@ -142,6 +189,7 @@ export function VoiceSection({ opened }) {
         <Feedback id="h5-vi-feedback" feedback={feedback} />
         <SyncNote id="h5-vi-sync" note={synced} />
       </CoreLock>
+      <StartTimes />
     </Section>
   );
 }

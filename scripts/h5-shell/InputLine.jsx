@@ -285,7 +285,7 @@ export function LineEnd({ ui, voice, translating }) {
   const release = chosen ? t((voice.bubbles.length > 2 ? RELEASE_TEXT : PLAIN_TEXT)[chosen]) : '';
   const words = kind === 'error' ? t(voice.message)
     : kind === 'finishing' ? t('Finishing…')
-      : kind === 'connecting' ? t('Connecting…')
+      : kind === 'connecting' ? t('Starting…')
         : kind === 'listening' ? release || tfill(voice.mode !== 'hold' ? 'Listening {1} · Esc to stop' : boxByDefault ? 'Listening {1} · release to translate into the box' : 'Listening {1} · release to send', clockText(at - since))
           : kind === 'translating' ? t('Translating…') : '';
   // The caption takes room from the draft: its wrapped lines are measured again.
@@ -297,6 +297,8 @@ export function LineEnd({ ui, voice, translating }) {
       <ButtonBase
         id="h5-line-mic" className="h5-ib-mic" aria-label={t('Voice input')} title={title} aria-pressed={listening}
         data-state={voice.message || kind === 'connecting' ? 'off' : listening ? 'on' : 'idle'}
+        onPointerEnter={event => { if (event.pointerType !== 'touch') recording()?.intent(true); }} onPointerLeave={event => { if (event.pointerType !== 'touch') recording()?.intent(false); }}
+        onFocus={event => { if (event.currentTarget.matches(':focus-visible')) recording()?.intent(true); }} onBlur={() => recording()?.intent(false)}
         onPointerDown={voice.press} onPointerMove={voice.move} onPointerUp={voice.release} onPointerCancel={voice.lost} onLostPointerCapture={voice.lost}
         onClick={event => { if (event.detail === 0) voice.toggle(); }} onMouseDown={event => event.preventDefault()} sx={MIC_SX}
       ><Icon name="voice" size={14} /></ButtonBase>

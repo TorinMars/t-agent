@@ -251,7 +251,7 @@ export function attachVoice({ box, button, onText, onState = () => {}, onMissing
   }
   const onInput = () => onText(box.value);
   box.addEventListener('input', onInput);
-  const watch = typeof MutationObserver === 'function' ? new MutationObserver(() => onState(button.classList.contains('listening'))) : null;
+  const watch = typeof MutationObserver === 'function' ? new MutationObserver(() => onState(button.classList.contains('starting') || button.classList.contains('listening'))) : null;
   if (watch && !fallback) watch.observe(button, { attributes: true, attributeFilter: ['class'] });
   const stop = () => {
     if (recognition) { try { recognition.stop(); } catch { /* already stopped */ } }

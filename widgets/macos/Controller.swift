@@ -138,6 +138,7 @@ final class WidgetController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     let clips = ClipState()  // the bubble with what another device copied (ClipBubble.swift)
+    let clipHistory = ClipHistoryState()  // the history panel (ClipHistoryModel.swift)
 
     // Part C: the live agent activity (GET /activity) on the line and at the top of the panel.
     let live = LiveActivity()
@@ -181,6 +182,7 @@ final class WidgetController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         hideBubble()
         closeClip(animated: false)
+        closeClipHistory()
     }
 
     func addTimer(_ interval: TimeInterval, _ body: @escaping () -> Void) {

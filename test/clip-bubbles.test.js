@@ -140,7 +140,7 @@ test('the window\'s routes: the held request, the switch, the copy and the setti
     return { status: response.status, body: await response.json() };
   };
   assert.equal((await call('GET', '/clips', { token: false })).status, 401);
-  assert.deepEqual((await call('GET', '/tick?paste=0')).body.clips, { active: true });
+  assert.deepEqual((await call('GET', '/tick?paste=0')).body.clips, { active: true, app: true });
   await call('GET', '/tick');
   assert.deepEqual(pasted, [false, null]);
   assert.deepEqual((await call('GET', '/clips')).body, { seq: 0, active: true, clip: null, accessibility: false });
@@ -164,5 +164,5 @@ test('the window\'s routes: the held request, the switch, the copy and the setti
   phone('unseen');
   const off = (await call('GET', '/clips?after=2&wait=10')).body;
   assert.deepEqual([off.active, off.clip], [false, null]);
-  assert.deepEqual((await call('GET', '/tick')).body.clips, { active: false });
+  assert.deepEqual((await call('GET', '/tick')).body.clips, { active: false, app: true });
 });

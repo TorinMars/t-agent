@@ -299,7 +299,7 @@ module.exports = {
     },
     {
       name: 'clipboard',
-      sources: [H + 'Clipboard*.jsx', H + 'clipboard*.mjs', H + 'screen-clipboard.jsx', H + 'ago.mjs', H + 'dense-rows.mjs', 'apps/clipboard-macos/**'],
+      sources: [H + 'Clipboard*.jsx', H + 'clipboard*.mjs', H + 'screen-clipboard.jsx', H + 'ago.mjs', H + 'dense-rows.mjs', 'apps/clipboard-macos/**', 'services/clip-panel.js', 'routes/clip-panel.js'],
       tests: ['scripts/test-h5-clipboard-browser.cjs', 'scripts/test-h5-dense-lists-browser.cjs'],
     },
     {

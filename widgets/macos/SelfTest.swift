@@ -997,6 +997,7 @@ func runSelfTest() -> Never {
     partDSelfTest(check)
     linePointerSelfTest(check)
     clipBubbleSelfTest(check)
+    clipHistorySelfTest(check)
     runTickSelfTest(check)  // Part E
     runLookSelfTest(check)  // Part F
     runScheduleSelfTest(check)  // Part G

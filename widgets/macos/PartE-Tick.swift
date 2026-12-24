@@ -21,6 +21,7 @@ struct TickAnswer {
     var activity: Data?
     var prefs: Data?
     var clipsActive = false  // ClipBubble.swift
+    var clipApp = false  // ClipHistoryModel.swift: the app Shared clipboard is on
 }
 
 /// Nil when it is not a tick answer (no `list` field, or a list that is not one).
@@ -36,7 +37,8 @@ func decodeTick(_ data: Data) -> TickAnswer? {
     }
     let etag = (object["etag"] as? String).flatMap { $0.range(of: "^[A-Za-z0-9_-]{1,64}$", options: .regularExpression) != nil ? $0 : nil }
     return TickAnswer(etag: etag ?? "", list: list, notices: part("notices"), activity: part("activity"), prefs: part("prefs"),
-                      clipsActive: jsonBool((object["clips"] as? [String: Any])?["active"]) ?? false)
+                      clipsActive: jsonBool((object["clips"] as? [String: Any])?["active"]) ?? false,
+                      clipApp: jsonBool((object["clips"] as? [String: Any])?["app"]) ?? false)
 }
 
 /// When GET /tick is used: not for tickRetryDelay after a 404. `etag`: of the list the window shows, nil when it shows
@@ -124,6 +126,7 @@ extension WidgetController {
             if !fresh.isEmpty { self.enqueue(fresh) }
             if let prefs = answer.prefs.flatMap(decodeWindowPrefs) { self.applyPrefs(prefs) }
             self.setClipsActive(answer.clipsActive)
+            self.setClipHistoryApp(answer.clipApp)
             if self.showActivity, let activity = answer.activity { self.setActivity(decodeActivity(activity) ?? []) }
             if generation == self.refreshGeneration, !self.refreshPaused {
                 if let list = answer.list {

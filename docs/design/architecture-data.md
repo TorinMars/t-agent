@@ -10,6 +10,7 @@
 
 | Table | Key columns / purpose |
 | --- | --- |
+| `clipboard_entries` | the shared clipboard's history ([shared-clipboard.md](shared-clipboard.md)); since schema 33 with the pin columns `pin`, `pinned_at`, `pin_updated_at`, `pin_updated_by` |
 | `tasks` | `id`, `title`, `status` (= group key), `priority`, `due_date`, `md_path`, `work_dir`, `technical_path`, `readme_path`, `agent_path`, `sort_order`, `user_id`, `share_token`, `archived_at` (schema 10; ISO 8601 UTC, NULL while in use) |
 | `task_groups` | `owner_id`, `group_key`, `name`, `sort_order`, `is_system` |
 | `task_terminals` | `task_id`, `terminal_id`, `title`, `agent`, `agent_session_id`, `agent_started_at`, `title_custom` (1 = the person named it), `work_dir` (the directory the terminal keeps, schema 8; NULL follows the task) |

@@ -57,7 +57,7 @@ function createClipBubbles({ clipboard, now = Date.now }) {
   }
   function askAccessibility() { seq += 1; settingsSeq = seq; wake(); }
 
-  return { active, next, askAccessibility, copy: id => clipboard.rewrite(id) };
+  return { active, appOn: () => clipboard.enabled(), next, askAccessibility, copy: id => clipboard.rewrite(id) };
 }
 
 let shared = null;

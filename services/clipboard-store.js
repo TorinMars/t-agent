@@ -8,6 +8,11 @@ const { readState, writeState, isPlainObject } = require('./settings-sync-store'
 
 const SEQ_KEY = 'clipboard_seq_v1';
 const CLEAR_KEY = 'clipboard_clear_v1';
+const CLEAR_UNPINNED_KEY = 'clipboard_clear_unpinned_v1';
+// The letters a pinned entry can have, in the order they are given out ("Pins" in docs/design/shared-clipboard.md): without p and y, which the
+// history panel of the Mac uses for its own actions.
+const PIN_LETTERS = 'bcdefghijklmnorstux';
+const PIN_COLUMNS = [['pin', "TEXT NOT NULL DEFAULT ''"], ['pinned_at', 'INTEGER NOT NULL DEFAULT 0'], ['pin_updated_at', 'INTEGER NOT NULL DEFAULT 0'], ['pin_updated_by', "TEXT NOT NULL DEFAULT ''"]];
 const UNDO_KIND = 'clipboard';
 const MAX_TEXT_BYTES = 1024 * 1024;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -41,6 +46,9 @@ function ensureTable(db) {
     size INTEGER NOT NULL DEFAULT 0, hash TEXT NOT NULL DEFAULT '', source_kind TEXT NOT NULL, source_id TEXT NOT NULL, source_name TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, updated_by TEXT NOT NULL DEFAULT '', deleted INTEGER NOT NULL DEFAULT 0, sync_seq INTEGER NOT NULL
   )`);
+  // Schema 33: the pins. Added when missing, so a database of any lower schema keeps its rows and gets them.
+  const columns = new Set(db.prepare('PRAGMA table_info(clipboard_entries)').all().map(column => column.name));
+  for (const [name, type] of PIN_COLUMNS) if (!columns.has(name)) db.exec(`ALTER TABLE clipboard_entries ADD COLUMN ${name} ${type}`);
   db.exec('CREATE INDEX IF NOT EXISTS idx_clipboard_created ON clipboard_entries (created_at DESC)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_clipboard_seq ON clipboard_entries (sync_seq)');
 }
@@ -49,6 +57,18 @@ function ensureTable(db) {
 const wins = (a, b) => !b || a.updated_at > b.updated_at
   || (a.updated_at === b.updated_at && (a.deleted > b.deleted || (a.deleted === b.deleted && String(a.updated_by) > String(b.updated_by))));
 const laterMark = (a, b) => !b || a.at > b.at || (a.at === b.at && String(a.by) > String(b.by));
+
+// The pin of a row is its own register, apart from delete and restore: the later change wins (its own time, then the engine, then the letter).
+const pinOf = row => ({ pin: row.pin || '', pinned_at: row.pinned_at || 0, pin_updated_at: row.pin_updated_at || 0, pin_updated_by: row.pin_updated_by || '' });
+const pinNewer = (a, b) => {
+  const x = pinOf(a);
+  const y = pinOf(b);
+  for (const key of ['pin_updated_at', 'pin_updated_by', 'pin', 'pinned_at']) if (x[key] !== y[key]) return x[key] > y[key];
+  return false;
+};
+// An entry that is deleted is not pinned.
+const withoutDeletedPin = row => (row.deleted ? { ...row, pin: '', pinned_at: 0 } : row);
+const byPinTime = (a, b) => a.pinned_at - b.pinned_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 // A row from a peer, checked like one made here, or null.
 function rowFromPeer(raw) {
@@ -61,9 +81,14 @@ function rowFromPeer(raw) {
   if (![createdAt, updatedAt, size].every(n => Number.isSafeInteger(n) && n >= 0) || size > MAX_IMAGE_BYTES) return null;
   if (typeof updatedBy !== 'string' || (updatedBy && !ID.test(updatedBy)) || typeof hash !== 'string' || (hash && !SHA.test(hash))) return null;
   if (!deleted && (kind === 'text' ? (!text || blob) : (!blob || !IMAGE_TYPES.includes(mime)))) return null;
+  // The pin of a peer that knows pins; a peer that does not sends none. A pin that is not one is left out, the row itself is kept.
+  const { pin, pinned_at: pinnedAt, pin_updated_at: pinAt, pin_updated_by: pinBy } = raw;
+  const pinned = typeof pin === 'string' && (pin === '' || (pin.length === 1 && PIN_LETTERS.includes(pin)))
+    && [pinnedAt, pinAt].every(n => Number.isSafeInteger(n) && n >= 0) && typeof pinBy === 'string' && (!pinBy || ID.test(pinBy));
   return {
     id, kind, text: deleted ? '' : text, blob: deleted ? '' : blob, mime: typeof mime === 'string' && mime.length < 40 ? mime : '', size: deleted ? 0 : size,
     hash: deleted ? '' : hash, source_kind: sourceKind, source_id: sourceId, source_name: cleanName(sourceName), created_at: createdAt, updated_at: updatedAt, updated_by: updatedBy, deleted,
+    ...(pinned && !deleted ? { pin, pinned_at: pin ? pinnedAt : 0, pin_updated_at: pinAt, pin_updated_by: pinBy } : pinned ? { pin: '', pinned_at: 0, pin_updated_at: pinAt, pin_updated_by: pinBy } : pinOf({})),
   };
 }
 
@@ -88,11 +113,17 @@ function createClipboardStore({ db, dir, now = Date.now, selfId = () => '', undo
 
   const maxSeq = () => Number(readState(db, SEQ_KEY)) || 0;
   const nextSeq = () => { const value = maxSeq() + 1; writeState(db, SEQ_KEY, value); return value; };
-  const clearMark = () => { const mark = readState(db, CLEAR_KEY); return isPlainObject(mark) && Number.isSafeInteger(mark.at) ? mark : null; };
+  const asMark = mark => (isPlainObject(mark) && Number.isSafeInteger(mark.at) ? mark : null);
+  const clearMark = () => asMark(readState(db, CLEAR_KEY));
+  const unpinnedMark = () => asMark(readState(db, CLEAR_UNPINNED_KEY));
+  // Whether a "Clear unpinned" takes the row: made by then, not pinned, and its pin not changed since (an entry unpinned after the clear stays).
+  const clearsUnpinned = (mark, row) => Boolean(mark) && !row.pin && row.created_at <= mark.at && (row.pin_updated_at || 0) <= mark.at;
 
   const getRow = id => (typeof id === 'string' ? db.prepare('SELECT * FROM clipboard_entries WHERE id = ?').get(id) || null : null);
-  const put = row => db.prepare(`INSERT OR REPLACE INTO clipboard_entries (id, kind, text, blob, mime, size, hash, source_kind, source_id, source_name, created_at, updated_at, updated_by, deleted, sync_seq)
-    VALUES (@id, @kind, @text, @blob, @mime, @size, @hash, @source_kind, @source_id, @source_name, @created_at, @updated_at, @updated_by, @deleted, @sync_seq)`).run(row);
+  const put = row => db.prepare(`INSERT OR REPLACE INTO clipboard_entries (id, kind, text, blob, mime, size, hash, source_kind, source_id, source_name, created_at, updated_at, updated_by, deleted, sync_seq, pin, pinned_at, pin_updated_at, pin_updated_by)
+    VALUES (@id, @kind, @text, @blob, @mime, @size, @hash, @source_kind, @source_id, @source_name, @created_at, @updated_at, @updated_by, @deleted, @sync_seq, @pin, @pinned_at, @pin_updated_at, @pin_updated_by)`).run({ ...row, ...pinOf(row) });
+  const pinnedRows = () => db.prepare("SELECT * FROM clipboard_entries WHERE deleted = 0 AND pin != '' ORDER BY pinned_at, id").all();
+  const freeLetter = taken => [...PIN_LETTERS].find(letter => !taken.has(letter)) || '';
   const newest = () => db.prepare('SELECT * FROM clipboard_entries WHERE deleted = 0 ORDER BY created_at DESC, id DESC LIMIT 1').get() || null;
 
   // An entry as the API shows it.
@@ -102,6 +133,7 @@ function createClipboardStore({ db, dir, now = Date.now, selfId = () => '', undo
     return {
       id: row.id, kind: row.kind, text: truncated ? row.text.slice(0, LIST_TEXT_CHARS) : row.text, truncated, mime: row.mime, size: row.size,
       created_at: row.created_at, updated_at: row.updated_at, deleted: Boolean(row.deleted), source: { kind: row.source_kind, id: row.source_id, name: row.source_name },
+      pin: row.pin || '', pinned_at: row.pinned_at || 0,
     };
   }
 
@@ -163,14 +195,23 @@ function createClipboardStore({ db, dir, now = Date.now, selfId = () => '', undo
     let kept = null;
     db.transaction(() => {
       if (undo) kept = undo.keep(UNDO_KIND, row.id, row, { by: me() });
-      put({ ...row, text: '', blob: '', size: 0, hash: '', deleted: 1, updated_at: Math.max(now(), row.updated_at + 1), updated_by: me(), sync_seq: nextSeq() });
+      // Deleting a pinned entry removes its pin, as a change of the pin of its own.
+      const unpinned = row.pin ? { pin: '', pinned_at: 0, pin_updated_at: Math.max(now(), row.pin_updated_at + 1), pin_updated_by: me() } : {};
+      put({ ...row, ...unpinned, text: '', blob: '', size: 0, hash: '', deleted: 1, updated_at: Math.max(now(), row.updated_at + 1), updated_by: me(), sync_seq: nextSeq() });
     })();
     changed({ local: true, rows: [getRow(id)] });
     return kept;
   }
   function restoreSnapshot(snapshot) {
     const current = getRow(snapshot.id);
-    const row = { ...snapshot, deleted: 0, updated_at: Math.max(now(), (current ? current.updated_at : 0) + 1), updated_by: me(), sync_seq: nextSeq() };
+    let pinned = pinOf(current || snapshot);
+    // The pin comes back with its letter while that is free, else with the next free one; with none free the entry comes back unpinned.
+    if (snapshot.pin) {
+      const taken = new Set(pinnedRows().filter(other => other.id !== snapshot.id).map(other => other.pin));
+      const letter = taken.has(snapshot.pin) ? freeLetter(taken) : snapshot.pin;
+      pinned = { pin: letter, pinned_at: letter ? snapshot.pinned_at : 0, pin_updated_at: Math.max(now(), pinned.pin_updated_at + 1), pin_updated_by: me() };
+    }
+    const row = { ...snapshot, ...pinned, deleted: 0, updated_at: Math.max(now(), (current ? current.updated_at : 0) + 1), updated_by: me(), sync_seq: nextSeq() };
     put(row);
     return row;
   }
@@ -197,6 +238,79 @@ function createClipboardStore({ db, dir, now = Date.now, selfId = () => '', undo
     return removed;
   }
 
+  // ---- Pins ----
+  const pins = () => pinnedRows().map(row => view(row));
+  // Pins an entry (the first free letter) or unpins it. The same again changes nothing. -> the stored row.
+  function setPin(id, pinned) {
+    if (typeof pinned !== 'boolean') throw new ClipboardError('VALIDATION_FAILED', 'pinned must be true or false');
+    let changedRow = null;
+    db.transaction(() => {
+      const row = getRow(id);
+      if (!row || row.deleted) throw new ClipboardError('CLIPBOARD_NOT_FOUND', 'There is no such entry', 404);
+      if (Boolean(row.pin) === pinned) return;
+      let pin = '';
+      let at = 0;
+      if (pinned) {
+        const rows = pinnedRows();
+        pin = rows.length < PIN_LETTERS.length ? freeLetter(new Set(rows.map(other => other.pin))) : '';
+        if (!pin) throw new ClipboardError('CLIPBOARD_PIN_LIMIT', `No more than ${PIN_LETTERS.length} entries can be pinned.`, 409);
+        at = Math.max(now(), ...rows.map(other => other.pinned_at + 1));
+      }
+      changedRow = { ...row, pin, pinned_at: at, pin_updated_at: Math.max(now(), row.pin_updated_at + 1), pin_updated_by: me(), sync_seq: nextSeq() };
+      put(changedRow);
+    })();
+    if (changedRow) changed({ local: true, rows: [changedRow], pins: true });
+    return getRow(id);
+  }
+  // Two engines may give the same letter, or together more than all of them, while they cannot reach each other. The rule, the same everywhere: in
+  // the order of pinning (then by id) each entry keeps its letter while no earlier one has it; then the others take the first free letter in the same
+  // order, and one that finds none is unpinned. The change is stamped one millisecond after the pin it replaces, so every engine that sees the same
+  // pins writes the same thing, and any change a person makes is later. -> the number of rows changed.
+  function settlePins() {
+    const changedRows = [];
+    db.transaction(() => {
+      const taken = new Set();
+      const losers = pinnedRows().filter(row => { if (taken.has(row.pin)) return true; taken.add(row.pin); return false; });
+      for (const row of losers.sort(byPinTime)) {
+        const pin = freeLetter(taken);
+        if (pin) taken.add(pin);
+        const next = { ...row, pin, pinned_at: pin ? row.pinned_at : 0, pin_updated_at: row.pin_updated_at + 1, sync_seq: nextSeq() };
+        put(next);
+        changedRows.push(next);
+      }
+    })();
+    if (changedRows.length) changed({ local: true, rows: changedRows, pins: true });
+    return changedRows.length;
+  }
+
+  // ---- Clear unpinned ----
+  // Removes every entry made up to `mark.at` that is not pinned, as tombstones (an older peer learns it from the rows), and stores the mark. -> the
+  // rows removed.
+  function applyClearUnpinned(mark) {
+    const rows = db.prepare('SELECT * FROM clipboard_entries WHERE created_at <= ?').all(mark.at);
+    const removed = [];
+    for (const row of rows) {
+      if (row.deleted) {
+        if (undo) { const kept = undo.peek(UNDO_KIND, row.id); if (kept && !kept.snapshot.pin) undo.forget(UNDO_KIND, row.id); }
+        continue;
+      }
+      if (!clearsUnpinned(mark, row)) continue;
+      const tombstone = { ...row, text: '', blob: '', size: 0, hash: '', deleted: 1, updated_at: Math.max(mark.at, row.updated_at + 1), updated_by: mark.by, sync_seq: nextSeq() };
+      put(tombstone);
+      removed.push(tombstone);
+    }
+    writeState(db, CLEAR_UNPINNED_KEY, { at: mark.at, by: mark.by });
+    return removed;
+  }
+  function clearUnpinned() {
+    const newestAt = db.prepare('SELECT MAX(created_at) FROM clipboard_entries').pluck().get() || 0;
+    let removed = [];
+    db.transaction(() => { removed = applyClearUnpinned({ at: Math.max(now(), newestAt), by: me() }); })();
+    sweep({ keepMs: 0 });
+    changed({ local: true, rows: removed });
+    return removed.length;
+  }
+
   // Removes image files that no entry and no waiting Undo refers to (files younger than keepMs stay: a sync may be fetching them for a row).
   function sweep({ keepMs = BLOB_KEEP_MS } = {}) {
     let names = [];
@@ -215,15 +329,34 @@ function createClipboardStore({ db, dir, now = Date.now, selfId = () => '', undo
     return count;
   }
 
-  function list({ q = '', before = 0, limit = 50 } = {}) {
-    const size = Math.min(200, Math.max(1, Math.floor(Number(limit)) || 50));
-    const where = ['deleted = 0'];
-    const args = [];
-    if (Number(before) > 0) { where.push('created_at < ?'); args.push(Number(before)); }
+  // The condition of a search: a part of the text or of the device's name; with `textOnly` a part of a text entry's text (the history panel).
+  function matching(q, textOnly) {
     const needle = String(q || '').trim().toLowerCase();
-    if (needle) { where.push("(instr(lower(text), ?) > 0 OR instr(lower(source_name), ?) > 0)"); args.push(needle, needle); }
-    const rows = db.prepare(`SELECT * FROM clipboard_entries WHERE ${where.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT ?`).all(...args, size + 1);
-    return { entries: rows.slice(0, size).map(row => view(row)), more: rows.length > size };
+    if (!needle) return { where: [], args: [], needle };
+    return textOnly
+      ? { where: ["kind = 'text'", 'instr(lower(text), ?) > 0'], args: [needle], needle }
+      : { where: ['(instr(lower(text), ?) > 0 OR instr(lower(source_name), ?) > 0)'], args: [needle, needle], needle };
+  }
+  // The pinned entries and one page of the others, newest first, as rows: -> { pins, history, more, total, matched }.
+  function page({ q = '', before = 0, limit = 50, textOnly = false } = {}) {
+    const size = Math.min(200, Math.max(1, Math.floor(Number(limit)) || 50));
+    const search = matching(q, textOnly);
+    const where = ['deleted = 0', ...search.where];
+    const pinned = db.prepare(`SELECT * FROM clipboard_entries WHERE ${where.join(' AND ')} AND pin != '' ORDER BY pinned_at, id`).all(...search.args);
+    const args = [...search.args];
+    const rest = [...where, "pin = ''"];
+    if (Number(before) > 0) { rest.push('created_at < ?'); args.push(Number(before)); }
+    const rows = db.prepare(`SELECT * FROM clipboard_entries WHERE ${rest.join(' AND ')} ORDER BY created_at DESC, id DESC LIMIT ?`).all(...args, size + 1);
+    const total = db.prepare('SELECT COUNT(*) FROM clipboard_entries WHERE deleted = 0').pluck().get();
+    const matched = search.needle ? db.prepare(`SELECT COUNT(*) FROM clipboard_entries WHERE ${where.join(' AND ')}`).pluck().get(...search.args) : total;
+    return { pins: pinned, history: rows.slice(0, size), more: rows.length > size, total, matched };
+  }
+  // The list of the page and the apps: the pinned entries first (only on the first page, without `before`), then the history newest first, `limit`
+  // counting the history; `pins` has the pinned ones again, on every page.
+  function list({ q = '', before = 0, limit = 50 } = {}) {
+    const found = page({ q, before, limit });
+    const shown = found.pins.map(row => view(row));
+    return { entries: [...(Number(before) > 0 ? [] : shown), ...found.history.map(row => view(row))], pins: shown, more: found.more };
   }
   // The live text entries whose whole text is exactly `text` (one trailing newline aside on both sides), oldest first. Never images or parts of a text.
   function withText(text) {
@@ -253,8 +386,10 @@ function createClipboardStore({ db, dir, now = Date.now, selfId = () => '', undo
     }
     const more = taken.length < rows.length;
     const mark = clearMark();
+    const unpinned = unpinnedMark();
     return {
       entries: taken.map(({ sync_seq: seq, ...row }) => ({ ...row, seq })), clear: mark ? { at: mark.at, by: mark.by || me() } : null,
+      clear_unpinned: unpinned ? { at: unpinned.at, by: unpinned.by || me() } : null,
       next: more ? taken[taken.length - 1].sync_seq : Math.max(maxSeq(), after), more,
     };
   }
@@ -264,6 +399,18 @@ function createClipboardStore({ db, dir, now = Date.now, selfId = () => '', undo
     const mark = { at: raw.at, by: typeof raw.by === 'string' && ID.test(raw.by) ? raw.by : '' };
     if (!laterMark(mark, clearMark())) return false;
     db.transaction(() => { applyClear(mark); })();
+    return true;
+  }
+  // Applies a peer's "Clear unpinned". Call it after the rows of the same round are merged: the pins decide what it takes. -> true when new.
+  function mergeClearUnpinned(raw) {
+    if (!isPlainObject(raw) || !Number.isSafeInteger(raw.at) || raw.at < 0) return false;
+    const mark = { at: raw.at, by: typeof raw.by === 'string' && ID.test(raw.by) ? raw.by : '' };
+    if (!laterMark(mark, unpinnedMark())) return false;
+    let removed = [];
+    db.transaction(() => { removed = applyClearUnpinned(mark); })();
+    sweep({ keepMs: 0 });
+    // Told as a change of this engine, so the linked engines learn the tombstones too.
+    if (removed.length) changed({ local: true, rows: removed });
     return true;
   }
   // Merges one row of a peer. The image of a live image row must be here already. -> the stored row when it changed something, else null.
@@ -276,22 +423,30 @@ function createClipboardStore({ db, dir, now = Date.now, selfId = () => '', undo
     let stored = null;
     db.transaction(() => {
       const current = getRow(row.id);
-      if (!wins(row, current)) return;
-      stored = { ...row, sync_seq: nextSeq() };
+      // An entry that this engine never had and a "Clear unpinned" would have taken stays out.
+      if (!current && !row.deleted && clearsUnpinned(unpinnedMark(), row)) return;
+      const entryWins = wins(row, current);
+      const pinWins = !current || pinNewer(row, current);
+      if (!entryWins && !pinWins) return;
+      const next = withoutDeletedPin({ ...(entryWins ? row : current), ...pinOf(pinWins ? row : current) });
+      if (current && !entryWins && ['pin', 'pinned_at', 'pin_updated_at', 'pin_updated_by'].every(key => next[key] === current[key])) return;
+      stored = { ...next, sync_seq: nextSeq() };
       put(stored);
+      // Only the pin changed: nothing to put on a clipboard.
+      stored.pinOnly = !entryWins;
     })();
     return stored;
   }
   const announce = rows => { if (rows.length) changed({ local: false, rows }); };
 
   return {
-    add, remove, restore, clearAll, withText, list, changes, view, sweep, maxSeq, clearMark, newest, get: getRow,
-    exportPage, mergeClear, mergeRow, announce, readBlob, writeBlob, hasBlob, blobPath,
+    add, remove, restore, clearAll, clearUnpinned, setPin, pins, settlePins, withText, list, page, changes, view, sweep, maxSeq, clearMark, unpinnedMark, newest, get: getRow,
+    exportPage, mergeClear, mergeClearUnpinned, mergeRow, announce, readBlob, writeBlob, hasBlob, blobPath,
     onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
   };
 }
 
 module.exports = {
-  createClipboardStore, rowFromPeer, wins, imageType, sha256, withoutEndNewline, ensureTable, ClipboardError,
+  createClipboardStore, rowFromPeer, wins, pinNewer, PIN_LETTERS, CLEAR_UNPINNED_KEY, imageType, sha256, withoutEndNewline, ensureTable, ClipboardError,
   MAX_TEXT_BYTES, MAX_IMAGE_BYTES, DUPLICATE_MS, LIST_TEXT_CHARS, IMAGE_TYPES, SEQ_KEY, CLEAR_KEY, UNDO_KIND,
 };

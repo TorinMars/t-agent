@@ -24,6 +24,8 @@ protocol ClipPaster: AnyObject {
     func paste(into field: ClipField, _ done: @escaping (Bool) -> Void)
     /// Puts the window in the system's list and opens System Settings there.
     func askPermission()
+    /// Command+V to whatever has the keyboard (the history panel's Option+Return, as Maccy does).
+    func postPaste()
 }
 
 /// What the Accessibility API says about the focused element.
@@ -102,14 +104,21 @@ final class SystemClipPaster: ClipPaster {
     func paste(into field: ClipField, _ done: @escaping (Bool) -> Void) {
         guard let element = (field as? AXClipField)?.element else { return done(false) }
         let before = mark(element)
+        guard sendPasteKeys() else { return done(false) }
+        confirm(element, before, tries: 12, done)
+    }
+
+    func postPaste() { _ = sendPasteKeys() }
+
+    private func sendPasteKeys() -> Bool {
         let key = pasteKeyCode()
         guard let down = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true),
-              let up = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: false) else { return done(false) }
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: false) else { return false }
         for event in [down, up] {
             event.flags = .maskCommand
             event.post(tap: .cgSessionEventTap)
         }
-        confirm(element, before, tries: 12, done)
+        return true
     }
 
     private func confirm(_ element: AXUIElement, _ before: ClipFieldMark, tries: Int, _ done: @escaping (Bool) -> Void) {

@@ -364,7 +364,7 @@ extension WidgetController {
         cancelHide()
         // The top row's search parts lie above the overlay in the view order (they were added after the red message), so the
         // form's heading and a scrolled form would show through them: hidden while an overlay shows (Part G).
-        partG.coveredTopRow = [partD.searchButton, partD.heading, partD.searchField].filter { !$0.isHidden }
+        partG.coveredTopRow = [partD.searchButton, partD.heading, partD.searchField, hover.handle, hover.moreButton].filter { !$0.isHidden }
         partG.coveredTopRow.forEach { $0.isHidden = true }
         view.frame = root.bounds
         view.autoresizingMask = [.width, .height]

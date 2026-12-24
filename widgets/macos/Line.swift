@@ -6,7 +6,8 @@ import AppKit
 
 /// The numbers of the Android app's floating line (`LineLook` in core/BallLook.kt, "Look" in
 /// docs/design/android-floating-ball.md), read as points: a bar 4 wide and 40 tall, 2 in from the screen's edge, three
-/// segments of 12 with 2 between them, a 1 dark outline just outside each. The window is the pointer's target, 16 x 64.
+/// segments of 12 with 2 between them, a 1 dark outline just outside each. The window is the pointer's target, 16 x 64 (watched from outside while
+/// clicks pass through it, LinePointer.swift).
 enum LineMetrics {
     static let barWidth: CGFloat = 4
     static let barHeight: CGFloat = 40
@@ -24,7 +25,8 @@ enum LineMetrics {
     static let offLineAlpha: CGFloat = 0.65
     static let dash: [CGFloat] = [2, 1]  // that line while there is no list
 
-    /// The box's fill: nothing to see, but not fully transparent, so the whole box takes the pointer.
+    /// The box's fill: nothing to see, but not fully transparent, so the whole box takes the pointer when clicks do not
+    /// pass through it.
     static let boxAlpha: CGFloat = 0.01
 }
 
@@ -104,7 +106,7 @@ final class LineView: NSView {
     var looks: [SegmentLook] { lineSegments(counts) }
     var edge = LineEdge.right { didSet { if edge != oldValue { needsDisplay = true } } }
 
-    // The window takes the presses (drag, hover, menu).
+    // The window's root view takes the presses (drag, hover, menu), when the window takes any.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     func show(_ next: LineCounts) {
@@ -259,7 +261,7 @@ extension WidgetController {
     /// Reads the stored place (or the default one) and puts the line there.
     func restoreLine() {
         let screens = lineScreens()
-        let stored = options.persistPosition ? loadLinePlace(from: defaults, screens: screens) : nil
+        let stored = options.persistPosition ? loadLinePlace(from: placeStore, screens: screens) : nil
         linePlace = stored ?? defaultLinePlace(persist: options.persistPosition, screens: screens)
         placeLine()
     }
@@ -277,7 +279,7 @@ extension WidgetController {
     func dropLine(pointer: NSPoint) {
         if let place = droppedPlace(pointer: pointer, centreY: widget.frame.midY, screens: lineScreens()) {
             linePlace = place
-            if options.persistPosition { saveLinePlace(place, to: defaults) }
+            if options.persistPosition { saveLinePlace(place, to: placeStore) }
         }
         placeLine()
     }

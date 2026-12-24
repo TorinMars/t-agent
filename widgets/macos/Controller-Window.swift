@@ -7,8 +7,13 @@ extension WidgetController {
     /// The window is the line's pointer target: clear, without a shadow or a background (Line.swift).
     func buildWidget() {
         let root = DragView(frame: NSRect(origin: .zero, size: widgetSize))
-        root.onEnter = { [weak self] in self?.pointerEntered() }
-        root.onExit = { [weak self] in self?.pointerExited() }
+        // Only while the window takes the mouse; else the monitors of LinePointer.swift are the hover.
+        root.onEnter = { [weak self] in if self?.linePassesThrough == false { self?.pointerEntered() } }
+        root.onExit = { [weak self] in if self?.linePassesThrough == false { self?.pointerExited() } }
+        root.onPressAction = { [weak self] in self?.openPanelFromAccessibility() }
+        root.onShowMenu = { [weak self, weak root] in
+            if let self = self, let root = root { self.hover.showMenu(self.makeMenu([]), root) }
+        }
         root.onDragBegin = { [weak self] in self?.dragBegan() }
         root.onDragMove = { [weak self] in self?.positionBubble() }  // the bubble follows the window
         root.onDragEnd = { [weak self] in self?.dragEnded() }
@@ -18,7 +23,7 @@ extension WidgetController {
         widgetRoot = root
         root.addSubview(lineView)
         widget.hasShadow = false
-        widget.ignoresMouseEvents = false  // the clear part of the box takes the pointer too
+        applyLinePassThrough()  // else the clear part of the box takes the pointer too
         widget.contentView = root
         updateCollapsed()
     }
@@ -30,6 +35,7 @@ extension WidgetController {
         let text = summary == nil ? (problem ?? L("Tasks")) : lineSpeech(counts)
         widgetRoot?.toolTip = text
         widgetRoot?.setAccessibilityLabel(text)
+        updateTitleControls()
     }
 
     /// Open tasks, Needs you merged with the waiting terminals (needsYouCount), and the running terminals (0 while
@@ -97,9 +103,14 @@ extension WidgetController {
         plusButton.toolTip = L("New task")
         plusButton.setAccessibilityLabel(L("New task"))
         root.addSubview(plusButton)
+        root.addSubview(hover.moreButton)
         NSLayoutConstraint.activate([
+            hover.moreButton.topAnchor.constraint(equalTo: root.topAnchor, constant: 6),
+            hover.moreButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
+            hover.moreButton.widthAnchor.constraint(equalToConstant: 22),
+            hover.moreButton.heightAnchor.constraint(equalToConstant: 22),
             plusButton.topAnchor.constraint(equalTo: root.topAnchor, constant: 6),
-            plusButton.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
+            plusButton.trailingAnchor.constraint(equalTo: hover.moreButton.leadingAnchor, constant: -2),
             plusButton.widthAnchor.constraint(equalToConstant: 22),
             plusButton.heightAnchor.constraint(equalToConstant: 22),
         ])
@@ -368,6 +379,7 @@ extension WidgetController {
     }
 
     func positionDetail() {
+        guard hover.drag == nil else { return }  // the panel moves with the line under the pointer
         let visible = lineVisibleFrame()
         let height = min(max(contentHeight, overlay?.preferredHeight ?? 0), detailMaxHeight, visible.height - screenMargin * 2)
         detail.setFrame(detailFrame(height: height, line: widget.frame, visible: visible), display: !options.offscreen)
@@ -376,6 +388,7 @@ extension WidgetController {
     }
 
     func hideDetail() {
+        detailShown = false
         detail.orderOut(nil)
         positionBubble()  // back beside the window
     }
@@ -389,15 +402,16 @@ extension WidgetController {
             scrollView.reflectScrolledClipView(scrollView.contentView)
         }
         orderFront(detail)
+        detailShown = true
     }
 
-    private func pointerEntered() {
+    func pointerEntered() {
         noteActivity()  // Part D: back to full opacity
         cancelHide()
         if !dragging { showDetail() }
     }
 
-    private func pointerExited() {
+    func pointerExited() {
         guard !holdsPanel else { return }
         cancelHide()
         let timer = Timer(timeInterval: hideDelay, repeats: false) { [weak self] _ in

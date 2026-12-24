@@ -1007,7 +1007,7 @@ function createAttentionWidgetRoutes({
   };
   api.get('/notices', handle(async (req, res) => res.json(notices.list({ after: afterOf(req.query.after) }))));
 
-  // The window's preferences (the settings card's switches): { hotkeys, dim_when_idle, show_activity }. A window older than /tick reads them at
+  // The window's preferences (the settings card's switches): { hotkeys, dim_when_idle, show_activity, line_pass_through }. A window older than /tick reads them at
   // start and every 5 s. The tick keeps them for prefsTtlMs; the settings card's save (PUT /settings, here) drops that at once.
   api.get('/prefs', handle(async (req, res) => res.json(settings.prefs())));
   let prefsKept = null; // { at, prefs }

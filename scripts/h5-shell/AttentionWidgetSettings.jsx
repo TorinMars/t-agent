@@ -9,7 +9,7 @@ import { CoreLock, useDeviceTarget } from './DeviceTarget.jsx';
 
 // The "Desktop window (macOS)" plugin of the Plugin market (its page, PluginPage.jsx): the switch of the native floating window (services/attention-widget.js), the
 // language it shows, the window's preferences (global shortcuts, fading when idle, the working agents section) and a status line. GET / PUT
-// /api/attention/widget/settings { enabled, language, hotkeys, dim_when_idle, show_activity, platform_supported, swiftc, running, building, last_error }. Read each time the group opens (`opened` goes up), saved at once without Save. An older server answers 404: nothing is drawn.
+// /api/attention/widget/settings { enabled, language, hotkeys, dim_when_idle, show_activity, line_pass_through, platform_supported, swiftc, running, building, last_error }. Read each time the group opens (`opened` goes up), saved at once without Save. An older server answers 404: nothing is drawn.
 // See "T-Attention desktop window (macOS)" in docs/design/attention-desktop-window.md.
 const SETTINGS_URL = '/api/attention/widget/settings';
 const LANGUAGES = [['auto', 'Same as this page'], ['en', 'English'], ['zh', 'Chinese']];
@@ -19,6 +19,7 @@ const PREFS = [
   ['hotkeys', 'Global shortcuts (Ctrl+Option+T panel, Ctrl+Option+N new task)'],
   ['dim_when_idle', 'Fade when idle'],
   ['show_activity', 'Show working agents'],
+  ['line_pass_through', 'Clicks pass through the line'],
 ];
 
 // The status line: what is true now, in the order a person needs it.

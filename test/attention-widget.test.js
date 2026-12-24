@@ -393,7 +393,7 @@ test('settings: echoed with the launcher status, validated, and the switch start
   const launcher = fakeLauncher();
   const { base } = await widgetApp({ launcher });
   let answer = await call('GET', `${base}/settings`);
-  assert.deepEqual(answer.body, { enabled: true, language: 'auto', hotkeys: true, dim_when_idle: true, show_activity: true, platform_supported: true, swiftc: true, running: true, building: false, last_error: null });
+  assert.deepEqual(answer.body, { enabled: true, language: 'auto', hotkeys: true, dim_when_idle: true, show_activity: true, line_pass_through: true, platform_supported: true, swiftc: true, running: true, building: false, last_error: null });
   assert.equal(answer.headers.get('cache-control'), 'no-store');
   answer = await call('PUT', `${base}/settings`, { enabled: false });
   assert.equal(answer.body.enabled, false);
@@ -405,7 +405,7 @@ test('settings: echoed with the launcher status, validated, and the switch start
   answer = await call('PUT', `${base}/settings`, { enabled: true });
   assert.deepEqual(launcher.enabledCalls, [false, true]);
   assert.equal(answer.body.running, true);
-  for (const body of [{ enabled: 'yes' }, { language: 'fr' }, [1], { hotkeys: 1 }, { dim_when_idle: 'false' }, { show_activity: null }]) {
+  for (const body of [{ enabled: 'yes' }, { language: 'fr' }, [1], { hotkeys: 1 }, { dim_when_idle: 'false' }, { show_activity: null }, { line_pass_through: 'off' }]) {
     const refused = await call('PUT', `${base}/settings`, body);
     assert.equal(refused.status, 400, JSON.stringify(body));
     assert.equal(refused.body.error, 'VALIDATION_FAILED');
@@ -422,7 +422,7 @@ test('prefs: the window preferences, saved on the settings card and read by the 
   let prefs = await call('GET', `${base}/prefs`, undefined, AUTH);
   assert.equal(prefs.status, 200);
   assert.equal(prefs.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(prefs.body, { hotkeys: true, dim_when_idle: true, show_activity: true });
+  assert.deepEqual(prefs.body, { hotkeys: true, dim_when_idle: true, show_activity: true, line_pass_through: true });
   let answer = await call('PUT', `${base}/settings`, { hotkeys: false, show_activity: false });
   assert.equal(answer.status, 200);
   assert.equal(answer.body.hotkeys, false);
@@ -430,18 +430,18 @@ test('prefs: the window preferences, saved on the settings card and read by the 
   assert.equal(answer.body.show_activity, false);
   assert.deepEqual(launcher.enabledCalls, [], 'a preference does not start or stop the window');
   prefs = await call('GET', `${base}/prefs`, undefined, AUTH);
-  assert.deepEqual(prefs.body, { hotkeys: false, dim_when_idle: true, show_activity: false });
+  assert.deepEqual(prefs.body, { hotkeys: false, dim_when_idle: true, show_activity: false, line_pass_through: true });
   answer = await call('PUT', `${base}/settings`, { dim_when_idle: 'no' });
   assert.equal(answer.status, 400);
   assert.equal(answer.body.message, 'dim_when_idle must be true or false');
   answer = await call('PUT', `${base}/settings`, { dim_when_idle: false, hotkeys: true });
-  assert.deepEqual((await call('GET', `${base}/prefs`, undefined, AUTH)).body, { hotkeys: true, dim_when_idle: false, show_activity: false });
+  assert.deepEqual((await call('GET', `${base}/prefs`, undefined, AUTH)).body, { hotkeys: true, dim_when_idle: false, show_activity: false, line_pass_through: true });
   // The Chinese of the message comes from the "{1} must be true or false" template.
   const sandbox = { TALocalKeys: { get: () => 'zh', set() {} } };
   sandbox.window = sandbox;
   require('node:vm').createContext(sandbox);
   for (const file of ['i18n.js', 'i18n-zh-server.js']) require('node:vm').runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'js', file), 'utf8'), sandbox);
-  for (const name of ['hotkeys', 'dim_when_idle', 'show_activity']) assert.notEqual(sandbox.I18n.t(`${name} must be true or false`), `${name} must be true or false`);
+  for (const name of ['hotkeys', 'dim_when_idle', 'show_activity', 'line_pass_through']) assert.notEqual(sandbox.I18n.t(`${name} must be true or false`), `${name} must be true or false`);
   db.prepare("DELETE FROM system_state WHERE key LIKE 'attention_widget_%'").run();
 });
 

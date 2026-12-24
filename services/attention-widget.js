@@ -3,7 +3,7 @@
 // See "T-Attention desktop window (macOS)" in docs/design/attention-desktop-window.md.
 //
 // Settings (system_state, one key, nothing secret): `enabled` (default true), `language` ('auto' | 'en' | 'zh', default 'auto') and the window
-// preferences `hotkeys`, `dim_when_idle`, `show_activity` (booleans, default true; the window reads them at GET /prefs). 'auto' follows the
+// preferences `hotkeys`, `dim_when_idle`, `show_activity`, `line_pass_through` (booleans, default true; the window reads them at GET /prefs). 'auto' follows the
 // language of this person's T-Agent page, which the server learns from the page's `ta-lang` cookie (lib/static-assets.js wantsChinese) each time the page
 // or the window settings are loaded, and keeps in system_state; before the page was ever opened it is English.
 //
@@ -26,8 +26,9 @@ const { findSwiftToolchain, firstLine } = require('../lib/swift-toolchain');
 const SETTINGS_KEY = 'attention_widget_settings_v1';
 const PAGE_LANGUAGE_KEY = 'attention_widget_page_language_v1';
 const LANGUAGES = ['auto', 'en', 'zh'];
-// The window's preferences (booleans, default true): global shortcuts, fading when idle, the working agents section.
-const PREFS = ['hotkeys', 'dim_when_idle', 'show_activity'];
+// The window's preferences (booleans, default true): global shortcuts, fading when idle, the working agents section,
+// clicks passing through the line.
+const PREFS = ['hotkeys', 'dim_when_idle', 'show_activity', 'line_pass_through'];
 const BINARY = 't-attention-widget';
 const BUILD_TIMEOUT_MS = 600 * 1000;
 const LOOKUP_TIMEOUT_MS = 10 * 1000;
@@ -66,7 +67,7 @@ function createWidgetSettings({ db }) {
   }
   // The preferences the window reads (GET /api/attention/widget/prefs).
   const prefs = () => { const current = read(); return Object.fromEntries(PREFS.map(name => [name, current[name]])); };
-  // { enabled?, language?, hotkeys?, dim_when_idle?, show_activity? } -> the saved settings. Anything else in the body is ignored.
+  // { enabled?, language?, hotkeys?, dim_when_idle?, show_activity?, line_pass_through? } -> the saved settings. Anything else in the body is ignored.
   function save(body) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new WidgetError('VALIDATION_FAILED', 'The request body must be a JSON object');
     const next = read();

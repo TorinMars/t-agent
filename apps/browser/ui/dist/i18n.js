@@ -1261,7 +1261,7 @@ I18n.add({
   "Chinese \u2192 English, then send": "\u8f93\u5165\u4e2d\u6587\uff0c\u7ffb\u8bd1\u6210\u82f1\u6587\u540e\u53d1\u9001",
   "Enter sends, Option+Enter translates": "Enter \u53d1\u9001\uff0cOption+Enter \u7ffb\u8bd1",
   "Enter sends, Alt+Enter translates": "Enter \u53d1\u9001\uff0cAlt+Enter \u7ffb\u8bd1",
-  "Hold Send to translate": "\u6309\u4f4f\u53d1\u9001\u952e\u53ef\u7ffb\u8bd1",
+  "Hold Send: new line": "\u6309\u4f4f\u53d1\u9001\u952e\u6362\u884c",
   "Chinese \u2192 English": "\u4e2d\u6587 \u2192 \u82f1\u6587",
   "Choose an answer": "\u8bf7\u9009\u62e9\u4e00\u4e2a\u7b54\u6848",
   "Answer question {1}": "\u8bf7\u56de\u7b54\u7b2c {1} \u9898",
@@ -1523,7 +1523,8 @@ I18n.add({
   "List the sessions": "\u5217\u51fa\u4f1a\u8bdd",
   "Input": "\u8f93\u5165",
   "Translate and send": "\u7ffb\u8bd1\u5e76\u53d1\u9001",
-  "Send. Hold: translate and send": "\u53d1\u9001\u3002\u6309\u4f4f\uff1a\u7ffb\u8bd1\u540e\u53d1\u9001",
+  "Send. Hold: new line": "\u53d1\u9001\u3002\u6309\u4f4f\uff1a\u6362\u884c",
+  "EN": "\u8bd1",
   "Translate to English and send": "\u7ffb\u8bd1\u6210\u82f1\u6587\u5e76\u53d1\u9001",
   "Send as is": "\u6309\u539f\u6587\u53d1\u9001",
   // The bottom area's More tools menu

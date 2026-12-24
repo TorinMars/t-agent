@@ -3565,22 +3565,27 @@
   }
   // Where Claude's prompt row is on the shown terminal's screen, as the rows under it (`state.terminalPromptRow`), for the input line that follows it. Only while the
   // line mode is on (the shell then gives its finder, `ui.actions.findPromptRow`), after a redraw of the screen (xterm's `onRender`, at most once a frame, so the line
-  // moves in the frame that shows the new rows); null while scrolled back or when there is no prompt. Only the bottom rows are read.
+  // moves in the frame that shows the new rows); null while scrolled back or when there is no prompt. Only the bottom rows are read. `terminalPromptGone` tells those
+  // two apart: true, the live screen has no prompt row; false, it has one; null, not read (scrolled back). `terminalPromptHad`: this terminal has shown one before.
   function readPromptRow(s) {
     const find = ui.actions.findPromptRow;
     if (s.disposed || s !== session) return;
     const buffer = s.term.buffer.active;
     let row = null;
     let text = false;
+    let gone = null;
     if (find && buffer.viewportY === buffer.baseY) {
       const rows = [];
       for (let y = Math.max(0, s.term.rows - 80); y < s.term.rows; y += 1) rows.push(buffer.getLine(buffer.viewportY + y)?.translateToString(true) || '');
       const at = find(rows);
-      if (at !== null) row = rows.length - 1 - at;
+      if (at !== null) { row = rows.length - 1 - at; s.promptSeen = true; }
+      gone = at === null;
       // Does Claude's own input hold text (its grey suggestion is none)? The row's prompt mark says so while the row covers it.
       if (at !== null && window.TerminalInputLine) { const line = TerminalInputLine.read(buffer); text = Boolean(line && line.known && line.hasText); }
     }
-    if (ui.get().terminalPromptRow !== row || Boolean(ui.get().terminalPromptText) !== text) ui.set({ terminalPromptRow: row, terminalPromptText: text });
+    const had = Boolean(s.promptSeen);
+    const now = ui.get();
+    if (now.terminalPromptRow !== row || Boolean(now.terminalPromptText) !== text || now.terminalPromptGone !== gone || now.terminalPromptHad !== had) ui.set({ terminalPromptRow: row, terminalPromptText: text, terminalPromptGone: gone, terminalPromptHad: had });
   }
   ui.actions.readPromptRow = () => { if (session) readPromptRow(session); };
   function refit(s) { // a hidden one has no size

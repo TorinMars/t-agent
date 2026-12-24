@@ -39,6 +39,6 @@ export function parseFloatPlace(text) {
 export const serializeFloatPlace = place => (place ? JSON.stringify({ x: Math.round(place.x * 1000) / 1000, y: Math.round(place.y * 1000) / 1000 }) : null);
 
 // Does the temporary group show? Only in touch input mode, over a terminal that waits at a question ('select' or 'accept'), while the window is hidden.
-export const askShown = ({ touch, chat, question, shown }) => Boolean(touch && !chat && question && !shown);
+export const askShown = ({ touch, chat, question, away = false, shown }) => Boolean(touch && !chat && (question || away) && !shown);
 export const floatPlace = () => parseFloatPlace(localGet(PLACE_KEY));
 export const setFloatPlace = place => { localSet(PLACE_KEY, serializeFloatPlace(place)); };

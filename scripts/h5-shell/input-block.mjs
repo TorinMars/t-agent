@@ -27,11 +27,12 @@ export function inputRowKind({ shown = false, agent = null, chat = false, enable
 }
 
 // What `#h5-bottom` draws (`data-block`). Over the prompt: 'open' (our row), 'collapsed' (folded: only the prompt mark, over Claude's own), or 'none' while there
-// is no prompt row to lie on (Claude asks a question, or no prompt row was ever seen in this session). Docked, the row is always there.
-export function rowMode({ kind = null, open = true, placed = false, question = false } = {}) {
+// is no prompt row to lie on (Claude asks a question, the live screen shows something else in the prompt's place (`away`), or no prompt row was ever seen in this
+// session). Docked, the row is always there.
+export function rowMode({ kind = null, open = true, placed = false, question = false, away = false } = {}) {
   if (!kind) return null;
   if (kind === 'dock') return 'dock';
-  if (question || !placed) return 'none';
+  if (question || away || !placed) return 'none';
   return open ? 'open' : 'collapsed';
 }
 
@@ -163,7 +164,28 @@ export function voiceTranslation(config) {
   return { translate: Boolean(config.shared_from) || Boolean(config.enabled && config.hasApiKey), review: config.review_before_send === true };
 }
 
-// An open row that Claude's question hid comes back when the question is over (Terminal.jsx). `folded`: what was remembered when the question hid it
+// ── Claude's prompt is gone from the screen ──
+// Claude Code puts other screens in the prompt's place (background tasks, a picker such as /model or /resume, the transcript, help): the row is not drawn then.
+// It redraws its footer often, so one frame without a prompt row means nothing: the row goes only after the prompt was absent for `PROMPT_SETTLE_MS`, and comes
+// back at once. `see(gone)`, what h5.js read on the screen: true, no prompt row on the live screen; false, there is one; null, not read (scrolled back into the
+// history, where the terminal still has its prompt): no news. `onChange(away)` hears the settled answer.
+export const PROMPT_SETTLE_MS = 200;
+export function createAwayGate({ onChange, ms = PROMPT_SETTLE_MS, timers = globalThis }) {
+  let timer = null;
+  let away = false;
+  const stop = () => { if (timer !== null) timers.clearTimeout(timer); timer = null; };
+  const set = next => { if (away !== next) { away = next; onChange(next); } };
+  const reset = () => { stop(); set(false); };
+  return {
+    reset, // another session is shown, or the row no longer lies over a prompt
+    see(gone) {
+      if (gone === false) reset();
+      else if (gone === true && !away && timer === null) timer = timers.setTimeout(() => { timer = null; set(true); }, ms);
+    },
+  };
+}
+
+// An open row that Claude's question (or a screen in the prompt's place) hid comes back when the question is over (Terminal.jsx). `folded`: what was remembered when the question hid it
 // ({ session }), null when the row was not open then; `touched`: the person folded it meanwhile, their choice wins; `session`: the one shown now;
 // `on`: the row lies over the prompt; `question`: a new question came; `focusInside`: the focus is in the terminal area, the bar or nowhere (else it stays where it is).
 // -> { open, focus }.

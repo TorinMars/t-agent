@@ -79,7 +79,9 @@ html[data-input="touch"] .nb-cell:not([data-selected]) .nb-input { pointer-event
 .nb-root .nb-ctl-btn:hover { background: var(--h5-nb-hover); }
 html[data-input="pointer"] .nb-ctl { position: absolute; top: 0; right: 100%; margin-right: 8px; padding: 0 2px; background: var(--h5-nb-bg); }
 html[data-input="pointer"] .nb-cell:hover .nb-ctl, html[data-input="pointer"] .nb-cell[data-selected] .nb-ctl { display: flex; }
-html[data-input="touch"] .nb-cell[data-selected] .nb-ctl { display: flex; order: 2; gap: 0; height: var(--h5-nb-tap-touch); margin-left: 4px; }
+/* The 44px buttons stand centred on the command's line and reach over the blank rows: selecting a cell moves nothing. */
+html[data-input="touch"] .nb-cell[data-selected] .nb-ctl { display: flex; order: 2; gap: 0; margin-left: 4px; }
+html[data-input="touch"] .nb-cell[data-selected] > .nb-first { z-index: 1; }
 html[data-input="touch"] .nb-root .nb-ctl-btn { width: var(--h5-nb-tap-touch); height: var(--h5-nb-tap-touch); }
 html[data-input] .nb-cell[data-type="markdown"][data-editing] .nb-ctl { display: none; }
 
@@ -163,6 +165,9 @@ html[data-input="touch"] .nb-row-btn::after { width: var(--h5-nb-tap-touch); hei
 .nb-foot-state[data-tone="warn"] { color: var(--h5-nb-stopped); }
 html[data-input="touch"] .nb-foot { padding-top: 3px; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
 html[data-input="touch"] .nb-foot-keys { display: none; }
+/* A phone has no room for the footer on one line in every state: the words wrap, the count stays whole. */
+html[data-input="touch"] .nb-foot-state { white-space: normal; }
+html[data-input="touch"] .nb-foot-count { flex: none; }
 
 /* ── Menus: at the button with a pointer, a bottom sheet on a touch screen ── */
 .nb-menu-layer { position: fixed; inset: 0; z-index: 1300; font-family: var(--h5-nb-ui); color: var(--h5-nb-command); }

@@ -95,8 +95,10 @@ export function rightInset({ area, handle, bottom, height }) {
 
 // The distance the row is placed at, or null while there is nowhere to put it (no prompt row was ever known). `row`: how many rows of the screen are under the
 // prompt row, null while it is not known; `cell`: the row height; `gap`: from the area's bottom up to the drawn screen's bottom edge; `last`: where it was
-// last, kept while the row is not known (scrolled back into the history).
-export function followWanted({ row = null, cell = 0, gap = 0, last = null } = {}) {
+// last, kept while the row is not known (scrolled back into the history). `drawn`: from the area's bottom up to the bottom edge of the prompt row as the
+// terminal drew it, when it could be measured: it is used as it is, the rows times the cell height only stand in for it.
+export function followWanted({ row = null, cell = 0, gap = 0, drawn = null, last = null } = {}) {
+  if (Number.isInteger(row) && row >= 0 && Number.isFinite(drawn)) return drawn;
   if (Number.isInteger(row) && row >= 0 && cell > 0 && Number.isFinite(gap)) return gap + row * cell;
   return Number.isFinite(last) ? last : null;
 }

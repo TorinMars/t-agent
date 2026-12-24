@@ -158,7 +158,8 @@ html[data-listen-bar] .h5-app { padding-bottom: var(--h5-listen-bar, 0px); }
   user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; outline: none; }
 
 /* Shown over a terminal that another device is using; the button takes it over. */
-.terminal-owner-prompt { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; text-align: center; background: rgba(0, 0, 0, 0.72); color: #fff; }
+/* Over the mouse handle: theme.mjs `LAYER.overHandle` + 2 here, the copy bar below `LAYER.overHandle`. */
+.terminal-owner-prompt { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; text-align: center; background: rgba(0, 0, 0, 0.72); color: #fff; }
 .terminal-owner-prompt p { margin: 0; font-size: 14px; }
 /* public/js/terminal-owner.js is a classic script that draws before and without the React bundle, so its button is not MUI's. It copies the theme's
    contained primary button (theme.mjs: primary #90caf9 with dark text, 8px radius, sentence case, medium 14px, 36px with a pointer, 44px for touch). */
@@ -197,7 +198,7 @@ html[data-input="touch"] .terminal-owner-prompt button { min-height: 44px; }
    names the box width too: a long one-line preview has a min-content width far wider than the screen, which `fit-content` would take). When the
    text and the buttons do not fit on one line (a phone), the buttons wrap to a second line at the right and the preview keeps the whole width.
    It appears once with a short slide from the top and one highlight pulse (the ring of `::after`); nothing repeats, and reduced motion turns both off. */
-.h5-clipboard-bar { position: absolute; top: 8px; left: 8px; right: 8px; margin-inline: auto; width: fit-content; max-width: min(640px, 100% - 16px); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; row-gap: 2px; padding: 6px 6px 6px 12px; border-radius: 14px; box-sizing: border-box; animation: h5-clipboard-in .24s cubic-bezier(.2, .7, .2, 1) both; }
+.h5-clipboard-bar { position: absolute; top: 8px; left: 8px; right: 8px; margin-inline: auto; width: fit-content; max-width: min(640px, 100% - 16px); z-index: 8; display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; row-gap: 2px; padding: 6px 6px 6px 12px; border-radius: 14px; box-sizing: border-box; animation: h5-clipboard-in .24s cubic-bezier(.2, .7, .2, 1) both; }
 .h5-clipboard-bar::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; box-shadow: 0 0 0 3px var(--h5-clipboard-ring, #90caf9);
   animation: h5-clipboard-pulse .6s cubic-bezier(0, 0, .2, 1) .24s 1 both; } /* one ring that grows and fades: transform and opacity */
 .h5-clipboard-icon { flex: none; display: inline-flex; align-self: flex-start; margin-top: 3px; }

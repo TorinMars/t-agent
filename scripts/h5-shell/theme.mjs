@@ -220,6 +220,12 @@ const SESSION_STATE = {
 // is dim, `idle`). `hint`: the row's placeholder. `send`: the send arrow. `icon`: the size of the row's controls, drawn in a `tap` wide box (`tapTouch` in touch
 // input mode, where the box is also that high around the row). `noteMs`: how long the caption "Terminal's input" stays after a fold on a touch screen.
 // `dockPad`: the room above and below a docked row. The chat's bottom, where the page draws what Claude Code draws in a terminal: `rule`: the two lines around the row (also the rule a grown draft draws over the prompt); `footer`: the footer rows' text; `model` (and the plan's usage), `effort`, `tasks` and `mode`: the parts Claude Code colours there (a mode that is not named is in the colour of the row); `edge`: the room at the sides (the terminal's own, h5.css `.h5-xterm`); `foot`: the room under the footer rows (`footTouch` in touch input mode, where the taps of the last row need it).
+// The layers of the page's own parts that lie over the terminal, in the stacking context of `#h5-app` ("Layers" in docs/design/page-terminal-mouse-ball.md; the
+// owner's decision, 2026-12-25): the input row over the prompt, the mouse handle one above it, and what covers the handle one above that (a saved commands
+// list of the bottom bar, a request card, the terminal's banners and covers; also written in public/css/h5.css). Among those, from `overHandle` up, the order
+// they had before the handle was raised holds: a failed part, the copy bar and the request card (+0), the reconnect banner and a card with no room (+1), "in use
+// on another device" (+2, h5.css), the view switch over it (+3). MUI's own layers (1100 and up) are far above.
+export const LAYER = { row: 6, handle: 7, overHandle: 8 };
 const INPUT_ROW = {
   ours: SESSION_STATE.open, idle: base.palette.text.disabled, hint: base.palette.text.disabled, send: base.palette.primary.main,
   icon: 14, tap: 24, tapTouch: 44, noteMs: 1600, dockPad: 4,

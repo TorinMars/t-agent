@@ -15,6 +15,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { overlay } from './overlay.mjs';
+import { LAYER } from './theme.mjs';
 import { useStore } from './use-store.mjs';
 
 const TOUCH = 'html[data-input="touch"] &';
@@ -69,7 +70,7 @@ export function ViewOverlay({ ui }) {
     <>
       {bar ? (
         <Box id="h5-view-bar" role="status" data-kind={bar.kind} onMouseDown={event => event.preventDefault()}
-          sx={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 6, minHeight: 40, [TOUCH]: { minHeight: 66 }, pl: 1.5, pr: 0.5, display: 'flex', alignItems: 'center', gap: 1, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider' }}>
+          sx={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: LAYER.overHandle + 3, minHeight: 40, [TOUCH]: { minHeight: 66 }, pl: 1.5, pr: 0.5, display: 'flex', alignItems: 'center', gap: 1, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider' }}>
           <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body2', color: 'text.primary' }}>{t(BAR_TEXT[bar.kind][bar.view])}</Box>
           {bar.kind === 'skipped' ? null : (
             <Button id="h5-view-bar-switch" size="small" disabled={Boolean(state.off)} onClick={() => ui.actions.viewSwitch(other(bar.view))} sx={{ flex: '0 0 auto', [TOUCH]: { minHeight: 44 } }}>{t(SWITCH_TO[other(bar.view)])}</Button>
@@ -80,7 +81,7 @@ export function ViewOverlay({ ui }) {
         </Box>
       ) : null}
       {busy ? (
-        <Box id="h5-view-switching" role="status" sx={{ position: 'absolute', inset: 0, zIndex: 6 /* over "This terminal is in use on another device" (z 5) */, bgcolor: 'background.default', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+        <Box id="h5-view-switching" role="status" sx={{ position: 'absolute', inset: 0, zIndex: LAYER.overHandle + 3 /* over "This terminal is in use on another device" (h5.css, +2) */, bgcolor: 'background.default', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
           <CircularProgress size={32} aria-hidden="true" />
           <Box sx={{ typography: 'body2', color: 'text.secondary' }}>{t(SWITCHING[busy.to])}</Box>
         </Box>

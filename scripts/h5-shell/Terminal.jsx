@@ -31,7 +31,7 @@ import { commandsFor } from './commands.mjs';
 import { orderCommands, recordUse, usedLabel, usesFor } from './command-recency.mjs';
 import { TerminalKeyboard, keyTick } from './Osk.jsx';
 import { KEY, KEYS, KeyButtons, MORE_KEYS, useKeyPress } from './key-pad.jsx';
-import { DENSE_SIZES, TOUCH } from './theme.mjs';
+import { DENSE_SIZES, LAYER, TOUCH } from './theme.mjs';
 import { columnStatus } from './session-state.mjs';
 import { DURATION, EASING, play } from './motion.mjs';
 import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, inputRowKind, isOpenShortcut, onPromptRow, promptTap, requestPlace, rightInset, rowMode, rowOwner, QUESTION_SETTLE_MS, reopenAfterQuestion, clampBottom, createAwayGate, followWanted, tapBand } from './input-block.mjs';
@@ -51,7 +51,7 @@ export function TerminalArea({ ui }) {
   return (
     <Box component="main" className="h5-terminal" id="h5-terminal">
       {/* Inside the element, which also holds the terminal itself (h5.js puts it there): a bar that cannot be drawn leaves the terminal. */}
-      <PartBoundary ui={ui} inline sx={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 3 }}>
+      <PartBoundary ui={ui} inline sx={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: LAYER.overHandle }}>
         {state.empty ? (
           <div className="h5-empty" id="h5-empty">
             <span>{t(state.empty)}</span>
@@ -93,7 +93,7 @@ function LostBanner({ link, ui }) {
   return (
     <Box
       className="h5-lost-banner" id="h5-lost-banner" role="status" data-retry={link.retryAt ? '' : undefined} onMouseDown={event => event.preventDefault()}
-      sx={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 4, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', px: 2, py: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.5 }}
+      sx={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: LAYER.overHandle + 1, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', px: 2, py: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.5 }}
     >
       {seconds === null && !link.trying ? null : <CircularProgress size={20} thickness={5} aria-hidden="true" sx={{ flex: '0 0 auto', color: 'warning.main' }} />}
       <Box component="span" className="h5-lost-text" sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body2', color: 'text.primary' }}>{text}</Box>
@@ -109,7 +109,7 @@ function LostBanner({ link, ui }) {
 // With the input row (`#h5-bottom[data-block]`, "The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md) the bar floats over
 // the terminal and reserves nothing, so the card keeps clear of it by itself: 32px from the left edge (the handle is 20px wide, the terminal's gutter 24px; h5.css), and
 // above (or under) the open box (`useRequestPlace`, `requestPlace` in input-block.mjs), never behind it.
-const REQUEST_SPOT = { position: 'absolute', left: 8, right: 8, bottom: 8, mx: 'auto', maxWidth: 560, zIndex: 3, display: 'flex', flexDirection: 'column', gap: 0.5 };
+const REQUEST_SPOT = { position: 'absolute', left: 8, right: 8, bottom: 8, mx: 'auto', maxWidth: 560, zIndex: LAYER.overHandle, display: 'flex', flexDirection: 'column', gap: 0.5 };
 // Writes the card's bottom (and its layer, when the window leaves no room beside the box) straight to the element: it follows a dragged or growing box and a card that
 // changes height without drawing React again. Only an open input row has any effect; otherwise `bottom` stays 8px as in the style above.
 function useRequestPlace(spot, on) {
@@ -120,7 +120,7 @@ function useRequestPlace(spot, on) {
     const place = () => {
       const { bottom, over } = requestPlace({ areaHeight: area.clientHeight, cardHeight: node.offsetHeight, box: boxRange() });
       node.style.bottom = `${bottom}px`;
-      node.style.zIndex = over ? '4' : '';
+      node.style.zIndex = over ? String(LAYER.overHandle + 1) : '';
     };
     place();
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null;
@@ -322,7 +322,8 @@ function UploadRow({ ui }) {
 }
 
 // The surface of the single view's bottom area: an MD2 bar (Paper at elevation 1, without its shadow) with a divider above it.
-const BAR_SURFACE = { flex: '0 0 auto', position: 'relative', zIndex: 3, borderTop: 1, borderColor: 'divider', boxShadow: 'none' };
+// While its saved commands list is open the bar comes over the mouse handle (the list is inside it, and so takes its layer).
+const BAR_SURFACE = { flex: '0 0 auto', position: 'relative', zIndex: 3, borderTop: 1, borderColor: 'divider', boxShadow: 'none', '&&&:has(.h5-add-menu)': { zIndex: LAYER.overHandle } };
 // The computer row: 56px (plus the divider), the controls on its bottom line, so a draft of several lines grows upward out of it over the terminal.
 const SINGLE_ROW = { boxSizing: 'border-box', height: 57, display: 'flex', alignItems: 'flex-end', gap: 0.5, px: 1.5, pb: 1 };
 // ── The input row over the prompt ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md) ──
@@ -347,6 +348,15 @@ function readBoxes() {
   return { area: { left: a.left, top: a.top, right: a.right, bottom: a.bottom }, app: { left: p.left, right: p.right, bottom: p.bottom } };
 }
 const drawnScreen = () => document.querySelector('#h5-terminal .h5-xterm:not([hidden]) .xterm-screen');
+// The box of the drawn row with `under` rows of the screen below it, or null. xterm stacks its rows from the top, each at the layout's own rounding of a
+// fractional height, so a row is not where `screen.bottom - under * cell` puts it: at a fractional device pixel ratio the two are a pixel or two apart, and
+// the program's cursor shows above our row. Only the row itself says where it is.
+function drawnRow(screen, under) {
+  const rows = screen && Number.isInteger(under) && under >= 0 ? screen.querySelector('.xterm-rows') : null;
+  const row = rows && rows.children[rows.children.length - 1 - under];
+  const box = row ? row.getBoundingClientRect() : null;
+  return box && box.height > 0 ? box : null;
+}
 
 // Places the row over Claude's prompt row. `floating`: the row is over the terminal (not docked); `promptRow`: the rows under Claude's prompt row (h5.js
 // `readPromptRow`), null while it is not known; `session`: the one shown, so a place is never kept from another session.
@@ -365,7 +375,8 @@ function useRowPlace(root, ui, floating, mode, cell, promptRow, field, session) 
     const over = now.current.option ? height - (now.current.lines || 1) * (now.current.cell || height) : 0;
     const screen = drawnScreen();
     const drawn = screen ? screen.getBoundingClientRect() : null;
-    const wanted = followWanted({ row: now.current.promptRow, cell: now.current.cell, gap: drawn ? area.bottom - drawn.bottom : NaN, last: last.current.session === now.current.session ? last.current.bottom : null });
+    const row = drawnRow(screen, now.current.promptRow);
+    const wanted = followWanted({ row: now.current.promptRow, cell: now.current.cell, gap: drawn ? area.bottom - drawn.bottom : NaN, drawn: row ? area.bottom - row.bottom : null, last: last.current.session === now.current.session ? last.current.bottom : null });
     if (wanted !== null) last.current = { session: now.current.session, bottom: wanted };
     const bottom = clampBottom(wanted === null ? 0 : wanted - Math.max(0, over), height, area);
     const open = node.getAttribute('data-block') === 'open';
@@ -376,7 +387,7 @@ function useRowPlace(root, ui, floating, mode, cell, promptRow, field, session) 
     node.style.setProperty('--h5-ib-mark', `${drawn ? Number((2 * (now.current.column || 0) * drawn.width).toFixed(2)) : 0}px`);
     node.style.setProperty('--h5-ib-lines', String(now.current.lines || 1));
     node.style.left = `${Number((left - app.left).toFixed(2))}px`;
-    node.style.bottom = `${Number((app.bottom - area.bottom + bottom).toFixed(2))}px`; // a row edge may be between two px
+    node.style.bottom = `${Number((app.bottom - area.bottom + bottom).toFixed(6))}px`; // a row edge is between two px (the layout's 1/64), and is kept exactly
     const inset = open ? rightInset({ area, handle: handleBox(), bottom, height }) : 0;
     node.style.right = open ? `${Math.round(app.right - area.right + inset)}px` : 'auto';
     // A draft longer than the program's input lies over the terminal's output: those lines are covered over the whole width (`BLOCK_SURFACE`), from the
@@ -460,7 +471,7 @@ const BLOCK_SURFACE = theme => ({
   color: 'var(--h5-ib-fg, var(--h5-text))', fontFamily: 'var(--h5-ib-font, monospace)', fontSize: 'var(--h5-ib-size, 13px)', fontWeight: 400, lineHeight: ROW, letterSpacing: 0, fontVariantLigatures: 'none',
   '& #h5-actions': { position: 'absolute', left: 0, bottom: 0, width: '1px', height: '1px', overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none', p: 0 },
   // Over xterm's helper layer (z-index 5): its hidden textarea is one cell wide at the program's cursor, which is where the row begins.
-  '&:not([data-block="dock"]):not([data-block="chat"])': { position: 'absolute', zIndex: 6 },
+  '&:not([data-block="dock"]):not([data-block="chat"])': { position: 'absolute', zIndex: LAYER.row },
   '&[data-block="collapsed"], &[data-block="none"]': {
     width: 'auto', height: ROW,
     '& #h5-translate': { width: 0, minWidth: 0, flex: '0 0 0', ...COLLAPSED },
@@ -483,7 +494,8 @@ const BLOCK_SURFACE = theme => ({
   '&[data-block="open"][data-hollow]': {
     bgcolor: 'transparent',
     '& #h5-translate': { bgcolor: 'transparent' },
-    '& #h5-translate-input, & .h5-translate-input textarea': { caretColor: 'transparent', '&::placeholder': { color: 'transparent' } },
+    // (Under `#h5-translate`: the row's own colours for the hint, `ROW_FORM`, would otherwise win and print it over the program's text.)
+    '& #h5-translate #h5-translate-input, & #h5-translate .h5-translate-input textarea': { caretColor: 'transparent', '&::placeholder': { color: 'transparent' } },
     '& .h5-ib-end': { visibility: 'hidden' },
   },
   // Docked under a terminal without Claude's prompt: one row of the page layout in the terminal's colours. A draft of several lines grows upward over the

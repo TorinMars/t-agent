@@ -150,7 +150,7 @@ const SCENARIOS = {
     assert.equal(await settings.textContent(), 'App settings');
     for (const button of [openMain, settings]) assert.ok((await button.boundingBox()).height >= 44, 'a 44px target');
     await settings.tap();
-    assert.deepEqual(await page.evaluate(() => window.__posted.filter(([name]) => name === 'tagentApp')), [['tagentApp', 'settings']]);
+    assert.deepEqual(await page.evaluate(() => window.__posted.filter(([name]) => name === 'tagentApp')), [['tagentApp', 'edge:ready'], ['tagentApp', 'settings']]);
     assert.equal(await noOverflow(page), true);
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'phone-apps-gate-android-412.png') });
     // The mark moves to this engine: the next load serves the app again.
@@ -170,7 +170,7 @@ const SCENARIOS = {
     assert.match(await text(page, '#h5-app-gate-text'), /^The T-Agent app works only with B01, the main engine\./);
     assert.equal(await page.locator('#h5-app-gate-open-main').count(), 0);
     await page.locator('#h5-app-gate-settings').tap();
-    assert.deepEqual(await page.evaluate(() => window.__posted.filter(([name]) => name === 'tagentApp')), [['tagentApp', 'settings']]);
+    assert.deepEqual(await page.evaluate(() => window.__posted.filter(([name]) => name === 'tagentApp')), [['tagentApp', 'settings']], 'edge:ready is for the Android app only');
     await context.close();
   },
 

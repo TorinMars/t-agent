@@ -355,7 +355,8 @@ const SEND_SX = [TAP, theme => ({
 // (`owner`: input-block.mjs `rowOwner`; the theme's `inputRow`): ours is the terminal's own glyph, FILLED, in green; the terminal's is the same shape HOLLOW,
 // in red (an outline drawn as an SVG one cell wide: a text stroke is not the same in every browser), so the two differ without the hue; a docked row without
 // the focus is the dim glyph. A tap folds our row away or brings it back. `mark`: the other side holds text too (one light dot at the mark's upper right, the
-// same in both states). In touch input mode its tap area is 44px around the glyph (`::after`).
+// same in both states). In touch input mode its tap area is 44px high around the glyph (`::after`) and as wide as the mark up to the page's edge: the field
+// begins right after it.
 const OWNER_NAME = { ours: 'Use the terminal\'s own input', terminal: 'Use the input line', idle: 'Type in the input line' };
 const OWNER_MARK = { ours: 'Use the terminal\'s own input (it holds text)', terminal: 'Use the input line (draft kept)' };
 export function RowPrompt({ owner, mark = false, onTap }) {
@@ -382,10 +383,10 @@ const PROMPT = theme => ({
   // The terminal's: the glyph keeps its two cells and is not drawn; the outline lies on its first cell.
   '&[data-owner="terminal"]': { color: theme.inputRow.terminal, '& .h5-ib-glyph': { visibility: 'hidden' } },
   '& .h5-ib-hollow': { position: 'absolute', left: 0, top: 0, width: '50%', height: '100%', strokeWidth: theme.inputRow.stroke, '@media (pointer: fine)': { strokeWidth: theme.inputRow.strokeFine } },
-  [TOUCH]: { '&::after': { content: '""', position: 'absolute', left: -4, width: theme.inputRow.tapTouch, top: `calc((var(--h5-ib-row) - ${theme.inputRow.tapTouch}px) / 2)`, height: theme.inputRow.tapTouch } },
+  [TOUCH]: { '&::after': { content: '""', position: 'absolute', left: -4, right: 0, top: `calc((var(--h5-ib-row) - ${theme.inputRow.tapTouch}px) / 2)`, height: theme.inputRow.tapTouch } },
 });
 const DOT = theme => ({
-  position: 'absolute', top: -1, left: '50%', width: theme.inputRow.markSize, height: theme.inputRow.markSize, boxSizing: 'content-box', borderRadius: '50%', bgcolor: theme.inputRow.mark,
+  position: 'absolute', top: -3, left: 'calc(50% + 1px)', width: theme.inputRow.markSize, height: theme.inputRow.markSize, boxSizing: 'content-box', borderRadius: '50%', bgcolor: theme.inputRow.mark,
   border: `${theme.inputRow.markEdge}px solid var(--h5-ib-bg, var(--h5-bg))`, pointerEvents: 'none',
 });
 

@@ -192,7 +192,7 @@ module.exports = {
     'public/js/i18n.js', 'public/js/i18n-zh-*.js', 'public/js/local-keys.js', 'public/js/page-state.js', 'public/sw.js', 'public/manifest-h5.json',
     'public/vendor/**', 'lib/static-assets.js', 'lib/service-worker.js',
     'scripts/build-page-bundles.js', 'scripts/h5-shell-test-script.cjs', 'scripts/settings-test-helper.cjs', 'scripts/browser-test-wait.cjs', 'scripts/browser-test-text.cjs',
-    'scripts/h5-activity-stream-mock.cjs',
+    'scripts/h5-activity-stream-mock.cjs', 'scripts/h5-input-row-kit.cjs',
     H + 'App.jsx', H + 'Confirm.jsx', H + 'waiting.mjs', H + 'store.mjs', H + 'use-store.mjs', H + 'shared-store.mjs', H + 'shell-core.mjs', H + 'theme.mjs', H + 'Form.jsx',
     H + 'Icons.jsx', H + 'TextField.jsx', H + 'common.jsx', H + 'agent-mark.mjs', H + 'entry.jsx', H + 'lazy-screens.jsx', H + 'local-keys.mjs', H + 'Dialogs.jsx',
     H + 'Header.jsx', H + 'back.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'motion.mjs', H + 'PageTheme.jsx', H + 'undoable-delete.mjs',
@@ -323,7 +323,7 @@ module.exports = {
         'scripts/test-h5-initial-command-browser.cjs', 'scripts/test-h5-translate-append-browser.cjs', 'scripts/test-h5-paste-fold-browser.cjs', 'scripts/test-h5-translate-review-browser.cjs', 'scripts/test-h5-peek-after-switch-browser.cjs',
         'scripts/test-h5-viewport-collapse-browser.cjs', 'scripts/test-h5-open-link-browser.cjs', 'scripts/test-h5-own-link-browser.cjs', 'scripts/test-h5-open-terminal-link-browser.cjs',
         'scripts/test-h5-file-links-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-h5-voice-toggle-browser.cjs', 'scripts/test-h5-voice-engine-browser.cjs',
-        'scripts/test-voice-keep-mic-browser.cjs', 'scripts/test-voice-start-browser.cjs', 'scripts/test-word-translate-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs', 'scripts/test-h5-fan-browser.cjs', 'scripts/test-h5-input-block-browser.cjs', 'scripts/test-h5-study-browser.cjs', 'scripts/test-h5-study-place-browser.cjs', 'scripts/test-h5-study-keys-browser.cjs', 'scripts/test-h5-study-agent-browser.cjs', 'scripts/test-h5-study-sentence-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs',
+        'scripts/test-voice-keep-mic-browser.cjs', 'scripts/test-voice-start-browser.cjs', 'scripts/test-word-translate-browser.cjs', 'scripts/test-h5-mouse-ball-browser.cjs', 'scripts/test-h5-fan-browser.cjs', 'scripts/test-h5-input-block-browser.cjs', 'scripts/test-h5-input-row-phone-browser.cjs', 'scripts/test-h5-study-browser.cjs', 'scripts/test-h5-study-place-browser.cjs', 'scripts/test-h5-study-keys-browser.cjs', 'scripts/test-h5-study-agent-browser.cjs', 'scripts/test-h5-study-sentence-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs',
         'scripts/test-h5-no-default-terminal-browser.cjs', 'scripts/test-h5-restart-recover-browser.cjs', 'scripts/test-h5-restart-report-browser.cjs', 'scripts/test-h5-name-ask-browser.cjs'],
     },
     {

@@ -27,6 +27,14 @@ async function openPage(browser, server, { viewport = { width: 1280, height: 720
       for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
     }
     window.sockets = [];
+    // The system keyboard of a phone: `setKeyboard(height)` makes the visual viewport that much shorter (0: the keyboard is down), as a phone reports it.
+    if (window === window.top) {
+      let visual = null;
+      const viewport = new EventTarget();
+      Object.defineProperties(viewport, { height: { get: () => visual ?? window.innerHeight }, width: { get: () => window.innerWidth }, offsetTop: { get: () => 0 }, offsetLeft: { get: () => 0 }, scale: { get: () => 1 } });
+      Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true });
+      window.setKeyboard = height => { visual = height ? window.innerHeight - height : null; viewport.dispatchEvent(new Event('resize')); };
+    }
     // The page's xterm instances (`window.terms`), so a test can change a terminal's font size like the page does when its input mode changes.
     let TerminalClass;
     Object.defineProperty(window, 'Terminal', {

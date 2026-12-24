@@ -65,6 +65,7 @@ function harness({ prefetchFails = false, values = {}, busy = () => false } = {}
   const git = async args => sh(repos.install, ...args);
   const world = { ...repos, db, git, installs: [], prefetched: [], checks: 0, timers: [], state: { status: 'current', remote_version: '1.0.0', last_checked_at: null }, fail: new Set() };
   world.make = () => createUpdatePrepare({
+    allowed: () => true, // a repository of its own
     db, git: async args => { if (world.fail.has(args[0])) throw new Error('GIT_SHOW_FAILED'); return git(args); },
     isGit: () => true, runningCommit: repos.first, busy,
     prefetch: async commit => { world.prefetched.push(commit); if (prefetchFails) throw new Error('NPM_PREFETCH_FAILED'); },
@@ -128,7 +129,7 @@ test('a preparation that fails verification leaves nothing and is retried up to 
   const logged = harness();
   await logged.publish('1.1.0');
   logged.fail.add('show');
-  const made = createUpdatePrepare({ db: logged.db, git: async args => { if (args[0] === 'show') { tries.push(1); throw new Error('GIT_SHOW_FAILED'); } return logged.git(args); }, isGit: () => true, state: () => logged.state, prefetch: async () => {} });
+  const made = createUpdatePrepare({ allowed: () => true, db: logged.db, git: async args => { if (args[0] === 'show') { tries.push(1); throw new Error('GIT_SHOW_FAILED'); } return logged.git(args); }, isGit: () => true, state: () => logged.state, prefetch: async () => {} });
   for (let attempt = 0; attempt < 6; attempt += 1) await made.prepare();
   assert.equal(tries.length, 3);
 });

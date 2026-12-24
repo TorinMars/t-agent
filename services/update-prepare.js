@@ -9,6 +9,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { validateVersionManifest, compareSemver } = require('../lib/version-utils');
 const { requiresRestart, runtimeMetadata } = require('../lib/update-impact');
 const { trackedChanges, dirtyError } = require('../lib/git-update-workspace');
+const { runningTests } = require('../lib/data-home');
 
 const SETTING_KEY = 'update_background_v1'; // "Download updates in the background", per engine
 const RECORD_KEY = 'update_prepared_v1'; // what is prepared and whether its dependencies were fetched
@@ -19,6 +20,14 @@ const JITTER_MS = 3 * 60_000;
 const MAX_ATTEMPTS = 3;
 // A retry cannot fix these: a person has to look at the checkout (the same as "Update all").
 const PERMANENT = new Set(['WORKTREE_DIRTY', 'BRANCH_DIVERGED', 'NO_GIT_CHANGES']);
+// Whether the update code may fetch into and write refs of the checkout it runs from. Never under a test or in CI: a test server started in a worktree that
+// is behind the remote would fetch into the developer's repository (the worktrees share one .git), keep a ref there and run npm. A test that exercises this
+// on purpose, in a repository of its own, sets TA_UPDATE_IN_TESTS=1.
+function updatesMayTouchCheckout(env = process.env, argv = process.argv) {
+  if (env.TA_UPDATE_IN_TESTS === '1') return true;
+  if (env.NODE_ENV === 'test' || runningTests(env, argv)) return false;
+  return !(env.CI && env.CI !== 'false' && env.CI !== '0');
+}
 const codeOf = error => (error && /^[A-Z0-9_]+$/.test(error.message || '') ? error.message : 'UPDATE_PREPARE_FAILED');
 // The temporary folders of the dependency pre-fetch carry the process id of the service that made them.
 const PREFETCH_PREFIX = 't-agent-update-deps-';
@@ -37,7 +46,7 @@ function removeStalePrefetchFolders(dir, { self = process.pid, alive = processAl
 
 function createUpdatePrepare({
   db, git, isGit, runningCommit = null, remote = 'origin', branch = 'main',
-  prefetch, busy = () => false, log = () => {}, checksEnabled = true, lastCheckedAt = () => null, check = async () => {}, state = () => ({}),
+  prefetch, allowed = () => updatesMayTouchCheckout(), busy = () => false, log = () => {}, checksEnabled = true, lastCheckedAt = () => null, check = async () => {}, state = () => ({}),
   now = () => Date.now(), random = Math.random, setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = handle => clearTimeout(handle),
 }) {
   let running = null;
@@ -47,6 +56,8 @@ function createUpdatePrepare({
   let fetching = null; // the AbortController of the preparation under way: it ends the dependency pre-fetch
 
   const hurry = () => { fetching?.abort(); };
+  // Only a Git install, and only where the checkout may be written: else nothing is ever prepared, and the state says it is not supported.
+  const supported = () => allowed() && isGit();
 
   const parsed = row => { try { return JSON.parse(row?.value || 'null'); } catch { return null; } };
   const writeSetting = value => db.prepare(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
@@ -75,6 +86,7 @@ function createUpdatePrepare({
     record = null;
     verified = false;
     if (had || stored().prepared) writeRecord({ ...stored(), prepared: null });
+    if (!allowed()) return;
     try { await git(['update-ref', '-d', PREPARED_REF]); } catch { /* there was none */ }
   }
 
@@ -94,7 +106,7 @@ function createUpdatePrepare({
 
   // After a restart: what the ref holds, when it is still newer than HEAD and still the announced version; anything else is dropped.
   async function restore() {
-    if (!isGit()) return;
+    if (!supported()) return;
     if (!enabled()) { await drop(); return; }
     let commit;
     try { commit = await sha(PREPARED_REF); } catch { if (record) await drop(); return; }
@@ -162,7 +174,7 @@ function createUpdatePrepare({
   // Called after a check that worked. Resolves when there is nothing (more) to do. One preparation at a time; `preparing` is true from this call on.
   function prepare(source) {
     if (running) return running;
-    if (!isGit() || !enabled() || busy()) return Promise.resolve();
+    if (!supported() || !enabled() || busy()) return Promise.resolve();
     const { status, remote_version: version } = state();
     // A check that failed, or an update that is blocked, says nothing about what is announced: what is prepared stays.
     if (!['available', 'current', 'local_newer', 'restart_pending'].includes(status)) return Promise.resolve();
@@ -192,7 +204,7 @@ function createUpdatePrepare({
   }
   function start() {
     started = true;
-    if (!checksEnabled || !isGit() || !enabled() || timer) return;
+    if (!checksEnabled || !supported() || !enabled() || timer) return;
     schedule(FIRST_MS);
   }
   function stop() {
@@ -215,11 +227,11 @@ function createUpdatePrepare({
       prepared: fresh ? { ...record } : null,
       preparing: Boolean(running),
       prepare_error: attempts && attempts.version === state().remote_version ? attempts.code : null,
-      background_updates: { enabled: enabled(), supported: isGit() },
+      background_updates: { enabled: enabled(), supported: supported() },
     };
   }
 
-  return { enabled, setEnabled, prepare, ready, restore, drop, start, stop, hurry, publicState, running: () => running };
+  return { enabled, supported, setEnabled, prepare, ready, restore, drop, start, stop, hurry, publicState, running: () => running };
 }
 
-module.exports = { createUpdatePrepare, removeStalePrefetchFolders, PREFETCH_PREFIX, SETTING_KEY, RECORD_KEY, PREPARED_REF, FIRST_MS, EVERY_MS, JITTER_MS, MAX_ATTEMPTS };
+module.exports = { createUpdatePrepare, updatesMayTouchCheckout, removeStalePrefetchFolders, PREFETCH_PREFIX, SETTING_KEY, RECORD_KEY, PREPARED_REF, FIRST_MS, EVERY_MS, JITTER_MS, MAX_ATTEMPTS };

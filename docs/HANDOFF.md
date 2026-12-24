@@ -6,7 +6,7 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
 
 ## T-Agent Browser moved to t-browser (2026-12-24, branch `feat/browser-app-contract`)
 
-- `apps/browser/` is frozen; the server loads `lib/browser-app-contract/` ("T-Agent Browser lives in t-browser" in `AGENTS.md`; status in `docs/design/browser-app.md`).
+- `apps/browser/` is frozen (except rebuilding the built `ui/dist/`); the server loads `lib/browser-app-contract/` ("T-Agent Browser lives in t-browser" in `AGENTS.md`; status in `docs/design/browser-app.md`).
 - `tab-model.js` differs from t-browser in one comment (a path), so `--check` against a t-browser checkout names it while `apps/browser/` exists; the code is the same.
 
 ## The choice bubbles of the microphone (2026-12-24, branch `feat/voice-bubbles`, not merged or released)

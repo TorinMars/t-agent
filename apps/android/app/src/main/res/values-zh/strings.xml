@@ -392,7 +392,7 @@
 
     <!-- The floating ball (FloatBallService.kt, docs/design/android-floating-ball.md) -->
     <string name="float_ball_service_label">T-Agent 悬浮球</string>
-    <string name="float_ball_service_description">在其他应用上方显示 T-Agent 悬浮球。它的手势会执行你在 T-Agent 设置里为它们选的系统操作：默认快速横滑是返回，长横滑是回到桌面；下滑打开最近使用的应用，长下滑打开通知；上滑打开 T-Agent，或回到你刚才所在的应用。你还可以选择快捷设置、锁屏、整屏截图、打开 T-Music，以及媒体键播放 / 暂停、下一首和上一首（像耳机按键一样发给正在播放音乐的应用）。按住悬浮球不动会展开包含所有这些操作的扇形菜单；它的其他按钮可以隐藏悬浮球、放置悬浮球、打开悬浮球设置，以及隐藏或显示屏幕键盘。把悬浮球向侧边拉出并按住，它会变成一个用来选取和截取的光标：按下后原地松开，它会读取光标下的元素（轮廓和文字），让你截取它或复制文字；按下后拖动，它会截取你选的区域并保存到相册。只有这个工具拉出时它才读取屏幕上的元素，也只截取你选的内容。它还会读取当前显示的窗口（以便停在键盘上方）。其他设备往共享剪贴板复制内容时，它可以在悬浮线旁用小气泡显示出来；只有点击气泡时，它才会查找正在输入的框并粘贴进去。它没有网络权限，不会把任何东西发到别处。</string>
+    <string name="float_ball_service_description">在其他应用上方显示 T-Agent 悬浮球。它的手势会执行你在 T-Agent 设置里为它们选的系统操作：默认快速横滑是返回，长横滑是回到桌面；下滑打开最近使用的应用，长下滑打开通知；上滑打开 T-Agent，或回到你刚才所在的应用。你还可以选择快捷设置、锁屏、整屏截图、打开 T-Music，以及媒体键播放 / 暂停、下一首和上一首（像耳机按键一样发给正在播放音乐的应用）。轻点悬浮线（除非你给“点按”选了别的操作）会传给下面的应用：服务在同一位置替你完成这一次点按，不做其他任何点按或滑动。按住悬浮球不动会展开包含所有这些操作的扇形菜单；它的其他按钮可以隐藏悬浮球、放置悬浮球、打开悬浮球设置，以及隐藏或显示屏幕键盘。把悬浮球向侧边拉出并按住，它会变成一个用来选取和截取的光标：按下后原地松开，它会读取光标下的元素（轮廓和文字），让你截取它或复制文字；按下后拖动，它会截取你选的区域并保存到相册。只有这个工具拉出时它才读取屏幕上的元素，也只截取你选的内容。它还会读取当前显示的窗口（以便停在键盘上方）。其他设备往共享剪贴板复制内容时，它可以在悬浮线旁用小气泡显示出来；只有点击气泡时，它才会查找正在输入的框并粘贴进去。它没有网络权限，不会把任何东西发到别处。</string>
     <string name="ball_shot_screenshot">截图</string>
     <string name="ball_shot_copy_text">复制文字</string>
     <string name="ball_shot_expand">展开</string>
@@ -452,6 +452,7 @@
     <string name="gesture_short">短</string>
     <string name="gesture_long">长</string>
     <string name="gesture_none">无</string>
+    <string name="gesture_pass_tap">传给下面的应用</string>
     <string name="gesture_back">返回</string>
     <string name="gesture_home">桌面</string>
     <string name="gesture_recents">最近任务</string>
@@ -507,6 +508,7 @@
     <string name="settings_float_ball_status">状态</string>
     <string name="settings_float_ball_status_none">没有可显示的：通知、VPN 和跳过广告都已关闭。</string>
     <string name="settings_float_ball_status_working">正常：%1$s</string>
+    <string name="settings_float_ball_tap_pass_blocked">轻点悬浮线暂时无法传给下面的应用：请在系统的无障碍设置里把 T-Agent 悬浮球关掉再打开。</string>
     <string name="ball_status_connected">已连接到 %1$s</string>
     <string name="ball_status_connecting">正在连接 %1$s…</string>
     <string name="ball_status_unreachable">无法连接 %1$s，正在重试</string>

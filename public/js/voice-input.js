@@ -5,17 +5,42 @@ const VoiceInput = (() => {
   const TARGET_RATE = 16000;
   const FRAME_SAMPLES = 1600; // 100 ms per WebSocket frame
   const MAX_SESSION_MS = 5 * 60 * 1000; // a forgotten microphone must not run up the bill
-  const MAX_PENDING_BYTES = TARGET_RATE * 2 * 10; // audio kept while the task is starting: at most 10 seconds
+  // Audio kept while the token and the task are starting: at most 60 seconds, far more than either takes (a token request is given up on after 10). When it
+  // is full the recording stops and keeps what it has; the first words are never dropped.
+  const MAX_PENDING_BYTES = TARGET_RATE * 2 * 60;
   const FINISH_TIMEOUT_MS = 8000;
   const STOP_TIMEOUT_MS = 10000;
   const HIGH_PASS_HZ = 100;
   const HOLD_MS = 350; // a press shorter than this is a tap, not a long press
+  const STAY_MS = 20000; // after a recording the microphone stays ready (but off) this long, so the next sentence starts at once
+  const INTENT_REST_MS = 150; // a pointer that rests this long on a microphone button gets the microphone ready
+  const INTENT_LEAVE_MS = 3000; // and it is let go this long after the pointer or the focus has left
+  const INTENT_MAX_MS = 30000; // a button that left the page under the pointer sends no leave: an intent never lasts longer than this
+  const NO_CLICK_MS = 400; // a press whose click has not come this long after it ended was not a click (released elsewhere)
   // The worklet posts the microphone blocks only while it is on (a message `false` turns it off): a microphone that is only kept ready costs nothing.
   const WORKLET = 'registerProcessor("pcm-capture", class extends AudioWorkletProcessor { constructor() { super(); this.on = true; this.port.onmessage = event => { this.on = event.data !== false; }; } process(inputs) { if (!this.on) return true; const channel = inputs[0] && inputs[0][0]; if (channel) this.port.postMessage(channel.slice()); return true; } });';
   const MIC_CONSTRAINTS = { audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
   // Kept in this browser, not in the shared page state: they are about this device's microphone and its permission (docs/design/shared-page-state.md).
   const KEEP_KEY = 'voice-keep-mic';
+  const STAY_KEY = 'voice-stay-ready';
   const ENABLED_KEY = 'voice-enabled';
+  const TIMINGS_KEY = 'voice-start-times'; // the start delays of this device's last recordings (times only: no audio, no text)
+  const TIMINGS_MAX = 20;
+  // How the microphone was found at the press: not there yet, made ready by the pointer or the focus, still ready from the recording before, always ready.
+  const KINDS = ['cold', 'intent', 'after', 'always'];
+
+  const millis = value => (Number.isFinite(value) && value >= 0 ? Math.round(value) : null);
+  // One entry of the start delays: when, how the microphone was found, and the milliseconds from the press until the microphone was live (`mic`), the first
+  // audio went to the service (`sent`) and the service was ready (`ready`); null for what did not happen. An entry without a live microphone is not kept.
+  function timingEntry(value) {
+    if (!value || !KINDS.includes(value.kind) || !Number.isFinite(value.at) || millis(value.mic) === null) return null;
+    return { at: value.at, kind: value.kind, mic: millis(value.mic), sent: millis(value.sent), ready: millis(value.ready) };
+  }
+  // The stored list, newest first; anything broken is left out.
+  function parseTimings(text) {
+    try { const list = JSON.parse(text); return Array.isArray(list) ? list.map(timingEntry).filter(Boolean).slice(0, TIMINGS_MAX) : []; } catch { return []; }
+  }
+  const addTiming = (list, value) => { const entry = timingEntry(value); return entry ? [entry, ...list].slice(0, TIMINGS_MAX) : list; };
 
   // Converts a stream of Float32 microphone blocks at inRate into Int16 samples at outRate (linear interpolation); the tail of a block is kept for the next call.
   function createResampler(inRate, outRate = TARGET_RATE) {
@@ -83,6 +108,7 @@ const VoiceInput = (() => {
     let finishRequested = false;
     let finishTimer;
     let lastFinal = ''; // the last finished sentence, to put a space between two English ones
+    let sent = false;
     const ws = new WebSocketImpl(url);
     ws.binaryType = 'arraybuffer';
 
@@ -99,13 +125,17 @@ const VoiceInput = (() => {
       close();
       callbacks.onError(message);
     }
+    function deliver(chunk) {
+      ws.send(chunk);
+      if (!sent) { sent = true; if (callbacks.onSent) callbacks.onSent(); }
+    }
     function pump() {
       pace = null;
       if (state !== 'ready') return;
       const chunk = queue.shift();
       if (chunk) {
         queuedBytes -= chunk.byteLength;
-        ws.send(chunk);
+        deliver(chunk);
         pace = setTimeout(pump, queue.length || finishRequested ? chunk.byteLength / (TARGET_RATE * 2) * 500 : 0);
       } else if (finishRequested) {
         state = 'finishing';
@@ -141,7 +171,7 @@ const VoiceInput = (() => {
     return {
       sendAudio(chunk) {
         if (state === 'closed' || state === 'finishing' || finishRequested || queuedBytes + chunk.byteLength > MAX_PENDING_BYTES) return;
-        if (state === 'ready' && !pace && !queue.length) { ws.send(chunk); return; }
+        if (state === 'ready' && !pace && !queue.length) { deliver(chunk); return; }
         queue.push(chunk);
         queuedBytes += chunk.byteLength;
         if (state === 'ready' && !pace) pump();
@@ -156,7 +186,7 @@ const VoiceInput = (() => {
   }
 
   // One recognition task on the speech service (run-task → task-started → audio → finish-task → task-finished).
-  // callbacks: onReady(), onResult({ text, sentenceId, final }), onDone(), onError(message). Returns { sendAudio, finish, close }.
+  // callbacks: onReady(), onResult({ text, sentenceId, final }), onDone(), onError(message), and optionally onSent() at the first audio sent. Returns { sendAudio, finish, close }.
   function createRecognizer({ provider, url, token, model, language, noiseThreshold, vocabularyId, hotwords, WebSocketImpl = WebSocket, callbacks }) {
     if (provider === 'tencent') return createTencentRecognizer({ url, WebSocketImpl, callbacks }); // the settings are part of the signed address
     const taskId = crypto.randomUUID();
@@ -166,6 +196,7 @@ const VoiceInput = (() => {
     let pendingBytes = 0;
     let finishRequested = false;
     let finishTimer;
+    let sent = false;
     // The browser cannot set an Authorization header on a WebSocket, so the service accepts the token as a query parameter.
     const ws = new WebSocketImpl(`${url}?api_key=${encodeURIComponent(token)}`);
     ws.binaryType = 'arraybuffer';
@@ -182,6 +213,10 @@ const VoiceInput = (() => {
       const wasConnecting = state === 'connecting' || state === 'starting';
       close();
       callbacks.onError(wasConnecting && !message ? 'Cannot reach the speech recognition service' : message);
+    }
+    function deliver(chunk) {
+      ws.send(chunk);
+      if (!sent) { sent = true; if (callbacks.onSent) callbacks.onSent(); }
     }
     function sendFinish() {
       state = 'finishing';
@@ -207,7 +242,7 @@ const VoiceInput = (() => {
       const name = message && message.header && message.header.event;
       if (name === 'task-started') {
         state = 'ready';
-        for (const chunk of pending) ws.send(chunk);
+        for (const chunk of pending) deliver(chunk);
         pending = []; pendingBytes = 0;
         callbacks.onReady();
         if (finishRequested) sendFinish();
@@ -228,7 +263,7 @@ const VoiceInput = (() => {
 
     return {
       sendAudio(chunk) {
-        if (state === 'ready') ws.send(chunk);
+        if (state === 'ready') deliver(chunk);
         else if ((state === 'connecting' || state === 'starting') && pendingBytes + chunk.byteLength <= MAX_PENDING_BYTES) { pending.push(chunk); pendingBytes += chunk.byteLength; }
       },
       finish() {
@@ -240,7 +275,7 @@ const VoiceInput = (() => {
     };
   }
 
-  if (typeof document === 'undefined') return { createResampler, createRecognizer, tencentError, compose, follow };
+  if (typeof document === 'undefined') return { createResampler, createRecognizer, tencentError, compose, follow, parseTimings, addTiming };
 
   const tell = (message, type) => (typeof notify === 'function' ? notify(message, type) : (typeof alert === 'function' ? alert(message) : undefined));
   // The page has no shared API helper, so the recording asks for its token with its own request.
@@ -331,79 +366,190 @@ const VoiceInput = (() => {
   }
   markPage();
 
-  // Asking for the microphone and loading the audio worklet take the most of the time between the tap and the start of the recording. With this on, the
-  // page gets the microphone once and keeps the whole audio graph running but off (the worklet posts nothing), and a recording just switches it on.
-  // The price: the browser shows its microphone indicator all the time and other audio on the device may be affected, so it is off by default, and the
-  // microphone is let go when the page is hidden and taken again when it is shown.
-  const warm = { wanted: false, graph: null, building: null, listeners: new Set() };
-  warm.wanted = LocalKeys.get(KEEP_KEY) === '1'; // storage blocked: off
+  // Asking for the microphone and loading the audio worklet take the most of the time between the press and the start of the recording, and nothing said in that
+  // time is recorded. So one audio graph (microphone → worklet) can be kept running but off (the worklet posts nothing), and a recording just switches it on.
+  // It is kept for as long as one of these holds: "Keep the microphone ready" (off by default: the browser's microphone indicator shows all the time), the 20
+  // seconds after a recording ("Stay ready after speaking", on by default), or a pointer resting on a microphone button or its keyboard focus. Never while the
+  // page is hidden or voice input is off.
+  const pool = {
+    wanted: LocalKeys.get(KEEP_KEY) === '1', // storage blocked: off
+    stay: LocalKeys.get(STAY_KEY) !== '0', // storage blocked: on
+    graph: null, building: null, context: null, // the kept graph; one being made, and its audio context
+    claims: 0, // presses waiting for the one being made
+    recording: 0, // buttons whose recording holds a microphone now: no second one is made for an intent meanwhile
+    lingerUntil: 0, intents: new Map(), // button → { on, timer } of the pointer or focus on it
+    listeners: new Set(), stayListeners: new Set(),
+  };
+  let timings = parseTimings(LocalKeys.get(TIMINGS_KEY));
+  const timingListeners = new Set();
+  function keepTiming(value) {
+    const next = addTiming(timings, value);
+    if (next === timings) return;
+    timings = next;
+    LocalKeys.set(TIMINGS_KEY, JSON.stringify(timings)); // storage blocked: kept until the page closes
+    for (const listener of timingListeners) listener(timings);
+  }
+
   const warmAvailable = () => Boolean(typeof navigator !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.AudioContext || window.webkitAudioContext));
+  const hidden = () => typeof document !== 'undefined' && Boolean(document.hidden);
+  const intended = () => [...pool.intents.values()].some(intent => intent.on);
+  const keeps = () => voice.enabled && !hidden() && (pool.wanted || intended() || Date.now() < pool.lingerUntil);
   const tracksEnded = graph => graph.stream.getTracks().some(track => track.readyState !== 'live') || graph.context.state === 'closed';
-  function dropWarm() {
-    const graph = warm.graph;
-    warm.graph = null;
-    if (!graph) return;
+  // A timer that does not keep a Node test process alive.
+  function later(fn, ms) {
+    const timer = setTimeout(fn, ms);
+    if (timer && timer.unref) timer.unref();
+    return timer;
+  }
+  const newContext = () => {
+    const Context = window.AudioContext || window.webkitAudioContext;
+    const context = new Context();
+    context.resume().catch(() => {}); // made inside a press (iOS Safari needs that); one made outside stays suspended until the press resumes it
+    return context;
+  };
+  // Asks for the microphone and loads the worklet, at the same time. The graph is not connected yet, so nothing is lost when the caller sets the listener first.
+  let micGrantedHere = false;
+  async function openGraph(context) {
+    let stream = null;
+    try {
+      const loaded = context.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
+      loaded.catch(() => {});
+      stream = await navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
+      micGrantedHere = true;
+      await loaded;
+      const graph = { context, stream, node: new AudioWorkletNode(context, 'pcm-capture'), silent: null, inUse: false, kind: 'cold' };
+      for (const track of stream.getTracks()) track.onended = () => { if (pool.graph === graph && !graph.inUse) dropGraph(); }; // the system took the microphone away
+      return graph;
+    } catch (error) {
+      if (stream) for (const track of stream.getTracks()) track.stop();
+      if (context.state !== 'closed') context.close().catch(() => {});
+      throw error;
+    }
+  }
+  function destroyGraph(graph) {
     graph.node.port.onmessage = null;
     try { graph.node.disconnect(); } catch { /* already disconnected */ }
-    try { graph.silent.disconnect(); } catch { /* already disconnected */ }
+    if (graph.silent) { try { graph.silent.disconnect(); } catch { /* already disconnected */ } }
     for (const track of graph.stream.getTracks()) { track.onended = null; track.stop(); }
     if (graph.context.state !== 'closed') graph.context.close().catch(() => {});
   }
-  // `manual`: the person has just turned it on; a refusal is then said and the option turns itself off. A later attempt (the page is shown again) fails quietly.
-  function buildWarm(manual = false) {
-    if (!warm.wanted || !voice.enabled || warm.graph || warm.building || !warmAvailable() || (typeof document !== 'undefined' && document.hidden)) return warm.building || Promise.resolve();
-    const Context = window.AudioContext || window.webkitAudioContext;
-    const context = new Context();
-    context.resume().catch(() => {}); // a context made outside a tap may stay suspended; the next tap (the recording) resumes it
-    let stream = null;
-    warm.building = (async () => {
+  function dropGraph() {
+    const graph = pool.graph;
+    pool.graph = null;
+    if (graph) destroyGraph(graph);
+  }
+  // Lets the kept graph go when nothing holds it any more.
+  function sweep() { if (pool.graph && !pool.graph.inUse && !keeps()) dropGraph(); }
+  // Makes the kept graph when something holds one. `manual`: the person has just turned "Keep the microphone ready" on; a refusal is then said and the option
+  // turns itself off. Any other attempt fails quietly.
+  function warmUp(manual = false) {
+    if (!keeps() || pool.graph || pool.building || pool.recording || !warmAvailable()) return pool.building || Promise.resolve();
+    const context = newContext();
+    pool.context = context;
+    pool.building = (async () => {
       try {
-        const loaded = context.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
-        loaded.catch(() => {});
-        stream = await navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
-        await loaded;
-        if (!warm.wanted || !voice.enabled) throw Object.assign(new Error('no longer wanted'), { quiet: true });
-        const node = new AudioWorkletNode(context, 'pcm-capture');
-        node.port.postMessage(false);
-        const graph = { context, stream, node, silent: connectGraph(context, stream, node), inUse: false };
-        for (const track of stream.getTracks()) track.onended = () => { if (warm.graph === graph && !graph.inUse) dropWarm(); }; // the system took the microphone away
-        warm.graph = graph;
+        const graph = await openGraph(context);
+        if (!pool.claims && !keeps()) { destroyGraph(graph); return; }
+        graph.kind = pool.wanted ? 'always' : 'intent';
+        graph.node.port.postMessage(false);
+        graph.silent = connectGraph(graph.context, graph.stream, graph.node);
+        pool.graph = graph;
       } catch (error) {
-        if (stream) for (const track of stream.getTracks()) track.stop();
-        if (context.state !== 'closed') context.close().catch(() => {});
-        if (manual && !(error && error.quiet)) {
+        if (manual) {
           const denied = error && (error.name === 'NotAllowedError' || error.name === 'SecurityError');
           setKeepWarm(false);
           tell(denied ? 'Microphone access was denied; allow it in the browser settings' : `Cannot keep the microphone ready: ${errorText(error)}`, 'error');
         }
-      } finally { warm.building = null; }
+      } finally { pool.building = null; pool.context = null; }
     })();
-    return warm.building;
+    return pool.building;
   }
-  // A graph a recording can use now (the microphone is live and the context is open), taken from the pool; null when there is none.
-  function takeWarm() {
-    const graph = warm.graph;
+  // The kept graph for a recording (its microphone live, its context open), or null.
+  function takeReady() {
+    const graph = pool.graph;
     if (!graph || graph.inUse) return null;
-    if (tracksEnded(graph)) { dropWarm(); return null; }
+    if (tracksEnded(graph)) { dropGraph(); return null; }
     graph.inUse = true;
     return graph;
   }
+  // A recording (or a press that came to nothing) is done with `graph`: switch it off, and keep it or let the microphone go. `linger`: a recording ran.
+  function giveBack(graph, linger) {
+    graph.inUse = false;
+    graph.node.port.onmessage = null;
+    graph.node.port.postMessage(false);
+    if (linger && pool.stay) {
+      pool.lingerUntil = Date.now() + STAY_MS;
+      later(sweep, STAY_MS + 20);
+    }
+    if (!keeps() || tracksEnded(graph) || (pool.graph && pool.graph !== graph)) {
+      if (pool.graph === graph) pool.graph = null;
+      destroyGraph(graph);
+    } else {
+      if (!graph.silent) graph.silent = connectGraph(graph.context, graph.stream, graph.node);
+      graph.kind = pool.wanted ? 'always' : Date.now() < pool.lingerUntil ? 'after' : 'intent';
+      pool.graph = graph;
+    }
+    void warmUp();
+  }
+  // A press has what the pointer or the focus were for: after the recording only the 20 seconds (or "keep ready") hold the microphone.
+  function forgetIntents() {
+    for (const intent of pool.intents.values()) clearTimeout(intent.timer);
+    pool.intents.clear();
+  }
+  // The page is hidden or voice input is off: nothing holds the microphone ("keep ready" takes it again when the page is shown).
+  function letGo() {
+    pool.lingerUntil = 0;
+    forgetIntents();
+    if (pool.graph && !pool.graph.inUse) dropGraph();
+  }
+  // Only a microphone the person has already allowed is made ready without a press: resting a pointer must never bring up the permission question.
+  async function micGranted() {
+    try { return (await navigator.permissions.query({ name: 'microphone' })).state === 'granted'; } catch { return micGrantedHere; }
+  }
+  // The pointer or the keyboard focus came to a microphone button (`on`) or left it. `rest`: how long it has to stay before the microphone is made ready.
+  function intend(owner, on, rest = INTENT_REST_MS) {
+    const before = pool.intents.get(owner);
+    const end = () => { pool.intents.delete(owner); sweep(); };
+    if (!on) {
+      if (!before) return;
+      clearTimeout(before.timer);
+      if (!before.on) pool.intents.delete(owner); // left before it had rested
+      else before.timer = later(end, INTENT_LEAVE_MS);
+      return;
+    }
+    if (before) clearTimeout(before.timer);
+    if (!voice.enabled || !warmAvailable()) return;
+    const intent = { on: Boolean(before && before.on), timer: null };
+    pool.intents.set(owner, intent);
+    intent.timer = later(async () => {
+      if (!(await micGranted()) || pool.intents.get(owner) !== intent) return;
+      intent.on = true;
+      intent.timer = later(end, INTENT_MAX_MS);
+      void warmUp();
+    }, intent.on ? 0 : rest);
+  }
   function setKeepWarm(on) {
     const value = Boolean(on) && warmAvailable();
-    warm.wanted = value;
+    pool.wanted = value;
     LocalKeys.set(KEEP_KEY, value ? '1' : '0'); // storage blocked: kept until the page closes
-    if (value) void buildWarm(true);
-    else if (warm.graph && !warm.graph.inUse) dropWarm();
-    for (const listener of warm.listeners) listener(value);
+    if (value) void warmUp(true);
+    else sweep();
+    for (const listener of pool.listeners) listener(value);
+  }
+  function setStayReady(on) {
+    pool.stay = Boolean(on);
+    LocalKeys.set(STAY_KEY, pool.stay ? '1' : '0'); // storage blocked: kept until the page closes
+    if (!pool.stay) { pool.lingerUntil = 0; sweep(); }
+    for (const listener of pool.stayListeners) listener(pool.stay);
   }
   function applyEnabled(value) {
     if (value === voice.enabled) return;
     voice.enabled = value;
     markPage();
-    if (value) void buildWarm();
+    if (value) void warmUp();
     else {
       for (const recording of voice.recordings) recording.halt();
-      if (warm.graph && !warm.graph.inUse) dropWarm(); // a microphone that is still being requested is let go when it arrives (buildWarm)
+      letGo(); // a microphone that is still being requested is let go when it arrives (warmUp, start)
     }
     for (const listener of voice.listeners) listener(value);
   }
@@ -413,24 +559,25 @@ const VoiceInput = (() => {
     applyEnabled(value);
   }
   if (typeof document !== 'undefined' && document.addEventListener && typeof window !== 'undefined' && window.addEventListener) {
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) { if (warm.graph && !warm.graph.inUse) dropWarm(); } else void buildWarm();
-    });
-    window.addEventListener('pagehide', () => { if (warm.graph && !warm.graph.inUse) dropWarm(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); else void warmUp(); });
+    window.addEventListener('pagehide', letGo);
     // Turned off in another tab of this browser: this tab must not keep the microphone either.
     window.addEventListener('storage', event => { if (event.key === ENABLED_KEY) applyEnabled(event.newValue !== '0'); });
   }
 
   // textarea: the box to fill; button: the microphone toggle; onNotConfigured: called when the server has no speech key yet.
-  // readySound: play a short chime once the recording is ready (the speech service answered and the microphone is connected), so the person knows when to speak.
+  // readySound: play a short chime once the microphone is live, so the person knows when to speak (nothing recorded is thrown away for it). The button, the
+  // hold-to-talk screen and a `voice-live` event (the shell's vibration) say the same moment.
   // hold: true (hold to talk), false (click to start, click to stop), or a function that answers at each press (the MUI page: hold on a touch screen,
   // click on a computer, following its input mode). The overlay (voice-overlay.js) belongs to hold to talk; click mode shows the small wave instead.
   function attach({ textarea, button, onNotConfigured, hold = false, overlay = null, onSend = null, readySound = false }) {
     const holding = () => (typeof hold === 'function' ? Boolean(hold()) : hold);
     const canHold = typeof hold === 'function' || hold;
-    let state = 'idle'; // idle → connecting → listening → stopping → idle
-    let recognizer, stream, context, node, silent, resampler, stopTimer, limitTimer;
-    let warmGraph = null; // the kept-ready graph this recording uses (it is not stopped when the recording ends)
+    // idle → connecting (the microphone is not live yet: nothing is recorded) → listening (live: speech is kept) → stopping → idle
+    let state = 'idle';
+    let recognizer, graph, resampler, stopTimer, limitTimer;
+    let holdsMic = false; // counted in pool.recording
+    let live = false, startedAt = 0, timing = null; // this recording: whether a block has come, when it was pressed, and its start delays
     let committed = '', partial = '';
     // Where the recognized text goes (see follow): the segment's start and length, the box as last written, and the part of the sentence being
     // recognized that the person has already taken over by editing inside it (it is not written twice).
@@ -441,49 +588,47 @@ const VoiceInput = (() => {
     let run = 0; // identifies the current start; an older start that is still waiting must not touch a newer one
     const wave = overlay && typeof hold !== 'function' ? null : createWave(button);
     let meter = null; // the level display of the running recording: the overlay (hold to talk) or the wave
-    void buildWarm(); // when the person has kept the microphone ready on this device, it is ready as soon as a microphone button exists
+    void warmUp(); // when the person has kept the microphone ready on this device, it is ready as soon as a microphone button exists
     let early = [], earlyBytes = 0, stopAfterToken = false; // audio recorded before the recognizer exists (the token is still being fetched)
-    let recognizerReady = false, graphReady = false, announced = false, mutedUntil = 0;
     const waiters = []; // finish() calls that wait for the recording to be over
-    // The chime comes out of the speakers, so the microphone is not listened to while it plays and the chime is not recognized as speech.
-    function chime() {
+    const clock = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+    // A short, quiet tone. The microphone is not muted for it: speech that has begun would be lost.
+    function chime(context) {
       try {
         const at = context.currentTime;
         const tone = context.createOscillator();
         const gain = context.createGain();
         tone.type = 'sine';
         tone.frequency.setValueAtTime(880, at);
-        tone.frequency.setValueAtTime(1320, at + 0.09);
+        tone.frequency.setValueAtTime(1320, at + 0.05);
         gain.gain.setValueAtTime(0.0001, at);
-        gain.gain.exponentialRampToValueAtTime(0.25, at + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.2);
+        gain.gain.exponentialRampToValueAtTime(0.1, at + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.11);
         tone.connect(gain);
         gain.connect(context.destination);
         tone.start(at);
-        tone.stop(at + 0.22);
-        mutedUntil = Date.now() + 350;
+        tone.stop(at + 0.12);
       } catch { /* no sound: the recording still works */ }
-    }
-    function announce() {
-      if (!readySound || announced || !recognizerReady || !graphReady || !context) return;
-      announced = true;
-      chime();
     }
 
     function render() {
       const active = state === 'listening' || state === 'connecting';
-      button.classList.toggle('listening', active);
+      // Three looks: starting (dimmed: do not speak yet), listening (red: speech is kept) and working (disabled, after the stop).
+      button.classList.toggle('starting', state === 'connecting');
+      button.classList.toggle('listening', state === 'listening');
+      button.classList.toggle('working', state === 'stopping');
       button.setAttribute('aria-pressed', String(active));
       button.disabled = state === 'stopping';
       if (holding()) button.title = 'Voice input: hold to speak, release to stop';
       else button.title = state === 'idle' ? 'Voice input: click to start speaking' : 'Voice input: click to stop';
+      if (overlay && overlay.mic && active) overlay.mic(state === 'listening');
       tellParts('voice-state', { state });
     }
     // Other parts of the page follow a recording through events on the button (the input line of InputLine.jsx draws its own control from them). Returns whether
     // a listener took the event over (`preventDefault`).
     function tellParts(type, detail) {
       if (typeof button.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') return false;
-      return !button.dispatchEvent(new CustomEvent(type, { detail, cancelable: true }));
+      return !button.dispatchEvent(new CustomEvent(type, { detail, cancelable: true, bubbles: true }));
     }
     // Takes in what the person changed in the box since it was last written (see follow). Run before a new result is added.
     function track() {
@@ -514,34 +659,25 @@ const VoiceInput = (() => {
       }
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
     }
-    function release() { // stop the microphone and the audio graph (a kept-ready one is only switched off and given back)
+    function release(linger) { // switch the microphone off; it is kept ready or let go (giveBack)
       if (wave) wave.hide();
-      if (warmGraph) {
-        const graph = warmGraph;
-        warmGraph = null;
-        graph.inUse = false;
-        graph.node.port.onmessage = null;
-        graph.node.port.postMessage(false);
-        node = silent = stream = context = null;
-        if (!warm.wanted || !voice.enabled || tracksEnded(graph)) dropWarm();
-        return;
-      }
-      if (node) { node.port.onmessage = null; try { node.disconnect(); } catch { /* already disconnected */ } }
-      if (silent) { try { silent.disconnect(); } catch { /* already disconnected */ } }
-      if (stream) for (const track of stream.getTracks()) track.stop();
-      if (context && context.state !== 'closed') context.close().catch(() => {});
-      node = silent = stream = context = null;
-      if (warm.wanted && !warm.graph) void buildWarm(); // the first recording is also what gets the permission: keep the microphone ready from here on
+      if (holdsMic) { holdsMic = false; pool.recording -= 1; }
+      const done = graph;
+      graph = null;
+      if (done) giveBack(done, linger);
     }
-    function reset(kept = false) { // `kept`: the recognition ended normally and its text is in the box
+    // `kept`: the recognition ended normally and its text is in the box. `linger`: keep the microphone ready for a while.
+    function reset(kept = false, linger = false) {
       run += 1;
       afterStop = null;
       clearTimeout(stopTimer);
       clearTimeout(limitTimer);
-      release();
+      release(linger);
       if (recognizer) recognizer.close();
       recognizer = null;
       early = []; earlyBytes = 0; stopAfterToken = false;
+      if (timing) keepTiming(timing);
+      timing = null;
       state = 'idle';
       render();
       while (waiters.length) waiters.shift()(kept);
@@ -558,20 +694,23 @@ const VoiceInput = (() => {
     function settle() {
       const wants = afterStop;
       finishText();
-      reset(true);
+      reset(true, live);
       if (wants === 'send' && onSend) onSend();
     }
-    // Throw away what this recording recognized; what the person typed meanwhile stays.
-    function cancel() {
+    // Throw away what this recording recognized; what the person typed meanwhile stays. A press shorter than a long press was not a recording: nothing is
+    // kept ready for it and no start delay is recorded (`short` forces that: the press ended without a click).
+    function cancel(short = Date.now() - startedAt < HOLD_MS) {
       if (state === 'idle') return;
       committed = ''; partial = '';
       show();
-      reset();
+      if (short) timing = null;
+      reset(false, live && !short);
     }
-    // Recording starts at the click; until the token has arrived and the recognizer exists, the audio waits here (at most 10 seconds).
+    // Until the token has arrived and the recognizer exists, the audio waits here. Full: the recording stops, and what it holds, from the first word, is kept.
     function emit(chunk) {
       if (recognizer) recognizer.sendAudio(chunk);
       else if (earlyBytes + chunk.byteLength <= MAX_PENDING_BYTES) { early.push(chunk); earlyBytes += chunk.byteLength; }
+      else if (state !== 'stopping') { tell('Speech recognition is taking too long to start, so the recording stopped', 'error'); stop(); }
     }
     function send(samples) {
       for (let i = 0; i < samples.length; i += 1) {
@@ -585,11 +724,13 @@ const VoiceInput = (() => {
     }
 
     async function start() {
-      if (!voice.enabled) return;
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !(window.AudioContext || window.webkitAudioContext)) {
+      if (!voice.enabled || state !== 'idle') return;
+      if (!warmAvailable()) {
         tell('Voice input needs a secure page: open this page over HTTPS or at localhost', 'error');
         return;
       }
+      const pressed = clock();
+      startedAt = Date.now();
       state = 'connecting';
       run += 1;
       const mine = run;
@@ -598,59 +739,68 @@ const VoiceInput = (() => {
       written = String(textarea.value ?? '');
       segStart = typeof textarea.selectionEnd === 'number' ? Math.min(textarea.selectionEnd, written.length) : written.length;
       segLength = 0;
-      filled = 0; early = []; earlyBytes = 0; stopAfterToken = false;
-      recognizerReady = graphReady = announced = false; mutedUntil = 0;
+      filled = 0; early = []; earlyBytes = 0; stopAfterToken = false; live = false; timing = null;
+      forgetIntents();
+      if (!holdsMic) { holdsMic = true; pool.recording += 1; }
       render();
-      // Create the audio context inside the click, before any await, so iOS Safari lets it run. A kept-ready graph has its context already.
-      const Context = window.AudioContext || window.webkitAudioContext;
-      warmGraph = takeWarm();
-      context = warmGraph ? warmGraph.context : new Context();
-      context.resume().catch(() => {});
       try {
-        // Everything slow runs at the same time: the microphone permission, the audio worklet and the token. The microphone is recording
-        // as soon as the first two are ready, without waiting for the token. With the microphone kept ready the first two are done already.
-        let tokenAt = Date.now();
+        // Everything slow runs at the same time: the microphone permission, the audio worklet and the token. The microphone is recording as soon as the
+        // first two are ready, without waiting for the token; a kept-ready graph has both done already. The audio context is made (or resumed) before any
+        // await, inside the press, so iOS Safari lets it run.
+        let own = takeReady();
+        let context = own ? own.context : pool.building ? pool.context : newContext();
+        context.resume().catch(() => {});
+        const tokenAt = Date.now();
         const tokenRequest = requestToken();
         tokenRequest.catch(() => {}); // handled when it is awaited below
-        if (warmGraph) {
-          stream = warmGraph.stream;
-          node = warmGraph.node;
-          silent = warmGraph.silent;
-        } else {
-          const moduleLoaded = context.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
-          moduleLoaded.catch(() => {});
-          stream = await navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
-          if (mine !== run) { release(); return; }
-          await moduleLoaded;
-          if (mine !== run) { release(); return; }
-          node = new AudioWorkletNode(context, 'pcm-capture');
+        let kind = own ? own.kind : 'cold';
+        if (!own && pool.building) { // the pointer or the focus is already getting it: wait for that one instead of asking twice
+          pool.claims += 1;
+          try { await pool.building; } finally { pool.claims -= 1; }
+          if (mine !== run) { sweep(); return; }
+          own = takeReady();
+          if (own) kind = own.kind;
+          context = own ? own.context : newContext();
         }
+        if (!own) {
+          own = await openGraph(context);
+          if (mine !== run) { giveBack(own, false); return; }
+          own.inUse = true;
+        }
+        graph = own;
+        const times = { at: startedAt, kind, mic: null, sent: null, ready: null };
+        timing = times;
         resampler = createResampler(context.sampleRate);
         meter = overlay && holding() ? overlay : wave;
-        // The input line (the input block of the page) shows the recording itself: no floating wave over its hidden button.
-        if (meter === wave && wave && !(button.closest && button.closest('[data-block]'))) wave.show();
-        node.port.onmessage = event => {
+        own.node.port.onmessage = event => {
+          if (!live) { // the microphone is really live: from here on speech is kept, and the page says so
+            live = true;
+            times.mic = clock() - pressed;
+            if (state === 'connecting') state = 'listening';
+            // The input line (the input block of the page) shows the recording itself: no floating wave over its hidden button.
+            if (meter === wave && wave && !(button.closest && button.closest('[data-block]'))) wave.show();
+            render();
+            tellParts('voice-live', {});
+            if (readySound) chime(context);
+          }
           if (meter) {
             let sum = 0;
             for (let i = 0; i < event.data.length; i += 1) sum += event.data[i] * event.data[i];
-            const rms = Math.sqrt(sum / (event.data.length || 1));
-            meter.level(rms);
+            meter.level(Math.sqrt(sum / (event.data.length || 1)));
           }
-          if (Date.now() < mutedUntil) return; // the chime is playing
           send(resampler.push(event.data));
         };
-        if (warmGraph) node.port.postMessage(true); // switch the kept-ready graph on
-        else silent = connectGraph(context, stream, node);
+        if (own.silent) own.node.port.postMessage(true); // switch the kept-ready graph on
+        else own.silent = connectGraph(context, own.stream, own.node);
         limitTimer = setTimeout(stop, MAX_SESSION_MS);
-        graphReady = true;
-        announce();
         // The token is valid for about a minute: when the permission prompt took longer than that, ask for a new one.
         const grant = Date.now() - tokenAt > 40000 ? await requestToken() : await tokenRequest;
         if (mine !== run) return;
         recognizer = createRecognizer({
           provider: grant.provider, url: grant.url, token: grant.token, model: grant.model, language: grant.language, noiseThreshold: grant.noiseThreshold, vocabularyId: grant.vocabularyId, hotwords: grant.hotwords,
           callbacks: {
-            onReady() { if (mine === run) { if (state === 'connecting') state = 'listening'; recognizerReady = true; render(); announce(); } },
+            onReady() { if (mine === run) times.ready = clock() - pressed; },
+            onSent() { if (mine === run) times.sent = clock() - pressed; },
             onResult(result) {
               if (mine !== run) return;
               track();
@@ -679,7 +829,7 @@ const VoiceInput = (() => {
       state = 'stopping';
       clearTimeout(limitTimer);
       render();
-      release(); // no more audio after this point
+      release(live); // no more audio after this point
       if (filled) emit(frame.slice(0, filled).buffer); // the last partial frame
       filled = 0;
       if (recognizer) recognizer.finish(); else stopAfterToken = true; // the token has not arrived: finish as soon as the recognizer exists
@@ -699,49 +849,86 @@ const VoiceInput = (() => {
     let pressedAt = 0; // while a hold to talk is pressed: when it began
     // The setting was turned off: end the recording like a second click (the text so far is kept) and close the hold-to-talk screen.
     function halt() {
+      endOpening();
       if (pressedAt) { pressedAt = 0; if (overlay) overlay.hide(); }
       stop();
     }
 
+    // The recording starts at the press, not at the click: what is said while the button is down is kept. A press that ends without a click (moved away,
+    // cancelled) lets the microphone go at once. In hold-to-talk the press is the recording, and HOLD_MS only decides afterwards whether it was a hold.
+    let zone = 'send';
+    let opening = null; // tap mode: the press that started a recording and whose click has not come yet
+    const global = typeof window !== 'undefined' && window.addEventListener ? window : null;
+    function endOpening() {
+      if (!opening) return;
+      clearTimeout(opening.timer);
+      for (const [type, listener] of opening.listeners) global.removeEventListener(type, listener, true);
+      opening = null;
+    }
+    function discard() {
+      endOpening();
+      cancel(true);
+    }
+    // `ends`: the events after which a click would come at once; `cancels`: the ones after which none comes.
+    function beginOpening(ends, cancels) {
+      endOpening();
+      opening = { timer: null, listeners: [] };
+      if (!global) return;
+      const ended = () => { if (opening) { clearTimeout(opening.timer); opening.timer = setTimeout(discard, NO_CLICK_MS); } };
+      opening.listeners = [...ends.map(type => [type, ended]), ...cancels.map(type => [type, discard])];
+      for (const [type, listener] of opening.listeners) global.addEventListener(type, listener, true);
+    }
+    button.addEventListener('pointerdown', event => {
+      if (event.button || state !== 'idle' || !voice.enabled) return;
+      if (!holding()) { beginOpening(['pointerup'], ['pointercancel']); void start(); return; }
+      pressedAt = Date.now();
+      zone = 'send';
+      if (button.setPointerCapture) { try { button.setPointerCapture(event.pointerId); } catch { /* pointer already gone */ } }
+      if (overlay) overlay.show();
+      void start();
+    });
     if (canHold) {
-      // Hold to speak: pressing starts the recording (inside the touch, so iOS lets the audio context run) and letting go ends the
-      // recognition, keeping the text. A tap shorter than HOLD_MS is not a long press and is discarded. Keyboard activation
-      // (click without a pointer, detail 0) still toggles, because a keyboard cannot hold a button.
-      let zone = 'send';
-      button.addEventListener('pointerdown', event => {
-        if (event.button || state !== 'idle' || !holding() || !voice.enabled) return;
-        pressedAt = Date.now();
-        zone = 'send';
-        if (button.setPointerCapture) { try { button.setPointerCapture(event.pointerId); } catch { /* pointer already gone */ } }
-        if (overlay) overlay.show();
-        void start();
-      });
       // Sliding onto the Cancel or Convert to Text pill chooses what letting go does.
       button.addEventListener('pointermove', event => {
         if (!pressedAt || !overlay) return;
         const next = overlay.zoneAt(event.clientX, event.clientY);
         if (next !== zone) { zone = next; overlay.zone(zone); }
       });
-      const release = () => {
+      const letRelease = () => {
         if (!pressedAt) return;
         const held = Date.now() - pressedAt;
         pressedAt = 0;
         if (overlay) overlay.hide();
-        if (held < HOLD_MS || zone === 'cancel') { cancel(); return; }
+        if (held < HOLD_MS || zone === 'cancel') { cancel(held < HOLD_MS); return; }
         afterStop = zone === 'send' && onSend ? 'send' : null;
         stop();
       };
-      button.addEventListener('pointerup', release);
-      button.addEventListener('pointercancel', release);
+      button.addEventListener('pointerup', letRelease);
+      button.addEventListener('pointercancel', letRelease);
       button.addEventListener('contextmenu', event => { if (holding()) event.preventDefault(); });
-      button.addEventListener('click', event => { if (holding() && event.detail === 0) { if (state === 'idle') void start(); else stop(); } });
     }
-    button.addEventListener('click', () => { if (holding()) return; if (state === 'idle') void start(); else stop(); });
+    button.addEventListener('keydown', event => {
+      if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat || state !== 'idle' || !voice.enabled) return;
+      beginOpening(['keyup'], []);
+      void start();
+    });
+    // Hold mode: a pointer's click follows the press and says nothing new; a click without a pointer (detail 0: the keyboard, the handle's menu) toggles.
+    button.addEventListener('click', event => {
+      if (holding() && event.detail !== 0) return;
+      if (opening) { endOpening(); return; } // the press already started it
+      if (state === 'idle') void start(); else stop();
+    });
+    // A resting pointer or the keyboard focus gets the microphone ready (nothing is recorded or sent until a press).
+    button.addEventListener('pointerenter', event => { if (event.pointerType !== 'touch') intend(button, true); });
+    button.addEventListener('pointerleave', event => { if (event.pointerType !== 'touch') intend(button, false); });
+    button.addEventListener('focus', () => { if (button.matches && button.matches(':focus-visible')) intend(button, true, 0); });
+    button.addEventListener('blur', () => { intend(button, false); if (opening) discard(); });
     render();
     // A chat's microphone leaves with its chat: forget those, so the list does not grow while the page stays open.
     for (const recording of voice.recordings) if (recording.button.isConnected === false) voice.recordings.delete(recording);
     voice.recordings.add({ button, halt });
-    const controller = { start, stop, finish, cancel, get state() { return state; }, get heard() { return Boolean(committed || partial); }, get enabled() { return voice.enabled; } };
+    // `intent`: for a control that stands for this button (the input line's mic): the pointer or focus is on it (true) or has left (false).
+    const controller = { start, stop, finish, cancel: () => cancel(), intent: on => intend(button, on), get state() { return state; }, get heard() { return Boolean(committed || partial); }, get enabled() { return voice.enabled; } };
     button.voiceInput = controller;
     return controller;
   }
@@ -756,10 +943,15 @@ const VoiceInput = (() => {
     onSend: () => { const form = document.getElementById('h5-translate'); if (form && form.requestSubmit) form.requestSubmit(); } });
 
   return {
-    attach, createResampler, createRecognizer, tencentError, compose, follow,
-    // Keeping the microphone ready: a switch reads and sets it; `onKeepWarm` follows changes.
-    setKeepWarm, get keepWarm() { return warm.wanted; }, canKeepWarm: warmAvailable,
-    onKeepWarm(listener) { warm.listeners.add(listener); return () => warm.listeners.delete(listener); },
+    attach, createResampler, createRecognizer, tencentError, compose, follow, parseTimings, addTiming,
+    // Keeping the microphone ready, always or for a while after a recording: a switch reads and sets it; `onKeepWarm` and `onStayReady` follow changes.
+    setKeepWarm, get keepWarm() { return pool.wanted; }, canKeepWarm: warmAvailable,
+    onKeepWarm(listener) { pool.listeners.add(listener); return () => pool.listeners.delete(listener); },
+    setStayReady, get stayReady() { return pool.stay; },
+    onStayReady(listener) { pool.stayListeners.add(listener); return () => pool.stayListeners.delete(listener); },
+    // The start delays of the last recordings of this device, newest first (Settings, Voice input).
+    get timings() { return timings; },
+    onTimings(listener) { timingListeners.add(listener); return () => timingListeners.delete(listener); },
     // The "Voice input" setting (Settings.jsx): `onEnabled` follows changes.
     setEnabled, get enabled() { return voice.enabled; },
     onEnabled(listener) { voice.listeners.add(listener); return () => voice.listeners.delete(listener); },

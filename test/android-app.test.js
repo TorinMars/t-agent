@@ -815,8 +815,8 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(config, /android:accessibilityEventTypes="typeWindowsChanged\|typeWindowStateChanged"/);
   // The window list, and the views an app marks as not important for accessibility in the mouse's reads (a picture without a description).
   assert.match(config, /android:accessibilityFlags="flagRetrieveInteractiveWindows\|flagIncludeNotImportantViews"/);
-  // It injects no gesture (the Wheel form's scroll and pointer went with task 320): no canPerformGestures.
-  assert.doesNotMatch(config.replace(/<!--[\s\S]*?-->/g, ''), /canPerformGestures/);
+  // One gesture only, the person's own tap on the line performed on the window below (TapPasser.kt, checked below): canPerformGestures.
+  assert.match(config.replace(/<!--[\s\S]*?-->/g, ''), /android:canPerformGestures="true"/);
   assert.match(config, /android:description="@string\/float_ball_service_description"/);
   // The select tool reads nodes and takes screenshots, only through BallShots.kt (walled below); still no text events or key filtering.
   assert.match(config, /android:canRetrieveWindowContent="true"/);
@@ -825,12 +825,13 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   const strings = read(path.join(MAIN, 'res', 'values', 'strings.xml'));
   const description = /<string name="float_ball_service_description">([^<]*)<\/string>/.exec(strings);
   assert.ok(description, 'the service description exists');
-  // It says plainly what it does: the system actions of its gestures, opening T-Agent, the select tool's reads and screenshots, and nothing injected.
+  // It says plainly what it does: the system actions of its gestures, opening T-Agent, the select tool's reads and screenshots, and the one tap it passes on.
   for (const words of [/floating ball/, /system actions you choose/, /Back/, /Home/, /recent apps/, /notifications/, /opens T-Agent or goes back to the app you were in/,
     /quick settings, locking the screen, a screenshot of the whole screen, opening T-Music, and the media keys play \/ pause, next and previous/, /which windows are shown/, /screenshot of the region you chose/,
     /reads the screen\\'s elements only while this tool is out, and takes screenshots only of what you chose/,
-    /no network access and sends nothing anywhere/]) assert.match(description[1], words);
-  assert.doesNotMatch(description[1], /Wheel|swipe gesture|performs a tap|drag along the path/, 'no word of the forms or an injected gesture');
+    /no network access and sends nothing anywhere/,
+    /A tap on the line .*is passed to the app below: the service performs that one tap for you at the same point, and no other tap or swipe/]) assert.match(description[1], words);
+  assert.doesNotMatch(description[1], /Wheel|swipe gesture|performs a tap|drag along the path/, 'no word of the forms or their gestures');
   for (const name of ['settings_float_ball', 'settings_float_line_intro', 'settings_float_ball_show', 'settings_float_ball_gestures',
     'settings_float_ball_reset', 'settings_float_ball_capabilities', 'float_ball_service_label', 'gesture_slot_long_press', 'settings_float_line_place']) {
     assert.ok(strings.includes(`name="${name}"`), `strings.xml lacks ${name}`);
@@ -865,7 +866,7 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
     assert.match(xml, /android:viewportWidth="24"/);
     assert.match(xml, /android:strokeWidth="1\.5"/);
   }
-  // The walls of the service: the overlay and the global actions, no network, no web view, no engine, no clipboard, no screen content, no injected gesture.
+  // The walls of the service: the overlay and the global actions, no network, no web view, no engine, no clipboard, no screen content, no gesture of its own.
   const code = read(path.join(KOTLIN, 'FloatBallService.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
   assert.match(code, /TYPE_ACCESSIBILITY_OVERLAY/);
   // Every system action it performs is one of the model's global actions (core/BallGestures.kt), and the model lists no other.
@@ -877,7 +878,22 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.deepEqual(used.map(match => match[1]).sort(), modelGlobals, 'the service performs exactly the model\'s global actions');
   for (const [, action, global] of used) assert.equal(global, action, `${action} performs GLOBAL_ACTION_${action}`);
   assert.equal((code.match(/performGlobalAction\(/g) || []).length, modelGlobals.length, 'no other global action');
-  assert.doesNotMatch(code, /dispatchGesture|GestureDescription/, 'no injected gesture');
+  assert.doesNotMatch(code, /dispatchGesture|GestureDescription/, 'the service dispatches no gesture itself');
+  // The one gesture of the floating line: a single tap at a given point, in TapPasser.kt alone, called only from the tap's path.
+  const lineSources = [...fs.readdirSync(KOTLIN), ...fs.readdirSync(CORE).map(name => path.join('core', name))]
+    .filter(name => /(^|\/)(FloatBall|Ball|Line|Lens|Mouse|Fan|ClipBubble|TapPass)\w*\.kt$/.test(name));
+  assert.ok(lineSources.includes('TapPasser.kt') && lineSources.includes('BallShots.kt'), 'the floating line\'s sources are listed');
+  const stripped = name => read(path.join(KOTLIN, name)).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
+  assert.deepEqual(lineSources.filter(name => /dispatchGesture|GestureDescription/.test(stripped(name))), ['TapPasser.kt']);
+  const passer = stripped('TapPasser.kt');
+  assert.equal((passer.match(/dispatchGesture\(/g) || []).length, 1);
+  assert.equal((passer.match(/addStroke\(/g) || []).length, 1, 'one stroke');
+  assert.doesNotMatch(passer, /lineTo|quadTo|cubicTo|willContinue|continueStroke/, 'a tap, never a swipe');
+  assert.match(passer, /private fun tap\(x: Float, y: Float, mine: Int\) \{\s+val path = Path\(\)\.apply \{ moveTo\(x\.coerceAtLeast\(0f\), y\.coerceAtLeast\(0f\)\) \}/);
+  assert.equal((code.match(/passer\.pass\(/g) || []).length, 1);
+  assert.equal((code.match(/passTap\(/g) || []).length, 2, 'its declaration and the tap\'s path');
+  assert.match(code, /is LineEvent\.Tapped -> \{\s+val action = assignment\[event\.slot\]\s+if \(action == GestureAction\.PASS_TAP\) passTap\(event\.x, event\.y\) else run\(action\)/);
+  assert.match(code, /if \(!TapPass\.allowed\(isLocked\(\), /);
   // Every action runs through one gate: never on the lock screen, never None, never an action this phone cannot do.
   assert.match(code, /private fun run\(action: GestureAction\) \{\s+if \(!BallGestures\.runs\(action, isLocked\(\), Build\.VERSION\.SDK_INT, canScreenshot\(\)\)\) return/);
   assert.match(code, /GestureAction\.SCREENSHOT -> shots\.screen\(\)/, 'the whole-screen screenshot goes through BallShots');

@@ -285,7 +285,7 @@ export function LineEnd({ ui, voice, translating }) {
   const release = chosen ? t((voice.bubbles.length > 2 ? RELEASE_TEXT : PLAIN_TEXT)[chosen]) : '';
   const words = kind === 'error' ? t(voice.message)
     : kind === 'finishing' ? t('Finishing…')
-      : kind === 'connecting' ? t('Connecting…')
+      : kind === 'connecting' ? t('Starting…')
         : kind === 'listening' ? release || tfill(voice.mode !== 'hold' ? 'Listening {1} · Esc to stop' : boxByDefault ? 'Listening {1} · release to translate into the box' : 'Listening {1} · release to send', clockText(at - since))
           : kind === 'translating' ? t('Translating…') : '';
   // The caption takes room from the draft: its wrapped lines are measured again.
@@ -296,7 +296,9 @@ export function LineEnd({ ui, voice, translating }) {
       {words ? <Box component="span" className="h5-ib-caption" role="status" aria-live={kind === 'listening' && !release ? 'off' : 'polite'} data-kind={kind} sx={[CAPTION, kind === 'error' && { color: 'error.main' }]}>{words}</Box> : null}
       <ButtonBase
         id="h5-line-mic" className="h5-ib-mic" aria-label={t('Voice input')} title={title} aria-pressed={listening}
-        data-state={voice.message || kind === 'connecting' ? 'off' : listening ? 'on' : 'idle'}
+        data-state={voice.message ? 'off' : kind === 'connecting' ? 'starting' : kind === 'finishing' ? 'working' : listening ? 'on' : 'idle'}
+        onPointerEnter={event => { if (event.pointerType !== 'touch') recording()?.intent(true); }} onPointerLeave={event => { if (event.pointerType !== 'touch') recording()?.intent(false); }}
+        onFocus={event => { if (event.currentTarget.matches(':focus-visible')) recording()?.intent(true); }} onBlur={() => recording()?.intent(false)}
         onPointerDown={voice.press} onPointerMove={voice.move} onPointerUp={voice.release} onPointerCancel={voice.lost} onLostPointerCapture={voice.lost}
         onClick={event => { if (event.detail === 0) voice.toggle(); }} onMouseDown={event => event.preventDefault()} sx={MIC_SX}
       ><Icon name="voice" size={14} /></ButtonBase>
@@ -310,10 +312,17 @@ const MIC_SX = {
   position: 'relative', flex: '0 0 auto', width: 24, height: 'var(--h5-ib-row)', p: 0, color: 'text.secondary', touchAction: 'none', userSelect: 'none',
   '&:hover': { color: 'text.primary' },
   '&[data-state="off"]': { color: 'text.disabled' },
+  // The same three looks as the bar's button (h5.css): a hollow grey ring while the microphone starts, a solid red disc while it records, a faint icon after.
+  '&[data-state="working"]': { color: 'text.disabled' },
+  '&[data-state="starting"]': {
+    color: 'text.disabled',
+    '&::before': { content: '""', position: 'absolute', left: '50%', top: '50%', width: 'var(--h5-ib-row)', height: 'var(--h5-ib-row)', transform: 'translate(-50%, -50%)', borderRadius: '50%', boxSizing: 'border-box', border: '1.5px solid currentColor' },
+  },
   '& svg': { position: 'relative' },
   '&[data-state="on"]': {
-    color: 'error.main',
-    '&::before': { content: '""', position: 'absolute', left: '50%', top: '50%', width: 'var(--h5-ib-row)', height: 'var(--h5-ib-row)', transform: 'translate(-50%, -50%)', borderRadius: '50%', bgcolor: 'error.main', opacity: 0.22 },
+    color: 'error.contrastText',
+    '&:hover': { color: 'error.contrastText' },
+    '&::before': { content: '""', position: 'absolute', left: '50%', top: '50%', width: 'var(--h5-ib-row)', height: 'var(--h5-ib-row)', transform: 'translate(-50%, -50%)', borderRadius: '50%', bgcolor: 'error.main' },
   },
 };
 

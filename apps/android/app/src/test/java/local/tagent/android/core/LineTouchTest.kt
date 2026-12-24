@@ -11,8 +11,10 @@ class LineTouchTest {
     private val area = Area(0f, 0f, 400f, 800f)
     private fun touch(density: Float = 1f) = LineTouch(LineTouch.Config(density))
 
+    // The tap is None here (its default passes it on, tested with the taps below).
     private val everySlot = GestureAssignment(
         mapOf(
+            GestureSlot.TAP to GestureAction.NONE,
             GestureSlot.SIDE_SHORT to GestureAction.BACK, GestureSlot.SIDE_LONG to GestureAction.HOME,
             GestureSlot.UP_SHORT to GestureAction.RECENTS, GestureSlot.UP_LONG to GestureAction.NOTIFICATIONS,
             GestureSlot.DOWN_SHORT to GestureAction.QUICK_SETTINGS, GestureSlot.DOWN_LONG to GestureAction.LOCK_SCREEN,
@@ -525,17 +527,17 @@ class LineTouchTest {
         assertEquals("a tap waits for a second one", emptyList<LineEvent>(), t.up(10f, 402f, 60))
         assertEquals(310L, t.deadline())
         assertEquals(emptyList<LineEvent>(), t.tick(309))
-        assertEquals(listOf(LineEvent.Tapped(GestureSlot.TAP)), t.tick(310))
+        assertEquals(listOf(LineEvent.Tapped(GestureSlot.TAP, 8f, 400f)), t.tick(310))
         assertNull(t.deadline())
         // Two taps: the double tap.
         t.down(8f, 400f, 1000, plan(both))
         t.up(8f, 400f, 1040)
         t.down(9f, 401f, 1290, plan(both))
-        assertEquals("a second touch at the wait's last moment is still the second tap", listOf(LineEvent.Tapped(GestureSlot.DOUBLE_TAP)), t.up(9f, 401f, 1330))
+        assertEquals("a second touch at the wait's last moment is still the second tap", listOf(LineEvent.Tapped(GestureSlot.DOUBLE_TAP, 9f, 401f)), t.up(9f, 401f, 1330))
         // A second touch after the wait: the first tap is told with it, the new one waits again.
         t.down(8f, 400f, 2000, plan(both))
         t.up(8f, 400f, 2040)
-        assertEquals(listOf(LineEvent.Tapped(GestureSlot.TAP)), t.down(8f, 400f, 2291, plan(both)))
+        assertEquals(listOf(LineEvent.Tapped(GestureSlot.TAP, 8f, 400f)), t.down(8f, 400f, 2291, plan(both)))
     }
 
     @Test
@@ -546,7 +548,7 @@ class LineTouchTest {
         t.up(8f, 400f, 40)
         t.down(8f, 400f, 100, plan(both))
         val events = t.move(8f + 12f, 400f, 120)
-        assertEquals(LineEvent.Tapped(GestureSlot.TAP), events[0])
+        assertEquals(LineEvent.Tapped(GestureSlot.TAP, 8f, 400f), events[0])
         assertEquals(LineEvent.PullStart, events[1])
     }
 
@@ -555,7 +557,7 @@ class LineTouchTest {
         val tapOnly = everySlot.with(GestureSlot.TAP, GestureAction.BACK)
         val t = touch()
         t.down(8f, 400f, 0, plan(tapOnly))
-        assertEquals(listOf(LineEvent.Tapped(GestureSlot.TAP)), t.up(8f, 400f, 50))
+        assertEquals(listOf(LineEvent.Tapped(GestureSlot.TAP, 8f, 400f)), t.up(8f, 400f, 50))
         assertNull(t.deadline())
 
         val none = touch()
@@ -570,7 +572,7 @@ class LineTouchTest {
         d.up(8f, 400f, 50)
         assertNull(d.deadline())
         d.down(8f, 400f, 100, plan(doubleOnly))
-        assertEquals(listOf(LineEvent.Tapped(GestureSlot.DOUBLE_TAP)), d.up(8f, 400f, 150))
+        assertEquals(listOf(LineEvent.Tapped(GestureSlot.DOUBLE_TAP, 8f, 400f)), d.up(8f, 400f, 150))
     }
 
     @Test
@@ -579,10 +581,58 @@ class LineTouchTest {
         val tap = everySlot.with(GestureSlot.TAP, GestureAction.BACK)
         t.down(8f, 400f, 0, plan(tap))
         t.move(8f, 400f + 8f, 20)
-        assertEquals("8 dp is the tap's slop", listOf(LineEvent.Tapped(GestureSlot.TAP)), t.up(8f, 408f, 40))
+        assertEquals("8 dp is the tap's slop", listOf(LineEvent.Tapped(GestureSlot.TAP, 8f, 400f)), t.up(8f, 408f, 40))
         t.down(8f, 400f, 100, plan(tap))
         t.move(8f, 400f + 9.5f, 120) // past the slop, inside the 10 dp circle
         assertEquals(emptyList<LineEvent>(), t.up(8f, 409.5f, 140))
+    }
+
+    @Test
+    fun theDefaultTapPassesAtTheLiftWithThePointWhereTheFingerWentDown() {
+        val t = touch()
+        t.down(8f, 400f, 0, plan())
+        t.move(10f, 403f, 20)
+        assertEquals(listOf(LineEvent.Tapped(GestureSlot.TAP, 8f, 400f)), t.up(10f, 403f, 40))
+        assertNull("nothing waits", t.deadline())
+        // A pull is no tap.
+        t.down(8f, 400f, 100, plan())
+        assertTrue((pullTo(t, 40f, 110) + t.up(48f, 400f, 130)).none { it is LineEvent.Tapped })
+    }
+
+    @Test
+    fun withADoubleTapActionThePassingTapWaitsAndADoubleTapPassesNothing() {
+        val a = GestureAssignment.DEFAULT.with(GestureSlot.DOUBLE_TAP, GestureAction.LOCK_SCREEN)
+        val t = touch()
+        t.down(8f, 400f, 0, plan(a))
+        assertEquals(emptyList<LineEvent>(), t.up(8f, 400f, 50))
+        assertEquals(300L, t.deadline())
+        assertEquals(listOf(LineEvent.Tapped(GestureSlot.TAP, 8f, 400f)), t.tick(300))
+        t.down(8f, 400f, 1000, plan(a))
+        t.up(8f, 400f, 1040)
+        t.down(9f, 402f, 1100, plan(a))
+        assertEquals(listOf(LineEvent.Tapped(GestureSlot.DOUBLE_TAP, 9f, 402f)), t.up(9f, 402f, 1140))
+        assertNull(t.deadline())
+    }
+
+    @Test
+    fun aWaitingPassingTapIsDroppedWhenAFingerIsBackOnTheLine() {
+        val a = GestureAssignment.DEFAULT.with(GestureSlot.DOUBLE_TAP, GestureAction.LOCK_SCREEN)
+        // The second touch becomes a pull, or a long press.
+        val pull = touch()
+        pull.down(8f, 400f, 0, plan(a))
+        pull.up(8f, 400f, 40)
+        pull.down(8f, 400f, 100, plan(a))
+        assertTrue(pullTo(pull, 40f, 120).none { it is LineEvent.Tapped })
+        val held = touch()
+        held.down(8f, 400f, 0, plan(a))
+        held.up(8f, 400f, 40)
+        held.down(8f, 400f, 100, plan(a))
+        assertTrue(held.tick(600).none { it is LineEvent.Tapped })
+        // A touch after the wait, before the clock told the first tap.
+        val late = touch()
+        late.down(8f, 400f, 0, plan(a))
+        late.up(8f, 400f, 40)
+        assertEquals(emptyList<LineEvent>(), late.down(8f, 400f, 291, plan(a)))
     }
 
     // ---- A cancelled touch ----

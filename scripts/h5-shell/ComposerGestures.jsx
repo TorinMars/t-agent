@@ -25,7 +25,7 @@ export function ComposerGestures({ ui }) {
       const state = ui.get();
       const target = event.target;
       if (!state.chat || !ui.actions.openSwitcher || !(target instanceof Element)) return null;
-      const voice = Boolean(target.closest('#h5-voice') || document.querySelector('.h5-voice.listening'));
+      const voice = Boolean(target.closest('#h5-voice') || document.querySelector('.h5-voice.starting, .h5-voice.listening'));
       if (!composerSwipeMayStart({
         chat: true, touch: state.input === 'touch', strip: Boolean(target.closest(STRIP)), voice,
         modalOpen: modalOpen() || Boolean(state.switcher) || Boolean(state.needsOpen) || Boolean(state.commandBar) || Boolean(state.allApps),

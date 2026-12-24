@@ -179,7 +179,7 @@ test('Text typed while the microphone records is kept; the speech goes in at the
     navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } },
     fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ url: 'wss://speech.example/x', token: 't', model: 'm', language: 'zh' }) }),
     WebSocket: FakeSocket,
-    AudioWorkletNode: class { constructor() { this.port = {}; } connect() {} disconnect() {} },
+    AudioWorkletNode: class { constructor() { this.port = { postMessage() {} }; } connect() {} disconnect() {} },
     Blob: class {}, URL: { createObjectURL: () => 'blob:x' }, Event: class {},
     crypto: require('crypto').webcrypto, console, setTimeout, clearTimeout,
     notify() {},
@@ -344,7 +344,7 @@ test('Recording starts on a page that has no API helper or Modal (the page has n
     navigator: { mediaDevices: { getUserMedia: async options => { constraints.push(options); return { getTracks: () => [] }; } } },
     fetch: async (url, options) => { fetches.push({ url, options }); return { ok: true, status: 200, text: async () => JSON.stringify({ url: 'wss://speech.example/api-ws/v1/inference', token: 'st-1', model: 'fun-asr-realtime', language: 'zh' }) }; },
     WebSocket: FakeSocket,
-    AudioWorkletNode: class { constructor() { this.port = {}; workletNode = this; } connect() {} disconnect() {} },
+    AudioWorkletNode: class { constructor() { this.port = { postMessage() {} }; workletNode = this; } connect() {} disconnect() {} },
     Blob: class {}, URL: { createObjectURL: () => 'blob:x' }, Event: class {},
     crypto: require('crypto').webcrypto, console, setTimeout, clearTimeout,
     notify: (message, type) => notices.push([message, type]),
@@ -367,7 +367,9 @@ test('Recording starts on a page that has no API helper or Modal (the page has n
   assert.deepEqual(links, [['source', 'filter'], ['filter', 'node']], 'microphone -> high-pass filter -> capture');
   socket.onopen();
   socket.receive(header('task-started'));
-  assert.equal(classes.has('listening'), true);
+  assert.deepEqual([classes.has('starting'), classes.has('listening')], [true, false], 'the service is ready but the microphone is not live yet: not the recording look');
+  workletNode.port.onmessage({ data: new Float32Array(128) });
+  assert.deepEqual([classes.has('starting'), classes.has('listening')], [false, true], 'the first block of the microphone is the cue to speak');
   await new Promise(resolve => setTimeout(resolve, 400)); // a real long press
   handlers.pointerup(); // release stops the recognition
   assert.equal(JSON.parse(socket.sent.at(-1)).header.action, 'finish-task');
@@ -401,7 +403,7 @@ test('Phone microphone: a tap shorter than a long press is discarded, and keyboa
     navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } },
     fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ url: 'wss://speech.example/x', token: 't', model: 'm', language: 'zh' }) }),
     WebSocket: FakeSocket,
-    AudioWorkletNode: class { constructor() { this.port = {}; } connect() {} disconnect() {} },
+    AudioWorkletNode: class { constructor() { this.port = { postMessage() {} }; } connect() {} disconnect() {} },
     Blob: class {}, URL: { createObjectURL: () => 'blob:x' }, Event: class {},
     crypto: require('crypto').webcrypto, console, setTimeout, clearTimeout,
     notify() {},
@@ -410,15 +412,15 @@ test('Phone microphone: a tap shorter than a long press is discarded, and keyboa
   sandbox.AudioContext = FakeContext;
   vm.runInNewContext(source, sandbox);
   handlers.pointerdown({ button: 0, pointerId: 1 });
-  assert.equal(classes.has('listening'), true, 'pressing starts at once');
+  assert.equal(classes.has('starting'), true, 'pressing starts at once');
   handlers.pointerup(); // released right away
-  assert.equal(classes.has('listening'), false, 'a short tap cancels');
+  assert.equal(classes.has('starting'), false, 'a short tap cancels');
   handlers.click({ detail: 1 }); // the click that follows a pointer press is ignored
-  assert.equal(classes.has('listening'), false);
+  assert.equal(classes.has('starting'), false);
   handlers.click({ detail: 0 }); // keyboard
-  assert.equal(classes.has('listening'), true);
+  assert.equal(classes.has('starting'), true);
   handlers.click({ detail: 0 });
-  assert.equal(classes.has('listening'), false);
+  assert.equal(classes.has('starting'), false);
 });
 
 test('Phone microphone zones: letting go over send keeps the text and sends it, over Convert to Text only keeps it, over Cancel drops it', async () => {
@@ -441,7 +443,7 @@ test('Phone microphone zones: letting go over send keeps the text and sends it, 
     navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } },
     fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ url: 'wss://speech.example/x', token: 't', model: 'm', language: 'zh' }) }),
     WebSocket: FakeSocket,
-    AudioWorkletNode: class { constructor() { this.port = {}; } connect() {} disconnect() {} },
+    AudioWorkletNode: class { constructor() { this.port = { postMessage() {} }; } connect() {} disconnect() {} },
     Blob: class {}, URL: { createObjectURL: () => 'blob:x' }, Event: class {},
     crypto: require('crypto').webcrypto, console, setTimeout, clearTimeout,
     notify() {},
@@ -528,7 +530,7 @@ test('The recognizer sends the noise threshold, the hot word list ID and the hot
   assert.equal(JSON.parse(zero.socket.sent[0]).payload.parameters.speech_noise_threshold, 0, 'a threshold of 0 is sent');
 });
 
-test('Click microphone: a chime plays once when the recording is ready, and finish() ends the recording and waits for the text', async () => {
+test('Click microphone: a chime plays once when the microphone is live, and finish() ends the recording and waits for the text', async () => {
   const vm = require('vm');
   const fs = require('fs');
   const path = require('path');
@@ -547,13 +549,14 @@ test('Click microphone: a chime plays once when the recording is ready, and fini
     createOscillator() { const tone = { frequency: param(), connect() {}, start: () => chimes.push('start'), stop() {} }; return tone; }
     createMediaStreamSource() { return { connect() {} }; }
   }
+  const nodes = [];
   const build = () => {
     const sandbox = {
       document: { getElementById: () => null },
       navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } },
       fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ url: 'wss://speech.example/x', token: 't', model: 'm', language: 'zh' }) }),
       WebSocket: FakeSocket,
-      AudioWorkletNode: class { constructor() { this.port = {}; } connect() {} disconnect() {} },
+      AudioWorkletNode: class { constructor() { this.port = { postMessage() {} }; nodes.push(this); } connect() {} disconnect() {} },
       Blob: class {}, URL: { createObjectURL: () => 'blob:x' }, Event: class {},
       crypto: require('crypto').webcrypto, console, setTimeout, clearTimeout,
       notify() {},
@@ -565,17 +568,20 @@ test('Click microphone: a chime plays once when the recording is ready, and fini
   };
   const ticks = async () => { for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve)); };
 
-  // With the sound on: nothing plays while the speech service is still starting, one chime once it is ready, and none again.
+  // With the sound on: one chime when the microphone is live, none again, and what is said while it plays is kept.
   const sandbox = build();
   const controller = sandbox.VoiceInput.attach({ textarea, button, readySound: true });
   assert.equal(typeof controller.finish, 'function');
   handlers.click({ detail: 1 });
   await ticks();
-  assert.equal(chimes.length, 0, 'not yet: the service has not said it is ready');
+  assert.equal(chimes.length, 0, 'not yet: the microphone is not live');
   const socket = FakeSocket.last;
   socket.onopen();
   socket.receive(header('task-started'));
-  assert.equal(chimes.length, 1, 'one chime when the recording is ready');
+  assert.equal(chimes.length, 0, 'the service being ready is not the cue');
+  nodes[0].port.onmessage({ data: new Float32Array(4800).fill(0.1) }); // 100 ms at 48 kHz
+  assert.equal(chimes.length, 1, 'one chime when the microphone is live');
+  assert.equal(socket.sent.filter(item => typeof item !== 'string').length, 1, 'and the audio of that moment is sent, not thrown away for the chime');
   socket.receive({ ...header('result-generated'), payload: { output: { sentence: { text: 'hello', sentence_id: 1, sentence_end: true } } } });
   assert.equal(chimes.length, 1, 'only once');
 
@@ -632,7 +638,7 @@ test('Click microphone: a sound wave follows the voice level while recording and
     navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } },
     fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ url: 'wss://speech.example/x', token: 't', model: 'm', language: 'zh' }) }),
     WebSocket: FakeSocket,
-    AudioWorkletNode: class { constructor() { this.port = {}; worklets.push(this); } connect() {} disconnect() {} },
+    AudioWorkletNode: class { constructor() { this.port = { postMessage() {} }; worklets.push(this); } connect() {} disconnect() {} },
     Blob: class {}, URL: { createObjectURL: () => 'blob:x' }, Event: class {},
     crypto: require('crypto').webcrypto, console, setTimeout, clearTimeout, notify() {},
   };
@@ -643,6 +649,8 @@ test('Click microphone: a sound wave follows the voice level while recording and
   sandbox.VoiceInput.attach({ textarea: { value: '', dispatchEvent() {}, focus() {} }, button });
   handlers.click();
   for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(created.find(el => el.className === 'vi-wave'), undefined, 'no wave before the microphone is live');
+  worklets[0].port.onmessage({ data: new Float32Array(128) });
   const wave = created.find(el => el.className === 'vi-wave');
   assert.ok(wave, 'the wave is drawn');
   assert.equal(wave.hidden, false);
@@ -673,7 +681,7 @@ test('Click microphone: recording starts before the token arrives, and the early
     navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } },
     fetch: () => new Promise(resolve => { grantToken = () => resolve({ ok: true, status: 200, text: async () => JSON.stringify({ url: 'wss://speech.example/x', token: 't', model: 'm', language: 'zh' }) }); }),
     WebSocket: FakeSocket,
-    AudioWorkletNode: class { constructor() { this.port = {}; worklets.push(this); } connect() {} disconnect() {} },
+    AudioWorkletNode: class { constructor() { this.port = { postMessage() {} }; worklets.push(this); } connect() {} disconnect() {} },
     Blob: class {}, URL: { createObjectURL: () => 'blob:x' }, Event: class {},
     crypto: require('crypto').webcrypto, console, setTimeout, clearTimeout, notify() {},
   };
@@ -700,7 +708,7 @@ test('Click microphone: recording starts before the token arrives, and the early
 });
 
 // ── Keeping the microphone ready ──
-function keepMicHarness({ stored = null, denyAfter = Infinity, voiceEnabled = null } = {}) {
+function keepMicHarness({ stored = null, stay = '0', denyAfter = Infinity, voiceEnabled = null, permission = 'granted', tokenWaits = false } = {}) {
   const vm = require('vm');
   const fs = require('fs');
   const path = require('path');
@@ -710,6 +718,24 @@ function keepMicHarness({ stored = null, denyAfter = Infinity, voiceEnabled = nu
   const contexts = [];
   const store = new Map(stored === null ? [] : [['voice-keep-mic', stored]]);
   if (voiceEnabled !== null) store.set('voice-enabled', voiceEnabled);
+  if (stay !== null) store.set('voice-stay-ready', stay);
+  let now = 1000000; // the clock of the page under test; `timers` run when `advance` reaches them
+  const timers = [];
+  const clock = {
+    setTimeout: (fn, ms = 0) => { const timer = { fn, at: now + ms, done: false }; timers.push(timer); return timer; },
+    clearTimeout: timer => { if (timer) timer.done = true; },
+    advance: async ms => {
+      const end = now + ms;
+      for (;;) {
+        const next = timers.filter(timer => !timer.done && timer.at <= end).sort((a, b) => a.at - b.at)[0];
+        if (!next) break;
+        now = next.at; next.done = true; next.fn();
+        for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve));
+      }
+      now = end;
+    },
+  };
+  const tokens = [];
   const pageMarks = new Set();
   const documentHandlers = {};
   const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} });
@@ -735,21 +761,29 @@ function keepMicHarness({ stored = null, denyAfter = Infinity, voiceEnabled = nu
       streams.push(stream);
       return stream;
     } } },
-    fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ url: 'wss://speech.example/x', token: 't', model: 'm', language: 'zh' }) }),
+    fetch: async () => {
+      if (tokenWaits) await new Promise(resolve => tokens.push(resolve));
+      return { ok: true, status: 200, text: async () => JSON.stringify({ url: 'wss://speech.example/x', token: 't', model: 'm', language: 'zh' }) };
+    },
     WebSocket: FakeSocket,
     AudioWorkletNode: class { constructor() { this.port = { messages: [], postMessage(message) { this.messages.push(message); } }; nodes.push(this); } connect() {} disconnect() {} },
-    Blob: class {}, URL: { createObjectURL: () => 'blob:x' }, Event: class {},
-    crypto: require('crypto').webcrypto, console, setTimeout, clearTimeout, notify: message => notices.push(message), tell: message => notices.push(message),
+    Blob: class {}, URL: { createObjectURL: () => 'blob:x' }, Event: class {}, Date: { now: () => now }, performance: { now: () => now },
+    crypto: require('crypto').webcrypto, console, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, notify: message => notices.push(message), tell: message => notices.push(message),
   };
+  sandbox.navigator.permissions = { query: async () => ({ state: permission }) };
   sandbox.window = sandbox; sandbox.innerWidth = 800; sandbox.AudioContext = FakeContext;
   sandbox.window.addEventListener = (type, fn) => { documentHandlers[`window:${type}`] = fn; };
+  sandbox.window.removeEventListener = type => { delete documentHandlers[`window:${type}`]; };
   vm.runInNewContext(source, sandbox);
   const handlers = {};
   const button = { addEventListener: (type, fn) => { handlers[type] = fn; }, classList: { toggle() {} }, setAttribute() {}, getBoundingClientRect: () => ({ left: 0, top: 50, width: 30 }) };
   const ticks = async () => { for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve)); };
   const live = () => streams.filter(stream => stream.tracks.every(track => track.readyState === 'live')).length;
-  return { sandbox, nodes, streams, contexts, store, documentHandlers, document, button, handlers, ticks, live, notices, pageMarks,
-    attach: () => sandbox.VoiceInput.attach({ textarea: { value: '', dispatchEvent() {}, focus() {} }, button }) };
+  const say = (ms = 100) => nodes.at(-1).port.onmessage({ data: new Float32Array(16 * ms).fill(0.1) }); // the context runs at 16 kHz
+  // The service says the recognition is over, so a stopped recording settles.
+  const finished = () => FakeSocket.last.receive(header('task-finished'));
+  return { finished, sandbox, nodes, streams, contexts, store, documentHandlers, document, button, handlers, ticks, live, notices, pageMarks, clock, tokens, say,
+    attach: (options = {}) => sandbox.VoiceInput.attach({ textarea: { value: '', dispatchEvent() {}, focus() {} }, button, ...options }) };
 }
 
 test('Keep the microphone ready: off by default; each recording asks for the microphone and lets it go', async () => {
@@ -1068,7 +1102,7 @@ function eventMic({ getUserMedia } = {}) {
     navigator: { mediaDevices: { getUserMedia: getUserMedia || (async () => ({ getTracks: () => [] })) } },
     fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ url: 'wss://speech.example/x', token: 't', model: 'm', language: 'zh' }) }),
     WebSocket: FakeSocket,
-    AudioWorkletNode: class { constructor() { this.port = {}; sandbox.node = this; } connect() {} disconnect() {} },
+    AudioWorkletNode: class { constructor() { this.port = { postMessage() {} }; sandbox.node = this; } connect() {} disconnect() {} },
     CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
     Blob: class {}, URL: { createObjectURL: () => 'blob:x' }, Event: class {},
     crypto: require('crypto').webcrypto, console, setTimeout, clearTimeout,
@@ -1338,4 +1372,203 @@ test('Tencent in the browser: a finish before the first answer waits for it; err
   const dropped = tencentRecognizer();
   dropped.socket.onclose();
   assert.deepEqual(dropped.log.errors, ['The speech recognition connection closed unexpectedly']);
+});
+
+// ── The start of a recording ──
+test('Stay ready after speaking: on by default; the microphone is kept, off, for 20 seconds after a recording, and every recording restarts them', async () => {
+  const h = keepMicHarness({ stay: null });
+  const recording = h.attach();
+  assert.equal(h.sandbox.VoiceInput.stayReady, true);
+  h.handlers.click({ detail: 0 });
+  await h.ticks();
+  h.say();
+  assert.equal(recording.state, 'listening');
+  recording.stop();
+  h.finished();
+  assert.equal(h.live(), 1, 'kept ready after the recording');
+  assert.equal(h.nodes[0].port.messages.at(-1), false, 'and switched off');
+  await h.clock.advance(15000);
+  h.handlers.click({ detail: 0 });
+  await h.ticks();
+  assert.equal(h.streams.length, 1, 'the next recording uses it');
+  h.say();
+  await h.clock.advance(400);
+  recording.cancel();
+  await h.clock.advance(19000);
+  assert.equal(h.live(), 1, 'the 20 seconds start again at each recording');
+  await h.clock.advance(2000);
+  assert.equal(h.live(), 0, 'let go after them');
+});
+
+test('Stay ready after speaking: turned off, it lets the microphone go; a hidden page lets it go at once; a press that came to nothing keeps nothing', async () => {
+  const h = keepMicHarness({ stay: null });
+  const recording = h.attach();
+  const record = async () => { h.handlers.click({ detail: 0 }); await h.ticks(); h.say(); recording.stop(); h.finished(); };
+  await record();
+  h.sandbox.VoiceInput.setStayReady(false);
+  assert.equal(h.live(), 0);
+  assert.equal(h.store.get('voice-stay-ready'), '0');
+  await record();
+  assert.equal(h.live(), 0, 'off: let go after the recording');
+  h.sandbox.VoiceInput.setStayReady(true);
+  await record();
+  assert.equal(h.live(), 1);
+  h.document.hidden = true;
+  h.documentHandlers.visibilitychange();
+  assert.equal(h.live(), 0, 'a hidden page holds nothing');
+  h.document.hidden = false;
+  h.documentHandlers.visibilitychange();
+  await h.ticks();
+  assert.equal(h.live(), 0, 'and does not take it again');
+  h.handlers.click({ detail: 0 });
+  await h.ticks();
+  h.say();
+  recording.cancel(); // at once: shorter than a long press
+  assert.equal(h.live(), 0);
+});
+
+test('Tap mode starts at the press: the click that follows keeps the recording, a press without a click lets the microphone go', async () => {
+  const h = keepMicHarness({ stay: null });
+  const recording = h.attach();
+  h.handlers.pointerdown({ button: 0, pointerId: 1 });
+  await h.ticks();
+  assert.equal(h.streams.length, 1, 'the microphone is asked for at the press');
+  h.say();
+  assert.equal(recording.state, 'listening', 'and records while the button is still down');
+  h.documentHandlers['window:pointerup']();
+  h.handlers.click({ detail: 1 });
+  assert.equal(recording.state, 'listening', 'the click of that press does not stop it');
+  await h.clock.advance(1000);
+  assert.equal(recording.state, 'listening');
+  h.handlers.pointerdown({ button: 0, pointerId: 1 });
+  h.handlers.click({ detail: 1 });
+  assert.notEqual(recording.state, 'listening', 'the next click stops it');
+  recording.cancel();
+  await h.clock.advance(30000);
+
+  h.handlers.pointerdown({ button: 0, pointerId: 2 });
+  await h.ticks();
+  h.documentHandlers['window:pointerup'](); // released somewhere else: no click comes
+  await h.clock.advance(500);
+  assert.equal(recording.state, 'idle');
+  assert.equal(h.live(), 0, 'let go at once');
+  h.handlers.pointerdown({ button: 0, pointerId: 3 });
+  await h.ticks();
+  h.documentHandlers['window:pointercancel']();
+  assert.equal(recording.state, 'idle');
+  assert.equal(h.live(), 0);
+  h.handlers.keydown({ key: ' ', repeat: false });
+  await h.ticks();
+  assert.equal(recording.state, 'connecting', 'a key press starts it too');
+  h.handlers.click({ detail: 0 });
+  assert.equal(recording.state, 'connecting', 'and its click does not stop it');
+  recording.cancel();
+});
+
+test('A pointer resting on the button or the keyboard focus gets an allowed microphone ready, and it is let go 3 seconds after they leave', async () => {
+  const h = keepMicHarness();
+  const recording = h.attach();
+  h.handlers.pointerenter({ pointerType: 'mouse' });
+  await h.clock.advance(100);
+  h.handlers.pointerleave({ pointerType: 'mouse' });
+  await h.clock.advance(1000);
+  assert.equal(h.streams.length, 0, 'passing over it asks for nothing');
+  h.handlers.pointerenter({ pointerType: 'mouse' });
+  await h.clock.advance(200);
+  assert.equal(h.streams.length, 1);
+  assert.deepEqual(h.nodes[0].port.messages, [false], 'ready but off: nothing is recorded');
+  h.handlers.click({ detail: 0 });
+  await h.ticks();
+  assert.equal(h.streams.length, 1, 'the recording uses it');
+  recording.cancel();
+  assert.equal(h.live(), 0, 'the press used up the intent: after the recording only the ready options hold the microphone');
+  h.handlers.pointerenter({ pointerType: 'mouse' });
+  await h.clock.advance(200);
+  assert.equal(h.live(), 1);
+  h.handlers.pointerleave({ pointerType: 'mouse' });
+  await h.clock.advance(2900);
+  assert.equal(h.live(), 1);
+  await h.clock.advance(200);
+  assert.equal(h.live(), 0, 'let go 3 seconds after the pointer left');
+  h.handlers.pointerenter({ pointerType: 'touch' });
+  await h.clock.advance(500);
+  assert.equal(h.live(), 0, 'a finger has no such signal');
+
+  const asks = keepMicHarness({ permission: 'prompt' });
+  asks.attach();
+  asks.handlers.pointerenter({ pointerType: 'mouse' });
+  await asks.clock.advance(1000);
+  assert.equal(asks.streams.length, 0, 'resting never brings up the permission question');
+});
+
+test('The start delays: how the microphone was found and the milliseconds of each step, the last 20, on this device', async () => {
+  const h = keepMicHarness({ stay: null, tokenWaits: true });
+  const recording = h.attach();
+  const heard = [];
+  h.sandbox.VoiceInput.onTimings(list => heard.push(list.length));
+  FakeSocket.last = null;
+  h.handlers.click({ detail: 0 });
+  await h.ticks();
+  await h.clock.advance(400);
+  h.say();
+  await h.clock.advance(100);
+  h.tokens.shift()();
+  await h.ticks();
+  FakeSocket.last.onopen();
+  await h.clock.advance(200);
+  FakeSocket.last.receive(header('task-started'));
+  recording.stop();
+  FakeSocket.last.receive(header('task-finished'));
+  h.handlers.click({ detail: 0 });
+  await h.ticks();
+  h.say();
+  await h.clock.advance(400);
+  recording.cancel();
+  const [second, first] = h.sandbox.VoiceInput.timings;
+  assert.deepEqual([first.kind, first.mic, first.ready, first.sent], ['cold', 400, 700, 700]);
+  assert.deepEqual([second.kind, second.mic, second.sent], ['after', 0, null]);
+  assert.deepEqual(heard, [1, 2]);
+  assert.equal(JSON.parse(h.store.get('voice-start-times')).length, 2);
+  assert.deepEqual(Object.keys(first).sort(), ['at', 'kind', 'mic', 'ready', 'sent'], 'times only');
+});
+
+test('The start delays model keeps 20 valid entries, newest first', () => {
+  const entry = at => ({ at, kind: 'cold', mic: 100.4, sent: null, ready: null });
+  let list = [];
+  for (let at = 1; at <= 25; at += 1) list = VoiceInput.addTiming(list, entry(at));
+  assert.deepEqual([list.length, list[0].at, list.at(-1).at, list[0].mic], [20, 25, 6, 100]);
+  assert.equal(VoiceInput.addTiming(list, { at: 1, kind: 'cold', mic: null }), list, 'nothing without a live microphone');
+  assert.deepEqual(VoiceInput.parseTimings('not json'), []);
+  assert.deepEqual(VoiceInput.parseTimings(JSON.stringify([entry(1), { kind: 'x' }, null])).length, 1);
+});
+
+test('A slow token loses no first words: the early audio is kept whole, and when it is full the recording stops with what it holds', async () => {
+  const h = keepMicHarness({ tokenWaits: true });
+  const recording = h.attach();
+  FakeSocket.last = null;
+  h.handlers.click({ detail: 0 });
+  await h.ticks();
+  for (let i = 0; i < 300; i += 1) h.say(100); // 30 seconds before the token
+  assert.equal(recording.state, 'listening');
+  h.tokens.shift()();
+  await h.ticks();
+  FakeSocket.last.onopen();
+  FakeSocket.last.receive(header('task-started'));
+  assert.equal(FakeSocket.last.sent.filter(item => typeof item !== 'string').length, 299, 'all of it is sent, from the first word (the last tenth of a second is still being filled)');
+  await h.clock.advance(400);
+  recording.cancel();
+
+  FakeSocket.last = null;
+  h.handlers.click({ detail: 0 });
+  await h.ticks();
+  for (let i = 0; i < 602; i += 1) if (recording.state !== 'stopping') h.say(100);
+  assert.equal(recording.state, 'stopping', 'full after 60 seconds: it stops instead of dropping');
+  assert.equal(h.notices.length, 1);
+  h.tokens.shift()();
+  await h.ticks();
+  FakeSocket.last.onopen();
+  FakeSocket.last.receive(header('task-started'));
+  assert.equal(FakeSocket.last.sent.filter(item => typeof item !== 'string').length, 600);
+  await h.clock.advance(400);
+  recording.cancel();
 });

@@ -63,7 +63,8 @@ const server = http.createServer((req, res) => {
       return ms;
     };
 
-    // Off by default: a recording takes the microphone and lets it go.
+    // Off by default: a recording takes the microphone and lets it go. ("Stay ready after speaking" is on by default and is tested at the end.)
+    await get(() => VoiceInput.setStayReady(false));
     assert.equal(await get(() => VoiceInput.keepWarm), false);
     assert.equal(await get(() => window.gum), 0, 'nothing is asked for before the person records');
     const coldMs = await record();
@@ -113,6 +114,18 @@ const server = http.createServer((req, res) => {
     assert.equal(await get(() => window.gum), 4, 'a recording asks for the microphone again');
     await get(() => window.recording.cancel());
     await liveTracksBecome(0, 'let go after a recording once it is off');
+    // Stay ready after speaking: a recording that ran is followed by a kept, silent microphone that the next one uses at once.
+    await get(() => VoiceInput.setStayReady(true));
+    await record();
+    await tab.waitForTimeout(400); // longer than a tap: a recording
+    await get(() => window.recording.cancel());
+    assert.equal(await liveTracks(), 1, 'kept ready for a while');
+    const asked = await get(() => window.gum);
+    await record();
+    assert.equal(await get(() => window.gum), asked, 'no second request');
+    await get(() => window.recording.cancel(false));
+    await get(() => VoiceInput.setStayReady(false));
+    await liveTracksBecome(0, 'let go when it is turned off');
     assert.deepEqual(await get(() => window.notices), []);
     assert.deepEqual(errors, []);
     console.log(`Keep the microphone ready: kept once, silent while idle, handed back by a recording, let go when hidden or turned off (tap to first audio: ${coldMs} ms without it, ${warmMs} ms with it, on this fake microphone).`);

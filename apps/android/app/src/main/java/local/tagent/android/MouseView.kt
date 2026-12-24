@@ -154,7 +154,7 @@ class MouseView(context: Context) : View(context) {
 
         /** The icon of each action (self-drawn 24 dp vectors, outlined, 1.5 stroke): on the lens, in the fan and in the settings; null for None and the tool (no icon). */
         fun iconOf(action: GestureAction): Int? = when (action) {
-            GestureAction.NONE, GestureAction.SELECT -> null
+            GestureAction.NONE, GestureAction.SELECT, GestureAction.PASS_TAP -> null
             GestureAction.BACK -> R.drawable.ic_gesture_back
             GestureAction.HOME -> R.drawable.ic_gesture_home
             GestureAction.RECENTS -> R.drawable.ic_gesture_recents
@@ -173,6 +173,7 @@ class MouseView(context: Context) : View(context) {
         /** The words of each action (the fan's labels, the settings' rows). */
         fun wordsOf(action: GestureAction): Int = when (action) {
             GestureAction.NONE -> R.string.gesture_none
+            GestureAction.PASS_TAP -> R.string.gesture_pass_tap
             GestureAction.BACK -> R.string.gesture_back
             GestureAction.HOME -> R.string.gesture_home
             GestureAction.RECENTS -> R.string.gesture_recents

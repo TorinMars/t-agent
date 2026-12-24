@@ -143,6 +143,16 @@ async function run(browser, { label, viewport, touch, minWidth }) {
   assert.equal(await page.locator('.h5-voice.listening').count(), 0, `${label}: the recording ended`);
   assert.equal(await page.locator('.vo-overlay:not([hidden])').count(), 0, `${label}: the hold-to-talk screen closed`);
 
+  // The two ready switches and the start delays of the recording above (the fake microphone was live in it).
+  await page.evaluate(() => window.VoiceInput.setEnabled(true));
+  await openSwitch(page);
+  assert.equal(await page.locator('#h5-vi-stay').isChecked(), true, `${label}: stays ready after speaking by default`);
+  assert.equal(await page.locator('#h5-vi-keep').isChecked(), false, `${label}: not kept ready all the time by default`);
+  await page.locator('#h5-vi-times li').first().waitFor({ state: 'visible' });
+  assert.match(await page.locator('#h5-vi-times li').first().innerText(), /mic \d+ ms/, `${label}: a start delay is listed`);
+  if (process.env.VOICE_SHOTS) { await page.locator('#h5-vi-stay').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.VOICE_SHOTS}/${label.replace(' ', '-')}.png` }); }
+  await closeSettings(page);
+
   assert.deepEqual(errors, [], `${label}: no page errors`);
   await context.close();
   return { label, gaps: off.widths.length };

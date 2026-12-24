@@ -37,6 +37,9 @@ enum class GestureSlot(val key: String) {
  */
 enum class GestureAction(val key: String) {
     NONE("none"),
+
+    /** A tap on the line is performed for the person at the same point on the window below ([TapPass]). The Tap slot only, and its default. */
+    PASS_TAP("passTap"),
     BACK("back"),
     HOME("home"),
     RECENTS("recents"),
@@ -114,12 +117,17 @@ data class Recognition(
     val sideSplit: Boolean,
     val upSplit: Boolean,
     val downSplit: Boolean,
+    /** The tap is performed on the window below, which can only be done with no finger on the line. */
+    val tapPasses: Boolean = false,
 )
 
 object BallGestures {
-    /** The defaults (the user, 2026-12-10, after the gesture list of another floating-ball app). */
+    /**
+     * The defaults (the user, 2026-12-10, after the gesture list of another floating-ball app; the tap, 2026-12-24: "if it is a click, let it pass straight
+     * through and click the real thing below").
+     */
     val DEFAULTS: Map<GestureSlot, GestureAction> = mapOf(
-        GestureSlot.TAP to GestureAction.NONE,
+        GestureSlot.TAP to GestureAction.PASS_TAP,
         GestureSlot.DOUBLE_TAP to GestureAction.NONE,
         GestureSlot.SIDE_SHORT to GestureAction.BACK,
         GestureSlot.SIDE_LONG to GestureAction.HOME,
@@ -141,9 +149,13 @@ object BallGestures {
      */
     val MEDIA: List<GestureAction> = listOf(GestureAction.MEDIA_PLAY_PAUSE, GestureAction.MEDIA_NEXT, GestureAction.MEDIA_PREVIOUS)
 
-    /** The actions offered for [slot], in the settings' order: the hold takes only None or the tool (it needs the finger to stay down); the others all but the tool. */
+    /**
+     * The actions offered for [slot], in the settings' order: the hold takes only None or the tool (it needs the finger to stay down); the others all but the
+     * tool. Passing the tap on is the Tap slot's alone.
+     */
     fun choices(slot: GestureSlot): List<GestureAction> =
-        if (slot == GestureSlot.HOLD) listOf(GestureAction.NONE, GestureAction.SELECT) else GestureAction.entries.filter { it != GestureAction.SELECT }
+        if (slot == GestureSlot.HOLD) listOf(GestureAction.NONE, GestureAction.SELECT)
+        else GestureAction.entries.filter { it != GestureAction.SELECT && (it != GestureAction.PASS_TAP || slot == GestureSlot.TAP) }
 
     fun allowed(slot: GestureSlot, action: GestureAction): Boolean = action in choices(slot)
 
@@ -160,10 +172,11 @@ object BallGestures {
 
     /**
      * Whether a gesture's [action] runs: never on the lock screen (the ball is hidden there; this guards a gesture in flight), never None or the tool
-     * (which comes only from the hold, as the finger stays down), never an action this phone cannot do.
+     * (which comes only from the hold, as the finger stays down), never an action this phone cannot do. Passing the tap on is not run here: it needs the
+     * point of the tap and has its own rule ([TapPass.allowed]).
      */
     fun runs(action: GestureAction, locked: Boolean, api: Int, canScreenshot: Boolean): Boolean =
-        !locked && action != GestureAction.NONE && action != GestureAction.SELECT && unavailable(action, api, canScreenshot) == null
+        !locked && action != GestureAction.NONE && action != GestureAction.SELECT && action != GestureAction.PASS_TAP && unavailable(action, api, canScreenshot) == null
 
     fun recognition(assignment: GestureAssignment): Recognition {
         val tap = assignment[GestureSlot.TAP] != GestureAction.NONE
@@ -176,6 +189,7 @@ object BallGestures {
             sideSplit = assignment[GestureSlot.SIDE_SHORT] != assignment[GestureSlot.SIDE_LONG],
             upSplit = assignment[GestureSlot.UP_SHORT] != assignment[GestureSlot.UP_LONG],
             downSplit = assignment[GestureSlot.DOWN_SHORT] != assignment[GestureSlot.DOWN_LONG],
+            tapPasses = assignment[GestureSlot.TAP] == GestureAction.PASS_TAP,
         )
     }
 

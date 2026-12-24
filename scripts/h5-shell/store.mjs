@@ -99,6 +99,7 @@ export const initialState = () => ({
   hasKeyboard: false, // a hardware keyboard was used (a trusted keydown while no on-screen keyboard was open): the computer shortcuts work in touch mode too
   sidebarCollapsed: false, // wide layout only: the permanent task sidebar is folded away (remembered in localStorage)
   tasksOpen: false,
+  mindmapMenuHost: null, // the node of the mind maps' title row that holds a phone's menu button (h5.js `openMindmaps`, MindmapLayer.jsx)
   searchBusy: false, // the sessions of the tasks are being read for the session search (h5.js `searchTasks`)
   settingsOpen: false,
   settingsTarget: null, // { id, seq }: the group (and part) of the settings sheet to open, from ui.actions.openSettings(id) (settings-target.mjs)
@@ -161,9 +162,7 @@ export const initialState = () => ({
   emptyCreate: false, // the terminal area also offers a "New session" button (no session is open, or the task has no terminal; h5.js decides); with no task chosen the bottom bar is not shown
   mods: {},
   osk: false, // the terminal on-screen keyboard (Osk.jsx) is shown; the "Terminal keyboard" button of row 2 toggles it (h5.js `toggleKeyboard`)
-  learnKeys: false, // the Learn page's own keyboard (Learn.jsx `useLearnKeys`) is shown: the phone's bottom navigation steps aside
-  learnCoach: false, // the English coach chat (LearnCoach.jsx `Coach`) is open on a phone: the bottom navigation steps aside, its back arrow returns
-  softKeyboard: false, // touch input: the system keyboard is up (h5.js `fitViewport`: the visual viewport is much shorter); the phone's bottom navigation hides
+  softKeyboard: false, // touch input: the system keyboard is up (h5.js `fitViewport`: the visual viewport is much shorter)
   translating: false,
   copyText: null, // the text of the copy view while it is open
   copyStale: false, // new output arrived while the user holds a selection in the copy view
@@ -183,7 +182,7 @@ export const initialState = () => ({
   notice: null, // the newest live notice (older readers); the record of notices-model.mjs `makeNotice`
   notices: [], // every live notice, oldest first (Notice.jsx; "In-app notices" in docs/design/toast.md)
   // T-Attention (attention-feed.mjs, Attention.jsx): { open, status: idle | loading | ready | error, items, needs (the count of Needs you: waiting for you, in
-  // review and reminders that are due, `needsCount`; the badge on #h5-attention), live (the stream is connected), focus (a task id whose edit view opens) }; with several engines also engines, failed, noMove
+  // review and reminders that are due, `needsCount`; the badge on the rail's Attention item), live (the stream is connected), focus (a task id whose edit view opens) }; with several engines also engines, failed, noMove
   // (see "Every engine in one list" in docs/design/page-attention.md)
   attention: { open: false, status: 'idle', items: null, needs: 0, live: false, focus: null },
   // The browser requests that wait for the person, published by h5.js `publishActivity` from every listed source's activity snapshot (oldest first;

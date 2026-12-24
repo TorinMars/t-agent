@@ -36,21 +36,20 @@ function fakeServer({ pins = [], off = [] } = {}) {
   }
   return { state, api, view };
 }
-function harness(options, { wide = false } = {}) {
+function harness(options) {
   const server = fakeServer(options);
   const notices = [];
   const seen = { data: null, learn: [] };
   return { server, notices, seen };
 }
-async function actionsFor(options, { wide = false } = {}) {
+async function actionsFor(options) {
   const { createAppActions } = await load('apps-actions.mjs');
   const { server, notices, seen } = harness(options);
-  let layout = wide;
   const actions = createAppActions({
     api: server.api, notify: (text, kind, extra) => { notices.push({ text, kind, ...extra }); return notices.length; },
-    wide: () => layout, onData: answer => { seen.data = answer; }, setLearn: on => seen.learn.push(on),
+    onData: answer => { seen.data = answer; }, setLearn: on => seen.learn.push(on),
   });
-  return { actions, server, notices, seen, setWide: value => { layout = value; }, row: id => ({ id, title: id.toUpperCase() }), data: () => server.view() };
+  return { actions, server, notices, seen, row: id => ({ id, title: id.toUpperCase() }), data: () => server.view() };
 }
 
 test('android-apps.mjs: the page knows the Android app by its listener, and the platform query follows it', async () => {
@@ -102,7 +101,7 @@ test('the tiles are the apps that are on in the grid and the ones that are off f
   assert.equal(tiles.on.length + tiles.off.length, rows.length);
   assert.equal(tilesOf(null).on.length, 0);
   const { PINNED_HINT } = await load('all-apps-model.mjs');
-  assert.equal(PINNED_HINT, 'Pinned apps are first on the rail; the phone bar shows the first one');
+  assert.equal(PINNED_HINT, 'Pinned apps are first on the rail');
 });
 
 test('an app row carries what its menu needs: pinnable, can be turned off, and its settings', async () => {
@@ -120,14 +119,13 @@ test('an app row carries what its menu needs: pinnable, can be turned off, and i
   assert.equal(narrowed.maps.canDisable, false);
 });
 
-test('the menu: Open, Pin to bar or rail, Unpin, the settings and Turn off; fewer items where an item makes no sense', async () => {
+test('the menu: Open, Pin to rail, Unpin, the settings and Turn off; fewer items where an item makes no sense', async () => {
   const { appRows } = await load('command-index.mjs');
   const { menuItems } = await load('all-apps-model.mjs');
   const by = Object.fromEntries(appRows(null).map(app => [app.id, app]));
-  const ids = (app, options) => menuItems(app, options).map(item => item.id);
+  const ids = app => menuItems(app).map(item => item.id);
   assert.deepEqual(ids(by.learn), ['open', 'pin', 'settings', 'off']);
-  assert.equal(menuItems(by.learn).find(item => item.id === 'pin').label, 'Pin to bar', 'the phone');
-  assert.equal(menuItems(by.learn, { wide: true }).find(item => item.id === 'pin').label, 'Pin to rail', 'the wide layout');
+  assert.equal(menuItems(by.learn).find(item => item.id === 'pin').label, 'Pin to rail', 'every layout: a phone\'s rail is in its drawer');
   assert.deepEqual(ids({ ...by.learn, pinned: true }), ['open', 'unpin', 'settings', 'off']);
   assert.deepEqual(ids(by.maps), ['open', 'pin', 'off'], 'no settings of its own');
   assert.deepEqual(ids(by.browser), ['open', 'off'], 'cannot be pinned, and Open already opens its settings');
@@ -135,26 +133,11 @@ test('the menu: Open, Pin to bar or rail, Unpin, the settings and Turn off; fewe
   assert.deepEqual(ids({ ...by.learn, on: false }), ['on', 'settings'], 'an app that is off is turned on');
 });
 
-test('pinning for a place: the rail only adds, the phone bar with one place, and a pin that moves to the front', async () => {
+test('pinning adds after the pins there are, on every layout: nothing is replaced', async () => {
   const { planPin, planUnpin, reorderSteps } = await load('all-apps-model.mjs');
-  // Wide: the rail lists every pin, so nothing is replaced.
-  assert.deepEqual(planPin([], 'maps', true), { steps: [{ id: 'maps', pinned: true }], target: ['maps'], dropped: null, already: false });
-  assert.deepEqual(planPin(['maps', 'learn'], 'mail', true).steps, [{ id: 'mail', pinned: true }]);
-  const fourth = planPin(['maps', 'learn', 'protos'], 'mail', true);
-  assert.deepEqual(fourth, { steps: [{ id: 'mail', pinned: true }], target: ['maps', 'learn', 'protos', 'mail'], dropped: null, already: false }, 'a fourth pin replaces nothing');
-  assert.equal(planPin(['maps'], 'maps', true).already, true);
-  // Phone: the bar shows the first pin, so the new app must come first.
-  assert.deepEqual(planPin([], 'maps', false).steps, [{ id: 'maps', pinned: true }]);
-  const swap = planPin(['learn'], 'maps', false);
-  assert.deepEqual(swap.steps, [{ id: 'learn', pinned: false }, { id: 'maps', pinned: true }], 'the bar\'s app is replaced');
-  assert.equal(swap.dropped, 'learn');
-  const behind = planPin(['learn', 'protos'], 'maps', false);
-  assert.deepEqual(behind.target, ['maps', 'protos'], 'the rail keeps the rest after the new app');
-  assert.deepEqual(behind.steps, [{ id: 'learn', pinned: false }, { id: 'protos', pinned: false }, { id: 'maps', pinned: true }, { id: 'protos', pinned: true }]);
-  const move = planPin(['learn', 'maps'], 'maps', false);
-  assert.deepEqual(move.target, ['maps', 'learn'], 'a pinned app moves to the front and nothing is dropped');
-  assert.equal(move.dropped, null);
-  assert.equal(planPin(['maps', 'learn'], 'maps', false).already, true, 'already on the bar');
+  assert.deepEqual(planPin([], 'maps'), { steps: [{ id: 'maps', pinned: true }], target: ['maps'], already: false });
+  assert.deepEqual(planPin(['maps', 'learn', 'protos'], 'mail'), { steps: [{ id: 'mail', pinned: true }], target: ['maps', 'learn', 'protos', 'mail'], already: false });
+  assert.equal(planPin(['maps'], 'maps').already, true);
   // Unpin and the steps between two lists.
   assert.deepEqual(planUnpin(['maps', 'learn'], 'maps'), { steps: [{ id: 'maps', pinned: false }], target: ['learn'] });
   assert.deepEqual(planUnpin(['maps'], 'mail').steps, []);
@@ -163,16 +146,15 @@ test('pinning for a place: the rail only adds, the phone bar with one place, and
   assert.deepEqual(reorderSteps(['a'], ['a', 'b']), [{ id: 'b', pinned: true }]);
 });
 
-test('the words of the capsules name the place and the app that gave its place', async () => {
-  const { pinText, unpinText, offText, placeOf } = await load('all-apps-model.mjs');
-  assert.equal(pinText('Mind maps', placeOf(false), null), 'Pinned Mind maps to the bar');
-  assert.equal(pinText('Mind maps', placeOf(true), 'Learn'), 'Pinned Mind maps to the rail, replacing Learn');
+test('the words of the capsules', async () => {
+  const { pinText, unpinText, offText } = await load('all-apps-model.mjs');
+  assert.equal(pinText('Mind maps'), 'Pinned Mind maps to the rail');
   assert.equal(unpinText('Learn'), 'Unpinned Learn');
   assert.equal(offText('Learn'), 'Learn turned off');
 });
 
-test('pin on the wide rail with room: one call and a capsule with Undo that takes the pin back', async () => {
-  const { actions, server, notices, seen, row, data } = await actionsFor({ pins: ['learn'] }, { wide: true });
+test('pin: one call and a capsule with Undo that takes the pin back', async () => {
+  const { actions, server, notices, seen, row, data } = await actionsFor({ pins: ['learn'] });
   await actions.pin(row('maps'), data());
   assert.deepEqual(server.state.pins, ['learn', 'maps']);
   assert.equal(notices.length, 1);
@@ -184,29 +166,8 @@ test('pin on the wide rail with room: one call and a capsule with Undo that take
   assert.deepEqual(server.state.pins, ['learn'], 'Undo restores the old list');
 });
 
-test('a fourth pin on the wide rail is added: nothing is replaced, and Undo takes it back', async () => {
-  const { actions, server, notices, row, data } = await actionsFor({ pins: ['maps', 'protos', 'learn'] }, { wide: true });
-  await actions.pin(row('mail'), data());
-  assert.deepEqual(server.state.pins, ['maps', 'protos', 'learn', 'mail']);
-  assert.deepEqual(server.state.calls.filter(call => call.method === 'PUT').map(call => call.body), [{ pinned: true }]);
-  assert.equal(notices[0].text, 'Pinned MAIL to the rail');
-  notices[0].action.run();
-  await new Promise(resolve => setTimeout(resolve, 20));
-  assert.deepEqual(server.state.pins, ['maps', 'protos', 'learn']);
-});
-
-test('pin on the phone replaces the bar\'s app, keeps the rest behind it, and Undo restores the bar', async () => {
-  const { actions, server, notices, row, data } = await actionsFor({ pins: ['learn', 'protos'] });
-  await actions.pin(row('maps'), data());
-  assert.deepEqual(server.state.pins, ['maps', 'protos'], 'maps is first, so it is the bar\'s app; learn gave its place');
-  assert.equal(notices[0].text, 'Pinned MAPS to the bar, replacing LEARN');
-  notices[0].action.run();
-  await new Promise(resolve => setTimeout(resolve, 30));
-  assert.deepEqual(server.state.pins, ['learn', 'protos']);
-});
-
 test('unpin runs at once and Undo pins it again in its old place', async () => {
-  const { actions, server, notices, row, data } = await actionsFor({ pins: ['maps', 'learn', 'protos'] }, { wide: true });
+  const { actions, server, notices, row, data } = await actionsFor({ pins: ['maps', 'learn', 'protos'] });
   await actions.unpin(row('maps'), data());
   assert.deepEqual(server.state.pins, ['learn', 'protos']);
   assert.equal(notices[0].text, 'Unpinned MAPS');
@@ -220,7 +181,7 @@ test('unpin runs at once and Undo pins it again in its old place', async () => {
 });
 
 test('a failed pin says so, changes nothing and shows no Undo', async () => {
-  const { actions, server, notices, row, data } = await actionsFor({ off: ['mail'] }, { wide: true });
+  const { actions, server, notices, row, data } = await actionsFor({ off: ['mail'] });
   const answer = await actions.pin(row('mail'), data());
   assert.equal(answer, null);
   assert.deepEqual(server.state.pins, []);

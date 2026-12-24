@@ -1,6 +1,5 @@
-// The Needs you sheet, as pure decisions (test/needs-sheet-model.test.js): which rows it lists, which buttons each row has, when a swipe on the phone's
-// bottom bar may start it, the keyboard shortcut of the wide layout and when its one-time tip is shown. NeedsSheet.jsx and BarGestures.jsx draw and
-// touch; "The Needs you sheet" in docs/design/page-attention-needs.md and "Gestures of the phone" in docs/design/apps-and-navigation.md.
+// The Needs you sheet, as pure decisions (test/needs-sheet-model.test.js): which rows it lists, which buttons each row has and
+// the keyboard shortcut of the wide layout. NeedsSheet.jsx draws it; "The Needs you sheet" in docs/design/page-attention-needs.md and "Gestures of the phone" in docs/design/apps-and-navigation.md.
 import { homeGroups, isDueReminder, isWaiting, keyOf } from './attention-model.mjs';
 
 // The two stops of the phone's sheet (BottomSheet.jsx `stops`): half the screen, and the screen less the top (never under the status bar: 40px or the
@@ -52,30 +51,10 @@ export function rowButtons(row, { session = false } = {}) {
   return session ? [...actions, 'Open session'] : actions;
 }
 
-// May a touch that lands now start the swipe on the bottom bar? `onBar`: the finger is on the bar itself (its item, not the strip of the system's home gesture
-// under it); `modalOpen`: a dialog, a sheet, a menu, the drawer or a page that is a modal is open; `barShown`: the bar is drawn (not while a keyboard is up).
-// The terminal and every other part of the page never start it, so a swipe up there scrolls the terminal as before.
-export function barSwipeMayStart({ wide = false, narrow = true, barShown = true, onBar = false, modalOpen = false, needsOpen = false } = {}) {
-  return Boolean(narrow) && !wide && Boolean(barShown) && Boolean(onBar) && !modalOpen && !needsOpen;
-}
-
-// Is a touch inside the bar and above the strip of the system's home gesture? `bar`: the bar's rect, `inset`: its bottom padding (the safe-area inset),
-// `point`: the touch.
-export function onBarArea(bar, inset, point) {
-  if (!bar || !point) return false;
-  return point.x >= bar.left && point.x <= bar.right && point.y >= bar.top && point.y <= bar.bottom - Math.max(0, inset || 0);
-}
-
 // The keyboard shortcut of the wide layout: Cmd+Shift+Y (Apple) or Ctrl+Shift+Y (others) opens and closes the side sheet ("You").
 export function isNeedsShortcut(event, apple) {
   if (!event || event.altKey || !event.shiftKey || event.repeat) return false;
   if (apple ? !(event.metaKey && !event.ctrlKey) : !(event.ctrlKey && !event.metaKey)) return false;
   const key = String(event.key || '').toLowerCase();
   return key === 'y' || (event.code === 'KeyY' && !/^[a-z]$/.test(key)); // another layout: the key in the place of Y
-}
-
-// The one-time tip "Swipe up on the bar for what needs you": on a phone (touch input, the narrow layout) once something needs the person and
-// the tip was never shown to this person (the shared key `h5-needs-tip`).
-export function needsTipDue({ seen = false, count = 0, narrow = false, touch = false } = {}) {
-  return !seen && count > 0 && Boolean(narrow) && Boolean(touch);
 }

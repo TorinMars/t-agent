@@ -20,6 +20,7 @@ import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import { api, errorText, named, t } from './common.jsx';
+import { NavMenuButton } from './NavMenuButton.jsx';
 import { Icon } from './Icons.jsx';
 import { SwitchRow } from './Form.jsx';
 import LinearProgress from '@mui/material/LinearProgress';
@@ -194,15 +195,6 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
     return () => { live = false; };
   }, [reloads]); // eslint-disable-line react-hooks/exhaustive-deps -- read when the coach opens and on Try again
   useEffect(() => { if (keys && input.current) input.current.focus({ preventScroll: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- on open
-  // On a phone the bottom navigation steps aside while the chat is open (BottomNav.jsx `state.learnCoach`): the input sits at the bottom and the
-  // header's back arrow returns ("The conversation" in docs/design/learn-english-coach-page.md). A screen she opened over her (`covered`, a phone)
-  // keeps the bar like every other Learn page.
-  useEffect(() => {
-    if (!phone || covered || !ui || typeof ui.set !== 'function') return undefined;
-    ui.set({ learnCoach: true });
-    return () => ui.set({ learnCoach: false });
-  }, [phone, ui, covered]);
-
   const loadOlder = async () => {
     if (older || !hasMore || !messages.length) return;
     setOlder(true);
@@ -585,9 +577,10 @@ function Coach({ view, phone, keys, ui, open, back, openTranslator, data, speech
         <AppBar position="static" color="default" enableColorOnDark elevation={0} sx={{ borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
           <Toolbar disableGutters sx={{ minHeight: 56, px: 0.5, gap: 0.5 }}>
             {/* Ids of her own: on a phone a screen she opens lies over her with its own #h5-learn-back and title. */}
-            <IconButton id="h5-learn-coach-back" onClick={back} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
+            <NavMenuButton ui={ui} id="h5-learn-nav-menu" />
             <Typography id="h5-learn-coach-title" variant="subtitle1" component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0, fontWeight: 500 }}>{t('English chat')}</Typography>
             {moreButton}
+            <IconButton id="h5-learn-coach-back" onClick={back} {...named(t('Close'))}><Icon name="close" size={22} /></IconButton>
           </Toolbar>
         </AppBar>
         <Box id="h5-learn-coach" data-surface="learn:coach" data-layout="phone" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>{conversation}</Box>

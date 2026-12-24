@@ -131,21 +131,21 @@ html[data-voice-off] .h5-voice, html[data-voice-off] #h5-line-mic { display: non
 /* A shell notebook (h5.js `showNotebook`; the view's own styles come with its bundle, scripts/notebook/notebook.css): over the terminal area, its top and height set by fitNotebookView. */
 .h5-notebook { position: fixed; top: 0; left: 0; right: 0; height: 100dvh; z-index: 107; width: 100%; background: var(--h5-bg); color: var(--h5-text);
   padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
-/* The phone's bottom navigation (BottomNav.jsx, #h5-bnav, fixed at the bottom; `html[data-bnav]` while it is shown, never on the wide layout): the page
-   keeps its room free, so the terminal refits when the bar comes or goes; the bottom area leaves the safe-area inset to the bar. While the bar is away for
-   typing without a system keyboard (`html[data-bnav-room]`) the room stays, so the terminal keeps its size. T-Attention and
-   T-Attention ends above it: its modal root is shortened and made the containing block of its fixed paper (by the id only: Attention.jsx draws it). The layers (TopLayer.jsx: Settings, Prototypes, Learn)
-   shorten their own root. The full-window mind map and the chat are fitted above it by h5.js (`bottomNavSpace`). */
-html[data-bnav], html[data-bnav-room] { --h5-bnav-space: calc(56px + env(safe-area-inset-bottom)); }
-html[data-bnav] .h5-app, html[data-bnav-room] .h5-app { padding-bottom: var(--h5-bnav-space); }
-html[data-bnav] #h5-bottom, html[data-bnav-room] #h5-bottom { padding-bottom: 0 !important; }
-html[data-bnav] #h5-attention-sheet { bottom: var(--h5-bnav-space) !important; transform: translateZ(0); }
-html[data-bnav] #h5-attention-sheet > .MuiDrawer-paper { max-height: 100%; padding-bottom: 0 !important; }
-/* The Listen mini player bar (ListenDock.jsx, #h5-listen-dock; `html[data-listen-bar]` and `--h5-listen-bar`, its height, while it is shown): on a phone it sits
-   right above the bottom navigation, on a computer along the bottom edge. The page keeps its room free (one change of the layout when it comes or goes, so the
-   terminal refits once and its input is never covered), and the destination pages that end above the bottom navigation end above the bar too. */
-html[data-listen-bar] .h5-app { padding-bottom: calc(var(--h5-bnav-space, 0px) + var(--h5-listen-bar, 0px)); }
-html[data-listen-bar][data-bnav] #h5-attention-sheet { bottom: calc(var(--h5-bnav-space) + var(--h5-listen-bar)) !important; }
+/* A phone has no bottom navigation: its destinations are the rail inside the navigation drawer, and the lowest row of each page keeps the safe-area inset
+   itself (the terminal's icon row, a chat's composer, a layer's content).
+   The Listen mini player bar (ListenDock.jsx, #h5-listen-dock; `html[data-listen-bar]` and `--h5-listen-bar`, its height, while it is shown): on a phone it is the
+   lowest row of the page and takes the inset, on a computer it lies along the bottom edge. The page keeps its room free (one change of the layout when it comes or
+   goes, so the terminal refits once and its input is never covered), and the destination pages of a phone end above it too: T-Attention's modal root is shortened
+   and made the containing block of its fixed paper (by the id only: Attention.jsx draws it); the layers (TopLayer.jsx) shorten their own root; the full-window mind
+   map and the chat are fitted above it by h5.js (`listenSpace`). */
+html[data-listen-bar] .h5-app { padding-bottom: var(--h5-listen-bar, 0px); }
+@media (max-width: 899.98px) {
+  html[data-listen-bar] #h5-bottom { padding-bottom: 0 !important; }
+  html[data-listen-bar] #h5-attention-sheet { bottom: var(--h5-listen-bar) !important; transform: translateZ(0); }
+  html[data-listen-bar] #h5-attention-sheet > .MuiDrawer-paper { max-height: 100%; padding-bottom: 0 !important; }
+  /* A notebook is the lowest thing of a phone's page. */
+  .h5-notebook { box-sizing: border-box; padding-bottom: env(safe-area-inset-bottom); }
+}
 /* The task drawer of a phone lies over the page with its scrim (body.h5-tasks-open marks it open; App.jsx makes the page inert meanwhile): the page
    does not move. */
 

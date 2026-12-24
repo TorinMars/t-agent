@@ -23,6 +23,7 @@ import { api, errorText, named, t, tfill, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
 import { TopLayer } from './TopLayer.jsx';
+import { NavMenuButton } from './NavMenuButton.jsx';
 import { SHEET_HEADER_SX } from './top-sheet.jsx';
 import { appById } from './apps-registry.mjs';
 import { openAppSettings } from './app-open.mjs';
@@ -544,6 +545,7 @@ export function EditorPage({ state, ui }) {
 
   const header = (
     <Box data-layer-bar="" sx={{ ...SHEET_HEADER_SX, pl: 0.5, ...(phone ? null : { minHeight: 40, py: 0 }) }}>
+      {phone ? <NavMenuButton ui={ui} id="h5-editor-menu" /> : null}
       {phone ? (
         <IconButton id="h5-editor-drawer-button" disabled={!ws} onClick={() => setDrawer(true)} {...named(t('Files'))}><Icon name="folder" size={22} /></IconButton>
       ) : (
@@ -579,7 +581,7 @@ export function EditorPage({ state, ui }) {
         {message ? (
           <Box id="h5-editor-message" role="status" sx={{ flex: '1 1 auto', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 3, textAlign: 'center', color: 'text.secondary' }}>{t(message)}</Box>
         ) : (
-          <Box onKeyDown={keepEscape} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex' }}>
+          <Box onKeyDown={keepEscape} data-no-edge-swipe={phone ? '' : undefined} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex' }}>
             {!phone && layout.shown ? (
               <>
                 <Box id="h5-editor-side" sx={{ flex: `0 0 ${layout.width}px`, minWidth: 0, display: 'flex', flexDirection: 'column', borderRight: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>{side}</Box>

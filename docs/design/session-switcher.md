@@ -10,7 +10,7 @@ remove and the card that grew into the page.
 
 ## Session switcher
 
-**What opens it:** the switch button (`#h5-cycle`, a terminal); in a chat, on a touch screen, a swipe up on the composer, the sheet following the finger ("Swipe up on the composer" in [claude-chat-page.md](claude-chat-page.md)), or "Recent sessions" in the composer's plus menu; the title of a phone's header; Cmd+J. A chat has no tool row, so on a touch screen the sheet covers the composer and stands on the bottom navigation (the area ends at the bottom of `#h5-bottom`).
+**What opens it:** the switch button (`#h5-cycle`, a terminal); in a chat, on a touch screen, a swipe up on the composer, the sheet following the finger ("Swipe up on the composer" in [claude-chat-page.md](claude-chat-page.md)), or "Recent sessions" in the composer's plus menu; the title of a phone's header; Cmd+J. A chat has no tool row, so on a touch screen the sheet covers the composer and stands on the bottom edge (the area ends at the bottom of `#h5-bottom`).
 
 - **Recent sessions** (`scripts/h5-shell/recent-sessions.mjs`, pure; h5.js "Recent sessions", through `ui.recent` from `entry.jsx`): the terminal sessions
   this page showed, most recently shown first, at most 30 (`RECENT_MAX`; 12 before 2026-12-23, "How many" in [shared-page-state.md](shared-page-state.md)). An entry is `{ sourceKey, taskId, terminalId, title, agent, backend?, lastUsed? }`: the device,
@@ -31,7 +31,7 @@ remove and the card that grew into the page.
   with `aria-expanded` (the selected look of the row's tools) while open. The title of the phone header (`#h5-title-switch`) and **Cmd+J** open it too (below).
 - **Place**: computer (input mode `pointer`): the button is in the bottom row between Docs and "More tools" (40px), also in the narrow row; the sheet's
   area is the terminal area, between the header and the bottom row. Touch: the last button of the tool row; the area covers the header, the terminal and
-  the key row, so the tool row (with the pressed button) and the bottom navigation stay visible and reachable. Measured from the page (`#h5-app`,
+  the key row, so the tool row (with the pressed button) stays visible and reachable. Measured from the page (`#h5-app`,
   `#h5-terminal`, `#h5-bottom` / `#h5-actions`) and kept current (ResizeObserver, resize). A fixed element at z-index 1100, a portal under `<body>`
   (under MUI's modals; above the chat at 108). It is deliberately not a MUI Drawer or Modal: those put a full-screen backdrop and a focus trap over the
   whole page, which would cover the pressed button and stop its second press. It uses MUI's `Paper`, `Slide` and `Fade` instead.

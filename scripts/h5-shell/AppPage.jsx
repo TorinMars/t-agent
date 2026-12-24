@@ -10,7 +10,7 @@ import { ScopeLabel } from './ScopeLabel.jsx';
 import { Part } from './PluginParts.jsx';
 import { PanelPage } from './PanelPage.jsx';
 import { useAppActions } from './AppMenu.jsx';
-import { PINNED_HINT, pinOrder, placeOf } from './all-apps-model.mjs';
+import { PINNED_HINT } from './all-apps-model.mjs';
 import { appRows } from './command-index.mjs';
 import { appById } from './apps-registry.mjs';
 import { statusOf, useLines } from './settings-home-model.mjs';
@@ -62,9 +62,7 @@ export function AppPage({ id, ctx, onBack, onOpen }) {
   const rows = useMemo(() => appRows(data), [data]);
   const row = entry ? rows.find(app => app.id === entry.id) || null : null;
   const titleId = `h5-plugin-page-title-${id.replace(/[^a-z0-9-]/g, '-')}`;
-  const place = placeOf(wide);
-  const order = pinOrder(data);
-  const status = row ? statusOf(row, { order }) : '';
+  const status = row ? statusOf(row) : '';
   const parts = entry ? entry.settings.parts : [];
   const devices = entry ? entry.settings.device : [];
   const partCtx = useMemo(() => ({ ...ctx, onLabel: t('On') }), [ctx]);
@@ -113,7 +111,7 @@ export function AppPage({ id, ctx, onBack, onOpen }) {
               {row && row.on && row.pinnable ? (
                 <SettingsCard id="h5-sec-app-pin" className="h5-app-pin">
                   <SwitchRow
-                    inputId="h5-app-pin" label={t(place.name === 'rail' ? 'Pin to rail' : 'Pin to bar')} checked={row.pinned} disabled={busy || data === null} onChange={on => void pin(on)}
+                    inputId="h5-app-pin" label={t('Pin to rail')} checked={row.pinned} disabled={busy || data === null} onChange={on => void pin(on)}
                     secondary={t(PINNED_HINT)}
                   />
                 </SettingsCard>

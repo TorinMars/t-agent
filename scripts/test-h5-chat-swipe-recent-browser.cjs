@@ -143,8 +143,7 @@ async function phone(browser, base, engine) {
   await atRest(page);
   assert.equal(await open(page), true, 'a slow drag past the distance opens it');
   assert.equal(await page.locator('.h5-switcher-sheet .h5-recent-main').count(), 2, 'both sessions, the sheet is not cut away');
-  const bar = await page.locator('#h5-bnav').evaluate(node => node.getBoundingClientRect().top);
-  assert.ok(Math.abs((await sheetBox(page)).bottom - bar) <= 1, 'it stands on the bottom bar, over the composer');
+  assert.ok(Math.abs((await sheetBox(page)).bottom - 844) <= 1, 'it stands on the bottom edge, over the composer');
   await shot(page, 'sheet-390.png');
   // A row switches the session (after the moment in which the click of the let-go is swallowed).
   await page.waitForTimeout(400);
@@ -175,19 +174,25 @@ async function phone(browser, base, engine) {
   assert.equal(await page.locator('#h5-chat-add-menu').count(), 0, 'the drag from plus is no tap on it');
   await closeSheet(page);
 
-  // The microphone, the bar, a sideways move, a move down.
+  // The microphone, a sideways move from the box, a move down.
   const voice = await centre(page, '#h5-voice');
   await drag(t, voice, up(voice, 300));
   await nothing(page, 'the microphone');
   await page.evaluate(() => { document.querySelector('.h5-voice')?.classList.remove('listening'); });
-  const nav = await centre(page, '#h5-bnav');
-  await drag(t, nav, up(nav, 400));
-  await nothing(page, 'the bottom bar');
-  await page.evaluate(() => window.H5UI.actions.closeNeeds && window.H5UI.actions.closeNeeds());
   await drag(t, box, { x: box.x + 120, y: box.y - 30 });
   await nothing(page, 'a sideways move');
   await drag(t, status, { x: status.x, y: status.y + 80 });
   await nothing(page, 'a move down');
+  await quiet(page);
+  // A swipe to the right on the status line pulls the navigation drawer out; from the box it does not (the box keeps its own moves).
+  await drag(t, box, { x: box.x + 150, y: box.y });
+  await page.waitForTimeout(350);
+  assert.equal(await page.evaluate(() => window.H5UI.get().tasksOpen), false, 'the box is not a start zone of the drawer');
+  await drag(t, { x: status.x - 80, y: status.y }, { x: status.x + 150, y: status.y });
+  await page.waitForFunction(() => window.H5UI.get().tasksOpen);
+  await page.locator('#h5-drawer-rail').waitFor(WAIT);
+  await page.locator('#h5-task-backdrop').tap({ position: { x: 378, y: 300 } });
+  await page.waitForFunction(() => !window.H5UI.get().tasksOpen && !document.getElementById('h5-tasks'));
   await quiet(page);
   // The answers above it are not the strip.
   const answers = await centre(page, '.h5-chat-scroll');

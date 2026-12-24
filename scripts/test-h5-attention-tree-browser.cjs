@@ -17,6 +17,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { phoneGo, openAttention } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -152,14 +153,14 @@ async function openPage(browser, { viewport, touch = true, items = ITEMS(), zh =
   if (!(await terminal.isVisible())) await page.locator('.h5-task-item', { hasText: 'Fix login' })[how]();
   await terminal[how]();
   await page.waitForFunction(() => innerWidth >= 900 || !document.body.classList.contains('h5-tasks-open') && Math.abs(document.getElementById('h5-app').getBoundingClientRect().left) < 0.5 && innerWidth >= document.getElementById('h5-app').getBoundingClientRect().right - 0.5);
-  await page.waitForFunction(() => document.getElementById('h5-attention') && window.streams.length >= 1);
+  await page.waitForFunction(() => window.H5UI && window.streams.length >= 1);
   return { context, page, errors, calls, db };
 }
 
 // The sheet open and settled.
 async function openSheet(page, how) {
   if (how === 'click' && await page.locator('#h5-more').isVisible()) await page.locator('#h5-more').click(); // a computer: T-Attention is in More tools
-  await page.locator('#h5-attention')[how]();
+  await openAttention(page, how);
   await page.locator('#h5-more-menu .MuiBackdrop-root').waitFor({ state: 'hidden' }); // the closing menu no longer takes the pointer
   await page.locator('#h5-attention-sheet .h5-attention-panel').waitFor({ state: 'visible' });
   await page.waitForFunction(() => { const node = document.querySelector('#h5-attention-sheet .h5-attention-panel'); return node && ['none', 'matrix(1, 0, 0, 1, 0, 0)'].includes(getComputedStyle(node).transform); });
@@ -263,7 +264,7 @@ async function testPhone(browser) {
   assert.equal(await row(page, 10).locator('.h5-attention-fold-count').textContent(), '3');
   assert.equal(await row(page, 10).locator('.h5-attention-fold').getAttribute('aria-label'), 'Expand sub-tasks');
   assert.equal(await page.evaluate(() => localStorage.getItem('h5-attention-collapsed')), '[10]');
-  await page.locator('#h5-attention-close').tap();
+  await phoneGo(page, 'sessions');
   await page.locator(`${SHEET} .h5-attention-panel`).waitFor({ state: 'hidden' });
   await openSheet(page, 'tap');
   assert.deepEqual(await idsIn(page, 'working'), [10], 'still collapsed when the panel opens again');

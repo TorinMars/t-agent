@@ -13,6 +13,7 @@ import { useTheme } from '@mui/material/styles';
 import mailHtml from '../../lib/mail-html.js';
 import TextField from './TextField.jsx';
 import { Pill, api, errorText, named, t, keep } from './common.jsx';
+import { NavMenuButton } from './NavMenuButton.jsx';
 import { TopLayer } from './TopLayer.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs';
@@ -363,9 +364,10 @@ export function MailPage({ state, ui }) {
   const bar = (
     <AppBar position="static" color="default" enableColorOnDark elevation={0} className="h5-sheet-header" sx={{ borderBottom: 1, borderColor: 'divider' }}>
       <Toolbar disableGutters sx={{ minHeight: 56, gap: 0.5, px: 0.5 }}>
-        <IconButton className="h5-mail-close" onClick={() => ui.actions.closeMail()} {...named(t('Close'))}><Icon name="back" size={22} /></IconButton>
+        <NavMenuButton ui={ui} id="h5-mail-menu" />
         <Typography id="h5-mail-title" variant="h6" component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('Mail')}</Typography>
         {refreshButton}
+        <IconButton className="h5-mail-close" onClick={() => ui.actions.closeMail()} {...named(t('Close'))}><Icon name="close" size={22} /></IconButton>
       </Toolbar>
     </AppBar>
   );
@@ -399,7 +401,7 @@ export function MailPage({ state, ui }) {
       <Dialog
         open={open} onClose={() => ui.actions.closeMail()} id="h5-mail-page" className="h5-mail-page" aria-labelledby="h5-mail-title" transitionDuration={0}
         fullScreen fullWidth maxWidth={false}
-        slotProps={{ paper: { className: 'h5-sheet-panel', sx: { backgroundImage: 'none' } } }}
+        slotProps={{ paper: { className: 'h5-sheet-panel', sx: { backgroundImage: 'none' } } }} data-nav-page=""
       >
         {bar}
         {columns}

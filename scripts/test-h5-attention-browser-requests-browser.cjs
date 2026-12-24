@@ -18,6 +18,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
 const { unmarked } = require('./browser-test-text.cjs');
+const { openAttention, ATTENTION_LABEL, attentionLabel } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -148,8 +149,7 @@ async function waitTasks(page, touch) {
 }
 
 async function openPanel(page, how) {
-  if (how === 'click' && await page.locator('#h5-nav-attention').isVisible()) await page.locator('#h5-nav-attention').click();
-  else await page.locator('#h5-attention')[how]();
+  await openAttention(page, how);
   await page.locator(`${SHEET} .h5-attention-panel`).waitFor({ state: 'visible' });
   await page.waitForFunction(sheet => { const el = document.querySelector(`${sheet} .h5-attention-panel`); return el && ['none', 'matrix(1, 0, 0, 1, 0, 0)'].includes(getComputedStyle(el).transform); }, SHEET);
 }
@@ -174,8 +174,8 @@ async function phone(browser) {
 
   // ── Two requests of this machine: the cards first in "Needs you", the badge, the banner and its pulled-down rows ──
   await push(page, STREAM, [siteRequest(), actionRequest()]);
-  await waitBadge(page, '#h5-attention', '2');
-  assert.equal(await page.locator('#h5-attention').getAttribute('aria-label'), 'Attention (2)');
+  await page.waitForFunction(`${ATTENTION_LABEL} === 'Attention (2)'`);
+  assert.equal(await attentionLabel(page), 'Attention (2)');
   await page.locator('.h5-notice-banner').first().waitFor();
   await settle(page);
   assert.equal(await page.locator('.h5-notice-banner .h5-notice-title').first().textContent(), 'Needs you · FIX LOGIN', 'the newest request on top');
@@ -230,7 +230,7 @@ async function phone(browser) {
   await pushEmpty(page, STREAM);
   await page.waitForFunction(() => !document.querySelector('.h5-browser-request'), null, { timeout: 5000 });
   await page.waitForFunction(() => !document.querySelector('.h5-notice-banner'), null, { timeout: 5000 });
-  await waitBadge(page, '#h5-attention', null);
+  await page.waitForFunction(`${ATTENTION_LABEL} === 'Attention'`);
   assert.equal(await page.locator('.h5-attention-requests').count(), 0);
   await page.evaluate(() => window.H5UI.clearNotices());
 
@@ -260,7 +260,7 @@ async function phone(browser) {
   await page.waitForFunction(() => window.activityStream.open('/api/remote-servers/7/terminal-activity/stream'), null, { timeout: 8000 });
   await push(page, REMOTE_STREAM, [remoteRequest()]);
   await cardOf(page, 'ap_remote_1').waitFor({ timeout: 8000 });
-  await waitBadge(page, '#h5-attention', '1');
+  await page.waitForFunction(`${ATTENTION_LABEL} === 'Attention (1)'`);
   const remoteCard = await cardText(cardOf(page, 'ap_remote_1'));
   assert.equal(remoteCard.title, 'Allow Claude to click “Send invoice”?');
   assert.match(remoteCard.meta, /^Browser · claude-2 · Deploy site · K01 · /);
@@ -269,7 +269,7 @@ async function phone(browser) {
   assert.deepEqual(answers.at(-1), { path: '/api/remote-servers/7/browser-approvals/ap_remote_1/answer', body: { answer: 'allow_once' } });
   await pushEmpty(page, REMOTE_STREAM);
   await gone(page, `${SHEET} .h5-browser-request[data-request-id="ap_remote_1"]`);
-  await waitBadge(page, '#h5-attention', null);
+  await page.waitForFunction(`${ATTENTION_LABEL} === 'Attention'`);
 
   assert.deepEqual(pageErrors, []);
   await context.close();

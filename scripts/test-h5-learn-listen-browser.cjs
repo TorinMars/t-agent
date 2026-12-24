@@ -24,6 +24,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
+const { phoneGo, openAttention } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -231,8 +232,8 @@ async function toLearn(page) {
   if (!(await row.count())) await page.locator('.h5-task-item', { hasText: 'Fix login' }).tap();
   await row.tap();
   await page.waitForFunction(() => !document.body.classList.contains('h5-tasks-open'));
-  await page.waitForFunction(() => document.documentElement.hasAttribute('data-bnav'));
-  await page.locator('#h5-bnav-learn').tap();
+  await page.waitForFunction(() => window.H5UI && window.H5UI.get().taskList);
+  await phoneGo(page, 'learn');
   await page.locator('#h5-learn-due').waitFor();
 }
 async function openListen(page) {
@@ -462,8 +463,7 @@ const termReady = async page => {
       assert.equal((await audioState(page)).paused, false, 'still playing');
       assert.equal(await text(page, '#h5-listen-dock-title'), 'Track 2 · The long night');
       const mini = await page.locator('#h5-listen-dock').boundingBox();
-      const nav = await page.locator('#h5-bnav').boundingBox();
-      assert.ok(Math.abs(mini.y + mini.height - nav.y) <= 1, `the mini bar sits on the bottom navigation (${mini.y + mini.height} / ${nav.y})`);
+      assert.ok(Math.abs(mini.y + mini.height - 844) <= 1, `the mini bar is the lowest row (${mini.y + mini.height})`);
       assert.equal(mini.height, 64);
       const home = await page.locator('#h5-learn .h5-learn-page').boundingBox();
       assert.ok(home.y + home.height <= mini.y + 1, 'the Learn page ends above the mini bar');
@@ -500,7 +500,7 @@ const termReady = async page => {
       // Leaving Learn keeps the sound: the bar is on Sessions and on Attention, the terminal's input is not covered.
       await page.locator('#h5-learn-listen-back').tap();
       await page.locator('#h5-listen-dock').waitFor();
-      await page.locator('#h5-bnav-sessions').tap();
+      await phoneGo(page, 'sessions');
       await page.waitForFunction(() => !document.querySelector('#h5-learn'));
       assert.equal(await page.locator('#h5-listen-dock').isVisible(), true, 'the bar is on Sessions');
       assert.equal((await audioState(page)).paused, false, 'the sound went on when Learn closed');
@@ -508,13 +508,13 @@ const termReady = async page => {
       const bar = await page.locator('#h5-listen-dock').boundingBox();
       assert.ok(bottom.y + bottom.height <= bar.y + 1, `the bottom row ends above the bar (${bottom.y + bottom.height} / ${bar.y})`);
       await shot(page, 'listen-mini-sessions.png');
-      await page.locator('#h5-attention').tap();
+      await phoneGo(page, 'attention');
       await page.locator('#h5-attention-sheet').waitFor();
       assert.equal(await page.locator('#h5-listen-dock').isVisible(), true, 'the bar is on Attention');
       const sheet = await page.locator('#h5-attention-sheet').boundingBox();
       assert.ok(sheet.y + sheet.height <= (await page.locator('#h5-listen-dock').boundingBox()).y + 1, 'the Attention page ends above the bar');
       assert.equal((await audioState(page)).paused, false);
-      await page.locator('#h5-bnav-sessions').tap();
+      await phoneGo(page, 'sessions');
       // The Media Session still answers (the lock screen) with Learn gone.
       assert.equal(await page.evaluate(() => typeof window.ms.handlers.nexttrack), 'function');
       // Close: the sound stops and unloads, the audio session and the Media Session are given back, the terminal gets its room back (one resize).

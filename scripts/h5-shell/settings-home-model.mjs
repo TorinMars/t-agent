@@ -23,12 +23,10 @@ export function enabledApps(data, usage = {}) {
     .map(item => item.app);
 }
 
-// The line under an app's name in the home and on its page: "On · Pinned to the bar" / "On · Pinned to the rail" / "On" / "Off". The first pin is the one on the phone's bar, the
-// others are on the rail (the registry's `pins.bar` of GET /api/apps).
-export function statusOf(app, { order = [] } = {}) {
+// The line under an app's name in the home and on its page: "On · Pinned to the rail" / "On" / "Off".
+export function statusOf(app) {
   if (!app.on) return 'Off';
-  if (!app.pinned) return 'On';
-  return order.indexOf(app.id) > 0 ? 'On · Pinned to the rail' : 'On · Pinned to the bar';
+  return app.pinned ? 'On · Pinned to the rail' : 'On';
 }
 
 // The rows of the four sections: [{ id, title, rows: [{ key, type, ... }] }]. A row is one of
@@ -41,13 +39,12 @@ export function statusOf(app, { order = [] } = {}) {
 export function homeSections({ data = null, usage = {}, android = false } = {}) {
   const on = enabledApps(data, usage);
   const shown = on.slice(0, MAX_APP_ROWS);
-  const order = pinOrder(data);
   return SECTIONS.map(section => {
     const rows = [];
     for (const group of GROUPS.filter(item => item.section === section.id)) {
       rows.push({ key: group.id, type: group.type, id: group.id, page: group.page || '', title: group.title, summary: group.summary });
       if (group.id === 'plugins') {
-        for (const app of shown) rows.push({ key: `app-${app.id}`, type: 'app', id: app.id, page: appPageId(app.id), icon: app.icon, title: app.title, summary: app.summary, status: statusOf(app, { order }) });
+        for (const app of shown) rows.push({ key: `app-${app.id}`, type: 'app', id: app.id, page: appPageId(app.id), icon: app.icon, title: app.title, summary: app.summary, status: statusOf(app) });
         if (on.length > shown.length) rows.push({ key: 'all-apps', type: 'all-apps', count: on.length });
         if (android) rows.push({ key: 'android', type: 'android' });
       }

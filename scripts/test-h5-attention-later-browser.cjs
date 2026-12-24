@@ -16,6 +16,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { openAttention, ATTENTION_LABEL, attentionLabel } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -156,14 +157,14 @@ async function openPage(browser, world, { viewport, touch = true, zh = false }) 
   if (!(await terminal.isVisible())) await page.locator('.h5-task-item', { hasText: 'Fix login' })[how]();
   await terminal[how]();
   await page.waitForFunction(() => innerWidth >= 900 || !document.body.classList.contains('h5-tasks-open') && Math.abs(document.getElementById('h5-app').getBoundingClientRect().left) < 0.5);
-  await page.waitForFunction(() => document.getElementById('h5-attention') && window.openStreams('/api/attention/stream').length === 1);
+  await page.waitForFunction(() => window.H5UI && window.openStreams('/api/attention/stream').length === 1);
   if (world.remote) await page.waitForFunction(() => window.openStreams('/api/remote-servers/7/attention/stream').length === 1);
   return { context, page, how };
 }
 
 async function openSheet(page, how) {
   if (how === 'click' && await page.locator('#h5-more').isVisible()) await page.locator('#h5-more').click();
-  await page.locator('#h5-attention')[how]();
+  await openAttention(page, how);
   await page.locator(`${SHEET} .h5-attention-panel`).waitFor({ state: 'visible' });
   await page.waitForFunction(sheet => { const el = document.querySelector(`${sheet} .h5-attention-panel`); return el && ['none', 'matrix(1, 0, 0, 1, 0, 0)'].includes(getComputedStyle(el).transform); }, SHEET);
   await page.locator(`${SHEET} .h5-attention-row`).first().waitFor();
@@ -187,7 +188,7 @@ async function openActions(page, how) {
 }
 const noticeButtons = async (page, how) => { await openActions(page, how); return page.locator('.h5-notice-action-button').allTextContents(); };
 const calls = (world, method, test = () => true) => world.calls.filter(call => call.method === method && test(call));
-const badge = page => page.locator('#h5-attention').getAttribute('aria-label');
+const badge = page => attentionLabel(page);
 const counts = page => page.locator('#h5-attention-counts').textContent();
 const shot = async (page, name) => { if (SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: path.join(SHOTS, `later-${name}.png`) }); } };
 // A notice's button by its English label (the label is also data-action).
@@ -198,7 +199,7 @@ async function testPhone(browser) {
   const world = makeWorld();
   const { context, page, how } = await openPage(browser, world, { viewport: { width: 390, height: 844 } });
   // One count: waiting for you (1) + in review (2) + due reminders (2) = 5; the badge and the header line say the same.
-  await page.waitForFunction(() => document.getElementById('h5-attention').getAttribute('aria-label') === 'Attention (5)');
+  await page.waitForFunction(`${ATTENTION_LABEL} === 'Attention (5)'`);
   assert.equal(await page.locator('#h5-attention .h5-attention-badge .MuiBadge-badge').textContent(), '5');
   await openSheet(page, how);
   assert.equal(await counts(page), 'Needs you: 5 · Open: 8');
@@ -222,13 +223,13 @@ async function testPhone(browser) {
   assert.deepEqual(calls(world, 'POST', call => /snooze/.test(call.path)).at(-1), { method: 'POST', path: '/api/attention/3/snooze', body: { until: local(11, 20, 11) } });
   assert.equal(await noticeText(page).textContent(), 'Moved to today 11:00');
   assert.deepEqual(await noticeButtons(page), ['Undo']);
-  await page.waitForFunction(() => document.getElementById('h5-attention').getAttribute('aria-label') === 'Attention (4)');
+  await page.waitForFunction(`${ATTENTION_LABEL} === 'Attention (4)'`);
   assert.equal(await groupOf(page, 'local:3'), 'scheduled', 'it waits for its new time in Scheduled');
   assert.equal(await row(page, 'local:3').locator('.h5-attention-later-button').count(), 0);
   assert.match((await row(page, 'local:3').locator('.h5-attention-schedule-text').textContent()), /later today 11:00/);
   await shot(page, 'moved-390');
   await press(page, 'Undo', how);
-  await page.waitForFunction(() => document.getElementById('h5-attention').getAttribute('aria-label') === 'Attention (5)');
+  await page.waitForFunction(`${ATTENTION_LABEL} === 'Attention (5)'`);
   assert.deepEqual(calls(world, 'POST', call => /snooze/.test(call.path)).at(-1).body, { until: null, from: local(11, 20, 11) });
   assert.equal(await groupOf(page, 'local:3'), 'todo');
 

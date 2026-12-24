@@ -62,8 +62,8 @@ import {
 import { appTarget, clearAppTarget, isApp } from './store.mjs';
 
 // The Prototypes page ("The page" in docs/design/prototypes.md): the UI prototypes models design through `tcli proto`, shown in a device frame, clickable,
-// with the person's comments pinned on them. A destination of the navigation rail (a page right of it) and of the phone's bottom navigation or task drawer
-// (a full-screen page above the bar). The list, and the viewer over it: top bar (back, title, device, comments, more), the screen at its real CSS size in a
+// with the person's comments pinned on them. A destination of the navigation rail (a page right of it; a phone's rail is in the
+// drawer, and the page is full screen). The list, and the viewer over it: top bar (back, title, device, comments, more), the screen at its real CSS size in a
 // simple frame scaled to fit, the screens as chips, all screens at once (a computer's canvas, PrototypeCanvas.jsx; else the overview), and the comments panel (a side panel, a bottom sheet on a phone).
 // A screen is untrusted HTML: it is drawn only in <iframe sandbox="allow-scripts" srcdoc> (no allow-same-origin), under a CSP that allows no network, and what it
 // tells the page (a link to another screen, a click in comment mode) is read from `message` events that come from that iframe's window and from nothing else.

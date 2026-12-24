@@ -7,9 +7,7 @@ import { BACKEND_SWITCH_KEYS, BackendSwitchDialog } from './BackendSwitch.jsx';
 import { NewSessionDialog, NewTaskDialog, TaskDrawer } from './TaskDrawer.jsx';
 import { BottomArea, TerminalArea } from './Terminal.jsx';
 import { NavRail } from './NavRail.jsx';
-import { BottomNav } from './BottomNav.jsx';
 import { DrawerGestures } from './DrawerGestures.jsx';
-import { BarGestures } from './BarGestures.jsx';
 import { ComposerGestures } from './ComposerGestures.jsx';
 import { CommandGestures } from './CommandGestures.jsx';
 import { MindmapLayer } from './MindmapLayer.jsx';
@@ -70,7 +68,7 @@ const CONFIRM_KEYS = ['confirm'];
 // The apps that open over the page, in the order they are drawn: the screen of each is found by its id (apps-screens.jsx `appScreen`), the keys are what it reads of the
 // store beside `app` (the one open app, store.mjs). A closed one stays mounted for its fade out, and each is drawn from the first time it opens.
 const OPEN_APPS = [
-  { id: 'learn', keys: ['app', 'wide', 'input', 'hasKeyboard'] }, // beside the rail on a computer, above the bottom navigation on a phone (Learn.jsx)
+  { id: 'learn', keys: ['app', 'wide', 'input', 'hasKeyboard'] }, // beside the rail on a computer, a layer over the page on a phone (Learn.jsx)
   { id: 'protos', keys: ['app', 'wide', 'input'] }, // the same (Prototypes.jsx)
   { id: 'mail', keys: ['app', 'wide', 'input'] }, // the inbox of the Mail plugin: a dialog over the page, full screen on a phone (Mail.jsx)
   { id: 'usage-time', keys: ['app', 'wide', 'input'] }, // the Time view as an app: a dialog, full screen on a phone (UsageTimeApp.jsx)
@@ -81,7 +79,7 @@ const OPEN_APPS = [
   { id: 'editor', keys: ['app', 'wide', 'input', 'editorTarget', 'softKeyboard'] }, // the file editor (EditorApp.jsx)
 ];
 // The mouse handle and ball (MouseBall.jsx): what covers or replaces the terminal.
-const MAP_KEYS = ['app', 'wide'];
+const MAP_KEYS = ['app', 'wide', 'mindmapMenuHost'];
 const BALL_KEYS = ['empty', 'notebook', 'chat', 'copyText', 'app', 'input']; // input: the study bubble takes the keyboard focus only on a computer (StudyBubble.jsx)
 const PLATE_KEYS = ['wide', 'settingsOpen', 'app', 'attention']; // the surface under the panel (PanelPlate.jsx)
 const DOCK_KEYS = ['wide', 'learnEnabled']; // the Listen mini bar (ListenDock.jsx) reads the rest from listen-dock.mjs
@@ -159,16 +157,12 @@ export function App({ ui }) {
       <TaskDrawer ui={ui} />
       {/* The finger on the Sessions drawer of a phone: the edge swipe that opens it, the drag that closes it, a touch that catches it (DrawerGestures.jsx). */}
       <DrawerGestures ui={ui} />
-      {/* The finger on the phone's bottom bar: a swipe up from it opens the Needs you sheet (BarGestures.jsx). */}
-      <BarGestures ui={ui} />
       {/* The finger on a chat's composer: a swipe up from it opens the Recent sessions sheet (ComposerGestures.jsx). */}
       <ComposerGestures ui={ui} />
       {/* The pull down on the session header that opens the search and command bar (CommandGestures.jsx). */}
       <CommandGestures ui={ui} />
-      {/* The navigation rail of the wide layout, (NavRail.jsx). */}
+      {/* The navigation rail of the wide layout (NavRail.jsx; a phone has the same rail inside its drawer). */}
       <NavRail ui={ui} />
-      {/* Its phone counterpart: the bottom navigation of the narrow layout (BottomNav.jsx). */}
-      <BottomNav ui={ui} />
       {/* The Listen mini player bar: on every destination while a mix is loaded and the Listen screen is not on screen (ListenDock.jsx). */}
       <Part ui={ui} keys={DOCK_KEYS} part={ListenDock} />
       {/* The scrim and the grip of the mind maps layer (its box is a plain element of h5.html, placed by h5.js): MindmapLayer.jsx. */}

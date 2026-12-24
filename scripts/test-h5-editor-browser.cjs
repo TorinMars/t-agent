@@ -12,6 +12,7 @@ const crypto = require('node:crypto');
 const merge = require('../services/page-state-merge');
 const fileSearch = require('../services/file-search');
 const { settled } = require('./browser-test-wait.cjs');
+const { phoneGo } = require('./h5-phone-nav.cjs');
 
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
@@ -537,7 +538,7 @@ async function phone(browser) {
   const world = makeWorld();
   const { context, page, errors } = await openPage(browser, world, { phone: true });
   await showSession(page, 'Sample', true);
-  await page.locator('#h5-bnav-apps').tap();
+  await phoneGo(page, 'apps');
   await page.locator('.h5-all-apps-tile[data-id="editor"] button').first().tap();
   await page.locator('#h5-editor-empty').waitFor(WAIT);
   await page.locator('#h5-editor-drawer-button').tap();
@@ -752,7 +753,7 @@ async function panelsPhone(browser) {
   const world = panelWorld();
   const { context, page, errors } = await openPage(browser, world, { phone: true });
   await showSession(page, 'Sample', true);
-  await page.locator('#h5-bnav-apps').tap();
+  await phoneGo(page, 'apps');
   await page.locator('.h5-all-apps-tile[data-id="editor"] button').first().tap();
   await page.locator('#h5-editor-empty').waitFor(WAIT);
   const menu = async action => {

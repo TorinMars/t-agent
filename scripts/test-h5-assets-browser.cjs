@@ -20,6 +20,7 @@ const assert = require('node:assert/strict');
 const express = require('express');
 const compression = require('compression');
 const { createStaticAssets, wantsChinese } = require('../lib/static-assets');
+const { phoneGo, openAttention } = require('./h5-phone-nav.cjs');
 
 const root = path.resolve(__dirname, '..');
 const PUBLIC = path.join(root, 'public');
@@ -177,7 +178,7 @@ async function waitFor(condition, what) {
       // The mind map.
       page = await open('/h5');
       if (await page.locator('#h5-tasks').isVisible().catch(() => false)) { await page.locator('#h5-close-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); }
-      await page.locator('#h5-bnav-maps').tap(); // Mind maps in the bottom navigation
+      await phoneGo(page, 'maps'); // Mind maps in the bottom navigation
       await page.locator('#mm-new').waitFor();
       await page.close();
       // The document preview: marked, the Markdown view and its style sheet, and mermaid for the diagram.
@@ -192,7 +193,7 @@ async function waitFor(condition, what) {
       await page.evaluate(() => window.H5UI.actions.openSettings());
       await page.locator('#h5-settings .h5-settings-group-item').first().waitFor();
       await page.evaluate(() => window.H5UI.actions.closeSettings());
-      await page.locator('#h5-attention').tap();
+      await openAttention(page, 'tap');
       await page.locator('#h5-attention-sheet').waitFor();
       await page.close();
     };

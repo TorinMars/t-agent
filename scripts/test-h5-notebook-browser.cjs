@@ -648,11 +648,9 @@ async function phone(browser, base, engine) {
   await settled(page);
   assert.equal(await page.locator('.h5-header-notebook #h5-session-name').textContent(), 'Release check');
   assert.equal(await page.locator('#h5-notebook-kernel').textContent(), 'Shell stopped');
-  // The action bar sits right above the bottom navigation; the view ends there.
+  // The action bar is the lowest row of the page; the view ends at the screen's edge.
   const bar = await page.locator('#h5-notebook .nb-actionbar').boundingBox();
-  const nav = await page.locator('#h5-bnav').boundingBox();
-  assert.ok(nav, `${label}: the bottom navigation is shown`);
-  assert.ok(Math.abs(bar.y + bar.height - nav.y) <= 1, `${label}: the action bar ends at the bottom navigation (${bar.y + bar.height} / ${nav.y})`);
+  assert.ok(Math.abs(bar.y + bar.height - page.viewportSize().height) <= 1, `${label}: the action bar ends at the bottom edge (${bar.y + bar.height})`);
   assert.deepEqual(await page.locator('#h5-notebook .nb-actionbar button').allTextContents(), ['Run', 'Run all', 'Stop', '+ Cell']);
   assert.equal(await page.locator('#h5-notebook .nb-toolbar').isVisible(), false, `${label}: no wide toolbar`);
   // The run button of each cell: 44px, at the top right.

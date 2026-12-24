@@ -193,7 +193,7 @@ function Body({ ui, wide, touch, close, chosen }) {
       <Box ref={listRef} id="h5-command-list" role="listbox" aria-label={t('Search results')} sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', pb: 'env(safe-area-inset-bottom)' }}>
         {model.empty ? <EmptyState model={model} active={active} onPick={run} onMenu={openMenu} touch={touch} /> : <Results model={model} active={active} onPick={run} onMenu={openMenu} touch={touch} />}
       </Box>
-      <AppMenu anchorEl={menu ? menu.anchor : null} open={Boolean(menu && menuApp)} app={menuApp} wide={wide} onClose={() => setMenu(null)} onPick={pickMenu} />
+      <AppMenu anchorEl={menu ? menu.anchor : null} open={Boolean(menu && menuApp)} app={menuApp} onClose={() => setMenu(null)} onPick={pickMenu} />
       {wide ? (
         <Box className="h5-command-keys" sx={{ flex: '0 0 auto', px: 2, py: 1, borderTop: 1, borderColor: 'divider', typography: 'caption', color: 'text.secondary' }}>
           {t('↑ ↓ to move · Enter to open · Esc to close')}

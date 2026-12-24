@@ -12,7 +12,7 @@ const LABELS = {
   'h5-add-task': 'New task', 'h5-all-apps-close': 'Close All apps', 'h5-all-apps-more': 'Actions', 'h5-all-apps-open': 'Open an app', 'h5-all-apps-stale-off': 'Turn off', 'h5-all-day': 'All day',
   'h5-android-app-download': 'Download the app', 'h5-android-app-release': 'Release page', 'h5-android-app-settings': 'App settings', 'h5-android-test-call': 'Test call',
   'h5-app-gate-open-main': 'Open on the main engine', 'h5-app-gate-settings': 'App settings', 'h5-app-menu-item': 'Menu item', 'h5-app-on': 'On', 'h5-app-pin': 'Pin to rail',
-  'h5-app-sheet-close': 'Back', 'h5-app-stale-off': 'Turn off', 'h5-app-turn-off': 'Turn off', 'h5-apps-manage-all': 'All apps', 'h5-apps-recent-open': 'Open a recent app',
+  'h5-app-sheet-close': 'Close', 'h5-app-stale-off': 'Turn off', 'h5-app-turn-off': 'Turn off', 'h5-apps-manage-all': 'All apps', 'h5-apps-recent-open': 'Open a recent app',
   'h5-archived-delete': 'Delete', 'h5-archived-restore': 'Restore', 'h5-archived-toggle': 'Archived', 'h5-attention': 'Attention', 'h5-attention-action': 'Request action',
   'h5-attention-add': 'Add task', 'h5-attention-check': 'Mark as done', 'h5-attention-child': 'Sub-task', 'h5-attention-close': 'Back', 'h5-attention-closed-toggle': 'Closed tasks',
   'h5-attention-delete-cancel': 'Cancel', 'h5-attention-delete-confirm': 'Delete', 'h5-attention-details': 'Details', 'h5-attention-discard-confirm': 'Discard',

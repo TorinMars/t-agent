@@ -22,9 +22,9 @@ import { readPluginEntries } from './catalogue-read.mjs';
 import { catalogueCounts, catalogueItems } from './catalogue-model.mjs';
 
 // The one list of the apps ("Navigation (layout C)" in docs/design/apps-and-navigation.md, "Built in step 5" in docs/design/apps-built-steps-1-5.md): what the Apps button
-// of the wide rail and of the phone's bottom bar opens, and also "All apps ›" of the search and command bar, the notices. On a computer it is a
+// of the wide rail (a phone's is in the drawer) opens, and also "All apps ›" of the search and command bar, the notices. On a computer it is a
 // panel right of the rail, over the page (a MUI Dialog that fills the height, so Escape, a click beside it and the focus trap are its own); on a phone a bottom sheet
-// that rests at half height and drags to the full height (BottomSheet.jsx `stops`), above the bottom bar, which stays usable so a second tap on Apps closes it.
+// that rests at half height and drags to the full height (BottomSheet.jsx `stops`), over the page it was opened from.
 //
 // Content: a Recent row (up to four, the apps opened last), the apps that are on (the registry's apps that have a screen on this platform, from GET /api/apps; the core
 // entries are not tiles; inside the Android app also its native ones) with a "Pinned" mark, and an "Add or manage" tile that opens "Apps and plugins" on its Available tab
@@ -34,8 +34,8 @@ import { catalogueCounts, catalogueItems } from './catalogue-model.mjs';
 // Undo capsule (apps-actions.mjs). The arrow keys move over the tiles as a grid (`gridMove`). `state.allApps` is `{ seq }` while it is open.
 
 export const APPS_PANEL_WIDTH = 440;
-// The phone sheet's two stops; its bottom 56px lie under the bottom bar.
-const STOPS = Object.freeze({ id: 'h5-all-apps', half: '60dvh', full: 'calc(100dvh - max(40px, calc(env(safe-area-inset-top) + 8px)))', footerHeight: 56 });
+// The phone sheet's two stops.
+const STOPS = Object.freeze({ id: 'h5-all-apps', half: '60dvh', full: 'calc(100dvh - max(40px, calc(env(safe-area-inset-top) + 8px)))' });
 const PANEL_SX = { left: 'var(--h5-nav-width, 0px)', '& .MuiBackdrop-root': { left: 'var(--h5-nav-width, 0px)' }, '& .MuiDialog-container': { justifyContent: 'flex-start' } };
 const PANEL_PAPER = { m: 0, width: APPS_PANEL_WIDTH, maxWidth: 'calc(100% - 32px)', height: '100%', maxHeight: '100%', borderRadius: '0 8px 8px 0', backgroundImage: 'none' };
 const gridSx = wide => ({ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: wide ? 1 : 0.5, px: wide ? 1.5 : 1, pt: 1, pb: 1 });
@@ -52,7 +52,7 @@ export function AllApps({ state, ui }) {
     return (
       <BottomSheet
         id="h5-all-apps" open={open} onClose={close} stops={STOPS} ModalProps={{ disableScrollLock: true }}
-        sx={state.settingsOpen ? { zIndex: theme => theme.zIndex.modal } : undefined} // the Settings home opens it from a page of Settings, which is a dialog
+        sx={{ zIndex: theme => theme.zIndex.modal }} // it opens over any page, the full-screen dialogs of the apps included (the drawer's Apps item, the Settings home)
         slotProps={{ paper: { className: 'h5-all-apps-paper', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'h5-all-apps-title' } }}
       >
         {body}
@@ -155,7 +155,7 @@ function Body({ ui, wide, touch, close }) {
           </>
         )}
       </Box>
-      <AppMenu anchorEl={menu ? menu.anchor : null} open={Boolean(menu && menuApp)} app={menuApp} wide={wide} onClose={() => setMenu(null)} onPick={pick} />
+      <AppMenu anchorEl={menu ? menu.anchor : null} open={Boolean(menu && menuApp)} app={menuApp} onClose={() => setMenu(null)} onPick={pick} />
     </>
   );
 }

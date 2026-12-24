@@ -81,7 +81,7 @@ export function identityOf(el) {
 // Where a control is: a small fixed set (docs/design/usage-data.md "Surfaces"). The first rule that holds wins; portals (menus, dialogs) are at the
 // end of <body>, so they never lie inside another surface.
 const SURFACES = [
-  ['#h5-switcher', 'switcher'], ['#h5-columns-nav', 'rail'], ['#h5-bnav', 'bottom-nav'], ['.h5-add-menu', 'menu:commands'], ['#h5-keys', 'key-row'],
+  ['#h5-switcher', 'switcher'], ['#h5-columns-nav', 'rail'], ['#h5-drawer-rail', 'rail'], ['.h5-add-menu', 'menu:commands'], ['#h5-keys', 'key-row'],
   ['#h5-osk', 'keyboard'], ['#h5-attention-sheet', 'attention'], ['#h5-design-sheet', 'design'], ['#h5-files-sheet', 'files'], ['#h5-mindmap', 'maps'],
   ['#h5-term-menu,#h5-session-menu', 'task-menu'],
   ['#h5-notebook', 'notebook'], ['.h5-notices', 'notice'],

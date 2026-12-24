@@ -24,6 +24,7 @@ process.env.T_AGENT_DATA_DIR = process.env.T_AGENT_DATA_DIR || fs.mkdtempSync(pa
 
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
 const { learnScreenClosed } = require('../test-support/learn-layers');
+const { phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -278,7 +279,7 @@ async function toTerminal(page) {
   if (!(await row.count())) await page.locator('.h5-task-item', { hasText: 'Fix login' }).tap();
   await row.tap();
   await page.waitForFunction(() => !document.body.classList.contains('h5-tasks-open'));
-  await page.waitForFunction(() => document.documentElement.hasAttribute('data-bnav'));
+  await page.waitForFunction(() => window.H5UI && window.H5UI.get().taskList);
 }
 
 // Send a text through the input.
@@ -312,15 +313,13 @@ const note = page => text(page, '#h5-learn-mode .h5-learn-subtitle-note');
       const touch = true;
       const { context, page, mock } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch });
       await toTerminal(page);
-      await page.locator('#h5-bnav-learn').tap();
+      await phoneGo(page, 'learn');
       // Learn is only the coach: no home under her, no card or button of the old home anywhere.
       await page.locator('#h5-learn[data-coach="only"] #h5-learn-coach[data-layout="phone"]').waitFor();
       assert.equal(await page.locator('.h5-learn-home, #h5-learn-mode-chat, #h5-learn-today, #h5-learn-settings, #h5-learn-how, #h5-learn-material').count(), 0, 'no Learn home');
       await waitFor(async () => (await page.locator('#h5-learn-coach .h5-learn-chat-msg').count()) === 50, 'the newest page of 50 messages');
       assert.equal(await text(page, '#h5-learn-coach-title'), 'English chat');
-      // The chat takes the whole window on a phone: no bottom navigation, the input at the bottom, the message list at least 55% of the height.
-      await page.waitForFunction(() => !document.documentElement.hasAttribute('data-bnav'));
-      assert.equal(await page.locator('#h5-bnav').isVisible(), false, 'no bottom navigation in the coach chat');
+      // The chat takes the whole window on a phone: the input at the bottom, the message list at least 55% of the height.
       const room = await page.evaluate(() => {
         const list = document.getElementById('h5-learn-coach-scroll').getBoundingClientRect();
         const form = document.getElementById('h5-learn-coach-input').closest('form').getBoundingClientRect();
@@ -638,14 +637,13 @@ const note = page => text(page, '#h5-learn-mode .h5-learn-subtitle-note');
       await page.locator('#h5-learn-chats .h5-learn-chat-row').first().waitFor();
       await page.locator('#h5-learn-back').tap();
       await page.locator('#h5-learn-coach').waitFor();
-      // The back arrow of the coach closes Learn: the terminal and the bottom navigation are back, and no home was in between.
+      // The close button of the coach closes Learn: the terminal is back, and no home was in between.
       await page.locator('#h5-learn-coach-back').tap();
       await page.locator('#h5-learn').waitFor({ state: 'detached' });
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-bnav'));
-      assert.equal(await page.locator('#h5-bnav').isVisible(), true, 'the bottom navigation is back');
+      await page.waitForFunction(() => window.H5UI && window.H5UI.get().taskList);
       assert.equal(await page.locator('.h5-learn-home').count(), 0);
-      // The bottom navigation opens her again.
-      await page.locator('#h5-bnav-learn').tap();
+      // The drawer's rail opens her again.
+      await phoneGo(page, 'learn');
       await page.locator('#h5-learn[data-coach="only"] #h5-learn-coach').waitFor();
       await context.close();
     }
@@ -747,7 +745,7 @@ const note = page => text(page, '#h5-learn-mode .h5-learn-subtitle-note');
       const touch = true;
       const { context, page, mock } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch });
       await toTerminal(page);
-      await page.locator('#h5-bnav-learn').tap();
+      await phoneGo(page, 'learn');
       await page.locator('#h5-learn-coach[data-layout="phone"]').waitFor();
       await settled(page);
       const modelCalls = () => mock.of('POST', /coach\/(send|practice-result)$/).length;
@@ -799,7 +797,7 @@ const note = page => text(page, '#h5-learn-mode .h5-learn-subtitle-note');
       await page.evaluate(() => { window.coachFeed.manual = false; });
       await page.reload();
       await toTerminal(page);
-      await page.locator('#h5-bnav-learn').tap();
+      await phoneGo(page, 'learn');
       await page.locator('.h5-learn-coach-answer[data-uid="stopa"]').waitFor();
       assert.equal(await text(page, '.h5-learn-coach-answer[data-uid="stopa"] .h5-learn-coach-notice'), 'Stopped');
       await say(page, 'Give me a trick to remember it', touch);
@@ -851,7 +849,7 @@ const note = page => text(page, '#h5-learn-mode .h5-learn-subtitle-note');
       await learnScreenClosed(page);
       await page.reload();
       await toTerminal(page);
-      await page.locator('#h5-bnav-learn').tap();
+      await phoneGo(page, 'learn');
       await page.locator('#h5-learn-coach-series').waitFor();
       assert.equal(await text(page, '#h5-learn-coach-series-title'), 'Spelling · 9 of 25');
       // Continue opens it at the next unanswered word (the 9th).
@@ -866,7 +864,7 @@ const note = page => text(page, '#h5-learn-mode .h5-learn-subtitle-note');
       // Leaving the series by the app's own close (the page is reloaded again): still kept, "10 of 25".
       await page.reload();
       await toTerminal(page);
-      await page.locator('#h5-bnav-learn').tap();
+      await phoneGo(page, 'learn');
       await page.locator('#h5-learn-coach-series').waitFor();
       assert.equal(await text(page, '#h5-learn-coach-series-title'), 'Spelling · 10 of 25');
 

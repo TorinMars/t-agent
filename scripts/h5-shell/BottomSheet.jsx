@@ -19,7 +19,7 @@ import { TOUCH } from './theme.mjs';
 // `stops` (the Needs you sheet; "Two stops" in docs/design/page-dialogs.md): a sheet that rests at half height or at full height. `{ id, half, full,
 // footer, footerHeight, onChange }`: `half` and `full` are CSS heights (the sheet is as tall as `full` and sits lower at its half stop), `footer` a node
 // that stays at the bottom of the screen while the sheet moves between its stops, `footerHeight` its height in px, `id` names the sheet for the finger
-// that drives it from outside (`sheetControl` of sheet-drag.mjs: the phone's bottom bar, BarGestures.jsx) and `onChange(stop)` hears 'half' or 'full'.
+// that drives it from outside (`sheetControl` of sheet-drag.mjs: a chat's composer, ComposerGestures.jsx) and `onChange(stop)` hears 'half' or 'full'.
 // It opens at half. A drag up from half goes to full, a drag down from full goes to half and further closes it; where the content scrolls it keeps
 // scrolling (at full, a drag up; at half, only a drag that starts on the grip or the header, or in content at its top, moves the sheet down). A sheet
 // without `stops` keeps its one stop.
@@ -109,7 +109,7 @@ function scrolledToTop(target, sheet) {
 // `scrim`: the element that dims the page, faded with the drag (the Drawer's backdrop by default). A close by a drag starts where the finger left the
 // sheet: MUI's Slide goes on from there, and with reduced motion the theme's fade (theme.mjs `SoftFade`) fades it there and then takes the move off.
 // `stops`: the sheet has two stops (`BottomSheet`): T, the px below its full place, is the body's move up to the gap between the stops and the paper's
-// move beyond it, so a finger moves the whole sheet 1:1; the let-go is `releaseStops` (full, half or closed) and a finger on the bottom bar drives the
+// move beyond it, so a finger moves the whole sheet 1:1; the let-go is `releaseStops` (full, half or closed) and a finger on another part of the page drives the
 // same sheet through `sheetControl`.
 export function useSheetDrag(node, { open, onClose, scrim = defaultScrim, stops = null }) {
   const latest = useRef({ open, onClose, scrim, stops });
@@ -119,7 +119,7 @@ export function useSheetDrag(node, { open, onClose, scrim = defaultScrim, stops 
     if (!node) return undefined;
     const twoStops = Boolean(latest.current.stops);
     let g = null; // the gesture: { id, x, y, start, offset, samples, mode: null | 'sheet' | 'native', grip, held }
-    let drive = null; // a finger that is not on the sheet (the bottom bar) moves it: { current, samples }
+    let drive = null; // a finger that is not on the sheet (on the composer) moves it: { current, samples }
     const shade = () => latest.current.scrim(node);
     const body = () => node.querySelector(':scope > [data-sheet-body]');
     const gap = () => { const probe = node.querySelector(':scope > [data-sheet-probe]'); return probe ? Math.max(0, node.offsetHeight - probe.offsetHeight) : 0; };
@@ -256,7 +256,7 @@ export function useSheetDrag(node, { open, onClose, scrim = defaultScrim, stops 
     node.addEventListener('touchmove', onMove, { passive: false });
     node.addEventListener('touchend', onEnd);
     node.addEventListener('touchcancel', onEnd);
-    // A finger on the bottom bar drives a sheet with two stops (BarGestures.jsx): `begin` takes the sheet where it is, `follow` puts it where the finger
+    // A finger elsewhere on the page drives a sheet with two stops (sheet-pull.mjs): `begin` takes the sheet where it is, `follow` puts it where the finger
     // is (T), `end(event, lifted, velocity)` lets go (a stop or closed, by the position and the speed: the caller's, px/ms toward closing, or the sheet's own), `cancel` puts it at its stop again.
     const unregister = twoStops ? registerSheetControl(node.dataset.sheetId, {
       size: () => node.offsetHeight,

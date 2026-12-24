@@ -13,6 +13,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
+const { phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -215,7 +216,7 @@ const SCENARIOS = {
     const { context, page } = await open(browser, w, { app: true });
     // The page's Settings button (the bottom navigation) asks the app for its native settings; the sheet stays closed.
     await page.locator('#h5-open-tasks').waitFor();
-    await page.locator('#h5-bnav [data-view="settings"]').tap();
+    await phoneGo(page, 'settings');
     await page.waitForFunction(() => window.__posted.some(([name]) => name === 'tagentApp'));
     assert.deepEqual(await page.evaluate(() => window.__posted.filter(([name]) => name === 'tagentApp')), [['tagentApp', 'settings']]);
     assert.equal(await page.locator('#h5-settings').isVisible(), false, 'the page\'s own sheet does not open');
@@ -223,7 +224,7 @@ const SCENARIOS = {
     // An older build of the app (no native settings) keeps the page's sheet behind the button.
     const old = await open(browser, world(), { app: true, oldBuild: true });
     await old.page.locator('#h5-open-tasks').waitFor();
-    await old.page.locator('#h5-bnav [data-view="settings"]').tap();
+    await phoneGo(old.page, 'settings');
     await old.page.locator('#h5-settings').waitFor();
     assert.deepEqual(await old.page.evaluate(() => window.__posted.filter(([name]) => name === 'tagentApp')), [], 'an old app is not asked');
     await old.context.close();

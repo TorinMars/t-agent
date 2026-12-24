@@ -11,6 +11,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -120,7 +121,7 @@ async function openPage(browser, world, { touch = false } = {}) {
   const press = locator => (touch ? locator.tap() : locator.click());
   const openView = async () => {
     if (touch && await page.locator('#h5-tasks').isVisible().catch(() => false)) { await page.locator('#h5-close-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); }
-    if (touch) await press(page.locator('#h5-bnav-maps')); else await page.evaluate(() => window.H5UI.actions.openMindmaps());
+    if (touch) await phoneGo(page, 'maps'); else await page.evaluate(() => window.H5UI.actions.openMindmaps());
     await page.locator('#mm-new').waitFor();
   };
   const row = title => page.locator('.mm-row').filter({ has: page.locator('.mm-row-title', { hasText: new RegExp(`^${title}$`) }) });

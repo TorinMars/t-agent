@@ -31,6 +31,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
+const { phoneDrawer, phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -264,7 +265,7 @@ async function toTerminal(page) {
   if (!(await row.count())) await page.locator('.h5-task-item', { hasText: 'Fix login' }).tap();
   await row.tap();
   await page.waitForFunction(() => !document.body.classList.contains('h5-tasks-open'));
-  await page.waitForFunction(() => document.documentElement.hasAttribute('data-bnav'));
+  await page.waitForFunction(() => window.H5UI && window.H5UI.get().taskList);
 }
 
 (async () => {
@@ -651,7 +652,7 @@ async function toTerminal(page) {
       const device = { company_computer: true, cache_only: true, home_name: 'T01', home_online: false, waiting: 3, offline_copy_at: AT };
       mock.summary = { ...SUMMARY, device };
       await toTerminal(page);
-      await page.locator('#h5-bnav-learn').tap();
+      await phoneGo(page, 'learn');
       await page.locator('#h5-learn-home-away').waitFor();
       assert.equal(await text(page, '#h5-learn-home-away'), "T01 can't be reached. Your answers are kept on this computer for now and moved to T01 when it is back.");
       assert.equal(await page.locator('#h5-learn-home-away').evaluate(el => el.classList.contains('MuiAlert-colorInfo')), true, 'an info alert');
@@ -676,7 +677,7 @@ async function toTerminal(page) {
       const online = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
       online.mock.summary = { ...SUMMARY, device: { ...device, home_online: true, offline_copy_at: null } };
       await toTerminal(online.page);
-      await online.page.locator('#h5-bnav-learn').tap();
+      await phoneGo(online.page, 'learn');
       await online.page.locator('#h5-learn-due').waitFor();
       assert.equal(await online.page.locator('#h5-learn-home-away').count(), 0);
       assert.equal(await online.page.locator('#h5-learn-offline-counts').count(), 0);
@@ -689,7 +690,7 @@ async function toTerminal(page) {
       const main = { name: 'T01', instance_id: 'engine-t01', online: false, waiting: 3 };
       mock.summary = { main_offline: true, due: 0, device: { company_computer: false, mode: 'through', cache_only: false, home_name: null, home_online: null, waiting: 0, offline_copy_at: null, main } };
       await toTerminal(page);
-      await page.locator('#h5-bnav-learn').tap();
+      await phoneGo(page, 'learn');
       await page.locator('#h5-learn-main-away').waitFor();
       assert.equal(await text(page, '#h5-learn-main-away'), 'T01, the main engine, is offline. Learning opens again when it is back.');
       assert.equal(await page.locator('#h5-learn-main-away').evaluate(el => el.classList.contains('MuiAlert-colorInfo')), true, 'an info alert');
@@ -713,7 +714,7 @@ async function toTerminal(page) {
       const waiting = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
       waiting.mock.summary = { ...SUMMARY, device: { company_computer: false, mode: 'through', cache_only: false, home_name: null, home_online: null, waiting: 0, offline_copy_at: null, main: { ...main, online: true, waiting: 2 } } };
       await toTerminal(waiting.page);
-      await waiting.page.locator('#h5-bnav-learn').tap();
+      await phoneGo(waiting.page, 'learn');
       await waiting.page.locator('#h5-learn-due').waitFor();
       assert.equal(await text(waiting.page, '#h5-learn-main-waiting'), '2 answers wait to be sent to T01');
       assert.equal(await waiting.page.locator('#h5-learn-main-away').count(), 0);
@@ -730,16 +731,13 @@ async function toTerminal(page) {
       if (!(await row.count())) await page.locator('.h5-task-item', { hasText: 'Fix login' }).tap();
       await row.tap();
       await page.waitForFunction(() => !document.body.classList.contains('h5-tasks-open'));
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-bnav'));
-      const item = page.locator('#h5-bnav-learn');
-      assert.equal(await item.getAttribute('aria-label'), 'Learn');
-      await item.tap();
+      await page.waitForFunction(() => window.H5UI && window.H5UI.get().taskList);
+      await phoneGo(page, 'learn');
       await page.locator('#h5-learn .h5-learn-home').waitFor({ state: 'visible' });
-      assert.equal(await item.getAttribute('aria-current'), 'page');
       const paper = await rect(page, '#h5-learn .h5-layer');
       assert.equal(paper.y, 0);
-      assert.ok(Math.abs(paper.bottom - Math.round(844 * 0.88)) <= 2 && paper.bottom <= 844 - 56, 'the layer is 88% high and ends above the bottom navigation');
-      assert.equal(await page.locator('#h5-bnav').evaluate(el => getComputedStyle(el).display), 'flex', 'the bar stays');
+      assert.ok(Math.abs(paper.bottom - Math.round(844 * 0.88)) <= 2, 'the layer is 88% high');
+      assert.equal(await page.locator('#h5-learn-nav-menu, #h5-learn-menu').count(), 1, 'the menu button at the top of the layer');
       await page.locator('#h5-learn-due').waitFor();
 
       // Spell the word: a page with a back arrow; the page's letter keyboard instead of the system one, where the system keyboard would be.
@@ -761,10 +759,9 @@ async function toTerminal(page) {
       assert.equal(await page.locator('#h5-learn-keys button[data-key="Backspace"]').getAttribute('aria-label'), 'Backspace');
       assert.equal(await page.locator('#h5-learn-keys button[data-shift]').getAttribute('aria-label'), 'Shift');
       assert.equal(await page.locator('#h5-learn-keys button[data-char]').first().getAttribute('tabindex'), '-1', 'a key never takes the focus');
-      // The bottom navigation steps aside; the page reaches the bottom; the keyboard is at the bottom and Check right above it.
-      await page.waitForFunction(() => !document.documentElement.hasAttribute('data-bnav'));
-      assert.equal(await page.locator('#h5-bnav').isVisible(), false, 'the bottom navigation is hidden while the keyboard is open');
-      assert.equal(await ui(page, 'learnKeys'), true);
+      // The page reaches the bottom; the keyboard is at the bottom and Check right above it.
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-learn-keys'));
+      assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-learn-keys')), true);
       await page.waitForTimeout(100);
       const keyboard = await rect(page, '#h5-learn-keys');
       assert.equal((await rect(page, '#h5-learn .h5-layer')).bottom, 844, 'the layer fills the screen while its keyboard is open');
@@ -805,14 +802,13 @@ async function toTerminal(page) {
       await tapKeys(page, 'expi');
       assert.equal(await value(page, spell), 'expi');
       await shot(page, 'learn-phone-spell.png');
-      // Hide closes it (the bottom navigation comes back); a tap on the letters opens it again.
+      // Hide closes it; a tap on the letters opens it again.
       await page.locator('#h5-learn-keys button[data-key="Hide"]').tap();
       await page.locator('#h5-learn-keys').waitFor({ state: 'detached' });
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-bnav'));
-      assert.equal(await page.locator('#h5-bnav').isVisible(), true);
+      await page.waitForFunction(() => !document.documentElement.hasAttribute('data-learn-keys'));
       await page.locator('.h5-learn-letters').tap();
       await page.locator('#h5-learn-keys[data-kind="letters"]').waitFor({ state: 'visible' });
-      await page.waitForFunction(() => !document.documentElement.hasAttribute('data-bnav'));
+      await page.waitForFunction(() => document.documentElement.hasAttribute('data-learn-keys'));
       await tapKeys(page, 're');
       assert.equal(await value(page, spell), 'expire');
       await page.locator('#h5-learn-check').tap();
@@ -823,12 +819,12 @@ async function toTerminal(page) {
       const grades = await rect(page, '.h5-learn-footer .h5-learn-grades');
       assert.ok(grades.bottom <= (await rect(page, '#h5-learn-keys')).y, 'the grades stay above the keyboard');
       assert.equal(await ui(page, 'hasKeyboard'), false, 'the page keys are not a hardware keyboard');
-      // The back button closes the mode (and its keyboard: the bottom navigation comes back), then the page.
+      // The back button closes the mode (and its keyboard), then the page.
       await page.evaluate(() => history.back());
       await page.locator('#h5-learn-mode').waitFor({ state: 'hidden' });
       assert.equal(await ui(page, 'learnOpen'), true);
-      await waitFor(async () => (await ui(page, 'learnKeys')) === false, 'the keyboard went with the mode');
-      await page.waitForFunction(() => document.documentElement.hasAttribute('data-bnav'));
+      await waitFor(async () => !(await page.evaluate(() => document.documentElement.hasAttribute('data-learn-keys'))), 'the keyboard went with the mode');
+      await page.waitForFunction(() => window.H5UI && window.H5UI.get().taskList);
 
       // Fill the gap: the letters open by themselves, the gap checks itself at its last letter, the grades pinned at the bottom.
       const { gapFor: phoneGap } = await import(path.join(root, 'scripts/h5-shell/learn-model.mjs'));
@@ -876,7 +872,7 @@ async function toTerminal(page) {
       assert.equal(await value(page, dictation), 'aPlease fix');
       assert.equal(await page.locator(dictation).evaluate(el => el.selectionStart), 1, 'the caret is after the new letter');
       await page.locator(dictation).fill('Please fix the login');
-      assert.equal(await page.locator('#h5-bnav').isVisible(), false);
+      assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-learn-keys')), true);
       const footer = await rect(page, '.h5-learn-footer');
       assert.ok(footer.bottom <= (await rect(page, '#h5-learn-keys')).y + 1, 'Check stays right above the keyboard');
       await shot(page, 'learn-phone-dictation.png');
@@ -902,11 +898,11 @@ async function toTerminal(page) {
       await page.locator('#h5-learn-mode').waitFor({ state: 'hidden' });
       await page.evaluate(() => history.back());
       await waitFor(async () => !(await ui(page, 'learnOpen')), 'back closes Learn');
-      assert.equal(await page.locator('#h5-bnav-sessions').getAttribute('aria-current'), 'page');
+      assert.equal(await page.evaluate(() => window.H5UI.get().app), null, 'Sessions is shown');
       // Another destination leaves Learn.
-      await item.tap();
+      await phoneGo(page, 'learn');
       await page.locator('#h5-learn .h5-learn-home').waitFor({ state: 'visible' });
-      await page.locator('#h5-bnav-settings').tap();
+      await phoneGo(page, 'settings');
       await waitFor(async () => (await ui(page, 'settingsOpen')) && !(await ui(page, 'learnOpen')), 'Settings replaces Learn');
       await context.close();
     }
@@ -917,7 +913,7 @@ async function toTerminal(page) {
       mock.translator = true;
       mock.settings = { ...mock.settings, audio_words: true, audio_sentences: true, audio_sentences_at: 'after', audio_repeat: 2, audio_pause: 1, audio_speed: 'normal', audio_stop_on_typing: true, study_with_handle: false, study_start_s: 15, study_autoread: true, study_sentence: true };
       await toTerminal(page);
-      await page.locator('#h5-bnav-learn').tap();
+      await phoneGo(page, 'learn');
       await page.locator('#h5-learn-due').waitFor();
       const spell = '#h5-learn-spell-input';
       const spokenOf = word => page.evaluate(w => window.spokenAt.filter(item => item.text === w), word);
@@ -1172,7 +1168,7 @@ async function toTerminal(page) {
       mock.translator = true;
       await toTerminal(page);
       await page.evaluate(() => { window.refuseSpeech = true; });
-      await page.locator('#h5-bnav-learn').tap();
+      await phoneGo(page, 'learn');
       await page.locator('#h5-learn-mode-spell').tap();
       await page.locator('#h5-learn-tap-play').waitFor({ timeout: 4000 });
       assert.equal(await page.locator('#h5-learn-hear').count(), 0);
@@ -1188,7 +1184,7 @@ async function toTerminal(page) {
       mock.translator = true;
       await toTerminal(page);
       await page.evaluate(() => { window.refuseSpeech = true; });
-      await page.locator('#h5-bnav-learn').tap();
+      await phoneGo(page, 'learn');
       await page.locator('#h5-learn-mode-fill').tap();
       await page.locator('#h5-learn-gap-input').waitFor();
       await page.locator('#h5-learn-tap-play').waitFor({ timeout: 4000 });
@@ -1231,7 +1227,7 @@ async function toTerminal(page) {
     }
     // ── The shared switch "English learning" ──
     const railIds = page => page.locator('#h5-columns-nav .h5-nav-item[data-view]').evaluateAll(items => items.map(item => item.id).filter(id => id !== 'h5-nav-settings')); // the page destinations; Settings sits at the bottom
-    const bnavIds = page => page.locator('#h5-bnav .h5-bnav-item').evaluateAll(items => items.map(item => item.id));
+    const drawerIds = async page => { await phoneDrawer(page); const ids = await page.locator('#h5-drawer-rail .h5-nav-item[data-view]').evaluateAll(items => items.map(item => item.id)); await page.evaluate(() => window.H5UI.actions.closeTasks()); await page.waitForFunction(() => !document.getElementById('h5-tasks')); return ids; };
     const learnRead = (mock, count) => waitFor(() => mock.requests.filter(request => request.path === '/api/learn/enabled' && request.method === 'GET').length >= count, 'the switch was read');
     {
       // Computer, on: Learn is a pinned destination (the pins here are Learn, Mind maps, Prototypes: the first after the divider); off: it is gone and the others keep their order.
@@ -1266,28 +1262,26 @@ async function toTerminal(page) {
       await on.context.close();
     }
     {
-      // Phone, off: four destinations filling the bar; Learn (the first pin) is not there, the next pin, Mind maps, is.
+      // Phone, off: the drawer's rail has no Learn item; the next pin, Mind maps, is first among the apps.
       const { context, page, mock } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true, enabled: false });
       await learnRead(mock, 1);
       await waitFor(async () => (await ui(page, 'learnEnabled')) === false, 'the page knows the switch is off');
-      await toTerminal(page); // the bar shows once a session is shown
-      assert.deepEqual(await bnavIds(page), ['h5-bnav-sessions', 'h5-attention', 'h5-bnav-maps', 'h5-bnav-apps', 'h5-bnav-settings']);
-      assert.equal(await page.locator('#h5-bnav-learn').count(), 0);
-      const boxes = await page.locator('#h5-bnav .h5-bnav-item').evaluateAll(items => items.map(item => { const r = item.getBoundingClientRect(); return { x: Math.round(r.x), w: Math.round(r.width), h: Math.round(r.height) }; }));
-      assert.ok(boxes.every(box => box.h === 56 && box.w >= 44 && box.x >= 0 && box.x + box.w <= 391), `the items fit the bar: ${JSON.stringify(boxes)}`);
-      assert.ok(boxes.every(box => Math.abs(box.w - boxes[0].w) <= 1), 'they share the width');
-      await page.locator('#h5-bnav-settings').click();
+      await toTerminal(page);
+      const ids = await drawerIds(page);
+      assert.deepEqual(ids.slice(0, 3), ['h5-nav-sessions', 'h5-nav-attention', 'h5-nav-maps']);
+      assert.ok(!ids.includes('h5-nav-learn'));
+      await phoneGo(page, 'settings');
       await page.locator('#h5-settings').waitFor();
-      await page.locator('#h5-bnav-sessions').click();
+      await phoneGo(page, 'sessions');
       await page.locator('#h5-settings').waitFor({ state: 'detached' });
       await context.close();
     }
     {
       // An open Learn page closes when the switch goes off; it comes back in the navigation when it is on (both widths).
-      for (const [viewport, touch, nav, ids] of [[{ width: 1440, height: 900 }, false, '#h5-nav-learn', railIds], [{ width: 390, height: 844 }, true, '#h5-bnav-learn', bnavIds]]) {
+      for (const [viewport, touch, nav, ids] of [[{ width: 1440, height: 900 }, false, '#h5-nav-learn', railIds], [{ width: 390, height: 844 }, true, '#h5-drawer-rail #h5-nav-learn', drawerIds]]) {
         const { context, page, mock } = await openPage(browser, { viewport, touch });
         if (touch) await toTerminal(page); else await page.locator('#h5-columns-nav').waitFor({ state: 'visible' });
-        await page.locator(nav).click();
+        if (touch) await phoneGo(page, 'learn'); else await page.locator(nav).click();
         await page.locator('#h5-learn').waitFor();
         mock.enabled = false;
         await page.clock.fastForward(61000); // the page reads the switch every minute while it is visible: another device turned it off
@@ -1296,7 +1290,7 @@ async function toTerminal(page) {
         await page.clock.runFor(400); // its slide up
         assert.equal(await page.locator('#h5-learn').count(), 0);
         assert.equal(await page.locator(nav).count(), 0, 'its destination is gone');
-        assert.equal((await ids(page)).includes('h5-bnav-learn') || (await ids(page)).includes('h5-nav-learn'), false);
+        assert.equal((await ids(page)).includes('h5-nav-learn'), false);
         mock.enabled = true;
         await page.clock.fastForward(61000);
         await waitFor(async () => (await ui(page, 'learnEnabled')) === true, 'on again');

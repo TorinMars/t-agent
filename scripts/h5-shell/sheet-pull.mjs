@@ -1,5 +1,5 @@
-// A finger that starts on a part of the page and pulls a sheet up from the bottom: the phone's bottom bar (BarGestures.jsx, the Needs you sheet) and a
-// chat's composer (ComposerGestures.jsx, the Recent sessions sheet). One decision for both ("Gestures of the phone" in docs/design/apps-and-navigation.md):
+// A finger that starts on a part of the page and pulls a sheet up from the bottom: a chat's composer
+// (ComposerGestures.jsx, the Recent sessions sheet). The decision ("Gestures of the phone" in docs/design/apps-and-navigation.md):
 // touch events on the document, in the capture phase, nothing running while nothing moves. The first move that is upward opens the sheet (`claimGesture`
 // of sheet-drag.mjs); from then on the finger puts the sheet where it is (`sheetControl`), and the let-go is the sheet's own decision by the position and
 // the speed (`releaseStops`). A sheet that is not there yet when the finger lifts (its chunk is slow) is left to `unfollowed`. A cancelled touch leaves the

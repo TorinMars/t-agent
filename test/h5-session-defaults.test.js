@@ -36,7 +36,7 @@ test('choosing a model: an alias replaces the name, Other keeps what was typed',
 test('the options are the ones the installed Claude Code lists', () => {
   assert.deepEqual(mod.EFFORTS.map(([value]) => value), ['', 'low', 'medium', 'high', 'xhigh', 'max']);
   assert.deepEqual(mod.PERMISSIONS.map(([value]) => value), ['', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions']);
-  assert.deepEqual(mod.MODELS.map(([value]) => value), ['', 'opus', 'sonnet', 'haiku', mod.OTHER]);
+  assert.deepEqual(mod.MODELS.map(([value]) => value), ['', 'fable', 'opus', 'sonnet', 'haiku', mod.OTHER]);
 });
 
 test('saving keeps the other saved keys and replaces the three choices, trimmed', () => {

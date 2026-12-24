@@ -151,7 +151,7 @@ On `/api/tasks`, `/v1/tasks` (token scope `terminal:execute`, the token's own ta
 has no effort; `description`: its one line, trimmed, at most 120 characters, left out when empty; `resolved`: the full id an alias stands for, the
 SDK's `resolvedModel`). A list kept before the last two existed is used as it is. The last
 list of a backend is kept (`system_state` `claude_chat_models_v1:<backend>`, this engine only) and offered before a process runs; before there is one,
-the Official backend offers Opus, Sonnet and Haiku (Haiku without effort) and another provider none. `effort: null` in `POST settings` goes back to the
+the Official backend offers Fable, Opus, Sonnet and Haiku (Haiku without effort) and another provider none. `effort: null` in `POST settings` goes back to the
 model's own default (`applyFlagSettings({ effortLevel: null })`). A change made while the process is starting goes into its launch options.
 
 The routes of phase 2 are in the sections below, each with its capability. Errors are `{ error: 'CODE', message? }`: `CHAT_NOT_CHAT` (409, the row is a terminal), `CHAT_LIMIT`, `CHAT_START_FAILED` (409 when a Claude terminal

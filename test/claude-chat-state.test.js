@@ -422,6 +422,22 @@ test('the name of a model carries its version', async () => {
   assert.equal(modelName(known, 'claude-opus-5-6'), 'Default (recommended)');
 });
 
+test('Fable is named like the other families, by its alias and by its full id', async () => {
+  const { modelFamily, modelName, modelLabel, modelMenu } = await import('../scripts/h5-shell/chat/chat-format.mjs');
+  const fable = { id: 'fable', name: 'Fable', efforts: [] };
+  assert.deepEqual(['fable', 'claude-fable-5-2'].map(modelFamily), ['fable', 'fable']);
+  assert.equal(modelName(fable), 'Fable');
+  assert.equal(modelName(fable, 'claude-fable-5-2'), 'Fable 5.2');
+  assert.equal(modelName({ id: 'claude-fable-5-2', name: 'Fable 5.2' }), 'Fable 5.2');
+  assert.equal(modelLabel({ models: [fable], model: 'fable' }), 'Fable');
+  assert.equal(modelLabel({ models: [fable], model: 'claude-fable-5-2' }), 'Fable 5.2');
+  assert.equal(modelLabel({ models: [], model: 'claude-fable-5-2' }), 'Fable 5.2');
+  // Claude Code may list the newest Fable by its full id instead of the alias: it is still the row of the family.
+  const listed = [{ id: 'opus', name: 'Opus 5.6' }, { id: 'claude-fable-5-2', name: 'Fable 5.2' }, { id: 'claude-fable-5-1', name: 'Fable 5.1' }];
+  const menu = modelMenu({ models: listed, model: 'fable' });
+  assert.deepEqual([menu.main.map(model => model.id), menu.current.id], [['claude-fable-5-2', 'opus'], 'claude-fable-5-2']);
+});
+
 test('the rows of the selector menu: one model per family, the rest under More models', async () => {
   const { modelMenu, modelEntry, modelLabel, effortsOf } = await import('../scripts/h5-shell/chat/chat-format.mjs');
   const all = ['low', 'medium', 'high', 'xhigh', 'max'];

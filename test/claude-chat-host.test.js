@@ -365,7 +365,7 @@ test('model, permission mode and effort change on the running query and are kept
 
 test('models before the first message: what this engine last listed, else the aliases, none for another provider; effort can go back to the default', async () => {
   const t = setup();
-  assert.deepEqual(t.host.snapshot(1, 'a').info.models.map(model => [model.id, model.efforts.length]), [['opus', 5], ['sonnet', 5], ['haiku', 0]]);
+  assert.deepEqual(t.host.snapshot(1, 'a').info.models.map(model => [model.id, model.efforts.length]), [['fable', 5], ['opus', 5], ['sonnet', 5], ['haiku', 0]]);
   t.row('d', { backend: 'deepseek' });
   assert.deepEqual(t.host.snapshot(1, 'd').info.models, []);
   // Chosen while the process is being started, before there is a query to tell: it starts with the choice.
@@ -385,6 +385,24 @@ test('models before the first message: what this engine last listed, else the al
   const other = setup({ adapter: { modelsFor: backend => (backend ? null : kept) } });
   assert.deepEqual(other.host.snapshot(1, 'b').info.models, kept);
   other.host.dispose();
+});
+
+test('a model list that fails is logged once and leaves the stand-in list', async () => {
+  const warnings = [];
+  const fake = createFakeSdk();
+  const loadSdk = async () => {
+    const sdk = await fake.loadSdk();
+    return { ...sdk, query: input => Object.assign(sdk.query(input), { supportedModels: async () => { throw new Error('no list today'); } }) };
+  };
+  const failing = setup({ host: { loadSdk, log: { warn: text => warnings.push(text) } } });
+  for (const id of ['a', 'b']) {
+    await failing.host.submit(1, id, { id: `m-${id}`, text: 'hi' });
+    await until(() => failing.host.get(1, id).live, 'the process');
+    await tick();
+  }
+  assert.deepEqual(warnings.filter(text => text.includes('supportedModels')), ['[claude-chat] Claude Code did not answer supportedModels: no list today']);
+  assert.deepEqual(failing.host.snapshot(1, 'a').info.models.map(model => model.id), ['fable', 'opus', 'sonnet', 'haiku']);
+  failing.host.dispose();
 });
 
 test('a listed model keeps one short description and the id it stands for, when Claude Code gives them', () => {

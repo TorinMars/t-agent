@@ -18,7 +18,7 @@ const SCHEMA = {
     { key: 'permission', label: 'Default permissions', group: 'Common', type: 'enum', path: ['permissions', 'defaultMode'],
       options: [['default', 'Default (confirm each one)'], ['acceptEdits', 'Auto-accept edits'], ['plan', 'Plan mode'], ['auto', 'Auto'], ['dontAsk', 'Don’t ask'], ['bypassPermissions', 'Skip all confirmations']],
       hint: 'Permission mode for new sessions. “Skip all confirmations” is risky and only recommended on an isolated development machine.' },
-    { key: 'model', label: 'Default model', group: 'Common', type: 'text', path: ['model'], placeholder: 'sonnet / opus / haiku or a full model ID', pattern: MODEL_NAME,
+    { key: 'model', label: 'Default model', group: 'Common', type: 'text', path: ['model'], placeholder: 'fable / opus / sonnet / haiku or a full model ID', pattern: MODEL_NAME,
       hint: 'Enter an alias or a full model ID.' },
     { key: 'effort', label: 'Default reasoning effort', group: 'Common', type: 'enum', path: ['effortLevel'], fileSkip: ['max'],
       options: sessionDefaults.EFFORTS.map(level => [level, level]),

@@ -5839,6 +5839,22 @@ I18n.add({
   "Updates come from GitHub.": "更新来自 GitHub。",
   "Automatic: from GitHub; from the main engine when GitHub cannot be read.": "自动：从 GitHub 获取；无法读取 GitHub 时从主引擎获取。",
   "Updates come from": "更新来源",
+  "Restart now": "立即重启",
+  "Install now": "立即安装",
+  "Restart now restarts this machine and updates the ticked engines at once. Update all lets each engine update by itself when its terminals are idle.": "“立即重启”会重启本机，并马上更新勾选的设备。“全部更新”让每台设备在其终端空闲时自行更新。",
+  "Install now installs it on this machine and updates the ticked engines at once. Update all lets each engine update by itself when its terminals are idle.": "“立即安装”会在本机安装新版本，并马上更新勾选的设备。“全部更新”让每台设备在其终端空闲时自行更新。",
+  "When idle": "空闲时重启",
+  "Restarts when sessions are idle": "会话空闲时重启",
+  "Ready to restart": "可以重启",
+  "Sessions restart: agent conversations resume, but running commands and terminal history are lost.": "会话会重新启动：AI 对话会恢复，但正在运行的命令和终端历史会丢失。",
+  "Running sessions keep running.": "正在运行的会话不受影响。",
+  "The restart also installs dependencies and takes a minute or two.": "重启时还会安装依赖，需要一两分钟。",
+  "Downloaded, ready to restart": "已下载，等待重启",
+  "Downloaded, ready to install": "已下载，等待安装",
+  "Downloading in the background": "正在后台下载",
+  "Ready to install": "可以安装",
+  "Download updates in the background": "在后台下载更新",
+  "A restart to use one stays your decision.": "是否重启以启用新版本，仍由你决定。",
 });
 // The note panel of Mind maps (scripts/mindmap/note-panel.js).
 I18n.add({

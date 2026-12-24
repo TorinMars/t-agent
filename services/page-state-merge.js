@@ -41,8 +41,9 @@ const DEVICE = /^[a-z0-9]{8,32}$/;
 // `ta-start-commands` is the Recent menu of the initial command of a new terminal ({ shell: { <command>: ms } }, "Initial command" in
 // docs/design/terminals.md): merged the same way, then cut to the TIME_MAP_CAPS newest commands of each kind (a tie by text), and further, oldest
 // first, while the value is longer than VALUE_MAX, so a merge never makes a value the page could not send.
-const TIME_MAPS = new Set(['ta-saved-commands-used', 'ta-start-commands']);
-const TIME_MAP_CAPS = { 'ta-start-commands': 10 };
+// `update-later` holds the versions whose "ready" notice was answered with Later ({ v: { <version>: ms } }), the same way, so two devices lose neither.
+const TIME_MAPS = new Set(['ta-saved-commands-used', 'ta-start-commands', 'update-later']);
+const TIME_MAP_CAPS = { 'ta-start-commands': 10, 'update-later': 10 };
 // `h5-tasks-expanded` is the set of tasks whose sessions are listed in the task list ({ <instance id>: { <task id>: ms } }). A time is positive for a task
 // that was opened at that time and negative for one that was closed at that time, so two devices that open or close different tasks at the same moment keep
 // both changes: every task takes the version with the later time (a tie goes to the greater number, so every engine picks the same). A close older than

@@ -21,7 +21,7 @@ The messages of the page (`ui.notify`, `ui.notifyEvent`) follow the platform's n
 
 ### A notice that stays
 
-`sticky: true` on an event with at least one action: it has no timer and no close button, its actions always show on a card, and a click or tap, a swipe, Escape and "Clear all" leave it (a phone banner can still be opened to its rows). Only an action takes it away, or its caller by key. The cap of 30 events never drops it. Used by the Mac app's reopen notice only.
+`sticky: true` on an event with at least one action: it has no timer and no close button, its actions always show on a card and as rows under a phone banner (whose text is not cut), and a click or tap, a swipe, Escape and "Clear all" leave it. Only an action takes it away, or its caller by key. The cap of 30 events never drops it. Used by the Mac app's reopen notice and by the notice of a downloaded update (`update-ready.mjs`, kind `update`, key `update-ready`; [update-check-and-versions.md](update-check-and-versions.md)).
 
 ### Notices that go away by themselves
 

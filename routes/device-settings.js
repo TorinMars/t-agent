@@ -63,6 +63,9 @@ const ALLOWLIST = Object.freeze([
   // Where that device gets its updates (routes/update-source.js).
   { method: 'GET', path: /^\/system\/update-source$/, body: null, timeoutMs: 20_000 },
   { method: 'PUT', path: /^\/system\/update-source$/, body: ['source'], timeoutMs: 20_000 },
+  // Whether it downloads updates in the background.
+  { method: 'GET', path: /^\/system\/update-background$/, body: null, timeoutMs: 20_000 },
+  { method: 'PUT', path: /^\/system\/update-background$/, body: ['enabled'], timeoutMs: 20_000 },
   { method: 'GET', path: /^\/environment\/tools$/, body: null, timeoutMs: 30_000 },
   { method: 'POST', path: /^\/environment\/tools$/, body: [], timeoutMs: 30_000 },
 ]);

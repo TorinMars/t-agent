@@ -250,7 +250,7 @@ module.exports = {
     },
     {
       name: 'engines-and-updates',
-      sources: [H + 'Engines.jsx', H + 'engine-errors.mjs', H + 'link-paste.mjs', H + 'LinkedUpdates.jsx', H + 'Update*.jsx', H + 'VersionSkew.jsx', H + 'Restart.jsx', H + 'restart-wait.mjs', H + 'update-check-failure.mjs', H + 'update-source-text.mjs', H + 'UpdateSourceSetting.jsx', 'lib/update-check-error.js',
+      sources: [H + 'Engines.jsx', H + 'engine-errors.mjs', H + 'link-paste.mjs', H + 'LinkedUpdates.jsx', H + 'Update*.jsx', H + 'VersionSkew.jsx', H + 'Restart.jsx', H + 'restart-wait.mjs', H + 'update-check-failure.mjs', H + 'update-source-text.mjs', H + 'UpdateSourceSetting.jsx', H + 'screen-update-ready.jsx', H + 'update-ready.mjs', H + 'update-ready-model.mjs', 'services/update-prepare.js', 'lib/update-check-error.js',
         'services/update-source.js', 'services/update-serve.js', 'routes/update-source.js', 'services/release-store.js', 'services/release-asset.js', 'services/browser-app-fetch.js', 'lib/browser-app-archives.js', 'lib/source-tar.js', 'routes/release-store.js', 'services/archive-updater.js', 'scripts/release-publish.js', 'scripts/build-record.js',
         H + 'EnvironmentCompare.jsx', H + 'environment-compare.mjs', H + 'PairingDialog.jsx', H + 'PeerFs.jsx', H + 'EngineExec.jsx', H + 'RemoteAccess.jsx',
         H + 'ServiceLinks.jsx', H + 'service-links-read.mjs', H + 'SignInHandover.jsx', H + 'sign-in-handover.mjs', H + 'PublicAddress.jsx', H + 'public-address.mjs', 'services/public-address.js', 'routes/public-address.js', 'lib/public-address.js', H + 'Passkeys.jsx', H + 'passkeys.mjs',
@@ -259,7 +259,7 @@ module.exports = {
         'routes/service-links.js', 'routes/remote-*.js', 'routes/engine-v1.js', 'routes/peer-fs.js', 'routes/engine-exec.js', 'routes/environment.js', 'routes/access.js',
         'routes/sign-in-handover.js', 'routes/updated-notice.js', 'services/updated-notice.js', 'services/access-log.js', 'public/js/passkey-codec.js'],
       tests: ['scripts/test-h5-engine-name-browser.cjs', 'scripts/test-h5-update-linked-browser.cjs', 'scripts/test-h5-update-source-browser.cjs', 'scripts/test-h5-updated-notice-browser.cjs',
-        'scripts/test-h5-update-all-browser.cjs', 'scripts/test-h5-restart-browser.cjs', 'scripts/test-h5-environment-browser.cjs', 'scripts/test-h5-peer-fs-browser.cjs', 'scripts/test-h5-engine-exec-browser.cjs',
+        'scripts/test-h5-update-all-browser.cjs', 'scripts/test-h5-update-ready-browser.cjs', 'scripts/test-h5-restart-browser.cjs', 'scripts/test-h5-environment-browser.cjs', 'scripts/test-h5-peer-fs-browser.cjs', 'scripts/test-h5-engine-exec-browser.cjs',
         'scripts/test-h5-service-links-browser.cjs', 'scripts/test-h5-sign-in-browser.cjs', 'scripts/test-h5-passkey-browser.cjs',
         'scripts/test-h5-access-log-browser.cjs', 'scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-entry-same-browser.cjs', 'scripts/test-h5-one-list-browser.cjs',
         'scripts/test-h5-offline-rows-browser.cjs', 'scripts/test-h5-shared-state-browser.cjs', 'scripts/test-login-handover-browser.cjs',

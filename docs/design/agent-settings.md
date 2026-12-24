@@ -105,6 +105,7 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `engines.commands` | confirm | device, `--engine` | Let the main engine run commands here |
 | `engines.accept-sign-in` | confirm | device, `--engine` | Accept sign-in from linked devices |
 | `engines.update-source` | confirm | device, `--engine` | Get updates from |
+| `engines.update-background` | confirm | device, `--engine` | Download updates in the background |
 | `engines.company-computer` | confirm | device, `--engine` | Company computer |
 | `engines.task-list-hidden` | normal | shared | Devices hidden from the task list |
 | `engines.work-dir` | normal | device, `--engine` | Working directory |

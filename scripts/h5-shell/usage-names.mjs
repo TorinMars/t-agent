@@ -179,7 +179,7 @@ const LABELS = {
   'h5-tg-test-call': 'Test call', 'h5-tg-use-here': 'Use this device as the sender', 'h5-tg-use-phone': 'Use phone number instead', 'h5-tg-use-qr': 'Use a QR code instead',
   'h5-tg-verify': 'Log in', 'h5-title-switch': 'Recent sessions', 'h5-token-copy': 'Copy', 'h5-token-create': 'Generate pairing code', 'h5-tr-clear': 'Delete all settings',
   'h5-tr-review': 'Review before sending', 'h5-tr-review-row': 'Review before sending', 'h5-tr-save': 'Save', 'h5-translate-button': 'Translate and send', 'h5-translate-send': 'Send',
-  'h5-update': 'Update', 'h5-update-all': 'Update all', 'h5-update-close': 'Close', 'h5-update-dismiss': 'Close', 'h5-update-force-retry': 'Choose force update…',
+  'h5-update': 'Update', 'h5-update-all': 'Update all', 'h5-update-background': 'Download updates in the background', 'h5-update-background-setting': 'Download updates in the background', 'h5-update-close': 'Close', 'h5-update-dismiss': 'Close', 'h5-update-force-retry': 'Choose force update…',
   'h5-update-linked-retry': 'Try again', 'h5-update-now': 'Force update now', 'h5-update-retry': 'Try again', 'h5-updated-close': 'Close', 'h5-upload-cancel': 'Cancel', 'h5-usage': 'Plan usage',
   'h5-usage-chip': 'Usage chip', 'h5-usage-clear': 'Clear', 'h5-usage-clear-cancel': 'Cancel', 'h5-usage-clear-confirm': 'Clear', 'h5-usage-day': 'Day', 'h5-usage-days-chart': 'Chart',
   'h5-usage-days-table': 'Table', 'h5-usage-device': 'Device', 'h5-usage-device-choice': 'Device', 'h5-usage-enabled': 'Record button use', 'h5-usage-export': 'Export JSON',

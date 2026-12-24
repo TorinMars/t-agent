@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
 import TextField from './TextField.jsx';
+import { SwitchRow } from './Form.jsx';
 import { api, t, tfill, keep } from './common.jsx';
 import { mainErrorText } from './update-source-text.mjs';
 
@@ -41,5 +42,28 @@ export function UpdateSourceSetting({ path, opened }) {
         {OPTIONS.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
       </TextField>
     </Box>
+  );
+}
+
+// "Download updates in the background" of one engine, beside "Get updates from" ("Updates are prepared in the background" there). `path` as above. Not
+// drawn on an engine without the route (an older one) or one that cannot download ahead (not a Git install).
+export function UpdateBackgroundSetting({ path, opened }) {
+  const [view, setView] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api('GET', path).then(next => { if (live) setView(next); }, () => { if (live) setView(null); });
+    return () => { live = false; };
+  }, [path, opened]);
+  if (!view || !view.supported) return null;
+  const save = async enabled => {
+    setBusy(true);
+    try { setView(await api('PUT', path, { enabled })); } catch { /* the switch stays as it was */ } finally { setBusy(false); }
+  };
+  return (
+    <SwitchRow
+      className="h5-update-background" inputId="h5-update-background-setting" label={t('Download updates in the background')}
+      secondary={t('A restart to use one stays your decision.')} checked={view.enabled} disabled={busy} onChange={checked => void save(checked)}
+    />
   );
 }

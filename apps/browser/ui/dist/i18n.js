@@ -6236,6 +6236,22 @@ I18n.add({
   "Updates come from GitHub.": "\u66f4\u65b0\u6765\u81ea GitHub\u3002",
   "Automatic: from GitHub; from the main engine when GitHub cannot be read.": "\u81ea\u52a8\uff1a\u4ece GitHub \u83b7\u53d6\uff1b\u65e0\u6cd5\u8bfb\u53d6 GitHub \u65f6\u4ece\u4e3b\u5f15\u64ce\u83b7\u53d6\u3002",
   "Updates come from": "\u66f4\u65b0\u6765\u6e90",
+  "Restart now": "\u7acb\u5373\u91cd\u542f",
+  "Install now": "\u7acb\u5373\u5b89\u88c5",
+  "Restart now restarts this machine and updates the ticked engines at once. Update all lets each engine update by itself when its terminals are idle.": "\u201c\u7acb\u5373\u91cd\u542f\u201d\u4f1a\u91cd\u542f\u672c\u673a\uff0c\u5e76\u9a6c\u4e0a\u66f4\u65b0\u52fe\u9009\u7684\u8bbe\u5907\u3002\u201c\u5168\u90e8\u66f4\u65b0\u201d\u8ba9\u6bcf\u53f0\u8bbe\u5907\u5728\u5176\u7ec8\u7aef\u7a7a\u95f2\u65f6\u81ea\u884c\u66f4\u65b0\u3002",
+  "Install now installs it on this machine and updates the ticked engines at once. Update all lets each engine update by itself when its terminals are idle.": "\u201c\u7acb\u5373\u5b89\u88c5\u201d\u4f1a\u5728\u672c\u673a\u5b89\u88c5\u65b0\u7248\u672c\uff0c\u5e76\u9a6c\u4e0a\u66f4\u65b0\u52fe\u9009\u7684\u8bbe\u5907\u3002\u201c\u5168\u90e8\u66f4\u65b0\u201d\u8ba9\u6bcf\u53f0\u8bbe\u5907\u5728\u5176\u7ec8\u7aef\u7a7a\u95f2\u65f6\u81ea\u884c\u66f4\u65b0\u3002",
+  "When idle": "\u7a7a\u95f2\u65f6\u91cd\u542f",
+  "Restarts when sessions are idle": "\u4f1a\u8bdd\u7a7a\u95f2\u65f6\u91cd\u542f",
+  "Ready to restart": "\u53ef\u4ee5\u91cd\u542f",
+  "Sessions restart: agent conversations resume, but running commands and terminal history are lost.": "\u4f1a\u8bdd\u4f1a\u91cd\u65b0\u542f\u52a8\uff1aAI \u5bf9\u8bdd\u4f1a\u6062\u590d\uff0c\u4f46\u6b63\u5728\u8fd0\u884c\u7684\u547d\u4ee4\u548c\u7ec8\u7aef\u5386\u53f2\u4f1a\u4e22\u5931\u3002",
+  "Running sessions keep running.": "\u6b63\u5728\u8fd0\u884c\u7684\u4f1a\u8bdd\u4e0d\u53d7\u5f71\u54cd\u3002",
+  "The restart also installs dependencies and takes a minute or two.": "\u91cd\u542f\u65f6\u8fd8\u4f1a\u5b89\u88c5\u4f9d\u8d56\uff0c\u9700\u8981\u4e00\u4e24\u5206\u949f\u3002",
+  "Downloaded, ready to restart": "\u5df2\u4e0b\u8f7d\uff0c\u7b49\u5f85\u91cd\u542f",
+  "Downloaded, ready to install": "\u5df2\u4e0b\u8f7d\uff0c\u7b49\u5f85\u5b89\u88c5",
+  "Downloading in the background": "\u6b63\u5728\u540e\u53f0\u4e0b\u8f7d",
+  "Ready to install": "\u53ef\u4ee5\u5b89\u88c5",
+  "Download updates in the background": "\u5728\u540e\u53f0\u4e0b\u8f7d\u66f4\u65b0",
+  "A restart to use one stays your decision.": "\u662f\u5426\u91cd\u542f\u4ee5\u542f\u7528\u65b0\u7248\u672c\uff0c\u4ecd\u7531\u4f60\u51b3\u5b9a\u3002",
 });
 // The note panel of Mind maps (scripts/mindmap/note-panel.js).
 I18n.add({

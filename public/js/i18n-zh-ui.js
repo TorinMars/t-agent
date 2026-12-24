@@ -2876,6 +2876,7 @@ I18n.add({
   "{1}m {2}s": "{1} 分 {2} 秒",
   "Open session": "打开会话",
   "Reply": "回复",
+  "Reply to Claude": "回复 Claude",
   "Reply to the agent": "回复智能体",
   "Reply failed: {1}": "回复失败：{1}",
 

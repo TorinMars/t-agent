@@ -1,5 +1,5 @@
 // Images of a Claude chat message ("The composer" in docs/design/claude-chat-page.md) against the real server of this checkout (temporary data and agent
-// homes, the scripted stand-in in the place of the Agent SDK) in headless Chromium: a phone (touch, the "+" menu's upload) and a computer (a paste, a
+// homes, the scripted stand-in in the place of the Agent SDK) in headless Chromium: a phone (touch, the upload of the window "Keys and tools" that "+" opens) and a computer (a paste, a
 // drop), in English and Chinese. An image added to the message shows as a thumbnail over the box, Remove takes it off, two are sent with the text, and
 // the page throws nothing meanwhile. The thumbnail's text is the file's own name in Chinese too, and copying does not carry the marks of keep().
 // SCREENSHOTS=<dir> saves pictures. Claude is never started.
@@ -43,16 +43,17 @@ async function images(browser, base, { width, height, touch, zh }, task, termina
     await page.waitForFunction(id => window.H5UI && window.H5UI.get().shownTarget && window.H5UI.get().shownTarget.terminalId === id && window.H5UI.get().chat, terminal).catch(async error => {
       throw new Error(`${name}: the session did not open: ${JSON.stringify(await page.evaluate(() => ({ target: window.H5UI.get().shownTarget, chat: Boolean(window.H5UI.get().chat), empty: window.H5UI.get().empty, notices: window.H5UI.get().notices.map(n => n.message) })))} ${error.message}`);
     });
-    await page.locator('#h5-chat-plus').waitFor();
+    await page.locator('#h5-line-tools').waitFor();
     await settled(page);
     const pictures = page.locator('#h5-chat-images .h5-chat-image');
     const add = async (names, kind) => {
       if (!touch) { await give(page, kind, names); return; }
-      await page.locator('#h5-chat-plus').tap();
-      await page.locator('#h5-chat-add-image').waitFor();
+      const upload = page.locator('#h5-float-keys [data-tool="image"]');
+      if (!(await upload.isVisible())) await page.locator('#h5-line-tools').tap();
+      await upload.waitFor();
       await settled(page);
       const chooser = page.waitForEvent('filechooser');
-      await page.locator('#h5-chat-add-image').tap();
+      await upload.tap();
       await (await chooser).setFiles(names.map(file => ({ name: file, mimeType: 'image/png', buffer: Buffer.from(PNG, 'base64') })));
     };
     const shown = async (count, step) => {

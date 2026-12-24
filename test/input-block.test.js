@@ -22,7 +22,8 @@ test('a terminal session gets the row on a phone and on a computer: over the pro
   assert.equal(inputRowKind({ shown: true, agent: null }), 'dock', 'a plain shell');
   assert.equal(inputRowKind({ shown: true, agent: 'codex' }), 'dock', 'a terminal without Claude\'s prompt row');
   assert.equal(inputRowKind({ shown: false, agent: 'claude' }), null, 'nothing is shown');
-  assert.equal(inputRowKind({ shown: true, agent: 'claude', chat: true }), null, 'a chat keeps its composer');
+  assert.equal(inputRowKind({ shown: true, agent: 'claude', chat: true }), 'chat', 'a Claude chat: the same row under the conversation');
+  assert.equal(inputRowKind({ shown: true, agent: 'claude', chat: true, enabled: false }), null, 'the switch is off: the classic composer');
   assert.equal(inputRowKind({ shown: true, agent: 'claude', enabled: false }), null, 'the switch is off: the classic bar');
   assert.equal(inputRowKind({ shown: true, agent: null, enabled: false }), null);
   assert.equal(inputRowKind(), null);
@@ -38,6 +39,12 @@ test('what is drawn: our row, the folded mark, nothing for a question or before 
   assert.equal(rowMode({ kind: 'prompt', open: false, placed: true, question: true }), 'none');
   assert.equal(rowMode({ kind: 'dock', open: false, placed: false, question: true }), 'dock', 'a docked row is always there');
   assert.equal(rowMode({ kind: 'prompt' }), 'none', 'a new page: open, not placed yet');
+  assert.equal(rowMode({ kind: 'chat', open: false, placed: false, question: true }), 'chat', 'a chat\'s row is always there, never folded, also while a request waits');
+});
+
+test('only the row on the prompt lies over the terminal', async () => {
+  const { rowOverTerminal } = await load();
+  assert.deepEqual(['open', 'collapsed', 'none', 'dock', 'chat', null].map(mode => rowOverTerminal(mode)), [true, true, true, false, false, false]);
 });
 
 test('whose input the prompt mark shows', async () => {
@@ -46,6 +53,7 @@ test('whose input the prompt mark shows', async () => {
   assert.equal(rowOwner({ mode: 'collapsed', focused: true }), 'terminal');
   assert.equal(rowOwner({ mode: 'dock', focused: true }), 'ours');
   assert.equal(rowOwner({ mode: 'dock', focused: false }), 'idle');
+  for (const focused of [true, false]) assert.equal(rowOwner({ mode: 'chat', focused }), 'ours', 'a chat has no other input');
   assert.equal(rowOwner({ mode: 'none' }), null);
   assert.equal(rowOwner(), null);
 });

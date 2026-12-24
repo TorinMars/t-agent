@@ -28,8 +28,9 @@ const busy = state => state === 'listening' || state === 'connecting';
 export const inBar = node => node === document.body || node === document.documentElement || Boolean(node && node.closest && node.closest('#h5-terminal, #h5-bottom'));
 
 // `block`: the mode is on; `open`: the line is open; `question`: Claude waits for a choice; `target`: the session shown, as a string. Returns the voice state the
-// line draws and what the mic, the menu and the keys do. The press on the mic, its bubbles and the outcome of a release are voice-hold.mjs.
-export function useLineVoice(ui, { block, open, question, target }) {
+// line draws and what the mic, the menu and the keys do. `fixed`: a row that is never folded (a chat's), whatever the terminal's row is. The press on the mic, its bubbles and the outcome of a release are voice-hold.mjs.
+export function useLineVoice(ui, { block, open, question, target, fixed = false }) {
+  const isOpen = useCallback(() => fixed || blockOpen(), [fixed]);
   const [state, setState] = useState('idle'); // the state of voice-input.js: idle, connecting, listening, stopping
   const [message, setMessage] = useState(''); // why it could not start
   const hold = useVoiceHold(); // the held mic, the hands-free recording and the send that waits for the last words
@@ -39,7 +40,7 @@ export function useLineVoice(ui, { block, open, question, target }) {
   now.current = { block, question, target, sending };
 
   // Nothing is sent into Claude's question or from a folded line.
-  useEffect(() => (block ? addVoiceGuard(() => !now.current.question && blockOpen()) : undefined), [block]);
+  useEffect(() => (block ? addVoiceGuard(() => !now.current.question && isOpen()) : undefined), [block, isOpen]);
   const giveUp = giveUpVoice;
   const finishAndSend = finishVoice;
   // The same action as the hidden microphone button: start hands-free, or stop.
@@ -57,18 +58,18 @@ export function useLineVoice(ui, { block, open, question, target }) {
     const changed = event => {
       setState(event.detail.state);
       // Started while folded (the menu of the mouse handle): the line opens, so the recording is seen.
-      if (now.current.block && event.detail.state === 'connecting' && !blockOpen()) setBlockOpen(true);
+      if (now.current.block && event.detail.state === 'connecting' && !isOpen()) setBlockOpen(true);
     };
     const failed = event => {
       const { denied, notConfigured } = event.detail;
-      if (!now.current.block || !blockOpen() || !(denied || notConfigured)) return; // the page's own notice
+      if (!now.current.block || !isOpen() || !(denied || notConfigured)) return; // the page's own notice
       event.preventDefault();
       setMessage(denied ? BLOCKED : NOT_SET_UP);
     };
     button.addEventListener('voice-state', changed);
     button.addEventListener('voice-fail', failed);
     return () => { button.removeEventListener('voice-state', changed); button.removeEventListener('voice-fail', failed); };
-  }, []);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!message) return undefined;
@@ -100,12 +101,12 @@ export function useLineVoice(ui, { block, open, question, target }) {
       if (isVoiceShortcut(event)) {
         if (!inBar(event.target) || !control || !control.enabled) return;
         take(event);
-        if (!blockOpen()) setBlockOpen(true);
+        if (!isOpen()) setBlockOpen(true);
         focusBox();
         toggle();
         return;
       }
-      if (!blockOpen() || !control) return;
+      if (!isOpen() || !control) return;
       if (event.key === 'Escape' && !event.isComposing) {
         if (event.target.closest && event.target.closest('[role="menu"], .MuiPopover-root')) return;
         if (voiceHoldPhase() === 'hold') return;
@@ -123,7 +124,7 @@ export function useLineVoice(ui, { block, open, question, target }) {
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [block, toggle, finishAndSend, giveUp]);
+  }, [block, toggle, finishAndSend, giveUp, isOpen]);
 
   // A press on the mic: hold to talk, or a click for hands-free (voice-hold.mjs).
   const press = event => { if (event.button === 0) setMessage(''); pressMic(event); };
@@ -220,6 +221,10 @@ export function LineEnd({ ui, voice, translating, pointer = true, draft = false,
     </Box>
   );
 }
+// Stop, a chat's control left of the send arrow while Claude works (`LineEnd` `before`): a small filled square.
+export function RowStop({ onStop }) {
+  return <ButtonBase id="h5-chat-stop" className="h5-ib-stop" type="button" aria-label={t('Stop')} title={t('Stop')} onClick={onStop} onMouseDown={event => event.preventDefault()} sx={STOP_SX}><Icon name="stopSquare" size={12} /></ButtonBase>;
+}
 // A control of the row is drawn 14px in a box one row high; in touch input mode the box is 44px wide and its tap area reaches 44px high around the row
 // (`::after`, which takes the tap and draws nothing).
 const TAP = theme => ({
@@ -245,6 +250,7 @@ const MIC_SX = [TAP, {
     '&::before': { content: '""', position: 'absolute', left: '50%', top: '50%', width: 'var(--h5-ib-row)', height: 'var(--h5-ib-row)', transform: 'translate(-50%, -50%)', borderRadius: '50%', bgcolor: 'error.main' },
   },
 }];
+const STOP_SX = [TAP, { color: 'text.primary' }];
 // The send arrow, in the primary colour; without a size while the row holds no text.
 const SEND_SX = [TAP, theme => ({
   color: theme.inputRow.send, '&:hover': { color: theme.inputRow.send }, '&.Mui-disabled': { color: 'text.disabled' },
@@ -256,15 +262,15 @@ const SEND_SX = [TAP, theme => ({
 // in red (an outline drawn as an SVG one cell wide: a text stroke is not the same in every browser), so the two differ without the hue; a docked row without
 // the focus is the dim glyph. A tap folds our row away or brings it back. `mark`: the other side holds text too (one light dot at the mark's upper right, the
 // same in both states). In touch input mode its tap area is 44px high around the glyph (`::after`) and as wide as the mark up to the page's edge: the field
-// begins right after it.
+// begins right after it. `chat`: the row of a chat, which has no other input: always ours, and a tap only puts the focus into the field.
 const OWNER_NAME = { ours: 'Use the terminal\'s own input', terminal: 'Use the input line', idle: 'Type in the input line' };
 const OWNER_MARK = { ours: 'Use the terminal\'s own input (it holds text)', terminal: 'Use the input line (draft kept)' };
-export function RowPrompt({ owner, mark = false, onTap }) {
-  const name = t((mark && OWNER_MARK[owner]) || OWNER_NAME[owner] || OWNER_NAME.ours);
+export function RowPrompt({ owner, mark = false, chat = false, onTap }) {
+  const name = t(chat ? OWNER_NAME.idle : (mark && OWNER_MARK[owner]) || OWNER_NAME[owner] || OWNER_NAME.ours);
   return (
     <ButtonBase
-      className="h5-ib-prompt" id="h5-row-prompt" data-owner={owner || undefined} aria-label={name} title={owner === 'terminal' ? `${name} (${SHORTCUT_LABEL})` : owner === 'ours' ? `${name} (Esc)` : name}
-      aria-pressed={owner === 'ours'} aria-controls="h5-translate" onClick={onTap} onMouseDown={event => event.preventDefault()} sx={PROMPT}
+      className="h5-ib-prompt" id="h5-row-prompt" data-owner={owner || undefined} aria-label={name} title={chat ? name : owner === 'terminal' ? `${name} (${SHORTCUT_LABEL})` : owner === 'ours' ? `${name} (Esc)` : name}
+      aria-pressed={chat ? undefined : owner === 'ours'} aria-controls="h5-translate" onClick={onTap} onMouseDown={event => event.preventDefault()} sx={PROMPT}
     >
       <span className="h5-ib-glyph" aria-hidden="true">{'\u276f\u00a0'}</span>
       {owner === 'terminal' ? (

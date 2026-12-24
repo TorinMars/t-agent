@@ -141,7 +141,7 @@ test('the keys: two rows of the keys that are pressed, the arrows as on a keyboa
 
 test('the tools: the buttons of the bottom tools row without Recent sessions, only what the page has now', async () => {
   const { TOOL_ITEMS, CHAT_KEYS, floatTools, toolsEnv } = await load('float-keys-model.mjs');
-  assert.deepEqual(TOOL_ITEMS.map(item => item.id), ['view', 'keyboard', 'draft', 'image', 'commands', 'voice', 'docs']);
+  assert.deepEqual(TOOL_ITEMS.map(item => item.id), ['view', 'keyboard', 'draft', 'image', 'slash', 'commands', 'voice', 'docs']);
   assert.equal(TOOL_ITEMS.some(item => /recent|cycle|session/i.test(item.id)), false, 'Recent sessions is a swipe');
   const every = () => true;
   const page = { picker: true, voice: true };
@@ -149,7 +149,8 @@ test('the tools: the buttons of the bottom tools row without Recent sessions, on
   assert.deepEqual(ids(toolsEnv({ input: 'touch', viewSwitch: { view: 'terminal' } }, every, page)), ['view', 'keyboard', 'draft', 'image', 'commands', 'voice', 'docs'], 'a Claude session in its terminal on a phone');
   assert.deepEqual(ids(toolsEnv({ input: 'touch' }, every, page)), ['keyboard', 'draft', 'image', 'commands', 'voice', 'docs'], 'a plain terminal has no other view');
   assert.deepEqual(ids(toolsEnv({ input: 'pointer' }, every, page)), ['image', 'commands', 'voice', 'docs'], 'a computer has no on-screen keyboards');
-  assert.deepEqual(ids(toolsEnv({ input: 'touch', chat: {}, viewSwitch: { view: 'chat' } }, every, page)), ['view', 'image', 'commands', 'voice', 'docs'], 'a chat: its composer is the draft box');
+  assert.deepEqual(ids(toolsEnv({ input: 'touch', chat: {}, viewSwitch: { view: 'chat' } }, every, page)), ['view', 'image', 'slash', 'commands', 'voice', 'docs'], 'a chat: its row is the draft box, and it has the commands of its session');
+  assert.deepEqual(ids(toolsEnv({ input: 'touch', chat: {} }, name => name !== 'openChatCommands', page)), ['image', 'commands', 'voice', 'docs'], 'a chat with the classic composer has them in its plus');
   assert.deepEqual([...CHAT_KEYS], ['Escape', 'ArrowUp', 'ArrowDown', 'Enter']);
   assert.deepEqual(ids(toolsEnv({ input: 'touch' }, () => false, {})), ['keyboard', 'draft'], 'what the page lacks is left out');
 });

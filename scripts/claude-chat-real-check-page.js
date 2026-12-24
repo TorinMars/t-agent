@@ -113,10 +113,10 @@ function createPageSteps(check, { chromium }) {
     }
     return made;
   }
-  // The row under the composer against what the session reports.
+  // The footer rows against what the session reports.
   async function status() {
     const { page, errors } = await computer();
-    const row = page.locator('.h5-chat-statusrow');
+    const row = page.locator('#h5-chat-footer');
     await row.locator('#h5-chat-selector').waitFor();
     await page.waitForTimeout(500);
     const { info } = await check.snapshot();

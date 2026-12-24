@@ -3315,6 +3315,7 @@
   // What the header and the composer draw of the chat shown.
   function publishChat() {
     const status = chat.status || {};
+    publishChatLook();
     ui.set({ chat: { key: chat.key, state: status.state || 'none', running: Boolean(status.running), info: status.info || null, unsupported: Boolean(status.unsupported), empty: Boolean(status.empty), request: Boolean(status.request), panel: Boolean(status.panel) } });
   }
   function ackChat() {
@@ -3562,6 +3563,19 @@
     if (!look || look.background !== theme.background || look.foreground !== theme.foreground || look.font !== fontFamily || look.size !== fontSize) {
       ui.set({ terminalLook: { background: theme.background, foreground: theme.foreground, font: fontFamily, size: fontSize } });
     }
+  }
+  // A chat's bottom is drawn in the terminal's look too (Terminal.jsx `BottomArea`), also when this page has not drawn a terminal of this font size yet: the
+  // look of a new terminal here, and the row height xterm gives this font (its measured height, up to a whole device pixel).
+  function publishChatLook() {
+    const size = terminalFontSize();
+    const look = ui.get().terminalLook;
+    if (look && look.size === size && ui.get().terminalCell > 0) return;
+    const pen = document.createElement('canvas').getContext('2d');
+    pen.font = `${size}px ${TERMINAL_FONT_FAMILY}`;
+    const box = pen.measureText('W');
+    const high = (box.fontBoundingBoxAscent || 0) + (box.fontBoundingBoxDescent || 0) || size * 1.17;
+    const dots = window.devicePixelRatio || 1;
+    ui.set({ terminalCell: Math.ceil(high * dots) / dots, terminalLook: { ...TERMINAL_THEME, font: TERMINAL_FONT_FAMILY, size } });
   }
   // Where Claude's prompt row is on the shown terminal's screen, as the rows under it (`state.terminalPromptRow`), for the input line that follows it. Only while the
   // line mode is on (the shell then gives its finder, `ui.actions.findPromptRow`), after a redraw of the screen (xterm's `onRender`, at most once a frame, so the line
@@ -6192,6 +6206,7 @@
     if (input === lastInput) return;
     lastInput = input;
     if (session && !session.disposed) { session.term.options.fontSize = terminalFontSize(); refit(session); }
+    if (chat) publishChatLook();
     fitViewport();
     autosize();
     void syncWakeLock();

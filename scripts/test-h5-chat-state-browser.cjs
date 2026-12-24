@@ -210,7 +210,7 @@ async function switching(view, at, terminal) {
   await showRow(view, at, one);
   await listRow(view, one).locator('.h5-terminal-main').click();
   await page.locator('.h5-chat-root').waitFor();
-  assert.ok(await page.locator('.h5-chat-statusrow').isVisible(), 'the status line is there');
+  assert.ok(await page.locator('#h5-chat-footer .h5-chat-footer-info').isVisible(), 'the footer rows are there');
   assert.ok(await page.locator('#h5-translate-input').isEditable(), 'the box takes typing');
   assert.equal(await page.locator('.h5-chat-empty', { hasText: 'Loading' }).count(), 0);
   await page.locator('.h5-chat-waiting').waitFor({ timeout: 2000 });
@@ -317,8 +317,8 @@ async function headers(browser, at, { width, height, touch, zh }) {
   }
   assert.deepEqual(seen.chat, seen.terminal, `the header at ${name}`);
   assert.deepEqual(seen['chat typing'], seen['terminal typing'], `the header at ${name} with the keyboard up`);
-  // More differs only by what a chat cannot have: the width of a terminal and the input row.
-  const own = ['h5-term-width', 'h5-input-block'];
+  // More differs only by what a chat cannot have: the width of a terminal.
+  const own = ['h5-term-width'];
   assert.deepEqual(seen['chat more'], seen['terminal more'].filter(id => !own.includes(id)), `More at ${name}`);
   if (touch) {
     for (const selector of ['#h5-open-tasks', '#h5-header-new-session', '#h5-search', '#h5-usage', '#h5-header-more']) {

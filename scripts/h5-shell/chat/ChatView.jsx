@@ -1,6 +1,7 @@
 // The view of a Claude chat session ("The view" in docs/design/claude-chat-page.md): the transcript in its reading column, what waits in the
-// queue, the status line, the request that waits for the person, the empty state and the side panel. The composer is the page's own input box (h5.js;
+// queue, the footer rows under the input row (drawn into the bottom area) or the classic status line, the request that waits for the person, the empty state and the side panel. The composer is the page's own input box (h5.js;
 // Terminal.jsx `BottomArea`). Mounted by `createChatView` (chat/chat-mount.jsx) into the terminal area.
+import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -13,7 +14,9 @@ import { ChatList, column } from './ChatList.jsx';
 import { ChatPanel } from './ChatPanel.jsx';
 import { ChatRequest } from './ChatRequest.jsx';
 import { ChatRow } from './chat-rows.jsx';
+import { ChatFooter } from './ChatFooter.jsx';
 import { ChatStatusRow } from './ChatStatusRow.jsx';
+import { blockEnabled, footerSlot, subscribe as subscribeBlock } from '../input-block-state.mjs';
 import { isActive, queuedMessages, toRows } from './chat-state.mjs';
 import { useStore } from '../use-store.mjs';
 
@@ -87,6 +90,8 @@ export function ChatView({ ui, controller, openFile, openChange, openLink, onSta
   const panelFocus = useSyncExternalStore(panel.subscribe, panel.focus);
   const phone = !useMediaQuery('(min-width: 900px)', { noSsr: true });
   const { chat } = view;
+  const inRow = useSyncExternalStore(subscribeBlock, blockEnabled);
+  const footer = useSyncExternalStore(subscribeBlock, footerSlot);
   const [open, setOpen] = useState(() => memory.open || new Set());
   const [more, setMore] = useState(() => memory.more || new Map());
   memory.open = open;
@@ -128,7 +133,8 @@ export function ChatView({ ui, controller, openFile, openChange, openLink, onSta
       {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
       {empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} memory={memory} />}
       <Queue items={queued} takeBack={id => controller.takeBack(id)} />
-      {view.unsupported || view.failed ? null : <ChatStatusRow ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />}
+      {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />, footer)
+        : inRow ? null : <ChatStatusRow ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />}
       <ChatRequest pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />
       <ChatPanel open={panelOpen} phone={phone} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
     </Box>

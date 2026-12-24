@@ -109,6 +109,7 @@ export function UpdateButton({ ui }) {
         downSince = null;
         setStatus(next);
         observe(next);
+        if (ui.actions.macApp) ui.actions.macApp.onStatus(next); // in the Mac app: is the running app still the installed one (mac-app-watch.mjs)
         // An engine on an older version that lacks something shared: the task list's banner ("When engines run different versions").
         if ((ui.get().versionSkew || null) !== (next.version_skew || null)) ui.set({ versionSkew: next.version_skew || null });
         if (next.updated_notice) { if (!ui.get().updatedNotice) ui.set({ updatedNotice: 'pending' }); showUpdatedNotice(ui); } // "Updated to v…" ("Notice after an update" in docs/design/update-check-and-versions.md)

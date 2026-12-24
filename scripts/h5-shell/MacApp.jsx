@@ -9,6 +9,7 @@ import { api, t } from './common.jsx';
 import { Hint, MinorHeading, Section } from './Form.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
 import { copyText } from './copy-text.mjs';
+import { compareVersions, isOwnServer, reopenHandler, reopenState, runningApp } from './mac-app-reopen.mjs';
 
 // "Mac app", a part of Settings → Info (`#h5-sec-mac-app`; "Server and floating window integration" in
 // docs/design/mac-app.md): read only. GET /api/system/app-info, read each time the group opens: whether T-Agent.app is installed on
@@ -32,18 +33,7 @@ export function addressLabel(label) {
   return known[label] || String(label || '');
 }
 
-// -1, 0 or 1 for dotted version numbers; null when either is not one.
-export function compareVersions(a, b) {
-  const parse = value => (/^\d+(\.\d+)*$/.test(String(value || '')) ? String(value).split('.').map(Number) : null);
-  const left = parse(a);
-  const right = parse(b);
-  if (!left || !right) return null;
-  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
-    const diff = (left[i] || 0) - (right[i] || 0);
-    if (diff) return diff > 0 ? 1 : -1;
-  }
-  return 0;
-}
+export { compareVersions };
 
 // A folder as one shell word: as it is when it has only safe characters, else in single quotes.
 const shellWord = value => (/^[A-Za-z0-9_./~+-]+$/.test(value) ? value : `'${String(value).replace(/'/g, "'\\''")}'`);
@@ -82,13 +72,16 @@ function appState(app, serverVersion) {
   return ['warning.main', app.version ? t('Not the server’s version: rebuild it') : t('Version unknown: rebuild it')];
 }
 
-// The line of the automatic rebuild as [palette path, text], or null (idle, skipped, nothing known).
-export function autobuildLine(autobuild) {
+// The line of the automatic rebuild as [palette path, text], or null (idle, skipped, nothing known). `needed`: in the Mac app on this Mac, whether
+// the running app is not the installed one (the rule of the notice, mac-app-reopen.mjs), so the card never disagrees with it; null elsewhere, where
+// the server's `restart_needed` (the app ran when it was rebuilt) is all that is known.
+export function autobuildLine(autobuild, needed = null, installedVersion = '') {
+  if (needed) return ['success.main', t(`Updated to ${installedVersion}. Quit and reopen the app to use it.`)];
   if (!autobuild || typeof autobuild !== 'object') return null;
   const version = typeof autobuild.version === 'string' && autobuild.version ? autobuild.version : '';
   if (autobuild.state === 'waiting' || autobuild.state === 'building') return ['text.secondary', t('Rebuilding the app for this version…')];
   if (autobuild.state === 'updated') {
-    return ['success.main', autobuild.restart_needed ? t(`Updated to ${version}. Quit and reopen the app to use it.`) : t(`Updated to ${version}.`)];
+    return ['success.main', (needed === null ? autobuild.restart_needed : needed) ? t(`Updated to ${version}. Quit and reopen the app to use it.`) : t(`Updated to ${version}.`)];
   }
   if (autobuild.state === 'failed') return ['error.main', t(`Could not rebuild the app: ${autobuild.reason || t('Unknown')}`)];
   return null;
@@ -100,14 +93,21 @@ export function MacAppSection({ opened }) {
   useEffect(() => {
     if (remote) return undefined;
     let alive = true;
-    api('GET', '/api/system/app-info').then(answer => { if (alive) setInfo(answer && typeof answer === 'object' ? answer : null); }).catch(() => { if (alive) setInfo(null); });
+    api('GET', '/api/system/app-info').then(answer => {
+      if (!alive) return;
+      setInfo(answer && typeof answer === 'object' ? answer : null);
+      if (window.H5UI?.actions.macApp) window.H5UI.actions.macApp.apply(answer); // the notice hears what the card reads
+    }).catch(() => { if (alive) setInfo(null); });
     return () => { alive = false; };
   }, [opened, remote]);
   if (remote || !info || !info.app) return null;
   const { app } = info;
   const server = info.server || {};
   const [stateColor, state] = appState(app, server.version);
-  const rebuildLine = app.installed ? autobuildLine(info.autobuild) : null;
+  const inApp = Boolean(runningApp(navigator.userAgent)) && isOwnServer(window.location.hostname);
+  const needed = inApp ? reopenState({ userAgent: navigator.userAgent, hostname: window.location.hostname, info }).needed : null;
+  const handler = needed ? reopenHandler(window) : null;
+  const rebuildLine = app.installed ? autobuildLine(info.autobuild, needed, app.version || server.version) : null;
   const addresses = Array.isArray(info.addresses) ? info.addresses.filter(entry => entry && typeof entry.url === 'string') : [];
   return (
     <Section id="mac-app" title="Mac app">
@@ -124,8 +124,9 @@ export function MacAppSection({ opened }) {
           />
         </ListItem>
         {rebuildLine ? (
-          <ListItem disableGutters id="h5-mac-app-autobuild" data-state={info.autobuild.state}>
-            <ListItemText primary={rebuildLine[1]} slotProps={{ primary: { id: 'h5-mac-app-autobuild-text', variant: 'body2', color: rebuildLine[0], sx: { overflowWrap: 'anywhere' } } }} />
+          <ListItem disableGutters id="h5-mac-app-autobuild" data-state={info.autobuild?.state || 'idle'} sx={{ gap: 1 }}>
+            <ListItemText sx={{ minWidth: 0 }} primary={rebuildLine[1]} slotProps={{ primary: { id: 'h5-mac-app-autobuild-text', variant: 'body2', color: rebuildLine[0], sx: { overflowWrap: 'anywhere' } } }} />
+            {handler ? <Button id="h5-mac-app-reopen" variant="outlined" size="small" sx={{ flexShrink: 0 }} onClick={() => handler.postMessage('reopen')}>{t('Reopen')}</Button> : null}
           </ListItem>
         ) : null}
         {app.installed && app.path ? (

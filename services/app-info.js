@@ -188,7 +188,8 @@ function readPlistWithPlutil(file) {
 }
 
 // The T-Agent app installed on this Mac: ~/Applications/T-Agent.app, then /Applications/T-Agent.app. Only on macOS (null elsewhere).
-// { installed, path, version, matches_server, shell_current }; the answer is kept for APP_CACHE_MS, and read again when `refreshKey()` changes
+// { installed, path, version, hash, matches_server, shell_current }; `hash` is the bundle's TAgentSourceHash (null when it has none), which the page
+// compares with the running app's own ("Running app" in docs/design/mac-app.md); the answer is kept for APP_CACHE_MS, and read again when `refreshKey()` changes
 // (the automatic rebuild installed a new copy). `shell_current` is whether the app's TAgentSourceHash equals `sourceHash()`, the hash of the
 // current shell code (lib/mac-app-source.js): an app built from the same shell code is current even when its version is older. Null when either
 // is not known (not installed, or no hash for the current source).
@@ -217,7 +218,8 @@ function createMacAppProbe({ platform = process.platform, homedir = require('nod
     const key = refreshKey();
     if (!cached || time - cached.at >= cacheMs || cached.key !== key) cached = { at: time, key, value: await look() };
     const server = serverVersion();
-    const { hash, ...value } = cached.value;
+    const value = cached.value;
+    const { hash } = value;
     let current = null;
     try { current = sourceHash(); } catch { current = null; }
     return {

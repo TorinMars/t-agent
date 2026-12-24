@@ -251,3 +251,16 @@ test('the key is cut to a safe length', async () => {
   const { makeNotice, KEY_MAX } = await model();
   assert.equal(makeNotice(1, 'x', 'error', { key: 'k'.repeat(500) }).key.length, KEY_MAX);
 });
+
+test('a sticky event has no timer, needs an action and is not dropped by the cap', async () => {
+  const model = await import(pathToFileURL(path.join(__dirname, '..', 'scripts', 'h5-shell', 'notices-model.mjs')));
+  const action = { label: 'Later', run: () => {} };
+  const sticky = model.makeNotice(1, 'm', 'info', { sticky: true, actions: [action], event: { title: 't', kind: 'update' } });
+  assert.equal(sticky.sticky, true);
+  assert.equal(model.durationFor(sticky, 'pointer'), null);
+  assert.equal(model.durationFor(sticky, 'touch'), null);
+  assert.equal(model.makeNotice(2, 'm', 'info', { sticky: true, event: { title: 't' } }).sticky, undefined, 'without an action it could never be closed');
+  let list = model.addNotice([], sticky);
+  for (let id = 10; id < 10 + model.MAX_EVENTS + 5; id += 1) list = model.addNotice(list, model.makeNotice(id, `n${id}`, 'info', { event: { title: 'x' } }));
+  assert.ok(list.some(entry => entry.id === 1), 'the sticky notice stays past the cap');
+});

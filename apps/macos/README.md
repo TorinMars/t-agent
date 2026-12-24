@@ -14,9 +14,10 @@ A native window for the T-Agent web service: the page in a WKWebView, a menu bar
 | `Placeholder.swift` | The not-running view and its text per state |
 | `StatusMenu.swift` | The menu bar item: entries per state, the web addresses, the icon drawn in code |
 | `MainMenu.swift` | The main menu; the Edit menu makes Cmd+C / V / X / A / Z work in the page |
-| `MainWindow.swift` | The window, the web view and its navigation, UI and download delegates, the `tagentOpen`, `tagentInputSource` and `tagentWindow` message handlers, the switch of the title bar |
+| `MainWindow.swift` | The window, the web view and its navigation, UI and download delegates, the `tagentOpen`, `tagentInputSource`, `tagentReopen` and `tagentWindow` message handlers, the switch of the title bar |
 | `WindowChrome.swift` | The merged title bar: the decision, the values the page is told, the page script (mark, attribute, CSS variables, drag areas), the web view that drags and the window buttons' place |
 | `InputSource.swift` | English input while spelling: the `tagentInputSource` messages (`inputSourceRequest`), the remember / switch / restore state, the injected input source calls (Carbon TIS) |
+| `Reopen.swift` | Starting the installed app again from the page (`tagentReopen`): which bundle, the detached waiter command, then quit |
 | `AppDelegate.swift` | The wiring, the Apple Event for links, the alerts, the preferences, the real services |
 | `SelfTest.swift` | `--self-test` and its fakes |
 

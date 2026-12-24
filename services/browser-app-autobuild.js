@@ -5,9 +5,11 @@
 //   bundle): until then the state is `ready` and `pgrep` looks every POLL_MS;
 // - the signature must not get weaker (saved passwords and cookies are tied to it): an app signed with a certificate is only replaced by a
 //   bundle signed with the same authority and identifier.
+// The app, while it runs, may ask to restart and update (startUpdate, cancelUpdate, quitting; "Asking to restart, with progress" in the design
+// doc; services/browser-app-update-link.js hands it over through two files): the install then runs in two phases, stage and finish.
 //
-// state(): { state: 'idle'|'waiting'|'installing_tools'|'building'|'ready'|'updated'|'failed'|'skipped', at, version, reason, log_tail?,
-// install_dir? } in GET /api/browser-ext as `app_update`; null off macOS. Never runs with NODE_ENV=test, TA_BROWSER_APP_AUTOBUILD=0, in CI, or
+// state(): { state: 'idle'|'waiting'|'installing_tools'|'building'|'ready'|'installing'|'updated'|'failed'|'skipped', at, version, reason,
+// step?, percent? (while installing: 'checking'|'copying'|'restarting'), log_tail?, install_dir? } in GET /api/browser-ext as `app_update`; null off macOS. Never runs with NODE_ENV=test, TA_BROWSER_APP_AUTOBUILD=0, in CI, or
 // in a server started by hand in a T-Agent terminal (no PM2). It never blocks the start and never throws.
 const childProcess = require('node:child_process');
 const nodeFs = require('node:fs');
@@ -28,10 +30,13 @@ const TOOLS_TIMEOUT_MS = 15 * 60 * 1000;
 const TIMEOUT_MS = 20 * 60 * 1000;
 const INSTALL_TIMEOUT_MS = 10 * 60 * 1000;
 const NICENESS = 10;
+const EXIT_POLL_MS = 300; // after the app was told to quit
+const EXIT_WAIT_MS = 30 * 1000;
+const STAGED_NAME = `.${APP_NAME}.app.staged`; // scripts/build-browser-app.js
 const OUTPUT_KEEP = 16 * 1024;
 const EXIT_APP_RUNNING = 3; // scripts/build-browser-app.js --only-if-closed
 const STAGING = /^\.build-browser-([1-9]\d*)$/; // the build script's staging folder in dist/, named after its pid
-const STATES = ['idle', 'waiting', 'installing_tools', 'building', 'ready', 'updated', 'failed', 'skipped'];
+const STATES = ['idle', 'waiting', 'installing_tools', 'building', 'ready', 'installing', 'updated', 'failed', 'skipped'];
 const PROXY_NAMES = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'];
 const HAND_COMMAND = 'npm run build:browser-app -- --install';
 
@@ -119,10 +124,16 @@ function createBrowserAppAutobuild({
   let buildPid = null; // the running build script, whose staging folder goes when it is ended
   let running = null; // the promise of the step in progress
   let ownLock = false;
+  let session = null; // the update the running app asked for: { phase: 'staging'|'staged'|'finishing', cancelled, quitting, deadline, timer }
+  const listeners = new Set();
+  const stagedPath = () => path.join(path.dirname(bundle()), STAGED_NAME);
 
   const iso = () => new Date(now()).toISOString();
   function setState(next, { persist = false } = {}) {
-    current = { state: next.state, at: iso(), version, reason: next.reason || null, ...(next.log_tail ? { log_tail: next.log_tail } : {}) };
+    current = {
+      state: next.state, at: iso(), version, reason: next.reason || null, ...(next.log_tail ? { log_tail: next.log_tail } : {}),
+      ...(next.step ? { step: next.step, percent: next.percent || 0 } : {}),
+    };
     if (persist) {
       try {
         fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -131,6 +142,7 @@ function createBrowserAppAutobuild({
         fs.renameSync(temp, stateFile);
       } catch (error) { log(`[browser-app] could not save ${STATE_FILE}: ${error.message}`); }
     }
+    for (const listener of listeners) { try { listener(state()); } catch (error) { log(`[browser-app] update listener failed: ${error.message}`); } }
     return current;
   }
   function fail(reason, output) {
@@ -236,13 +248,14 @@ function createBrowserAppAutobuild({
   }
 
   // One command at low priority, as its own process group, with a time limit.
-  function runChild(command, { cwd, limitMs }) {
+  function runChild(command, { cwd, limitMs, onLine = null }) {
     return new Promise(resolve => {
       let output = '';
       let stderr = '';
       let timedOut = false;
       let finished = false;
       let killTimer = null;
+      let partial = '';
       const finish = (code, signal, error) => {
         if (finished) return;
         finished = true;
@@ -256,7 +269,13 @@ function createBrowserAppAutobuild({
       } catch (error) { finish(null, null, error); return; }
       child = started;
       const keep = (text, chunk) => (text + chunk).slice(-OUTPUT_KEEP);
-      if (started.stdout) started.stdout.on('data', chunk => { output = keep(output, chunk); });
+      if (started.stdout) started.stdout.on('data', chunk => {
+        output = keep(output, chunk);
+        if (!onLine) return;
+        const lines = (partial + chunk).split('\n');
+        partial = lines.pop();
+        lines.forEach(onLine);
+      });
       if (started.stderr) started.stderr.on('data', chunk => { output = keep(output, chunk); stderr = keep(stderr, chunk); });
       killTimer = schedule(() => {
         timedOut = true;
@@ -356,7 +375,7 @@ function createBrowserAppAutobuild({
 
   // Installs the built bundle when the app is closed.
   async function install() {
-    if (stopped) return current;
+    if (stopped || session) return current;
     const decision = await decide();
     if (decision.action !== 'update') return setState(decision);
     if (await appRunning()) return waitForClose();
@@ -377,6 +396,149 @@ function createBrowserAppAutobuild({
     if (!after || after.hash !== hash) return fail('The install finished, but the installed app does not carry the new source hash', result.output);
     log(`[browser-app] ${BUNDLE_NAME} updated to ${version}`);
     return setState({ state: 'updated' }, { persist: true });
+  }
+
+  // ---- The update the running app asked for ----------------------------------------------------------------------------------------
+  // Removes the staged copy: only a real folder of that exact name, next to the installed app.
+  function removeStaged() {
+    try {
+      const staged = stagedPath();
+      if (!fs.lstatSync(staged).isDirectory()) return;
+      fs.rmSync(staged, { recursive: true, force: true });
+    } catch (error) {
+      if (error.code !== 'ENOENT') log(`[browser-app] could not remove the staged copy: ${scrub(error.message)}`);
+    }
+  }
+  function endSession() {
+    if (!session) return;
+    if (session.timer) cancel(session.timer);
+    session = null;
+    releaseLock();
+  }
+  // The update ends without installing: the staged copy goes, the bundle keeps waiting for the app to close.
+  function giveUp(reason) {
+    removeStaged();
+    endSession();
+    if (stopped) return current;
+    setState({ state: 'ready', ...(reason ? { reason: scrub(reason) } : {}) }, { persist: true });
+    later(pollMs, install);
+    return current;
+  }
+  function giveUpForGood(reason, output) {
+    removeStaged();
+    endSession();
+    return stopped ? current : fail(reason, output);
+  }
+
+  // What the stage phase printed: "progress {json}".
+  function noteProgress(mine, line) {
+    if (session !== mine || mine.cancelled || !line.startsWith('progress ')) return;
+    let value = null;
+    try { value = JSON.parse(line.slice(9)); } catch { return; }
+    const step = value && value.step === 'copying' ? 'copying' : 'checking';
+    const percent = step === 'copying' && value.total > 0 ? Math.max(0, Math.min(100, Math.floor((value.copied / value.total) * 100))) : 0;
+    if (current.state !== 'installing' || current.step !== step || current.percent !== percent) setState({ state: 'installing', step, percent });
+  }
+
+  async function stagePhase(mine) {
+    const decision = await decide();
+    if (mine.cancelled) return giveUp();
+    if (decision.action !== 'update') { removeStaged(); endSession(); return setState(decision); }
+    const before = signatureProblem(await signatureOf(bundle()), await signatureOf(distBundle));
+    if (mine.cancelled) return giveUp();
+    if (before) return giveUpForGood(before);
+    const result = await runChild([execPath, buildScript, '--stage-only', '--expect-hash', hash, '--install-dir', path.dirname(bundle())],
+      { cwd: root, limitMs: INSTALL_TIMEOUT_MS, onLine: line => noteProgress(mine, line) });
+    if (stopped) return current;
+    if (mine.cancelled) return giveUp();
+    if (!result.ok) return giveUp(result.timedOut ? 'Copying the new version took too long' : whyOf(result));
+    // The copy that will be installed, not only the bundle in dist/, must be signed like the installed app.
+    const problem = signatureProblem(await signatureOf(bundle()), await signatureOf(stagedPath()));
+    if (mine.cancelled) return giveUp();
+    if (problem) return giveUpForGood(problem);
+    mine.phase = 'staged';
+    mine.deadline = now() + EXIT_WAIT_MS;
+    setState({ state: 'installing', step: 'restarting', percent: 100 });
+    awaitExit(mine);
+    return current;
+  }
+
+  // Looks every 300 ms whether the app has ended, for 30 s at most (again from the moment it says it quits).
+  function awaitExit(mine) {
+    mine.timer = schedule(() => {
+      mine.timer = null;
+      running = (async () => {
+        if (session !== mine || stopped) return current;
+        if (!await appRunning()) return session === mine ? finishPhase(mine) : current;
+        if (session !== mine) return current;
+        if (now() >= mine.deadline) return giveUp('T-Agent Browser did not close in time');
+        awaitExit(mine);
+        return current;
+      })().catch(error => giveUp(error.message)).finally(() => { running = null; });
+    }, EXIT_POLL_MS);
+    if (mine.timer && typeof mine.timer.unref === 'function') mine.timer.unref();
+  }
+
+  async function finishPhase(mine) {
+    mine.phase = 'finishing';
+    const result = await runChild([execPath, buildScript, '--finish-only', '--only-if-closed', '--expect-hash', hash, '--install-dir', path.dirname(bundle())],
+      { cwd: root, limitMs: INSTALL_TIMEOUT_MS });
+    if (stopped) return current;
+    if (result.code === EXIT_APP_RUNNING && !result.timedOut) return giveUp('T-Agent Browser was opened again before the new version was in place');
+    if (!result.ok) return giveUpForGood(result.timedOut ? 'Installing the new version took too long' : whyOf(result), result.output);
+    const after = await bundleInfo(bundle());
+    if (!after || after.hash !== hash) return giveUpForGood('The install finished, but the installed app does not carry the new source hash', result.output);
+    endSession();
+    log(`[browser-app] ${BUNDLE_NAME} updated to ${version}`);
+    return setState({ state: 'updated' }, { persist: true });
+  }
+
+  // The app asks to restart and update. Resolves { ok } once the work started (it goes on in the background), or { ok: false, reason }.
+  async function startUpdate() {
+    if (!supported || stopped) return { ok: false, reason: 'Updates are off' };
+    if (session) return { ok: true };
+    if (running) await running.catch(() => {});
+    if (session) return { ok: true };
+    if (current.state !== 'ready' || stopped) return { ok: false, reason: current.reason || 'No new version is waiting' };
+    const mine = { phase: 'staging', cancelled: false, quitting: false, deadline: 0, timer: null };
+    session = mine;
+    let locked;
+    try { locked = takeLock(); } catch (error) { session = null; return { ok: false, reason: scrub(`Could not take the build lock: ${error.message}`) }; }
+    if (!locked) { session = null; return { ok: false, reason: 'Another T-Agent server is rebuilding the app' }; }
+    if (timer) { cancel(timer); timer = null; }
+    setState({ state: 'installing', step: 'checking', percent: 0 });
+    running = stagePhase(mine).catch(error => giveUp(error.message)).finally(() => { running = null; });
+    return { ok: true };
+  }
+
+  // Safe until the app was told to quit; then { ok: false }.
+  function cancelUpdate() {
+    const mine = session;
+    if (!mine) return { ok: true };
+    if (mine.quitting || mine.phase === 'finishing') return { ok: false, reason: 'The update is already being installed' };
+    mine.cancelled = true;
+    if (mine.phase === 'staged') giveUp();
+    else if (child) {
+      try { killGroup(child.pid, 'SIGTERM'); } catch { try { child.kill('SIGTERM'); } catch { /* gone */ } }
+    }
+    return { ok: true };
+  }
+
+  // The app says it quits now for the update: the wait for its end starts again.
+  function quitting() {
+    const mine = session;
+    if (!mine || mine.phase === 'staging' || mine.cancelled) return { ok: false, reason: 'The update was stopped' };
+    mine.quitting = true;
+    mine.deadline = now() + EXIT_WAIT_MS;
+    return { ok: true };
+  }
+
+  // What an update that was interrupted (a server that was killed) left next to the installed app.
+  function removeStagedLeftover() {
+    if (!fs.existsSync(stagedPath())) return;
+    try { if (!takeLock()) return; } catch { return; }
+    removeStaged();
+    releaseLock();
   }
 
   async function update() {
@@ -400,6 +562,7 @@ function createBrowserAppAutobuild({
     try {
       const release = readJson(path.join(root, 'VERSION.json'));
       version = (release && release.app_version) || null;
+      removeStagedLeftover();
       hash = sourceHash();
       if (!hash) return setState({ state: 'idle', reason: 'The app source is missing from this install' });
       const decision = await decide();
@@ -430,17 +593,23 @@ function createBrowserAppAutobuild({
       // When it is still writing, the sweep before the next build removes the rest.
       if (ending.pid === buildPid) removeStaging(`.build-browser-${buildPid}`);
     }
+    if (session) { if (session.timer) cancel(session.timer); session = null; removeStaged(); }
     releaseLock();
-    if (['waiting', 'installing_tools', 'building'].includes(current.state)) current = { ...current, state: 'skipped', reason: 'The server stopped first' };
+    if (['waiting', 'installing_tools', 'building', 'installing'].includes(current.state)) current = { ...current, state: 'skipped', reason: 'The server stopped first' };
   }
 
   // install_dir is the folder of the command the page offers after a failure.
   const state = () => (supported ? { ...current, ...(current.state === 'failed' ? { install_dir: root } : {}) } : null);
-  return { start, stop, state, idle: () => running || Promise.resolve(current), paths: { stateFile, lockFile } };
+  const onChange = listener => { listeners.add(listener); return () => listeners.delete(listener); };
+  const sourceHashNow = () => hash;
+  return {
+    start, stop, state, startUpdate, cancelUpdate, quitting, onChange, sourceHash: sourceHashNow, active: () => supported && !blocked,
+    idle: () => running || Promise.resolve(current), paths: { stateFile, lockFile },
+  };
 }
 
 let shared = null;
 const setShared = instance => { shared = instance; };
 const sharedAutobuild = () => shared;
 
-module.exports = { createBrowserAppAutobuild, blockedReason, hostArch, parseSignature, signatureProblem, setShared, sharedAutobuild, STATES, DELAY_MS, POLL_MS, TOOLS_TIMEOUT_MS, TIMEOUT_MS, STATE_FILE, LOCK_FILE, NICENESS };
+module.exports = { EXIT_POLL_MS, EXIT_WAIT_MS, STAGED_NAME, createBrowserAppAutobuild, blockedReason, hostArch, parseSignature, signatureProblem, setShared, sharedAutobuild, STATES, DELAY_MS, POLL_MS, TOOLS_TIMEOUT_MS, TIMEOUT_MS, STATE_FILE, LOCK_FILE, NICENESS };

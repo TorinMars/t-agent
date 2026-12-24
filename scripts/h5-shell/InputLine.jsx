@@ -137,18 +137,24 @@ export function useLineVoice(ui, { block, open, question, target, fixed = false 
 const HOLD_SEND_MS = 500;
 const HOLD_SLOP = 10;
 // The message is on its way while the finger is still down, and the row has changed under it: in a chat Stop now stands where the arrow was, so the click of
-// the release would stop the turn just started. The page takes no click until a moment after that finger is up.
+// the release would stop the turn just started. That one click is dropped; the next press, however soon, is the person's and works.
 const RELEASE_MS = 300;
 function quietRelease() {
-  const drop = event => { event.preventDefault(); event.stopPropagation(); };
+  let timer = 0;
+  const end = () => {
+    clearTimeout(timer);
+    window.removeEventListener('click', drop, true);
+    for (const type of ['pointerup', 'pointercancel']) window.removeEventListener(type, up, true);
+    window.removeEventListener('pointerdown', end, true);
+  };
+  const drop = event => { event.preventDefault(); event.stopPropagation(); end(); };
   const up = () => {
-    window.removeEventListener('pointerup', up, true);
-    window.removeEventListener('pointercancel', up, true);
-    setTimeout(() => window.removeEventListener('click', drop, true), RELEASE_MS);
+    window.addEventListener('pointerdown', end, true);
+    clearTimeout(timer);
+    timer = setTimeout(end, RELEASE_MS);
   };
   window.addEventListener('click', drop, true);
-  window.addEventListener('pointerup', up, true);
-  window.addEventListener('pointercancel', up, true);
+  for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, up, true);
 }
 function useHoldSend(on) {
   const hold = useRef({ timer: 0, x: 0, y: 0 });

@@ -359,12 +359,11 @@ async function fingers(browser, terminal) {
   await page.waitForTimeout(700);
   await touch('touchEnd');
   await inputIs(page, '');
-  await page.waitForTimeout(300);
-  assert.deepEqual([await typed(), server.translations], [1, []], `${label}: held, the text goes as typed, once`);
+  // A new press right after that release (its own click is dropped, for at most 300 ms) is a press of its own.
   await page.locator('#h5-translate-input').fill('git diff');
   await page.locator('#h5-translate-button[data-shown]').tap();
   await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('Translated text')), null, { timeout: 5000 });
-  assert.deepEqual(server.translations, ['git diff'], `${label}: a tap translates and sends`);
+  assert.deepEqual([await typed(), server.translations], [1, ['git diff']], `${label}: held, the text goes as typed, once; a tap right after it translates and sends`);
   await context.close();
 }
 

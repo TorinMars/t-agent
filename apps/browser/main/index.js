@@ -21,6 +21,7 @@ const { createExtensionHost } = require('./extensions');
 const { registerInternalScheme } = require('./internal-pages');
 const { createDataHost, openInternal } = require('./data-host');
 const { createBridgeHost } = require('./bridge-host'); // item 2.2
+const { createUpdateHost } = require('./update-host');
 const { createDiagnostics } = require('./diag-host');
 const { createPopup } = require('./popup-menu');
 const { createPageMenu } = require('./context-menu');
@@ -130,7 +131,12 @@ app.whenReady().then(async () => {
     extensionIds: () => extensionStore.list().map(entry => entry.id),
   });
   // Item 2.2: the bridge to the T-Agent engine (agent sessions drive this browser) and its small pairing window; off in a test run.
+  let updates = null; // the restart for a waiting update (update-host.js), made just below
   bridge = createBridgeHost({ electron: require('electron'), browser, userData, headless, version: app.getVersion(), session: profile, bookmarks: data.stores.bookmarks });
+  updates = createUpdateHost({
+    electron: require('electron'), browser, userData, headless,
+    downloads: () => data.control.status().active, confirmLeave: () => siteHost.confirmQuit(),
+  });
   bridgeRef = bridge; // the site host asks which tabs a session holds
   diagnostics.connect(bridge.diagnosticsPipe);
   data.onBookmarksChange(() => bridge.bookmarksChanged()); // item E.2: the change goes to the engine
@@ -149,24 +155,27 @@ app.whenReady().then(async () => {
     current: () => windowFacade(browser.frontWindow()),
     zoom,
     openWindow: () => browser.openWindow({}),
-    handlers: { makeDefaultBrowser: () => { makeDefault(); }, newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); }, toggleBookmarksBar: () => { browser.toggleBookmarksBar(); }, ...bridge.menuHandlers, ...data.menuHandlers, ...tabMenuHandlers({ browser, actions: tabActions, pages: pageMenu }), ...siteHost.menuHandlers },
+    handlers: { makeDefaultBrowser: () => { makeDefault(); }, newWindow: () => { browser.openWindow({}); }, reopenClosed: () => { browser.reopenClosed(); }, openExtensions: () => { extensionHost.openManager(); }, toggleBookmarksBar: () => { browser.toggleBookmarksBar(); }, ...bridge.menuHandlers, ...data.menuHandlers, ...tabMenuHandlers({ browser, actions: tabActions, pages: pageMenu }), ...siteHost.menuHandlers, restartToUpdate: () => { updates.open(); } },
   });
   registerPageIpc({ dispatcher, shellOf: browser.shellOf });
   watchTabs({ session: profile, zoom, shells: browser.allShells });
-  const appMenu = () => installMenu(dispatcher, { closedTabs: browser.closedList(10) });
+  const appMenu = () => installMenu(dispatcher, { closedTabs: browser.closedList(10), updateWaiting: updates.waiting() !== null });
   appMenu();
   browser.onClosedChange(() => setImmediate(appMenu));
+  let menuWaiting = false;
+  updates.onChange(state => { if ((state.waiting !== null) !== menuWaiting) { menuWaiting = state.waiting !== null; appMenu(); } });
   i18n.onLanguageChange(appMenu); // the Language setting: the menu bar is built again
   // The last session comes back (windows, tabs, the active tab); the start page of the environment joins it as one more tab.
   const open = () => {
     const startUrl = startUrlFromEnvironment();
-    // "On startup": the last session, or the New Tab page.
-    if (settings.startup === 'newtab' || !browser.restoreSession({ startUrl })) browser.openWindow({ startUrl });
+    // "On startup": the last session, or the New Tab page. After a restart for an update, always the last session.
+    if ((settings.startup === 'newtab' && !updates.restoreAlways) || !browser.restoreSession({ startUrl })) browser.openWindow({ startUrl });
   };
   // Extensions load before the first window so their content scripts see the restored tabs; a failure here must not stop the browser.
   try { await extensionHost.start(); } catch (error) { console.error('Extension support did not start:', error && error.message); }
   diagnostics.watchExtensions(extensionHost);
   open();
+  updates.started();
   if (selfTest) {
     const ok = browser.windowCount() > 0;
     console.log(ok ? `T-Agent Browser self-test: ok (app ${app.getVersion()}, electron ${process.versions.electron}, chrome ${process.versions.chrome})` : 'T-Agent Browser self-test: FAILED, no window');

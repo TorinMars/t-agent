@@ -25,6 +25,7 @@ import { BrowserRow, RemoveDialog, RenameDialog, readStatus, say } from './Brows
 const BASE = '/api/browser-ext';
 const POLL_EVERY = 3000;
 const UPDATE_POLL_EVERY = 5000;
+const INSTALL_POLL_EVERY = 1000; // while it copies: the percentage moves
 
 function useStatus(opened) {
   const [status, setStatus] = useState(null);
@@ -199,12 +200,13 @@ function AppUpdate({ update }) {
 function BrowserAppProfilePart({ opened }) {
   const { status, supported, load } = useStatus(opened);
   const pending = Boolean(status) && updatePending(status.appUpdate);
+  const installing = Boolean(status) && status.appUpdate?.state === 'installing';
   // The state is read again while it can still change.
   useEffect(() => {
     if (!opened || !pending) return undefined;
-    const timer = setInterval(() => { void load(); }, UPDATE_POLL_EVERY);
+    const timer = setInterval(() => { void load(); }, installing ? INSTALL_POLL_EVERY : UPDATE_POLL_EVERY);
     return () => clearInterval(timer);
-  }, [opened, pending]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
+  }, [opened, pending, installing]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
   const [copied, setCopied] = useState(false);
   if (!supported || !status || !status.appInstalled) return <span id="h5-browser-app-profile" hidden />;
   return (

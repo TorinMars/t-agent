@@ -280,6 +280,7 @@ function createSiteHost({ electron, session, browser, userData, agent, text = va
   // ---- Unsaved changes -----------------------------------------------------------------------------------------------------------------
   // The person's own close of a tab or window (tabs.js marks it) is asked even while a session holds the tab; anything else stays then.
   function onWillPreventUnload(contents, event) {
+    if (leaveAll) { event.preventDefault(); contents.emit('ta-leave-answered', true); return; }
     const person = contents.taPersonClose === true;
     contents.taPersonClose = false;
     let leave = false;
@@ -290,6 +291,22 @@ function createSiteHost({ electron, session, browser, userData, agent, text = va
     }
     if (leave) event.preventDefault();
     contents.emit('ta-leave-answered', leave);
+  }
+
+  // Before the app restarts for an update: one question for every page with unsaved changes, asked while nothing has been torn down yet.
+  // Resolves false when the person stays; after "Leave" the pages go without another question.
+  let leaveAll = false;
+  async function confirmQuit() {
+    const candidates = browser.allShells().flatMap(each => each.tabs.unloadCandidates());
+    const unsaved = (await Promise.all(candidates.map(({ contents }) => hasUnloadHandler(contents)))).some(Boolean);
+    if (unsaved) {
+      const leave = dialog.showMessageBoxSync(browser.frontWindow()?.win || null, {
+        type: 'question', message: text('Leave site?'), detail: text('Changes you made may not be saved.'), buttons: [text('Stay'), text('Leave')], defaultId: 0, cancelId: 0, noLink: true,
+      }) === 1;
+      if (!leave) return false;
+    }
+    leaveAll = true;
+    return true;
   }
 
   // Whether the page asked to be told before it goes (its main frame has a beforeunload listener).
@@ -438,6 +455,7 @@ function createSiteHost({ electron, session, browser, userData, agent, text = va
 
   return {
     store, request, check, registerIpc, openSettings,
+    confirmQuit,
     menuHandlers: { siteSettings: () => { const front = browser.frontWindow(); if (front) openSettings(currentOrigin(front)); } },
     openExternal, exceptions,
   };

@@ -1165,3 +1165,117 @@ test('Bookmarks, history and downloads (item 1.5): the star, the pages of the br
     server.close();
   }
 });
+
+// A waiting update ("Asking to restart, with progress" in docs/design/browser-app-updates.md): the real app, a made-up update service that writes
+// the real state file in a home of its own, and a made-up installed bundle. Nothing is built or installed.
+test('T-Agent Browser update: the question, Later, progress, a failure, and the restart that brings the tabs back', { timeout: 180000 }, async t => {
+  const reason = skipReason();
+  if (reason) { t.skip(reason); return; }
+  const { _electron } = require('playwright');
+  const { createUpdateLink, exchangeDir } = require('../services/browser-app-update-link');
+  const { saveSettings, DEFAULTS } = require('../apps/browser/main/browser-settings');
+  const server = await startServer();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-browser-app-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-browser-home-'));
+  const contents = path.join(home, 'Applications', 'T-Agent Browser.app', 'Contents');
+  fs.mkdirSync(contents, { recursive: true });
+  const install = hash => fs.writeFileSync(path.join(contents, 'Info.plist'), `<key>TAgentBrowserSourceHash</key>\n<string>${hash}</string>\n`);
+  install('a1');
+  // The made-up service: what the app asks is recorded, and the test says what it does.
+  const asked = [];
+  const listeners = new Set();
+  let current = { state: 'ready', at: new Date().toISOString(), version: '9.9.9' };
+  const set = next => { current = { at: new Date().toISOString(), version: '9.9.9', ...next }; for (const listener of listeners) listener({ ...current }); };
+  const service = {
+    state: () => ({ ...current }), sourceHash: () => 'b2', active: () => true,
+    onChange: listener => { listeners.add(listener); return () => listeners.delete(listener); },
+    startUpdate: async () => { asked.push('install'); set({ state: 'installing', step: 'checking', percent: 0 }); return { ok: true }; },
+    cancelUpdate: () => { asked.push('cancel'); return { ok: true }; },
+    quitting: () => { asked.push('quitting'); return { ok: true }; },
+  };
+  const link = createUpdateLink({ autobuild: service, dir: exchangeDir({ env: { TA_BROWSER_APP_HOME: home } }) });
+  link.start();
+  let app;
+  const launch = async startUrl => {
+    app = await _electron.launch({
+      executablePath: ELECTRON,
+      args: [APP],
+      env: { ...process.env, TAGENT_BROWSER_USER_DATA: userData, TAGENT_BROWSER_HEADLESS: '1', TAGENT_BROWSER_START_URL: startUrl, TA_BROWSER_APP_HOME: home, TAGENT_BROWSER_UPDATE_OPENER: '/usr/bin/true' },
+      timeout: 60000,
+    });
+    return uiWindow(app);
+  };
+  const dialog = async view => {
+    const page = await until(async () => app.windows().find(each => /\/ui\/dist\/update\.html$/.test(each.url())) || null, Boolean, 'the update dialog');
+    await page.waitForSelector(`#update[data-view="${view}"]`);
+    return page;
+  };
+  const dialogGone = () => until(async () => app.windows().filter(each => /update\.html$/.test(each.url()) && !each.isClosed()).length, count => count === 0, 'the dialog to close');
+  try {
+    let ui = await launch(`${base}/a.html`);
+
+    await t.test('the dialog comes up once; Later leaves the toolbar button and the menu item', async () => {
+      const page = await dialog('ask');
+      assert.equal(await page.locator('#updateText').textContent(), 'Version 9.9.9 is ready. The browser restarts and your tabs come back.');
+      assert.deepEqual(await page.locator('button').allTextContents(), ['Later', 'Restart and update']);
+      await page.click('#later').catch(() => {});
+      await dialogGone();
+      await ui.waitForSelector('#updateButton');
+      assert.equal(await ui.locator('#updateButton').getAttribute('aria-label'), 'Restart to update');
+      assert.equal(await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('restartToUpdate').visible), true);
+      set({ state: 'ready' });
+      await new Promise(resolve => setTimeout(resolve, 2500));
+      assert.equal(app.windows().filter(each => /update\.html$/.test(each.url()) && !each.isClosed()).length, 0, 'asked once');
+    });
+
+    await t.test('the progress view follows the published percentages; a failure shows its reason and nothing quits', async () => {
+      await ui.click('#updateButton');
+      let page = await dialog('ask');
+      await page.click('#restart');
+      page = await dialog('progress');
+      await until(async () => asked.includes('install'), Boolean, 'the request');
+      set({ state: 'installing', step: 'copying', percent: 40 });
+      await until(() => page.locator('#updateStep').textContent(), text => text === 'Copying (40%)', 'the percentage');
+      assert.equal(await page.locator('#updateBar').getAttribute('aria-valuenow'), '40');
+      assert.deepEqual(await page.locator('button').allTextContents(), ['Cancel']);
+      set({ state: 'ready', reason: 'codesign --verify failed: invalid signature' });
+      page = await dialog('failed');
+      assert.match(await page.locator('#updateReason').textContent(), /codesign --verify failed/);
+      await page.click('#close').catch(() => {});
+      await dialogGone();
+      await ui.waitForSelector('#updateButton');
+    });
+
+    await t.test('once staged the app quits, and the next start restores the tabs and says it was updated', async () => {
+      await ui.evaluate(async url => { await window.tagentBrowser.tabs.create(url); }, `${base}/b.html`);
+      await ui.click('#updateButton');
+      const page = await dialog('ask');
+      await page.click('#restart');
+      await dialog('progress');
+      await until(async () => asked.filter(name => name === 'install').length, count => count === 2, 'the second request');
+      const closed = app.waitForEvent('close', { timeout: 30000 });
+      set({ state: 'installing', step: 'restarting', percent: 100 });
+      await closed;
+      app = null;
+      await until(async () => asked.includes('quitting'), Boolean, 'the app to say it quits');
+      assert.ok(fs.existsSync(path.join(userData, 'update-restart.json')), 'the restore flag');
+      // The service's part: the new bundle is in place. The setting asks for a New Tab page; this one start restores all the same.
+      install('b2');
+      set({ state: 'updated' });
+      saveSettings({ fs, dir: userData }, { ...DEFAULTS, startup: 'newtab' });
+      ui = await launch('');
+      await ui.waitForSelector('#updateNotice[data-ok="true"]');
+      assert.equal(await ui.locator('#updateNotice').textContent(), 'Updated to 9.9.9');
+      const state = await ui.evaluate(() => window.tagentBrowser.tabs.list());
+      assert.deepEqual(state.tabs.map(tab => tab.url), [`${base}/a.html`, `${base}/b.html`]);
+      assert.equal(await ui.locator('#updateButton').count(), 0);
+      assert.ok(!fs.existsSync(path.join(userData, 'update-restart.json')), 'used once');
+    });
+  } finally {
+    if (app) await app.close().catch(() => {});
+    link.stop();
+    server.close();
+    for (const dir of [userData, home]) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

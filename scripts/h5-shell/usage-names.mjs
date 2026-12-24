@@ -47,7 +47,7 @@ const LABELS = {
   'h5-chat-submenu': 'Model and effort', 'h5-chat-submit': 'Submit', 'h5-chat-switched': 'Switched to the terminal', 'h5-chat-take-back': 'Take back', 'h5-chat-task-stop': 'Stop a task',
   'h5-chat-thinking': 'Thought', 'h5-chat-to-panel': 'Open in panel', 'h5-chat-todos-head': 'To-do list', 'h5-chat-tool-line': 'Open or close a step', 'h5-chat-effort': 'Effort',
   'h5-catalog-install': 'Install', 'h5-catalog-on': 'Turn on', 'h5-catalog-open': 'Open', 'h5-chat-command': 'Command', 'h5-chat-mention': 'Mention a file (@)',
-  'h5-chat-panel-button': 'Activity panel', 'h5-chat-plus': 'Add files and tools', 'h5-chat-stop': 'Stop', 'h5-chat-suggest': 'Suggestion', 'h5-choice-earlier': 'Earlier sessions',
+  'h5-chat-panel-button': 'Activity panel', 'h5-chat-plus': 'Add files and tools', 'h5-chat-stop': 'Stop', 'h5-chat-suggest': 'Suggestion', 'h5-chat-tasks': 'Background tasks', 'h5-choice-earlier': 'Earlier sessions',
   'h5-claude-chat-limit-save': 'Save', 'h5-claude-code-auto': 'Automatic setting', 'h5-claude-code-install': 'Install', 'h5-claude-code-managed': 'Managed setting',
   'h5-clip-add': 'Add from this device', 'h5-clip-clear': 'Clear all', 'h5-clip-copy': 'Copy', 'h5-clip-delete': 'Delete', 'h5-clip-more': 'Show more', 'h5-clipboard-cancel': 'Dismiss',
   'h5-clipboard-copy': 'Copy', 'h5-clipboard-copy-translation': 'Copy translation', 'h5-clipboard-translate': 'Translating…', 'h5-close-tasks': 'Close', 'h5-collapse-all': 'Collapse all',

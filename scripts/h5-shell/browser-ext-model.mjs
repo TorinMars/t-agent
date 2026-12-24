@@ -41,7 +41,7 @@ export function newlyPaired(before, browsers) {
 }
 
 // The states of the app's automatic rebuild that can still change by themselves.
-export const updatePending = update => Boolean(update) && ['waiting', 'installing_tools', 'building', 'ready'].includes(update.state);
+export const updatePending = update => Boolean(update) && ['waiting', 'installing_tools', 'building', 'ready', 'installing'].includes(update.state);
 
 // The command that builds and installs the app by hand, run from the install folder (a folder with other characters is quoted).
 export function updateCommand(installDir) {
@@ -55,6 +55,10 @@ export function updateLine(update, { t = text => text, time = value => shortTime
   if (update.state === 'installing_tools') return ['text.secondary', t('Getting the build tools…')];
   if (update.state === 'waiting' || update.state === 'building') return ['text.secondary', t('Building the new version…')];
   if (update.state === 'ready') return ['text.secondary', t('The new version is ready. It is installed when T-Agent Browser is closed.')];
+  if (update.state === 'installing') {
+    const step = update.step === 'copying' ? `${t('Copying')} (${Number(update.percent) || 0}%)` : t(update.step === 'restarting' ? 'Restarting' : 'Checking the new version');
+    return ['text.secondary', `${t('Installing the new version')}: ${step}`];
+  }
   if (update.state === 'updated') return ['success.main', `${t('Updated to the new version')}${time(update.at) ? ` · ${time(update.at)}` : ''}`];
   if (update.state === 'failed') return ['error.main', t(`Could not update the app: ${update.reason || t('Unknown')}`)];
   if (update.state === 'skipped' && update.reason) return ['text.secondary', t(update.reason)];

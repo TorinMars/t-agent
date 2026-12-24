@@ -121,6 +121,9 @@ const terminalText = page => page.evaluate(() => document.querySelector('.h5-xte
       const layout = await page.evaluate(() => ({ screen: document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect().bottom, bottom: document.getElementById('h5-bottom').getBoundingClientRect().top, osk: document.getElementById('h5-osk').getBoundingClientRect(), actions: document.getElementById('h5-actions').getBoundingClientRect().bottom }));
       assert.ok(layout.screen <= layout.bottom + 1, 'the terminal is fully visible above the bottom area');
       assert.ok(layout.osk.top >= layout.actions - 1 && layout.osk.bottom <= 844, 'the keyboard sits under row 2, inside the screen');
+      // The classic bar has the key row, so the keyboard draws no row of terminal keys of its own; its keys are flat.
+      assert.equal(await page.locator('#h5-osk .h5-osk-keys').count(), 0, 'no top row beside the key row');
+      assert.equal(await page.evaluate(() => [...document.querySelectorAll('#h5-osk button')].filter(el => getComputedStyle(el).boxShadow !== 'none').length), 0, 'no key has a shadow');
       if (process.env.H5_SHOT_DIR) await page.screenshot({ path: path.join(process.env.H5_SHOT_DIR, 'osk-390-letters.png') });
 
       // Tapping keys (real touch taps) never moves the focus to an input. "ls" + Enter reaches the terminal and its echo shows up.
@@ -223,6 +226,13 @@ const terminalText = page => page.evaluate(() => document.querySelector('.h5-xte
       assert.equal(space.visible, false, 'no bubble for Space');
       assert.equal(await page.evaluate(() => window.vibrations.length), ticks + 4, 'one haptic tick per press');
       assert.equal(await page.evaluate(() => document.activeElement && (document.activeElement.id || document.activeElement.className)), focusBefore, 'the focus does not move');
+      if (process.env.H5_SHOT_DIR) {
+        const held = (type, sel) => page.evaluate(([name, selector]) => document.querySelector(`#h5-osk ${selector}`).dispatchEvent(new PointerEvent(name, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 12, isPrimary: true, button: 0 })), [type, sel]);
+        await held('pointerdown', '[data-char="g"]');
+        await page.waitForTimeout(150);
+        await page.screenshot({ path: path.join(process.env.H5_SHOT_DIR, 'osk-390-bubble.png') });
+        await held('pointerup', '[data-char="g"]');
+      }
       const typedAfterBubbles = (await page.evaluate(state)).typed.length;
 
       // Backspace repeats while held (in-page timing: hold 900 ms).
@@ -266,7 +276,7 @@ const terminalText = page => page.evaluate(() => document.querySelector('.h5-xte
       assert.equal((await page.evaluate(state)).inputmode, 'none');
       await context.close();
     }
-    // ── 320px wide (iPhone SE first generation): every layer fits, no sideways scrolling, keys 44px high ──
+    // ── 320px wide (iPhone SE first generation): every layer fits, no sideways scrolling, keys 42px high ──
     {
       const { context, page } = await openPage(browser, { width: 320, height: 568 });
       const restRows = (await page.evaluate(state)).rows;
@@ -281,14 +291,14 @@ const terminalText = page => page.evaluate(() => document.querySelector('.h5-xte
           return {
             pageWide: document.documentElement.scrollWidth, bodyWide: document.body.scrollWidth,
             inside: keys.every(b => b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight),
-            tall: keys.every(b => b.height >= 44), narrowest: Math.min(...keys.map(b => b.width)), lines: new Set(keys.map(b => Math.round(b.top))).size,
+            tall: keys.every(b => Math.round(b.height) === 42), narrowest: Math.min(...keys.map(b => b.width)), lines: new Set(keys.map(b => Math.round(b.top))).size,
             screenBottom: document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect().bottom, bottomTop: document.getElementById('h5-bottom').getBoundingClientRect().top,
             rows: document.querySelectorAll('.h5-xterm:not([hidden]) .xterm-rows > div').length,
           };
         });
         assert.ok(fit.pageWide <= 320 && fit.bodyWide <= 320, `${layer}: no horizontal overflow (${fit.pageWide}px)`);
         assert.ok(fit.inside, `${layer}: every key is inside the screen`);
-        assert.ok(fit.tall, `${layer}: keys are 44px high`);
+        assert.ok(fit.tall, `${layer}: keys are 42px high (the gaps are part of them)`);
         assert.equal(fit.lines, 4, `${layer}: four rows of keys (Shift / the layer key share the third row with the letters)`);
         assert.ok(fit.narrowest >= 26, `${layer}: the narrowest key is ${fit.narrowest}px`);
         assert.ok(fit.screenBottom <= fit.bottomTop + 1 && fit.rows >= 5, `${layer}: the terminal stays visible above the keyboard (${fit.rows} rows)`);

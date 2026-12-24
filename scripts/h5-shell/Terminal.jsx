@@ -30,7 +30,7 @@ import { ChatSuggestionsScreen, ChatToolsScreen } from './lazy-screens.jsx';
 import { commandsFor } from './commands.mjs';
 import { orderCommands, recordUse, usedLabel, usesFor } from './command-recency.mjs';
 import { TerminalKeyboard, keyTick } from './Osk.jsx';
-import { KEY, KEYS, KeyButtons, MORE_KEYS, useKeyPress } from './key-pad.jsx';
+import { KEY, KEYS, KeyButtons, MORE_KEYS, useKeyPress, OskKeys } from './key-pad.jsx';
 import { DENSE_SIZES, LAYER, TOUCH } from './theme.mjs';
 import { columnStatus } from './session-state.mjs';
 import { DURATION, EASING, play } from './motion.mjs';
@@ -507,7 +507,7 @@ const BLOCK_SURFACE = theme => ({
     // (A draft of several lines lies over the terminal: the column above the mark is covered with it.)
     '& .h5-ib-prompt': { alignSelf: 'flex-end', '&::before': { content: '""', position: 'absolute', left: -theme.inputRow.dockPad, right: 0, bottom: '100%', height: 'var(--h5-bar-extra, 0px)', bgcolor: 'var(--h5-ib-bg, var(--h5-bg))' } },
     '& #h5-translate': { ...ROW_FORM(theme), mt: 'calc(var(--h5-bar-extra, 0px) * -1)' },
-    '& #h5-osk': { flex: '1 0 100%', bgcolor: 'background.paper', backgroundImage: 'var(--Paper-overlay)' },
+    '& #h5-osk': { flex: '1 0 100%' },
   },
   // A chat, in the page layout: the images that wait, a rule, the row, a rule, the footer rows and, in an empty chat, the suggestions. A draft of several lines
   // adds a row per line upward, and the conversation above gets that much shorter.
@@ -526,15 +526,10 @@ const CHAT_FOOTER = { order: 5, gridColumn: '1 / -1', minWidth: 0, pl: '2ch' };
 const CHAT_UNDER = { order: 6, gridColumn: '1 / -1', fontFamily: theme => theme.typography.fontFamily, letterSpacing: 'normal' };
 // The terminal's own keyboard over the terminal (a touch screen, the row over the prompt): fixed to the bottom of the page, over the whole width.
 // It takes no room in the layout: h5.js moves the terminal up by its height instead (`holdTerminalSize`), so the terminal is not resized and the row does not
-// jump. It is at least as high as the system keyboard was when last seen (`--h5-keyboard`, h5.js `fitViewport`), with its rows stretched over that height, so a
-// swap of the two keyboards leaves the row where it is.
+// jump. It is as high as its rows (not as the system keyboard): the terminal and the row stand on whichever keyboard is up.
 const OSK_FLOAT = {
-  position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 'appBar', boxSizing: 'border-box', minHeight: 'var(--h5-keyboard, 0px)', display: 'flex', flexDirection: 'column',
-  bgcolor: 'background.paper', backgroundImage: 'var(--Paper-overlay)', borderTop: 1, borderColor: 'divider', pb: 'env(safe-area-inset-bottom)',
+  position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 'appBar', boxSizing: 'border-box', bgcolor: theme => theme.osk.surface, pb: 'env(safe-area-inset-bottom)',
   fontFamily: theme => theme.typography.fontFamily, fontSize: theme => theme.typography.body1.fontSize, color: 'text.primary',
-  '& #h5-osk': { flex: '1 1 auto', width: '100%', boxSizing: 'border-box' },
-  '& .h5-osk-row': { flex: '1 1 44px' },
-  '& .h5-osk-row > button': { height: 'auto', minHeight: 44 },
 };
 export function BottomArea({ ui }) {
   const state = useStore(ui, BOTTOM, shallowEqual);
@@ -846,7 +841,8 @@ export function BottomArea({ ui }) {
   // Our row is empty and the program's own input holds text: the row draws nothing (`BLOCK_SURFACE`), until a tap on it, a draft or a recording.
   useEffect(() => { if (!state.promptText) setTapped(false); }, [state.promptText]);
   const hollow = floating && mode === 'open' && state.promptText && !state.draftHeld && !tapped && !state.translating && voice.state === 'idle' && !voice.message;
-  const osk = state.osk && !pointer && !state.chat ? <TerminalKeyboard ui={ui} /> : null;
+  // The keyboard's own row of terminal keys only where the key row (`KeyBar`, below) is not drawn: no key is on screen twice.
+  const osk = state.osk && !pointer && !state.chat ? <TerminalKeyboard ui={ui} top={block ? <OskKeys state={state} ui={ui} /> : null} /> : null;
   return (
     <Paper
       ref={root} square elevation={state.chat || block ? 0 : 1} className="h5-bottom" id="h5-bottom" data-single={rowTree ? '' : undefined} data-typing={typing ? '' : undefined}

@@ -753,6 +753,8 @@ async function toTerminal(page) {
       assert.equal(await ui(page, 'softKeyboard'), false);
       const rows = await page.locator('#h5-learn-keys .h5-osk-row').evaluateAll(list => list.map(row => [...row.children].map(key => key.dataset.char || key.dataset.key || (key.hasAttribute('data-shift') ? 'Shift' : '?')).join(' ')));
       assert.deepEqual(rows, ['q w e r t y u i o p', 'a s d f g h j k l', 'Shift z x c v b n m Backspace', "' - Hide"], 'the phone letter layout: four rows, no Space, no digits');
+      assert.equal(await page.locator('#h5-learn-keys .h5-osk-keys').count(), 0, 'no row of terminal keys');
+      await shot(page, 'learn-keys-letters.png');
       assert.equal(await page.locator('#h5-learn-keys button[data-char="-"]').getAttribute('aria-label'), 'Hyphen');
       assert.equal(await page.locator('#h5-learn-keys button[data-key="Hide"]').count(), 1, 'Hide is a key of the keyboard');
       assert.equal(await page.locator('#h5-learn-keys button[data-char="\'"]').getAttribute('aria-label'), 'Apostrophe');
@@ -857,6 +859,7 @@ async function toTerminal(page) {
       await page.locator('#h5-learn-keys[data-kind="full"]').waitFor({ state: 'visible' });
       const bottomRow = await page.locator('#h5-learn-keys .h5-osk-row').last().evaluate(row => [...row.children].map(key => key.dataset.layer || key.dataset.key).join(' '));
       assert.equal(bottomRow, 'num Space Hide');
+      await shot(page, 'learn-keys-full.png');
       await page.locator('#h5-learn-play').tap();
       assert.equal(await active(page), 'h5-learn-dictation-input', 'Play keeps the focus');
       await tapKeys(page, '{Shift}please{Space}fix');

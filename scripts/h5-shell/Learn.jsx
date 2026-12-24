@@ -1653,8 +1653,8 @@ const FULL_ROWS = layer => rowsFor(layer, hideKey());
 function LearnKeys({ letters, onKey }) {
   const rows = letters ? LETTER_ROWS : FULL_ROWS;
   return (
-    <Box className="h5-learn-keys-bar" sx={{ flexShrink: 0, position: 'sticky', bottom: 0, zIndex: 1, bgcolor: 'background.paper', backgroundImage: overlay(1), borderTop: 1, borderColor: 'divider', pb: 'env(safe-area-inset-bottom)' }}>
-      <Keyboard id="h5-learn-keys" aria-label={t('On-screen keyboard')} data-kind={letters ? 'letters' : 'full'} rows={rows} onKey={onKey} sx={{ pb: 1 }} />
+    <Box className="h5-learn-keys-bar" sx={{ flexShrink: 0, position: 'sticky', bottom: 0, zIndex: 1, bgcolor: theme => theme.osk.surface, pb: 'env(safe-area-inset-bottom)' }}>
+      <Keyboard id="h5-learn-keys" aria-label={t('On-screen keyboard')} data-kind={letters ? 'letters' : 'full'} rows={rows} onKey={onKey} />
     </Box>
   );
 }

@@ -6,10 +6,12 @@
 // `aria` (the English accessible name, also used as the title). The self-drawn Tab and Shift outlines are drawn a little larger (`iconSize`) so they look as
 // big as the filled arrows. Keys without an icon (the set has none that fits Ctrl, Alt, Ins or ^C) keep a short text label in the same size and weight.
 import { useEffect, useRef } from 'react';
+import Box from '@mui/material/Box';
 import { alpha } from '@mui/material/styles';
 import Button from '@mui/material/Button';
 import ToggleButton from '@mui/material/ToggleButton';
 import { t } from './common.jsx';
+import { TOUCH } from './theme.mjs';
 import { Icon } from './Icons.jsx';
 import { REPEAT_DELAY_MS, REPEAT_EVERY_MS, keyTick } from './Osk.jsx';
 
@@ -54,7 +56,7 @@ const HOLD_SLOP = 10;
 export function KeyButtons({ items, state, ui, sx = KEY }) {
   return items.map(item => {
     const name = item.aria ? t(item.aria) : undefined;
-    const common = { key: item.aria || item.label, size: 'small', 'aria-label': name, title: name, sx };
+    const common = { key: item.aria || item.label, size: 'small', 'aria-label': name, title: name, translate: item.translate, sx };
     const face = item.icon ? <Icon name={item.icon} size={item.iconSize || 22} /> : item.label;
     const data = item.key ? { 'data-key': item.key } : item.modifier ? { 'data-modifier': item.modifier } : { 'data-shortcut': item.shortcut };
     if (item.modifier) {
@@ -88,4 +90,38 @@ export function useKeyPress(ui) {
     onMouseDown: event => event.preventDefault(), onPointerDown: down, onPointerMove: move, onPointerUp: stop, onPointerCancel: stop, onPointerLeave: stop,
     onClickCapture: event => { if (hold.current.fired) { hold.current.fired = false; event.stopPropagation(); event.preventDefault(); } },
   };
+}
+
+// The row of terminal keys on top of the terminal's own keyboard (Osk.jsx `TerminalKeyboard`), drawn where the key row of the bottom bar is not on
+// screen (a touch screen with the input row over the prompt or docked): Esc, Tab, Ctrl, Alt, the arrows and "Hide keyboard". Text and icons without a
+// fill, sharing the width (under 44px wide on a phone, as the owner's design; 44px high with the `::after`). The keys, the latches and the repeat of a
+// held arrow are this file's, so they send what the key row sends.
+// Tab is the key's name here, in every language (the dictionary's "Tab" is a browser tab): `translate: 'no'`.
+const OSK_LEFT = [keyById('Escape'), { ...keyById('Tab'), icon: undefined, aria: undefined, label: 'Tab', translate: 'no' }, keyById('ctrl'), keyById('alt')];
+const OSK_ARROWS = ['ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight'].map(id => ({ ...keyById(id), iconSize: 18 }));
+const OSK_KEY = theme => ({
+  flex: '1 1 0', minWidth: 0, width: 'auto', height: theme.osk.topRow, minHeight: theme.osk.topRow, p: 0, m: 0, border: 0, borderRadius: theme.osk.radius, position: 'relative',
+  color: 'text.secondary', fontFamily: theme.typography.fontFamily, fontSize: theme.osk.label, fontWeight: 500, letterSpacing: 0, lineHeight: 1, textTransform: 'none', bgcolor: 'transparent',
+  [TOUCH]: { minWidth: 0, minHeight: theme.osk.topRow }, // not the theme's 44px box: the `::after` makes the target that high
+  '&::after': { content: '""', position: 'absolute', inset: '-2px 0' },
+  '&:hover': { bgcolor: 'transparent' }, '&:active': { bgcolor: theme.osk.down },
+  '&.Mui-selected, &.Mui-selected:hover, &[aria-pressed="true"]': { bgcolor: theme.osk.tint, color: 'primary.main' },
+});
+const OSK_SEPARATOR = <Box component="span" aria-hidden="true" sx={{ flex: '0 0 1px', alignSelf: 'center', height: 16, mx: '2px', bgcolor: 'divider' }} />;
+
+export function OskKeys({ state, ui }) {
+  const press = useKeyPress(ui);
+  const hide = t('Hide keyboard');
+  return (
+    <Box className="h5-osk-keys" role="toolbar" aria-label={t('Terminal keys')} {...press} sx={{ display: 'flex' }}>
+      <KeyButtons items={OSK_LEFT} state={state} ui={ui} sx={OSK_KEY} />
+      {OSK_SEPARATOR}
+      <KeyButtons items={OSK_ARROWS} state={state} ui={ui} sx={OSK_KEY} />
+      {OSK_SEPARATOR}
+      {/* Hidden by its click, so the rest of the tap lands on nothing under it. */}
+      <Button data-hide="" size="small" variant="text" color="inherit" aria-label={hide} title={hide} onClick={() => ui.actions.rowKeyboard(null)} sx={OSK_KEY}>
+        <Icon name="down" size={18} />
+      </Button>
+    </Box>
+  );
 }

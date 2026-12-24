@@ -98,8 +98,8 @@ function TryIt({ strength }) {
               component="button" type="button" key={item.id} className="h5-key-try-key" data-key={item.id} data-fn={item.aria ? '' : undefined}
               aria-label={name} title={item.icon ? name : undefined}
               onPointerDown={event => { if (event.button <= 0) keyTick(strength); }} onClick={event => { if (event.detail === 0) keyTick(strength); }}
-              sx={{ ...KEY, minWidth: 44, px: 1.5, ...(item.aria ? null : { fontFamily: 'ui-monospace, Menlo, monospace' }) }}
-            >{item.icon ? <Icon name={item.icon} size={22} /> : item.label}</Box>
+              sx={[KEY, { minWidth: 44, px: 1.5 }]}
+            >{item.icon ? <Icon name={item.icon} size={20} /> : item.label}</Box>
           );
         })}
       </Box>

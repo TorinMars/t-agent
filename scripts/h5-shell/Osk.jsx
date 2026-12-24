@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
-import { alpha } from '@mui/material/styles';
+import { useTheme } from '@mui/material/styles';
 import { t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 
@@ -9,7 +9,8 @@ import { Icon } from './Icons.jsx';
 // to `onKey` (a character, already in upper case while Shift is on, or the `send` name of a key: 'Backspace', 'Space', 'Enter', 'Hide', ...).
 // The terminal's keyboard: the "Terminal keyboard" button of row 2 shows and hides it (`state.osk`, set by h5.js); the system keyboard is never opened
 // for the terminal (its xterm textarea keeps inputmode="none"). It sits at the bottom of `#h5-bottom`, under row 2, where the system keyboard would be,
-// and takes real room in the layout, so the terminal box gets shorter and refits (fewer rows) while it is shown. Every key goes through
+// and takes real room in the layout, so the terminal box gets shorter and refits (fewer rows) while it is shown (over the prompt it floats instead,
+// Terminal.jsx `OskFloat`). Its height is that of its rows: never stretched to the system keyboard's. Every key goes through
 // `ui.actions.key` (the same path as the function keys of row 1), so a latched Ctrl / Alt / Shift of row 1 applies to it (Ctrl+C, Ctrl+R).
 // The keys are plain buttons that never take the focus: pointerdown is cancelled (no focus, no compatibility mouse events, no text selection), the box has
 // `touch-action: none` (no double-tap zoom, no scroll), and the key is sent on pointerdown. Backspace repeats while it is held.
@@ -52,8 +53,9 @@ export const keyBuzz = steps => withFeel(m => m.buzz(steps));
 export const chars = (text, start) => Array.from(text).map((ch, index) => ({ ch, col: index === 0 ? start : undefined }));
 export const BACKSPACE = { send: 'Backspace', icon: 'keyBackspace', aria: 'Backspace', span: 3, fn: true, repeat: true };
 export const SHIFT = { shift: true, span: 3, fn: true };
-// The terminal's layout; `last` is the key at the right of the bottom row (Enter for the terminal; Learn puts its Hide there).
-export function rowsFor(layer, last = { send: 'Enter', icon: 'keyEnter', aria: 'Enter', span: 5, fn: true }) {
+const ENTER = { send: 'Enter', icon: 'keyEnter', aria: 'Enter', span: 5, fn: true };
+// The full layout; `last` is the key at the right of the bottom row (Learn puts its Hide there).
+export function rowsFor(layer, last = ENTER) {
   const bottom = [{ ...LAYER_KEY[layer], span: 5, fn: true }, { send: 'Space', label: t('Space'), span: 10 }, last];
   if (layer === 'abc') {
     return [chars(LETTERS[0]), chars(LETTERS[1], 2), [SHIFT, ...chars(LETTERS[2]), BACKSPACE], bottom];
@@ -62,29 +64,38 @@ export function rowsFor(layer, last = { send: 'Enter', icon: 'keyEnter', aria: '
   return [chars(one), chars(two), [{ ...SHIFT_SLOT[layer], span: 3, fn: true }, ...chars(three), BACKSPACE], bottom];
 }
 
-// The keys' look comes from the theme (also used by the "Try it" keys of Settings → Touch, sound and vibration): the overlays of the dark palette (`action.selected` for a letter, `action.hover` for a function key, a stronger
-// white while pressed), the primary colour for Shift / caps lock while on, 6px corners and the MD2 type scale (h6 for a letter, body2 medium for a label).
-export const KEY = {
-  height: 44, minWidth: 0, p: 0, m: 0, border: 0, borderRadius: 1.5, font: 'inherit', typography: 'h6', fontWeight: 400, lineHeight: 1, color: 'text.primary',
-  bgcolor: 'action.selected', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: 1,
-  WebkitTapHighlightColor: 'transparent', userSelect: 'none', WebkitUserSelect: 'none', touchAction: 'none',
-  // The gaps between the keys belong to the keys (half of each gap to each side: rows 6px apart, keys 4px), as on a phone's own keyboard: a tap in
-  // a gap types the nearer key instead of nothing. Ten letter keys in a row are under 44px wide on a phone; this gives each one the most it can have.
-  position: 'relative', '&::after': { content: '""', position: 'absolute', inset: '-3px -2px' },
-  '&[data-fn]': { bgcolor: 'action.hover', typography: 'body2', fontWeight: 500, lineHeight: 1 },
-  '&[aria-pressed="true"]': { bgcolor: theme => alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity), color: 'primary.main', boxShadow: 'inset 0 0 0 1px currentColor' },
-  // Press feedback: set on pointerdown, cleared on release; the attribute is set on the DOM node, so a press does not re-render.
-  '&[data-down]': { bgcolor: theme => alpha(theme.palette.text.primary, 0.34) },
-};
+// The terminal's own layout: the same letter and symbol rows; the bottom row has `/`, `-` and `.` beside Space.
+function terminalRows(layer) {
+  const bottom = [{ ...LAYER_KEY[layer], span: 3, fn: true }, { ch: '/' }, { send: 'Space', label: t('Space'), span: 8 }, { ch: '-' }, { ch: '.' }, { ...ENTER, span: 3 }];
+  return [...rowsFor(layer).slice(0, 3), bottom];
+}
 
-export function TerminalKeyboard({ ui }) {
-  return <Keyboard className="h5-osk" id="h5-osk" aria-label={t('Terminal on-screen keyboard')} rows={rowsFor} onKey={key => ui.actions.key({ key, osk: true })} onRelease={() => ui.actions.oskReleased()} />;
+// The keys' look, from `theme.osk` (also used by the "Try it" keys of Settings → Touch, sound and vibration): flat, no shadow, the terminal's font;
+// function keys quieter with the page's font for their labels, Enter the one coloured key, Shift / caps lock in the primary colour while on.
+export const KEY = theme => ({
+  height: theme.osk.key, minWidth: 0, p: 0, m: 0, border: 0, borderRadius: theme.osk.radius, fontFamily: theme.osk.font, fontSize: theme.osk.letter, fontWeight: 400,
+  letterSpacing: 0, lineHeight: 1, color: 'text.primary', bgcolor: theme.osk.fill, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
+  boxShadow: 'none', WebkitTapHighlightColor: 'transparent', userSelect: 'none', WebkitUserSelect: 'none', touchAction: 'none',
+  // The gaps between the keys belong to the keys (half of each gap to each side), as on a phone's own keyboard: a tap in a gap types the nearer key
+  // instead of nothing. Ten letter keys in a row are under 44px wide on a phone; this gives each one the most it can have.
+  position: 'relative', '&::after': { content: '""', position: 'absolute', inset: `${-theme.osk.rowGap / 2}px ${-theme.osk.keyGap / 2}px` },
+  '&[data-fn]': { bgcolor: theme.osk.fnFill, color: 'text.secondary' },
+  '&[data-fn]:not([data-char])': { fontFamily: theme.typography.fontFamily, fontSize: theme.osk.label, fontWeight: 500 },
+  '&[data-key="Space"]': { fontFamily: theme.typography.fontFamily, fontSize: theme.osk.space, letterSpacing: '0.08em', color: 'text.disabled' },
+  '&[data-key="Enter"], &[aria-pressed="true"]': { bgcolor: theme.osk.tint, color: 'primary.main' },
+  // Press feedback: set on pointerdown, cleared on release; the attribute is set on the DOM node, so a press does not re-render.
+  '&[data-down]': { bgcolor: theme.osk.down },
+});
+
+// `top` (optional): what is drawn over the rows, inside the keyboard (the row of terminal keys, key-pad.jsx `OskKeys`).
+export function TerminalKeyboard({ ui, top }) {
+  return <Keyboard className="h5-osk" id="h5-osk" aria-label={t('Terminal on-screen keyboard')} rows={terminalRows} top={top} onKey={key => ui.actions.key({ key, osk: true })} onRelease={() => ui.actions.oskReleased()} />;
 }
 
 // `rows(layer)`: the rows of keys of a layer; `onKey(key)`: called with each key (the latest `onKey` is used, also by a held Backspace); the other
-// props (id, className, aria-label, sx) go to the box. `onRelease()` (optional): a key with a `send` name was let go, after its click, so a keyboard
+// props (id, className, aria-label, sx) go to the box, `top` is drawn over the rows. `onRelease()` (optional): a key with a `send` name was let go, after its click, so a keyboard
 // taken away then does not let the rest of the tap land on what lies under it.
-export function Keyboard({ rows, onKey, onRelease, sx, ...props }) {
+export function Keyboard({ rows, onKey, onRelease, top, sx, ...props }) {
   const keyRef = useRef(onKey);
   keyRef.current = onKey;
   const [layer, setLayer] = useState('abc');
@@ -149,15 +160,22 @@ export function Keyboard({ rows, onKey, onRelease, sx, ...props }) {
     <Box
       role="group" {...props} data-layer={layer} data-shift={shift}
       onMouseDown={event => event.preventDefault()} onContextMenu={event => event.preventDefault()}
-      sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, px: 0.5, pt: 1, pb: 0.5, maxWidth: 720, mx: 'auto', touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', ...sx }}
+      // The surface is the terminal's, over the whole width; the keys stay a phone's width in the middle of a wide one.
+      sx={[theme => ({
+        display: 'flex', flexDirection: 'column', boxSizing: 'border-box', bgcolor: theme.osk.surface, borderTop: 1, borderColor: 'divider',
+        px: `max(${theme.osk.padX}px, calc(50% - 360px))`, pt: top ? '2px' : `${theme.osk.rowGap}px`, pb: `${theme.osk.padBottom}px`,
+        touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none',
+      }), sx || null]}
     >
+      {top}
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: theme => `${theme.osk.rowGap}px` }}>
       {rows(layer).map((row, rowIndex) => (
-        <Box key={`${layer}-${rowIndex}`} className="h5-osk-row" sx={{ display: 'grid', gridTemplateColumns: 'repeat(20, minmax(0, 1fr))', columnGap: '4px' }}>
+        <Box key={`${layer}-${rowIndex}`} className="h5-osk-row" sx={{ display: 'grid', gridTemplateColumns: 'repeat(20, minmax(0, 1fr))', columnGap: theme => `${theme.osk.keyGap}px` }}>
           {row.map((item, index) => {
             const shiftOn = item.shift && shift !== 'off';
             const name = item.shift ? t(shift === 'lock' ? 'Caps lock' : 'Shift') : item.aria ? t(item.aria) : undefined;
-            const face = item.shift ? <Icon name={shift === 'lock' ? 'keyCapsLock' : 'keyShift'} size={24} />
-              : item.icon ? <Icon name={item.icon} size={22} />
+            const face = item.shift ? <FaceIcon name={shift === 'lock' ? 'keyCapsLock' : 'keyShift'} />
+              : item.icon ? <FaceIcon name={item.icon} />
                 : item.ch ? (upper ? item.ch.toUpperCase() : item.ch) : item.label;
             const data = item.ch ? { 'data-char': item.ch } : item.send ? { 'data-key': item.send } : item.layer ? { 'data-layer': item.layer } : { 'data-shift': '' };
             return (
@@ -167,12 +185,18 @@ export function Keyboard({ rows, onKey, onRelease, sx, ...props }) {
                 aria-pressed={item.shift ? shiftOn : undefined}
                 onPointerDown={event => down(event, item)} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onPointerLeave={up}
                 onClick={event => click(event, item)}
-                sx={{ ...KEY, gridColumn: `${item.col || 'auto'} / span ${item.span || 2}`, ...(item.ch ? { fontFamily: 'ui-monospace, Menlo, monospace' } : null) }}
+                sx={[KEY, { gridColumn: `${item.col || 'auto'} / span ${item.span || 2}` }]}
               >{face}</Box>
             );
           })}
         </Box>
       ))}
+      </Box>
     </Box>
   );
+}
+
+function FaceIcon({ name }) {
+  const theme = useTheme();
+  return <Icon name={name} size={theme.osk.icon} />;
 }

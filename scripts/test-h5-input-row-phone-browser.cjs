@@ -4,8 +4,8 @@
 // A Claude terminal has no key row and no tools row: our row lies on Claude's prompt row, one terminal row high, with the green mark, the hint and the mic,
 // and no keyboard comes by itself; a tap on the row gives the field the focus (the system keyboard); the send arrow translates and sends; a long draft
 // grows upward to four rows; a tap on the mark folds it (the red hollow mark, the caption "Terminal's input" for a moment) and a tap again brings it back
-// with the draft; a keyboard that is up is swapped in place: the terminal's own keyboard floats over the terminal, which is moved and not resized, as high
-// as the system keyboard was, so the row does not move; a tap on the terminal's own prompt row shows and hides the terminal's keyboard; Claude's question
+// with the draft; a keyboard that is up is swapped in place: the terminal's own keyboard floats over the terminal, which is moved and not resized, at its
+// own height, so the row stands directly above whichever keyboard is up; the keys of its top row and its Hide key; a tap on the terminal's own prompt row shows and hides the terminal's keyboard; Claude's question
 // hides the row; with the handle hidden or its fan off the row has a plus for the floating window of keys and tools; a pull up on the row opens Recent sessions, a swipe
 // to the right the drawer, the send arrow held translates and sends; footers of different heights; a plain shell has the row docked, with the terminal's keyboard under it; the switch off keeps the classic
 // bar with its key row and tools row. First: the mouse handle lies over the row (keyboard down and up) and under the drawer, Recent sessions, a menu and
@@ -39,6 +39,47 @@ const asker = (page, server) => async kind => {
     window.H5UI.set({ terminalActivity: { ...all, [at.sourceKey]: { ...source, [at.taskId]: { ...source[at.taskId], [at.terminalId]: value || 'done' } } } });
   }, kind);
 };
+
+// The row of terminal keys on top of the terminal's keyboard sends what the key row sends; the punctuation keys of the bottom row type their characters;
+// the keys are flat, in the terminal's font.
+async function terminalKeys(page, label, tag) {
+  const look = await page.evaluate(() => {
+    const keys = [...document.querySelectorAll('#h5-osk button')];
+    const top = [...document.querySelectorAll('#h5-osk .h5-osk-keys button')];
+    return {
+      shadows: keys.filter(key => getComputedStyle(key).boxShadow !== 'none').length,
+      top: top.map(key => key.getAttribute('aria-label') || key.textContent), topHeight: [...new Set(top.map(key => Math.round(key.getBoundingClientRect().height)))],
+      topFits: top.every(key => { const b = key.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.width >= 30; }),
+      bottom: [...document.querySelectorAll('#h5-osk .h5-osk-row:last-child button')].map(key => key.dataset.char || key.dataset.key || key.dataset.layer),
+      font: getComputedStyle(document.querySelector('#h5-osk [data-char="q"]')).fontFamily === window.terms.at(-1).options.fontFamily,
+    };
+  });
+  assert.equal(look.shadows, 0, `${label}: no key has a shadow`);
+  assert.equal(look.top.length, 9, `${label}: nine keys in the top row (${look.top})`);
+  assert.equal(look.top[1], 'Tab', `${label}: Tab is named as the key, not as a browser tab`);
+  assert.deepEqual(look.topHeight, [40], `${label}: 40px high`);
+  assert.ok(look.topFits, `${label}: every key of the top row is inside the screen`);
+  assert.deepEqual(look.bottom, ['num', '/', 'Space', '-', '.', 'Enter'], `${label}: the bottom row`);
+  assert.ok(look.font, `${label}: the letters are in the terminal's font`);
+  const typedBy = async (selectors, expected, what) => {
+    const from = (await sentOf(page)).length;
+    for (const selector of selectors) await page.locator(`#h5-osk ${selector}`).tap();
+    await page.waitForFunction(count => window.sockets.at(-1).sent.length >= count, from + expected.length);
+    assert.deepEqual((await sentOf(page)).slice(from), expected, `${label}: ${what}`);
+  };
+  await typedBy(['.h5-osk-keys [data-key="Escape"]', '.h5-osk-keys [data-key="Tab"]'], ['\x1b', '\t'], 'Esc and Tab');
+  await typedBy(['ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight'].map(key => `.h5-osk-keys [data-key="${key}"]`), ['\x1b[D', '\x1b[B', '\x1b[A', '\x1b[C'], 'the arrows');
+  const ctrl = page.locator('#h5-osk [data-modifier="ctrl"]');
+  await ctrl.tap();
+  assert.equal(await ctrl.getAttribute('aria-pressed'), 'true', `${label}: Ctrl latched`);
+  await shot(page, `${tag}-ctrl`);
+  await typedBy(['[data-char="c"]'], ['\x03'], 'Ctrl then c');
+  assert.equal(await ctrl.getAttribute('aria-pressed'), 'false', `${label}: the latch goes off`);
+  await typedBy(['[data-char="/"]', '[data-char="-"]', '[data-char="."]'], ['/', '-', '.'], 'the punctuation keys');
+  await page.locator('#h5-osk [data-layer="num"]').tap();
+  await shot(page, `${tag}-123`);
+  await page.locator('#h5-osk [data-layer="abc"]').tap();
+}
 
 async function phone(browser, width, zh) {
   const label = `${width}${zh ? ' zh' : ''}`;
@@ -124,8 +165,8 @@ async function phone(browser, width, zh) {
   await page.locator('#h5-translate-input').fill(zh ? '\u5148\u770b\u4e00\u4e0b\u8d39\u7528' : 'Also check the fee');
   await page.waitForFunction(cell => Math.abs(document.getElementById('h5-bottom').getBoundingClientRect().height - cell) < 1, screen.cell);
 
-  // The swap: a tap on the mark while the system keyboard is up. Our row folds, the system keyboard goes down, the terminal's own keyboard comes, as high
-  // as the system one was: the mark has not moved, and the terminal was not resized.
+  // The swap: a tap on the mark while the system keyboard is up. Our row folds, the system keyboard goes down, the terminal's own keyboard comes, at its
+  // own height: the mark stands directly above it, and the terminal was not resized.
   await page.locator('#h5-row-prompt').tap();
   await modeIs(page, 'collapsed');
   // (The terminal's keyboard waits for the system keyboard to go, or at most h5.js `OSK_SWAP_MS`.) The header unfolds with the draft's focus gone.
@@ -133,11 +174,15 @@ async function phone(browser, width, zh) {
   await frames(page);
   const painted = await watchedMark(page);
   assert.ok(painted.length >= 2 && painted.every(top => Math.abs(top - typingTop) <= 0.6), `${label}: the mark is where it belongs in every frame as the header folds and unfolds: ${painted.join(', ')} vs ${typingTop}`);
-  near(await rowTop(page), typingTop, 0.6, `${label}: the mark stays while the keyboards change`);
+  // The field's blur is the system keyboard going down to the page, so the terminal's keyboard is already up, and the mark stands directly above it.
+  await oskIs(page, true);
+  await page.waitForTimeout(100);
+  const oskRowTop = typingTop + KEYBOARD - (await oskOf(page)).height;
+  near(await rowTop(page), oskRowTop, 1, `${label}: the mark stands directly above the terminal's keyboard`);
   const note = await page.evaluate(() => { const node = document.getElementById('h5-row-note'); const r = node && node.getBoundingClientRect(); const box = node && node.firstElementChild.getBoundingClientRect(); const mark = document.getElementById('h5-row-prompt').getBoundingClientRect(); return node ? { text: node.textContent, right: r.right, top: r.top, cells: (box.left - mark.left) / (mark.width / 2), opaque: getComputedStyle(node.firstElementChild).backgroundColor, width: document.getElementById('h5-terminal').getBoundingClientRect().right } : null; });
   assert.ok(note, `${label}: the caption says whose input it is now`);
   assert.equal(note.text, zh ? '\u7ec8\u7aef\u7684\u8f93\u5165\u6846' : 'Terminal\'s input');
-  near(note.top, typingTop, 0.6, `${label}: on the folded row itself, whose own input is empty`);
+  near(note.top, oskRowTop, 1, `${label}: on the folded row itself, whose own input is empty`);
   near(note.cells, Math.round(note.cells), 0.06, `${label}: its box begins on a cell of the terminal, no half letter beside it`);
   assert.match(note.opaque, /^rgb\(/, `${label}: opaque`);
   near(note.right, note.width, 0.6, `${label}: at the right`);
@@ -146,9 +191,9 @@ async function phone(browser, width, zh) {
   await page.waitForFunction(() => window.H5UI.get().softKeyboard === false);
   await page.waitForTimeout(100);
   const osk = await oskOf(page);
-  near(osk.height, KEYBOARD, 1, `${label}: the terminal's keyboard is as high as the system keyboard was`);
+  assert.ok(osk.height >= 225 && osk.height <= 255, `${label}: the terminal's keyboard has its own height (${osk.height}), not the system keyboard's ${KEYBOARD}`);
   near(osk.bottom, 760, 0.5, `${label}: at the bottom of the page`);
-  near(await rowTop(page), typingTop, 1, `${label}: the row did not move in the swap`);
+  near(await rowTop(page), oskRowTop, 1, `${label}: and stays there`);
   await onPrompt(page, under);
   const folded = await promptOf(page);
   assert.deepEqual([folded.owner, folded.text, folded.background], ['terminal', '', 'rgba(0, 0, 0, 0)'], `${label}: the terminal's input: nothing drawn`);
@@ -162,13 +207,14 @@ async function phone(browser, width, zh) {
   await page.locator('#h5-osk [data-char="g"]').tap();
   await page.waitForFunction(count => window.sockets.at(-1).sent.length > count, sent);
   assert.ok((await sentOf(page)).slice(sent).some(item => item.includes('g')), `${label}: the key went to the terminal`);
+  await terminalKeys(page, label, tag);
 
   // And back: a tap on the mark. The field takes the focus, the terminal's keyboard stays until the system keyboard is up, the draft is there.
   await page.locator('#h5-row-prompt').tap();
   await modeIs(page, 'open');
   await focusIs(page, 'field');
   assert.equal((await stateOf(page)).osk, true, `${label}: the terminal's keyboard holds the place`);
-  near(await rowTop(page), typingTop, 1, `${label}: the row stays`);
+  near(await rowTop(page), oskRowTop, 1, `${label}: the row stays`);
   await keyboard(page, KEYBOARD);
   await oskIs(page, false);
   await page.waitForTimeout(100);
@@ -210,6 +256,15 @@ async function phone(browser, width, zh) {
   await onPrompt(page, under);
   const natural = await oskOf(page);
   assert.ok((await rect(page, '#h5-row-prompt')).bottom + under * screen.cell <= natural.top + 1, `${label}: the prompt and the footer rows are above the terminal's keyboard`);
+  // "Hide keyboard" of the top row hides it, and nothing of that tap reaches the terminal.
+  const beforeHide = (await sentOf(page)).length;
+  await page.locator('#h5-osk [data-hide]').tap();
+  await oskIs(page, false);
+  await page.waitForTimeout(400);
+  assert.equal((await stateOf(page)).osk, false, `${label}: the tap landed on nothing under the key`);
+  assert.equal((await sentOf(page)).length, beforeHide, `${label}: no input from that tap`);
+  await page.touchscreen.tap(width / 2, promptRow.top + promptRow.height / 2);
+  await oskIs(page, true);
   // The footer grows while a keyboard is up: the mark follows its row.
   const three = await drawFooter(page, 0);
   await onPrompt(page, three);

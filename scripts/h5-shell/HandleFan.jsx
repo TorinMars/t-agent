@@ -16,6 +16,7 @@ import { t } from './common.jsx';
 import { FAN, pillPlace } from './fan-model.mjs';
 import { GROUP_NAMES } from './fan-items.mjs';
 import { DURATION, EASING, REDUCED, play, prefersReducedMotion } from './motion.mjs';
+import { LAYER } from './theme.mjs';
 
 const CLOSE_MS = 90; // the fade of a cancel
 const LEGEND_MS = 2600; // how long the legend of the first uses stays
@@ -27,7 +28,7 @@ const GROUPS = ['tool', 'view', 'input', 'app', 'handle'];
 
 // The box: the whole viewport, over the terminal, under the bottom bar (z-index 2 in #h5-app, like the handle); it takes no touch.
 const BOX = theme => ({
-  position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', zIndex: 2, pointerEvents: 'none', overflow: 'hidden', userSelect: 'none', WebkitUserSelect: 'none',
+  position: 'fixed', left: 0, top: 0, width: '100%', height: '100%', zIndex: LAYER.handle, pointerEvents: 'none', overflow: 'hidden', userSelect: 'none', WebkitUserSelect: 'none',
   transition: `opacity ${CLOSE_MS}ms ${EASING.accelerate}`,
   '&[data-closing]': { opacity: 0 },
   [REDUCED]: { transition: 'none' },

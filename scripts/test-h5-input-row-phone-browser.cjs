@@ -8,9 +8,10 @@
 // as the system keyboard was, so the row does not move; a tap on the terminal's own prompt row shows and hides the terminal's keyboard; Claude's question
 // hides the row; with the handle hidden or its fan off the row has a plus for the floating window of keys and tools; a pull up on the row opens Recent sessions, a swipe
 // to the right the drawer, the send arrow held translates and sends; footers of different heights; a plain shell has the row docked, with the terminal's keyboard under it; the switch off keeps the classic
-// bar with its key row and tools row. H5_SHOT_DIR=<dir> saves screenshots (3x).
+// bar with its key row and tools row. First: the mouse handle lies over the row (keyboard down and up) and under the drawer, Recent sessions, a menu and
+// the saved commands list. H5_SHOT_DIR=<dir> saves screenshots (3x).
 const assert = require('node:assert/strict');
-const { ontoPrompt, focusIs, CLEAR, columnCovered, around, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, grownChecks, tapBandChecks, dialogField, drawList, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf } = require('./h5-input-row-kit.cjs');
+const { ontoPrompt, focusIs, CLEAR, columnCovered, around, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, grownChecks, tapBandChecks, dialogField, drawList, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf, SHOTS } = require('./h5-input-row-kit.cjs');
 useOrigin('http://localhost:4598');
 const GREEN = 'rgb(102, 187, 106)';
 const KEYBOARD = 300; // the system keyboard's height in the stub
@@ -387,9 +388,88 @@ async function noHandle(browser) {
   await second.context.close();
 }
 
+// The mouse handle lies over the page's bottom layer ("Layers" in docs/design/page-terminal-mouse-ball.md): put just above the row, where the mic's 44px tap
+// area reaches into its box, the disc is the handle's at its middle and four edges and a tap there is not the row's; level with the row, the row ends left
+// of its box. What covers the page comes over it. `height`: the system keyboard's.
+async function handleLayer(browser, height) {
+  const label = `handle, keyboard ${height}`;
+  let context = null;
+  let page = null;
+  // A page with the handle's saved place; the row on its prompt, the system keyboard up when `height` says so.
+  const open = async (place = CLEAR['h5-mouse-handle']) => {
+    if (context) await context.close();
+    ({ context, page } = await openPage(browser, { translations: [], question: null }, { viewport: { width: 390, height: 760 }, touch: true, storage: { ...CLEAR, 'h5-mouse-ball-hinted': 'shown', 'h5-mouse-handle': place } }));
+    await ontoPrompt(page);
+    if (height) {
+      await page.locator('#h5-translate-input').focus();
+      await keyboard(page, height);
+      await page.waitForFunction(() => window.H5UI.get().softKeyboard === true);
+      await page.waitForTimeout(600);
+    }
+    await page.locator('#h5-mouse-handle').waitFor({ state: 'visible' });
+    await page.waitForTimeout(700); // the handle is placed again every 500ms
+  };
+  // The handle's centre at `x` of the terminal's width and `above` px over the row's top.
+  const put = async (x, above) => {
+    const y = await page.evaluate(({ up }) => {
+      const area = document.getElementById('h5-terminal').getBoundingClientRect();
+      const top = Math.max(area.top, 0);
+      const bottom = Math.min(area.bottom, window.visualViewport.height);
+      return (document.getElementById('h5-bottom').getBoundingClientRect().top - up - top) / (bottom - top);
+    }, { up: above });
+    await open(JSON.stringify({ x, y: Number(y.toFixed(3)) }));
+  };
+  // Is each of the disc's five points (its middle, 2px inside each edge) the handle's?
+  const points = () => page.evaluate(() => {
+    const r = document.querySelector('#h5-mouse-handle .h5-mouse-disc').getBoundingClientRect();
+    const x = r.left + r.width / 2; const y = r.top + r.height / 2;
+    return [[x, y], [x, r.top + 2], [x, r.bottom - 2], [r.left + 2, y], [r.right - 2, y]].map(([a, b]) => Boolean(document.elementFromPoint(a, b)?.closest('#h5-mouse-handle')));
+  });
+  const disc = () => rect(page, '#h5-mouse-handle .h5-mouse-disc');
+  await open();
+  await put(1, 29);
+  if (SHOTS) {
+    const at = await rect(page, '#h5-mouse-handle');
+    await page.screenshot({ path: `${SHOTS}/handle-${height}.png`, clip: { x: at.left - 110, y: at.top - 10, width: 390 - at.left + 110, height: 90 } });
+  }
+  assert.deepEqual(await points(), [true, true, true, true, true], `${label}: above the row, the disc is the handle's`);
+  const box = await rect(page, '#h5-mouse-handle');
+  const mic = await rect(page, '#h5-line-mic');
+  assert.ok(box.bottom > mic.top - 12 && box.right > mic.left, `${label}: the handle's box reaches into the mic's tap area`);
+  await page.evaluate(() => document.activeElement.blur());
+  await page.touchscreen.tap((await disc()).left + 16, (await disc()).bottom - 3);
+  await page.waitForTimeout(150);
+  await focusIs(page, 'none', `${label}: a tap on the disc is not a tap on the line`);
+  // Level with the row: side by side.
+  const row = await rect(page, '#h5-bottom');
+  await put(1, -row.height / 2);
+  assert.ok((await rect(page, '#h5-bottom')).right <= (await rect(page, '#h5-mouse-handle')).left + 0.5, `${label}: the row ends left of the handle's box`);
+  assert.deepEqual(await points(), [true, true, true, true, true], `${label}: beside the row`);
+  // What covers the page or waits for the person is over the handle. In the middle of the width, where the list of saved commands reaches.
+  await put(0.6, 29);
+  assert.deepEqual(await points(), [true, true, true, true, true], `${label}: over the terminal`);
+  const covered = async (what, open, ready, close) => {
+    await open();
+    await page.locator(ready).first().waitFor({ state: 'visible' });
+    await page.waitForTimeout(450);
+    assert.equal((await points())[0], false, `${label}: ${what} is over the handle`);
+    await close();
+    await page.locator(ready).first().waitFor({ state: 'hidden' });
+    await page.waitForTimeout(300);
+  };
+  const escape = () => page.keyboard.press('Escape');
+  await covered('the saved commands list', () => page.evaluate(() => window.H5UI.actions.openCommands()), '.h5-add-menu', () => page.locator('#h5-terminal').tap({ position: { x: 10, y: 10 } }));
+  await covered('the drawer', () => page.evaluate(() => window.H5UI.actions.openTasks()), '#h5-tasks', () => page.evaluate(() => window.H5UI.actions.closeTasks()));
+  await covered('the Recent sheet', () => page.evaluate(() => window.H5UI.actions.openSwitcher()), '.h5-switcher-sheet', () => page.evaluate(() => window.H5UI.actions.closeSwitcher()));
+  await covered('a menu', () => page.locator('#h5-header-more').tap(), '#h5-header-more-menu', escape);
+  await context.close();
+}
+
 (async () => {
   const browser = await launch();
   try {
+    await handleLayer(browser, 0);
+    await handleLayer(browser, KEYBOARD);
     await phone(browser, 390, false);
     await phone(browser, 320, false);
     await phone(browser, 390, true);

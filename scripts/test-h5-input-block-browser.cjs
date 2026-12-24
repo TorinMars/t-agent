@@ -427,7 +427,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       const short = await openPage(browser, shortServer, { requests: true, viewport: { width: 1280, height: 214 } });
       await ontoPrompt(short.page);
       const tight = await cardKit(short.page, shortServer).check('short window', null, { overlap: true });
-      assert.equal(tight.over, '4', 'a short window: the card is the layer on top');
+      assert.equal(tight.over, '9', 'a short window: the card is the layer on top');
       await short.context.close();
     }
 

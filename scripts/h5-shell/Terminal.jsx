@@ -31,7 +31,7 @@ import { commandsFor } from './commands.mjs';
 import { orderCommands, recordUse, usedLabel, usesFor } from './command-recency.mjs';
 import { TerminalKeyboard, keyTick } from './Osk.jsx';
 import { KEY, KEYS, KeyButtons, MORE_KEYS, useKeyPress } from './key-pad.jsx';
-import { DENSE_SIZES, TOUCH } from './theme.mjs';
+import { DENSE_SIZES, LAYER, TOUCH } from './theme.mjs';
 import { columnStatus } from './session-state.mjs';
 import { DURATION, EASING, play } from './motion.mjs';
 import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, inputRowKind, isOpenShortcut, onPromptRow, promptTap, requestPlace, rightInset, rowMode, rowOwner, QUESTION_SETTLE_MS, reopenAfterQuestion, clampBottom, createAwayGate, followWanted, tapBand } from './input-block.mjs';
@@ -51,7 +51,7 @@ export function TerminalArea({ ui }) {
   return (
     <Box component="main" className="h5-terminal" id="h5-terminal">
       {/* Inside the element, which also holds the terminal itself (h5.js puts it there): a bar that cannot be drawn leaves the terminal. */}
-      <PartBoundary ui={ui} inline sx={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 3 }}>
+      <PartBoundary ui={ui} inline sx={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: LAYER.overHandle }}>
         {state.empty ? (
           <div className="h5-empty" id="h5-empty">
             <span>{t(state.empty)}</span>
@@ -93,7 +93,7 @@ function LostBanner({ link, ui }) {
   return (
     <Box
       className="h5-lost-banner" id="h5-lost-banner" role="status" data-retry={link.retryAt ? '' : undefined} onMouseDown={event => event.preventDefault()}
-      sx={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 4, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', px: 2, py: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.5 }}
+      sx={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: LAYER.overHandle + 1, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', px: 2, py: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.5 }}
     >
       {seconds === null && !link.trying ? null : <CircularProgress size={20} thickness={5} aria-hidden="true" sx={{ flex: '0 0 auto', color: 'warning.main' }} />}
       <Box component="span" className="h5-lost-text" sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body2', color: 'text.primary' }}>{text}</Box>
@@ -109,7 +109,7 @@ function LostBanner({ link, ui }) {
 // With the input row (`#h5-bottom[data-block]`, "The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md) the bar floats over
 // the terminal and reserves nothing, so the card keeps clear of it by itself: 32px from the left edge (the handle is 20px wide, the terminal's gutter 24px; h5.css), and
 // above (or under) the open box (`useRequestPlace`, `requestPlace` in input-block.mjs), never behind it.
-const REQUEST_SPOT = { position: 'absolute', left: 8, right: 8, bottom: 8, mx: 'auto', maxWidth: 560, zIndex: 3, display: 'flex', flexDirection: 'column', gap: 0.5 };
+const REQUEST_SPOT = { position: 'absolute', left: 8, right: 8, bottom: 8, mx: 'auto', maxWidth: 560, zIndex: LAYER.overHandle, display: 'flex', flexDirection: 'column', gap: 0.5 };
 // Writes the card's bottom (and its layer, when the window leaves no room beside the box) straight to the element: it follows a dragged or growing box and a card that
 // changes height without drawing React again. Only an open input row has any effect; otherwise `bottom` stays 8px as in the style above.
 function useRequestPlace(spot, on) {
@@ -120,7 +120,7 @@ function useRequestPlace(spot, on) {
     const place = () => {
       const { bottom, over } = requestPlace({ areaHeight: area.clientHeight, cardHeight: node.offsetHeight, box: boxRange() });
       node.style.bottom = `${bottom}px`;
-      node.style.zIndex = over ? '4' : '';
+      node.style.zIndex = over ? String(LAYER.overHandle + 1) : '';
     };
     place();
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null;
@@ -322,7 +322,8 @@ function UploadRow({ ui }) {
 }
 
 // The surface of the single view's bottom area: an MD2 bar (Paper at elevation 1, without its shadow) with a divider above it.
-const BAR_SURFACE = { flex: '0 0 auto', position: 'relative', zIndex: 3, borderTop: 1, borderColor: 'divider', boxShadow: 'none' };
+// While its saved commands list is open the bar comes over the mouse handle (the list is inside it, and so takes its layer).
+const BAR_SURFACE = { flex: '0 0 auto', position: 'relative', zIndex: 3, borderTop: 1, borderColor: 'divider', boxShadow: 'none', '&&&:has(.h5-add-menu)': { zIndex: LAYER.overHandle } };
 // The computer row: 56px (plus the divider), the controls on its bottom line, so a draft of several lines grows upward out of it over the terminal.
 const SINGLE_ROW = { boxSizing: 'border-box', height: 57, display: 'flex', alignItems: 'flex-end', gap: 0.5, px: 1.5, pb: 1 };
 // ── The input row over the prompt ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md) ──
@@ -470,7 +471,7 @@ const BLOCK_SURFACE = theme => ({
   color: 'var(--h5-ib-fg, var(--h5-text))', fontFamily: 'var(--h5-ib-font, monospace)', fontSize: 'var(--h5-ib-size, 13px)', fontWeight: 400, lineHeight: ROW, letterSpacing: 0, fontVariantLigatures: 'none',
   '& #h5-actions': { position: 'absolute', left: 0, bottom: 0, width: '1px', height: '1px', overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none', p: 0 },
   // Over xterm's helper layer (z-index 5): its hidden textarea is one cell wide at the program's cursor, which is where the row begins.
-  '&:not([data-block="dock"]):not([data-block="chat"])': { position: 'absolute', zIndex: 6 },
+  '&:not([data-block="dock"]):not([data-block="chat"])': { position: 'absolute', zIndex: LAYER.row },
   '&[data-block="collapsed"], &[data-block="none"]': {
     width: 'auto', height: ROW,
     '& #h5-translate': { width: 0, minWidth: 0, flex: '0 0 0', ...COLLAPSED },

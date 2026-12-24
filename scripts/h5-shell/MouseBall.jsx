@@ -69,6 +69,7 @@ import { fanEnv, runFan } from './fan-actions.mjs';
 import { OPENS_KEY, OPTIONS_EVENT, PROGRAM_KEY, countOpen, fadeIdle, fanOn, handleShown, setHandleShown } from './handle-options.mjs';
 import { IDLE_OPACITY, createIdleFade } from './idle-fade.mjs';
 import { setHandleBox } from './input-block-state.mjs';
+import { LAYER } from './theme.mjs';
 
 const RING_R = 29; // the dwell ring, just outside the ball
 const RING = 2 * Math.PI * RING_R;
@@ -1153,11 +1154,12 @@ const HINT = theme => ({
 // wheel; the colours are `theme.mouseHandle`, no elevation shadow). The disc is 80% opaque at rest; while a finger or a mouse is on it (a scroll, a pull
 // of the ball, a move) it is opaque and a touch lighter, and while it is moved it is 1.1 times larger with a 2px primary ring on its rim. It never
 // moves while it scrolls, and it stays where the finger left it after a move.
-// Drawn inside #h5-app (a portal), so it layers with the page's own parts: z-index 2 in that stacking context, over the terminal but under the bottom bar (3) with its
-// saved commands menu over the terminal, the copy bar (3) and everything MUI layers (menus, drawers, dialogs, notices); the ball, its cursor and
-// the pills stay at speedDial.
+// Drawn inside #h5-app (a portal), so it layers with the page's own parts: `LAYER.handle`, over the terminal and everything of the bottom layer, the input row
+// over the prompt included (the owner's decision, 2026-12-25), and under what covers the page or waits for the person: the saved commands list, a request
+// card and the terminal's banners (`LAYER.overHandle`) and everything MUI layers (menus, drawers, sheets, dialogs, notices). The ball, its cursor and the
+// pills stay at speedDial.
 const HANDLE_BOX = theme => ({
-  position: 'fixed', left: 0, top: 0, zIndex: 2, width: HANDLE.hitWidth, height: HANDLE.hitHeight, display: 'none',
+  position: 'fixed', left: 0, top: 0, zIndex: LAYER.handle, width: HANDLE.hitWidth, height: HANDLE.hitHeight, display: 'none',
   touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', WebkitTapHighlightColor: 'transparent',
   // The disc takes no touch itself, the box around it does.
   '& .h5-mouse-handle-bar': { position: 'absolute', width: HANDLE.width, height: HANDLE.height, display: 'block', lineHeight: 0, pointerEvents: 'none', transformOrigin: 'center' },

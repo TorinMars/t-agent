@@ -7,6 +7,7 @@ import { t, tfill } from './common.jsx';
 import { CHIP, placeChip } from './study-layout.mjs';
 import { chipWords, ringOf } from './study-auto.mjs';
 import { progress } from './study-round-model.mjs';
+import { LAYER } from './theme.mjs';
 
 const RING_R = 14.25;
 const RING_LENGTH = 2 * Math.PI * RING_R;
@@ -69,7 +70,7 @@ export function StudyChip({ session }) {
     <Box component="button" type="button" id="h5-study-chip" className="h5-study-chip" data-reason={state.paused} data-agent={state.agent} aria-label={sub ? `${t(words.title)}. ${sub}` : t(words.title)}
       onClick={() => session.open()} style={{ top: place.top, ...side }}
       sx={theme => ({
-        position: 'fixed', zIndex: 2, height: CHIP.HEIGHT, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 0,
+        position: 'fixed', zIndex: LAYER.handle, height: CHIP.HEIGHT, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 0,
         pl: '30px', pr: '14px', py: 0, borderRadius: `${theme.notices.radius.capsule}px`, color: 'text.primary', textAlign: 'left', cursor: 'pointer', font: 'inherit',
         bgcolor: theme.notices.surface, backdropFilter: theme.notices.blur, WebkitBackdropFilter: theme.notices.blur, border: `1px solid ${theme.notices.border}`, boxShadow: theme.notices.shadow,
         WebkitTapHighlightColor: 'transparent', touchAction: 'manipulation', maxWidth: 'calc(100vw - 16px)',

@@ -394,7 +394,7 @@ test('settings: echoed with the launcher status, validated, and the switch start
   const launcher = fakeLauncher();
   const { base } = await widgetApp({ launcher });
   let answer = await call('GET', `${base}/settings`);
-  assert.deepEqual(answer.body, { enabled: true, language: 'auto', hotkeys: true, dim_when_idle: true, show_activity: true, line_pass_through: true, clip_bubble: true, platform_supported: true, swiftc: true, running: true, building: false, last_error: null, clip_active: false });
+  assert.deepEqual(answer.body, { enabled: true, language: 'auto', hotkeys: true, dim_when_idle: true, show_activity: true, line_pass_through: true, clip_bubble: true, clip_history: true, platform_supported: true, swiftc: true, running: true, building: false, last_error: null, clip_active: false });
   assert.equal(answer.headers.get('cache-control'), 'no-store');
   answer = await call('PUT', `${base}/settings`, { enabled: false });
   assert.equal(answer.body.enabled, false);

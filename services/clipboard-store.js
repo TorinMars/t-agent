@@ -113,9 +113,9 @@ function createClipboardStore({ db, dir, now = Date.now, selfId = () => '', undo
 
   const maxSeq = () => Number(readState(db, SEQ_KEY)) || 0;
   const nextSeq = () => { const value = maxSeq() + 1; writeState(db, SEQ_KEY, value); return value; };
-  const markOf = key => { const mark = readState(db, key); return isPlainObject(mark) && Number.isSafeInteger(mark.at) ? mark : null; };
-  const clearMark = () => markOf(CLEAR_KEY);
-  const unpinnedMark = () => markOf(CLEAR_UNPINNED_KEY);
+  const asMark = mark => (isPlainObject(mark) && Number.isSafeInteger(mark.at) ? mark : null);
+  const clearMark = () => asMark(readState(db, CLEAR_KEY));
+  const unpinnedMark = () => asMark(readState(db, CLEAR_UNPINNED_KEY));
   // Whether a "Clear unpinned" takes the row: made by then, not pinned, and its pin not changed since (an entry unpinned after the clear stays).
   const clearsUnpinned = (mark, row) => Boolean(mark) && !row.pin && row.created_at <= mark.at && (row.pin_updated_at || 0) <= mark.at;
 

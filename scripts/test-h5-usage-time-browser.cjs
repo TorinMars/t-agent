@@ -230,7 +230,7 @@ async function checkTime(page, server, { touch, wide }) {
   await openGroup(page, 'buttons');
   // Buttons: the existing parts, unchanged.
   await page.locator('#h5-usage-top .h5-usage-row').first().waitFor({ state: 'visible' });
-  assert.equal(await page.locator('#h5-usage-top .h5-usage-name').first().textContent(), 'Send');
+  assert.equal(await page.locator('#h5-usage-top .h5-usage-name').first().textContent(), 'Translate and send');
   assert.equal(await page.locator('#h5-usage-data').textContent(), '10 events since 2026-11-19 · kept for 90 days · 2 KB');
   await showPart(page, 'time');
   await page.locator('#h5-usage-tiles .h5-usage-tile').first().waitFor({ state: 'visible' });

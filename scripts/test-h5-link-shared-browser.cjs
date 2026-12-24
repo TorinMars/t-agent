@@ -125,7 +125,7 @@ const offlineSaid = async page => { await noticed(page, OFFLINE_TEXT); await onS
 const typedInTerminal = (page, text) => page.waitForFunction(value => window.sockets[0].sent.includes(value), text);
 const translateBar = async page => {
   await page.locator('#h5-translate-input').fill('run the tests');
-  await page.locator('#h5-translate-button').click();
+  await page.locator('#h5-translate-input').press('Alt+Enter');
 };
 // Through the real file picker: h5.js notes the terminal to type the link into on the input's click.
 const upload = async page => {

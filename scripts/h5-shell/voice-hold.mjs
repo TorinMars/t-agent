@@ -7,7 +7,7 @@ import { useSyncExternalStore } from 'react';
 import { api, t } from './common.jsx';
 import { voiceTranslation } from './input-block.mjs';
 import { keyTick } from './Osk.jsx';
-import { VOICE, bubbleList, pickNext, releaseAction, plainOutcome } from './voice-bubbles.mjs';
+import { PLAIN_OUTCOME, VOICE, bubbleList, pickNext, releaseAction } from './voice-bubbles.mjs';
 
 // phase: 'idle', 'hold' (a microphone is held down) or 'tap' (a hands-free recording: the bubbles stay and are clicked). mic: the element the bubbles are
 // drawn at. shown: the bubbles and the listening line are drawn. pick: 'mic', 'cancel' or the id of the bubble the held pointer is on. rec: the state of
@@ -89,7 +89,7 @@ function run(outcome) {
   if (outcome === 'spoken-box') { focusBox(); return; } // the recognised text is in the box
   if (outcome === 'spoken-send') { const form = document.getElementById('h5-translate'); if (form && form.requestSubmit) form.requestSubmit(); return; }
   if (!ui || !ui.actions.translateDraft) return;
-  if (outcome === 'default') ui.actions.translateDraft(); // the Translate action as it is set up
+  if (outcome === 'translate') ui.actions.translateDraft(); // Option/Alt+Enter: the Translate action as it is set up
   else ui.actions.translateDraft(outcome === 'translate-box');
 }
 
@@ -129,7 +129,7 @@ function release(event) {
   const done = drop();
   const control = done.control;
   if (control.state === 'idle') { rest(); return; } // it never started, or it failed
-  const action = releaseAction({ pick, heldMs: Date.now() - done.at, heard: control.heard, tap: done.tap, translation: state.translation });
+  const action = releaseAction({ pick, heldMs: Date.now() - done.at, heard: control.heard, tap: done.tap });
   if (action.kind === 'stop') { rest(); control.stop(); return; }
   if (action.kind === 'cancel') { rest(); control.cancel(); return; }
   if (action.kind === 'tap') { set({ phase: 'tap', shown: true, pick: 'mic' }); return; }
@@ -144,7 +144,7 @@ export function pressMic(event, mic = event.currentTarget) {
   if (event.cancelable) event.preventDefault(); // the focus stays where it is
   if (hold || state.sending || (ui && ui.get().translating)) return;
   // A hands-free recording: the microphone itself is the plain outcome, as a release on it is.
-  if (state.phase === 'tap' && control.state === 'listening') { finishVoice(plainOutcome(state.translation)); return; }
+  if (state.phase === 'tap' && control.state === 'listening') { finishVoice(PLAIN_OUTCOME); return; }
   if (control.state !== 'idle') { control.stop(); return; }
   const tap = pointer();
   const mine = { mic, control, pointerId: event.pointerId, at: Date.now(), target: shownSession(), tap, timer: 0, off: [] };

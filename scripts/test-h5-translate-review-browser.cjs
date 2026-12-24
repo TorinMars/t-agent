@@ -2,7 +2,7 @@
 // through a mocked socket; the server is mocked (no data folder is used). Checks: the request carries { title, recent } (the end of the screen, secret-looking
 // lines left out); with the switch off the translation is sent as before; with it on the Translate button puts the English in the box and sends nothing,
 // Enter or the Translate button on the reviewed English (unchanged or edited) sends the box without a request and hands the pair to the Learn collection,
-// Escape on the unchanged English puts the Chinese back, Chinese typed into the reviewed box is translated again, the send arrow sends the box as typed
+// Escape on the unchanged English puts the Chinese back, Chinese typed into the reviewed box is translated again, the plain send sends the box as typed
 // and collects only when the box still came from the translation; English-only text is sent as before; the capsule names the keys on a keyboard and the
 // Translate button on a touch screen.
 const { chromium } = require('playwright');
@@ -86,11 +86,8 @@ async function draw(page, rows) {
   await page.waitForFunction(text => !document.querySelector('.h5-xterm:not([hidden]) .xterm-rows').textContent.includes(text), sentinel);
 }
 const fill = async (input, text) => { await input.click(); await input.fill(text); };
-const pressTranslate = page => page.locator('#h5-translate-button').click();
-async function pressSendArrow(page) {
-  await page.locator('#h5-line-tools').click(); // on a computer "Send as typed" is in the input row's tools menu
-  await page.locator('#h5-translate-send').click();
-}
+const pressTranslate = page => page.locator('#h5-translate-input').press('Alt+Enter');
+const pressSendArrow = page => page.locator('#h5-translate-send').click(); // the plain send, as typed
 const waitFor = async (check, label) => { for (let i = 0; i < 100; i += 1) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 50)); } throw new Error(`Timed out: ${label}`); };
 const activeId = page => page.evaluate(() => document.activeElement && document.activeElement.id);
 
@@ -121,7 +118,7 @@ const activeId = page => page.evaluate(() => document.activeElement && document.
     await fill(input, 'one');
     await pressTranslate(page);
     await waitFor(async () => (await input.inputValue()) === 'Fix this window', 'the English is in the box');
-    await page.locator('.h5-notice-capsule .h5-notice-message', { hasText: 'Translated: check it, then press Enter or Translate to send. Esc puts your text back.' }).waitFor({ timeout: 5000 }); // feedback: a capsule, with the keys of a keyboard
+    await page.locator('.h5-notice-capsule .h5-notice-message', { hasText: 'Translated: check it, then press Enter to send. Esc puts your text back.' }).waitFor({ timeout: 5000 }); // feedback: a capsule, with the keys of a keyboard
     assert.equal(await activeId(page), 'h5-translate-input', 'the focus stays in the box');
     assert.equal(requests.length, 2);
     assert.equal((await typedToTerminal(page)).length, before, 'nothing was sent');
@@ -177,7 +174,7 @@ const activeId = page => page.evaluate(() => document.activeElement && document.
       await waitFor(async () => (await input.inputValue()) === 'Fix this window', 'translated before the Chinese');
       await input.press('End');
       await page.keyboard.insertText(CJK_WORD);
-      await input.press('Enter');
+      await input.press('Alt+Enter');
       await waitFor(async () => (await input.inputValue()) === 'Fix this window now', 'translated again');
       assert.equal(requests.length, asked + 2, 'a second request for the box with Chinese');
       assert.equal(requests.at(-1).text, `Fix this window${CJK_WORD}`);
@@ -232,7 +229,7 @@ const activeId = page => page.evaluate(() => document.activeElement && document.
 
     await context.close();
 
-    // A touch screen has no Escape key: the capsule names the Translate button, and tapping it sends the reviewed English without a new request.
+    // A touch screen has no Escape key: the capsule names Send, and tapping it sends the reviewed English without a new request.
     {
       configFails = false;
       const touch = await openPage(browser, TOUCH);
@@ -240,11 +237,11 @@ const activeId = page => page.evaluate(() => document.activeElement && document.
       const asked = requests.length;
       await touch.input.focus(); // on a touch screen the box is hidden until it has the focus
       await touch.input.fill('one');
-      await touch.page.locator('#h5-translate-button').tap();
+      await touch.page.locator('#h5-translate-send').click({ delay: 650 }); // held: translate
       await waitFor(async () => (await touch.input.inputValue()) === 'Fix this window', 'touch: the English is in the box');
-      await touch.page.locator('.h5-notice-capsule .h5-notice-message', { hasText: 'Translated: check it, then tap Translate to send' }).waitFor({ timeout: 5000 });
+      await touch.page.locator('.h5-notice-capsule .h5-notice-message', { hasText: 'Translated: check it, then tap Send' }).waitFor({ timeout: 5000 });
       assert.equal(requests.length, asked + 1);
-      await touch.page.locator('#h5-translate-button').tap();
+      await touch.page.locator('#h5-translate-send').tap();
       await waitFor(async () => (await typedToTerminal(touch.page)).includes('\r'), 'touch: the reviewed English is sent');
       assert.deepEqual(await typedToTerminal(touch.page), ['Fix this window', '\r']);
       assert.equal(requests.length, asked + 1, 'touch: no second request');

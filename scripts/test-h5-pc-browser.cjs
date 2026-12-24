@@ -1,6 +1,6 @@
 // The MUI page (/h5) on a computer, in real Chromium with mocked servers: input mode 'pointer' (no touch, a mouse) at 1440x900 and 1280x800, and the
 // touch mode at phone size for comparison. Checks: no key row, the wheel strip (16px, beside the terminal), no keyboard buttons, the draft box always shown, 13px terminal font,
-// native titles on icon buttons, Escape closing the saved commands menu from the terminal; Enter translates and sends, Alt+Enter sends as typed, Cmd/Ctrl+Enter is a new line, and after a send the focus stays in the draft box;
+// native titles on icon buttons, Escape closing the saved commands menu from the terminal; Enter sends as typed, Alt+Enter translates and sends, Cmd/Ctrl+Enter is a new line, and after a send the focus stays in the draft box;
 // typing with nothing focused reaches the terminal, Escape in the draft box goes back to it, Cmd/Ctrl+K focuses the session search; a shorter window does
 // NOT pin the terminal (it was taken for the on-screen keyboard); the terminal "done" acknowledgement (local and remote Engine); folding the sidebar (remembered) (refitting the terminal) and the design document as the sheet that slides down from the top (no refit).
 // H5_SHOT_DIR=<dir> saves screenshots there (PC 1440x900: sidebar open, folded, design panel; phone 390x844).
@@ -137,7 +137,7 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       assert.equal(draft.focused, false);
       assert.ok(draft.height >= 36 && draft.height <= 44 && draft.input <= 44, `${label}: the draft box is shown as one line without focus (${JSON.stringify(draft)})`);
       // ONE row ("Bottom bar" in docs/design/page-terminal-and-bottom-bar.md): 56px plus its divider, the draft box and the tools on one line, and one
-      // primary "Send" (translate and send). Send as typed, T-Attention and the next session are in "More tools", under their old ids.
+      // primary "Send" (as typed). Translate and send, T-Attention and the next session are in "More tools", under their old ids.
       const row = await page.evaluate(() => {
         const bottom = document.getElementById('h5-bottom');
         const box = el => el.getBoundingClientRect();
@@ -148,16 +148,16 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       assert.equal(row.single, true, `${label}: the single view's computer row`);
       assert.ok(Math.abs(row.height - 57) <= 1, `${label}: the row is 56px plus the divider (${row.height})`);
       assert.equal(row.lines, 1, `${label}: the draft box and every tool share one line`);
-      assert.deepEqual(row.ids, ['h5-image', 'h5-voice', 'h5-commands', 'h5-design', 'h5-cycle', 'h5-more', 'h5-translate-button'], `${label}: Upload, Voice, Saved commands, Docs, Recent sessions, More tools, Send`);
-      assert.deepEqual(row.contained, ['h5-translate-button:Send'], `${label}: one primary "Send"`);
-      assert.equal(await page.locator('#h5-translate-button').getAttribute('aria-label'), 'Translate and send');
+      assert.deepEqual(row.ids, ['h5-image', 'h5-voice', 'h5-commands', 'h5-design', 'h5-cycle', 'h5-more', 'h5-translate-send'], `${label}: Upload, Voice, Saved commands, Docs, Recent sessions, More tools, Send`);
+      assert.deepEqual(row.contained, ['h5-translate-send:Send'], `${label}: one primary "Send"`);
+      assert.equal(await page.locator('#h5-translate-send').getAttribute('aria-label'), 'Send');
       // The menu stays mounted, so the moved ids are always in the page (contract 3 of the redesign: #h5-attention).
-      for (const id of ['h5-attention', 'h5-translate-send']) assert.equal(await page.locator(`#h5-more-menu #${id}[role="menuitem"]`).count(), 1, `${label}: #${id} is an item of More tools`);
+      for (const id of ['h5-attention', 'h5-translate-button']) assert.equal(await page.locator(`#h5-more-menu #${id}[role="menuitem"]`).count(), 1, `${label}: #${id} is an item of More tools`);
       assert.equal(await page.locator('#h5-more-menu #h5-cycle').count(), 0, `${label}: Recent sessions is a button of the row, not in More tools`);
       assert.equal(await page.locator('#h5-attention').isVisible(), false, `${label}: More tools is closed`);
       await page.locator('#h5-more').click();
       await page.locator('#h5-more-menu [role="menu"]').waitFor();
-      for (const id of ['h5-attention', 'h5-translate-send']) assert.equal(await page.locator(`#${id}`).isVisible(), true, `${label}: #${id} is shown in More tools`);
+      for (const id of ['h5-attention', 'h5-translate-button']) assert.equal(await page.locator(`#${id}`).isVisible(), true, `${label}: #${id} is shown in More tools`);
       assert.equal(await page.locator('#h5-more-commands, #h5-more-docs').count(), 0, `${label}: Saved commands and Docs have their own buttons here`);
       await page.keyboard.press('Escape');
       await page.locator('#h5-more-menu [role="menu"]').waitFor({ state: 'hidden' });
@@ -200,29 +200,29 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       await page.locator('.h5-xterm:not([hidden])').click({ position: { x: 200, y: 100 } });
       assert.equal(await activeIsTerminal(page), true, `${label}: a click focuses the terminal`);
 
-      // Draft box shortcuts: Enter translates and sends, Alt+Enter sends as typed, Cmd/Ctrl+Enter is a new line; after a send the focus stays in the draft box.
+      // Draft box shortcuts: Enter sends as typed, Alt+Enter translates and sends, Cmd/Ctrl+Enter is a new line; after a send the focus stays in the draft box.
       const input = page.locator('#h5-translate-input');
       {
         const asked = translations.length;
         await input.click();
         await input.fill('translate me');
         before = (await lastSocket(page)).length;
-        await page.keyboard.press('Enter');
+        await page.keyboard.press('Alt+Enter');
         await page.waitForFunction(count => window.sockets.at(-1).sent.length >= count + 2, before);
-        assert.equal(translations.length, asked + 1, `${label}: Enter asks for one translation`);
-        assert.deepEqual((await lastSocket(page)).slice(before), ['Translated text', '\r'], `${label}: Enter sends the translation, then Enter`);
+        assert.equal(translations.length, asked + 1, `${label}: Alt+Enter asks for one translation`);
+        assert.deepEqual((await lastSocket(page)).slice(before), ['Translated text', '\r'], `${label}: Alt+Enter sends the translation, then Enter`);
         assert.equal(await input.inputValue(), '');
-        assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-translate-input', `${label}: after Enter the focus stays in the draft box`);
+        assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-translate-input', `${label}: after Alt+Enter the focus stays in the draft box`);
         assert.equal(await activeIsTerminal(page), false, `${label}: and the terminal does not take it`);
         assert.ok(await page.locator('#h5-translate').evaluate(el => el.getBoundingClientRect().height > 30), 'the draft box stays shown');
       }
       await input.click();
       await input.fill('echo  as typed');
       before = (await lastSocket(page)).length;
-      await page.keyboard.press('Alt+Enter');
+      await page.keyboard.press('Enter');
       await page.waitForFunction(count => window.sockets.at(-1).sent.length >= count + 2, before);
-      assert.deepEqual((await lastSocket(page)).slice(before), ['echo  as typed', '\r'], `${label}: Alt+Enter sends as typed`);
-      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-translate-input', `${label}: Alt+Enter keeps the focus in the box`);
+      assert.deepEqual((await lastSocket(page)).slice(before), ['echo  as typed', '\r'], `${label}: Enter sends as typed`);
+      assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), 'h5-translate-input', `${label}: Enter keeps the focus in the box`);
       await input.click();
       await page.keyboard.type('one');
       await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter');

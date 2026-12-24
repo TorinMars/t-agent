@@ -81,12 +81,15 @@ const give = (input, text, kind = 'paste') => input.evaluate((element, [value, t
   return element.dispatchEvent(type === 'paste' ? new ClipboardEvent(type, { ...init, clipboardData: data }) : new DragEvent(type, { ...init, dataTransfer: data }));
 }, [text, kind]);
 const waitFor = async (check, label) => { for (let i = 0; i < 100; i += 1) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 50)); } throw new Error(`Timed out: ${label}`); };
-const sendArrow = async page => {
-  // "Send as typed": on a computer in the input row's tools menu; on a phone the send arrow held.
-  if (!(await page.locator('#h5-line-tools').count())) return page.locator('#h5-translate-button').click({ delay: 650 });
-  await page.locator('#h5-line-tools').click();
-  return page.locator('#h5-translate-send').click();
-};
+// The plain send (as typed): the send arrow of the input row.
+const sendArrow = page => page.locator('#h5-translate-send').click();
+// Translate and send, the owner's decision of 2026-12-24 (the plain send is as typed): Option/Alt+Enter on a computer, the send arrow held on a touch screen.
+async function translateSend(page) {
+  const own = page.locator('.h5-draft-actions #h5-translate-button'); // the classic touch draft box keeps its own Send
+  if (await own.isVisible()) return own.click();
+  if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) return page.locator('#h5-translate-send').click({ delay: 650 });
+  return page.locator('#h5-translate-input').press('Alt+Enter');
+}
 // What reaches the terminal for one send, without the Enter that follows.
 async function delivered(page, act) {
   await clearSent(page);
@@ -144,7 +147,7 @@ const paste = text => `\x1b[200~${text}\x1b[201~`;
       await page.keyboard.type(`${CJK} `);
       await give(input, BLOCK, 'drop');
       assert.equal(await input.inputValue(), `${CJK} ${MARKER}`, `${name}: a drop folds, and numbers start again`);
-      assert.equal(await delivered(page, () => page.locator('#h5-translate-button').click()), paste(`Check ${sentBlock}`));
+      assert.equal(await delivered(page, () => translateSend(page)), paste(`Check ${sentBlock}`));
       assert.equal(requests.at(-1).text, `${CJK} ${MARKER}`);
 
       // A translator that loses the marker: the block goes at the end.
@@ -153,7 +156,7 @@ const paste = text => `\x1b[200~${text}\x1b[201~`;
       await focusBox(page);
       await page.keyboard.type(`${CJK} `);
       await give(input, BLOCK);
-      assert.equal(await delivered(page, () => page.locator('#h5-translate-button').click()), paste(`Check\r${sentBlock}`));
+      assert.equal(await delivered(page, () => translateSend(page)), paste(`Check\r${sentBlock}`));
 
       // Review before sending: the English keeps the marker, the block stays attached.
       reviewSwitch = true;
@@ -163,11 +166,11 @@ const paste = text => `\x1b[200~${text}\x1b[201~`;
       await page.keyboard.type(`${CJK} `);
       await give(input, BLOCK);
       await clearSent(page);
-      await page.locator('#h5-translate-button').click();
+      await translateSend(page);
       await waitFor(async () => (await input.inputValue()) === `Check ${MARKER}`, 'reviewed');
       assert.deepEqual(await sent(page), []);
       await focusBox(page);
-      assert.equal(await delivered(page, () => page.locator('#h5-translate-button').click()), paste(`Check ${sentBlock}`));
+      assert.equal(await delivered(page, () => translateSend(page)), paste(`Check ${sentBlock}`));
       await context.close();
     }
     assert.deepEqual(pageErrors, []);

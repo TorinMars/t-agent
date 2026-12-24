@@ -273,7 +273,8 @@ const CLIPBOARD_CANCEL = { color: 'notice.contrastText', px: 1.5, '&:hover': { b
 //   'phone' mode), and under them, while `state.osk` is on, the terminal's own on-screen keyboard (Osk.jsx), which takes room in the layout.
 // The input mode can change while the page is open (a mouse plugged in), so the computer row and the touch layout are the SAME elements in the same
 // places: the form and its textarea, the voice button and the file input are never remounted (h5.js and voice-input.js hold those DOM nodes from the
-// start). Only Send (`#h5-translate-button`) moves between the draft box (touch) and the row (computer); h5.js listens for it on `#h5-bottom`.
+// start). The send buttons move with the layout: `#h5-translate-send` is always the plain send (as typed) and `#h5-translate-button` translates, then sends (h5.js
+// listens for the draft box's on `#h5-bottom`; a menu row calls `translateDraft` itself).
 // When the draft box grows over the terminal h5.js sets `--h5-bar-extra` on this box and moves the terminal; the terminal is never resized for it.
 // What the bottom area draws (its rows read it from here): T-Attention and the file sheet only as the counts and flags the buttons show.
 // The touch layout while the draft box types with the phone's keyboard: rows 1 and 2 are not shown (see `typing` in BottomArea).
@@ -1008,8 +1009,8 @@ function CommandsList({ rows, at = null, fill = false, dense = false }) {
 
 // The tools of the bottom area, one component for its two layouts (`mode`, required):
 // - 'single' (the single view on a computer): Upload, Voice, Saved commands, Docs, Recent
-//   sessions (`#h5-cycle`, the session switcher), "More tools" and Send. More holds T-Attention (`#h5-attention`, with its "Needs you" count) and Send as
-//   typed (`#h5-translate-send`): the ids of the buttons they replace. The menu stays mounted (hidden while closed), so those ids are always in the
+//   sessions (`#h5-cycle`, the session switcher), "More tools" and Send (`#h5-translate-send`, as typed). More holds T-Attention (`#h5-attention`, with its
+//   "Needs you" count) and Translate and send (`#h5-translate-button`): the ids of the buttons they replace. The menu stays mounted (hidden while closed), so those ids are always in the
 //   page. When the area is narrower than SINGLE_NARROW px, Saved commands and Docs go into More too (`#h5-more-commands`, `#h5-more-docs`); Recent sessions stays a button. "More tools" carries no badge here: the rail shows the T-Attention count.
 // - 'phone' (touch input): seven tools as flat 44px icon buttons that share the width of a 48px row: terminal keyboard, draft keyboard, upload, saved
 //   commands, voice, Docs and Recent sessions (seven fit from 320px). The set never changes with the state (the send buttons are in the draft box). The
@@ -1128,11 +1129,11 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
   menuItems.push(
     <Divider key="divider" />,
     <MenuItem
-      key="send" {...(line ? lineItem : item)} id="h5-translate-send" disabled={state.translating} title={t('Send as typed, without translating') + SEND_KEYS}
-      onClick={choose(() => { const form = document.getElementById('h5-translate'); if (form && form.requestSubmit) form.requestSubmit(); })}
+      key="send" {...(line ? lineItem : item)} id="h5-translate-button" disabled={state.translating} title={t('Translate and send') + TRANSLATE_KEYS}
+      onClick={choose(() => { if (ui.actions.translateDraft) ui.actions.translateDraft(); })}
     >
-      <ListItemIcon><Icon name="send" size={20} /></ListItemIcon><ListItemText>{t('Send as typed, without translating')}</ListItemText>
-      {line ? null : <Box component="span" aria-hidden="true" sx={{ ml: 3, color: 'text.secondary', typography: 'body2' }}>{SEND_KEYS.trim().replace(/^\(|\)$/g, '')}</Box>}
+      <ListItemIcon><Icon name="send" size={20} /></ListItemIcon><ListItemText>{t('Translate and send')}</ListItemText>
+      {line ? null : <Box component="span" aria-hidden="true" sx={{ ml: 3, color: 'text.secondary', typography: 'body2' }}>{TRANSLATE_KEYS.trim().replace(/^\(|\)$/g, '')}</Box>}
     </MenuItem>,
   );
   if (line && line.collapse) menuItems.push(lineRow('h5-line-collapse', 'terminalKeyboard', t('Use the terminal\'s own input'), line.collapse, hint('Esc')));
@@ -1179,7 +1180,7 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
       )}
       {phone || state.chat || line ? null : (
         <Button
-          id="h5-translate-button" type="button" variant="contained" disabled={state.translating} title={t('Translate to English and send') + TRANSLATE_KEYS} aria-label={t('Translate and send')}
+          id="h5-translate-send" type="button" variant="contained" disabled={state.translating} title={t('Send') + SEND_KEYS} aria-label={t('Send')} onClick={submitDraft}
           startIcon={<Icon name="send" size={16} />}
           sx={{ flex: '0 0 auto', height: 40, minWidth: 0, px: 2.5, ml: 0.5, [TOUCH]: { height: 44 } }}
         >{t('Send')}</Button>
@@ -1198,7 +1199,7 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
   );
 }
 
-// The ends of a chat's classic composer (the input row switched off) around the box: plus (ChatComposer.jsx) at the left, then Stop and the round Send (translate, then send, as
+// The ends of a chat's classic composer (the input row switched off) around the box: plus (ChatComposer.jsx) at the left, then Stop and the round Send (as typed, as
 // in a terminal) at the right, after Voice. With nothing typed a running turn shows Stop in Send's place.
 function ChatSend({ state, ui, onMenu }) {
   const ready = Boolean(state.draftHeld || (state.chatImages && state.chatImages.length));
@@ -1212,7 +1213,7 @@ function ChatSend({ state, ui, onMenu }) {
           <Icon name="stopSquare" size={12} />
         </IconButton>
       ) : null}
-      <IconButton id="h5-translate-button" type="button" disabled={state.translating || !ready} title={t('Translate to English and send') + TRANSLATE_KEYS} aria-label={t('Translate and send')}
+      <IconButton id="h5-translate-send" type="button" disabled={state.translating || !ready} title={t('Send') + SEND_KEYS} aria-label={t('Send')} onClick={submitDraft}
         sx={[{ order: 9 }, ROUND, markSx('primary.main', 'primary.contrastText'), { '&.Mui-disabled': { bgcolor: theme => theme.chat.raised, color: 'text.disabled', [TOUCH]: { bgcolor: 'transparent', '&::before': { bgcolor: theme => theme.chat.raised } } } }, stop && !ready ? { display: 'none' } : {}]}>
         <Icon name="arrowUp" size={18} />
       </IconButton>
@@ -1330,7 +1331,8 @@ function useShortIfCut(long, short) {
 // while the textarea has focus (`:focus-within`), a button is being pressed (`data-hold`, set by h5.js), voice is recording (`:has(.listening)`) or a
 // translation is running (class `translating`), the box is shown (`DRAFT_ON`, a `:has()` rule on `#h5-bottom`) as ONE row: the text field takes the
 // free width and its two send actions sit at its right, on the row's bottom line: Send as is (`#h5-translate-send`, a 44px icon button: the text as
-// typed) and Send (`#h5-translate-button`, contained primary: translate, then send; icon only on a screen narrower than 360px). The field is one line
+// typed) and Send (`#h5-translate-button`, contained primary: translate, then send; icon only on a screen narrower than 360px). These two labelled buttons keep
+// their own actions; only the keys changed (Enter as typed, Option/Alt+Enter translates). The field is one line
 // when empty and grows with its text up to PHONE_MAX_LINES in h5.js `autosize`, then scrolls inside. Losing the focus hides it again at once (CSS
 // only, no timer); the text stays in the textarea. Only the CSS changes, so the textarea is never remounted.
 // The box reserves nothing in the page layout there: all of its height is `--h5-bar-extra`, set by h5.js on `#h5-bottom`, pulled back by a negative top
@@ -1351,7 +1353,9 @@ export function TranslateBar({ state, pointer = false, single = false, line = fa
   const chat = state.chat ? state.chatView : null;
   // With a request open: a reply; while a turn runs: what sending does now; else the suggested next message, on one line.
   const suggestion = chat && !chat.request && !chat.running && chat.info && chat.info.suggestion ? chat.info.suggestion : '';
-  const plain = t('Chinese → English, then send');
+  // What the empty box says: the keys on a computer, the arrow's hold on the input row of a touch screen; the classic touch draft box keeps its own words (its
+  // primary Send translates).
+  const plain = t(pointer ? (APPLE ? 'Enter sends, Option+Enter translates' : 'Enter sends, Alt+Enter translates') : line ? 'Hold Send to translate' : 'Chinese → English, then send');
   const words = !state.chat ? plain
     : chat.request ? t(line && !pointer ? 'Reply to Claude' : 'You can also reply to Claude directly…')
       : chat.running ? t(pointer ? 'Enter to queue' : 'Add to the queue')
@@ -1359,13 +1363,13 @@ export function TranslateBar({ state, pointer = false, single = false, line = fa
   // In a chat's one-line box every placeholder is cut to what it shows.
   const own = state.chat && words !== plain;
   const fitted = useFitted(own ? words : '');
-  const draftWords = useShortIfCut(own ? '' : words, t('Chinese → English'));
+  const draftWords = useShortIfCut(own ? '' : words, t(pointer ? 'Enter sends' : 'Chinese → English'));
   const placeholder = own ? fitted || words : draftWords;
   const input = (
     <OutlinedInput
       id="h5-translate-input" className={`h5-translate-input${state.translating ? ' translating' : ''}`} fullWidth size="small" inputComponent="textarea"
       placeholder={placeholder}
-      inputProps={{ rows: 1, enterKeyHint: 'enter', translate: suggestion ? 'no' : undefined, 'aria-label': t(state.chat ? 'Message to Claude' : 'Chinese input, translated to English and sent to the terminal'), style: { resize: 'none' } }}
+      inputProps={{ rows: 1, enterKeyHint: 'enter', translate: suggestion ? 'no' : undefined, 'aria-label': t(state.chat ? 'Message to Claude' : 'Text for the terminal, sent as typed or translated to English first'), style: { resize: 'none' } }}
       sx={boxed ? CHAT_INPUT : single ? SINGLE_INPUT : PHONE_INPUT}
     />
   );
@@ -1382,8 +1386,8 @@ export function TranslateBar({ state, pointer = false, single = false, line = fa
   );
 }
 // The touch draft box's one row: the text field on the left, taking the free width, and the two send actions at its right, on its bottom line, so a
-// field of several lines grows upward and the buttons do not move: a secondary "Send as is" (a 44px icon button; the form's submit, as Option/Alt+Enter)
-// and the primary "Send" (translate, then send; Enter from a hardware keyboard). The actions are hidden with the box (`display: none` until `DRAFT_ON`,
+// field of several lines grows upward and the buttons do not move: a secondary "Send as is" (a 44px icon button; the form's submit, as Enter from a hardware
+// keyboard) and the primary "Send" (translate, then send; Option/Alt+Enter). The actions are hidden with the box (`display: none` until `DRAFT_ON`,
 // so they are never tabbed to while hidden).
 // A row of its own (`row`: a computer) has its send actions elsewhere; the wrapper is still there (`display: contents`), so a change of the
 // input mode never remounts the textarea that h5.js and voice-input.js hold.
@@ -1504,5 +1508,7 @@ export function KeyBar({ state, ui }) {
 
 // The hardware keyboard shortcuts of the draft box (keydown on #h5-translate-input in h5.js), shown after the tooltips: Apple systems (iPadOS reports MacIntel) use Cmd / Option.
 const APPLE = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
-const SEND_KEYS = APPLE ? ' (⌥↩)' : ' (Alt+Enter)';
-const TRANSLATE_KEYS = APPLE ? ' (↩)' : ' (Enter)';
+const SEND_KEYS = APPLE ? ' (↩)' : ' (Enter)';
+const TRANSLATE_KEYS = APPLE ? ' (⌥↩)' : ' (Alt+Enter)';
+// The plain send buttons outside the draft box: the form's submit, so the text goes as typed.
+const submitDraft = () => document.getElementById('h5-translate')?.requestSubmit();

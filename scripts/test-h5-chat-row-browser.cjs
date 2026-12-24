@@ -3,10 +3,10 @@
 // test-support/claude-chat-fixtures.js; the terminal it is measured against is the row's own kit (scripts/h5-input-row-kit.cjs). Claude is never started.
 // - the look at 390 and 320px and on a computer, in English and Chinese, beside the terminal's row in the same window: the font, the height of one terminal
 //   row, the mark, its place, the background; no box, no radius; a rule above and below; the footer rows in the same font and height;
-// - typing and sending (translated; the arrow held for half a second: as typed), a long draft that grows upward, Stop while Claude works, a request card and
+// - typing and sending (translated; the arrow held for half a second: translated), a long draft that grows upward, Stop while Claude works, a request card and
 //   thumbnails above the row, the model, mode and limit of the footer, the mark that only gives the focus;
 // - the tools: a phone's plus opens the floating window (the commands, an image, Docs), a computer's plus and a right click the dense menu;
-// - Recent sessions by a pull up on the row and on the footer; the microphone held and released translates and sends;
+// - Recent sessions by a pull up on the row and on the footer; the microphone held and released sends as spoken;
 // - the switch "Input line over the prompt" off brings the classic composer and its status line back, and on again the row.
 // SCREENSHOTS=<dir> saves the pictures, with the chat and the terminal side by side (`side-<phone|computer>.png`).
 'use strict';
@@ -173,7 +173,7 @@ async function look(browser, base, engine, view) {
   assert.equal(seen.radius, '0px', `no rounded box, ${what}`);
   assert.equal(seen.border, '0px', `no border, ${what}`);
   assert.ok(seen.fits, `the hint fits, ${what}`);
-  if (zh) assert.match(seen.words, /[\u4e00-\u9fff]/, name); else assert.match(seen.words, /^Chinese \u2192 English/, name);
+  if (zh) assert.match(seen.words, /[\u4e00-\u9fff]/, name); else assert.match(seen.words, /^(Hold Send to translate|Enter sends, (Option|Alt)\+Enter translates)$/, name);
   const frame = await frameOf(page);
   const box = `${name}: ${JSON.stringify(frame)}`;
   near(frame.top, twin.cell, 1, `a rule of one row above, ${box}`);
@@ -341,7 +341,7 @@ async function look(browser, base, engine, view) {
     await page.locator('#h5-float-keys').waitFor({ state: 'detached', ...WAIT });
   } else {
     const menu = page.locator('#h5-chat-plus-menu .MuiMenu-paper');
-    const items = ['h5-chat-add-image', 'h5-chat-commands', 'h5-chat-add-commands', 'h5-chat-add-docs', 'h5-chat-add-recent', 'h5-attention', 'h5-translate-send', 'h5-line-voice'];
+    const items = ['h5-chat-add-image', 'h5-chat-commands', 'h5-chat-add-commands', 'h5-chat-add-docs', 'h5-chat-add-recent', 'h5-attention', 'h5-translate-button', 'h5-line-voice'];
     await tools.click();
     for (const id of items) await page.locator(`#${id}`).waitFor(WAIT);
     await settled(page);
@@ -388,29 +388,30 @@ async function look(browser, base, engine, view) {
 
   // Sending: the text is translated, the pictures go with it.
   await input.fill('look again');
-  await page.locator('#h5-translate-button[data-shown]').waitFor(WAIT);
+  await page.locator('#h5-translate-send[data-shown]').waitFor(WAIT);
   await shot(page, `${name}-typed`);
   engine.state.translations.length = 0;
-  await t.press(page.locator('#h5-translate-button'));
+  if (touch) await page.locator('#h5-translate-send').click({ delay: 650 }); // translate and send: the arrow held
+  else await input.press('Alt+Enter');
   await until(() => calls(engine, '/messages').length === 1, `${name}: sent`);
   assert.deepEqual([calls(engine, '/messages')[0].body.text, calls(engine, '/messages')[0].body.images.length, engine.state.translations], ['Translated text', 2, ['look again']], name);
   await until(async () => (await input.inputValue()) === '' && !(await page.locator('#h5-chat-images .h5-chat-image').count()), 'an empty row');
   if (!touch) {
-    // The chat's own keys: Shift+Enter is a new line, Alt+Enter sends as typed; a message of a running turn waits.
+    // The chat's own keys: Shift+Enter is a new line, Enter sends as typed; a message of a running turn waits.
     await input.click();
     await page.keyboard.type('one');
     await page.keyboard.press('Shift+Enter');
     await page.keyboard.type('two');
     assert.equal(await input.inputValue(), 'one\ntwo');
-    await page.keyboard.press('Alt+Enter');
+    await page.keyboard.press('Enter');
     await until(() => calls(engine, '/messages').length === 2, 'as typed');
     assert.equal(calls(engine, '/messages')[1].body.text, 'one\ntwo');
     engine.chat.setState('running');
     await page.locator('#h5-chat-stop').waitFor(WAIT);
     await page.keyboard.type('later');
-    await page.locator('#h5-translate-button[data-shown]').waitFor(WAIT);
+    await page.locator('#h5-translate-send[data-shown]').waitFor(WAIT);
     assert.equal(await page.locator('#h5-chat-stop').isVisible(), true, 'Send beside Stop');
-    await page.keyboard.press('Alt+Enter');
+    await page.keyboard.press('Enter');
     await page.locator('.h5-chat-queued', { hasText: 'later' }).waitFor(WAIT);
     await shot(page, `${name}-queued`);
   }
@@ -450,10 +451,10 @@ async function fingers(browser, base, engine) {
   await page.evaluate(() => document.activeElement.blur());
   await drag(await middle('#h5-translate-input'), 1, -4);
   await until(() => page.evaluate(() => document.activeElement.id === 'h5-translate-input'), 'a small move is a tap');
-  // The arrow held for half a second: as typed.
+  // The arrow held for half a second: translate and send.
   await page.locator('#h5-translate-input').fill('git status');
-  await page.locator('#h5-translate-button[data-shown]').waitFor(WAIT);
-  const arrow = await middle('#h5-translate-button');
+  await page.locator('#h5-translate-send[data-shown]').waitFor(WAIT);
+  const arrow = await middle('#h5-translate-send');
   await touch('touchStart', arrow.x, arrow.y);
   await until(() => calls(engine, '/messages').length === 1, 'the arrow held sends');
   // The turn begins under the finger: Stop stands where the arrow was, and the release does not press it. A tap after that does.
@@ -469,8 +470,8 @@ async function fingers(browser, base, engine) {
   await until(() => calls(engine, '/interrupt').length === interrupts + 1, 'a tap on Stop');
   engine.chat.setState('idle');
   await page.locator('#h5-chat-stop').waitFor({ state: 'detached', ...WAIT });
-  assert.deepEqual([calls(engine, '/messages').map(call => call.body.text), engine.state.translations.filter(text => text === 'git status')], [['git status'], []], 'as typed, once');
-  // The microphone: it keeps the finger; released far from it nothing is sent; released in place the words are translated and sent.
+  assert.deepEqual([calls(engine, '/messages').map(call => call.body.text), engine.state.translations.filter(text => text === 'git status')], [['Translated text'], ['git status']], 'held: translated and sent, once');
+  // The microphone: it keeps the finger; released far from it nothing is sent; released in place the words are sent as spoken.
   const mic = await middle('#h5-line-mic');
   const listening = () => page.waitForFunction(() => document.getElementById('h5-voice').voiceInput.state === 'listening', null, { timeout: 8000 });
   const quiet = () => page.waitForFunction(() => document.getElementById('h5-voice').voiceInput.state === 'idle', null, { timeout: 8000 });
@@ -482,7 +483,7 @@ async function fingers(browser, base, engine) {
   await shot(page, 'phone-voice');
   await touch('touchEnd');
   await until(() => calls(engine, '/messages').length === 2, 'the words are sent');
-  assert.deepEqual([calls(engine, '/messages')[1].body.text, engine.state.translations], ['Translated text', ['run the tests']]);
+  assert.deepEqual([calls(engine, '/messages')[1].body.text, engine.state.translations], ['run the tests', []]);
   await quiet();
   await touch('touchStart', mic.x, mic.y);
   await listening();

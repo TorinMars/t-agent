@@ -114,7 +114,7 @@ async function openChat(t, selector = '#h5-terminal .h5-chat-answer') {
   await settled(page);
 }
 const lines = page => page.locator('.h5-chat-scroll .h5-chat-tool');
-const send = async (page, text) => { await page.locator('#h5-translate-input').fill(text); await page.locator('#h5-translate-input').press('Alt+Enter'); };
+const send = async (page, text) => { await page.locator('#h5-translate-input').fill(text); await page.locator('#h5-translate-input').press('Enter'); };
 
 async function turn(engine) {
   engine.chat.setState('running');
@@ -324,9 +324,9 @@ async function computer(browser, base, engine) {
   // Stop, and a message sent while the turn runs waits and is taken back.
   await page.locator('#h5-translate-input').fill('x');
   assert.equal(await page.locator('#h5-translate-input').getAttribute('placeholder'), 'Enter to queue');
-  assert.equal(await page.locator('#h5-translate-button').isVisible(), true, 'Send beside Stop');
+  assert.equal(await page.locator('#h5-translate-send').isVisible(), true, 'Send beside Stop');
   await page.locator('#h5-translate-input').fill('');
-  await page.locator('#h5-translate-button').waitFor({ state: 'hidden', ...WAIT });
+  await page.locator('#h5-translate-send').waitFor({ state: 'hidden', ...WAIT });
   await page.locator('#h5-chat-stop').click();
   await until(() => calls(engine, '/interrupt').length === 1, 'interrupt');
   await send(page, 'Also update the docs.');
@@ -389,7 +389,7 @@ async function computer(browser, base, engine) {
 
   // Plus has every tool of the terminal's row; slash has the session's commands.
   await page.locator('#h5-line-tools').click();
-  for (const id of ['h5-chat-add-image', 'h5-chat-commands', 'h5-chat-add-commands', 'h5-chat-add-docs', 'h5-chat-add-recent', 'h5-attention', 'h5-translate-send']) await page.locator(`#${id}`).waitFor(WAIT);
+  for (const id of ['h5-chat-add-image', 'h5-chat-commands', 'h5-chat-add-commands', 'h5-chat-add-docs', 'h5-chat-add-recent', 'h5-attention', 'h5-translate-button']) await page.locator(`#${id}`).waitFor(WAIT);
   assert.match(await page.locator('.h5-chat-context-line').textContent(), /38% used.*76k \/ 200k/);
   assert.equal(await page.locator('#h5-line-mic').isVisible(), true);
   assert.deepEqual(await page.locator('#h5-image, #h5-design, #h5-cycle, #h5-more, #h5-commands').evaluateAll(nodes => nodes.filter(node => node.getBoundingClientRect().width > 1).map(node => `${node.id} ${node.getBoundingClientRect().width}`)), [], 'the old tool row is gone');
@@ -538,7 +538,7 @@ async function phone(browser, base, engine) {
   await shot(page, 'chat-phone-plan.png');
   engine.chat.resolve('req-3');
   await page.locator('#h5-translate-input').fill('Looks good.');
-  await page.locator('#h5-translate-input').press('Alt+Enter');
+  await page.locator('#h5-translate-input').press('Enter');
   await until(() => calls(engine, '/messages').some(call => call.body.text === 'Looks good.'), 'sent from the phone');
   assert.deepEqual(t.errors, []);
   await t.context.close();
@@ -692,7 +692,7 @@ async function parts(browser, base, engine, wide, width = 390) {
   const bar = await e.page.locator('#h5-translate').boundingBox();
   assert.ok(bar.y > 200 && bar.y < 650, `the row is in the middle (${bar.y})`);
   assert.equal(await e.page.locator('.h5-chat-latest').count(), 0);
-  assert.equal(await e.page.locator('#h5-translate-button[data-shown]').count(), 0, 'nothing to send');
+  assert.equal(await e.page.locator('#h5-translate-send[data-shown]').count(), 0, 'nothing to send');
   assert.deepEqual(e.errors, []);
   await e.context.close();
 }
@@ -1022,7 +1022,7 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   await shot(page, `row-${name}-running.png`);
   await input.fill('And the docs.');
   await page.locator('#h5-chat-stop').waitFor(WAIT);
-  await page.locator('#h5-translate-button').waitFor(WAIT);
+  await page.locator('#h5-translate-send').waitFor(WAIT);
   await shot(page, `row-${name}-stop-send.png`);
   await input.fill('');
   // Sub-agents and a background command: one line says it, the panel lists them with Stop.

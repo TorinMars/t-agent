@@ -97,7 +97,7 @@ async function images(browser, base, { width, height, touch, zh }, task, termina
     const text = `Two pictures from the ${name}`;
     const box = page.locator('#h5-translate-input');
     await box.fill(text);
-    await box.press('Alt+Enter');
+    await box.press('Enter');
     const sent = page.locator('.h5-chat-user', { hasText: text });
     await sent.waitFor();
     await shown(0, 'sent');

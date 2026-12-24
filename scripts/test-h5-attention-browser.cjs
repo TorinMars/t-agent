@@ -1161,7 +1161,7 @@ const editLayout = page => page.evaluate(() => {
       await page.waitForTimeout(300); // the first fit has been sent
       const buttons = await row2(page);
       // The computer row ("Bottom bar"): T-Attention is an item of More tools, under its old id.
-      assert.deepEqual(buttons.map(b => b.id), ['h5-image', 'h5-voice', 'h5-commands', 'h5-design', 'h5-cycle', 'h5-more', 'h5-translate-button']);
+      assert.deepEqual(buttons.map(b => b.id), ['h5-image', 'h5-voice', 'h5-commands', 'h5-design', 'h5-cycle', 'h5-more', 'h5-translate-send']);
       assert.equal(await page.locator('#h5-more-menu #h5-attention[role="menuitem"]').count(), 1, 'T-Attention is in More tools');
       // (It waits until the menu has gone: its invisible backdrop takes presses until its exit transition ends.)
       const attention = async () => { await page.locator('#h5-more').click(); await page.locator('#h5-attention').click(); await page.locator('#h5-more-menu').waitFor({ state: 'hidden' }); };

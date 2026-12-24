@@ -185,7 +185,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       let list = await rows(page);
       assert.deepEqual(keysOf(list), ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'], 'most recently shown first, the other engine among them');
       assert.equal(list[0].current, true);
-      assert.equal(list[0].when, 'Current');
+      assert.equal(list[0].when, 'now', 'short times, as in the Recent tab');
       assert.equal(list[0].remove, null, 'the current session has no remove button');
       assert.equal(list[1].selected, true, 'the previous session is selected');
       assert.equal(list[1].focused, true, 'and holds the focus');
@@ -194,7 +194,7 @@ async function touchSwipe(page, cdp, from, to, steps = 12) {
       assert.deepEqual(list.filter(row => row.key.startsWith('local|')).map(row => row.tag), [null, null, null], 'a row of this engine has no tag');
       assert.equal(list[1].task, 'Build server');
       assert.equal(list[1].state, 'Running');
-      assert.match(list[1].when, /^(just now|\d+ min ago)$/);
+      assert.match(list[1].when, /^(now|\d+m)$/);
       assert.equal(list[2].status, 'waiting');
       assert.equal(list[2].state, 'Needs you');
       assert.deepEqual([list[2].look, list[2].border], ['need', WARNING], `"Needs you" is the tile's border in the warning colour: ${list[2].border}`);

@@ -83,6 +83,9 @@ async function openPage(browser, viewport, { touch }) {
 
 const waitShown = (page, task, terminal) => page.waitForFunction(([name, id]) => document.querySelector('.h5-xterm:not([hidden])')?.dataset.terminalId === id
   && document.getElementById('h5-task-name').textContent === name, [task, terminal], { timeout: 10000 });
+// On a computer the terminal that was just shown takes the focus one task later (focusTerminalSoon in public/js/h5.js), which can be after
+// waitShown: a step that moves the keyboard focus by hand waits for it first, or the terminal takes the focus back before the key is pressed.
+const terminalFocused = page => page.waitForFunction(() => Boolean(document.querySelector('.h5-xterm:not([hidden])')?.contains(document.activeElement)), null, { timeout: 10000 });
 async function visit(page, ref, terminal, task) {
   await page.evaluate(([r, id]) => window.H5UI.actions.openRow(r, { kind: 'terminal', id }), [ref, terminal]);
   await waitShown(page, task, terminal);
@@ -182,6 +185,7 @@ const ORDER = ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'];
       assert.deepEqual(seen.map(row => row.current), [true, false, false, false], 'the selected row follows the shown session');
       assert.equal(seen[1].when, 'now');
       // Enter on a focused row opens it too.
+      await terminalFocused(page);
       await page.locator('#h5-recent-list .h5-recent-row[data-key="local|1|default"] .h5-recent-main').focus();
       await page.keyboard.press('Enter');
       await waitShown(page, 'Fix login', 'default');
@@ -264,6 +268,7 @@ const ORDER = ['local|1|c1', 'remote:7|5|k1', 'local|2|d1', 'local|1|default'];
       await visit(page, 'local|1', 'default', 'Fix login');
 
       // The tabs with the keyboard: the arrows move to the other tab and choose it.
+      await terminalFocused(page);
       await page.locator('#h5-tab-recent').focus();
       await page.keyboard.press('ArrowLeft');
       await page.locator('#h5-task-list').waitFor();

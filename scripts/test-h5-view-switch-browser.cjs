@@ -138,10 +138,13 @@ const taskTitle = view => view.page.locator(`#h5-tasks .h5-task-title:text-is("$
 // The task list. On a phone it is a sheet that the page closes when it opens a session: open it until the row stays visible.
 async function listRow(view, id) {
   const { page } = view;
+  // The sheet can close between the look and the tap (the page opens a session by itself): each tap gets a short time, so the loop tries again
+  // instead of waiting out its whole time on one hidden button.
+  const tap = locator => (view.wide ? locator.click({ timeout: 3000 }) : locator.tap({ timeout: 3000 })).catch(() => {});
   await until(async () => {
-    if (!view.wide && !(await taskTitle(view).isVisible())) await page.locator('#h5-open-tasks').tap();
+    if (!view.wide && !(await taskTitle(view).isVisible())) await tap(page.locator('#h5-open-tasks'));
     await taskTitle(view).waitFor({ timeout: 3000 }).catch(() => {});
-    if (!(await row(view, id).isVisible())) await view.press(taskTitle(view)).catch(() => {});
+    if (!(await row(view, id).isVisible())) await tap(taskTitle(view));
     await row(view, id).waitFor({ timeout: 3000 }).catch(() => {});
     if (!view.wide) { await settled(page); await sleep(400); }
     return row(view, id).isVisible();

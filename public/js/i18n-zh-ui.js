@@ -5829,6 +5829,7 @@ I18n.add({
   "Downloaded, ready to restart": "已下载，等待重启",
   "Downloaded, ready to install": "已下载，等待安装",
   "Downloading in the background": "正在后台下载",
+  "Ready to install": "可以安装",
   "Download updates in the background": "在后台下载更新",
   "A restart to use one stays your decision.": "是否重启以启用新版本，仍由你决定。",
 });

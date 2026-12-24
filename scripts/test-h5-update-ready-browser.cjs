@@ -175,7 +175,9 @@ const SCENARIOS = {
     await page.waitForFunction(() => /v2\.0\.0 is downloaded and ready\. Restart to use it\./.test((document.getElementById('h5-update-state') || {}).textContent || ''));
     assert.equal((await page.locator('#h5-update-now').textContent()).trim(), 'Restart now');
     await page.locator(NOTICE).waitFor({ state: 'detached' }); // not on top of the dialog
-    await page.waitForFunction(() => /Ready to restart/.test((document.querySelector('[data-engine="7"] .h5-update-linked-state') || {}).textContent || ''));
+    await page.waitForFunction(() => ((document.querySelector('[data-engine="7"] .h5-update-linked-pill') || {}).textContent || '') === 'Ready to restart');
+    assert.equal(await page.locator('[data-engine="7"] .h5-update-linked-pill').count(), 1, 'one chip');
+    assert.doesNotMatch(await page.locator('[data-engine="7"]').textContent(), /Update available/);
     await page.locator('#h5-update-dismiss').click();
     await page.locator(NOTICE).waitFor();
 
@@ -217,7 +219,24 @@ const SCENARIOS = {
         const sizes = await page.evaluate(() => ['h5-update-dismiss', 'h5-update-now'].map(id => { const node = document.getElementById(id); return [node.getBoundingClientRect().height, node.className.includes('MuiButton-text')]; }));
         assert.deepEqual(sizes[1], sizes[0], 'the same variant and height as Close');
         await page.evaluate(() => document.activeElement.blur());
+        await page.waitForFunction(() => document.querySelectorAll('.h5-update-linked-pill').length === 2);
+        assert.deepEqual(await page.locator('.h5-update-linked-pill').allTextContents(), Array(2).fill(['Ready to restart', '\u53ef\u4ee5\u91cd\u542f'][language]));
         await shot(page, `dialog-ready-${name}`);
+        // The content scrolls and the actions row stays: nothing lies under the buttons, and the last engine can be brought above them.
+        const layout = () => page.evaluate(() => {
+          const content = document.getElementById('h5-update-body');
+          const actions = document.getElementById('h5-update-dismiss').parentElement.getBoundingClientRect();
+          const last = [...document.querySelectorAll('.h5-update-linked-row')].at(-1).getBoundingClientRect();
+          return { overflow: getComputedStyle(content).overflowY, contentBottom: content.getBoundingClientRect().bottom, actionsTop: actions.top, actionsBottom: actions.bottom, lastBottom: last.bottom, height: innerHeight };
+        });
+        const before = await layout();
+        await page.evaluate(() => { const content = document.getElementById('h5-update-body'); content.scrollTop = content.scrollHeight; });
+        const after = await layout();
+        assert.equal(before.overflow, 'auto');
+        assert.ok(before.contentBottom <= before.actionsTop + 0.5 && before.actionsBottom <= before.height, JSON.stringify(before));
+        assert.equal(after.actionsTop, before.actionsTop, 'the actions row stays');
+        assert.ok(after.lastBottom <= after.actionsTop + 0.5, JSON.stringify(after));
+        if (phone) await shot(page, `dialog-ready-end-${name}`);
         await page.locator('#h5-update-dismiss').click();
 
         w.status = statusOf({ prepared: prepared('2.0.0', { deps: 'skipped' }) });

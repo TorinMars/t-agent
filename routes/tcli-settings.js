@@ -159,6 +159,50 @@ function createOperations(service, { terminal = () => require('./terminal') } = 
     throw problem('UNKNOWN_ACTION', 'The action is rename, move, archive or restore');
   }
 
+  // ---- The web links of a task ("tcli" in docs/design/task-links.md) ----
+  // `given` empty: the task of the session that asks.
+  const linkTask = (caller, given) => findTask(text(given) || String(caller.task_id));
+  async function taskLinks(caller, given) {
+    const task = await linkTask(caller, given);
+    const { links } = await call('GET', `/tasks/${task.id}/links`);
+    return { task: view(task), links };
+  }
+  async function taskLinkAction(caller, body) {
+    const task = await linkTask(caller, body.task);
+    const action = body.action;
+    const { links } = await call('GET', `/tasks/${task.id}/links`);
+    const at = `#${task.id} ${task.title}`;
+    if (action === 'add') {
+      const url = typeof body.url === 'string' ? body.url.trim() : '';
+      if (!url) throw problem('URL_REQUIRED', 'A link address is required');
+      const program = terminal().terminalProgram(caller.task_id, caller.terminal_id);
+      const addedBy = program === 'claude' || program === 'codex' ? program : 'agent';
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      const shown = name || require('../public/js/task-link').defaultName(url);
+      return operate(caller, {
+        title: 'Add a link to a task', subject: `${at} -> ${shown}`,
+        run: async () => {
+          const answer = await call('POST', `/tasks/${task.id}/links`, { links: [{ url, name, added_by: addedBy }] });
+          return answer.links[answer.links.length - 1];
+        },
+      });
+    }
+    if (action === 'rm') {
+      const wanted = String(body.link ?? '').trim();
+      const clean = require('../public/js/task-link').clean(wanted);
+      let found = links.filter(link => String(link.id) === wanted);
+      if (!found.length) found = links.filter(link => link.url === wanted || (clean && link.url === clean));
+      if (!found.length) found = links.filter(link => link.name.toLowerCase() === wanted.toLowerCase());
+      if (!found.length) throw problem('NOT_FOUND', 'There is no such link; see tcli task link list', 404);
+      if (found.length > 1) throw problem('LINK_AMBIGUOUS', `Several links match: use an id (${found.map(link => link.id).join(', ')})`, 409);
+      return operate(caller, {
+        title: 'Remove a link from a task', subject: `${at} -> ${found[0].name}`,
+        run: async () => { await call('DELETE', `/tasks/${task.id}/links/${found[0].id}`); return found[0]; },
+      });
+    }
+    throw problem('UNKNOWN_ACTION', 'The action is add or rm');
+  }
+
   // ---- Sessions ----
   const sessionTarget = async value => {
     const match = /^(\d{1,12}):([A-Za-z0-9_-]{1,64})$/.exec(String(value || ''));
@@ -221,7 +265,7 @@ function createOperations(service, { terminal = () => require('./terminal') } = 
     throw problem('UNKNOWN_ACTION', 'The action is new, open, rename, stop or view');
   }
 
-  return { apps, app, system, systemAction, tasks, createTask, taskAction, session, operate };
+  return { apps, app, system, systemAction, tasks, createTask, taskAction, taskLinks, taskLinkAction, session, operate };
 }
 
 // ---- The relay: /api/tcli/agent ----
@@ -271,6 +315,8 @@ function createAgentRelayRouter({
   routes.get('/tasks', handle(req => ops().tasks({ archived: req.query.archived === '1' })));
   routes.post('/tasks', handle(req => ops().createTask(req.tcliCaller, object(req.body))));
   routes.post('/tasks/:id/:action', handle(req => ops().taskAction(req.tcliCaller, req.params.id, req.params.action, object(req.body))));
+  routes.get('/task-links', handle(req => ops().taskLinks(req.tcliCaller, req.query.task)));
+  routes.post('/task-links', handle(req => ops().taskLinkAction(req.tcliCaller, object(req.body))));
   routes.post('/sessions/:action', handle(req => ops().session(req.tcliCaller, req.params.action, object(req.body))));
   routes.use((req, res) => res.status(404).json({ error: 'UNKNOWN_ROUTE', message: 'tcli has no such route; update tcli or T-Agent' }));
   routes.use((error, req, res, next) => {

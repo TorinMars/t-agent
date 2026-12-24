@@ -23,6 +23,7 @@ const { pipeline } = require('stream/promises');
 const files = require('../lib/task-move-files');
 const { claudeProjectName, SESSION_ID } = require('../lib/agent-sessions');
 const { rewriteCwd } = require('../lib/agent-session-move');
+const { exportLinks, importLinks } = require('./task-links');
 
 const CAPABILITY = 'tasks:move';
 const HOLD_PREFIX = 'moving:';
@@ -267,6 +268,7 @@ function createTaskMove(options) {
       },
       terminal_order: order,
       todos: db.prepare('SELECT content, completed, sort_order, created_at, updated_at FROM task_todos WHERE task_id = ? ORDER BY sort_order, id').all(task.id),
+      links: exportLinks(db, task.id),
       repo_cleanups: db.prepare('SELECT path, remote, branch, commit_sha, size_bytes, cleaned_at FROM repo_cleanups WHERE task_id = ?').all(task.id),
       // Per-task visibility, by the instance of the machine each denied link leads to: the target denies its own link to the same machine.
       hidden_from: denied.map(linkId => instances.get(linkId)).filter(Boolean),
@@ -335,7 +337,7 @@ function createTaskMove(options) {
       try { denied = visibility.isDenied(task.id, peer.id); } catch { denied = false; }
       try {
         const capacity = await call(peer, '/v1/task-move/capacity', { timeoutMs: 4000 });
-        const out = { ...base, supported: true, company_computer: Boolean(capacity.company_computer), free_bytes: Number.isFinite(capacity.free_bytes) ? capacity.free_bytes : null, limit_bytes: capacity.limit_bytes || null };
+        const out = { ...base, supported: true, task_links: capacity.task_links === true, company_computer: Boolean(capacity.company_computer), free_bytes: Number.isFinite(capacity.free_bytes) ? capacity.free_bytes : null, limit_bytes: capacity.limit_bytes || null };
         if (denied) return { ...out, refusal: { error: 'MOVE_TASK_HIDDEN' } };
         if (folder && out.free_bytes !== null && folder.bytes + SPACE_MARGIN > out.free_bytes) return { ...out, refusal: { error: 'MOVE_NO_SPACE' } };
         if (folder && out.limit_bytes && folder.bytes > out.limit_bytes) return { ...out, refusal: { error: 'MOVE_TOO_LARGE' } };
@@ -347,7 +349,8 @@ function createTaskMove(options) {
     }));
     return {
       task: { id: task.id, title: task.title }, self, folder, sessions, limit_bytes: limit, refusal,
-      terminals: { running: running.length, busy }, targets, active: view(activeFor(task.id)),
+      // How many links the task holds: a target without `task_links` does not keep them, and the dialog says so before the move.
+      links: exportLinks(db, task.id).length, terminals: { running: running.length, busy }, targets, active: view(activeFor(task.id)),
     };
   }
 
@@ -631,7 +634,7 @@ function createTaskMove(options) {
   function capacityFor(tokenId) {
     linkOfToken(tokenId);
     const base = tasksBase();
-    return { free_bytes: files.freeBytes(base), limit_bytes: limitBytes(), company_computer: Boolean(isCompany()), max_files: maxFiles };
+    return { free_bytes: files.freeBytes(base), limit_bytes: limitBytes(), company_computer: Boolean(isCompany()), max_files: maxFiles, task_links: true };
   }
 
   async function acceptOffer(tokenId, body = {}) {
@@ -887,6 +890,7 @@ function createTaskMove(options) {
           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).run(`terminal_order_v1:${taskId}`, JSON.stringify(payload.terminal_order.slice(0, 500)));
       }
       for (const todo of payload.todos || []) insertRow('task_todos', { ...todo, task_id: taskId });
+      importLinks(db, taskId, payload.links); // none from an older source
       for (const cleanup of payload.repo_cleanups || []) {
         const moved = swapPath(cleanup.path, fromDirs, to);
         if (!db.prepare('SELECT 1 FROM repo_cleanups WHERE path = ?').get(moved)) insertRow('repo_cleanups', { ...cleanup, path: moved, task_id: taskId });

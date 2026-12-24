@@ -132,6 +132,12 @@ function terminalAgent(s) {
   return names.includes('claude') ? 'claude' : null;
 }
 
+// The kind of program in a terminal of a task, also one started by hand in a plain shell (`added_by` of a task link); null when none is known.
+function terminalProgram(taskId, terminalId) {
+  const s = liveSession(taskId, terminalId);
+  return s ? terminalAgent(s) : terminalInfo(taskId, terminalId).agent;
+}
+
 // The agents (claude, ...) of the terminals whose activity is 'running' now, for the plan usage bars (services/agent-usage.js).
 function runningAgents() {
   const agents = new Set();
@@ -3564,4 +3570,4 @@ function shutdownTerminals() {
   try { require('../services/background-script').getBackgroundRuns().killAll(); } catch {}
 }
 
-module.exports = { reportChatPresence, chats, setChatHost, chatAdapter, isChatRow, claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, namingSnapshot, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, awaitingAnswer, sendPrompt, takesInput, promptNotReady, setInputBoxStableMs, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchSessionUi, switchBackend, restartReportView, restartDetail, continueInterrupted };
+module.exports = { reportChatPresence, chats, setChatHost, chatAdapter, isChatRow, claudeBackendSettings, terminalBackend, restoreSessions, markStopping, setForgetTimer, INITIAL_COMMAND_MAX, terminalLaunch, terminalShell, onAgentTurnEnd, onActivityChanged, onTerminalInput, clockSnapshot, onTerminalEnded, runningAgents, endAttentionToken, setNotebookKernels, notifyActivity, activityExtra, namingSnapshot, isNotebookRow, offerLink, terminalWorkDir, shutdownTerminals, setHookEndpoint, setAttentionTerminals, attentionEnv, reportHook, verifyHookToken, activitySnapshot, waitingKindSnapshot, subagentSnapshot, backgroundSnapshot, serveActivityStream, acknowledgeActivity, controlSession, handleWs, listTerminals, createTerminal, listAgentSessions, reopenCommand, renameTerminal, patchTerminal, terminalStartCommand, terminalCwd, assertTerminal, closeTaskTerminals, liveTerminalIds, updateIdleTerminals, setTerminalOrder, forgetTerminalOrder, isTerminalForeground, isLocalTerminal, presenceSnapshot, terminalInfo, terminalProgram, sendToTerminal, liveTerminalActivity, liveAgentSessions, interruptTerminal, promptState, awaitingAnswer, sendPrompt, takesInput, promptNotReady, setInputBoxStableMs, onTerminalDeleted, deliverySessions, terminalAgentSession, terminalSince, runScript, runBackgroundScript, liveScriptLog, scheduleEnv, scriptTaskState, removeScriptTerminal, terminalNames, agentBackendSettings, terminalBackends, switchSessionUi, switchBackend, restartReportView, restartDetail, continueInterrupted };

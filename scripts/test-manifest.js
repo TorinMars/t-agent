@@ -251,7 +251,7 @@ module.exports = {
     {
       name: 'engines-and-updates',
       sources: [H + 'Engines.jsx', H + 'engine-errors.mjs', H + 'link-paste.mjs', H + 'LinkedUpdates.jsx', H + 'Update*.jsx', H + 'VersionSkew.jsx', H + 'Restart.jsx', H + 'restart-wait.mjs', H + 'update-check-failure.mjs', H + 'update-source-text.mjs', H + 'UpdateSourceSetting.jsx', 'lib/update-check-error.js',
-        'services/update-source.js', 'services/update-serve.js', 'routes/update-source.js', 'services/release-store.js', 'services/release-asset.js', 'routes/release-store.js', 'services/archive-updater.js', 'scripts/release-publish.js', 'scripts/build-record.js',
+        'services/update-source.js', 'services/update-serve.js', 'routes/update-source.js', 'services/release-store.js', 'services/release-asset.js', 'services/browser-app-fetch.js', 'lib/browser-app-archives.js', 'lib/source-tar.js', 'routes/release-store.js', 'services/archive-updater.js', 'scripts/release-publish.js', 'scripts/build-record.js',
         H + 'EnvironmentCompare.jsx', H + 'environment-compare.mjs', H + 'PairingDialog.jsx', H + 'PeerFs.jsx', H + 'EngineExec.jsx', H + 'RemoteAccess.jsx',
         H + 'ServiceLinks.jsx', H + 'service-links-read.mjs', H + 'SignInHandover.jsx', H + 'sign-in-handover.mjs', H + 'PublicAddress.jsx', H + 'public-address.mjs', 'services/public-address.js', 'routes/public-address.js', 'lib/public-address.js', H + 'Passkeys.jsx', H + 'passkeys.mjs',
         H + 'passkey-codec.mjs', H + 'AccessLog.jsx', H + 'screen-update.jsx', H + 'screen-updated.jsx', H + 'screen-skew.jsx', 'services/update-manager.js', 'services/update-when-idle.js', 'services/service-links.js',
@@ -341,7 +341,7 @@ module.exports = {
     {
       name: 'task-list',
       sources: [H + 'ArchivedTasks.jsx', H + 'search-nav.mjs', H + 'start-with.mjs', H + 'claude-backend.mjs', H + 'BackendBadge.jsx', H + 'MoveTask.jsx', H + 'TaskDialogs.jsx', H + 'TaskDrawer.jsx', H + 'task-*.mjs', H + 'session-default-name.mjs', H + 'RecentList.jsx', H + 'RecentRow.jsx', H + 'recent-*.mjs',
-        H + 'Switcher.jsx', H + 'screen-switcher.jsx', H + 'screen-recent.jsx', H + 'screen-task-dialog.jsx', H + 'DeviceTarget.jsx', 'routes/task*.js', 'services/task-*.js', 'services/engine-tasks.js',
+        H + 'Switcher.jsx', H + 'screen-switcher.jsx', H + 'screen-recent.jsx', H + 'screen-task-dialog.jsx', H + 'DeviceTarget.jsx', H + 'TaskLinks*.jsx', H + 'screen-task-links.jsx', H + 'use-press-menu.mjs', 'public/js/task-link.js', 'routes/task*.js', 'services/task-*.js', 'services/engine-tasks.js',
         'lib/task-*.js', 'lib/agent-sessions.js', 'services/linked-last-tasks.js'],
       tests: ['scripts/test-h5-task-*-browser.cjs', 'scripts/test-h5-compact-browser.cjs', 'scripts/test-h5-recent-tab-browser.cjs', 'scripts/test-h5-session-*-browser.cjs', 'scripts/test-h5-sessions-*-browser.cjs', 'scripts/test-h5-switcher-browser.cjs',
         'scripts/test-h5-one-list-browser.cjs', 'scripts/test-h5-new-session-*-browser.cjs', 'scripts/test-h5-no-default-terminal-browser.cjs',

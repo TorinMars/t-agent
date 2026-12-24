@@ -43,7 +43,7 @@ export function normalizeMesh(answer) {
     members: (Array.isArray(answer.members) ? answer.members : []).slice(0, 64).map(member => ({
       id: text(member && member.id, 80), name: text(member && member.name, 60), address: text(member && member.address, 32), self: Boolean(member && member.self),
       kind: ['engine', 'phone', 'other'].includes(member && member.kind) ? member.kind : 'other', routes: list(member && member.routes, 8), lastHandshake: num(member && member.lastHandshake),
-      phone: member && member.phone && typeof member.phone === 'object' && PHONE_STATES.includes(member.phone.state) ? { state: member.phone.state, reason: text(member.phone.reason, 200) } : null,
+      phone: member && member.phone && typeof member.phone === 'object' && PHONE_STATES.includes(member.phone.state) ? { state: member.phone.state, reason: text(member.phone.reason, 200), ...(member.phone.via === 'vpn' ? { via: 'vpn' } : {}) } : null,
     })),
     binary: { state: text(answer.binary && answer.binary.state, 20) || 'missing' },
   };
@@ -72,7 +72,13 @@ export const PHONE_STATE_TEXT = {
   'not-registered': 'Not registered',
   error: 'Could not start',
 };
-export const phoneText = member => (member && member.kind === 'phone' ? PHONE_STATE_TEXT[member.phone ? member.phone.state : ''] || 'Off until woken' : '');
+// Up beside the phone's T-Agent VPN ("Together with the T-Agent VPN" in docs/design/private-network.md).
+export const PHONE_UP_VIA_VPN = 'Up, through the T-Agent VPN';
+export const phoneText = member => {
+  if (!member || member.kind !== 'phone') return '';
+  if (member.phone && member.phone.state === 'up' && member.phone.via === 'vpn') return PHONE_UP_VIA_VPN;
+  return PHONE_STATE_TEXT[member.phone ? member.phone.state : ''] || 'Off until woken';
+};
 
 // What a wake answers (`POST /api/mesh/wake`): a sentence for the capsule.
 export const wakeText = answer => (answer && answer.ok ? 'The phone is on' : (answer && answer.reason) || 'The phone did not answer');

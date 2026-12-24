@@ -20,11 +20,12 @@ import { PageTheme } from './PageTheme.jsx';
 import { PartBoundary } from './PartBoundary.jsx';
 import { VoiceHold } from './VoiceBubbles.jsx';
 import { FloatKeysGate } from './FloatKeysGate.jsx';
+import { TaskLinkBar, TaskLinkPopups } from './TaskLinks.jsx';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { isApp, shallowEqual } from './store.mjs';
 // Drawn from chunks that are loaded when first opened (lazy-screens.jsx).
 import {
-  AllAppsScreen, AttentionLaterMenu, AttentionPanel, CommandBarScreen, CopyScreen, DesignSheet, MouseBallScreen, NameAskScreen, FileTreeSheet, NeedsScreen, RestartListScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog, ViewDialogScreen,
+  LinksDialogScreen, LinksSheetScreen, AllAppsScreen, AttentionLaterMenu, AttentionPanel, CommandBarScreen, CopyScreen, DesignSheet, MouseBallScreen, NameAskScreen, FileTreeSheet, NeedsScreen, RestartListScreen, PasteScreen, RetainScreen, SettingsDrawer, SwitcherScreen, TaskDialogScreen, StartCommandDialog, ViewDialogScreen,
 } from './lazy-screens.jsx';
 import { appScreen } from './apps-screens.jsx';
 
@@ -58,6 +59,8 @@ function Whole({ ui, part: Component }) {
 }
 // The popup of a session row closes when its row goes away: it looks again whenever the list or the sidebar changes (TermMenu.jsx).
 const TERM_MENU_KEYS = ['menu', 'wide', 'taskList', 'sidebarCollapsed', 'tasksOpen'];
+const LINKS_SHEET_KEYS = ['linksPopup'];
+const LINKS_DIALOG_KEYS = ['linksDialog'];
 const COPY_KEYS = ['copyText', 'copyStale', 'terminalWidth'];
 const SHEET_KEYS = ['files', 'design', 'wide'];
 const DESIGN_KEYS = [...SHEET_KEYS, 'shownTarget']; // the file viewer's More menu inserts a path into the shown session (Design.jsx)
@@ -126,6 +129,8 @@ const OPEN = state => ({
   retain: state.retainUrl !== null,
   paste: Boolean(state.pasteSheet),
   taskDialog: Boolean(state.taskDialog),
+  linksSheet: Boolean(state.linksPopup && state.linksPopup.kind === 'sheet'),
+  linksDialog: Boolean(state.linksDialog),
   backendSwitch: Boolean(state.backendSwitch),
   naming: Boolean(state.menu && state.menu.naming),
   newTask: state.newTaskOpen,
@@ -164,6 +169,8 @@ export function App({ ui }) {
       <CssBaseline />
       <div className="h5-app" id="h5-app" inert={tasksModal}>
         <PartBoundary ui={ui} inline><Header ui={ui} /></PartBoundary>
+        {/* The links of the shown task (TaskLinks.jsx): the computer's bar under the header; the terminal's ResizeObserver fits it to the room left. */}
+        <PartBoundary silent><TaskLinkBar ui={ui} /></PartBoundary>
         <PartBoundary ui={ui} inline sx={{ mb: 'auto' }}><TerminalArea ui={ui} /></PartBoundary>
         <PartBoundary ui={ui} inline sx={BOTTOM_PLACE}><BottomArea ui={ui} /></PartBoundary>
       </div>
@@ -196,6 +203,10 @@ export function App({ ui }) {
       <Lazy open={open.retain}><Part ui={ui} keys={RETAIN_KEYS} part={RetainScreen} /></Lazy>
       <Lazy open={open.paste}><Part ui={ui} keys={PASTE_KEYS} part={PasteScreen} /></Lazy>
       <Lazy open={open.taskDialog}><Part ui={ui} keys={TASK_DIALOG_KEYS} part={TaskDialogScreen} /></Lazy>
+      {/* A task's links: the phone's sheet and the Links dialog (lazy), and the computer's Links menu and a link's own menu (TaskLinks.jsx). */}
+      <Lazy open={open.linksSheet}><Part ui={ui} keys={LINKS_SHEET_KEYS} part={LinksSheetScreen} /></Lazy>
+      <Lazy open={open.linksDialog}><Part ui={ui} keys={LINKS_DIALOG_KEYS} part={LinksDialogScreen} /></Lazy>
+      <PartBoundary ui={ui}><TaskLinkPopups ui={ui} /></PartBoundary>
       {/* The Switch backend dialog (BackendSwitch.jsx): over the page, from the session header's menu, its blue tag or a session row's menu. */}
       <Lazy open={open.backendSwitch} ui={ui} close={closeBackendSwitch}><Part ui={ui} keys={BACKEND_SWITCH_KEYS} part={BackendSwitchDialog} /></Lazy>
       <Lazy open={open.viewAsk}><Part ui={ui} keys={VIEW_ASK_KEYS} part={ViewDialogScreen} /></Lazy>

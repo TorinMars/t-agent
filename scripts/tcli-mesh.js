@@ -22,9 +22,10 @@ Usage: tcli mesh <command> [options]
         to <mesh address>:<port> through the helper (stops with Ctrl-C)
   wake <member>
         ask a phone member (name, address or id) to bring its tunnel up
-        and wait for its answer (up to 25 s). The phone starts the VPN
-        only when Android's consent was given and no other VPN is on
-        (or the phone allows waking over another VPN)
+        and wait for its answer (up to 25 s). With its T-Agent VPN on,
+        the phone goes through that VPN; otherwise it starts a VPN of its
+        own, only when Android's consent was given and no other app's VPN
+        is on (or the phone allows waking over another VPN)
   remove <member>
         remove a member on the hub and from the list (not this computer;
         a removed phone stops and forgets its registration)
@@ -66,9 +67,13 @@ function formatStatus(status, nowMs = Date.now()) {
   return lines.join('\n');
 }
 
+const THROUGH_VPN = 'through the T-Agent VPN';
+// What a phone last said about its tunnel; nothing for a member that is not a phone or has said nothing.
+const phoneWord = member => (member.phone && member.phone.state ? `   ${member.phone.state}${member.phone.state === 'up' && member.phone.via === 'vpn' ? `, ${THROUGH_VPN}` : ''}` : '');
+
 function formatMembers(members, nowMs = Date.now()) {
   if (!members.length) return 'No members yet.';
-  return members.map(member => `${member.address.padEnd(12)} ${(member.name || member.id).padEnd(24)} ${member.kind.padEnd(7)} handshake ${ago(member.lastHandshake, nowMs)}${member.routes && member.routes.length ? `   routes ${member.routes.join(', ')}` : ''}${member.self ? '   (this computer)' : ''}`).join('\n');
+  return members.map(member => `${member.address.padEnd(12)} ${(member.name || member.id).padEnd(24)} ${member.kind.padEnd(7)} handshake ${ago(member.lastHandshake, nowMs)}${member.routes && member.routes.length ? `   routes ${member.routes.join(', ')}` : ''}${phoneWord(member)}${member.self ? '   (this computer)' : ''}`).join('\n');
 }
 
 // A SOCKS5 CONNECT to host:port through the proxy at proxyAddr ("127.0.0.1:13831"): resolves the connected socket.
@@ -168,7 +173,7 @@ function createMeshGroup({ parseArgs, callJson, usage, EXIT, CliError }) {
     if (positional.length !== 1) throw usage('Usage: tcli mesh wake <member>');
     const member = await memberArg(ctx, positional[0], 'Usage: tcli mesh wake <member>');
     const answer = await callJson(ctx.relay(), 'POST', '/mesh/wake', { body: { member: member.id }, timeoutMs: 40000 });
-    ctx.out(answer.ok ? `${member.name || member.id} (${member.address}) is up` : `${member.name || member.id} (${member.address}): ${answer.state}${answer.reason ? ` - ${answer.reason}` : ''}`);
+    ctx.out(answer.ok ? `${member.name || member.id} (${member.address}) is up${answer.via === 'vpn' ? `, ${THROUGH_VPN}` : ''}` : `${member.name || member.id} (${member.address}): ${answer.state}${answer.reason ? ` - ${answer.reason}` : ''}`);
     return answer.ok ? EXIT.ok : EXIT.server;
   }
   async function removeCommand(ctx, argv) {

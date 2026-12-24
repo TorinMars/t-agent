@@ -36,6 +36,7 @@ One check uses one source, and the update that follows it takes target and files
 - `GET /bundle?commit=&base=`: a `git bundle` of the branch, from the asking engine's commit when the main engine has it, else the whole branch (limit 1 GiB).
 - `GET /archive?commit=`: `git archive` as `tar.gz` with one root folder, like GitHub's (limit 512 MiB).
 - `GET /assets/:version/:name/info` and `GET /assets/:version/:name` (byte ranges): a file of the release store.
+- `GET /browser-app/:sha256/info` (`{ sha256, size }`) and `GET /browser-app/:sha256` (byte ranges): a T-Agent Browser source archive this engine holds. See "The app's source from a pinned t-browser release" in [browser-app-updates.md](browser-app-updates.md).
 
 **Checks before a download is used.** A Git install runs `git bundle verify`, requires the bundle's one tip to be the announced commit, fetches it into a temporary ref, requires `VERSION.json` of that commit to hold the announced version and HEAD to be its ancestor, and only then sets `refs/remotes/<remote>/<branch>`; the fast-forward, backup, dirty-tree and restart rules are the same as before. An archive install checks size and SHA-256 against the version answer, then the same layout and version checks as for GitHub's archive. A failed check changes nothing, and temporary files are removed.
 

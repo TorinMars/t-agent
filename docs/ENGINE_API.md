@@ -78,6 +78,7 @@ The Client's proxy is `/api/remote-servers/:id/mindmaps` and `/api/remote-server
 - `DELETE /v1/tasks/:id`
 - `POST /v1/tasks/:id/archive`, `POST /v1/tasks/:id/restore` (scope `tasks:write`, capability `tasks:archive`, see below)
 - `POST /v1/tasks/:id/rename-folder` (scope `tasks:write`, capability `tasks:rename-folder`, see below)
+- `GET /v1/tasks/:id/links`, `POST`, `PUT`, `DELETE /v1/tasks/:id/links/:linkId` (capability `tasks:links`; bodies and errors in `docs/design/task-links.md`); tasks of `GET /v1/tasks` carry `links`
 - `GET /v1/tasks/:id/documents/:kind`
 - `PUT /v1/tasks/:id/documents/:kind`
 - `GET /v1/tasks/:id/todos`

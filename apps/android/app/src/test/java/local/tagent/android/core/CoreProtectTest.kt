@@ -3,6 +3,7 @@ package local.tagent.android.core
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CoreProtectTest {
@@ -45,5 +46,14 @@ class CoreProtectTest {
     fun theExitCodeIsTheCores() {
         // protect.ExitCode in apps/android/core/protect/protect.go.
         assertEquals(3, CoreProtect.EXIT_NOT_OUTSIDE)
+    }
+
+    @Test
+    fun theHelperBesideTheCoreIsAnsweredToo() {
+        assertTrue(CoreProtect.accepts(10123, 10123, 5000, 4242, helperPid = 5000))
+        assertTrue("before the core runs", CoreProtect.accepts(10123, 10123, 5000, 0, helperPid = 5000))
+        assertFalse(CoreProtect.accepts(10200, 10123, 5000, 4242, helperPid = 5000))
+        assertFalse(CoreProtect.accepts(10123, 10123, 5001, 4242, helperPid = 5000))
+        assertNull(CoreProtect.refusal(10123, 10123, 5000, 4242, helperPid = 5000))
     }
 }

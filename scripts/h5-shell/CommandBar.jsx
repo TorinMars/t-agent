@@ -62,6 +62,7 @@ const PHONE_PAPER = { backgroundImage: 'none', display: 'flex', flexDirection: '
 function perform(ui, action) {
   if (action.type === 'app') openApp(ui, action);
   else if (action.type === 'session' || action.type === 'task') { showSessions(ui); ui.actions.openRow(action.ref, action.row); }
+  else if (action.type === 'link') ui.actions.openTaskLink(action.ref, action.url);
   else if (action.type === 'setting') ui.actions.openSettings(action.section);
   else if (action.type === 'all-apps') ui.actions.openAllApps({ how: 'bar' });
   else if (action.type === 'suggestion') suggest(ui, action.id);
@@ -106,10 +107,11 @@ function Body({ ui, wide, touch, close, chosen }) {
   const apps = useMemo(() => appRows(data, { android: inAndroidApp() }), [data]);
   const tasks = live.taskList && Array.isArray(live.taskList.tasks) ? live.taskList.tasks : [];
   const sessions = useMemo(() => sessionEntries({ recent: live.recent, tasks }), [live.recent, live.taskList]); // eslint-disable-line react-hooks/exhaustive-deps
+  const links = useMemo(() => (ui.actions.linkIndex ? ui.actions.linkIndex().map(entry => ({ ...entry, host: window.TaskLink.host(entry.url) })) : []), [live.taskList]); // eslint-disable-line react-hooks/exhaustive-deps
   const query = text.trim();
   const model = useMemo(() => (query
-    ? { empty: false, ...searchCommands(query, { apps, plugins, sessions, tasks, recent, t }) }
-    : { empty: true, ...emptyState({ apps, recent, activity: live.terminalActivity, sessions, shown: live.shownTarget, t }) }), [query, apps, plugins, sessions, tasks, recent, live.terminalActivity, live.shownTarget]);
+    ? { empty: false, ...searchCommands(query, { apps, plugins, sessions, tasks, links, recent, t }) }
+    : { empty: true, ...emptyState({ apps, recent, activity: live.terminalActivity, sessions, shown: live.shownTarget, t }) }), [query, apps, plugins, sessions, tasks, links, recent, live.terminalActivity, live.shownTarget]);
   const rows = model.rows;
   const active = Math.min(selected, Math.max(0, rows.length - 1));
   // The selected row stays in view (the list scrolls; the page does not).
@@ -234,7 +236,7 @@ function RowText({ title, sub, off = false, touch, own = false }) {
   );
 }
 // `own`: the title is the person's (a session's or a task's name), never translated.
-const OWN_KINDS = new Set(['session', 'task']);
+const OWN_KINDS = new Set(['session', 'task', 'link']);
 const rowTip = (title, sub, own = false) => cutTitleProps(sub ? `${own ? keep(title) : title} \u2014 ${sub}` : own ? keep(title) : title);
 const rowIcon = (icon, touch, color) => (
   <Box component="span" aria-hidden="true" sx={{ ...(touch ? ICON_BOX : DENSE_ICON_BOX), ...(color ? { color } : null) }}><Icon name={icon} size={touch ? 24 : DENSE_SIZES.icon} /></Box>

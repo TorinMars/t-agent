@@ -14,8 +14,10 @@ object MeshRestore {
     /** Codes of why a restore needs the person, next to the ones of [MeshReason] that it shares (no-helper, start-refused, establish-failed, helper-failed). */
     const val NEEDS_CONSENT = "restore-consent"
     const val OTHER_VPN = "restore-other-vpn"
+    /** The T-Agent VPN that carried the private network ended, and its own VPN cannot take over without the person. */
+    const val VPN_ENDED = "vpn-ended"
 
-    data class Decision(val action: Action, val problem: String? = null)
+    data class Decision(val action: Action, val problem: String? = null, val way: MeshWay = MeshWay.SYSTEM)
 
     /**
      * The state as it is read. Before this version nothing recorded it: when nothing is saved yet, a helper that was running when the process ended (its pid is still
@@ -28,13 +30,15 @@ object MeshRestore {
         if (reason == MeshReason.PERSON || reason == MeshReason.IDLE || reason == MeshReason.REMOVED || reason == MeshReason.REVOKED) false else wasUp
 
     /**
-     * What a restore does now. Nothing when the tunnel was not up, the phone is not a member or the tunnel runs already. A restore is not the person's start, so it
-     * never replaces another VPN ([other]), whatever "Allow waking over another VPN" says. [consent] is asked only when no other VPN is on: Android's
+     * What a restore does now. Nothing when the tunnel was not up, the phone is not a member or the tunnel runs already, and nothing while the T-Agent VPN is
+     * coming back ([vpnComingBack]: its start brings the private network with it). With the T-Agent VPN on it starts beside it ([MeshWay.VPN]). A restore is not
+     * the person's start, so it never replaces another VPN ([other]), whatever "Allow waking over another VPN" says. [consent] is asked only when no other VPN is on: Android's
      * VpnService.prepare, which answers that question, takes the VPN slot from another app when this app was allowed before.
      */
-    fun decide(wasUp: Boolean, registered: Boolean, running: Boolean, helperInstalled: Boolean, other: OtherVpn, tooOften: Boolean, consent: () -> Boolean): Decision = when {
-        !wasUp || !registered || running -> Decision(Action.NOTHING)
+    fun decide(wasUp: Boolean, registered: Boolean, running: Boolean, helperInstalled: Boolean, other: OtherVpn, tooOften: Boolean, vpnComingBack: Boolean = false, consent: () -> Boolean): Decision = when {
+        !wasUp || !registered || running || vpnComingBack -> Decision(Action.NOTHING)
         !helperInstalled -> Decision(Action.ASK, MeshReason.NO_HELPER)
+        other == OtherVpn.TAGENT -> Decision(Action.START, way = MeshWay.VPN)
         VpnSlot.step(VpnPath.MESH_RESTORE, other, false) != SlotStep.PREPARE -> Decision(Action.ASK, OTHER_VPN)
         !consent() -> Decision(Action.ASK, NEEDS_CONSENT)
         tooOften -> Decision(Action.ASK, MeshReason.RESTORE_TOO_OFTEN)
@@ -54,6 +58,7 @@ object MeshRestore {
     fun report(problem: String): Pair<MeshReport, String?> = when (problem) {
         NEEDS_CONSENT -> MeshReport.NEEDS_CONSENT to null
         OTHER_VPN -> MeshReport.BUSY_VPN to null
+        VPN_ENDED -> MeshReport.STOPPED to MeshReason.REVOKED
         else -> MeshReport.ERROR to problem
     }
 }

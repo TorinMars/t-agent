@@ -38,7 +38,6 @@ async function boot(page, { beforeVoice } = {}) {
   await page.addStyleTag({ content: read('css/h5.css') });
   await addShell(page);
   if (beforeVoice) await beforeVoice();
-  await page.addScriptTag({ content: read('js/voice-overlay.js') });
   await page.addScriptTag({ content: read('js/voice-input.js') });
 }
 
@@ -116,7 +115,7 @@ async function run(browser, { label, viewport, touch, minWidth }) {
   await page.waitForTimeout(150);
   assert.equal(await page.evaluate(() => window.gum), asked, `${label}: the microphone is not requested`);
   assert.equal(await page.locator('.h5-voice.listening').count(), 0);
-  assert.equal(await page.locator('.vo-overlay:not([hidden])').count(), 0, `${label}: no hold-to-talk screen`);
+  assert.equal(await page.locator('.h5-voice-choices').count(), 0, `${label}: no choice bubbles`);
 
   // A reload keeps it off and the kept microphone is not requested. The shell hides the button before voice-input.js runs.
   await page.reload();
@@ -138,14 +137,14 @@ async function run(browser, { label, viewport, touch, minWidth }) {
   // A running recording stops when the setting is turned off.
   if (touch) {
     await page.evaluate(() => document.getElementById('h5-voice').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1 })));
-    await page.locator('.vo-overlay:not([hidden])').waitFor({ state: 'visible' });
+    await page.locator('.h5-voice-choices[data-phase="hold"]').waitFor({ state: 'attached' });
   } else await page.click('#h5-voice');
   await page.waitForSelector('.h5-voice.listening', { state: 'attached' });
   await liveIs(page, 1);
   await page.evaluate(() => window.VoiceInput.setEnabled(false));
   await liveIs(page, 0);
   assert.equal(await page.locator('.h5-voice.listening').count(), 0, `${label}: the recording ended`);
-  assert.equal(await page.locator('.vo-overlay:not([hidden])').count(), 0, `${label}: the hold-to-talk screen closed`);
+  await page.locator('.h5-voice-choices').waitFor({ state: 'detached' });
 
   // The two ready switches and the start delays of the recording above (the fake microphone was live in it).
   await page.evaluate(() => window.VoiceInput.setEnabled(true));

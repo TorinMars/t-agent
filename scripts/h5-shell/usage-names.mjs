@@ -70,7 +70,7 @@ const LABELS = {
   'h5-engine-exec-enabled': 'Let the main engine run commands here', 'h5-engine-exec-stop': 'Stop', 'h5-engine-more': 'Engine actions', 'h5-engine-proxy': 'Engine proxy',
   'h5-engine-proxy-row': 'Engine proxy', 'h5-engine-proxy-subscriptions-manage': 'Manage subscriptions', 'h5-engine-rename-cancel': 'Cancel', 'h5-engine-rename-reset': 'Reset to default',
   'h5-engine-rename-save': 'Save', 'h5-engine-sign-in': 'Sign in', 'h5-engine-update-apply': 'Update now', 'h5-engine-update-check': 'Try again', 'h5-engine-update-close': 'Close',
-  'h5-env-check': 'Checking…', 'h5-expand-all': 'Expand all', 'h5-fan-buttons-close': 'Close', 'h5-fan-buttons-restore': 'Restore defaults', 'h5-file-image-open': 'View image',
+  'h5-env-check': 'Checking…', 'h5-expand-all': 'Expand all', 'h5-fan-buttons-close': 'Close', 'h5-fan-buttons-restore': 'Restore defaults', 'h5-file-image-open': 'View image', 'h5-float-hide': 'Hide keys and tools', 'h5-float-more': 'More keys',
   'h5-file-open-tab': 'Open in new tab', 'h5-files-close': 'Close', 'h5-files-design': 'Design document', 'h5-files-more': 'File actions', 'h5-files-reload': 'Reload', 'h5-files-row': 'File',
   'h5-guide-install': 'Update the hooks', 'h5-guide-page-only': 'This page only', 'h5-guide-pair': 'Another machine…', 'h5-guide-show': 'Show setup guide', 'h5-guide-step-head': 'Done',
   'h5-guide-telegram': 'Set up Telegram', 'h5-guide-toggle': 'Show setup guide', 'h5-guide-test': 'Test', 'h5-guide-test-page': 'Test this page', 'h5-header-editor': 'Open editor', 'h5-header-more': 'More',

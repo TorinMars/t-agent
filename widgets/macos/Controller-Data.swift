@@ -148,6 +148,7 @@ extension WidgetController {
             }
         }
         if !options.offscreen { bubble.invalidateShadow() }
+        positionClip()  // makes room for it
         announce(notice.text.isEmpty ? notice.title : notice.title + ". " + notice.text.oneLine)
         startBubbleTimer()
     }
@@ -160,8 +161,8 @@ extension WidgetController {
     }
 
     func positionBubble() {
-        guard bubbleView != nil else { return }
-        bubble.setFrame(placeBubble(bubble.frame.size).frame, display: !options.offscreen)
+        if bubbleView != nil { bubble.setFrame(placeBubble(bubble.frame.size).frame, display: !options.offscreen) }
+        positionClip()
     }
 
     func startBubbleTimer() {
@@ -200,6 +201,11 @@ extension WidgetController {
     /// closes it. Not while a reply is being typed, so a stray click cannot lose it.
     private func bubbleClicked() {
         guard let notice = noticeQueue.current, !bubbleReply.active else { return }
+        if notice.kind == clipPermissionNotice {
+            dismissNotice()
+            clips.paster?.askPermission()
+            return
+        }
         let target = bubbleOpen(notice, item: bubbleItem(notice), base: api.base)
         dismissNotice()
         if let key = target.item {
@@ -223,5 +229,6 @@ extension WidgetController {
         bubbleView = nil
         bubble.orderOut(nil)
         bubble.contentView = nil
+        positionClip()
     }
 }

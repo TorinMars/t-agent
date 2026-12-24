@@ -2,7 +2,7 @@
 import AppKit
 
 /// Stands in for UserDefaults.
-private final class MemoryPlaceStore: PlaceStore {
+final class MemoryPlaceStore: PlaceStore {
     var values: [String: Any] = [:]
     func object(forKey key: String) -> Any? { values[key] }
     func set(_ value: Any?, forKey key: String) { values[key] = value }

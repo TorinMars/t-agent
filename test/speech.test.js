@@ -352,7 +352,7 @@ test('Recording starts on a page that has no API helper or Modal (the page has n
   sandbox.window = sandbox;
   sandbox.AudioContext = FakeContext;
   vm.runInNewContext(source, sandbox);
-  assert.equal(typeof handlers.pointerdown, 'function', 'the phone microphone button is wired for hold to speak');
+  assert.equal(typeof handlers.pointerdown, 'function', 'the microphone button starts at the press');
   handlers.pointerdown({ button: 0, pointerId: 1 });
   for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(notices, [], 'no error notice');
@@ -370,8 +370,9 @@ test('Recording starts on a page that has no API helper or Modal (the page has n
   assert.deepEqual([classes.has('starting'), classes.has('listening')], [true, false], 'the service is ready but the microphone is not live yet: not the recording look');
   workletNode.port.onmessage({ data: new Float32Array(128) });
   assert.deepEqual([classes.has('starting'), classes.has('listening')], [false, true], 'the first block of the microphone is the cue to speak');
-  await new Promise(resolve => setTimeout(resolve, 400)); // a real long press
-  handlers.pointerup(); // release stops the recognition
+  handlers.click({ detail: 1 }); // the click of the press that started it says nothing new
+  assert.equal(classes.has('listening'), true);
+  handlers.click({ detail: 1 }); // the next click stops the recognition
   assert.equal(JSON.parse(socket.sent.at(-1)).header.action, 'finish-task');
   socket.receive({ ...header('result-generated'), payload: { output: { sentence: { text: 'done.', sentence_id: 1, sentence_end: true } } } });
   socket.receive(header('task-finished'));
@@ -379,57 +380,27 @@ test('Recording starts on a page that has no API helper or Modal (the page has n
   assert.equal(classes.has('listening'), false);
 });
 
-test('Phone microphone: a tap shorter than a long press is discarded, and keyboard activation still toggles', async () => {
+// The page's shell takes the presses of the session's microphone (scripts/h5-shell/voice-hold.mjs: hold to talk with the choice bubbles). voice-input.js
+// offers each press as the event `voice-press` and leaves a taken one alone; the controller does the rest.
+function pressHarness() {
   const vm = require('vm');
   const fs = require('fs');
   const path = require('path');
   const source = fs.readFileSync(path.join(__dirname, '../public/js/voice-input.js'), 'utf8');
   const handlers = {};
   const classes = new Set();
-  // Like a real button, every listener of a type runs (voice-input.js adds two click listeners: keyboard toggle in hold mode and click mode).
   const listeners = {};
-  const button = { addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); handlers[type] = event => listeners[type].forEach(listener => listener(event)); }, classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) }, setAttribute() {} };
-  const textarea = { value: '', dispatchEvent() {}, focus() {} };
-  const elements = { 'h5-translate-input': textarea, 'h5-voice': button };
-  class FakeContext {
-    constructor() { this.sampleRate = 48000; this.state = 'running'; this.destination = {}; this.audioWorklet = { addModule: async () => {} }; }
-    resume() { return Promise.resolve(); }
-    close() { this.state = 'closed'; return Promise.resolve(); }
-    createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
-    createMediaStreamSource() { return { connect() {} }; }
-  }
-  const sandbox = {
-    document: { getElementById: id => elements[id] || null },
-    navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } },
-    fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ url: 'wss://speech.example/x', token: 't', model: 'm', language: 'zh' }) }),
-    WebSocket: FakeSocket,
-    AudioWorkletNode: class { constructor() { this.port = { postMessage() {} }; } connect() {} disconnect() {} },
-    Blob: class {}, URL: { createObjectURL: () => 'blob:x' }, Event: class {},
-    crypto: require('crypto').webcrypto, console, setTimeout, clearTimeout,
-    notify() {},
+  const state = { take: false, offered: [] };
+  const button = {
+    addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); handlers[type] = event => listeners[type].forEach(listener => listener(event)); },
+    classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) }, setAttribute() {},
+    // Like the DOM: false when a listener called preventDefault.
+    dispatchEvent(event) {
+      if (event.type !== 'voice-press') return true;
+      state.offered.push(event.detail.event);
+      return !state.take;
+    },
   };
-  sandbox.window = sandbox;
-  sandbox.AudioContext = FakeContext;
-  vm.runInNewContext(source, sandbox);
-  handlers.pointerdown({ button: 0, pointerId: 1 });
-  assert.equal(classes.has('starting'), true, 'pressing starts at once');
-  handlers.pointerup(); // released right away
-  assert.equal(classes.has('starting'), false, 'a short tap cancels');
-  handlers.click({ detail: 1 }); // the click that follows a pointer press is ignored
-  assert.equal(classes.has('starting'), false);
-  handlers.click({ detail: 0 }); // keyboard
-  assert.equal(classes.has('starting'), true);
-  handlers.click({ detail: 0 });
-  assert.equal(classes.has('starting'), false);
-});
-
-test('Phone microphone zones: letting go over send keeps the text and sends it, over Convert to Text only keeps it, over Cancel drops it', async () => {
-  const vm = require('vm');
-  const fs = require('fs');
-  const path = require('path');
-  const source = fs.readFileSync(path.join(__dirname, '../public/js/voice-input.js'), 'utf8');
-  const handlers = {};
-  const button = { addEventListener: (type, fn) => { handlers[type] = fn; }, classList: { toggle() {} }, setAttribute() {} };
   const textarea = { value: '', dispatchEvent() {}, focus() {} };
   class FakeContext {
     constructor() { this.sampleRate = 48000; this.state = 'running'; this.destination = {}; this.audioWorklet = { addModule: async () => {} }; }
@@ -445,49 +416,79 @@ test('Phone microphone zones: letting go over send keeps the text and sends it, 
     WebSocket: FakeSocket,
     AudioWorkletNode: class { constructor() { this.port = { postMessage() {} }; } connect() {} disconnect() {} },
     Blob: class {}, URL: { createObjectURL: () => 'blob:x' }, Event: class {},
+    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } },
     crypto: require('crypto').webcrypto, console, setTimeout, clearTimeout,
     notify() {},
   };
   sandbox.window = sandbox;
   sandbox.AudioContext = FakeContext;
   vm.runInNewContext(source, sandbox);
-  const shown = [];
-  let zone = 'send';
-  const overlay = { show: () => shown.push('show'), hide: () => shown.push('hide'), level() {}, zone: name => shown.push(`zone:${name}`), zoneAt: () => zone };
-  let sends = 0;
-  sandbox.VoiceInput.attach({ textarea, button, hold: true, overlay, onSend: () => { sends += 1; } });
+  const control = sandbox.VoiceInput.attach({ textarea, button, refocus: false });
   const ticks = async () => { for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve)); };
-  const hold = async target => {
-    textarea.value = '';
-    zone = 'send';
-    handlers.pointerdown({ button: 0, pointerId: 1 });
-    await ticks();
+  return { handlers, classes, state, button, textarea, control, ticks };
+}
+
+test('A press is offered first: taken, the button does nothing for it and its click; not taken, it starts and its click says nothing new', async () => {
+  const h = pressHarness();
+  assert.equal(h.button.voiceInput, h.control, 'the controller is on the button');
+  // Taken over: nothing starts by itself, the pointer's click is ignored, the keyboard still toggles.
+  h.state.take = true;
+  const press = { button: 0, pointerId: 1 };
+  h.handlers.pointerdown(press);
+  assert.deepEqual(h.state.offered, [press], 'the pointerdown itself is handed over');
+  assert.equal(h.control.state, 'idle');
+  h.handlers.click({ detail: 1 });
+  assert.equal(h.control.state, 'idle', 'the click of a taken press starts nothing');
+  h.handlers.click({ detail: 0 }); // keyboard
+  assert.equal(h.classes.has('starting'), true);
+  h.handlers.click({ detail: 0 });
+  assert.equal(h.classes.has('starting'), false);
+  // A press with another button is not offered.
+  h.handlers.pointerdown({ button: 2, pointerId: 1 });
+  assert.equal(h.state.offered.length, 1);
+  // Not taken: click to start, click to stop, from the press on.
+  h.state.take = false;
+  h.handlers.pointerdown({ button: 0, pointerId: 2 });
+  assert.equal(h.classes.has('starting'), true, 'pressing starts at once');
+  h.handlers.click({ detail: 1 });
+  assert.equal(h.classes.has('starting'), true, 'the click of that press changes nothing');
+  h.handlers.click({ detail: 1 });
+  assert.equal(h.classes.has('starting'), false, 'the next click stops');
+  await h.ticks();
+});
+
+test('The controller of a taken press: finish keeps the text and says so, cancel drops it, stop keeps it', async () => {
+  const h = pressHarness();
+  h.state.take = true;
+  const speak = async () => {
+    h.textarea.value = '';
+    h.handlers.pointerdown({ button: 0, pointerId: 1 });
+    void h.control.start(); // what the shell does inside the press
+    await h.ticks();
     const socket = FakeSocket.last;
     socket.onopen();
     socket.receive(header('task-started'));
     socket.receive({ ...header('result-generated'), payload: { output: { sentence: { text: 'hello', sentence_id: 1, sentence_end: true } } } });
-    zone = target;
-    handlers.pointermove({ clientX: 1, clientY: 1 });
-    await new Promise(resolve => setTimeout(resolve, 400));
-    handlers.pointerup();
     return socket;
   };
-  const finish = socket => { socket.receive(header('task-finished')); };
+  let socket = await speak();
+  assert.equal(h.control.heard, true);
+  const done = h.control.finish();
+  socket.receive(header('task-finished'));
+  assert.equal(await done, true, 'it ended normally');
+  assert.equal(h.textarea.value, 'hello');
+  assert.equal(h.control.state, 'idle');
 
-  let socket = await hold('cancel');
-  assert.equal(textarea.value, '', 'cancel drops what was recognized');
-  assert.equal(sends, 0);
-  assert.ok(shown.includes('show') && shown.includes('zone:cancel') && shown.includes('hide'), 'the overlay follows the press, the zone and the release');
+  socket = await speak();
+  h.control.cancel();
+  assert.equal(h.textarea.value, '', 'cancel drops what was recognized');
+  assert.equal(h.control.state, 'idle');
 
-  socket = await hold('text');
-  finish(socket);
-  assert.equal(textarea.value, 'hello', 'Convert to Text keeps the text');
-  assert.equal(sends, 0, 'and does not send it');
-
-  socket = await hold('send');
-  finish(socket);
-  assert.equal(textarea.value, 'hello');
-  assert.equal(sends, 1, 'the send zone sends once the recognition has ended');
+  socket = await speak();
+  h.control.stop();
+  socket.receive(header('task-finished'));
+  assert.equal(h.textarea.value, 'hello', 'stop keeps it');
+  assert.equal(await h.control.finish(), true, 'nothing to wait for when idle');
 });
 
 test('The noise threshold, hot words and hot word list ID are checked, normalized, kept when another field is saved, and reach the browser only when set', async () => {
@@ -926,11 +927,12 @@ test('Voice input setting: while it is off nothing starts a recording and the mi
   await recording.start();
   await h.ticks();
   assert.equal(recording.state, 'idle');
-  let shown = 0;
-  h.sandbox.VoiceInput.attach({ textarea: { value: '', dispatchEvent() {}, focus() {} }, button: h.button, hold: true, overlay: { show() { shown += 1; }, hide() {}, zone() {}, zoneAt: () => 'send', level() {} } });
+  let offered = 0;
+  const dispatch = h.button.dispatchEvent;
+  h.button.dispatchEvent = event => { if (event.type === 'voice-press') offered += 1; return dispatch ? dispatch.call(h.button, event) : true; };
   h.handlers.pointerdown({ button: 0, pointerId: 1 });
   await h.ticks();
-  assert.equal(shown, 0, 'hold to talk does not open its screen');
+  assert.equal(offered, 0, 'a press is not offered to the shell: no hold to talk');
   h.documentHandlers.visibilitychange();
   await h.ticks();
   assert.equal(h.streams.length, 0, 'showing the page again does not request it either');
@@ -1111,7 +1113,7 @@ function eventMic({ getUserMedia } = {}) {
   sandbox.window = sandbox;
   sandbox.AudioContext = FakeContext;
   vm.runInNewContext(source, sandbox);
-  const control = sandbox.VoiceInput.attach({ textarea, button, hold: false });
+  const control = sandbox.VoiceInput.attach({ textarea, button });
   const ticks = async () => { for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve)); };
   return { control, button, textarea, events, notices, ticks, sandbox, keepFail: value => { keepFail = value; } };
 }

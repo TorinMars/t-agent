@@ -10,15 +10,15 @@ const dir = path.join(__dirname, '..', 'scripts', 'h5-shell');
 const load = name => import(pathToFileURL(path.join(dir, name)).href);
 const ALL = { touch: true, sessions: true, needs: true, newSession: true, docs: true, commands: true, voice: true, copy: true, width: true };
 
-test('the defaults: 13 slots (5 + 8) in the fixed order, Customize buttons in the place of Draft keyboard, 14 functions to choose from', async () => {
+test('the defaults: 13 slots (5 + 8) in the fixed order, Customize buttons in the place of Draft keyboard and Keys and tools in the place of Esc, 15 functions to choose from', async () => {
   const { DEFAULT_LAYOUT, SLOTS, INNER, LAYOUT_KEY, unusedFunctions, slotName } = await load('fan-layout.mjs');
   const { FUNCTION_ITEMS } = await load('fan-items.mjs');
   assert.equal(SLOTS, 13);
   assert.equal(INNER, 5);
   assert.equal(LAYOUT_KEY, 'h5-fan-layout');
-  assert.deepEqual([...DEFAULT_LAYOUT], ['scroll', 'mouse', 'sessions', 'needs', 'newSession', 'docs', 'commands', 'customize', 'voice', 'paste', 'copy', 'width', 'esc']);
-  assert.equal(FUNCTION_ITEMS.length, 14);
-  assert.deepEqual(unusedFunctions(DEFAULT_LAYOUT), ['draft'], 'Draft keyboard is the function that is in no slot');
+  assert.deepEqual([...DEFAULT_LAYOUT], ['scroll', 'mouse', 'sessions', 'needs', 'newSession', 'docs', 'commands', 'customize', 'voice', 'paste', 'copy', 'width', 'float']);
+  assert.equal(FUNCTION_ITEMS.length, 15);
+  assert.deepEqual(unusedFunctions(DEFAULT_LAYOUT), ['esc', 'draft'], 'Esc and Draft keyboard are the functions that are in no slot');
   assert.deepEqual([slotName(0), slotName(4), slotName(5), slotName(12)], [{ arc: 1, index: 1 }, { arc: 1, index: 5 }, { arc: 2, index: 1 }, { arc: 2, index: 8 }]);
 });
 
@@ -41,18 +41,25 @@ test('reading a stored value: unknown ids and repeats go, a short list is comple
   assert.equal(healed[SLOTS - 1], 'customize', 'a list without Customize buttons gets it back in the last slot');
   assert.equal(healed.includes('esc'), false, 'the function that gave way is out of the fan, not duplicated');
   assert.equal(completeLayout([...full, 'customize', 'extra']).length, SLOTS, 'a longer list is cut');
+  // A layout stored before Keys and tools existed (the default of that time, changed in one slot) is kept as it is: Esc stays where the person had it and the new function is in no slot.
+  const before = ['mouse', 'scroll', 'sessions', 'needs', 'newSession', 'docs', 'commands', 'customize', 'voice', 'paste', 'copy', 'width', 'esc'];
+  assert.deepEqual(parseLayout(JSON.stringify(before)), before, 'a stored layout is not changed by the new function');
+  assert.equal(parseLayout(JSON.stringify(before)).includes('float'), false);
 });
 
 test('choosing a function: a used one swaps the two slots, an unused one replaces, and Customize buttons cannot be taken out', async () => {
   const { chooseFunction, DEFAULT_LAYOUT, unusedFunctions } = await load('fan-layout.mjs');
-  const swapped = chooseFunction(DEFAULT_LAYOUT, 0, 'esc');
-  assert.equal(swapped[0], 'esc');
+  const swapped = chooseFunction(DEFAULT_LAYOUT, 0, 'float');
+  assert.equal(swapped[0], 'float');
   assert.equal(swapped[12], 'scroll', 'the other slot takes the function this slot had');
   assert.equal(new Set(swapped).size, 13);
   const replaced = chooseFunction(DEFAULT_LAYOUT, 1, 'draft');
   assert.equal(replaced[1], 'draft');
   assert.equal(replaced.includes('mouse'), false);
-  assert.deepEqual(unusedFunctions(replaced), ['mouse']);
+  assert.deepEqual(unusedFunctions(replaced), ['mouse', 'esc']);
+  const esc = chooseFunction(DEFAULT_LAYOUT, 12, 'esc');
+  assert.equal(esc[12], 'esc', 'Esc can be put back where it was');
+  assert.deepEqual(unusedFunctions(esc), ['float', 'draft'], 'then Keys and tools is out of the fan');
   assert.deepEqual(chooseFunction(DEFAULT_LAYOUT, 7, 'draft'), [...DEFAULT_LAYOUT], 'Customize buttons would leave the fan: refused');
   const moved = chooseFunction(DEFAULT_LAYOUT, 7, 'paste');
   assert.equal(moved[7], 'paste');
@@ -66,7 +73,7 @@ test('choosing a function: a used one swaps the two slots, an unused one replace
 test('keeping it: the default layout is stored as nothing (restore defaults clears the key), any other as its JSON', async () => {
   const { serializeLayout, parseLayout, chooseFunction, DEFAULT_LAYOUT, isDefaultLayout } = await load('fan-layout.mjs');
   assert.equal(serializeLayout(DEFAULT_LAYOUT), null);
-  const custom = chooseFunction(DEFAULT_LAYOUT, 0, 'esc');
+  const custom = chooseFunction(DEFAULT_LAYOUT, 0, 'float');
   assert.equal(isDefaultLayout(custom), false);
   const text = serializeLayout(custom);
   assert.deepEqual(JSON.parse(text), custom);
@@ -78,11 +85,11 @@ test('the fan in the person\'s own order: slots in order, a function the page la
   const { fanContent } = await load('fan-items.mjs');
   const { chooseFunction, DEFAULT_LAYOUT } = await load('fan-layout.mjs');
   assert.deepEqual(fanContent(ALL, null).arc.map(i => i.id), fanContent(ALL).arc.map(i => i.id), 'no layout: the default order');
-  const layout = chooseFunction(chooseFunction(DEFAULT_LAYOUT, 0, 'esc'), 1, 'draft'); // Esc first, Scroll last, Draft keyboard in place of Mouse
+  const layout = chooseFunction(chooseFunction(DEFAULT_LAYOUT, 0, 'float'), 1, 'draft'); // Keys and tools first, Scroll last, Draft keyboard in place of Mouse
   const content = fanContent(ALL, layout);
   assert.deepEqual(content.arc.map(i => i.id), layout);
   assert.equal(content.arc.length, 13);
-  assert.deepEqual(content.arc.slice(0, 2).map(i => [i.id, i.group]), [['esc', 'input'], ['draft', 'input']], 'a button has the colour of its function, wherever it sits');
+  assert.deepEqual(content.arc.slice(0, 2).map(i => [i.id, i.group]), [['float', 'input'], ['draft', 'input']], 'a button has the colour of its function, wherever it sits');
   assert.equal(content.arc.find(i => i.id === 'scroll').group, 'tool');
   assert.deepEqual(content.column.map(i => i.id), ['hide', 'move', 'settings', 'keyboard'], 'the column is not part of the layout');
   const noTouch = fanContent({ ...ALL, touch: false }, layout).arc.map(i => i.id);

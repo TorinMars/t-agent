@@ -4,7 +4,7 @@ import Carbon  // RegisterEventHotKey: global shortcuts without the Accessibilit
 
 // MARK: - Part D: shortcuts and preferences
 //
-// - Preferences: { hotkeys, dim_when_idle, show_activity, line_pass_through }, in every tick (Part E); from a T-Agent without /tick, GET
+// - Preferences: { hotkeys, dim_when_idle, show_activity, line_pass_through, clip_bubble }, in every tick (Part E); from a T-Agent without /tick, GET
 //   /api/attention/widget/prefs at start and every 5 s. A 404 of /prefs (an older T-Agent) means the defaults (all on) and
 //   the next try after prefsRetryDelay; any other failure keeps what is in effect.
 // - Global shortcuts (Carbon RegisterEventHotKey, no Accessibility permission): Ctrl+Option+T opens the panel and keeps it
@@ -28,6 +28,7 @@ struct WindowPrefs: Equatable {
     var dimWhenIdle = true
     var showActivity = true
     var linePassThrough = true  // LinePointer.swift
+    var clipBubble = true  // ClipBubble.swift
 }
 
 /// A JSON true or false (not a number).
@@ -41,7 +42,7 @@ func decodeWindowPrefs(_ data: Data) -> WindowPrefs? {
     guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
     return WindowPrefs(hotkeys: jsonBool(object["hotkeys"]) ?? true, dimWhenIdle: jsonBool(object["dim_when_idle"]) ?? true,
                        showActivity: jsonBool(object["show_activity"]) ?? true,
-                       linePassThrough: jsonBool(object["line_pass_through"]) ?? true)
+                       linePassThrough: jsonBool(object["line_pass_through"]) ?? true, clipBubble: jsonBool(object["clip_bubble"]) ?? true)
 }
 
 /// When GET /prefs is asked and what an answer means.
@@ -313,6 +314,7 @@ extension WidgetController {
         partD.prefs = next
         showActivity = next.showActivity
         applyLinePassThrough()
+        if !next.clipBubble { closeClip(animated: false) }
         partD.hotKeysWanted = next.hotkeys
         if !options.offscreen {  // --self-test and --render-sample never take the keyboard of the whole system
             if next.hotkeys { partD.hotKeys.register() } else { partD.hotKeys.unregister() }
@@ -558,7 +560,7 @@ extension WidgetController {
         let needs = lineCounts().needs ?? 0  // the line's red segment
         if let last = partD.lastNeeds, needs > last { partD.lastActivity = now() }  // something new needs you
         partD.lastNeeds = needs
-        var active = dragging || partD.pinned || overlay != nil || bubbleView != nil || detail.isVisible
+        var active = dragging || partD.pinned || overlay != nil || bubbleView != nil || clips.view != nil || detail.isVisible
         if !options.offscreen {
             let mouse = NSEvent.mouseLocation
             active = active || lineHolds(mouse)

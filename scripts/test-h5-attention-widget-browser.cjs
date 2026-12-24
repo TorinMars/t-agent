@@ -17,7 +17,7 @@ const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
 const SHOTS = process.env.H5_SHOT_DIR || '';
-const BASE_SETTING = { enabled: true, language: 'auto', hotkeys: true, dim_when_idle: true, show_activity: true, line_pass_through: true, platform_supported: true, swiftc: true, running: true, building: false, last_error: null };
+const BASE_SETTING = { enabled: true, language: 'auto', hotkeys: true, dim_when_idle: true, show_activity: true, line_pass_through: true, clip_bubble: true, clip_active: true, platform_supported: true, swiftc: true, running: true, building: false, last_error: null };
 
 async function openPage(browser, { wide = false, chinese = false, model }) {
   const context = await browser.newContext({ viewport: wide ? { width: 1440, height: 900 } : { width: 390, height: 844 }, ...(wide ? {} : { isMobile: true, hasTouch: true }), ...(SHOTS && !wide ? { deviceScaleFactor: 3 } : {}) });
@@ -37,6 +37,7 @@ async function openPage(browser, { wide = false, chinese = false, model }) {
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (pathname === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
     if (/^\/(js|css|vendor)\//.test(pathname)) return route.fulfill({ contentType: TYPES[path.extname(pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', pathname)) });
+    if (pathname === '/api/attention/widget/settings/accessibility' && method === 'POST') { model.accessibility = (model.accessibility || 0) + 1; return json({ ok: true }); }
     if (pathname === '/api/attention/widget/settings') {
       model.calls.push(method === 'PUT' ? `PUT ${request.postData()}` : method);
       if (!model.setting) return json({ error: 'NOT_FOUND', message: 'Not found' }, 404);
@@ -117,12 +118,12 @@ async function assertFits(page, label) {
       assert.deepEqual(order, [0, true, true], 'the language, then This device, then the switch');
       assert.match(await page.locator('#h5-plugin-device-title').textContent(), /^This device · \S/);
       // The window preferences: echoed, saved at once one by one.
-      for (const id of ['hotkeys', 'dim-when-idle', 'show-activity', 'line-pass-through']) assert.equal(await page.isChecked(`#h5-attention-widget-${id}`), true, id);
+      for (const id of ['hotkeys', 'dim-when-idle', 'show-activity', 'line-pass-through', 'clip-bubble']) assert.equal(await page.isChecked(`#h5-attention-widget-${id}`), true, id);
       assert.equal(await page.getAttribute('#h5-attention-widget-hotkeys', 'aria-label'), 'Global shortcuts (Ctrl+Option+T panel, Ctrl+Option+N new task)');
       assert.equal(await page.getAttribute('#h5-attention-widget-dim-when-idle', 'aria-label'), 'Fade when idle');
       assert.equal(await page.getAttribute('#h5-attention-widget-show-activity', 'aria-label'), 'Show working agents');
       assert.match(await page.locator('#h5-attention-widget-login').innerText(), /pm2 startup and pm2 save/);
-      for (const [id, field] of [['hotkeys', 'hotkeys'], ['dim-when-idle', 'dim_when_idle'], ['show-activity', 'show_activity'], ['line-pass-through', 'line_pass_through']]) {
+      for (const [id, field] of [['hotkeys', 'hotkeys'], ['dim-when-idle', 'dim_when_idle'], ['show-activity', 'show_activity'], ['line-pass-through', 'line_pass_through'], ['clip-bubble', 'clip_bubble']]) {
         const before = model.calls.length;
         await press(page.locator(`#h5-attention-widget-${id}`));
         await page.waitForFunction(count => document.getElementById('h5-attention-widget-feedback').innerText === 'Saved', before);
@@ -175,6 +176,26 @@ async function assertFits(page, label) {
       assert.equal(await page.locator('#h5-attention-widget-line-blocked').innerText(), 'Clicks cannot pass through on this Mac: the pointer cannot be watched');
       await assertFits(page, 'phone, blocked');
 
+      // The bubble of the shared clipboard: without the Accessibility permission the row says so, with a button; allowed, and without the app.
+      const clipHint = () => page.locator('#h5-attention-widget-clip-bubble-desc').innerText();
+      model.setting = { ...BASE_SETTING, clip_paste: false };
+      await closeGroup();
+      await openGroup();
+      await page.waitForFunction(() => Boolean(document.getElementById('h5-attention-widget-accessibility')));
+      assert.equal(await clipHint(), 'Types into the focused field: needs the Accessibility permission');
+      await assertFits(page, 'phone, no permission');
+      await shot('phone-clip-permission');
+      await press(page.locator('#h5-attention-widget-accessibility'));
+      await page.waitForTimeout(200);
+      assert.equal(model.accessibility, 1);
+      for (const [patch, text] of [[{ clip_paste: true }, 'Types into the focused field: allowed'], [{ clip_active: false, clip_paste: false }, 'Needs the Shared clipboard app, with this computer sharing its clipboard'], [{ running: false }, 'Needs the desktop window to be running']]) {
+        model.setting = { ...BASE_SETTING, ...patch };
+        await closeGroup();
+        await openGroup();
+        await page.waitForFunction(expected => { const node = document.getElementById('h5-attention-widget-clip-bubble-desc'); return node && node.innerText === expected; }, text);
+        assert.equal(await page.locator('#h5-attention-widget-accessibility').count(), 0);
+      }
+
       // A window that stopped: its error is shown.
       model.setting = { ...BASE_SETTING, running: false, last_error: 'The window stopped (exit code 3)' };
       await closeGroup();
@@ -207,20 +228,20 @@ async function assertFits(page, label) {
       await openShared();
       await page.waitForFunction(() => document.getElementById('h5-attention-widget-language'));
       assert.equal(await page.isDisabled('#h5-attention-widget-language'), true);
-      for (const id of ['hotkeys', 'dim-when-idle', 'show-activity', 'line-pass-through']) assert.equal(await page.isDisabled(`#h5-attention-widget-${id}`), true, id);
+      for (const id of ['hotkeys', 'dim-when-idle', 'show-activity', 'line-pass-through', 'clip-bubble']) assert.equal(await page.isDisabled(`#h5-attention-widget-${id}`), true, id);
       assert.deepEqual(errors, []);
       await context.close();
     }
     {
       // A server from before the preferences: only the switch.
       const setting = { ...BASE_SETTING };
-      delete setting.hotkeys; delete setting.dim_when_idle; delete setting.show_activity; delete setting.line_pass_through;
+      delete setting.hotkeys; delete setting.dim_when_idle; delete setting.show_activity; delete setting.line_pass_through; delete setting.clip_bubble;
       const model = { setting, calls: [], reads: 0 };
       const { context, page, errors, openGroup } = await openPage(browser, { wide: true, model });
       await openGroup();
       await page.waitForFunction(() => Boolean(document.getElementById('h5-attention-widget-status')));
       assert.equal(await page.locator('#h5-attention-widget-enabled').count(), 1);
-      for (const id of ['hotkeys', 'dim-when-idle', 'show-activity', 'line-pass-through']) assert.equal(await page.locator(`#h5-attention-widget-${id}`).count(), 0, id);
+      for (const id of ['hotkeys', 'dim-when-idle', 'show-activity', 'line-pass-through', 'clip-bubble']) assert.equal(await page.locator(`#h5-attention-widget-${id}`).count(), 0, id);
       assert.deepEqual(errors, []);
       await context.close();
     }

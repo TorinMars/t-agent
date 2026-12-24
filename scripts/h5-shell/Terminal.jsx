@@ -29,7 +29,8 @@ import { rowLabel, sizeText } from './upload-model.mjs';
 import { ChatSuggestionsScreen, ChatToolsScreen } from './lazy-screens.jsx';
 import { commandsFor } from './commands.mjs';
 import { orderCommands, recordUse, usedLabel, usesFor } from './command-recency.mjs';
-import { REPEAT_DELAY_MS, REPEAT_EVERY_MS, TerminalKeyboard, keyTick } from './Osk.jsx';
+import { TerminalKeyboard, keyTick } from './Osk.jsx';
+import { KEY, KEYS, KeyButtons, MORE_KEYS, useKeyPress } from './key-pad.jsx';
 import { DENSE_SIZES, TOUCH } from './theme.mjs';
 import { columnStatus } from './session-state.mjs';
 import { EASING, play } from './motion.mjs';
@@ -1266,20 +1267,8 @@ const SINGLE_INPUT = {
 // The key row (`KeyBar`): the keys the person presses (Esc, the four arrows, Enter, Backspace: `KEYS`) in one row that scrolls sideways when the phone is too
 // narrow, and at its end the button "More keys" (`#h5-keys-more`, pinned: it never scrolls away) that opens a second row (`MORE_KEYS`: Tab, the latched
 // Ctrl / Alt / Shift, Ctrl+C, Home, End, Page up / down, Insert, Delete) right under it ("Key row" in docs/design/page-terminal-and-bottom-bar.md). The use data of 16 days
-// showed that those keys are never pressed, so they are one tap away instead of a long scroll. Keys with `icon` draw that icon from `Icons.jsx` (Ant Design Official Icon Library, see "UI icons" in AGENTS.md)
-// and need `aria` (the English accessible name, also used as the title). The self-drawn Tab and Shift outlines are drawn a little larger (`iconSize`) so they look as big as the filled arrows. Keys without an icon (the set has none that fits Ctrl, Alt, Ins or ^C) keep a short text label in the same size and weight.
-const KEYS = [
-  { key: 'Escape', label: 'Esc', aria: 'Escape' },
-  { key: 'ArrowLeft', icon: 'keyArrowLeft', aria: 'Left arrow' }, { key: 'ArrowDown', icon: 'keyArrowDown', aria: 'Down arrow' }, { key: 'ArrowUp', icon: 'keyArrowUp', aria: 'Up arrow' }, { key: 'ArrowRight', icon: 'keyArrowRight', aria: 'Right arrow' },
-  { key: 'Enter', icon: 'keyEnter', aria: 'Enter' }, { key: 'Backspace', icon: 'keyBackspace', aria: 'Backspace' },
-];
-const MORE_KEYS = [
-  { key: 'Tab', icon: 'keyTab', aria: 'Tab', iconSize: 26 }, { modifier: 'ctrl', label: 'Ctrl' }, { modifier: 'alt', label: 'Alt' }, { modifier: 'shift', icon: 'keyShift', aria: 'Shift', iconSize: 26 },
-  { shortcut: 'ctrl-c', label: '^C', aria: 'Send Ctrl+C' },
-  { key: 'Home', label: 'Home', aria: 'Home' }, { key: 'End', label: 'End', aria: 'End' }, { key: 'PageUp', label: 'PgUp', aria: 'Page up' }, { key: 'PageDown', label: 'PgDn', aria: 'Page down' }, { key: 'Insert', label: 'Ins', aria: 'Insert' },
-  { key: 'Delete', label: 'Del', aria: 'Delete' },
-];
-const ALL_KEYS = [...KEYS, ...MORE_KEYS];
+// showed that those keys are never pressed, so they are one tap away instead of a long scroll. The keys, their look and their press rules (the tick, the repeat of a
+// held arrow or Backspace) are key-pad.jsx, shared with the floating window "Keys and tools" (FloatKeys.jsx).
 
 // A row that scrolls sideways fades out at its right edge only while there is more to the right: `data-more` is set on the row while it is
 // not scrolled to its end (and not when everything fits), so the last key of a row is never dimmed once the row is at its end.
@@ -1305,47 +1294,18 @@ function useEdgeFade() {
 const KEYS_FADE = { '&[data-more]': { WebkitMaskImage: 'linear-gradient(to right, #000 calc(100% - 12px), transparent)', maskImage: 'linear-gradient(to right, #000 calc(100% - 12px), transparent)' } };
 const KEYS_EDGE = <Box className="h5-keys-edge" aria-hidden="true" sx={{ flex: '0 0 1px', alignSelf: 'center', height: 28, bgcolor: 'divider', visibility: 'hidden', '.h5-keys-row[data-more] + &': { visibility: 'visible' } }} />;
 
-// A key of row 1: flat, drawn 36px high with 8px corners (`::before`) inside a 44px-high target, so a finger still hits it; the latched Ctrl / Alt /
-// Shift in the primary colour with its selected overlay. A press shows the hover overlay and the ripple, clipped to the drawn key.
-const KEY_FACE = { content: '""', position: 'absolute', zIndex: -1, inset: '4px 2px', borderRadius: 2, bgcolor: 'action.hover' };
-const KEY = {
-  flex: '0 0 auto', minWidth: 44, height: 44, px: 1, py: 0, border: 0, borderRadius: 2, position: 'relative', isolation: 'isolate', color: 'text.primary',
-  typography: 'body2', fontWeight: 500, lineHeight: 1, textTransform: 'none', bgcolor: 'transparent',
-  '&::before': KEY_FACE, '&:hover, &.Mui-selected:hover': { bgcolor: 'transparent' }, '&:hover::before': { bgcolor: 'action.selected' },
-  '& .MuiTouchRipple-root': { inset: '4px 2px', borderRadius: 2 },
-  '&.Mui-selected, &[aria-pressed="true"]': { bgcolor: 'transparent', color: 'primary.main' },
-  '&.Mui-selected::before, &[aria-pressed="true"]::before': { bgcolor: theme => alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) },
-};
-
 // Row 1: the function keys. A tap keeps the focus where it is (mouse down is stopped), so it neither opens nor closes the on-screen keyboard. They stay visible while the on-screen keyboard is open.
 // The row is 44px: 44px targets side by side with the 36px keys drawn in them, 4px apart, so the seven keys and "More keys" fit a 360px phone.
-// Each key ticks on its press (pointerdown, once per press; the arrows and Backspace repeat while held, below) as strongly as Settings → Touch, sound and vibration says for this
-// device, like the keys of the page's own keyboard (Osk.jsx `keyTick`; "Vibration on key taps" in docs/design/key-haptics.md).
-const tickKey = event => { if (event.button <= 0 && event.target.closest && event.target.closest('button')) keyTick(); };
 // The microphone of a voice input button is live (voice-input.js, a bubbling event): a tick on a phone, as strong as this device's key vibration (nothing on a
 // computer or when it is off).
 if (typeof document !== 'undefined') document.addEventListener('voice-live', () => keyTick());
-// Holding an arrow or Backspace repeats it, with the timing of the on-screen keyboard's Backspace (Osk.jsx). A key is pressed by its click, so a scroll of
-// the row (the pointer is cancelled or moves away) presses nothing; a key held until its first repeat has pressed already, and its click is dropped.
-const REPEAT_KEYS = new Set(['ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight', 'Backspace']);
-const HOLD_SLOP = 10;
 // One scrolling row of keys (`items`), with its own fade at the right edge. `id` names the row for the tests and the screen reader.
 function KeyRow({ items, state, ui, id, label }) {
   const fade = useEdgeFade();
   return (
     <Box ref={fade} className="h5-keys-row" id={id} role="group" aria-label={label}
       sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', pl: 0.25, py: 0, overflowX: 'auto', overscrollBehaviorX: 'contain', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, ...KEYS_FADE }}>
-      {items.map(item => {
-        const name = item.aria ? t(item.aria) : undefined;
-        const common = { key: item.aria || item.label, size: 'small', 'aria-label': name, title: name, sx: KEY };
-        const face = item.icon ? <Icon name={item.icon} size={item.iconSize || 22} /> : item.label;
-        const data = item.key ? { 'data-key': item.key } : item.modifier ? { 'data-modifier': item.modifier } : { 'data-shortcut': item.shortcut };
-        if (item.modifier) {
-          const on = Boolean(state.mods[item.modifier]);
-          return <ToggleButton {...common} {...data} value={item.modifier} selected={on} aria-pressed={on} onClick={() => ui.actions.key(item)}>{face}</ToggleButton>;
-        }
-        return <Button {...common} {...data} variant="text" color="inherit" onClick={() => ui.actions.key(item)}>{face}</Button>;
-      })}
+      <KeyButtons items={items} state={state} ui={ui} />
     </Box>
   );
 }
@@ -1355,29 +1315,13 @@ function KeyRow({ items, state, ui, id, label }) {
 // row is closed, and the button shows it (`data-latched`, the primary colour) so a forgotten modifier is seen.
 export function KeyBar({ state, ui }) {
   const [more, setMore] = useState(false);
-  const hold = useRef({ timer: 0, fired: false, x: 0, y: 0 });
-  const stop = () => { clearTimeout(hold.current.timer); hold.current.timer = 0; };
-  useEffect(() => stop, []);
-  const down = event => {
-    tickKey(event);
-    stop();
-    hold.current.fired = false;
-    const button = event.button <= 0 && event.target.closest ? event.target.closest('button[data-key]') : null;
-    const item = button ? ALL_KEYS.find(entry => entry.key === button.dataset.key) : null;
-    if (!item || !REPEAT_KEYS.has(item.key)) return;
-    hold.current.x = event.clientX;
-    hold.current.y = event.clientY;
-    const again = () => { hold.current.fired = true; ui.actions.key(item); hold.current.timer = setTimeout(again, REPEAT_EVERY_MS); };
-    hold.current.timer = setTimeout(again, REPEAT_DELAY_MS);
-  };
-  const move = event => { if (hold.current.timer && Math.hypot(event.clientX - hold.current.x, event.clientY - hold.current.y) > HOLD_SLOP) stop(); };
+  const press = useKeyPress(ui);
   const latched = !more && Object.values(state.mods || {}).some(Boolean);
   const moreLabel = t('More keys');
   return (
     <Box
       className="h5-keys" id="h5-keys" role="toolbar" aria-label={t('Terminal keys')}
-      onMouseDown={event => event.preventDefault()} onPointerDown={down} onPointerMove={move} onPointerUp={stop} onPointerCancel={stop} onPointerLeave={stop}
-      onClickCapture={event => { if (hold.current.fired) { hold.current.fired = false; event.stopPropagation(); event.preventDefault(); } }}
+      {...press}
       sx={{ display: 'flex', flexDirection: 'column' }}
     >
       <Box id="h5-keys-main" sx={{ display: 'flex', alignItems: 'center', pr: 0.25 }}>

@@ -10,6 +10,7 @@ const { findSwiftToolchain } = require('../lib/swift-toolchain');
 const SOURCE = path.join(__dirname, '..', 'apps', 'clipboard-macos', 'main.swift');
 const RESTART_MS = 5_000;
 const BUILD_TIMEOUT_MS = 180_000;
+const PUT_TIMEOUT_MS = 2_000;
 const MAX_LINE = 4 * 1024 * 1024;
 
 const run = (file, args, options = {}) => new Promise(resolve => execFile(file, args, { maxBuffer: 4 * 1024 * 1024, ...options }, (error, stdout, stderr) => resolve({ error, stdout, stderr })));
@@ -42,13 +43,16 @@ function createClipboardWatcher({
   let error = '';
   let buffer = '';
   let buildFailed = false;
+  let sets = []; // the writes the helper has not answered yet, oldest first: null, or the function that takes its answer
 
+  const answerSets = () => { const open = sets; sets = []; for (const done of open) if (done) done(false); };
   function onLine(line) {
     let message;
     try { message = JSON.parse(line); } catch { return; }
     if (!message || typeof message !== 'object') return;
     if (message.event === 'ready') { state = 'running'; error = ''; }
     else if (message.event === 'denied') state = 'denied';
+    else if (message.event === 'set') { const done = sets.shift(); if (done) done(message.ok === true); }
     else if (message.event === 'change') {
       if (state === 'denied') state = 'running';
       try { onChange(message); } catch (caught) { log(`Clipboard: ${caught.message}`); }
@@ -71,6 +75,7 @@ function createClipboardWatcher({
     const gone = caught => {
       if (child !== current) return;
       child = null;
+      answerSets();
       if (!wanted) return;
       state = 'error';
       error = caught ? caught.message : 'The clipboard helper stopped';
@@ -110,16 +115,25 @@ function createClipboardWatcher({
     timer = null;
     const current = child;
     child = null;
+    answerSets();
     if (current) { try { current.stdin.end(); current.kill('SIGTERM'); } catch { /* gone */ } }
     state = platform === 'darwin' ? 'off' : 'unsupported';
     error = '';
   }
   // Puts content on the clipboard: { kind: 'text', text } or { kind: 'image', path, mime }.
-  function write(content) {
+  function write(content, done = null) {
     if (!child || state === 'unsupported') return false;
-    try { child.stdin.write(`${JSON.stringify({ cmd: 'set', ...content })}\n`); return true; } catch { return false; }
+    try { child.stdin.write(`${JSON.stringify({ cmd: 'set', ...content })}\n`); sets.push(done); return true; } catch { return false; }
   }
-  return { start, stop, write, get state() { return state; }, get error() { return error; }, get running() { return Boolean(child); } };
+  // The same, answered once the helper says that the content is on the clipboard: -> Promise of true or false.
+  function put(content) {
+    return new Promise(resolve => {
+      const timer = setTimeout(() => resolve(false), PUT_TIMEOUT_MS);
+      const done = ok => { clearTimeout(timer); resolve(ok); };
+      if (!write(content, done)) done(false);
+    });
+  }
+  return { start, stop, write, put, get state() { return state; }, get error() { return error; }, get running() { return Boolean(child); } };
 }
 
 module.exports = { createClipboardWatcher, buildHelper, SOURCE };

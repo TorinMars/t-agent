@@ -52,7 +52,6 @@ async function run(browser, { label, viewport, touch }) {
   await page.goto(`${ORIGIN}/`);
   await page.addStyleTag({ content: read('css/h5.css') });
   await addShell(page);
-  await page.addScriptTag({ content: read('js/voice-overlay.js') });
   await page.addScriptTag({ content: read('js/voice-input.js') });
 
   // ── The settings form ──

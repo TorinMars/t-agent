@@ -36,9 +36,10 @@ const { AttentionError } = require('../services/attention');
 const { RemoteAttentionError } = require('../services/remote-attention');
 const { WidgetError } = require('../services/attention-widget');
 const { fromThisMachine } = require('../lib/terminal-relay-auth');
+const { ClipboardError } = require('../services/clipboard-store');
 
 const BEARER = /^Bearer[ \t]+(\S+)[ \t]*$/i;
-const SETTINGS_PATH = /^\/settings\/?$/i;
+const SETTINGS_PATH = /^\/settings(?:\/accessibility)?\/?$/i;
 const FINISHED = new Set(['done', 'failed', 'cancelled']);
 const FINISHED_KEEP = 50;
 const LIST_LIMIT = 1000;
@@ -54,6 +55,8 @@ const TICK_WAIT_MS = 250; // how long a tick waits for a remote read that only i
 // (a copied engine's copies follow only after a background sync round). See "Fast actions on a connected service" in docs/design/attention-desktop-window.md.
 const ANSWERED_TTL_MS = 60 * 1000;
 const AGENT_CHUNK = 500; // task ids in one query
+const CLIP_WAIT_MAX_S = 10; // how long GET /clips is held (the window's requests end after 15 s)
+const CLIP_ID = /^[A-Za-z0-9_-]{1,100}$/;
 const ETAG = /^[A-Za-z0-9_-]{1,64}$/;
 const ENGINE_KEY = /^(?:local|remote:[1-9]\d{0,14})$/;
 const ITEM_KEY = /^(local|remote:[1-9]\d{0,14}):([1-9]\d{0,14})$/;
@@ -442,6 +445,8 @@ function createAttentionWidgetRoutes({
   pages = null,
   bridge = null,
   bridgeWaitMs = BRIDGE_WAIT_MS,
+  // The bubble of the shared clipboard at the line (services/clip-bubbles.js).
+  clips = () => require('../services/clip-bubbles').getClipBubbles(),
   // The read copies of linked engines (services/attention-copy.js), or null when they are off.
   copies = () => require('../services/attention-copy').sharedCopy(),
   remoteTtlMs = REMOTE_TTL_MS,
@@ -1007,7 +1012,7 @@ function createAttentionWidgetRoutes({
   };
   api.get('/notices', handle(async (req, res) => res.json(notices.list({ after: afterOf(req.query.after) }))));
 
-  // The window's preferences (the settings card's switches): { hotkeys, dim_when_idle, show_activity, line_pass_through }. A window older than /tick reads them at
+  // The window's preferences (the settings card's switches): { hotkeys, dim_when_idle, show_activity, line_pass_through, clip_bubble }. A window older than /tick reads them at
   // start and every 5 s. The tick keeps them for prefsTtlMs; the settings card's save (PUT /settings, here) drops that at once.
   api.get('/prefs', handle(async (req, res) => res.json(settings.prefs())));
   let prefsKept = null; // { at, prefs }
@@ -1016,13 +1021,14 @@ function createAttentionWidgetRoutes({
     return prefsKept.prefs;
   };
 
-  // The window's one request every 5 s: GET /tick?after=<notice seq>&items=<etag>[&activity=0][&line=blocked] ->
+  // The window's one request every 5 s: GET /tick?after=<notice seq>&items=<etag>[&activity=0][&line=blocked][&paste=0|1] ->
   //   { etag, list: the answer of GET /items, or null when `items` is that etag; notices: the answer of GET /notices?after;
-  //     activity: the answer of GET /activity, or null with activity=0; prefs: the answer of GET /prefs; updated_at }.
+  //     activity: the answer of GET /activity, or null with activity=0; prefs: the answer of GET /prefs; clips: { active }: whether to ask GET /clips; updated_at }.
   // `etag` names the list's content (items, engines, failed). A value of `items` that is no etag counts as none: the list is sent.
   api.get('/tick', handle(async (req, res) => {
     const after = afterOf(req.query.after);
     launcher.noteLineBlocked?.(req.query.line === 'blocked'); // for the settings card's status
+    launcher.noteClipPaste?.(req.query.paste === '1' ? true : req.query.paste === '0' ? false : null);
     const known = typeof req.query.items === 'string' && ETAG.test(req.query.items) ? req.query.items : null;
     const kept = await keptList(false);
     res.json({
@@ -1031,8 +1037,29 @@ function createAttentionWidgetRoutes({
       notices: notices.list({ after }),
       activity: req.query.activity === '0' ? null : tickActivity(),
       prefs: keptPrefs(),
+      clips: { active: clipsActive() },
       updated_at: now().toISOString(),
     });
+  }));
+
+  // The bubble of the shared clipboard at the line ("The bubble at the Mac's edge line" in docs/design/shared-clipboard.md). GET /clips?after=<seq>&wait=<0-10>
+  // is held until another device's entry is written to this Mac's clipboard -> { seq, active, clip: { id, kind, preview, device, image, age_ms } | null,
+  // accessibility }. The window asks only while `clips.active` of the tick is true. POST /clips/:id/copy puts the entry on the clipboard again and
+  // answers when it is there.
+  const clipsActive = () => keptPrefs().clip_bubble && clips().active();
+  api.get('/clips', handle(async (req, res) => {
+    const wait = Math.min(CLIP_WAIT_MAX_S, Math.max(0, Number(req.query.wait) || 0));
+    const answer = await clips().next(afterOf(req.query.after), wait * 1000, gone => res.on('close', gone));
+    if (!clipsActive()) Object.assign(answer, { active: false, clip: null });
+    if (!res.destroyed) res.json(answer);
+  }));
+  api.post('/clips/:id/copy', handle(async (req, res) => {
+    if (!CLIP_ID.test(req.params.id)) throw new WidgetError('NOT_FOUND', 'There is no such entry', 404);
+    try { await clips().copy(req.params.id); } catch (error) {
+      if (error instanceof ClipboardError) throw new WidgetError(error.code, error.message, error.statusCode);
+      throw error;
+    }
+    res.json({ ok: true });
   }));
 
   api.use((req, res) => sendError(res, 404, 'NOT_FOUND', 'Not found'));
@@ -1057,7 +1084,7 @@ function createAttentionWidgetRoutes({
     const router = express.Router();
     const answer = async req => {
       if (notePage) settings.notePageLanguage(wantsChinese(req));
-      return { ...settings.read(), ...(await launcher.status()) };
+      return { ...settings.read(), ...(await launcher.status()), clip_active: clips().active() };
     };
     router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
     router.get('/', handle(async (req, res) => res.json(await answer(req))));
@@ -1072,6 +1099,12 @@ function createAttentionWidgetRoutes({
         clearTimeout(timer);
       }
       res.json(await answer(req));
+    }));
+    // "Open System Settings" of the row "Show copies at the edge line": the window asks for the permission, so that it is in the system's list.
+    router.post('/accessibility', handle(async (req, res) => {
+      if (!(await launcher.status()).running || !clips().active()) throw new WidgetError('WIDGET_NOT_RUNNING', 'The desktop window or the shared clipboard is not running', 409);
+      clips().askAccessibility();
+      res.json({ ok: true });
     }));
     return router;
   };

@@ -616,6 +616,7 @@ const VoiceInput = (() => {
       // Three looks: starting (dimmed: do not speak yet), listening (red: speech is kept) and working (disabled, after the stop).
       button.classList.toggle('starting', state === 'connecting');
       button.classList.toggle('listening', state === 'listening');
+      button.classList.toggle('working', state === 'stopping');
       button.setAttribute('aria-pressed', String(active));
       button.disabled = state === 'stopping';
       if (holding()) button.title = 'Voice input: hold to speak, release to stop';

@@ -58,26 +58,36 @@ function ReadySwitches() {
 }
 
 const KIND_TEXT = { cold: 'cold start', intent: 'ready on approach', after: 'still ready', always: 'always ready' };
-// How long the last recordings of this device took to start: one line each, newest first. Times only (voice-input.js keeps no audio and no text).
+// How long the last recordings of this device took to start: one line each, newest first, the milliseconds in columns. Times only (voice-input.js keeps no
+// audio and no text).
 function StartTimes() {
   const Voice = window.VoiceInput;
   const list = useSyncExternalStore(listener => (Voice ? Voice.onTimings(listener) : () => {}), () => (Voice ? Voice.timings : null));
   if (!list || !list.length) return null;
-  const ms = value => (value === null ? '–' : `${value} ms`);
+  const ms = value => (value === null ? '–' : value);
+  const clock = at => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   return (
     <>
       <Typography variant="subtitle2" component="h4">{t('Start delay')}</Typography>
       <Hint>{t('Milliseconds from the press until the microphone recorded, the first audio was sent and the service was ready.')}</Hint>
-      <Box component="ul" id="h5-vi-times" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-        {list.map(item => (
-          <Typography component="li" variant="caption" key={item.at} sx={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}>
-            {`${new Date(item.at).toLocaleTimeString()} · ${t(KIND_TEXT[item.kind])} · ${t('mic')} ${ms(item.mic)} · ${t('sent')} ${ms(item.sent)} · ${t('ready')} ${ms(item.ready)}`}
-          </Typography>
-        ))}
+      <Box component="table" id="h5-vi-times" sx={TIMES}>
+        <thead><tr><th>{t('Time')}</th><th>{t('Start')}</th><th>{t('mic')}</th><th>{t('sent')}</th><th>{t('ready')}</th></tr></thead>
+        <tbody>
+          {list.map(item => (
+            <tr key={item.at}><td>{clock(item.at)}</td><td>{t(KIND_TEXT[item.kind])}</td><td>{ms(item.mic)}</td><td>{ms(item.sent)}</td><td>{ms(item.ready)}</td></tr>
+          ))}
+        </tbody>
       </Box>
     </>
   );
 }
+const TIMES = {
+  width: '100%', maxWidth: 440, borderCollapse: 'collapse', typography: 'caption', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
+  '& th, & td': { p: 0, pl: 1, lineHeight: '20px', textAlign: 'right' },
+  '& th': { color: 'text.secondary', fontWeight: 500 },
+  '& th:nth-of-type(-n+2), & td:nth-of-type(-n+2)': { textAlign: 'left' },
+  '& th:first-of-type, & td:first-of-type': { pl: 0 },
+};
 
 export function VoiceSection({ opened }) {
   const [config, setConfig] = useState({ providers: {}, regions: {}, languages: {}, keySource: 'none', keyFrom: null, hasKey: false, shared: null, provider: 'bailian', effectiveTencentModel: '', effectiveTencentAppId: '' });

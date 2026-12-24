@@ -19,7 +19,11 @@ function installFakes() {
   window.liveMics = () => window.streams.filter(stream => stream.getTracks().every(track => track.readyState === 'live')).length;
   window.WebSocket = class {
     constructor() { setTimeout(() => this.onopen && this.onopen(), 0); }
-    send(data) { if (typeof data === 'string' && data.includes('run-task')) setTimeout(() => this.onmessage({ data: JSON.stringify({ header: { event: 'task-started' } }) }), 0); }
+    send(data) {
+      const reply = event => setTimeout(() => this.onmessage({ data: JSON.stringify({ header: { event } }) }), 0);
+      if (typeof data === 'string' && data.includes('run-task')) reply('task-started');
+      if (typeof data === 'string' && data.includes('finish-task')) reply('task-finished');
+    }
     close() {}
   };
   const reply = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
@@ -148,8 +152,9 @@ async function run(browser, { label, viewport, touch, minWidth }) {
   await openSwitch(page);
   assert.equal(await page.locator('#h5-vi-stay').isChecked(), true, `${label}: stays ready after speaking by default`);
   assert.equal(await page.locator('#h5-vi-keep').isChecked(), false, `${label}: not kept ready all the time by default`);
-  await page.locator('#h5-vi-times li').first().waitFor({ state: 'visible' });
-  assert.match(await page.locator('#h5-vi-times li').first().innerText(), /mic \d+ ms/, `${label}: a start delay is listed`);
+  await page.locator('#h5-vi-times tbody tr').first().waitFor({ state: 'visible' });
+  assert.match(await page.locator('#h5-vi-times tbody tr').first().innerText(), /cold start\s+\d+/, `${label}: a start delay is listed`);
+  assert.ok((await page.locator('#h5-vi-times tbody tr').first().boundingBox()).height <= 28, `${label}: one compact line`);
   if (process.env.VOICE_SHOTS) { await page.locator('#h5-vi-stay').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.VOICE_SHOTS}/${label.replace(' ', '-')}.png` }); }
   await closeSettings(page);
 

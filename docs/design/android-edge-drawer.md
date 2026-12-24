@@ -12,6 +12,8 @@ The owner's request (2026-12-24): on the Android phone, block the Back gesture o
 
 The feature is **active** only while the switch is on, the engine's page is what is shown (not locked, not signing in) and the page's shell has said `edge:ready` (posted by `DrawerGestures.jsx` on `tagentApp`; forgotten at each page load). Not active: no exclusion, Back as always.
 
+The page posts `edge:ready` once per load to every version of the Android app, without a word in the user agent to ask for (`settings` and `openApp:<id>` have one because the page needs another way when the app does not know them): every released version ignores a `tagentApp` text it does not know (`UrlPolicy.pageMessage` gives null, `WebPage` returns), and the iPhone app, the Mac app and a browser get nothing, since the page looks only for the Android listener on `window`.
+
 ## Three ways, one result
 
 1. **The exclusion** (Android 10 and later). `EdgeDrawer.strip` asks for a 64 dp wide strip at the left edge, at most 200 dp high (the system's limit for one edge) around 62 % of the page's height. A mouse handle at the left edge comes first: the strip gets the rest of the 200 dp and lies beside the handle. Inside it the page gets the touch, and its own edge swipe follows the finger 1:1; in the app the strip of that swipe starts at 0 px instead of 24 (`window.tagentEdge.on`).

@@ -4,7 +4,7 @@
 // - the look at 390 and 320px and on a computer, in English and Chinese, beside the terminal's row in the same window: the font, the height of one terminal
 //   row, the mark, its place, the background; no box, no radius; a rule above and below; the footer rows in the same font and height;
 // - typing and sending (translated; the arrow held for half a second: as typed), a long draft that grows upward, Stop while Claude works, a request card and
-//   thumbnails above the row, the model, mode and limit of the footer, the green mark that only gives the focus;
+//   thumbnails above the row, the model, mode and limit of the footer, the mark that only gives the focus;
 // - the tools: a phone's plus opens the floating window (the commands, an image, Docs), a computer's plus and a right click the dense menu;
 // - Recent sessions by a pull up on the row and on the footer; the microphone held and released translates and sends;
 // - the switch "Input line over the prompt" off brings the classic composer and its status line back, and on again the row.
@@ -113,12 +113,11 @@ const rect = kit.rect;
 // How the row looks: the same reading over a chat and over a terminal.
 const lookOf = page => page.evaluate(() => {
   const input = document.getElementById('h5-translate-input');
-  const [i, m] = [getComputedStyle(input), document.getElementById('h5-row-prompt')];
-  const [r, f, a] = [m.getBoundingClientRect(), document.getElementById('h5-translate').getBoundingClientRect(), document.getElementById('h5-terminal').getBoundingClientRect()];
+  const i = getComputedStyle(input);
+  const [f, a] = [document.getElementById('h5-translate').getBoundingClientRect(), document.getElementById('h5-terminal').getBoundingClientRect()];
   const surface = node => { for (let at = node; at; at = at.parentElement) { const c = getComputedStyle(at).backgroundColor; if (c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent') return c; } return ''; };
-  const glyph = m.querySelector('.h5-ib-glyph').getBoundingClientRect();
   return { font: i.fontFamily, size: i.fontSize, color: i.color, hint: `${getComputedStyle(input, '::placeholder').color} ${getComputedStyle(input, '::placeholder').opacity} ${i.opacity}`, radius: getComputedStyle(document.getElementById('h5-translate')).borderRadius,
-    border: getComputedStyle(document.getElementById('h5-translate')).borderTopWidth, mark: getComputedStyle(m).color, markWidth: r.width, markLeft: r.left - a.left, glyphLeft: glyph.left - a.left, glyphHeight: glyph.height,
+    border: getComputedStyle(document.getElementById('h5-translate')).borderTopWidth, caret: i.caretColor,
     height: f.height, end: a.right - f.right, surface: surface(input), text: input.getBoundingClientRect().left + parseFloat(i.paddingLeft) - a.left, words: input.placeholder, fits: input.scrollWidth <= input.clientWidth + 1 };
 });
 // The rows under and around it: the rules, the footer rows.
@@ -163,10 +162,14 @@ async function look(browser, base, engine, view) {
   await page.evaluate(() => document.activeElement.blur());
   const seen = await lookOf(page);
   const what = `${name}: ${JSON.stringify({ chat: seen, terminal: twin.look, cell: twin.cell })}`;
-  for (const key of ['font', 'size', 'color', 'hint', 'surface', 'radius', 'border', 'mark']) assert.equal(seen[key], twin.look[key], `the same ${key}, ${what}`);
-  for (const key of ['height', 'markWidth', 'markLeft', 'glyphLeft', 'text', 'end']) near(seen[key], twin.look[key], 1, `the same ${key}, ${what}`);
+  for (const key of ['font', 'size', 'color', 'hint', 'surface', 'radius', 'border', 'caret']) assert.equal(seen[key], twin.look[key], `the same ${key}, ${what}`);
+  for (const key of ['height', 'text', 'end']) near(seen[key], twin.look[key], 1, `the same ${key}, ${what}`);
   near(seen.height, twin.cell, 0.6, `one terminal row high, ${what}`);
-  assert.equal(seen.mark, GREEN, name);
+  // The mark is the chat's own: the glyph of Claude Code's prompt on two cells before the text, in the terminal's text colour; the caret is green.
+  const mark = await page.evaluate(() => { const m = document.getElementById('h5-chat-prompt'); const [b, s] = [m.getBoundingClientRect(), getComputedStyle(m)]; return { text: m.textContent, color: s.color, weight: s.fontWeight, tag: m.tagName, hidden: m.getAttribute('aria-hidden'), left: b.left, right: b.right, area: document.getElementById('h5-terminal').getBoundingClientRect().left }; });
+  assert.deepEqual([mark.text, mark.color, mark.weight, mark.tag, mark.hidden, seen.caret], ['\u276f\u00a0', seen.color, '400', 'SPAN', 'true', GREEN], name);
+  near(mark.left - mark.area, 4, 1, `the mark at the terminal's edge, ${name}`);
+  near(mark.right - mark.area, seen.text, 1, `the text follows the mark, ${name}`);
   assert.equal(seen.radius, '0px', `no rounded box, ${what}`);
   assert.equal(seen.border, '0px', `no border, ${what}`);
   assert.ok(seen.fits, `the hint fits, ${what}`);
@@ -196,12 +199,11 @@ async function look(browser, base, engine, view) {
   if (SHOTS && !zh && width !== 320) await sideBySide(browser, touch ? 'phone' : 'computer', [['Chat', path.join(SHOTS, `${name}-idle.png`)], ['Terminal', twin.picture]], view);
 
   // The mark gives the focus and nothing else.
-  await t.press(page.locator('#h5-row-prompt'));
+  await t.press(page.locator('#h5-chat-prompt'));
   await until(() => page.evaluate(() => document.activeElement.id === 'h5-translate-input'), 'the focus in the row');
-  await t.press(page.locator('#h5-row-prompt'));
+  await t.press(page.locator('#h5-chat-prompt'));
   await page.waitForTimeout(200);
-  assert.deepEqual(await page.evaluate(() => { const m = document.getElementById('h5-row-prompt'); return [document.getElementById('h5-bottom').dataset.block, m.dataset.owner, getComputedStyle(m).color, m.querySelectorAll('.h5-ib-dot').length, document.activeElement.id]; }),
-    ['chat', 'ours', GREEN, 0, 'h5-translate-input'], `${name}: no fold, no red, no dot`);
+  assert.deepEqual(await page.evaluate(() => [document.getElementById('h5-bottom').dataset.block, document.querySelectorAll('#h5-row-prompt').length, document.activeElement.id]), ['chat', 0, 'h5-translate-input'], `${name}: no fold`);
 
   // A long draft grows upward; the mark stays on its first line and the rows under it stay.
   const input = page.locator('#h5-translate-input');
@@ -210,7 +212,7 @@ async function look(browser, base, engine, view) {
   await input.fill('Look once more.\nToo tall still.\nMake it one line.');
   await until(async () => (await rect(page, '#h5-translate')).height > twin.cell * 2.5, `${name}: it grows`);
   await settled(page);
-  const grown = { form: await rect(page, '#h5-translate'), mark: await rect(page, '#h5-row-prompt'), area: await rect(page, '#h5-terminal'), bar: await rect(page, '#h5-bottom') };
+  const grown = { form: await rect(page, '#h5-translate'), mark: await rect(page, '#h5-chat-prompt'), area: await rect(page, '#h5-terminal'), bar: await rect(page, '#h5-bottom') };
   near(grown.form.height, twin.cell * 3, 1.5, `${name}: three rows`);
   near(grown.form.bottom, before.form.bottom, 1, `${name}: upward`);
   near(await under(), before.under, 1, `${name}: the footer stays`);
@@ -430,7 +432,7 @@ async function fingers(browser, base, engine) {
   };
   const middle = async selector => kit.centre(await rect(page, selector));
   const switcher = () => page.evaluate(() => Boolean(window.H5UI.get().switcher));
-  for (const selector of ['#h5-translate-input', '#h5-row-prompt', '.h5-chat-footer-mode', '#h5-chat-selector', '#h5-chat-folder']) {
+  for (const selector of ['#h5-translate-input', '#h5-chat-prompt', '.h5-chat-footer-mode', '#h5-chat-selector', '#h5-chat-folder']) {
     await drag(await middle(selector), 0, -420);
     await page.waitForFunction(() => window.H5UI.get().switcher && document.querySelector('.h5-switcher-sheet'), null, { timeout: 4000 }).catch(() => assert.fail(`a pull up on ${selector} opens Recent sessions`));
     await page.waitForTimeout(450);
@@ -527,7 +529,7 @@ async function others(browser, base, engine, view) {
   await page.locator('.h5-chat-statusrow').waitFor(WAIT);
   await page.locator('#h5-chat-plus').waitFor(WAIT);
   await settled(page);
-  assert.deepEqual(await page.evaluate(() => [document.getElementById('h5-bottom').hasAttribute('data-block'), document.querySelectorAll('#h5-row-prompt, #h5-chat-footer .h5-chat-footer, #h5-line-mic').length, Math.round(document.querySelector('.h5-composer').getBoundingClientRect().height)]), [false, 0, 44], 'the classic composer');
+  assert.deepEqual(await page.evaluate(() => [document.getElementById('h5-bottom').hasAttribute('data-block'), document.querySelectorAll('#h5-row-prompt, #h5-chat-prompt, #h5-chat-footer .h5-chat-footer, #h5-line-mic').length, Math.round(document.querySelector('.h5-composer').getBoundingClientRect().height)]), [false, 0, 44], 'the classic composer');
   assert.equal(await input.inputValue(), 'a draft of the first', 'the draft stays');
   await shot(page, `${name}-classic`);
   await flip();

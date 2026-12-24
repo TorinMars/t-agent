@@ -9,7 +9,7 @@
 //   (`#h5-row-prompt`) are the zone, and folded the terminal's own prompt row (`ui.actions.onFoldedPrompt`, Terminal.jsx). The page's own keyboard (`#h5-osk`) is no part of it: its keys press on the touch itself.
 // The bottom safe-area inset is the padding of `#h5-bottom`, outside every one of these, so the system's home gesture keeps its strip.
 export const RECENT_ZONES = {
-  chat: ['#h5-bottom[data-chat] .h5-composer', '#h5-bottom[data-chat] #h5-row-prompt', '#h5-chat-footer', '.h5-chat-statusrow'],
+  chat: ['#h5-bottom[data-chat] .h5-composer', '#h5-chat-prompt', '#h5-chat-footer', '.h5-chat-statusrow'],
   terminal: ['#h5-bottom:not([data-chat]) #h5-keys', '#h5-bottom:not([data-chat]) #h5-actions', '#h5-bottom:not([data-chat]) #h5-translate', '#h5-bottom:not([data-chat]) #h5-row-prompt'],
 };
 export const RECENT_ZONE = [...RECENT_ZONES.chat, ...RECENT_ZONES.terminal].join(', ');

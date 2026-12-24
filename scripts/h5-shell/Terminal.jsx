@@ -35,7 +35,7 @@ import { DENSE_SIZES, TOUCH } from './theme.mjs';
 import { columnStatus } from './session-state.mjs';
 import { DURATION, EASING, play } from './motion.mjs';
 import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, inputRowKind, isOpenShortcut, onPromptRow, promptTap, requestPlace, rightInset, rowMode, rowOwner, QUESTION_SETTLE_MS, reopenAfterQuestion, clampBottom, createAwayGate, findPromptRow, followWanted } from './input-block.mjs';
-import { FoldNote, LineEnd, RowPrompt, RowStop, focusBox, inBar, useLineVoice } from './InputLine.jsx';
+import { ChatPrompt, FoldNote, LineEnd, RowPrompt, RowStop, focusBox, inBar, useLineVoice } from './InputLine.jsx';
 import { OPTIONS_EVENT, fanOn, handleShown } from './handle-options.mjs';
 import { useTheme } from '@mui/material/styles';
 import { blockEnabled, blockOpen, boxRange, handleBox, setBlockOpen, setBoxRange, setFooterSlot, subscribe as subscribeBlock, subscribeHandle, subscribeRange } from './input-block-state.mjs';
@@ -469,7 +469,7 @@ const BLOCK_SURFACE = theme => ({
     position: 'relative', flex: '0 0 auto', width: '100%', display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', alignItems: 'start', bgcolor: 'var(--h5-ib-bg, var(--h5-bg))',
     px: `${theme.inputRow.edge}px`,
     '&::before, &::after': { content: '""', gridColumn: '1 / -1', height: ROW, background: `linear-gradient(${theme.inputRow.rule}, ${theme.inputRow.rule}) center / 100% 1px no-repeat` },
-    '&::before': { order: 1 }, '& .h5-ib-prompt': { order: 2 }, '& #h5-translate': { ...ROW_FORM(theme), order: 3, mr: `${-theme.inputRow.edge}px` }, '&::after': { order: 4 },
+    '&::before': { order: 1 }, '& .h5-chat-prompt': { order: 2 }, '& #h5-translate': { ...ROW_FORM(theme), order: 3, mr: `${-theme.inputRow.edge}px` }, '&::after': { order: 4 },
     // A request card stands on the rule itself: the half row above the line goes (the line stays where it is).
     '&[data-request]::before': { height: `calc(${ROW} / 2)`, backgroundPosition: 'top' },
   },
@@ -781,7 +781,7 @@ export function BottomArea({ ui }) {
     >
       {list}
       <UploadRow ui={ui} />
-      {block ? <RowPrompt owner={owner} mark={Boolean(mark)} chat={chatRow} onTap={chatRow ? focusBox : tapPrompt} /> : null}
+      {chatRow ? <ChatPrompt /> : block ? <RowPrompt owner={owner} mark={Boolean(mark)} onTap={tapPrompt} /> : null}
       {block && mode === 'collapsed' ? <FoldNote onRule={state.promptText} since={foldedAt} ms={theme.inputRow.noteMs} /> : null}
       {/* The composer of a chat; for a terminal the wrapper is not there for the layout (`display: contents`). It stays in the tree, so that the
           elements h5.js and voice-input.js hold are never remounted. */}

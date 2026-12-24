@@ -270,20 +270,30 @@ const SEND_SX = [TAP, theme => ({
   '&:not([data-shown])': { width: 0, overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none', [TOUCH]: { width: 0 } },
 })];
 
+// The mark of a chat's row (`#h5-chat-prompt`), where no terminal draws one: the glyph of Claude Code's own prompt with its no-break space, in the terminal's
+// text colour and weight. It says nothing about whose input the row is (a chat has one) and is no control: a press on it only puts the focus into the field.
+export function ChatPrompt() {
+  return <Box component="span" id="h5-chat-prompt" className="h5-chat-prompt" aria-hidden="true" onClick={focusBox} onMouseDown={event => event.preventDefault()} sx={CHAT_PROMPT}>{'\u276f\u00a0'}</Box>;
+}
+const CHAT_PROMPT = theme => ({
+  position: 'relative', flex: '0 0 auto', alignSelf: 'flex-start', height: 'var(--h5-ib-row)', lineHeight: 'var(--h5-ib-row)', whiteSpace: 'pre', color: 'var(--h5-ib-fg)', cursor: 'text', userSelect: 'none',
+  [TOUCH]: { '&::after': { content: '""', position: 'absolute', left: -4, right: 0, top: `calc((var(--h5-ib-row) - ${theme.inputRow.tapTouch}px) / 2)`, height: theme.inputRow.tapTouch } },
+});
+
 // The prompt mark at the row's left (`#h5-row-prompt`), on the terminal's own cells: the prompt glyph and the space after it. Whose input the row is
 // (`owner`: input-block.mjs `rowOwner`; the theme's `inputRow`): ours is the terminal's own glyph, FILLED, in green; the terminal's is the same shape HOLLOW,
 // in red (an outline drawn as an SVG one cell wide: a text stroke is not the same in every browser), so the two differ without the hue; a docked row without
 // the focus is the dim glyph. A tap folds our row away or brings it back. `mark`: the other side holds text too (one light dot at the mark's upper right, the
 // same in both states). In touch input mode its tap area is 44px high around the glyph (`::after`) and as wide as the mark up to the page's edge: the field
-// begins right after it. `chat`: the row of a chat, which has no other input: always ours, and a tap only puts the focus into the field.
+// begins right after it.
 const OWNER_NAME = { ours: 'Use the terminal\'s own input', terminal: 'Use the input line', idle: 'Type in the input line' };
 const OWNER_MARK = { ours: 'Use the terminal\'s own input (it holds text)', terminal: 'Use the input line (draft kept)' };
-export function RowPrompt({ owner, mark = false, chat = false, onTap }) {
-  const name = t(chat ? OWNER_NAME.idle : (mark && OWNER_MARK[owner]) || OWNER_NAME[owner] || OWNER_NAME.ours);
+export function RowPrompt({ owner, mark = false, onTap }) {
+  const name = t((mark && OWNER_MARK[owner]) || OWNER_NAME[owner] || OWNER_NAME.ours);
   return (
     <ButtonBase
-      className="h5-ib-prompt" id="h5-row-prompt" data-owner={owner || undefined} aria-label={name} title={chat ? name : owner === 'terminal' ? `${name} (${SHORTCUT_LABEL})` : owner === 'ours' ? `${name} (Esc)` : name}
-      aria-pressed={chat ? undefined : owner === 'ours'} aria-controls="h5-translate" onClick={onTap} onMouseDown={event => event.preventDefault()} sx={PROMPT}
+      className="h5-ib-prompt" id="h5-row-prompt" data-owner={owner || undefined} aria-label={name} title={owner === 'terminal' ? `${name} (${SHORTCUT_LABEL})` : owner === 'ours' ? `${name} (Esc)` : name}
+      aria-pressed={owner === 'ours'} aria-controls="h5-translate" onClick={onTap} onMouseDown={event => event.preventDefault()} sx={PROMPT}
     >
       <span className="h5-ib-glyph" aria-hidden="true">{'\u276f\u00a0'}</span>
       {owner === 'terminal' ? (

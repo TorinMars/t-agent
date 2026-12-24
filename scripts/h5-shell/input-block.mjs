@@ -41,10 +41,9 @@ export function rowMode({ kind = null, open = true, placed = false, question = f
 // Does the row lie inside the terminal area, over the terminal? Docked and in a chat it is a row of the page under that area.
 export const rowOverTerminal = mode => Boolean(mode) && mode !== 'dock' && mode !== 'chat';
 
-// Whose input the prompt mark shows: 'ours' (green: the page's row; always in a chat, which has no other input), 'terminal' (red: the program's own input), or
-// 'idle' (dim: a docked row without the focus).
+// Whose input the prompt mark shows: 'ours' (green: the page's row), 'terminal' (red: the program's own input), or 'idle' (dim: a docked row without the focus).
 export function rowOwner({ mode = null, focused = false } = {}) {
-  if (mode === 'open' || mode === 'chat') return 'ours';
+  if (mode === 'open') return 'ours';
   if (mode === 'collapsed') return 'terminal';
   if (mode === 'dock') return focused ? 'ours' : 'idle';
   return null;

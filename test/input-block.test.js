@@ -56,7 +56,6 @@ test('whose input the prompt mark shows', async () => {
   assert.equal(rowOwner({ mode: 'collapsed', focused: true }), 'terminal');
   assert.equal(rowOwner({ mode: 'dock', focused: true }), 'ours');
   assert.equal(rowOwner({ mode: 'dock', focused: false }), 'idle');
-  for (const focused of [true, false]) assert.equal(rowOwner({ mode: 'chat', focused }), 'ours', 'a chat has no other input');
   assert.equal(rowOwner({ mode: 'none' }), null);
   assert.equal(rowOwner(), null);
 });

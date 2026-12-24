@@ -46,7 +46,7 @@
     ['h5-attention-guide-open', 'local', 'cache-of-shared-state', 'the T-Attention setup guide in the panel is opened in place', false],
     ['h5-attention-view', 'local', 'cache-of-shared-state', 'the T-Attention view: the list or the calendar', false],
     ['h5-needs-tip', 'local', 'cache-of-shared-state', 'written by older pages only (the tip about the old phone bar); declared so that a value in the shared page state is still accepted', false],
-    ['h5-chat-swipe-tip', 'local', 'cache-of-shared-state', 'the one-time tip "Swipe up on the box for recent sessions" was shown, or the swipe was used: set to 1 once and never cleared, so the person sees it once, not once per device', false],
+    ['h5-chat-swipe-tip', 'local', 'cache-of-shared-state', 'the one-time tip "Swipe up for recent sessions" (a chat or a terminal, whichever came first) was shown, or the swipe was used: set to 1 once and never cleared, so the person sees it once, not once per device', false],
     ['h5-listen-position', 'local', 'cache-of-shared-state', 'where Listen was left: the mix, track, time, speed and repeat mode (a JSON text; the newest write wins), so Continue is the same on every device', false],
     ['h5-attention-cal-view', 'local', 'cache-of-shared-state', 'the view of the T-Attention calendar: year, month, week or day', false],
     ['h5-fan-layout', 'local', 'cache-of-shared-state', 'which function each of the 13 slots of the mouse handle\'s fan runs (a JSON list of function ids, the inner arc then the outer arc; absent is the default fan): what the person chose for their buttons, the same on every device and engine; the newest edit wins as a whole ("Customizable buttons" in docs/design/page-terminal-mouse-ball.md)', false],
@@ -4886,7 +4886,8 @@ I18n.add({
   "Floating ball": "\u60ac\u6d6e\u7403",
   "A ball over other apps for quick actions": "\u6d6e\u5728\u5176\u4ed6\u5e94\u7528\u4e0a\u65b9\u7684\u5feb\u6377\u64cd\u4f5c\u7403",
   // The Needs you sheet (scripts/h5-shell/NeedsSheet.jsx, NeedsList.jsx, needs-sheet-state.mjs)
-  "Swipe up on the box for recent sessions": "\u5728\u8f93\u5165\u6846\u4e0a\u5411\u4e0a\u6ed1\uff0c\u6253\u5f00\u6700\u8fd1\u4f1a\u8bdd",
+  "Swipe up for recent sessions": "\u4ece\u5e95\u90e8\u5411\u4e0a\u6ed1\uff0c\u6253\u5f00\u6700\u8fd1\u4f1a\u8bdd",
+  "Also a swipe up from the bottom rows": "\u4e5f\u53ef\u4ee5\u4ece\u5e95\u90e8\u51e0\u884c\u5411\u4e0a\u6ed1",
   "{1} working": "{1} \u9879\u8fdb\u884c\u4e2d",
   "Send back": "\u9000\u56de",
   "Questions and reviews from your sessions show up here.": "\u4f1a\u8bdd\u91cc\u7684\u63d0\u95ee\u548c\u5f85\u5ba1\u9605\u4e8b\u9879\u4f1a\u663e\u793a\u5728\u8fd9\u91cc\u3002",

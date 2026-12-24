@@ -30,9 +30,10 @@ function eventText(event) {
 // createDebugLog({ electron, session, browser, userData, settings, saveSettings, diagnostics, headless, changed })
 //   settings   the app's settings object; `debugLog` is { enabled, since }
 //   changed    () => the Settings page asks for the state again (the log turned itself off)
+//   clipboard, shell   what Copy and Show in Finder act on (a test hands in stand-ins)
 // Returns { apply, copy, show, path, stop }.
-function createDebugLog({ electron, session, browser, userData, settings, saveSettings, diagnostics, headless = false, changed = () => {}, fs = require('node:fs'), now = Date.now, timers = { setTimeout, clearTimeout, setInterval, clearInterval }, consoleRef = console, limits }) {
-  const { ipcMain, clipboard, shell } = electron;
+function createDebugLog({ electron, clipboard = electron.clipboard, shell = electron.shell, session, browser, userData, settings, saveSettings, diagnostics, headless = false, changed = () => {}, fs = require('node:fs'), now = Date.now, timers = { setTimeout, clearTimeout, setInterval, clearInterval }, consoleRef = console, limits }) {
+  const { ipcMain } = electron;
   const files = createDebugLogFiles({ fs, userData, now, timers, limits });
   let running = false;
   let ticker = null;

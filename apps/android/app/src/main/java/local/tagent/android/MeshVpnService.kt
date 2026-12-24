@@ -41,7 +41,16 @@ class MeshVpnService : VpnService() {
         private const val EXTRA_REPLACING = "replacing"
         private const val EXTRA_REASON = "reason"
         private const val EXTRA_RESTORE = "restore"
-        private const val HELPER_NAME = "libtagentmesh.so"
+        const val HELPER_NAME = "libtagentmesh.so"
+        @Volatile private var current: MeshVpnService? = null
+
+        /**
+         * The T-Agent VPN takes the slot: a tunnel that is up or starting ends without reporting a stop, and the switch stays on ("Together with the T-Agent
+         * VPN"). Waits until it is gone; not for the main thread.
+         */
+        fun handOver() {
+            current?.release()
+        }
         private const val CONTROL_WAIT_MS = 10_000L
 
         fun helper(context: Context): File = File(context.applicationInfo.nativeLibraryDir, HELPER_NAME)
@@ -70,6 +79,7 @@ class MeshVpnService : VpnService() {
         /** Asks a running tunnel to read the helper's status now (the screen was opened). */
         fun refresh(context: Context) {
             if (!MeshRuntime.up) return
+            if (MeshRuntime.beside) return MihomoVpnService.meshStatus(context)
             try { context.startService(Intent(context, MeshVpnService::class.java).setAction(ACTION_STATUS)) } catch (e: IllegalStateException) { /* in the background */ }
         }
     }
@@ -82,6 +92,29 @@ class MeshVpnService : VpnService() {
     private var requestOfStart: String? = null
     /** The start that runs now was made without the person (a restore); only on the commands thread. */
     private var restoring = false
+
+    override fun onCreate() {
+        super.onCreate()
+        current = this
+    }
+
+    private fun release() {
+        epoch++
+        val done = try {
+            commands.submit {
+                main.removeCallbacksAndMessages(null)
+                killHelper()
+                closeTun()
+                restoring = false
+                requestOfStart = null
+                MeshStore(this).replacedVpn = false
+                stopSelf()
+            }
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            return
+        }
+        try { done.get(15, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { /* the VPN takes the slot either way */ }
+    }
 
     private fun dir(): File = File(filesDir, "mesh").also { it.mkdirs() }
     private fun controlPath() = File(dir(), "c.sock").absolutePath
@@ -103,8 +136,14 @@ class MeshVpnService : VpnService() {
                 val request = intent.getStringExtra(EXTRA_REQUEST)
                 val replacing = intent.getBooleanExtra(EXTRA_REPLACING, false)
                 val restore = intent.getBooleanExtra(EXTRA_RESTORE, false)
+                val wake = intent.getStringExtra(EXTRA_SOURCE) == MeshSource.REMOTE.name && !restore
                 commands.execute {
-                    if (MeshRuntime.up && pid > 0) {
+                    if (VpnRuntime.running) {
+                        // The T-Agent VPN is on: the private network goes beside it, without a VPN of its own.
+                        MeshRestorer.done()
+                        MihomoVpnService.meshOn(this, request, wake, restore)
+                        stopSelf()
+                    } else if (MeshRuntime.up && pid > 0) {
                         MeshRuntime.touch()
                         MeshRestorer.done()
                         if (!restore) MeshController.report(this, MeshReport.UP, null, request)
@@ -122,7 +161,7 @@ class MeshVpnService : VpnService() {
                     true
                 }
                 // Another restore (the live connection's) may have asked for the tunnel first: its start command follows.
-                if (!starting && !MeshRestorer.comingBack(this)) {
+                if (!starting && (VpnRuntime.running || !MeshRestorer.comingBack(this))) {
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -139,6 +178,11 @@ class MeshVpnService : VpnService() {
     // The system took the VPN slot back (another VPN app turned on, or the person turned this one off in Android's settings): end cleanly, do not come back.
     override fun onRevoke() {
         epoch++
+        // The app's own VPN took the slot: a hand-over, not a stop.
+        if (VpnRuntime.running) {
+            commands.execute { main.removeCallbacksAndMessages(null); killHelper(); closeTun(); stopSelf() }
+            return
+        }
         MeshRestorer.stopped(this, MeshReason.REVOKED)
         commands.execute {
             // Whoever took the slot is the VPN the person wants on: no "turn it back on" notice.
@@ -154,7 +198,8 @@ class MeshVpnService : VpnService() {
         closeTun()
         commands.shutdown()
         MeshRestorer.done()
-        if (MeshRuntime.status != MeshRuntime.Status.OFF) MeshRuntime.set(MeshRuntime.Status.OFF)
+        if (current === this) current = null
+        if (MeshRuntime.ownVpn) MeshRuntime.set(MeshRuntime.Status.OFF)
         super.onDestroy()
     }
 

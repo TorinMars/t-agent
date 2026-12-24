@@ -85,7 +85,9 @@ class MeshTest {
         assertEquals(MeshStart.Refuse(MeshReport.NOT_REGISTERED, null), decide(MeshSource.REMOTE, registered = false))
         assertEquals(MeshStart.Refuse(MeshReport.NEEDS_CONSENT, null), decide(MeshSource.REMOTE, consent = false))
         assertEquals(MeshStart.Refuse(MeshReport.BUSY_VPN, null), decide(MeshSource.REMOTE, other = OtherVpn.OTHER))
-        assertEquals(MeshStart.Refuse(MeshReport.BUSY_VPN, null), decide(MeshSource.REMOTE, other = OtherVpn.TAGENT))
+        // The T-Agent VPN is no reason to refuse: the wake brings the private network up beside it, without the setting and without asking about consent.
+        assertEquals(MeshStart.Start(false, MeshWay.VPN), decide(MeshSource.REMOTE, other = OtherVpn.TAGENT, consent = false))
+        assertEquals(MeshStart.AlreadyUp, decide(MeshSource.REMOTE, up = true, other = OtherVpn.TAGENT))
         assertEquals(MeshStart.Start(true), decide(MeshSource.REMOTE, other = OtherVpn.OTHER, allow = true))
         // Consent comes before the other VPN: without it a remote wake cannot start whatever else is on.
         assertEquals(MeshStart.Refuse(MeshReport.NEEDS_CONSENT, null), decide(MeshSource.REMOTE, consent = false, other = OtherVpn.OTHER, allow = true))
@@ -95,7 +97,7 @@ class MeshTest {
     fun thePersonIsAskedForConsentAndBeforeAnotherVpnGoesAway() {
         assertEquals(MeshStart.AskConsent, MeshPolicy.decide(MeshSource.PERSON, true, false, OtherVpn.NONE, false) { false })
         assertEquals(MeshStart.AskReplace(OtherVpn.OTHER), MeshPolicy.decide(MeshSource.PERSON, true, false, OtherVpn.OTHER, false) { true })
-        assertEquals(MeshStart.AskReplace(OtherVpn.TAGENT), MeshPolicy.decide(MeshSource.PERSON, true, false, OtherVpn.TAGENT, true) { true })
+        assertEquals(MeshStart.Start(false, MeshWay.VPN), MeshPolicy.decide(MeshSource.PERSON, true, false, OtherVpn.TAGENT, false) { false })
         assertEquals(MeshStart.Start(false), MeshPolicy.decide(MeshSource.PERSON, false, false, OtherVpn.NONE, false) { true })
         assertEquals(MeshStart.AlreadyUp, MeshPolicy.decide(MeshSource.PERSON, true, true, OtherVpn.NONE, false) { true })
     }

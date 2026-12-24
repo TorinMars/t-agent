@@ -25,14 +25,11 @@ object VpnRestorer {
 
     /** What a restore would do now, from the phone's state. */
     fun decide(context: Context, store: VpnStore = VpnStore(context)): VpnRestore.Decision {
-        // The private network decides first: while it is coming back, this VPN's consent is not even asked about (prepare() takes the VPN slot).
-        val mesh = MeshRestorer.comingBack(context)
         return VpnRestore.decide(
             wantedOn = store.wantedOn,
             hasProfile = store.hasProfile,
             coreInstalled = MihomoVpnService.core(context).isFile,
             alreadyRunning = VpnRuntime.running,
-            meshComingBack = mesh,
             other = MeshController.otherVpn(context),
         ) { consentGranted(context) }
     }

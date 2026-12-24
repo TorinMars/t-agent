@@ -14,6 +14,7 @@ import (
 //
 //	{"cmd":"status"}                          -> Status
 //	{"cmd":"ping","addr":"10.8.8.1","count":3} -> {"rtts":[ms,...]} (0 = lost)
+//	{"cmd":"keepalive","seconds":25}          -> {"ok":true} (a userspace member only; 0 turns it off)
 //	{"cmd":"stop"}                            -> {"ok":true}, then the helper exits
 type Control struct {
 	ln   net.Listener
@@ -27,10 +28,14 @@ type Source interface {
 	Ping(target netip.Addr, count int, timeout time.Duration) ([]time.Duration, error)
 }
 
+// keepaliveSetter is a member whose keepalive can be changed while it runs ([Node]).
+type keepaliveSetter interface{ SetKeepalive(seconds int) error }
+
 type controlRequest struct {
-	Cmd   string `json:"cmd"`
-	Addr  string `json:"addr"`
-	Count int    `json:"count"`
+	Cmd     string `json:"cmd"`
+	Addr    string `json:"addr"`
+	Count   int    `json:"count"`
+	Seconds *int   `json:"seconds"`
 }
 
 func ListenControl(path string, n Source) (*Control, error) {
@@ -91,6 +96,17 @@ func (c *Control) serve(conn net.Conn) {
 			ms[i] = float64(r.Microseconds()) / 1000
 		}
 		enc.Encode(map[string]any{"rtts": ms})
+	case "keepalive":
+		setter, ok := c.node.(keepaliveSetter)
+		if !ok || req.Seconds == nil {
+			enc.Encode(map[string]any{"error": "keepalive cannot be changed"})
+			return
+		}
+		if err := setter.SetKeepalive(*req.Seconds); err != nil {
+			enc.Encode(map[string]any{"error": err.Error()})
+			return
+		}
+		enc.Encode(map[string]any{"ok": true})
 	case "stop":
 		enc.Encode(map[string]any{"ok": true})
 		select {

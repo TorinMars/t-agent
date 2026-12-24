@@ -25,16 +25,19 @@ enum class SlotStep {
     ASK_PERSON,
     /** Leave the VPN that is on alone; prepare() is not called. */
     LEAVE,
+    /** The private network while the app's VPN is on: it goes beside that VPN, without a VPN of its own ([MeshWay.VPN]); prepare() is not called. */
+    BESIDE,
 }
 
 object VpnSlot {
     /**
      * [other] is the VPN that is on (another app's, or the app's own other one). [allowed]: for a wake the setting "Allow waking over another VPN", for the person
-     * that they said "Replace"; a restore has no such permission. The app's own two VPNs keep their rule: the person turning the VPN on replaces the private
-     * network without a question.
+     * that they said "Replace"; a restore has no such permission. The app's own two never replace each other: the private network goes beside the T-Agent VPN,
+     * and the person turning that VPN on takes the slot without a question (the private network goes on beside it).
      */
     fun step(path: VpnPath, other: OtherVpn, allowed: Boolean): SlotStep = when {
         other == OtherVpn.NONE -> SlotStep.PREPARE
+        other == OtherVpn.TAGENT && (path == VpnPath.MESH_SWITCH || path == VpnPath.MESH_WAKE || path == VpnPath.MESH_RESTORE) -> SlotStep.BESIDE
         path == VpnPath.MESH_RESTORE || path == VpnPath.VPN_RESTORE -> SlotStep.LEAVE
         path == VpnPath.VPN_SWITCH && other == OtherVpn.TAGENT -> SlotStep.PREPARE
         allowed -> SlotStep.PREPARE

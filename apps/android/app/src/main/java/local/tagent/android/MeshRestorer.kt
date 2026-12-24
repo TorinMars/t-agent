@@ -7,6 +7,7 @@ import local.tagent.android.core.EngineStore
 import local.tagent.android.core.MeshReason
 import local.tagent.android.core.MeshRestore
 import local.tagent.android.core.MeshSource
+import local.tagent.android.core.MeshWay
 import local.tagent.android.core.NotifyPolicy
 import local.tagent.android.core.VpnRestore
 
@@ -16,7 +17,7 @@ import local.tagent.android.core.VpnRestore
  * rules are [MeshRestore]; this class reads the phone's state and does what they say.
  */
 object MeshRestorer {
-    /** A restore asked for the tunnel and the service has not said yet how it went: no second start, and the VPN's restore waits. */
+    /** A restore asked for the tunnel and the service has not said yet how it went: no second start. */
     @Volatile private var inFlight = false
 
     /** How long a start refused after an update or a restart waits for the live connection to try again, before the notification asks. */
@@ -24,8 +25,11 @@ object MeshRestorer {
 
     private val main = Handler(Looper.getMainLooper())
 
-    private fun decide(context: Context, store: MeshStore, tooOften: Boolean): MeshRestore.Decision = MeshRestore.decide(
+    private fun decide(context: Context, store: MeshStore, tooOften: Boolean, reason: MeshRestore.Reason = MeshRestore.Reason.APP): MeshRestore.Decision = MeshRestore.decide(
         wasUp = store.wasUp,
+        // After a restart of the phone or an update the app's VPN may be coming back at the same moment: its start brings the private network with it.
+        vpnComingBack = (reason == MeshRestore.Reason.BOOT || reason == MeshRestore.Reason.UPDATE) && !VpnRuntime.running &&
+            VpnRestorer.decide(context).action == VpnRestore.Action.START,
         registered = store.registration != null,
         running = MeshRuntime.running,
         helperInstalled = MeshVpnService.helper(context).isFile,
@@ -33,7 +37,7 @@ object MeshRestorer {
         tooOften = tooOften,
     ) { MeshController.consentGranted(context) }
 
-    /** Whether the tunnel is up or a restore would bring it back now: the VPN's restore does nothing then. */
+    /** Whether the tunnel is up or a restore would bring it back now. */
     fun comingBack(context: Context): Boolean {
         val app = context.applicationContext
         return inFlight || MeshRuntime.running || decide(app, MeshStore(app), tooOften = false).action == MeshRestore.Action.START
@@ -52,11 +56,17 @@ object MeshRestorer {
         if (inFlight) return
         val now = System.currentTimeMillis()
         val tooOften = MeshRestore.counted(reason) && !VpnRestore.allowRestart(store.restartTimes, now)
-        val decision = decide(app, store, tooOften)
+        val decision = decide(app, store, tooOften, reason)
         when (decision.action) {
             MeshRestore.Action.NOTHING -> Unit
             MeshRestore.Action.ASK -> ask(app, decision.problem ?: MeshRestore.NEEDS_CONSENT, reason)
-            MeshRestore.Action.START -> {
+            MeshRestore.Action.START -> if (decision.way == MeshWay.VPN) {
+                inFlight = true
+                if (!MihomoVpnService.meshOn(app, null, wake = false, restore = true)) {
+                    inFlight = false
+                    refused(app, reason)
+                }
+            } else {
                 inFlight = true
                 // A tunnel that had replaced a VPN still owes the person the notice "Turn your VPN back on" when it ends.
                 val replacing = store.replacedVpn
@@ -105,6 +115,7 @@ object MeshRestorer {
         MeshReason.RESTORE_TOO_OFTEN -> R.string.mesh_restore_too_often
         MeshRestore.NEEDS_CONSENT -> R.string.mesh_restore_consent
         MeshRestore.OTHER_VPN -> R.string.mesh_restore_other_vpn
+        MeshRestore.VPN_ENDED -> R.string.mesh_restore_vpn_ended
         else -> null
     }
 
@@ -128,11 +139,9 @@ object MeshRestorer {
         val wasUp = MeshRestore.afterStop(store.wasUp, reason)
         store.wasUp = wasUp
         if (!wasUp) {
+            store.wokenOnly = false
             store.askedBack = false
             Notifier(context).clearMeshRestore()
         }
     }
-
-    /** The person (or Android's Always-on VPN) chose this app's other VPN: the private network does not come back over it. */
-    fun personChoseVpn(context: Context) = stopped(context, MeshReason.REVOKED)
 }

@@ -5266,6 +5266,7 @@ I18n.add({
   "Not registered": "\u672a\u6ce8\u518c",
   "Could not start": "\u65e0\u6cd5\u542f\u52a8",
   "The phone is on": "\u624b\u673a\u5df2\u5f00\u542f",
+  "Up, through the T-Agent VPN": "\u5df2\u8fde\u63a5\uff0c\u7ecf\u7531 T-Agent VPN",
   "The phone did not answer": "\u624b\u673a\u6ca1\u6709\u5e94\u7b54",
   "Could not wake the phone": "\u65e0\u6cd5\u5524\u9192\u624b\u673a",
   "Wake": "\u5524\u9192",

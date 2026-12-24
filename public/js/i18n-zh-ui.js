@@ -4869,6 +4869,7 @@ I18n.add({
   "Not registered": "未注册",
   "Could not start": "无法启动",
   "The phone is on": "手机已开启",
+  "Up, through the T-Agent VPN": "已连接，经由 T-Agent VPN",
   "The phone did not answer": "手机没有应答",
   "Could not wake the phone": "无法唤醒手机",
   "Wake": "唤醒",

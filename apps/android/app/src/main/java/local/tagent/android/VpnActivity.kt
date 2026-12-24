@@ -459,7 +459,8 @@ class VpnActivity : AppCompatActivity() {
         VpnRuntime.Status.OFF -> getString(R.string.vpn_state_off)
         VpnRuntime.Status.STARTING -> getString(R.string.vpn_state_starting)
         // While on: it comes back by itself after a restart and an update (docs/design/android-vpn-coming-back.md).
-        VpnRuntime.Status.ON -> getString(R.string.vpn_state_on, DateUtils.formatElapsedTime((System.currentTimeMillis() - VpnRuntime.startedMs) / 1000)) + "\n" + getString(R.string.vpn_comes_back)
+        VpnRuntime.Status.ON -> getString(R.string.vpn_state_on, DateUtils.formatElapsedTime((System.currentTimeMillis() - VpnRuntime.startedMs) / 1000)) + "\n" + getString(R.string.vpn_comes_back) +
+            (if (MeshRuntime.up && MeshRuntime.beside) "\n" + getString(R.string.vpn_carries_mesh) else "")
         VpnRuntime.Status.STOPPING -> getString(R.string.vpn_state_stopping)
     }
 
@@ -478,7 +479,10 @@ class VpnActivity : AppCompatActivity() {
 
     private fun setMode(mode: String) {
         store.mode = mode
-        if (VpnRuntime.status == VpnRuntime.Status.ON) {
+        // While the core carries the private network, its mode is part of the rules it was given (MeshConfig): the config is built again.
+        if (VpnRuntime.status == VpnRuntime.Status.ON && MeshRuntime.beside) {
+            MihomoVpnService.reload(this, restartIfFails = true)
+        } else if (VpnRuntime.status == VpnRuntime.Status.ON) {
             Live.background {
                 val answer = VpnController.call("PATCH", MihomoApi.configsPath(), MihomoApi.modeBody(mode))
                 if (answer == null || answer.status !in 200..299) Live.post { Toast.makeText(this, R.string.vpn_mode_failed, Toast.LENGTH_LONG).show() }

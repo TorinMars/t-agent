@@ -38,7 +38,6 @@ class MeshRestoreTest {
     fun `it asks with the reason when it cannot start without the person`() {
         assertEquals(MeshReason.NO_HELPER, decide(helper = false).problem)
         assertEquals(MeshRestore.OTHER_VPN, decide(other = OtherVpn.OTHER).problem)
-        assertEquals(MeshRestore.OTHER_VPN, decide(other = OtherVpn.TAGENT).problem)
         assertEquals(MeshRestore.NEEDS_CONSENT, decide(consent = false).problem)
         assertEquals(MeshReason.RESTORE_TOO_OFTEN, decide(tooOften = true).problem)
     }
@@ -76,17 +75,17 @@ class MeshRestoreTest {
     }
 
     @Test
-    fun `the two VPNs of this app never both come back`() {
-        for (meshWasUp in listOf(false, true)) {
-            for (vpnWanted in listOf(false, true)) {
-                val mesh = decide(wasUp = meshWasUp).action == MeshRestore.Action.START
-                val vpn = VpnRestore.decide(vpnWanted, hasProfile = true, coreInstalled = true, alreadyRunning = false, meshComingBack = mesh) { true }.action == VpnRestore.Action.START
-                assertEquals("mesh $meshWasUp vpn $vpnWanted", meshWasUp, mesh)
-                assertEquals("mesh $meshWasUp vpn $vpnWanted", vpnWanted && !meshWasUp, vpn)
-            }
-        }
-        // A tunnel that cannot come back by itself leaves the VPN to its own rules.
-        assertEquals(MeshRestore.Action.ASK, decide(consent = false).action)
+    fun `with the T-Agent VPN on it comes back beside it`() {
+        val beside = decide(other = OtherVpn.TAGENT, consent = false, tooOften = true)
+        assertEquals(MeshRestore.Action.START to MeshWay.VPN, beside.action to beside.way)
+        assertEquals(MeshWay.SYSTEM, decide().way)
+        assertEquals(MeshReason.NO_HELPER, decide(other = OtherVpn.TAGENT, helper = false).problem)
+    }
+
+    @Test
+    fun `while the VPN is coming back the private network waits for it, and the VPN does not wait`() {
+        assertEquals(MeshRestore.Action.NOTHING, MeshRestore.decide(true, true, false, true, OtherVpn.NONE, false, vpnComingBack = true) { true }.action)
         assertEquals(VpnRestore.Action.START, VpnRestore.decide(true, hasProfile = true, coreInstalled = true, alreadyRunning = false) { true }.action)
+        assertEquals(MeshReport.STOPPED to MeshReason.REVOKED, MeshRestore.report(MeshRestore.VPN_ENDED))
     }
 }

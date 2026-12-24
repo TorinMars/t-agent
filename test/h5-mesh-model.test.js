@@ -30,3 +30,13 @@ test('the age of a handshake and the pace of the polls', async () => {
   assert.deepEqual(parseRoutes('192.168.1.0/24, 10.9.0.0/16;\n 172.16.0.0/12'), ['192.168.1.0/24', '10.9.0.0/16', '172.16.0.0/12']);
   assert.deepEqual(parseRoutes(''), []);
 });
+
+test('a phone that is up through its T-Agent VPN says so', async () => {
+  const { normalizeMesh, phoneText, PHONE_UP_VIA_VPN } = await load();
+  const members = phone => normalizeMesh({ state: 'running', members: [{ id: 'p', kind: 'phone', phone }] }).members[0];
+  assert.equal(phoneText(members({ state: 'up', via: 'vpn' })), PHONE_UP_VIA_VPN);
+  assert.equal(PHONE_UP_VIA_VPN, 'Up, through the T-Agent VPN');
+  assert.equal(phoneText(members({ state: 'up', via: 'system' })), 'On');
+  assert.equal(phoneText(members({ state: 'up' })), 'On');
+  assert.equal(phoneText(members({ state: 'stopped', via: 'vpn' })), 'Off until woken');
+});

@@ -1674,4 +1674,11 @@ I18n.add({
   "Voice input not configured yet: enter the Tencent Cloud App ID in the voice input settings, or a bucket name ending with it in Tencent Cloud COS": "语音输入尚未配置：请在语音输入设置中填写腾讯云 App ID，或在腾讯云 COS 中填写以它结尾的存储桶名称",
   "Unsupported recognition engine": "不支持的识别引擎",
   "The App ID must be a number": "App ID 必须是数字",
+  "This is not a web link that can be saved": "这不是可以保存的网页链接",
+  "A task can hold at most 30 links": "一个任务最多保存 30 个链接",
+  "A link name can have at most 60 characters": "链接名称最多 60 个字符",
+  "There is no such link": "没有这个链接",
+  "A list of links is required": "需要提供链接列表",
+  "That device runs an older version that has no task links. Update it first": "该设备版本较旧，没有任务链接功能。请先更新",
+  "The links could not be saved": "链接保存失败",
 });

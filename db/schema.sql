@@ -57,6 +57,22 @@ CREATE TABLE IF NOT EXISTS task_todos (
 CREATE INDEX IF NOT EXISTS idx_task_todos_task_id
   ON task_todos(task_id, sort_order, created_at);
 
+-- The web links of a task (schema 32, services/task-links.js, docs/design/task-links.md). added_by: '' the person, else the kind of program that added
+-- it through tcli. A link goes with a task that is deleted.
+CREATE TABLE IF NOT EXISTS task_links (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id    INTEGER NOT NULL,
+  url        TEXT NOT NULL,
+  name       TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  added_by   TEXT NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_task_links_task_id
+  ON task_links(task_id, sort_order);
+
 CREATE TABLE IF NOT EXISTS system_state (
   key        TEXT PRIMARY KEY,
   value      TEXT NOT NULL,

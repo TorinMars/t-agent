@@ -12,7 +12,7 @@ chunk). Tests: `test/task-move-files.test.js`, `test/task-move.test.js`, `test/t
 
 - **The task**: title, group (the same key on the target, else a group of the same name, else a new one with that name, else To do), priority, due
   date, creation time; terminal rows (ids, names, agent and session ids, their folders moved), the default terminal's name / removal / folder, the
-  terminal order, to-dos, cleaned-repository records. Per-task visibility: each denied link is translated to the machine it leads to and
+  terminal order, to-dos, web links ([task-links.md](task-links.md); a target from before them ignores them), cleaned-repository records. Per-task visibility: each denied link is translated to the machine it leads to and
   the target denies its own link to that machine. Not carried: the share link (make a new one), running processes.
 - **The folder**: every entry, hidden files and `.git` included. Symbolic links are copied as links (their text; never followed); an absolute link into
   the old folder is pointed into the new one. Modes (`& 0777`) and modification times are kept; sockets, FIFOs and devices are skipped and counted.

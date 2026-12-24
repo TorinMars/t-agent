@@ -287,6 +287,29 @@ test('settings and operations of an agent session, through the real server', { t
   const timed = await cli('settings', 'set', 'engines.commands', engineCommands, '--wait', '1');
   assert.equal(timed.code, 5, timed.stderr);
   assert.match((await cli('task', 'list')).stdout, /Agent task/);
+
+  // ---- tcli task link: the session's own task, then another one; recorded, no confirmation ----
+  assert.equal((await cli('task', 'link', 'list')).stdout.trim(), 'No links');
+  const addedLink = await cli('task', 'link', 'add', 'https://github.com/o/r/pull/5');
+  assert.equal(addedLink.code, 0, addedLink.stderr);
+  assert.match(addedLink.stdout, /^Added \d+  PR #5  https:\/\/github\.com\/o\/r\/pull\/5  \((claude|agent)\)/);
+  assert.equal((await cli('task', 'link', 'add', 'https://example.com/staging', '--name', 'Staging')).code, 0);
+  const linkList = JSON.parse((await cli('task', 'link', 'list', '--json')).stdout);
+  assert.equal(linkList.task.id, taskId);
+  assert.deepEqual(linkList.links.map(link => link.name), ['PR #5', 'Staging']);
+  assert.equal((await page('/api/tasks')).data.find(item => item.id === taskId).links.length, 2, 'the page sees them');
+  assert.match((await cli('task', 'link', 'rm', 'staging')).stdout, /^Removed \d+  Staging/);
+  assert.match((await cli('task', 'link', 'rm', 'https://github.com/o/r/pull/5')).stdout, /^Removed/);
+  assert.equal((await cli('task', 'link', 'add', 'ftp://example.com')).code !== 0, true);
+  assert.equal((await cli('task', 'link', 'rm', 'nothing')).code, 3);
+  const another = (await agent('/tasks', { body: { title: 'Another task' } })).data.task;
+  assert.equal((await cli('task', 'link', 'add', 'https://example.com/x', '--task', 'Another task')).code, 0);
+  assert.match((await cli('task', 'link', 'list', '--task', String(another.id))).stdout, /example\.com/);
+  assert.equal((await cli('task', 'link', 'list')).stdout.trim(), 'No links', 'the own task is not changed by that');
+  assert.equal((await cli('task', 'link', 'bogus')).code, 1);
+  const recorded = (await agent('/history')).data.changes.filter(item => /link/.test(item.title || ''));
+  assert.ok(recorded.some(item => item.title === 'Add a link to a task' && item.result === 'applied'));
+  assert.ok(recorded.some(item => item.title === 'Remove a link from a task'));
   assert.match((await cli('system', 'status')).stdout, /^Version /m);
 
   // No planted secret anywhere: answers, errors, history, the log.

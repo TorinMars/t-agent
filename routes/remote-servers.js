@@ -508,6 +508,29 @@ for (const action of ['archive', 'restore']) {
   router.post(`/:id/tasks/:taskId/${action}`, (req, res) => proxyArchive(req, res, `${taskPath(req)}/${action}`, { method: 'POST', body: {} }));
 }
 
+// The web links of a task of an Engine that advertises 'tasks:links' (routes/task-links.js there); an older one answers 501 LINKS_UNSUPPORTED before
+// anything is sent. A refusal of the Engine keeps its sentence, code and index.
+async function proxyLinks(req, res, suffix = '') {
+  const target = remoteTarget(req, res);
+  if (!target) return;
+  const supported = await remoteHas(target, res, 'tasks:links');
+  if (supported === null) return;
+  if (!supported) return res.status(501).json({ error: 'That device runs an older version that has no task links. Update it first', code: 'LINKS_UNSUPPORTED' });
+  const body = ['GET', 'DELETE'].includes(req.method) ? {} : { body: req.body ?? {} };
+  try { res.json(await request(target.row.base_url, `${taskPath(req)}/links${suffix}`, target.token, { method: req.method, ...body })); }
+  catch (error) {
+    const peer = error.peerBody;
+    const own = peer && typeof peer.error === 'string' && /^[A-Z0-9_]{1,64}$/.test(peer.code || '');
+    res.status(error.statusCode || 502).json(own
+      ? { error: peer.error.slice(0, 400), code: peer.code, ...(Number.isInteger(peer.index) ? { index: peer.index } : {}) }
+      : { error: safeError(error) });
+  }
+}
+router.get('/:id/tasks/:taskId/links', (req, res) => proxyLinks(req, res));
+router.post('/:id/tasks/:taskId/links', (req, res) => proxyLinks(req, res));
+router.put('/:id/tasks/:taskId/links', (req, res) => proxyLinks(req, res));
+router.delete('/:id/tasks/:taskId/links/:linkId', (req, res) => proxyLinks(req, res, `/${encodeURIComponent(req.params.linkId)}`));
+
 // Move a task of an Engine to another machine (routes/task-move.js) on an Engine that advertises 'tasks:move' (an older one: 501 MOVE_UNSUPPORTED,
 // nothing sent). The Engine checks that this token is its link's. A refusal keeps its status, code and reason.
 async function proxyMove(req, res, suffix, method) {

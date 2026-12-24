@@ -1,0 +1,75 @@
+# Task links
+
+> Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
+
+A task holds several web links (a pull request, a design doc, a staging site, a CI run, a T-Agent prototype), and the session page of every session of
+the task shows them (the owner's request, 2026-12-24). Task links are part of the core Sessions destination: no app, no pinned place, no Settings
+group and nothing to add to the apps registry ("The gate for new features" in [apps-and-navigation.md](apps-and-navigation.md)).
+
+## Rules
+
+- A link is `{ id, url, name, added_by }`. Only `http:` and `https:` with a host, no user name or password, no white space or control characters, at
+  most 2048 characters. At most 30 links a task. The name is at most 60 characters (trimmed); the order is the person's.
+- A link without a name gets one from its URL: `github.com/<o>/<r>/pull/<n>` is `PR #<n>`, `/issues/<n>` is `Issue #<n>`, `/actions/runs/<n>` is
+  `CI run <n>`; otherwise the host without `www.` (with a port that is not the default), plus ` · ` and the last path segment (decoded) when there is
+  one, cut at 28 characters with `…`.
+- `added_by` is `''` for the person, else the program that added it through `tcli`: `claude`, `codex` or `agent`.
+- Links belong to the task on the task's engine: every device and linked engine sees one list. An archived task keeps them, a deleted task loses them,
+  a moved task takes them along.
+
+## Module
+
+`public/js/task-link.js` (`window.TaskLink` in the page, `require` on the server): `MAX_LINKS`, `MAX_URL`, `MAX_NAME`, `clean(url)` (the normalised
+URL, or `''`), `defaultName(url)`, `host(url)` and `parseLines(text)` for a pasted text (one link a line, the URL first and an optional name after
+white space; answers `{ links: [{ url, name }], rejected: [lines] }`, `name` is `''` when there is none).
+
+## Storage
+
+Table `task_links` (`id`, `task_id`, `url`, `name`, `sort_order`, `added_by`, `created_at`; schema 32, `db/schema.sql`), `ON DELETE CASCADE` with its
+task. The data functions are `services/task-links.js`.
+
+## API
+
+On `/api/tasks/:id/links`, on an Engine's `/v1/tasks/:id/links` (`GET` needs `tasks:read`, the others `tasks:write`) and, for a linked engine's task,
+`/api/remote-servers/:server/tasks/:id/links` (`routes/task-links.js`).
+
+- `GET`: `{ links }` in order.
+- `POST { links: [{ url, name?, added_by? }], at? }`: adds, appended or at index `at`; answers `{ links }`. Used for a quick add and for the Undo of a
+  removal, which sends the `removed` entry back (its `added_by` is kept).
+- `PUT { links: [{ id?, url, name }], seen: [ids] }`: the save of the edit dialog, a merge that loses nothing when two devices edit at once. A row in
+  `seen` and not in `links` is removed, a row with an id is updated (`added_by` kept), an entry without an id is added, the order is that of `links`,
+  and a row the dialog never saw stays after the others. An entry whose row was removed elsewhere meanwhile stays removed. One transaction; answers
+  `{ links }`.
+- `DELETE /:linkId`: `{ removed: { url, name, added_by, at }, links }`, `at` being the index it had.
+
+Errors are `{ error: <English sentence>, code, index? }`: `INVALID_URL` and `NAME_TOO_LONG` (400, with `index` of the entry), `TOO_MANY_LINKS` (400),
+`INVALID_REQUEST` (400, no list), `NOT_FOUND` (404, task or link), `LINKS_UNSUPPORTED` (501, below). A refused request changes nothing.
+
+Every list of tasks (`services/task-archive.js` `listTasks`: `/api/tasks`, `/v1/tasks`, archived ones too) carries `links` on each task, `[]` when
+there are none. There is no push for task lists: another open page sees a change when it reads its list again, as for a task rename. The last known
+list of an offline engine ([failover-and-one-login.md](failover-and-one-login.md)) keeps no links.
+
+## Linked engines
+
+An Engine advertises `tasks:links`. The proxy asks `/v1/info` first: an Engine without it gets nothing and the answer is `501 LINKS_UNSUPPORTED`. A
+refusal of the Engine keeps its sentence, code and index. Per-task visibility covers the paths.
+
+## Move
+
+The manifest of a task move carries the links in order with `added_by`; the target checks each URL again. A target from before task links ignores the
+field, so the move succeeds and the links are not there; a source from before sends none ([task-move.md](task-move.md)).
+
+## tcli
+
+`tcli task link list | add <url> [--name N] | rm <id|url|name>`, each with `[--task <id|title>]` and `--json`; without `--task` the task of the calling
+session. `add` and `rm` are of level normal ([agent-settings.md](agent-settings.md)): done at once without a question and recorded, for the own task
+and for another one, the level of `tcli task rename` (a link is small and easy to put back). `added_by` is the program of the calling terminal.
+
+## The page
+
+The page side (showing and editing the links) is built next, on this contract.
+
+## Tests
+
+`test/task-link.test.js` (the module), `test/task-links.test.js` (routes on the three APIs, the merge, the limits, cascade, the capability),
+`test/task-move.test.js` (links move), `test/tcli-settings.test.js` (the commands).

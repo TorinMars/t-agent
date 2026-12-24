@@ -42,7 +42,8 @@ if (storedSchema > 0 && storedSchema < codeSchema) {
 // schema 12 the usage data tables and schema 13 the English learning tables (learn_cards, learn_reviews); schema 26 the tables usage_time and
 // memories (services/usage-time.js, "Usage time and memories" in docs/design/usage-time.md), new tables only, so nothing else is needed for them;
 // schema 27 the access log tables access_devices, access_device_ips and access_events (services/access-log.js, docs/design/access-log.md), the same way;
-// schema 30 the table attention_runs (the run records of scheduled tasks, services/attention-runs.js), the same way.
+// schema 30 the table attention_runs (the run records of scheduled tasks, services/attention-runs.js), the same way; schema 32 the table task_links
+// (the web links of a task, services/task-links.js), the same way.
 // Schema 14: the sync columns of learn_cards and learn_reviews and the table learn_card_moves. They are added to a schema 13 database before
 // schema.sql runs, because schema.sql makes indexes on them (services/learn-sync-store.js; a database without learn_cards gets it all from schema.sql).
 // Schema 15: learn_cards.phonetic, added there too. Schema 17: learn_reviews.expected, tag and hinted, and the table learn_reports, the same way.

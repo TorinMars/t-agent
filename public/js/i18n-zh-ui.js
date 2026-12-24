@@ -5227,6 +5227,8 @@ I18n.add({
   "Archive a task": "归档任务",
   "Archive a task and end its running sessions": "归档任务并结束其中运行中的会话",
   "Restore a task": "恢复任务",
+  "Add a link to a task": "给任务添加链接",
+  "Remove a link from a task": "从任务中移除链接",
   "Rename a session": "重命名会话",
   "Stop a running session": "停止运行中的会话",
   "Skill: t-attention": "技能：t-attention",

@@ -133,21 +133,35 @@ export function useLineVoice(ui, { block, open, question, target, fixed = false 
 }
 
 // Touch: the send arrow held for `HOLD_SEND_MS` sends as typed, without translating (the form's submit, as the computer menu's "Send as typed"), with a tick;
-// the click of that press is then not a send. A finger that moves away, or a shorter press, is not a hold.
+// the click of that press is then nothing (`quietRelease`). A finger that moves away, or a shorter press, is not a hold.
 const HOLD_SEND_MS = 500;
 const HOLD_SLOP = 10;
+// The message is on its way while the finger is still down, and the row has changed under it: in a chat Stop now stands where the arrow was, so the click of
+// the release would stop the turn just started. The page takes no click until a moment after that finger is up.
+const RELEASE_MS = 300;
+function quietRelease() {
+  const drop = event => { event.preventDefault(); event.stopPropagation(); };
+  const up = () => {
+    window.removeEventListener('pointerup', up, true);
+    window.removeEventListener('pointercancel', up, true);
+    setTimeout(() => window.removeEventListener('click', drop, true), RELEASE_MS);
+  };
+  window.addEventListener('click', drop, true);
+  window.addEventListener('pointerup', up, true);
+  window.addEventListener('pointercancel', up, true);
+}
 function useHoldSend(on) {
-  const hold = useRef({ timer: 0, x: 0, y: 0, sent: false });
+  const hold = useRef({ timer: 0, x: 0, y: 0 });
   const stop = useCallback(() => clearTimeout(hold.current.timer), []);
   useEffect(() => stop, [stop]);
   if (!on) return {};
   return {
     onPointerDown: event => {
       stop();
-      Object.assign(hold.current, { x: event.clientX, y: event.clientY, sent: false });
+      Object.assign(hold.current, { x: event.clientX, y: event.clientY });
       if (event.button !== 0) return;
       hold.current.timer = setTimeout(() => {
-        hold.current.sent = true;
+        quietRelease();
         keyTick();
         const form = document.getElementById('h5-translate');
         if (form && form.requestSubmit) form.requestSubmit();
@@ -156,7 +170,6 @@ function useHoldSend(on) {
     onPointerMove: event => { if (Math.hypot(event.clientX - hold.current.x, event.clientY - hold.current.y) > HOLD_SLOP) stop(); },
     onPointerUp: stop, onPointerCancel: stop, onPointerLeave: stop,
     onContextMenu: event => event.preventDefault(), // the system's own long press menu
-    onClickCapture: event => { if (hold.current.sent) { hold.current.sent = false; event.preventDefault(); event.stopPropagation(); } },
   };
 }
 
@@ -226,11 +239,11 @@ export function RowStop({ onStop }) {
   return <ButtonBase id="h5-chat-stop" className="h5-ib-stop" type="button" aria-label={t('Stop')} title={t('Stop')} onClick={onStop} onMouseDown={event => event.preventDefault()} sx={STOP_SX}><Icon name="stopSquare" size={12} /></ButtonBase>;
 }
 // A control of the row is drawn 14px in a box one row high; in touch input mode the box is 44px wide and its tap area reaches 44px high around the row
-// (`::after`, which takes the tap and draws nothing).
+// (`::after`, which takes the tap and draws nothing). Where that meets the area of a chat's footer words under the row, the row's control wins (`zIndex`).
 const TAP = theme => ({
   position: 'relative', flex: '0 0 auto', width: theme.inputRow.tap, height: 'var(--h5-ib-row)', p: 0, color: 'text.secondary', userSelect: 'none',
   '&:hover': { color: 'text.primary' },
-  [TOUCH]: { width: theme.inputRow.tapTouch, minHeight: 0, '&::after': { content: '""', position: 'absolute', left: 0, right: 0, top: `calc((var(--h5-ib-row) - ${theme.inputRow.tapTouch}px) / 2)`, height: theme.inputRow.tapTouch } },
+  [TOUCH]: { width: theme.inputRow.tapTouch, minHeight: 0, zIndex: 1, '&::after': { content: '""', position: 'absolute', left: 0, right: 0, top: `calc((var(--h5-ib-row) - ${theme.inputRow.tapTouch}px) / 2)`, height: theme.inputRow.tapTouch } },
 });
 const END = { flex: '0 1 auto', minWidth: 0, alignSelf: 'flex-end', display: 'flex', alignItems: 'center', height: 'var(--h5-ib-row)', pl: 1, pr: 0.5, fontFamily: theme => theme.typography.fontFamily };
 const CAPTION = { minWidth: 0, mr: 0.5, typography: 'caption', lineHeight: 'var(--h5-ib-row)', color: 'text.secondary', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };

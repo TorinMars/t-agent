@@ -418,10 +418,20 @@ async function fingers(browser, base, engine) {
   await page.locator('#h5-translate-button[data-shown]').waitFor(WAIT);
   const arrow = await middle('#h5-translate-button');
   await touch('touchStart', arrow.x, arrow.y);
-  await page.waitForTimeout(700);
-  await touch('touchEnd');
   await until(() => calls(engine, '/messages').length === 1, 'the arrow held sends');
-  await page.waitForTimeout(300);
+  // The turn begins under the finger: Stop stands where the arrow was, and the release does not press it. A tap after that does.
+  engine.chat.setState('running');
+  await page.locator('#h5-chat-stop').waitFor(WAIT);
+  const interrupts = calls(engine, '/interrupt').length;
+  const covered = await rect(page, '#h5-chat-stop');
+  assert.ok(covered.left <= arrow.x && covered.right >= arrow.x, `Stop is under the finger ${JSON.stringify([covered, arrow])}`);
+  await touch('touchEnd');
+  await page.waitForTimeout(450);
+  assert.equal(calls(engine, '/interrupt').length, interrupts, 'the release of a held send does not stop the turn');
+  await page.locator('#h5-chat-stop').tap();
+  await until(() => calls(engine, '/interrupt').length === interrupts + 1, 'a tap on Stop');
+  engine.chat.setState('idle');
+  await page.locator('#h5-chat-stop').waitFor({ state: 'detached', ...WAIT });
   assert.deepEqual([calls(engine, '/messages').map(call => call.body.text), engine.state.translations.filter(text => text === 'git status')], [['git status'], []], 'as typed, once');
   // The microphone: it keeps the finger; released far from it nothing is sent; released in place the words are translated and sent.
   const mic = await middle('#h5-line-mic');

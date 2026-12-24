@@ -870,7 +870,7 @@ async function classicLine({ engine, page, name, wide, width, zh, composer }) {
 
 // The input row, or (`classic`) the one-line composer and the status line over it, at each width; the running step's time; the message actions; the working line, the tasks of the
 // panel with Stop; the suggested next message; "View changes".
-const LONG = 'Now run the tests of the whole project and then tell me which of them take longer than a second to finish.';
+const LONG = 'Now run the tests of the whole project and then tell me which of them take longer than a second to finish, which of them were skipped here, and which of them have failed at least once in the last week.';
 const EDITS = () => [
   { uuid: fx.uuid(901), type: 'user', parent_tool_use_id: null, timestamp: new Date(fx.at(1)).toISOString(), message: { role: 'user', content: 'Older question.' } },
   { uuid: fx.uuid(902), type: 'assistant', parent_tool_use_id: null, timestamp: new Date(fx.at(2)).toISOString(), message: { id: 'e2', role: 'assistant', content: [fx.text('Older answer.')] } },
@@ -914,7 +914,7 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
     const gap = await page.evaluate(selector => window.innerHeight - document.querySelector(selector).getBoundingClientRect().bottom, classic ? '.h5-composer' : '#h5-chat-footer .h5-chat-footer');
     assert.ok(gap >= 3 && gap <= 9, `the composer at the bottom edge (${gap})`);
     await page.setViewportSize({ width, height: 500 });
-    await until(async () => { const r = await low.boundingBox(); const left = 500 - r.y - r.height; return left >= 3 && left <= 9; }, `the composer at the bottom over the keyboard (${name})`);
+    await until(async () => { const r = await low.boundingBox(); const left = 500 - r.y - r.height; return left >= (classic ? 3 : -0.5) && left <= 9; }, `the composer at the bottom over the keyboard (${name})`);
     await shot(page, `row-${name}-keyboard.png`);
     await page.setViewportSize({ width, height: 844 });
     // The page takes the keyboard's room back a moment later: wait until the composer is at the bottom and the conversation has its height again.

@@ -305,7 +305,9 @@ async function headers(browser, at, { width, height, touch, zh }) {
     })();
     if (SHOTS) pictures[kind] = (await page.locator('.h5-header').screenshot()).toString('base64');
     if (touch) {
-      // With the keyboard up the two collapse alike.
+      // With the keyboard up the two collapse alike. The page measures its height again until a second after a focus change (`settleViewport`; the menu just
+      // closed), which would take this made-up keyboard down again.
+      await sleep(1100);
       await page.evaluate(() => window.H5UI.set({ keyboard: 'draft', softKeyboard: true }));
       await page.locator('.h5-header[data-collapsed]').waitFor();
       await settled(page);

@@ -157,6 +157,8 @@ async function showSession(view, id) {
   // A tap on the task opens its list, or closes a list that is open.
   if (!(await row(view, id).isVisible())) await view.press(page.locator(`#h5-tasks .h5-task-title:text-is("${TASK_TITLE}")`));
   await view.press(row(view, id).locator('.h5-terminal-main'));
+  // The chat shown before has the same elements: wait for this one, or a text typed at once goes into the other chat's draft.
+  await page.waitForFunction(wanted => window.H5UI.get().shownTarget && window.H5UI.get().shownTarget.terminalId === wanted, id);
   await page.locator(`#h5-terminal .h5-chat-root`).waitFor();
   await settled(page);
 }

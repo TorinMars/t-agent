@@ -1,6 +1,6 @@
 // The "Recent" tab of the task list ("Recent tab" in docs/design/page-task-list.md): the sessions this device used, most recent first, as one flat list:
 // the same entries and order as the session switcher (h5.js `state.recent`, recent-sessions.mjs). Each row: the session's tile with its state dot, its
-// name, when it was last used ("Current" for the shown one), and a line with the device tag, the task and the state word in the state's colour. A tap
+// name, when it was last used (short: "now", "5m", "2h"), and a line with the device tag, the task and the state word in the state's colour. A tap
 // opens the session the way the task list and the switcher do (`ui.actions.openRow`); the "⋯" opens the menu of a session row (`recentMore`) with
 // "Remove from Recent" (only the list changes), and Rename puts the rename field of the task list in place of the row. "Clear list" at the right of
 // the caption empties the list except the shown session. The search field of the list applies here too (`filterRecent`). A lazy chunk of its own (screen-recent.jsx, lazy-screens.jsx `RecentScreen`), loaded when
@@ -13,7 +13,7 @@ import { t } from './common.jsx';
 import { columnStatus } from './session-state.mjs';
 import { openIn } from './session-look.mjs';
 import { filterRecent, recentRows } from './recent-rows.mjs';
-import { NextWaiting, RecentRow, useMinute, whenText } from './RecentRow.jsx';
+import { NextWaiting, RecentRow, useMinute, whenTexts } from './RecentRow.jsx';
 import { nextWaitingRow } from './waiting.mjs';
 import { shallowEqual } from './store.mjs';
 import { TOUCH, isCompact } from './theme.mjs';
@@ -71,7 +71,7 @@ export function RecentList({ ui, query, rename }) {
         <Box component="ul" ref={listRef} aria-labelledby={state.compact ? undefined : 'h5-recent-caption'} aria-label={state.compact ? t('Sessions you used, most recent first') : undefined} sx={{ position: 'relative', listStyle: 'none', m: 0, p: 0 }}>
           {rows.map(row => {
             const renaming = rename && rename.rename && rename.rename.task === row.ref && rename.rename.kind === 'terminal' && String(rename.rename.id) === row.terminalId ? rename : null;
-            return <RecentRow key={row.key} row={row} when={whenText(row, now, state.compact)} longWhen={state.compact ? whenText(row, now) : ''} ui={ui} rename={renaming} compact={state.compact} />;
+            return <RecentRow key={row.key} row={row} {...whenTexts(row, now)} ui={ui} rename={renaming} compact={state.compact} />;
           })}
         </Box>
       ) : <Typography className="h5-list-note" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>{t('No matching sessions')}</Typography>}

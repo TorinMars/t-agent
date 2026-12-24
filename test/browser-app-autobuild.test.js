@@ -350,9 +350,13 @@ function earlier(dataDir, lock = LOCKFILE) {
   return dir;
 }
 
-test('tools of an earlier source folder with a byte-equal lock file are cloned with cp -Rc; no npm ci', async () => {
+// A lock file as a release writes it: the app's own version in two places.
+const released = (version, electron = '45.8.2') => ({ name: 'app', version, packages: { ...LOCKFILE.packages, '': { name: 'app', version }, 'node_modules/electron': { version: electron, dev: true } } });
+
+test('tools of an earlier release whose lock file differs only in the app’s version are cloned with cp -Rc; no npm ci', async () => {
   const w = world({ tools: false });
-  const before = earlier(w.dataDir);
+  const before = earlier(w.dataDir, released('2.9.0'));
+  w.fetcher.ensureSource = async () => { putSource(w.source, released('3.0.0')); return { dir: w.source }; };
   await w.service.start();
   const done = w.fire(autobuild.DELAY_MS);
   const copy = await w.spawned(1);
@@ -371,15 +375,20 @@ test('tools of an earlier source folder with a byte-equal lock file are cloned w
   assert.equal((await done).state, 'updated');
 });
 
-test('another lock file, or a copy that fails, means npm ci', async () => {
-  const other = world({ tools: false });
-  earlier(other.dataDir, { ...LOCKFILE, lockfileVersion: 3 });
-  await other.service.start();
-  const done = other.fire(autobuild.DELAY_MS);
-  const ci = await other.spawned(1);
-  assert.equal(ci.args[3], 'ci');
-  ci.child.emit('close', 1, null);
-  await done;
+test('a package of another version, a lock file that is not JSON, or a copy that fails means npm ci', async () => {
+  for (const change of ['package', 'broken']) {
+    const other = world({ tools: false });
+    const dir = earlier(other.dataDir, released('2.9.0', change === 'package' ? '44.0.0' : '45.8.2'));
+    if (change === 'broken') write(dir, 'package-lock.json', 'not json');
+    else write(dir, 'node_modules/.package-lock.json', JSON.stringify({ packages: { 'node_modules/electron': { version: '44.0.0' }, 'node_modules/@electron/packager': { version: '20.3.1' } } }));
+    other.fetcher.ensureSource = async () => { putSource(other.source, released('3.0.0')); return { dir: other.source }; };
+    await other.service.start();
+    const done = other.fire(autobuild.DELAY_MS);
+    const ci = await other.spawned(1);
+    assert.equal(ci.args[3], 'ci', change);
+    ci.child.emit('close', 1, null);
+    await done;
+  }
 
   const broken = world({ tools: false });
   earlier(broken.dataDir);
@@ -466,6 +475,34 @@ test('the real fetch service: an unreachable GitHub is waiting, a wrong checksum
     assert.equal(state.state, expected, String(status));
     assert.equal(w.spawns.length, 0);
   }
+});
+
+test('after a finished install the built output of this source folder and of the previous one goes; not while a build by hand stages there', async () => {
+  const first = world();
+  await first.service.start();
+  const done = first.fire(autobuild.DELAY_MS);
+  await succeed(first, 1);
+  await installs(first, 2);
+  await done;
+  assert.ok(!fs.existsSync(path.join(first.source, 'dist')));
+  assert.ok(fs.existsSync(path.join(first.source, 'node_modules')), 'the tools stay');
+  write(first.source, 'dist/T-Agent Browser.app/Contents/Info.plist', '{}'); // as a build by hand leaves it
+  const second = world({ dataDir: first.dataDir, root: first.root, home: first.home, pin: pinOf('3.0.1', 'd') });
+  await second.service.start();
+  const next = second.fire(autobuild.DELAY_MS);
+  await succeed(second, 1);
+  await installs(second, 2);
+  await next;
+  assert.ok(!fs.existsSync(path.join(second.source, 'dist')) && !fs.existsSync(path.join(first.source, 'dist')));
+
+  const busy = world();
+  write(busy.source, 'dist/.build-browser-9999/x', 'x'); // 9999 is a live process
+  await busy.service.start();
+  const running = busy.fire(autobuild.DELAY_MS);
+  await succeed(busy, 1);
+  await installs(busy, 2);
+  assert.equal((await running).state, 'updated');
+  assert.ok(fs.existsSync(path.join(busy.source, 'dist', '.build-browser-9999')));
 });
 
 test('the next pin keeps the one installed before it', async () => {

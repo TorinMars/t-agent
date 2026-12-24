@@ -3,7 +3,7 @@
 // what differs:
 // - the source is the pinned release's archive, unpacked in the data home (services/browser-app-fetch.js); a download that fails is `waiting` with
 //   a retry, never a stored failure;
-// - the build needs that folder's node_modules (Electron and the packager): copied from an earlier source folder with the same lock file, else
+// - the build needs that folder's node_modules (Electron and the packager): copied from an earlier source folder whose lock file names the same packages, else
 //   `npm ci` runs there first;
 // - the build runs without --install, and the new bundle is installed only while the app is closed (an Electron app keeps loading files from its
 //   bundle): until then the state is `ready` and `pgrep` looks every POLL_MS;
@@ -341,7 +341,7 @@ function createBrowserAppAutobuild({
     return !stopped;
   }
 
-  // Copies the tools of an earlier source folder with the same lock file, under a temporary name outside the source folder (a half copy in it
+  // Copies the tools of an earlier source folder with the same packages, under a temporary name outside the source folder (a half copy in it
   // would change what the build hashes), then renames. Returns whether the tools are whole afterwards.
   async function copyTools() {
     const from = reusableTools(sourcesDir(dataDir), appDir, { fs });
@@ -400,13 +400,29 @@ function createBrowserAppAutobuild({
     return true;
   }
 
-  // The new version is in place: it is said, and the source folders and archives of older releases go (this pin and the one before stay).
+  // The built bundle of a source folder (a few hundred MB), which nothing reads once the app is installed. Only a real dist/ of a real folder,
+  // and not while a build by hand is staging in it.
+  function removeBuilt(folder) {
+    const dist = path.join(folder, 'dist');
+    try {
+      if (!fs.lstatSync(folder).isDirectory() || !fs.lstatSync(dist).isDirectory()) return;
+      if (fs.readdirSync(dist).some(name => { const match = STAGING.exec(name); return match && isAlive(Number(match[1])); })) return;
+      fs.rmSync(dist, { recursive: true, force: true });
+    } catch (error) {
+      if (error.code !== 'ENOENT') log(`[browser-app] could not remove the built output: ${scrub(error.message)}`);
+    }
+  }
+
+  // The new version is in place: it is said, the source folders and archives of older releases go (this pin and the one before stay), and so
+  // does the built output of those two.
   function installed() {
     if (installedPin && installedPin.sha256 !== pin.sha256) previousPin = installedPin;
     installedPin = pin;
     log(`[browser-app] ${BUNDLE_NAME} updated to ${version}`);
     const done = setState({ state: 'updated' }, { persist: true });
     try { fetcher.prune([pin, previousPin]); } catch (error) { log(`[browser-app] could not remove older sources: ${error.code || error.message}`); }
+    removeBuilt(appDir);
+    if (previousPin) removeBuilt(path.join(sourcesDir(dataDir), sourceName(previousPin)));
     return done;
   }
 

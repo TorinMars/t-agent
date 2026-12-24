@@ -56,7 +56,7 @@ test('by hand: the pinned source, npm ci when needed, then its build script with
   assert.equal(failed.calls.length, 1);
 });
 
-test('by hand: tools of an earlier source folder with the same lock file are copied', async () => {
+test('by hand: tools of an earlier source folder with the same packages are copied', async () => {
   const w = byHand();
   const earlier = path.join(sourcesDir(w.data), '2.9.0-000000000000');
   source(earlier);

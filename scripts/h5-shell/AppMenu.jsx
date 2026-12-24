@@ -12,8 +12,8 @@ import { TOUCH } from './theme.mjs';
 // An app's menu ("The search and command bar" and "Built in step 5" in docs/design/apps-built-steps-1-5.md): Open, Pin to bar or rail (Unpin when it is pinned), the app's settings
 // and Turn off, from `menuItems` of all-apps-model.mjs. The same menu opens from a tile of All apps (AllApps.jsx) and from a result row of the search and command bar
 // (CommandBar.jsx): by touch and hold, a right click, the ⋯ button, and Cmd or Ctrl+P on the selected row. `onPick(id)` gets the item's id (open, pin, unpin, settings, off, on).
-export function AppMenu({ anchorEl, open, app, wide, onClose, onPick }) {
-  const items = app ? menuItems(app, { wide }) : [];
+export function AppMenu({ anchorEl, open, app, onClose, onPick }) {
+  const items = app ? menuItems(app) : [];
   return (
     <Menu
       id="h5-app-menu" anchorEl={anchorEl} open={open && Boolean(app)} onClose={onClose} data-app={app ? app.id : undefined}
@@ -83,7 +83,7 @@ export function useAppActions(ui, onData) {
   const latest = useRef(onData);
   latest.current = onData;
   return useMemo(() => createAppActions({
-    query: appsQuery(), api, notify: ui.notify, translate: t, describe: errorText, wide: () => Boolean(ui.get().wide), onData: answer => { if (ui.actions.setAppsData) ui.actions.setAppsData(answer); latest.current(answer); }, // the bar and the rail follow a pin or an unpin at once (apps-nav.mjs)
+    query: appsQuery(), api, notify: ui.notify, translate: t, describe: errorText, onData: answer => { if (ui.actions.setAppsData) ui.actions.setAppsData(answer); latest.current(answer); }, // the rail follows a pin or an unpin at once (apps-nav.mjs)
     setLearn: on => { if (ui.actions.setLearnEnabled) ui.actions.setLearnEnabled(on); },
   }), [ui]);
 }

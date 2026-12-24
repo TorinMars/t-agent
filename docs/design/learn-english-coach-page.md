@@ -28,8 +28,7 @@ The English chat becomes ONE continuous conversation with a coach. The approved 
 ## The conversation
 
 - **Phone**: a Learn mode page with its app bar (back arrow, "English chat", the menu `#h5-learn-coach-more`), the conversation
-  (`#h5-learn-coach[data-layout="phone"]`) and the input at the bottom. While the coach is open on a phone the bottom navigation steps aside
-  (`state.learnCoach`, set by `Coach`, read by BottomNav.jsx like a keyboard: no room kept), so the input sits at the bottom of the window with the
+  (`#h5-learn-coach[data-layout="phone"]`) and the input at the bottom. On a phone the input sits at the bottom of the window with the
   safe-area inset and the message list keeps at least 55% of a 390x844 window; the header's back arrow closes Learn (the bar is back).
   Only the coach does this: the old chat, the series and the other Learn pages keep the bar. **Computer**: the whole page right of the rail without
   padding and one title row: the panel's own "Learn English", with the coach's menu at its right end before the panel's close button (no second row for the chat), the messages in a 760px column. Listen is a button under the title row and is not in the menu too. (Where the chat is a pane beside the old home it keeps its own h6 title with the menu and `#h5-learn-back`.) No chats list, no New chat.
@@ -162,7 +161,7 @@ learning settings (shared, synced); the first three are on unless false.
 ## Tests
 
 `test/learn-series.test.js` (the kept series on the server: the check, the merge rule, save / resume / end / replace / the age limit, the cards mapped to the engine's own, the result that ends it, two engines, a stopped answer kept) and the kept series of a company computer in `test/learn-sync.test.js`; `test/h5-learn-coach.test.js` (the series: exercises, steps, the retest, misses at the end, the stored form, the result; the stream lines, merging, the
-cards, the divider, suggestions, Remembered, notes, usage) and `scripts/test-h5-learn-coach-browser.cjs` (390x844 touch; the Model choice, its 44px target, the Claude caption read with `claude=1` and again after choosing Claude, the privacy line, the notice line and "Answered by Claude"; with the checks of the compact layout: no bottom navigation, the message list at
+cards, the divider, suggestions, Remembered, notes, usage) and `scripts/test-h5-learn-coach-browser.cjs` (390x844 touch; the Model choice, its 44px target, the Claude caption read with `claude=1` and again after choosing Claude, the privacy line, the notice line and "Answered by Claude"; with the checks of the compact layout: the message list at
 least 55% of the window, the plan card in one row, the usage line opened by a tap, the chips in one line above the input; and 1440x900 against a
 stub of the contract; Learn as only the coach (no home on either size, her back closes Learn, the coach filling the page at 1440x900); the
 buttons of `open_screen` and the screens they open, whose back returns to her; the link `/h5?learn=progress`; the menu's Learn settings also while
@@ -174,12 +173,12 @@ against a stub without the coach route.
 
 When the engine has the coach (`coachOnly` in `Learn` of `scripts/h5-shell/Learn.jsx`), the Learn page is ONLY the coach, on a phone and a computer:
 no home (no today card, practice modes, Mistakes, Ask card, Your material, Learn settings or How learning works buttons). Every way into Learn (the
-rail, the bottom navigation, a link) opens her. The view with nothing else open is `COACH_HOME` (`{ kind: 'chat' }`).
+rail (a phone's is in the drawer), a link) opens her. The view with nothing else open is `COACH_HOME` (`{ kind: 'chat' }`).
 
 - **Phone**: she is the full-screen page (`#h5-learn[data-coach="only"]`, `CoachLearnPhone`; where the home is without her), and a screen she
   opens slides in over her as a second modal (`#h5-learn-mode`), so one back press (back.mjs) closes one layer: a screen returns to her
   (`leaveView`), then she closes Learn. Her header has ids of its own (`#h5-learn-coach-back`, `#h5-learn-coach-title`) because she stays drawn
-  under a screen (which has `#h5-learn-back` and `#h5-learn-view-title`); while covered she gives the bottom navigation back (`covered`).
+  under a screen (which has `#h5-learn-back` and `#h5-learn-view-title`); `covered` says a screen lies over her.
 - **Computer**: `#h5-learn[data-coach="only"]` right of the rail; she fills it (no 420px home column). A screen she opens takes her place in a
   scrolling pane (at most 880px wide, centred); its × (`#h5-learn-back`) and Escape return to her. Her own × and Escape close Learn.
 - **The other screens** stay, without a manual entry: practice sessions (Daily review, Practice, Spell the word, Dictation, Fill the gap, Say it),

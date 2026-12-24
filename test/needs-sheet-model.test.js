@@ -65,25 +65,6 @@ test('rowButtons: T-Attention\'s own actions, Open session only when the session
   for (const name of ['Confirm', 'Reject', 'Handled', 'Mark as done']) assert.ok(source.includes(`'${name}'`), `${name} is run by attention-actions.jsx`);
 });
 
-test('the swipe on the bottom bar starts on the bar only', async () => {
-  const { barSwipeMayStart, onBarArea } = await load('needs-model.mjs');
-  const ok = { wide: false, narrow: true, barShown: true, onBar: true, modalOpen: false, needsOpen: false };
-  assert.equal(barSwipeMayStart(ok), true);
-  assert.equal(barSwipeMayStart({ ...ok, onBar: false }), false, 'the terminal and the rest of the page never start it');
-  assert.equal(barSwipeMayStart({ ...ok, modalOpen: true }), false, 'a dialog, a sheet or a menu is open');
-  assert.equal(barSwipeMayStart({ ...ok, needsOpen: true }), false, 'the sheet is open already');
-  assert.equal(barSwipeMayStart({ ...ok, wide: true, narrow: false }), false, 'the wide layout has a side sheet instead');
-  assert.equal(barSwipeMayStart({ ...ok, barShown: false }), false, 'a keyboard is up: no bar');
-  assert.equal(barSwipeMayStart({}), false, 'nothing is assumed');
-  // The bar's rect with a 34px strip of the system's home gesture at its bottom.
-  const bar = { left: 0, right: 390, top: 754, bottom: 844 };
-  assert.equal(onBarArea(bar, 34, { x: 100, y: 780 }), true);
-  assert.equal(onBarArea(bar, 34, { x: 100, y: 840 }), false, 'the home-gesture strip is the system\'s');
-  assert.equal(onBarArea(bar, 34, { x: 100, y: 700 }), false, 'above the bar');
-  assert.equal(onBarArea(bar, 0, { x: 100, y: 843 }), true, 'no inset: all of the bar');
-  assert.equal(onBarArea(null, 0, { x: 1, y: 1 }), false);
-});
-
 test('the keyboard shortcut is Cmd or Ctrl+Shift+Y', async () => {
   const { isNeedsShortcut } = await load('needs-model.mjs');
   const key = (extra = {}) => ({ key: 'Y', code: 'KeyY', shiftKey: true, metaKey: false, ctrlKey: false, altKey: false, repeat: false, ...extra });
@@ -97,17 +78,6 @@ test('the keyboard shortcut is Cmd or Ctrl+Shift+Y', async () => {
   assert.equal(isNeedsShortcut(key({ metaKey: true, key: 'z', code: 'KeyZ' }), true), false);
   assert.equal(isNeedsShortcut(key({ metaKey: true, key: 'н', code: 'KeyY' }), true), true, 'another layout: the key in the place of Y');
   assert.equal(isNeedsShortcut(null, true), false);
-});
-
-test('the tip is due once, on a phone, when something needs the person', async () => {
-  const { needsTipDue } = await load('needs-model.mjs');
-  const base = { seen: false, count: 3, narrow: true, touch: true };
-  assert.equal(needsTipDue(base), true);
-  assert.equal(needsTipDue({ ...base, seen: true }), false, 'shown before');
-  assert.equal(needsTipDue({ ...base, count: 0 }), false, 'nothing to swipe for');
-  assert.equal(needsTipDue({ ...base, narrow: false }), false, 'a computer has the shortcut and the badge');
-  assert.equal(needsTipDue({ ...base, touch: false }), false);
-  assert.equal(needsTipDue(), false);
 });
 
 test('releaseStops: a stop or closed, by the position and the speed', async () => {
@@ -127,18 +97,18 @@ test('releaseStops: a stop or closed, by the position and the speed', async () =
   assert.equal(releaseStops({ offset: 100, stops, size, velocity: SHEET_DRAG.flick + 0.1 }), 1, 'a flick down from full stops at half');
   assert.equal(releaseStops({ offset: half + 60, stops, size, velocity: SHEET_DRAG.flick + 0.1 }), 'close', 'a flick down from half closes');
   assert.equal(releaseStops({ offset: half + 2, stops, size, velocity: SHEET_DRAG.flick + 0.1 }), 1, 'a flick that moved the sheet less than a little is a touch');
-  assert.equal(releaseStops({ offset: size - 40, stops, size, velocity: -(SHEET_DRAG.flick + 0.1) }), 1, 'a flick up from closed (the swipe on the bar) opens it at half, not full');
-  assert.equal(releaseStops({ offset: size - 300, stops, size }), 'close', 'a slow, short pull up from the bar does not open it');
+  assert.equal(releaseStops({ offset: size - 40, stops, size, velocity: -(SHEET_DRAG.flick + 0.1) }), 1, 'a flick up from closed (a swipe from outside) opens it at half, not full');
+  assert.equal(releaseStops({ offset: size - 300, stops, size }), 'close', 'a slow, short pull up from outside does not open it');
   assert.equal(releaseStops({ offset: size - 460, stops, size }), 1, 'a slow pull up to a good part of the half height opens it');
   assert.equal(releaseStops({ offset: 100, stops: [half, 0], size }), 0, 'the order of the stops does not matter');
-  // The finger on the bar: the sheet rises with it, never past full, never below closed.
+  // The finger outside the sheet: it rises with it, never past full, never below closed.
   assert.equal(risenOffset(size, 0), size);
   assert.equal(risenOffset(size, 250), 550);
   assert.equal(risenOffset(size, 5000), 0);
   assert.equal(risenOffset(size, -30), size);
 });
 
-test('the registry of sheets that a finger on the bar drives', async () => {
+test('the registry of sheets that a finger elsewhere on the page drives', async () => {
   const { registerSheetControl, sheetControl } = await load('sheet-drag.mjs');
   assert.equal(sheetControl('h5-x'), null);
   const control = { size: () => 1 };
@@ -170,20 +140,20 @@ function sharedStub() {
 }
 async function startedNeeds(t, { state = {}, apple = true } = {}) {
   const { createStore, initialState } = await load('store.mjs');
-  const { startNeeds, NEEDS_TIP_KEY } = await load('needs-sheet-state.mjs');
+  const { startNeeds } = await load('needs-sheet-state.mjs');
   const shared = sharedStub();
   t.after(() => { delete globalThis.TAPageState; });
   const ui = createStore({ ...initialState(), input: 'touch', wide: false, ...state });
   ui.notices = [];
   ui.notify = (text, type, options) => { ui.notices.push({ text, type, options }); return ui.notices.length; };
   const doc = fakeDoc();
-  const needs = startNeeds(ui, { t: text => text, apple, doc });
+  const needs = startNeeds(ui, { apple, doc });
   t.after(() => needs.stop());
-  return { ui, doc, shared, needs, NEEDS_TIP_KEY };
+  return { ui, doc, shared, needs };
 }
 
 test('openNeeds, closeNeeds, toggleNeeds: one open flag; the side sheet of a wide screen makes the others make way', async t => {
-  const { ui, shared, NEEDS_TIP_KEY } = await startedNeeds(t, { state: { wide: true, attention: { open: true, items: [], needs: 0 }, design: { open: true }, files: { open: true } } });
+  const { ui } = await startedNeeds(t, { state: { wide: true, attention: { open: true, items: [], needs: 0 }, design: { open: true }, files: { open: true } } });
   const closed = [];
   ui.actions.closeAttention = () => { closed.push('attention'); ui.set({ attention: { ...ui.get().attention, open: false } }); };
   ui.actions.closeDesign = () => { closed.push('design'); ui.set({ design: { open: false } }); };
@@ -191,7 +161,6 @@ test('openNeeds, closeNeeds, toggleNeeds: one open flag; the side sheet of a wid
   ui.actions.openNeeds();
   assert.equal(ui.get().needsOpen, true);
   assert.deepEqual(closed, ['attention', 'design', 'files'], 'a wide screen shows one side sheet at a time');
-  assert.equal(shared.get(NEEDS_TIP_KEY), '1', 'a person who opened it needs no tip');
   ui.actions.toggleNeeds();
   assert.equal(ui.get().needsOpen, false);
   ui.actions.toggleNeeds();
@@ -235,55 +204,18 @@ test('Cmd+Shift+Y opens and closes it, and leaves a dialog, the mind maps and ot
   assert.equal(ui.get().needsOpen, false);
 });
 
-test('the tip is shown once per person, after something needs them, never over a dialog', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { ui, doc, shared, NEEDS_TIP_KEY } = await startedNeeds(t);
-  t.mock.timers.tick(5000);
-  assert.deepEqual(ui.notices, [], 'nothing needs the person: no tip');
-  doc.modal = true;
-  ui.set({ attention: { open: false, status: 'ready', items: [], needs: 2, live: true, focus: null } });
-  t.mock.timers.tick(5000);
-  assert.deepEqual(ui.notices, [], 'a dialog is open: not now');
-  assert.equal(shared.get(NEEDS_TIP_KEY), undefined, 'and not marked as shown');
-  doc.modal = false;
-  ui.set({ browserRequests: [] }); // the next change looks again
-  t.mock.timers.tick(5000);
-  assert.equal(ui.notices.length, 1);
-  assert.equal(ui.notices[0].text, 'Swipe up on the bar for what needs you');
-  assert.equal(ui.notices[0].type, 'info');
-  assert.equal(ui.notices[0].options.action.label, 'OK');
-  assert.ok(ui.notices[0].options.ms >= 8000, 'long enough to read');
-  assert.equal(shared.get(NEEDS_TIP_KEY), '1', 'the shared page state remembers it');
-  ui.set({ attention: { ...ui.get().attention, needs: 3 } });
-  t.mock.timers.tick(5000);
-  assert.equal(ui.notices.length, 1, 'once');
-});
-
-test('the tip is not shown to a person who saw it on another device, or on a computer', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const attention = { open: false, status: 'ready', items: [], needs: 2, live: true, focus: null };
-  const seen = await startedNeeds(t, { state: { attention } });
-  seen.shared.set(seen.NEEDS_TIP_KEY, '1');
-  seen.ui.set({ browserRequests: [] });
-  t.mock.timers.tick(5000);
-  assert.deepEqual(seen.ui.notices, []);
-  const wide = await startedNeeds(t, { state: { attention, wide: true, input: 'pointer' } });
-  t.mock.timers.tick(5000);
-  assert.deepEqual(wide.ui.notices, []);
-});
-
-test('the wiring: the sheet is a lazy chunk, the bar and the rail open it, the key is declared and the Chinese text is there', () => {
+test('the wiring: the sheet is a lazy chunk, the rail and the shortcut open it, and the Chinese text is there', () => {
   const fs = require('node:fs');
   const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   assert.match(read('scripts/h5-shell/lazy-screens.jsx'), /NeedsScreen = screen\(\(\) => import\('\.\/screen-needs\.jsx'\), 'NeedsSheet'/);
-  assert.match(read('scripts/h5-shell/lazy-screens.jsx'), /'#h5-bnav, #h5-nav-attention', NeedsScreen/, 'a touch of the bar asks for the chunk');
-  assert.match(read('scripts/h5-shell/App.jsx'), /<BarGestures ui=\{ui\} \/>/);
+  assert.match(read('scripts/h5-shell/lazy-screens.jsx'), /'#h5-nav-attention', NeedsScreen/, 'the rail\'s item asks for the chunk');
   assert.match(read('scripts/h5-shell/App.jsx'), /part=\{NeedsScreen\}/);
   assert.match(read('scripts/h5-shell/entry.jsx'), /startNeeds\(ui,/);
   assert.match(read('scripts/h5-shell/NavRail.jsx'), /needsClick/, 'a click on the badge of the rail opens it');
-  assert.match(read('scripts/h5-shell/BottomNav.jsx'), /id="h5-bnav-needs"/, 'a button for the one who cannot swipe');
-  assert.match(read('public/js/local-keys.js'), /'h5-needs-tip', 'local', 'cache-of-shared-state'/);
-  assert.match(read('public/js/page-state.js'), /'h5-needs-tip'/, 'a shared page choice');
+  // The old phone bar's gesture, hidden button and tip are gone.
+  for (const file of ['BottomNav.jsx', 'BarGestures.jsx']) assert.equal(fs.existsSync(path.join(__dirname, '..', 'scripts', 'h5-shell', file)), false, file);
+  assert.doesNotMatch(read('scripts/h5-shell/needs-sheet-state.mjs'), /notify/, 'no tip about a gesture that is gone');
   const zh = read('public/js/i18n-zh-ui.js');
-  for (const text of ['Swipe up on the bar for what needs you', 'Send back', '{1} working', 'Nothing needs you']) assert.ok(zh.includes(`"${text}":`), `${text} has a Chinese text`);
+  assert.ok(!zh.includes('Swipe up on the bar for what needs you'));
+  for (const text of ['Send back', '{1} working', 'Nothing needs you']) assert.ok(zh.includes(`"${text}":`), `${text} has a Chinese text`);
 });

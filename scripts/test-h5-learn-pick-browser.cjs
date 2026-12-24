@@ -22,6 +22,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
+const { phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -173,7 +174,7 @@ async function toTerminal(page) {
   if (!(await row.count())) await page.locator('.h5-task-item', { hasText: 'Fix login' }).tap();
   await row.tap();
   await page.waitForFunction(() => !document.body.classList.contains('h5-tasks-open'));
-  await page.waitForFunction(() => document.documentElement.hasAttribute('data-bnav'));
+  await page.waitForFunction(() => window.H5UI && window.H5UI.get().taskList);
 }
 // Opens a screen of Learn the way the coach's button or a link does (ui.actions.openLearn).
 const openScreen = (page, name) => page.evaluate(view => window.H5UI.actions.openLearn(view), name);
@@ -189,7 +190,7 @@ async function openSettings(page) {
     {
       const { context, page, mock } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
       await toTerminal(page);
-      await page.locator('#h5-bnav-learn').tap();
+      await phoneGo(page, 'learn');
       await page.locator('[data-coach="only"] #h5-learn-coach').waitFor();
       await openScreen(page, 'spell');
       await page.locator('#h5-learn-sentence').waitFor();
@@ -410,7 +411,7 @@ async function openSettings(page) {
       mock.level = { level: null, picking: { ...PICKING, picked: 0, skipped: 0, pending: 91 }, translator: true };
       mock.check = () => ({ level: { ...LEVEL, level: 'A2', label: 'elementary', report_at: null }, picking: { ...PICKING, picked: 0, skipped: 0, pending: 91, running: true }, translator: true });
       await toTerminal(page);
-      await page.locator('#h5-bnav-learn').tap();
+      await phoneGo(page, 'learn');
       await openSettings(page, true);
       await page.locator('#h5-learn-level-none').waitFor();
       assert.equal(await text(page, '#h5-learn-level-none'), 'Not estimated yet');
@@ -428,7 +429,7 @@ async function openSettings(page) {
       const { context, page, mock } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
       mock.level = { level: { ...LEVEL }, picking: { ...PICKING }, translator: false };
       await toTerminal(page);
-      await page.locator('#h5-bnav-learn').tap();
+      await phoneGo(page, 'learn');
       await openSettings(page, true);
       await page.locator('#h5-learn-level-no-translator').waitFor();
       assert.equal(await page.locator('#h5-learn-level-check').count(), 0);
@@ -451,7 +452,7 @@ async function openSettings(page) {
       const { context, page, mock } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
       mock.level = null;
       await toTerminal(page);
-      await page.locator('#h5-bnav-learn').tap();
+      await phoneGo(page, 'learn');
       await openSettings(page, true);
       await page.locator('#h5-learn-level-error').waitFor();
       assert.equal(await text(page, '#h5-learn-level-error'), 'Not found');

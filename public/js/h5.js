@@ -274,7 +274,7 @@
     fullHeight = typing ? Math.max(fullHeight, height) : height;
     const wasOpen = keyboardOpen;
     keyboardOpen = fullHeight - height > KEYBOARD_MIN_SHRINK;
-    if (ui.get().softKeyboard !== keyboardOpen) ui.set({ softKeyboard: keyboardOpen }); // the phone's bottom navigation steps aside (BottomNav.jsx)
+    if (ui.get().softKeyboard !== keyboardOpen) ui.set({ softKeyboard: keyboardOpen }); // the shell's rows and sheets follow it
     // The system keyboard's height as last seen: the terminal's own keyboard is at least that high while the input row lies over the prompt, so a swap of
     // the two leaves the row where it is (Terminal.jsx `OSK_FLOAT`). Not kept: the next page measures again.
     if (keyboardOpen) document.documentElement.style.setProperty('--h5-keyboard', `${Math.round(fullHeight - height)}px`);
@@ -1070,6 +1070,18 @@
   ui.actions.expandAll = () => setAllExpanded(true);
   ui.actions.collapseAll = () => setAllExpanded(false);
   ui.actions.closeTasks = closeTasks;
+  // On a phone the drawer lies over every destination's page ("The rail on a phone" in docs/design/page-navigation.md). A page that opens while the drawer
+  // is open (a link, a notice's tap, the command bar, the start of the page) would be hidden under it: the drawer closes. The menu button and the edge
+  // swipe open the drawer over a page that is shown already, which changes no page and is left alone.
+  const pageKey = state => (state.settingsOpen ? 'settings' : state.attention && state.attention.open ? 'attention' : state.app ? `app:${state.app.id}` : '');
+  let shownPage = pageKey(ui.get());
+  ui.subscribe(() => {
+    const state = ui.get();
+    const next = pageKey(state);
+    if (next === shownPage) return;
+    shownPage = next;
+    if (next && state.tasksOpen && !isWide()) closeTasks();
+  });
   // Force refresh: forget what the browser kept for this site (Cache Storage) and load the page again from the network, so a phone that holds an old
   // copy of the scripts gets the new ones. The login, the settings and the open task are kept (they are in the cookie and localStorage).
   ui.actions.refresh = async () => {
@@ -1122,7 +1134,7 @@
   // mind maps. Opening one closes the one that is open, through its own close action.
   const openApp = (id, target) => ui.openApp(id, target);
   const closeApp = id => ui.closeApp(id);
-  // The Learn page (scripts/h5-shell/Learn.jsx, a destination of the rail and the bottom navigation; "The Learn page" in docs/design/learn-english-page.md).
+  // The Learn page (scripts/h5-shell/Learn.jsx, a destination of the rail; "The Learn page" in docs/design/learn-english-page.md).
   // `view` 'chat' opens it on the English coach (the link /h5?learn=coach of the coach's reminder; "Which chat opens" in docs/design/learn-english-coach-page.md).
   let learnSeq = 0;
   const LEARN_VIEWS = /^(?:chat|coach|mistakes|reports|progress|material|settings|settings-study|how|review|practice|spell|dictation|fill|say|listen)$/;
@@ -1135,7 +1147,7 @@
     openApp('learn', typeof view === 'string' && LEARN_VIEWS.test(view) ? { view, seq: ++learnSeq } : null);
   };
   ui.actions.closeLearn = () => closeApp('learn');
-  // The Prototypes page (scripts/h5-shell/Prototypes.jsx, a destination of the rail and the bottom navigation; "The page" in docs/design/prototypes.md).
+  // The Prototypes page (scripts/h5-shell/Prototypes.jsx, a destination of the rail; "The page" in docs/design/prototypes.md).
   // `target`: { id, screen? } opens that prototype in the viewer (the link /h5?proto=<id>&screen=<id>); Prototypes opens it once and clears the target of `state.app`.
   // Opening it closes the app that is open (the Learn page lies in the same place).
   let protoSeq = 0;
@@ -1176,7 +1188,7 @@
   ui.actions.closePrototypeViewer = () => ui.set({ protoViewer: false });
   // The switch is one choice for every device and engine (GET /api/learn/enabled, written by Settings → Plugin market → English learning). It is read at start, when the tab becomes
   // visible or gets the focus (at most every 3 s) and every 60 s while visible, so a change made on another device shows without a reload. A failed read keeps what was known
-  // (an older server without the route: on). Turned off, the Learn page closes and its destination goes from the rail and the bottom navigation.
+  // (an older server without the route: on). Turned off, the Learn page closes and its destination goes from the rail.
   const LEARN_ENABLED_POLL_MS = 60000;
   const LEARN_ENABLED_GAP_MS = 3000;
   let learnEnabledAt = 0;
@@ -1201,7 +1213,11 @@
   ui.actions.toggleTask = ref => { const hit = resolveRef(ref); if (hit) toggleTask(hit.from, hit.item); };
   // A tap on a session row: on the selected task it goes to the terminal; on another task it selects that task and shows the session.
   // A session asked for from somewhere else shows: T-Attention's panel of a wide screen covers the terminal, so it goes.
-  const uncoverTerminal = () => { if (isWide() && ui.get().attention && ui.get().attention.open && ui.actions.closeAttention) ui.actions.closeAttention(); };
+  // On a phone the session is on the Sessions page: the page that is open over it (Settings, T-Attention, an app; the drawer's list is over every one) goes away first.
+  const uncoverTerminal = () => {
+    if (!isWide()) { if (ui.actions.showSessions) ui.actions.showSessions(); return; }
+    if (ui.get().attention && ui.get().attention.open && ui.actions.closeAttention) ui.actions.closeAttention();
+  };
   ui.actions.openRow = (ref, row) => {
     const hit = resolveRef(ref);
     if (!hit) return;
@@ -2316,11 +2332,11 @@
         ...(recent ? removeStep(source, task.id, row.terminal_id) : []),
       ],
       [
-        ...(open ? [['Copy text', () => { closeTerminalMenu(); closeTasks(); openCopy(); }]] : []),
+        ...(open ? [['Copy text', () => { closeTerminalMenu(); closeTasks(); uncoverTerminal(); openCopy(); }]] : []),
         ['Remember this', () => askRemember(source, task, row.terminal_id, row.title)],
         ...startCommandSteps(target),
         ...forkStep(source, task, row),
-        ['Reopen', () => { closeTerminalMenu(); closeTasks(); switchTerminal(row); }],
+        ['Reopen', () => { closeTerminalMenu(); closeTasks(); uncoverTerminal(); switchTerminal(row); }],
         ...(recent ? [] : sessionSteps(source, task, row.terminal_id)),
       ],
       row.ui === 'chat' ? [] : [['Restart in the working directory', () => void restartTerminal(target), 'danger']],
@@ -2875,7 +2891,7 @@
     // A Claude session made from a chip row (not an earlier session): its chip is the one the dialog opens on next time, on every device.
     if (made && ui.backend.AGENTS.includes(options.agent) && !options.session_id && newBackend !== null) ui.backend.writeChoice(newBackend);
     closeTerminalMenu();
-    if (made) closeTasks();
+    if (made) { closeTasks(); uncoverTerminal(); }
     if (made && replace) replaceRecent(replace);
   }
   // A session made through the fan's New session replaces the one shown at the press in Recent ("Recent sessions (h5.js)" in docs/design/shared-page-state.md): the
@@ -2914,13 +2930,10 @@
     // `publishSources` runs on every selection; a view hears only of a real change
     if (mindmap && text !== mindmapSourcesSent) { mindmapSourcesSent = text; mindmap.setSources(list); }
   }
-  // The phone's bottom navigation (BottomNav.jsx, `html[data-bnav]` while it is shown): the full-window views end above it.
-  const bottomNavSpace = () => {
-    if (!document.documentElement.hasAttribute('data-bnav')) return 0;
-    const bar = document.getElementById('h5-bnav');
-    // The Listen mini player bar (ListenDock.jsx) sits right above it while a mix is loaded.
-    const listen = document.getElementById('h5-listen-dock');
-    return (bar ? bar.getBoundingClientRect().height : 0) + (listen ? listen.getBoundingClientRect().height : 0);
+  // A phone's full-window views end above the Listen mini player bar (ListenDock.jsx) while a mix is loaded.
+  const listenSpace = () => {
+    const listen = isWide() ? null : document.getElementById('h5-listen-dock');
+    return listen ? listen.getBoundingClientRect().height : 0;
   };
   // The same height rule as fitViewport: visualViewport.height is believed only while something that raises a keyboard is focused (iOS Home Screen apps report wrong small heights).
   function fitMindmapView() {
@@ -2928,8 +2941,8 @@
     const offset = viewport ? viewport.offsetTop : 0;
     const visible = viewport ? offset + viewport.height : window.innerHeight;
     const typing = pointerMode() || keyboardOpen || raisesKeyboard(document.activeElement);
-    const bottom = (typing ? visible : Math.max(visible, window.innerHeight)) - bottomNavSpace();
-    // The mind maps are a top layer ("The layers" in docs/design/page-navigation.md). Phone: at most 88% of the window high, less when the keyboard or the bottom navigation takes room,
+    const bottom = (typing ? visible : Math.max(visible, window.innerHeight)) - listenSpace();
+    // The mind maps are a top layer ("The layers" in docs/design/page-navigation.md). Phone: at most 88% of the window high, less when the keyboard or the Listen mini bar takes room,
     // and a grip strip under it (MindmapLayer.jsx; `--h5-map-height` is the box's height, the grip lies right under it). Computer: the whole height, the same rectangle as the
     // Prototypes layer (TopLayer.jsx `full`), so the height is left to CSS and follows a resized window and the Listen mini bar by itself; no grip.
     const room = Math.max(0, bottom - offset);
@@ -2984,7 +2997,7 @@
       if (isWide() && (state.settingsOpen || state.app || (state.attention && state.attention.open))) finish(); else leave();
     });
   }
-  ui.actions.closeMindmaps = () => { if (mindmap) { void mindmap.flush(); closeMindmaps(); } }; // the bottom navigation's other destinations (a waiting save is sent)
+  ui.actions.closeMindmaps = () => { if (mindmap) { void mindmap.flush(); closeMindmaps(); } }; // the rail's other destinations (a waiting save is sent)
   function openMindmaps() {
     if (mindmap) return;
     if (!isWide()) closeTasks();
@@ -2999,7 +3012,10 @@
     window.addEventListener('resize', fitMindmapView);
     const list = mindmapSources();
     mindmapSourcesSent = JSON.stringify(list);
-    mindmap = MindMap.mount(mindmapView, { onClose: closeMindmaps, notify: (message, kind, options) => (options ? ui.notify(message, kind || 'info', options) : tell(message, kind)), onLayers: layers => ui.set({ mindmapLayers: layers }), sources: list, tasks: ui.mapTasks, sessions: ui.mapSessions });
+    const menuHost = document.createElement('span');
+    menuHost.className = 'mm-nav-host';
+    mindmap = MindMap.mount(mindmapView, { start: menuHost, onClose: closeMindmaps, notify: (message, kind, options) => (options ? ui.notify(message, kind || 'info', options) : tell(message, kind)), onLayers: layers => ui.set({ mindmapLayers: layers }), sources: list, tasks: ui.mapTasks, sessions: ui.mapSessions });
+    ui.set({ mindmapMenuHost: menuHost });
     openApp('maps');
     fitMindmapView();
     // In the panel that was open already only the content fades in; from the session page a computer's panel fades in and a phone's layer slides down.
@@ -3027,12 +3043,9 @@
     if (found === false && mindmap === view) ui.notifyEvent({ title: tr('This topic is no longer in the mind map'), kind: 'device' });
     return found !== false;
   };
-  // The phone's bottom navigation appeared or went away (BottomNav.jsx): the full-window views that end above it fit again (the terminal refits by itself:
-  // its box changed size).
-  ui.actions.fitAboveBottomNav = () => { if (mindmap) fitMindmapView(); if (notebook) fitNotebookView(); };
   // ── Shell notebook ("Shell notebook: the page" in docs/design/shell-notebook-page.md): a session row with agent 'notebook' has no terminal. Its view
-  // (public/js/notebook.js, the bundle notebook-ui.js) lies over the terminal area: below the page header, above the phone's bottom
-  // navigation, following the visual viewport (the on-screen keyboard). It is not kept warm: another row or task unmounts it (what was typed is sent).
+  // (public/js/notebook.js, the bundle notebook-ui.js) lies over the terminal area: below the page header, down to the
+  // window's bottom, following the visual viewport (the on-screen keyboard). It is not kept warm: another row or task unmounts it (what was typed is sent).
   const notebookHost = $('h5-notebook');
   const notebookApi = { get: url => api('GET', url), post: (url, body) => api('POST', url, body) };
   function fitNotebookView() {
@@ -3040,7 +3053,7 @@
     const top = header ? header.getBoundingClientRect().bottom : 0;
     const viewport = window.visualViewport;
     const visible = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
-    const bottom = (pointerMode() || keyboardOpen || raisesKeyboard(document.activeElement) ? visible : Math.max(visible, window.innerHeight)) - bottomNavSpace();
+    const bottom = (pointerMode() || keyboardOpen || raisesKeyboard(document.activeElement) ? visible : Math.max(visible, window.innerHeight)) - listenSpace();
     notebookHost.style.top = `${top}px`;
     notebookHost.style.height = `${Math.max(0, bottom - top)}px`;
   }
@@ -6277,6 +6290,9 @@
     const terminalLink = asked.terminal;
     const attentionAsked = 'attention' in asked;
     const mapAsked = 'map' in asked;
+    // A link to a destination page. On a phone the drawer lies over every page, so it does not open by itself over one, asked for here or shown already.
+    const pageAsked = attentionAsked || mapAsked || ['proto', 'mail', 'settings', 'learn'].some(kind => kind in asked);
+    const pageShown = () => { const s = ui.get(); return Boolean(s.settingsOpen || s.app || (s.attention && s.attention.open)); };
     // The link of the T-Attention task of a restart (?restartList=<instance id>): the list of interrupted sessions opens.
     if ('restart' in asked) setTimeout(() => ui.actions.openRestartList(), 0);
     // A link into Learn (?learn=coach, the coach's reminder in T-Attention; ?learn=mistakes, progress … a screen of Learn, LEARN_VIEWS). Once the switch is
@@ -6309,7 +6325,7 @@
     }
     renderTasks(); // "Loading…"
     // A phone with nothing to bring back opens on the task sheet at once; that does not wait for the lists.
-    if (!terminalAsked && !attentionAsked && !mapAsked && !(savedId > 0) && !isWide()) ui.set({ tasksOpen: true, wide: false });
+    if (!terminalAsked && !pageAsked && !pageShown() && !(savedId > 0) && !isWide()) ui.set({ tasksOpen: true, wide: false });
     const reads = new Map([[LOCAL, loadSource(LOCAL)]]);
     if (assumed !== LOCAL) reads.set(assumed, loadSource(assumed));
     void loadLinks(); // the "⋯" of a task needs it, the list does not wait for it
@@ -6350,7 +6366,7 @@
     if (!task) showEmpty('Choose a session', { create: true }); // nothing to bring back: "New session" instead of an input row
     startReady = true;
     evaluateStart();
-    // A wide screen always has the sidebar. A phone opens the sheet only when no task is shown, and not over Settings opened meanwhile.
-    if (isWide() || (!task && !ui.get().settingsOpen && !attentionAsked)) openTasks();
+    // A wide screen always has the sidebar. A phone opens the sheet only when no task is shown, and not over a destination's page.
+    if (isWide() || (!task && !pageAsked && !pageShown())) openTasks();
   })();
 })();

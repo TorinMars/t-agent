@@ -93,8 +93,7 @@ const measure = page => page.evaluate(() => {
     pinnedHeight: el.style.height, shift: el.style.transform, screen: Math.round(el.querySelector('.xterm-screen').getBoundingClientRect().height),
     resizes: resizes.length, lastResize: resizes.at(-1) || null, rowsSent: resizes.map(item => item.rows),
     focused: document.activeElement === document.getElementById('h5-translate-input'),
-    // The phone's bottom navigation (BottomNav.jsx): while it is shown (and while it is away for typing without a system keyboard) the page keeps its
-    // 56px free at the bottom.
+    // What the page keeps free at its bottom (the Listen mini bar while it is shown).
     bar: Math.round(parseFloat(getComputedStyle(document.querySelector('.h5-app')).paddingBottom) || 0),
   };
 });
@@ -106,7 +105,7 @@ const describe = (name, state) => console.log(`  ${name}: page ${state.app.heigh
 function fullPage(state, what) {
   check(near(state.app.height, HEIGHT), `${what}: the page is full height (${state.app.height})`);
   check(state.terminal.height > 400, `${what}: the terminal box is usable (${state.terminal.height})`);
-  check(near(state.keys.bottom, HEIGHT - state.bar), `${what}: the keys sit at the bottom, above the bottom navigation (${state.keys.bottom}, bar ${state.bar})`);
+  check(near(state.keys.bottom, HEIGHT - state.bar), `${what}: the keys sit at the bottom, (${state.keys.bottom}, kept free ${state.bar})`);
   if (!state.focused) check(state.keys.top >= state.terminal.bottom - 1, `${what}: the keys are under the terminal`); // a focused draft bar grows over the terminal
   check(state.keys.top > state.header.bottom + 100, `${what}: the keys are not right under the header (${state.keys.top}, header ${state.header.bottom})`);
   check(state.pinnedHeight === '', `${what}: the terminal is not pinned`);

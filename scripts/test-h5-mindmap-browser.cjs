@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -119,7 +120,7 @@ const openView = async (page, touch) => {
   if (touch) {
     // Mind maps in the bottom navigation (the drawer, open at the start, lies over it: closed first).
     if (await page.locator('#h5-tasks').isVisible().catch(() => false)) { await page.locator('#h5-close-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); }
-    await page.locator('#h5-bnav-maps').tap();
+    await phoneGo(page, 'maps');
   } else {
     // The full-window view (also what a computer's Mind maps destination in the navigation rail opens, see test-h5-nav-rail-browser.cjs).
     await page.evaluate(() => window.H5UI.actions.openMindmaps());

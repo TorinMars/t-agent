@@ -6,7 +6,8 @@
 // a draft grows a row per line upward; a click on the mark, or Esc, folds it (a red mark over Claude's own, nothing else on that row) and a click or Ctrl+;
 // brings it back with the draft; the mark's dot says the other side holds text; the row follows the footer as it grows and shrinks and stays when scrolled
 // back; the mouse handle's inset; Claude's question hides it and it comes back with the focus; the browser request card; the right click's tools; the mic
-// (hold, release far, a short click, Ctrl+', a blocked microphone, the choice bubbles); reduced motion; a plain shell has the row docked under the terminal;
+// (hold, release far, a short click, Ctrl+', a blocked microphone, another session meanwhile; the choice bubbles are in
+// scripts/test-h5-voice-bubbles-browser.cjs); reduced motion; a plain shell has the row docked under the terminal;
 // Chinese; a narrow window; the switch off keeps the classic bar. No PTY resize but the mode's own. H5_SHOT_DIR=<dir> saves screenshots.
 const assert = require('node:assert/strict');
 const { ontoPrompt, focusIs, area, CLEAR, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, focusOf, shot, screenOf, onRow, drawFooter, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, centre, cardKit, launch, promptOf } = require('./h5-input-row-kit.cjs');
@@ -484,12 +485,12 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       const mic = await rect(page, '#h5-line-mic');
       const line = await rect(page, '#h5-translate');
       assert.ok(mic.top >= line.top - 0.5 && mic.bottom <= line.bottom + 0.5 && line.right - mic.right < 8, 'the mic is at the right end, inside the row');
-      assert.equal(await page.locator('#h5-line-mic').getAttribute('title'), 'Hold to speak, release to send');
+      assert.equal(await page.locator('#h5-line-mic').getAttribute('title'), 'Voice input: click or hold to speak');
       const holdMic = async () => {
         const at = centre(await rect(page, '#h5-line-mic'));
         await page.mouse.move(at.x, at.y);
         await page.mouse.down();
-        await page.waitForFunction(() => /^Listening 0:0\d · release to send$/.test(document.querySelector('.h5-ib-caption')?.textContent || ''), null, { timeout: 8000 });
+        await page.waitForFunction(() => /^Listening 0:0\d · release to translate and send$/.test(document.querySelector('.h5-ib-caption')?.textContent || ''), null, { timeout: 8000 });
         await page.waitForTimeout(500);
         return at;
       };
@@ -513,12 +514,17 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       assert.deepEqual(server.translations, ['typed and spoken words'], 'the words still being recognised are not lost');
       await inputIs(page, '');
 
-      // Released far from the icon: recording stops, nothing is sent, the text stays.
-      await page.evaluate(() => { window.lastWords = 'kept words'; });
+      // Released far from the icon and from every bubble: the recording stops, nothing is sent, the text stays.
+      // (The bubbles and each outcome: scripts/test-h5-voice-bubbles-browser.cjs.)
+      await page.keyboard.type('typed before ');
+      await page.evaluate(() => { window.lastWords = 'thrown away'; });
       const at = await holdMic();
-      await page.mouse.move(at.x - 120, at.y, { steps: 4 });
+      await said('thrown');
+      await inputIs(page, 'typed before thrown');
+      await page.mouse.move(at.x - 400, at.y + 60, { steps: 4 });
+      await page.waitForFunction(() => document.querySelector('.h5-ib-caption')?.textContent === 'Release: nothing is sent, the text stays');
       await page.mouse.up();
-      await inputIs(page, 'kept words');
+      await inputIs(page, 'typed before thrown away');
       await page.waitForFunction(() => !document.querySelector('.h5-ib-caption'));
       assert.equal(server.translations.length, 1, 'nothing was sent');
 
@@ -531,13 +537,16 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       assert.equal(server.translations.length, 1);
       assert.equal((await place(page)).mode, 'open', 'and the line stays open');
 
-      // A short click records and sends nothing.
-      await page.evaluate(() => { document.getElementById('h5-translate-input').value = 'still here'; window.lastWords = 'never'; });
+      // A short click starts a hands-free recording, as Ctrl+' does; Escape stops it and nothing is sent.
+      await page.evaluate(() => { document.getElementById('h5-translate-input').value = 'still here'; window.lastWords = ''; });
       await page.locator('#h5-line-mic').click({ delay: 60 });
-      await page.waitForTimeout(500);
+      await page.waitForFunction(() => /^Listening 0:0\d · Esc to stop$/.test(document.querySelector('.h5-ib-caption')?.textContent || ''), null, { timeout: 8000 });
+      await page.locator('.h5-voice-choices[data-phase="tap"]').waitFor({ timeout: 5000 });
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('.h5-ib-caption'));
       assert.equal(await page.inputValue('#h5-translate-input'), 'still here');
       assert.equal(server.translations.length, 1);
-      assert.equal(await caption(page), '');
+      assert.equal((await place(page)).mode, 'open');
 
       // Ctrl+' from the folded line: opens it and listens; Esc stops only; the next Esc folds.
       await page.evaluate(() => { const input = document.getElementById('h5-translate-input'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -609,7 +618,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       const at = centre(await rect(page, '#h5-line-mic'));
       await page.mouse.move(at.x, at.y);
       await page.mouse.down();
-      await page.waitForFunction(() => /release to send$/.test(document.querySelector('.h5-ib-caption')?.textContent || ''), null, { timeout: 8000 });
+      await page.waitForFunction(() => /release to translate and send$/.test(document.querySelector('.h5-ib-caption')?.textContent || ''), null, { timeout: 8000 });
       await page.waitForTimeout(500);
       await page.evaluate(() => window.speech.at(-1).emit(JSON.stringify({ code: 0, result: { voice_text_str: 'from', slice_type: 1, index: 0 } })));
       await inputIs(page, 'from');
@@ -627,198 +636,33 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await context.close();
     }
 
-    // ── The choice bubbles of the held mic: which there are, the default, one outcome each, far, gone, a session change ──
+    // ── Another session while the mic is held: the bubbles go, the recording stops, nothing is sent anywhere ──
+    // (The bubbles themselves: scripts/test-h5-voice-bubbles-browser.cjs.)
     {
       const server = { translations: [], question: null };
       const { context, page } = await openPage(browser, server, { storage: CLEAR });
       await ontoPrompt(page);
       await modeIs(page, 'open');
       await settle(page);
-      await ontoPrompt(page);
-      const config = review => ({ enabled: true, hasApiKey: true, review_before_send: review });
-      const bubbles = () => page.evaluate(() => [...document.querySelectorAll('[data-voice-bubble]')].map(node => `${node.dataset.voiceBubble}${node.hasAttribute('data-default') ? '*' : ''}${node.hasAttribute('data-chosen') ? '!' : ''}`));
-      const gone = () => page.locator('.h5-voice-bubbles').waitFor({ state: 'detached', timeout: 5000 });
-      const terminalSent = async () => (await page.evaluate(() => window.sockets.flatMap(socket => socket.sent))).filter(item => !item.startsWith('{')).join('|');
-      const reset = () => page.evaluate(() => {
-        const input = document.getElementById('h5-translate-input');
-        input.value = '';
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        for (const socket of window.sockets) socket.sent.length = 0;
-      });
-      // Holds the mic with `words` to be recognised, waits for the bubbles.
-      const hold = async words => {
-        await reset();
-        server.translations.length = 0;
-        await page.evaluate(value => { window.lastWords = value; }, words);
-        const at = centre(await rect(page, '#h5-line-mic'));
-        await page.mouse.move(at.x, at.y);
-        await page.mouse.down();
-        await page.locator('[data-voice-bubble]').first().waitFor({ timeout: 8000 });
-        await page.waitForTimeout(400);
-        return at;
-      };
-      const slide = async id => {
-        const to = centre(await rect(page, `[data-voice-bubble="${id}"]`));
-        await page.mouse.move(to.x, to.y, { steps: 5 });
-        await page.locator(`[data-voice-bubble="${id}"][data-chosen]`).waitFor({ timeout: 3000 });
-      };
-      const sent = () => page.waitForFunction(() => window.sockets.at(-1).sent.includes('\r'), null, { timeout: 8000 });
-      const quiet = async label => {
-        await page.waitForTimeout(500);
-        assert.equal(await terminalSent(), '', `${label}: nothing went to the terminal`);
-      };
-
-      // Four bubbles, the default marked by the setting, inside the terminal area, above the line at the mic.
-      server.config = config(false);
-      const at = await hold('plain words');
-      assert.deepEqual(await bubbles(), ['translate-box', 'translate-send*', 'spoken-box', 'spoken-send']);
-      const [group, mic, line, a] = [await rect(page, '.h5-voice-bubbles'), await rect(page, '#h5-line-mic'), await rect(page, '#h5-bottom'), await area(page)];
-      await settle(page);
-      await page.waitForFunction(() => document.getAnimations().every(animation => !animation.id.startsWith('h5-motion:voice')));
-      const still = await rect(page, '.h5-voice-bubbles');
-      near(still.right, mic.right, 1, 'right edges on each other');
-      assert.ok(still.bottom <= line.top - 4 && still.left >= a.left && still.top >= a.top && still.right <= a.right, `above the line, inside the area ${JSON.stringify({ group, still, line, a })}`);
-      near((await rect(page, '[data-voice-bubble="translate-box"]')).height, 28, 0.5, '28px with a pointer');
-      assert.match(await caption(page), /^Listening 0:0\d · release to send$/);
-      await shot(page, 'bubbles');
-      await slide('spoken-box');
-      assert.equal(await caption(page), 'Release: as spoken, into the box');
-      await shot(page, 'bubbles-chosen');
-      await page.mouse.move(at.x, at.y, { steps: 5 });
-      await page.waitForFunction(() => !document.querySelector('[data-chosen]'));
-      // A plain release with "Review before sending" off: translate and send.
-      await page.mouse.up();
-      await sent();
-      assert.deepEqual(server.translations, ['plain words']);
-      assert.match(await terminalSent(), /Translated text/);
-      await gone();
-
-      // The four in touch sizes, for the screenshot (see the two-bubble case below).
-      await page.evaluate(() => { document.documentElement.dataset.input = 'touch'; });
-      await hold('for a finger');
-      near((await rect(page, '[data-voice-bubble="spoken-box"]')).height, 44, 0.5, '44px for a finger');
-      await shot(page, 'bubbles-touch');
-      await slide('spoken-box');
-      await shot(page, 'bubbles-touch-chosen');
-      await page.keyboard.press('Escape');
-      await page.mouse.up();
-      await gone();
-      await page.evaluate(() => { document.documentElement.dataset.input = 'pointer'; });
-
-      // Review on: the default is "into the box", and a plain release does that.
-      server.config = config(true);
-      await hold('review words');
-      assert.deepEqual(await bubbles(), ['translate-box*', 'translate-send', 'spoken-box', 'spoken-send']);
-      assert.match(await caption(page), /release to translate into the box$/);
-      await page.mouse.up();
-      await inputIs(page, 'Translated text');
-      await quiet('review default');
-      await gone();
-
-      // Translate and send, whatever the setting.
-      await hold('send these');
-      await slide('translate-send');
-      assert.equal(await caption(page), 'Release: translate and send');
-      await page.mouse.up();
-      await sent();
-      assert.deepEqual(server.translations, ['send these']);
-      assert.match(await terminalSent(), /Translated text/);
-      await inputIs(page, '');
-      await gone();
-
-      // Translate into the box, whatever the setting; Enter then sends it as it is.
-      server.config = config(false);
-      await hold('box these');
-      await slide('translate-box');
-      assert.equal(await caption(page), 'Release: translate, into the box');
-      await page.mouse.up();
-      await inputIs(page, 'Translated text');
-      await quiet('translate into the box');
-      assert.deepEqual(server.translations, ['box these']);
-      await focusIs(page, 'field');
-      await page.keyboard.press('Enter');
-      await sent();
-      assert.deepEqual(server.translations, ['box these'], 'the reviewed translation is not translated again');
-
-      // As spoken, into the box.
-      await hold('keep spoken');
-      await slide('spoken-box');
-      await page.mouse.up();
-      await inputIs(page, 'keep spoken');
-      await quiet('as spoken into the box');
-      assert.deepEqual(server.translations, []);
-      await gone();
-
-      // As spoken, send.
-      await hold('send spoken');
-      await slide('spoken-send');
-      assert.equal(await caption(page), 'Release: as spoken, send');
-      await page.mouse.up();
-      await sent();
-      assert.deepEqual(server.translations, []);
-      assert.match(await terminalSent(), /send spoken/);
-      await inputIs(page, '');
-
-      // Far from the mic and every bubble: nothing is sent, the text stays.
-      const from = await hold('stays here');
-      await page.mouse.move(from.x - 500, from.y - 40, { steps: 5 });
-      await page.mouse.up();
-      await inputIs(page, 'stays here');
-      await quiet('far release');
-      await gone();
-
-      // Escape, then the session changes during a hold: the bubbles go, nothing is sent anywhere.
-      await hold('escaped');
-      await page.keyboard.press('Escape');
-      await gone();
-      await page.mouse.up();
-      await quiet('escape');
-      const moved = await hold('never sent');
-      await slide('spoken-send');
+      await page.evaluate(() => { window.lastWords = 'never sent'; });
+      const at = centre(await rect(page, '#h5-line-mic'));
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await page.locator('[data-voice-bubble]').first().waitFor({ timeout: 8000 });
+      await page.waitForTimeout(400);
+      const to = centre(await rect(page, '[data-voice-bubble="spoken-send"]'));
+      await page.mouse.move(to.x, to.y, { steps: 5 });
+      await page.locator('[data-voice-bubble="spoken-send"][data-chosen]').waitFor({ timeout: 3000 });
       await page.evaluate(() => [...document.querySelectorAll('#h5-tasks .h5-terminal-main')].find(node => node.textContent.includes('Shell 1')).click());
-      await gone();
-      await page.mouse.move(moved.x, moved.y);
+      await page.locator('.h5-voice-choices').waitFor({ state: 'detached', timeout: 5000 });
+      await page.mouse.move(at.x, at.y);
       await page.mouse.up();
       await page.waitForTimeout(800);
-      assert.doesNotMatch(await terminalSent(), /never sent/);
+      const all = (await page.evaluate(() => window.sockets.flatMap(socket => socket.sent))).filter(item => !item.startsWith('{')).join('|');
+      assert.doesNotMatch(all, /never sent/);
       assert.deepEqual(server.translations, []);
       await context.close();
-
-      // Without a translator: two bubbles, a plain release sends what was said.
-      server.config = { enabled: false, hasApiKey: false, review_before_send: true };
-      const bare = await openPage(browser, server, { storage: CLEAR });
-      await ontoPrompt(bare.page);
-      await modeIs(bare.page, 'open');
-      await settle(bare.page);
-      await bare.page.evaluate(() => { window.lastWords = 'no translator'; });
-      const spot = centre(await rect(bare.page, '#h5-line-mic'));
-      await bare.page.mouse.move(spot.x, spot.y);
-      await bare.page.mouse.down();
-      await bare.page.locator('[data-voice-bubble]').first().waitFor({ timeout: 8000 });
-      await bare.page.waitForTimeout(400);
-      assert.deepEqual(await bare.page.evaluate(() => [...document.querySelectorAll('[data-voice-bubble]')].map(node => `${node.textContent}${node.hasAttribute('data-default') ? '*' : ''}`)), ['To input box', 'Send*']);
-      await shot(bare.page, 'bubbles-two');
-      // The touch sizes of the theme (the line itself is there in pointer mode only, so the page's mode is set by hand, before a new hold places the group).
-      await bare.page.keyboard.press('Escape');
-      await bare.page.mouse.up();
-      await bare.page.locator('.h5-voice-bubbles').waitFor({ state: 'detached', timeout: 5000 });
-      await bare.page.evaluate(() => { const input = document.getElementById('h5-translate-input'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); document.documentElement.dataset.input = 'touch'; });
-      await bare.page.waitForTimeout(600); // the rail is wider in touch mode, so the line moves: read its place afterwards
-      const touchSpot = centre(await rect(bare.page, '#h5-line-mic'));
-      await bare.page.mouse.move(touchSpot.x, touchSpot.y);
-      await bare.page.mouse.down();
-      await bare.page.locator('[data-voice-bubble]').first().waitFor({ timeout: 8000 });
-      await bare.page.waitForTimeout(400);
-      near((await rect(bare.page, '[data-voice-bubble="spoken-box"]')).height, 44, 0.5, '44px for a finger');
-      assert.ok((await rect(bare.page, '.h5-voice-bubbles')).bottom <= (await rect(bare.page, '#h5-bottom')).top - 4, 'above the line');
-      await shot(bare.page, 'bubbles-two-touch');
-      await bare.page.evaluate(() => { document.documentElement.dataset.input = 'pointer'; });
-      await bare.page.mouse.up();
-      await bare.page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('no translator')), null, { timeout: 8000 });
-      assert.deepEqual(server.translations, []);
-      await bare.context.close();
     }
-
 
     // ── Motion: only a fade, also with reduced motion ──
     {

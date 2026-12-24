@@ -295,7 +295,7 @@ const VoiceInput = (() => {
   };
 
   // A small sound wave that floats above the microphone button while a recording runs, so the person sees the voice is heard.
-  // The hold-to-talk phone page has its own meter (voice-overlay.js) and does not use this.
+  // The choice bubbles of the page's shell replace it on the session's microphone.
   const WAVE_BARS = 16;
   function createWave(button) {
     let root, bars, levels = new Array(WAVE_BARS).fill(0);
@@ -566,13 +566,13 @@ const VoiceInput = (() => {
   }
 
   // textarea: the box to fill; button: the microphone toggle; onNotConfigured: called when the server has no speech key yet.
-  // readySound: play a short chime once the microphone is live, so the person knows when to speak (nothing recorded is thrown away for it). The button, the
-  // hold-to-talk screen and a `voice-live` event (the shell's vibration) say the same moment.
-  // hold: true (hold to talk), false (click to start, click to stop), or a function that answers at each press (the MUI page: hold on a touch screen,
-  // click on a computer, following its input mode). The overlay (voice-overlay.js) belongs to hold to talk; click mode shows the small wave instead.
-  function attach({ textarea, button, onNotConfigured, hold = false, overlay = null, onSend = null, readySound = false }) {
-    const holding = () => (typeof hold === 'function' ? Boolean(hold()) : hold);
-    const canHold = typeof hold === 'function' || hold;
+  // readySound: play a short chime once the microphone is live, so the person knows when to speak (nothing recorded is thrown away for it). The button
+  // and a `voice-live` event (the shell's vibration) say the same moment.
+  // refocus: put the focus in the box when a recording has ended (not for the page's own button: what happens then is the shell's choice).
+  // The button is click to start, click to stop. A press is offered first as the event `voice-press` (detail `{ event }`, the pointerdown): a listener
+  // that takes it (`preventDefault`) does everything for that press and its click through the controller. The page's shell takes the presses of the
+  // session's microphone: hold to talk with the choice bubbles (scripts/h5-shell/voice-hold.mjs).
+  function attach({ textarea, button, onNotConfigured, refocus = true, readySound = false }) {
     // idle → connecting (the microphone is not live yet: nothing is recorded) → listening (live: speech is kept) → stopping → idle
     let state = 'idle';
     let recognizer, graph, resampler, stopTimer, limitTimer;
@@ -584,10 +584,8 @@ const VoiceInput = (() => {
     let segStart = 0, segLength = 0, written = null, taken = '';
     let frame = new Int16Array(FRAME_SAMPLES);
     let filled = 0;
-    let afterStop = null; // 'send': when the recognition ends, hand the text to onSend (released over the send zone)
     let run = 0; // identifies the current start; an older start that is still waiting must not touch a newer one
-    const wave = overlay && typeof hold !== 'function' ? null : createWave(button);
-    let meter = null; // the level display of the running recording: the overlay (hold to talk) or the wave
+    const wave = createWave(button);
     void warmUp(); // when the person has kept the microphone ready on this device, it is ready as soon as a microphone button exists
     let early = [], earlyBytes = 0, stopAfterToken = false; // audio recorded before the recognizer exists (the token is still being fetched)
     const waiters = []; // finish() calls that wait for the recording to be over
@@ -619,9 +617,7 @@ const VoiceInput = (() => {
       button.classList.toggle('working', state === 'stopping');
       button.setAttribute('aria-pressed', String(active));
       button.disabled = state === 'stopping';
-      if (holding()) button.title = 'Voice input: hold to speak, release to stop';
-      else button.title = state === 'idle' ? 'Voice input: click to start speaking' : 'Voice input: click to stop';
-      if (overlay && overlay.mic && active) overlay.mic(state === 'listening');
+      button.title = state === 'idle' ? 'Voice input: click to start speaking' : 'Voice input: click to stop';
       tellParts('voice-state', { state });
     }
     // Other parts of the page follow a recording through events on the button (the input line of InputLine.jsx draws its own control from them). Returns whether
@@ -660,7 +656,7 @@ const VoiceInput = (() => {
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
     }
     function release(linger) { // switch the microphone off; it is kept ready or let go (giveBack)
-      if (wave) wave.hide();
+      wave.hide();
       if (holdsMic) { holdsMic = false; pool.recording -= 1; }
       const done = graph;
       graph = null;
@@ -669,7 +665,6 @@ const VoiceInput = (() => {
     // `kept`: the recognition ended normally and its text is in the box. `linger`: keep the microphone ready for a while.
     function reset(kept = false, linger = false) {
       run += 1;
-      afterStop = null;
       clearTimeout(stopTimer);
       clearTimeout(limitTimer);
       release(linger);
@@ -690,12 +685,10 @@ const VoiceInput = (() => {
       if (notConfigured && onNotConfigured) onNotConfigured();
     }
     function finishText() { committed += partial; partial = ''; show(); }
-    // The recognition ended normally: keep the text and, when released over the send zone, send it.
+    // The recognition ended normally: keep the text.
     function settle() {
-      const wants = afterStop;
       finishText();
       reset(true, live);
-      if (wants === 'send' && onSend) onSend();
     }
     // Throw away what this recording recognized; what the person typed meanwhile stays. A press shorter than a long press was not a recording: nothing is
     // kept ready for it and no start delay is recorded (`short` forces that: the press ended without a click).
@@ -771,23 +764,21 @@ const VoiceInput = (() => {
         const times = { at: startedAt, kind, mic: null, sent: null, ready: null };
         timing = times;
         resampler = createResampler(context.sampleRate);
-        meter = overlay && holding() ? overlay : wave;
         own.node.port.onmessage = event => {
           if (!live) { // the microphone is really live: from here on speech is kept, and the page says so
             live = true;
             times.mic = clock() - pressed;
             if (state === 'connecting') state = 'listening';
-            // The input line (the input block of the page) shows the recording itself: no floating wave over its hidden button.
-            if (meter === wave && wave && !(button.closest && button.closest('[data-block]'))) wave.show();
+            // The input line (the input block of the page) and the choice bubbles of the shell (`data-voice-choices`) show the recording themselves: no
+            // floating wave over the button.
+            if (!(button.closest && button.closest('[data-block]')) && !(button.hasAttribute && button.hasAttribute('data-voice-choices'))) wave.show();
             render();
             tellParts('voice-live', {});
             if (readySound) chime(context);
           }
-          if (meter) {
-            let sum = 0;
-            for (let i = 0; i < event.data.length; i += 1) sum += event.data[i] * event.data[i];
-            meter.level(Math.sqrt(sum / (event.data.length || 1)));
-          }
+          let sum = 0;
+          for (let i = 0; i < event.data.length; i += 1) sum += event.data[i] * event.data[i];
+          wave.level(Math.sqrt(sum / (event.data.length || 1)));
           send(resampler.push(event.data));
         };
         if (own.silent) own.node.port.postMessage(true); // switch the kept-ready graph on
@@ -809,7 +800,7 @@ const VoiceInput = (() => {
               if (result.final) { committed += text; partial = ''; } else partial = text;
               show();
             },
-            onDone() { if (mine !== run) return; settle(); if (!onSend) textarea.focus(); },
+            onDone() { if (mine !== run) return; settle(); if (refocus) textarea.focus(); },
             onError(message) { if (mine === run) fail(message); },
           },
         });
@@ -846,18 +837,16 @@ const VoiceInput = (() => {
       return done;
     }
 
-    let pressedAt = 0; // while a hold to talk is pressed: when it began
-    // The setting was turned off: end the recording like a second click (the text so far is kept) and close the hold-to-talk screen.
+    // The setting was turned off: end the recording like a second click (the text so far is kept).
     function halt() {
       endOpening();
-      if (pressedAt) { pressedAt = 0; if (overlay) overlay.hide(); }
       stop();
     }
 
     // The recording starts at the press, not at the click: what is said while the button is down is kept. A press that ends without a click (moved away,
-    // cancelled) lets the microphone go at once. In hold-to-talk the press is the recording, and HOLD_MS only decides afterwards whether it was a hold.
-    let zone = 'send';
-    let opening = null; // tap mode: the press that started a recording and whose click has not come yet
+    // cancelled) lets the microphone go at once.
+    let opening = null; // the press that started a recording and whose click has not come yet
+    let handed = false; // the last press was taken over (`voice-press`): its click says nothing new
     const global = typeof window !== 'undefined' && window.addEventListener ? window : null;
     function endOpening() {
       if (!opening) return;
@@ -879,42 +868,22 @@ const VoiceInput = (() => {
       for (const [type, listener] of opening.listeners) global.addEventListener(type, listener, true);
     }
     button.addEventListener('pointerdown', event => {
-      if (event.button || state !== 'idle' || !voice.enabled) return;
-      if (!holding()) { beginOpening(['pointerup'], ['pointercancel']); void start(); return; }
-      pressedAt = Date.now();
-      zone = 'send';
-      if (button.setPointerCapture) { try { button.setPointerCapture(event.pointerId); } catch { /* pointer already gone */ } }
-      if (overlay) overlay.show();
+      if (event.button || !voice.enabled) return;
+      handed = tellParts('voice-press', { event });
+      if (handed || state !== 'idle') return;
+      beginOpening(['pointerup'], ['pointercancel']);
       void start();
     });
-    if (canHold) {
-      // Sliding onto the Cancel or Convert to Text pill chooses what letting go does.
-      button.addEventListener('pointermove', event => {
-        if (!pressedAt || !overlay) return;
-        const next = overlay.zoneAt(event.clientX, event.clientY);
-        if (next !== zone) { zone = next; overlay.zone(zone); }
-      });
-      const letRelease = () => {
-        if (!pressedAt) return;
-        const held = Date.now() - pressedAt;
-        pressedAt = 0;
-        if (overlay) overlay.hide();
-        if (held < HOLD_MS || zone === 'cancel') { cancel(held < HOLD_MS); return; }
-        afterStop = zone === 'send' && onSend ? 'send' : null;
-        stop();
-      };
-      button.addEventListener('pointerup', letRelease);
-      button.addEventListener('pointercancel', letRelease);
-      button.addEventListener('contextmenu', event => { if (holding()) event.preventDefault(); });
-    }
+    // A held finger must not open the browser's menu over a press that was taken.
+    button.addEventListener('contextmenu', event => { if (handed) event.preventDefault(); });
     button.addEventListener('keydown', event => {
       if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat || state !== 'idle' || !voice.enabled) return;
       beginOpening(['keyup'], []);
       void start();
     });
-    // Hold mode: a pointer's click follows the press and says nothing new; a click without a pointer (detail 0: the keyboard, the handle's menu) toggles.
+    // A pointer's click after a press that was taken says nothing new; a click without a pointer (detail 0: the keyboard, the handle's menu) toggles.
     button.addEventListener('click', event => {
-      if (holding() && event.detail !== 0) return;
+      if (handed && event.detail !== 0) return;
       if (opening) { endOpening(); return; } // the press already started it
       if (state === 'idle') void start(); else stop();
     });
@@ -936,11 +905,8 @@ const VoiceInput = (() => {
   // The page: the microphone next to the draft box. Voice input is set up in the page's Settings (scripts/h5-shell/Settings.jsx `VoiceGroup`).
   const h5Input = document.getElementById('h5-translate-input');
   const h5Mic = document.getElementById('h5-voice');
-  // Hold to talk on a touch screen, click to start and stop on a computer (the shell's input mode, `H5UI` in scripts/h5-shell/entry.jsx).
-  const h5Hold = () => !(window.H5UI && window.H5UI.get().input === 'pointer');
-  if (h5Input && h5Mic) attach({ textarea: h5Input, button: h5Mic, onNotConfigured: () => tell('Set up voice input in Settings', 'info'), hold: h5Hold,
-    overlay: typeof VoiceOverlay !== 'undefined' ? VoiceOverlay.create() : null,
-    onSend: () => { const form = document.getElementById('h5-translate'); if (form && form.requestSubmit) form.requestSubmit(); } });
+  // The shell takes its presses (`voice-press`): hold to talk with the choice bubbles, and what is done with the text (scripts/h5-shell/voice-hold.mjs).
+  if (h5Input && h5Mic) attach({ textarea: h5Input, button: h5Mic, onNotConfigured: () => tell('Set up voice input in Settings', 'info'), refocus: false });
 
   return {
     attach, createResampler, createRecognizer, tencentError, compose, follow, parseTimings, addTiming,

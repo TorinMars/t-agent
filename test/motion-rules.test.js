@@ -19,7 +19,6 @@ const LOOPS = [
 ];
 const HEAVY = [
   ['scripts/h5-shell/list-drag.jsx', 'box-shadow ${SETTLE_MS}ms', 'the one dragged row settling: its lift shadow goes as it lands (an MD2 elevation change of a single row, once)'],
-  ['public/css/h5.css', '.vo-meter i', 'the microphone level bars follow the voice while recording (direct feedback, 3px wide), not an animation of ours'],
 ];
 
 const LAYOUT = /\b(width|height|min-width|min-height|max-width|max-height|top|left|right|bottom|inset|margin(?:-\w+)?|padding(?:-\w+)?|box-shadow|filter|backdrop-filter|font-size|line-height|border-width|flex(?:-basis|-grow)?|gap)\b/;

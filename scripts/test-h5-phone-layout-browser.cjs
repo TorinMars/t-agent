@@ -17,6 +17,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
+const { phoneDrawer, phoneGo, openAttention } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -174,7 +175,7 @@ const WIDTH = 390;
 const MID = 420;
 
 async function drawerChecks(browser) {
-  // ── D1: New task pinned at the bottom of the drawer ──
+  // ── D1: New task is in the title row of the drawer's list (the rail takes the left side) ──
   {
     const { context, page } = await openPage(browser);
     await showTerminal(page);
@@ -182,12 +183,10 @@ async function drawerChecks(browser) {
     await page.locator('#h5-tasks').waitFor({ state: 'visible' });
     await waitDrawerSettled(page);
     assert.equal(await page.locator('#h5-add-task').count(), 1, 'one New task entry on a phone');
-    assert.equal(await page.locator('.h5-sheet-header #h5-add-task').count(), 0, 'not in the header any more');
+    assert.equal(await page.locator('.h5-sheet-header #h5-add-task').count(), 1, 'in the title row');
     const box = await page.locator('#h5-add-task').boundingBox();
-    assert.ok(box.x >= 8 && box.width >= 250, `a full-width button: ${JSON.stringify(box)}`);
-    assert.ok(box.y + box.height <= 844 - 8 && box.y + box.height > 844 - 24, `pinned at the bottom of the drawer: ${JSON.stringify(box)}`);
-    assert.ok(box.height >= 44, 'a 44px target');
-    assert.equal(await page.locator('#h5-add-task').evaluate(el => el.classList.contains('MuiButton-contained')), true, 'a contained button');
+    assert.ok(box.height >= 43.99 && box.width >= 43.99, `a 44px target: ${JSON.stringify(box)}`);
+    assert.ok(box.y < 80 && box.x >= 49 && box.x + box.width <= 320.01, `beside the title, right of the rail: ${JSON.stringify(box)}`);
     await shot(page, 'drawer-after');
     await page.locator('#h5-add-task').tap();
     await page.locator('#h5-new-task-title').waitFor({ state: 'visible' });
@@ -202,25 +201,19 @@ async function drawerChecks(browser) {
     assert.equal(await page.locator('#h5-add-task').count(), 1);
     await context.close();
   }
-  // ── D2a: a second tap on Sessions opens the drawer ──
+  // ── D2a: the drawer's rail, over another destination too: Sessions goes back and closes the drawer ──
   {
     const { context, page } = await openPage(browser);
     await showTerminal(page);
-    assert.equal(await page.locator('#h5-bnav [aria-current="page"]').getAttribute('data-view'), 'sessions');
     assert.equal(await tasksOpen(page), false);
-    await page.locator('#h5-bnav-sessions').tap();
-    await page.waitForFunction(() => window.H5UI.get().tasksOpen);
-    await waitDrawerSettled(page);
-    assert.equal((await paperBox(page)).x, 0, 'the drawer is open');
-    // On another destination the first tap goes to Sessions and does not open the drawer.
-    await page.locator('#h5-tasks > .MuiBackdrop-root').tap({ position: { x: 380, y: 300 } });
-    await waitDrawerGone(page);
-    await page.locator('#h5-attention').tap();
+    await phoneGo(page, 'sessions');
+    assert.equal(await tasksOpen(page), false, 'choosing the shown destination only closes the drawer');
+    await phoneGo(page, 'attention');
     await page.waitForFunction(() => window.H5UI.get().attention.open);
-    await page.locator('#h5-bnav-sessions').tap();
+    await phoneGo(page, 'sessions');
     await page.waitForFunction(() => !window.H5UI.get().attention.open);
     await page.waitForTimeout(400);
-    assert.equal(await tasksOpen(page), false, 'the first tap only goes back to Sessions');
+    assert.equal(await tasksOpen(page), false);
     await context.close();
   }
 }
@@ -290,7 +283,7 @@ async function drawerGestures(browser, reduced) {
   await flick(page, { x: 250, y: 300 }, { x: 190, y: 300 });
   await waitDrawerGone(page);
 
-  // Where the swipe does not start: inside the system's strip, beyond the strip, vertical, on the mouse handle, off the Sessions page.
+  // Where the swipe does not start: inside the system's strip, beyond the strip, vertical, on the mouse handle, inside a page of another destination it does.
   for (const [from, to, why] of [[{ x: 10, y: 400 }, { x: 250, y: 400 }, 'the first 24px are the system\'s'], [{ x: 120, y: 400 }, { x: 330, y: 400 }, 'beyond the strip'], [{ x: 40, y: 400 }, { x: 60, y: 650 }, 'a vertical move']]) {
     await finger.drag(from, to, { steps: 8, hold: 100 });
     await page.waitForTimeout(150);
@@ -307,7 +300,9 @@ async function drawerGestures(browser, reduced) {
   await page.waitForFunction(() => window.H5UI.get().attention.open);
   await finger.drag({ x: 40, y: 400 }, { x: 300, y: 400 }, { steps: 8, hold: 100 });
   await page.waitForTimeout(150);
-  assert.equal(await tasksOpen(page), false, 'not over T-Attention');
+  assert.equal(await tasksOpen(page), true, 'over T-Attention too: every page of a phone has the drawer');
+  await page.evaluate(() => window.H5UI.actions.closeTasks());
+  await waitDrawerGone(page);
   await page.evaluate(() => window.H5UI.actions.closeAttention());
   await page.waitForFunction(() => !window.H5UI.get().attention.open && !document.querySelector('.MuiModal-root:not(.MuiModal-hidden)'));
 
@@ -425,8 +420,12 @@ async function appEdgeChecks(browser, reduced) {
   await say(true, false);
   await page.evaluate(() => window.H5UI.actions.openAttention());
   await page.waitForFunction(() => window.H5UI.get().attention.open);
-  assert.equal(await call('open'), 'no', 'not over T-Attention');
-  assert.equal(await tasksOpen(page), false);
+  await page.waitForTimeout(400);
+  assert.equal(await call('open'), 'ok', 'over T-Attention too: every page of a phone has the drawer');
+  await waitDrawerSettled(page);
+  assert.equal(await tasksOpen(page), true);
+  await page.evaluate(() => window.H5UI.actions.closeTasks());
+  await waitDrawerGone(page);
   await page.evaluate(() => window.H5UI.actions.closeAttention());
   await page.waitForFunction(() => !window.H5UI.get().attention.open && !document.querySelector('.MuiModal-root:not(.MuiModal-hidden)'));
   await context.close();
@@ -438,7 +437,7 @@ async function attentionChecks(browser, reduced) {
   const finger = fingers(page, context);
   await page.evaluate(() => window.H5UI.actions.closeTasks());
   await waitDrawerGone(page);
-  await page.locator('#h5-attention').tap();
+  await phoneGo(page, 'attention');
   await page.locator('#h5-attention-sheet').waitFor({ state: 'visible' });
   await page.waitForSelector('#h5-attention-body .h5-attention-row');
   const fab = page.locator('#h5-attention-fab');
@@ -447,12 +446,12 @@ async function attentionChecks(browser, reduced) {
   await shot(page, `attention-fab${reduced ? '-reduced' : ''}`);
   const box = await fab.boundingBox();
   assert.deepEqual([box.width, box.height], [56, 56], 'an MD2 FAB');
-  assert.ok(Math.abs(box.x + box.width - (WIDTH - 16)) <= 1 && Math.abs(box.y + box.height - (844 - 56 - 16)) <= 1, `at the bottom right, above the bottom navigation: ${JSON.stringify(box)}`);
+  assert.ok(Math.abs(box.x + box.width - (WIDTH - 16)) <= 1 && Math.abs(box.y + box.height - (844 - 16)) <= 1, `at the bottom right: ${JSON.stringify(box)}`);
   assert.equal(await fab.getAttribute('aria-label'), 'Add a task');
   assert.equal(await fab.getAttribute('title'), 'Add a task');
   assert.equal(await page.locator('#h5-attention-add-box').count(), 0, 'no row at the top of the list on a phone');
   assert.equal(await page.locator('#h5-attention-add-input').count(), 0);
-  assert.equal(await fab.evaluate(el => getComputedStyle(el).backgroundColor), await page.evaluate(() => getComputedStyle(document.querySelector('#h5-bnav [aria-current="page"] .h5-bnav-label')).color), 'in the theme\'s primary colour (as the bar\'s current item)');
+  assert.equal(await fab.evaluate(el => getComputedStyle(el).backgroundColor), await page.evaluate(() => getComputedStyle(document.querySelector('#h5-attention-sheet')).getPropertyValue('--mui-palette-primary-main') || 'rgb(144, 202, 249)'), 'in the theme\'s primary colour');
   assert.equal(await fab.evaluate(el => getComputedStyle(el).transitionProperty.split(', ').filter(name => !['transform', 'opacity', 'visibility'].includes(name)).join()), '', 'it animates only transform and opacity');
 
   // It goes while the list scrolls down and comes back when it scrolls up.
@@ -536,7 +535,7 @@ async function calendarChecks(browser, reduced) {
   const finger = fingers(page, context);
   await page.evaluate(() => window.H5UI.actions.closeTasks());
   await waitDrawerGone(page);
-  await page.locator('#h5-attention').tap();
+  await phoneGo(page, 'attention');
   await page.locator('#h5-attention-view [data-value="calendar"]').tap();
   await page.locator('#h5-cal-grid').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#h5-cal-prev').count(), 0, 'no previous button on a phone');

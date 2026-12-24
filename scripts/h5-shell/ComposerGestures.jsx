@@ -5,8 +5,7 @@ import { COMPOSER_TIP_KEY } from './composer-swipe-state.mjs';
 import { writeShared } from './shared-store.mjs';
 
 // The finger on a chat's composer ("Swipe up on the composer" in docs/design/claude-chat-page.md): a swipe up that starts on the composer box or on the
-// status line above it pulls the Recent sessions sheet up (Switcher.jsx), as the bottom bar pulls Needs you (sheet-pull.mjs, shared with
-// BarGestures.jsx). The same sheet without the gesture: "Recent sessions" in the composer's plus menu.
+// status line above it pulls the Recent sessions sheet up (Switcher.jsx; sheet-pull.mjs). The same sheet without the gesture: "Recent sessions" in the composer's plus menu.
 const STRIP = '#h5-bottom[data-chat] .h5-composer, .h5-chat-statusrow';
 const modalOpen = () => Boolean(document.querySelector('.MuiModal-root:not(.MuiModal-hidden), #h5-switcher, dialog[open]'));
 

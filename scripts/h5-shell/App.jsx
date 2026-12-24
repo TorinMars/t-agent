@@ -7,9 +7,7 @@ import { BACKEND_SWITCH_KEYS, BackendSwitchDialog } from './BackendSwitch.jsx';
 import { NewSessionDialog, NewTaskDialog, TaskDrawer } from './TaskDrawer.jsx';
 import { BottomArea, TerminalArea } from './Terminal.jsx';
 import { NavRail } from './NavRail.jsx';
-import { BottomNav } from './BottomNav.jsx';
 import { DrawerGestures } from './DrawerGestures.jsx';
-import { BarGestures } from './BarGestures.jsx';
 import { ComposerGestures } from './ComposerGestures.jsx';
 import { CommandGestures } from './CommandGestures.jsx';
 import { MindmapLayer } from './MindmapLayer.jsx';
@@ -20,6 +18,7 @@ import { measureTerminalBox, trackTerminalBox } from './terminal-box.mjs';
 import { TermMenu } from './TermMenu.jsx';
 import { PageTheme } from './PageTheme.jsx';
 import { PartBoundary } from './PartBoundary.jsx';
+import { VoiceHold } from './VoiceBubbles.jsx';
 import { FloatKeysGate } from './FloatKeysGate.jsx';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { isApp, shallowEqual } from './store.mjs';
@@ -81,7 +80,7 @@ const CONFIRM_KEYS = ['confirm'];
 // The apps that open over the page, in the order they are drawn: the screen of each is found by its id (apps-screens.jsx `appScreen`), the keys are what it reads of the
 // store beside `app` (the one open app, store.mjs). A closed one stays mounted for its fade out, and each is drawn from the first time it opens.
 const OPEN_APPS = [
-  { id: 'learn', keys: ['app', 'wide', 'input', 'hasKeyboard'] }, // beside the rail on a computer, above the bottom navigation on a phone (Learn.jsx)
+  { id: 'learn', keys: ['app', 'wide', 'input', 'hasKeyboard'] }, // beside the rail on a computer, a layer over the page on a phone (Learn.jsx)
   { id: 'protos', keys: ['app', 'wide', 'input'] }, // the same (Prototypes.jsx)
   { id: 'mail', keys: ['app', 'wide', 'input'] }, // the inbox of the Mail plugin: a dialog over the page, full screen on a phone (Mail.jsx)
   { id: 'usage-time', keys: ['app', 'wide', 'input'] }, // the Time view as an app: a dialog, full screen on a phone (UsageTimeApp.jsx)
@@ -92,7 +91,7 @@ const OPEN_APPS = [
   { id: 'editor', keys: ['app', 'wide', 'input', 'editorTarget', 'softKeyboard'] }, // the file editor (EditorApp.jsx)
 ];
 // The mouse handle and ball (MouseBall.jsx): what covers or replaces the terminal.
-const MAP_KEYS = ['app', 'wide'];
+const MAP_KEYS = ['app', 'wide', 'mindmapMenuHost'];
 const BALL_KEYS = ['empty', 'notebook', 'chat', 'copyText', 'app', 'input']; // input: the study bubble takes the keyboard focus only on a computer (StudyBubble.jsx)
 const PLATE_KEYS = ['wide', 'settingsOpen', 'app', 'attention']; // the surface under the panel (PanelPlate.jsx)
 const DOCK_KEYS = ['wide', 'learnEnabled']; // the Listen mini bar (ListenDock.jsx) reads the rest from listen-dock.mjs
@@ -171,16 +170,12 @@ export function App({ ui }) {
       <PartBoundary ui={ui} inline={open.wide} sx={SIDEBAR_PLACE} resetKey={tasksModal} onError={() => ui.actions.closeTasks && ui.actions.closeTasks()}><TaskDrawer ui={ui} /></PartBoundary>
       {/* The finger on the Sessions drawer of a phone: the edge swipe that opens it, the drag that closes it, a touch that catches it (DrawerGestures.jsx). */}
       <PartBoundary ui={ui}><DrawerGestures ui={ui} /></PartBoundary>
-      {/* The finger on the phone's bottom bar: a swipe up from it opens the Needs you sheet (BarGestures.jsx). */}
-      <PartBoundary ui={ui}><BarGestures ui={ui} /></PartBoundary>
       {/* The finger on a chat's composer: a swipe up from it opens the Recent sessions sheet (ComposerGestures.jsx). */}
       <PartBoundary ui={ui}><ComposerGestures ui={ui} /></PartBoundary>
       {/* The pull down on the session header that opens the search and command bar (CommandGestures.jsx). */}
       <PartBoundary ui={ui}><CommandGestures ui={ui} /></PartBoundary>
-      {/* The navigation rail of the wide layout, (NavRail.jsx). */}
+      {/* The navigation rail of the wide layout (NavRail.jsx; a phone has the same rail inside its drawer). */}
       <PartBoundary ui={ui}><NavRail ui={ui} /></PartBoundary>
-      {/* Its phone counterpart: the bottom navigation of the narrow layout (BottomNav.jsx). */}
-      <PartBoundary ui={ui}><BottomNav ui={ui} /></PartBoundary>
       {/* The Listen mini player bar: on every destination while a mix is loaded and the Listen screen is not on screen (ListenDock.jsx). */}
       <PartBoundary ui={ui}><Part ui={ui} keys={DOCK_KEYS} part={ListenDock} /></PartBoundary>
       {/* The scrim and the grip of the mind maps layer (its box is a plain element of h5.html, placed by h5.js): MindmapLayer.jsx. */}
@@ -218,6 +213,8 @@ export function App({ ui }) {
       <Lazy open={open.allApps}><Part ui={ui} keys={ALL_APPS_KEYS} part={AllAppsScreen} /></Lazy>
       {/* The mouse handle and ball over the terminal, in both input modes (lazy-screens.jsx `MouseBallScreen`); its chunk is asked for when the first terminal is shown, not at start. */}
       <Lazy open={open.ball}><Part ui={ui} keys={BALL_KEYS} part={MouseBallScreen} /></Lazy>
+      {/* The choice bubbles of a held microphone, at whichever microphone of the session's input was pressed (VoiceBubbles.jsx, voice-hold.mjs). */}
+      <PartBoundary silent><VoiceHold ui={ui} /></PartBoundary>
       {/* The floating window "Keys and tools" over a session, and the keys that come while Claude asks (FloatKeysGate.jsx; in the handle's chunk). */}
       <PartBoundary ui={ui}><FloatKeysGate ui={ui} /></PartBoundary>
       {/* A question that cannot be drawn is answered with false. The notices have no other place to say that they failed. */}

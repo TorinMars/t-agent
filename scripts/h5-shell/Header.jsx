@@ -15,7 +15,7 @@ import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import SystemUpdateAltIcon from '@mui/icons-material/SystemUpdateAlt';
 import { alpha } from '@mui/material/styles';
-import { Pill, PulseBadge, named, t } from './common.jsx';
+import { Pill, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { HeaderTile, useShownKind, useShownOpen, useShownState } from './StateDot.jsx';
 import { keep } from './keep.mjs';
@@ -24,7 +24,7 @@ import { COMPACT, TOUCH, isCompact } from './theme.mjs';
 import { AGENT_NAMES, STATE_WORDS, WAITING_WORDS, stateWord } from './session-state.mjs';
 import { DeviceTag, NEW_SESSION_KEYS } from './TaskDrawer.jsx';
 import { PlanUsageButton } from './PlanUsage.jsx';
-import { waitingCount } from './waiting.mjs';
+import { NavMenuButton } from './NavMenuButton.jsx';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore } from './use-store.mjs';
 import { blockEnabled, setBlockEnabled, subscribe as subscribeBlock } from './input-block-state.mjs';
@@ -44,7 +44,7 @@ const HEADER = state => {
     wide: state.wide, sidebarCollapsed: state.sidebarCollapsed, tasksOpen: state.tasksOpen, taskName: state.taskName, sourceLabel: state.sourceLabel,
     sessionName: state.sessionName, terminalWidth: state.terminalWidth, tag: shown ? shown.device : null,
     hasTarget: Boolean(state.shownTarget), agent: state.terminalAgent || '', backend: state.terminalBackend || null, updateDot: Boolean(state.updateDot), notebook: state.notebook, chat: state.chat, viewSwitch: state.viewSwitch,
-    waiting: waitingCount(state.terminalActivity, state.shownTarget), typing: state.keyboard === 'draft' && Boolean(state.softKeyboard), touch: state.input === 'touch', compact: isCompact(state),
+    typing: state.keyboard === 'draft' && Boolean(state.softKeyboard), touch: state.input === 'touch', compact: isCompact(state),
     backendSwitch: backendSwitchOpen(state) && !state.chat, // the blue tag opens the Switch backend dialog (BackendSwitch.jsx)
   };
 };
@@ -177,10 +177,7 @@ export function Header({ ui }) {
             <Icon name={state.sidebarCollapsed ? 'sidebarUnfold' : 'sidebarFold'} size={22} />
           </IconButton>
         ) : (
-          <IconButton id="h5-open-tasks" className="h5-task-button" {...named(t('Tasks'))} aria-expanded={state.tasksOpen} aria-haspopup="dialog" aria-controls="h5-tasks"
-            onClick={() => ui.actions.openTasks()}>
-            <PulseBadge className="h5-waiting-badge" badgeContent={state.waiting} max={99} color="error" invisible={!state.waiting} overlap="circular" sx={WAITING_BADGE_SX}><Icon name="menu" size={22} /></PulseBadge>
-          </IconButton>
+          <NavMenuButton ui={ui} id="h5-open-tasks" className="h5-task-button" />
         )}
         {wide ? (
           <ButtonBase
@@ -266,7 +263,6 @@ const COMPACT_HEADER = {
 };
 // A copy that is only measured: out of the flow, not seen, not read.
 const SIZER = { position: 'absolute', top: 0, left: 0, visibility: 'hidden', pointerEvents: 'none', whiteSpace: 'nowrap' };
-const WAITING_BADGE_SX = { '& .MuiBadge-badge': { typography: 'caption', fontSize: 10, fontWeight: 500, height: 16, minWidth: 16, px: 0.5, pointerEvents: 'none' } };
 // The collapsed phone header keeps Plan usage mounted (its details may be anchored to it) and only hides it; New session and the search icon go with it (they are back when the keyboard is).
 const COLLAPSED_HEADER = { '& #h5-usage, & #h5-search, & #h5-header-new-session': { display: 'none' } };
 
@@ -321,9 +317,7 @@ function NotebookHeader({ ui, state, wide, docked, fold, device, tiny }) {
             <Icon name={state.sidebarCollapsed ? 'sidebarUnfold' : 'sidebarFold'} size={22} />
           </IconButton>
         ) : (
-          <IconButton id="h5-open-tasks" className="h5-task-button" {...named(t('Tasks'))} aria-expanded={state.tasksOpen} aria-haspopup="dialog" aria-controls="h5-tasks" onClick={() => ui.actions.openTasks()}>
-            <Icon name="menu" size={22} />
-          </IconButton>
+          <NavMenuButton ui={ui} id="h5-open-tasks" className="h5-task-button" />
         )}
         {wide ? (
           // One line, as every session's header: the task, then the notebook's name. The file's path (and "Saved") is the tooltip; "Saving…",

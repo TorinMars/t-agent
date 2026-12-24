@@ -44,7 +44,7 @@ import { dock } from './listen-dock.mjs';
 const tf = (template, ...values) => t(template).replace(/\{(\d)\}/g, (all, number) => String(values[Number(number) - 1]));
 const plural = (n, one, many) => (n === 1 ? t(one) : tf(many, n));
 export const SIDE_WIDTH = 400;
-const PHONE_ROOT = { top: 0, bottom: 'auto', height: 'calc(var(--h5-height, 100dvh) - var(--h5-bnav-space, 0px))', transform: 'translateZ(0)' };
+const PHONE_ROOT = { top: 0, bottom: 'auto', height: 'var(--h5-height, 100dvh)', transform: 'translateZ(0)' };
 const PAPER = { backgroundImage: 'none', bgcolor: 'background.default' };
 const KIND_LABELS = { story: 'Story', dialogue: 'Dialogue' };
 const REPEAT_LABELS = { off: 'Repeat: off', all: 'Repeat all', track: 'Repeat this track', line: 'Repeat this line' };

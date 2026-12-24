@@ -53,7 +53,14 @@ window.WebSocket = class {
   close() {}
 };
 </script><script src="/local-keys.js"></script><script src="/voice-input.js"></script>
-<script>window.recording = VoiceInput.attach({ textarea: document.getElementById('t'), button: document.getElementById('m'), hold: query.has('hold'), readySound: query.has('chime') });</script>`;
+<script>window.recording = VoiceInput.attach({ textarea: document.getElementById('t'), button: document.getElementById('m'), hold: query.has('hold'), readySound: query.has('chime') });
+// Hold to talk is the page's shell (scripts/h5-shell/voice-hold.mjs): it takes the press that voice-input.js offers, starts the recording inside it and ends
+// it at the release. This stands in for it. (An older voice-input.js, VOICE_SOURCE, has hold to talk of its own and never offers the press.)
+if (query.has('hold')) document.addEventListener('voice-press', event => {
+  event.preventDefault();
+  void window.recording.start();
+  event.target.addEventListener('pointerup', () => window.recording.stop(), { once: true });
+});</script>`;
 
 const server = http.createServer((req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');

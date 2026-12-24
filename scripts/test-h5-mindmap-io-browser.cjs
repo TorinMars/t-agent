@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://localhost:4931'; // localhost is a secure context, as https is: the async clipboard works there
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -85,7 +86,7 @@ async function openPage(browser, { touch }) {
 async function openView(page, touch) {
   if (touch) {
     if (await page.locator('#h5-tasks').isVisible().catch(() => false)) { await page.locator('#h5-close-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); }
-    await page.locator('#h5-bnav-maps').tap();
+    await phoneGo(page, 'maps');
   } else {
     await page.evaluate(() => window.H5UI.actions.openMindmaps());
   }
@@ -542,10 +543,9 @@ const CASES = {
     await page.locator('#mm-import').tap();
     await page.locator('.mm-sheet').waitFor();
     const sheet = await page.locator('.mm-sheet').boundingBox();
-    // The view is a top layer above the bottom navigation, which stays shown, so the sheet sits at the bottom of the layer's box, not at the bottom of the window.
+    // The view is a top layer, so the sheet sits at the bottom of the layer's box, not at the bottom of the window.
     const view = await page.locator('#h5-mindmap').boundingBox();
-    const nav = await page.locator('#h5-bnav').boundingBox();
-    check(Math.abs(sheet.y + sheet.height - view.y - view.height) < 2 && view.y + view.height <= nav.y + 2 && sheet.width === 390, `the Import sheet sits at the bottom: ${JSON.stringify({ sheet, view, nav })}`);
+    check(Math.abs(sheet.y + sheet.height - view.y - view.height) < 2 && sheet.width === 390, `the Import sheet sits at the bottom: ${JSON.stringify({ sheet, view })}`);
     check(await page.locator('.mm-sheet .mm-sheet-title', { hasText: 'Import' }).count() === 1, 'the sheet has its title');
     const heights = await page.locator('.mm-sheet .mm-menu-item').evaluateAll(list => list.map(n => n.getBoundingClientRect().height));
     check(heights.length === 3 && heights.every(h => h >= 44), `touch targets: ${heights}`);

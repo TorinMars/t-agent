@@ -91,7 +91,7 @@ export function releaseStops({ offset, stops, size, velocity = 0 }) {
 // up to the full place, 1:1.
 export const risenOffset = (size, risen) => Math.min(size, Math.max(0, size - Math.max(0, risen)));
 
-// The registry of the sheets with two stops that are open, by id: the finger that started somewhere else (the phone's bottom bar, BarGestures.jsx)
+// The registry of the sheets with two stops that are open, by id: the finger that started somewhere else (a chat's composer, sheet-pull.mjs)
 // drives one through it. `BottomSheet.jsx` fills it while a sheet with stops is mounted.
 const controls = new Map();
 export const registerSheetControl = (id, control) => { if (id) controls.set(id, control); return () => { if (controls.get(id) === control) controls.delete(id); }; };

@@ -204,7 +204,7 @@ function download(content, name, type = 'application/vnd.xmind.workbook') {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}, sources: given, tasks = null, sessions = null, open: openTarget = null }) {
+export function mountApp(root, { start = null, onClose, notify = () => {}, onLayers = () => {}, sources: given, tasks = null, sessions = null, open: openTarget = null }) {
   let disposed = false;
   let screen = 'list';
   let current = null; // { id, src, title, editor, saver, ... } the open map and the service it is on
@@ -461,6 +461,7 @@ export function mountApp(root, { onClose, notify = () => {}, onLayers = () => {}
   let createSig = '';
   const listView = el('section', { class: 'mm-view mm-list' },
     el('header', { class: 'mm-top' },
+      start, // the page's own node at the left end (a phone's menu button, MindmapLayer.jsx)
       iconButton('close', 'Close', () => closeAll(), { id: 'mm-close' }),
       el('h1', { class: 'mm-heading', text: tr('Mind maps') }),
       importButton,

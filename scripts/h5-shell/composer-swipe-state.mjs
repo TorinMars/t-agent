@@ -1,5 +1,5 @@
 // The one-time tip of the swipe up on a chat's composer ("Swipe up on the composer" in docs/design/claude-chat-page.md): a feedback capsule, once per
-// person, taking turns with every other notice (the tip of the bottom bar among them, needs-sheet-state.mjs).
+// person, taking turns with every other notice.
 import { composerTipDue } from './composer-swipe.mjs';
 import { readShared, writeShared } from './shared-store.mjs';
 

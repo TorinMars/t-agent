@@ -11,20 +11,9 @@ const { spawn } = require('node:child_process');
 const Database = require('better-sqlite3');
 const { totp } = require('../services/client-auth');
 const { serverEnv } = require('../test-support/agent-homes');
+const { openAttention } = require('./h5-phone-nav.cjs');
 
 const root = path.resolve(__dirname, '..');
-
-// Opens T-Attention. On a phone the task drawer may be open over the bar, and it opens a moment after the page.
-async function openAttention(page) {
-  const button = page.locator('#h5-attention:visible, #h5-bnav-attention:visible, #h5-nav-attention:visible').first();
-  await button.waitFor();
-  await page.waitForTimeout(1000);
-  if (page.viewportSize().width < 600 && await page.locator('#h5-tasks').isVisible()) {
-    await page.mouse.click(page.viewportSize().width - 8, 400); // the scrim beside the drawer
-    await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
-  }
-  await button.click();
-}
 
 // The server's environment: nothing of the Claude or T-Agent session that runs the test, and every agent home in the temporary folder, so no file of the
 // person's own settings or rules is read or written.

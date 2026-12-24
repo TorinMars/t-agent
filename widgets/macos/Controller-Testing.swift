@@ -218,7 +218,7 @@ extension WidgetController {
     var testTooltip: String { widgetRoot?.toolTip ?? "" }
     var testWidgetWidth: CGFloat { widget.frame.width }
     var testWidgetHeight: CGFloat { widget.frame.height }
-    var testOnScreen: Bool { widget.isVisible || detail.isVisible || bubble.isVisible }
+    var testOnScreen: Bool { widget.isVisible || detail.isVisible || bubble.isVisible || clips.panel.isVisible }
     var testLines: [String] {
         stack.arrangedSubviews.compactMap { view in
             if let field = view as? NSTextField { return field.stringValue }
@@ -328,6 +328,7 @@ extension WidgetController {
         var parts: [(NSWindow, NSView, CGFloat)] = [(widget, line, 0)]
         if panel, let view = detail.contentView { parts.append((detail, view, 12)) }
         if withBubble, let view = bubble.contentView { parts.append((bubble, view, 12)) }
+        if let view = clips.view { parts.append((clips.panel, view, ClipMetrics.height / 2)) }
         let margin: CGFloat = 20
         var union = parts.reduce(widget.frame) { $0.union($1.0.frame) }
         // No margin beyond the line: its side of the picture is the screen's edge.
@@ -364,7 +365,7 @@ extension WidgetController {
             shadow.shadowOffset = NSSize(width: 0, height: -3)
             shadow.set()
             if radius > 0 {
-                (dark ? NSColor(white: 0.21, alpha: 1) : NSColor(white: 0.98, alpha: 1)).setFill()
+                (dark || content is ClipPillView ? NSColor(white: 0.21, alpha: 1) : NSColor(white: 0.98, alpha: 1)).setFill()
                 NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
             }
             NSGraphicsContext.restoreGraphicsState()

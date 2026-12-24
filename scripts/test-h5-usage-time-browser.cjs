@@ -406,7 +406,7 @@ async function checkApps(page, server, { touch, wide }) {
     await settled(page);
     assert.equal(await page.evaluate(() => window.H5UI.get().app.id), id);
     assert.equal(await page.locator(`${pageId} .h5-app-sheet-title`).textContent(), title);
-    assert.equal(await page.locator(`${pageId} .h5-app-sheet-close`).getAttribute('aria-label'), wide ? 'Close' : 'Back');
+    assert.equal(await page.locator(`${pageId} .h5-app-sheet-close`).getAttribute('aria-label'), 'Close');
     assert.equal(await page.locator(`#h5-${id}-settings`).getAttribute('aria-label'), 'App settings');
     if (touch) {
       const small = await page.evaluate(selector => [...document.querySelectorAll(`${selector} .h5-app-sheet-close, ${selector} .h5-app-sheet-settings`)].map(el => el.getBoundingClientRect()).filter(box => box.width < 43.5 || box.height < 43.5).length, pageId);

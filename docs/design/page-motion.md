@@ -55,7 +55,7 @@ A small set of animations that say what changed, smooth and cheap (the user's re
 | A row goes | the same lists: its element is drawn again where it was, under the rows, inert, without ids and data attributes, and fades out | 150 ms | accelerate | opacity 1→0 |
 | The rows around move | the same lists: rows below a row that came or went, rows that changed places (a reorder from another device), tasks below sessions that opened or closed | 200 ms | standard | translateY |
 | A list's first answer after a placeholder | the same lists (`arrive`): only when a placeholder was seen first (more than 120 ms) | 150 ms | decelerate | opacity |
-| A count changes | the badges of the bottom navigation, the rail, the phone's Tasks button and the open-comment count of a prototype in the list (`PulseBadge`): from one number to another; MUI's own scale when a badge appears or goes | 160 ms, once | standard | scale 1→1.25→1 |
+| A count changes | the badges of the rail, a phone's menu button and the open-comment count of a prototype in the list (`PulseBadge`): from one number to another; MUI's own scale when a badge appears or goes | 160 ms, once | standard | scale 1→1.25→1 |
 | Something starts to need the person | a task's dot in the list, the header's dot of the shown session (`usePulse`) | 160 ms, once | standard | scale |
 | A part opens in place | Advanced of Engines, More of a service link, More options of a T-Attention item (`Reveal`, instead of MUI's Collapse): the room at once, the content fades in; it closes at once | 150 ms | decelerate | opacity |
 | A notice's buttons | they come with the room at once and fade in (no `max-height` transition) | 150 ms | — | opacity |
@@ -88,7 +88,7 @@ Phase of the phone layout pass (2026-12-10), after the bottom sheets ("Bottom sh
 
 | Surface | What follows the finger | On let-go | Details |
 | --- | --- | --- | --- |
-| The Sessions drawer | A swipe from the left edge (the strip 24 to 64px from the edge) opens it; a drag on it or its scrim closes it; a finger on a moving drawer takes it | Past a quarter of the width, or a flick: open or closed | "Phone drawer" in [page-navigation.md](page-navigation.md) |
+| The Sessions drawer | A swipe from the left edge (the strip 24 to 64px from the edge) over any destination, or to the right on the terminal's icon row or a chat's status line, opens it; a drag on it or its scrim closes it; a finger on a moving drawer takes it | Past a quarter of the width, or a flick: open or closed | "Phone drawer" in [page-navigation.md](page-navigation.md) |
 | The calendar's grid | A sideways swipe, 1:1, with a little fade | Past a fifth of the width (40 to 120px) or a flick: the next or the previous period; else back | "Calendar swipe" in [page-attention-calendar.md](page-attention-calendar.md) |
 | The image viewer's picture | A pull down at the fit size, 1:1, the black and the buttons fade | Past the distance of a sheet: it closes; else it springs back | "Previous and next in the viewer" in [page-files-and-settings.md](page-files-and-settings.md) |
 | The prototype's device frame | A sideways swipe, 1:1 (inside the sandboxed screen too: the screen's bridge reports the drag), a rubber band at the first and last screen | Past a quarter of the frame's width or a flick: it slides on and fades (90 ms), the neighbour comes in; else it springs back | "Swipe between screens" in [prototypes.md](prototypes.md) |
@@ -97,4 +97,4 @@ Rules for all of them: only `transform` and `opacity` are animated (they are pla
 
 **Not proven here** (a real device): iOS Safari's back swipe against the 24px edge margin (the margin is a measured guess, not a test on a phone), the home-screen app's edge, Android's gesture navigation, the terminal's own touch handling on a real screen at the edge, and the feel of the speeds (the browser test moves the finger through the DevTools protocol at 35 to 70 ms a step, so the flicks are tested with scripted events).
 
-**The Needs you sheet** moves with the finger from the phone's bottom bar (`BarGestures.jsx`) and rests at half or full height (two stops of the shared `BottomSheet`, "Two stops" in [page-dialogs.md](page-dialogs.md)); `transform` and `opacity` only, the spring between stops is the sheet's own (`SPRING_MS`), and with reduced motion the sheet is in place at once. See "The Needs you sheet" in [page-attention-needs.md](page-attention-needs.md).
+**The Needs you sheet** rests at half or full height (two stops of the shared `BottomSheet`, "Two stops" in [page-dialogs.md](page-dialogs.md)); `transform` and `opacity` only, the spring between stops is the sheet's own (`SPRING_MS`), and with reduced motion the sheet is in place at once. See "The Needs you sheet" in [page-attention-needs.md](page-attention-needs.md).

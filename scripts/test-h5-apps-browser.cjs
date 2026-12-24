@@ -2,7 +2,7 @@
 // all-apps-model.mjs, apps-actions.mjs, CommandBar.jsx) in real Chromium, every route mocked (made-up apps, tasks and sessions; no engine, no data folder). The mock keeps
 // the rules of services/apps-enabled.js: the pins are one list in the order of their pin time, a full list (three) refuses a pin unless `replace` names the pin to drop.
 //   - phone 390x844 (touch, real CDP touches), also with reduced motion: "All apps ›" of the search bar opens the page full screen; the grid holds the apps that are on (no core
-//     tile) with the Pinned mark on the pinned one and the hint; touch and hold opens the tile's menu; Pin to bar replaces the bar's app with an Undo capsule that puts it back;
+//     tile) with the Pinned mark on the pinned one and the hint; touch and hold opens the tile's menu; Pin to rail adds the app after the pins there are, with an Undo capsule;
 //     Unpin runs at once with Undo; Add or manage opens the Available tab, where Turn on adds its tile; an app with no page (Browser extension) opens its settings; Back closes;
 //     in the search bar a result row has a menu (long press) and the empty state has Jump back to and the suggestion;
 //   - computer 1440x900 (mouse): Ctrl+K, "All apps ›", a dialog; right click and the ⋯ button open the menu (Pin to rail); pinning with three pins replaces the oldest with
@@ -214,7 +214,7 @@ async function phoneChecks(browser, reduced) {
   await waitBarClosed(page);
   await waitAll(page);
 
-  // The sheet: at half height over the bottom bar, the apps that are on (no core tile), the Pinned mark, the hint and Add or manage.
+  // The sheet: at half height, the apps that are on (no core tile), the Pinned mark, the hint and Add or manage.
   const sheet = await page.locator('#h5-all-apps [data-sheet-body]').boundingBox();
   assert.ok(sheet.width >= 389 && Math.abs(sheet.y - 844 * 0.4) < 4, `a bottom sheet at half height: ${JSON.stringify(sheet)}`);
   assert.equal(await page.locator('#h5-all-apps [data-sheet-body]').getAttribute('data-stop'), 'half');
@@ -222,7 +222,7 @@ async function phoneChecks(browser, reduced) {
   assert.deepEqual(await tileIds(page), ['maps', 'protos', 'learn', 'mail', 'browser', 'memories', 'engine-proxy', 'editor'], 'the apps that are on, no core entry; Usage time is off');
   assert.ok(await page.locator('#h5-all-apps-add').isVisible(), 'the Add or manage tile');
   assert.deepEqual(await pinnedIds(page), ['learn']);
-  assert.equal((await page.locator('#h5-all-apps-hint').textContent()).trim(), 'Pinned apps are first on the rail; the phone bar shows the first one');
+  assert.equal((await page.locator('#h5-all-apps-hint').textContent()).trim(), 'Pinned apps are first on the rail');
   assert.equal((await page.locator('#h5-all-apps-how').textContent()).trim(), 'Touch and hold an app for its menu');
   assert.equal((await page.locator('#h5-all-apps-add .h5-all-apps-count').textContent()).trim(), '3', 'three apps are off (Usage time, Private network and Shared clipboard)');
   assert.deepEqual(await page.locator('.h5-all-apps-more').count(), 0, 'no ⋯ button in touch mode: touch and hold is the way');
@@ -232,26 +232,26 @@ async function phoneChecks(browser, reduced) {
   assert.equal(await page.locator('#h5-all-apps-close').getAttribute('aria-label'), 'Close All apps');
   await shot(page, `phone-grid${tag}`);
 
-  // Touch and hold on Mind maps: its menu (no settings of its own), Pin to bar.
+  // Touch and hold on Mind maps: its menu (no settings of its own), Pin to rail.
   await finger.hold(page.locator('.h5-all-apps-tile[data-id="maps"] .h5-all-apps-open'));
   await waitMenu(page);
   assert.deepEqual(await menuItems(page), ['open', 'pin', 'off']);
-  assert.deepEqual(await menuLabels(page), ['Open', 'Pin to bar', 'Turn off']);
+  assert.deepEqual(await menuLabels(page), ['Open', 'Pin to rail', 'Turn off']);
   const target = await page.locator('#h5-app-menu .MuiMenuItem-root').evaluateAll(nodes => nodes.every(node => node.getBoundingClientRect().height >= 44));
   assert.ok(target, 'the menu items are touch targets');
   assert.equal(await page.evaluate(() => window.H5UI.get().app), null, 'a long press did not open the app');
   await shot(page, `phone-menu${tag}`);
   await pickItem(page, 'pin');
-  await waitPins(page, db, ['maps']);
-  assert.deepEqual(puts(calls), [['learn', { pinned: false }], ['maps', { pinned: true }]], 'the bar has one place: Learn gives it up, then Mind maps is pinned');
-  assert.deepEqual(await pinnedIds(page), ['maps'], 'the mark moved');
-  await capsule(page, 'Pinned Mind maps to the bar, replacing Learn').waitFor({ state: 'visible' });
+  await waitPins(page, db, ['learn', 'maps']);
+  assert.deepEqual(puts(calls), [['maps', { pinned: true }]], 'the rail in the drawer has room: Mind maps is added after Learn, nothing is replaced');
+  assert.deepEqual((await pinnedIds(page)).sort(), ['learn', 'maps'], 'both carry the mark');
+  await capsule(page, 'Pinned Mind maps to the rail').waitFor({ state: 'visible' });
   await page.waitForTimeout(500);
   await shot(page, `phone-undo${tag}`);
-  await undo(page, 'Pinned Mind maps to the bar, replacing Learn');
+  await undo(page, 'Pinned Mind maps to the rail');
   await waitPins(page, db, ['learn']);
-  await page.waitForFunction(() => document.querySelector('.h5-all-apps-tile[data-id="learn"]').dataset.pinned === 'true');
-  assert.deepEqual(await pinnedIds(page), ['learn'], 'Undo put the old pin back');
+  await page.waitForFunction(() => document.querySelector('.h5-all-apps-tile[data-id="maps"]').dataset.pinned !== 'true');
+  assert.deepEqual(await pinnedIds(page), ['learn'], 'Undo took the new pin back');
 
   // Unpin runs at once, with Undo.
   calls.length = 0;
@@ -369,7 +369,7 @@ async function phoneChecks(browser, reduced) {
   await page.goBack();
   await waitAllClosed(page);
 
-  // In the search bar a result row has its menu: touch and hold, Pin to bar; the bar stays up and the capsule says it.
+  // In the search bar a result row has its menu: touch and hold, Pin to rail; the bar stays up and the capsule says it.
   await page.locator('#h5-search').tap();
   await waitBar(page);
   await page.keyboard.type('mind');
@@ -380,12 +380,12 @@ async function phoneChecks(browser, reduced) {
   await waitMenu(page);
   assert.deepEqual(await menuItems(page), ['open', 'pin', 'off']);
   await pickItem(page, 'pin');
-  await waitPins(page, db, ['maps']);
-  await capsule(page, 'Pinned Mind maps to the bar, replacing Learn').waitFor({ state: 'visible' });
+  await waitPins(page, db, ['learn', 'maps']);
+  await capsule(page, 'Pinned Mind maps to the rail').waitFor({ state: 'visible' });
   assert.ok(await page.locator('#h5-command-input').isVisible(), 'the bar stays open');
   await page.locator('#h5-command-list .h5-command-row[data-id="maps"] .h5-command-pinned').waitFor();
   assert.equal(await page.evaluate(() => window.H5UI.get().app), null, 'the long press did not open the app');
-  await undo(page, 'Pinned Mind maps to the bar, replacing Learn');
+  await undo(page, 'Pinned Mind maps to the rail');
   await waitPins(page, db, ['learn']);
   // "Open" of the menu opens the app through the bar's own door.
   await finger.hold(row);

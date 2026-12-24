@@ -18,6 +18,7 @@ const merge = require('../services/page-state-merge');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
 const { openGroup, backToList } = require('./settings-test-helper.cjs');
 const { settled } = require('./browser-test-wait.cjs');
+const { phoneGo, openAttention } = require('./h5-phone-nav.cjs');
 
 const root = path.resolve(__dirname, '..');
 const SHOTS = process.env.ENTRY_SHOTS || '';
@@ -206,7 +207,7 @@ async function settingsView(page, name) {
 }
 async function mindMaps(page, name) {
   await closeSheet(page);
-  await page.locator('#h5-bnav-maps').tap();
+  await phoneGo(page, 'maps');
   await page.locator('.mm-row').nth(2).waitFor({ timeout: 10000 });
   const rows = await page.evaluate(() => [...document.querySelectorAll('.mm-row')].map(row => `${row.querySelector('.mm-row-tag').textContent} ${row.querySelector('.mm-row-title').textContent} (${row.querySelector('.mm-row-meta').textContent})`));
   const lines = await page.locator('.mm-source').count();
@@ -217,14 +218,14 @@ async function mindMaps(page, name) {
 }
 async function attention(page) {
   await closeSheet(page);
-  await page.locator('#h5-attention').tap();
+  await openAttention(page, 'tap');
   await page.locator('#h5-attention-fab').tap(); // a phone's add sheet has the engine select
   await page.locator('#h5-attention-add-on').waitFor({ timeout: 10000 });
   await page.waitForFunction(() => document.querySelectorAll('#h5-attention-add-on option').length === 3, null, { timeout: 10000 });
   const shown = await page.evaluate(() => { const select = document.getElementById('h5-attention-add-on'); return { options: [...select.options].map(option => option.textContent), picked: select.options[select.selectedIndex].textContent }; });
   await page.locator('#h5-attention-add-sheet > .MuiBackdrop-root').tap({ position: { x: 195, y: 100 } });
   await page.locator('#h5-attention-add-sheet').waitFor({ state: 'detached' });
-  await page.locator('#h5-bnav-sessions').tap();
+  await phoneGo(page, 'sessions');
   return shown;
 }
 async function visibleTo(page, title) {

@@ -66,11 +66,11 @@ import { appTarget, clearAppTarget, isApp } from './store.mjs';
 // - Computer: a page right of the rail (like Settings): the home on the left (today's due cards, the goal, the streak, Start review, the practice modes
 //   with their counts, Mistakes, English chat, Your material, Learn settings) and the open mode on the right ("How learning works" while none is open). Escape closes
 //   the open mode, then the page; the back button closes the page (entry.jsx).
-// - Phone: a full-screen page above the bottom navigation (a modal, so back.mjs closes it), and each mode a page over it with a back arrow. Both end
-//   at the bottom navigation and, while the system keyboard is up, at the top of the keyboard (`--h5-height`, h5.js `fitViewport`), so the answer
+// - Phone: a full-screen page (a modal, so back.mjs closes it), and each mode a page over it with a back arrow. Both end
+//   above the Listen mini bar and, while the system keyboard is up, at the top of the keyboard (`--h5-height`, h5.js `fitViewport`), so the answer
 //   field and the Check button stay in sight.
 // - Touch screen (no hardware keyboard seen): the answer fields never open the system keyboard; T-Agent's own keyboard sits at the bottom of the mode
-//   instead (`useLearnKeys`), and the bottom navigation steps aside while it is open (`state.learnKeys`).
+//   instead (`useLearnKeys`), and the layer fills the screen while it is open (`html[data-learn-keys]`).
 // Grading runs in the browser (learn-grade.mjs); each answer is sent with POST /api/learn/cards/:id/answer and the grade the person chose (Again /
 // Hard / Good, keys 1 / 2 / 3 on a computer; Enter checks, Enter again takes the offered grade). See "The Learn page" in docs/design/learn-english-page.md.
 
@@ -96,7 +96,7 @@ export const shortDate = iso => {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? '' : `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 };
-// The page is a layer (TopLayer.jsx, "The layers" in docs/design/page-navigation.md): the home is its body and a mode its sub-page (LayerSub). The layer ends above the bottom navigation and the Listen mini bar (`--h5-listen-bar`, set by ListenDock.jsx).
+// The page is a layer (TopLayer.jsx, "The layers" in docs/design/page-navigation.md): the home is its body and a mode its sub-page (LayerSub). The layer ends above the Listen mini bar (`--h5-listen-bar`, set by ListenDock.jsx).
 // The view Learn shows with the coach while no other is open: the coach herself.
 const COACH_HOME = { kind: 'chat', seq: 0 };
 
@@ -1642,7 +1642,7 @@ function useAutoCheck({ register, ready, value, result }) {
 // Backspace, apostrophe, hyphen, Hide); sentences the terminal's full layout with Hide where Enter is (Check is right above it). It opens by itself
 // when a card starts (not in Build, where the tiles come first: a tap on the answer opens it); Hide closes it, a tap on the field opens it again.
 // A key edits the field at its caret through the exercise's own `change` (the same handling as typing) and the field keeps the focus. While it is
-// open on a phone the bottom navigation steps aside (`state.learnKeys`, BottomNav.jsx) and the actions stay right above it.
+// open on a phone the actions stay right above it.
 const hideKey = () => ({ send: 'Hide', label: t('Hide'), span: 5, fn: true, col: 16, click: true });
 const APOSTROPHE = { ch: "'", aria: 'Apostrophe', fn: true };
 const HYPHEN = { ch: '-', aria: 'Hyphen', fn: true };
@@ -1668,10 +1668,9 @@ function useLearnKeys({ ui, keys, field, change, letters = false, atStart = true
   const shown = touch && open;
   useEffect(() => {
     if (!shown) return undefined;
-    ui.set({ learnKeys: true });
     document.documentElement.setAttribute('data-learn-keys', '');
-    return () => { ui.set({ learnKeys: false }); document.documentElement.removeAttribute('data-learn-keys'); };
-  }, [shown, ui]);
+    return () => document.documentElement.removeAttribute('data-learn-keys');
+  }, [shown]);
   // The caret after a key: put back once React has drawn the new value.
   const caret = useRef(null);
   useLayoutEffect(() => {

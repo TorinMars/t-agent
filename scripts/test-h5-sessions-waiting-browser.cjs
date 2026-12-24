@@ -13,6 +13,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { autoConfirm, confirmSeen } = require('./h5-confirm-helper.cjs');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
+const { phoneDrawer, phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -111,13 +112,15 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
 
     // ── The waiting badge: none, then two waiting sessions other than the shown one (the T-Attention item is not counted) ──
     await waitBadge(page, '#h5-open-tasks', null);
-    await waitBadge(page, '#h5-bnav-sessions', null);
     await push(page, { 1: { default: 'done', c1: 'done' }, 2: { b1: 'done' } }); // the shown session waits too: not counted
     await waitBadge(page, '#h5-open-tasks', '2');
-    await waitBadge(page, '#h5-bnav-sessions', '2');
-    assert.equal(await page.locator('#h5-bnav-sessions').getAttribute('aria-label'), 'Sessions, 2 sessions need you');
-    assert.equal(await page.locator('#h5-bnav-sessions .MuiBadge-badge').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(244, 67, 54)', 'the error colour');
-    assert.equal(await badge(page, '#h5-attention'), '1', 'the Attention badge keeps its own count');
+    assert.equal(await page.locator('#h5-open-tasks').getAttribute('aria-label'), 'Tasks, 2 sessions need you, 1 item needs you');
+    assert.equal(await page.locator('#h5-open-tasks .MuiBadge-badge').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(244, 67, 54)', 'the error colour');
+    await phoneDrawer(page);
+    assert.equal(await page.locator('#h5-drawer-rail #h5-nav-sessions').getAttribute('aria-label'), 'Sessions, 2 sessions need you');
+    assert.equal(await page.locator('#h5-drawer-rail #h5-nav-attention .MuiBadge-badge').textContent(), '1', 'the Attention badge keeps its own count');
+    await page.evaluate(() => window.H5UI.actions.closeTasks());
+    await page.waitForFunction(() => !document.getElementById('h5-tasks'));
 
     // ── The switcher: first row "Next session that needs you · <name>" (the one that waited longest: Claude work, pushed first) ──
     await page.locator('#h5-cycle').tap();
@@ -130,7 +133,6 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
     await page.locator('#h5-switcher').waitFor({ state: 'detached' });
     await push(page, {});
     await waitBadge(page, '#h5-open-tasks', null);
-    await waitBadge(page, '#h5-bnav-sessions', null);
     await page.locator('#h5-cycle').tap();
     await page.locator('#h5-switcher').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#h5-switcher-next').count(), 0, 'no row when nothing waits');

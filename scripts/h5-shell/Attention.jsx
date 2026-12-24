@@ -26,6 +26,7 @@ import { DeviceTag } from './TaskDrawer.jsx';
 import { shortName } from './task-order.mjs';
 import { Icon } from './Icons.jsx';
 import { PANEL_CONTENT_WIDTH, TopLayer } from './TopLayer.jsx';
+import { NavMenuButton } from './NavMenuButton.jsx';
 import { AttentionGuide } from './AttentionGuide.jsx';
 import { DRAG_SX, useListDrag } from './list-drag.jsx';
 import { useListMotion } from './list-motion.mjs';
@@ -785,7 +786,7 @@ export function AttentionPanel({ state, ui }) {
   // The row of the session the page shows is marked on the wide layout only (on a phone the list is a page of its own).
   const shownOf = entry => side && isShownSession(contextOf(entry), engineOf(entry), state.shownTarget, localInstanceOf(state.sources));
   // A tap on a row of a session opens it: the same as "Open terminal" of the edit view. The task's status stays as it is. On a phone the T-Attention
-  // page closes (the bottom navigation shows Sessions again) and a notice names the task with a Details action that opens its edit view here again;
+  // page closes (Sessions is shown again) and a notice names the task with a Details action that opens its edit view here again;
   // on a computer the panel stays open beside the session, whose row is then marked.
   const jump = (entry, session) => {
     if (!side) { setEditing(null); ui.actions.closeAttention(); }
@@ -904,8 +905,9 @@ export function AttentionPanel({ state, ui }) {
   // The task whose Reject gets a reason ("Add a reason" of the Reject notice, attention-actions.jsx).
   const reasonItem = reasoning == null ? null : items.find(entry => keyOf(entry) === reasoning);
 
-  // The header, the same on both layouts: the title in h6 and a body2 line with the counts (and "Not live" while the stream reconnects). Only the way out
-  // differs with the container: a back arrow at the start on a phone (a full-screen page), a close button at the end of the side panel.
+  // The header, the same on both layouts: the title in h6 and a body2 line with the counts (and "Not live" while the stream reconnects). Only the start and the
+  // way out differ with the container: a phone's page (a destination) starts with the menu button, and is left by the drawer or the system's Back; the side
+  // panel of a wide screen has a close button at its end.
   const live = attention.status !== 'ready' || attention.live;
   const counts = attention.status === 'ready' && (items.length || requests.length) ? t(`Needs you: ${needCount} · Open: ${openCount}`) : '';
   const countsLine = (
@@ -932,7 +934,7 @@ export function AttentionPanel({ state, ui }) {
     <>
       {side ? null : (
         <Box component="header" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 56, pl: 0.5, pr: 1, borderBottom: 1, borderColor: 'divider' }}>
-          <IconButton id="h5-attention-close" {...named(t('Back'))} onClick={close}><Icon name="back" size={22} /></IconButton>
+          <NavMenuButton ui={ui} id="h5-attention-menu" />
           <Box sx={{ flex: '1 1 auto', minWidth: 0, pl: 0.5 }}>
             <Typography id="h5-attention-title" variant="h6" component="h2" translate="no" noWrap sx={{ lineHeight: 1.3 }}>T-Attention</Typography>
             {countsLine}
@@ -991,11 +993,11 @@ export function AttentionPanel({ state, ui }) {
       </TopLayer>
     );
   }
-  // A phone: a full-screen page with a back arrow, a destination of the bottom navigation that fades through in and out ("Destinations" in
+  // A phone: a full-screen page with the menu button, a destination of the drawer's rail that fades through in and out ("Destinations" in
   // docs/design/page-motion.md). It is a modal: Escape, the Android back button (back.mjs) close it, the edit view first.
   return (
     <Drawer
-      anchor="right" id="h5-attention-sheet" open={open} onClose={close} slots={PAGE_TRANSITION}
+      anchor="right" id="h5-attention-sheet" open={open} onClose={close} slots={PAGE_TRANSITION} data-nav-page=""
       ModalProps={{ disableScrollLock: true }}
       slotProps={{ paper: { className: 'h5-attention-panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'h5-attention-title', sx: { height: '100dvh', width: '100%', backgroundImage: 'none', display: 'flex', flexDirection: 'column', overflow: 'hidden', pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
     >

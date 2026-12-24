@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { measure } = require('../test-support/touch-measure');
+const { phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -171,7 +172,7 @@ async function openPage(browser, viewport) {
       await page.locator('#h5-new-task-dialog').waitFor({ state: 'detached' });
       // The settings sheet, from the bottom navigation.
       if (await page.locator('#h5-tasks').isVisible()) { await page.locator('#h5-close-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); }
-      await page.locator('#h5-bnav-settings').tap();
+      await phoneGo(page, 'settings');
       await page.locator('#h5-close-settings').waitFor();
       await check('settings');
       await context.close();

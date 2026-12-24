@@ -3,14 +3,14 @@
 // See "T-Attention desktop window (macOS)" in docs/design/attention-desktop-window.md.
 //
 // Settings (system_state, one key, nothing secret): `enabled` (default true), `language` ('auto' | 'en' | 'zh', default 'auto') and the window
-// preferences `hotkeys`, `dim_when_idle`, `show_activity`, `line_pass_through` (booleans, default true; the window reads them at GET /prefs). 'auto' follows the
+// preferences `hotkeys`, `dim_when_idle`, `show_activity`, `line_pass_through`, `clip_bubble` (booleans, default true; the window reads them at GET /prefs). 'auto' follows the
 // language of this person's T-Agent page, which the server learns from the page's `ta-lang` cookie (lib/static-assets.js wantsChinese) each time the page
 // or the window settings are loaded, and keeps in system_state; before the page was ever opened it is English.
 //
 // Launcher, on macOS only and when the switch is on: after the server listens, `start({ url })` finds swiftc (`xcode-select -p`, then `xcrun --find
 // swiftc`, so a Mac without the command line tools never shows the system's install dialog), builds the window from every widgets/macos/*.swift file
 // (sorted by name) into <data folder>/widget/ when the binary is missing, older than the newest source file, made from another set of files or by
-// another T-Agent version (to a temporary name, then renamed; 600 s at most), and spawns it with
+// another T-Agent version whose sources differ (to a temporary name, then renamed; 600 s at most), and spawns it with
 // `--parent-pid <server pid>`, TA_WIDGET_URL and a new TA_WIDGET_TOKEN (32 random bytes, base64url, kept only in memory; the widget API checks it). It
 // never blocks the start and never throws: a failure is one log line and `last_error`. A window that exits on its own (the person quit it, or it
 // crashed) is not started again until the switch is turned off and on, or the server restarts. Turning the switch off sends SIGTERM; so does the
@@ -27,8 +27,9 @@ const SETTINGS_KEY = 'attention_widget_settings_v1';
 const PAGE_LANGUAGE_KEY = 'attention_widget_page_language_v1';
 const LANGUAGES = ['auto', 'en', 'zh'];
 // The window's preferences (booleans, default true): global shortcuts, fading when idle, the working agents section,
-// clicks passing through the line.
-const PREFS = ['hotkeys', 'dim_when_idle', 'show_activity', 'line_pass_through'];
+// clicks passing through the line, the bubble at the line for what another device copied ("The bubble at the Mac's edge line"
+// in docs/design/shared-clipboard.md). All of this Mac only: they concern an overlay of this computer's screen.
+const PREFS = ['hotkeys', 'dim_when_idle', 'show_activity', 'line_pass_through', 'clip_bubble'];
 const BINARY = 't-attention-widget';
 const BUILD_TIMEOUT_MS = 600 * 1000;
 const LOOKUP_TIMEOUT_MS = 10 * 1000;
@@ -67,7 +68,7 @@ function createWidgetSettings({ db }) {
   }
   // The preferences the window reads (GET /api/attention/widget/prefs).
   const prefs = () => { const current = read(); return Object.fromEntries(PREFS.map(name => [name, current[name]])); };
-  // { enabled?, language?, hotkeys?, dim_when_idle?, show_activity?, line_pass_through? } -> the saved settings. Anything else in the body is ignored.
+  // { enabled?, language?, hotkeys?, dim_when_idle?, show_activity?, line_pass_through?, clip_bubble? } -> the saved settings. Anything else in the body is ignored.
   function save(body) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new WidgetError('VALIDATION_FAILED', 'The request body must be a JSON object');
     const next = read();
@@ -154,6 +155,7 @@ function createWidgetLauncher({
   let pending = null; // the running find / build / launch
   let lastError = null;
   let lineBlocked = false; // the running window cannot watch the pointer, so clicks do not pass through its line (said with /tick)
+  let clipPaste = null; // whether the running window may type into other apps (Accessibility), said with /tick; null: not said
   let swiftc; // undefined: not looked for yet; null: missing (looked for at `swiftcCheckedAt`); else its path
   let swiftcCheckedAt = 0;
   let sdkRoot = null; // the macOS SDK path from xcrun, passed to swiftc as SDKROOT
@@ -188,7 +190,8 @@ function createWidgetLauncher({
   function readStamp() {
     try { return JSON.parse(fs.readFileSync(stampFile, 'utf8')); } catch { return null; }
   }
-  // Why the binary must be built, or null when the one there is current: missing, older than the newest source file, made by another version, or
+  // Why the binary must be built, or null when the one there is current: missing, older than the newest source file, made by another version from other
+  // sources, or
   // made from another set of files (a file removed by an update leaves the newest time of the others as it was).
   function rebuildReason() {
     let binaryStat;
@@ -198,13 +201,22 @@ function createWidgetLauncher({
     try { for (const file of files) newest = Math.max(newest, fs.statSync(file).mtimeMs); } catch { return 'source changed'; }
     if (!files.length || binaryStat.mtimeMs < newest) return 'source changed';
     const stamp = readStamp();
-    if (!stamp || stamp.version !== version) return 'version changed';
+    // Another version of T-Agent with the same sources keeps the binary: a new one has another signature, and the person's Accessibility permission
+    // for the window (the paste of the clipboard bubble) belongs to the signature.
+    if (!stamp || (stamp.version !== version && stamp.source_hash !== sourceHash(files))) return 'version changed';
     if (Array.isArray(stamp.sources) && stamp.sources.join('\n') !== sourceNames(files).join('\n')) return 'source changed';
     return null;
   }
 
+  function sourceHash(files) {
+    const hash = crypto.createHash('sha256');
+    try { for (const file of files) hash.update(path.basename(file)).update('\0').update(fs.readFileSync(file)).update('\0'); } catch { return ''; }
+    return hash.digest('hex');
+  }
+
   async function build(compiler, files) {
     fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const compiled = sourceHash(files);
     const temporary = path.join(folder, `${BINARY}.${pid}.tmp`);
     const result = await run(compiler, ['-O', '-swift-version', '5', '-framework', 'AppKit', ...files, '-o', temporary], {
       timeout: BUILD_TIMEOUT_MS, env: { ...env, ...(sdkRoot ? { SDKROOT: sdkRoot } : {}) },
@@ -215,7 +227,7 @@ function createWidgetLauncher({
       throw new WidgetError('BUILD_FAILED', `The build failed: ${reason}`);
     }
     fs.renameSync(temporary, binary);
-    fs.writeFileSync(stampFile, `${JSON.stringify({ version, built_at: new Date(now()).toISOString(), sources: sourceNames(files) })}\n`);
+    fs.writeFileSync(stampFile, `${JSON.stringify({ version, built_at: new Date(now()).toISOString(), sources: sourceNames(files), source_hash: compiled })}\n`);
   }
 
   function launch() {
@@ -233,6 +245,7 @@ function createWidgetLauncher({
     child = started;
     token = own;
     lineBlocked = false;
+    clipPaste = null;
     started.killedByServer = false;
     if (started.stderr) {
       started.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-STDERR_KEEP); });
@@ -299,11 +312,12 @@ function createWidgetLauncher({
   // The status line of the settings card.
   async function status() {
     const compiler = supported ? await findSwiftc() : null;
-    return { platform_supported: supported, swiftc: Boolean(compiler), running: Boolean(child), building: Boolean(pending), last_error: supported ? lastError : null, ...(child && lineBlocked ? { line_pass_blocked: true } : {}) };
+    return { platform_supported: supported, swiftc: Boolean(compiler), running: Boolean(child), building: Boolean(pending), last_error: supported ? lastError : null, ...(child && lineBlocked ? { line_pass_blocked: true } : {}), ...(child && clipPaste !== null ? { clip_paste: clipPaste } : {}) };
   }
 
   // The widget API's credential: the token of the window that runs now (none while nothing runs). Compared in constant time.
   const noteLineBlocked = blocked => { lineBlocked = blocked; };
+  const noteClipPaste = allowed => { clipPaste = allowed; };
 
   function verifyToken(value) {
     if (!token || typeof value !== 'string' || !value) return false;
@@ -320,7 +334,7 @@ function createWidgetLauncher({
     return { supported, blocked: Boolean(blocked), enabled, running: Boolean(child), url };
   }
 
-  return { start, ensure, setEnabled, status, state, verifyToken, noteLineBlocked, stop: kill, paths: { folder, binary, stampFile, sourceDir, sourcePath }, sources, rebuildReason, blocked: () => blocked, idle: () => pending || Promise.resolve() };
+  return { start, ensure, setEnabled, status, state, verifyToken, noteLineBlocked, noteClipPaste, stop: kill, paths: { folder, binary, stampFile, sourceDir, sourcePath }, sources, rebuildReason, blocked: () => blocked, idle: () => pending || Promise.resolve() };
 }
 
 // Settings sync across linked devices (services/settings-sync.js): only the language of the window ('en' | 'zh'; null is 'auto', the default).

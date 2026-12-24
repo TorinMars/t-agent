@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { api, t, keep } from './common.jsx';
 import { Feedback, Hint, SubHeading, SwitchRow, failure, useFeedback } from './Form.jsx';
@@ -9,7 +10,7 @@ import { CoreLock, useDeviceTarget } from './DeviceTarget.jsx';
 
 // The "Desktop window (macOS)" plugin of the Plugin market (its page, PluginPage.jsx): the switch of the native floating window (services/attention-widget.js), the
 // language it shows, the window's preferences (global shortcuts, fading when idle, the working agents section) and a status line. GET / PUT
-// /api/attention/widget/settings { enabled, language, hotkeys, dim_when_idle, show_activity, line_pass_through, platform_supported, swiftc, running, building, last_error, line_pass_blocked? }. Read each time the group opens (`opened` goes up), saved at once without Save. An older server answers 404: nothing is drawn.
+// /api/attention/widget/settings { enabled, language, hotkeys, dim_when_idle, show_activity, line_pass_through, platform_supported, swiftc, running, building, last_error, line_pass_blocked?, clip_bubble, clip_active, clip_paste? }. Read each time the group opens (`opened` goes up), saved at once without Save. An older server answers 404: nothing is drawn.
 // See "T-Attention desktop window (macOS)" in docs/design/attention-desktop-window.md.
 const SETTINGS_URL = '/api/attention/widget/settings';
 const LANGUAGES = [['auto', 'Same as this page'], ['en', 'English'], ['zh', 'Chinese']];
@@ -20,7 +21,17 @@ const PREFS = [
   ['dim_when_idle', 'Fade when idle'],
   ['show_activity', 'Show working agents'],
   ['line_pass_through', 'Clicks pass through the line'],
+  ['clip_bubble', 'Show copies at the edge line'],
 ];
+
+// What the bubble of the shared clipboard at the line needs, or whether a click on it types into the focused field ("The bubble at the Mac's edge line"
+// in docs/design/shared-clipboard.md).
+export function clipBubbleHint(setting) {
+  if (!setting.running) return 'Needs the desktop window to be running';
+  if (!setting.clip_active) return 'Needs the Shared clipboard app, with this computer sharing its clipboard';
+  if (setting.clip_paste === null) return 'A click on the bubble copies again, or types into the focused field';
+  return setting.clip_paste ? 'Types into the focused field: allowed' : 'Types into the focused field: needs the Accessibility permission';
+}
 
 // The status line: what is true now, in the order a person needs it.
 export function widgetStatus(setting) {
@@ -47,7 +58,7 @@ function WidgetPart({ opened, call, remote, name, side, bare = false }) {
   const [feedback, say] = useFeedback();
   const [synced, track] = useSyncAfterSave('widget-language');
   const timer = useRef(null);
-  const show = data => setSetting({ enabled: data.enabled !== false, language: data.language || 'auto', platform_supported: Boolean(data.platform_supported), swiftc: Boolean(data.swiftc), running: Boolean(data.running), building: Boolean(data.building), last_error: data.last_error || null, line_pass_blocked: Boolean(data.line_pass_blocked), ...Object.fromEntries(PREFS.map(([name]) => [name, typeof data[name] === 'boolean' ? data[name] : null])) });
+  const show = data => setSetting({ enabled: data.enabled !== false, language: data.language || 'auto', platform_supported: Boolean(data.platform_supported), swiftc: Boolean(data.swiftc), running: Boolean(data.running), building: Boolean(data.building), last_error: data.last_error || null, line_pass_blocked: Boolean(data.line_pass_blocked), clip_active: Boolean(data.clip_active), clip_paste: typeof data.clip_paste === 'boolean' ? data.clip_paste : null, ...Object.fromEntries(PREFS.map(([name]) => [name, typeof data[name] === 'boolean' ? data[name] : null])) });
   const load = async () => {
     try { show(await call('GET', SETTINGS_URL)); }
     catch (error) {
@@ -77,6 +88,8 @@ function WidgetPart({ opened, call, remote, name, side, bare = false }) {
     catch (error) { say(failure(error), true); await load(); }
     finally { setBusy(false); }
   };
+  // The window on this Mac asks for the permission and opens System Settings.
+  const openAccessibility = async () => { try { await call('POST', `${SETTINGS_URL}/accessibility`); say(''); } catch (error) { say(failure(error), true); } };
   const suffix = side === 'shared' ? '-shared' : ''; // the part is drawn twice in the page (both tabs are mounted), so the ids of the shared half differ
   if (!setting || setting.missing) return <span id={`h5-attention-widget${suffix}`} hidden />;
   const label = t('Desktop window (macOS)');
@@ -97,9 +110,13 @@ function WidgetPart({ opened, call, remote, name, side, bare = false }) {
               aside={<ScopeLabel id="widget-enabled" subject="On or off" />}
             />
             {PREFS.filter(([key]) => setting[key] !== null).map(([key, text]) => (
-              <SwitchRow key={key} inputId={`h5-attention-widget-${key.replace(/_/g, '-')}`} label={t(text)} checked={setting[key]} disabled={busy || !usable} onChange={on => void save({ [key]: on })} />
+              <SwitchRow key={key} inputId={`h5-attention-widget-${key.replace(/_/g, '-')}`} label={t(text)} secondary={key === 'clip_bubble' ? t(clipBubbleHint(setting)) : null} checked={setting[key]} disabled={busy || !usable} onChange={on => void save({ [key]: on })} />
             ))}
           </Box>
+          {/* Only on this Mac's own page: System Settings opens on the Mac itself. */}
+          {!remote && setting.running && setting.clip_bubble && setting.clip_active && setting.clip_paste === false ? (
+            <Button id="h5-attention-widget-accessibility" sx={{ alignSelf: 'flex-start' }} onClick={() => void openAccessibility()}>{t('Open System Settings')}</Button>
+          ) : null}
           {setting.line_pass_blocked && setting.line_pass_through ? (
             <Typography id="h5-attention-widget-line-blocked" variant="body2" color="error">{t('Clicks cannot pass through on this Mac: the pointer cannot be watched')}</Typography>
           ) : null}

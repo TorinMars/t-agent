@@ -4,6 +4,13 @@ Newest first. The current version is in `VERSION.json`; the "Recent versions" li
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## The choice bubbles of the microphone (2026-12-24, branch `feat/voice-bubbles`, not merged or released)
+
+- Built: holding any microphone of the session's input records, four separate pills come out of it, and letting go in place translates and sends ("The choice bubbles of the microphone" in `docs/design/page-terminal-and-bottom-bar.md`; `voice-bubbles.mjs`, `voice-hold.mjs`, `VoiceBubbles.jsx`). `voice-input.js` hands each press over with the event `voice-press`; the dimmed hold-to-talk screen (`voice-overlay.js`) is gone.
+- Changed on purpose: letting go in place always translates and sends, also with "Review before sending" on; a phone's release used to send as spoken. With a pointer a click on the microphone starts a hands-free recording whose second click translates and sends (it used to only stop).
+- NOT verified: a real phone, iOS Safari (the keyboard opening after "To input box", the haptic tick, a long press over the button), a real microphone and a real recognition service.
+- A new microphone control needs only `data-voice-mic` and `onPointerDown={pressMic}` (plus `data-voice-caption` when it shows the listening line itself, `data-voice-clear="<id>"` to keep the bubbles off its row).
+
 ## Shared clipboard, phase 1 (2026-12-22, branch `feat/shared-clipboard`, T-Attention 460, not merged or released)
 
 - Built: the app `clipboard` (default off), history on every engine with a pull and poke sync, the Mac helper `apps/clipboard-macos/main.swift`, the page, `tcli clip`, the phone API (`docs/design/shared-clipboard.md`).

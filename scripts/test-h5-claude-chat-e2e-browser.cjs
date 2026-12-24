@@ -728,7 +728,7 @@ async function phone(browser) {
   await send(view, 'Please create a file named phone.txt now.');
   await showSession(view, second);
   await until(async () => (await snapshot(first)).state === 'waiting', 'the waiting session');
-  await badge(view, '#h5-bnav-sessions .MuiBadge-badge');
+  await badge(view, '#h5-open-tasks .MuiBadge-badge');
   await openList(view);
   if (!(await row(view, first).isVisible())) await page.locator(`#h5-tasks .h5-task-title:text-is("${TASK_TITLE}")`).tap();
   await row(view, first).and(page.locator('[data-status="waiting"]')).waitFor();

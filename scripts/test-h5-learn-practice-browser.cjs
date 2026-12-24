@@ -17,6 +17,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
+const { phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -146,7 +147,7 @@ async function toTerminal(page) {
   if (!(await row.count())) await page.locator('.h5-task-item', { hasText: 'Fix login' }).tap();
   await row.tap();
   await page.waitForFunction(() => !document.body.classList.contains('h5-tasks-open'));
-  await page.waitForFunction(() => document.documentElement.hasAttribute('data-bnav'));
+  await page.waitForFunction(() => window.H5UI && window.H5UI.get().taskList);
 }
 // The row is there with the focus and empty slots.
 async function rowReady(page, word) {
@@ -180,7 +181,7 @@ const openScreen = (page, name) => page.evaluate(view => window.H5UI.actions.ope
     {
       const { context, page, mock } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true, spell: [NECESSARY, INCIDENT, EXPIRES, LOOK_UP] });
       await toTerminal(page);
-      await page.locator('#h5-bnav-learn').tap();
+      await phoneGo(page, 'learn');
       await page.locator('[data-coach="only"] #h5-learn-coach').waitFor();
       await openScreen(page, 'spell');
       await page.locator('#h5-learn-keys[data-kind="letters"]').waitFor({ state: 'visible' });

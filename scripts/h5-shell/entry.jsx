@@ -9,6 +9,7 @@ import { PartBoundary } from './PartBoundary.jsx';
 import { createStore, initialState, isApp } from './store.mjs';
 import { addNotice, makeNotice, newest, removeKeys, removeNotice } from './notices-model.mjs';
 import { createBackLayers } from './back.mjs';
+import { showSessions } from './app-open.mjs';
 import { startAttentionFeed } from './attention-feed.mjs';
 import { createMapTaskLinks } from './map-task-links.mjs';
 import { createMapSessionLinks } from './map-session-links.mjs';
@@ -222,19 +223,21 @@ ui.actions.openCommandBar = options => {
 ui.actions.closeCommandBar = () => { if (ui.get().commandBar) ui.set({ commandBar: null }); };
 ui.actions.toggleCommandBar = options => { if (ui.get().commandBar) ui.actions.closeCommandBar(); else ui.actions.openCommandBar(options); };
 // The list of the apps (AllApps.jsx, a lazy chunk; "Navigation (layout C)" in docs/design/apps-and-navigation.md): `state.allApps` is `{ seq }` while it is open: the panel
-// beside the rail on a computer, the bottom sheet on a phone. The Apps button of the rail and of the bar toggle it.
+// beside the rail on a computer, the bottom sheet on a phone. The Apps button of the rail toggles it (a phone's rail is in the drawer).
 let allAppsSeq = 0;
 ui.actions.openAllApps = () => {
   if (ui.get().allApps) return;
   if (ui.get().needsOpen && ui.actions.closeNeeds) ui.actions.closeNeeds(); // the Needs you sheet and the list take turns (needs-sheet-state.mjs)
   ui.set({ allApps: { seq: ++allAppsSeq } });
 };
+// A phone: a session asked for from anywhere (the drawer's list over another page, a notice) shows on the Sessions page (h5.js `openRow`).
+ui.actions.showSessions = () => showSessions(ui);
 ui.actions.closeAllApps = () => { if (ui.get().allApps) ui.set({ allApps: null }); };
 ui.actions.toggleAllApps = () => { if (ui.get().allApps) ui.actions.closeAllApps(); else ui.actions.openAllApps(); };
 // The one panel of the wide layout: one at a time, how it changes and where the focus goes back (panels.mjs).
 startPanels(ui);
 startAppsRecent(ui);
-// The pins of the bar and the rail, and the one-time notice "The bar has changed" (apps-nav.mjs; "Built in step 6" in docs/design/apps-built-steps-6-11.md). The pins from the page state's cache are in
+// The pins of the rail and the "New app" notice (apps-nav.mjs; "Built in step 6" in docs/design/apps-built-steps-6-11.md). The pins from the page state's cache are in
 // the store before the first render; the server's list (GET /api/apps) follows.
 startAppsNav(ui, { api, t });
 
@@ -269,8 +272,8 @@ startAttentionFeed(ui, { t, api });
 // Mind map topics linked to tasks (map-task-links.mjs): h5.js hands this to the mind map view as `options.tasks`.
 ui.mapTasks = createMapTaskLinks(ui, { t, api });
 ui.mapSessions = createMapSessionLinks(ui, { t, api });
-// The Needs you sheet (needs-sheet-state.mjs): its open and close actions, the shortcut Cmd or Ctrl+Shift+Y and the one-time tip "Swipe up on the bar for what needs you".
-startNeeds(ui, { t, apple: /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '') });
+// The Needs you sheet (needs-sheet-state.mjs): its open and close actions and the shortcut Cmd or Ctrl+Shift+Y.
+startNeeds(ui, { apple: /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '') });
 // The one-time tip of the swipe up on a chat's composer (composer-swipe-state.mjs).
 startComposerTip(ui, { t });
 // Browser requests that wait for the person: one event notice per request, answered from the notice or from its card in T-Attention ("Browser

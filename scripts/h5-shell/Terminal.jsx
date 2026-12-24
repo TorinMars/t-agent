@@ -451,7 +451,7 @@ const BLOCK_SURFACE = theme => ({
     '& #h5-osk': { flex: '1 0 100%', bgcolor: 'background.paper', backgroundImage: 'var(--Paper-overlay)' },
   },
 });
-// The terminal's own keyboard over the terminal (a touch screen, the row over the prompt): fixed to the bottom of the page, over the bottom navigation's place.
+// The terminal's own keyboard over the terminal (a touch screen, the row over the prompt): fixed to the bottom of the page, over the whole width.
 // It takes no room in the layout: h5.js moves the terminal up by its height instead (`holdTerminalSize`), so the terminal is not resized and the row does not
 // jump. It is at least as high as the system keyboard was when last seen (`--h5-keyboard`, h5.js `fitViewport`), with its rows stretched over that height, so a
 // swap of the two keyboards leaves the row where it is.
@@ -854,11 +854,11 @@ function CommandsList({ rows, at = null, fill = false, dense = false }) {
 // - 'single' (the single view on a computer): Upload, Voice, Saved commands, Docs, Recent
 //   sessions (`#h5-cycle`, the session switcher), "More tools" and Send. More holds T-Attention (`#h5-attention`, with its "Needs you" count) and Send as
 //   typed (`#h5-translate-send`): the ids of the buttons they replace. The menu stays mounted (hidden while closed), so those ids are always in the
-//   page. When the area is narrower than SINGLE_NARROW px, Saved commands and Docs go into More too (`#h5-more-commands`, `#h5-more-docs`); Recent sessions stays a button. "More tools" carries no badge here: the rail and the bottom navigation show the T-Attention count.
+//   page. When the area is narrower than SINGLE_NARROW px, Saved commands and Docs go into More too (`#h5-more-commands`, `#h5-more-docs`); Recent sessions stays a button. "More tools" carries no badge here: the rail shows the T-Attention count.
 // - 'phone' (touch input): seven tools as flat 44px icon buttons that share the width of a 48px row: terminal keyboard, draft keyboard, upload, saved
 //   commands, voice, Docs and Recent sessions (seven fit from 320px). The set never changes with the state (the send buttons are in the draft box). The
-//   active tool is drawn in the primary colour. T-Attention is not among them: on a phone it is a destination of the bottom navigation (BottomNav.jsx,
-//   which carries `#h5-attention`); a touch screen on the wide layout has it in the navigation rail.
+//   active tool is drawn in the primary colour. T-Attention is not among them: on a phone it is a destination of the drawer's rail
+//   (NavRail.jsx); a touch screen on the wide layout has it in the navigation rail.
 // Recent sessions (`ui.actions.pressSwitcher`, h5.js) opens the session switcher (Switcher.jsx; "Session switcher" in docs/design/session-switcher.md),
 // and a press while it is open switches to its selected row. It shows no count, and the selected look (`aria-expanded`) while the switcher is open.
 // The elements h5.js and voice-input.js hold (the file input, the voice button) keep their place among the children in every mode (the `null`
@@ -959,7 +959,7 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
       </MenuItem>,
     );
   }
-  if (single && (pointer || !line)) { // a touch screen's row has no such menu, and its bottom navigation owns the id
+  if (single && (pointer || !line)) { // a touch screen's row has no such menu; T-Attention is in the rail
     // T-Attention (Attention.jsx): opens or closes the side panel, as the rail's Attention button does. Its name carries the "Needs you" count.
     menuItems.push(
       // Not a row of the input line's menu; it stays in the page for what looks for its id.

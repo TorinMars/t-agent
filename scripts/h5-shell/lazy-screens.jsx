@@ -73,7 +73,7 @@ export const SettingsDrawer = screen(() => import('./screen-settings.jsx'), 'Set
 export const AttentionPanel = screen(() => import('./screen-attention.jsx'), 'AttentionPanel', state => Boolean(state.attention && state.attention.open), ui => ui.actions.closeAttention && ui.actions.closeAttention());
 // The Later menu of a due reminder (AttentionLater.jsx), opened from a row or from the toast of the reminder, also while the panel is closed.
 export const AttentionLaterMenu = screen(() => import('./screen-attention.jsx'), 'AttentionLater', state => Boolean(state.attentionLater), ui => ui.actions.closeAttentionLater && ui.actions.closeAttentionLater());
-// The Needs you sheet (NeedsSheet.jsx): a bottom sheet on a phone, a side sheet on the wide layout; the touch of the bottom bar asks for its chunk, so the swipe finds it there.
+// The Needs you sheet (NeedsSheet.jsx): a bottom sheet on a phone, a side sheet on the wide layout.
 export const NeedsScreen = screen(() => import('./screen-needs.jsx'), 'NeedsSheet', state => Boolean(state.needsOpen), ui => ui.actions.closeNeeds && ui.actions.closeNeeds());
 // The sessions a restart interrupted (RestartList.jsx): the notice's Show, the task list's menu and the link of the T-Attention task open it.
 export const RestartListScreen = screen(() => import('./screen-restart.jsx'), 'RestartList', state => Boolean(state.restartList && state.restartList.open), ui => ui.actions.closeRestartList && ui.actions.closeRestartList());
@@ -151,19 +151,19 @@ export function openWorkflowRun(ui, options) {
 // `pointerdown` a finger (about 100 ms before the click), `focusin` the keyboard. The terminal's dialogs open from the terminal itself (a long press
 // opens the copy view, a pasted or dropped file the upload), the image button, the saved commands (Paste text) and the session menus (Copy text).
 const OPENERS = [
-  ['#h5-nav-settings, #h5-bnav-settings', SettingsDrawer],
-  ['#h5-attention, #h5-nav-attention, #h5-bnav-attention', AttentionPanel],
-  ['#h5-bnav, #h5-nav-attention', NeedsScreen],
+  ['#h5-nav-settings', SettingsDrawer],
+  ['#h5-attention, #h5-nav-attention', AttentionPanel],
+  ['#h5-nav-attention', NeedsScreen],
   ['#h5-design, #h5-commands-docs, #h5-files-design', DesignSheet],
   ['#h5-design-files', FileTreeSheet],
   ['#h5-cycle, #h5-bottom[data-chat] .h5-composer, .h5-chat-statusrow', SwitcherScreen],
   ['#h5-search', CommandBarScreen],
-  ['#h5-command-all, .h5-command-tile[data-kind="all-apps"], #h5-apps-manage-all, #h5-nav-apps, #h5-bnav-apps', AllAppsScreen],
+  ['#h5-command-all, .h5-command-tile[data-kind="all-apps"], #h5-apps-manage-all, #h5-nav-apps', AllAppsScreen],
   ['#h5-tab-recent', RecentScreen],
-  ['#h5-nav-learn, #h5-bnav-learn', LearnScreen],
-  ['#h5-nav-protos, #h5-bnav-protos, #h5-tasks-protos', PrototypesScreen],
+  ['#h5-nav-learn', LearnScreen],
+  ['#h5-nav-protos, #h5-tasks-protos', PrototypesScreen],
   ['#h5-mail-open', MailScreen],
-  ['#h5-nav-editor, #h5-bnav-editor, #h5-header-editor, #h5-design-edit', EditorScreen],
+  ['#h5-nav-editor, #h5-header-editor, #h5-design-edit', EditorScreen],
   ['#h5-update, #h5-header-update', UpdateDialogScreen],
   ['.h5-xterm, #h5-image, #h5-commands, #h5-more-commands, #h5-session-menu, #h5-term-menu', CopyScreen, PasteScreen, RetainScreen],
 ];

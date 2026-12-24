@@ -5,16 +5,16 @@
 
 ## The Learn page
 
-- **Destination**: "Learn" is an item of the navigation rail (`#h5-nav-learn`) and of the phone's bottom navigation (`#h5-bnav-learn`) only while it is pinned (the bar shows the first pin, the rail up to three; "Built in step 6" in apps-built-steps-6-11.md; it is otherwise reached from search or All apps). Before step 6 it stood in the rail after Mind maps and in the bar after Mind maps
-  (`#h5-bnav-learn`), library icon `read` (an open book). `state.app` with id `learn` (store; "Built in step 2" in `apps-built-steps-1-5.md`), `ui.actions.openLearn()` / `closeLearn()` (h5.js);
+- **Destination**: "Learn" is an item of the navigation rail (`#h5-nav-learn`; a phone's rail is inside its drawer) while the switch is on.
+  Library icon `read` (an open book). `state.app` with id `learn` (store; "Built in step 2" in `apps-built-steps-1-5.md`), `ui.actions.openLearn()` / `closeLearn()` (h5.js);
   `railView` / `phoneView` in `nav-model.mjs` mark it current; any other destination (or Settings) closes it first; Sessions returns. See
   [page-navigation.md](page-navigation.md).
 - **English learning switch** (2026-12-05; Settings › Plugin market › the page "English learning" (`feature:learn`, [plugin-market.md](plugin-market.md)), `LearnEnabledSettings.jsx`, part `learn-enabled`, scope shared; Install and Remove of that plugin are this switch): one switch, on by default, that turns the whole Learn feature on or off for the person on every engine and every device. Helper text "Show Learn and its reminders on every device. Your progress is kept when it is off."
   - **Storage and sync**: `system_state` key `learn_enabled_v1` (`services/learn-enabled.js`): `{ enabled: false }` while off, no row while on; the settings sync group `learn-enabled` (scope shared, see [settings-sync.md](settings-sync.md)) carries it to every linked engine, company computers included. Declared in [server-state-keys.md](server-state-keys.md).
   - **Routes** (in `routes/learn.js`): `GET /api/learn/enabled` -> `{ enabled }`, `PUT /api/learn/enabled { enabled: true | false }` -> `{ enabled }` (400 `VALIDATION_FAILED` for anything else). They answer while it is off, and so do the data routes: nothing is deleted, the cards, progress and settings come back when it is turned on.
-  - **The page**: `state.learnEnabled` (store, true until the first answer). h5.js `loadLearnEnabled` reads it at start, when the tab becomes visible or gets the focus (at most every 3 s) and every 60 s while visible, so a change made on another device shows without a reload; the switch in Settings applies it at once (`ui.actions.setLearnEnabled`). Off: the Learn destination is not listed on the rail (`railDestinations(canColumns, learnEnabled)`) or in the bottom navigation (`phoneDestinations(learnEnabled)`; the rest keep their order and share the bar's width), an open Learn page closes, `ui.actions.openLearn` does nothing (a link `/h5?learn=coach` waits for the first read, then stays on Sessions, and the address is cleaned as before; the Listen bar closes its mix and goes away). There is no saved "last view = Learn": the page always starts on Sessions or its own target. Until the first answer (a moment after the page loads) Learn is still listed, so a person who turned it off may see the destination for an instant at start.
+  - **The page**: `state.learnEnabled` (store, true until the first answer). h5.js `loadLearnEnabled` reads it at start, when the tab becomes visible or gets the focus (at most every 3 s) and every 60 s while visible, so a change made on another device shows without a reload; the switch in Settings applies it at once (`ui.actions.setLearnEnabled`). Off: the Learn destination is not listed on the rail (`railDestinations`; the others keep their order), an open Learn page closes, `ui.actions.openLearn` does nothing (a link `/h5?learn=coach` waits for the first read, then stays on Sessions, and the address is cleaned as before; the Listen bar closes its mix and goes away). There is no saved "last view = Learn": the page always starts on Sessions or its own target. Until the first answer (a moment after the page loads) Learn is still listed, so a person who turned it off may see the destination for an instant at start.
   - **What stops on the server**: collecting too: `POST /api/learn/cards` of a collected source (`translation`, `lookup`: translate-and-send, tap to translate) is not kept and not queued for the main engine (200 `{ card: null, created: false, collecting: false }`, `routes/learn.js`; "Collection hooks" in [learn-english.md](learn-english.md)). The hourly checks of the weekly mistake report (`learn-analysis.js` `checkWeekly`), of the word picking (`learn-pick.js` `checkBacklog`, `kick`, `afterSentence`, `runPick`) and of the translation ahead of time (`learn-prefill.js` `blocked`, `afterNewWords`) return `'off'` and ask no model; the sync of the learning data keeps running (it is data, not a push). The reminders the English coach made in T-Attention (source `learn-coach`) do not fire: `services/attention.js` takes a `paused(row)` hook (the shared service passes `learn-enabled.pausesSource`), a due reminder moves on to its next time as a skipped run ("Skipped: English learning is off" in its run records, no status change, no notifier) and a snoozed one ends its snooze quietly; "Run now" by the person still works. The reminders and the coach's chats stay and fire again from their next time once it is on. Learn's own pushes (a new report notice) are only ever shown on the Learn page, which is not reachable while it is off.
-  - **Tests**: `test/learn-enabled.test.js` (store, sync group, routes, paused reminders), `test/learn-mistakes.test.js`, `test/learn-pick.test.js`, `test/learn-prefill.test.js` (the jobs), `test/nav-model.test.js` (destinations), `scripts/test-h5-learn-browser.cjs` (rail and bottom navigation without Learn at 1440 and 390, the link, another device, the Settings switch).
+  - **Tests**: `test/learn-enabled.test.js` (store, sync group, routes, paused reminders), `test/learn-mistakes.test.js`, `test/learn-pick.test.js`, `test/learn-prefill.test.js` (the jobs), `test/nav-model.test.js` (destinations), `scripts/test-h5-learn-browser.cjs` (the rail without Learn at 1440 and 390, the link, another device, the Settings switch).
 - **Chunk**: `Learn.jsx` with `LearnAsk.jsx`, `LearnChat.jsx`, `LearnProgress.jsx`, `learn-progress.mjs`, `learn-chat.mjs`, `learn-grade.mjs`, `learn-model.mjs`, `learn-practice.mjs`, `learn-input.mjs`, `learn-speech.mjs` and `learn-icons.mjs` is the lazy chunk
   `screen-learn.jsx` (`LearnScreen` in `lazy-screens.jsx`, preloaded from the two destination buttons). The first screen only got the two
   destinations, the `learn` icon, the store key and the back layer: 775,336 -> 777,246 bytes (budget 778,240, `test/page-bundles.test.js`, which
@@ -31,9 +31,8 @@
   Escape closes the open mode, then the page; the back button closes the page (entry.jsx layer); the focus goes into the page and back to the
   opener.
 - **Phone**: the home is a full-screen MUI dialog (`#h5-learn`, a back arrow `#h5-learn-close`), each mode a second one sliding in from the right
-  (`#h5-learn-mode`, back arrow `#h5-learn-back`, title, "from your translations" small and "7 / 20", one line). Both are back layers (back.mjs) and end at the
-  bottom navigation; their root is `top: 0; height: calc(var(--h5-height) - var(--h5-bnav-space))`, so while the system keyboard is up (the bar
-  steps aside and `--h5-height` is the visual viewport, h5.js `fitViewport`) they end at the top of the keyboard. A mode's actions (Check, I
+  (`#h5-learn-mode`, back arrow `#h5-learn-back`, title, "from your translations" small and "7 / 20", one line). Both are back layers (back.mjs) and end above the
+  Listen mini bar; while the system keyboard is up `--h5-height` is the visual viewport (h5.js `fitViewport`), so they end at the top of the keyboard. A mode's actions (Check, I
   don't know, Hint, then the grades) are pinned at the bottom of its page, so the answer field and Check stay in sight above the keyboard.
 - **Home** (`GET /api/learn/summary`, `GET /api/learn/settings`): the due count (h4) with "cards due today · about N min" (20 seconds a card,
   `minutesFor`), under it the new words of today (`#h5-learn-new-words`, see "New words a day"), the goal bar (done today / goal), "N-day streak · D of G done" with the fire icon, and Start review (`#h5-learn-start`); with
@@ -181,10 +180,10 @@
   practice on a phone" in [learn-spell-practice.md](learn-spell-practice.md)); no Space, no digits. Sentences (`data-kind="full"`): the terminal's full layout (letters, `123`, `#+=`, Space, Backspace)
   with Hide where Enter is: Check (then the grades) is right above it, so Enter is left out. It opens by itself when a card starts (the field gets
   the focus, as on a computer) except in Build, where the tiles come first and a tap on the answer opens it; Hide closes it (pressed on click, not
-  on pointerdown, so the rest of the tap cannot land on the bottom navigation that comes back); a tap on the letters or the field opens it again.
+  on pointerdown, so the rest of the tap cannot land on what comes back under it); a tap on the letters or the field opens it again.
   A key edits the field at its caret through the exercise's own change handling (the React state, never the DOM value), the caret is put back
   after the new value is drawn, and Backspace in Build's empty field takes the last tile back. While it is open on a phone `state.learnKeys` is
-  true, the bottom navigation steps aside as for the terminal keyboard (BottomNav.jsx), the page reaches the bottom of the screen and the pinned
+  true, the page reaches the bottom of the screen and the pinned
   actions stay right above the keys. It stays open after Check so the layout does not jump between cards (in Spell it types into "Type it
   yourself" then; elsewhere the keys do nothing). Say it keeps
   the system keyboard for its box. A computer (or a touch device where a hardware key was seen) has no page keyboard. Not tried on a real iPhone
@@ -468,7 +467,7 @@ them with the Bailian voice; the page plays them one after the other like music.
 - **Shapes**: phone: a full-screen dialog `#h5-learn-listen` (back arrow `#h5-learn-listen-back`: to the mini bar once something was played, else
   closed); computer: a 400px side panel `#h5-learn-listen` (`data-layout="side"`) right of the Learn page, which narrows (`--h5-learn-side`),
   with Minimize and Close; Escape leaves the panel before Learn takes it. The mini bar `#h5-learn-listen-mini` (MD2 Paper, elevation 8, 64px, a 2px
-  progress line, the title and the current line as the expand button, Play / Pause, Next, Close) sits on the bottom navigation on a phone (z-index
+  progress line, the title and the current line as the expand button, Play / Pause, Next, Close) sits at the bottom edge on a phone (z-index
   over the Learn dialogs) and under the Learn page on a computer; `--h5-learn-mini` makes the Learn pages end above it.
 - **The player**: "Today's mix" with "12 recent words · 8 tracks · 14 min" (known lengths from the cues or the audio, else a guess from the text)
   and Play all; the range chips 3 days / 7 days / 14 days / Due words (44px on touch); the tracks (number, title, Story / Dialogue, length);
@@ -557,7 +556,7 @@ them with the Bailian voice; the page plays them one after the other like music.
   `H5_SHOT_DIR` saves `learn-chat-home.png`, `-new`, `-streaming`, `-earlier`, `-conversation`, `-journal` and `-desktop`. Unit:
   `test/h5-learn-chat.test.js` (chips and `chipFill`, `chatTopic`, `visibleAnswer`, `answerParts`, `cardContext`, `chatLine`, the merges,
   `enterSends`).
-- `scripts/test-h5-learn-browser.cjs` (mocked `/api/learn`; 1440x900 and 390x844 touch): the destination on the rail and the bottom navigation,
+- `scripts/test-h5-learn-browser.cjs` (mocked `/api/learn`; 1440x900 and 390x844 touch): the destination on the rail,
   the home numbers without Build, Review's sentence as Fill the gap (posted as `fill`), a sentence without a content word as Dictation, and
   without speech Fill the gap with the loose gap and the "no word" card; every offered mode answered right and wrong with the diff and the hints (Spell's two rows of a wrong answer: by position, a missing
   letter at 390px, an extra and a missing letter wrapped as two pairs at 320px, their kinds, colours, lines and the line under them), the bodies posted for Again / Hard / Good, the keys, Hint,
@@ -565,7 +564,7 @@ them with the Bailian voice; the page plays them one after the other like music.
   (`PUT` bodies, `window.LearnCollect`), Escape, Sessions and another destination leaving the page, the back button, the empty states, a browser
   without speech, the focus kept by Hear it, Show first letter, Hint and Slow (computer and phone), no page keyboard on a computer; on a phone the
   page ending at the bar, the letter keyboard of Spell (layout, `inputmode`, keys at the caret, Shift, Backspace and its repeat, Hide and the tap
-  that opens it again, the bottom navigation away, Check above the keys), Fill the gap's letters and pinned grades, the full keyboard of Dictation (layers, the caret), and Say it's Check above the system keyboard. A company computer at 390px: the banner and the
+  that opens it again, the layer filling the screen, Check above the keys), Fill the gap's letters and pinned grades, the full keyboard of Dictation (layers, the caret), and Say it's Check above the system keyboard. A company computer at 390px: the banner and the
   offline counts only while the home cannot be reached, and a 503 of the settings shown in the panel. Auto-check, phonetics and audio (390px touch,
   speech stubbed with start and end events): the word played twice with a 1 s pause, "Playing 1 of 2" and Stop, typing skips the repeat, Stop
   cancels it, the key bubble (character, place, clamped at both edges, above the top row, gone on pointerup / pointercancel, none for Backspace)

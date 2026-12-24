@@ -20,6 +20,7 @@ const Database = require('better-sqlite3');
 
 const ROOT = path.resolve(__dirname, '..');
 const { encryptToken } = require(path.join(ROOT, 'lib', 'token-crypto'));
+const { phoneDrawer, phoneGo } = require('./h5-phone-nav.cjs');
 const SECRET = 'coach-e2e-test-secret-'.repeat(3);
 const OWNER = 'local';
 const WAIT = { timeout: 60000 };
@@ -229,8 +230,7 @@ const wrongOf = word => (word[0] === 'x' ? `y${word.slice(1)}` : `x${word.slice(
 
 async function openLearn(page, touch) {
   if (touch) {
-    const nav = page.locator('#h5-bnav-learn');
-    try { await nav.waitFor({ state: 'visible', timeout: 4000 }); await nav.tap(); } catch { await page.evaluate(() => window.H5UI.actions.openLearn()); }
+    await phoneGo(page, 'learn');
   } else await page.locator('#h5-nav-learn').click();
   // Learn is only the coach: she is the page at once, with no home.
   await page.locator('[data-coach="only"] #h5-learn-coach').waitFor(WAIT);

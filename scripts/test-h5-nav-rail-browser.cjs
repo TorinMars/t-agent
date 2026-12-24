@@ -276,7 +276,7 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.equal((await rect(page, '.h5-header')).h, 56, 'a 56px app bar');
       const menu = page.locator('#h5-open-tasks');
       assert.equal(await menu.evaluate(el => el.tagName), 'BUTTON');
-      assert.equal(await menu.getAttribute('aria-label'), 'Tasks');
+      assert.match(await menu.getAttribute('aria-label'), /^Tasks(, |$)/, 'named Tasks, with what waits after it (the mark of the menu button)');
       assert.equal(await menu.getAttribute('aria-haspopup'), 'dialog');
       assert.equal(await menu.getAttribute('aria-expanded'), 'false');
       assert.equal(await page.locator('#h5-task-name').textContent(), 'Fix login');
@@ -316,7 +316,7 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.equal(await page.evaluate(() => document.body.classList.contains('h5-tasks-open')), true);
       assert.equal((await rect(page, '#h5-app')).x, 0, 'the page stays where it is');
       assert.equal(await page.locator('#h5-task-backdrop').evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0.32)', 'the MD2 scrim');
-      // The destinations are in the bottom navigation (scripts/test-h5-bottom-nav-browser.cjs), not below the list, and there is no Prototypes row any more.
+      // The destinations are in the rail of the drawer, not below the list, and there is no Prototypes row any more.
       assert.equal(await page.locator('#h5-tasks-nav, #h5-tasks-protos').count(), 0, 'nothing below the list (no Prototypes, Mind maps or Settings rows)');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'nav-drawer-phone.png') });
       await context.close();

@@ -1655,6 +1655,8 @@ I18n.add({
   "kind is text or image": "kind 只能是 text 或 image",
   "The source device is missing": "缺少来源设备",
   "There is no such entry": "没有这个条目",
+  "The clipboard could not be written": "无法写入剪贴板",
+  "The desktop window or the shared clipboard is not running": "桌面浮窗或共享剪贴板没有运行",
   "This entry cannot be restored": "此条目无法恢复",
   "share must be true or false": "share 必须是 true 或 false",
   "data is the image as base64": "data 应是 base64 编码的图片",

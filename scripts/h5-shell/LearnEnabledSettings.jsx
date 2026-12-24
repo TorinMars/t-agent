@@ -5,8 +5,8 @@ import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 
 // The switch "English learning" (`#h5-sec-learn-enabled`), on the page of the Learn app, where it is the app's On switch (`label`, "The Settings home" in docs/design/apps-and-navigation.md): Learn and its
 // reminders on or off for the person, on every linked engine and every device. One choice for every linked engine (settings sync group learn-enabled), so it is
-// in the Shared tab. GET / PUT /api/learn/enabled; the page follows it at once through `ui.actions.setLearnEnabled` (the Learn destination goes from the rail and
-// the bottom navigation, an open Learn page closes), other devices on their next read. See "English learning switch" in docs/design/learn-english-page.md.
+// in the Shared tab. GET / PUT /api/learn/enabled; the page follows it at once through `ui.actions.setLearnEnabled` (the Learn destination goes from the
+// rail, an open Learn page closes), other devices on their next read. See "English learning switch" in docs/design/learn-english-page.md.
 export function LearnEnabledSection({ ui, opened, label = null }) {
   const [enabled, setEnabled] = useState(null);
   const [busy, setBusy] = useState(false);

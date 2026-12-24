@@ -16,6 +16,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { unmarked } = require('./browser-test-text.cjs');
+const { openAttention, attentionLabel } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -164,14 +165,14 @@ async function openPage(browser, world, { viewport, touch = true, zh = false }) 
   const terminal = page.locator('#h5-tasks .h5-terminal-list[data-task="local|1"] .h5-terminal-main').first();
   if (!(await terminal.isVisible())) await page.locator('.h5-task-item', { hasText: 'Fix login' })[how]();
   await terminal[how]();
-  await page.waitForFunction(() => document.getElementById('h5-attention') && window.openStreams('/api/attention/stream').length === 1);
+  await page.waitForFunction(() => window.H5UI && window.openStreams('/api/attention/stream').length === 1);
   await page.waitForFunction(() => window.openStreams('/api/remote-servers/8/attention/stream').length === 1, null, { timeout: 8000 });
   return { context, page };
 }
 
 async function openSheet(page, how) {
   if (how === 'click' && await page.locator('#h5-more').isVisible()) await page.locator('#h5-more').click();
-  await page.locator('#h5-attention')[how]();
+  await openAttention(page, how);
   await page.locator('#h5-more-menu .MuiBackdrop-root').waitFor({ state: 'hidden' });
   await page.locator(`${SHEET} .h5-attention-panel`).waitFor({ state: 'visible' });
   await page.locator(`${SHEET} .h5-attention-row`).first().waitFor();
@@ -200,7 +201,7 @@ async function testPhone(browser) {
   assert.ok(world.calls.some(call => call.remote === 8), 'Plain is read live');
   assert.deepEqual(await keysIn(page, 'todo'), ['local:10', 'remote:7:10', 'remote:7:11', 'remote:8:3']);
   assert.equal(await row(page, 'remote:7:10').locator('.h5-attention-engine .h5-device-tag').textContent(), 'K01');
-  assert.equal(await page.locator('#h5-attention').getAttribute('aria-label'), 'Attention (3)', 'the badge counts the copies');
+  assert.equal(await attentionLabel(page), 'Attention (3)', 'the badge counts the copies');
   // A device known only through another one: listed with its own tag, read only.
   assert.equal(await row(page, 'copy:inst-far:5').locator('.h5-attention-engine .h5-device-tag').textContent(), 'Far');
   assert.equal(await page.locator(`${SHEET} .h5-attention-offline[data-engine="copy:inst-far"]`).textContent(), 'Far is not linked to this device · Its tasks as of 11-05 22:05'.replace('22:05', await page.evaluate(at => { const d = new Date(at); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }, AS_OF)));

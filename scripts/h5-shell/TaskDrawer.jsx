@@ -26,6 +26,7 @@ import { COMPACT, CUT_FIRST, ONE_LINE_ROW, ON_ROW_CAPTION, TOUCH, isCompact } fr
 import { switcherCards } from './recent-sessions.mjs';
 import { Icon } from './Icons.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
+import { NavRail } from './NavRail.jsx';
 import { ArchivedTasks } from './ArchivedTasks.jsx';
 import { RecentScreen, StartCommand, VersionSkewBanner } from './lazy-screens.jsx';
 import { DRAG_SX, useListDrag } from './list-drag.jsx';
@@ -998,6 +999,8 @@ function Panel({ ui, wide }) {
   const state = useStore(ui, PANEL, shallowEqual);
   countRender('TaskPanel');
   const [query, setQuery] = useState('');
+  // A phone under 360px: the list beside the drawer's rail is 215px and "Search sessions" is cut in the field; the short word fits (the field keeps its full name).
+  const tiny = useMediaQuery('(max-width: 359.98px)', { noSsr: true });
   const tab = useShared(TAB_KEY) === 'recent' ? 'recent' : 'tasks';
   const compact = useStore(ui, isCompact);
   const skew = useStore(ui, SKEW); // an engine runs an older version (Update.jsx): the banner below the title
@@ -1047,11 +1050,13 @@ function Panel({ ui, wide }) {
   };
   const option = run => () => { setOptions(null); run(); };
   return (
-    <Box sx={theme => ({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, ...DRAG_SX(theme) })}>
+    <Box className="h5-task-panel" sx={theme => ({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0, height: '100%', minHeight: 0, ...DRAG_SX(theme) })}>
       {/* The top of the list: the title with New task at its right, the tabs, then the search field with the list options at its end. */}
       <Box className="h5-sheet-header" data-window-drag sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 48, pl: 2, pr: 1, [TOUCH]: { minHeight: 56 } }}>
         <Typography id="h5-tasks-title" variant="h6" component="h2" sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('Tasks')}</Typography>
-        {wide ? <Button id="h5-add-task" color="primary" size="medium" startIcon={<Icon name="add" size={18} />} aria-haspopup="dialog" onClick={() => ui.actions.openNewTask()} sx={{ flex: '0 0 auto', px: 1.25 }}>{t('New task')}</Button> : null}
+        {/* A phone's list beside the rail is 271px wide (215px on a 320px phone, where the button is its icon alone). */}
+        <Button id="h5-add-task" color="primary" size="medium" startIcon={<Icon name="add" size={wide ? 18 : 20} />} aria-haspopup="dialog" aria-label={t('New task')} title={t('New task')} onClick={() => ui.actions.openNewTask()}
+          sx={[{ flex: '0 0 auto', px: 1.25 }, !wide && PHONE_NEW_TASK]}><span className="h5-new-task-label">{t('New task')}</span></Button>
         {wide ? null : <IconButton id="h5-close-tasks" aria-label={t('Close')} title={t('Close')} onClick={() => ui.actions.closeTasks()}><Icon name="close" size={20} /></IconButton>}
       </Box>
       {skew ? <VersionSkewBanner ui={ui} skew={skew} /> : null}
@@ -1059,7 +1064,7 @@ function Panel({ ui, wide }) {
       <Box className="h5-task-search" sx={{ px: 1.5, pt: 0.5, pb: 1 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
           <TextField
-            size="small" fullWidth type="search" placeholder={t('Search sessions')} value={query} onChange={event => setQuery(event.target.value)}
+            size="small" fullWidth type="search" placeholder={t(tiny && !wide ? 'Search' : 'Search sessions')} value={query} onChange={event => setQuery(event.target.value)}
             onKeyDown={searchKey} onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)}
             slotProps={{
               input: {
@@ -1117,27 +1122,17 @@ function Panel({ ui, wide }) {
       {/* The floating copy of a dragged row goes in here (useListDrag), and a keyboard move or a session moved is announced in the live region. */}
       <Box ref={floatRef} className="h5-task-float-host" />
       <Box id="h5-task-order-live" ref={liveRef} aria-live="assertive" aria-atomic="true" sx={VISUALLY_HIDDEN} />
-      {/* A phone: New task is the one button pinned at the bottom of the drawer, where the thumb is (the wide layout keeps it beside the title). */}
-      {wide ? null : <NewTaskBar ui={ui} />}
     </Box>
   );
 }
 
-// The phone's New task entry ("Phone drawer" in docs/design/page-navigation.md): a full-width contained button above the bottom safe area, under a divider.
-// Contained, because the drawer's one main action opens a form that creates (the project's rule for a contained button); the 48px height is the touch
-// target of the MD2 button with room around it. The same `#h5-add-task`, so there is only one entry.
-function NewTaskBar({ ui }) {
-  return (
-    <Box className="h5-task-new-bar" sx={{ flex: '0 0 auto', px: 2, pt: 1.5, pb: 'max(12px, env(safe-area-inset-bottom))', borderTop: 1, borderColor: 'divider' }}>
-      <Button id="h5-add-task" variant="contained" color="primary" fullWidth startIcon={<Icon name="add" size={20} />} aria-haspopup="dialog" onClick={() => ui.actions.openNewTask()} sx={{ minHeight: 48 }}>{t('New task')}</Button>
-    </Box>
-  );
-}
+// The New task button of a phone's title row: 44px high; where the list is 215px wide (a phone under 360px) its icon alone, 44 x 44px, named by its label.
+const PHONE_NEW_TASK = { minHeight: 44, '@media (max-width: 359.98px)': { minWidth: 44, px: 0, '& .MuiButton-startIcon': { m: 0 }, '& .h5-new-task-label': { display: 'none' } } };
 
 const SKEW = state => state.versionSkew || null;
 
 // The drawer container. A phone: an MD2 modal navigation drawer from the left (min(320px, 100vw - 56px) wide, over a 32% scrim; the page under it
-// stays where it is). A wide screen (a computer, a landscape tablet): a permanent sidebar of 304px right of the navigation rail.
+// stays where it is), the navigation rail at its left (NavRail.jsx `drawer`) and the task list beside it; it lies over every destination's page. A wide screen (a computer, a landscape tablet): a permanent sidebar of 304px right of the navigation rail.
 const DRAWER_KEYS = ['wide', 'sidebarCollapsed', 'tasksOpen'];
 const SURFACE = `linear-gradient(${alpha('#fff', Number(getOverlayAlpha(1)))}, ${alpha('#fff', Number(getOverlayAlpha(1)))})`; // MD2 dark surface at 1dp, as the rail and the header
 export function TaskDrawer({ ui }) {
@@ -1157,13 +1152,15 @@ export function TaskDrawer({ ui }) {
     );
   }
   // touch-action and overscroll: the finger's sideways drag belongs to the drawer (DrawerGestures.jsx), not to the browser's own pan or history swipe.
-  const paper = { className: 'h5-sheet-panel', sx: { width: 'var(--h5-drawer-width)', maxWidth: '100%', height, bgcolor: 'background.paper', backgroundImage: SURFACE, borderRadius: 0, touchAction: 'pan-y', overscrollBehaviorX: 'contain' } };
+  const paper = { className: 'h5-sheet-panel', sx: { width: 'var(--h5-drawer-width)', maxWidth: '100%', height, bgcolor: 'background.paper', backgroundImage: SURFACE, borderRadius: 0, flexDirection: 'row', touchAction: 'pan-y', overscrollBehaviorX: 'contain' } };
   return (
     <Drawer
       id="h5-tasks" open={state.tasksOpen} onClose={() => ui.actions.closeTasks()}
       slotProps={{ paper, backdrop: { id: 'h5-task-backdrop', sx: { bgcolor: 'rgba(0, 0, 0, 0.32)' } } }}
       ModalProps={{ 'aria-labelledby': 'h5-tasks-title' }}
+      sx={{ zIndex: theme => theme.zIndex.modal }} // over a destination's full-screen dialog too (the apps', Mail)
     >
+      <NavRail ui={ui} drawer />
       <Panel ui={ui} wide={state.wide} />
     </Drawer>
   );

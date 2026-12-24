@@ -10,9 +10,8 @@
 
 ## T-Agent Browser lives in t-browser
 
-- The app is developed in its own repository, `TorinMars/t-browser` (there it is the repository root). `apps/browser/` here is frozen until it is removed: do not edit it; make a change to the app in t-browser.
-- One exception, the built output `apps/browser/ui/dist/`: when a t-agent file that goes into it changed (such as the Chinese dictionary), rebuild it with `node scripts/build-browser-ui.js` and commit it with that change. The sources in `apps/browser/ui/` stay frozen like `main/`.
-- `lib/browser-app-contract/` holds byte-identical copies of the t-browser files the server loads. Never edit them here: run `node scripts/sync-browser-app-contract.js --from <t-browser folder>` (`--check` only compares). While `apps/browser/` exists, `test/browser-app-contract.test.js` also keeps them equal to it.
+- The app lives in its own repository, `TorinMars/t-browser`, which builds, installs and updates it. t-agent has no copy of its source and does not build it: a change to the app is made in t-browser.
+- `lib/browser-app-contract/` holds copies of four t-browser files the server loads. Never edit them here: renew them with `node scripts/sync-browser-app-contract.js --from <t-browser folder>`.
 
 ## Language
 

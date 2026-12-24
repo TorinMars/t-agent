@@ -64,76 +64,6 @@ module.exports = {
       inputs: ['scripts/install-claude-code.sh', 'scripts/claude-session-hook.js'],
     },
     { file: 'test/install-summary.test.js', inputs: ['install.sh'] },
-    // The real T-Agent Browser (apps/browser), launched headless with Playwright's Electron launcher, when `cd apps/browser && npm install` has
-    // downloaded the Electron binary. Set TA_SKIP_ELECTRON_BROWSER=1 to skip it on a Mac too.
-    {
-      file: 'test/browser-app-electron.test.js',
-      inputs: ['apps/browser/**', 'test/fixtures/browser-extensions/**'],
-      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
-    },
-    // The chrome.* behaviour of extensions in the real app: offscreen document, event listeners, webRequest and the windows they open.
-    {
-      file: 'test/browser-app-extension-api-electron.test.js',
-      inputs: ['apps/browser/**', 'test/fixtures/browser-extensions/**'],
-      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
-    },
-    // The toolbar and daily use of the app: completion, suggestions, downloads, the New Tab page, the language, gestures.
-    {
-      file: 'test/browser-app-toolbar-electron.test.js',
-      inputs: ['apps/browser/**'],
-      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
-    },
-    // The right click menus, pinned tabs, sound, many tabs and the bookmarks bar's menus in the real app (no menu is popped: a test reads them).
-    {
-      file: 'test/browser-app-menus-electron.test.js',
-      inputs: ['apps/browser/**'],
-      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
-    },
-    // The Chrome Web Store in the real app, with a local stand-in for the update service and packages signed with test keys.
-    {
-      file: 'test/browser-app-webstore-electron.test.js',
-      inputs: ['apps/browser/**', 'test/fixtures/browser-extensions/**'],
-      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
-    },
-    // Item 2.2: the real app paired with a real T-Agent bridge server, driven over the wire (tabs, snapshot, click, type, picture, the indicator).
-    {
-      file: 'test/browser-app-bridge-electron.test.js',
-      inputs: ['apps/browser/**', 'lib/browser-shared/**', 'extensions/chrome/page.js', 'services/browser-bridge.js'],
-      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
-    },
-    // Item 2.5: the gate's screens in the real app: the cover over a session's tab, an approval round trip over the wire, take over.
-    {
-      file: 'test/browser-app-gate-electron.test.js',
-      inputs: ['apps/browser/**', 'lib/browser-shared/**', 'extensions/chrome/page.js', 'services/browser-bridge.js'],
-      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
-    },
-    // What websites may do and what happens when a page fails (docs/design/browser-app-sites.md): the real app with local test pages, a
-    // self-signed https server, a sign-in server, and a T-Agent bridge for the agent rule.
-    {
-      file: 'test/browser-app-sites-electron.test.js',
-      inputs: ['apps/browser/**', 'lib/browser-shared/**', 'services/browser-bridge.js', 'test/fixtures/browser-app-leave/**'],
-      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
-    },
-    // The diagnostics (docs/design/browser-app-diagnostics.md): the real app with a failing test extension, delivery to the store, the switch.
-    {
-      file: 'test/browser-app-diagnostics-electron.test.js',
-      inputs: ['apps/browser/**', 'services/browser-bridge.js', 'services/browser-diag.js', 'test/fixtures/browser-app-diagnostics/**'],
-      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
-    },
-    // The debug log (browser-app-diagnostics.md): the real app with a made-up extension that replaces navigator.credentials.
-    {
-      file: 'test/browser-app-debuglog-electron.test.js',
-      inputs: ['apps/browser/**', 'test/fixtures/browser-app-passkeys/**'],
-      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'],
-    },
-    // Item 1.7: the packaging of T-Agent Browser.app (scripts/build-browser-app.js, its certificate helper and icon). Everywhere the injected-tools cases
-    // run; on a Mac with `cd apps/browser && npm install` done, one real ad-hoc build with its --self-test (a few minutes the first time). VERSION.json
-    // is not an input: every release changes it and only the version in Info.plist would differ.
-    {
-      file: 'test/browser-app-build.test.js',
-      inputs: ['apps/browser/**', 'scripts/build-browser-app.js', 'scripts/browser-app-cert.js', 'scripts/browser-app/**', 'lib/browser-app-source.js', 'lib/browser-shared/**', 'extensions/chrome/page.js'],
-      toolchain: ['apps/browser/node_modules/.bin/electron', '--version'], env: ['TA_SKIP_ELECTRON_BROWSER'], timeout: 900,
-    },
   ],
 
   // Changed files that select a full run of the kinds named (the runner itself, the manifest, the lock file, the database and the server).
@@ -251,7 +181,7 @@ module.exports = {
     {
       name: 'engines-and-updates',
       sources: [H + 'Engines.jsx', H + 'engine-errors.mjs', H + 'link-paste.mjs', H + 'LinkedUpdates.jsx', H + 'Update*.jsx', H + 'VersionSkew.jsx', H + 'Restart.jsx', H + 'restart-wait.mjs', H + 'update-check-failure.mjs', H + 'update-source-text.mjs', H + 'UpdateSourceSetting.jsx', H + 'screen-update-ready.jsx', H + 'update-ready.mjs', H + 'update-ready-model.mjs', 'services/update-prepare.js', 'lib/update-check-error.js',
-        'services/update-source.js', 'services/update-serve.js', 'routes/update-source.js', 'services/release-store.js', 'services/release-asset.js', 'services/browser-app-fetch.js', 'lib/browser-app-archives.js', 'lib/source-tar.js', 'routes/release-store.js', 'services/archive-updater.js', 'scripts/release-publish.js', 'scripts/build-record.js',
+        'services/update-source.js', 'services/update-serve.js', 'routes/update-source.js', 'services/release-store.js', 'services/release-asset.js', 'routes/release-store.js', 'services/archive-updater.js', 'scripts/release-publish.js', 'scripts/build-record.js',
         H + 'EnvironmentCompare.jsx', H + 'environment-compare.mjs', H + 'PairingDialog.jsx', H + 'PeerFs.jsx', H + 'EngineExec.jsx', H + 'RemoteAccess.jsx',
         H + 'ServiceLinks.jsx', H + 'service-links-read.mjs', H + 'SignInHandover.jsx', H + 'sign-in-handover.mjs', H + 'PublicAddress.jsx', H + 'public-address.mjs', 'services/public-address.js', 'routes/public-address.js', 'lib/public-address.js', H + 'Passkeys.jsx', H + 'passkeys.mjs',
         H + 'passkey-codec.mjs', H + 'AccessLog.jsx', H + 'screen-update.jsx', H + 'screen-updated.jsx', H + 'screen-skew.jsx', 'services/update-manager.js', 'services/update-when-idle.js', 'services/service-links.js',
@@ -400,11 +330,7 @@ module.exports = {
       sources: [H + 'list-motion.mjs', H + 'list-motion-plan.mjs'],
       tests: ['scripts/test-h5-motion-browser.cjs', 'scripts/test-h5-task-*-browser.cjs', 'scripts/test-h5-recent-tab-browser.cjs', 'scripts/test-h5-attention-browser.cjs', 'scripts/test-h5-sessions-*-browser.cjs'],
     },
-    { name: 'browser-app-ui', sources: ['apps/browser/ui/**', 'apps/browser/main/search-engines.js', 'scripts/build-browser-ui.js'], tests: ['scripts/test-browser-ui-browser.cjs', 'scripts/test-browser-pages-browser.cjs'] },
     { name: 'misc-pages', sources: ['routes/system.js', 'lib/update-*.js'], tests: ['scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs'] },
-    // T-Agent Browser, the Electron app (docs/design/browser-app.md). It has no page screen: its tests are unit tests of test/ (selected through what they
-    // require) and the expensive ones above, so the area names no browser script; it only claims its sources.
-    { name: 'browser-app', sources: ['apps/browser/**', 'scripts/build-browser-app.js', 'scripts/browser-app-cert.js', 'scripts/browser-app/**', 'lib/browser-app-source.js', 'services/browser-app-autobuild.js'], tests: [] },
     // Agent backends (docs/design/agent-backends.md). The base branch lists the one page source it adds; the packages extend this block (package A: all planned files).
     {
       name: 'agent-backends',

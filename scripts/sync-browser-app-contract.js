@@ -5,15 +5,14 @@
 //   node scripts/sync-browser-app-contract.js [--from <dir>]          write the copies
 //   node scripts/sync-browser-app-contract.js --check [--from <dir>]  exit non-zero and name each copy that differs or is missing
 //
-// <dir> (or T_BROWSER_DIR) is a t-browser checkout or an unpacked t-browser release archive. Without one the source is apps/browser/main/,
-// while that folder exists.
+// <dir> (or T_BROWSER_DIR) is a t-browser checkout or an unpacked t-browser release archive; one of the two is needed.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
 const FILES = ['bookmarks.js', 'tab-model.js', 'search-engines.js', 'diag-scrub.js'];
-const USAGE = 'usage: node scripts/sync-browser-app-contract.js [--check] [--from <t-browser folder>]';
+const USAGE = 'usage: node scripts/sync-browser-app-contract.js [--check] --from <t-browser folder>';
 
 function parseArgs(args) {
   const options = { check: false, from: null };
@@ -28,9 +27,13 @@ function parseArgs(args) {
 // Returns the exit code: 0 done or in sync, 1 a copy is stale (with `check`), 2 there is no usable source.
 function run({ check = false, from = null, env = process.env, root = ROOT, log = console.log, error = console.error } = {}) {
   const given = from || env.T_BROWSER_DIR || null;
-  const source = given ? path.resolve(given, 'main') : path.join(root, 'apps', 'browser', 'main');
+  if (!given) {
+    error('name a t-browser folder with --from <dir> or T_BROWSER_DIR');
+    return 2;
+  }
+  const source = path.resolve(given, 'main');
   if (!fs.existsSync(source)) {
-    error(given ? `no main/ folder in ${path.resolve(given)}` : 'apps/browser is gone: name a t-browser folder with --from <dir> or T_BROWSER_DIR');
+    error(`no main/ folder in ${path.resolve(given)}`);
     return 2;
   }
   const missing = FILES.filter(name => !fs.existsSync(path.join(source, name)));

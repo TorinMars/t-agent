@@ -6,14 +6,10 @@
 //   GET /version[?archive=1] -> { instance_id, commit, branch, manifest, archive: { size, sha256 } | null }
 //   GET /bundle?commit=&base= -> the Git bundle         GET /archive?commit= -> the tar.gz
 //   GET /assets/:version/:name/info -> { version, name, size, sha256 }     GET /assets/:version/:name -> the file (Range), from the release store
-//   GET /browser-app/:sha256/info -> { sha256, size }     GET /browser-app/:sha256 -> the file (Range), a T-Agent Browser source archive this engine holds
-//     (404 BROWSER_APP_ARCHIVE_NOT_FOUND; "The app's source from a pinned t-browser release" in docs/design/browser-app-updates.md)
 //
 // Page side (createUpdateSourceSettingsRouter, /api/system/update-source and, for a linked device's page, /v1/device-settings/system/update-source):
 //   GET -> { setting, source, note, error, engine_name }      PUT { source: 'auto' | 'main' | 'github' }
-const fs = require('node:fs');
 const express = require('express');
-const { archiveFile } = require('../lib/browser-app-archives');
 const { view } = require('../services/update-source');
 
 const CODE = /^[A-Z0-9_]{1,64}$/;
@@ -31,7 +27,6 @@ function createEngineUpdateSourceRouter(options = {}) {
   const {
     serve = () => require('../services/update-serve').sharedUpdateServe(),
     store = () => require('../services/release-store').sharedReleaseStore(),
-    dataRoot = () => require('../lib/data-home').paths().root,
     serviceLinks = () => require('../services/service-links').getServiceLinks(),
     mainEngine = () => require('../services/main-engine').getMainEngine(),
     requireEngineAuth = require('../middleware/engine-auth'),
@@ -94,25 +89,6 @@ function createEngineUpdateSourceRouter(options = {}) {
     const found = await asset(req);
     res.set('X-Content-Sha256', found.sha256);
     if (!req.headers.range) log(`[update-source] ${found.name} of ${found.version} (${found.size} bytes) for ${req.serviceLink.name || req.serviceLink.id}`);
-    sendFile(res, found.file);
-  }));
-  // A held archive is named by its SHA-256, so the name is all that is asked; the asking engine checks the bytes.
-  const browserArchive = req => {
-    const missing = Object.assign(new Error('BROWSER_APP_ARCHIVE_NOT_FOUND'), { statusCode: 404 });
-    const file = archiveFile(dataRoot(), req.params.sha256);
-    let stat = null;
-    try { stat = file && fs.lstatSync(file); } catch { /* not held */ }
-    if (!stat || !stat.isFile()) throw missing;
-    return { file, sha256: req.params.sha256, size: stat.size };
-  };
-  router.get('/browser-app/:sha256/info', limited(async (req, res) => {
-    const { sha256, size } = browserArchive(req);
-    res.json({ sha256, size });
-  }));
-  router.get('/browser-app/:sha256', limited(async (req, res) => {
-    const found = browserArchive(req);
-    res.set('X-Content-Sha256', found.sha256);
-    if (!req.headers.range) log(`[update-source] a browser app source archive (${found.size} bytes) for ${req.serviceLink.name || req.serviceLink.id}`);
     sendFile(res, found.file);
   }));
   router.use((req, res) => res.status(404).json({ error: 'NOT_FOUND' }));

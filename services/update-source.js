@@ -215,21 +215,7 @@ function createUpdateSource(options = {}) {
     if (got.size !== offered.archive.size || got.sha256 !== offered.archive.sha256) throw fault('UPDATE_MAIN_ARCHIVE_CHECKSUM');
   }
 
-  // The source archive of a pinned T-Agent Browser release, by its SHA-256, from the main engine into `file` ("The app's source from a pinned
-  // t-browser release" in docs/design/browser-app-updates.md). Resolves false when there is no main engine to ask: none is marked, it cannot serve now,
-  // or the setting is "GitHub". The caller checks size and SHA-256.
-  async function browserArchive(sha256, file, { maxBytes }) {
-    const chosen = setting();
-    if (chosen === 'github' || !SHA256.test(String(sha256))) return false;
-    const found = otherMain();
-    if (found.note) return false;
-    const from = await askMain(chosen, found);
-    if (from.source !== 'main' || from.error) return false;
-    await downloadFrom(from.peer, `${ROUTE}/browser-app/${sha256}`, file, { maxBytes, open });
-    return true;
-  }
-
-  return { setting, setSetting, resolve, fallback, version, fetchCommit, downloadArchive, browserArchive };
+  return { setting, setSetting, resolve, fallback, version, fetchCommit, downloadArchive };
 }
 
 // What the page and tcli are told about the rule (no address, no token).

@@ -275,6 +275,10 @@
     const wasOpen = keyboardOpen;
     keyboardOpen = fullHeight - height > KEYBOARD_MIN_SHRINK;
     if (ui.get().softKeyboard !== keyboardOpen) ui.set({ softKeyboard: keyboardOpen }); // the phone's bottom navigation steps aside (BottomNav.jsx)
+    // The system keyboard's height as last seen: the terminal's own keyboard is at least that high while the input row lies over the prompt, so a swap of
+    // the two leaves the row where it is (Terminal.jsx `OSK_FLOAT`). Not kept: the next page measures again.
+    if (keyboardOpen) document.documentElement.style.setProperty('--h5-keyboard', `${Math.round(fullHeight - height)}px`);
+    if (wasOpen !== keyboardOpen) keyboardSwap(keyboardOpen);
     if (wasOpen && !keyboardOpen) {
       // The keyboard went away: the translate box returns to rest at once (no timer; blur runs the focusout handler, which collapses the box, the bar and the terminal
       // shift in the same tick). One animation frame of grace only, because iOS can report the full height for a moment while focus moves between two inputs.
@@ -292,14 +296,17 @@
   function holdTerminalSize() {
     const el = session && session.el;
     if (!el) return;
-    const pinned = keyboardOpen && closedTerminalHeight;
+    // The terminal's own keyboard over the terminal (the input row over the prompt on a touch screen) is treated like the system keyboard: the terminal
+    // keeps its closed height and is moved up by what the keyboard covers (`oskCover`), so it is not resized and the row does not jump.
+    const pinned = (keyboardOpen || oskFloats()) && closedTerminalHeight;
     if (!pinned && !barExtra) {
       el.style.removeProperty('height');
       el.style.removeProperty('bottom');
       el.style.removeProperty('transform');
+      if (ui.actions.placeInputRow) ui.actions.placeInputRow();
       return;
     }
-    const hidden = (pinned ? Math.max(0, closedTerminalHeight - terminalHost.clientHeight) : 0) + barExtra;
+    const hidden = (pinned ? Math.max(0, closedTerminalHeight - (terminalHost.clientHeight - oskCover())) : 0) + barExtra;
     const screen = el.querySelector('.xterm-screen');
     const shift = TerminalViewport.keyboardShift(session.term, screen ? screen.clientHeight : 0, hidden);
     if (pinned) {
@@ -310,8 +317,17 @@
       el.style.removeProperty('bottom');
     }
     el.style.transform = shift ? `translateY(${-shift}px)` : '';
+    if (ui.actions.placeInputRow) ui.actions.placeInputRow(); // the input row goes with its prompt row (Terminal.jsx `useRowPlace`)
   }
-  new ResizeObserver(() => { if (!keyboardOpen && terminalHost.clientHeight >= TERMINAL_MIN_HEIGHT) closedTerminalHeight = terminalHost.clientHeight; }).observe(terminalHost);
+  ui.actions.holdTerminal = holdTerminalSize; // the floating keyboard came, changed its height or went (Terminal.jsx `OskFloat`)
+  // The input row lies over the terminal on a touch screen (`data-block` without the docked row): there the terminal's own keyboard floats.
+  const rowFloats = () => !pointerMode() && ['open', 'collapsed', 'none'].includes(bottomArea.getAttribute('data-block'));
+  const oskFloats = () => Boolean(ui.get().osk) && rowFloats();
+  function oskCover() {
+    const layer = oskFloats() ? document.getElementById('h5-osk-float') : null;
+    return layer ? layer.offsetHeight : 0;
+  }
+  new ResizeObserver(() => { if (!keyboardOpen && !oskFloats() && terminalHost.clientHeight >= TERMINAL_MIN_HEIGHT) closedTerminalHeight = terminalHost.clientHeight; }).observe(terminalHost);
   window.visualViewport?.addEventListener('resize', fitViewport);
   window.visualViewport?.addEventListener('scroll', fitViewport);
   window.addEventListener('resize', fitViewport);
@@ -3539,16 +3555,19 @@
   // moves in the frame that shows the new rows); null while scrolled back or when there is no prompt. Only the bottom rows are read.
   function readPromptRow(s) {
     const find = ui.actions.findPromptRow;
-    if (!find || s.disposed || s !== session) return;
+    if (s.disposed || s !== session) return;
     const buffer = s.term.buffer.active;
     let row = null;
-    if (buffer.viewportY === buffer.baseY) {
+    let text = false;
+    if (find && buffer.viewportY === buffer.baseY) {
       const rows = [];
       for (let y = Math.max(0, s.term.rows - 80); y < s.term.rows; y += 1) rows.push(buffer.getLine(buffer.viewportY + y)?.translateToString(true) || '');
       const at = find(rows);
       if (at !== null) row = rows.length - 1 - at;
+      // Does Claude's own input hold text (its grey suggestion is none)? The row's prompt mark says so while the row covers it.
+      if (at !== null && window.TerminalInputLine) { const line = TerminalInputLine.read(buffer); text = Boolean(line && line.known && line.hasText); }
     }
-    if (ui.get().terminalPromptRow !== row) ui.set({ terminalPromptRow: row });
+    if (ui.get().terminalPromptRow !== row || Boolean(ui.get().terminalPromptText) !== text) ui.set({ terminalPromptRow: row, terminalPromptText: text });
   }
   ui.actions.readPromptRow = () => { if (session) readPromptRow(session); };
   function refit(s) { // a hidden one has no size
@@ -3749,15 +3768,18 @@
   }
   // With a keyboard (a computer, or a tablet with a hardware keyboard) the terminal that was just shown takes the focus, so typing goes there at once;
   // not when the person is typing somewhere else or a dialog is open. On a touch screen without a keyboard nothing is focused (no on-screen keyboard).
-  function focusTerminalSoon(s) {
+  // While our input row lies open over Claude's prompt row it is where typing goes, so it takes the focus in the terminal's place; `own` asks for the
+  // terminal itself (the row was just handed to it).
+  function focusTerminalSoon(s, own = false) {
     if (!deskKeys()) return;
     setTimeout(() => {
       if (session !== s || s.disposed || modalOpen() || editing(document.activeElement)) return;
-      s.term.focus();
+      if (!own && bottomArea.getAttribute('data-block') === 'open') translateInput.focus({ preventScroll: true });
+      else s.term.focus();
     }, 0);
   }
   // A layer that opened by itself before the terminal took the focus (the "Updated to v…" dialog, UpdatedNotice.jsx) hands it back here once it is gone.
-  ui.actions.focusTerminal = () => { if (session && !session.disposed) focusTerminalSoon(session); };
+  ui.actions.focusTerminal = own => { if (session && !session.disposed) focusTerminalSoon(session, own === true); };
   // ── Sideways: the wide terminal (public/js/terminal-gestures.js; "Terminal width" in docs/design/page-terminal-and-bottom-bar.md) ──
   // Terminal width, one setting for this device (localStorage): 'fit' gives the PTY the columns that fit the screen; 'wide' gives it `cols`
   // (200 / 500 / 1000 / 2000, never fewer than fit), so programs that wrap their own output (Claude Code) keep whole sentences, and the screen,
@@ -4718,8 +4740,40 @@
     }
     oskTyped = 0;
     oskHidePending = false;
+    clearTimeout(oskSwapTimer);
+    oskSwap = null;
     ui.set({ osk: open });
+    if (rowFloats()) holdTerminalSize(); // pinned before the page lays out again, so the terminal is moved and not resized
   }
+  // The two keyboards of a touch screen with the input row over the prompt ("The two keyboards" in docs/design/page-terminal-and-bottom-bar.md): the system
+  // keyboard types into our row, the terminal's own keyboard into the terminal. `rowKeyboard(which)` brings 'terminal', 'system' or none (null). A swap
+  // waits for the system keyboard: the terminal's comes when the system one is down, and goes when the system one is up (or after OSK_SWAP_MS where the
+  // browser tells nothing), so the terminal is never moved for both at once and the row stays where it is.
+  const OSK_SWAP_MS = 600;
+  let oskSwap = null; // 'show' or 'hide': what waits for the system keyboard
+  let oskSwapTimer = 0;
+  function oskLater(what) {
+    clearTimeout(oskSwapTimer);
+    oskSwap = what;
+    oskSwapTimer = setTimeout(() => { if (oskSwap === what) setOsk(what === 'show'); }, OSK_SWAP_MS);
+  }
+  function keyboardSwap(up) {
+    if (oskSwap === 'show' && !up) setOsk(true);
+    else if (oskSwap === 'hide' && up) setOsk(false);
+  }
+  ui.actions.rowKeyboard = which => {
+    if (pointerMode()) return;
+    if (which === 'terminal') {
+      if (!session) return;
+      if (document.activeElement === translateInput) translateInput.blur();
+      if (keyboardOpen) oskLater('show'); else setOsk(true);
+    } else if (which === 'system') {
+      if (document.activeElement !== translateInput) translateInput.focus({ preventScroll: true }); // its focusin lets the terminal's keyboard go
+    } else {
+      if (document.activeElement === translateInput) translateInput.blur();
+      setOsk(false);
+    }
+  };
   // The keyboard folds away after a message typed with it was sent ("Hiding after a send" in docs/design/page-terminal-and-bottom-bar.md;
   // osk-hide.mjs). `oskTyped`: what was typed on the line of the session `oskSession` since the keyboard was shown or since the last Enter.
   let oskTyped = 0;
@@ -4751,7 +4805,8 @@
   // The terminal's textarea loses the focus (it always has inputmode none). The terminal's own keyboard is hidden first.
   function toggleDraftKeyboard() {
     if (document.activeElement === translateInput) { translateInput.blur(); return; }
-    setOsk(false);
+    if (ui.actions.openInputRow) ui.actions.openInputRow(); // a folded input row comes back first: its field has no size while folded
+    if (!oskFloats()) setOsk(false);
     translateInput.focus();
     autosize();
     relayoutBar();
@@ -4760,7 +4815,9 @@
   const keyboardTarget = el => (el === translateInput ? 'draft' : null);
   document.addEventListener('focusin', event => {
     ui.set({ keyboard: keyboardTarget(event.target) });
-    if (event.target === translateInput) setOsk(false); // the system keyboard comes up for the draft box: the terminal keyboard steps aside
+    // The system keyboard comes up for the draft box: the terminal keyboard steps aside (over the terminal it waits until the system one is up, so the
+    // input row does not drop and rise again).
+    if (event.target === translateInput) { if (oskFloats() && !keyboardOpen) oskLater('hide'); else setOsk(false); }
   });
   document.addEventListener('focusout', event => ui.set({ keyboard: keyboardTarget(event.relatedTarget) }));
   // ── Paste (the "Paste text" row of the saved commands list) ──
@@ -5684,8 +5741,11 @@
     // layout, so only the growth beyond one line covers the terminal (the terminal is moved for it, never resized while typing).
     // The input block on the left edge (`data-block`, Terminal.jsx): the bar floats over the terminal and keeps no room in the layout, and the terminal is never moved for it:
     // the box and the block cover what they cover, the terminal does not change ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md).
-    const overlap = bottomArea.hasAttribute('data-block') || chat ? 0 : pointerMode() ? Math.max(0, translateInput.offsetHeight - oneLineInput) : height;
-    const extra = Math.max(0, overlap);
+    // The docked row (`data-block="dock"`) keeps one row in the layout: what a draft of several lines grows beyond it lies over the terminal's last rows,
+    // and the terminal is not moved for it either.
+    const block = bottomArea.getAttribute('data-block');
+    const overlap = block === 'dock' ? Math.max(0, translateInput.offsetHeight - oneLineInput) : block || chat ? 0 : pointerMode() ? Math.max(0, translateInput.offsetHeight - oneLineInput) : height;
+    const extra = block ? 0 : Math.max(0, overlap);
     if (overlap !== barOverlap) bottomArea.style.setProperty('--h5-bar-extra', `${overlap}px`);
     barOverlap = overlap;
     const delta = height - barHeight;

@@ -1,125 +1,90 @@
-// The input block on the left edge ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md): on a computer, in a terminal that runs the
-// Claude CLI, the draft input bar is not at the bottom. A small handle sits in the terminal's left gutter; a click opens the draft as ONE terminal row from the gutter to
-// the right edge, and both move only up and down. Pure: no React, no DOM, no storage (test/input-block.test.js). The state around it (the switch, the open line, the
-// mouse handle's box) is in input-block-state.mjs, the drawing in Terminal.jsx and InputLine.jsx.
+// The input row over the prompt ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md): in a terminal session, on a phone and on a
+// computer, the page's own draft input is ONE terminal row. In a Claude terminal it lies exactly on Claude's prompt row and follows it; in any other terminal it is
+// docked as one row under the terminal. The prompt mark at its left says whose input the row is and folds it. Pure: no React, no DOM, no storage
+// (test/input-block.test.js). The state around it (the switch, the open row, the mouse handle's box) is in input-block-state.mjs, the drawing in Terminal.jsx and
+// InputLine.jsx.
 //
-// One number is the place: BOTTOM, the distance in px from the bottom of the terminal area to the bottom edge of the handle's row (and of the open line, which has the
-// same bottom edge). Rectangles are { left, top, right, bottom } in page coordinates (`area`: the terminal area, `handle`: the mouse handle's touch box).
+// Rectangles are { left, top, right, bottom } in page coordinates (`area`: the terminal area, `handle`: the mouse handle's touch box). The row's place is one
+// number, the distance in px from the bottom of the terminal area to its bottom edge.
 
 export const BLOCK = Object.freeze({
-  WIDTH: 20, // the handle in the gutter
-  HANDLE_MIN: 16, // the handle is one terminal row high, at least this
   ROW_FALLBACK: 16, // the row height while the terminal's cell is not measured
-  GUTTER: 24, // the terminal keeps this much room on its left, so the handle never hides a column of text
-  MIN_AREA: 560, // the terminal area must be at least this wide (px)
-  DEFAULT_BOTTOM: 96, // the distance from the bottom, used while none is stored
-  DRAG_PX: 4, // a press that moves more than this is a drag, less is a click
-  HANDLE_INSET: 56, // the open line leaves this on its right where the mouse handle (44px) and 12px are (vertical ranges overlapping)
-  HANDLE_GAP: 8, // the handle of the block stays this far from the mouse handle's touch box when that is on the left edge
+  HANDLE_INSET: 56, // the open row leaves this on its right where the mouse handle (44px) and 12px are (vertical ranges overlapping)
 });
 
-// The open line at an empty or one-line draft is exactly one terminal row (the owner's approved prototype pr-ekotf73056, 2026-12-23). `cell` is the terminal's cell height
-// in px, measured at run time (h5.js `publishCell`; 0 or not a number while the terminal is hidden or not measured: then ROW_FALLBACK). A draft of several lines adds
-// one row per line upward. Returns { height, handle, measured }: the row's height and the handle's (at least HANDLE_MIN, centred on the row).
+// The row at an empty or one-line draft is exactly one terminal row. `cell` is the terminal's cell height in px, measured at run time (h5.js `publishCell`; 0 or
+// not a number while the terminal is hidden or not measured: then ROW_FALLBACK). A draft of several lines adds one row per line upward.
 export function boxSize(cell) {
   const measured = typeof cell === 'number' && Number.isFinite(cell) && cell > 0;
-  const height = measured ? cell : BLOCK.ROW_FALLBACK;
-  return { height, handle: Math.max(BLOCK.HANDLE_MIN, height), measured };
+  return { height: measured ? cell : BLOCK.ROW_FALLBACK, measured };
 }
 
-// The terminal's row grid as distances from the area's bottom: `base` is the area's bottom less the drawn screen's top edge (both in page px), so the rows' edges are at
-// base - k x cell. The nearest edge to `bottom`; without a grid (not measured) `bottom` as it is.
-export function snapBottom(bottom, grid) {
-  if (!grid || !(grid.cell > 0) || !Number.isFinite(grid.base)) return bottom;
-  return grid.base - Math.round((grid.base - bottom) / grid.cell) * grid.cell;
+// Which row a session gets: 'prompt' (a Claude terminal: over Claude's prompt row), 'dock' (any other terminal: one row under it), or null (no terminal shown, a
+// chat view, or the device switch off: the classic bottom bar). The same on a phone and on a computer, at any width.
+export function inputRowKind({ shown = false, agent = null, chat = false, enabled = true } = {}) {
+  if (!shown || chat || enabled === false) return null;
+  return agent === 'claude' ? 'prompt' : 'dock';
 }
 
-// Is the block mode on? All of these must hold: a computer (input mode 'pointer'), a Claude session shown, a terminal area of at
-// least MIN_AREA px, and the device switch not off. Anything else keeps today's bottom bar.
-export function inputBlockOn({ input, agent, width, enabled = true } = {}) {
-  return input === 'pointer' && agent === 'claude' && Number.isFinite(width) && width >= BLOCK.MIN_AREA && enabled !== false;
+// What `#h5-bottom` draws (`data-block`). Over the prompt: 'open' (our row), 'collapsed' (folded: only the prompt mark, over Claude's own), or 'none' while there
+// is no prompt row to lie on (Claude asks a question, or no prompt row was ever seen in this session). Docked, the row is always there.
+export function rowMode({ kind = null, open = true, placed = false, question = false } = {}) {
+  if (!kind) return null;
+  if (kind === 'dock') return 'dock';
+  if (question || !placed) return 'none';
+  return open ? 'open' : 'collapsed';
 }
 
-// The stored distance: a whole number of px (0 or more), else the default.
-export function parseBottom(text) {
-  if (typeof text !== 'string' || !/^\d{1,5}$/.test(text.trim())) return BLOCK.DEFAULT_BOTTOM;
-  return Number(text.trim());
+// Whose input the prompt mark shows: 'ours' (green: the page's row), 'terminal' (red: the program's own input), or 'idle' (dim: a docked row without the focus).
+export function rowOwner({ mode = null, focused = false } = {}) {
+  if (mode === 'open') return 'ours';
+  if (mode === 'collapsed') return 'terminal';
+  if (mode === 'dock') return focused ? 'ours' : 'idle';
+  return null;
 }
-export const bottomText = bottom => String(Math.max(0, Math.round(bottom)));
+
+// A tap on the prompt mark (`touch`: touch input mode; `keyboard`: which keyboard is up there, 'system', 'terminal' or null; `focused`: the field has the focus).
+// -> { open, focus, keyboard }: the row's next open state, where the focus goes ('field', 'terminal' or null: it stays) and, on a touch screen, the keyboard
+// that is up afterwards. A keyboard that is up is swapped for the other side's; none comes by itself. With a mouse the focus always follows.
+export function promptTap({ mode, touch = false, keyboard = null, focused = false } = {}) {
+  if (mode === 'dock') {
+    if (focused) return { open: true, focus: 'terminal', keyboard: touch ? 'terminal' : null };
+    return { open: true, focus: 'field', keyboard: touch ? 'system' : null };
+  }
+  if (mode === 'open') {
+    const up = touch && (keyboard === 'system' || focused);
+    return { open: false, focus: touch ? null : 'terminal', keyboard: touch ? (up ? 'terminal' : keyboard) : null };
+  }
+  if (mode === 'collapsed') {
+    const up = touch && keyboard === 'terminal';
+    return { open: true, focus: !touch || up ? 'field' : null, keyboard: touch ? (up ? 'system' : keyboard) : null };
+  }
+  return { open: true, focus: null, keyboard };
+}
 
 const high = area => Math.max(0, area.bottom - area.top);
 // `bottom` kept so that the bottom edge is not below the area's bottom and the top of what is shown (`height` tall) is not above its top.
 export function clampBottom(bottom, height, area) {
   const most = Math.max(0, high(area) - height);
-  return Math.max(0, Math.min(most, Number.isFinite(bottom) ? bottom : BLOCK.DEFAULT_BOTTOM));
+  return Math.max(0, Math.min(most, Number.isFinite(bottom) ? bottom : 0));
 }
 
-// A drag: the pointer at `y` now, the press at `y0` where the place was `start`; moving the pointer down lowers the block.
-export const dragBottom = (start, y0, y) => start - (y - y0);
-// A press has moved far enough to be a drag.
-export const dragStarts = (dx, dy) => Math.hypot(dx, dy) > BLOCK.DRAG_PX;
-
-// Which side the mouse handle is on, from its touch box: 'right' while it reaches into the 56px on the area's right, 'left' while it is within the block's width and gap
-// of the area's left edge, else null (a handle in the middle is not handled: it only lies above the box).
-export function handleSide(area, handle) {
-  if (!handle) return null;
-  if (handle.right > area.right - BLOCK.HANDLE_INSET) return 'right';
-  if (handle.left < area.left + BLOCK.WIDTH + BLOCK.HANDLE_GAP) return 'left';
-  return null;
-}
+// Is the mouse handle on the right edge (its touch box reaches into the 56px on the area's right)?
+export const handleOnRight = (area, handle) => Boolean(handle) && handle.right > area.right - BLOCK.HANDLE_INSET;
 
 // How many px two vertical ranges share.
 export const overlap = (aTop, aBottom, bTop, bBottom) => Math.max(0, Math.min(aBottom, bBottom) - Math.max(aTop, bTop));
 
-// The open box's right inset: 56px while the handle is on the right and its vertical range overlaps the box's by at least 1px, else 0. `bottom` is the shown distance.
+// The open row's right inset: 56px while the handle is on the right and its vertical range overlaps the row's by at least 1px, else 0. `bottom` is the shown distance.
 export function rightInset({ area, handle, bottom, height }) {
-  if (handleSide(area, handle) !== 'right') return 0;
+  if (!handleOnRight(area, handle)) return 0;
   const edge = area.bottom - bottom;
   return overlap(edge - height, edge, handle.top, handle.bottom) >= 1 ? BLOCK.HANDLE_INSET : 0;
 }
 
-// With the handle on the left edge, the distances the block may not have: the open interval (lo, hi) of `bottom` where it would come within HANDLE_GAP of the handle's box.
-export function forbidden({ area, handle, height }) {
-  if (handleSide(area, handle) !== 'left') return null;
-  return { lo: area.bottom - handle.bottom - BLOCK.HANDLE_GAP - height, hi: area.bottom - handle.top + BLOCK.HANDLE_GAP };
-}
-
-// `bottom` (already clamped) moved out of the forbidden interval: to the side the block came from (`previous`), else the nearer end; an end the area has no room for
-// is not used. Dragging across the interval jumps over it: the block is never inside.
-export function avoidHandle(bottom, { area, handle, height, previous = null }) {
-  const zone = forbidden({ area, handle, height });
-  if (!zone || bottom <= zone.lo || bottom >= zone.hi) return bottom;
-  const most = Math.max(0, high(area) - height);
-  const below = zone.lo >= 0 ? zone.lo : null; // the distance just under the handle (the block below it)
-  const above = zone.hi <= most ? zone.hi : null;
-  if (below === null && above === null) return bottom;
-  if (below === null) return above;
-  if (above === null) return below;
-  if (previous !== null && previous <= zone.lo) return below;
-  if (previous !== null && previous >= zone.hi) return above;
-  return bottom - zone.lo <= zone.hi - bottom ? below : above;
-}
-
-// The distance shown for a wanted one (the stored value, or the pointer's): clamped to the area, kept off the handle, then on the terminal's row grid (`grid`, see
-// `snapBottom`): the nearest row edge that is still inside the area and off the handle. The stored value is not changed by this.
-export function shownBottom(wanted, { area, handle = null, height = BLOCK.ROW_FALLBACK, previous = null, grid = null }) {
-  const clamped = clampBottom(wanted, height, area);
-  const free = clampBottom(avoidHandle(clamped, { area, handle, height, previous }), height, area);
-  if (!grid || !(grid.cell > 0)) return free;
-  const most = Math.max(0, high(area) - height);
-  const zone = forbidden({ area, handle, height });
-  const ok = value => value >= -0.01 && value <= most + 0.01 && !(zone && value > zone.lo + 0.01 && value < zone.hi - 0.01);
-  const first = snapBottom(free, grid);
-  const toward = free >= first ? 1 : -1; // the nearer neighbour first
-  for (let step = 0; step <= 6; step += 1) {
-    for (const value of step ? [first + toward * step * grid.cell, first - toward * step * grid.cell] : [first]) if (ok(value)) return value;
-  }
-  return free;
-}
-
 // ── Following Claude's prompt row ──
 // Claude Code's footer grows and shrinks (it lists the running background agents under the prompt row), so the prompt row moves. The line follows it: h5.js reads the
-// drawn rows of the shown terminal after each redraw, `findPromptRow` says where the prompt is, and `followWanted` turns that into the line's bottom edge.
+// drawn rows of the shown terminal after each redraw, `findPromptRow` says where the prompt is, and `followWanted` turns that into the row's bottom edge.
 //
 // The footer as Claude Code 2.1.357 draws it: a rule row (box-drawing dashes, sometimes with a label near its right end), the prompt row (❯ and a no-break space;
 // ! in shell mode), the prompt's own further rows (indented, or empty), a rule row, then the status rows. Earlier messages of the person also start with ❯ but have no
@@ -141,20 +106,28 @@ export function findPromptRow(rows) {
   return null;
 }
 
-// The distance the followed line is placed at, or null when it does not follow (following is off, or no prompt row was ever known): then the stored place applies.
-// `row`: how many rows of the screen are under the prompt row, null while it is not known; `cell`: the row height; `gap`: from the area's bottom up to the drawn
-// screen's bottom edge; `last`: what was followed last, kept while the row is not known.
-export function followWanted({ follow = true, row = null, cell = 0, gap = 0, last = null } = {}) {
-  if (!follow) return null;
+// The distance the row is placed at, or null while there is nowhere to put it (no prompt row was ever known). `row`: how many rows of the screen are under the
+// prompt row, null while it is not known; `cell`: the row height; `gap`: from the area's bottom up to the drawn screen's bottom edge; `last`: where it was
+// last, kept while the row is not known (scrolled back into the history).
+export function followWanted({ row = null, cell = 0, gap = 0, last = null } = {}) {
   if (Number.isInteger(row) && row >= 0 && cell > 0 && Number.isFinite(gap)) return gap + row * cell;
   return Number.isFinite(last) ? last : null;
 }
 
+// A tap on the terminal's own input (a folded row on a touch screen): is `y` (page px) on Claude's prompt row? `bottom`: the page y of the drawn screen's
+// bottom edge; `row` and `cell` as above. A finger is wider than a terminal row, so one row above and one below count too (`slack` rows; the tap target is then
+// three rows, about 48px).
+export function onPromptRow(y, { bottom, row = null, cell = 0, slack = 1 } = {}) {
+  if (!Number.isInteger(row) || !(cell > 0) || !Number.isFinite(bottom) || !Number.isFinite(y)) return false;
+  const low = bottom - row * cell;
+  return y >= low - (1 + slack) * cell && y < low + slack * cell;
+}
+
 // Where the browser request card of the session shown sits (Terminal.jsx `SessionRequest`): `bottom`, the distance in px from the bottom of the terminal area to the
 // card's bottom edge. By default 8px. While the input box is open (`box`: { bottom, top } of its vertical range, from the area's bottom) the card never covers the
-// box and the box never covers the card: under the box when the card fits there (the box was dragged up), else above it, else (a window too short for both) as high as
-// the area allows, and then the card is the layer on top (`over`), because a request waits for the person. Collapsed, the block is on the left edge and the card
-// keeps 32px from it (CSS), so only the open box needs room.
+// box and the box never covers the card: under the box when the card fits there (a tall footer under the prompt), else above it, else (a window too short for
+// both) as high as the area allows, and then the card is the layer on top (`over`), because a request waits for the person. Folded, only the prompt mark is
+// drawn, so only the open row needs room.
 export const REQUEST_GAP = 8;
 export function requestPlace({ areaHeight, cardHeight, box = null }) {
   if (!box || !(cardHeight > 0)) return { bottom: REQUEST_GAP, over: false };
@@ -244,9 +217,9 @@ export function bubblePlace({ mic, top = mic.top, area, width, height }) {
   };
 }
 
-// An open line that Claude's question folded comes back when the question is over (Terminal.jsx). `folded`: what was remembered when the question folded it
-// ({ session }), null when the line was not open then; `touched`: the person opened (or folded) it meanwhile, their choice wins; `session`: the one shown now;
-// `on`: the block mode; `question`: a new question came; `focusInside`: the focus is in the terminal area, the bar or nowhere (else it stays where it is).
+// An open row that Claude's question hid comes back when the question is over (Terminal.jsx). `folded`: what was remembered when the question hid it
+// ({ session }), null when the row was not open then; `touched`: the person folded it meanwhile, their choice wins; `session`: the one shown now;
+// `on`: the row lies over the prompt; `question`: a new question came; `focusInside`: the focus is in the terminal area, the bar or nowhere (else it stays where it is).
 // -> { open, focus }.
 export const QUESTION_SETTLE_MS = 150; // a second question that follows at once keeps the line folded
 export function reopenAfterQuestion({ folded = null, touched = false, session, on, question, focusInside = false } = {}) {

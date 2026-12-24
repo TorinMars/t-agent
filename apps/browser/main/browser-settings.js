@@ -16,6 +16,7 @@ const MAX_HIDDEN = 200;
 const off = value => value === true;
 const on = value => value !== false;
 const oneOf = (list, fallback) => value => (list.includes(value) ? value : fallback);
+const time = value => (Number.isSafeInteger(value) && value > 0 ? value : 0);
 const folder = value => (typeof value === 'string' && value.length <= 4096 && !value.includes('\0') && path.isAbsolute(value) ? value : '');
 const hosts = value => (Array.isArray(value) ? [...new Set(value.filter(item => typeof item === 'string' && item && item.length <= 255))].slice(-MAX_HIDDEN) : []);
 
@@ -31,6 +32,8 @@ const FIELDS = Object.freeze([
   { key: 'defaultZoom', clean: oneOf(ZOOM_LEVELS, DEFAULT_ZOOM) },
   { key: 'newTab.hidden', clean: hosts }, // sites removed from the tiles of the New Tab page
   { key: 'diagnostics.enabled', clean: on }, // errors and extension events go to the main engine (diag-host.js)
+  { key: 'debugLog.enabled', clean: off }, // a detailed log on this computer only (debug-log-host.js)
+  { key: 'debugLog.since', clean: time }, // when it was switched on: it turns itself off 24 hours later
 ]);
 
 const read = (object, key) => key.split('.').reduce((value, part) => (value && typeof value === 'object' ? value[part] : undefined), object);

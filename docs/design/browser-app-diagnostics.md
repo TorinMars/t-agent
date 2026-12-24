@@ -4,7 +4,7 @@
 
 The browser records its own errors and what goes wrong in its extensions, and sends it to the main engine, where `tcli browser diag` reads it. So a problem of the browser can be looked into without asking the person to restart it with a debugging port (the request behind it: agent report r-69aec4d8; the owner's decisions of 2026-12-23: on by default during the test period, a company computer reports like any other).
 
-Code: `apps/browser/main/diag-scrub.js` (what may be kept), `diag-recorder.js` (the waiting file and the sending), `diag-host.js` (the listeners), `services/browser-diag.js` (the store, the way to the main engine), `routes/browser-diag.js`, `scripts/tcli-browser-diag.js`. Tests: `test/browser-diag.test.js`, `test/browser-app-diagnostics-electron.test.js`.
+Code: `apps/browser/main/diag-scrub.js` (what may be kept), `diag-recorder.js` (the waiting file and the sending), `diag-host.js` (the listeners), `services/browser-diag.js` (the store, the way to the main engine), `routes/browser-diag.js`, `scripts/tcli-browser-diag.js`. Tests: `test/browser-diag.test.js`, `test/browser-app-diagnostics-electron.test.js`. The debug log: `debug-log.js` (the files), `debug-log-host.js`, `webauthn-preload.js`, `webauthn-shape.js`, `test/browser-app-debuglog.test.js`, `test/browser-app-debuglog-electron.test.js`.
 
 ## What is recorded
 
@@ -48,6 +48,44 @@ The rules work on text and cannot know every secret: a secret an extension write
 ## The switch
 
 "Send diagnostic information" on `tagent-browser://settings` (`diagnostics.enabled` of `browser-settings.json`, on by default, this computer's browser only). Off: nothing is recorded, the waiting file is removed, nothing is sent. Events already on the main engine stay their 14 days.
+
+## The debug log
+
+The diagnostics above hold warnings and errors and go to the engine. For a problem they cannot explain there is a second, temporary and detailed log that is only ever read on this computer.
+
+**The switch.** "Debug log" on `tagent-browser://settings`, section Diagnostics (`debugLog.enabled` and `debugLog.since` of `browser-settings.json`; off by default, this computer's browser only; independent of "Send diagnostic information"). It turns itself off 24 hours after it was switched on (looked at when the app starts and every minute). Switching it off, by hand or by itself, removes the files.
+
+**Where and how long.** `<profile>/debug-log/current.log` and `previous.log`, by default `~/Library/Application Support/T-Agent Browser/debug-log/` (folder 0700, files 0600). At each new hour, and when `current.log` would pass 5 MB, `current.log` becomes `previous.log`; a file older than the hour before is removed, also at a start. So there is at most the last one to two hours. Lines are buffered for up to half a second and appended together; a failed write loses lines and disturbs nothing.
+
+**What is written**, one line each: the UTC time, a kind, the text (at most 1000 characters, through `scrubText`):
+
+- `webauthn`: the passkey requests of pages (below);
+- the kinds of the table above (`main-error`, `render-gone`, `console`, `preload-error`, `ext-console`, `ext-error`, `ext-api`, `ext-life`), each occurrence;
+- `ext-log`: the `log`, `info` and `debug` lines of extension backgrounds and extension pages (popup and windows included);
+- `page`: warnings and errors of web pages, with the site (content scripts' warnings appear here too);
+- `main`: `console.warn` and `console.error` of the app's main process.
+
+Lines of the app's start before the profile is ready are only in the diagnostics. `log` and `info` lines of pages (and so of extensions' content and page scripts) are not written.
+
+**Never written:** what "What is never recorded" lists, as far as the scrub rules can know it; a secret that a page or an extension writes into a console line in a form no rule matches would be in the file. **Not uploaded:** the `webauthn`, `ext-log`, `page` and `main` lines never enter `diagnostics-queue.json`; they are more than the diagnostics promise to send. The other kinds are recorded and uploaded as before. Pairing therefore does not matter for this log.
+
+**Reading.** The files are plain text and can be read directly. Beside the switch: "Copy the last 200 lines" and "Show in Finder". There is no `tcli` command.
+
+### Passkey requests
+
+For a problem like "the site says the passkey is there, the password manager says none is saved": what did the site ask for? One `webauthn` line per `navigator.credentials.create` / `.get` with `publicKey`, written when the call settles, or after 120 s with the outcome `pending`; at most 60 a minute.
+
+This is the one thing that does not only listen: a small observer is installed into web pages, only while the log is on. A change counts for pages loaded afterwards, so open tabs need a reload.
+
+**The line**: the site (scheme and host, taken from the tab, not from the page), `create` or `get`, `rpId` as requested or `(none)`; for `get` the number of `allowCredentials` with at most 20 fingerprints and `mediation`; for `create` the number of `excludeCredentials`, the algorithm numbers, `residentKey` or `requireResidentKey`, `attachment`; `uv`; `by` (`extension`: a replaced function answered without the browser's own; `browser`: the browser's own was called; `extension>browser`: a replaced function handed the call on to it); the outcome (`ok`, `pending` or the error's name), the fingerprint of the created or used credential's id, the time, and the error's message cut to 120 characters. A fingerprint is the first 8 hex characters of the SHA-256 of the id's bytes, so a `create` and a later `get` can be compared: same `rpId`, and is the created fingerprint among the allowed ones?
+
+`... webauthn https://example.org get rpId=example.org allow=2 [1a2b3c4d,9f8e7d6c] by=extension -> NotAllowedError (310 ms) | No passkey is saved`
+
+**Never:** a credential id, a challenge, a user handle, user or display name, a public key, attestation or assertion bytes, client data JSON, a path or query of an address. The ids reach the main process as hex only to be hashed. An error's message is written by the site or the extension: the observer removes the request's names and ids from it (in the usual encodings) and any long run that could be a key. A `get` holds no user name, so a short name that the extension writes into its own error message would stay in the local file.
+
+**How it is installed, and why before extensions.** `webauthn-preload.js` is a session preload, registered only while the log is on; on `http:` and `https:` pages it runs its function in the page's world (`contextBridge.executeInMainWorld`). A preload runs before every script of the page, including a `world: 'MAIN'` content script at `document_start`, which is how Bitwarden replaces `create` and `get`. A plain wrapper would then see only the fall-back calls, so the two are defined on `navigator.credentials` as accessors: the setter keeps what was assigned, the getter gives one stable wrapper per function that records and calls it. A reference taken before an assignment (the extension's saved browser function) keeps calling what it meant and marks the fall-back. An extension that puts its saved browser function back by assignment looks like a replaced function that hands on. A hand-over is recognised by the same options, `publicKey` or challenge object; an extension that builds new ones makes a second line, by the browser. The page and the extension get the same arguments, `this`, result or rejection, one microtask later. A function taken from `CredentialsContainer.prototype` is not seen.
+
+**Frames.** The app's preloads run in the main frame only (Node integration in sub-frames stays off), so **a call from a sub-frame is not written**, and every line is from a top frame. If a passkey step leaves no line while the log is on, it ran in a frame (or in a page loaded before the switch).
 
 ## Known limits
 

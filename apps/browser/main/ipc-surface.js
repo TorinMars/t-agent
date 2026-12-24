@@ -136,11 +136,13 @@ const DATA_EVENTS = Object.freeze({
 const SETTINGS_CHANNELS = Object.freeze({
   state: 'settings:state',          // ()                        { search: { engine, customUrl } }
   setSearch: 'settings:set-search', // ({ engine, customUrl? })  { ok, search, error? }: the choice in effect afterwards; a refused request changes nothing
-  set: 'settings:set',              // (key, value)             one of language, startup, searchSuggestions, downloads.askEachTime, defaultZoom, bookmarksBar, diagnostics.enabled
+  set: 'settings:set',              // (key, value)             one of language, startup, searchSuggestions, downloads.askEachTime, defaultZoom, bookmarksBar, diagnostics.enabled, debugLog.enabled
   chooseFolder: 'settings:choose-folder', // ()                  the native folder dialog for downloads
   resetFolder: 'settings:reset-folder',   // ()                  back to the Downloads folder
   makeDefault: 'settings:make-default',   // ()                  "Make T-Agent Browser the default browser"
   openPairing: 'settings:open-pairing',   // ()                  the T-Agent Connection window
+  copyDebugLog: 'settings:copy-debug-log', // ()                 { ok, copied }: the last 200 lines of the debug log to the clipboard
+  showDebugLog: 'settings:show-debug-log', // ()                 shows the log's file in Finder
 });
 
 // Chrome extension support (item E.1 and the Chrome Web Store): the toolbar of the UI windows and the Extensions page
@@ -191,6 +193,8 @@ const SITE_CHANNELS = Object.freeze({
   open: 'chrome:site-settings', // ()                  UI only: opens the site settings page at the site of the window's active tab
   clear: 'data:clear',    // ({ range, history, cookies, cache, downloads })  { ok, history, downloads }
 });
+// What the observer of a page saw of one passkey call (webauthn-preload.js to debug-log-host.js): a fixed one-way message of tabs.
+const PASSKEY_CHANNEL = 'passkeys:observed';
 // The update dialog (update-host.js): only that window's own page. `model` goes from the main process to it.
 const UPDATE_CHANNELS = Object.freeze({
   info: 'update:info',     // ()                              what to show: { view: 'ask' | 'progress' | 'failed', ... }
@@ -203,4 +207,4 @@ const SIGNIN_CHANNELS = Object.freeze({
   answer: 'signin:answer', // ({ username, password } | null)  the window closes
 });
 
-module.exports = { UPDATE_CHANNELS, SITE_CHANNELS, SIGNIN_CHANNELS, MENU_CHANNELS, NEWTAB_CHANNELS, GATE_CHANNELS, GATE_EVENT_CHANNEL, CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, SETTINGS_CHANNELS, EXTENSION_CHANNELS, CONFIRM_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };
+module.exports = { PASSKEY_CHANNEL, UPDATE_CHANNELS, SITE_CHANNELS, SIGNIN_CHANNELS, MENU_CHANNELS, NEWTAB_CHANNELS, GATE_CHANNELS, GATE_EVENT_CHANNEL, CHANNELS, EVENT_CHANNEL, EVENTS, PAGE_CHANNELS, COMMAND_CHANNEL, COMMANDS, CHROME_CHANNELS, DATA_CHANNELS, DATA_EVENT_CHANNEL, DATA_EVENTS, SETTINGS_CHANNELS, EXTENSION_CHANNELS, CONFIRM_CHANNELS, EXTENSION_EVENT_CHANNEL, EXTENSION_EVENTS };

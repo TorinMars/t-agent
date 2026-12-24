@@ -23,6 +23,7 @@ const { createDataHost, openInternal } = require('./data-host');
 const { createBridgeHost } = require('./bridge-host'); // item 2.2
 const { createUpdateHost } = require('./update-host');
 const { createDiagnostics } = require('./diag-host');
+const { createDebugLog } = require('./debug-log-host');
 const { createPopup } = require('./popup-menu');
 const { createPageMenu } = require('./context-menu');
 const { createTabMenus, tabMenuHandlers } = require('./tab-menus');
@@ -116,8 +117,15 @@ app.whenReady().then(async () => {
   const makeDefault = () => require('./default-browser').makeDefaultBrowser({ execFile: require('node:child_process').execFile, showError: (title, message) => dialog.showErrorBox(i18n.t(title), i18n.t(message)) });
   let bridge = null; // made below; the data host asks it at the moment of a request
   let zoom = null;
+  // The person's debug log (debug-log-host.js): off unless switched on, local files only, off again after 24 hours.
+  let data = null; // made below
+  const debugLog = createDebugLog({
+    electron: require('electron'), session: profile, browser, userData, settings, diagnostics, headless,
+    saveSettings: next => saveSettings({ fs: require('node:fs'), dir: userData }, next),
+    changed: () => data?.settingsChanged(),
+  });
   // Item 1.5: bookmarks, history, downloads, the browser's own pages (tagent-browser://) and the menu items that open them.
-  const data = createDataHost({
+  data = createDataHost({
     electron: require('electron'), session: profile, browser, userData, settings, headless,
     holds: contents => Boolean(bridge) && bridge.holdsContents(contents),
     isAgentDownload: (item, contents) => Boolean(bridge) && bridge.isAgentDownload(item, contents),
@@ -126,6 +134,10 @@ app.whenReady().then(async () => {
       openPairing: () => { if (bridge) bridge.openPairing(); },
       zoomChanged: () => { if (zoom) require('./page-actions').applyZoom({ zoom, shells: browser.allShells }); },
       diagnosticsChanged: on => diagnostics.setEnabled(on),
+      debugLogChanged: () => debugLog.apply(),
+      debugLogPath: () => debugLog.path(),
+      copyDebugLog: () => debugLog.copy(),
+      showDebugLog: () => debugLog.show(),
     },
     saveSettings: next => saveSettings({ fs: require('node:fs'), dir: userData }, next),
     extensionIds: () => extensionStore.list().map(entry => entry.id),
@@ -186,7 +198,7 @@ app.whenReady().then(async () => {
   app.on('activate', () => { if (!browser.windowCount()) browser.openWindow({}); });
   bridge.start();
   // The session is written one last time as the app quits, and never again: the windows that close during the quit must not empty it.
-  app.on('before-quit', () => { browser.flushSession(); browser.stopSession(); data.flush(); data.stop(); bridge.stop(); diagnostics.stop(); });
+  app.on('before-quit', () => { browser.flushSession(); browser.stopSession(); data.flush(); data.stop(); bridge.stop(); diagnostics.stop(); debugLog.stop(); });
 });
 
 // A Mac browser stays running without windows; elsewhere the app quits with its last window.

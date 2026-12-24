@@ -75,6 +75,7 @@ export function Settings({ api }) {
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
+  const [copied, setCopied] = useState(null); // how many lines the last Copy took
 
   const show = useCallback(next => { setState(next); setPicked(next.search.engine); setUrl(next.search.customUrl); }, []);
   const load = useCallback(() => api.settings.state().then(show).catch(() => setError('The settings cannot be read')), [api, show]);
@@ -85,6 +86,7 @@ export function Settings({ api }) {
   };
   const run = call => call.then(answer).catch(() => setError('The setting could not be saved'));
   const set = (key, value) => run(api.settings.set(key, value));
+  const copyDebugLog = () => api.settings.copyDebugLog().then(result => { setCopied(result.copied); answer(result); }).catch(() => setError('The log could not be copied'));
   const send = choice => api.settings.setSearch(choice)
     .then(result => {
       if (result.ok) { show(result); setError(''); setDone(choice.customUrl !== undefined); } else { setError(result.error); setDone(false); if (choice.customUrl === undefined) show(result); }
@@ -188,6 +190,24 @@ export function Settings({ api }) {
                   ? 'Diagnostic information is being sent to the main engine: errors of the browser and of extensions, failed calls of extensions, and extension changes. Web addresses are cut to the site name. Page contents, passwords, cookies and the clipboard are never recorded.'
                   : 'Diagnostic information is not recorded and not sent.'}
                 checked={state.diagnostics.enabled} onChange={value => set('diagnostics.enabled', value)} />
+              {/* Without the value (an older main process) there is no such switch. */}
+              {state.debugLog && (
+                <>
+                  <SwitchRow id="debugLogRow" primary="Debug log"
+                    secondary={(
+                      <>
+                        <span>Records passkey requests, console lines of the browser and of extensions, and warnings of pages in a file that stays on this computer. It keeps about the last hour and turns itself off after 24 hours. Reload open tabs.</span>
+                        {state.debugLogPath && <Box component="span" translate="no" sx={{ display: 'block', wordBreak: 'break-all' }}>{state.debugLogPath}</Box>}
+                      </>
+                    )}
+                    checked={state.debugLog.enabled} onChange={value => { setCopied(null); set('debugLog.enabled', value); }} />
+                  <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 1, px: 2, py: 1 }}>
+                    {copied !== null && <Typography id="debugLogCopied" role="status" variant="body2" color="text.secondary">{copied ? 'Copied' : 'The log is empty'}</Typography>}
+                    <Button id="showDebugLog" color="inherit" disabled={!state.debugLog.enabled} onClick={() => run(api.settings.showDebugLog())}>Show in Finder</Button>
+                    <Button id="copyDebugLog" variant="outlined" disabled={!state.debugLog.enabled} onClick={copyDebugLog}>Copy the last 200 lines</Button>
+                  </Box>
+                </>
+              )}
             </Section>
           )}
 

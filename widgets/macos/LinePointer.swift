@@ -8,12 +8,25 @@ import AppKit
 // its box goes to the window below, done by the system, with no permission. Sending a click on to another app would need the
 // Accessibility permission, which this binary would lose at every update (it is built again, so its signature changes).
 // The window then gets no events of its own: the hover comes from a global and a local monitor of pointer moves (mouse
-// events need no permission; nothing polls), which opens and closes the panel by the same rules as the tracking area.
+// events need no permission; nothing polls). The panel opens once the pointer has rested in the box for hoverDwell with no
+// button down (something under the line is often what the pointer is on its way to), and closes by the same rules as with
+// the tracking area. When the global monitor cannot be installed, clicks do not pass through (the line could never open
+// the panel) and /tick says so, for the settings card. A monitor that installs and never fires cannot be detected: the
+// switch on the settings card is the way back.
+
+/// How long the pointer rests on the line before the panel opens, while clicks pass through.
+let hoverDwell: TimeInterval = 0.25
 
 /// The pointer watching, the panel's drag and the menu (stored properties cannot live in the extension).
 final class LinePointerState {
     var inside = false  // the pointer is over the line, as the monitors saw it last
     var monitors: [Any] = []
+    var blocked = false  // the global monitor could not be installed; cleared by turning the switch off
+    var dwell: Timer?  // runs while the pointer rests on the line and the panel is not open yet
+    /// Whether a mouse button is down when the dwell ends; --self-test replaces it.
+    var buttonsDown: () -> Bool = { NSEvent.pressedMouseButtons != 0 }
+    /// Installs the global monitor; nil: NSEvent's on screen, none offscreen. --self-test makes it fail.
+    var installGlobal: ((NSEvent.EventTypeMask, @escaping (NSEvent) -> Void) -> Any?)?
     var drag: (line: NSPoint, panel: NSPoint)?  // the two origins when a drag of the panel's title row began
     /// The drag area of the panel's title row.
     let handle = PanelHandle()
@@ -70,53 +83,84 @@ final class PanelHandle: NSView {
 }
 
 extension WidgetController {
-    var linePassesThrough: Bool { partD.prefs.linePassThrough }
+    var linePassesThrough: Bool { partD.prefs.linePassThrough && !hover.blocked }
 
-    /// Puts the switch in effect: whether the line's window takes the mouse, and whether the pointer is watched.
+    /// Puts the switch in effect: whether the pointer is watched, and whether the line's window takes the mouse.
     func applyLinePassThrough() {
-        widget.ignoresMouseEvents = linePassesThrough
-        if linePassesThrough && !options.offscreen {  // --self-test and --render-sample install no event monitors
-            watchPointer()
-        } else {
+        if !partD.prefs.linePassThrough { hover.blocked = false }  // turning it on again tries again
+        if linePassesThrough { watchPointer() }
+        if !linePassesThrough {
             hover.monitors.forEach { NSEvent.removeMonitor($0) }
             hover.monitors = []
+            cancelDwell()
+            hover.inside = false
         }
-        if !linePassesThrough { hover.inside = false }
+        widget.ignoresMouseEvents = linePassesThrough
     }
 
     private func watchPointer() {
-        guard hover.monitors.isEmpty else { return }
-        // The ups: a hover held back while a button was down starts at the release.
+        // --self-test and --render-sample install no event monitors.
+        let real: ((NSEvent.EventTypeMask, @escaping (NSEvent) -> Void) -> Any?)? =
+            options.offscreen ? nil : { NSEvent.addGlobalMonitorForEvents(matching: $0, handler: $1) }
+        guard hover.monitors.isEmpty, let install = hover.installGlobal ?? real else { return }
+        // The downs restart the dwell, the ups start it after a press.
         let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+                                             .leftMouseDown, .rightMouseDown, .otherMouseDown,
                                              .leftMouseUp, .rightMouseUp, .otherMouseUp]
-        let moved: () -> Void = { [weak self] in
-            self?.pointerMoved(to: NSEvent.mouseLocation, buttonsDown: NSEvent.pressedMouseButtons != 0)
+        let moved: (NSEvent) -> Void = { [weak self] event in
+            // A quick click may be over by now, so a down counts by its type.
+            let down = [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type)
+            self?.pointerMoved(to: NSEvent.mouseLocation, buttonsDown: down || NSEvent.pressedMouseButtons != 0)
         }
         // Global: events that go to other apps (and so what is below the line). Local: those that come to this one.
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: events, handler: { _ in moved() }) { hover.monitors.append(global) }
+        guard let global = install(events, moved) else {
+            hover.blocked = true
+            FileHandle.standardError.write(Data("T-Attention window: the pointer cannot be watched, so clicks do not pass through the line\n".utf8))
+            return
+        }
+        hover.monitors.append(global)
         if let local = NSEvent.addLocalMonitorForEvents(matching: events, handler: { event in
-            moved()
+            moved(event)
             return event
         }) {
             hover.monitors.append(local)
         }
     }
 
-    /// The pointer is at `point` of the screen. Over the line with no button down it opens the panel; a drag of something
-    /// in another app (a scroll bar under the line) does not.
+    /// The pointer is at `point` of the screen. Resting on the line with no button down opens the panel; a drag of
+    /// something in another app (a scroll bar under the line) does not.
     func pointerMoved(to point: NSPoint, buttonsDown: Bool) {
         guard linePassesThrough, !dragging else { return }
-        let inside = lineHolds(point)
-        guard inside != hover.inside else { return }
-        if inside {
-            guard !buttonsDown else { return }
-            hover.inside = true
-            pointerEntered()
-        } else {
+        guard lineHolds(point) else {
+            cancelDwell()
+            guard hover.inside else { return }
             hover.inside = false
             // Straight into the panel is no exit: its own tracking area reports leaving it.
             if !(detailShown && detail.frame.contains(point)) { pointerExited() }
+            return
         }
+        guard !hover.inside else { return }
+        if buttonsDown { return cancelDwell() }
+        if detailShown { return lineRested() }  // nothing to flash open: only keep it from closing
+        guard hover.dwell == nil else { return }
+        let timer = Timer(timeInterval: hoverDwell, repeats: false) { [weak self] _ in
+            guard let self = self else { return }
+            self.hover.dwell = nil
+            if self.linePassesThrough && !self.dragging && !self.hover.buttonsDown() { self.lineRested() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        hover.dwell = timer
+    }
+
+    private func lineRested() {
+        cancelDwell()
+        hover.inside = true
+        pointerEntered()
+    }
+
+    func cancelDwell() {
+        hover.dwell?.invalidate()
+        hover.dwell = nil
     }
 
     // MARK: The panel's title row
@@ -150,6 +194,7 @@ extension WidgetController {
     private func panelDragBegan() {
         hover.drag = (widget.frame.origin, detail.frame.origin)
         dragging = true
+        cancelDwell()
         cancelHide()
     }
 

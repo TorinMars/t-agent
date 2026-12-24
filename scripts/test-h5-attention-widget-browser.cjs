@@ -167,6 +167,14 @@ async function assertFits(page, label) {
       await page.waitForFunction(() => /Running$/.test(document.getElementById('h5-attention-widget-status').innerText), null, { timeout: 15000 });
       assert.equal(model.calls.filter(call => call === 'PUT {"enabled":true}').length, 1);
 
+      // A window that cannot watch the pointer: the card says why clicks do not pass through.
+      model.setting = { ...BASE_SETTING, line_pass_blocked: true };
+      await closeGroup();
+      await openGroup();
+      await page.waitForFunction(() => Boolean(document.getElementById('h5-attention-widget-line-blocked')));
+      assert.equal(await page.locator('#h5-attention-widget-line-blocked').innerText(), 'Clicks cannot pass through on this Mac: the pointer cannot be watched');
+      await assertFits(page, 'phone, blocked');
+
       // A window that stopped: its error is shown.
       model.setting = { ...BASE_SETTING, running: false, last_error: 'The window stopped (exit code 3)' };
       await closeGroup();

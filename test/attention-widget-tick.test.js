@@ -360,6 +360,15 @@ test('tick: the prefs are kept, and a save on the settings card is in the next t
   settings.save({ show_activity: true, dim_when_idle: true });
 });
 
+test('tick: line=blocked is told to the launcher for the settings card', async () => {
+  reset();
+  const said = [];
+  const { base } = await widgetApp({ launcher: { verifyToken: value => value === TOKEN, noteLineBlocked: blocked => said.push(blocked) } });
+  assert.equal((await call('GET', `${base}/tick?line=blocked`)).status, 200);
+  await call('GET', `${base}/tick`);
+  assert.deepEqual(said, [true, false]);
+});
+
 test('tick: notices after a seq, as GET /notices answers them', async () => {
   reset();
   const notices = createWidgetNotices({});

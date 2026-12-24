@@ -1016,12 +1016,13 @@ function createAttentionWidgetRoutes({
     return prefsKept.prefs;
   };
 
-  // The window's one request every 5 s: GET /tick?after=<notice seq>&items=<etag>[&activity=0] ->
+  // The window's one request every 5 s: GET /tick?after=<notice seq>&items=<etag>[&activity=0][&line=blocked] ->
   //   { etag, list: the answer of GET /items, or null when `items` is that etag; notices: the answer of GET /notices?after;
   //     activity: the answer of GET /activity, or null with activity=0; prefs: the answer of GET /prefs; updated_at }.
   // `etag` names the list's content (items, engines, failed). A value of `items` that is no etag counts as none: the list is sent.
   api.get('/tick', handle(async (req, res) => {
     const after = afterOf(req.query.after);
+    launcher.noteLineBlocked?.(req.query.line === 'blocked'); // for the settings card's status
     const known = typeof req.query.items === 'string' && ETAG.test(req.query.items) ? req.query.items : null;
     const kept = await keptList(false);
     res.json({

@@ -524,6 +524,11 @@ test('launcher: builds once, spawns with the parent pid, the url and a new token
   assert.equal(kit.launcher.verifyToken('token-2'), false);
   assert.equal(kit.launcher.verifyToken(''), false);
   assert.deepEqual(await kit.launcher.status(), { platform_supported: true, swiftc: true, running: true, building: false, last_error: null });
+  // The window says it cannot watch the pointer (/tick?line=blocked): the status carries it until it says otherwise.
+  kit.launcher.noteLineBlocked(true);
+  assert.equal((await kit.launcher.status()).line_pass_blocked, true);
+  kit.launcher.noteLineBlocked(false);
+  assert.equal('line_pass_blocked' in (await kit.launcher.status()), false);
   // The swiftc stub itself is never run: only xcode-select and xcrun find it.
   assert.ok(!kit.calls.exec.some(entry => entry.file === '/usr/bin/swiftc'));
 

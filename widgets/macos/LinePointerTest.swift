@@ -33,7 +33,11 @@ func linePointerSelfTest(_ check: (String, Bool) -> Void) {
     window.restoreLine()
     window.loadForTest(sampleList())
     window.startPreferences()
-    func wait() { RunLoop.main.run(until: Date().addingTimeInterval(hideDelay + 0.2)) }
+    var held = false  // not the real buttons: the person may be holding one while this runs
+    window.hover.buttonsDown = { held }
+    func run(_ seconds: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+    func wait() { run(hideDelay + 0.2) }
+    func rest() { run(hoverDwell + 0.15) }
     let line = NSPoint(x: window.testWidgetFrame.midX, y: window.testWidgetFrame.midY)
     let away = NSPoint(x: 700, y: 100)
 
@@ -44,7 +48,24 @@ func linePointerSelfTest(_ check: (String, Bool) -> Void) {
     window.pointerMoved(to: line, buttonsDown: true)
     check("hover: a button held down opens nothing", !window.detailShown)
     window.pointerMoved(to: line, buttonsDown: false)
-    check("hover: released over the line, the panel opens", window.detailShown)
+    check("dwell: nothing opens at once", !window.detailShown)
+    run(hoverDwell / 2)
+    window.pointerMoved(to: away, buttonsDown: false)
+    rest()
+    check("dwell: crossing the line opens nothing", !window.detailShown)
+    window.pointerMoved(to: line, buttonsDown: false)
+    run(hoverDwell / 2)
+    window.pointerMoved(to: line, buttonsDown: true)  // a click through the line
+    rest()
+    check("dwell: a press stops it", !window.detailShown)
+    window.pointerMoved(to: line, buttonsDown: false)
+    held = true
+    rest()
+    check("dwell: nothing opens with a button down at its end", !window.detailShown)
+    held = false
+    window.pointerMoved(to: line, buttonsDown: false)
+    rest()
+    check("hover: released and resting on the line, the panel opens", window.detailShown)
     let inPanel = NSPoint(x: window.testDetailFrame.midX, y: window.testDetailFrame.midY)
     window.pointerMoved(to: inPanel, buttonsDown: false)
     wait()
@@ -61,6 +82,7 @@ func linePointerSelfTest(_ check: (String, Bool) -> Void) {
 
     // The title row.
     window.pointerMoved(to: line, buttonsDown: false)
+    rest()
     guard let root = window.detailRoot else { return check("title row: the panel", false) }
     root.layoutSubtreeIfNeeded()
     let handle = window.hover.handle
@@ -125,6 +147,7 @@ func linePointerSelfTest(_ check: (String, Bool) -> Void) {
     window.pointerMoved(to: away, buttonsDown: false)
     window.loadForTest(nil)
     window.pointerMoved(to: NSPoint(x: window.testWidgetFrame.midX, y: window.testWidgetFrame.midY), buttonsDown: false)
+    rest()
     menus = []
     more.performClick(nil)
     check("problem state: the panel opens with the reason and \"...\"", window.detailShown && !more.isHidden && menus == [["Quit"]]
@@ -138,12 +161,29 @@ func linePointerSelfTest(_ check: (String, Bool) -> Void) {
     window.pointerMoved(to: NSPoint(x: window.testWidgetFrame.midX, y: window.testWidgetFrame.midY), buttonsDown: false)
     check("switch off: the simulated monitor does nothing", !window.detailShown)
     window.widgetRoot?.onEnter()
-    check("switch off: the line's tracking area opens the panel", window.detailShown)
+    check("switch off: the line's tracking area opens the panel at once", window.detailShown)
     let lineRoot = window.widgetRoot
     check("switch off: the line takes the press and has its menu", lineRoot?.hitTest(NSPoint(x: 8, y: 32)) === lineRoot
           && lineRoot?.menu?.items.map { $0.title } == ["Quit"])
     check("switch off: the panel keeps its drag area and \"...\"", !handle.isHidden && !more.isHidden)
     window.applyPrefs(WindowPrefs())
     check("switch on again: clicks pass through", window.widget.ignoresMouseEvents)
+    // The global monitor cannot be installed: the line keeps the mouse, and /tick says why.
+    var paths: [String] = []
+    window.requestHook = { request, _ in paths.append(request.url?.query ?? "") }
+    window.hideDetail()
+    window.hover.installGlobal = { _, _ in nil }
+    window.applyPrefs(WindowPrefs(linePassThrough: false))
+    window.applyPrefs(WindowPrefs())
+    check("no monitor: the line takes the mouse with the switch on", !window.widget.ignoresMouseEvents && window.hover.monitors.isEmpty)
+    window.widgetRoot?.onEnter()
+    check("no monitor: the tracking area is the hover", window.detailShown)
+    window.sendTick(wantList: false)
+    check("no monitor: /tick says the line is blocked", paths.last?.contains("line=blocked") == true)
+    window.hover.installGlobal = nil
+    window.applyPrefs(WindowPrefs(linePassThrough: false))
+    window.applyPrefs(WindowPrefs())
+    window.sendTick(wantList: false)
+    check("no monitor: the switch off and on tries again", window.widget.ignoresMouseEvents && paths.last?.contains("line=blocked") == false)
     check("pointer: no window was put on screen", !window.testOnScreen)
 }

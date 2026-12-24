@@ -153,6 +153,7 @@ function createWidgetLauncher({
   let quit = false; // the window exited on its own: not started again until the switch goes off and on
   let pending = null; // the running find / build / launch
   let lastError = null;
+  let lineBlocked = false; // the running window cannot watch the pointer, so clicks do not pass through its line (said with /tick)
   let swiftc; // undefined: not looked for yet; null: missing (looked for at `swiftcCheckedAt`); else its path
   let swiftcCheckedAt = 0;
   let sdkRoot = null; // the macOS SDK path from xcrun, passed to swiftc as SDKROOT
@@ -231,6 +232,7 @@ function createWidgetLauncher({
     }
     child = started;
     token = own;
+    lineBlocked = false;
     started.killedByServer = false;
     if (started.stderr) {
       started.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-STDERR_KEEP); });
@@ -297,10 +299,12 @@ function createWidgetLauncher({
   // The status line of the settings card.
   async function status() {
     const compiler = supported ? await findSwiftc() : null;
-    return { platform_supported: supported, swiftc: Boolean(compiler), running: Boolean(child), building: Boolean(pending), last_error: supported ? lastError : null };
+    return { platform_supported: supported, swiftc: Boolean(compiler), running: Boolean(child), building: Boolean(pending), last_error: supported ? lastError : null, ...(child && lineBlocked ? { line_pass_blocked: true } : {}) };
   }
 
   // The widget API's credential: the token of the window that runs now (none while nothing runs). Compared in constant time.
+  const noteLineBlocked = blocked => { lineBlocked = blocked; };
+
   function verifyToken(value) {
     if (!token || typeof value !== 'string' || !value) return false;
     const given = Buffer.from(value);
@@ -316,7 +320,7 @@ function createWidgetLauncher({
     return { supported, blocked: Boolean(blocked), enabled, running: Boolean(child), url };
   }
 
-  return { start, ensure, setEnabled, status, state, verifyToken, stop: kill, paths: { folder, binary, stampFile, sourceDir, sourcePath }, sources, rebuildReason, blocked: () => blocked, idle: () => pending || Promise.resolve() };
+  return { start, ensure, setEnabled, status, state, verifyToken, noteLineBlocked, stop: kill, paths: { folder, binary, stampFile, sourceDir, sourcePath }, sources, rebuildReason, blocked: () => blocked, idle: () => pending || Promise.resolve() };
 }
 
 // Settings sync across linked devices (services/settings-sync.js): only the language of the window ('en' | 'zh'; null is 'auto', the default).

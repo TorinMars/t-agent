@@ -3,7 +3,7 @@ import AppKit
 
 // MARK: - Part E: one request per tick
 //
-// GET {TA_WIDGET_URL}/api/attention/widget/tick?after=<notice seq>&items=<etag>[&activity=0] every 5 s answers
+// GET {TA_WIDGET_URL}/api/attention/widget/tick?after=<notice seq>&items=<etag>[&activity=0][&line=blocked] every 5 s answers
 // { etag, list, notices, activity, prefs }: `list` is the answer of GET /items, or null when the window's etag (of the list
 // it shows) is still the server's; `notices`, `activity` (null with activity=0, sent while show_activity is off) and
 // `prefs` are the answers of GET /notices?after, /activity and /prefs. A refresh after the window's own change asks
@@ -59,11 +59,13 @@ final class TickState {
 }
 
 extension WidgetAPI {
-    func tickRequest(after: Int?, etag: String?, activity: Bool) -> URLRequest {
+    /// lineBlocked: clicks cannot pass through the line here (LinePointer.swift); an older server ignores it.
+    func tickRequest(after: Int?, etag: String?, activity: Bool, lineBlocked: Bool = false) -> URLRequest {
         var query: [String] = []
         if let after = after { query.append("after=\(after)") }
         if let etag = etag, !etag.isEmpty { query.append("items=" + WidgetAPI.encodeKey(etag)) }
         if !activity { query.append("activity=0") }
+        if lineBlocked { query.append("line=blocked") }
         return request("GET", "/api/attention/widget/tick" + (query.isEmpty ? "" : "?" + query.joined(separator: "&")))
     }
 }
@@ -92,7 +94,8 @@ extension WidgetController {
         let generation = refreshGeneration
         let etag = wantList ? nil : ticks.poll.etag
         ticks.poll.inFlight += 1
-        perform(api.tickRequest(after: noticePoll.lastSeq, etag: etag, activity: showActivity)) { [weak self] data, code, _ in
+        perform(api.tickRequest(after: noticePoll.lastSeq, etag: etag, activity: showActivity,
+                                lineBlocked: hover.blocked)) { [weak self] data, code, _ in
             guard let self = self else { return }
             self.ticks.poll.inFlight -= 1
             if code == 404 {

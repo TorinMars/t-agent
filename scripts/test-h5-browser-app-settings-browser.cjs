@@ -193,6 +193,9 @@ const shot = async (page, name) => {
       const at = '2026-12-23T08:30:00.000Z';
       const failed = { state: 'failed', at, reason: 'The build took longer than 20 minutes', install_dir: '/Users/t/.t-agent/app' };
       const states = [
+        ['waiting', { state: 'waiting', at }, 'Building the new version\u2026'],
+        ['fetching', { state: 'fetching', at }, 'Getting the app\u2019s source\u2026'],
+        ['waiting', { state: 'waiting', at, reason: 'The source of the browser app could not be downloaded', retry_at: '2026-12-23T08:31:00.000Z' }, 'The source of the browser app could not be downloaded \u00b7 Next try: '],
         ['installing_tools', { state: 'installing_tools', at }, 'Getting the build tools\u2026'],
         ['building', { state: 'building', at }, 'Building the new version\u2026'],
         ['ready', { state: 'ready', at }, 'The new version is ready. It is installed when T-Agent Browser is closed.'],

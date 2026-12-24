@@ -3409,6 +3409,8 @@ I18n.add({
   "The newest one that connected": "\u6700\u8fd1\u8fde\u63a5\u7684\u90a3\u4e2a",
   "The default: the browser that connected last.": "\u9ed8\u8ba4\uff1a\u6700\u540e\u8fde\u63a5\u7684\u6d4f\u89c8\u5668\u3002",
   "T-Agent Browser data": "T-Agent Browser \u6570\u636e",
+  "Getting the app\u2019s source\u2026": "\u6b63\u5728\u83b7\u53d6\u5e94\u7528\u6e90\u7801\u2026",
+  "Next try": "\u4e0b\u6b21\u5c1d\u8bd5",
   "Getting the build tools\u2026": "\u6b63\u5728\u83b7\u53d6\u6784\u5efa\u5de5\u5177\u2026",
   "Building the new version\u2026": "\u6b63\u5728\u6784\u5efa\u65b0\u7248\u672c\u2026",
   "The new version is ready. It is installed when T-Agent Browser is closed.": "\u65b0\u7248\u672c\u5df2\u5c31\u7eea\uff0c\u5173\u95ed T-Agent Browser \u540e\u5b89\u88c5\u3002",

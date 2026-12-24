@@ -41,7 +41,7 @@ export function newlyPaired(before, browsers) {
 }
 
 // The states of the app's automatic rebuild that can still change by themselves.
-export const updatePending = update => Boolean(update) && ['waiting', 'installing_tools', 'building', 'ready', 'installing'].includes(update.state);
+export const updatePending = update => Boolean(update) && ['waiting', 'fetching', 'installing_tools', 'building', 'ready', 'installing'].includes(update.state);
 
 // The command that builds and installs the app by hand, run from the install folder (a folder with other characters is quoted).
 export function updateCommand(installDir) {
@@ -52,6 +52,12 @@ export function updateCommand(installDir) {
 // The line of the automatic rebuild as [palette path, text], or null (idle, nothing known). `t` translates.
 export function updateLine(update, { t = text => text, time = value => shortTime(value) } = {}) {
   if (!update) return null;
+  // A download that failed waits for its next try: the reason and when that is.
+  if (update.state === 'waiting' && update.reason) {
+    const next = time(update.retry_at);
+    return ['text.secondary', `${t(update.reason)}${next ? ` · ${t('Next try')}: ${next}` : ''}`];
+  }
+  if (update.state === 'fetching') return ['text.secondary', t('Getting the app’s source…')];
   if (update.state === 'installing_tools') return ['text.secondary', t('Getting the build tools…')];
   if (update.state === 'waiting' || update.state === 'building') return ['text.secondary', t('Building the new version…')];
   if (update.state === 'ready') return ['text.secondary', t('The new version is ready. It is installed when T-Agent Browser is closed.')];

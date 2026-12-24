@@ -3012,6 +3012,8 @@ I18n.add({
   "The newest one that connected": "最近连接的那个",
   "The default: the browser that connected last.": "默认：最后连接的浏览器。",
   "T-Agent Browser data": "T-Agent Browser 数据",
+  "Getting the app’s source…": "正在获取应用源码…",
+  "Next try": "下次尝试",
   "Getting the build tools…": "正在获取构建工具…",
   "Building the new version…": "正在构建新版本…",
   "The new version is ready. It is installed when T-Agent Browser is closed.": "新版本已就绪，关闭 T-Agent Browser 后安装。",

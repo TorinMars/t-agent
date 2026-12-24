@@ -63,12 +63,14 @@ test('the line of the automatic rebuild of the app, and the command after a fail
   assert.equal(line(null), null);
   assert.equal(line({ state: 'idle', reason: 'x' }), null);
   assert.deepEqual(line({ state: 'installing_tools' }), ['text.secondary', 'Getting the build tools…']);
+  assert.deepEqual(line({ state: 'fetching' }), ['text.secondary', 'Getting the app’s source…']);
+  assert.match(line({ state: 'waiting', reason: 'No answer', retry_at: '2026-12-23T08:31:00.000Z' })[1], /^No answer · Next try: /);
   for (const state of ['waiting', 'building']) assert.deepEqual(line({ state }), ['text.secondary', 'Building the new version…']);
   assert.equal(line({ state: 'ready' })[1], 'The new version is ready. It is installed when T-Agent Browser is closed.');
   assert.deepEqual(line({ state: 'updated', at: 'x' }), ['success.main', 'Updated to the new version · now']);
   assert.deepEqual(line({ state: 'failed', reason: 'boom' }), ['error.main', 'Could not update the app: boom']);
   assert.deepEqual(line({ state: 'skipped', reason: 'why' }), ['text.secondary', 'why']);
-  assert.deepEqual(['waiting', 'installing_tools', 'building', 'ready', 'updated', 'failed'].map(state => updatePending({ state })), [true, true, true, true, false, false]);
+  assert.deepEqual(['waiting', 'fetching', 'installing_tools', 'building', 'ready', 'updated', 'failed'].map(state => updatePending({ state })), [true, true, true, true, true, false, false]);
   assert.equal(updateCommand('/Users/x/t-agent'), 'cd /Users/x/t-agent && npm run build:browser-app -- --install');
   assert.equal(updateCommand("/a b/it's"), "cd '/a b/it'\\''s' && npm run build:browser-app -- --install");
   assert.equal(updateCommand(undefined), 'npm run build:browser-app -- --install');

@@ -17,7 +17,7 @@ const useOrigin = origin => { ORIGIN = origin; };
 // The terminals of the one task: a Claude session and a plain shell. `server.question` is the state of the Claude session: null, 'select' or 'accept'.
 // `requests`: the page's pushed activity stream (scripts/h5-activity-stream-mock.cjs) and the engine's identity, for the browser request card of the session shown;
 // `server.answers` lists the answers posted to /api/browser-approvals/<id>/answer.
-async function openPage(browser, server, { viewport = { width: 1280, height: 720 }, touch = false, storage = {}, reduced = false, terminal = 'Claude 1', requests = false, locale = undefined, shell = '' } = {}) {
+async function openPage(browser, server, { viewport = { width: 1280, height: 720 }, touch = false, storage = {}, reduced = false, terminal = 'Claude 1', requests = false, locale = undefined, shell = '', abort = null } = {}) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: SHOTS ? (touch ? 3 : 2) : 1, reducedMotion: reduced ? 'reduce' : 'no-preference', ...(locale ? { locale } : {}), ...(touch ? { isMobile: true, hasTouch: true } : {}) });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -84,6 +84,7 @@ async function openPage(browser, server, { viewport = { width: 1280, height: 720
   if (requests) await page.addInitScript(activityStreamMock);
   await context.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
+    if (abort && abort.test(url.pathname)) return route.abort();
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (url.pathname === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
     if (/^\/(js|css|vendor)\//.test(url.pathname)) return route.fulfill({ contentType: TYPES[path.extname(url.pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', url.pathname)) });
@@ -168,7 +169,7 @@ const drawPrompt = (page, first) => page.evaluate(top => {
 // The drawn rows of the shown terminal: { top, cell, count, left }.
 const screenOf = page => page.evaluate(() => { const r = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect(); const count = window.terms.at(-1).rows; return { top: r.top, bottom: r.bottom, left: r.left, cell: r.height / count, count }; });
 const onRow = (screen, y) => Math.abs((y - screen.top) / screen.cell - Math.round((y - screen.top) / screen.cell)) * screen.cell;
-const CLEAR = { 'h5-mouse-handle': JSON.stringify({ x: 1, y: 0.2 }) }; // the mouse handle high up, away from the prompt row
+const CLEAR = { 'h5-mouse-handle': JSON.stringify({ x: 1, y: 0.2 }), 'h5-chat-swipe-tip': '1' }; // the mouse handle high up, away from the prompt row; the tip about the swipe was seen
 // Claude Code's footer as version 2.1.357 draws it, at the bottom of the screen: a rule, the "❯" row (a no-break space after it), a rule, two status rows and, with
 // background agents, an empty row and one row for "main" and each agent. Returns the rows under the prompt row.
 const drawFooter = (page, agents) => page.evaluate(count => new Promise(done => {

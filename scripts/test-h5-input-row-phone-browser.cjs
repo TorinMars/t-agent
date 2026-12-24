@@ -291,6 +291,23 @@ async function fingers(browser, terminal) {
   await context.close();
 }
 
+// No handle at all (its code does not load): after a moment the row has the plus, when the page has the floating window to show; never while the handle is there.
+async function noHandle(browser) {
+  const { context, page } = await openPage(browser, { translations: [], question: null }, { viewport: { width: 390, height: 760 }, touch: true, storage: CLEAR });
+  await ontoPrompt(page);
+  await page.waitForTimeout(3200);
+  assert.equal(await page.locator('#h5-line-tools').count(), 0, 'the handle is drawn: no plus');
+  await context.close();
+  const second = await openPage(browser, { translations: [], question: null }, { viewport: { width: 390, height: 760 }, touch: true, storage: CLEAR, abort: /screen-mouse-ball/ });
+  await ontoPrompt(second.page);
+  await second.page.evaluate(() => { window.toggled = 0; window.H5UI.actions.toggleKeysTools = () => { window.toggled += 1; }; });
+  assert.equal(await second.page.locator('#h5-mouse-handle').count(), 0);
+  await second.page.locator('#h5-line-tools').waitFor({ timeout: 6000 });
+  await second.page.locator('#h5-line-tools').tap();
+  assert.equal(await second.page.evaluate(() => window.toggled), 1, 'the plus shows the floating window');
+  await second.context.close();
+}
+
 (async () => {
   const browser = await launch();
   try {
@@ -300,6 +317,7 @@ async function fingers(browser, terminal) {
     await phone(browser, 320, true);
     await fingers(browser, 'Claude 1');
     await fingers(browser, 'Shell 1');
+    await noHandle(browser);
 
     // ── A plain shell on a phone: the docked row, the terminal's own keyboard under it ──
     {

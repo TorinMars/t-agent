@@ -696,11 +696,11 @@ export function BottomArea({ ui }) {
   const typing = !rowTree && state.keyboard === 'draft' && state.softKeyboard;
   const owner = rowOwner({ mode, focused: state.keyboard === 'draft' });
   // The "+" of our row: on a computer the tools' menu, opened at the button (the right click opens the same); on a touch screen only while the handle is
-  // hidden or its fan is off, where it shows the handle's floating window of keys and tools (built with the handle: only when that action is there).
+  // hidden, its fan is off, or no handle is drawn at all, where it shows the handle's floating window of keys and tools (built with the handle: only when that action is there).
   const theme = useTheme();
   const handleOptions = useSyncExternalStore(subscribeHandleOptions, handleOptionsNow, () => 'on');
-  // (A host with no handle at all, as a chat, passes the same "+": the window can only be opened from the row there.)
-  const floatTools = !pointer && handleOptions === 'off';
+  const noHandle = useNoHandle(block && !pointer && state.keyboard !== 'draft' && !state.osk);
+  const floatTools = !pointer && (handleOptions === 'off' || (noHandle && typeof ui.actions.toggleKeysTools === 'function'));
   const rowTools = !block ? null : pointer ? anchor => {
     const box = anchor.getBoundingClientRect();
     focusBox();
@@ -744,6 +744,23 @@ export function BottomArea({ ui }) {
 // Is the handle there with its fan (handle-options.mjs)? Without either, a touch screen's row gets the "+" for the floating window.
 const subscribeHandleOptions = listener => { window.addEventListener(OPTIONS_EVENT, listener); return () => window.removeEventListener(OPTIONS_EVENT, listener); };
 const handleOptionsNow = () => (handleShown() && fanOn() ? 'on' : 'off');
+// No handle on the page for a while although the row is shown (its part could not load, or a host without one). The wait keeps the "+" from flashing while the
+// handle's code is still loading; a keyboard that is up may push the handle away, so it is only judged at rest, and the answer stays until the handle is drawn.
+const NO_HANDLE_MS = 2500;
+function useNoHandle(watch) {
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    let timer = 0;
+    const look = () => {
+      if (handleBox()) { clearTimeout(timer); timer = 0; setGone(false); return; }
+      if (watch && !timer) timer = setTimeout(() => { timer = 0; if (!handleBox()) setGone(true); }, NO_HANDLE_MS);
+    };
+    look();
+    const stop = subscribeHandle(look);
+    return () => { stop(); clearTimeout(timer); };
+  }, [watch]);
+  return gone;
+}
 // The floating keyboard tells h5.js its height when it comes, changes and goes, so the terminal is moved by it (`ui.actions.holdTerminal`).
 function OskFloat({ ui, children }) {
   const node = useRef(null);

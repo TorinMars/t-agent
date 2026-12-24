@@ -18,7 +18,7 @@ const fx = require('../test-support/claude-chat-fixtures');
 const root = path.resolve(__dirname, '..');
 const SHOTS = process.env.SCREENSHOTS || '';
 const WAIT = { timeout: 10000 };
-const TIP = 'Swipe up on the box for recent sessions';
+const TIP = 'Swipe up for recent sessions';
 
 function createEngine() {
   const chat = fx.createChatStub({ history: fx.historyMessages('/home/t/self'), info: { ...fx.INFO, cwd: '/home/t/self' }, pageSize: 500 });
@@ -242,7 +242,11 @@ async function phone(browser, base, engine) {
   await settled(page);
   await drag(t, box, up(box, 400));
   await nothing(page, 'under the plus menu');
-  await page.locator('#h5-chat-plus-menu [role="menuitem"]', { hasText: 'Recent sessions' }).tap();
+  // In touch input mode the plus menu has no "Recent sessions" (the swipe and the header's title open the sheet).
+  assert.equal(await page.locator('#h5-chat-plus-menu [role="menuitem"]', { hasText: 'Recent sessions' }).count(), 0);
+  await page.keyboard.press('Escape');
+  await quiet(page);
+  await page.locator('#h5-title-switch').tap();
   await atRest(page);
   await closeSheet(page);
 

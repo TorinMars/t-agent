@@ -4471,7 +4471,8 @@ I18n.add({
   "Floating ball": "悬浮球",
   "A ball over other apps for quick actions": "浮在其他应用上方的快捷操作球",
   // The Needs you sheet (scripts/h5-shell/NeedsSheet.jsx, NeedsList.jsx, needs-sheet-state.mjs)
-  "Swipe up on the box for recent sessions": "在输入框上向上滑，打开最近会话",
+  "Swipe up for recent sessions": "从底部向上滑，打开最近会话",
+  "Also a swipe up from the bottom rows": "也可以从底部几行向上滑",
   "{1} working": "{1} 项进行中",
   "Send back": "退回",
   "Questions and reviews from your sessions show up here.": "会话里的提问和待审阅事项会显示在这里。",

@@ -26,6 +26,7 @@ async function openPage(browser, device, { collect = true } = {}) {
   page.on('pageerror', error => pageErrors.push(error.message));
   const learn = { settings: 0, cards: [] };
   await page.addInitScript(() => {
+    localStorage.setItem('h5-input-block', 'off'); // this script sends with the buttons of the classic bottom bar, not the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md)
     window.sockets = [];
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }

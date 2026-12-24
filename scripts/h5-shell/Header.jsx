@@ -48,19 +48,19 @@ const HEADER = state => {
     backendSwitch: backendSwitchOpen(state) && !state.chat, // the blue tag opens the Switch backend dialog (BackendSwitch.jsx)
   };
 };
-// "Input block on the left edge" (`#h5-input-block`), a switch in its row: this device's choice (browser storage `h5-input-block`, input-block-state.mjs)
-// whether a Claude terminal on a computer has the draft input bar as a small block on the left edge instead of the bar at the bottom ("The input block on the left edge"
-// in docs/design/page-terminal-and-bottom-bar.md). Shown while a terminal is shown and the input is a mouse (the block exists only there); a tap flips it and the menu stays.
-function InputBlockRow({ ui, remember }) {
-  const pointer = useStore(ui, state => state.input === 'pointer');
+// "Input line over the prompt" (`#h5-input-block`), a switch in its row: whether a terminal session has the page's input as one row over the prompt
+// ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md) or the classic bottom bar. This device's choice (browser storage
+// `h5-input-block`, input-block-state.mjs): a phone and a computer may differ, and the person sets it here for the device in hand. Shown while a terminal is
+// shown, on a phone and on a computer; a tap flips it and the menu stays.
+function InputBlockRow({ remember }) {
   const on = useSyncExternalStore(subscribeBlock, blockEnabled, () => true);
-  if (!remember || !pointer) return null;
+  if (!remember) return null;
   return (
     <MenuItem id="h5-input-block" role="menuitemcheckbox" aria-checked={on} sx={TOUCH_ROW} onClick={() => setBlockEnabled(!on)}
-      // One line in the menu; what it does is the tooltip (there is no row for it in Settings, and it is shown only with a mouse).
-      title={t('Off: the input bar stays at the bottom. On: in a Claude terminal it is a small block on the left edge.')}>
+      // One line in the menu; what it does is the tooltip (there is no row for it in Settings).
+      title={t('On: your input is one row over the terminal\'s prompt. Off: the input bar stays at the bottom. This device only.')}>
       <ListItemIcon><Icon name="treeChevron" size={20} /></ListItemIcon>
-      <ListItemText primary={t('Input block on the left edge')} />
+      <ListItemText primary={t('Input line over the prompt')} />
       <Box component="span" aria-hidden="true" data-on={on || undefined} sx={SWITCH} />
     </MenuItem>
   );
@@ -414,12 +414,12 @@ function StateWord({ ui }) {
 // On a phone, while a terminal is shown (`width`, h5.js `state.terminalWidth`), the terminal width comes first (`#h5-term-width`, "Terminal width:
 // 160 columns" with a ›, its icon in the primary colour while Wide): it replaces this menu with the width choices (`WidthMenu` with its Back row, at the
 // same place), since the bar has no room for the computer's switch.
-// After it, while a terminal is shown (`remember`) with a mouse, the "Input block on the left edge" switch (`InputBlockRow`). The mouse handle's options are in
+// After it, while a terminal is shown (`remember`), the "Input line over the prompt" switch (`InputBlockRow`). The mouse handle's options are in
 // Settings, "Mouse handle" (MouseHandleSettings.jsx), not here.
 // The session's own actions (Rename, Copy text, Restart, Switch backend, Fork, Remember this, Delete session) are not here: they are in the session row's
 // menu in the task list, on a phone and on a computer ("Session actions" in docs/design/page-terminal-and-bottom-bar.md).
 function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, chat = false, offerNew = false, offerSearch = false }) {
-  const terminalRows = remember && !chat; // the input block belongs to a terminal screen
+  const terminalRows = remember && !chat; // the input row belongs to a terminal screen
   const anchor = useRef(null);
   const [open, setOpen] = useState(false);
   const [widthOpen, setWidthOpen] = useState(false);
@@ -461,7 +461,7 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', ml: 2 }}><Icon name="treeChevron" size={16} /></Box>
           </MenuItem>
         ) : null}
-        <InputBlockRow ui={ui} remember={terminalRows} />
+        <InputBlockRow remember={terminalRows} />
         {remember ? (
           <MenuItem id="h5-header-editor" onClick={() => { setOpen(false); ui.actions.openEditor(); }} sx={TOUCH_ROW}>
             <ListItemIcon><Icon name="edit" size={20} /></ListItemIcon>

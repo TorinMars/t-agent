@@ -176,7 +176,7 @@ A chat session's header is a terminal session's header on every device and width
 
 What differs, each because a chat has no terminal:
 
-- No "Wide terminal", in the bar or in More, and no input block.
+- No "Wide terminal", in the bar or in More, and no input row over the prompt.
 - The blue backend tag does not open "Switch backend".
 - A computer has the side panel button ("Activity panel") in the place of the width switch.
 

@@ -57,9 +57,6 @@ body { -webkit-text-size-adjust: 100%; }
 /* The bar "This session runs in the other view" (ViewSwitch.jsx) takes its height from the chat, so that no line lies under it. */
 .h5-terminal:has(#h5-view-bar) .h5-chat { top: 40px; }
 html[data-input="touch"] .h5-terminal:has(#h5-view-bar) .h5-chat { top: 66px; }
-.h5-app:has(#h5-bottom[data-block]) .h5-terminal .h5-xterm { left: 24px; }
-/* The browser request card of the session keeps 32px from the left edge (the block is 20px wide), so a narrow area never puts the card over the block. */
-.h5-app:has(#h5-bottom[data-block]) .h5-terminal .h5-session-request { left: 32px; }
 /* While the translate bar grows over the terminal (or shrinks back) the terminal is moved with a transform, never resized. h5.js adds the class only for the length of the move. */
 .h5-terminal .h5-xterm.h5-bar-moving { transition: transform .18s cubic-bezier(.2, .7, .2, 1); will-change: transform; }
 @media (prefers-reduced-motion: reduce) { .h5-terminal .h5-xterm.h5-bar-moving { transition: none; will-change: auto; } }
@@ -125,7 +122,7 @@ html[data-input="touch"] .h5-terminal:has(#h5-view-bar) .h5-chat { top: 66px; }
 .h5-ib-mic[data-voice-cancel]::before { background-color: transparent !important; border: 1.5px solid #e5484d !important; box-sizing: border-box; }
 /* Voice input turned off in Settings (voice-input.js sets the attribute): no microphone anywhere (the other tools share the free room). */
 html[data-voice-off] .h5-voice, html[data-voice-off] #h5-line-mic { display: none !important; }
-/* The input line (the input block, InputLine.jsx) shows a running translation as a dimmed draft and a caption: no glow, nothing loops. */
+/* The input row (InputLine.jsx) shows a running translation as a dimmed draft and a caption: no glow, nothing loops. */
 #h5-bottom[data-block] .h5-translate-input.translating::after { display: none; }
 #h5-bottom[data-block] .h5-translate-input.translating textarea { opacity: .45; }
 @media (prefers-reduced-motion: reduce) { .h5-voice.listening::after, .h5-translate-input.translating::after { animation: none; opacity: .8; } }

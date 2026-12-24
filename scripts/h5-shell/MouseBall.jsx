@@ -450,7 +450,7 @@ function control(nodes, ui) {
   function setHandle(c, area, moving) {
     const left = Math.max(area.left, Math.min(area.right - HANDLE.hitWidth, c.x - HANDLE.hitWidth / 2));
     const top = c.y - HANDLE.hitHeight / 2;
-    setHandleBox({ left, top, right: left + HANDLE.hitWidth, bottom: top + HANDLE.hitHeight }); // the input block keeps clear of it (input-block.mjs)
+    setHandleBox({ left, top, right: left + HANDLE.hitWidth, bottom: top + HANDLE.hitHeight }); // the input row keeps clear of it (input-block.mjs)
     if (!moving) reportGesture(gestureArea({ left, top, viewWidth: document.documentElement.clientWidth }));
     handle.style.transform = `translate(${left}px, ${top}px)`;
     bar.style.left = `${c.x - HANDLE.width / 2 - left}px`;
@@ -476,7 +476,7 @@ function control(nodes, ui) {
     const geo = geometry(ui);
     const bottom = document.getElementById('h5-bottom');
     if (!geo || !bottom) return geo;
-    if (bottom.hasAttribute('data-block')) return geo; // the input block floats over the terminal and reserves nothing: the handle keeps the whole area
+    if (bottom.hasAttribute('data-block')) return geo; // the input row floats over the terminal and reserves nothing: the handle keeps the whole area
     const top = bottom.getBoundingClientRect().top;
     if (top >= geo.area.bottom || top - geo.area.top < HANDLE.hitHeight) return geo;
     return { ...geo, area: { ...geo.area, bottom: top } };

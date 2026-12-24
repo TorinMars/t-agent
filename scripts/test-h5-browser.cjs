@@ -53,6 +53,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
   page.on('pageerror', error => pageErrors.push(error.message));
   const calls = [];
   await page.addInitScript(() => {
+    localStorage.setItem('h5-input-block', 'off'); // this script tests the classic bottom bar, not the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md)
     window.sockets = [];
     window.FakeSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
@@ -1743,7 +1744,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     // shows both versions, and offers the update.
     const openUpdate = async () => { await page.locator('#h5-header-more').click(); await page.locator('#h5-header-update').click(); };
     await page.locator('#h5-header-more').click();
-    assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"], #h5-header-more-menu [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-header-editor', 'h5-refresh', 'h5-header-update'], 'More: Terminal width, Refresh the page, Update; the handle switches are in Settings, the session actions in the row menu');
+    assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"], #h5-header-more-menu [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-input-block', 'h5-header-editor', 'h5-refresh', 'h5-header-update'], 'More: Terminal width, Input line over the prompt, Refresh the page, Update; the handle switches are in Settings, the session actions in the row menu');
     await page.locator('#h5-header-update').click();
     await page.locator('#h5-update-dialog [role="dialog"]').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#h5-update-dialog [role="dialog"]').getAttribute('aria-modal'), 'true');

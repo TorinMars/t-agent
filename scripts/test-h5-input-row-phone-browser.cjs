@@ -1,0 +1,444 @@
+// The input row over the prompt on a phone (Terminal.jsx, InputLine.jsx, scripts/h5-shell/input-block.mjs, h5.js `rowKeyboard`; "The input row over the
+// prompt" in docs/design/page-terminal-and-bottom-bar.md) in real headless Chromium with a touch screen at 390 and 320px, in English and in Chinese
+// (scripts/h5-input-row-kit.cjs; the computer is scripts/test-h5-input-block-browser.cjs). The system keyboard is a stub of the visual viewport.
+// A Claude terminal has no key row and no tools row: our row lies on Claude's prompt row, one terminal row high, with the green mark, the hint and the mic,
+// and no keyboard comes by itself; a tap on the row gives the field the focus (the system keyboard); the send arrow translates and sends; a long draft
+// grows upward to four rows; a tap on the mark folds it (the red hollow mark, the caption "Terminal's input" for a moment) and a tap again brings it back
+// with the draft; a keyboard that is up is swapped in place: the terminal's own keyboard floats over the terminal, which is moved and not resized, as high
+// as the system keyboard was, so the row does not move; a tap on the terminal's own prompt row shows and hides the terminal's keyboard; Claude's question
+// hides the row; with the handle hidden or its fan off the row has a plus for the floating window of keys and tools; a pull up on the row opens Recent sessions, a swipe
+// to the right the drawer, the send arrow held sends as typed; footers of different heights; a plain shell has the row docked, with the terminal's keyboard under it; the switch off keeps the classic
+// bar with its key row and tools row. H5_SHOT_DIR=<dir> saves screenshots (3x).
+const assert = require('node:assert/strict');
+const { ontoPrompt, focusIs, CLEAR, columnCovered, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf } = require('./h5-input-row-kit.cjs');
+useOrigin('http://localhost:4598');
+const GREEN = 'rgb(102, 187, 106)';
+const RED = 'rgb(244, 67, 54)';
+const KEYBOARD = 300; // the system keyboard's height in the stub
+const oskOf = page => rect(page, '#h5-osk-float');
+const keyboard = (page, height) => page.evaluate(value => window.setKeyboard(value), height);
+const stateOf = page => page.evaluate(() => { const s = window.H5UI.get(); return { osk: Boolean(s.osk), keyboard: s.keyboard || null, soft: Boolean(s.softKeyboard) }; });
+const oskIs = (page, on) => page.waitForFunction(value => Boolean(window.H5UI.get().osk) === value && Boolean(document.getElementById('h5-osk-float')) === value, on, { timeout: 4000 });
+const rowTop = async page => (await rect(page, '#h5-row-prompt')).top;
+const asker = (page, server) => async kind => {
+  server.question = kind;
+  await page.evaluate(value => {
+    const state = window.H5UI.get();
+    const at = state.shownTarget;
+    const all = state.terminalActivity || {};
+    const source = all[at.sourceKey] || {};
+    window.H5UI.set({ terminalActivity: { ...all, [at.sourceKey]: { ...source, [at.taskId]: { ...source[at.taskId], [at.terminalId]: value || 'done' } } } });
+  }, kind);
+};
+
+async function phone(browser, width, zh) {
+  const label = `${width}${zh ? ' zh' : ''}`;
+  const tag = `phone-${width}${zh ? '-zh' : ''}`;
+  const server = { translations: [], question: null };
+  const { context, page } = await openPage(browser, server, { viewport: { width, height: 760 }, touch: true, storage: { ...CLEAR, ...(zh ? { 'ta-lang': 'zh' } : {}) }, ...(zh ? { locale: 'zh-CN' } : {}) });
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.input), 'touch', `${label}: touch input mode`);
+  await claudeOn(page);
+  await modeIs(page, 'none');
+  const bare = await page.evaluate(() => ({ keys: document.querySelectorAll('#h5-keys').length, tools: getComputedStyle(document.getElementById('h5-actions')).visibility, recent: document.getElementById('h5-cycle')?.getBoundingClientRect().width > 4 && getComputedStyle(document.getElementById('h5-actions')).visibility !== 'hidden', position: getComputedStyle(document.getElementById('h5-bottom')).position }));
+  assert.deepEqual(bare, { keys: 0, tools: 'hidden', recent: false, position: 'absolute' }, `${label}: no key row, no tools row, no Recent button; the bar reserves nothing`);
+  const before = (await resizesOf(page)).length;
+
+  // Our row on Claude's prompt row: one terminal row, from the first column to the right edge, and no keyboard by itself.
+  const under = await drawFooter(page, 0);
+  await modeIs(page, 'open');
+  await onPrompt(page, under);
+  const screen = await screenOf(page);
+  const cellWidth = await page.evaluate(() => document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect().width / window.terms.at(-1).cols);
+  const open = await place(page);
+  near(open.b.height, screen.cell, 0.6, `${label}: exactly one terminal row high`);
+  near(open.b.left, screen.left, 0.5, `${label}: from the terminal's first column`);
+  near(open.b.right, open.a.right, 0.5, `${label}: to the right edge`);
+  await focusIs(page, 'none', `${label}: nothing takes the focus by itself`);
+  assert.deepEqual(await stateOf(page), { osk: false, keyboard: null, soft: false }, `${label}: no keyboard by itself`);
+  const mark = await promptOf(page);
+  assert.deepEqual([mark.owner, mark.color, mark.hollow, mark.dot], ['ours', GREEN, false, false], `${label}: the green, filled mark`);
+  near(mark.width, 2 * cellWidth, 0.6, `${label}: two cells`);
+  near(mark.height, screen.cell, 0.6, `${label}: one row`);
+  const look = await page.evaluate(() => {
+    const input = document.getElementById('h5-translate-input');
+    const style = getComputedStyle(input);
+    const xterm = window.terms.at(-1).options;
+    const mic = document.getElementById('h5-line-mic').getBoundingClientRect();
+    const hit = (x, y) => { const node = document.elementFromPoint(x, y); return node && node.closest('button') ? node.closest('button').id : ''; };
+    const prompt = document.getElementById('h5-row-prompt').getBoundingClientRect();
+    return { font: style.fontFamily === xterm.fontFamily && style.fontSize === `${xterm.fontSize}px`, placeholder: input.placeholder, fits: input.scrollWidth <= input.clientWidth + 1, micWidth: mic.width, micHeight: mic.height,
+      micAbove: hit(mic.left + mic.width / 2, mic.top - 12), micBelow: hit(mic.left + mic.width / 2, mic.bottom + 12), markAbove: hit(prompt.left + 12, prompt.top - 12), markBelow: hit(prompt.left + 12, prompt.bottom + 12), markRight: hit(prompt.left + 30, prompt.top + 4),
+      plus: document.querySelectorAll('#h5-line-tools').length, send: document.getElementById('h5-translate-button').getBoundingClientRect().width };
+  });
+  assert.ok(look.font, `${label}: the terminal's font and size`);
+  assert.ok(look.fits, `${label}: the hint fits the row (${look.placeholder})`);
+  if (zh) assert.ok(/[\u4e00-\u9fff]/.test(look.placeholder) && /[\u4e00-\u9fff]/.test(mark.label), `${label}: Chinese words`);
+  else assert.ok(['Chinese → English, then send', 'Chinese → English'].includes(look.placeholder), look.placeholder);
+  near(look.micWidth, 44, 0.5, `${label}: the mic's box is 44px wide`);
+  near(look.micHeight, screen.cell, 0.6, `${label}: and drawn one row high`);
+  assert.deepEqual([look.micAbove, look.micBelow, look.markAbove, look.markBelow, look.markRight], ['h5-line-mic', 'h5-line-mic', 'h5-row-prompt', 'h5-row-prompt', ''], `${label}: the tap areas of the mic and the mark are 44px high around the row; the field begins right after the mark`);
+  assert.deepEqual([look.plus, look.send], [0, 0], `${label}: no plus on a phone with its handle, no send arrow while empty`);
+  await shot(page, `${tag}-ours`);
+
+  // A tap on the row: the field takes the focus (the system keyboard comes); the terminal is moved, not resized, and the row goes with its prompt row.
+  await page.locator('#h5-translate-input').tap();
+  await focusIs(page, 'field');
+  await keyboard(page, KEYBOARD);
+  await page.waitForFunction(() => window.H5UI.get().softKeyboard === true);
+  await onPrompt(page, under);
+  const typingTop = await rowTop(page);
+  near(typingTop, open.b.top - KEYBOARD + (await page.evaluate(() => window.innerHeight - document.getElementById('h5-terminal').getBoundingClientRect().bottom)) - (760 - KEYBOARD - (await rect(page, '#h5-terminal')).bottom), KEYBOARD, `${label}: moved up with the keyboard`);
+  assert.ok((await rect(page, '#h5-bottom')).bottom + under * screen.cell <= 760 - KEYBOARD + 1, `${label}: the row and the footer rows are above the keyboard`);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('h5-translate-input')).caretColor), GREEN, `${label}: a green caret`);
+  await page.keyboard.type(zh ? '\u5148\u770b\u4e00\u4e0b\u8d39\u7528' : 'Also check the fee');
+  const arrow = await rect(page, '#h5-translate-button');
+  near(arrow.width, 44, 0.5, `${label}: the send arrow's box is 44px wide`);
+  assert.ok((await rect(page, '#h5-line-mic')).right <= arrow.left + 0.5, `${label}: the mic is left of the arrow`);
+  await shot(page, `${tag}-typing`);
+
+  // A long draft grows upward, to four rows on a phone, then scrolls inside; the bottom edge stays on the prompt row.
+  await page.locator('#h5-translate-input').fill('one\ntwo\nthree\nfour\nfive\nsix');
+  await page.waitForFunction(cell => Math.abs(document.getElementById('h5-bottom').getBoundingClientRect().height - 4 * cell) < 1.5, screen.cell);
+  await onPrompt(page, under);
+  assert.equal(await columnCovered(page, false), true, `${label}: the terminal's own rule and prompt are not seen beside the draft`);
+  await shot(page, `${tag}-long`);
+  await page.locator('#h5-translate-input').fill(zh ? '\u5148\u770b\u4e00\u4e0b\u8d39\u7528' : 'Also check the fee');
+  await page.waitForFunction(cell => Math.abs(document.getElementById('h5-bottom').getBoundingClientRect().height - cell) < 1, screen.cell);
+
+  // The swap: a tap on the mark while the system keyboard is up. Our row folds, the system keyboard goes down, the terminal's own keyboard comes, as high
+  // as the system one was: the mark has not moved, and the terminal was not resized.
+  await page.locator('#h5-row-prompt').tap();
+  await modeIs(page, 'collapsed');
+  // (The terminal's keyboard waits for the system keyboard to go, or at most h5.js `OSK_SWAP_MS`.)
+  near(await rowTop(page), typingTop, 0.6, `${label}: the mark stays while the keyboards change`);
+  const note = await page.evaluate(() => { const node = document.getElementById('h5-row-note'); const r = node && node.getBoundingClientRect(); const box = node && node.firstElementChild.getBoundingClientRect(); const mark = document.getElementById('h5-row-prompt').getBoundingClientRect(); return node ? { text: node.textContent, right: r.right, top: r.top, cells: (box.left - mark.left) / (mark.width / 2), opaque: getComputedStyle(node.firstElementChild).backgroundColor, width: document.getElementById('h5-terminal').getBoundingClientRect().right } : null; });
+  assert.ok(note, `${label}: the caption says whose input it is now`);
+  assert.equal(note.text, zh ? '\u7ec8\u7aef\u7684\u8f93\u5165\u6846' : 'Terminal\'s input');
+  near(note.top, typingTop, 0.6, `${label}: on the folded row itself, whose own input is empty`);
+  near(note.cells, Math.round(note.cells), 0.06, `${label}: its box begins on a cell of the terminal, no half letter beside it`);
+  assert.match(note.opaque, /^rgb\(/, `${label}: opaque`);
+  near(note.right, note.width, 0.6, `${label}: at the right`);
+  await keyboard(page, 0);
+  await oskIs(page, true);
+  await page.waitForFunction(() => window.H5UI.get().softKeyboard === false);
+  await page.waitForTimeout(100);
+  const osk = await oskOf(page);
+  near(osk.height, KEYBOARD, 1, `${label}: the terminal's keyboard is as high as the system keyboard was`);
+  near(osk.bottom, 760, 0.5, `${label}: at the bottom of the page`);
+  near(await rowTop(page), typingTop, 1, `${label}: the row did not move in the swap`);
+  await onPrompt(page, under);
+  const folded = await promptOf(page);
+  assert.deepEqual([folded.owner, folded.color, folded.hollow, folded.glyph, folded.dot], ['terminal', RED, true, 'hidden', true], `${label}: the red, hollow mark, with the dot of the kept draft`);
+  near((await rect(page, '#h5-bottom')).width, folded.width, 0.6, `${label}: nothing else on that row`);
+  await focusIs(page, 'none');
+  assert.equal(await page.locator('#h5-line-mic').count(), 0, `${label}: no mic on the terminal's input`);
+  await shot(page, `${tag}-swap-osk`);
+  await page.waitForFunction(() => !document.getElementById('h5-row-note'), null, { timeout: 4000 });
+  // Its keys type into the terminal.
+  const sent = (await sentOf(page)).length;
+  await page.locator('#h5-osk [data-char="g"]').tap();
+  await page.waitForFunction(count => window.sockets.at(-1).sent.length > count, sent);
+  assert.ok((await sentOf(page)).slice(sent).some(item => item.includes('g')), `${label}: the key went to the terminal`);
+
+  // And back: a tap on the mark. The field takes the focus, the terminal's keyboard stays until the system keyboard is up, the draft is there.
+  await page.locator('#h5-row-prompt').tap();
+  await modeIs(page, 'open');
+  await focusIs(page, 'field');
+  assert.equal((await stateOf(page)).osk, true, `${label}: the terminal's keyboard holds the place`);
+  near(await rowTop(page), typingTop, 1, `${label}: the row stays`);
+  await keyboard(page, KEYBOARD);
+  await oskIs(page, false);
+  await page.waitForTimeout(100);
+  near(await rowTop(page), typingTop, 1, `${label}: and is where it was with the system keyboard up`);
+  assert.equal(await page.evaluate(() => document.getElementById('h5-translate-input').value), zh ? '\u5148\u770b\u4e00\u4e0b\u8d39\u7528' : 'Also check the fee', `${label}: the draft is kept`);
+  await settle(page);
+
+  // The send arrow translates and sends; on a phone the keyboard goes after a send.
+  await page.locator('#h5-translate-button').tap();
+  await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('Translated text')), null, { timeout: 5000 });
+  assert.equal(server.translations.length, 1, `${label}: one translation`);
+  await inputIs(page, '');
+  await focusIs(page, 'none', `${label}: the field lets the focus go after a send`);
+  await keyboard(page, 0);
+  await page.waitForFunction(() => window.H5UI.get().softKeyboard === false);
+  await onPrompt(page, under);
+  near(await rowTop(page), open.b.top, 1, `${label}: back at the bottom`);
+
+  // With no keyboard up a tap on the mark only changes whose row it is.
+  await page.locator('#h5-row-prompt').tap();
+  await modeIs(page, 'collapsed');
+  await page.waitForTimeout(700);
+  assert.deepEqual(await stateOf(page), { osk: false, keyboard: null, soft: false }, `${label}: no keyboard comes by itself`);
+  assert.equal((await promptOf(page)).dot, false, `${label}: no dot without a draft`);
+  await shot(page, `${tag}-folded`);
+  // A tap on the terminal's own input (Claude's prompt row) shows the terminal's keyboard; a tap higher up in the terminal does not.
+  const promptRow = await rect(page, '#h5-row-prompt');
+  await page.touchscreen.tap(width / 2, promptRow.top - 200);
+  await page.waitForTimeout(300);
+  assert.equal((await stateOf(page)).osk, false, `${label}: the rest of the terminal is not the input`);
+  await page.touchscreen.tap(width / 2, promptRow.top + promptRow.height / 2);
+  await oskIs(page, true);
+  await onPrompt(page, under);
+  const natural = await oskOf(page);
+  assert.ok((await rect(page, '#h5-row-prompt')).bottom + under * screen.cell <= natural.top + 1, `${label}: the prompt and the footer rows are above the terminal's keyboard`);
+  // The footer grows while a keyboard is up: the mark follows its row.
+  const three = await drawFooter(page, 0);
+  await onPrompt(page, three);
+  await page.touchscreen.tap(width / 2, (await rowTop(page)) + 4);
+  await oskIs(page, false);
+  await page.waitForTimeout(100);
+  near(await rowTop(page), promptRow.top, 1, `${label}: the terminal is back where it was`);
+  await page.locator('#h5-row-prompt').tap();
+  await modeIs(page, 'open');
+  await page.waitForTimeout(700);
+  assert.equal((await stateOf(page)).osk, false, `${label}: unfolded with no keyboard up: no keyboard comes`);
+  assert.notEqual(await page.evaluate(() => document.activeElement.id), 'h5-translate-input', `${label}: and the field does not take the focus by itself`);
+
+  // Claude's question: the row is not drawn; it comes back when the question is over, with no keyboard.
+  const ask = asker(page, server);
+  await ask('select');
+  await modeIs(page, 'none');
+  assert.equal((await promptOf(page)).hidden, true);
+  await shot(page, `${tag}-question`);
+  await ask(null);
+  await modeIs(page, 'open');
+  await page.waitForTimeout(300);
+  assert.notEqual(await page.evaluate(() => document.activeElement.id), 'h5-translate-input', `${label}: back without the focus: no keyboard comes`);
+  assert.equal((await stateOf(page)).osk, false);
+  assert.equal((await resizesOf(page)).length, before, `${label}: none of this resized the terminal`);
+  await context.close();
+}
+
+// Fingers on the row (CDP): a pull up that starts on the row, on its mark or, folded, on the terminal's prompt row opens Recent sessions; a swipe to the
+// right pulls the drawer out; a small move stays a tap; the microphone keeps the finger; the send arrow held sends as typed.
+async function fingers(browser, terminal) {
+  const server = { translations: [], question: null };
+  const { context, page } = await openPage(browser, server, { viewport: { width: 390, height: 760 }, touch: true, storage: CLEAR, terminal });
+  const claude = terminal === 'Claude 1';
+  if (claude) await ontoPrompt(page); else await modeIs(page, 'dock');
+  const label = claude ? 'over the prompt' : 'docked';
+  const cdp = await context.newCDPSession(page);
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const drag = async (from, dx, dy) => {
+    await touch('touchStart', from.x, from.y);
+    for (let i = 1; i <= 12; i += 1) { await touch('touchMove', from.x + dx * i / 12, from.y + dy * i / 12); await page.waitForTimeout(16); }
+    await page.waitForTimeout(120);
+    await touch('touchEnd');
+  };
+  const middle = async selector => { const r = await rect(page, selector); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+  const switcher = () => page.evaluate(() => Boolean(window.H5UI.get().switcher));
+  const opens = async (from, what) => {
+    const mode = (await place(page)).mode;
+    await drag(from, 0, -380);
+    await page.waitForFunction(() => window.H5UI.get().switcher && document.querySelector('.h5-switcher-sheet'), null, { timeout: 4000 }).catch(() => assert.fail(`${label}: a pull up on ${what} opens Recent sessions`));
+    await page.waitForTimeout(450);
+    const sheet = await rect(page, '.h5-switcher-sheet');
+    near(sheet.bottom, 760, 1, `${label}: from ${what} the sheet stands on the page's bottom edge`);
+    if (what === 'the field') await shot(page, `phone-recent-${claude ? 'prompt' : 'dock'}`);
+    await page.evaluate(() => window.H5UI.actions.closeSwitcher());
+    await page.waitForFunction(() => !document.querySelector('#h5-switcher'));
+    assert.equal((await place(page)).mode, mode, `${label}: the pull up on ${what} was no tap`);
+    assert.deepEqual(await stateOf(page), { osk: false, keyboard: null, soft: false }, `${label}: and no keyboard came`);
+  };
+  await opens(await middle('#h5-translate-input'), 'the field');
+  await opens(await middle('#h5-row-prompt'), 'the mark');
+  if (claude) {
+    // A few px are still a tap: the mark folds the row.
+    await drag(await middle('#h5-row-prompt'), 1, -4);
+    await modeIs(page, 'collapsed');
+    assert.equal(await switcher(), false);
+    const mark = await middle('#h5-row-prompt');
+    await opens(mark, 'the folded mark');
+    await opens({ x: 200, y: mark.y }, 'the folded prompt row');
+    // The terminal above it keeps its own scroll.
+    await drag({ x: 200, y: mark.y - 150 }, 0, -200);
+    await page.waitForTimeout(350);
+    assert.equal(await switcher(), false, 'the rest of the terminal opens nothing');
+    await page.locator('#h5-row-prompt').tap();
+    await modeIs(page, 'open');
+    // The terminal's own input holds text: the caption keeps off the row and stands on the rule above it, again from a cell's edge.
+    await page.evaluate(() => window.H5UI.set({ terminalPromptText: true }));
+    await page.locator('#h5-row-prompt').tap();
+    await page.locator('#h5-row-note').waitFor();
+    const caption = await page.evaluate(() => { const note = document.getElementById('h5-row-note'); const m = document.getElementById('h5-row-prompt').getBoundingClientRect(); return { bottom: note.getBoundingClientRect().bottom, top: m.top, cells: (note.firstElementChild.getBoundingClientRect().left - m.left) / (m.width / 2) }; });
+    near(caption.bottom, caption.top, 0.6, 'on the rule while the terminal holds text');
+    near(caption.cells, Math.round(caption.cells), 0.06, 'from a whole cell');
+    await shot(page, 'phone-caption-rule');
+    await page.locator('#h5-row-prompt').tap();
+    await modeIs(page, 'open');
+    await page.evaluate(() => { document.activeElement.blur(); window.H5UI.set({ terminalPromptText: false }); });
+  }
+  await drag(await middle('#h5-translate-input'), 1, -4);
+  await focusIs(page, 'field', `${label}: a tap on the row is a tap`);
+  await page.evaluate(() => document.activeElement.blur());
+  // Sideways: the drawer.
+  await drag(await middle('#h5-translate-input'), 170, 6);
+  await page.waitForFunction(() => window.H5UI.get().tasksOpen === true, null, { timeout: 4000 });
+  assert.equal(await switcher(), false);
+  await page.evaluate(() => window.H5UI.actions.closeTasks());
+  await page.waitForFunction(() => !document.getElementById('h5-tasks'));
+  // The microphone keeps the finger: no sheet, nothing is sent.
+  const mic = await middle('#h5-line-mic');
+  await touch('touchStart', mic.x, mic.y);
+  await page.waitForFunction(() => document.getElementById('h5-voice').voiceInput.state === 'listening', null, { timeout: 8000 });
+  for (let i = 1; i <= 10; i += 1) await touch('touchMove', mic.x - 20 * i, mic.y - 40 * i);
+  assert.equal(await switcher(), false, `${label}: the microphone keeps the finger`);
+  await touch('touchEnd');
+  await page.waitForFunction(() => document.getElementById('h5-voice').voiceInput.state === 'idle', null, { timeout: 8000 });
+  assert.deepEqual(server.translations, []);
+  // The arrow held: as typed, once, without a translation; a tap translates.
+  await page.locator('#h5-translate-input').fill('git status');
+  await page.locator('#h5-translate-button[data-shown]').waitFor();
+  assert.match(await page.locator('#h5-translate-button').getAttribute('aria-label'), /Hold: send as typed/);
+  const arrow = await middle('#h5-translate-button');
+  const typed = () => page.evaluate(() => window.sockets.at(-1).sent.filter(item => item.includes('git status')).length);
+  await touch('touchStart', arrow.x, arrow.y);
+  await page.waitForTimeout(700);
+  await touch('touchEnd');
+  await inputIs(page, '');
+  await page.waitForTimeout(300);
+  assert.deepEqual([await typed(), server.translations], [1, []], `${label}: held, the text goes as typed, once`);
+  await page.locator('#h5-translate-input').fill('git diff');
+  await page.locator('#h5-translate-button[data-shown]').tap();
+  await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('Translated text')), null, { timeout: 5000 });
+  assert.deepEqual(server.translations, ['git diff'], `${label}: a tap translates and sends`);
+  await context.close();
+}
+
+// No handle at all (its code does not load): after a moment the row has the plus, when the page has the floating window to show; never while the handle is there.
+async function noHandle(browser) {
+  const { context, page } = await openPage(browser, { translations: [], question: null }, { viewport: { width: 390, height: 760 }, touch: true, storage: CLEAR });
+  await ontoPrompt(page);
+  await page.waitForTimeout(3200);
+  assert.equal(await page.locator('#h5-line-tools').count(), 0, 'the handle is drawn: no plus');
+  await context.close();
+  const second = await openPage(browser, { translations: [], question: null }, { viewport: { width: 390, height: 760 }, touch: true, storage: CLEAR, abort: /screen-mouse-ball/ });
+  await ontoPrompt(second.page);
+  await second.page.evaluate(() => { window.toggled = 0; window.H5UI.actions.toggleKeysTools = () => { window.toggled += 1; }; });
+  assert.equal(await second.page.locator('#h5-mouse-handle').count(), 0);
+  await second.page.locator('#h5-line-tools').waitFor({ timeout: 6000 });
+  await second.page.locator('#h5-line-tools').tap();
+  assert.equal(await second.page.evaluate(() => window.toggled), 1, 'the plus shows the floating window');
+  await second.context.close();
+}
+
+(async () => {
+  const browser = await launch();
+  try {
+    await phone(browser, 390, false);
+    await phone(browser, 320, false);
+    await phone(browser, 390, true);
+    await phone(browser, 320, true);
+    await fingers(browser, 'Claude 1');
+    await fingers(browser, 'Shell 1');
+    await noHandle(browser);
+
+    // ── A plain shell on a phone: the docked row, the terminal's own keyboard under it ──
+    {
+      const server = { translations: [], question: null };
+      const { context, page } = await openPage(browser, server, { viewport: { width: 390, height: 760 }, touch: true, storage: CLEAR, terminal: 'Shell 1' });
+      await modeIs(page, 'dock');
+      const screen = await screenOf(page);
+      const docked = await place(page);
+      near(docked.b.top, docked.a.bottom, 0.5, 'under the terminal');
+      near(docked.b.height, screen.cell + 8, 0.8, 'one row and its 4px above and below');
+      const idle = await promptOf(page);
+      assert.deepEqual([idle.owner, idle.hollow], ['idle', false], 'dim without the focus');
+      assert.notEqual(idle.color, GREEN);
+      assert.equal(await page.evaluate(() => document.querySelectorAll('#h5-keys').length), 0, 'no key row');
+      await shot(page, 'phone-shell-idle');
+      await page.locator('#h5-translate-input').tap();
+      await focusIs(page, 'field');
+      assert.equal((await promptOf(page)).color, GREEN, 'green with the focus');
+      await page.keyboard.type('ls');
+      await shot(page, 'phone-shell-typing');
+      // The mark hands over to the terminal: its own keyboard comes, in the layout under the row.
+      await page.locator('#h5-row-prompt').tap();
+      await page.waitForFunction(() => window.H5UI.get().osk === true && document.getElementById('h5-osk'));
+      assert.equal(await page.locator('#h5-osk-float').count(), 0, 'not floating: a shell takes a resize');
+      const row = await rect(page, '#h5-row-prompt');
+      const keys = await rect(page, '#h5-osk');
+      assert.ok(row.bottom <= keys.top + 0.5, 'the row is above the keyboard');
+      assert.equal((await promptOf(page)).owner, 'idle');
+      await shot(page, 'phone-shell-osk');
+      await page.locator('#h5-row-prompt').tap();
+      await focusIs(page, 'field');
+      await page.waitForFunction(() => window.H5UI.get().osk === false);
+      await context.close();
+    }
+
+    // ── The handle is hidden, or its fan is off: the row has a plus that shows and hides the floating window "Keys and tools" ──
+    for (const key of ['h5-mouse-handle-shown', 'h5-handle-fan']) {
+      const server = { translations: [], question: null };
+      const { context, page } = await openPage(browser, server, { viewport: { width: 390, height: 760 }, touch: true, storage: { ...CLEAR, [key]: 'off' } });
+      await claudeOn(page);
+      const under = await drawFooter(page, 0);
+      await modeIs(page, 'open');
+      await onPrompt(page, under);
+      const plus = page.locator('#h5-line-tools');
+      await plus.waitFor({ state: 'visible' });
+      const box = await rect(page, '#h5-line-tools');
+      near(box.width, 44, 0.5, `${key}: the plus is 44px wide`);
+      assert.ok(box.right <= (await rect(page, '#h5-line-mic')).left + 0.5, 'left of the mic');
+      assert.equal(await page.evaluate(() => Boolean(window.H5UI.get().keysTools)), false);
+      await plus.tap();
+      await page.waitForFunction(() => window.H5UI.get().keysTools === true);
+      await page.waitForTimeout(400);
+      await shot(page, `phone-plus-${key === 'h5-handle-fan' ? 'fan-off' : 'handle-hidden'}`);
+      await onPrompt(page, under);
+      await plus.tap();
+      await page.waitForFunction(() => window.H5UI.get().keysTools === false);
+      await context.close();
+    }
+
+    // ── A taller footer: the row is on the prompt wherever it is ──
+    {
+      const server = { translations: [], question: null };
+      const { context, page } = await openPage(browser, server, { viewport: { width: 390, height: 760 }, touch: true, storage: CLEAR });
+      await claudeOn(page);
+      for (const extra of [0, 4, 9]) {
+        const under = await page.evaluate(count => new Promise(done => {
+          const term = window.terms.at(-1);
+          const rule = '\u2500'.repeat(term.cols - 1);
+          const below = [rule, '  F5.2 H \u2022 55%', ...Array.from({ length: count }, (_, i) => `  \u25cb agent ${i + 1}`)];
+          const rows = ['\u25cf Done.', '', rule, '\u276f\u00a0', ...below];
+          term.write(`\x1b[2J\x1b[${term.rows - rows.length + 1};1H${rows.join('\r\n')}`, () => done(below.length));
+        }), extra);
+        await modeIs(page, 'open');
+        await onPrompt(page, under);
+        near((await place(page)).b.height, (await screenOf(page)).cell, 0.6, `a footer of ${under} rows: one row`);
+        if (extra === 9) await shot(page, 'phone-tall-footer');
+      }
+      await context.close();
+    }
+
+    // ── The switch off: the classic bottom bar of a phone, with its key row and tools row; on again from the More menu ──
+    {
+      const server = { translations: [], question: null };
+      const { context, page } = await openPage(browser, server, { viewport: { width: 390, height: 760 }, touch: true, storage: { ...CLEAR, 'h5-input-block': 'off' } });
+      await page.waitForTimeout(300);
+      await drawFooter(page, 0);
+      const off = await page.evaluate(() => ({ block: document.getElementById('h5-bottom').getAttribute('data-block'), keys: document.querySelectorAll('#h5-keys').length, tools: getComputedStyle(document.getElementById('h5-actions')).visibility, mark: document.querySelectorAll('#h5-row-prompt').length, draft: document.querySelectorAll('[data-action="draft"]').length }));
+      assert.deepEqual(off, { block: null, keys: 1, tools: 'visible', mark: 0, draft: 1 }, 'the classic bar');
+      await page.locator('#h5-header-more').tap();
+      const item = page.locator('#h5-input-block');
+      await item.waitFor({ state: 'visible' });
+      assert.equal(await item.getAttribute('aria-checked'), 'false');
+      await page.waitForTimeout(400); // the menu has grown to its size
+      const box = await item.boundingBox();
+      assert.ok(box.height >= 43.5, `a 44px row in touch input mode (${box.height})`);
+      await shot(page, 'phone-switch');
+      await item.tap();
+      assert.equal(await item.getAttribute('aria-checked'), 'true');
+      await page.keyboard.press('Escape');
+      await modeIs(page, 'open');
+      assert.equal(await page.evaluate(() => document.querySelectorAll('#h5-keys').length), 0, 'the key row is gone with the switch on');
+      await context.close();
+    }
+
+    assert.deepEqual(pageErrors, [], 'no page errors');
+    console.log('input row (phone) browser test passed');
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exit(1); });

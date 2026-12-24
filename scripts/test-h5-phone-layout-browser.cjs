@@ -48,6 +48,7 @@ async function openPage(browser, { viewport = { width: 390, height: 844 }, touch
   page.on('pageerror', error => pageErrors.push(error.message));
   const attention = { items: ATTENTION_ITEMS.map(item => ({ ...item })), created: [] };
   await page.addInitScript(values => {
+    localStorage.setItem('h5-input-block', 'off'); // this script tests the classic bottom bar, not the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md)
     for (const [key, value] of Object.entries(values)) localStorage.setItem(key, value);
     window.sockets = [];
     window.WebSocket = class {

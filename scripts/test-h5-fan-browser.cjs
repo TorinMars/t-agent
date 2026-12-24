@@ -207,7 +207,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
     assert.equal(Object.values(all).filter(item => item.hover).length, 1, 'one button at a time');
     assert.ok((await page.evaluate(() => window.__vibrations.length)) >= 1, 'a tick on entering a button');
     const pill = await page.evaluate(() => { const el = document.querySelector('#h5-handle-fan .h5-fan-pill'); const r = el.getBoundingClientRect(); return { text: el.innerText.replace(/\s+/g, ' '), top: r.top, right: r.right, left: r.left, bottom: r.bottom }; });
-    assert.equal(pill.text, 'Saved commands Also in the tools row');
+    assert.equal(pill.text, 'Saved commands Also in Keys and tools');
     assert.ok(pill.bottom <= Math.min(...ARC_ORDER.map(id => all[id].y)) - 24 + 1 && pill.right <= 390 - 8 + 1 && pill.left >= 8, `one pill above the fan, inside the screen (${JSON.stringify(pill)})`);
     assert.equal(await page.locator('#h5-handle-fan .h5-fan-legend[data-gone]').count() + (await page.locator('#h5-handle-fan .h5-fan-legend').count() === 0 ? 1 : 0) >= 1, true, 'the legend goes when the finger meets a button');
     await shot('over-commands');

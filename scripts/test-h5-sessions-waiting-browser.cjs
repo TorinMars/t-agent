@@ -34,6 +34,7 @@ async function openPage(browser) {
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(() => {
+    localStorage.setItem('h5-input-block', 'off'); // this script tests the classic bottom bar, not the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md)
     window.sockets = [];
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
@@ -209,7 +210,7 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
     await menu.waitFor({ state: 'visible' });
     const headerIds = await menu.locator('[role="menuitem"], [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id));
     assert.deepEqual(headerIds.filter(id => /^h5-session-|^h5-header-remember$/.test(id)), [], 'no session action in the header menu');
-    assert.deepEqual(headerIds, ['h5-term-width', 'h5-header-editor', 'h5-refresh', 'h5-header-update'], 'More: Terminal width, Refresh the page, Update; the handle switches are in Settings, the session actions in the row menu');
+    assert.deepEqual(headerIds, ['h5-term-width', 'h5-input-block', 'h5-header-editor', 'h5-refresh', 'h5-header-update'], 'More: Terminal width, Input line over the prompt, Refresh the page, Update; the handle switches are in Settings, the session actions in the row menu');
     await page.keyboard.press('Escape');
     await menu.waitFor({ state: 'detached' });
     // The same actions from the row's "⋯" in the task list.

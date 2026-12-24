@@ -317,7 +317,7 @@ async function headers(browser, at, { width, height, touch, zh }) {
   }
   assert.deepEqual(seen.chat, seen.terminal, `the header at ${name}`);
   assert.deepEqual(seen['chat typing'], seen['terminal typing'], `the header at ${name} with the keyboard up`);
-  // More differs only by what a chat cannot have: the width of a terminal and the input block.
+  // More differs only by what a chat cannot have: the width of a terminal and the input row.
   const own = ['h5-term-width', 'h5-input-block'];
   assert.deepEqual(seen['chat more'], seen['terminal more'].filter(id => !own.includes(id)), `More at ${name}`);
   if (touch) {

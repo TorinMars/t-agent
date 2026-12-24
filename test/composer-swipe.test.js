@@ -48,7 +48,7 @@ test('one gesture, a zone per view: the chat and the terminal share the code, an
   const { RECENT_ZONES, RECENT_ZONE, KEY_HOLD_MS, COMPOSER_HOLD_MS } = await load('composer-swipe.mjs');
   assert.deepEqual(Object.keys(RECENT_ZONES), ['chat', 'terminal']);
   assert.deepEqual(RECENT_ZONES.chat, ['#h5-bottom[data-chat] .h5-composer', '.h5-chat-statusrow']);
-  for (const id of ['#h5-keys', '#h5-actions', '#h5-translate']) assert.ok(RECENT_ZONES.terminal.some(selector => selector.endsWith(id)), id);
+  for (const id of ['#h5-keys', '#h5-actions', '#h5-translate', '#h5-row-prompt']) assert.ok(RECENT_ZONES.terminal.some(selector => selector.endsWith(id)), id);
   assert.ok(!RECENT_ZONE.includes('#h5-osk'), "the page's own keyboard presses on the touch itself");
   assert.equal(RECENT_ZONE, [...RECENT_ZONES.chat, ...RECENT_ZONES.terminal].join(', '));
   assert.ok(KEY_HOLD_MS < 400 && KEY_HOLD_MS < COMPOSER_HOLD_MS, 'a held key is given up before its first repeat');

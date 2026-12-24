@@ -1,14 +1,18 @@
-// The parts of the input line (the input block on the left edge, "The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md): the handle in
-// the terminal's gutter that opens, folds and drags it, the mic at its right end with its caption, and the voice input behind them (`useLineVoice`). The line itself
-// is the page's own draft box, restyled (Terminal.jsx `BLOCK_SURFACE`). The pure rules are in input-block.mjs; recording is public/js/voice-input.js, followed
-// here through the events on its button (`#h5-voice`, kept in the page and not shown); the held mic and its choice bubbles are voice-hold.mjs and VoiceBubbles.jsx.
+// The parts of the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md): the prompt mark at its left that says whose input
+// the row is and folds it (`RowPrompt`), the right end with the caption, the mic and the send arrow (`LineEnd`), and the voice input behind the mic
+// (`useLineVoice`). The row itself is the page's own draft box, restyled (Terminal.jsx `BLOCK_SURFACE`). The pure rules are in input-block.mjs; recording is
+// public/js/voice-input.js, followed here through the events on its button (`#h5-voice`, kept in the page and not shown); the held mic and
+// its choice bubbles are voice-hold.mjs and VoiceBubbles.jsx.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import { t, tfill } from './common.jsx';
 import { Icon } from './Icons.jsx';
-import { BLOCK, SHORTCUT_LABEL, clockText, isVoiceShortcut } from './input-block.mjs';
+import { SHORTCUT_LABEL, clockText, isVoiceShortcut } from './input-block.mjs';
 import { blockOpen, setBlockOpen } from './input-block-state.mjs';
+import { DURATION, EASING, play } from './motion.mjs';
+import { TOUCH } from './theme.mjs';
+import { keyTick } from './Osk.jsx';
 import { useVoiceStatus } from './VoiceBubbles.jsx';
 import { addVoiceGuard, finishVoice, giveUpVoice, pressMic, useVoiceHold, voiceHold } from './voice-hold.mjs';
 
@@ -127,8 +131,39 @@ export function useLineVoice(ui, { block, open, question, target }) {
   return { state, mode, sending, message, hold, toggle, press };
 }
 
-// The right end of the line: the caption (the recording, the translation, why the mic could not start) and the mic.
-export function LineEnd({ ui, voice, translating }) {
+// Touch: the send arrow held for `HOLD_SEND_MS` sends as typed, without translating (the form's submit, as the computer menu's "Send as typed"), with a tick;
+// the click of that press is then not a send. A finger that moves away, or a shorter press, is not a hold.
+const HOLD_SEND_MS = 500;
+const HOLD_SLOP = 10;
+function useHoldSend(on) {
+  const hold = useRef({ timer: 0, x: 0, y: 0, sent: false });
+  const stop = useCallback(() => clearTimeout(hold.current.timer), []);
+  useEffect(() => stop, [stop]);
+  if (!on) return {};
+  return {
+    onPointerDown: event => {
+      stop();
+      Object.assign(hold.current, { x: event.clientX, y: event.clientY, sent: false });
+      if (event.button !== 0) return;
+      hold.current.timer = setTimeout(() => {
+        hold.current.sent = true;
+        keyTick();
+        const form = document.getElementById('h5-translate');
+        if (form && form.requestSubmit) form.requestSubmit();
+      }, HOLD_SEND_MS);
+    },
+    onPointerMove: event => { if (Math.hypot(event.clientX - hold.current.x, event.clientY - hold.current.y) > HOLD_SLOP) stop(); },
+    onPointerUp: stop, onPointerCancel: stop, onPointerLeave: stop,
+    onContextMenu: event => event.preventDefault(), // the system's own long press menu
+    onClickCapture: event => { if (hold.current.sent) { hold.current.sent = false; event.preventDefault(); event.stopPropagation(); } },
+  };
+}
+
+// The right end of the row: the caption (the recording, the translation, why the mic could not start), the mic and, while the row holds text, the send arrow
+// (`#h5-translate-button`: translate, then send; h5.js hears its click on the bottom area; held on a touch screen: as typed). The arrow stays in the tree without a size while there is no text,
+// so the voice outcomes can press it. `tools`: what the "+" before the mic does (a computer: the tools' menu, opened at the button; a touch screen whose
+// handle is hidden or has no fan: the floating window of keys and tools), null for no "+". `before`: a control a host puts left of the send arrow (a chat's Stop).
+export function LineEnd({ ui, voice, translating, pointer = true, draft = false, tools = null, before = null }) {
   const listening = voice.state === 'listening';
   const [since, setSince] = useState(0);
   const [at, setAt] = useState(0);
@@ -157,10 +192,18 @@ export function LineEnd({ ui, voice, translating }) {
             : kind === 'translating' ? t('Translating…') : '';
   // The caption takes room from the draft: its wrapped lines are measured again.
   useLayoutEffect(() => { if (ui.actions.refitDraft) ui.actions.refitDraft(); }, [ui, kind, words.length]);
-  const title = listening && voice.mode === 'free' ? t('Voice input: click to send') : t('Voice input: click or hold to speak');
+  const title = t(!pointer ? 'Voice input: hold to speak, release to send' : listening && voice.mode === 'free' ? 'Voice input: click to send' : 'Voice input: click or hold to speak');
+  const sendShown = draft && !kind;
+  const holdSend = useHoldSend(!pointer);
+  const sendName = t(pointer ? 'Translate and send' : 'Translate and send. Hold: send as typed, without translating');
   return (
     <Box className="h5-ib-end" sx={END}>
       {words ? <Box component="span" className="h5-ib-caption" role="status" aria-live={kind === 'listening' && !picked ? 'off' : 'polite'} data-kind={kind} sx={[CAPTION, (kind === 'error' || voice.hold.pick === 'cancel') && { color: 'error.main' }]}>{words}</Box> : null}
+      {tools ? (
+        <ButtonBase id="h5-line-tools" className="h5-ib-tools" aria-label={t('Tools')} title={t('Tools')} aria-haspopup="menu" onClick={event => tools(event.currentTarget)} onMouseDown={event => event.preventDefault()} sx={TAP}>
+          <Icon name="add" size={14} />
+        </ButtonBase>
+      ) : null}
       <ButtonBase
         id="h5-line-mic" className="h5-ib-mic" data-voice-mic="" data-voice-caption="" data-voice-clear="h5-bottom" aria-label={t('Voice input')} title={title} aria-pressed={listening}
         data-state={voice.message ? 'off' : kind === 'connecting' ? 'starting' : kind === 'finishing' ? 'working' : listening ? 'on' : 'idle'}
@@ -169,14 +212,25 @@ export function LineEnd({ ui, voice, translating }) {
         onPointerDown={voice.press}
         onClick={event => { if (event.detail === 0) voice.toggle(); }} onMouseDown={event => event.preventDefault()} sx={MIC_SX}
       ><Icon name="voice" size={14} /></ButtonBase>
+      {before}
+      <ButtonBase
+        id="h5-translate-button" className="h5-ib-send" type="button" disabled={translating} aria-label={sendName} title={pointer ? t('Translate to English and send') : sendName} {...holdSend}
+        aria-hidden={sendShown ? undefined : true} tabIndex={sendShown ? 0 : -1} data-shown={sendShown ? '' : undefined} onMouseDown={event => event.preventDefault()} sx={SEND_SX}
+      ><Icon name="send" size={14} /></ButtonBase>
     </Box>
   );
 }
-const END = { flex: '0 1 auto', minWidth: 0, alignSelf: 'flex-end', display: 'flex', alignItems: 'center', height: 'var(--h5-ib-row)', pl: 1, pr: 0.5 };
-const CAPTION = { minWidth: 0, mr: 0.5, typography: 'caption', lineHeight: 'var(--h5-ib-row)', color: 'text.secondary', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
-const MIC_SX = {
-  position: 'relative', flex: '0 0 auto', width: 24, height: 'var(--h5-ib-row)', p: 0, color: 'text.secondary', touchAction: 'none', userSelect: 'none',
+// A control of the row is drawn 14px in a box one row high; in touch input mode the box is 44px wide and its tap area reaches 44px high around the row
+// (`::after`, which takes the tap and draws nothing).
+const TAP = theme => ({
+  position: 'relative', flex: '0 0 auto', width: theme.inputRow.tap, height: 'var(--h5-ib-row)', p: 0, color: 'text.secondary', userSelect: 'none',
   '&:hover': { color: 'text.primary' },
+  [TOUCH]: { width: theme.inputRow.tapTouch, minHeight: 0, '&::after': { content: '""', position: 'absolute', left: 0, right: 0, top: `calc((var(--h5-ib-row) - ${theme.inputRow.tapTouch}px) / 2)`, height: theme.inputRow.tapTouch } },
+});
+const END = { flex: '0 1 auto', minWidth: 0, alignSelf: 'flex-end', display: 'flex', alignItems: 'center', height: 'var(--h5-ib-row)', pl: 1, pr: 0.5, fontFamily: theme => theme.typography.fontFamily };
+const CAPTION = { minWidth: 0, mr: 0.5, typography: 'caption', lineHeight: 'var(--h5-ib-row)', color: 'text.secondary', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
+const MIC_SX = [TAP, {
+  touchAction: 'none',
   '&[data-state="off"]': { color: 'text.disabled' },
   // The same three looks as the bar's button (h5.css): a hollow grey ring while the microphone starts, a solid red disc while it records, a faint icon after.
   '&[data-state="working"]': { color: 'text.disabled' },
@@ -190,27 +244,88 @@ const MIC_SX = {
     '&:hover': { color: 'error.contrastText' },
     '&::before': { content: '""', position: 'absolute', left: '50%', top: '50%', width: 'var(--h5-ib-row)', height: 'var(--h5-ib-row)', transform: 'translate(-50%, -50%)', borderRadius: '50%', bgcolor: 'error.main' },
   },
-};
+}];
+// The send arrow, in the primary colour; without a size while the row holds no text.
+const SEND_SX = [TAP, theme => ({
+  color: theme.inputRow.send, '&:hover': { color: theme.inputRow.send }, '&.Mui-disabled': { color: 'text.disabled' },
+  '&:not([data-shown])': { width: 0, overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none', [TOUCH]: { width: 0 } },
+})];
 
-// The handle in the gutter: the same size at the same place folded and open. A click opens or folds the line, a drag (`handlers`) moves it.
-export function LineHandle({ open, draft, handlers, onShow, onCollapse }) {
-  const name = open ? t('Collapse the input box') : t(draft ? 'Show the input box (draft kept)' : 'Show the input box');
-  const title = `${open ? name : `${name} (${SHORTCUT_LABEL})`}\n${t('Right-click the line for tools')}`;
+// The prompt mark at the row's left (`#h5-row-prompt`), on the terminal's own cells: the prompt glyph and the space after it. Whose input the row is
+// (`owner`: input-block.mjs `rowOwner`; the theme's `inputRow`): ours is the terminal's own glyph, FILLED, in green; the terminal's is the same shape HOLLOW,
+// in red (an outline drawn as an SVG one cell wide: a text stroke is not the same in every browser), so the two differ without the hue; a docked row without
+// the focus is the dim glyph. A tap folds our row away or brings it back. `mark`: the other side holds text too (one light dot at the mark's upper right, the
+// same in both states). In touch input mode its tap area is 44px high around the glyph (`::after`) and as wide as the mark up to the page's edge: the field
+// begins right after it.
+const OWNER_NAME = { ours: 'Use the terminal\'s own input', terminal: 'Use the input line', idle: 'Type in the input line' };
+const OWNER_MARK = { ours: 'Use the terminal\'s own input (it holds text)', terminal: 'Use the input line (draft kept)' };
+export function RowPrompt({ owner, mark = false, onTap }) {
+  const name = t((mark && OWNER_MARK[owner]) || OWNER_NAME[owner] || OWNER_NAME.ours);
   return (
     <ButtonBase
-      className="h5-ib-handle" id="h5-input-block-show" aria-label={t(open ? 'Collapse the input box' : 'Show the input box')} title={title} aria-expanded={open} aria-controls="h5-translate"
-      onClick={open ? onCollapse : onShow} onMouseDown={event => event.preventDefault()} {...handlers} sx={HANDLE}
+      className="h5-ib-prompt" id="h5-row-prompt" data-owner={owner || undefined} aria-label={name} title={owner === 'terminal' ? `${name} (${SHORTCUT_LABEL})` : owner === 'ours' ? `${name} (Esc)` : name}
+      aria-pressed={owner === 'ours'} aria-controls="h5-translate" onClick={onTap} onMouseDown={event => event.preventDefault()} sx={PROMPT}
     >
-      <Icon name={open ? 'chevronLeft' : 'treeChevron'} size={12} />
-      {draft && !open ? <Box component="span" className="h5-ib-dot" aria-hidden="true" sx={DOT} /> : null}
+      <span className="h5-ib-glyph" aria-hidden="true">{'\u276f\u00a0'}</span>
+      {owner === 'terminal' ? (
+        <svg className="h5-ib-hollow" aria-hidden="true" viewBox="0 0 10 16" preserveAspectRatio="xMidYMid meet">
+          <path d="M1.7 1.8 L4.3 1.8 L8.2 8 L4.3 14.2 L1.7 14.2 L5.6 8 Z" fill="none" stroke="currentColor" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        </svg>
+      ) : null}
+      {mark ? <Box component="span" className="h5-ib-dot" aria-hidden="true" sx={DOT} /> : null}
     </ButtonBase>
   );
 }
-const HANDLE = {
-  position: 'relative', flex: '0 0 auto', alignSelf: 'flex-end', width: BLOCK.WIDTH, height: 'var(--h5-ib-handle)', my: 'calc((var(--h5-ib-row) - var(--h5-ib-handle)) / 2)',
-  borderRadius: '0 8px 8px 0', color: 'text.disabled', touchAction: 'none', overflow: 'visible', '@media (pointer: fine)': { cursor: 'grab' },
-  '&:hover': { color: 'text.primary', bgcolor: 'action.hover' },
-  // The click area is a little larger than what is drawn: up to the gutter's width, and a few px above and below.
-  '&::before': { content: '""', position: 'absolute', top: -4, bottom: -4, left: 0, right: BLOCK.WIDTH - BLOCK.GUTTER },
-};
-const DOT = { position: 'absolute', top: 0, right: 1, width: 6, height: 6, borderRadius: '50%', bgcolor: 'primary.main', pointerEvents: 'none' };
+const PROMPT = theme => ({
+  position: 'relative', flex: '0 0 auto', alignSelf: 'flex-start', display: 'block', height: 'var(--h5-ib-row)', p: 0, m: 0, borderRadius: 0, font: 'inherit', lineHeight: 'var(--h5-ib-row)', whiteSpace: 'pre', textAlign: 'left',
+  bgcolor: 'var(--h5-ib-bg, var(--h5-bg))', color: theme.inputRow.idle, overflow: 'visible', '@media (pointer: fine)': { cursor: 'pointer' },
+  '&[data-owner="ours"]': { color: theme.inputRow.ours },
+  // The terminal's: the glyph keeps its two cells and is not drawn; the outline lies on its first cell.
+  '&[data-owner="terminal"]': { color: theme.inputRow.terminal, '& .h5-ib-glyph': { visibility: 'hidden' } },
+  '& .h5-ib-hollow': { position: 'absolute', left: 0, top: 0, width: '50%', height: '100%', strokeWidth: theme.inputRow.stroke, '@media (pointer: fine)': { strokeWidth: theme.inputRow.strokeFine } },
+  [TOUCH]: { '&::after': { content: '""', position: 'absolute', left: -4, right: 0, top: `calc((var(--h5-ib-row) - ${theme.inputRow.tapTouch}px) / 2)`, height: theme.inputRow.tapTouch } },
+});
+const DOT = theme => ({
+  position: 'absolute', top: -3, left: 'calc(50% + 1px)', width: theme.inputRow.markSize, height: theme.inputRow.markSize, boxSizing: 'content-box', borderRadius: '50%', bgcolor: theme.inputRow.mark,
+  border: `${theme.inputRow.markEdge}px solid var(--h5-ib-bg, var(--h5-bg))`, pointerEvents: 'none',
+});
+
+// The caption "Terminal's input" after a fold on a touch screen: at the right end of the folded row, or on the rule above it when the terminal's own input
+// holds text at the fold (`onRule`: a long text reaches the right end). Its opaque box begins on a cell of the terminal, so it never cuts a letter in half. Shown for a moment (`ms`: the theme's
+// `inputRow.noteMs`), then it fades (motion.mjs; with reduced motion it is gone at once). `since`: a number that changes with each fold; 0 shows nothing.
+export function FoldNote({ since, ms, onRule = false }) {
+  const [shown, setShown] = useState(0);
+  const node = useRef(null);
+  const rule = useRef(false); // where it stands is decided at the fold and stays: it does not jump when the first key is typed
+  useLayoutEffect(() => {
+    const box = node.current && node.current.firstElementChild;
+    const mark = document.getElementById('h5-row-prompt');
+    const cell = mark ? mark.getBoundingClientRect().width / 2 : 0; // the mark is two cells wide
+    if (!box || !(cell > 0)) return;
+    box.style.width = '';
+    const words = box.getBoundingClientRect();
+    const from = words.left - mark.getBoundingClientRect().left;
+    box.style.width = `${(words.width + from - Math.floor(from / cell) * cell).toFixed(2)}px`;
+  }, [shown]);
+  useEffect(() => {
+    if (!since) { setShown(0); return undefined; }
+    rule.current = onRule;
+    setShown(since);
+    let animation = null;
+    const timer = setTimeout(() => {
+      animation = node.current && play(node.current, 'input-row-note-out', [{ opacity: 1 }, { opacity: 0 }], { duration: DURATION.pageOut, easing: EASING.accelerate, exit: true });
+      if (!animation) { setShown(0); return; }
+      animation.onfinish = () => setShown(0);
+    }, ms);
+    return () => { clearTimeout(timer); if (animation) { animation.onfinish = null; animation.cancel(); } };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [since, ms]);
+  if (!shown || shown !== since) return null;
+  return <Box ref={node} className="h5-ib-note" id="h5-row-note" role="status" data-rule={rule.current ? '' : undefined} sx={NOTE}><span>{t('Terminal\'s input')}</span></Box>;
+}
+// As wide as the terminal area from the mark on (`--h5-ib-span`, Terminal.jsx `useRowPlace`), the words at its right end on the terminal's background.
+const NOTE = theme => ({
+  position: 'absolute', left: 0, bottom: 0, '&[data-rule]': { bottom: '100%' }, width: 'var(--h5-ib-span, 100%)', height: 'var(--h5-ib-row)', boxSizing: 'border-box', textAlign: 'right', pointerEvents: 'none',
+  fontFamily: theme.typography.fontFamily, ...theme.typography.caption, lineHeight: 'var(--h5-ib-row)', color: 'text.secondary', whiteSpace: 'nowrap',
+  '& > span': { display: 'inline-block', boxSizing: 'border-box', height: '100%', verticalAlign: 'top', pl: 1, pr: 1.5, bgcolor: 'var(--h5-ib-bg, var(--h5-bg))' },
+});

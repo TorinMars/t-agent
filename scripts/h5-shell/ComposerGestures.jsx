@@ -25,12 +25,14 @@ export function ComposerGestures({ ui }) {
       const state = ui.get();
       const target = event.target;
       if (!ui.actions.openSwitcher || !(target instanceof Element)) return null;
-      const voice = Boolean(target.closest('#h5-voice') || document.querySelector('.h5-voice.starting, .h5-voice.listening'));
+      const voice = Boolean(target.closest('#h5-voice, [data-voice-mic]') || document.querySelector('.h5-voice.starting, .h5-voice.listening'));
+      // The input row folded: the terminal's own prompt row is the zone (it is drawn by the terminal, so it is known by its place).
+      const folded = Boolean(ui.actions.onFoldedPrompt && target.closest('#h5-terminal') && !target.closest('button, a') && ui.actions.onFoldedPrompt(event.touches[0].clientY));
       if (!composerSwipeMayStart({
-        touch: state.input === 'touch', strip: Boolean(target.closest(STRIP)), voice,
+        touch: state.input === 'touch', strip: folded || Boolean(target.closest(STRIP)), voice,
         modalOpen: modalOpen() || Boolean(state.switcher) || Boolean(state.needsOpen) || Boolean(state.commandBar) || Boolean(state.allApps),
       })) return null;
-      const text = target.closest('textarea, input');
+      const text = folded ? null : target.closest('textarea, input');
       if (text && !textLetsSwipe({
         scrolls: /auto|scroll/.test(getComputedStyle(text).overflowY), scrollTop: text.scrollTop, clientHeight: text.clientHeight, scrollHeight: text.scrollHeight,
         selected: document.activeElement === text && text.selectionStart !== text.selectionEnd,

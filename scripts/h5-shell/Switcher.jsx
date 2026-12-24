@@ -34,8 +34,10 @@ const SHEET_WIDE = 560; // the sheet on a computer
 const SHEET_SHARE = 0.6; // at most this part of the screen's height, then the list scrolls
 const NO_TASKS = [];
 // Where the focus goes when the sheet closes: the Recent button of the tools row (a pointer), else the header's title, which opens the sheet too (touch
-// input mode has no button; "Swipe up for Recent sessions" in docs/design/session-switcher.md).
-const opener = () => document.getElementById('h5-cycle') || document.getElementById('h5-title-switch');
+// input mode has no button; "Swipe up for Recent sessions" in docs/design/session-switcher.md). The input row over the prompt keeps the button in the tree
+// without showing it: then the header's title, or a computer's field.
+const seen = node => (node && node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden' ? node : null);
+const opener = () => seen(document.getElementById('h5-cycle')) || seen(document.getElementById('h5-title-switch')) || seen(document.getElementById('h5-translate-input'));
 const OUT_OF_SIGHT = { transform: 'translateY(100%)' };
 const UNSEEN = { opacity: 0 };
 
@@ -68,7 +70,9 @@ function useArea(touch) {
       // Touch: the sheet covers the bottom rows too and stands on the bottom edge, in a terminal as in a chat: the finger that pulls it up starts on those
       // rows, and there is no Recent button to keep in sight (2026-12-24). A computer: it ends above the one row, whose Recent button stays reachable.
       const bar = document.getElementById('h5-bottom');
-      const bottom = !bar ? box.bottom : touch ? bar.getBoundingClientRect().bottom : bar.getBoundingClientRect().top;
+      // The input row over the prompt lies inside the terminal, with the footer under it: the sheet covers it and stands on the terminal's bottom edge.
+      const floats = bar && bar.hasAttribute('data-block') && bar.getAttribute('data-block') !== 'dock';
+      const bottom = !bar ? box.bottom : floats ? (touch || !terminal ? box.bottom : terminal.getBoundingClientRect().bottom) : touch ? bar.getBoundingClientRect().bottom : bar.getBoundingClientRect().top;
       const next = { left: Math.round(box.left), top: Math.round(top), width: Math.round(box.width), height: Math.max(0, Math.round(bottom - top)) };
       setArea(before => (before && before.left === next.left && before.top === next.top && before.width === next.width && before.height === next.height ? before : next));
     };

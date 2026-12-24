@@ -74,6 +74,7 @@ async function newContext(browser, origin, { zh = false } = {}) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   if (zh) await context.addCookies([{ name: 'ta-lang', value: 'zh', url: origin }]);
   await context.addInitScript(lang => {
+    try { localStorage.setItem('h5-input-block', 'off'); } catch { /* not the page origin */ } // this script goes through Docs with the classic bottom bar, not the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md)
     // The remembered task and terminal, so the page opens the terminal at once, and the language (i18n.js keeps it here and in the ta-lang cookie).
     try { localStorage.setItem('h5-apps-pinned', JSON.stringify({ maps: 1 })); } catch { /* not the page origin */ } // Mind maps is pinned: the phone bar shows the first pin ("Built in step 6" in docs/design/apps-built-steps-6-11.md)
     try { localStorage.setItem('h5-task:local', '1'); localStorage.setItem('h5-terminal:local:1', 'h5-default'); localStorage.setItem('ta-lang', lang); } catch { /* not the page origin */ }

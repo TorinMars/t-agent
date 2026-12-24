@@ -37,7 +37,7 @@ const recording = () => { const button = mainButton(); return (button && button.
 const box = () => document.getElementById('h5-translate-input');
 const focusBox = () => { const input = box(); if (input && document.activeElement !== input) input.focus({ preventScroll: true }); };
 const pointer = () => Boolean(ui && ui.get().input === 'pointer');
-const shownSession = () => (ui ? ui.get().shown : null);
+const shownSession = () => { const at = ui && ui.get().shownTarget; return at ? [at.sourceKey, at.taskId, at.terminalId].join('/') : ''; };
 const drawn = node => Boolean(node && node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden');
 // The microphone a recording that was started elsewhere (the keyboard, a menu) is shown at: a control that stands for the button, else the button.
 const anchor = () => [...document.querySelectorAll('[data-voice-mic]'), mainButton()].find(drawn) || null;

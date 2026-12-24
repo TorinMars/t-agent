@@ -175,9 +175,16 @@ async function choose(view, name) {
     await view.page.locator('#h5-chat-to-terminal').tap();
     return;
   }
+  if (!view.wide) { // a phone's terminal has no tools row (the input row over the prompt): the first tool of the handle's floating window "Keys and tools"
+    const tool = view.page.locator('#h5-float-keys [data-tool="view"]');
+    if (!(await tool.isVisible())) await view.page.evaluate(() => window.H5UI.actions.toggleKeysTools());
+    await tool.waitFor();
+    await tool.tap();
+    if (await tool.isVisible()) await view.page.evaluate(() => { if (document.getElementById('h5-float-keys')) window.H5UI.actions.toggleKeysTools(); });
+    return;
+  }
   await view.page.waitForFunction(() => { const node = document.getElementById('h5-view-toggle'); return node && !node.disabled && !node.classList.contains('Mui-disabled'); });
-  if (view.wide) await view.press(view.page.locator(`#h5-view-toggle button[value="${name}"]`));
-  else await view.press(toggle(view));
+  await view.press(view.page.locator(`#h5-view-toggle button[value="${name}"]`));
 }
 const ask = view => view.page.locator('#h5-view-ask');
 const bar = view => view.page.locator('#h5-view-bar');
@@ -420,7 +427,7 @@ async function devices(browser) {
   });
 
   await test('the phone chooses the chat (one tap), is offered it as this device\'s way; the computer follows', async () => {
-    assert.equal(await toggle(phone).getAttribute('data-view'), 'terminal');
+    assert.equal(await phone.page.evaluate(() => window.H5UI.get().viewSwitch.view), 'terminal');
     await shot(phone, 'control-phone-390-terminal.png');
     // The computer holds the terminal: the phone's terminal says so, under the bar. The bar's action wins and the notice goes with the terminal view.
     const owned = phone.page.locator('.terminal-owner-prompt');
@@ -634,7 +641,7 @@ async function everyEntryAsks(browser) {
       background(sessionId);
       await view.press(view.page.locator('#h5-view-bar-switch'));
       await asked(view, id, sent, `${device}, the bar`);
-      await choose(view, 'chat'); // the header's control on a computer, the key of the tool row on a phone
+      await choose(view, 'chat'); // the header's control on a computer, the tool of the floating window on a phone
       await asked(view, id, sent, `${device}, the control`);
       await rowMenu(view, id);
       await asked(view, id, sent, `${device}, the session menu`);

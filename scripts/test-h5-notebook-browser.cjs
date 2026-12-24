@@ -56,7 +56,7 @@ function createEngine() {
   }
   async function execute(nb, cell) {
     const id = cell.id;
-    const [word, arg] = cell.source.trim().split(/\s+/);
+    const [word, arg, pause] = cell.source.trim().split(/\s+/);
     const running = () => cellOf(nb, id) && cellOf(nb, id).state === 'running' && nb.kernel.running === id;
     if (word === 'echo') { await later(150); if (!running()) return; output(nb, id, 0, cell.source.trim().split('\n').map(line => line.replace(/^echo\s*/, ''))); finish(nb, id, 0, 'done'); return; }
     if (word === 'color') { output(nb, id, 0, [`${ESC}[31mred${ESC}[0m and ${ESC}[1;32mbold green`, `still green${ESC}[0m plain`, `${ESC}[38;5;208morange${ESC}[0m ${ESC}[7minverse${ESC}[0m`]); finish(nb, id, 0, 'done'); return; }
@@ -66,7 +66,7 @@ function createEngine() {
       for (let at = 0; at < total; at += 250) {
         if (!running()) return;
         output(nb, id, at, Array.from({ length: Math.min(250, total - at) }, (_, k) => `line ${at + k + 1}`));
-        await later(20);
+        await later(Number(pause) || 20);
       }
       finish(nb, id, 0, 'done');
       return;
@@ -436,12 +436,13 @@ async function computer(browser, base, engine) {
   await waitFor(page, () => document.activeElement?.dataset?.type === 'markdown');
   await page.keyboard.press('y');
   await waitFor(page, () => document.activeElement?.dataset?.type === 'code');
-  let ops = engine.state.opsPosts.length;
+  const ops = engine.state.opsPosts.length;
+  const kept = nb.cells.length;
   await page.keyboard.press('d');
   await page.keyboard.press('d');
   await page.locator('.h5-notice', { hasText: 'Cell deleted' }).waitFor(WAIT);
   assert.equal(await cellsOf(page).count(), count, `${label}: hidden at once`);
-  assert.equal(nb.cells.length, count + 2, `${label}: nothing is sent while Undo is offered`);
+  assert.equal(nb.cells.length, kept, `${label}: nothing is sent while Undo is offered`);
   await page.locator('.h5-notice-action-button[data-action="Undo"]').click();
   await waitFor(page, n => document.querySelectorAll('#h5-notebook .nb-cell').length === n, count + 1);
   assert.equal(engine.state.opsPosts.slice(ops).flatMap(post => post.ops).filter(op => op.op === 'delete').length, 0, `${label}: Undo loses nothing`);
@@ -449,7 +450,8 @@ async function computer(browser, base, engine) {
   await page.locator('#h5-notebook .nb-cell').nth(1).focus();
   await page.keyboard.press('d');
   await page.keyboard.press('d');
-  await until(() => nb.cells.length === count + 1, `${label}: sent when the capsule ends`, 15000);
+  await page.mouse.move(700, 500); // a capsule under the pointer stays
+  await until(() => nb.cells.length === kept - 1, `${label}: sent when the capsule ends`, 15000);
   assert.equal(await cellsOf(page).count(), count);
 
   await menusAndOrder(t, engine, nb);
@@ -637,9 +639,11 @@ async function longOutput(t, engine, nb) {
   await waitFor(page, node => node.querySelectorAll('.nb-line').length === 40, await long.elementHandle());
 
   // The view follows what arrives; scrolled up it stays, and a pill says there is more.
-  await setSources(page, engine, nb, []);
+  await setSources(page, engine, nb, ['stream 40', 'stream 40', 'stream 40']);
+  await page.locator('#h5-notebook-run-all').click();
+  await waitResult(page, codeCell(page, 2), /^✓/);
   await rowOf(page).click();
-  await page.keyboard.type('stream 20000');
+  await page.keyboard.type('stream 20000 100');
   await page.keyboard.press('Enter');
   const atEnd = () => { const node = document.querySelector('#h5-notebook .nb-scroll'); return node.scrollHeight - node.scrollTop - node.clientHeight < 24; };
   await waitFor(page, () => document.querySelectorAll('#h5-notebook .nb-line').length >= 40);
@@ -902,13 +906,19 @@ async function chinese(browser, base, engine) {
   await list.locator('.h5-terminal-main').click();
   const cell = codeCell(page, 0);
   await cell.locator('.nb-line', { hasText: 'Delete' }).waitFor(WAIT);
-  await waitFor(page, () => document.querySelector('.nb-foot-keys').textContent === 'Enter 运行 · Shift+Enter 换行 · Esc 命令模式');
-  assert.equal(await page.locator('.nb-foot-state').textContent(), 'Shell 已停止 · 下一条命令会启动新的 shell');
+  // The expected words come from the dictionaries: this file holds no Chinese of its own.
+  global.I18n = require(path.join(root, 'public/js/i18n.js'));
+  for (const name of ['ui', 'extra']) require(path.join(root, `public/js/i18n-zh-${name}.js`));
+  global.I18n.set('zh');
+  const zh = text => { const words = global.I18n.t(text); assert.notEqual(words, text, `no Chinese for ${text}`); return words; };
+  await waitFor(page, words => document.querySelector('.nb-foot-keys').textContent === words, zh('Enter runs · Shift+Enter new line · Esc commands'));
+  assert.equal(await page.locator('.nb-foot-state').textContent(), zh('shell stopped · the next command starts a new one'));
   assert.equal(await cell.locator('.nb-line').textContent(), 'Delete', 'output is not translated');
   assert.equal(await cell.locator('textarea').inputValue(), 'echo Delete');
-  assert.equal(await cell.getAttribute('aria-label'), '单元格 1，代码，已完成');
+  assert.equal(await cell.getAttribute('aria-label'), zh('Cell 1, code, done'));
   await cellMenu(t, cell);
-  assert.deepEqual(await menuItems(page), ['运行', '从此处运行', '运行上面的全部 (off)', '清除输出', '复制命令', '复制输出', '上移 (off)', '下移 (off)', '转为文本', '删除']);
+  assert.deepEqual(await menuItems(page), ['Run', 'Run from here', 'Run all above (off)', 'Clear output', 'Copy command', 'Copy output', 'Move up (off)', 'Move down (off)', 'Make text', 'Delete']
+    .map(item => (item.endsWith(' (off)') ? `${zh(item.slice(0, -6))} (off)` : zh(item))));
   await shot(page, 'computer-chinese.png');
   assert.deepEqual(t.errors, [], 'chinese: no page errors');
   await t.context.close();

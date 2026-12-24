@@ -401,14 +401,17 @@ export function mountView(host, options) {
       if (!view) { view = makeCell(cell); views.set(cell.id, view); }
       if (view.item === ref) ref = ref.nextSibling;
       else list.insertBefore(view.item, ref);
-      view.update(cell, 0);
+      // The lines are drawn for a new cell and after a new snapshot; the lines an output event changes (in place) come through markDirty.
+      view.update(cell, view.drawn && view.drawn.lines === cell.lines && view.drawn.all === showAll.has(cell.id) ? Infinity : 0);
     }
     layoutDrawn = layoutKey();
     if (selected && !ids.has(selected)) { selected = null; commandMode = false; }
     for (const [id, view] of views) view.select(id === selected);
     syncRow();
-    // The focus follows a cell that moved between the transcript and the prompt row.
-    if (rowHadFocus && wasRow && ids.has(wasRow) && !draft) {
+    // The focus follows a cell that moved between the transcript and the prompt row. A command that was run moves up without it (the next one is
+    // typed in the row); one that another device pushed up while it was being typed keeps the cursor.
+    const moved = wasRow && ids.has(wasRow) ? findCell(wasRow) : null;
+    if (rowHadFocus && moved && moved.state === 'idle' && moved.count === null) {
       const view = views.get(wasRow);
       if (view && view.input) { view.input.focus({ preventScroll: true }); view.input.setSelectionRange(...caret); }
     } else if (lostFocus && draft && draft.id === lostFocus) rowInput.focus({ preventScroll: true });
@@ -628,10 +631,9 @@ export function mountView(host, options) {
       }
       view.stopped.hidden = !stoppedRun.has(now.id);
       const all = showAll.has(now.id);
-      const same = view.drawn && view.drawn.lines === now.lines && view.drawn.count === now.lines.length && view.drawn.all === all && view.drawn.dropped === now.dropped;
-      if (from !== Infinity && !(from === 0 && same)) {
+      if (from !== Infinity) {
         drawLines(view, now, from);
-        view.drawn = { lines: now.lines, count: now.lines.length, all, dropped: now.dropped };
+        view.drawn = { lines: now.lines, all: showAll.has(now.id) };
       }
       drawExtras(view, now);
       drawStdin(view, now);

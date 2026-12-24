@@ -1007,7 +1007,7 @@ function createAttentionWidgetRoutes({
   };
   api.get('/notices', handle(async (req, res) => res.json(notices.list({ after: afterOf(req.query.after) }))));
 
-  // The window's preferences (the settings card's switches): { hotkeys, dim_when_idle, show_activity }. A window older than /tick reads them at
+  // The window's preferences (the settings card's switches): { hotkeys, dim_when_idle, show_activity, line_pass_through }. A window older than /tick reads them at
   // start and every 5 s. The tick keeps them for prefsTtlMs; the settings card's save (PUT /settings, here) drops that at once.
   api.get('/prefs', handle(async (req, res) => res.json(settings.prefs())));
   let prefsKept = null; // { at, prefs }
@@ -1016,12 +1016,13 @@ function createAttentionWidgetRoutes({
     return prefsKept.prefs;
   };
 
-  // The window's one request every 5 s: GET /tick?after=<notice seq>&items=<etag>[&activity=0] ->
+  // The window's one request every 5 s: GET /tick?after=<notice seq>&items=<etag>[&activity=0][&line=blocked] ->
   //   { etag, list: the answer of GET /items, or null when `items` is that etag; notices: the answer of GET /notices?after;
   //     activity: the answer of GET /activity, or null with activity=0; prefs: the answer of GET /prefs; updated_at }.
   // `etag` names the list's content (items, engines, failed). A value of `items` that is no etag counts as none: the list is sent.
   api.get('/tick', handle(async (req, res) => {
     const after = afterOf(req.query.after);
+    launcher.noteLineBlocked?.(req.query.line === 'blocked'); // for the settings card's status
     const known = typeof req.query.items === 'string' && ETAG.test(req.query.items) ? req.query.items : null;
     const kept = await keptList(false);
     res.json({

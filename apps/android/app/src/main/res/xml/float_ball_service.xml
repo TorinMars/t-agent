@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The accessibility service of FloatBallService.kt (the floating ball, docs/design/android-floating-ball.md). Only window changes are reported, and the list of
      windows is asked for (flagRetrieveInteractiveWindows, which needs canRetrieveWindowContent): their type and bounds tell where the keyboard is. Its gestures
-     perform global actions (Back, Home, Recents, the notifications, quick settings, the lock), which need no capability; it injects no gesture, so it does not
-     ask for canPerformGestures (asked until task 320 for the Wheel form's scroll and pointer). Only while the person holds the ball out as the select tool
+     perform global actions (Back, Home, Recents, the notifications, quick settings, the lock), which need no capability. canPerformGestures is for one thing
+     only, on the owner's decision of 2026-12-24: a tap on the line, with "Pass to the app below", is performed once more at the same point on the window below
+     (TapPasser.kt). No swipe, no tap elsewhere, none by itself. (Not asked between task 320 and then.) Only while the person holds the ball out as the select tool
      (BallShots.kt) does it read the nodes under the cursor or in the chosen region (canRetrieveWindowContent) and capture the chosen region of the screen at
      the lift, or the whole screen for the gesture "Screenshot" (canTakeScreenshot, Android 11 and later). flagIncludeNotImportantViews: those reads also see
      the views an app marks as not important for accessibility (a picture without a description, a plain container), so the outline fits the element under
@@ -14,5 +15,6 @@
     android:accessibilityFlags="flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
     android:canRetrieveWindowContent="true"
     android:canTakeScreenshot="true"
+    android:canPerformGestures="true"
     android:description="@string/float_ball_service_description"
     android:notificationTimeout="100" />

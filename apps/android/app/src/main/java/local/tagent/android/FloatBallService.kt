@@ -80,6 +80,7 @@ import local.tagent.android.core.PullRules
 import local.tagent.android.core.PullStage
 import local.tagent.android.core.Region
 import local.tagent.android.core.RegionRules
+import local.tagent.android.core.TapPass
 import java.time.LocalDateTime
 import kotlin.math.hypot
 import kotlin.math.min
@@ -94,13 +95,13 @@ import kotlin.math.roundToInt
  *   moment ([PullRules.RING_MS]) turns the lens into the ball and the select-and-capture tool ([BallShots]: the ball becomes a cursor by the rules of the page's
  *   mouse ball, core/FloatBall.kt `MouseRules`; a press in place selects the element under the cursor, a drag is a region screenshot);
  * - up: open T-Agent, or back to the app before it when T-Agent is in front; down: Recents, a long one the notification shade;
- * - taps: nothing. The region the finger is in decides the gesture ([SwipeRules.regionAt]) and the stage of the pull ([LineTouch], [PullStage]) which slot.
+ * - a tap: performed for the person on the window below ([TapPasser]); double tap: nothing. The region the finger is in decides the gesture ([SwipeRules.regionAt]) and the stage of the pull ([LineTouch], [PullStage]) which slot.
  * A long press opens the fan of all actions ([openFan], "The long-press fan" in the design document) with the ball grown out of the line, or with that switch
  * off places the line ([PlaceStart]); the drop point becomes its home. It stays above the on-screen keyboard (it moves only when the keyboard would cover its
  * box) and hides while the phone is locked. Its segments show whether the app's three background parts work ([BallStatusWatch], "Status on the edge").
  *
- * Walled off like SkipAdService (test/android-app.test.js checks this file and BallShots.kt): no network, no web view, no engine or cookies, no logs, no
- * injected gestures. It reads which windows are shown (their type and bounds: the keyboard); only while the tool is out, or for the gesture
+ * Walled off like SkipAdService (test/android-app.test.js checks this file and BallShots.kt): no network, no web view, no engine or cookies, no logs. The
+ * one gesture it performs is the person's own tap on the line, once, at the same point, through [TapPasser] only. It reads which windows are shown (their type and bounds: the keyboard); only while the tool is out, or for the gesture
  * "Screenshot", and only through [BallShots], does it read the nodes under the cursor or the region, take a screenshot, save it to the gallery, write
  * the clipboard (Copy text) or open the share sheet. It performs the system's global actions a gesture is set to, sends the media keys
  * ([mediaKey]), and starts two activities: T-Agent's own [MainActivity] for "Open T-Agent" ([openApp]) and [MusicActivity] for "Open T-Music"
@@ -128,6 +129,9 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private var view: BallView? = null
     private var params: WindowManager.LayoutParams? = null
 
+    /** Passes a tap on the line to the window below; while it does, the line's window takes no touch. */
+    private val passer by lazy { TapPasser(this, handler, ::lineTouchable) }
+
     /** The edge the line rests at, its centre height in screen px and its touch box in screen px (null while there is no window). */
     private var lineEdge = LineEdge.LEFT
     private var lineY = 0f
@@ -151,6 +155,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
 
     /** A finger is on the line, and where it was last (raw screen px). */
     private var touching = false
+    private var lifting = false
     private var downY = 0f
     private var lastRawX = 0f
     private var lastRawY = 0f
@@ -498,9 +503,29 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         LineFade.fadeDelayMs(lineActiveMs, now, touching, out)?.let { handler.postDelayed(fadeLine, it) }
     }
 
+    /** The line's window takes touches, or lets them through to the window below. */
+    private fun lineTouchable(on: Boolean) {
+        val bar = view ?: return
+        val layout = params ?: return
+        layout.flags = if (on) {
+            layout.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        } else {
+            layout.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        updateWindow(bar, layout)
+    }
+
+    /** A tap on the line, with "Pass to the app below": performed at the point of the finger's down, when [TapPass.allowed] says so. */
+    private fun passTap(x: Float, y: Float) {
+        // At the lift's own event the finger is up already although [touching] is still set ([lifting]).
+        if (!TapPass.allowed(isLocked(), touching && !lifting, fan != null, mouse != null || ball != null, placing, passer.passing)) return
+        passer.pass(x, y)
+    }
+
     private fun removeLine() {
         stopStatus()
         closeFan(fade = false)
+        passer.reset()
         bubble?.dismiss(animate = false)
         hideBall()
         cancelMouse()
@@ -782,7 +807,10 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
 
     private fun onTouch(event: MotionEvent) {
         val bar = view ?: return
+        // While a tap is being passed on, what still arrives here (the performed tap itself before the window is untouchable) is not acted on.
+        if (passer.passing || event.downTime <= passer.endedAt) return
         val t = event.eventTime
+        lifting = event.actionMasked == MotionEvent.ACTION_UP
         lastRawX = event.rawX
         lastRawY = event.rawY
         val events = when (event.actionMasked) {
@@ -808,6 +836,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
             else -> emptyList() // a second finger on the line changes nothing
         }
         for (e in events) act(e)
+        lifting = false
         scheduleTick()
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) touchOver()
     }
@@ -842,7 +871,10 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private fun act(event: LineEvent) {
         if (view == null) return
         when (event) {
-            is LineEvent.Tapped -> run(assignment[event.slot])
+            is LineEvent.Tapped -> {
+                val action = assignment[event.slot]
+                if (action == GestureAction.PASS_TAP) passTap(event.x, event.y) else run(action)
+            }
             is LineEvent.FanOpen -> openFan()
             is LineEvent.FanMove -> fan?.let { fanEffects(it.move(event.x, event.y, event.t)) }
             is LineEvent.FanEnd -> endFan(event.x, event.y, event.t, event.cancelled)
@@ -1280,7 +1312,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
             GestureAction.MEDIA_PREVIOUS -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
             GestureAction.SCREENSHOT -> shots.screen()
             GestureAction.SEND_CLIPBOARD -> sendClipboard()
-            GestureAction.SELECT, GestureAction.NONE -> Unit
+            GestureAction.SELECT, GestureAction.NONE, GestureAction.PASS_TAP -> Unit
         }
     }
 

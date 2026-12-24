@@ -9,7 +9,7 @@ import { CoreLock, useDeviceTarget } from './DeviceTarget.jsx';
 
 // The "Desktop window (macOS)" plugin of the Plugin market (its page, PluginPage.jsx): the switch of the native floating window (services/attention-widget.js), the
 // language it shows, the window's preferences (global shortcuts, fading when idle, the working agents section) and a status line. GET / PUT
-// /api/attention/widget/settings { enabled, language, hotkeys, dim_when_idle, show_activity, platform_supported, swiftc, running, building, last_error }. Read each time the group opens (`opened` goes up), saved at once without Save. An older server answers 404: nothing is drawn.
+// /api/attention/widget/settings { enabled, language, hotkeys, dim_when_idle, show_activity, line_pass_through, platform_supported, swiftc, running, building, last_error, line_pass_blocked? }. Read each time the group opens (`opened` goes up), saved at once without Save. An older server answers 404: nothing is drawn.
 // See "T-Attention desktop window (macOS)" in docs/design/attention-desktop-window.md.
 const SETTINGS_URL = '/api/attention/widget/settings';
 const LANGUAGES = [['auto', 'Same as this page'], ['en', 'English'], ['zh', 'Chinese']];
@@ -19,6 +19,7 @@ const PREFS = [
   ['hotkeys', 'Global shortcuts (Ctrl+Option+T panel, Ctrl+Option+N new task)'],
   ['dim_when_idle', 'Fade when idle'],
   ['show_activity', 'Show working agents'],
+  ['line_pass_through', 'Clicks pass through the line'],
 ];
 
 // The status line: what is true now, in the order a person needs it.
@@ -46,7 +47,7 @@ function WidgetPart({ opened, call, remote, name, side, bare = false }) {
   const [feedback, say] = useFeedback();
   const [synced, track] = useSyncAfterSave('widget-language');
   const timer = useRef(null);
-  const show = data => setSetting({ enabled: data.enabled !== false, language: data.language || 'auto', platform_supported: Boolean(data.platform_supported), swiftc: Boolean(data.swiftc), running: Boolean(data.running), building: Boolean(data.building), last_error: data.last_error || null, ...Object.fromEntries(PREFS.map(([name]) => [name, typeof data[name] === 'boolean' ? data[name] : null])) });
+  const show = data => setSetting({ enabled: data.enabled !== false, language: data.language || 'auto', platform_supported: Boolean(data.platform_supported), swiftc: Boolean(data.swiftc), running: Boolean(data.running), building: Boolean(data.building), last_error: data.last_error || null, line_pass_blocked: Boolean(data.line_pass_blocked), ...Object.fromEntries(PREFS.map(([name]) => [name, typeof data[name] === 'boolean' ? data[name] : null])) });
   const load = async () => {
     try { show(await call('GET', SETTINGS_URL)); }
     catch (error) {
@@ -99,6 +100,9 @@ function WidgetPart({ opened, call, remote, name, side, bare = false }) {
               <SwitchRow key={key} inputId={`h5-attention-widget-${key.replace(/_/g, '-')}`} label={t(text)} checked={setting[key]} disabled={busy || !usable} onChange={on => void save({ [key]: on })} />
             ))}
           </Box>
+          {setting.line_pass_blocked && setting.line_pass_through ? (
+            <Typography id="h5-attention-widget-line-blocked" variant="body2" color="error">{t('Clicks cannot pass through on this Mac: the pointer cannot be watched')}</Typography>
+          ) : null}
           <Hint id="h5-attention-widget-login">{t('The window opens with T-Agent. To start T-Agent when you log in, run pm2 startup and pm2 save.')}</Hint>
         </>
       ) : null}

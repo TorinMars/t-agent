@@ -153,5 +153,7 @@
   "Write the script",
   "The script cannot exceed 4000 characters",
   "Next: {1}",
-  "then {1}"
+  "then {1}",
+  "More",
+  "Drag to move the line"
 ]

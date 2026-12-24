@@ -995,6 +995,7 @@ func runSelfTest() -> Never {
     runPartBSelfTest(check)
 
     partDSelfTest(check)
+    linePointerSelfTest(check)
     runTickSelfTest(check)  // Part E
     runLookSelfTest(check)  // Part F
     runScheduleSelfTest(check)  // Part G
@@ -1085,8 +1086,9 @@ func runLineChecks(_ check: (String, Bool) -> Void) {
           + "\u{9879}\u{9700}\u{8981}\u{4F60} \u{00B7} 3 \u{4E2A}\u{8FD0}\u{884C}\u{4E2D}")
     stringTable = [:]
     window.testStringsChanged()
-    check("line: the window has no shadow and takes the pointer on its clear part",
-          window.widgetRoot?.window?.hasShadow == false && window.widgetRoot?.window?.ignoresMouseEvents == false)
+    // Since "Clicks pass through the line" (on by default) the window ignores the mouse; LinePointerTest.swift checks the switch off.
+    check("line: the window has no shadow and lets the pointer through",
+          window.widgetRoot?.window?.hasShadow == false && window.widgetRoot?.window?.ignoresMouseEvents == true)
 
     // The merge in the window: the item's own waiting terminal once, another waiting terminal on top, review counted.
     let list = ItemList(items: [item("local:1", "waiting_user", session: ("local", "5", "t1")), item("local:2", "review"),

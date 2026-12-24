@@ -730,8 +730,9 @@ const VoiceInput = (() => {
       if (silent) sayNoSound();
     }
     function sayNoSound() {
-      if (tellParts('voice-fail', { message: NO_SOUND, silent: true, notConfigured: false, denied: false })) return; // shown where the person speaks
-      tell(NO_SOUND, 'error');
+      const detail = { message: NO_SOUND, silent: true, notConfigured: false, denied: false }; // the page shell may word the message
+      if (tellParts('voice-fail', detail)) return; // shown where the person speaks
+      tell(detail.message, 'error');
     }
     function fail(message) {
       reset(false, false, 'fail');

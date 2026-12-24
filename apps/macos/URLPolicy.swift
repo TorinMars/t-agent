@@ -93,6 +93,12 @@ func textToCopy(body: Any?, frameScheme: String, frameHost: String, framePort: I
     return text
 }
 
+/// Whether a `tagentReopen` message is taken ("Running app" in docs/design/mac-app.md): only the exact body 'reopen' from the top frame of the
+/// server's own origin.
+func reopenRequested(body: Any?, mainFrame: Bool, frameScheme: String, frameHost: String, framePort: Int, server: URL) -> Bool {
+    mainFrame && (body as? String) == "reopen" && sameOrigin(scheme: frameScheme, host: frameHost, port: framePort, server: server)
+}
+
 /// The microphone (and camera) prompt of a page: granted only for the server's own origin.
 func grantsMediaCapture(scheme: String, host: String, port: Int, server: URL) -> Bool {
     sameOrigin(scheme: scheme, host: host, port: port, server: server)

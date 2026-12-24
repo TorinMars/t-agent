@@ -44,11 +44,12 @@ func setFullSizeContent(_ window: NSWindow, _ full: Bool) {
 
 /// The configuration of the web view: the website data store and the user agent, which is WebKit's default with
 /// " T-AgentApp/<version>" appended (applicationNameForUserAgent appends to the default, so the page and the server can
-/// tell the app from a browser).
-func makeWebViewConfiguration(version: String, dataStore: WKWebsiteDataStore) -> WKWebViewConfiguration {
+/// tell the app from a browser), then " T-AgentBuild/<hash>" when the build knows its source hash (the page compares it
+/// with the installed app's; "Running app" in docs/design/mac-app.md).
+func makeWebViewConfiguration(version: String, sourceHash: String? = nil, dataStore: WKWebsiteDataStore) -> WKWebViewConfiguration {
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = dataStore
-    configuration.applicationNameForUserAgent = "T-AgentApp/\(version)"
+    configuration.applicationNameForUserAgent = "T-AgentApp/\(version)" + (sourceHash.map { " T-AgentBuild/\($0)" } ?? "")
     configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
     if #available(macOS 12.3, *) { configuration.preferences.isElementFullscreenEnabled = true }
     return configuration
@@ -86,6 +87,16 @@ final class ClipboardMessages: NSObject, WKScriptMessageHandler {
     }
 }
 
+/// The `tagentReopen` script message handler ("Running app" in docs/design/mac-app.md; Reopen.swift); the window is held weakly, as in OpenLinkMessages.
+final class ReopenMessages: NSObject, WKScriptMessageHandler {
+    weak var target: MainWindowController?
+    init(_ target: MainWindowController) { self.target = target }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        let origin = message.frameInfo.securityOrigin
+        target?.reopenMessage(body: message.body, mainFrame: message.frameInfo.isMainFrame, scheme: origin.protocol, host: origin.host, port: origin.port)
+    }
+}
+
 /// The `tagentWindow` message handler of the page script (WindowChrome.swift); the window is held weakly, as in OpenLinkMessages.
 final class WindowChromeMessages: NSObject, WKScriptMessageHandler {
     weak var target: MainWindowController?
@@ -104,6 +115,8 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     static let inputSourceMessage = "tagentInputSource"
     /// The script message the page sends a text to put on the pasteboard (a program's copy in a terminal; the web view refuses that write itself).
     static let clipboardMessage = "tagentClipboard"
+    /// The script message the page sends to start the installed app again and quit this one (Reopen.swift).
+    static let reopenMessageName = "tagentReopen"
     /// The script message of the app's own page script for the merged title bar (WindowChrome.swift).
     static let windowMessageName = "tagentWindow"
 
@@ -145,6 +158,9 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     private(set) var openLinkMessages: OpenLinkMessages?
     private(set) var inputSourceMessages: InputSourceMessages?
     private(set) var clipboardMessages: ClipboardMessages?
+    private(set) var reopenMessages: ReopenMessages?
+    /// Starts the installed app again and quits (the real one, or the self-test's count).
+    var reopenApp: () -> Void = reopenInstalledApp
     /// Writes the pasteboard (the real one, or the self-test's list).
     var copyText: (String) -> Void = { text in
         NSPasteboard.general.clearContents()
@@ -158,7 +174,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
 
     /// `autosave` false (the self-test) neither restores nor saves the frame. `inspectable` lets Safari's Web Inspector
     /// attach (macOS 13.3 and newer). `inputSources` are the real input source calls (`.system`) or the self-test's fakes.
-    init(version: String, dataStore: WKWebsiteDataStore, autosave: Bool, inspectable: Bool, inputSources: InputSources,
+    init(version: String, sourceHash: String? = nil, dataStore: WKWebsiteDataStore, autosave: Bool, inspectable: Bool, inputSources: InputSources,
          server: @escaping () -> URL, openExternal: @escaping (URL) -> Void) {
         self.server = server
         self.openExternal = openExternal
@@ -166,7 +182,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
         webView = PageWebView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820),
-                              configuration: makeWebViewConfiguration(version: version, dataStore: dataStore))
+                              configuration: makeWebViewConfiguration(version: version, sourceHash: sourceHash, dataStore: dataStore))
         super.init()
         window.title = "T-Agent"
         applyPageTitleBar(window, color: nil)
@@ -191,6 +207,9 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         let clipboardHandler = ClipboardMessages(self)
         webView.configuration.userContentController.add(clipboardHandler, name: MainWindowController.clipboardMessage)
         clipboardMessages = clipboardHandler
+        let reopenHandler = ReopenMessages(self)
+        webView.configuration.userContentController.add(reopenHandler, name: MainWindowController.reopenMessageName)
+        reopenMessages = reopenHandler
         let chromeHandler = WindowChromeMessages(self)
         webView.configuration.userContentController.add(chromeHandler, contentWorld: .defaultClient, name: MainWindowController.windowMessageName)
         windowChromeMessages = chromeHandler
@@ -512,6 +531,13 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     /// A `tagentClipboard` message: the text goes to the system pasteboard when it comes from the server's own origin.
     func clipboardMessage(body: Any?, scheme: String, host: String, port: Int) {
         if let text = textToCopy(body: body, frameScheme: scheme, frameHost: host, framePort: port, server: server()) { copyText(text) }
+    }
+
+    // MARK: Reopen
+
+    /// A `tagentReopen` message: 'reopen' from the top frame of the server's own origin starts the installed app again.
+    func reopenMessage(body: Any?, mainFrame: Bool, scheme: String, host: String, port: Int) {
+        if reopenRequested(body: body, mainFrame: mainFrame, frameScheme: scheme, frameHost: host, framePort: port, server: server()) { reopenApp() }
     }
 
     // MARK: English input while spelling

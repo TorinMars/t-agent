@@ -15,6 +15,8 @@ import './attention-feed.mjs';
 import './map-task-links.mjs';
 import './map-session-links.mjs';
 import './attention-browser-requests.mjs';
+import './mac-app-reopen.mjs';
+import './mac-app-watch.mjs';
 import './needs-sheet-state.mjs';
 import './composer-swipe-state.mjs';
 import './plan-usage-feed.mjs';

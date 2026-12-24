@@ -15,6 +15,7 @@
 //   MainWindow      the window, the web view and its delegates
 //   WindowChrome    the merged title bar: the window buttons over the page, the page script, dragging
 //   InputSource     English input while the person spells a word on the Learn page (Carbon TIS, injected)
+//   Reopen          starting the installed app again when the page asks (the bundle on disk was replaced)
 //   AppDelegate     the wiring, the links, the preferences, the real services
 //   SelfTest        --self-test
 //

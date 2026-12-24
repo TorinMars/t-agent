@@ -10,10 +10,11 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
 - Checked: JVM and Go tests; on the emulator only with stand-ins.
 - NOT verified: the real hub, a real phone and its maker's battery rules, another VPN app, a restart of a phone, the home network overlap on real Wi-Fi, battery use.
 
-## T-Agent Browser moved to t-browser (2026-12-24, branch `feat/browser-app-contract`)
+## T-Agent Browser moved to t-browser (2026-12-24; the switch 2026-12-25, branch `feat/browser-app-pin`)
 
-- `apps/browser/` is frozen (except rebuilding the built `ui/dist/`); the server loads `lib/browser-app-contract/` ("T-Agent Browser lives in t-browser" in `AGENTS.md`; status in `docs/design/browser-app.md`).
-- `tab-model.js` differs from t-browser in one comment (a path), so `--check` against a t-browser checkout names it while `apps/browser/` exists; the code is the same.
+- Mac engines build the app from the t-browser release named in `browser-app.pin.json` ("Automatic rebuild after an update" in `docs/design/browser-app-updates.md`); change it with `node scripts/browser-app-pin.js <version>`.
+- `apps/browser/` is used by no engine and stays frozen (except rebuilding `ui/dist/`) until step 5 removes it.
+- Tried only in temporary folders with ad-hoc signing. Untried for real: certificate signing, the restart of a running app, a linked engine fetching from the main engine.
 
 ## The choice bubbles of the microphone (2026-12-24, branch `feat/voice-bubbles`, not merged or released)
 

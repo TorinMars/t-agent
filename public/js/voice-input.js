@@ -17,6 +17,8 @@ const VoiceInput = (() => {
   const INTENT_LEAVE_MS = 3000; // and it is let go this long after the pointer or the focus has left
   const INTENT_MAX_MS = 30000; // a button that left the page under the pointer sends no leave: an intent never lasts longer than this
   const NO_CLICK_MS = 400; // a press whose click has not come this long after it ended was not a click (released elsewhere)
+  const SILENT_MS = 1000; // a recording live at least this long whose audio is all zeros had no sound from the microphone at all
+  const NO_SOUND = 'No sound from the microphone. Check the input device in the system\'s sound settings.';
   // The worklet posts the microphone blocks only while it is on (a message `false` turns it off): a microphone that is only kept ready costs nothing.
   const WORKLET = 'registerProcessor("pcm-capture", class extends AudioWorkletProcessor { constructor() { super(); this.on = true; this.port.onmessage = event => { this.on = event.data !== false; }; } process(inputs) { if (!this.on) return true; const channel = inputs[0] && inputs[0][0]; if (channel) this.port.postMessage(channel.slice()); return true; } });';
   const MIC_CONSTRAINTS = { audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
@@ -24,17 +26,38 @@ const VoiceInput = (() => {
   const KEEP_KEY = 'voice-keep-mic';
   const STAY_KEY = 'voice-stay-ready';
   const ENABLED_KEY = 'voice-enabled';
-  const TIMINGS_KEY = 'voice-start-times'; // the start delays of this device's last recordings (times only: no audio, no text)
+  const TIMINGS_KEY = 'voice-start-times'; // the start delays of this device's last recordings (numbers and fixed words only: no audio, no text)
   const TIMINGS_MAX = 20;
   // How the microphone was found at the press: not there yet, made ready by the pointer or the focus, still ready from the recording before, always ready.
   const KINDS = ['cold', 'intent', 'after', 'always'];
 
   const millis = value => (Number.isFinite(value) && value >= 0 ? Math.round(value) : null);
+  const within = (min, max) => value => (Number.isFinite(value) && value >= min && value <= max ? value : undefined);
+  const count = value => (Number.isInteger(value) ? within(0, 1e7)(value) : undefined);
+  const oneOf = words => value => (words.includes(value) ? value : undefined);
+  const rounded = (check, digits) => value => (check(value) === undefined ? undefined : Math.round(value * 10 ** digits) / 10 ** digits);
+  // What an entry may say about the audio and the results of its recording; each field is optional, and one of another type or out of range is left out.
+  const DETAILS = {
+    ms: rounded(within(0, 86400000), 0), // how long the recording was live
+    peak: rounded(within(0, 1), 3), // the largest sample, 0 to 1
+    blocks: count, zero: count, // blocks of audio, and how many of them held only zeros
+    results: count, chars: count, // results with text from the service, and the length of the text (never the text)
+    rate: within(1000, 768000), trackRate: within(1000, 768000),
+    muted: oneOf([true]),
+    ctx: oneOf(['suspended', 'interrupted', 'closed']), // the audio context's state at the end, when not running
+    end: oneOf(['done', 'timeout', 'fail', 'cancel', 'reset']),
+    provider: oneOf(['bailian', 'tencent']),
+  };
   // One entry of the start delays: when, how the microphone was found, and the milliseconds from the press until the microphone was live (`mic`), the first
   // audio went to the service (`sent`) and the service was ready (`ready`); null for what did not happen. An entry without a live microphone is not kept.
   function timingEntry(value) {
     if (!value || !KINDS.includes(value.kind) || !Number.isFinite(value.at) || millis(value.mic) === null) return null;
-    return { at: value.at, kind: value.kind, mic: millis(value.mic), sent: millis(value.sent), ready: millis(value.ready) };
+    const entry = { at: value.at, kind: value.kind, mic: millis(value.mic), sent: millis(value.sent), ready: millis(value.ready) };
+    for (const [name, check] of Object.entries(DETAILS)) {
+      const kept = check(value[name]);
+      if (kept !== undefined) entry[name] = kept;
+    }
+    return entry;
   }
   // The stored list, newest first; anything broken is left out.
   function parseTimings(text) {
@@ -473,15 +496,17 @@ const VoiceInput = (() => {
     return graph;
   }
   // A recording (or a press that came to nothing) is done with `graph`: switch it off, and keep it or let the microphone go. `linger`: a recording ran.
-  function giveBack(graph, linger) {
+  // `discard`: the graph gave no sound, so it is let go at once and the next recording gets a new one.
+  function giveBack(graph, linger, discard = false) {
     graph.inUse = false;
     graph.node.port.onmessage = null;
     graph.node.port.postMessage(false);
-    if (linger && pool.stay) {
+    if (discard) pool.lingerUntil = 0;
+    else if (linger && pool.stay) {
       pool.lingerUntil = Date.now() + STAY_MS;
       later(sweep, STAY_MS + 20);
     }
-    if (!keeps() || tracksEnded(graph) || (pool.graph && pool.graph !== graph)) {
+    if (discard || !keeps() || tracksEnded(graph) || (pool.graph && pool.graph !== graph)) {
       if (pool.graph === graph) pool.graph = null;
       destroyGraph(graph);
     } else {
@@ -578,6 +603,7 @@ const VoiceInput = (() => {
     let recognizer, graph, resampler, stopTimer, limitTimer;
     let holdsMic = false; // counted in pool.recording
     let live = false, startedAt = 0, timing = null; // this recording: whether a block has come, when it was pressed, and its start delays
+    let liveAt = 0, noSound = false, unwatch = null; // when it went live, whether its audio was all zeros, and what takes the `mute` listener off
     let committed = '', partial = '';
     // Where the recognized text goes (see follow): the segment's start and length, the box as last written, and the part of the sentence being
     // recognized that the person has already taken over by editing inside it (it is not written twice).
@@ -660,10 +686,33 @@ const VoiceInput = (() => {
       if (holdsMic) { holdsMic = false; pool.recording -= 1; }
       const done = graph;
       graph = null;
-      if (done) giveBack(done, linger);
+      if (!done) return;
+      measureEnd(done);
+      giveBack(done, linger, noSound);
     }
-    // `kept`: the recognition ended normally and its text is in the box. `linger`: keep the microphone ready for a while.
-    function reset(kept = false, linger = false) {
+    // What can only be said when the microphone is switched off: how long it was live, the state of the audio context, and whether there was any sound.
+    function measureEnd(done) {
+      if (unwatch) unwatch();
+      unwatch = null;
+      if (!timing || !live) return;
+      timing.ms = clock() - liveAt;
+      if (done.context.state !== 'running') timing.ctx = done.context.state;
+      noSound = timing.ms >= SILENT_MS && timing.blocks > 0 && timing.zero === timing.blocks;
+    }
+    // Notes a muted microphone, at the start or while the recording runs.
+    function watchTrack(stream, times) {
+      const mic = stream.getTracks().find(item => item.kind !== 'video');
+      if (!mic) return;
+      const settings = mic.getSettings ? mic.getSettings() : null;
+      if (settings && settings.sampleRate) times.trackRate = settings.sampleRate;
+      if (mic.muted) times.muted = true;
+      if (!mic.addEventListener) return;
+      const muted = () => { times.muted = true; };
+      mic.addEventListener('mute', muted);
+      unwatch = () => mic.removeEventListener('mute', muted);
+    }
+    // `kept`: the recognition ended normally and its text is in the box. `linger`: keep the microphone ready for a while. `end`: how it ended.
+    function reset(kept = false, linger = false, end = 'reset') {
       run += 1;
       clearTimeout(stopTimer);
       clearTimeout(limitTimer);
@@ -671,14 +720,21 @@ const VoiceInput = (() => {
       if (recognizer) recognizer.close();
       recognizer = null;
       early = []; earlyBytes = 0; stopAfterToken = false;
-      if (timing) keepTiming(timing);
+      if (timing) keepTiming({ ...timing, end, chars: committed.length + partial.length });
       timing = null;
+      const silent = noSound && end !== 'cancel';
+      noSound = false;
       state = 'idle';
       render();
       while (waiters.length) waiters.shift()(kept);
+      if (silent) sayNoSound();
+    }
+    function sayNoSound() {
+      if (tellParts('voice-fail', { message: NO_SOUND, silent: true, notConfigured: false, denied: false })) return; // shown where the person speaks
+      tell(NO_SOUND, 'error');
     }
     function fail(message) {
-      reset();
+      reset(false, false, 'fail');
       const notConfigured = /not configured/i.test(message);
       if (tellParts('voice-fail', { message, notConfigured, denied: /access was denied/i.test(message) })) return; // shown where the person speaks
       tell(message, 'error');
@@ -686,9 +742,9 @@ const VoiceInput = (() => {
     }
     function finishText() { committed += partial; partial = ''; show(); }
     // The recognition ended normally: keep the text.
-    function settle() {
+    function settle(end) {
       finishText();
-      reset(true, live);
+      reset(true, live, end);
     }
     // Throw away what this recording recognized; what the person typed meanwhile stays. A press shorter than a long press was not a recording: nothing is
     // kept ready for it and no start delay is recorded (`short` forces that: the press ended without a click).
@@ -697,7 +753,7 @@ const VoiceInput = (() => {
       committed = ''; partial = '';
       show();
       if (short) timing = null;
-      reset(false, live && !short);
+      reset(false, live && !short, 'cancel');
     }
     // Until the token has arrived and the recognizer exists, the audio waits here. Full: the recording stops, and what it holds, from the first word, is kept.
     function emit(chunk) {
@@ -732,7 +788,7 @@ const VoiceInput = (() => {
       written = String(textarea.value ?? '');
       segStart = typeof textarea.selectionEnd === 'number' ? Math.min(textarea.selectionEnd, written.length) : written.length;
       segLength = 0;
-      filled = 0; early = []; earlyBytes = 0; stopAfterToken = false; live = false; timing = null;
+      filled = 0; early = []; earlyBytes = 0; stopAfterToken = false; live = false; timing = null; noSound = false;
       forgetIntents();
       if (!holdsMic) { holdsMic = true; pool.recording += 1; }
       render();
@@ -761,13 +817,15 @@ const VoiceInput = (() => {
           own.inUse = true;
         }
         graph = own;
-        const times = { at: startedAt, kind, mic: null, sent: null, ready: null };
+        const times = { at: startedAt, kind, mic: null, sent: null, ready: null, rate: context.sampleRate, blocks: 0, zero: 0, peak: 0, results: 0 };
         timing = times;
+        watchTrack(own.stream, times);
         resampler = createResampler(context.sampleRate);
         own.node.port.onmessage = event => {
           if (!live) { // the microphone is really live: from here on speech is kept, and the page says so
             live = true;
-            times.mic = clock() - pressed;
+            liveAt = clock();
+            times.mic = liveAt - pressed;
             if (state === 'connecting') state = 'listening';
             // The input line (the input block of the page) and the choice bubbles of the shell (`data-voice-choices`) show the recording themselves: no
             // floating wave over the button.
@@ -776,8 +834,14 @@ const VoiceInput = (() => {
             tellParts('voice-live', {});
             if (readySound) chime(context);
           }
-          let sum = 0;
-          for (let i = 0; i < event.data.length; i += 1) sum += event.data[i] * event.data[i];
+          let sum = 0, top = 0;
+          for (let i = 0; i < event.data.length; i += 1) {
+            sum += event.data[i] * event.data[i];
+            top = Math.max(top, Math.abs(event.data[i]));
+          }
+          times.blocks += 1;
+          if (top === 0) times.zero += 1;
+          times.peak = Math.min(1, Math.max(times.peak, top));
           wave.level(Math.sqrt(sum / (event.data.length || 1)));
           send(resampler.push(event.data));
         };
@@ -787,6 +851,7 @@ const VoiceInput = (() => {
         // The token is valid for about a minute: when the permission prompt took longer than that, ask for a new one.
         const grant = Date.now() - tokenAt > 40000 ? await requestToken() : await tokenRequest;
         if (mine !== run) return;
+        times.provider = grant.provider;
         recognizer = createRecognizer({
           provider: grant.provider, url: grant.url, token: grant.token, model: grant.model, language: grant.language, noiseThreshold: grant.noiseThreshold, vocabularyId: grant.vocabularyId, hotwords: grant.hotwords,
           callbacks: {
@@ -794,13 +859,14 @@ const VoiceInput = (() => {
             onSent() { if (mine === run) times.sent = clock() - pressed; },
             onResult(result) {
               if (mine !== run) return;
+              if (result.text) times.results += 1;
               track();
               let text = result.text;
               if (taken) { if (text.startsWith(taken)) text = text.slice(taken.length); if (result.final) taken = ''; }
               if (result.final) { committed += text; partial = ''; } else partial = text;
               show();
             },
-            onDone() { if (mine !== run) return; settle(); if (refocus) textarea.focus(); },
+            onDone() { if (mine !== run) return; settle('done'); if (refocus) textarea.focus(); },
             onError(message) { if (mine === run) fail(message); },
           },
         });
@@ -824,7 +890,7 @@ const VoiceInput = (() => {
       if (filled) emit(frame.slice(0, filled).buffer); // the last partial frame
       filled = 0;
       if (recognizer) recognizer.finish(); else stopAfterToken = true; // the token has not arrived: finish as soon as the recognizer exists
-      stopTimer = setTimeout(settle, STOP_TIMEOUT_MS); // the service did not answer: keep what was recognized so far
+      stopTimer = setTimeout(() => settle('timeout'), STOP_TIMEOUT_MS); // the service did not answer: keep what was recognized so far
     }
 
     // Ends the recording like a second click on the button and resolves when the recognition is over and the text is in the box (at once when idle). Used when
@@ -915,7 +981,7 @@ const VoiceInput = (() => {
     onKeepWarm(listener) { pool.listeners.add(listener); return () => pool.listeners.delete(listener); },
     setStayReady, get stayReady() { return pool.stay; },
     onStayReady(listener) { pool.stayListeners.add(listener); return () => pool.stayListeners.delete(listener); },
-    // The start delays of the last recordings of this device, newest first (Settings, Voice input).
+    // The start delays of the last recordings of this device, newest first, with what each heard and got (Settings, Voice input).
     get timings() { return timings; },
     onTimings(listener) { timingListeners.add(listener); return () => timingListeners.delete(listener); },
     // The "Voice input" setting (Settings.jsx): `onEnabled` follows changes.

@@ -154,6 +154,10 @@ async function run(browser, { label, viewport, touch, minWidth }) {
   await page.locator('#h5-vi-times tbody tr').first().waitFor({ state: 'visible' });
   assert.match(await page.locator('#h5-vi-times tbody tr').first().innerText(), /cold start\s+\d+/, `${label}: a start delay is listed`);
   assert.ok((await page.locator('#h5-vi-times tbody tr').first().boundingBox()).height <= 28, `${label}: one compact line`);
+  assert.match(await page.locator('#h5-vi-times tbody tr').first().innerText(), /\d+%/, `${label}: the level is listed`);
+  assert.match(await page.locator('#h5-vi-times tbody tr').first().getAttribute('title'), /audio blocks/, `${label}: the rest is in the tooltip`);
+  const over = await page.evaluate(() => { const table = document.getElementById('h5-vi-times'); return table.getBoundingClientRect().right - table.parentElement.getBoundingClientRect().right; });
+  assert.ok(over <= 0.5, `${label}: the table fits its card (${over}px over)`);
   if (process.env.VOICE_SHOTS) { await page.locator('#h5-vi-stay').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.VOICE_SHOTS}/${label.replace(' ', '-')}.png` }); }
   await closeSettings(page);
 

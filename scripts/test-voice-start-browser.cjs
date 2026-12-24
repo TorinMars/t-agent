@@ -47,7 +47,11 @@ window.WebSocket = class {
   send(data) {
     if (typeof data !== 'string') { window.received.push({ t: performance.now(), ms: data.byteLength / 32 }); return; }
     if (data.includes('run-task')) setTimeout(() => this.onmessage({ data: JSON.stringify({ header: { event: 'task-started' } }) }), 250);
-    if (data.includes('finish-task')) setTimeout(() => { window.done = true; this.onmessage({ data: JSON.stringify({ header: { event: 'task-finished' } }) }); }, 20);
+    if (data.includes('finish-task')) setTimeout(() => {
+      window.done = true;
+      this.onmessage({ data: JSON.stringify({ header: { event: 'result-generated' }, payload: { output: { sentence: { text: 'hello', sentence_id: 1, sentence_end: true } } } }) });
+      this.onmessage({ data: JSON.stringify({ header: { event: 'task-finished' } }) });
+    }, 20);
   }
   constructor() { setTimeout(() => this.onopen && this.onopen(), 20); }
   close() {}
@@ -139,6 +143,37 @@ async function main() {
     } finally { await session.context.close(); }
   }
 
+  // What an entry says of a recording's audio and results, and what is said when the microphone gives only zeros (a stream with nothing connected to it).
+  async function heard() {
+    for (const silent of [false, true]) {
+      const session = await open({ phone: false, query: new URLSearchParams() });
+      const { tab, down, up } = session;
+      try {
+        await tab.evaluate(zeros => {
+          window.said = [];
+          document.getElementById('m').addEventListener('voice-fail', event => { event.preventDefault(); window.said.push(event.detail.message); });
+          if (!zeros) return;
+          navigator.mediaDevices.getUserMedia = async () => { const audio = new AudioContext(); await audio.resume(); return audio.createMediaStreamDestination().stream; };
+        }, silent);
+        await down(); await up(); await tab.waitForTimeout(SPEAK_MS + 400); await down(); await up();
+        await idle(tab);
+        const { entry, said } = await tab.evaluate(() => ({ entry: window.VoiceInput.timings[0], said: window.said }));
+        const label = `${silent ? 'silent' : 'normal'} microphone ${JSON.stringify(entry)}`;
+        assert.ok(entry.blocks > 0 && entry.ms >= 1000, label);
+        assert.deepEqual([entry.results, entry.chars, entry.end], [1, 5, 'done'], label);
+        if (silent) {
+          assert.deepEqual([entry.peak, entry.zero], [0, entry.blocks], label);
+          assert.deepEqual(said, ['No sound from the microphone. Check the input device in the system\'s sound settings.'], label);
+        } else {
+          assert.ok(entry.peak > 0 && entry.zero < entry.blocks, label);
+          assert.deepEqual(said, [], label);
+        }
+        assert.deepEqual(session.errors, [], `${label}: no page errors`);
+        console.log(`  ${label}`);
+      } finally { await session.context.close(); }
+    }
+  }
+
   try {
     for (const gum of [0, 400]) {
       const at = gum ? `, microphone ${gum} ms` : '';
@@ -161,6 +196,7 @@ async function main() {
     const ms = value => (value === null ? 'none' : String(Math.round(value)));
     for (const row of rows) console.log(`  ${row.name.padEnd(46)} live ${ms(row.live).padStart(5)} | lost ${ms(row.lost).padStart(5)} | dropped after live ${ms(row.dropped).padStart(4)}`);
     await levels(browser, origin);
+    if (!before) await heard();
     assert.deepEqual(failures, []);
   } finally {
     await browser.close(); server.closeAllConnections(); server.close(); fs.rmSync(folder, { recursive: true, force: true });

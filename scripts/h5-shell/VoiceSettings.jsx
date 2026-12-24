@@ -4,7 +4,7 @@ import Button from '@mui/material/Button';
 import Divider from '@mui/material/Divider';
 import Typography from '@mui/material/Typography';
 import TextField from './TextField.jsx';
-import { api, confirmAsk, t } from './common.jsx';
+import { api, confirmAsk, t, tfill } from './common.jsx';
 import { Actions, Feedback, Field, Hint, Section, SharedFrom, SwitchRow, failure, removedText, useFeedback, useOnOpen, useUnsavedGuard } from './Form.jsx';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { CoreLock, useSettingsTab } from './DeviceTarget.jsx';
@@ -58,23 +58,44 @@ function ReadySwitches() {
 }
 
 const KIND_TEXT = { cold: 'cold start', intent: 'ready on approach', after: 'still ready', always: 'always ready' };
-// How long the last recordings of this device took to start: one line each, newest first, the milliseconds in columns. Times only (voice-input.js keeps no
-// audio and no text).
+const END_TEXT = { done: 'Finished', timeout: 'No answer in time', fail: 'Failed', cancel: 'Cancelled', reset: 'Stopped' };
+// The rest of an entry, as the tooltip of its row.
+function detailText(item) {
+  const has = name => item[name] !== undefined;
+  return [
+    has('end') && t(END_TEXT[item.end]),
+    has('ms') && tfill('Recorded {1} ms', item.ms),
+    has('blocks') && has('zero') && tfill('{1} audio blocks, {2} silent', item.blocks, item.zero),
+    has('chars') && tfill('{1} characters', item.chars),
+    has('rate') && tfill('Audio {1} Hz', item.rate),
+    has('trackRate') && tfill('Microphone {1} Hz', item.trackRate),
+    has('muted') && t('Microphone muted'),
+    has('ctx') && tfill('Audio context {1}', item.ctx),
+    has('provider') && tfill('Service {1}', item.provider),
+  ].filter(Boolean).join(' · ');
+}
+// How long the last recordings of this device took to start, how loud each was and how many results it got: one line each, newest first, in columns.
+// Numbers and fixed words only (voice-input.js keeps no audio and no text).
 function StartTimes() {
   const Voice = window.VoiceInput;
   const list = useSyncExternalStore(listener => (Voice ? Voice.onTimings(listener) : () => {}), () => (Voice ? Voice.timings : null));
   if (!list || !list.length) return null;
   const ms = value => (value === null ? '–' : value);
   const clock = at => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const level = item => (item.peak === undefined ? '' : `${Math.round(item.peak * 100)}%`);
+  const silent = item => item.blocks > 0 && item.zero === item.blocks;
   return (
     <>
       <Typography variant="subtitle2" component="h4">{t('Start delay')}</Typography>
       <Hint>{t('Milliseconds from the press until the microphone recorded, the first audio was sent and the service was ready.')}</Hint>
       <Box component="table" id="h5-vi-times" sx={TIMES}>
-        <thead><tr><th>{t('Time')}</th><th>{t('Start')}</th><th>{t('mic')}</th><th>{t('sent')}</th><th>{t('ready')}</th></tr></thead>
+        <thead><tr><th>{t('Time')}</th><th>{t('Start')}</th><th>{t('mic')}</th><th>{t('sent')}</th><th>{t('ready')}</th><th>{t('Level')}</th><th>{t('Text')}</th></tr></thead>
         <tbody>
           {list.map(item => (
-            <tr key={item.at}><td>{clock(item.at)}</td><td>{t(KIND_TEXT[item.kind])}</td><td>{ms(item.mic)}</td><td>{ms(item.sent)}</td><td>{ms(item.ready)}</td></tr>
+            <tr key={item.at} title={detailText(item) || undefined}>
+              <td>{clock(item.at)}</td><td>{t(KIND_TEXT[item.kind])}</td><td>{ms(item.mic)}</td><td>{ms(item.sent)}</td><td>{ms(item.ready)}</td>
+              <Box component="td" sx={silent(item) ? { color: 'error.main' } : undefined}>{level(item)}</Box><td>{item.results}</td>
+            </tr>
           ))}
         </tbody>
       </Box>

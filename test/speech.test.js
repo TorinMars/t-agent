@@ -1531,7 +1531,44 @@ test('The start delays: how the microphone was found and the milliseconds of eac
   assert.deepEqual([second.kind, second.mic, second.sent], ['after', 0, null]);
   assert.deepEqual(heard, [1, 2]);
   assert.equal(JSON.parse(h.store.get('voice-start-times')).length, 2);
-  assert.deepEqual(Object.keys(first).sort(), ['at', 'kind', 'mic', 'ready', 'sent'], 'times only');
+  assert.deepEqual(Object.keys(first).sort(), ['at', 'blocks', 'chars', 'end', 'kind', 'mic', 'ms', 'peak', 'rate', 'ready', 'results', 'sent', 'zero'], 'numbers and fixed words only');
+  assert.deepEqual([first.peak, first.blocks, first.zero, first.results, first.chars, first.rate, first.end], [0.1, 1, 0, 0, 0, 16000, 'done']);
+  assert.equal(second.end, 'cancel');
+});
+
+test('A recording of at least a second with only zeros says that the microphone gave no sound and lets its graph go', async () => {
+  const said = 'No sound from the microphone. Check the input device in the system\'s sound settings.';
+  const h = keepMicHarness({ stay: null });
+  const recording = h.attach();
+  const run = async (level, ms, end = () => recording.stop()) => {
+    FakeSocket.last = null;
+    h.notices.length = 0;
+    h.handlers.click({ detail: 0 });
+    await h.ticks();
+    FakeSocket.last.onopen();
+    FakeSocket.last.receive(header('task-started'));
+    const block = () => h.nodes.at(-1).port.onmessage({ data: new Float32Array(1600).fill(level) });
+    block();
+    await h.clock.advance(ms);
+    block();
+    end();
+    if (recording.state !== 'idle') h.finished();
+    return h.sandbox.VoiceInput.timings[0];
+  };
+  const low = await run(0.0001, 1500);
+  assert.deepEqual([low.zero, low.blocks, h.notices.length], [0, 2, 0], 'quiet is not silent');
+  assert.equal(h.live(), 1, 'it stays ready');
+  const short = await run(0, 900);
+  assert.deepEqual([short.peak, short.zero, short.ms, h.notices.length], [0, 2, 900, 0], 'under a second: nothing is said');
+  await run(0, 1500, () => recording.cancel());
+  assert.deepEqual(h.notices, [], 'a cancelled recording says nothing');
+  const silent = await run(0, 1500);
+  assert.deepEqual([silent.peak, silent.blocks, silent.zero, silent.ms, silent.end], [0, 2, 2, 1500, 'done']);
+  assert.deepEqual(h.notices, [said]);
+  assert.equal(h.live(), 0, 'a silent graph is not kept ready');
+  const before = h.streams.length;
+  await run(0.1, 100);
+  assert.equal(h.streams.length, before + 1, 'the next recording makes a new one');
 });
 
 test('The start delays model keeps 20 valid entries, newest first', () => {
@@ -1542,6 +1579,16 @@ test('The start delays model keeps 20 valid entries, newest first', () => {
   assert.equal(VoiceInput.addTiming(list, { at: 1, kind: 'cold', mic: null }), list, 'nothing without a live microphone');
   assert.deepEqual(VoiceInput.parseTimings('not json'), []);
   assert.deepEqual(VoiceInput.parseTimings(JSON.stringify([entry(1), { kind: 'x' }, null])).length, 1);
+});
+
+test('The start delays keep what a recording heard and got, and leave out what has another type or is out of range', () => {
+  const old = { at: 1, kind: 'cold', mic: 100, sent: null, ready: null };
+  assert.deepEqual(VoiceInput.parseTimings(JSON.stringify([old])), [old], 'an entry without the fields');
+  const full = { ...old, ms: 2100, peak: 0.313, blocks: 700, zero: 0, results: 3, chars: 12, rate: 48000, trackRate: 44100, muted: true, ctx: 'suspended', end: 'timeout', provider: 'tencent' };
+  assert.deepEqual(VoiceInput.parseTimings(JSON.stringify([full])), [full]);
+  assert.equal(VoiceInput.addTiming([], { ...old, peak: 0.31254, ms: 99.6 })[0].peak, 0.313);
+  const wrong = { ms: -1, peak: 1.5, blocks: 2.5, zero: '0', results: null, chars: 'hello', rate: 10, trackRate: 1e9, muted: 'yes', ctx: 'running', end: 'other', provider: 'x', text: 'words' };
+  assert.deepEqual(VoiceInput.parseTimings(JSON.stringify([{ ...old, ...wrong }])), [old]);
 });
 
 test('A slow token loses no first words: the early audio is kept whole, and when it is full the recording stops with what it holds', async () => {

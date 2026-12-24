@@ -117,6 +117,8 @@ async function uploadImage(page) {
   if (phone) await page.evaluate(() => window.H5UI.actions.toggleKeysTools());
   const pick = async () => { if (!phone) await page.locator('#h5-line-tools').click(); await page.locator(phone ? '#h5-float-keys [data-tool="image"]' : '#h5-line-image').click(); };
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), pick()]);
+  // The person is back in the terminal when the link arrives (the tools' menu puts the focus into the box), so it is typed there.
+  await page.evaluate(() => document.querySelector('.h5-xterm:not([hidden]) textarea').focus());
   await chooser.setFiles({ name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a', 'hex') });
   await page.waitForFunction(count => window.sockets.at(-1).sent.filter(item => !item.startsWith('{')).length > count, before);
   await page.locator('.h5-upload-overlay').waitFor({ state: 'detached' });

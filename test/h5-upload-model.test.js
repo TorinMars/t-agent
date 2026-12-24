@@ -80,3 +80,32 @@ test('images of a paste or a drop are picked out; text and other files leave an 
   assert.deepEqual(imageFilesOf({ files: [image, { name: 'b.txt', type: 'text/plain' }] }), [image]);
   assert.deepEqual(imageFilesOf({ items: [], files: [] }), []);
 });
+
+test('the active input: our row unless it is folded, gone or drawing nothing; the last of the two where both are on the screen', async () => {
+  const { activeInput } = await load('upload-model.mjs');
+  assert.equal(activeInput({ row: 'open' }), 'field');
+  assert.equal(activeInput({ row: 'open', typedIn: 'terminal' }), 'field', 'the open row is ours wherever the focus was');
+  assert.equal(activeInput({ row: 'open', hollow: true, typedIn: 'field' }), 'terminal', 'nothing is drawn over the terminal\'s own text');
+  assert.equal(activeInput({ row: 'collapsed', typedIn: 'field' }), 'terminal');
+  assert.equal(activeInput({ row: 'none', typedIn: 'field' }), 'terminal');
+  assert.equal(activeInput({ row: 'chat' }), 'field');
+  for (const row of ['dock', null]) {
+    assert.equal(activeInput({ row, typedIn: 'field' }), 'field');
+    assert.equal(activeInput({ row, typedIn: 'terminal' }), 'terminal');
+    assert.equal(activeInput({ row }), 'terminal', 'a person who was in neither: the terminal');
+  }
+});
+
+test('where the link goes: the field of the upload\'s own session when active, its terminal, or kept for copying', async () => {
+  const { linkDestination } = await load('upload-model.mjs');
+  const at = change => linkDestination({ active: 'field', shown: true, field: true, connected: true, ...change });
+  assert.equal(at({}), 'field');
+  assert.equal(at({ connected: false }), 'field', 'a draft takes it while the connection is down');
+  assert.equal(at({ active: 'terminal' }), 'terminal');
+  assert.equal(at({ active: 'terminal', connected: false }), 'retain');
+  assert.equal(at({ active: 'terminal', intoBox: true }), 'field', 'pasted or dropped onto the field');
+  assert.equal(at({ field: false }), 'terminal');
+  // Another session is shown: never its field, not even for a paste onto the field.
+  assert.equal(at({ shown: false, connected: false }), 'retain');
+  assert.equal(at({ shown: false, connected: false, intoBox: true }), 'retain');
+});

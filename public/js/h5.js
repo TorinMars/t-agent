@@ -208,6 +208,9 @@
   // The shell notebook shown instead of a terminal ({ key, source, taskId, terminalId, view, status }), see `showNotebook`; null when none is.
   let notebook = null;
   let chat = null; // the Claude chat session shown (`showChat`)
+  // Which of the two inputs of a terminal session the person was last in, 'field' (the draft box) or 'terminal': where both are on the screen (the docked
+  // row, the classic bar), an uploaded file's link goes there (`runUpload`).
+  let typedIn = 'terminal';
   let chatCodeAsked = false; // the chat view's code was asked for (`preloadChatCode`)
   let chatModule = null; // the chat view's code once it is there: from then on a view is made in the click that asks for it
   let viewer = null; // "Terminal" and "Chat" of a Claude session (view-switch.mjs), made below
@@ -4788,6 +4791,7 @@
   function setOsk(open) {
     if (Boolean(ui.get().osk) === open) return;
     if (open) {
+      typedIn = 'terminal'; // the terminal's own keyboard types into the terminal
       if (document.activeElement === translateInput) translateInput.blur();
       const textarea = session && session.term && session.term.textarea;
       if (textarea) { noScreenKeyboard(session.term); if (document.activeElement === textarea) textarea.blur(); }
@@ -4869,6 +4873,8 @@
   const keyboardTarget = el => (el === translateInput ? 'draft' : null);
   document.addEventListener('focusin', event => {
     ui.set({ keyboard: keyboardTarget(event.target) });
+    if (event.target === translateInput) typedIn = 'field';
+    else if (event.target.closest?.('.xterm')) typedIn = 'terminal';
     // The system keyboard comes up for the draft box: the terminal keyboard steps aside (over the terminal it waits until the system one is up, so the
     // input row does not drop and rise again).
     if (event.target === translateInput) { if (oskFloats() && !keyboardOpen) oskLater('hide'); else setOsk(false); }
@@ -5901,7 +5907,7 @@
   translateForm.addEventListener('focusin', () => { autosize(); relayoutBar(); });
   translateForm.addEventListener('focusout', () => { autosize(); relayoutBar(); });
 
-  // ── Image and file upload: the browser uploads to OSS and the link is typed into the terminal without Enter ──
+  // ── Image and file upload: the browser uploads to OSS and the link goes into the active input (our draft box or the terminal), without Enter ──
   // The file input covers the upload button (Terminal.jsx), so a tap opens the picker natively, inside the user's own gesture: iOS WebKit (the Home Screen
   // web app above all) ignores a script click() on a hidden file input from another button's handler. The checks run on the input's click and cancel it.
   let pickedFor = null;
@@ -6185,9 +6191,9 @@
     return true;
   };
 
-  // Uploads one File or several (an array, in order): the picker, a paste into the terminal and the Paste sheet all come here. More than
+  // Uploads one File or several (an array, in order): the picker, a paste into the terminal or the box, a drop on the box and the Paste sheet all come here. More than
   // UPLOAD_MAX_FILES are refused before anything is read. The OSS settings are read once for the batch; the files then go up one after another,
-  // and an empty or failed file does not stop the others. The links of the files that went up are typed with one paste at the end.
+  // and an empty or failed file does not stop the others. The links of the files that went up are delivered together at the end.
   function upload(target, files, options = {}) {
     const list = Array.isArray(files) ? files : [files];
     if (list.length > UPLOAD_MAX_FILES) { tell(`Upload at most ${UPLOAD_MAX_FILES} files at a time`, 'error'); return; }
@@ -6222,10 +6228,23 @@
     if (signal.aborted) { tell('Upload cancelled', 'info'); return; } // nothing is linked
     if (!urls.length) { tell(first(), 'error'); return; }
     if (urls.length < list.length) tell(`${urls.length} of ${list.length} files uploaded. ${first()}`, 'error');
-    // xterm's paste keeps bracketed-paste semantics; one paste carries every link, a trailing space lets typing continue, and no Enter is sent.
-    const text = urls.join(' ');
-    // An image pasted or dropped into the text box: the link goes into the box at the caret (insertIntoDraft), nothing is typed into the terminal.
-    if (intoBox && ui.actions.insertIntoDraft(text)) return;
+    deliverLinks(target, urls.join(' '), intoBox);
+  }
+  // Decided now, not at the tap ("Where an uploaded file's link goes" in docs/design/page-terminal-and-bottom-bar.md). Into the box: at the caret, nothing
+  // typed into the terminal. Into the terminal: xterm's paste keeps bracketed-paste semantics; one paste carries every link, a trailing space lets typing
+  // continue, and no Enter is sent.
+  function deliverLinks(target, text, intoBox) {
+    const to = ui.uploads.linkDestination({
+      active: ui.uploads.activeInput({ row: bottomArea.getAttribute('data-block'), hollow: bottomArea.hasAttribute('data-hollow'), typedIn }),
+      shown: chat ? chat.key === target.key : target === session,
+      connected: connected(target),
+      intoBox,
+    });
+    if (to === 'field' && ui.actions.insertIntoDraft(text)) {
+      // A computer whose focus is nowhere (the file picker): typing goes on in the box. A touch screen's keyboard is left as it is.
+      if (deskKeys() && !modalOpen() && document.activeElement === document.body) translateInput.focus({ preventScroll: true });
+      return;
+    }
     if (connected(target)) { target.term.paste(`${text} `); noteOskPaste(target, `${text} `); }
     else retain(text);
   }

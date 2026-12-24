@@ -28,7 +28,7 @@ import { RAW_KINDS, kindOf } from './file-kinds.mjs';
 import { arrangeTasks, mergeOrder, moveKey, sameOrder, stepTarget } from './task-order.mjs';
 import { orderDevices } from './device-order.mjs';
 import { trackWaiting } from './waiting.mjs';
-import { createUploadQueue, imageFilesOf } from './upload-model.mjs';
+import { activeInput, createUploadQueue, imageFilesOf, linkDestination } from './upload-model.mjs';
 import { AGENTS, BACKENDS, CHOICES, backendOf, createOptions, failureText, keyMissingBackend, pairRuns, resumeOptions } from './agent-backend.mjs';
 import { defaultSessionName, sessionName, takesDefault } from './session-default-name.mjs';
 import { CHOICE_KEY, choiceOf, choiceStep, rowBackend, rowCaption, rowRuns, resumeRuns, stepChoice } from './new-session-backend.mjs';
@@ -79,7 +79,7 @@ ui.preloadChat = () => {
 ui.fileKinds = { kindOf, isRaw: kind => RAW_KINDS.has(kind) };
 // The rules of the shared task order (task-order.mjs), for h5.js: where each task goes, and the whole order to save after a move.
 ui.taskOrder = { arrangeTasks, mergeOrder, moveKey, sameOrder, stepTarget };
-ui.uploads = { createQueue: createUploadQueue, imageFilesOf }; // one upload at a time, the next waits (upload-model.mjs; h5.js `upload`)
+ui.uploads = { createQueue: createUploadQueue, imageFilesOf, activeInput, linkDestination }; // one upload at a time, the next waits (upload-model.mjs; h5.js `upload`)
 ui.orderDevices = orderDevices; // the one order of devices on every page (device-order.mjs): h5.js sorts its services with it
 // The recent sessions of the session switcher (recent-sessions.mjs), for h5.js, which notes every session it shows.
 ui.settingAnswerBase = settingAnswerBase; // where a request of `tcli settings` is answered (h5.js `publishActivity`)

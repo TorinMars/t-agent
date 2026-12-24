@@ -37,6 +37,23 @@ export function imageFilesOf(data) {
   return [...(data.files || [])].filter(file => file && /^image\//i.test(file.type || ''));
 }
 
+// Where the link of an uploaded file goes ("Where an uploaded file's link goes" in docs/design/page-terminal-and-bottom-bar.md): to the input that is active
+// when the upload is delivered. `row` is the `data-block` of `#h5-bottom` (input-block.mjs `rowMode`; null: the classic bar), `hollow` its `data-hollow`
+// (our empty row draws nothing over text typed into the terminal), `typedIn` which of the two inputs the person was last in, 'field' or 'terminal'.
+export function activeInput({ row = null, hollow = false, typedIn = 'terminal' } = {}) {
+  if (row === 'chat') return 'field';
+  if (row === 'open') return hollow ? 'terminal' : 'field';
+  if (row === 'collapsed' || row === 'none') return 'terminal';
+  return typedIn === 'field' ? 'field' : 'terminal'; // the docked row and the classic bar: both inputs are there
+}
+
+// 'field' (our input, at its caret), 'terminal' (pasted into the upload's own terminal) or 'retain' (kept on screen for copying). `shown`: the session shown is
+// the upload's, so the field is its field; never another session's. `intoBox`: the files were pasted or dropped onto the field, which keeps them.
+export function linkDestination({ active = 'terminal', shown = false, field = true, connected = false, intoBox = false } = {}) {
+  if (shown && field && (intoBox || active === 'field')) return 'field';
+  return connected ? 'terminal' : 'retain';
+}
+
 // One upload at a time: a batch started while another runs waits behind it. `run(job, signal)` does one job and may throw; `onChange({ running, waiting })` is called when
 // the picture changes. `cancel()` aborts the running job only (the waiting ones start after it).
 export function createUploadQueue({ run, onChange = () => {}, controller = () => new AbortController() }) {

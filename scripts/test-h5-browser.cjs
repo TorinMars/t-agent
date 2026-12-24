@@ -1073,7 +1073,10 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       }
     }
 
-    // Image upload: the link is typed into the terminal with a trailing space and no Enter.
+    // Image upload: the link is typed into the terminal with a trailing space and no Enter. The draft box was used last above, so the person goes to the
+    // terminal first: a link goes into the input that is active (scripts/test-h5-upload-target-browser.cjs).
+    const goToTerminal = () => page.evaluate(() => { const area = document.querySelector('.h5-xterm:not([hidden]) textarea'); area.focus(); area.blur(); });
+    await goToTerminal();
     // iOS WebKit (a Home Screen web app above all) opens the photo picker only for a tap that lands on the file input itself: a script `input.click()` on a
     // hidden input, run from the click handler of another, pointer-captured button, is ignored there without any error. Chromium would open the picker anyway,
     // so the test checks the conditions WebKit needs: the finger hits a real, rendered file input, no script click opens it and the press is not captured.
@@ -1215,6 +1218,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       assert.equal(await page.locator('#h5-translate-input').inputValue(), 'typing while the upload runs');
       await page.locator('#h5-translate-input').fill('');
       await page.locator('#h5-translate-input').blur();
+      await goToTerminal(); // back in the terminal before the links arrive
       releaseSlow(); releaseSlow = null;
       await page.waitForFunction(() => window.sockets[0].sent.includes('https://img.test/a.png https://img.test/slow.png https://img.test/c.png '));
       await page.locator('#h5-upload-row').waitFor({ state: 'detached' });

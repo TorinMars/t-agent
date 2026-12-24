@@ -3,6 +3,7 @@ const db = require('../db');
 const config = require('../config');
 const requireEngineAuth = require('../middleware/engine-auth');
 const tasks = require('../services/engine-tasks');
+const { addLinkRoutes } = require('./task-links');
 const taskGroups = require('../services/task-groups');
 const taskArchive = require('../services/task-archive');
 const taskRename = require('../services/task-rename');
@@ -215,6 +216,8 @@ function infoHandler(req, res) {
       'tasks:archive',
       // tasks:rename-folder: POST /v1/tasks/:id/rename-folder renames the task's folder and moves its Claude Code sessions with it.
       'tasks:rename-folder',
+      // tasks:links: GET|POST|PUT /v1/tasks/:id/links, DELETE /v1/tasks/:id/links/:linkId, and `links` on the tasks of GET /v1/tasks (docs/design/task-links.md).
+      require('../services/task-links').CAPABILITY,
       // tasks:move: GET|POST /v1/tasks/:id/move, /move/progress, /move/cancel and /v1/task-move/* (routes/task-move.js): "Move to another machine…".
       require('../services/task-move').CAPABILITY,
       'tasks:reorder', 'documents:create', 'documents:watch', 'files:assets', 'files:image', 'paths:validate', 'terminal:activity', 'terminal:activity-stream',
@@ -643,6 +646,12 @@ router.get('/tasks/:id/file', requireEngineAuth('documents:read'), (req, res) =>
   res.setHeader('Content-Security-Policy', 'sandbox');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.sendFile(result.file);
+});
+
+// The web links of a task (routes/task-links.js, capability tasks:links); the visibility guard above covers these paths.
+addLinkRoutes(router, {
+  base: '/tasks/:id', ownedTask: req => tasks.ownedTask(principal(req), req.params.id),
+  read: [requireEngineAuth('tasks:read')], write: [requireEngineAuth('tasks:write')],
 });
 
 router.get('/tasks/:id/todos', requireEngineAuth('todos:read'), (req, res) => {

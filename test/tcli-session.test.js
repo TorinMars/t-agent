@@ -38,6 +38,7 @@ function fakeEngine(t, name, { readyMs = 40 } = {}) {
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, archived_at TEXT);
     CREATE TABLE task_terminals (task_id INTEGER NOT NULL, terminal_id TEXT NOT NULL, title TEXT NOT NULL, PRIMARY KEY (task_id, terminal_id));
     CREATE TABLE task_default_terminal_removed (task_id INTEGER PRIMARY KEY);
+    CREATE TABLE task_links (id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL, url TEXT NOT NULL, name TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, added_by TEXT NOT NULL DEFAULT '');
     CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME);`);
   const engine = { name, db, terms: new Map(), conversations: new Set(), sent: [], opened: [], started: [], seq: 0 };
   engine.task = (id, title, { user = 'me', archived = false } = {}) => db.prepare('INSERT INTO tasks (id, title, user_id, archived_at) VALUES (?, ?, ?, ?)').run(id, title, user, archived ? '2026-12-01T00:00:00.000Z' : null);

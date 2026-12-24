@@ -15,18 +15,16 @@ const SIZES = [{ width: 128, height: 36 }, { width: 178, height: 36 }, { width: 
 const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 test('four bubbles with a translator, two without, none while the settings are not known', async () => {
-  const { bubbleList, plainOutcome, OUTCOMES } = await load();
+  const { bubbleList, PLAIN_OUTCOME, OUTCOMES } = await load();
   assert.deepEqual(bubbleList(WITH).map(b => `${b.id}=${b.label}`), [
-    'translate-send=Translate · Send', 'translate-box=Translate · To input box', 'spoken-send=As spoken · Send', 'spoken-box=As spoken · To input box',
+    'spoken-send=As spoken · Send', 'spoken-box=As spoken · To input box', 'translate-send=Translate · Send', 'translate-box=Translate · To input box',
   ]);
   assert.deepEqual(bubbleList(WITH).map(b => b.id), [...OUTCOMES]);
   assert.deepEqual(bubbleList({ translate: true, review: true }).map(b => b.id), [...OUTCOMES], '"Review before sending" changes no bubble');
   assert.deepEqual(bubbleList(WITHOUT).map(b => `${b.id}=${b.label}`), ['spoken-send=Send', 'spoken-box=To input box']);
   assert.deepEqual(bubbleList(null), []);
-  assert.equal(plainOutcome(WITH), 'translate-send');
-  assert.equal(plainOutcome({ translate: true, review: true }), 'translate-send', 'letting go in place sends, whatever "Review before sending" says');
-  assert.equal(plainOutcome(WITHOUT), 'spoken-send');
-  assert.equal(plainOutcome(null), 'default', 'not known: the Translate action as it is set up');
+  assert.equal(PLAIN_OUTCOME, 'spoken-send', 'letting go in place sends as spoken');
+  assert.equal(bubbleList(WITH)[0].id, PLAIN_OUTCOME, 'and its bubble is the first');
 });
 
 test('the bubbles are inside the screen, off the microphone and off each other for a microphone at every corner and width', async () => {
@@ -155,27 +153,25 @@ test('the pick: on a bubble or near it, kept between two, the microphone in plac
 
 test('the end of a press: each bubble, in place, a short press, cancel', async () => {
   const { releaseAction, OUTCOMES, VOICE } = await load();
-  for (const id of OUTCOMES) assert.deepEqual(releaseAction({ pick: id, heldMs: 2000, translation: WITH }), { kind: 'outcome', outcome: id });
-  assert.deepEqual(releaseAction({ pick: 'mic', heldMs: 2000, translation: WITH }), { kind: 'outcome', outcome: 'translate-send' }, 'in place: translate and send');
-  assert.deepEqual(releaseAction({ pick: 'mic', heldMs: 2000, translation: WITHOUT }), { kind: 'outcome', outcome: 'spoken-send' });
-  assert.deepEqual(releaseAction({ pick: 'mic', heldMs: 2000, translation: null }), { kind: 'outcome', outcome: 'default' });
-  assert.deepEqual(releaseAction({ pick: 'cancel', heldMs: 2000, heard: true, translation: WITH }), { kind: 'stop' }, 'slid away: nothing is sent, the text stays');
+  for (const id of OUTCOMES) assert.deepEqual(releaseAction({ pick: id, heldMs: 2000 }), { kind: 'outcome', outcome: id });
+  assert.deepEqual(releaseAction({ pick: 'mic', heldMs: 2000 }), { kind: 'outcome', outcome: 'spoken-send' }, 'in place: send as spoken');
+  assert.deepEqual(releaseAction({ pick: 'cancel', heldMs: 2000, heard: true }), { kind: 'stop' }, 'slid away: nothing is sent, the text stays');
   // A touch screen: a tap is not a recording, unless something was heard already.
-  assert.deepEqual(releaseAction({ pick: 'mic', heldMs: VOICE.HOLD_MS - 1, translation: WITH }), { kind: 'cancel' });
-  assert.deepEqual(releaseAction({ pick: 'mic', heldMs: VOICE.HOLD_MS - 1, heard: true, translation: WITH }), { kind: 'outcome', outcome: 'translate-send' });
-  assert.deepEqual(releaseAction({ pick: 'mic', heldMs: VOICE.HOLD_MS, translation: WITH }), { kind: 'outcome', outcome: 'translate-send' });
+  assert.deepEqual(releaseAction({ pick: 'mic', heldMs: VOICE.HOLD_MS - 1 }), { kind: 'cancel' });
+  assert.deepEqual(releaseAction({ pick: 'mic', heldMs: VOICE.HOLD_MS - 1, heard: true }), { kind: 'outcome', outcome: 'spoken-send' });
+  assert.deepEqual(releaseAction({ pick: 'mic', heldMs: VOICE.HOLD_MS }), { kind: 'outcome', outcome: 'spoken-send' });
   // A pointer: a click starts a hands-free recording; a hold is a hold.
-  assert.deepEqual(releaseAction({ pick: 'mic', heldMs: 120, tap: true, translation: WITH }), { kind: 'tap' });
-  assert.deepEqual(releaseAction({ pick: 'mic', heldMs: VOICE.HOLD_MS, tap: true, translation: WITH }), { kind: 'outcome', outcome: 'translate-send' });
-  assert.deepEqual(releaseAction({ pick: 'cancel', heldMs: 120, tap: true, translation: WITH }), { kind: 'stop' });
-  assert.deepEqual(releaseAction({ pick: 'spoken-box', heldMs: 200, tap: true, translation: WITH }), { kind: 'outcome', outcome: 'spoken-box' });
+  assert.deepEqual(releaseAction({ pick: 'mic', heldMs: 120, tap: true }), { kind: 'tap' });
+  assert.deepEqual(releaseAction({ pick: 'mic', heldMs: VOICE.HOLD_MS, tap: true }), { kind: 'outcome', outcome: 'spoken-send' });
+  assert.deepEqual(releaseAction({ pick: 'cancel', heldMs: 120, tap: true }), { kind: 'stop' });
+  assert.deepEqual(releaseAction({ pick: 'spoken-box', heldMs: 200, tap: true }), { kind: 'outcome', outcome: 'spoken-box' });
 });
 
 test('the listening line says what letting go does', async () => {
   const { statusText } = await load();
   const hold = { phase: 'hold', live: true, translation: WITH, clock: '0:07' };
   assert.deepEqual(statusText({ ...hold, live: false }), ['Starting…']);
-  assert.deepEqual(statusText(hold), ['Listening {1} · release to translate and send', '0:07']);
+  assert.deepEqual(statusText(hold), ['Listening {1} · release to send', '0:07']);
   assert.deepEqual(statusText({ ...hold, translation: WITHOUT }), ['Listening {1} · release to send', '0:07']);
   assert.deepEqual(statusText({ ...hold, translation: null }), ['Listening {1} · release to send', '0:07']);
   assert.deepEqual(statusText({ ...hold, pick: 'translate-send' }), ['Release: translate and send']);
@@ -185,7 +181,7 @@ test('the listening line says what letting go does', async () => {
   assert.deepEqual(statusText({ ...hold, translation: WITHOUT, pick: 'spoken-send' }), ['Release: send']);
   assert.deepEqual(statusText({ ...hold, translation: WITHOUT, pick: 'spoken-box' }), ['Release: into the box']);
   assert.deepEqual(statusText({ ...hold, pick: 'cancel' }), ['Release: nothing is sent, the text stays']);
-  assert.deepEqual(statusText({ ...hold, phase: 'tap' }), ['Listening {1} · click the microphone to translate and send', '0:07']);
+  assert.deepEqual(statusText({ ...hold, phase: 'tap' }), ['Listening {1} · click the microphone to send', '0:07']);
   assert.deepEqual(statusText({ ...hold, phase: 'tap', translation: WITHOUT }), ['Listening {1} · click the microphone to send', '0:07']);
   assert.deepEqual(statusText({ ...hold, phase: 'tap', live: false }), ['Starting…']);
 });

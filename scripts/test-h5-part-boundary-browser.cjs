@@ -136,7 +136,7 @@ async function round(browser, files, server, options) {
     assert.ok(await chat.page.locator('.h5-chat-root').isVisible());
     await shot(chat, 'ChatImages');
     await chat.page.locator('#h5-translate-input').fill('Still here');
-    await chat.page.locator('#h5-translate-input').press('Alt+Enter');
+    await chat.page.locator('#h5-translate-input').press('Enter');
     await chat.page.locator('.h5-chat-user', { hasText: 'Still here' }).first().waitFor();
     await chat.page.evaluate(() => { window.failPart = null; window.H5UI.set({ chatImages: [] }); });
     await line(chat.page).waitFor({ state: 'detached' });

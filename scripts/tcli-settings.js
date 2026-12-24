@@ -105,6 +105,12 @@ Usage
   tcli task move <id|title> <group name>
   tcli task archive <id|title>
   tcli task restore <id|title>
+  tcli task link list
+  tcli task link add <url> [--name N]
+  tcli task link rm <id|url|name>
+  The link commands are about the web links of
+  this session's task; --task <id|title> names
+  another one.
   Every command takes --json. There is no
   permanent deletion here. Archiving a task with
   running sessions asks the user first. For the
@@ -366,6 +372,7 @@ function createSystemGroup(shared) {
   });
 }
 
+const linkLine = link => `${link.id}  ${link.name}  ${link.url}${link.added_by ? `  (${link.added_by})` : ''}`;
 const taskLine = task => `#${task.id}  ${task.title}${task.archived ? '  (archived)' : ''}`;
 function createTaskGroup(shared) {
   const client = createClient(shared);
@@ -396,6 +403,23 @@ function createTaskGroup(shared) {
     move: act('move', 1, 'move <id|title> <group name>', name => ({ group: name })),
     archive: act('archive', 0, 'archive <id|title>'),
     restore: act('restore', 0, 'restore <id|title>'),
+    async link(args, ctx) {
+      const { flags, positional } = parse('task', args, { values: ['task', 'name', 'wait'] });
+      const [command, value, ...rest] = positional;
+      const relay = () => ctx.relay();
+      if (command === 'list' && value === undefined && flags.name === undefined) {
+        const answer = await call(relay(), 'GET', '/task-links', { query: flags.task === undefined ? undefined : { task: flags.task } });
+        ctx.out(flags.json ? JSON.stringify(answer, null, 2) : answer.links.map(linkLine).join('\n') || 'No links');
+        return EXIT.ok;
+      }
+      if (!['add', 'rm'].includes(command) || value === undefined || rest.length || (command === 'rm' && flags.name !== undefined)) {
+        throw usage('Usage: tcli task link list | add <url> [--name N] | rm <id|url|name>, each with [--task <id|title>]');
+      }
+      const body = { action: command, ...(command === 'add' ? { url: value, ...(flags.name === undefined ? {} : { name: flags.name }) } : { link: value }), ...(flags.task === undefined ? {} : { task: flags.task }) };
+      const used = relay();
+      const answer = await call(used, 'POST', '/task-links', { body });
+      return finish(ctx, used, answer, flags, done => `${command === 'add' ? 'Added' : 'Removed'} ${linkLine(done.result)}`);
+    },
   });
 }
 

@@ -172,6 +172,9 @@ export function MoveTaskDialog({ dialog, ui, close }) {
             />
           </>
         ) : null}
+        {preview && preview.links && chosen && !chosen.refusal && chosen.task_links === false ? (
+          <Alert id="h5-move-links" severity="warning" icon={false} sx={{ mt: 1.5 }}>{t(`The links of this task are not moved: ${keep(chosen.name)} does not support links yet.`)}</Alert>
+        ) : null}
         {busy ? <Typography id="h5-move-busy" variant="body2" color="warning.main" sx={{ mt: 1.5 }}>{busy === 1 ? t('An agent is working in 1 terminal; closing it stops its turn.') : t(`Agents are working in ${busy} terminals; closing them stops their turns.`)}</Typography> : null}
         {counts ? <Typography id="h5-move-counts" variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>{counts}</Typography> : null}
         {refusal ? <DialogError id="h5-move-refusal">{`${text(refusal.error)}${refusal.reason ? `: ${t(refusal.reason)}` : ''}`}</DialogError> : null}

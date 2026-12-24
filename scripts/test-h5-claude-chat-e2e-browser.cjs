@@ -174,15 +174,9 @@ async function newChat(view) {
 async function send(view, text) {
   const box = view.page.locator('#h5-translate-input');
   await box.fill(text);
-  if (view.wide) await box.press('Alt+Enter');
-  else { // as typed: the send arrow held
-    await view.page.locator('#h5-translate-button[data-shown]').waitFor();
-    const at = await view.page.locator('#h5-translate-button').boundingBox();
-    const cdp = await view.page.context().newCDPSession(view.page);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x + at.width / 2, y: at.y + at.height / 2 }] });
-    await view.page.waitForTimeout(650);
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await cdp.detach();
+  if (view.wide) await box.press('Enter');
+  else { // as typed: the send arrow tapped
+    await view.page.locator('#h5-translate-send[data-shown]').tap();
     await view.page.waitForFunction(() => document.getElementById('h5-translate-input').value === '');
   }
 }

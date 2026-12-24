@@ -113,6 +113,10 @@ export const StartCommandDialog = screen(startCommand, 'StartCommandDialog', sta
 export const NameAskScreen = screen(() => import('./screen-name-ask.jsx'), 'NameAskDialog', state => Boolean(state.nameAsk), ui => ui.set({ nameAsk: null }));
 // The banner of an engine on an older version (VersionSkew.jsx): TaskDrawer.jsx draws it only while the update status names one; nothing to close.
 export const VersionSkewBanner = screen(() => import('./screen-skew.jsx'), 'VersionSkewBanner', () => true, () => {});
+// The links of a task (TaskLinksDialog.jsx): the phone's sheet and the Links dialog.
+const taskLinks = () => import('./screen-task-links.jsx');
+export const LinksSheetScreen = screen(taskLinks, 'LinksSheet', state => Boolean(state.linksPopup && state.linksPopup.kind === 'sheet'), ui => ui.set({ linksPopup: null }));
+export const LinksDialogScreen = screen(taskLinks, 'LinksDialog', state => Boolean(state.linksDialog), ui => ui.set({ linksDialog: null }));
 // The terminal's dialogs (Dialogs.jsx), one chunk. An upload that cannot show its progress goes on (h5.js ends the row when it is over).
 const dialogs = () => import('./screen-dialogs.jsx');
 export const CopyScreen = screen(dialogs, 'CopyDialog', state => state.copyText !== null, ui => ui.actions.copyClose && ui.actions.copyClose());

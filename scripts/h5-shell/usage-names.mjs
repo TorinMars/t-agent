@@ -52,6 +52,10 @@ const LABELS = {
   'h5-clip-add': 'Add from this device', 'h5-clip-clear': 'Clear all', 'h5-clip-copy': 'Copy', 'h5-clip-delete': 'Delete', 'h5-clip-more': 'Show more', 'h5-clipboard-cancel': 'Dismiss',
   'h5-clipboard-copy': 'Copy', 'h5-clipboard-copy-translation': 'Copy translation', 'h5-clipboard-translate': 'Translating…', 'h5-close-tasks': 'Close', 'h5-collapse-all': 'Collapse all',
   'h5-command-all': 'All apps', 'h5-command-back': 'Close search', 'h5-command-clear': 'Clear', 'h5-command-more': 'Actions', 'h5-command-row': 'Search result', 'h5-command-tile': 'App tile',
+  'h5-header-links': 'Links', 'h5-header-links-item': 'Links', 'h5-tasklink-item': 'Open link', 'h5-tasklink-more': 'More', 'h5-tasklink-edit': 'Edit links…',
+  'h5-tasklinks-row': 'Open link', 'h5-tasklinks-add': 'Add links…', 'h5-tasklinks-edit': 'Edit links…', 'h5-tasklinks-sheet-row': 'Open link', 'h5-tasklinks-sheet-add': 'Add links…',
+  'h5-tasklinks-sheet-edit': 'Edit links…', 'h5-tasklink-menu-open': 'Open', 'h5-tasklink-menu-copy': 'Copy link', 'h5-tasklink-menu-edit': 'Edit…', 'h5-tasklink-menu-remove': 'Remove',
+  'h5-tasklink-grip': 'Reorder', 'h5-tasklink-remove': 'Remove', 'h5-tasklinks-cancel': 'Cancel', 'h5-tasklinks-save': 'Save', 'h5-tasklinks-paste': 'Add links…',
   'h5-commands': 'Saved commands', 'h5-confirm-accept': 'Confirm', 'h5-confirm-cancel': 'Cancel', 'h5-confirm-extra': 'Extra choice', 'h5-copy-all': 'Copy all', 'h5-copy-close': 'Close',
   'h5-copy-next': 'Next match', 'h5-copy-widen': 'Widen terminal', 'h5-cycle': 'Recent sessions', 'h5-design': 'Docs', 'h5-design-back': 'Back to files', 'h5-design-close': 'Close',
   'h5-design-edit': 'Edit', 'h5-design-files': 'Files', 'h5-design-more': 'More', 'h5-design-more-item': 'Menu item', 'h5-design-outline': 'Outline', 'h5-design-outline-close': 'Close outline',
@@ -174,7 +178,7 @@ const LABELS = {
   'h5-tg-qr-start': 'Log in with a QR code', 'h5-tg-relay-test': 'Send test message', 'h5-tg-save': 'Save', 'h5-tg-start': 'Send code', 'h5-tg-test': 'Send test message',
   'h5-tg-test-call': 'Test call', 'h5-tg-use-here': 'Use this device as the sender', 'h5-tg-use-phone': 'Use phone number instead', 'h5-tg-use-qr': 'Use a QR code instead',
   'h5-tg-verify': 'Log in', 'h5-title-switch': 'Recent sessions', 'h5-token-copy': 'Copy', 'h5-token-create': 'Generate pairing code', 'h5-tr-clear': 'Delete all settings',
-  'h5-tr-review': 'Review before sending', 'h5-tr-review-row': 'Review before sending', 'h5-tr-save': 'Save', 'h5-translate-button': 'Send', 'h5-translate-send': 'Send as typed',
+  'h5-tr-review': 'Review before sending', 'h5-tr-review-row': 'Review before sending', 'h5-tr-save': 'Save', 'h5-translate-button': 'Translate and send', 'h5-translate-send': 'Send',
   'h5-update': 'Update', 'h5-update-all': 'Update all', 'h5-update-background': 'Download updates in the background', 'h5-update-background-setting': 'Download updates in the background', 'h5-update-close': 'Close', 'h5-update-dismiss': 'Close', 'h5-update-force-retry': 'Choose force update…',
   'h5-update-linked-retry': 'Try again', 'h5-update-now': 'Force update now', 'h5-update-retry': 'Try again', 'h5-updated-close': 'Close', 'h5-upload-cancel': 'Cancel', 'h5-usage': 'Plan usage',
   'h5-usage-chip': 'Usage chip', 'h5-usage-clear': 'Clear', 'h5-usage-clear-cancel': 'Cancel', 'h5-usage-clear-confirm': 'Clear', 'h5-usage-day': 'Day', 'h5-usage-days-chart': 'Chart',
@@ -198,7 +202,7 @@ const LABELS = {
 // Names written for reading; they win over LABELS and are shown without the part of the page before them.
 export const NAMES = {
   'h5-cal-views': 'Calendar views', 'h5-attention-view': 'T-Attention view', 'h5-usage-unused-more': 'Show all unused controls',
-  'h5-translate-button': 'Send', 'h5-translate-send': 'Send as typed', 'h5-more-send': 'Send as typed', 'h5-cycle': 'Recent sessions',
+  'h5-translate-button': 'Translate and send', 'h5-translate-send': 'Send', 'h5-more-send': 'Send as typed', 'h5-cycle': 'Recent sessions',
   'h5-commands': 'Saved commands', 'h5-more-commands': 'Saved commands', 'h5-more': 'More tools', 'h5-voice': 'Voice input', 'h5-image': 'Upload image or file',
   'h5-design': 'Docs', 'h5-more-docs': 'Docs', 'h5-attention': 'Attention', 'h5-more-cycle': 'Next running or pending session', 'h5-more-keyboard': 'Terminal keyboard',
   'action:keyboard': 'Terminal keyboard', 'action:draft': 'Draft keyboard', 'action:more': 'More', 'action:width': 'Wide terminal', 'action:maximize': 'Maximize column',
@@ -220,6 +224,7 @@ export const words = () => [...Object.values(LABELS), ...Object.values(NAMES), .
 
 // The part of the page a control belongs to, by the start of its key: it is said before the control's own label ("Editor: Save").
 const AREAS = [
+  [/^h5-(tasklink|header-links)/, 'Links'],
   [/^h5-(access|authenticator|passkey)/, 'Sign-in'], [/^h5-(backend|claude-code|claude-chat-limit)/, 'Agents'], [/^h5-(all-apps|app-|apps-|phone-apps)/, 'Apps'], [/^h5-android/, 'Android app'], [/^h5-iphone/, 'iPhone app'],
   [/^h5-(attention|guide|browser-request|needs)/, 'T-Attention'], [/^h5-cal/, 'Calendar'], [/^h5-(browser|site-)/, 'Browser'], [/^h5-workflow|^h5-browser-workflows/, 'Workflows'], [/^h5-chat/, 'Chat'], [/^h5-clip/, 'Clipboard'],
   [/^h5-command/, 'Search'], [/^h5-(design|file-|files-)/, 'Docs'], [/^h5-viewer/, 'Picture viewer'], [/^h5-editor/, 'Editor'], [/^h5-(engine-proxy|subscription)/, 'Engine proxy'],

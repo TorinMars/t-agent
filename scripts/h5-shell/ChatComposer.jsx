@@ -77,7 +77,7 @@ function Tools({ ui, state, info, onMenu, line = null }) {
         {hiddenMode ? item('h5-chat-add-mode', 'shield', 'Permission mode', { onClick: run(() => setModes(plus())) }) : null}
         {pointer ? item('h5-attention', 'attention', 'Attention', { 'data-action': 'attention', onClick: run(() => ui.actions.toggleAttention()) }) : null}
         <Divider />
-        {item('h5-translate-send', 'keyEnter', 'Send as typed, without translating', { disabled: state.translating, onClick: run(() => document.getElementById('h5-translate')?.requestSubmit()) })}
+        {item('h5-translate-button', 'send', 'Translate and send', { disabled: state.translating, onClick: run(() => ui.actions.translateDraft()) })}
         <Divider />
         <Box component="li" role="none" className="h5-chat-context-line" sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, px: 2, py: 0.5, typography: 'caption', color: 'text.secondary' }}>
           <span>{t('Context')}</span>

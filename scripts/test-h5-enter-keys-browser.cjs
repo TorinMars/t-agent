@@ -1,7 +1,7 @@
-// The Enter keys of the draft box (#h5-translate-input) in real Chromium, with real key presses and a real IME composition (CDP). On a computer: Enter translates and
-// sends, Cmd/Ctrl+Enter and Shift+Enter make a new line at the caret and keep the caret visible, Enter that confirms an IME candidate does nothing, an empty box and a
-// running translation make Enter do nothing. On a touch device the on-screen Return stays a new line (an open on-screen keyboard is a shorter viewport at the same width)
-// and a hardware Enter sends. The server is mocked (no data folder is used).
+// The Enter keys of the draft box (#h5-translate-input) in real Chromium, with real key presses and a real IME composition (CDP). On a computer: Enter sends the text as typed,
+// Option/Alt+Enter translates and sends, Cmd/Ctrl+Enter and Shift+Enter make a new line at the caret and keep the caret visible, Enter that confirms an IME candidate does nothing, an empty box and a
+// running translation make both do nothing. On a touch device the on-screen Return stays a new line (an open on-screen keyboard is a shorter viewport at the same width)
+// and a hardware Enter sends as typed. The server is mocked (no data folder is used).
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -87,13 +87,21 @@ async function computer(browser) {
   const { context, page, input } = await openPage(browser, { viewport: { width: 1280, height: 800 }, touch: false });
   assert.equal(await page.evaluate(() => document.documentElement.dataset.input), 'pointer');
 
-  // Enter translates and sends, once, and adds no line.
+  // Enter sends the text unchanged, once, adds no line and makes no translation request.
   await input.click();
-  await page.keyboard.type('please translate');
+  await page.keyboard.type('please  send this');
   await page.keyboard.press('Enter');
   await waitForSends(page, 2);
-  assert.deepEqual(translations, ['please translate'], 'Enter makes one translate request');
-  assert.deepEqual(await typedToTerminal(page), [TRANSLATED, '\r'], 'Enter sends the translation, then Enter');
+  assert.deepEqual(translations, [], 'Enter makes no translate request');
+  assert.deepEqual(await typedToTerminal(page), ['please  send this', '\r'], 'Enter sends the text as typed, then Enter');
+  assert.equal(await input.inputValue(), '', 'the box is emptied');
+
+  // Alt+Enter translates and sends the result.
+  await page.keyboard.type('please translate');
+  await page.keyboard.press('Alt+Enter');
+  await waitForSends(page, 4);
+  assert.deepEqual(translations, ['please translate'], 'Alt+Enter makes one translate request');
+  assert.deepEqual((await typedToTerminal(page)).slice(2), [TRANSLATED, '\r'], 'Alt+Enter sends the translation, then Enter');
   assert.equal(await input.inputValue(), '', 'the box is emptied');
 
   // Cmd+Enter and Ctrl+Enter: a new line at the caret, replacing a selection; nothing is sent.
@@ -124,20 +132,14 @@ async function computer(browser) {
   assert.equal(await input.inputValue(), 'xy', 'undo takes the new line out');
   await input.fill('');
 
-  // Shift+Enter is a new line. Option+Enter still sends as typed, with no translation.
+  // Shift+Enter is a new line.
   {
     await input.click();
     await page.keyboard.type('one');
     await page.keyboard.press('Shift+Enter');
     await page.keyboard.type('two');
     assert.equal(await input.inputValue(), 'one\ntwo', 'Shift+Enter is a new line');
-    await input.fill('as typed');
-    const sends = (await typedToTerminal(page)).length;
-    const asked = translations.length;
-    await page.keyboard.press('Alt+Enter');
-    await waitForSends(page, sends + 2);
-    assert.equal(translations.length, asked, 'Alt+Enter makes no translate request');
-    assert.deepEqual((await typedToTerminal(page)).slice(sends), ['as typed', '\r']);
+    await input.fill('');
   }
 
   // The box grows with a new line, and the caret stays visible once the box is at its cap and scrolls.
@@ -183,14 +185,14 @@ async function computer(browser) {
     await input.fill('');
   }
 
-  // Empty and spaces-only: Enter neither sends nor adds a line, like the send button.
-  for (const text of ['', '   ', ' \n ']) {
+  // Empty and spaces-only: Enter and Alt+Enter neither send nor add a line, like the send button.
+  for (const [text, keys] of ['', '   ', ' \n '].flatMap(value => [[value, 'Enter'], [value, 'Alt+Enter']])) {
     const sends = (await typedToTerminal(page)).length;
     const asked = translations.length;
     await input.click();
     await input.fill(text);
-    await page.keyboard.press('Enter');
-    await noSend(page, sends, asked, `Enter in a box holding ${JSON.stringify(text)}`);
+    await page.keyboard.press(keys);
+    await noSend(page, sends, asked, `${keys} in a box holding ${JSON.stringify(text)}`);
     assert.equal(await input.inputValue(), text, 'the box is unchanged');
   }
   await input.fill('');
@@ -203,9 +205,9 @@ async function computer(browser) {
     holdTranslation = new Promise(resolve => { release = resolve; });
     await input.click();
     await page.keyboard.type('slow one');
-    await page.keyboard.press('Enter');
-    await page.waitForFunction(() => document.getElementById('h5-translate-button').disabled === true);
-    await page.keyboard.press('Enter');
+    await page.keyboard.press('Alt+Enter');
+    await page.waitForFunction(() => document.getElementById('h5-translate-send').disabled === true);
+    await page.keyboard.press('Alt+Enter');
     await page.keyboard.press('Enter');
     await page.keyboard.type(' more');
     await page.keyboard.press('Enter');
@@ -222,7 +224,7 @@ async function computer(browser) {
     await input.fill('');
   }
 
-  // A held Enter sends once.
+  // A held Alt+Enter sends once.
   {
     const sends = (await typedToTerminal(page)).length;
     const asked = translations.length;
@@ -230,17 +232,19 @@ async function computer(browser) {
     holdTranslation = new Promise(resolve => { release = resolve; });
     await input.click();
     await page.keyboard.type('held');
+    await page.keyboard.down('Alt');
     await page.keyboard.down('Enter');
     await page.keyboard.down('Enter'); // a second down without an up: autorepeat
     await page.keyboard.down('Enter');
     await page.keyboard.up('Enter');
+    await page.keyboard.up('Alt');
     await settle(page);
-    assert.equal(translations.length, asked + 1, 'a held Enter makes one request');
+    assert.equal(translations.length, asked + 1, 'a held Alt+Enter makes one request');
     release();
     holdTranslation = null;
     await waitForSends(page, sends + 2);
     await settle(page);
-    assert.equal((await typedToTerminal(page)).length, sends + 2, 'a held Enter sends once');
+    assert.equal((await typedToTerminal(page)).length, sends + 2, 'a held Alt+Enter sends once');
     await input.fill('');
   }
 
@@ -282,8 +286,8 @@ async function computer(browser) {
     // The next, ordinary Enter sends the Chinese text.
     await page.keyboard.press('Enter');
     await waitForSends(page, sends + 2);
-    assert.equal(translations.at(-1), '\u4f60\u597d', 'the next Enter translates the Chinese text');
-    assert.deepEqual((await typedToTerminal(page)).slice(sends), [TRANSLATED, '\r']);
+    assert.equal(translations.length, asked, 'the next Enter translates nothing');
+    assert.deepEqual((await typedToTerminal(page)).slice(sends), ['\u4f60\u597d', '\r'], 'the Chinese text is sent as typed');
   }
   await context.close();
 }
@@ -320,8 +324,8 @@ async function touchDevice(browser) {
     await page.keyboard.press('Enter');
     await waitForSends(page, sends + 2);
     assert.equal(await hardwareSeen(page), true, 'the very first key press counts');
-    assert.equal(translations.length, asked + 1);
-    assert.deepEqual((await typedToTerminal(page)).slice(sends), [TRANSLATED, '\r'], 'a hardware Enter sends on a touch device');
+    assert.equal(translations.length, asked, 'no translate request');
+    assert.deepEqual((await typedToTerminal(page)).slice(sends), ['from bluetooth', '\r'], 'a hardware Enter sends as typed on a touch device');
     assert.equal(await input.inputValue(), '');
   }
 

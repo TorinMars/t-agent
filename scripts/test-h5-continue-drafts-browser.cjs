@@ -163,7 +163,7 @@ async function typeInBox(page, text, { blur = true } = {}) {
 
     // ── A send on the computer clears both boxes ──
     await pc.page.evaluate(() => document.getElementById('h5-translate-input').focus());
-    await pc.page.keyboard.press('Alt+Enter');
+    await pc.page.keyboard.press('Enter');
     await pc.page.waitForFunction(() => document.getElementById('h5-translate-input').value === '', null, { timeout: 3000 });
     assert.ok(await pc.page.evaluate(() => window.sent.some(data => data.includes('Turn the sync delay'))), 'the computer sent it to the terminal');
     await phone.page.waitForFunction(() => document.getElementById('h5-translate-input').value === '', null, { timeout: 3000 });

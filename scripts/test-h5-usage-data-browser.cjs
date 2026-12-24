@@ -124,7 +124,7 @@ async function openUsageGroup(page) {
 
 async function checkGroup(page, { wide }) {
   const rows = await page.evaluate(() => [...document.querySelectorAll('#h5-usage-top .h5-usage-row')].map(row => [row.querySelector('.h5-usage-name').textContent, row.querySelector('.h5-usage-surface').textContent, row.querySelector('.h5-usage-count').textContent, `${Math.round((row.querySelector('.h5-usage-bar').getBoundingClientRect().width / row.querySelector('.h5-usage-bar').parentElement.getBoundingClientRect().width) * 100)}%`]));
-  assert.deepEqual(rows.map(row => row[0]), ['Send', 'Recent sessions', 'Saved commands', 'Open session', 'Esc key', 'Wide terminal', 'Columns', 'Voice input']);
+  assert.deepEqual(rows.map(row => row[0]), ['Translate and send', 'Recent sessions', 'Saved commands', 'Open session', 'Esc key', 'Wide terminal', 'Columns', 'Voice input']);
   assert.deepEqual(rows[0].slice(1), ['Bottom row · computer', '1,284', '100%']);
   assert.equal(rows[4][1], 'Key row · phone');
   assert.equal(rows[3][1], 'T-Attention');

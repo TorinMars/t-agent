@@ -28,7 +28,7 @@ const BROWSER = new Set(words(`
 const js = name => `public/js/${name}.js`;
 const OWN = {
   I18n: js('i18n'), LearnCollect: js('learn-collect'), MindMap: js('mindmap'), Notebook: js('notebook'), OpenLink: js('open-link'), OssDirect: js('oss-direct'),
-  TALocalKeys: js('local-keys'), TAPasskey: js('passkey-codec'), TARestart: js('restart-recover'), TerminalClipboard: js('terminal-clipboard'),
+  TALocalKeys: js('local-keys'), TaskLink: js('task-link'), TAPasskey: js('passkey-codec'), TARestart: js('restart-recover'), TerminalClipboard: js('terminal-clipboard'),
   TerminalFileLinks: js('terminal-file-links'), TerminalGestures: js('terminal-gestures'), TerminalIme: js('terminal-ime'), TerminalImePairs: js('terminal-ime-pairs'),
   TerminalInputLine: js('terminal-input-line'), TerminalKeys: js('terminal-keys'), TerminalOwner: js('terminal-owner'), TerminalProtocol: js('terminal-protocol'),
   TerminalTranslate: js('terminal-translate'), TerminalViewport: js('terminal-viewport'),

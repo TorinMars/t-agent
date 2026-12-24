@@ -176,6 +176,12 @@ module.exports = {
     { test: 'test/h5-undeclared-names.test.js', sources: ['scripts/h5-shell/**', 'scripts/mindmap/**', 'scripts/notebook/**', 'public/js/*.js', 'lib/*.{js,mjs}', 'services/attention-schedule.js'] },
   ],
 
+  // Files that tests load without a path the selection can follow: a require() with a computed name (`i18n-zh-${name}.js`), a list of file
+  // names read in a loop. A changed file that matches `sources` selects every unit test whose text contains `mention`.
+  sharedLoads: [
+    { name: 'Chinese dictionaries', sources: ['public/js/i18n-zh-*.js'], mention: 'i18n-zh-' },
+  ],
+
   // Sources of the page. A file here that no area claims selects a full run of the browser scripts, as does any file of "shellWide".
   pageRoots: ['public/', 'scripts/h5-shell/', 'scripts/mindmap/', 'scripts/notebook/'],
 

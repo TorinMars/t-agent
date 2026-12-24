@@ -304,6 +304,8 @@ Mind maps are saved as one JSON file each in `<data folder>/mindmaps/` (`~/.tage
 
 Agent sessions in T-Agent terminals can work on the maps with `tcli mindmap` (`node "$TA_TCLI" mindmap help`): `list`, `show` (the topic tree with ids), `create` (blank, or from Markdown or outline text), `rename`, `rm --yes`, `export` (Markdown, outline text, OPML, FreeMind, JSON) and `topic add|edit|mv|rm`. It uses the page's own API behind the terminal credential, so a map open in the page shows the change within 10 seconds. See "Mind maps (tcli mindmap)" in `docs/design/tcli.md`.
 
+Agent sessions can also use the Shell notebooks of a task with `tcli notebook` (`node "$TA_TCLI" notebook help`): `list`, `new`, `show`, `cell add|set|type|move|rm`, `run [--wait]`, `input`, `interrupt`, `restart`, `stop`, `clear`, `rename` and `rm` (`cell rm` and `rm` need `--yes`). It uses the page's own notebook API, so an open page shows cells and output as they change. It works on the tasks of the engine the terminal runs on. See "tcli notebook" in `docs/design/shell-notebook.md`.
+
 ## Editor
 
 The **Editor** app (in the navigation and the Apps sheet, "Open editor" in the session header's More menu, or Edit in the file viewer) edits the files of the shown session's working directory: a file tree with new, rename, move and delete, tabs, syntax colours, find and replace, quick open (Ctrl or Cmd+P), and a warning with a compare view when a file changed on disk. It also searches and replaces in the whole folder, lists the files git reports as changed with a diff for each, and jumps to the definition of a Java name within the folder's sources. It works on this machine and on linked engines, on a computer and on a phone. See `docs/design/file-editor.md`.

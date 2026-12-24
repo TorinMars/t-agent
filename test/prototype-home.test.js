@@ -108,8 +108,9 @@ test('an engine that is not the main one keeps no file: every call goes to the m
   assert.deepEqual(await side.service.list(), [], 'and not here');
   const pushed = await call(side.page, 'PUT', `/${id}`, { screens: [{ id: 'home', html: 'x' }, { id: 'two', html: 'y' }], message: 'hello' });
   assert.equal(pushed.body.version, 1);
-  const comment = await call(side.page, 'POST', `/${id}/comments`, { screen: 'two', x: 0.5, y: 0.25, text: 'Bigger' });
+  const comment = await call(side.page, 'POST', `/${id}/comments`, { screen: 'two', x: 0.5, y: 0.25, text: 'Bigger', anchor: { path: 'body', tag: 'body', ox: 0.5, oy: 0.25 } });
   assert.equal(comment.status, 201);
+  assert.equal(comment.body.anchor.path, 'body', 'the anchor travels with it');
   assert.equal(comment.body.author, 'person');
   const list = await call(side.page, 'GET', '');
   assert.equal(list.body.prototypes[0].screens, 2);

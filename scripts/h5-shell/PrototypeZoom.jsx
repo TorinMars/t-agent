@@ -148,6 +148,16 @@ export function useProtoZoom({ stage, nodeRef, enabled, fit, gap, frames, double
         if (message.phase === 'end' || message.phase === 'cancel') gestures.keep(source, message.live.map(name));
       },
       center: () => { const at = rest(); return at && at.center; },
+      // Moves a zoomed view (the zoom stays) until a point of the page (client px) that lies past the stage's edges is in its middle; else nothing.
+      reveal: point => {
+        const at = isZoomed(view) ? rest() : null;
+        if (!at) return;
+        const { area } = at.geo;
+        const x = point.x - at.center.x;
+        const y = point.y - at.center.y;
+        if (x >= area.left && x <= area.right && y >= area.top && y <= area.bottom) return;
+        set(clampView({ ...view, x: view.x + (area.left + area.right) / 2 - x, y: view.y + (area.top + area.bottom) / 2 - y }, at.geo), true);
+      },
     };
   }
 

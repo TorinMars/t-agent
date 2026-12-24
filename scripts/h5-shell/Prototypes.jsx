@@ -43,6 +43,8 @@ import { DeviceFrame, useSize } from './PrototypeFrame.jsx';
 import { useScreenSwipe } from './PrototypeSwipe.jsx';
 import { useHeldStage, usePinLift, useRevealOnResize } from './PrototypeHold.jsx';
 import { ZoomChip, useProtoZoom } from './PrototypeZoom.jsx';
+import { PinLayer, useProtoPins, useUncertain } from './PrototypePins.jsx';
+import { anchorOf } from './prototype-pins.mjs';
 import { keyStep, neighbourOf, readKey, swipeAllowed, usesArrows } from './prototype-swipe.mjs';
 import { agoText, screensText, tf } from './prototype-words.mjs';
 import { CompareView } from './PrototypeCompare.jsx';
@@ -57,7 +59,7 @@ import { useReducedMotion, usePresence } from './motion.mjs';
 import { useListMotion } from './list-motion.mjs';
 import { copyText } from './copy-text.mjs';
 import {
-  DEVICES, DEVICE_NAMES, POLL_MS, countOpen, fitScale, flowOf, frameOf, groupComments, keepFlow, linkOf, pinPlace, reviseNotice, roundFraction, sessionFor, sessionName,
+  DEVICES, DEVICE_NAMES, POLL_MS, countOpen, fitScale, flowOf, frameOf, groupComments, keepFlow, linkOf, reviseNotice, roundFraction, sessionFor, sessionName,
   sourceKeyOf, srcdocOf, stepBack, stepTo,
 } from './prototypes-model.mjs';
 import { appTarget, clearAppTarget, isApp } from './store.mjs';
@@ -251,9 +253,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   const [overview, setOverview] = useState(false);
   const [commenting, setCommenting] = useState(false);
   const [sheet, setSheet] = useState(false); // the comments sheet of a phone
-  const [pending, setPending] = useState(null); // { screen, x, y }: a pin that is being written
+  const [pending, setPending] = useState(null); // { screen, x, y, anchor }: a pin that is being written
   const [focus, setFocus] = useState('');
-  const [meta, setMeta] = useState(null);
   const [deviceMenu, setDeviceMenu] = useState(null);
   const [moreMenu, setMoreMenu] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -283,6 +284,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   const stageRefs = useCallback(el => { stageRef.current = el; setStageEl(el); }, []);
   const swipeNode = useRef(null); // the wrapper of the device frame: what a swipe moves
   const zoomNode = useRef(null); // around it: what zoom and move scale
+  const pinsRef = useRef(null); // the pins' side of the screen's messages (useProtoPins)
   const liftNode = useRef(null); // inside both: what keeps the pin being written in sight
   const stage = useSize(stageRef);
   const flowRef = useRef(flow);
@@ -427,7 +429,6 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     setViewCanvas(true);
   };
 
-  useEffect(() => { setMeta(null); }, [flow.current, proto && proto.version, old && old.n, device, rotated]);
   // What the screens tell the page: only from the window of the iframe that is shown, only these messages.
   useEffect(() => {
     const onMessage = event => {
@@ -442,12 +443,9 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
       else if (data.type === 'tagent-proto-swipe') { if (stepRef.current.swiping && !stepRef.current.zoomed) swipeRef.current.handle(data); } // a drag inside the screen ("Swipe between screens")
       else if (data.type === 'tagent-proto-touch') zoom.message(shown, data); // the fingers inside the screen ("Zoom and move")
       else if (data.type === 'tagent-proto-key') { const delta = readKey(data); if (delta && stepRef.current.swiping) stepRef.current.stepBy(delta); }
-      else if (data.type === 'tagent-proto-meta') {
-        const number = value => (Number.isFinite(value) ? value : 0);
-        setMeta({ scrollY: number(data.scrollY), height: number(data.height), width: number(data.width), viewHeight: number(data.viewHeight) });
-      } else if (data.type === 'tagent-proto-click' && Number.isFinite(data.x) && Number.isFinite(data.y)) {
-        setPending({ screen: flowRef.current.current, x: roundFraction(data.x), y: roundFraction(data.y) });
-      }
+      else if (data.type === 'tagent-proto-click' && Number.isFinite(data.x) && Number.isFinite(data.y)) {
+        setPending({ screen: flowRef.current.current, x: roundFraction(data.x), y: roundFraction(data.y), anchor: anchorOf(data.anchor) });
+      } else pinsRef.current.message(data); // where the screen is scrolled to and where the comments' elements are
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
@@ -481,6 +479,19 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     edit.built(screen.id, screen.html, content.css);
     return srcdocOf({ html: markSource(screen.html), css: content.css, edit: true });
   }, [edit.editing ? `${screen && screen.id}:${edit.epoch}` : screen && screen.html, edit.editing ? '' : content && content.css]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The pins ("Where a pin is drawn" in docs/design/prototypes.md): the comments whose pins are on the shown screen now, on the version they are shown on.
+  const pinned = useMemo(() => {
+    if (!proto || !screen) return [];
+    if (old) return oldComments ? proto.comments.filter(comment => comment.screen === screen.id && comment.version === old.n) : [];
+    return commenting ? proto.comments.filter(comment => comment.screen === screen.id) : [];
+  }, [proto && proto.comments, screen && screen.id, old && old.n, oldComments, commenting]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pins = useProtoPins({
+    frameRef, screenId: screen ? screen.id : '', drawn: [srcdoc, edit.editing ? edit.epoch : 0, onCanvas, overviewShown, Boolean(compare)],
+    comments: pinned, pending: commenting ? pending : null, version: old ? old.n : proto ? proto.version : 0, onReveal: point => zoom.reveal(point),
+  });
+  pinsRef.current = pins;
+  const uncertain = useUncertain(pins.store);
 
   // The screen that is shown can leave the list while editing (deleted, an undo of a new one, the edits discarded).
   const listed = screens.map(item => item.id).join(' ');
@@ -589,7 +600,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     const pin = pending;
     if (!pin) return;
     try {
-      const added = await api('POST', `/api/prototypes/${encodeURIComponent(id)}/comments`, { screen: pin.screen, x: pin.x, y: pin.y, text, device });
+      const added = await api('POST', `/api/prototypes/${encodeURIComponent(id)}/comments`, { screen: pin.screen, x: pin.x, y: pin.y, text, device, ...(pin.anchor ? { anchor: pin.anchor } : {}) });
       setProto(current => (current ? { ...current, comments: [...current.comments, added] } : current));
       setPending(null);
       setFocus(added.id);
@@ -604,7 +615,11 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   const showComment = comment => {
     setFocus(comment.id);
     setSheet(false);
-    if (screens.some(item => item.id === comment.screen) && comment.screen !== flow.current) { setDirection('forward'); setFlow(current => stepTo(current, comment.screen)); }
+    setPending(null);
+    if (screens.some(item => item.id === comment.screen)) {
+      pins.show(comment, { restore: true, covered: sheet });
+      if (comment.screen !== flow.current) { setDirection('forward'); setFlow(current => stepTo(current, comment.screen)); }
+    }
     setOverview(false);
   };
   const session = proto ? sessionFor(proto.createdBy, sessions) : null;
@@ -798,10 +813,14 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
               ) : (
               <Box ref={stageRefs} id="h5-proto-stage" data-commenting={commenting ? '' : undefined}
                 data-editing={edit.editing ? '' : undefined} sx={{ flex: heldHeight ? `0 0 ${heldHeight}px` : '1 1 auto', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: zoomable ? 'clip' : 'hidden', touchAction, p: `${gap}px`, pb: `${gap + covered}px`, position: 'relative', bgcolor: theme => alpha(theme.palette.common.black, 0.2) }}>
-                <ScreenFrame frame={frame} scale={scale} screen={screen} srcdoc={srcdoc} draw={edit.editing ? edit.epoch : 0} frameRef={frameRef} swipeRef={swipeNode} onLoad={() => { tellMode(); zoom.tell(frameRef.current); edit.loaded(); }} direction={direction} zoomRef={zoomNode} liftRef={liftNode} meta={meta}
-                  pins={old ? (oldComments ? comments.filter(comment => comment.screen === screen.id && comment.version === old.n) : []) : commenting ? comments.filter(comment => comment.screen === screen.id) : []}
-                  pending={commenting ? pending : null} focus={focus}
-                  onPin={(comment, anchor) => { if (old) { setPinNote({ comment, anchor }); return; } setFocus(comment.id); if (phone) setSheet(true); }} />
+                <ScreenFrame frame={frame} scale={scale} screen={screen} srcdoc={srcdoc} draw={edit.editing ? edit.epoch : 0} frameRef={frameRef} swipeRef={swipeNode} onLoad={() => { tellMode(); zoom.tell(frameRef.current); edit.loaded(); pins.loaded(); }} direction={direction} zoomRef={zoomNode} liftRef={liftNode}
+                  pins={pinned} pinStore={pins.store} pending={commenting ? pending : null} focus={focus}
+                  onPin={(comment, anchor, state) => {
+                    if (state === 'out') { setFocus(comment.id); pins.show(comment); return; } // an arrow at a box's edge: scroll there first
+                    if (old) { setPinNote({ comment, anchor }); return; }
+                    setFocus(comment.id);
+                    if (phone) setSheet(true);
+                  }} />
                 {zoomed ? <ZoomChip zoom={zoom} /> : null}
                 {commenting && phone ? (
                   <Button id="h5-proto-comments-open" variant="contained" size="small" onClick={() => setSheet(true)} startIcon={<Icon name="comment" size={18} />}
@@ -842,12 +861,12 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
         ) : null}
         {panelShown ? (
           <Box id="h5-proto-panel" component="aside" aria-label={t('Comments')} sx={{ flex: `0 0 ${PANEL_WIDTH}px`, width: PANEL_WIDTH, borderLeft: 1, borderColor: 'divider', bgcolor: 'background.paper', backgroundImage: overlay(1), display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-            <CommentsPanel proto={proto} screens={screens} focus={focus} onShow={showComment} onReply={replyTo} onStatus={setStatus} onRevise={revise} asking={asking} session={session} />
+            <CommentsPanel proto={proto} screens={screens} focus={focus} uncertain={uncertain} onShow={showComment} onReply={replyTo} onStatus={setStatus} onRevise={revise} asking={asking} session={session} />
           </Box>
         ) : null}
       </Box>
       <BottomSheet id="h5-proto-sheet" open={sheetShown} onClose={() => setSheet(false)} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { maxHeight: '75%', height: '75%', backgroundImage: overlay(2) } } }}>
-        <CommentsPanel proto={proto} screens={screens} focus={focus} onShow={showComment} onReply={replyTo} onStatus={setStatus} onRevise={revise} asking={asking} session={session} onClose={() => setSheet(false)} sheet />
+        <CommentsPanel proto={proto} screens={screens} focus={focus} uncertain={uncertain} onShow={showComment} onReply={replyTo} onStatus={setStatus} onRevise={revise} asking={asking} session={session} onClose={() => setSheet(false)} sheet />
       </BottomSheet>
       <BottomSheet id="h5-proto-edit-sheet" open={sheetUp} onClose={() => setStyleSheet(false)} sx={{ zIndex: SHEET_Z }} slotProps={{ backdrop: { invisible: true }, paper: { sx: { maxHeight: '50%', height: '50%', backgroundImage: overlay(2) } } }}>
         <EditPanel edit={edit} screenName={screen ? screen.name : ''} sheet onClose={() => setStyleSheet(false)} />
@@ -877,7 +896,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
 
 // ---- The screen in its device frame, scaled to fit, with the pins of the comments over it ----
 const SHIFT = 24;
-function ScreenFrame({ frame, scale, screen, srcdoc, draw, frameRef, swipeRef, zoomRef, liftRef, onLoad, direction, meta, pins, pending, focus, onPin }) {
+function ScreenFrame({ frame, scale, screen, srcdoc, draw, frameRef, swipeRef, zoomRef, liftRef, onLoad, direction, pins, pinStore, pending, focus, onPin }) {
   const reduced = useReducedMotion();
   const animation = direction === 'none' || reduced ? 'none' : `${direction === 'back' ? 'h5ProtoBack' : 'h5ProtoForward'} 220ms cubic-bezier(0.4, 0, 0.2, 1)`;
   return (
@@ -890,33 +909,11 @@ function ScreenFrame({ frame, scale, screen, srcdoc, draw, frameRef, swipeRef, z
         {/* The screen: sandboxed (no allow-same-origin, no forms, no popups, no top navigation), the CSP of the srcdoc allows no network. */}
         <iframe key={`${screen.id}:${srcdoc.length}:${draw}`} ref={frameRef} className="h5-proto-screen" translate="no" title={screen.name} sandbox="allow-scripts" srcDoc={srcdoc} onLoad={onLoad}
           style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff', animation }} />
-        <Box className="h5-proto-pins" sx={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
-          {pins.map(comment => {
-            const place = pinPlace(comment, meta, frame);
-            if (!place.visible) return null;
-            return <Pin key={comment.id} comment={comment} left={place.left} top={place.top} scale={scale} focused={focus === comment.id} onClick={event => onPin(comment, event.currentTarget)} />;
-          })}
-          {pending ? <Pin key="pending" pending left={pending.x * frame.width} top={pinPlace({ x: pending.x, y: pending.y }, meta, frame).top} scale={scale} /> : null}
-        </Box>
+        <PinLayer store={pinStore} comments={pins} pending={pending} frame={frame} scale={scale} focus={focus} onPin={onPin} />
       </DeviceFrame>
     </Box>
     </Box>
     </Box>
-  );
-}
-
-// A numbered pin. It lives inside the scaled frame (and inside the zoomed wrapper: `--h5-proto-zoom`), so it is scaled back to a constant size.
-function Pin({ comment, left, top, scale, focused = false, pending = false, onClick }) {
-  const open = pending || (comment && comment.status === 'open');
-  return (
-    <ButtonBase className={`h5-proto-pin${pending ? ' h5-proto-pin-pending' : ''}`} data-comment={comment ? comment.id : undefined} disabled={pending} onClick={onClick}
-      aria-label={pending ? t('New comment') : tf('Comment {1}', comment.n)} title={pending ? t('New comment') : tf('Comment {1}', comment.n)}
-      sx={theme => ({ position: 'absolute', left, top, width: 28, height: 28, borderRadius: '50%', pointerEvents: pending ? 'none' : 'auto', transform: `translate(-50%, -50%) scale(calc(${1 / scale} / var(--h5-proto-zoom, 1)))`,
-        bgcolor: open ? theme.palette.primary.main : theme.palette.grey[600], color: theme.palette.getContrastText(open ? theme.palette.primary.main : theme.palette.grey[600]),
-        font: '600 13px/1 system-ui, sans-serif', border: '2px solid #fff', boxShadow: focused ? `0 0 0 4px ${alpha(theme.palette.primary.main, 0.5)}, 0 2px 6px rgba(0,0,0,0.5)` : '0 2px 6px rgba(0,0,0,0.5)',
-        '&::after': { content: '""', position: 'absolute', inset: -8 } })}>
-      {pending ? '+' : comment.n}
-    </ButtonBase>
   );
 }
 
@@ -966,7 +963,7 @@ function Overview({ proto, frame, current, onPick }) {
 }
 
 // ---- Comments ----
-function CommentsPanel({ proto, screens, focus, onShow, onReply, onStatus, onRevise, asking, session, onClose = null, sheet = false }) {
+function CommentsPanel({ proto, screens, focus, uncertain, onShow, onReply, onStatus, onRevise, asking, session, onClose = null, sheet = false }) {
   const [filter, setFilter] = useState('open');
   const comments = proto ? proto.comments : [];
   const open = countOpen(comments);
@@ -992,7 +989,7 @@ function CommentsPanel({ proto, screens, focus, onShow, onReply, onStatus, onRev
         ) : groups.map(group => (
           <Box key={group.screen || 'removed'} className="h5-proto-group" data-screen={group.screen}>
             <Typography variant="overline" color="text.secondary" translate={group.removed ? undefined : 'no'} sx={{ display: 'block', px: 2, pt: 1.5 }}>{group.removed ? t('Removed screens') : group.name}</Typography>
-            {group.comments.map(comment => <CommentRow key={comment.id} comment={comment} focused={focus === comment.id} onShow={onShow} onReply={onReply} onStatus={onStatus} />)}
+            {group.comments.map(comment => <CommentRow key={comment.id} comment={comment} focused={focus === comment.id} uncertain={uncertain.has(comment.id)} onShow={onShow} onReply={onReply} onStatus={onStatus} />)}
           </Box>
         ))}
       </Box>
@@ -1006,7 +1003,7 @@ function CommentsPanel({ proto, screens, focus, onShow, onReply, onStatus, onRev
   );
 }
 
-function CommentRow({ comment, focused, onShow, onReply, onStatus }) {
+function CommentRow({ comment, focused, uncertain, onShow, onReply, onStatus }) {
   const [replying, setReplying] = useState(false);
   const [text, setText] = useState('');
   const ref = useRef(null);
@@ -1021,7 +1018,7 @@ function CommentRow({ comment, focused, onShow, onReply, onStatus }) {
         <Box component="span" sx={theme => ({ flex: '0 0 auto', width: 24, height: 24, borderRadius: '50%', display: 'grid', placeItems: 'center', font: '600 12px/1 system-ui, sans-serif', bgcolor: comment.status === 'open' ? theme.palette.primary.main : theme.palette.grey[600], color: theme.palette.common.white })}>{comment.n}</Box>
         <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
           <Typography className="h5-proto-comment-text" translate="no" variant="body2" component="span" sx={{ display: 'block', overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{comment.text}</Typography>
-          <Typography variant="caption" color="text.secondary" component="span" sx={{ display: 'block' }}>{`${author(comment.author)} · ${agoText(comment.at)} · ${t(DEVICE_WORD[comment.device] || 'Phone')} · v${comment.version}`}</Typography>
+          <Typography variant="caption" color="text.secondary" component="span" sx={{ display: 'block' }}>{`${author(comment.author)} · ${agoText(comment.at)} · ${t(DEVICE_WORD[comment.device] || 'Phone')} · v${comment.version}`}{uncertain ? <Box component="span" className="h5-proto-comment-uncertain" sx={{ color: 'warning.main' }}>{` · ${t('Place uncertain')}`}</Box> : null}</Typography>
         </Box>
       </ButtonBase>
       {comment.replies.map(reply => (

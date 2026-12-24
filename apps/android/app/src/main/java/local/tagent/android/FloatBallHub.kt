@@ -34,6 +34,12 @@ object FloatBallHub {
 
         /** Another device's entry was just put on the clipboard: the bubble beside the line, when the rules allow it now. */
         fun showCopied(item: CopiedItem)
+
+        /** The shared clipboard changed (the engine's event): an open recent list reads again. */
+        fun clipboardChanged()
+
+        /** Opens the panel "Recent clipboard" beside the line, as the action does (not on the lock screen, not without the line). */
+        fun openRecentClipboard()
     }
 
     /** The service, while it runs and draws the line. */
@@ -55,6 +61,10 @@ object FloatBallHub {
     /** The shared clipboard took another device's entry; without a running line nothing happens, then or later. */
     fun showCopied(item: CopiedItem) {
         listener?.showCopied(item)
+    }
+
+    fun clipboardChanged() {
+        listener?.clipboardChanged()
     }
 
     // ---- T-Agent in front ("Open T-Agent" in "Gestures", docs/design/android-floating-ball.md) ----

@@ -58,6 +58,9 @@ enum class GestureAction(val key: String) {
     MEDIA_NEXT("mediaNext"),
     MEDIA_PREVIOUS("mediaPrevious"),
 
+    /** The panel of what was copied last, to copy an entry again ("The recent list at the floating line" in docs/design/shared-clipboard.md). */
+    RECENT_CLIPBOARD("recentClipboard"),
+
     /** Sends this phone's clipboard to the shared clipboard (docs/design/shared-clipboard.md). A gesture's action only, not a button of the fan. */
     SEND_CLIPBOARD("sendClipboard");
 
@@ -67,7 +70,7 @@ enum class GestureAction(val key: String) {
 }
 
 /** Why an action cannot run on this phone; the settings say it next to the action. */
-enum class Unavailable { NEEDS_ANDROID_9, NEEDS_ANDROID_11, NEEDS_SCREENSHOT_CAPABILITY }
+enum class Unavailable { NEEDS_ANDROID_9, NEEDS_ANDROID_11, NEEDS_SCREENSHOT_CAPABILITY, NEEDS_SHARED_CLIPBOARD }
 
 /**
  * "Open T-Agent" ("Gestures" in docs/design/android-floating-ball.md): T-Agent not in front comes to the front; in front, the app before it comes back.
@@ -159,8 +162,12 @@ object BallGestures {
 
     fun allowed(slot: GestureSlot, action: GestureAction): Boolean = action in choices(slot)
 
-    /** Why [action] cannot run on Android [api] with the screenshot capability granted or not; null when it can. */
-    fun unavailable(action: GestureAction, api: Int, canScreenshot: Boolean): Unavailable? = when (action) {
+    /**
+     * Why [action] cannot run on Android [api] with the screenshot capability granted or not; null when it can. [clipboard]: the Shared clipboard app is on
+     * and this phone shares (the recent list needs both).
+     */
+    fun unavailable(action: GestureAction, api: Int, canScreenshot: Boolean, clipboard: Boolean = false): Unavailable? = when (action) {
+        GestureAction.RECENT_CLIPBOARD -> if (clipboard) null else Unavailable.NEEDS_SHARED_CLIPBOARD
         GestureAction.LOCK_SCREEN -> if (api < 28) Unavailable.NEEDS_ANDROID_9 else null
         GestureAction.SCREENSHOT -> when {
             api < 30 -> Unavailable.NEEDS_ANDROID_11
@@ -175,8 +182,9 @@ object BallGestures {
      * (which comes only from the hold, as the finger stays down), never an action this phone cannot do. Passing the tap on is not run here: it needs the
      * point of the tap and has its own rule ([TapPass.allowed]).
      */
-    fun runs(action: GestureAction, locked: Boolean, api: Int, canScreenshot: Boolean): Boolean =
-        !locked && action != GestureAction.NONE && action != GestureAction.SELECT && action != GestureAction.PASS_TAP && unavailable(action, api, canScreenshot) == null
+    fun runs(action: GestureAction, locked: Boolean, api: Int, canScreenshot: Boolean, clipboard: Boolean = false): Boolean =
+        !locked && action != GestureAction.NONE && action != GestureAction.SELECT && action != GestureAction.PASS_TAP &&
+            unavailable(action, api, canScreenshot, clipboard) == null
 
     fun recognition(assignment: GestureAssignment): Recognition {
         val tap = assignment[GestureSlot.TAP] != GestureAction.NONE

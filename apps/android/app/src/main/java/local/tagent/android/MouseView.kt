@@ -167,6 +167,7 @@ class MouseView(context: Context) : View(context) {
             GestureAction.MEDIA_PLAY_PAUSE -> R.drawable.ic_gesture_play_pause
             GestureAction.MEDIA_NEXT -> R.drawable.ic_music_next
             GestureAction.MEDIA_PREVIOUS -> R.drawable.ic_music_previous
+            GestureAction.RECENT_CLIPBOARD -> R.drawable.ic_gesture_recent_clipboard
             GestureAction.SEND_CLIPBOARD -> R.drawable.ic_clipboard
         }
 
@@ -187,6 +188,7 @@ class MouseView(context: Context) : View(context) {
             GestureAction.MEDIA_PLAY_PAUSE -> R.string.gesture_media_play_pause
             GestureAction.MEDIA_NEXT -> R.string.gesture_media_next
             GestureAction.MEDIA_PREVIOUS -> R.string.gesture_media_previous
+            GestureAction.RECENT_CLIPBOARD -> R.string.gesture_recent_clipboard
             GestureAction.SEND_CLIPBOARD -> R.string.gesture_send_clipboard
         }
 

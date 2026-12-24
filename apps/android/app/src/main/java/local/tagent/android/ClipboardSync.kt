@@ -12,6 +12,7 @@ import androidx.core.content.FileProvider
 import local.tagent.android.core.ClipBubble
 import local.tagent.android.core.ClipEntry
 import local.tagent.android.core.ClipList
+import local.tagent.android.core.ClipPanel
 import local.tagent.android.core.ClipSend
 import local.tagent.android.core.DeviceName
 import local.tagent.android.core.EngineStore
@@ -31,6 +32,8 @@ object ClipboardSync {
     private const val KEY_MARK = "mark"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_SHARE = "share"
+    // The id (not the content) of the entry last taken, sent or picked here: the panel marks it.
+    private const val KEY_CURRENT = "current"
     // Kept on this phone only, not on the engine: it concerns an overlay this phone draws.
     private const val KEY_BUBBLE = "bubble"
     private const val PICTURES = "clipboard"
@@ -83,6 +86,11 @@ object ClipboardSync {
         if (active(context) != before) OngoingNotice.refresh(context)
     }
 
+    /** The id of the entry last put on this phone's clipboard from the history, or sent to it from here; null when none. */
+    fun current(context: Context): String? = prefs(context).getString(KEY_CURRENT)
+
+    fun setCurrent(context: Context, id: String) = prefs(context).putString(KEY_CURRENT, id)
+
     private fun mark(context: Context): Long = prefs(context).getString(KEY_MARK)?.toLongOrNull() ?: 0L
 
     private fun raiseMark(context: Context, at: Long) {
@@ -107,14 +115,63 @@ object ClipboardSync {
                     val clip = entry?.let { write(app, base, it) }
                     if (entry != null && clip != null) {
                         raiseMark(app, entry.createdAt)
+                        setCurrent(app, entry.id)
                         announce(app, clip, entry)
                     }
                 }
                 list
             }
-            if (done != null) Live.post { done(list) }
+            Live.post {
+                FloatBallHub.clipboardChanged() // an open recent list reads again
+                done?.invoke(list)
+            }
         }
     }
+
+    /** Debug builds only set this: stand-in answers of [recent] for a check on the emulator (ClipPanelDebugReceiver). */
+    @Volatile
+    var recentStandIn: (() -> ClipList?)? = null
+
+    /** The newest entries for the panel "Recent clipboard", one request; [done] on the main thread (null: no answer). */
+    fun recent(context: Context, done: (ClipList?) -> Unit) {
+        val app = context.applicationContext
+        Live.background {
+            val standIn = recentStandIn
+            val list = if (standIn != null) standIn() else try {
+                baseOf(app)?.let { base ->
+                    val answer = call(app, "GET", SharedClipboard.listUrl(base, ClipPanel.LIMIT), maxBytes = ClipPanel.LIST_MAX_BYTES)
+                    if (answer?.status != 200) null else SharedClipboard.parseList(answer.body)?.also { remember(app, it) }
+                }
+            } catch (e: Exception) {
+                null
+            }
+            Live.post { done(list) }
+        }
+    }
+
+    /**
+     * Writes the entry the person picked to the clipboard, marked as received; [done] on the main thread with whether it was written. [newest] is the
+     * newest entry's time of the list it was picked from: nothing up to it replaces the choice later.
+     */
+    fun copy(context: Context, entry: ClipEntry, newest: Long, done: (Boolean) -> Unit) {
+        val app = context.applicationContext
+        Live.background {
+            val written = synchronized(lock) {
+                // A text that was not cut needs no address.
+                val written = write(app, baseOf(app) ?: "", entry) != null
+                if (written) {
+                    raiseMark(app, newest)
+                    setCurrent(app, entry.id)
+                }
+                written
+            }
+            Live.post { done(written) }
+        }
+    }
+
+    /** A small picture of an entry whose bytes are in the cache already (the newest received ones); null otherwise: nothing is fetched for it. */
+    fun cachedThumbnail(context: Context, entry: ClipEntry, sideDp: Int): Bitmap? =
+        pictureFile(context, entry).takeIf { it.isFile }?.let { thumbnail(context, it, sideDp) }
 
     /** Puts the entry on the clipboard; the clip as written, null when it could not. */
     private fun write(context: Context, base: String, entry: ClipEntry): ClipData? = try {
@@ -142,7 +199,7 @@ object ClipboardSync {
      */
     fun announce(context: Context, clip: ClipData, entry: ClipEntry, appOn: Boolean = enabled(context), phoneShares: Boolean = shares(context)) {
         val item = CopiedItem(
-            clip, entry.kind, if (entry.kind == "image") "" else ClipBubble.preview(entry.text), entry.sourceName,
+            clip, entry.id, entry.kind, if (entry.kind == "image") "" else ClipBubble.preview(entry.text), entry.sourceName,
             if (entry.kind == "image") thumbnail(context, pictureFile(context, entry)) else null,
             appOn, phoneShares, SharedClipboard.isOwn(entry, deviceId(context)),
         )
@@ -150,8 +207,8 @@ object ClipboardSync {
     }
 
     /** A small bitmap of a picture, about 32 dp on its shorter side; null when it cannot be read. */
-    private fun thumbnail(context: Context, file: File): Bitmap? = try {
-        val wanted = (32 * context.resources.displayMetrics.density).toInt()
+    private fun thumbnail(context: Context, file: File, sideDp: Int = 32): Bitmap? = try {
+        val wanted = (sideDp * context.resources.displayMetrics.density).toInt()
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
         var sample = 1
@@ -168,13 +225,16 @@ object ClipboardSync {
     }
 
     private fun pictureClip(context: Context, base: String, entry: ClipEntry): ClipData? {
-        val answer = call(context, "GET", SharedClipboard.imageUrl(base, entry.id), maxBytes = SharedClipboard.MAX_IMAGE_BYTES + 1, keepBytes = true) ?: return null
-        val bytes = answer.bytes ?: return null
-        if (answer.status != 200 || bytes.isEmpty() || SharedClipboard.imageTooLarge(bytes.size)) return null
         val file = pictureFile(context, entry)
-        val folder = file.parentFile!!.apply { mkdirs() }
-        file.writeBytes(bytes)
-        folder.listFiles()?.sortedByDescending { it.lastModified() }?.drop(PICTURES_KEPT)?.forEach { if (it != file) it.delete() }
+        // An entry's picture never changes: one in the cache already is not fetched again.
+        if (!file.isFile || file.length() == 0L) {
+            val answer = call(context, "GET", SharedClipboard.imageUrl(base, entry.id), maxBytes = SharedClipboard.MAX_IMAGE_BYTES + 1, keepBytes = true) ?: return null
+            val bytes = answer.bytes ?: return null
+            if (answer.status != 200 || bytes.isEmpty() || SharedClipboard.imageTooLarge(bytes.size)) return null
+            val folder = file.parentFile!!.apply { mkdirs() }
+            file.writeBytes(bytes)
+            folder.listFiles()?.sortedByDescending { it.lastModified() }?.drop(PICTURES_KEPT)?.forEach { if (it != file) it.delete() }
+        }
         val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
         return ClipData.newUri(context.contentResolver, SharedClipboard.CLIP_LABEL, uri)
     }
@@ -186,6 +246,7 @@ object ClipboardSync {
         val result = SharedClipboard.sendResult(answer?.status, answer?.body)
         if (result == ClipSend.SENT) {
             SharedClipboard.sentAt(answer?.body)?.let { raiseMark(context, it) }
+            SharedClipboard.parseEntry(answer?.body)?.let { setCurrent(context, it.id) }
             // A send that worked says the app is on: the row gets its button without waiting for an event.
             prefs(context).putBoolean(KEY_ENABLED, true)
             prefs(context).putBoolean(KEY_SHARE, true)

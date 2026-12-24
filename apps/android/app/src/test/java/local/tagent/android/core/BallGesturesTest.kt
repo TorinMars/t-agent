@@ -68,7 +68,13 @@ class BallGesturesTest {
         assertEquals(Unavailable.NEEDS_ANDROID_11, BallGestures.unavailable(GestureAction.SCREENSHOT, 29, true))
         assertEquals(Unavailable.NEEDS_SCREENSHOT_CAPABILITY, BallGestures.unavailable(GestureAction.SCREENSHOT, 34, false))
         assertNull(BallGestures.unavailable(GestureAction.SCREENSHOT, 30, true))
-        for (action in GestureAction.entries.filter { it != GestureAction.LOCK_SCREEN && it != GestureAction.SCREENSHOT }) {
+        assertEquals(Unavailable.NEEDS_SHARED_CLIPBOARD, BallGestures.unavailable(GestureAction.RECENT_CLIPBOARD, 34, true))
+        assertNull(BallGestures.unavailable(GestureAction.RECENT_CLIPBOARD, 26, false, clipboard = true))
+        assertFalse(BallGestures.runs(GestureAction.RECENT_CLIPBOARD, locked = false, api = 34, canScreenshot = true))
+        assertTrue(BallGestures.runs(GestureAction.RECENT_CLIPBOARD, locked = false, api = 34, canScreenshot = true, clipboard = true))
+        assertFalse(BallGestures.runs(GestureAction.RECENT_CLIPBOARD, locked = true, api = 34, canScreenshot = true, clipboard = true))
+        assertEquals(GestureAction.RECENT_CLIPBOARD, GestureAction.parse("recentClipboard"))
+        for (action in GestureAction.entries.filter { it != GestureAction.LOCK_SCREEN && it != GestureAction.SCREENSHOT && it != GestureAction.RECENT_CLIPBOARD }) {
             assertNull("$action runs everywhere", BallGestures.unavailable(action, 26, false))
         }
     }

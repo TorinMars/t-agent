@@ -41,6 +41,7 @@ import { DENSE_ROW, POINTER } from './dense-rows.mjs';
 import { BottomSheet } from './BottomSheet.jsx';
 import { DeviceFrame, useSize } from './PrototypeFrame.jsx';
 import { useScreenSwipe } from './PrototypeSwipe.jsx';
+import { useHeldStage, usePinLift, useRevealOnResize } from './PrototypeHold.jsx';
 import { ZoomChip, useProtoZoom } from './PrototypeZoom.jsx';
 import { keyStep, neighbourOf, readKey, swipeAllowed, usesArrows } from './prototype-swipe.mjs';
 import { agoText, screensText, tf } from './prototype-words.mjs';
@@ -282,6 +283,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   const stageRefs = useCallback(el => { stageRef.current = el; setStageEl(el); }, []);
   const swipeNode = useRef(null); // the wrapper of the device frame: what a swipe moves
   const zoomNode = useRef(null); // around it: what zoom and move scale
+  const liftNode = useRef(null); // inside both: what keeps the pin being written in sight
   const stage = useSize(stageRef);
   const flowRef = useRef(flow);
   flowRef.current = flow;
@@ -639,6 +641,10 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
   const versionsShown = versionsOpen && !phone && !compare;
   const panelShown = commenting && !phone && !versionsShown;
   const sheetShown = commenting && phone && sheet;
+  // While a comment or a reply is written the screen stays as it was at the tap ("A comment being written on a phone").
+  const writing = commenting && Boolean(pending) && !overviewShown;
+  const heldHeight = useHeldStage(stageEl, (phone || state.input !== 'pointer') && (writing || sheetShown));
+  usePinLift({ node: liftNode, stage: stageEl, active: phone && writing });
   const title = proto ? proto.title : '';
   const versionWord = proto ? (old ? tf('Version {1} of {2}', old.n, proto.version) : tf('Version {1}', proto.version)) : '';
   const oldPinCount = old ? comments.filter(comment => comment.version === old.n).length : 0;
@@ -791,8 +797,8 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
                   onBackground={() => { if (edit.editing && edit.eid) edit.select(0); }} apiRef={canvasRef} />
               ) : (
               <Box ref={stageRefs} id="h5-proto-stage" data-commenting={commenting ? '' : undefined}
-                data-editing={edit.editing ? '' : undefined} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: zoomable ? 'clip' : 'hidden', touchAction, p: `${gap}px`, pb: `${gap + covered}px`, position: 'relative', bgcolor: theme => alpha(theme.palette.common.black, 0.2) }}>
-                <ScreenFrame frame={frame} scale={scale} screen={screen} srcdoc={srcdoc} draw={edit.editing ? edit.epoch : 0} frameRef={frameRef} swipeRef={swipeNode} onLoad={() => { tellMode(); zoom.tell(frameRef.current); edit.loaded(); }} direction={direction} zoomRef={zoomNode} meta={meta}
+                data-editing={edit.editing ? '' : undefined} sx={{ flex: heldHeight ? `0 0 ${heldHeight}px` : '1 1 auto', minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: zoomable ? 'clip' : 'hidden', touchAction, p: `${gap}px`, pb: `${gap + covered}px`, position: 'relative', bgcolor: theme => alpha(theme.palette.common.black, 0.2) }}>
+                <ScreenFrame frame={frame} scale={scale} screen={screen} srcdoc={srcdoc} draw={edit.editing ? edit.epoch : 0} frameRef={frameRef} swipeRef={swipeNode} onLoad={() => { tellMode(); zoom.tell(frameRef.current); edit.loaded(); }} direction={direction} zoomRef={zoomNode} liftRef={liftNode} meta={meta}
                   pins={old ? (oldComments ? comments.filter(comment => comment.screen === screen.id && comment.version === old.n) : []) : commenting ? comments.filter(comment => comment.screen === screen.id) : []}
                   pending={commenting ? pending : null} focus={focus}
                   onPin={(comment, anchor) => { if (old) { setPinNote({ comment, anchor }); return; } setFocus(comment.id); if (phone) setSheet(true); }} />
@@ -871,12 +877,13 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
 
 // ---- The screen in its device frame, scaled to fit, with the pins of the comments over it ----
 const SHIFT = 24;
-function ScreenFrame({ frame, scale, screen, srcdoc, draw, frameRef, swipeRef, zoomRef, onLoad, direction, meta, pins, pending, focus, onPin }) {
+function ScreenFrame({ frame, scale, screen, srcdoc, draw, frameRef, swipeRef, zoomRef, liftRef, onLoad, direction, meta, pins, pending, focus, onPin }) {
   const reduced = useReducedMotion();
   const animation = direction === 'none' || reduced ? 'none' : `${direction === 'back' ? 'h5ProtoBack' : 'h5ProtoForward'} 220ms cubic-bezier(0.4, 0, 0.2, 1)`;
   return (
     <Box ref={zoomRef} className="h5-proto-zoom" sx={{ display: 'flex', flex: '0 0 auto' }}>
     <Box ref={swipeRef} className="h5-proto-swipe" sx={{ display: 'flex', flex: '0 0 auto' }}>
+    <Box ref={liftRef} className="h5-proto-lift" sx={{ display: 'flex', flex: '0 0 auto' }}>
       <DeviceFrame frame={frame} scale={scale} name={screen.name}
         boxSx={{ '@keyframes h5ProtoForward': { from: { opacity: 0, transform: `translateX(${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } },
           '@keyframes h5ProtoBack': { from: { opacity: 0, transform: `translateX(-${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } } }}>
@@ -892,6 +899,7 @@ function ScreenFrame({ frame, scale, screen, srcdoc, draw, frameRef, swipeRef, z
           {pending ? <Pin key="pending" pending left={pending.x * frame.width} top={pinPlace({ x: pending.x, y: pending.y }, meta, frame).top} scale={scale} /> : null}
         </Box>
       </DeviceFrame>
+    </Box>
     </Box>
     </Box>
   );
@@ -1002,6 +1010,8 @@ function CommentRow({ comment, focused, onShow, onReply, onStatus }) {
   const [replying, setReplying] = useState(false);
   const [text, setText] = useState('');
   const ref = useRef(null);
+  const replyBox = useRef(null);
+  useRevealOnResize(replyBox, replying); // a phone's keyboard shortens the sheet: the field stays in the list's sight
   useEffect(() => { if (focused && ref.current && ref.current.scrollIntoView) ref.current.scrollIntoView({ block: 'nearest' }); }, [focused]);
   const author = value => (value === 'agent' ? t('Agent') : t('You'));
   const send = async () => { const clean = text.trim(); if (!clean) return; if (await onReply(comment, clean)) { setText(''); setReplying(false); } };
@@ -1021,7 +1031,7 @@ function CommentRow({ comment, focused, onShow, onReply, onStatus }) {
         </Box>
       ))}
       {replying ? (
-        <Box sx={{ ml: 4.5, mt: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
+        <Box ref={replyBox} sx={{ ml: 4.5, mt: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
           <TextField id={`h5-proto-reply-${comment.id}`} size="small" multiline minRows={2} autoFocus label={t('Reply')} value={text} onChange={event => setText(event.target.value)} slotProps={{ htmlInput: { maxLength: 2000 } }} />
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
             <Button size="small" onClick={() => { setReplying(false); setText(''); }}>{t('Cancel')}</Button>

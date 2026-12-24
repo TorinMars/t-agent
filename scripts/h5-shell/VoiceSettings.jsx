@@ -66,12 +66,12 @@ function detailText(item) {
     has('end') && t(END_TEXT[item.end]),
     has('ms') && tfill('Recorded {1} ms', item.ms),
     has('blocks') && has('zero') && tfill('{1} audio blocks, {2} silent', item.blocks, item.zero),
-    has('chars') && tfill('{1} characters', item.chars),
+    has('chars') && tfill('Text: {1} characters', item.chars),
     has('rate') && tfill('Audio {1} Hz', item.rate),
     has('trackRate') && tfill('Microphone {1} Hz', item.trackRate),
     has('muted') && t('Microphone muted'),
-    has('ctx') && tfill('Audio context {1}', item.ctx),
-    has('provider') && tfill('Service {1}', item.provider),
+    has('ctx') && tfill('Audio context: {1}', item.ctx),
+    has('provider') && tfill('Speech service: {1}', item.provider),
   ].filter(Boolean).join(' · ');
 }
 // How long the last recordings of this device took to start, how loud each was and how many results it got: one line each, newest first, in columns.

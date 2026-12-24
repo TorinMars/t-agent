@@ -90,6 +90,55 @@ test('unknown text is shown unchanged rather than dropped', () => {
   assert.equal(load('zh').t('A sentence that is not in the dictionary'), 'A sentence that is not in the dictionary');
 });
 
+// A template whose fixed text is one word ("Service {1}", "{1} characters") matches whole sentences that only start or end with that word: a
+// sentence with its own translation is then half translated as soon as something is added to it (" \u00b7 Docs"), since the templates are tried
+// before a line is split at its dots. Such a template may not match the English of another key and translate it differently.
+// Templates with more fixed text are not looked at. The names below did so when this check came in; do not add to the list, word a new template
+// more specifically ("Speech service: {1}").
+const OLD_ONE_WORD_COLLISIONS = [
+  'Added {1}', 'Address: {1}', 'Apps: {1}', 'Check {1}', 'Clear {1}', 'Click {1}', 'Close {1}', 'Comment {1}', 'Create {1}', 'Delete {1}',
+  'Deleted {1}', 'Edited {1}', 'Editing {1}', 'Every {1}', 'Exit {1}', 'From {1}', 'Installed {1}', 'Message {1}', 'Press {1}', 'Reading {1}',
+  'Remembered: {1}', 'Remove {1}', 'Running {1}', 'Saved {1}', 'Screen {1}', 'Skipped {1}', 'Stopped {1}', 'Synced {1}', 'Terminal {1}',
+  'Track {1}', 'Uncheck {1}', 'Update {1}', 'Updated {1}', 'Using {1}', 'Version {1}', 'Workspace {1}', 'Writing {1}', 'frpc {1}', 'then {1}',
+  'until {1}', '{1} addresses', '{1} answer', '{1} answers', '{1} calls', '{1} card', '{1} cards', '{1} copy', '{1} days', '{1} deleted',
+  '{1} failed', '{1} files', '{1} groups', '{1} hours', '{1} images', '{1} levels', '{1} lines', '{1} messages', '{1} missing', '{1} mistakes',
+  '{1} more', '{1} notices', '{1} only', '{1} open', '{1} parts', '{1} path', '{1} results', '{1} running', '{1} screens', '{1} step', '{1} steps',
+  '{1} tokens', '{1} topics', '{1} used', '{1} waiting', '{1} words', '{1} working',
+];
+
+function oneWordCollisions(entries) {
+  const fill = text => text.replace(/\{(\d+)\}/g, '7$1');
+  const found = new Map(); // template -> one key it takes over
+  for (const [template, target] of Object.entries(entries)) {
+    if (!/^(?:[A-Za-z]+:? \{\d+\}|\{\d+\} [A-Za-z]+)$/.test(template)) continue;
+    const slot = /\{\d+\}/.exec(template)[0];
+    // As in public/js/i18n.js: under four letters of fixed text, the variable part must be a number.
+    const capture = template.replace(slot, '').trim().length < 4 ? '(\\d+(?:\\.\\d+)?)' : '([\\s\\S]*?)';
+    const pattern = new RegExp(`^${template.replace(slot, '\u0000').replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('\u0000', capture)}$`);
+    for (const [key, own] of Object.entries(entries)) {
+      const match = key !== template && pattern.exec(fill(key));
+      if (match && target.replace(slot, match[1]) !== fill(own)) { found.set(template, key); break; }
+    }
+  }
+  return found;
+}
+
+function dictionaryEntries() {
+  const entries = {};
+  const I18n = { add: added => Object.assign(entries, added) };
+  for (const file of DICTIONARIES) vm.runInNewContext(fs.readFileSync(path.join(JS, file), 'utf8'), { I18n, window: {} });
+  return entries;
+}
+
+test('no new one-word template takes over a sentence that has its own translation', () => {
+  const found = oneWordCollisions(dictionaryEntries());
+  const fresh = [...found].filter(([template]) => !OLD_ONE_WORD_COLLISIONS.includes(template)).map(([template, key]) => `"${template}" matches "${key}"`);
+  assert.deepEqual(fresh, []);
+  assert.deepEqual(OLD_ONE_WORD_COLLISIONS.filter(template => !found.has(template)), [], 'these no longer collide: take them off the list');
+  const caught = oneWordCollisions({ ...dictionaryEntries(), 'Service {1}': 'Speech {1}' });
+  assert.ok(caught.has('Service {1}'), 'the check sees "Service {1}" against "Service restarted: ..."');
+});
+
 for (const page of ['h5.html', 'login.html']) {
   test(`${page}: every static label has a Chinese translation`, () => {
     const I18n = load('zh');

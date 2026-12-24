@@ -190,8 +190,8 @@ const LABELS = {
   'h5-workflow-delete': 'Delete', 'h5-workflow-dialog-run': 'Run', 'h5-workflow-new-back': 'Back', 'h5-workflow-new-cancel': 'Cancel', 'h5-workflow-new-create': 'Creating…',
   'h5-workflow-new-next': 'Reading…', 'h5-workflow-run': 'Run', 'h5-workflow-run-again': 'Check again', 'h5-workflow-run-cancel': 'Cancel', 'h5-workflow-run-go': 'Run',
   'h5-workflow-save': 'Saving…',
-  'h5-backend-switch-go': 'Switch', 'h5-workflow-open': 'Open', 'action:attention': 'Attention', 'action:confirm': 'Confirm', 'action:close': 'Close file', 'action:others': 'Close others', 'action:saved': 'Close saved',
-  'action:copy': 'Copy path', 'action:insert': 'Insert path into terminal', 'action:later': 'Later', 'action:paste': 'Paste', 'action:all': 'All', 'action:reload': 'Reload', 'action:deleted': 'Deleted', 'action:clear': 'Clear',
+  'h5-backend-switch-go': 'Switch', 'h5-workflow-open': 'Open', 'action:attention': 'Attention', 'action:confirm': 'Confirm',
+  'action:paste': 'Paste', 'action:all': 'All', 'action:reload': 'Reload', 'action:deleted': 'Deleted', 'action:clear': 'Clear',
   'action:draft': 'Draft keyboard', 'action:keyboard': 'Terminal keyboard', 'action:fill': 'Fill', 'action:send': 'Send', 'action:check': 'Check', 'action:grade': 'Grade the word', 'action:width': 'Wide terminal', 'action:maximize': 'Maximize column',
 };
 
@@ -201,7 +201,7 @@ export const NAMES = {
   'h5-translate-button': 'Send', 'h5-translate-send': 'Send as typed', 'h5-more-send': 'Send as typed', 'h5-cycle': 'Recent sessions',
   'h5-commands': 'Saved commands', 'h5-more-commands': 'Saved commands', 'h5-more': 'More tools', 'h5-voice': 'Voice input', 'h5-image': 'Upload image or file',
   'h5-design': 'Docs', 'h5-more-docs': 'Docs', 'h5-attention': 'Attention', 'h5-more-cycle': 'Next running or pending session', 'h5-more-keyboard': 'Terminal keyboard',
-  'action:keyboard': 'Terminal keyboard', 'action:draft': 'Draft keyboard', 'action:more': 'More', 'action:width': 'Wide terminal', 'action:maximize': 'Maximize column', 'action:close': 'Close column',
+  'action:keyboard': 'Terminal keyboard', 'action:draft': 'Draft keyboard', 'action:more': 'More', 'action:width': 'Wide terminal', 'action:maximize': 'Maximize column',
   'h5-paste-text': 'Paste text', 'h5-add-menu-command': 'Saved command', 'h5-add-menu-key': 'Key combination', 'h5-add-menu-edit': 'Edit before sending',
   'h5-term-width': 'Wide terminal', 'h5-header-new-session': 'New session', 'h5-header-more': 'More (header)', 'h5-refresh': 'Refresh the page', 'h5-header-update': 'Update', 'h5-update': 'Update',
   'h5-sidebar-toggle': 'Fold the task list', 'h5-open-tasks': 'Tasks',

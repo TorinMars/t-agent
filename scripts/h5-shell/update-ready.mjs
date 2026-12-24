@@ -2,7 +2,7 @@
 // background" in docs/design/update-check-and-versions.md). A chunk of its own, loaded by the updater (Update.jsx) only when the update status says
 // something is prepared, or to take the notice back. Restarting is always the person's choice; nothing here runs without a press.
 import { api, t, tfill } from './common.jsx';
-import { LATER_KEY, NOTICE_KEY, readyToTell, withLater } from './update-ready-model.mjs';
+import { KEEPS_RUNNING, LATER_KEY, NOTICE_KEY, RESTART_COST, readyToTell, withLater } from './update-ready-model.mjs';
 
 let last = null; // the status read last
 let started = false;
@@ -39,9 +39,7 @@ function sync(ui) {
   const actions = [{ label: restart ? 'Restart now' : 'Install now', tone: 'primary', run: () => ui.actions.openUpdate && ui.actions.openUpdate(null, { apply: true }) }];
   if (restart && last.update_when_idle && last.update_when_idle.supported) actions.push({ label: 'When idle', run: () => { void whenIdle(ui); } });
   actions.push({ label: 'Later', run: () => { const kept = store(); if (kept) kept.set(LATER_KEY, withLater(kept.get(LATER_KEY), prepared.version, Date.now())); } });
-  const message = t(restart
-    ? 'Restart to use it. Sessions restart: agent conversations resume, but running commands and terminal history are lost.'
-    : 'Install it to use it. Running sessions keep running.');
+  const message = tfill(restart ? 'Restart to use it. {1}' : 'Install it to use it. {1}', t(restart ? RESTART_COST : KEEPS_RUNNING));
   ui.notifyEvent({ title, message, kind: 'update', key: NOTICE_KEY, sticky: true, actions });
 }
 

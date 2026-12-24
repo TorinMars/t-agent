@@ -18,7 +18,7 @@ const {
 } = require('../lib/version-utils');
 const { copyRelease, stageArchive, stageGithubArchive } = require('./archive-updater');
 const { createUpdateSource } = require('./update-source');
-const { createUpdatePrepare } = require('./update-prepare');
+const { createUpdatePrepare, removeStalePrefetchFolders, PREFETCH_PREFIX } = require('./update-prepare');
 const { prepareWorkspace, trackedChanges, dirtyError } = require('../lib/git-update-workspace');
 const { createUpdateWhenIdle, RESTART_REQUIRED, DEFAULT_QUIET_MS } = require('./update-when-idle');
 const { detectSupervisor } = require('../lib/update-supervisor');
@@ -360,16 +360,18 @@ async function check({ background = false, ...options } = {}) {
   return publicState();
 }
 
-function execGit(args, timeout = 60_000, { quiet = false, env = {} } = {}) {
+function execGit(args, timeout = 60_000, { quiet = false, silent = false, env = {} } = {}) {
   return runUpdateCommand('git', args, {
     cwd: projectRoot,
     env: { ...process.env, ...env, PATH: executablePath() },
     timeout,
     maxBuffer: 1024 * 1024,
-  }, { stage: `git:${args[0]}`, errorCode: `GIT_${String(args[0]).toUpperCase()}_FAILED`, quiet });
+  }, { stage: `git:${args[0]}`, errorCode: `GIT_${String(args[0]).toUpperCase()}_FAILED`, quiet, silent });
 }
 // The same command with its start and end kept out of the service log (see runCheck).
 const quietGit = (args, timeout, options) => execGit(args, timeout, { ...options, quiet: true });
+// The Git commands of a background download: not in the update log either.
+const silentGit = (args, timeout, options) => execGit(args, timeout, { ...options, silent: true });
 
 // npm network requests during an update: few retries and a short timeout, so an unreachable network errors within a minute or two instead of waiting the full 10 minutes.
 // Values the user already set in the environment are not overridden. The http log level prints a line for every download so the UI can see it is still moving
@@ -445,17 +447,31 @@ async function runApply({ force = false, expectNoRestart = false } = {}) {
 
 // The packages of a new version, fetched ahead into npm's cache: an install of its two package files in a temporary folder of its own, without scripts, removed
 // afterwards. node_modules of this install is not touched; the install at the restart finds the packages in the cache.
-async function prefetchDependencies(commit) {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-update-deps-'));
+// The same npm, environment (the proxy variables included) and time limit as that install. `signal` ends npm: an Apply that takes over, or the setting
+// turned off. The exit of the service ends it too and removes the folder; a folder of a service that died is removed at the next start.
+async function prefetchDependencies(commit, signal) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), `${PREFETCH_PREFIX}${process.pid}-`));
+  const onExit = () => {
+    preparation.stop();
+    try { fs.rmSync(folder, { recursive: true, force: true }); } catch { /* the next start removes it */ }
+  };
+  process.on('exit', onExit);
   try {
-    for (const file of ['package.json', 'package-lock.json']) fs.writeFileSync(path.join(folder, file), `${await quietGit(['show', `${commit}:${file}`])}\n`);
+    for (const file of ['package.json', 'package-lock.json']) fs.writeFileSync(path.join(folder, file), `${await silentGit(['show', `${commit}:${file}`])}\n`);
+    if (signal.aborted) throw new Error('NPM_PREFETCH_STOPPED');
     await runUpdateCommand(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], {
       cwd: folder,
       env: { ...npmEnv(), npm_config_loglevel: 'warn' },
       timeout: 10 * 60_000,
       maxBuffer: 8 * 1024 * 1024,
-    }, { stage: 'prefetching', errorCode: 'NPM_PREFETCH_FAILED', quiet: true });
+      signal,
+    }, { stage: 'prefetching', errorCode: 'NPM_PREFETCH_FAILED', silent: true });
+  } catch (error) {
+    // The service log only (redacted by the runner): the update log of the page gets the one line with the code.
+    if (!signal.aborted && error.details) console.error('[update] prefetch:', error.details);
+    throw error;
   } finally {
+    process.removeListener('exit', onExit);
     fs.rmSync(folder, { recursive: true, force: true });
   }
 }
@@ -549,6 +565,8 @@ async function apply(options = {}) {
   if (serverRestart.pending() || restartPromise) throw Object.assign(new Error('RESTART_PENDING'), { statusCode: 409 });
   // A download that is under way is waited for: the two never run beside each other.
   const downloading = preparation.running();
+  // Its Git steps finish; a dependency pre-fetch is ended, since the install of the update does that work.
+  preparation.hurry();
   if (downloading) saveState({ status: 'updating', stage: 'waiting_for_download', error: null, message: 'Waiting for the background download to finish' });
   applyPromise = (downloading ? downloading.then(() => runApply(options)) : runApply(options)).catch(error => {
     if (error.message === RESTART_REQUIRED) throw error; // the state is what the re-check just saved: available
@@ -618,7 +636,7 @@ const serverRestart = createServerRestart({
 // "Download updates in the background" (services/update-prepare.js).
 const preparation = createUpdatePrepare({
   db,
-  git: quietGit,
+  git: silentGit,
   isGit: () => installationType() === 'git',
   runningCommit,
   remote: config.gitRemote,
@@ -688,6 +706,7 @@ function markNotified(version) {
 }
 
 function start() {
+  removeStalePrefetchFolders(os.tmpdir());
   if (!config.updateCheckEnabled || timer) return;
   void preparation.restore().catch(error => console.error('[update-check]', safeError(error))).finally(() => preparation.start());
   const schedule = () => check({ background: true }).catch(error => console.error('[update-check]', safeError(error) + (error.cause_code && error.cause_code !== error.message ? ` (${error.cause_code})` : '')));

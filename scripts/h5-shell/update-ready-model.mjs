@@ -2,6 +2,9 @@
 // docs/design/update-check-and-versions.md). Pure, so they are tested alone (test/update-ready-model.test.js).
 export const NOTICE_KEY = 'update-ready';
 // The shared page state: the versions answered with "Later" ({ v: { <version>: ms } }, merged per version by services/page-state-merge.js).
+// What applying a prepared version costs, the one wording of the notice and of the Update dialog.
+export const RESTART_COST = 'Sessions restart: agent conversations resume, but running commands and terminal history are lost.';
+export const KEEPS_RUNNING = 'Running sessions keep running.';
 export const LATER_KEY = 'update-later';
 
 const parts = version => String(version || '').split(/[.+-]/).slice(0, 3).map(Number);

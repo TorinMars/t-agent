@@ -24,6 +24,7 @@ import { LinkedList, useLinkedUpdates } from './LinkedUpdates.jsx';
 import { RESTART_GRACE_MS, SLOW_RESTART_MS } from './restart-wait.mjs';
 import { checkFailureKind, checkFailureText, lastCheckedText, withinLimit } from './update-check-failure.mjs';
 import { HIT_44, TOUCH } from './theme.mjs';
+import { KEEPS_RUNNING, RESTART_COST } from './update-ready-model.mjs';
 import { mainAhead, mainErrorText, mainRowOf, sourceNote } from './update-source-text.mjs';
 
 // The texts of the updater (the same as the old desktop page's, so the Chinese dictionary keeps its translations).
@@ -267,6 +268,8 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
   const noRestart = shown && shown.restart_required === false;
   const updateHere = view.phase === 'available' && admin;
   const prepared = shown && shown.prepared && shown.prepared.version === shown.remote_version ? shown.prepared : null;
+  // With a version downloaded ahead, or on its way, the status row says that instead of only that there is one.
+  const readyText = shown && shown.status === 'available' && (prepared ? (noRestart ? 'Downloaded, ready to install' : 'Downloaded, ready to restart') : shown.preparing ? 'Downloading in the background' : null);
   const nowLabel = forcing ? 'Force update now' : prepared ? (noRestart ? 'Install now' : 'Restart now') : 'Update now';
   // "Update now" updates this machine at once, with the ticked services; the others are updated by "Update all" (each when it is idle).
   const offerNow = updateHere;
@@ -312,7 +315,7 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
           <Box component="dl" id="h5-update-versions" sx={{ m: 0, mb: 2, display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 2, rowGap: 0.5, typography: 'body2', '& dt': { color: 'text.secondary' } }}>
             <Detail label="Current version" id="h5-update-current">{shown.local_version || '?'}</Detail>
             <Detail label="Latest version" id="h5-update-latest">{waiting ? tfill('{1} (after {2})', waiting.version, keep(waiting.name)) : shown.remote_version || '?'}</Detail>
-            <Detail label="Status" id="h5-update-status">{pending ? t('Checking…') : waiting ? tfill('Waiting for {1}', keep(waiting.name)) : `${t(statusLabel(shown.status))}${shown.status === 'failed' && shown.last_good_status === 'available' ? ` · ${t(statusLabel('available'))}` : ''}`}</Detail>
+            <Detail label="Status" id="h5-update-status">{pending ? t('Checking…') : waiting ? tfill('Waiting for {1}', keep(waiting.name)) : `${t(readyText || statusLabel(shown.status))}${shown.status === 'failed' && shown.last_good_status === 'available' ? ` · ${t(statusLabel('available'))}` : ''}`}</Detail>
             <Detail label="Install type" id="h5-update-install">{t(installLabel(shown.install_type))}</Detail>
             <Detail label="Last checked" id="h5-update-checked">{formatTime(shown.last_checked_at)}</Detail>
             {shown.last_check_failed_at ? <Detail label="Last try failed" id="h5-update-failed-at">{formatTime(shown.last_check_failed_at)}</Detail> : null}
@@ -342,11 +345,16 @@ export function UpdateDialog({ ui, open, onClose, setStatus, reloadAfterRestart,
             {admin && !prepared && !shown.preparing && shown.prepare_error ? <Typography id="h5-update-download-failed" variant="body2" color="text.secondary">{tfill('Not downloaded in the background: {1}', t(errorLabel(shown.prepare_error)))}</Typography> : null}
             {admin ? (
               <>
-                <Typography id="h5-update-warning" variant="body2" color="warning.main">
+                {prepared && !forcing ? (
+                  <Typography id="h5-update-warning" variant="body2" color={noRestart ? 'text.secondary' : 'warning.main'}>
+                    {t(noRestart ? KEEPS_RUNNING : RESTART_COST)}
+                    {!noRestart && prepared.deps !== 'none' ? <Box component="span" sx={{ display: 'block' }}>{t('The restart also installs dependencies and takes a minute or two.')}</Box> : null}
+                  </Typography>
+                ) : <Typography id="h5-update-warning" variant="body2" color="warning.main">
                   {t(noRestart ? 'Only frontend assets are updated; the service will not restart and existing shells stay connected. Refresh the page manually afterwards.'
                     : archive ? 'The update downloads the official install package, then installs dependencies and restarts the service. Existing shell connections will be interrupted.'
                       : 'The update checks the Git workspace and fast-forwards the code, then installs dependencies and restarts the service. Existing shell connections will be interrupted.')}
-                </Typography>
+                </Typography>}
                 <Typography variant="body2" color="text.secondary">{t('The SQLite database is backed up before updating; accounts, tokens, tasks and working directories are not overwritten.')}</Typography>
                 {/* The force option is offered only after an update was blocked by local changes ("Choose force update…"): shown
                     every time, it read like a warning that the install has uncommitted changes. */}

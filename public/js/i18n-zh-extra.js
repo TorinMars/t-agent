@@ -112,6 +112,9 @@ I18n.add({
   // "Updated to v…" (UpdatedNotice.jsx)
   'Updated to v{1}': '已更新到 v{1}',
   'T-Agent {1} is ready': 'T-Agent {1} 已准备好',
+  // The notice's text: {1} is what a restart costs (update-ready-model.mjs), already translated
+  'Restart to use it. {1}': '重启后生效。{1}',
+  'Install it to use it. {1}': '安装后生效。{1}',
   'v{1} is downloaded and ready. Restart to use it.': 'v{1} 已下载完成，重启后生效。',
   'v{1} is downloaded and ready. Install it to use it.': 'v{1} 已下载完成，安装后生效。',
   'Downloading v{1} in the background…': '正在后台下载 v{1}…',

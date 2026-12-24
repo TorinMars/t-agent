@@ -10,7 +10,7 @@ const vm = require('node:vm');
 const { createRequire } = require('node:module');
 const { execFileSync } = require('node:child_process');
 const express = require('express');
-const { createUpdatePrepare, PREPARED_REF, FIRST_MS, EVERY_MS, SETTING_KEY } = require('../services/update-prepare');
+const { createUpdatePrepare, PREFETCH_PREFIX, PREPARED_REF, FIRST_MS, EVERY_MS, SETTING_KEY } = require('../services/update-prepare');
 const { createUpdateSourceSettingsRouter } = require('../routes/update-source');
 const merge = require('../services/page-state-merge');
 const registry = require('../lib/settings-registry');
@@ -219,21 +219,29 @@ test('the engine looks by itself only while the setting is on: first after 2 min
 });
 
 // ---- The update manager around it: the real file in a sandbox, its Git commands in the temporary install, "GitHub" the temporary remote. ----
-function manager(w) {
+function manager(w, { env = {}, npm = null } = {}) {
   const filename = require.resolve('../services/update-manager');
   const realRequire = createRequire(filename);
   const calls = [];
+  const tmp = fs.mkdtempSync(path.join(root, 'tmp-'));
+  const handlers = [];
+  const runs = [];
   const mocks = {
+    os: { ...os, tmpdir: () => tmp },
     fs: { ...fs, mkdirSync: (dir, options) => (String(dir).startsWith(os.tmpdir()) ? fs.mkdirSync(dir, options) : undefined), readFileSync: (file, ...rest) => fs.readFileSync(path.basename(String(file)) === 'VERSION.json' ? path.join(w.install, 'VERSION.json') : file, ...rest) },
     child_process: { execFileSync: () => w.first },
     '../db': w.db,
     '../config': { gitRemote: 'origin', gitBranch: 'main', updateCheckIntervalMs: 1000, updateCheckEnabled: true },
     '../lib/update-command': {
       logUpdate() {}, recentLog: () => [], clearLog() {}, runWithProgress: (label, run) => run(() => {}),
-      runUpdateCommand: async (file, args, options) => {
+      runUpdateCommand: async (file, args, options, meta) => {
         calls.push([path.basename(file), ...args]);
+        runs.push({ file: path.basename(file), args: [...args], options, meta });
         if (file === 'git') return sh(w.install, ...args);
-        if (file === 'npm') w.installs.push({ cwd: options.cwd, args: [...args], files: fs.readdirSync(options.cwd).filter(name => name.startsWith('package')).sort() });
+        if (file === 'npm') {
+          w.installs.push({ cwd: options.cwd, args: [...args], files: fs.readdirSync(options.cwd).filter(name => name.startsWith('package')).sort() });
+          if (npm) return npm(options);
+        }
         return '';
       },
     },
@@ -242,11 +250,15 @@ function manager(w) {
   const exits = [];
   const context = {
     require: name => mocks[name] || realRequire(name), module: { exports: {} }, __dirname: path.dirname(filename),
-    process: { env: {}, platform: process.platform, execPath: process.execPath, exit: code => exits.push(code) },
+    AbortController,
+    process: {
+      env, pid: process.pid, platform: process.platform, execPath: process.execPath, exit: code => exits.push(code),
+      on: (name, fn) => { handlers.push({ name, fn }); }, removeListener: (name, fn) => { const at = handlers.findIndex(item => item.fn === fn); if (at >= 0) handlers.splice(at, 1); },
+    },
     setTimeout: () => ({ unref() {} }), setInterval: () => ({ unref() {} }), console,
   };
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), context);
-  return { updates: context.module.exports, calls };
+  return { updates: context.module.exports, calls, runs, handlers, tmp };
 }
 const until = async (check, what) => {
   const end = Date.now() + 10_000;
@@ -283,8 +295,95 @@ test('the packages of a new version are fetched in a temporary folder of their o
   assert.deepEqual(w.installs[0].args, ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund']);
   assert.deepEqual(w.installs[0].files, ['package-lock.json', 'package.json']);
   assert.ok(w.installs[0].cwd.startsWith(os.tmpdir()) && !w.installs[0].cwd.startsWith(w.install));
+  assert.ok(path.basename(w.installs[0].cwd).startsWith(`${PREFETCH_PREFIX}${process.pid}-`));
   assert.equal(fs.existsSync(w.installs[0].cwd), false, 'removed afterwards');
   assert.deepEqual(snapshot(w.install), before);
+});
+
+// A pre-fetch that only ends when it is told to, as a slow npm would.
+const hanging = options => new Promise((resolve, reject) => {
+  const stop = () => reject(new Error('NPM_PREFETCH_FAILED'));
+  if (options.signal.aborted) stop(); else options.signal.addEventListener('abort', stop);
+});
+const PROXY = { HTTPS_PROXY: 'http://127.0.0.1:1', https_proxy: 'http://127.0.0.1:1', NO_PROXY: 'localhost' };
+
+test('the pre-fetch has the environment and the time limit of the update\'s install, an Apply that takes over ends it, and none of the background commands is in the update log', async () => {
+  const w = harness();
+  let first = true;
+  const { updates, runs, handlers } = manager(w, { env: { ...PROXY }, npm: options => { if (!first) return ''; first = false; return hanging(options); } });
+  release(w.remote, '1.1.0', { dependency: '2.0.0' });
+  await updates.check({ force: true });
+  await until(() => w.installs.length === 1, 'the pre-fetch runs');
+  const prefetch = runs.find(run => run.file === 'npm');
+  assert.equal(handlers.filter(item => item.name === 'exit').length, 1);
+  assert.equal(updates.publicState().preparing, true);
+  const background = runs.filter(run => run.meta?.silent);
+  assert.ok(background.some(run => run.args[0] === 'update-ref'), 'the Git steps of the preparation are silent');
+  assert.equal(runs.some(run => run.args.join(' ').includes('update-prepared') && !run.meta?.silent), false);
+  const applied = await updates.apply();
+  assert.equal(prefetch.options.signal.aborted, true);
+  assert.equal(applied.stage, 'restarting');
+  assert.equal(handlers.filter(item => item.name === 'exit').length, 0);
+  const install = runs.filter(run => run.file === 'npm')[1];
+  for (const [name, value] of Object.entries(PROXY)) assert.deepEqual([prefetch.options.env[name], install.options.env[name]], [value, value], name);
+  assert.equal(prefetch.options.timeout, install.options.timeout);
+  assert.equal(prefetch.options.timeout, 10 * 60_000);
+});
+
+test('the exit of the service ends the pre-fetch and removes its folder, and the setting turned off ends it', async () => {
+  for (const end of ['exit', 'off']) {
+    const w = harness();
+    const { updates, runs, handlers } = manager(w, { npm: hanging });
+    release(w.remote, '1.1.0', { dependency: '2.0.0' });
+    await updates.check({ force: true });
+    await until(() => w.installs.length === 1, 'the pre-fetch runs');
+    if (end === 'exit') handlers.find(item => item.name === 'exit').fn();
+    else await updates.background.set(false);
+    assert.equal(runs.find(run => run.file === 'npm').options.signal.aborted, true, end);
+    if (end === 'exit') assert.equal(fs.existsSync(w.installs[0].cwd), false, 'removed at once');
+    await until(() => !updates.publicState().preparing, 'ended');
+    assert.equal(fs.existsSync(w.installs[0].cwd), false, end);
+  }
+});
+
+test('a folder that a service left when it died is removed at the next start; one of a running engine stays', async () => {
+  const w = harness();
+  const { updates, tmp } = manager(w);
+  const dead = execFileSync(process.execPath, ['-p', 'process.pid'], { encoding: 'utf8' }).trim();
+  const folders = { dead: `${PREFETCH_PREFIX}${dead}-aaaaaa`, own: `${PREFETCH_PREFIX}${process.pid}-bbbbbb`, running: `${PREFETCH_PREFIX}${process.ppid}-cccccc`, other: 'something-else' };
+  for (const name of Object.values(folders)) fs.mkdirSync(path.join(tmp, name, 'node_modules'), { recursive: true });
+  updates.start();
+  assert.deepEqual(fs.readdirSync(tmp).sort(), [folders.running, folders.other].sort());
+});
+
+test('a silent command leaves nothing in the update log, whether it works or fails, and its signal ends it', async () => {
+  const { runUpdateCommand, recentLog, clearLog } = require('../lib/update-command');
+  clearLog();
+  const meta = { stage: 'prefetching', errorCode: 'NPM_PREFETCH_FAILED', silent: true };
+  await runUpdateCommand(process.execPath, ['-e', ''], {}, meta);
+  await assert.rejects(runUpdateCommand(process.execPath, ['-e', 'process.exit(1)'], {}, meta), /NPM_PREFETCH_FAILED/);
+  const controller = new AbortController();
+  const running = runUpdateCommand(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { signal: controller.signal }, meta);
+  controller.abort();
+  await assert.rejects(running, /NPM_PREFETCH_FAILED/);
+  assert.deepEqual(recentLog(), []);
+});
+
+test('the state the page reads about the background download holds no path, ref or error text', async () => {
+  const w = harness();
+  await w.publish('1.1.0');
+  await w.preparation.prepare();
+  const keys = ['background_updates', 'prepare_error', 'prepared', 'preparing'];
+  const state = w.preparation.publicState('1.0.0');
+  assert.deepEqual(Object.keys(state).sort(), keys);
+  assert.deepEqual(Object.keys(state.prepared).sort(), ['at', 'commit', 'deps', 'restart_required', 'version']);
+  const failed = harness();
+  await failed.publish('1.1.0');
+  fs.writeFileSync(path.join(failed.install, 'server.js'), '// mine\n');
+  await failed.preparation.prepare();
+  const blocked = failed.preparation.publicState('1.0.0');
+  assert.equal(blocked.prepare_error, 'WORKTREE_DIRTY');
+  assert.doesNotMatch(JSON.stringify([state, blocked]), /refs\/|server\.js|t-agent-update|[\\/]/);
 });
 
 test('the engine\'s own timer check downloads nothing by itself, and Apply waits for a preparation that is under way', async () => {

@@ -3,6 +3,8 @@
 // "Prepared" means: the objects of the announced commit are in this checkout, verified the way Apply verifies them, and kept under the ref PREPARED_REF; when
 // its dependencies differ, npm's cache has them. HEAD, the working tree and node_modules are never touched. Everything is injected (git, the database, the
 // timers), so this module has no process of its own and a test drives it with a temporary repository.
+const fs = require('node:fs');
+const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
 const { validateVersionManifest, compareSemver } = require('../lib/version-utils');
 const { requiresRestart, runtimeMetadata } = require('../lib/update-impact');
@@ -18,6 +20,20 @@ const MAX_ATTEMPTS = 3;
 // A retry cannot fix these: a person has to look at the checkout (the same as "Update all").
 const PERMANENT = new Set(['WORKTREE_DIRTY', 'BRANCH_DIVERGED', 'NO_GIT_CHANGES']);
 const codeOf = error => (error && /^[A-Z0-9_]+$/.test(error.message || '') ? error.message : 'UPDATE_PREPARE_FAILED');
+// The temporary folders of the dependency pre-fetch carry the process id of the service that made them.
+const PREFETCH_PREFIX = 't-agent-update-deps-';
+const processAlive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+// Removes the folders a service left behind when it died. Called at the start: nothing of this process is under way yet, so its own id counts as left
+// behind too (ids are reused). A folder of another running engine on this computer stays.
+function removeStalePrefetchFolders(dir, { self = process.pid, alive = processAlive } = {}) {
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch { return; }
+  for (const name of names) {
+    const pid = Number((new RegExp(`^${PREFETCH_PREFIX}(\\d+)-`).exec(name) || [])[1]);
+    if (!pid || (pid !== self && alive(pid))) continue;
+    try { fs.rmSync(path.join(dir, name), { recursive: true, force: true }); } catch { /* the next start tries again */ }
+  }
+}
 
 function createUpdatePrepare({
   db, git, isGit, runningCommit = null, remote = 'origin', branch = 'main',
@@ -28,6 +44,9 @@ function createUpdatePrepare({
   let timer = null;
   let started = false;
   let attempts = null; // { version, count, gave_up, code }
+  let fetching = null; // the AbortController of the preparation under way: it ends the dependency pre-fetch
+
+  const hurry = () => { fetching?.abort(); };
 
   const parsed = row => { try { return JSON.parse(row?.value || 'null'); } catch { return null; } };
   const writeSetting = value => db.prepare(`INSERT INTO system_state (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
@@ -91,17 +110,18 @@ function createUpdatePrepare({
   }
 
   // Fetches the packages of the new lock file into npm's cache, at most once a version.
-  async function dependencies(commit, version) {
+  async function dependencies(commit, version, signal) {
     const lockOf = async rev => runtimeMetadata('package-lock.json', await git(['show', `${rev}:package-lock.json`]));
     let same = false;
     try { same = isDeepStrictEqual(await lockOf(runningCommit || 'HEAD'), await lockOf(commit)); } catch { /* unreadable: treated as different */ }
     if (same) return 'none';
     const tried = stored().deps;
     if (tried && tried.version === version) return tried.result;
+    if (signal.aborted) return 'skipped';
     const note = result => writeRecord({ ...stored(), deps: { version, result } });
     note('skipped'); // written before the start, so an interrupted fetch is not started again
     try {
-      await prefetch(commit);
+      await prefetch(commit, signal);
       note('cached');
       return 'cached';
     } catch (error) {
@@ -111,6 +131,8 @@ function createUpdatePrepare({
   }
 
   async function work(version, source) {
+    const abort = new AbortController();
+    fetching = abort;
     try {
       const target = source && source.from && source.from.source === 'main' ? source.commit : `${remote}/${branch}`;
       if (!target) throw new Error('NO_GIT_CHANGES');
@@ -121,7 +143,7 @@ function createUpdatePrepare({
       if (changes.length) throw dirtyError(changes);
       await git(['update-ref', PREPARED_REF, commit]);
       const restartRequired = await requiresRestart(git, runningCommit, commit);
-      const deps = restartRequired ? await dependencies(commit, version) : 'none';
+      const deps = restartRequired ? await dependencies(commit, version, abort.signal) : 'none';
       if (!enabled()) { await drop(); return; }
       setRecord({ version, commit, at: new Date(now()).toISOString(), deps, restart_required: restartRequired });
       attempts = null;
@@ -132,6 +154,8 @@ function createUpdatePrepare({
       attempts = { version, count, code, gave_up: PERMANENT.has(code) || count >= MAX_ATTEMPTS };
       await drop();
       log(`v${version} could not be downloaded ahead: ${code}${attempts.gave_up ? '' : '; tried again at the next check'}`);
+    } finally {
+      fetching = null;
     }
   }
 
@@ -172,6 +196,7 @@ function createUpdatePrepare({
     schedule(FIRST_MS);
   }
   function stop() {
+    hurry();
     if (timer) clearTimer(timer);
     timer = null;
   }
@@ -194,7 +219,7 @@ function createUpdatePrepare({
     };
   }
 
-  return { enabled, setEnabled, prepare, ready, restore, drop, start, stop, publicState, running: () => running };
+  return { enabled, setEnabled, prepare, ready, restore, drop, start, stop, hurry, publicState, running: () => running };
 }
 
-module.exports = { createUpdatePrepare, SETTING_KEY, RECORD_KEY, PREPARED_REF, FIRST_MS, EVERY_MS, JITTER_MS, MAX_ATTEMPTS };
+module.exports = { createUpdatePrepare, removeStalePrefetchFolders, PREFETCH_PREFIX, SETTING_KEY, RECORD_KEY, PREPARED_REF, FIRST_MS, EVERY_MS, JITTER_MS, MAX_ATTEMPTS };

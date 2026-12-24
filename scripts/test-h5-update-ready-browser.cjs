@@ -176,7 +176,6 @@ const SCENARIOS = {
     assert.equal((await page.locator('#h5-update-now').textContent()).trim(), 'Restart now');
     await page.locator(NOTICE).waitFor({ state: 'detached' }); // not on top of the dialog
     await page.waitForFunction(() => /Ready to restart/.test((document.querySelector('[data-engine="7"] .h5-update-linked-state') || {}).textContent || ''));
-    await shot(page, 'dialog-ready-1440');
     await page.locator('#h5-update-dismiss').click();
     await page.locator(NOTICE).waitFor();
 
@@ -194,6 +193,52 @@ const SCENARIOS = {
     await page.waitForFunction(() => /A new version is available/.test((document.getElementById('h5-update-state') || {}).textContent || ''));
     await context.close();
   },
+  async 'the Update dialog in the ready and the preparing state: one story, in both languages and widths'(browser) {
+    const RESTART = [/Sessions restart: agent conversations resume/, /\u4f1a\u8bdd\u4f1a\u91cd\u65b0\u542f\u52a8/];
+    const INSTALLS = [/also installs dependencies/, /\u91cd\u542f\u65f6\u8fd8\u4f1a\u5b89\u88c5\u4f9d\u8d56/];
+    const OLD = [/checks the Git workspace/, /\u5feb\u8fdb\u4ee3\u7801/];
+    const READY = ['Downloaded, ready to restart', '\u5df2\u4e0b\u8f7d\uff0c\u7b49\u5f85\u91cd\u542f'];
+    const COMING = ['Downloading in the background', '\u6b63\u5728\u540e\u53f0\u4e0b\u8f7d'];
+    for (const [language, zh] of [[0, false], [1, true]]) {
+      for (const phone of [false, true]) {
+        const w = world({ servers: [{ id: 7, name: 'K01' }], status: statusOf({ prepared: prepared('2.0.0', { deps: 'none' }) }) });
+        const { context, page } = await open(browser, w, { phone, zh });
+        const name = `${zh ? 'zh-' : ''}${phone ? 390 : 1440}`;
+        const text = id => page.locator(id).textContent();
+        const statusIs = expected => page.waitForFunction(value => (document.getElementById('h5-update-status') || {}).textContent === value, expected, { timeout: 8000 });
+        await page.locator(NOTICE).waitFor();
+        await openDialog(page);
+        await statusIs(READY[language]);
+        assert.match(await text('#h5-update-warning'), RESTART[language]);
+        assert.doesNotMatch(await text('#h5-update-warning'), INSTALLS[language]);
+        assert.doesNotMatch(await text('#h5-update-body'), OLD[language]);
+        // The primary action is a text button of the size of the others; the round shade on it in a picture is MUI's focus ripple.
+        await page.waitForFunction(() => document.activeElement && ['h5-update-now', 'h5-update-all'].includes(document.activeElement.id));
+        const sizes = await page.evaluate(() => ['h5-update-dismiss', 'h5-update-now'].map(id => { const node = document.getElementById(id); return [node.getBoundingClientRect().height, node.className.includes('MuiButton-text')]; }));
+        assert.deepEqual(sizes[1], sizes[0], 'the same variant and height as Close');
+        await page.evaluate(() => document.activeElement.blur());
+        await shot(page, `dialog-ready-${name}`);
+        await page.locator('#h5-update-dismiss').click();
+
+        w.status = statusOf({ prepared: prepared('2.0.0', { deps: 'skipped' }) });
+        await openDialog(page);
+        await page.waitForFunction(() => document.querySelector('#h5-update-warning span'));
+        assert.match(await text('#h5-update-warning'), INSTALLS[language]);
+        await page.locator('#h5-update-dismiss').click();
+
+        w.status = statusOf({ prepared: null, preparing: true });
+        await openDialog(page);
+        await statusIs(COMING[language]);
+        assert.match(await text('#h5-update-warning'), OLD[language]);
+        await page.waitForFunction(() => document.activeElement && document.activeElement.id.startsWith('h5-update-'));
+        await page.evaluate(() => document.activeElement.blur());
+        await shot(page, `dialog-preparing-${name}`);
+        w.status = statusOf();
+        await statusIs(READY[language]);
+        await context.close();
+      }
+    }
+  },
   async 'a phone shows the banner with its choices at once'(browser) {
     const w = world();
     const { context, page } = await open(browser, w, { phone: true });
@@ -204,7 +249,6 @@ const SCENARIOS = {
     await shot(page, 'notice-390');
     await openDialog(page);
     await page.locator('#h5-update-versions').waitFor();
-    await shot(page, 'dialog-ready-390');
     await page.locator('#h5-update-dismiss').tap();
     await button(page, 'Later').tap();
     await page.locator(NOTICE).waitFor({ state: 'detached' });
@@ -221,7 +265,6 @@ const SCENARIOS = {
       await openDialog(page);
       await page.waitForFunction(() => /v2\.0\.0 \u5df2\u4e0b\u8f7d\u5b8c\u6210\uff0c\u91cd\u542f\u540e\u751f\u6548\u3002/.test((document.getElementById('h5-update-state') || {}).textContent || ''));
       assert.match(await page.locator('#h5-update-body').textContent(), /\u5728\u540e\u53f0\u4e0b\u8f7d\u66f4\u65b0/);
-      await shot(page, `dialog-zh-${phone ? 390 : 1440}`);
       await context.close();
     }
   },

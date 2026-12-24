@@ -497,7 +497,7 @@ async function chat(browser) {
     const tools = await page.evaluate(() => [...document.querySelectorAll('#h5-float-keys [data-tool]')].map(el => el.dataset.tool));
     assert.deepEqual(tools.filter(id => id !== 'voice'), ['view', 'image', 'commands', 'docs'], `the tools of a chat: ${tools}`);
     assert.equal(await page.locator('#h5-float-keys [data-tool="view"]').getAttribute('aria-label'), 'Switch to terminal');
-    
+
     const bar = await rectOf(page, '#h5-bottom');
     const status = await rectOf(page, '.h5-chat-statusrow');
     const rect = await rectOf(page, '#h5-float-keys');

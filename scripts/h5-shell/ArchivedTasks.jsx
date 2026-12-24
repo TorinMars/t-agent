@@ -4,6 +4,7 @@ import ListItemButton from '@mui/material/ListItemButton';
 import Typography from '@mui/material/Typography';
 import { t } from './common.jsx';
 import { Icon } from './Icons.jsx';
+import { TOUCH } from './theme.mjs';
 
 // `archived_at` as the server keeps it: an SQLite time ("2026-11-10 12:00:00", UTC, without a zone) or ISO 8601.
 function when(value) {
@@ -13,11 +14,13 @@ function when(value) {
 }
 
 // One archived task: the title, when it was archived, Restore and Delete. It opens nothing when tapped: an archived task has no terminals.
+// The title keeps 8px free below it on a touch screen: in a phone's list the buttons are right under it, and the browser gives a tap that lands within about 16px of
+// a button to that button, so a tap on the title restored the task.
 function Row({ row, busy, ui }) {
   const at = when(row.archivedAt);
   return (
     <Box className="h5-archived-row" data-task-id={row.id} data-ref={row.ref} sx={{ px: 0.75, py: 0.5, borderBottom: 1, borderColor: 'divider', '&:last-of-type': { borderBottom: 0 } }}>
-      <Box className="h5-archived-title" translate="no" sx={{ fontSize: 14, lineHeight: 1.25, fontWeight: 700, overflowWrap: 'anywhere' }}>{row.title}</Box>
+      <Box className="h5-archived-title" translate="no" sx={{ fontSize: 14, lineHeight: 1.25, fontWeight: 700, overflowWrap: 'anywhere', [TOUCH]: { pb: 1 } }}>{row.title}</Box>
       <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 0.5 }}>
         <Box component="span" className="h5-archived-when" sx={{ flex: '1 1 96px', minWidth: 0, fontSize: 12, color: 'text.secondary' }}>
           {row.service ? <Box component="span" className="h5-archived-service" translate="no">{`${row.service} \u00B7 `}</Box> : null}

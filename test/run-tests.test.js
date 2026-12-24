@@ -712,6 +712,30 @@ test('selection: a test that reads whole folders of sources is selected by any o
   assert.deepEqual(dead.deadGlobs, ['source scan test: test/gone.test.js', 'source scan sources: lib/*.js']);
 });
 
+test('selection: a shared load selects every unit test that mentions the group, also one that computes the file name', () => {
+  const files = ['public/js/i18n-zh-ui.js', 'public/js/i18n-zh-server.js', 'test/computed.test.js', 'test/listed.test.js', 'test/other.test.js'];
+  // As in the real manifest the dictionaries are shell-wide, so the change is covered and is no full run.
+  const manifest = { ...emptyManifest(), shellWide: ['public/js/i18n-zh-*.js'], sharedLoads: [{ name: 'dictionaries', sources: ['public/js/i18n-zh-*.js'], mention: 'i18n-zh-' }] };
+  const read = file => ({
+    'test/computed.test.js': "require(`../public/js/i18n-zh-${name}.js`)",
+    'test/listed.test.js': "['i18n-zh-server.js']",
+  })[file] || '';
+  const picked = select.selectChanged({ files, changed: ['public/js/i18n-zh-ui.js'], manifest, readText: read });
+  assert.deepEqual([...picked.unit.keys()].sort(), ['test/computed.test.js', 'test/listed.test.js']);
+  assert.match(picked.unit.get('test/computed.test.js')[0], /loads the dictionaries: public\/js\/i18n-zh-ui\.js/);
+  const dead = select.checkAreaCoverage({ files, manifest: { ...manifest, sharedLoads: [{ name: 'x', sources: ['nowhere/*.js'], mention: 'x' }] } });
+  assert.ok(dead.deadGlobs.includes('x shared sources: nowhere/*.js'));
+});
+
+test('selection: each Chinese dictionary of the real tree selects the unit tests that load the dictionaries', () => {
+  const files = select.listFiles(ROOT);
+  const readText = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
+  for (const name of ['ui', 'server', 'extra']) {
+    const picked = select.selectChanged({ files, changed: [`public/js/i18n-zh-${name}.js`], manifest: realManifest, readText });
+    for (const test of ['test/h5-own-words.test.js', 'test/h5-usage-names.test.js', 'test/i18n.test.js']) assert.ok(picked.unit.has(test), `${name}: ${test}`);
+  }
+});
+
 test('selection: an area selects its browser scripts, shell-wide selects all of them', () => {
   const a = pick(['scripts/h5-shell/Attention.jsx']);
   assert.deepEqual(a.browser, ['scripts/test-h5-attention-browser.cjs', 'scripts/test-h5-attention-calendar-browser.cjs']);

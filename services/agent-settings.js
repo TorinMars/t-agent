@@ -111,7 +111,7 @@ function createAgentSettings({
     }
     if (answer.status >= 400) {
       const given = answer.body && typeof answer.body === 'object' ? answer.body : {};
-      const code = CODE.test(given.error || '') ? given.error : 'CHANGE_FAILED';
+      const code = CODE.test(given.error || '') ? given.error : CODE.test(given.code || '') ? given.code : 'CHANGE_FAILED';
       const text = typeof given.message === 'string' ? given.message : typeof given.error === 'string' && !CODE.test(given.error) ? given.error : `T-Agent refused it (${code})`;
       throw fail(code, text.slice(0, 400), answer.status);
     }

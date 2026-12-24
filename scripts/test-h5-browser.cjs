@@ -1744,7 +1744,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     // shows both versions, and offers the update.
     const openUpdate = async () => { await page.locator('#h5-header-more').click(); await page.locator('#h5-header-update').click(); };
     await page.locator('#h5-header-more').click();
-    assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"], #h5-header-more-menu [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-input-block', 'h5-header-editor', 'h5-refresh', 'h5-header-update'], 'More: Terminal width, Input line over the prompt, Refresh the page, Update; the handle switches are in Settings, the session actions in the row menu');
+    assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"], #h5-header-more-menu [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-header-links-item', 'h5-input-block', 'h5-header-editor', 'h5-refresh', 'h5-header-update'], 'More: Terminal width, Input line over the prompt, Refresh the page, Update; the handle switches are in Settings, the session actions in the row menu');
     await page.locator('#h5-header-update').click();
     await page.locator('#h5-update-dialog [role="dialog"]').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#h5-update-dialog [role="dialog"]').getAttribute('aria-modal'), 'true');

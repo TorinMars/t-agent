@@ -101,7 +101,8 @@ Groups
            T-Agent (tcli system help)
 
   task     create, rename, move, archive and
-           restore tasks (tcli task help)
+           restore tasks, and their web links
+           (tcli task help)
 
   report   report a problem in T-Agent itself
            or a missing feature; read and

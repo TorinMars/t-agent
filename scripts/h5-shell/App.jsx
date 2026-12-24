@@ -18,6 +18,7 @@ import { measureTerminalBox, trackTerminalBox } from './terminal-box.mjs';
 import { TermMenu } from './TermMenu.jsx';
 import { PageTheme } from './PageTheme.jsx';
 import { PartBoundary } from './PartBoundary.jsx';
+import { VoiceHold } from './VoiceBubbles.jsx';
 import { FloatKeysGate } from './FloatKeysGate.jsx';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { isApp, shallowEqual } from './store.mjs';
@@ -212,6 +213,8 @@ export function App({ ui }) {
       <Lazy open={open.allApps}><Part ui={ui} keys={ALL_APPS_KEYS} part={AllAppsScreen} /></Lazy>
       {/* The mouse handle and ball over the terminal, in both input modes (lazy-screens.jsx `MouseBallScreen`); its chunk is asked for when the first terminal is shown, not at start. */}
       <Lazy open={open.ball}><Part ui={ui} keys={BALL_KEYS} part={MouseBallScreen} /></Lazy>
+      {/* The choice bubbles of a held microphone, at whichever microphone of the session's input was pressed (VoiceBubbles.jsx, voice-hold.mjs). */}
+      <PartBoundary silent><VoiceHold ui={ui} /></PartBoundary>
       {/* The floating window "Keys and tools" over a session, and the keys that come while Claude asks (FloatKeysGate.jsx; in the handle's chunk). */}
       <PartBoundary ui={ui}><FloatKeysGate ui={ui} /></PartBoundary>
       {/* A question that cannot be drawn is answered with false. The notices have no other place to say that they failed. */}

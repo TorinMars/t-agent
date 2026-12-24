@@ -395,6 +395,7 @@ extension WidgetController {
 
     func showDetail() {
         cancelHide()
+        closeClip(animated: false)  // the panel takes its place
         let wasVisible = detail.isVisible
         positionDetail()
         if !wasVisible {

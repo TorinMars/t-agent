@@ -3,8 +3,8 @@ import AppKit
 
 // MARK: - Part E: one request per tick
 //
-// GET {TA_WIDGET_URL}/api/attention/widget/tick?after=<notice seq>&items=<etag>[&activity=0][&line=blocked] every 5 s answers
-// { etag, list, notices, activity, prefs }: `list` is the answer of GET /items, or null when the window's etag (of the list
+// GET {TA_WIDGET_URL}/api/attention/widget/tick?after=<notice seq>&items=<etag>[&activity=0][&line=blocked][&paste=0|1] every 5 s answers
+// { etag, list, notices, activity, prefs, clips }: `list` is the answer of GET /items, or null when the window's etag (of the list
 // it shows) is still the server's; `notices`, `activity` (null with activity=0, sent while show_activity is off) and
 // `prefs` are the answers of GET /notices?after, /activity and /prefs. A refresh after the window's own change asks
 // without the etag, so the list always comes. A list that comes while a row is pressed or an action is out is dropped
@@ -20,6 +20,7 @@ struct TickAnswer {
     var notices: Data?
     var activity: Data?
     var prefs: Data?
+    var clipsActive = false  // ClipBubble.swift
 }
 
 /// Nil when it is not a tick answer (no `list` field, or a list that is not one).
@@ -34,7 +35,8 @@ func decodeTick(_ data: Data) -> TickAnswer? {
         list = decoded
     }
     let etag = (object["etag"] as? String).flatMap { $0.range(of: "^[A-Za-z0-9_-]{1,64}$", options: .regularExpression) != nil ? $0 : nil }
-    return TickAnswer(etag: etag ?? "", list: list, notices: part("notices"), activity: part("activity"), prefs: part("prefs"))
+    return TickAnswer(etag: etag ?? "", list: list, notices: part("notices"), activity: part("activity"), prefs: part("prefs"),
+                      clipsActive: jsonBool((object["clips"] as? [String: Any])?["active"]) ?? false)
 }
 
 /// When GET /tick is used: not for tickRetryDelay after a 404. `etag`: of the list the window shows, nil when it shows
@@ -59,13 +61,15 @@ final class TickState {
 }
 
 extension WidgetAPI {
+    /// paste: whether the window may type into other apps (ClipPaste.swift), for the settings card; nil offscreen.
     /// lineBlocked: clicks cannot pass through the line here (LinePointer.swift); an older server ignores it.
-    func tickRequest(after: Int?, etag: String?, activity: Bool, lineBlocked: Bool = false) -> URLRequest {
+    func tickRequest(after: Int?, etag: String?, activity: Bool, lineBlocked: Bool = false, paste: Bool? = nil) -> URLRequest {
         var query: [String] = []
         if let after = after { query.append("after=\(after)") }
         if let etag = etag, !etag.isEmpty { query.append("items=" + WidgetAPI.encodeKey(etag)) }
         if !activity { query.append("activity=0") }
         if lineBlocked { query.append("line=blocked") }
+        if let paste = paste { query.append(paste ? "paste=1" : "paste=0") }
         return request("GET", "/api/attention/widget/tick" + (query.isEmpty ? "" : "?" + query.joined(separator: "&")))
     }
 }
@@ -95,9 +99,10 @@ extension WidgetController {
         let etag = wantList ? nil : ticks.poll.etag
         ticks.poll.inFlight += 1
         perform(api.tickRequest(after: noticePoll.lastSeq, etag: etag, activity: showActivity,
-                                lineBlocked: hover.blocked)) { [weak self] data, code, _ in
+                                lineBlocked: hover.blocked, paste: clips.paster?.trusted)) { [weak self] data, code, _ in
             guard let self = self else { return }
             self.ticks.poll.inFlight -= 1
+            if !(200..<300).contains(code) { self.clips.active = false }
             if code == 404 {
                 self.ticks.poll.notFound(self.now())
                 self.refresh(then: done)
@@ -118,6 +123,7 @@ extension WidgetController {
             let fresh = self.noticePoll.finished(code: 200, data: answer.notices, now: self.now())
             if !fresh.isEmpty { self.enqueue(fresh) }
             if let prefs = answer.prefs.flatMap(decodeWindowPrefs) { self.applyPrefs(prefs) }
+            self.setClipsActive(answer.clipsActive)
             if self.showActivity, let activity = answer.activity { self.setActivity(decodeActivity(activity) ?? []) }
             if generation == self.refreshGeneration, !self.refreshPaused {
                 if let list = answer.list {

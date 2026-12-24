@@ -56,6 +56,7 @@ func rowButtons(_ row: Row) -> [RowAction] {
 /// the user, by the status the list has now), and Reply after Handled when the agent's terminal can take one. None for
 /// a direct or test message, or a task the list does not have.
 func bubbleActions(_ notice: WidgetNotice, item: WidgetItem?) -> [RowAction] {
+    if notice.kind == clipPermissionNotice { return [.allow] }
     if scheduleNoticeKinds.contains(notice.kind) { return scheduleBubbleActions(notice, item: item) }  // Part G
     guard notice.kind == "item", !notice.key.isEmpty, let item = item, item.key == notice.key else { return [] }
     let actions = rowActions(for: item)
@@ -453,7 +454,7 @@ extension WidgetController {
     }
 
     func bubbleTooltip(_ notice: WidgetNotice) -> String {
-        bubbleOpen(notice, item: bubbleItem(notice), base: api.base).tooltip
+        notice.kind == clipPermissionNotice ? L("Open System Settings") : bubbleOpen(notice, item: bubbleItem(notice), base: api.base).tooltip
     }
 
     /// Puts the buttons of the notice's task under the bubble's text (none for other notices).
@@ -503,6 +504,7 @@ extension WidgetController {
             let target = bubbleOpen(notice, item: bubbleItem(notice), base: api.base)
             if let key = target.item { openItemPage(key) } else if let session = target.session { openTerminalPage(session) } else if let url = target.url { openPage(url) }
         case .session, .terminal: openSession(notice.key)
+        case .allow: clips.paster?.askPermission()
         default: runAction(notice.key, action)
         }
     }

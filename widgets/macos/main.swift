@@ -7,10 +7,11 @@
 //   Strings, Model, Notices, Reordering, Requests   the data and the requests
 //   Line                                            the edge line: its look and its place
 //   LinePointer                                     clicks passing through the line, the hover, the panel's title row
+//   ClipBubble, ClipPaste                           the bubble with what another device copied, and its paste
 //   Views, Views-Forms, Views-Bubble                the views
 //   Controller (the class and its stored state), Controller-Window, Controller-Rows, Controller-Data, Controller-Testing
 //   PartB-Actions, PartC-Activity, PartD-Preferences, PartE-Tick, PartF-Look
-//   SampleData (--render-sample), SelfTest and LinePointerTest (--self-test)
+//   SampleData (--render-sample), SelfTest, LinePointerTest and ClipBubbleTest (--self-test)
 //
 //   swiftc -O -swift-version 5 -framework AppKit widgets/macos/*.swift -o taw
 //   TA_WIDGET_URL=http://127.0.0.1:3000 TA_WIDGET_TOKEN=<token> ./taw [--parent-pid PID] [--no-persist]
@@ -31,6 +32,8 @@
 // window, and a click opens its target.
 // Activity: GET {TA_WIDGET_URL}/api/attention/widget/activity; the running agent terminals are the line's teal segment,
 // the waiting ones count for its red segment, and all are under "Working now" in the panel (see "Part C: live activity").
+// Clipboard: GET {TA_WIDGET_URL}/api/attention/widget/clips?after=<seq>&wait=10, held by T-Agent, only while the tick says that entries may come (see
+// ClipBubble.swift).
 // Preferences: GET {TA_WIDGET_URL}/api/attention/widget/prefs (global shortcuts, fading when idle, the working agents
 // section); see "Part D: shortcuts and preferences".
 //

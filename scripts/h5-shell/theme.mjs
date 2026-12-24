@@ -230,7 +230,7 @@ const INPUT_ROW = {
   stroke: 0.9, strokeFine: 1, icon: 14, tap: 24, tapTouch: 44, markSize: 5, markEdge: 1.5, noteMs: 1600, dockPad: 4,
   rule: '#888888', footer: '#999999', model: base.palette.warning.light, effort: grey[200], tasks: base.palette.info.main,
   mode: { auto: base.palette.warning.main, bypassPermissions: base.palette.error.main },
-  edge: 4, foot: 4, footTouch: 8,
+  edge: 4, foot: 4, footTouch: 12,
 };
 
 const OPTIONS = {

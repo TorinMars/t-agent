@@ -317,6 +317,8 @@ async function headers(browser, at, { width, height, touch, zh }) {
       await page.locator('.h5-header[data-collapsed]').waitFor({ state: 'detached' });
     }
   }
+  // The plan's usage is known and far from the limit: its figure alone ends the model's line of the chat.
+  assert.match(await page.locator('#h5-chat-selector .h5-chat-limit:not([data-near])').textContent(), /^\d+%$/, `the plan's usage in the model's line at ${name}`);
   assert.deepEqual(seen.chat, seen.terminal, `the header at ${name}`);
   assert.deepEqual(seen['chat typing'], seen['terminal typing'], `the header at ${name} with the keyboard up`);
   // More differs only by what a chat cannot have: the width of a terminal.

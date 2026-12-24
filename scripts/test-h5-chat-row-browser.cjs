@@ -286,8 +286,8 @@ async function look(browser, base, engine, view) {
   await page.locator('.h5-chat-request').waitFor({ state: 'detached', ...WAIT });
   engine.chat.setState('idle');
 
-  // A finger: the row's own controls have 44 x 44px. The words of the footer rows stand 14px apart, as in a terminal, so they share the room: each is reached at
-  // its middle, on at least 44px of width (or its own) and from its row's outer side.
+  // A finger: the row's own controls have 44 x 44px. The words of the footer rows stand 14px apart, as in a terminal, so each row has its own band: a control
+  // is reached at its middle, on at least 44px of width and 26px of height.
   if (touch) {
     await settled(page);
     const reach = selector => page.locator(selector).evaluate(node => {

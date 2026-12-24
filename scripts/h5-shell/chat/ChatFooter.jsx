@@ -20,20 +20,20 @@ const CUT = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSp
 const DOT = <Box component="span" className="h5-chat-dot" aria-hidden="true" sx={{ flex: '0 0 auto', whiteSpace: 'pre' }}>{' \u00b7 '}</Box>;
 const Busy = () => <CircularProgress size={10} thickness={6} color="inherit" aria-label={t('Running')} sx={{ flex: '0 0 auto' }} />;
 
-// A control of a footer row looks like its text. A finger gets 44px around it (`::after`): the first row's reaches up over the rule, the second row's down over the
-// room under the rows. The words themselves lie above every such area, so where two areas meet, the words that are pressed win.
+// A control of a footer row looks like its text. A finger gets at least 44px of width and the height there is (`::after`): the controls of the two rows stand
+// over each other 14px apart, so each row has its own band, the first the rule above it too, the second the room under the rows (`footTouch`).
 const control = up => theme => ({
   position: 'static', minWidth: 0, height: ROW, p: 0, m: 0, borderRadius: 0, font: 'inherit', letterSpacing: 0, color: 'inherit', whiteSpace: 'nowrap', justifyContent: 'flex-start',
   '@media (hover: hover)': { '&:hover': { color: 'var(--h5-ib-fg)' } }, '&.Mui-focusVisible': { outline: `1px solid ${theme.palette.primary.main}` },
   [TOUCH]: {
     position: 'relative', minHeight: 0, minWidth: 0, overflow: 'visible', '& > *': { position: 'relative', zIndex: 1 },
-    '&::after': { content: '""', position: 'absolute', zIndex: 0, left: 0, right: 0, minWidth: 44, height: 44, ...(up ? { top: `calc(${ROW} * -1)` } : { bottom: `${-theme.inputRow.footTouch}px` }) },
+    '&::after': { content: '""', position: 'absolute', zIndex: 0, left: 0, right: 0, minWidth: 44, ...(up ? { top: `calc(${ROW} * -1)`, bottom: 0 } : { top: 0, bottom: `${-theme.inputRow.footTouch}px` }) },
   },
 });
 const LINE = { display: 'flex', alignItems: 'center', minWidth: 0, height: ROW, whiteSpace: 'nowrap' };
 
 // What the second row gives up when it is too narrow, in this order: the running time, then the end of the mode's words (its colour, label and title say it).
-const STATE_DROPS = { '&[data-drop~="seconds"] .h5-chat-since': { display: 'none' }, '&[data-drop~="mode"] > #h5-chat-mode': { flex: '0 1 auto', minWidth: '4ch' } };
+const STATE_DROPS = { '&[data-drop~="seconds"] .h5-chat-since': { display: 'none' }, '&[data-drop~="mode"] > #h5-chat-mode': { flex: '0 20 auto', minWidth: '4ch' } };
 export function fitState(line) {
   line.dataset.drop = '';
   const cut = () => line.scrollWidth > line.clientWidth + 1 || [...line.querySelectorAll('[data-fit]')].some(node => node.scrollWidth > node.clientWidth + 1);
@@ -130,7 +130,7 @@ export function ChatFooter({ ui, chat, view, phone, onPanel }) {
           <>
             {DOT}
             <Box component={tap ? ButtonBase : 'div'} className="h5-chat-status" role="status" data-state={now.state} {...(tap ? { onClick: onPanel, 'aria-haspopup': 'dialog' } : {})}
-              sx={[control(false), { display: 'flex', alignItems: 'center', gap: '1ch', flex: '0 1 auto', '& .h5-chat-since': { font: 'inherit', color: 'inherit' } }, now.error ? { height: 'auto', whiteSpace: 'normal', color: 'error.main', overflowWrap: 'anywhere' } : null]}>
+              sx={[control(false), { display: 'flex', alignItems: 'center', gap: '1ch', flex: '0 1 auto', '&::after': { minWidth: 0 }, '& .h5-chat-since': { font: 'inherit', color: 'inherit' } }, now.error ? { height: 'auto', whiteSpace: 'normal', color: 'error.main', overflowWrap: 'anywhere' } : null]}>
               {now.body}
             </Box>
             {now.stopped ? <>{DOT}<ButtonBase className="h5-chat-continue" onClick={() => document.getElementById('h5-translate-input')?.focus()} sx={[control(false), { color: 'primary.main' }]}><span>{t('Continue')}</span></ButtonBase></> : null}

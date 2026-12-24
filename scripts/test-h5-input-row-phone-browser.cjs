@@ -10,7 +10,7 @@
 // to the right the drawer, the send arrow held sends as typed; footers of different heights; a plain shell has the row docked, with the terminal's keyboard under it; the switch off keeps the classic
 // bar with its key row and tools row. H5_SHOT_DIR=<dir> saves screenshots (3x).
 const assert = require('node:assert/strict');
-const { ontoPrompt, focusIs, CLEAR, columnCovered, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, drawList, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf } = require('./h5-input-row-kit.cjs');
+const { ontoPrompt, focusIs, CLEAR, columnCovered, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, dialogField, drawList, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf } = require('./h5-input-row-kit.cjs');
 useOrigin('http://localhost:4598');
 const GREEN = 'rgb(102, 187, 106)';
 const RED = 'rgb(244, 67, 54)';
@@ -210,6 +210,15 @@ async function phone(browser, width, zh) {
 }
 
 // Another screen in the prompt's place (background tasks): no row, the small group of keys, a tap on the terminal for its keyboard; then the prompt is back.
+// A dialog's free-text field on a phone: the row on it, and the small group of keys while the highlight is on another option.
+async function dialog(browser) {
+  const server = { translations: [], question: null };
+  const { context, page } = await openPage(browser, server, { viewport: { width: 390, height: 760 }, touch: true, storage: CLEAR });
+  await claudeOn(page);
+  await dialogField(page, { ask: asker(page, server), gone: () => page.locator('#h5-float-ask').waitFor({ state: 'visible' }) });
+  await context.close();
+}
+
 async function list(browser) {
   const server = { translations: [], question: null };
   const { context, page } = await openPage(browser, server, { viewport: { width: 390, height: 760 }, touch: true, storage: CLEAR });
@@ -374,6 +383,7 @@ async function noHandle(browser) {
     await phone(browser, 390, true);
     await phone(browser, 320, true);
     await list(browser);
+    await dialog(browser);
     await fingers(browser, 'Claude 1');
     await fingers(browser, 'Shell 1');
     await noHandle(browser);

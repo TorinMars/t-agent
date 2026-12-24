@@ -10,7 +10,7 @@
 // scripts/test-h5-voice-bubbles-browser.cjs); reduced motion; a plain shell has the row docked under the terminal;
 // Chinese; a narrow window; the switch off keeps the classic bar. No PTY resize but the mode's own. H5_SHOT_DIR=<dir> saves screenshots.
 const assert = require('node:assert/strict');
-const { ontoPrompt, focusIs, area, CLEAR, columnCovered, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, focusOf, shot, screenOf, onRow, drawBoxed, drawFooter, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, centre, cardKit, launch, promptOf } = require('./h5-input-row-kit.cjs');
+const { ontoPrompt, focusIs, area, CLEAR, columnCovered, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, focusOf, shot, screenOf, onRow, drawBoxed, dialogField, drawDialog, drawFooter, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, centre, cardKit, launch, promptOf } = require('./h5-input-row-kit.cjs');
 useOrigin('http://localhost:4597');
 const GREEN = 'rgb(102, 187, 106)'; // the theme's success colour: our row
 const RED = 'rgb(244, 67, 54)'; // the theme's error colour: the terminal's own input
@@ -893,6 +893,23 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await page.evaluate(() => new Promise(done => window.terms.at(-1).write(`\x1b[?25l\x1b[${window.terms.at(-1).rows};1H`, done)));
       await modeIs(page, 'open');
       await onPrompt(page, under);
+      await context.close();
+    }
+
+    // ── A dialog's free-text field ──
+    {
+      const server = { translations: [], question: null };
+      const { context, page } = await openPage(browser, server, { storage: CLEAR });
+      await claudeOn(page);
+      await dialogField(page, { ask: asker(page, server) });
+      // Up in an empty box on the field moves the highlight, in the terminal.
+      await drawDialog(page, true);
+      await modeIs(page, 'open');
+      await page.locator('#h5-translate-input').fill('');
+      await page.locator('#h5-translate-input').click();
+      const before = (await sentOf(page)).length;
+      await page.keyboard.press('ArrowUp');
+      await page.waitForFunction(count => window.sockets.at(-1).sent.slice(count).some(item => item.includes('[A')), before, { timeout: 3000 });
       await context.close();
     }
 

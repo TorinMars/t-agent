@@ -169,7 +169,7 @@ const drawPrompt = (page, first) => page.evaluate(top => {
   term.write(`\x1b[${top - 4};1H\u25cf I checked the list page. Two things make each row tall.\x1b[${top - 2};1H\u25cf Done. Every row is now one line high.\x1b[${top};1H${rule}\x1b[${top + 1};1H\u276f \x1b[2mXX\x1b[0m\x1b[${top + 2};1H${rule}\x1b[${top + 3};1H  \x1b[33mauto mode on\x1b[0m\x1b[?25h\x1b[${top + 1};3H`);
 }, first);
 // The drawn rows of the shown terminal: { top, cell, count, left }.
-const screenOf = page => page.evaluate(() => { const r = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect(); const count = window.terms.at(-1).rows; return { top: r.top, bottom: r.bottom, left: r.left, cell: r.height / count, count }; });
+const screenOf = page => page.evaluate(() => { const r = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect(); const count = window.terms.at(-1).rows; return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, cell: r.height / count, count }; });
 const onRow = (screen, y) => Math.abs((y - screen.top) / screen.cell - Math.round((y - screen.top) / screen.cell)) * screen.cell;
 // Beside a draft of several lines nothing of the terminal is seen in the column under (over the prompt) or above (docked) the mark: at a point of that column the
 // row's own box or its cover is on top, in the terminal's colour.
@@ -211,12 +211,58 @@ const drawBoxed = page => page.evaluate(() => new Promise(done => {
   const rows = ['\u25cf Done.', '', `\u256d${line}\u256e`, `\u2502 > ${' '.repeat(27)}\u2502`, `\u2570${line}\u256f`, '  ? for shortcuts'];
   term.write(`\x1b[2J\x1b[${term.rows - rows.length + 1};1H${rows.join('\r\n')}\x1b[?25h\x1b[${term.rows - 2};5H`, () => done(2));
 }));
+// A question of Claude's at the bottom of the screen (made-up text) with the highlight on its free-text option (`field`: the cursor shown where the field's
+// text begins, column 7) or on another one (the cursor hidden). -> the rows under the field's row.
+const drawDialog = (page, field) => page.evaluate(on => new Promise(done => {
+  const term = window.terms.at(-1);
+  const mark = chosen => (chosen ? '\u276f' : ' ');
+  const rows = ['\u2500'.repeat(term.cols - 1), '  Ask \u00b7 A or B', '', `  ${mark(!on)} 1. A`, '    2. B', `  ${mark(on)} 3. \x1b[2mType something else\x1b[22m`, '', '  \u2191/\u2193 to navigate \u00b7 esc to cancel'];
+  const top = term.rows - rows.length + 1;
+  term.write(`\x1b[?25l\x1b[2J\x1b[${top};1H${rows.join('\r\n')}${on ? `\x1b[${top + 5};8H\x1b[?25h` : `\x1b[${top + 3};3H`}`, () => done(2));
+}), field);
 // The row stands on the terminal row that has `under` rows of the screen below it (folded, its prompt mark too).
 const onPrompt = (page, under) => page.waitForFunction(count => {
   const screen = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect();
   const cell = screen.height / window.terms.at(-1).rows;
   return Math.abs(document.getElementById('h5-bottom').getBoundingClientRect().bottom - (screen.bottom - count * cell)) < 0.8;
 }, under, { timeout: 4000 });
+// A dialog's free-text field takes the row: the prompt's draft is set aside, the field's text goes to the terminal with Enter, and the draft is back with the
+// prompt. `ask(kind)`: Claude's question as the page's activity says it; `gone()`: checked while the highlight is elsewhere.
+async function dialogField(page, { ask, gone = async () => {} }) {
+  const field = () => page.locator('#h5-translate-input');
+  const under = await drawFooter(page, 0);
+  await modeIs(page, 'open');
+  await onPrompt(page, under);
+  await field().click();
+  await page.keyboard.type('the prompt draft');
+  await ask('select');
+  await drawDialog(page, false);
+  await modeIs(page, 'none');
+  await gone();
+  const below = await drawDialog(page, true);
+  await modeIs(page, 'open');
+  await onPrompt(page, below);
+  await inputIs(page, '');
+  const screen = await screenOf(page);
+  const cell = (screen.right - screen.left) / await page.evaluate(() => window.terms.at(-1).cols);
+  assert.ok(Math.abs((await rect(page, '#h5-bottom')).left - (screen.left + 7 * cell)) < 1, 'the row begins where the field does');
+  await field().click();
+  await page.keyboard.type('my own answer');
+  const before = (await sentOf(page)).length;
+  await page.keyboard.press('Alt+Enter'); // send as typed
+  await page.waitForFunction(count => window.sockets.at(-1).sent.slice(count).includes('\r'), before, { timeout: 4000 });
+  assert.deepEqual((await sentOf(page)).slice(before).filter(item => !item.startsWith('{')), ['my own answer', '\r'], 'the text and Enter, nothing else');
+  await inputIs(page, '');
+  await drawDialog(page, false);
+  await modeIs(page, 'none');
+  await gone();
+  await ask(null);
+  const again = await drawFooter(page, 0);
+  await modeIs(page, 'open');
+  await onPrompt(page, again);
+  await inputIs(page, 'the prompt draft');
+  near((await rect(page, '#h5-bottom')).left, screen.left, 1, 'back over the prompt');
+}
 const openMenu = async page => {
   const box = await rect(page, '#h5-translate');
   await page.mouse.click(box.left + 120, box.bottom - box.height / (box.height > 20 ? 3 : 2), { button: 'right' });
@@ -317,4 +363,4 @@ const promptOf = page => page.evaluate(() => {
   return { owner: node.dataset.owner || '', color: getComputedStyle(node).color, label: node.getAttribute('aria-label'), dot: Boolean(node.querySelector('.h5-ib-dot')), hollow: Boolean(node.querySelector('svg.h5-ib-hollow path[fill="none"]')), glyph: getComputedStyle(node.querySelector('.h5-ib-glyph')).visibility,
     dotLook: node.querySelector('.h5-ib-dot') ? (d => [d.backgroundColor, parseFloat(d.width), d.borderTopWidth])(getComputedStyle(node.querySelector('.h5-ib-dot'))) : null, left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, hidden: getComputedStyle(node).visibility === 'hidden' };
 });
-module.exports = { ontoPrompt, focusIs, SHOTS, CLEAR, columnCovered, STREAM, near, pageErrors, useOrigin, openPage, rect, area, place, sentOf, resizesOf, focusOf, shot, drawPrompt, screenOf, onRow, drawFooter, drawBoxed, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, cellOf, centre, reload, cardKit, launch, promptOf };
+module.exports = { ontoPrompt, focusIs, SHOTS, CLEAR, columnCovered, STREAM, near, pageErrors, useOrigin, openPage, rect, area, place, sentOf, resizesOf, focusOf, shot, drawPrompt, screenOf, onRow, drawFooter, drawBoxed, drawDialog, dialogField, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, cellOf, centre, reload, cardKit, launch, promptOf };

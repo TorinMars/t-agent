@@ -309,7 +309,7 @@ const SEL = '\x1b[38;2;177;185;249m\u276f\x1b[39m';
 const BLUE = '\x1b[38;2;177;185;249m';
 const GREY = '\x1b[38;2;168;168;168m';
 const PLAIN = '\x1b[39m';
-const ask = (...field) => [BAR, '  Ask \u00b7 A or B', '', '    1. A', '       Choose option A.', '    2. B', '       Choose option B.', '', ...field].filter((row, i) => i !== 7);
+const ask = (...field) => [BAR, '  Ask \u00b7 A or B', '', '    1. A', '       Choose option A.', '    2. B', '       Choose option B.', '', ...field];
 const MEASURED = {
   'the empty prompt with a suggestion': [ALT + box([`${P}\x1b[2mTry "add a test"\x1b[22m`]) + at(26, 2), input(26, 26, 26, 2, false)],
   'a draft of one line': [ALT + box([`${P}hello draft`]) + at(26, 13), input(26, 26, 26, 2, true)],

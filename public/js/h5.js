@@ -219,7 +219,12 @@
   const translateInput = $('h5-translate-input');
   // The draft box's text follows its session across devices (public/js/continue-drafts.js, kept in the shared page state; "Drafts" in
   // docs/design/continue-and-drafts.md); wired below, after the box's own handlers ("Drafts that follow their session").
-  const drafts = PageState && window.TAContinue ? window.TAContinue.createDrafts({ input: translateInput, store: PageState, setText: (text, pastes) => setDraftText(text, pastes), getPastes: () => pastedBlocks(), onNote: note => showDraftNote(note) }) : null;
+  const drafts = PageState && window.TAContinue ? window.TAContinue.createDrafts({
+    // While the box holds the text of a dialog's field (`optionBox`), the drafts see and change the prompt's draft, which is set aside.
+    input: { get value() { return optionBox ? optionBox.main.text : translateInput.value; }, get element() { return optionBox ? null : translateInput; } },
+    store: PageState,
+    setText: (text, pastes) => { if (optionBox) optionBox.main = { text, pastes: { ...pastes }, review: null }; else setDraftText(text, pastes); },
+    getPastes: () => (!optionBox ? pastedBlocks() : PasteFold ? PasteFold.attached(optionBox.main.text, optionBox.main.pastes) : {}), onNote: note => showDraftNote(note) }) : null;
   const bottomArea = $('h5-bottom'); // the function keys and the message bar; this box is what grows over the terminal
   const picker = $('h5-image-picker');
   const UPLOAD_MAX_FILES = 9; // files per pick or paste; more are refused before anything goes up
@@ -3563,29 +3568,39 @@
       ui.set({ terminalLook: { background: theme.background, foreground: theme.foreground, font: fontFamily, size: fontSize } });
     }
   }
-  // Where Claude's prompt row is on the shown terminal's screen, as the rows under it (`state.terminalPromptRow`), for the input line that follows it. Only while the
-  // line mode is on (the shell then gives its finder, `ui.actions.findPromptRow`), after a redraw of the screen (xterm's `onRender`, at most once a frame, so the line
-  // moves in the frame that shows the new rows); null while scrolled back or when there is no prompt. Only the bottom rows are read. `terminalPromptGone` tells those
-  // two apart: true, the live screen has no prompt row; false, it has one; null, not read (scrolled back). `terminalPromptHad`: this terminal has shown one before.
+  // Where Claude's input line is on the shown terminal's screen, as the rows under it (`state.terminalPromptRow`), for the input row that follows it. Only while the
+  // line mode is on (the shell then sets `ui.actions.followPrompt`), after a redraw of the screen (xterm's `onRender`, at most once a frame, so the row moves in the
+  // frame that shows the new rows). The recogniser is public/js/terminal-input-line.js, asked only about agent programs: a shell's prompt is not Claude's.
+  // `terminalPromptGone`: true, the live screen has no input line of the program; false, it has one; null, not read (scrolled back, or it cannot be told).
+  // `terminalPromptHad`: this terminal has shown one before. The input is Claude's prompt or the text field of an option in one of its dialogs
+  // (`terminalPromptKind`, 'prompt' | 'option'; `terminalPromptLeft`, where the field's text begins as a share of the width, 0 for the prompt); both are kept
+  // while there is none, so a row that is about to go (input-block.mjs `createAwayGate`) does not move. A search field is no input for the row.
   function readPromptRow(s) {
-    const find = ui.actions.findPromptRow;
     if (s.disposed || s !== session) return;
     const buffer = s.term.buffer.active;
     let row = null;
     let text = false;
     let gone = null;
-    if (find && buffer.viewportY === buffer.baseY) {
-      const rows = [];
-      for (let y = Math.max(0, s.term.rows - 80); y < s.term.rows; y += 1) rows.push(buffer.getLine(buffer.viewportY + y)?.translateToString(true) || '');
-      const at = find(rows);
-      if (at !== null) { row = rows.length - 1 - at; s.promptSeen = true; }
-      gone = at === null;
-      // Does Claude's own input hold text (its grey suggestion is none)? The row's prompt mark says so while the row covers it.
-      if (at !== null && window.TerminalInputLine) { const line = TerminalInputLine.read(buffer); text = Boolean(line && line.known && line.hasText); }
+    if (!ui.actions.followPrompt && optionBox) leaveOptionBox(true); // the row no longer lies over a field
+    if (ui.actions.followPrompt && window.TerminalInputLine && buffer.viewportY === buffer.baseY) {
+      const profiles = TerminalInputLine.PROFILES.filter(profile => profile.family === 'agent');
+      const found = TerminalInputLine.recognise(buffer, { cursorVisible: s.cursor.visible(), profiles });
+      // `text`: does Claude's own input hold text (its grey suggestion is none)? The row's prompt mark says so while the row covers it.
+      if (found.state === 'input' && found.kind !== 'search') {
+        row = s.term.rows - 1 - found.row;
+        text = found.hasText;
+        gone = false;
+        s.promptSeen = true;
+        s.field = { kind: found.kind, left: found.kind === 'option' ? found.column / s.term.cols : 0 };
+        if (found.kind === 'option') enterOptionBox(s);
+        else { s.optionDraft = null; if (optionBox && optionBox.s === s) leaveOptionBox(false); } // the dialog is over
+      } else if (found.state !== 'unknown') gone = true;
     }
     const had = Boolean(s.promptSeen);
+    const kind = s.field ? s.field.kind : null;
+    const left = s.field ? s.field.left : 0;
     const now = ui.get();
-    if (now.terminalPromptRow !== row || Boolean(now.terminalPromptText) !== text || now.terminalPromptGone !== gone || now.terminalPromptHad !== had) ui.set({ terminalPromptRow: row, terminalPromptText: text, terminalPromptGone: gone, terminalPromptHad: had });
+    if (now.terminalPromptKind !== kind || now.terminalPromptLeft !== left || now.terminalPromptRow !== row || Boolean(now.terminalPromptText) !== text || now.terminalPromptGone !== gone || now.terminalPromptHad !== had) ui.set({ terminalPromptRow: row, terminalPromptKind: kind, terminalPromptLeft: left, terminalPromptText: text, terminalPromptGone: gone, terminalPromptHad: had });
   }
   ui.actions.readPromptRow = () => { if (session) readPromptRow(session); };
   function refit(s) { // a hidden one has no size
@@ -3624,6 +3639,7 @@
     session = null;
     dropOffline(); // a notice about the terminal that was shown does not apply to the next one
     if (!s) return;
+    if (optionBox) leaveOptionBox(true); // the prompt's draft is back before the next session's is bound
     s.el.hidden = true;
     s.term.blur();
     clearOwnerPrompt(s); // its "in use on another device" notice sits on the box every terminal shares: it must not stay over the next one (showing it again connects again and asks again)
@@ -3735,13 +3751,14 @@
     const fit = new FitAddon.FitAddon();
     term.loadAddon(fit);
     term.loadAddon(new Unicode11Addon.Unicode11Addon()); term.unicode.activeVersion = '11'; // same width rules as the server snapshot
+    const cursor = TerminalInputLine.trackCursor(term); // is the cursor shown: what `readPromptRow` and translate-and-send go by
     term.open(el);
     // Tapping the terminal must not open the on-screen keyboard (xterm focuses its helper textarea on every touch): the
     // textarea stays focusable for a hardware keyboard but asks for no on-screen keyboard, ever: the "Terminal keyboard" key shows the page's own keyboard instead.
     noScreenKeyboard(term);
     // workDir: the terminal's own directory (it keeps the one it was created in when the task's directory changes later); an older Engine sends none.
     const own = terminals.find(row => row.terminal_id === terminalId);
-    const s = { term, fit, el, ws: null, timer: null, attempts: 0, paused: false, disposed: false, task, terminalId, source, key, workDir: (own && own.work_dir) || null };
+    const s = { term, fit, el, cursor, ws: null, timer: null, attempts: 0, paused: false, disposed: false, task, terminalId, source, key, workDir: (own && own.work_dir) || null };
     session = s;
     refreshOwnAddresses(); // a link of this terminal is told apart by them
     warm = [s, ...warm];
@@ -3990,6 +4007,7 @@
     s.paused = true;
     s.queued = '';
     s.term.reset();
+    s.cursor.reset(); // the replayed screen says whether it is hidden
     if (s.fileLinks) s.fileLinks.resetCwd(); // the shell may be a new one; it reports again at its next prompt, the server knows meanwhile
     if (Number.isInteger(message.cols) && Number.isInteger(message.rows) && message.cols >= 2 && message.cols <= 1000 && message.rows >= 1 && message.rows <= 1000) {
       s.term.resize(message.cols, message.rows);
@@ -4021,6 +4039,7 @@
   }
   function disposeSession(s) {
     if (s.disposed) return;
+    if (optionBox && optionBox.s === s) leaveOptionBox(false);
     if (session === s) { session = null; dropOffline(); }
     warm = warm.filter(item => item !== s);
     clearOwnerPrompt(s);
@@ -5422,7 +5441,7 @@
   // as empty, which keeps the plain send.
   function inputLineHasText(target) {
     try {
-      return Boolean(window.TerminalInputLine && target.term && TerminalInputLine.read(target.term.buffer.active).hasText);
+      return Boolean(window.TerminalInputLine && target.term && TerminalInputLine.read(target.term.buffer.active, { cursorVisible: target.cursor.visible() }).hasText);
     } catch { return false; }
   }
   // The owner's rule: when the input line is empty the translation is typed as before; when it already has text, the translation goes on a NEW line after
@@ -5430,6 +5449,32 @@
   // pasted line break as a new line, not as Enter). Without bracketed paste a line break would make a shell run the line, so a space joins the two instead.
   // `blocks`: the pasted text behind the markers of `raw`. It goes in after the translation is tidied, as typed text does (`typedText`): spaces, tabs and blank
   // lines kept, only invisible control characters dropped.
+  // ── The text field of an option in a dialog ("Dialog fields" in docs/design/page-terminal-and-bottom-bar.md) ──
+  // While the row lies on such a field the box holds a text of its own: the prompt's draft is set aside, untouched by typing here and not shared as this
+  // text, and comes back with the prompt (or with another session). The field's text lives as long as the dialog, in this page only.
+  let optionBox = null; // { s, main: { text, pastes, review } }
+  function enterOptionBox(s) {
+    if (optionBox && optionBox.s === s) return;
+    leaveOptionBox(true);
+    if (translating) return; // the text in the box is on its way: the field gets its own box at a later look
+    if (drafts) drafts.flush();
+    optionBox = { s, main: { text: translateInput.value, pastes: pasteBlocks, review } };
+    const kept = s.optionDraft || { text: '', pastes: {} };
+    setDraftText(kept.text, kept.pastes);
+  }
+  function leaveOptionBox(keep) {
+    if (!optionBox) return;
+    const { s, main } = optionBox;
+    s.optionDraft = keep ? { text: translateInput.value, pastes: pasteBlocks } : null;
+    optionBox = null;
+    setDraftText(main.text, main.pastes);
+    review = main.review;
+  }
+  // Is a dialog's field still the program's input?
+  function fieldThere(target) {
+    const profiles = TerminalInputLine.PROFILES.filter(profile => profile.family === 'agent');
+    return TerminalInputLine.recognise(target.term.buffer.active, { cursorVisible: target.cursor.visible(), profiles }).kind === 'option';
+  }
   function sendTranslation(target, raw, blocks = {}) {
     const tidy = pasteText(raw);
     if (!tidy) return false;
@@ -5508,6 +5553,11 @@
     }
     const target = mine || session;
     if (!mine && !connected(target)) { notSent(); return; }
+    // A dialog's field: the text goes there or nowhere (a dialog may close, or open, while a translation runs).
+    const field = mine ? null : optionBox;
+    const gone = 'The dialog field is not there any more; the text was not sent';
+    const fieldGone = () => !mine && (optionBox !== field || Boolean(field) && !fieldThere(target));
+    if (field && fieldGone()) { tell(gone, 'error'); return; }
     const draftId = drafts ? drafts.id : '';
     translating = true;
     ui.set({ translating: true });
@@ -5528,6 +5578,7 @@
         if (!pasteText(outgoing)) throw new Error('Translation result is empty');
         if (PasteFold) outgoing = PasteFold.restore(outgoing, text, blocks); // the markers come back as they were, or their blocks go at the end
         if (!translated && toBox === true) return; // nothing to translate (English already): it stays in the box
+        if (fieldGone()) throw new Error(gone);
         if (translated && await reviewing) { // review mode: the English goes into the box, nothing is sent
           if (translateInput.value !== typed) { tell('The text changed while it was translating; press Translate again', 'info'); return; }
           const english = String(outgoing).replace(/\r\n?/g, '\n').trim();
@@ -5539,6 +5590,7 @@
       } else if (!mine && !typedText(typed).trim()) throw new Error('Nothing to send');
       if (mine) await chatSend(mine, typedText(withPastes(translateFirst ? pasteText(outgoing) : typed, blocks)).trim());
       else {
+        if (fieldGone()) throw new Error(gone);
         if (!(translateFirst ? sendTranslation(target, outgoing, blocks) : sendTyped(target, withPastes(typed, blocks)))) throw new Error('Terminal not connected; the text was not sent');
         setTimeout(() => send(target, '\r'), SUBMIT_DELAY_MS);
       }
@@ -5551,7 +5603,7 @@
       translateInput.value = now === typed ? '' : now.startsWith(typed) ? now.slice(typed.length) : now;
       if (!translateInput.value) { pasteBlocks = {}; boxEmptied = true; }
       translateForm.removeAttribute('data-hold'); // the press on the send button is over: do not keep the box shown
-      if (drafts) drafts.sent(draftId); // a sent draft is cleared on every device
+      if (drafts && !field) drafts.sent(draftId); // a sent draft is cleared on every device
       // Sent: the focus stays in the box, on a computer and on a touch screen (the user's rule, 2026-11-19), so the next message can be typed at once; on a
       // touch screen the on-screen keyboard stays open and the box stays shown. The bar buttons keep the box's focus on press (mousedown is cancelled), and
       // the focus is put back here in case something else took it.
@@ -5630,6 +5682,12 @@
     else if (top - paddingTop < input.scrollTop) input.scrollTop = Math.max(0, top - paddingTop);
   }
   translateInput.addEventListener('keydown', event => {
+    // On a dialog's field an empty box lets Up and Down through: they move the highlight, away from the field.
+    if (optionBox && !translateInput.value && (event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && !optionBox.s.disposed) {
+      event.preventDefault();
+      send(optionBox.s, `\x1b${optionBox.s.term.modes.applicationCursorKeysMode ? 'O' : '['}${event.key === 'ArrowUp' ? 'A' : 'B'}`);
+      return;
+    }
     // Escape on the unchanged translation of "Review before sending" puts the Chinese back (the focus stays in the box).
     if (event.key === 'Escape' && !event.isComposing && review && !translating && translateInput.value === review.english) {
       event.preventDefault();
@@ -5722,7 +5780,7 @@
     if (JSON.stringify(ui.get().draftNote) !== JSON.stringify(next)) ui.set({ draftNote: next });
   }
   if (drafts) {
-    translateInput.addEventListener('input', () => drafts.input());
+    translateInput.addEventListener('input', () => { if (!optionBox) drafts.input(); });
     translateInput.addEventListener('blur', () => drafts.blur());
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') drafts.flush(); });
     window.addEventListener('pagehide', () => drafts.flush());

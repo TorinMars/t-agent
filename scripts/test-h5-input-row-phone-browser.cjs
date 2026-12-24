@@ -447,7 +447,7 @@ async function noHandle(browser) {
           const rule = '\u2500'.repeat(term.cols - 1);
           const below = [rule, '  F5.2 H \u2022 55%', ...Array.from({ length: count }, (_, i) => `  \u25cb agent ${i + 1}`)];
           const rows = ['\u25cf Done.', '', rule, '\u276f\u00a0', ...below];
-          term.write(`\x1b[2J\x1b[${term.rows - rows.length + 1};1H${rows.join('\r\n')}`, () => done(below.length));
+          term.write(`\x1b[2J\x1b[${term.rows - rows.length + 1};1H${rows.join('\r\n')}\x1b[?25h\x1b[${term.rows - below.length};3H`, () => done(below.length));
         }), extra);
         await modeIs(page, 'open');
         await onPrompt(page, under);

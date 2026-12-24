@@ -161,10 +161,12 @@ const shot = async (page, name) => {
   if (clip && clip.height > 0) await page.screenshot({ path: path.join(SHOTS, `input-line-${name}-row.png`), clip });
 };
 // A Claude-like prompt in the real terminal: a top rule, the "❯" row and a bottom rule, with some output around them. `first`: the row (from 1) of the top rule.
+// As Claude Code does, every drawing leaves the cursor shown on the prompt row, and a screen in the prompt's place hides it (measured: "Finding the program's input
+// line" in docs/design/page-terminal-and-bottom-bar.md).
 const drawPrompt = (page, first) => page.evaluate(top => {
   const term = window.terms.at(-1);
   const rule = '\u2500'.repeat(term.cols - 1);
-  term.write(`\x1b[${top - 4};1H\u25cf I checked the list page. Two things make each row tall.\x1b[${top - 2};1H\u25cf Done. Every row is now one line high.\x1b[${top};1H${rule}\x1b[${top + 1};1H\u276f \x1b[2mXX\x1b[0m\x1b[${top + 2};1H${rule}\x1b[${top + 3};1H  \x1b[33mauto mode on\x1b[0m`);
+  term.write(`\x1b[${top - 4};1H\u25cf I checked the list page. Two things make each row tall.\x1b[${top - 2};1H\u25cf Done. Every row is now one line high.\x1b[${top};1H${rule}\x1b[${top + 1};1H\u276f \x1b[2mXX\x1b[0m\x1b[${top + 2};1H${rule}\x1b[${top + 3};1H  \x1b[33mauto mode on\x1b[0m\x1b[?25h\x1b[${top + 1};3H`);
 }, first);
 // The drawn rows of the shown terminal: { top, cell, count, left }.
 const screenOf = page => page.evaluate(() => { const r = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect(); const count = window.terms.at(-1).rows; return { top: r.top, bottom: r.bottom, left: r.left, cell: r.height / count, count }; });
@@ -195,12 +197,19 @@ const drawFooter = (page, agents) => page.evaluate(count => new Promise(done => 
   const under = [rule, '  F5.2 H \u2022 55%', `  \u23f5\u23f5 auto mode on${count ? ` \u00b7 ${count} background tasks \u00b7 \u2193 to manage` : ''}`,
     ...(count ? ['', '  \u25cf main', ...Array.from({ length: count }, (_, i) => `  \u25cb general-purpose  Reading test helpers ${i + 1}      2m 15s \u00b7 \u2193 202.9k tokens`)] : [])];
   const rows = ['\u276f The service restarted, look again.', '', '\u25cf I checked the list page. Every row is now one line high.', '', '\u2500'.repeat(term.cols - 20) + ' Layout tidy-up \u2500\u2500', '\u276f\u00a0', ...under];
-  term.write(`\x1b[2J\x1b[${term.rows - rows.length + 1};1H${rows.join('\r\n')}`, () => done(under.length));
+  term.write(`\x1b[2J\x1b[${term.rows - rows.length + 1};1H${rows.join('\r\n')}\x1b[?25h\x1b[${term.rows - under.length};3H`, () => done(under.length));
 }), agents);
 // A screen Claude Code puts in the prompt's place (made-up background tasks): a list with a "❯" selection mark on one line and no rules around it.
 const drawList = page => page.evaluate(() => new Promise(done => {
   const rows = ['  Background tasks', '  2 active shells', '', '\u276f npm run dev (running)', '  npm run watch (running)', '', '  \u2191/\u2193 to select \u00b7 Enter to view \u00b7 Esc to close'];
-  window.terms.at(-1).write(`\x1b[2J\x1b[${window.terms.at(-1).rows - rows.length + 1};1H${rows.join('\r\n')}`, done);
+  window.terms.at(-1).write(`\x1b[?25l\x1b[2J\x1b[${window.terms.at(-1).rows - rows.length + 1};1H${rows.join('\r\n')}`, done);
+}));
+// The older boxed input of Claude Code at the bottom of the screen. -> the rows under the ">" row.
+const drawBoxed = page => page.evaluate(() => new Promise(done => {
+  const term = window.terms.at(-1);
+  const line = '\u2500'.repeat(30);
+  const rows = ['\u25cf Done.', '', `\u256d${line}\u256e`, `\u2502 > ${' '.repeat(27)}\u2502`, `\u2570${line}\u256f`, '  ? for shortcuts'];
+  term.write(`\x1b[2J\x1b[${term.rows - rows.length + 1};1H${rows.join('\r\n')}\x1b[?25h\x1b[${term.rows - 2};5H`, () => done(2));
 }));
 // The row stands on the terminal row that has `under` rows of the screen below it (folded, its prompt mark too).
 const onPrompt = (page, under) => page.waitForFunction(count => {
@@ -308,4 +317,4 @@ const promptOf = page => page.evaluate(() => {
   return { owner: node.dataset.owner || '', color: getComputedStyle(node).color, label: node.getAttribute('aria-label'), dot: Boolean(node.querySelector('.h5-ib-dot')), hollow: Boolean(node.querySelector('svg.h5-ib-hollow path[fill="none"]')), glyph: getComputedStyle(node.querySelector('.h5-ib-glyph')).visibility,
     dotLook: node.querySelector('.h5-ib-dot') ? (d => [d.backgroundColor, parseFloat(d.width), d.borderTopWidth])(getComputedStyle(node.querySelector('.h5-ib-dot'))) : null, left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, hidden: getComputedStyle(node).visibility === 'hidden' };
 });
-module.exports = { ontoPrompt, focusIs, SHOTS, CLEAR, columnCovered, STREAM, near, pageErrors, useOrigin, openPage, rect, area, place, sentOf, resizesOf, focusOf, shot, drawPrompt, screenOf, onRow, drawFooter, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, cellOf, centre, reload, cardKit, launch, promptOf };
+module.exports = { ontoPrompt, focusIs, SHOTS, CLEAR, columnCovered, STREAM, near, pageErrors, useOrigin, openPage, rect, area, place, sentOf, resizesOf, focusOf, shot, drawPrompt, screenOf, onRow, drawFooter, drawBoxed, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, cellOf, centre, reload, cardKit, launch, promptOf };

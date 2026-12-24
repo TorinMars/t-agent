@@ -10,7 +10,7 @@
 // scripts/test-h5-voice-bubbles-browser.cjs); reduced motion; a plain shell has the row docked under the terminal;
 // Chinese; a narrow window; the switch off keeps the classic bar. No PTY resize but the mode's own. H5_SHOT_DIR=<dir> saves screenshots.
 const assert = require('node:assert/strict');
-const { ontoPrompt, focusIs, area, CLEAR, columnCovered, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, focusOf, shot, screenOf, onRow, drawFooter, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, centre, cardKit, launch, promptOf } = require('./h5-input-row-kit.cjs');
+const { ontoPrompt, focusIs, area, CLEAR, columnCovered, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, focusOf, shot, screenOf, onRow, drawBoxed, drawFooter, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, centre, cardKit, launch, promptOf } = require('./h5-input-row-kit.cjs');
 useOrigin('http://localhost:4597');
 const GREEN = 'rgb(102, 187, 106)'; // the theme's success colour: our row
 const RED = 'rgb(244, 67, 54)'; // the theme's error colour: the terminal's own input
@@ -284,7 +284,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
         const term = window.terms.at(-1);
         const rule = '\u2500'.repeat(term.cols - 1);
         const lines = [rule, '\u276f\u00a0', rule, ...Array.from({ length: count - 1 }, (_, i) => `  status ${i}`)];
-        term.write(`\x1b[2J\x1b[${term.rows - lines.length + 1};1H${lines.join('\r\n')}`, done);
+        term.write(`\x1b[2J\x1b[${term.rows - lines.length + 1};1H${lines.join('\r\n')}\x1b[${term.rows - lines.length + 2};3H`, done);
       }), rows);
       await modeIs(page, 'open');
       await page.waitForFunction(() => { const a = document.getElementById('h5-terminal').getBoundingClientRect(); const b = document.getElementById('h5-bottom').getBoundingClientRect(); return Math.abs(a.right - b.right - 56) < 0.6; }, null, { timeout: 4000 });
@@ -875,6 +875,24 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await page.evaluate(() => window.terms.at(-1).scrollLines(-30));
       await page.waitForTimeout(600);
       assert.equal((await place(page)).mode, 'none', 'scrolled back from the list');
+      await context.close();
+    }
+
+    // ── The older boxed input, and a list that hides the cursor ──
+    {
+      const server = { translations: [], question: null };
+      const { context, page } = await openPage(browser, server, { storage: CLEAR });
+      await claudeOn(page);
+      const under = await drawBoxed(page);
+      await modeIs(page, 'open');
+      await onPrompt(page, under);
+      await drawList(page);
+      await modeIs(page, 'none');
+      // The boxed screen again with the cursor hidden and parked at the bottom, as an older Claude Code leaves it: its box is still its input.
+      await drawBoxed(page);
+      await page.evaluate(() => new Promise(done => window.terms.at(-1).write(`\x1b[?25l\x1b[${window.terms.at(-1).rows};1H`, done)));
+      await modeIs(page, 'open');
+      await onPrompt(page, under);
       await context.close();
     }
 

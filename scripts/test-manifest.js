@@ -309,7 +309,7 @@ module.exports = {
     },
     {
       name: 'notebook',
-      sources: ['scripts/notebook/**', 'public/js/notebook*.js', 'routes/notebooks.js', 'services/notebook-kernels.js', 'lib/notebook-format.js'],
+      sources: ['scripts/notebook/**', 'public/js/notebook*.js', 'routes/notebooks.js', 'routes/tcli-notebook.js', 'scripts/tcli-notebook.js', 'services/notebook-kernels.js', 'lib/notebook-format.js'],
       tests: ['scripts/test-h5-notebook*-browser.cjs'],
     },
     {

@@ -202,6 +202,8 @@ app.use('/api/tcli', require('./routes/open-link').createOpenLinkRelayRouter());
 app.use('/api/tcli', require('./routes/tcli-session').createSessionRelayRouter());
 // The relay of `tcli settings`, `app`, `system` and `task` (routes/tcli-settings.js, docs/design/agent-settings.md): same credential and this-machine rule.
 app.use('/api/tcli', require('./routes/tcli-settings').createAgentRelayRouter());
+// The relay of `tcli notebook` (routes/tcli-notebook.js, docs/design/shell-notebook.md): the page's notebook routes behind the terminal credential, this machine only.
+app.use('/api/tcli', require('./routes/tcli-notebook').createNotebookRelayRouter());
 
 // The mind map routes (routes/mindmap.js: /api/mindmaps, /v1/mindmaps and the proxy /api/remote-servers/:id/mindmaps), /v1/attention (routes/attention.js,
 // the token is checked first), /v1/linked-services (routes/linked-services.js) and /v1/oss/files (routes/tcli.js, a streamed upload of any type) parse their

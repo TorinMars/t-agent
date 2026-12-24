@@ -127,6 +127,11 @@ I18n.add({
   "INVALID_NOTEBOOK_INPUT": "输入内容无效",
   "NOTEBOOK_NOT_A_TERMINAL": "这是一个笔记本，不是终端",
   "NOTEBOOK_FAILED": "笔记本操作失败",
+  // `tcli notebook` (routes/tcli-notebook.js)
+  "NOTEBOOK_REQUIRED": "请指定一个笔记本",
+  "NOTEBOOK_AMBIGUOUS": "有多个笔记本匹配，请用编号指定",
+  "NOTEBOOK_SELF_WAIT": "这个命令就在该笔记本的 Shell 里运行，等待会变成等自己",
+  "TASK_AMBIGUOUS": "有多个任务使用这个名称，请用编号指定",
   // The VS Code extension install (services/vscode-extension-install.js)
   "VSCODE_NOT_INSTALLED": "这台电脑没有安装 VS Code 命令行工具（code）",
   "INVALID_PUBLIC_ADDRESS": "公开地址无效：请使用 http:// 或 https:// 加上地址，不要路径、用户名或密码",

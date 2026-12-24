@@ -2,7 +2,8 @@
 // docs/design/shell-notebook-page.md): the contract's op shapes applied in order, a remote edit never overwriting text typed here and not yet saved,
 // a snapshot older than this page's ops, output events (append, overwrite, clear, a missed event), and the queue that sends a cell's text 400 ms
 // after typing stops, everything else at once, one request at a time, retried after a failure and dropped when refused. Also the texts of
-// scripts/notebook/model.mjs (the shell's state, the task list's line, a cell's meta line, the shell highlighting, the .ipynb of Download).
+// scripts/notebook/model.mjs (the shell's state, the task list's line, a command's result, the prompt row's cell, the unfinished command, the shell highlighting, the .ipynb of
+// Download) and of deletes.mjs (a delete that waits for Undo).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -227,52 +228,119 @@ test('newCellId: 8 hex characters', async () => {
   assert.ok(ids.size > 45);
 });
 
-test('model: the shell\'s state, the task list\'s line and the gutter', async () => {
-  const { kernelStatus, rowLine, countLabel, queuedAfter, codeNumber } = await model();
-  const list = [{ id: 't', type: 'markdown' }, { id: 'a', type: 'code' }, { id: 'b', type: 'code' }, { id: 'c', type: 'code' }, { id: 'd', type: 'code' }];
+test('model: the shell\'s state and the task list\'s line', async () => {
+  const { kernelStatus, rowLine, codeNumber } = await model();
+  const list = [{ id: 't', type: 'markdown' }, { id: 'a', type: 'code' }, { id: 'b', type: 'code' }, { id: 'c', type: 'code' }];
   assert.equal(codeNumber(list, 'c'), 3, 'text cells are not counted');
   assert.equal(codeNumber(list, 't'), 0);
-  assert.deepEqual(kernelStatus({ state: 'busy', shell: 'zsh', running: 'c' }, list), { text: 'zsh · Running cell 3', tone: 'running' });
-  assert.deepEqual(kernelStatus({ state: 'busy', shell: 'zsh', running: 'c', waiting_input: true }, list), { text: 'zsh · Waiting for input', tone: 'running' });
-  assert.deepEqual(kernelStatus({ state: 'idle', shell: 'zsh' }, list), { text: 'zsh · Idle', tone: 'idle' });
-  assert.deepEqual(kernelStatus({ state: 'starting', shell: 'bash' }, list), { text: 'bash · Starting', tone: 'starting' });
-  assert.deepEqual(kernelStatus({ state: 'stopped', shell: 'zsh' }, list), { text: 'Shell stopped', tone: 'stopped' });
+  assert.deepEqual(kernelStatus({ state: 'busy', shell: 'zsh', running: 'c' }, list), { text: 'zsh · running cell 3', tone: 'running' });
+  assert.deepEqual(kernelStatus({ state: 'busy', shell: 'zsh', running: 'c', waiting_input: true }, list), { text: 'zsh · waiting for input', tone: 'waiting' });
+  assert.deepEqual(kernelStatus({ state: 'idle', shell: 'zsh' }, list), { text: 'zsh · idle', tone: 'idle' });
+  assert.deepEqual(kernelStatus({ state: 'starting', shell: 'bash' }, list), { text: 'bash · starting', tone: 'starting' });
+  assert.deepEqual(kernelStatus({ state: 'stopped', shell: 'zsh' }, list), { text: 'shell stopped', tone: 'stopped' });
   assert.equal(rowLine({ state: 'busy', running: 'c' }, list), 'Notebook · Running cell 3');
   assert.equal(rowLine({ state: 'idle' }, list), 'Notebook · Idle');
   assert.equal(rowLine({ state: 'stopped' }, list), 'Notebook · Shell stopped');
-  assert.equal(countLabel({ type: 'code', state: 'running', count: 2 }), '[*]');
-  assert.equal(countLabel({ type: 'code', state: 'queued', count: 2 }), '[ ]');
-  assert.equal(countLabel({ type: 'code', state: 'done', count: 2 }), '[2]');
-  assert.equal(countLabel({ type: 'code', state: 'idle', count: null }), '[ ]');
-  const kernel = { state: 'busy', running: 'c', queue: ['d', 'a'] };
-  assert.equal(queuedAfter(kernel, list, 'd'), 3, 'the first in the queue runs after the running cell');
-  assert.equal(queuedAfter(kernel, list, 'a'), 4);
-  assert.equal(queuedAfter(kernel, list, 'b'), 0);
 });
 
-test('model: the meta line of a cell, durations and the program of a full-screen cell', async () => {
-  const { metaOf, durationText, elapsedText, programOf } = await model();
+test('model: what stands at the right of a command, for every state', async () => {
+  const { resultOf, durationText, elapsedText, programOf } = await model();
   const at = new Date(2026, 10, 23, 14, 20).getTime();
-  assert.equal(durationText(300), '0.3 s');
-  assert.equal(durationText(1940), '1.9 s');
-  assert.equal(durationText(12000), '12 s');
-  assert.equal(durationText(125000), '2 min 5 s');
-  assert.equal(durationText(3720000), '1 h 2 min');
+  assert.equal(durationText(300), '0.3s');
+  assert.equal(durationText(12000), '12s');
+  assert.equal(durationText(125000), '2m 5s');
+  assert.equal(durationText(3720000), '1h 2m');
   assert.equal(elapsedText(38000), '0:38');
   assert.equal(elapsedText(3723000), '1:02:03');
-  assert.deepEqual(metaOf({ type: 'code', state: 'done', exit: 0, duration_ms: 300, ended_at: at }), { tone: 'done', check: true, parts: ['Exit 0', '0.3 s', '14:20'] });
-  assert.deepEqual(metaOf({ type: 'code', state: 'failed', exit: 1, duration_ms: 800, ended_at: at }, { stoppedRun: true }).parts, ['Exit 1', '0.8 s', '14:20', 'Run all stopped here']);
-  assert.deepEqual(metaOf({ type: 'code', state: 'stopped', exit: 130, duration_ms: 12000 }).parts, ['Stopped (Ctrl+C)', '12 s', 'the shell keeps its state']);
-  assert.deepEqual(metaOf({ type: 'code', state: 'running', started_at: 1000 }, { now: 39000 }).parts, ['Running', '0:38', 'Ctrl+C stops it']);
-  assert.deepEqual(metaOf({ type: 'code', state: 'queued' }, { after: 3 }).parts, ['Queued · runs after cell 3']);
-  assert.deepEqual(metaOf({ type: 'code', state: 'interrupted' }).parts, ['Not finished: the shell was restarted']);
-  assert.deepEqual(metaOf({ type: 'code', state: 'interrupted' }, { kernelStopped: true }).parts, ['Not finished: the shell was stopped']);
-  assert.equal(metaOf({ type: 'code', state: 'idle' }), null);
-  assert.equal(metaOf({ type: 'markdown' }), null);
+  const of = cell => resultOf({ type: 'code', count: 3, exit: null, ...cell }, { now: 39000 });
+  assert.deepEqual(of({ state: 'done', exit: 0, duration_ms: 200, ended_at: at }), { tone: 'ok', parts: ['✓ 0.2s'], title: ['Run 3', '14:20'] });
+  assert.deepEqual(of({ state: 'failed', exit: 1, duration_ms: 800 }).parts, ['exit 1', '0.8s']);
+  assert.deepEqual(of({ state: 'failed' }).parts, ['failed']);
+  assert.deepEqual(of({ state: 'stopped', exit: 130, duration_ms: 600 }).parts, ['stopped', '0.6s']);
+  assert.equal(of({ state: 'fullscreen', duration_ms: 100 }).tone, 'stopped');
+  assert.deepEqual(of({ state: 'interrupted' }).parts, ['not finished']);
+  assert.deepEqual(of({ state: 'queued' }).parts, ['queued']);
+  const running = of({ state: 'running', started_at: 1000 });
+  assert.deepEqual([running.tone, running.parts, running.spin], ['running', ['0:38'], true]);
+  // A cell cancelled from the queue keeps the result of its run before; a never-run or cleared one has none.
+  assert.deepEqual(of({ state: 'idle', exit: 0, duration_ms: 200 }).parts, ['✓ 0.2s']);
+  assert.equal(of({ state: 'idle', exit: 2 }).tone, 'failed');
+  assert.deepEqual(of({ state: 'idle' }), { tone: 'none', parts: [], title: ['Run 3'] });
+  assert.equal(resultOf({ type: 'markdown' }).tone, 'none');
   assert.equal(programOf('htop'), 'htop');
   assert.equal(programOf('# watch it\nFOO=1 sudo /usr/bin/vim notes.txt'), 'vim');
-  assert.equal(programOf('  less -R log.txt | cat'), 'less');
   assert.equal(programOf(''), '');
+});
+
+test('model: the prompt row holds the last cell while it is a command that never ran', async () => {
+  const { draftOf } = await model();
+  const code = more => ({ id: 'a', type: 'code', count: null, state: 'idle', lines: [], ...more });
+  assert.equal(draftOf([]), null);
+  assert.equal(draftOf([code()]).id, 'a');
+  assert.equal(draftOf([code({ id: 'x', count: 1 }), code({ id: 'b' })]).id, 'b');
+  assert.equal(draftOf([code({ count: 1, state: 'done' })]), null, 'it ran');
+  assert.equal(draftOf([code({ state: 'queued' })]), null, 'it moved up to run');
+  assert.equal(draftOf([code({ lines: ['out'] })]), null, 'it has an output (a file from elsewhere)');
+  assert.equal(draftOf([code(), { id: 't', type: 'markdown' }]), null, 'only the last cell');
+});
+
+test('model: Enter adds a line while the shell would ask for more, and runs when in doubt', async () => {
+  const { isUnfinished } = await model();
+  const unfinished = [
+    'for f in *; do', 'for f in *; do\n  echo $f', 'while true\ndo', 'until ping x; do', 'for ((i=0;i<3;i++)); do',
+    'if [ -f a ]; then', 'if a; then\n b\nelse', 'if a; then for x in 1; do echo; done', 'case $x in\n a) echo;;', 'f() {', '{ echo a;', '(cd /tmp', 'x=$(ls\n', 'echo $(date',
+    'echo "abc', 'echo \'abc', 'echo `date', 'echo $\'a\\\'',
+    'cat <<EOF', 'cat <<EOF\nhello', 'cat <<-EOF\n\tx', 'cat <<\'END\'\nEOF',
+    'ls \\', 'ls |', 'ls &&', 'ls ||', 'ls && # then\n',
+  ];
+  const finished = [
+    '', 'ls', 'echo done', 'echo "a b"', 'done', 'echo a)', 'x=(a b c)', 'echo if for while', 'ls;', 'sleep 1 &', 'ls 2>&1',
+    'for f in *; do echo $f; done', 'for f in *; do\n  echo\ndone', 'if a; then b; fi', 'case $x in\n a) echo;;\n (b) ;;\nesac', 'case x in *) ;; esac',
+    'f() { echo; }', '(( x++ ))', '[[ -n $a && -n $b ]]', 'echo $((1<<2))', 'echo ${x#"a"}', 'find . -exec rm {} \\;', 'echo {a,b}', 'ls\\\\', 'echo \\"',
+    '# for x; do', 'echo a # "b', 'echo \'a\\\'', 'git log --format="%h (%s)"', 'ls |\n wc', 'a &&\nb',
+    'cat <<EOF\nhi\nEOF', 'cat <<-EOF\n\thi\n\tEOF', 'cat <<< hi',
+  ];
+  for (const text of unfinished) assert.equal(isUnfinished(text), true, `unfinished: ${JSON.stringify(text)}`);
+  for (const text of finished) assert.equal(isUnfinished(text), false, `finished: ${JSON.stringify(text)}`);
+});
+
+test('deletes: a deleted cell is only hidden until its capsule ends; Undo brings it back', async () => {
+  const { createDeferredDeletes } = await import('../scripts/notebook/deletes.mjs');
+  const offers = [];
+  const sent = [];
+  const changes = [];
+  const deletes = createDeferredDeletes({
+    offer: (count, undo, end) => { const offer = { count, undo, end, dismissed: false }; offers.push(offer); return () => { offer.dismissed = true; }; },
+    commit: ids => { assert.ok(ids.every(id => deletes.has(id)), 'still hidden while they are sent'); sent.push(ids); },
+    changed: (ids, restored) => changes.push([ids, restored]),
+  });
+  deletes.remove('a');
+  assert.equal(deletes.has('a'), true);
+  assert.deepEqual(sent, [], 'nothing is sent while Undo is offered');
+  offers[0].undo();
+  assert.equal(deletes.has('a'), false);
+  offers[0].end();
+  assert.deepEqual(sent, [], 'the end of an undone capsule sends nothing');
+  assert.deepEqual(changes, [[['a'], false], [['a'], true]]);
+  deletes.remove('a');
+  deletes.remove('b');
+  assert.equal(offers[2].count, 2, 'one capsule for both');
+  offers[1].end();
+  assert.deepEqual(sent, [], 'the replaced capsule ends nothing');
+  offers[2].end();
+  assert.deepEqual(sent, [['a', 'b']]);
+  assert.equal(deletes.has('a'), false);
+  offers[2].undo();
+  assert.equal(changes.length, 4, 'too late for an Undo');
+  deletes.remove('c');
+  deletes.commit();
+  assert.deepEqual(sent.at(-1), ['c'], 'leaving sends at once');
+  assert.equal(offers.at(-1).dismissed, true);
+  deletes.commit();
+  assert.equal(sent.length, 2);
+  const bare = createDeferredDeletes({ offer: () => null, commit: ids => sent.push(ids) });
+  bare.remove('d');
+  assert.deepEqual(sent.at(-1), ['d'], 'no capsules: sent at once');
 });
 
 test('model: the shell highlighting joins back to the source exactly', async () => {

@@ -152,9 +152,9 @@ export function styleCss(style) {
 }
 
 // ── Output windowing ("Long output" in docs/design/shell-notebook-page.md) ──
-export const WINDOW_LINES = 200;
+export const WINDOW_LINES = 40;
 // Which of the kept lines a cell shows: all of them (`showAll`, or no more than WINDOW_LINES), else the last WINDOW_LINES. `total` counts the lines
-// the server dropped too (`dropped`), as "Last 200 of 12,408 lines" says.
+// the server dropped too (`dropped`), as "… 12,368 earlier lines" needs.
 export function outputWindow(lineCount, dropped = 0, showAll = false, size = WINDOW_LINES) {
   const kept = Math.max(0, Number(lineCount) || 0);
   const cut = Math.max(0, Number(dropped) || 0);

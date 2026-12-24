@@ -304,14 +304,27 @@ function SearchButton({ ui }) {
   );
 }
 
-// The session header of a shell notebook (see `Header`). The kernel's words come from the view (scripts/notebook/model.mjs `kernelStatus`).
-const KERNEL_TEXT = { running: 'success.light', starting: 'primary.light', idle: 'text.secondary', stopped: 'text.secondary' };
+// The session header of a shell notebook (see `Header`). The shell's words come from the view (scripts/notebook/model.mjs `kernelStatus`); the flask
+// tile carries the session state border (running arc, the breathing border while a command waits for input, the thin line while only the shell is alive).
+const NOTEBOOK_ACTION = { run: 'run-all', stop: 'interrupt' };
+function NotebookTile({ nb }) {
+  const tone = nb.kernel ? nb.kernel.tone : 'stopped';
+  const state = tone === 'waiting' ? 'waiting' : nb.running ? 'running' : 'idle';
+  return <HeaderTile state={state} open={tone !== 'stopped'} agent="notebook" className="h5-header-tile" />;
+}
 function NotebookHeader({ ui, state, wide, docked, fold, device, tiny }) {
   const nb = state.notebook;
   const kernel = nb.kernel;
   const name = state.sessionName || t('Shell notebook');
-  const saved = nb.saved ? t(nb.live ? nb.saved : 'Reconnecting…') : '';
-  const mark = <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', flex: '0 0 auto' }}><Icon name="notebook" size={20} /></Box>;
+  const down = !nb.live && nb.everLive;
+  const saved = nb.saved ? t(down ? 'Reconnecting…' : nb.saved) : '';
+  const words = !kernel ? t('Loading…') : down ? t('reconnecting…') : t(kernel.text);
+  const busy = nb.running || nb.queued > 0;
+  const waiting = down || Boolean(kernel && kernel.tone === 'waiting');
+  const stateText = (id, sx) => (
+    <Typography id={id} className={id} variant="caption" component="span" role="status" noWrap translate="no" color={waiting ? 'warning.main' : 'text.secondary'}
+      data-tone={kernel ? kernel.tone : undefined} sx={sx}>{words}</Typography>
+  );
   return (
     <AppBar position="static" color="default" elevation={0} className="h5-header h5-header-notebook" data-layout={wide ? 'wide' : 'phone'}
       sx={{ flex: '0 0 auto', position: 'relative', zIndex: 3, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', ...(state.compact ? COMPACT_HEADER : null) }}>
@@ -333,51 +346,51 @@ function NotebookHeader({ ui, state, wide, docked, fold, device, tiny }) {
             sx={theme => ({ flex: '0 1 auto', minWidth: 0, height: state.compact ? COMPACT.button : 36, justifyContent: 'flex-start', gap: 1, px: 1, borderRadius: 1, textAlign: 'left', overflow: 'hidden', cursor: docked ? 'default' : 'pointer',
               '@media (hover: hover)': { '&:hover': { bgcolor: docked ? 'transparent' : 'action.hover' } }, '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } })}
           >
-            {mark}
+            <NotebookTile nb={nb} />
             <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="span" noWrap translate="no" sx={{ flex: '0 1 auto', minWidth: 0, fontWeight: 500 }}>{state.taskName}</Typography>
             <Typography className="h5-task-subline" variant="body2" component="span" color="text.secondary" noWrap sx={{ flex: '0 100 auto', minWidth: 0, display: 'flex', gap: 0.5 }}>
               <span aria-hidden="true">·</span>
               <Box id="h5-session-name" className="h5-session-name h5-notebook-title" component="span" translate="no" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{name}</Box>
             </Typography>
-            <Typography id="h5-notebook-sub" className="h5-notebook-sub" variant="caption" component="span" color="text.secondary" noWrap sx={{ flex: '0 0 auto', ...(nb.live && nb.saved === 'Saved' ? { display: 'none' } : null) }}>{saved}</Typography>
+            <Typography id="h5-notebook-sub" className="h5-notebook-sub" variant="caption" component="span" color="text.secondary" noWrap sx={{ flex: '0 0 auto', ...(!down && nb.saved === 'Saved' ? { display: 'none' } : null) }}>{saved}</Typography>
           </ButtonBase>
         ) : (
           <Box sx={{ flex: '1 1 auto', minWidth: 0, pl: 0.5 }}>
             <Typography id="h5-session-name" className="h5-session-name h5-notebook-title" variant="subtitle1" component="div" noWrap translate="no" sx={{ fontWeight: 500, lineHeight: '22px' }}>{name}</Typography>
             <Box className="h5-task-subline" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: 20 }}>
+              <NotebookTile nb={nb} />
               {device}
-              <Typography id="h5-notebook-kernel" className="h5-notebook-kernel" variant="caption" component="span" noWrap translate="no" color={kernel ? KERNEL_TEXT[kernel.tone] || 'text.secondary' : 'text.secondary'} sx={{ flex: '0 1 auto', minWidth: 0 }}>
-                {kernel ? t(kernel.text) : t('Loading…')}
-              </Typography>
+              {stateText('h5-notebook-kernel', { flex: '0 1 auto', minWidth: 0 })}
             </Box>
           </Box>
         )}
         {wide ? <Box sx={{ flex: '1 1 auto' }} /> : null}
-        {wide && kernel ? <KernelChip kernel={kernel} /> : null}
+        {wide ? (
+          <>
+            <IconButton id="h5-notebook-run-all" {...named(t('Run all'))} disabled={!nb.code} onClick={() => ui.actions.notebookAction(NOTEBOOK_ACTION.run)} sx={{ color: 'text.secondary' }}>
+              <Icon name="runAll" size={20} />
+            </IconButton>
+            {busy ? (
+              <IconButton id="h5-notebook-stop" {...named(t('Stop'))} onClick={() => ui.actions.notebookAction(NOTEBOOK_ACTION.stop)} sx={{ color: 'text.secondary' }}>
+                <Icon name="stopSquare" size={16} />
+              </IconButton>
+            ) : null}
+            {stateText('h5-notebook-chip', { flex: '0 1 auto', minWidth: 0, px: 0.5 })}
+          </>
+        ) : null}
         <NewSessionButton ui={ui} touch={state.touch} />
         <SearchButton ui={ui} />
         <PlanUsageButton ui={ui} phone={!wide} />
         {!wide ? <HeaderLinksButton ui={ui} info={state.links} /> : null}
-        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} notebook offerNew={!wide && tiny} offerSearch={!wide && tiny} links={state.links} />
+        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} notebook={wide ? true : { busy, code: nb.code }} offerNew={!wide && tiny} offerSearch={!wide && tiny} links={state.links} />
       </Toolbar>
     </AppBar>
   );
 }
-// The shell's state as an MD2 chip with its dot: green while a cell runs, grey idle or stopped.
-function KernelChip({ kernel }) {
-  const tone = kernel.tone === 'running' ? 'success' : kernel.tone === 'starting' ? 'primary' : null;
-  return (
-    <Box component="span" id="h5-notebook-chip" className="h5-notebook-chip" role="status" data-tone={kernel.tone} translate="no"
-      sx={theme => ({
-        flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 0.75, height: 28, px: 1.25, borderRadius: 14, typography: 'body2', whiteSpace: 'nowrap',
-        bgcolor: tone ? alpha(theme.palette[tone].main, 0.14) : 'action.selected', color: tone ? `${tone}.light` : 'text.secondary',
-        '&::before': { content: '""', width: 8, height: 8, borderRadius: '50%', bgcolor: tone ? `${tone}.main` : 'text.disabled' },
-      })}>
-      {t(kernel.text)}
-    </Box>
-  );
-}
 const NOTEBOOK_ITEMS = [['rename', 'Rename', 'edit'], ['download', 'Download .ipynb', 'download'], ['clear', 'Clear outputs', 'close'], ['stop-shell', 'Stop shell', 'stopSquare'], ['restart', 'Restart shell', 'reload']];
+// On a phone the header has no room for Run all and Stop: they lead the menu (`notebook` is then { busy, code }).
+const notebookItems = notebook => (notebook === true ? NOTEBOOK_ITEMS
+  : [['run-all', 'Run all', 'runAll', !notebook.code], ['interrupt', 'Stop', 'stopSquare', !notebook.busy], ...NOTEBOOK_ITEMS]);
 
 // The parts that show the live state of the session (running / needs you / idle, StateDot.jsx `useShownState`) subscribe to it themselves, so an
 // activity push draws them only when that state changes and never the header.
@@ -483,8 +496,8 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <ListItemText>{t('Open editor')}</ListItemText>
           </MenuItem>
         ) : null}
-        {notebook ? NOTEBOOK_ITEMS.map(([name, text, iconName]) => (
-          <MenuItem key={name} className="h5-notebook-action" data-action={name} onClick={() => { chosen.current = name; setOpen(false); }} sx={TOUCH_ROW}>
+        {notebook ? notebookItems(notebook).map(([name, text, iconName, off]) => (
+          <MenuItem key={name} className="h5-notebook-action" data-action={name} disabled={off} onClick={() => { chosen.current = name; setOpen(false); }} sx={TOUCH_ROW}>
             <ListItemIcon><Icon name={iconName} size={20} /></ListItemIcon>
             <ListItemText>{t(text)}</ListItemText>
           </MenuItem>

@@ -1,7 +1,7 @@
 // Shell notebooks, used by the page (public/js/h5.js) for a session whose row has agent 'notebook'. This file is small and loaded with every page; the
 // view itself (source in scripts/notebook/) is the bundle notebook-ui.js (global NotebookUI), fetched the first time a notebook is opened.
 //
-//   const view = Notebook.mount(element, { api, base, notebookId, title, notify, onTitle, embedded, ... });  returns { destroy(), flush(), setActive(on), action(name) }
+//   const view = Notebook.mount(element, { api, base, notebookId, title, notify, onTitle, embedded, ... });  returns { destroy(), flush(), setActive(on), setTerminal(term), action(name) }
 // `api`: { get(url), post(url, body) } returning the parsed JSON (throws an Error whose `message` is the error code and `status` the HTTP status).
 // `base`: `<tasks base>/<task id>/notebooks/<terminal id>`. See "Mount" in docs/design/shell-notebook-page.md for the other options.
 const Notebook = (() => {
@@ -48,6 +48,8 @@ const Notebook = (() => {
       flush() { return view ? view.flush() : Promise.resolve(); },
       setActive(on) { active = Boolean(on); if (view) view.setActive(active); },
       action(name) { if (view) view.action(name); else waiting.push(name); },
+      // The terminal's font, size and row height changed (the input mode).
+      setTerminal(term) { if (view) view.setTerminal(term); else options = { ...options, term }; },
       destroy() {
         disposed = true;
         if (view) view.destroy();

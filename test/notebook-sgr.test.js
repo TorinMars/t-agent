@@ -1,6 +1,6 @@
 // The SGR renderer of the shell notebook's output (scripts/notebook/sgr.mjs, "Output" in docs/design/shell-notebook-page.md): 16, 256 and truecolour
 // colours in both parameter forms, bold / dim / italic / underline / inverse and their resets, the style carried from line to line, other escapes
-// dropped, and the window of the last 200 lines.
+// dropped, and the window of the last 40 lines.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -98,12 +98,12 @@ test('text is never markup, and leftover escapes lose their ESC', async () => {
   assert.equal(stripSgr(`${ESC}[1;31merror${ESC}[0m: boom`), 'error: boom');
 });
 
-test('the output window: the last 200 lines, all of them on Show all, the dropped lines counted', async () => {
+test('the output window: the last 40 lines, all of them on Show all, the dropped lines counted', async () => {
   const { outputWindow, WINDOW_LINES } = await load();
-  assert.equal(WINDOW_LINES, 200);
-  assert.deepEqual(outputWindow(50), { start: 0, end: 50, total: 50, shown: 50, windowed: false, dropped: 0 });
-  assert.deepEqual(outputWindow(200), { start: 0, end: 200, total: 200, shown: 200, windowed: false, dropped: 0 });
-  assert.deepEqual(outputWindow(10000, 2408), { start: 9800, end: 10000, total: 12408, shown: 200, windowed: true, dropped: 2408 });
+  assert.equal(WINDOW_LINES, 40);
+  assert.deepEqual(outputWindow(30), { start: 0, end: 30, total: 30, shown: 30, windowed: false, dropped: 0 });
+  assert.deepEqual(outputWindow(40), { start: 0, end: 40, total: 40, shown: 40, windowed: false, dropped: 0 });
+  assert.deepEqual(outputWindow(10000, 2408), { start: 9960, end: 10000, total: 12408, shown: 40, windowed: true, dropped: 2408 });
   assert.deepEqual(outputWindow(10000, 2408, true), { start: 0, end: 10000, total: 12408, shown: 10000, windowed: true, dropped: 2408 });
   assert.deepEqual(outputWindow(0), { start: 0, end: 0, total: 0, shown: 0, windowed: false, dropped: 0 });
 });

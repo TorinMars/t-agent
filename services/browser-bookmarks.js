@@ -2,8 +2,8 @@
 // The engine's copy of the bookmarks of T-Agent Browser (item E.2; "Bookmark sync" in docs/design/browser-app-data.md). The app on this computer
 // sends its records and takes the merged set back (routes/browser-ext.js); settings sync (group `browser-bookmarks`) carries the set to the other
 // engines. One system_state row, `browser_bookmarks_v1`: { records: [...] }. The record shape and the merge rule are the app's own
-// (apps/browser/main/bookmarks.js): the newer `updatedAt` wins per record, a deletion is a record with `deleted: true`, kept 180 days.
-const { cleanRecord, newerRecord, TOMBSTONE_MS } = require('../apps/browser/main/bookmarks');
+// (lib/browser-app-contract/bookmarks.js, a copy of the t-browser file): the newer `updatedAt` wins per record, a deletion is a record with `deleted: true`, kept 180 days.
+const { cleanRecord, newerRecord, TOMBSTONE_MS } = require('../lib/browser-app-contract/bookmarks');
 const { settingChanged, readState, writeState, objectOrNull } = require('./settings-sync-store');
 
 const KEY = 'browser_bookmarks_v1';

@@ -5,7 +5,7 @@ import SystemUpdateAltIcon from '@mui/icons-material/SystemUpdateAlt';
 import { api, t } from './common.jsx';
 import { localGet, localSet } from './local-keys.mjs';
 // The dialog is a chunk of its own (UpdateDialog.jsx, loaded when it first opens or when an Update button is reached: lazy-screens.jsx).
-import { UpdateDialogScreen, showUpdatedNotice } from './lazy-screens.jsx';
+import { UpdateDialogScreen, showUpdateReady, showUpdatedNotice } from './lazy-screens.jsx';
 
 // There is a new version, or the code is already updated but the service still runs the old code (a restart is needed): the red dot.
 export const needsAttention = status => Boolean(status) && (status.status === 'available' || status.status === 'restart_pending');
@@ -53,11 +53,14 @@ export function UpdateButton({ ui }) {
   const manual = useRef(false); // the Update dialog is following an update (monitor): it does its own reload, and the silent one stands aside
   const returnFocus = useRef(null); // the button that opened the dialog when it is not this one (the multi-column bar's): the focus goes back there
   const showRef = useRef(null);
+  const applyNow = useRef(false); // "Restart now" of the "is ready" notice: the dialog opens and applies at once
   // Other buttons open this same dialog (the phone header's More menu): one updater, one poll, one silent reload.
   useEffect(() => {
-    const open = returnTo => { if (showRef.current) showRef.current(returnTo); };
+    const open = (returnTo, options) => { if (showRef.current) showRef.current(returnTo, options); };
+    const expectRestart = () => { reloadAfterRestart.current = true; }; // "When idle" of the notice: the page reloads after that restart too
     ui.actions.openUpdate = open;
-    return () => { if (ui.actions.openUpdate === open) delete ui.actions.openUpdate; };
+    ui.actions.expectRestart = expectRestart;
+    return () => { if (ui.actions.openUpdate === open) { delete ui.actions.openUpdate; delete ui.actions.expectRestart; } };
   }, [ui]);
   // Closed after it was opened from another button: MUI gives the focus back to the element focused before the dialog (its FocusTrap restores it in an
   // effect cleanup, which runs before this effect), and a browser that does not focus a clicked button (Safari) leaves nothing to restore. The focus
@@ -137,9 +140,14 @@ export function UpdateButton({ ui }) {
   }, [ui]);
 
   // `returnTo`: the button that opened it, when it is not #h5-update (ui.actions.openUpdate). The dialog checks again each time it opens.
-  const show = returnTo => { returnFocus.current = returnTo && typeof returnTo.focus === 'function' ? returnTo : null; setOpen(true); };
+  const show = (returnTo, options) => { applyNow.current = Boolean(options && options.apply); returnFocus.current = returnTo && typeof returnTo.focus === 'function' ? returnTo : null; setOpen(true); };
   showRef.current = show;
   const dot = needsAttention(status);
+  // The "is ready" notice follows the state read here; while the dialog is open it is not shown on top of it.
+  useEffect(() => { if (Boolean(ui.get().updateDialogOpen) !== open) ui.set({ updateDialogOpen: open }); }, [open, ui]);
+  useEffect(() => {
+    if (status && (status.prepared || (ui.get().notices || []).some(notice => notice.key === 'update-ready'))) void showUpdateReady(ui, status);
+  }, [status, ui]);
   // The dot for the other Update buttons (state.updateDot), written only when it changes.
   useEffect(() => { if (Boolean(ui.get().updateDot) !== dot) ui.set({ updateDot: dot }); }, [dot, ui]);
 
@@ -150,7 +158,7 @@ export function UpdateButton({ ui }) {
           <SystemUpdateAltIcon />
         </Badge>
       </IconButton>
-      <UpdateDialogScreen ui={ui} open={open} onClose={() => setOpen(false)} setStatus={setStatus} reloadAfterRestart={reloadAfterRestart} manual={manual} />
+      <UpdateDialogScreen ui={ui} open={open} onClose={() => setOpen(false)} setStatus={setStatus} reloadAfterRestart={reloadAfterRestart} manual={manual} applyNow={applyNow} />
     </>
   );
 }

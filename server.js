@@ -202,6 +202,8 @@ app.use('/api/tcli', require('./routes/open-link').createOpenLinkRelayRouter());
 app.use('/api/tcli', require('./routes/tcli-session').createSessionRelayRouter());
 // The relay of `tcli settings`, `app`, `system` and `task` (routes/tcli-settings.js, docs/design/agent-settings.md): same credential and this-machine rule.
 app.use('/api/tcli', require('./routes/tcli-settings').createAgentRelayRouter());
+// The relay of `tcli notebook` (routes/tcli-notebook.js, docs/design/shell-notebook.md): the page's notebook routes behind the terminal credential, this machine only.
+app.use('/api/tcli', require('./routes/tcli-notebook').createNotebookRelayRouter());
 
 // The mind map routes (routes/mindmap.js: /api/mindmaps, /v1/mindmaps and the proxy /api/remote-servers/:id/mindmaps), /v1/attention (routes/attention.js,
 // the token is checked first), /v1/linked-services (routes/linked-services.js) and /v1/oss/files (routes/tcli.js, a streamed upload of any type) parse their
@@ -359,7 +361,7 @@ app.use('/api/android-app/skip-rules', require('./routes/android-skip-rules').cr
 // The private network of this engine (routes/mesh.js, docs/design/private-network.md): its status, settings and ping for the page.
 app.use('/api/mesh', require('./routes/mesh').createMeshRouter());
 // The shared clipboard's history and devices for the page (routes/clipboard.js, docs/design/shared-clipboard.md).
-app.use('/api/clipboard', require('./routes/clipboard').createClipboardRouter());
+app.use('/api/clipboard', require('./routes/clipboard').createClipboardRouter({ historyPanel: () => attentionWidgetSettings.prefs().clip_history && attentionWidget.state().running }));
 app.use('/api/vpn/engine-core', require('./routes/vpn-engine-core').createVpnPageEngineCoreRouter());
 // The VPN log (services/vpn-log.js, "The VPN log" in docs/design/vpn-log.md): read for the page; before the router of /api/vpn.
 app.use('/api/vpn/log', require('./routes/vpn-log').createVpnLogReadRouter());

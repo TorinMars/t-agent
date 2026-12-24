@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Shell notebook end to end: the real server (its own data folder and port) and the real page, headless. A notebook is made from the New session
 // dialog, its cells run in one shell (state carries over), a failed cell, Stop, input to a running cell, a second page that sees the same live
-// output, and the .ipynb on disk. See docs/design/shell-notebook.md and docs/design/shell-notebook-page.md.
+// output, `tcli notebook` changing the open notebook from a child process, and the .ipynb on disk. See docs/design/shell-notebook.md and docs/design/shell-notebook-page.md.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -11,6 +11,7 @@ const { chromium } = require('playwright');
 const { serverEnv } = require('../test-support/agent-homes');
 
 const ROOT = path.resolve(__dirname, '..');
+const TCLI = path.join(ROOT, 'scripts', 'tcli.js');
 const WAIT = { timeout: 20000 };
 const LIMIT_MS = 180000;
 
@@ -36,6 +37,17 @@ async function startServer(temp) {
     });
   });
   return { base: `http://127.0.0.1:${port}`, child, log: () => output };
+}
+
+// `tcli notebook` as a terminal of the server runs it: the hook variables are the ones a notebook's shell really has.
+function tcli(env, args) {
+  return new Promise(resolve => {
+    const child = spawn(process.execPath, [TCLI, 'notebook', ...args], { env: { PATH: process.env.PATH, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout.on('data', chunk => { out += chunk; });
+    child.stderr.on('data', chunk => { out += chunk; });
+    child.on('close', code => resolve({ code, out }));
+  });
 }
 
 async function openPage(browser, base) {
@@ -146,6 +158,46 @@ async function main() {
     await waitMeta(c5, /stopped/, 'Stop ends the cell');
     const c6 = await runInCell(page, 5, 'echo "still $GREETING"');
     await waitOutput(c6, /still hello-from-cell-1/, 'the shell kept its state after Stop');
+
+    // `tcli notebook` from a child process: a second notebook's shell gives it a real terminal credential, then it adds a cell to the open
+    // notebook and runs it, and the page shows both without a reload.
+    const hookFile = path.join(temp, 'hook.env');
+    const nbId = await page.evaluate(async ({ taskId, command }) => {
+      const post = async (url, body) => (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(body) })).json();
+      const base = `/api/tasks/${taskId}`;
+      const shown = (await (await fetch(`${base}/terminals`)).json()).find(row => row.agent === 'notebook').terminal_id;
+      const caller = (await post(`${base}/terminals`, { agent: 'notebook', title: 'Caller' })).terminal_id;
+      const [first] = (await (await fetch(`${base}/notebooks/${caller}`)).json()).cells;
+      await post(`${base}/notebooks/${caller}/ops`, { client: 'e2e', ops: [{ op: 'set', id: first.id, source: command }] });
+      await post(`${base}/notebooks/${caller}/run`, { ids: [first.id], client: 'e2e' });
+      return shown;
+    }, { taskId: task.body.id, command: `printf '%s\\n%s\\n' "$TA_HOOK_URL" "$TA_HOOK_TOKEN" > '${hookFile}.part' && mv '${hookFile}.part' '${hookFile}'` });
+    for (const stop = Date.now() + WAIT.timeout; !fs.existsSync(hookFile);) {
+      if (Date.now() > stop) throw new Error('the shell of the second notebook did not write its hook variables');
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    const [hookUrl, hookSecret] = fs.readFileSync(hookFile, 'utf8').split('\n');
+    const hookEnv = { TA_HOOK_URL: hookUrl, TA_HOOK_TOKEN: hookSecret };
+    const added = await tcli(hookEnv, ['cell', 'add', nbId, '--source', 'echo added-by-tcli "$GREETING"']);
+    assert.equal(added.code, 0, added.out);
+    const addedId = /Added cell (\S+)/.exec(added.out)[1];
+    const cells = page.locator('#h5-notebook .nb-cell[data-type="code"]');
+    // A cell added at the end that never ran stands in the prompt row; running it moves it into the transcript.
+    for (const stop = Date.now() + WAIT.timeout; !(await page.locator('#h5-notebook textarea.nb-row-input').inputValue()).includes('added-by-tcli');) {
+      if (Date.now() > stop) throw new Error('the page did not show the cell tcli added');
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    const ran = await tcli(hookEnv, ['run', nbId, addedId, '--wait']);
+    assert.equal(ran.code, 0, ran.out);
+    assert.match(ran.out, /\| added-by-tcli hello-from-cell-1/);
+    await waitOutput(cells.last(), /added-by-tcli hello-from-cell-1/, 'the page shows the output of the run tcli started');
+    // A cell that waits for a run of its own notebook would wait for itself: refused inside the real shell.
+    const own = await tcli(hookEnv, ['cell', 'add', nbId, '--source', `node "$TA_TCLI" notebook run ${nbId} --all --wait; echo "status $?"`]);
+    assert.equal(own.code, 0, own.out);
+    const selfRun = await tcli(hookEnv, ['run', nbId, /Added cell (\S+)/.exec(own.out)[1], '--wait']);
+    assert.equal(selfRun.code, 0, selfRun.out);
+    assert.match(selfRun.out, /NOTEBOOK_SELF_WAIT/);
+    assert.match(selfRun.out, /status 1/);
 
     // The file on disk: nbformat 4 with the outputs.
     const file = path.join(folder, 'notebooks', 'notebook.ipynb');

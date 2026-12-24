@@ -41,6 +41,13 @@ function sendImage(res, store, entry) {
   res.set('Cache-Control', 'private, max-age=86400').set('X-Content-Type-Options', 'nosniff').type(entry.mime).send(store.readBlob(entry.blob));
 }
 
+// Removes the whole history, or with `?keep=pins` everything that is not pinned. Any other `keep` removes nothing: a slip must not clear all.
+function clearHistory(store, query) {
+  if (query.keep === undefined) return store.clearAll();
+  if (query.keep !== 'pins') throw new ClipboardError('VALIDATION_FAILED', 'keep must be pins');
+  return store.clearUnpinned();
+}
+
 // `here`: made on this computer, so its edge line shows no bubble for it.
 function createEntry(clipboard, body, source, here = false) {
   if (!clipboard.enabled()) throw new ClipboardError('CLIPBOARD_OFF', 'The app Shared clipboard is off', 409);
@@ -56,6 +63,8 @@ function createEntry(clipboard, body, source, here = false) {
 
 function createClipboardRouter({
   clipboard = defaultClipboard, sync = defaultSync, self = defaultSelf, phones = defaultPhones, requireAuth = require('../middleware/auth'), clientOrigin = require('../middleware/client-origin'),
+  // Whether the desktop window of this Mac runs with the shortcut of the history panel on, for the page's hint.
+  historyPanel = () => false,
 } = {}) {
   const router = express.Router();
   router.use(clientOrigin, requireAuth);
@@ -72,8 +81,10 @@ function createClipboardRouter({
   };
   router.get('/', handle(req => {
     const service = clipboard();
+    // Only this Mac's own page (a local address) is told about its shortcut.
+    const panel = fromThisMachine(req) && service.enabled() && service.device().share && historyPanel();
     return {
-      ...service.store.list(req.query), seq: service.store.maxSeq(), device: service.device(), enabled: service.enabled(), ...phoneOf(req),
+      ...service.store.list(req.query), seq: service.store.maxSeq(), device: service.device(), enabled: service.enabled(), ...phoneOf(req), ...(panel ? { history_panel: true } : {}),
       limits: { text_bytes: MAX_TEXT_BYTES, image_bytes: MAX_IMAGE_BYTES },
     };
   }));
@@ -120,7 +131,12 @@ function createClipboardRouter({
     const { store } = clipboard();
     return { entry: store.view(store.restore(req.params.id)) };
   }));
-  router.delete('/', handle(() => ({ ok: true, removed: clipboard().store.clearAll() })));
+  router.put('/entries/:id/pin', express.json({ limit: '4kb' }), handle(req => {
+    const { store } = clipboard();
+    const row = store.setPin(req.params.id, req.body ? req.body.pinned : undefined);
+    return { entry: store.view(row), pins: store.pins() };
+  }));
+  router.delete('/', handle(req => ({ ok: true, removed: clearHistory(clipboard().store, req.query) })));
   // The engines, then the phones.
   router.get('/devices', handle(async () => ({ devices: [...await sync().devices(), ...phones().devices()] })));
   router.put('/devices/:instanceId', express.json({ limit: '4kb' }), handle(async req => {
@@ -160,7 +176,12 @@ function createClipboardRelayRouter({
     // `tcli clip set` sets the clipboard of this computer too, so its source is not the engine itself.
     return createEntry(clipboard(), req.body, { kind: 'web', id: me.instance_id, name: `${me.name} (tcli)` }, true);
   }));
-  router.delete('/clip', gate, handle(() => ({ ok: true, removed: clipboard().store.clearAll() })));
+  router.delete('/clip', gate, handle(req => ({ ok: true, removed: clearHistory(clipboard().store, req.query) })));
+  // `tcli clip pin` and `unpin`.
+  router.put('/clip/:id/pin', gate, express.json({ limit: '4kb' }), handle(req => {
+    const { store } = clipboard();
+    return { entry: store.view(store.setPin(req.params.id, req.body ? req.body.pinned : undefined)) };
+  }));
   // `tcli clip rm` and `restore`: the delete and the Undo of the page, entry by entry. The ids are in the body and never in the path, where an
   // empty or dot id would end up at the route that clears everything.
   const idsOf = body => {

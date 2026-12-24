@@ -43,7 +43,7 @@ const ALLOWLIST = Object.freeze([
   { method: 'PUT', path: /^\/claude-chat-settings$/, body: ['max_live'] },
   { method: 'GET', path: /^\/attention\/widget\/settings$/, body: null },
   // The window switch and its preferences only: its language is a shared setting (settings sync), changed on this device's page.
-  { method: 'PUT', path: /^\/attention\/widget\/settings$/, body: ['enabled', 'hotkeys', 'dim_when_idle', 'show_activity', 'line_pass_through', 'clip_bubble'], timeoutMs: 20_000 },
+  { method: 'PUT', path: /^\/attention\/widget\/settings$/, body: ['enabled', 'hotkeys', 'dim_when_idle', 'show_activity', 'line_pass_through', 'clip_bubble', 'clip_history'], timeoutMs: 20_000 },
   // The "Company computer" flag (routes/device-tier.js, services/device-tier.js).
   { method: 'GET', path: /^\/device-tier$/, body: null },
   { method: 'PUT', path: /^\/device-tier$/, body: ['company_computer'] },
@@ -63,6 +63,9 @@ const ALLOWLIST = Object.freeze([
   // Where that device gets its updates (routes/update-source.js).
   { method: 'GET', path: /^\/system\/update-source$/, body: null, timeoutMs: 20_000 },
   { method: 'PUT', path: /^\/system\/update-source$/, body: ['source'], timeoutMs: 20_000 },
+  // Whether it downloads updates in the background.
+  { method: 'GET', path: /^\/system\/update-background$/, body: null, timeoutMs: 20_000 },
+  { method: 'PUT', path: /^\/system\/update-background$/, body: ['enabled'], timeoutMs: 20_000 },
   { method: 'GET', path: /^\/environment\/tools$/, body: null, timeoutMs: 30_000 },
   { method: 'POST', path: /^\/environment\/tools$/, body: [], timeoutMs: 30_000 },
 ]);

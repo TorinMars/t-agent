@@ -82,7 +82,8 @@ test('a frontend-only update runs no npm at all', async () => {
 
 test('a version check keeps its Git commands out of the service log; the same commands inside an update are printed', async () => {
   const { manager, calls } = loadManager();
-  const checked = await manager.check();
+  // The engine's own timer check: one that was asked for also downloads the version ahead (test/update-prepare.test.js), and Apply then fetches nothing.
+  const checked = await manager.check({ background: true });
   await flush();
   assert.equal(checked.status, 'available');
   const checkCalls = calls.splice(0);

@@ -335,7 +335,12 @@ extension WidgetController {
         clips.generation += 1
         clips.inFlight = false
         clips.seq = nil
-        if away { closeClip(animated: false) } else { pollClips() }
+        if away {
+            closeClip(animated: false)
+            closeClipHistory()
+        } else {
+            pollClips()
+        }
     }
 
     /// Every tick says whether entries may come.

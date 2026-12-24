@@ -86,7 +86,7 @@ async function open(browser, viewport) {
 }
 
 const LISTS = [
-  { name: 'clipboard', action: 'openClipboard', row: '.h5-clip-entry', actions: '.h5-clip-copy, .h5-clip-delete', search: '#h5-clip-search' },
+  { name: 'clipboard', action: 'openClipboard', row: '.h5-clip-entry', actions: '.h5-clip-pin, .h5-clip-copy, .h5-clip-delete', search: '#h5-clip-search' },
   { name: 'memories', action: 'openMemories', row: '.h5-memory', actions: '.h5-memory-edit-button, .h5-memory-delete', search: '#h5-memories-search' },
   { name: 'prototypes', action: 'openPrototypes', row: '.h5-proto-row', actions: '', search: '' },
   { name: 'mail', action: 'openMail', row: '.h5-mail-row', actions: '', search: '#h5-mail-search' },

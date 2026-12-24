@@ -155,10 +155,42 @@ The shell runs on the Engine of the task. The page of another device reaches it 
 (the Client forwards with the link's token). `/v1/info` lists `terminal:notebook`; the Client refuses `POST …/terminals { agent: 'notebook' }` to an
 Engine without it with 501 `NOTEBOOK_UNSUPPORTED` (an older Engine would make a plain shell), and the page greys the kind out for it.
 
+## tcli notebook
+
+An agent session in a T-Agent terminal makes, reads, edits and runs notebooks with `tcli notebook` (`scripts/tcli-notebook.js`, relay
+`routes/tcli-notebook.js`; `tcli notebook help` is the agent's reference).
+
+- **Relay** `/api/tcli/notebooks` (mounted in `server.js` with the other tcli relays): the terminal's hook token from this machine only; a
+  scheduled script's grant is refused. Behind it a notebook is served by `createNotebookRouter` of `routes/notebooks.js` over the same kernels, so
+  limits, error codes and events are the page's. Added by the relay: `resolve` (a notebook by name), `new`, rename and delete (`createTerminal`,
+  `patchTerminal`, `controlSession` of `routes/terminal.js`), and `list`. Every write (`new`, ops, run, restart, clear, rename, delete) is refused
+  for an archived task (`TASK_ARCHIVED`) or a moving one (`TASK_MOVING`); interrupt, stop and input stay as in the page's API.
+- **This engine only.** Running a cell is running a command. On a linked engine that goes through `tcli engine` (main engine only, a switch of the
+  computer's owner, recorded on both sides), and `tcli task` is for this engine's tasks too.
+- **Addressing.** The task of the terminal by default, `--task <id|title>` for another of the person's. A notebook: its terminal id, else its file
+  path (relative or absolute), else its whole title, any case; several matches list the candidates (`NOTEBOOK_AMBIGUOUS`). A cell: its id, or
+  `#n`, its place at the time of the call. `--rev R` refuses when the notebook's revision is not R (the revision is held in memory: it starts again
+  at 1 after a server restart or when an unused notebook left memory).
+- **Commands.** `list [--files]`, `new [title] [--file F]`, `show [--outputs] [--lines N] [--cell C]`, `cell add|set|type|move|rm`,
+  `run C...|--all [--wait] [--timeout S]`, `input`, `interrupt`, `restart`, `stop`, `clear`, `rename`, `rm`. Every one takes `--json`. A source comes
+  from `--source` (as given), `--file` or stdin (LF line ends, without the last newline). Plain output drops SGR codes and shows the last 40 lines
+  of a cell (`--lines`), with "… K earlier lines". `input` sends the text and Enter, as the API does; `--enter` is accepted and changes nothing.
+- **The waiting run.** `run --wait` follows `GET …/events` from before it posts the run until every cell has ended, was dropped from the queue
+  (an earlier cell did not succeed) or was deleted, then reads the notebook. A cell that waits for input is named on stderr. After `--timeout`
+  (120 s) it reports "still running" and leaves the cell alone.
+- **Waiting for itself.** A notebook's shell has its own terminal credential, so a `run --wait` of that notebook from one of its cells is refused
+  (`NOTEBOOK_SELF_WAIT`); without `--wait` the cells queue. Two notebooks waiting for each other end at the timeout.
+- **The `client` mark** of operations is `tcli:<terminal id>`, set by the relay, so a page knows the change is not its own echo.
+- **What asks first.** As the other groups do for a deletion, `cell rm` and `rm` need `--yes` (after the person said yes). `cell set` and `clear`
+  take no flag, like the edits of `tcli mindmap`; the help tells the agent to ask before it changes a cell the person wrote. No switch of its own
+  turns the group off (only `oss` and `notify` have one).
+- **Exit codes**: 0 done; 1 wrong usage, a refusal, or a waited cell that failed or still runs; 2 not in a T-Agent terminal or refused; 3 no such
+  task, notebook or cell; 4 the server cannot be reached.
+
 ## Limits
 
-- One kernel per notebook; no other kernels, pictures or charts in outputs (kept from files made elsewhere, never made here), scheduled runs or
-  agents running cells.
+- One kernel per notebook; no other kernels, pictures or charts in outputs (kept from files made elsewhere, never made here) or scheduled runs.
+  Agents run cells with `tcli notebook`, on the engine of their terminal only.
 - A cell's stdin is the terminal: text sent with `input` while no program reads it is read by the shell after the cell (as in a terminal).
 - `local` and `typeset` / `declare` at the top of a cell behave as at a prompt (the cell is sourced in the shell itself, not in a function).
 - Files written while outputs are large can pass 20 MB, and then cannot be opened again until outputs are cleared in another editor.
@@ -166,6 +198,8 @@ Engine without it with 501 `NOTEBOOK_UNSUPPORTED` (an older Engine would make a 
 
 ## Tests
 
+- `test/tcli-notebook.test.js`: the relay's gate, the CLI against the relay over a real shell (names, cells, sources, limits, `run --wait`, input,
+  the refusals); the end to end browser script below also has the CLI change an open notebook.
 - `scripts/test-h5-notebook-e2e-browser.cjs`: the real server (own port, data folder and HOME with noisy start files) and the real page, headless: a
   notebook from the New session dialog, state between cells, colour, exit codes, input to a running cell, a second page that sees the live
   output, Stop keeping the shell's state, the `.ipynb` on disk with its outputs, and a reload.

@@ -15,6 +15,7 @@ const taskArchive = require('../services/task-archive');
 const { getTaskVisibility } = require('../services/task-visibility');
 const taskRename = require('../services/task-rename');
 const taskMove = require('../services/task-move');
+const { addLinkRoutes } = require('./task-links');
 
 const router = express.Router();
 
@@ -313,6 +314,9 @@ router.delete('/:id', (req, res) => {
   try { res.json({ success: true, directory_deleted: workspaceTools.removeTaskDirectory(task) }); }
   catch (error) { res.json({ success: true, directory_deleted: false, directory_error: error.message }); }
 });
+
+// The web links of a task (routes/task-links.js, docs/design/task-links.md).
+addLinkRoutes(router, { base: '/:id', ownedTask: req => db.prepare('SELECT id FROM tasks WHERE id = ? AND user_id = ?').get(req.params.id, ownerFilter(req)) });
 
 // Which linked services may see this task. Behind the browser session and same-origin gates of /api, so a linked service cannot reach it: it is not under /v1, and
 // the tunnel carries only /v1. See "Per-task visibility" in docs/design/service-links.md. Two segments, so "/:id" handlers cannot take it.

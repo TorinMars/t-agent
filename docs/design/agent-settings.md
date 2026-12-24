@@ -19,7 +19,7 @@ Enforced on the server.
 - confirm: kept as a request until the person answers it; the command waits (5 minutes) and tells the result.
 - page: refused, with the place on the page.
 
-A write that changes another engine or device through a page route (the shared clipboard of another device) needs a session of the main engine, as `--engine` does (`managesOthers` in the registry). Operations: creating, renaming, moving, restoring a task, archiving a task with no running session, starting, opening and renaming a session and `check-update` are done at once and recorded. Restart, update, stopping a running session and archiving a task with running sessions are confirm. Nothing is deleted permanently. An operation is recorded as `started`, then `applied` or `failed`; a restart or an update stays `started`, since it happens later and may end the process.
+A write that changes another engine or device through a page route (the shared clipboard of another device) needs a session of the main engine, as `--engine` does (`managesOthers` in the registry). Operations: creating, renaming, moving, restoring a task, archiving a task with no running session, starting, opening and renaming a session, adding and removing a task link (`tcli task link`, [task-links.md](task-links.md)) and `check-update` are done at once and recorded. Restart, update, stopping a running session and archiving a task with running sessions are confirm. Nothing is deleted permanently. An operation is recorded as `started`, then `applied` or `failed`; a restart or an update stays `started`, since it happens later and may end the process.
 
 ## The confirmation
 
@@ -105,6 +105,7 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `engines.commands` | confirm | device, `--engine` | Let the main engine run commands here |
 | `engines.accept-sign-in` | confirm | device, `--engine` | Accept sign-in from linked devices |
 | `engines.update-source` | confirm | device, `--engine` | Get updates from |
+| `engines.update-background` | confirm | device, `--engine` | Download updates in the background |
 | `engines.company-computer` | confirm | device, `--engine` | Company computer |
 | `engines.task-list-hidden` | normal | shared | Devices hidden from the task list |
 | `engines.work-dir` | normal | device, `--engine` | Working directory |
@@ -185,6 +186,7 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `widget.show-activity` | normal | device, `--engine` | Show activity in the window |
 | `widget.line-pass-through` | normal | device, `--engine` | Clicks pass through the line |
 | `widget.clip-bubble` | normal | device, `--engine` | Show copies at the edge line |
+| `widget.clip-history` | normal | device, `--engine` | Clipboard history with Shift+Command+V |
 | `connection.public-address` | confirm | device, `--engine` | Public address |
 | `connection.one-way` | page | device | One-way connections and tokens (Settings, Connection details, Advanced) |
 | `connection.connect` | page | device | Connect a remote engine (Settings, Connection details (pairing code)) |

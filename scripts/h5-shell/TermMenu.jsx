@@ -3,6 +3,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import { BottomSheet } from './BottomSheet.jsx';
 import List from '@mui/material/List';
+import ListItemText from '@mui/material/ListItemText';
 import ListItemButton from '@mui/material/ListItemButton';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
@@ -206,7 +207,7 @@ function SessionPopup({ menu, ui, keepFocus }) {
         sx={[ROW, { color: item.kind === 'danger' ? 'error.main' : undefined }]}
       >
         {ticks ? <Box component="span" aria-hidden="true" sx={TICK_SLOT}>{item.checked ? <Icon name="check" size={18} /> : null}</Box> : null}
-        {item.kind === 'raw' ? <span translate="no">{item.label}</span> : t(item.label)}
+        {item.kind === 'raw' ? <span translate="no">{item.label}</span> : item.hint ? <ListItemText primary={t(item.label)} secondary={t(item.hint)} slotProps={{ secondary: { sx: { whiteSpace: 'normal', maxWidth: 260 } } }} sx={{ my: 0 }} /> : t(item.label)}
         {isMore ? <Box component="span" aria-hidden="true" sx={CHEVRON_END}><Icon name="treeChevron" size={12} /></Box> : null}
       </MenuItem>
     );
@@ -278,7 +279,7 @@ export function TermMenu({ state, ui }) {
               {menu.items.map((item, index) => (
                 <ListItemButton key={`${index}:${item.label}`} component="button" className={item.kind === 'danger' ? 'danger' : undefined} divider={ruledAfter(menu.items, index)} disabled={Boolean(item.disabled)} onClick={() => ui.actions.menuRun(index)} data-track="h5-menu-action" data-track-detail={menuDetail(item)}
                   sx={{ width: '100%', borderRadius: 1, color: item.kind === 'danger' ? 'error.main' : undefined, overflowWrap: 'anywhere', textAlign: 'left' }}>
-                  {item.kind === 'raw' ? <span translate="no">{item.label}</span> : t(item.label)}
+                  {item.kind === 'raw' ? <span translate="no">{item.label}</span> : item.hint ? <ListItemText primary={t(item.label)} secondary={t(item.hint)} /> : t(item.label)}
                 </ListItemButton>
               ))}
             </List>

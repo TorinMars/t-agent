@@ -113,6 +113,10 @@ export const StartCommandDialog = screen(startCommand, 'StartCommandDialog', sta
 export const NameAskScreen = screen(() => import('./screen-name-ask.jsx'), 'NameAskDialog', state => Boolean(state.nameAsk), ui => ui.set({ nameAsk: null }));
 // The banner of an engine on an older version (VersionSkew.jsx): TaskDrawer.jsx draws it only while the update status names one; nothing to close.
 export const VersionSkewBanner = screen(() => import('./screen-skew.jsx'), 'VersionSkewBanner', () => true, () => {});
+// The links of a task (TaskLinksDialog.jsx): the phone's sheet and the Links dialog.
+const taskLinks = () => import('./screen-task-links.jsx');
+export const LinksSheetScreen = screen(taskLinks, 'LinksSheet', state => Boolean(state.linksPopup && state.linksPopup.kind === 'sheet'), ui => ui.set({ linksPopup: null }));
+export const LinksDialogScreen = screen(taskLinks, 'LinksDialog', state => Boolean(state.linksDialog), ui => ui.set({ linksDialog: null }));
 // The terminal's dialogs (Dialogs.jsx), one chunk. An upload that cannot show its progress goes on (h5.js ends the row when it is over).
 const dialogs = () => import('./screen-dialogs.jsx');
 export const CopyScreen = screen(dialogs, 'CopyDialog', state => state.copyText !== null, ui => ui.actions.copyClose && ui.actions.copyClose());
@@ -139,6 +143,8 @@ export const ViewDialogScreen = screen(viewSwitch, 'ViewDialog', state => Boolea
 
 // "Updated to v…" (UpdatedNotice.jsx): no button opens it. The updater calls this when the update status says the person has a notice to see; the
 // chunk asks for the notice, waits until the page is free and draws the dialog in a root of its own. A chunk that cannot be loaded shows nothing.
+// "T-Agent {version} is ready" (update-ready.mjs): loaded when the update status names a prepared version, and to take the notice back.
+export const showUpdateReady = (ui, status) => import('./screen-update-ready.jsx').then(module => module.syncUpdateReady(ui, status), () => {});
 export const showUpdatedNotice = ui => import('./screen-updated.jsx').then(module => module.showUpdatedNotice(ui), () => {});
 
 // The Run dialog of a browser workflow ("Run from the page" in docs/design/browser-workflows.md): Settings opens it with `{ workflow }` (a workflow or its

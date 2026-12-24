@@ -52,7 +52,9 @@ export function classify(status) {
   if (status.status === 'available') {
     if (status.install_type === 'docker') return { ...base, phase: 'unavailable', reason: 'This engine is managed by Docker. Update the image on the host' };
     const blocked = status.update_when_idle && status.update_when_idle.blocked_by;
-    return { ...base, phase: 'ready', ...(blocked && blocked.length ? { blocked } : {}) };
+    // Downloaded ahead: what is left for it to do, a restart or (a frontend-only version) only the install.
+    const downloaded = status.prepared && status.prepared.version === target ? (status.prepared.restart_required === false ? 'install' : 'restart') : null;
+    return { ...base, phase: 'ready', ...(downloaded ? { downloaded } : {}), ...(blocked && blocked.length ? { blocked } : {}) };
   }
   if (status.status === 'current') return { ...base, phase: 'unavailable', reason: 'Up to date' };
   if (status.status === 'local_newer') return { ...base, phase: 'unavailable', reason: 'Current version is newer' };
@@ -265,7 +267,8 @@ const BOX = 44; // the checkbox and the spinner take the same room, so every nam
 // The pill at the right of a row (as in Settings → Connection): what the engine's version is, before anything was started.
 function pillOf(row) {
   if (row.phase === 'check_failed') return row.available ? { tone: 'warning', label: 'Update available' } : null; // the last good result stays
-  if (row.phase === 'ready') return { tone: 'warning', label: 'Update available' };
+  // One chip for one state: a version that is downloaded already says what is left to do instead of "Update available".
+  if (row.phase === 'ready') return { tone: 'warning', label: row.downloaded === 'restart' ? 'Ready to restart' : row.downloaded === 'install' ? 'Ready to install' : 'Update available' };
   if (row.phase === 'unavailable' && row.reason === 'Up to date') return { tone: 'success', label: 'Up to date' };
   if (row.phase === 'done') return { tone: 'success', label: 'Up to date' };
   return null;

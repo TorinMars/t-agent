@@ -191,6 +191,7 @@ func renderSample(_ dir: String) -> Never {
     save("unreachable-widget.png", controller.renderWidget((dir as NSString).appendingPathComponent("unreachable-widget.png"), dark: dark))
     renderLineSamples(controller, dir: dir, save: save)
     renderClipSamples(controller, dir: dir, save: save)
+    renderClipHistorySamples(dir, save)
     renderActivitySample(controller, dir: dir, save: save)  // Part C
     renderLookSamples(controller, dir: dir, save: save)  // Part F
     renderScheduleSamples(controller, dir: dir, save: save)  // Part G

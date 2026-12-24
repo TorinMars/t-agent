@@ -57,6 +57,22 @@ CREATE TABLE IF NOT EXISTS task_todos (
 CREATE INDEX IF NOT EXISTS idx_task_todos_task_id
   ON task_todos(task_id, sort_order, created_at);
 
+-- The web links of a task (schema 32, services/task-links.js, docs/design/task-links.md). added_by: '' the person, else the kind of program that added
+-- it through tcli. A link goes with a task that is deleted.
+CREATE TABLE IF NOT EXISTS task_links (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id    INTEGER NOT NULL,
+  url        TEXT NOT NULL,
+  name       TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  added_by   TEXT NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_task_links_task_id
+  ON task_links(task_id, sort_order);
+
 CREATE TABLE IF NOT EXISTS system_state (
   key        TEXT PRIMARY KEY,
   value      TEXT NOT NULL,
@@ -731,7 +747,7 @@ CREATE TABLE IF NOT EXISTS undo_deletes (
 CREATE INDEX IF NOT EXISTS idx_undo_deletes_expires ON undo_deletes (expires_at);
 
 -- The shared clipboard's history ("The entry" in docs/design/shared-clipboard.md, services/clipboard-store.js); images are files in <data home>/clipboard.
--- No schema generation: an older version leaves this table alone (the store also makes it for a database made from an older copy of this file).
+-- The store makes the table and adds the columns of schema 33 for a database made from an older copy of this file (ensureTable).
 CREATE TABLE IF NOT EXISTS clipboard_entries (
   id          TEXT PRIMARY KEY,
   kind        TEXT NOT NULL,             -- text | image
@@ -747,7 +763,12 @@ CREATE TABLE IF NOT EXISTS clipboard_entries (
   updated_at  INTEGER NOT NULL,
   updated_by  TEXT NOT NULL DEFAULT '',
   deleted     INTEGER NOT NULL DEFAULT 0,
-  sync_seq    INTEGER NOT NULL
+  sync_seq    INTEGER NOT NULL,
+  -- Schema 33: the pin ("Pins" in docs/design/shared-clipboard.md), its own register apart from delete and restore.
+  pin            TEXT    NOT NULL DEFAULT '',  -- the letter of a pinned entry, else empty
+  pinned_at      INTEGER NOT NULL DEFAULT 0,   -- ms, the order of the pinned entries
+  pin_updated_at INTEGER NOT NULL DEFAULT 0,
+  pin_updated_by TEXT    NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_clipboard_created ON clipboard_entries (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_clipboard_seq ON clipboard_entries (sync_seq);

@@ -28,7 +28,7 @@
 | Step state (T-Attention first-run guide) | check-circle / its outer path | 4765721 | `attentionDone` for a done step, `attentionOpen` for one that is not; decorative, the state is also in hidden text |
 | Hide setup guide (T-Attention first-run guide) | close | 4767096 | `close` |
 | Add task (T-Attention quick add); New session (the session header's `#h5-header-new-session`, 22px) | plus | 7834345 | `add` |
-| Open link (T-Attention edit view and the link button of a row) | link | 4766965 | `link` |
+| Open link (T-Attention edit view and the link button of a row); a task's links (bar, menus, sheet, header button, 14px in the bar) | link | 4766965 | `link` |
 | Scheduled once (the row line of a T-Attention task scheduled once) | time-circle | 4765741 | `clockCircle`, 14px, decorative; Ant Design's clock-circle |
 | Recurring (the row line of a repeating T-Attention task) | sync | 4765811 | `sync`, 14px, decorative |
 | Sends a prompt (the row line of a scheduled T-Attention prompt) | send | 9230696 | `send`, the same icon as Send, 14px, decorative |
@@ -61,6 +61,7 @@
 | Long-press fan of the mouse handle (`HandleFan.jsx`, 20px in a 36px button) | library icons of the bars and self-drawn `fanScroll`, `fanHide`, `fanMove`, `fanKeys` (Keys and tools: a small window with a title bar, three keys and a long key) | none for the self-drawn ones | The fan reuses the icons the same functions have in the bars (`mouseBall`, `cycleSessions`, `attention`, `add` (New session, the plus of the task row), `designDoc`, `commands`, `draftKeyboard` (a slot's choice only now), `edit` (Customize buttons: the pencil, not `setting`, which Handle settings already has), `voice`, `paste`, `copy`, `columnWidth`, `setting`, `terminalKeyboard`, and `learn` (the open book) for Study mode); Esc is the text "Esc". The study bubble (`StudyBubble.jsx`) uses `learnHint` (the lightbulb: hint), `learnSound` (the speaker: Hear it), `keyBackspace` (the dashed backspace tile), `close` and `check`, all of them already in the Learn or key icons: no new icon. Self-drawn on the 24 grid (stroke 1.5, round caps, `currentColor`) where the library has no clear one: `fanScroll` a capsule with three ribs (the handle's wheel), `fanHide` an eye with a slash, `fanMove` four arrows. See "The long-press fan" in [page-terminal-mouse-ball.md](page-terminal-mouse-ball.md). |
 | Engine proxy: the app's icon in All apps, the search and command bar and a pin (`icon` of the registry entry) | self-drawn `desktop` | none | the monitor on a stand already drawn for the VS Code install dialog: the computer the engine runs on, whose traffic the proxy covers |
 | More (the session header's "More", `#h5-header-more`) | ellipsis | 4767094 | `taskMore`, 22px; its "Refresh the page" item uses `reload` (4765852) at 20px, its phone "Update" item the Update icon below at 20px |
+| Pin / Unpin a clipboard entry (`.h5-clip-pin`, 22px, 18px in a dense row) | pushpin | not looked up (Ant Design `PushpinOutlined`) | `pushpin`; a pinned entry's in the primary colour |
 | Add subtopic (mind map bar) | subnode | 8094810 | `subnode` |
 | Add topic after (mind map bar) | sisternode | 8094823 | `sisternode` |
 | Edit topic (mind map bar) | edit | 4766959 | `edit` |

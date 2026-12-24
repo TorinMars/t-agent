@@ -250,8 +250,8 @@ module.exports = {
     },
     {
       name: 'engines-and-updates',
-      sources: [H + 'Engines.jsx', H + 'engine-errors.mjs', H + 'link-paste.mjs', H + 'LinkedUpdates.jsx', H + 'Update*.jsx', H + 'VersionSkew.jsx', H + 'Restart.jsx', H + 'restart-wait.mjs', H + 'update-check-failure.mjs', H + 'update-source-text.mjs', H + 'UpdateSourceSetting.jsx', 'lib/update-check-error.js',
-        'services/update-source.js', 'services/update-serve.js', 'routes/update-source.js', 'services/release-store.js', 'services/release-asset.js', 'routes/release-store.js', 'services/archive-updater.js', 'scripts/release-publish.js', 'scripts/build-record.js',
+      sources: [H + 'Engines.jsx', H + 'engine-errors.mjs', H + 'link-paste.mjs', H + 'LinkedUpdates.jsx', H + 'Update*.jsx', H + 'VersionSkew.jsx', H + 'Restart.jsx', H + 'restart-wait.mjs', H + 'update-check-failure.mjs', H + 'update-source-text.mjs', H + 'UpdateSourceSetting.jsx', H + 'screen-update-ready.jsx', H + 'update-ready.mjs', H + 'update-ready-model.mjs', 'services/update-prepare.js', 'lib/update-check-error.js',
+        'services/update-source.js', 'services/update-serve.js', 'routes/update-source.js', 'services/release-store.js', 'services/release-asset.js', 'services/browser-app-fetch.js', 'lib/browser-app-archives.js', 'lib/source-tar.js', 'routes/release-store.js', 'services/archive-updater.js', 'scripts/release-publish.js', 'scripts/build-record.js',
         H + 'EnvironmentCompare.jsx', H + 'environment-compare.mjs', H + 'PairingDialog.jsx', H + 'PeerFs.jsx', H + 'EngineExec.jsx', H + 'RemoteAccess.jsx',
         H + 'ServiceLinks.jsx', H + 'service-links-read.mjs', H + 'SignInHandover.jsx', H + 'sign-in-handover.mjs', H + 'PublicAddress.jsx', H + 'public-address.mjs', 'services/public-address.js', 'routes/public-address.js', 'lib/public-address.js', H + 'Passkeys.jsx', H + 'passkeys.mjs',
         H + 'passkey-codec.mjs', H + 'AccessLog.jsx', H + 'screen-update.jsx', H + 'screen-updated.jsx', H + 'screen-skew.jsx', 'services/update-manager.js', 'services/update-when-idle.js', 'services/service-links.js',
@@ -259,7 +259,7 @@ module.exports = {
         'routes/service-links.js', 'routes/remote-*.js', 'routes/engine-v1.js', 'routes/peer-fs.js', 'routes/engine-exec.js', 'routes/environment.js', 'routes/access.js',
         'routes/sign-in-handover.js', 'routes/updated-notice.js', 'services/updated-notice.js', 'services/access-log.js', 'public/js/passkey-codec.js'],
       tests: ['scripts/test-h5-engine-name-browser.cjs', 'scripts/test-h5-update-linked-browser.cjs', 'scripts/test-h5-update-source-browser.cjs', 'scripts/test-h5-updated-notice-browser.cjs',
-        'scripts/test-h5-update-all-browser.cjs', 'scripts/test-h5-restart-browser.cjs', 'scripts/test-h5-environment-browser.cjs', 'scripts/test-h5-peer-fs-browser.cjs', 'scripts/test-h5-engine-exec-browser.cjs',
+        'scripts/test-h5-update-all-browser.cjs', 'scripts/test-h5-update-ready-browser.cjs', 'scripts/test-h5-restart-browser.cjs', 'scripts/test-h5-environment-browser.cjs', 'scripts/test-h5-peer-fs-browser.cjs', 'scripts/test-h5-engine-exec-browser.cjs',
         'scripts/test-h5-service-links-browser.cjs', 'scripts/test-h5-sign-in-browser.cjs', 'scripts/test-h5-passkey-browser.cjs',
         'scripts/test-h5-access-log-browser.cjs', 'scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-entry-same-browser.cjs', 'scripts/test-h5-one-list-browser.cjs',
         'scripts/test-h5-offline-rows-browser.cjs', 'scripts/test-h5-shared-state-browser.cjs', 'scripts/test-login-handover-browser.cjs',
@@ -299,7 +299,7 @@ module.exports = {
     },
     {
       name: 'clipboard',
-      sources: [H + 'Clipboard*.jsx', H + 'clipboard*.mjs', H + 'screen-clipboard.jsx', H + 'ago.mjs', H + 'dense-rows.mjs', 'apps/clipboard-macos/**'],
+      sources: [H + 'Clipboard*.jsx', H + 'clipboard*.mjs', H + 'screen-clipboard.jsx', H + 'ago.mjs', H + 'dense-rows.mjs', 'apps/clipboard-macos/**', 'services/clip-panel.js', 'routes/clip-panel.js'],
       tests: ['scripts/test-h5-clipboard-browser.cjs', 'scripts/test-h5-dense-lists-browser.cjs'],
     },
     {
@@ -309,7 +309,7 @@ module.exports = {
     },
     {
       name: 'notebook',
-      sources: ['scripts/notebook/**', 'public/js/notebook*.js', 'routes/notebooks.js', 'services/notebook-kernels.js', 'lib/notebook-format.js'],
+      sources: ['scripts/notebook/**', 'public/js/notebook*.js', 'routes/notebooks.js', 'routes/tcli-notebook.js', 'scripts/tcli-notebook.js', 'services/notebook-kernels.js', 'lib/notebook-format.js'],
       tests: ['scripts/test-h5-notebook*-browser.cjs'],
     },
     {
@@ -341,7 +341,7 @@ module.exports = {
     {
       name: 'task-list',
       sources: [H + 'ArchivedTasks.jsx', H + 'search-nav.mjs', H + 'start-with.mjs', H + 'claude-backend.mjs', H + 'BackendBadge.jsx', H + 'MoveTask.jsx', H + 'TaskDialogs.jsx', H + 'TaskDrawer.jsx', H + 'task-*.mjs', H + 'session-default-name.mjs', H + 'RecentList.jsx', H + 'RecentRow.jsx', H + 'recent-*.mjs',
-        H + 'Switcher.jsx', H + 'screen-switcher.jsx', H + 'screen-recent.jsx', H + 'screen-task-dialog.jsx', H + 'DeviceTarget.jsx', 'routes/task*.js', 'services/task-*.js', 'services/engine-tasks.js',
+        H + 'Switcher.jsx', H + 'screen-switcher.jsx', H + 'screen-recent.jsx', H + 'screen-task-dialog.jsx', H + 'DeviceTarget.jsx', H + 'TaskLinks*.jsx', H + 'screen-task-links.jsx', H + 'use-press-menu.mjs', 'public/js/task-link.js', 'routes/task*.js', 'services/task-*.js', 'services/engine-tasks.js',
         'lib/task-*.js', 'lib/agent-sessions.js', 'services/linked-last-tasks.js'],
       tests: ['scripts/test-h5-task-*-browser.cjs', 'scripts/test-h5-compact-browser.cjs', 'scripts/test-h5-recent-tab-browser.cjs', 'scripts/test-h5-session-*-browser.cjs', 'scripts/test-h5-sessions-*-browser.cjs', 'scripts/test-h5-switcher-browser.cjs',
         'scripts/test-h5-one-list-browser.cjs', 'scripts/test-h5-new-session-*-browser.cjs', 'scripts/test-h5-no-default-terminal-browser.cjs',

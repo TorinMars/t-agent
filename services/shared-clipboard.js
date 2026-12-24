@@ -22,7 +22,14 @@ function createSharedClipboard({ db, store, watcherFor, enabled, identity, now =
   let lastLocalAt = 0;
   let live = false; // on and shared, as the last tick saw it (asked often, so without a query)
   let quiet = false;
+  let current = null; // the id of the entry on this Mac's clipboard now, as far as this engine knows
   const arrived = new Set();
+  const currentListeners = new Set();
+  const setCurrent = id => {
+    if (current === id) return;
+    current = id;
+    for (const listener of currentListeners) { try { listener(id); } catch (error) { log(`Clipboard: ${error.message}`); } }
+  };
   const share = () => { const value = readState(db, DEVICE_KEY); return !(isPlainObject(value) && value.share === false); };
   const active = () => Boolean(enabled()) && share();
   const self = () => { const me = identity(); return { kind: 'engine', id: me.instance_id, name: me.name }; };
@@ -34,8 +41,9 @@ function createSharedClipboard({ db, store, watcherFor, enabled, identity, now =
     const hash = input.kind === 'text' ? sha256(Buffer.from(`text\0${input.text}`)) : sha256(input.data);
     if (hash === written.hash && now() - written.at < ECHO_MS) return; // what the sync has just written
     lastLocalAt = now();
-    try { store.add(input, self()); } catch (error) {
+    try { setCurrent(store.add(input, self()).row.id); } catch (error) {
       if (!(error instanceof ClipboardError)) throw error;
+      setCurrent(null); // copied, but not an entry of the history
     }
   }
   const watcher = watcherFor(onCopy);
@@ -51,6 +59,7 @@ function createSharedClipboard({ db, store, watcherFor, enabled, identity, now =
     if (!row) return null;
     if (!watcher.write(contentOf(row))) return null;
     written = { hash: row.hash, at: now(), created: row.created_at };
+    setCurrent(row.id);
     if (!quiet) for (const listener of arrived) { try { listener(row); } catch (error) { log(`Clipboard: ${error.message}`); } }
     return row;
   }
@@ -66,14 +75,16 @@ function createSharedClipboard({ db, store, watcherFor, enabled, identity, now =
     if (!row || row.deleted) throw new ClipboardError('CLIPBOARD_NOT_FOUND', 'There is no such entry', 404);
     if (!await watcher.put(contentOf(row))) throw new ClipboardError('CLIPBOARD_NOT_WRITTEN', 'The clipboard could not be written', 503);
     written = { hash: row.hash, at: now(), created: Math.max(written.created, row.created_at) };
+    setCurrent(row.id);
   }
   // A new entry made through this engine's API (page, phone, tcli) is written here too; rows of a peer are written by the sync's announce.
-  const unsubscribe = store.onChange(({ local, rows }) => {
+  const unsubscribe = store.onChange(({ local, rows, pins }) => {
+    if (pins) return; // a pin is not new content
     const me = identity().instance_id;
-    const fresh = local ? rows.filter(row => !(row.source_kind === 'engine' && row.source_id === me) && row.updated_at === row.created_at) : rows;
+    const fresh = local ? rows.filter(row => !(row.source_kind === 'engine' && row.source_id === me) && row.updated_at === row.created_at) : rows.filter(row => !row.pinOnly);
     if (fresh.length) apply(fresh);
     // The phone takes what was made on this computer too.
-    if (enabled() && rows.some(row => !row.deleted && row.updated_at === row.created_at && now() - row.created_at < FRESH_MS)) event();
+    if (enabled() && rows.some(row => !row.pinOnly && !row.deleted && row.updated_at === row.created_at && now() - row.created_at < FRESH_MS)) event();
   });
   let lastEnabled = null;
 
@@ -84,7 +95,7 @@ function createSharedClipboard({ db, store, watcherFor, enabled, identity, now =
     if (lastEnabled !== null && on !== lastEnabled) event();
     lastEnabled = on;
     live = on && share();
-    if (live) void watcher.start(); else watcher.stop();
+    if (live) void watcher.start(); else { watcher.stop(); setCurrent(null); } // copies are not seen while it does not watch
     if (now() - sweptAt > SWEEP_MS) { sweptAt = now(); try { store.sweep(); } catch (error) { log(`Clipboard: ${error.message}`); } }
   }
   function start() {
@@ -114,7 +125,11 @@ function createSharedClipboard({ db, store, watcherFor, enabled, identity, now =
   // Tells about each entry of another device at the moment it is written to this Mac's clipboard: the row. -> unsubscribe.
   const onArrived = listener => { arrived.add(listener); return () => arrived.delete(listener); };
 
-  return { live: () => live, onArrived, quietly, rewrite, store, enabled: () => Boolean(enabled()), device, setShare, start, stop, tick, apply, onCopy, close: () => { stop(); unsubscribe(); } };
+  // The entry on this Mac's clipboard now (the last one copied here or written by the engine), while it is still a live entry; else null.
+  const currentId = () => { const row = current ? store.get(current) : null; return row && !row.deleted ? current : null; };
+  const onCurrent = listener => { currentListeners.add(listener); return () => currentListeners.delete(listener); };
+
+  return { live: () => live, onArrived, current: currentId, onCurrent, quietly, rewrite, store, enabled: () => Boolean(enabled()), device, setShare, start, stop, tick, apply, onCopy, close: () => { stop(); unsubscribe(); } };
 }
 
 let shared = null;

@@ -363,6 +363,7 @@ const HELP_RULES = {
   app: { '': ['keeps its data', 'asks', 'Change only what the user asked for', 'Exit codes'] },
   system: { '': ['update and restart ask the user first', 'ends every terminal', 'Exit codes'] },
   task: { '': ['There is no permanent deletion', 'asks the user first', 'Exit codes'] },
+  notebook: { '': ['place now', 'still running', 'Ask the user before cell rm and rm', '.ipynb file is kept', 'would wait for itself', 'Put no secrets into cells', 'At most 200 changes per command and 1 MB per cell source', 'Exit codes'] },
   session: {
     '': ['stopping a running session asks the user', 'Your own session is refused', 'Several matches: exit 3 with the candidates', 'use --shell only when the user asked for that command there', 'never secrets', 'Do not answer an answer in a loop', '20 an hour to one session (exit 7)',
       'Ctrl-C (or the end of the command) before that cancels it: then nothing is sent', 'An archived or deleted task is never opened or made again', 'continues the saved conversation', 'K01/12:t-abc', '130 cancelled: nothing was sent'],

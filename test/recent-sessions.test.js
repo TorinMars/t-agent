@@ -118,6 +118,25 @@ test('the selection of the sheet: it moves with a wrap, the removed row hands it
   assert.equal(removableAt(rows, 5), false, 'no such row');
 });
 
+test('the opening row and another press, per input mode: touch starts on the current session and a press still goes to the previous one', async () => {
+  const { openingIndex, pressTarget, switcherCards } = await load();
+  const list = [entry('local', 1, 'a'), entry('local', 2, 'b'), entry('local', 3, 'c')];
+  const rows = switcherCards(list, { sourceKey: 'local', taskId: 1, terminalId: 'a' });
+  assert.equal(openingIndex(rows, { touch: true }), 0, 'touch: the shown session');
+  assert.equal(openingIndex(rows, { touch: false }), 1, 'pointer: the previous session');
+  assert.equal(pressTarget(0, { touch: true, touched: false, rows }), 1, 'an untouched selection means the previous session');
+  assert.equal(pressTarget(0, { touch: true, touched: true, rows }), 0, 'moved back to the current row: that row');
+  assert.equal(pressTarget(2, { touch: true, touched: true, rows }), 2);
+  assert.equal(pressTarget(1, { touch: false, touched: false, rows }), 1, 'pointer: the selected row');
+  const absent = switcherCards(list, { sourceKey: 'local', taskId: 9, terminalId: 'z' });
+  assert.equal(openingIndex(absent, { touch: true }), 0, 'the shown session is not in Recent: as with a pointer');
+  assert.equal(pressTarget(0, { touch: true, rows: absent }), 0);
+  const alone = switcherCards([entry('local', 1, 'a')], { sourceKey: 'local', taskId: 1, terminalId: 'a' });
+  assert.equal(openingIndex(alone, { touch: true }), 0);
+  assert.equal(pressTarget(0, { touch: true, rows: alone }), 0, 'only the current session: the press only closes');
+  assert.equal(openingIndex([], { touch: true }), 0);
+});
+
 test('the first row "Next session that needs you" shows only when another session waits, and names the one that waited longest', async () => {
   const { nextWaitingRow } = await import('../scripts/h5-shell/waiting.mjs');
   const shown = { sourceKey: 'local', taskId: '1', terminalId: 'a' };

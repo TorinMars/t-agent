@@ -30,6 +30,7 @@ import { intersect } from './mouse-ball-model.mjs';
 import { shallowEqual } from './store.mjs';
 import { TOUCH } from './theme.mjs';
 import { useStore } from './use-store.mjs';
+import { rowOverTerminal } from './input-block.mjs';
 import { subscribeRange } from './input-block-state.mjs';
 import { ASK_KEYS, CHAT_KEYS, FLOAT, MAIN_KEYS, areaBesideRow, askCentre, askSize, fitHeight, floatPlaceFor, floatTools, freeArea, moreKeys, toolsEnv, windowCentre, windowSize } from './float-keys-model.mjs';
 import { floatPlace, setFloatPlace, setFloatShown } from './float-keys-state.mjs';
@@ -53,13 +54,13 @@ function viewportRect() {
 }
 // The visible session area: the terminal box (a chat is drawn in it too) within the visual viewport, as the mouse handle reads it (MouseBall.jsx `geometry`).
 // The bottom bar can stand over the box's lower part (a chat's composer, a draft that grew upward) and a chat has its status row above it: the area ends
-// where the first of them begins. The input row over the prompt (`data-block` other than `dock`) stands inside the terminal instead: `row` is then its box.
+// where the first of them begins. The input row over the prompt (`rowOverTerminal`) stands inside the terminal instead: `row` is then its box.
 function sessionArea() {
   const box = document.getElementById('h5-terminal');
   const area = box ? intersect(rectOf(box), viewportRect()) : null;
   if (!area) return null;
   const bar = document.getElementById('h5-bottom');
-  if (bar && bar.dataset.block && bar.dataset.block !== 'dock' && bar.getClientRects().length) return { ...area, row: bar.dataset.block === 'none' ? null : rectOf(bar) };
+  if (bar && rowOverTerminal(bar.dataset.block) && bar.getClientRects().length) return { ...area, row: bar.dataset.block === 'none' ? null : rectOf(bar) };
   let bottom = area.bottom;
   for (const el of [bar, document.querySelector('.h5-chat-statusrow')]) {
     const top = el && el.getClientRects().length ? el.getBoundingClientRect().top : Infinity;
@@ -189,6 +190,8 @@ function Tool({ item, state, ui }) {
   if (item.id === 'image') return <IconButton component="label" htmlFor="h5-image-picker" {...common}>{icon}</IconButton>;
   if (item.id === 'keyboard') return <IconButton {...common} aria-pressed={state.osk} onClick={() => ui.actions.key({ action: 'keyboard' })}>{icon}</IconButton>;
   if (item.id === 'draft') return <IconButton {...common} aria-pressed={state.keyboard === 'draft'} onClick={() => ui.actions.key({ action: 'draft' })}>{icon}</IconButton>;
+  // A chat's own commands ("/" and "Mention a file"): the list opens at the row's plus (ChatComposer.jsx).
+  if (item.id === 'slash') return <IconButton {...common} aria-haspopup="menu" onClick={() => ui.actions.openChatCommands()}>{icon}</IconButton>;
   if (item.id === 'commands') return <IconButton {...common} aria-haspopup="menu" onClick={() => ui.actions.openCommands()}>{icon}</IconButton>;
   // Voice: a click on the page's voice button, which toggles the recording (as the fan's Voice input does).
   if (item.id === 'voice') return <IconButton {...common} onClick={() => { const button = document.getElementById('h5-voice'); if (button) button.click(); }}>{icon}</IconButton>;

@@ -495,13 +495,12 @@ async function chat(browser) {
     assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#h5-float-keys-block button')].map(el => el.dataset.key)), ['Escape', 'ArrowUp', 'ArrowDown', 'Enter'], 'the four keys of a chat');
     assert.equal(await page.locator('#h5-float-more').count(), 0);
     const tools = await page.evaluate(() => [...document.querySelectorAll('#h5-float-keys [data-tool]')].map(el => el.dataset.tool));
-    assert.deepEqual(tools.filter(id => id !== 'voice'), ['view', 'image', 'commands', 'docs'], `the tools of a chat: ${tools}`);
+    assert.deepEqual(tools.filter(id => id !== 'voice'), ['view', 'image', 'slash', 'commands', 'docs'], `the tools of a chat: ${tools}`);
     assert.equal(await page.locator('#h5-float-keys [data-tool="view"]').getAttribute('aria-label'), 'Switch to terminal');
 
     const bar = await rectOf(page, '#h5-bottom');
-    const status = await rectOf(page, '.h5-chat-statusrow');
     const rect = await rectOf(page, '#h5-float-keys');
-    assert.ok(rect.bottom <= Math.min(bar.top, status.top) - 4 + 1, `above the chat's status row and composer: ${rect.bottom} vs ${status.top} and ${bar.top}`);
+    assert.ok(rect.bottom <= bar.top - 4 + 1, `above the chat's row and its rule: ${rect.bottom} vs ${bar.top}`);
     assert.equal(await page.evaluate(() => { const el = document.getElementById('h5-float-keys'); const r = el.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return el.contains(top); }), true, 'drawn over the chat');
     await shot(page, 'chat-tools');
     // The keys with the chat's meaning: Esc stops Claude, Enter sends the composer's text as typed; the arrows scroll the conversation (no card asks).

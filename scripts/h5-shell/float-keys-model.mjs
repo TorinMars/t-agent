@@ -37,6 +37,7 @@ export const TOOL_ITEMS = Object.freeze([
   { id: 'keyboard', icon: 'terminalKeyboard', label: 'Terminal keyboard', needs: 'terminalKeyboard' },
   { id: 'draft', icon: 'draftKeyboard', label: 'Draft keyboard', needs: 'draft' },
   { id: 'image', icon: 'image', label: 'Upload image or file', needs: 'image' },
+  { id: 'slash', icon: 'slash', label: 'Commands', needs: 'slash' },
   { id: 'commands', icon: 'commands', label: 'Saved commands', needs: 'commands' },
   { id: 'voice', icon: 'voice', label: 'Voice input', needs: 'voice' },
   { id: 'docs', icon: 'designDoc', label: 'Docs', needs: 'docs' },
@@ -51,6 +52,7 @@ export function toolsEnv(state, has, page = {}) {
     terminalKeyboard: touch && !chat, // the page's own keyboard types into a terminal
     draft: touch && !chat, // a chat's composer is its draft box, always shown
     image: Boolean(page.picker),
+    slash: chat && has('openChatCommands'), // the commands of the chat's session (a chat with the input row)
     commands: has('openCommands'), // in a chat too: the list puts the command into the composer
     voice: Boolean(page.voice),
     docs: has('openDesign'),

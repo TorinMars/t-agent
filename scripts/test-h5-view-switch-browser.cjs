@@ -159,23 +159,18 @@ const chatShown = view => view.page.locator('#h5-terminal .h5-chat-root').waitFo
 const terminalShown = view => view.page.locator('#h5-terminal .h5-xterm:visible').first().waitFor();
 const shown = (view, name) => (name === 'chat' ? chatShown(view) : terminalShown(view));
 const toggle = view => view.page.locator('#h5-view-toggle');
-// The plus menu of a phone's chat, whose first row switches to the terminal.
+// The window "Keys and tools" that the plus of a phone's chat opens; its first tool switches to the terminal.
 async function plusShot(view, name) {
   if (!SHOTS) return;
-  await view.page.locator('#h5-chat-plus').tap();
-  await view.page.locator('#h5-chat-to-terminal').waitFor();
+  await view.page.locator('#h5-line-tools').tap();
+  await view.page.locator('#h5-float-keys [data-tool="view"]').waitFor();
   await shot(view, name);
-  await view.page.keyboard.press('Escape');
-  await view.page.locator('#h5-chat-to-terminal').waitFor({ state: 'hidden' });
+  await view.page.locator('#h5-float-hide').tap();
+  await view.page.locator('#h5-float-keys').waitFor({ state: 'detached' });
 }
 // The person uses the header's control: the other of the two views.
 async function choose(view, name) {
-  if (!view.wide && await view.page.locator('#h5-terminal .h5-chat-root').count()) { // a phone's chat: the first row of the composer's plus menu
-    await view.page.locator('#h5-chat-plus').tap();
-    await view.page.locator('#h5-chat-to-terminal').tap();
-    return;
-  }
-  if (!view.wide) { // a phone's terminal has no tools row (the input row over the prompt): the first tool of the handle's floating window "Keys and tools"
+  if (!view.wide) { // a phone has no tools row (the input row): the first tool of the floating window "Keys and tools", in a terminal and in a chat
     const tool = view.page.locator('#h5-float-keys [data-tool="view"]');
     if (!(await tool.isVisible())) await view.page.evaluate(() => window.H5UI.actions.toggleKeysTools());
     await tool.waitFor();
@@ -438,12 +433,15 @@ async function devices(browser) {
     await uiIs(shared, 'chat');
     await chatShown(phone);
     assert.equal(await owned.count(), 0);
-    // The plus menu's order: the switch, the upload, the commands, the rest; the context line last.
-    const menu = await phone.page.evaluate(() => [...document.querySelectorAll('#h5-chat-plus-menu li[role="menuitem"], #h5-chat-plus-menu label[role="menuitem"], #h5-chat-plus-menu .h5-chat-context-line')].map(node => node.id || node.className.split(' ')[0]));
-    assert.deepEqual(menu.slice(0, 3), ['h5-chat-to-terminal', 'h5-chat-add-image', 'h5-chat-commands']);
-    assert.equal(menu.at(-1), 'h5-chat-context-line');
-    // Every row of the menu has its icon drawn.
-    assert.deepEqual(await phone.page.evaluate(() => [...document.querySelectorAll('#h5-chat-plus-menu [role="menuitem"]')].filter(node => !node.querySelector('svg path')?.getAttribute('d')).map(node => node.id)), []);
+    // The order of the tools the plus opens: the switch, the upload, the commands, the rest.
+    await phone.page.locator('#h5-line-tools').tap();
+    await phone.page.locator('#h5-float-keys [data-tool="view"]').waitFor();
+    const menu = await phone.page.locator('#h5-float-tools [data-tool]').evaluateAll(nodes => nodes.map(node => node.dataset.tool));
+    assert.deepEqual(menu.slice(0, 3), ['view', 'image', 'slash']);
+    // Every tool has its icon drawn.
+    assert.equal(await phone.page.locator('#h5-float-tools [data-tool]').evaluateAll(nodes => nodes.filter(node => !node.querySelector('svg path')?.getAttribute('d')).length), 0);
+    await phone.page.locator('#h5-float-hide').tap();
+    await phone.page.locator('#h5-float-keys').waitFor({ state: 'detached' });
     await plusShot(phone, 'control-phone-390-chat.png');
     await phone.page.setViewportSize({ width: 360, height: 740 });
     await plusShot(phone, 'control-phone-360-chat.png');

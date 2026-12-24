@@ -28,8 +28,9 @@ const busy = state => state === 'listening' || state === 'connecting';
 export const inBar = node => node === document.body || node === document.documentElement || Boolean(node && node.closest && node.closest('#h5-terminal, #h5-bottom'));
 
 // `block`: the mode is on; `open`: the line is open; `question`: Claude waits for a choice; `target`: the session shown, as a string. Returns the voice state the
-// line draws and what the mic, the menu and the keys do. The press on the mic, its bubbles and the outcome of a release are voice-hold.mjs.
-export function useLineVoice(ui, { block, open, question, target }) {
+// line draws and what the mic, the menu and the keys do. `fixed`: a row that is never folded (a chat's), whatever the terminal's row is. The press on the mic, its bubbles and the outcome of a release are voice-hold.mjs.
+export function useLineVoice(ui, { block, open, question, target, fixed = false }) {
+  const isOpen = useCallback(() => fixed || blockOpen(), [fixed]);
   const [state, setState] = useState('idle'); // the state of voice-input.js: idle, connecting, listening, stopping
   const [message, setMessage] = useState(''); // why it could not start
   const hold = useVoiceHold(); // the held mic, the hands-free recording and the send that waits for the last words
@@ -39,7 +40,7 @@ export function useLineVoice(ui, { block, open, question, target }) {
   now.current = { block, question, target, sending };
 
   // Nothing is sent into Claude's question or from a folded line.
-  useEffect(() => (block ? addVoiceGuard(() => !now.current.question && blockOpen()) : undefined), [block]);
+  useEffect(() => (block ? addVoiceGuard(() => !now.current.question && isOpen()) : undefined), [block, isOpen]);
   const giveUp = giveUpVoice;
   const finishAndSend = finishVoice;
   // The same action as the hidden microphone button: start hands-free, or stop.
@@ -57,18 +58,18 @@ export function useLineVoice(ui, { block, open, question, target }) {
     const changed = event => {
       setState(event.detail.state);
       // Started while folded (the menu of the mouse handle): the line opens, so the recording is seen.
-      if (now.current.block && event.detail.state === 'connecting' && !blockOpen()) setBlockOpen(true);
+      if (now.current.block && event.detail.state === 'connecting' && !isOpen()) setBlockOpen(true);
     };
     const failed = event => {
       const { denied, notConfigured } = event.detail;
-      if (!now.current.block || !blockOpen() || !(denied || notConfigured)) return; // the page's own notice
+      if (!now.current.block || !isOpen() || !(denied || notConfigured)) return; // the page's own notice
       event.preventDefault();
       setMessage(denied ? BLOCKED : NOT_SET_UP);
     };
     button.addEventListener('voice-state', changed);
     button.addEventListener('voice-fail', failed);
     return () => { button.removeEventListener('voice-state', changed); button.removeEventListener('voice-fail', failed); };
-  }, []);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!message) return undefined;
@@ -100,12 +101,12 @@ export function useLineVoice(ui, { block, open, question, target }) {
       if (isVoiceShortcut(event)) {
         if (!inBar(event.target) || !control || !control.enabled) return;
         take(event);
-        if (!blockOpen()) setBlockOpen(true);
+        if (!isOpen()) setBlockOpen(true);
         focusBox();
         toggle();
         return;
       }
-      if (!blockOpen() || !control) return;
+      if (!isOpen() || !control) return;
       if (event.key === 'Escape' && !event.isComposing) {
         if (event.target.closest && event.target.closest('[role="menu"], .MuiPopover-root')) return;
         if (voiceHoldPhase() === 'hold') return;
@@ -123,7 +124,7 @@ export function useLineVoice(ui, { block, open, question, target }) {
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [block, toggle, finishAndSend, giveUp]);
+  }, [block, toggle, finishAndSend, giveUp, isOpen]);
 
   // A press on the mic: hold to talk, or a click for hands-free (voice-hold.mjs).
   const press = event => { if (event.button === 0) setMessage(''); pressMic(event); };
@@ -132,21 +133,35 @@ export function useLineVoice(ui, { block, open, question, target }) {
 }
 
 // Touch: the send arrow held for `HOLD_SEND_MS` sends as typed, without translating (the form's submit, as the computer menu's "Send as typed"), with a tick;
-// the click of that press is then not a send. A finger that moves away, or a shorter press, is not a hold.
+// the click of that press is then nothing (`quietRelease`). A finger that moves away, or a shorter press, is not a hold.
 const HOLD_SEND_MS = 500;
 const HOLD_SLOP = 10;
+// The message is on its way while the finger is still down, and the row has changed under it: in a chat Stop now stands where the arrow was, so the click of
+// the release would stop the turn just started. The page takes no click until a moment after that finger is up.
+const RELEASE_MS = 300;
+function quietRelease() {
+  const drop = event => { event.preventDefault(); event.stopPropagation(); };
+  const up = () => {
+    window.removeEventListener('pointerup', up, true);
+    window.removeEventListener('pointercancel', up, true);
+    setTimeout(() => window.removeEventListener('click', drop, true), RELEASE_MS);
+  };
+  window.addEventListener('click', drop, true);
+  window.addEventListener('pointerup', up, true);
+  window.addEventListener('pointercancel', up, true);
+}
 function useHoldSend(on) {
-  const hold = useRef({ timer: 0, x: 0, y: 0, sent: false });
+  const hold = useRef({ timer: 0, x: 0, y: 0 });
   const stop = useCallback(() => clearTimeout(hold.current.timer), []);
   useEffect(() => stop, [stop]);
   if (!on) return {};
   return {
     onPointerDown: event => {
       stop();
-      Object.assign(hold.current, { x: event.clientX, y: event.clientY, sent: false });
+      Object.assign(hold.current, { x: event.clientX, y: event.clientY });
       if (event.button !== 0) return;
       hold.current.timer = setTimeout(() => {
-        hold.current.sent = true;
+        quietRelease();
         keyTick();
         const form = document.getElementById('h5-translate');
         if (form && form.requestSubmit) form.requestSubmit();
@@ -155,7 +170,6 @@ function useHoldSend(on) {
     onPointerMove: event => { if (Math.hypot(event.clientX - hold.current.x, event.clientY - hold.current.y) > HOLD_SLOP) stop(); },
     onPointerUp: stop, onPointerCancel: stop, onPointerLeave: stop,
     onContextMenu: event => event.preventDefault(), // the system's own long press menu
-    onClickCapture: event => { if (hold.current.sent) { hold.current.sent = false; event.preventDefault(); event.stopPropagation(); } },
   };
 }
 
@@ -220,12 +234,16 @@ export function LineEnd({ ui, voice, translating, pointer = true, draft = false,
     </Box>
   );
 }
+// Stop, a chat's control left of the send arrow while Claude works (`LineEnd` `before`): a small filled square.
+export function RowStop({ onStop }) {
+  return <ButtonBase id="h5-chat-stop" className="h5-ib-stop" type="button" aria-label={t('Stop')} title={t('Stop')} onClick={onStop} onMouseDown={event => event.preventDefault()} sx={STOP_SX}><Icon name="stopSquare" size={12} /></ButtonBase>;
+}
 // A control of the row is drawn 14px in a box one row high; in touch input mode the box is 44px wide and its tap area reaches 44px high around the row
-// (`::after`, which takes the tap and draws nothing).
+// (`::after`, which takes the tap and draws nothing). Where that meets the area of a chat's footer words under the row, the row's control wins (`zIndex`).
 const TAP = theme => ({
   position: 'relative', flex: '0 0 auto', width: theme.inputRow.tap, height: 'var(--h5-ib-row)', p: 0, color: 'text.secondary', userSelect: 'none',
   '&:hover': { color: 'text.primary' },
-  [TOUCH]: { width: theme.inputRow.tapTouch, minHeight: 0, '&::after': { content: '""', position: 'absolute', left: 0, right: 0, top: `calc((var(--h5-ib-row) - ${theme.inputRow.tapTouch}px) / 2)`, height: theme.inputRow.tapTouch } },
+  [TOUCH]: { width: theme.inputRow.tapTouch, minHeight: 0, zIndex: 1, '&::after': { content: '""', position: 'absolute', left: 0, right: 0, top: `calc((var(--h5-ib-row) - ${theme.inputRow.tapTouch}px) / 2)`, height: theme.inputRow.tapTouch } },
 });
 const END = { flex: '0 1 auto', minWidth: 0, alignSelf: 'flex-end', display: 'flex', alignItems: 'center', height: 'var(--h5-ib-row)', pl: 1, pr: 0.5, fontFamily: theme => theme.typography.fontFamily };
 const CAPTION = { minWidth: 0, mr: 0.5, typography: 'caption', lineHeight: 'var(--h5-ib-row)', color: 'text.secondary', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
@@ -245,11 +263,22 @@ const MIC_SX = [TAP, {
     '&::before': { content: '""', position: 'absolute', left: '50%', top: '50%', width: 'var(--h5-ib-row)', height: 'var(--h5-ib-row)', transform: 'translate(-50%, -50%)', borderRadius: '50%', bgcolor: 'error.main' },
   },
 }];
+const STOP_SX = [TAP, { color: 'text.primary' }];
 // The send arrow, in the primary colour; without a size while the row holds no text.
 const SEND_SX = [TAP, theme => ({
   color: theme.inputRow.send, '&:hover': { color: theme.inputRow.send }, '&.Mui-disabled': { color: 'text.disabled' },
   '&:not([data-shown])': { width: 0, overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none', [TOUCH]: { width: 0 } },
 })];
+
+// The mark of a chat's row (`#h5-chat-prompt`), where no terminal draws one: the glyph of Claude Code's own prompt with its no-break space, in the terminal's
+// text colour and weight. It says nothing about whose input the row is (a chat has one) and is no control: a press on it only puts the focus into the field.
+export function ChatPrompt() {
+  return <Box component="span" id="h5-chat-prompt" className="h5-chat-prompt" aria-hidden="true" onClick={focusBox} onMouseDown={event => event.preventDefault()} sx={CHAT_PROMPT}>{'\u276f\u00a0'}</Box>;
+}
+const CHAT_PROMPT = theme => ({
+  position: 'relative', flex: '0 0 auto', alignSelf: 'flex-start', height: 'var(--h5-ib-row)', lineHeight: 'var(--h5-ib-row)', whiteSpace: 'pre', color: 'var(--h5-ib-fg)', cursor: 'text', userSelect: 'none',
+  [TOUCH]: { '&::after': { content: '""', position: 'absolute', left: -4, right: 0, top: `calc((var(--h5-ib-row) - ${theme.inputRow.tapTouch}px) / 2)`, height: theme.inputRow.tapTouch } },
+});
 
 // The prompt mark at the row's left (`#h5-row-prompt`), on the terminal's own cells: the prompt glyph and the space after it. Whose input the row is
 // (`owner`: input-block.mjs `rowOwner`; the theme's `inputRow`): ours is the terminal's own glyph, FILLED, in green; the terminal's is the same shape HOLLOW,

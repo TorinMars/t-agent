@@ -32,6 +32,16 @@ export function setBlockOpen(next) {
   tell();
 }
 
+// Where a chat's footer rows are drawn: the element under the row (Terminal.jsx `BottomArea`), or null while the chat has the classic composer. The chat view
+// draws into it from its own root (chat/ChatView.jsx), since it holds what the rows say.
+let footer = null;
+export const footerSlot = () => footer;
+export function setFooterSlot(node) {
+  if (footer === node) return;
+  footer = node;
+  tell();
+}
+
 // The mouse handle's touch box { left, top, right, bottom } in page coordinates, or null while it is hidden (MouseBall.jsx publishes it where it places the handle).
 // The row reads it to keep clear of it (input-block.mjs). It is not a React state: a drag of the handle moves it every frame.
 let handle = null;

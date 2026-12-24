@@ -1,5 +1,5 @@
-// The parts of a Claude chat's composer that are not the page's own input box ("The composer" in docs/design/claude-chat-page.md): plus (the input
-// tools, with the commands), what typing "/" offers and taking the suggested next message.
+// The parts of a Claude chat's composer that are not the page's own input box ("The composer" in docs/design/claude-chat-page.md): the tools' menu (with
+// the commands; the classic composer opens it with its plus, the input row with its own plus and a right click), what typing "/" offers and taking the suggested next message.
 // Also the suggestion chips under an empty chat's composer. A lazy part (lazy-screens.jsx). shell-core.mjs is
 // imported only to keep the first screen's modules in one shared chunk.
 import './shell-core.mjs';
@@ -18,6 +18,7 @@ import Popper from '@mui/material/Popper';
 import { named, t, tfill } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
+import { VOICE_SHORTCUT_LABEL } from './input-block.mjs';
 import { commandsFor } from './commands.mjs';
 import { orderCommands, usesFor } from './command-recency.mjs';
 import { contextPercent, tokens } from './chat/chat-format.mjs';
@@ -27,40 +28,53 @@ const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', wh
 const TOOL = { flex: '0 0 auto', width: 36, height: 36, mb: '3px', color: 'text.secondary', [TOUCH]: { width: 44, height: 44, my: '-1px' } };
 const ITEM = { fontSize: 14, [TOUCH]: { minHeight: 48 } }; // with a pointer the theme's dense rows
 const NOTE = { px: 2, pb: 0.75, fontSize: 12, lineHeight: '18px', color: 'text.disabled' };
-function Tools({ ui, state, info, onMenu }) {
+// `line`: the chat has the input row (Terminal.jsx `BottomArea`): the menu is the row's (where it opens, how it closes, its voice action), and on a touch screen
+// it never opens: the tools are in the floating window "Keys and tools", which opens the commands list through `ui.actions.openChatCommands`.
+function Tools({ ui, state, info, onMenu, line = null }) {
   const [anchor, setAnchor] = useState(null);
   const [commands, setCommands] = useState(null); // the element the commands list opens at
   const [modes, setModes] = useState(null); // the element the permission modes open at
-  const close = () => setAnchor(null);
+  const close = () => { setAnchor(null); if (line) line.close(); };
+  const inRow = Boolean(line);
+  const plus = () => document.getElementById(inRow ? 'h5-line-tools' : 'h5-chat-plus');
+  useEffect(() => {
+    if (!inRow) return undefined;
+    ui.actions.openChatCommands = () => setCommands(document.getElementById('h5-line-tools'));
+    return () => { delete ui.actions.openChatCommands; };
+  }, [ui, inRow]);
   const run = action => () => { close(); setTimeout(action, 0); };
   // A phone's status line says the mode only when it is not the default one.
-  const hiddenMode = !state.wide && (info.permission_mode || 'default') === 'default';
+  const hiddenMode = !inRow && !state.wide && (info.permission_mode || 'default') === 'default';
   const pointer = state.input === 'pointer';
   const percent = contextPercent(info);
-  const item = (id, icon, label, props) => (
+  const item = (id, icon, label, props, hint = '') => (
     <MenuItem key={id} id={id} sx={ITEM} {...props}>
       <ListItemIcon><Icon name={icon} size={20} /></ListItemIcon><ListItemText>{t(label)}</ListItemText>
+      {hint ? <Box component="span" aria-hidden="true" sx={{ ml: 'auto', pl: 3, color: 'text.disabled', typography: 'caption' }}>{hint}</Box> : null}
     </MenuItem>
   );
   return (
     <>
-      <IconButton id="h5-chat-plus" {...named(t('Add files and tools'))} aria-haspopup="menu" aria-expanded={anchor ? 'true' : 'false'} onClick={event => setAnchor(event.currentTarget)} sx={{ ...TOOL, order: -1 }}>
+      {inRow ? null : <IconButton id="h5-chat-plus" {...named(t('Add files and tools'))} aria-haspopup="menu" aria-expanded={anchor ? 'true' : 'false'} onClick={event => setAnchor(event.currentTarget)} sx={{ ...TOOL, order: -1 }}>
         <Icon name="add" size={20} />
-      </IconButton>
-      <Menu id="h5-chat-plus-menu" keepMounted anchorEl={anchor} open={Boolean(anchor)} onClose={close} anchorOrigin={{ vertical: 'top', horizontal: 'left' }} transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-        slotProps={{ paper: { sx: { minWidth: 240 } }, list: { 'aria-label': t('Add files and tools'), dense: pointer } }}>
+      </IconButton>}
+      <Menu id="h5-chat-plus-menu" keepMounted anchorEl={anchor} open={inRow ? Boolean(line.at) : Boolean(anchor)} onClose={close} anchorOrigin={{ vertical: 'top', horizontal: 'left' }} transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+        anchorReference={inRow ? 'anchorPosition' : 'anchorEl'} anchorPosition={inRow && line.at ? line.at : undefined}
+        onContextMenu={inRow ? event => { event.preventDefault(); event.stopPropagation(); close(); } : undefined}
+        slotProps={{ paper: { sx: { minWidth: inRow ? 336 : 240, maxWidth: 'calc(100vw - 16px)' } }, list: { 'aria-label': t('Add files and tools'), dense: pointer } }}>
         {/* A phone's one tap to the other view is a key of the terminal's tool row; a chat has no such row and its header no room, so it is here. */}
-        {state.viewSwitch && !state.wide ? item('h5-chat-to-terminal', 'terminalKeyboard', 'Switch to terminal', { disabled: Boolean(state.viewSwitch.off || state.viewBusy), onClick: run(() => ui.actions.viewSwitch('terminal')) }) : null}
+        {state.viewSwitch && !state.wide && !inRow ? item('h5-chat-to-terminal', 'terminalKeyboard', 'Switch to terminal', { disabled: Boolean(state.viewSwitch.off || state.viewBusy), onClick: run(() => ui.actions.viewSwitch('terminal')) }) : null}
         {/* A label of the page's own file input: the finger taps it and the picker opens natively, also in iOS WebKit. */}
         {item('h5-chat-add-image', 'image', 'Upload image or file', { component: 'label', htmlFor: 'h5-image-picker', onClick: close })}
-        {item('h5-chat-commands', 'slash', 'Commands', { onClick: run(() => setCommands(document.getElementById('h5-chat-plus'))) })}
-        {item('h5-chat-add-commands', 'commands', 'Saved commands', { onClick: run(() => onMenu(true, document.getElementById('h5-chat-plus'))) })}
+        {inRow && !document.documentElement.hasAttribute('data-voice-off') ? item('h5-line-voice', 'voice', line.recording ? 'Stop voice input' : 'Voice input', { onClick: run(line.voice) }, VOICE_SHORTCUT_LABEL) : null}
+        {item('h5-chat-commands', 'slash', 'Commands', { onClick: run(() => setCommands(plus())) })}
+        {item('h5-chat-add-commands', 'commands', 'Saved commands', { onClick: run(() => onMenu(true, inRow ? null : plus())) })}
         {item('h5-chat-add-docs', 'designDoc', 'Docs', { onClick: run(() => ui.actions.openDesign()) })}
         {/* With a pointer only: in touch input mode Recent sessions is the swipe up from the composer (and the header's title), as in a terminal. */}
         {pointer ? item('h5-chat-add-recent', 'cycleSessions', 'Recent sessions', { onClick: run(() => ui.actions.pressSwitcher()) }) : null}
         {/* A status line with no room for the model leaves it out (ChatStatusRow.jsx): its sheet opens from here then. */}
         {anchor && document.querySelector('.h5-chat-statusrow[data-drop~="model"]') ? item('h5-chat-add-model', 'chatSession', 'Model and effort', { onClick: run(() => document.getElementById('h5-chat-selector')?.click()) }) : null}
-        {hiddenMode ? item('h5-chat-add-mode', 'shield', 'Permission mode', { onClick: run(() => setModes(document.getElementById('h5-chat-plus'))) }) : null}
+        {hiddenMode ? item('h5-chat-add-mode', 'shield', 'Permission mode', { onClick: run(() => setModes(plus())) }) : null}
         {pointer ? item('h5-attention', 'attention', 'Attention', { 'data-action': 'attention', onClick: run(() => ui.actions.toggleAttention()) }) : null}
         <Divider />
         {item('h5-translate-send', 'keyEnter', 'Send as typed, without translating', { disabled: state.translating, onClick: run(() => document.getElementById('h5-translate')?.requestSubmit()) })}
@@ -157,7 +171,7 @@ function SlashSuggest({ ui }) {
   });
   if (!open) return null;
   return (
-    <Popper open anchorEl={box().closest('.h5-composer')} placement="top-start" sx={{ zIndex: theme => theme.zIndex.modal }}>
+    <Popper open anchorEl={box().closest('#h5-bottom[data-block] #h5-translate') || box().closest('.h5-composer')} placement="top-start" sx={{ zIndex: theme => theme.zIndex.modal }}>
       <Paper id="h5-chat-slash-suggest" role="listbox" aria-label={t('Commands')} elevation={8} onMouseDown={event => event.preventDefault()} sx={theme => ({ width: 320, maxWidth: 'calc(100vw - 16px)', maxHeight: '40dvh', overflowY: 'auto', mb: 0.5, py: 0.5, borderRadius: `${theme.chat.radius.card}px` })}>
         {found.map((command, index) => (
           <ButtonBase key={command.name} role="option" aria-selected={index === mark} className="h5-chat-suggest" translate="no" onClick={() => take(command)}
@@ -197,13 +211,13 @@ function useSuggestion(ui, suggestion, touch) {
   }, [ui, suggestion, touch]);
 }
 
-export function ChatTools({ ui, state, onMenu }) {
+export function ChatTools({ ui, state, onMenu, line = null }) {
   const chat = state.chatView;
   useSuggestion(ui, chat && !chat.request && !chat.running ? (chat.info && chat.info.suggestion) || '' : '', state.input !== 'pointer');
   if (!chat) return null;
   return (
     <>
-      <Tools ui={ui} state={state} info={chat.info || {}} onMenu={onMenu} />
+      <Tools ui={ui} state={state} info={chat.info || {}} onMenu={onMenu} line={line} />
       <SlashSuggest ui={ui} />
     </>
   );

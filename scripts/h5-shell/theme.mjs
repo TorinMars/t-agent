@@ -191,8 +191,9 @@ const HANDLE_FAN = {
 // Claude chat ("The look" in docs/design/claude-chat-page.md; the owner's approved design "Quiet", 2026-12-24): a reading column in the middle of the
 // session area, the person's message in a small block on the right, answers as plain text. `chat` is the prose (14px on 1.5), `chatMono` code, tool
 // lines and paths. `theme.chat`: the column, the room at its sides (`gutterTouch` in touch input mode), the dark surfaces of the chat (page, code,
-// cards, the person's message), the hairline of the composer and the request card, the radii, the heights of a step row and of the status line, and
-// the `accent` dot of a request that waits (its halo is `notice.main`).
+// cards, the person's message), the hairline of the request card, the radii, the height of a step row, and the `accent` dot of a request that waits (its halo is
+// `notice.main`). The chat's bottom is the input row (`INPUT_ROW` below). Only the classic composer (the switch "Input line over the prompt" off) uses `lineFocus`,
+// `shadow`, `radius.composer`, `radius.composerTouch` and `status`.
 const CHAT_TYPE = {
   chat: { fontSize: '14px', lineHeight: 1.5, letterSpacing: 0, fontWeight: 400 },
   chatMono: { fontFamily: 'Menlo, Monaco, "Courier New", monospace', fontSize: '12px', lineHeight: '20px', letterSpacing: 0, fontWeight: 400 },
@@ -202,7 +203,7 @@ const CHAT = {
   code: '#1e1e1e', card: '#232323', bubble: '#2c2c2c', raised: '#333333', line: 'rgba(255, 255, 255, 0.16)', lineFocus: 'rgba(255, 255, 255, 0.32)',
   body: 'rgba(255, 255, 255, 0.9)', codeInline: '#c5ddf5', accent: blue[400], shadow: '0 2px 10px rgba(0, 0, 0, 0.35)',
   radius: { message: 8, composer: 14, composerTouch: 8, request: 16, card: 12, inner: 8, chip: 18 },
-  step: 32, status: 28, // the height of a step row and of the status line (its 1px hairline is on top of it)
+  step: 32, status: 28, // the height of a step row, and of the classic composer's status line (its 1px hairline is on top of it)
 };
 
 // The state of a session ("The state of a session" in docs/design/page-task-list.md): the colours of its border: the open line, the turning arc (its
@@ -220,10 +221,16 @@ const SESSION_STATE = {
 // two differ without the hue. A docked row without the focus: dim. `mark`: the one dot that says the other side holds text too (`markSize` px, with a
 // `markEdge` px edge in the terminal's background). `hint`: the row's placeholder. `send`: the send arrow. `icon`: the size of the row's controls, drawn in a
 // `tap` wide box (`tapTouch` in touch input mode, where the box is also that high around the row). `noteMs`: how long the caption "Terminal's input" stays
-// after a fold on a touch screen. `dockPad`: the room above and below a docked row.
+// after a fold on a touch screen. `dockPad`: the room above and below a docked row. The chat's bottom, where the page draws what Claude Code draws in a terminal:
+// `rule`: the two lines around the row; `footer`: the footer rows' text; `model` (and the plan's usage),
+// `effort`, `tasks` and `mode`: the parts Claude Code colours there (a mode that is not named is in the colour of the row); `edge`: the room at the sides (the terminal's own, h5.css `.h5-xterm`); `foot`: the room
+// under the footer rows (`footTouch` in touch input mode, where the taps of the last row need it).
 const INPUT_ROW = {
   ours: SESSION_STATE.open, terminal: base.palette.error.main, idle: base.palette.text.disabled, mark: grey[300], hint: base.palette.text.disabled, send: base.palette.primary.main,
   stroke: 0.9, strokeFine: 1, icon: 14, tap: 24, tapTouch: 44, markSize: 5, markEdge: 1.5, noteMs: 1600, dockPad: 4,
+  rule: '#888888', footer: '#999999', model: base.palette.warning.light, effort: grey[200], tasks: base.palette.info.main,
+  mode: { auto: base.palette.warning.main, bypassPermissions: base.palette.error.main },
+  edge: 4, foot: 4, footTouch: 12,
 };
 
 const OPTIONS = {

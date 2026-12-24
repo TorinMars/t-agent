@@ -1,4 +1,4 @@
-// The model and the permission mode in the row under a Claude chat's composer ("The selector" in docs/design/claude-chat-page.md). The selector says
+// The model and the permission mode in the footer rows under a Claude chat's input row, or in the status line of the classic composer (`line` false) ("The selector" in docs/design/claude-chat-page.md). The selector says
 // the model and the effort; its menu has one row per model family and the rows Effort and More models, each with a list of its own (a second surface
 // beside the row on a computer, in place in the phone's sheet). The mode is a control of its own beside it, with a short menu.
 import { useEffect, useRef, useState } from 'react';
@@ -16,7 +16,7 @@ import { keep, named, t } from '../common.jsx';
 import { BottomSheet } from '../BottomSheet.jsx';
 import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
-import { effortLabel, effortsOf, modeLabel, modelLabel, modelMenu, modelName, modesOf, shortModel } from './chat-format.mjs';
+import { effortLabel, effortsOf, modeLabel, modeLine, modelLabel, modelMenu, modelName, modesOf, shortModel } from './chat-format.mjs';
 
 const MODE_NOTES = {
   default: 'Claude asks before it changes files or runs commands', acceptEdits: 'File edits need no permission', plan: 'Claude plans and changes nothing',
@@ -57,7 +57,7 @@ function choice({ key, on, first, second, firstProps, color, onClick, ...data })
   );
 }
 
-export function Selector({ ui, chat, phone, short = false, bare = false, sx }) {
+export function Selector({ ui, chat, phone, short = false, bare = false, line = false, limit = null, sx }) {
   const [anchor, setAnchor] = useState(null);
   const [sub, setSub] = useState(null); // a computer's second surface: { id, row, focus }
   const [view, setView] = useState(null); // the list a phone's sheet shows in place of the first one
@@ -70,6 +70,7 @@ export function Selector({ ui, chat, phone, short = false, bare = false, sx }) {
   const effort = levels.includes(info.effort) ? t(effortLabel(info.effort)) : '';
   const model = modelLabel(info) || t('Model');
   const label = [keep(model), effort].filter(Boolean).join(' · ');
+  const side = line ? 'left' : 'right'; // a footer row's words stand at the left
 
   const wait = (ms, action) => { clearTimeout(timer.current); timer.current = setTimeout(action, ms); };
   const hold = () => clearTimeout(timer.current);
@@ -136,10 +137,13 @@ export function Selector({ ui, chat, phone, short = false, bare = false, sx }) {
 
   return (
     <>
-      <ButtonBase id="h5-chat-selector" className="h5-chat-selector" aria-haspopup="dialog" aria-expanded={Boolean(anchor)} aria-label={`${t('Model and effort')}: ${label}`} title={label}
-        onClick={event => { setView(null); setSub(null); setAnchor(event.currentTarget); }} sx={[PLAIN, { flex: '0 1 auto', color: 'text.primary' }, sx || {}]}>
-        <Box component="span" translate="no" sx={ELLIPSIS}>{short ? shortModel(info) || t('Model') : model}</Box>
-        {effort && !bare ? <Box component="span" sx={{ flex: '0 0 auto', color: 'text.secondary' }}>{effort}</Box> : null}
+      <ButtonBase id="h5-chat-selector" className="h5-chat-selector" aria-haspopup="dialog" aria-expanded={Boolean(anchor)} aria-label={`${t('Model and effort')}: ${label}`} title={limit ? `${label} \u00b7 ${t('Plan usage')}: ${limit.words}` : label} aria-description={limit ? `${t('Plan usage')}: ${limit.words}` : undefined}
+        onClick={event => { setView(null); setSub(null); setAnchor(event.currentTarget); }} sx={line ? sx : [PLAIN, { flex: '0 1 auto', color: 'text.primary' }, sx || {}]}>
+        <Box component="span" className="h5-chat-model-name" translate="no" sx={ELLIPSIS}>{short ? shortModel(info) || t('Model') : model}</Box>
+        {line && effort ? <Box component="span" className="h5-chat-model-effort" sx={theme => ({ flex: '0 0 auto', whiteSpace: 'pre', color: theme.inputRow.effort })}>{` ${effort}`}</Box> : null}
+        {line && limit ? <Box component="span" aria-hidden="true" sx={theme => ({ flex: '0 0 auto', whiteSpace: 'pre', fontWeight: 400, color: theme.inputRow.footer })}>{' \u2022 '}</Box> : null}
+        {line && limit ? <Box component="span" className="h5-chat-limit" data-near={limit.near ? '' : undefined} sx={{ flex: '0 0 auto', ...(limit.color ? { color: limit.color } : null) }}>{limit.words}</Box> : null}
+        {effort && !bare && !line ? <Box component="span" sx={{ flex: '0 0 auto', color: 'text.secondary' }}>{effort}</Box> : null}
       </ButtonBase>
       {phone ? (
         <BottomSheet
@@ -167,7 +171,7 @@ export function Selector({ ui, chat, phone, short = false, bare = false, sx }) {
       ) : (
         <>
           <Popover
-            open={Boolean(anchor)} anchorEl={anchor} onClose={close} disableEnforceFocus anchorOrigin={{ vertical: 'top', horizontal: 'right' }} transformOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+            open={Boolean(anchor)} anchorEl={anchor} onClose={close} disableEnforceFocus anchorOrigin={{ vertical: 'top', horizontal: side }} transformOrigin={{ vertical: 'bottom', horizontal: side }}
             slotProps={{ paper: { id: 'h5-chat-settings', role: 'dialog', 'aria-label': t('Model and effort'), sx: theme => ({ width: 300, maxHeight: '80vh', overflowY: 'auto', borderRadius: `${theme.chat.radius.card}px` }) } }}
           >
             <Box className="h5-chat-settings-menu">{quiet}{firstList(Boolean(anchor) && !sub)}</Box>
@@ -194,7 +198,7 @@ export function Selector({ ui, chat, phone, short = false, bare = false, sx }) {
 }
 
 // The modes of the session, each with what it means: a sheet on a phone, a menu on a computer.
-export function ModeMenu({ ui, info, phone, anchor, onClose }) {
+export function ModeMenu({ ui, info, phone, anchor, onClose, side = 'right' }) {
   const mode = info.permission_mode || 'default';
   const list = modesOf(info).map(([key, words]) => choice({
     key, on: key === mode, first: t(words), second: t(MODE_NOTES[key]), color: key === 'bypassPermissions' ? 'error.main' : '',
@@ -206,7 +210,7 @@ export function ModeMenu({ ui, info, phone, anchor, onClose }) {
       <MenuList aria-label={t('Permission mode')} sx={{ pb: 'env(safe-area-inset-bottom)' }}>{list}</MenuList>
     </BottomSheet>
   ) : (
-    <Menu open={Boolean(anchor)} anchorEl={anchor} onClose={onClose} anchorOrigin={{ vertical: 'top', horizontal: 'right' }} transformOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+    <Menu open={Boolean(anchor)} anchorEl={anchor} onClose={onClose} anchorOrigin={{ vertical: 'top', horizontal: side }} transformOrigin={{ vertical: 'bottom', horizontal: side }}
       slotProps={{ paper: { id: 'h5-chat-mode-menu', sx: theme => ({ width: 300, borderRadius: `${theme.chat.radius.card}px` }) }, list: { 'aria-label': t('Permission mode') } }}>
       {list}
     </Menu>
@@ -214,7 +218,7 @@ export function ModeMenu({ ui, info, phone, anchor, onClose }) {
 }
 
 // The permission mode: its short name; a tap opens the modes. Skip permissions is in the error colour.
-export function ModeControl({ ui, chat, phone, sx }) {
+export function ModeControl({ ui, chat, phone, line = false, sx }) {
   const [anchor, setAnchor] = useState(null);
   const info = chat.info || {};
   const mode = info.permission_mode || 'default';
@@ -223,12 +227,12 @@ export function ModeControl({ ui, chat, phone, sx }) {
   return (
     <>
       <ButtonBase id="h5-chat-mode" aria-haspopup="menu" aria-expanded={Boolean(anchor)} aria-label={label} title={label} data-mode={mode} onClick={event => setAnchor(event.currentTarget)}
-        sx={[PLAIN, { flex: '0 0 auto', color: mode === 'bypassPermissions' ? 'error.main' : 'text.secondary' }, sx || {}]}>
+        sx={line ? sx : [PLAIN, { flex: '0 0 auto', color: mode === 'bypassPermissions' ? 'error.main' : 'text.secondary' }, sx || {}]}>
         {/* A line with no room shows the icon alone (`fitStatus`, ChatStatusRow.jsx); the label and the title keep the words. */}
-        <Box component="span" className="h5-chat-mode-words">{name}</Box>
+        <Box component="span" className="h5-chat-mode-words">{line ? <><span aria-hidden="true">{`${modeLine(mode)[0]} `}</span>{t(modeLine(mode)[1])}</> : name}</Box>
         <Box component="span" className="h5-chat-mode-icon" aria-hidden="true" sx={{ display: 'none' }}><Icon name="shield" size={16} /></Box>
       </ButtonBase>
-      <ModeMenu ui={ui} info={info} phone={phone} anchor={anchor} onClose={() => setAnchor(null)} />
+      <ModeMenu ui={ui} info={info} phone={phone} anchor={anchor} onClose={() => setAnchor(null)} side={line ? 'left' : 'right'} />
     </>
   );
 }

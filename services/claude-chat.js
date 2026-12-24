@@ -56,6 +56,7 @@ const PERMISSION_MODES = new Set(['default', 'acceptEdits', 'plan', 'auto', 'don
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 // The models offered before Claude Code has ever answered on this engine: the aliases of "Defaults for new Claude sessions". Haiku has no effort.
 const FALLBACK_MODELS = [
+  { id: 'fable', name: 'Fable', efforts: [...EFFORTS] },
   { id: 'opus', name: 'Opus', efforts: [...EFFORTS] }, { id: 'sonnet', name: 'Sonnet', efforts: [...EFFORTS] }, { id: 'haiku', name: 'Haiku', efforts: [] },
 ];
 // The SDK's ModelInfo as the page gets it: `efforts` are the levels the model supports, none for a model without effort; `description` (one line)
@@ -277,11 +278,17 @@ function createClaudeChatHost({
     .map(item => ({ name: String(item.name), description: String(item.description || ''), argument_hint: String(item.argumentHint || '') }));
   const chosen = entry => ({ model: entry.info.model, permission_mode: entry.info.permission_mode, effort: entry.info.effort });
 
-  // Asks the query for something that is shown when it comes; a query without the method, or one that ends meanwhile, changes nothing.
+  // Asks the query for something that is shown when it comes; a query without the method, or one that ends meanwhile, changes nothing. A request that
+  // fails while its process runs leaves what is shown as it was, and is logged once per method.
+  const failedAsks = new Set();
   function ask(entry, gen, method, apply) {
     const query = entry.query;
     if (!query || typeof query[method] !== 'function') return;
-    Promise.resolve().then(() => query[method]()).then(result => { if (entry.gen === gen && entry.query === query) apply(result); }, () => {});
+    Promise.resolve().then(() => query[method]()).then(result => { if (entry.gen === gen && entry.query === query) apply(result); }, error => {
+      if (entry.gen !== gen || entry.query !== query || failedAsks.has(method)) return;
+      failedAsks.add(method);
+      log.warn(`[claude-chat] Claude Code did not answer ${method}: ${cleanMessage(error)}`);
+    });
   }
 
   // ---- queue and turns ----

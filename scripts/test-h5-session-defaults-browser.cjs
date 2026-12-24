@@ -99,7 +99,7 @@ async function cardChecks(browser, wide) {
 
   // The offered values.
   await press(select('h5-session-defaults-model'));
-  assert.deepEqual(await page.locator('[role="listbox"] [role="option"]').allTextContents(), ['Claude Code’s default', 'Opus', 'Sonnet', 'Haiku', 'Other model ID…'], `${size}: the models`);
+  assert.deepEqual(await page.locator('[role="listbox"] [role="option"]').allTextContents(), ['Claude Code’s default', 'Fable', 'Opus', 'Sonnet', 'Haiku', 'Other model ID…'], `${size}: the models`);
   await page.keyboard.press('Escape');
   await page.locator('[role="listbox"]').waitFor({ state: 'detached', ...SHORT });
   await press(select('h5-session-defaults-effort'));

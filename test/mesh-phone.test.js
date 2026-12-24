@@ -114,6 +114,21 @@ test('report: only a known phone and a known state; the last report shows in the
   assert.equal((await waiting).state, 'no-answer');
 });
 
+test('the way a phone is up: kept with `up` only, shown with the member and in a wake\'s answer; an older app sends none', async () => {
+  const { phone } = setup();
+  await phone.join({ deviceId: DEVICE, publicKey: PHONE_KEY });
+  const member = { kind: 'phone', id: `phone:${DEVICE}` };
+  phone.report({ deviceId: DEVICE, state: 'up', via: 'vpn' });
+  assert.deepEqual(phone.decorate(member), { phone: { state: 'up', reason: '', at: 1_700_000_000_000, via: 'vpn' } });
+  for (const report of [{ state: 'up' }, { state: 'up', via: 'other' }, { state: 'stopped', via: 'vpn' }]) {
+    phone.report({ deviceId: DEVICE, ...report });
+    assert.equal('via' in phone.decorate(member).phone, false, JSON.stringify(report));
+  }
+  const waiting = phone.wake(`phone:${DEVICE}`);
+  phone.report({ deviceId: DEVICE, state: 'up', via: 'vpn', request: 'req1' });
+  assert.equal((await waiting).via, 'vpn');
+});
+
 test('remove: the hub first (a failure changes nothing), then the record; a phone is told; this computer cannot be removed; rename', async () => {
   const { world, phone } = setup();
   await phone.join({ deviceId: DEVICE, publicKey: PHONE_KEY });
@@ -171,7 +186,8 @@ test('the app routes: join, state, enabled; a removed phone gets 404 MESH_NO_MEM
     assert.deepEqual((await api.call('GET', '/api/android-app/mesh')).body, { enabled: true });
     const joined = await api.call('POST', '/api/android-app/mesh/join', { device_id: DEVICE, name: 'Pixel', public_key: PHONE_KEY });
     assert.deepEqual([joined.status, joined.body.member.address, joined.body.hub.public_key], [200, '10.8.8.20', HUB_KEY]);
-    assert.deepEqual((await api.call('POST', '/api/android-app/mesh/state', { device_id: DEVICE, state: 'up' })).body, { ok: true });
+    assert.deepEqual((await api.call('POST', '/api/android-app/mesh/state', { device_id: DEVICE, state: 'up', via: 'vpn' })).body, { ok: true });
+    assert.equal(phone.decorate({ kind: 'phone', id: `phone:${DEVICE}` }).phone.via, 'vpn');
     const missing = await api.call('POST', '/api/android-app/mesh/state', { device_id: 'unknowndevice', state: 'up' });
     assert.deepEqual([missing.status, missing.body.error], [404, 'MESH_NO_MEMBER']);
     assert.equal((await api.call('POST', '/api/android-app/mesh/join', { device_id: DEVICE, public_key: 'bad' })).body.error, 'MESH_BAD_KEY');

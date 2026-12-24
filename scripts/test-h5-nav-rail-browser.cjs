@@ -19,7 +19,7 @@ const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 't
 const SHOTS = process.env.H5_SHOT_DIR || '';
 const AT = new Date(Date.now() - 60000).toISOString();
 
-const TASKS = [{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }, { id: 2, title: 'Write docs', status: 'doing' }];
+const TASKS = [{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login', links: [] }, { id: 2, title: 'Write docs', status: 'doing', links: [] }];
 const TERMINALS = { 1: [{ terminal_id: 'c1', title: 'Claude: login fix', agent: 'claude' }], 2: [{ terminal_id: 'd1', title: 'Docs shell' }] };
 const ATTENTION = [
   { id: 1, title: 'Allow Bash', status: 'waiting_user', priority: 'none', source: 'claude', updated_at: AT, created_at: AT, context: { tagent: { task_id: '2', terminal_id: 'd1' } } }, // another session: the shown one is running, not waiting
@@ -149,7 +149,7 @@ async function openTerminal(page, task, terminal, how = 'click') {
       assert.equal(await header.locator('#h5-sidebar-toggle').count(), 1, 'the fold toggle stays at the left');
       await page.locator('#h5-header-more').click();
       await page.locator('#h5-header-more-menu [role="menu"]').waitFor();
-      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => [el.id, el.textContent])), [['h5-header-links-item', "Add links\u2026This engine's version does not support links yet"], ['h5-header-editor', 'Open editor'], ['h5-refresh', 'Refresh the page']], 'More holds Refresh the page');
+      assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"]').evaluateAll(items => items.map(el => [el.id, el.textContent])), [['h5-header-links-item', 'Add links\u2026'], ['h5-header-editor', 'Open editor'], ['h5-refresh', 'Refresh the page']], 'More holds Refresh the page');
       assert.equal(await page.locator('#h5-header-more-menu [role="menu"]').getAttribute('aria-label'), 'More');
       await page.keyboard.press('Escape');
       await page.locator('#h5-header-more-menu [role="menu"]').waitFor({ state: 'hidden' });

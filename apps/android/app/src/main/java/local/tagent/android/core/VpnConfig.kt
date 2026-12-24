@@ -55,6 +55,9 @@ object VpnConfig {
          */
         val engineTests: Boolean = false,
         val onEngineGroups: ((List<String>) -> Unit)? = null,
+        /** The private network carried by this core ("Together with the T-Agent VPN" in docs/design/private-network.md): its proxy and first rules ([MeshConfig]). */
+        val mesh: MeshCarry? = null,
+        val onMeshName: ((String) -> Unit)? = null,
         /**
          * The provider files mirrored from the main engine ("Files" in docs/design/vpn-engine-core.md): `"proxy-provider/<key>"` or `"rule-provider/<key>"`
          * to the mirror's path in the core's folder and the SHA-256 of its provider's url ([EngineFiles.rewrite]); [engineGeo]: the engine's geo databases
@@ -126,6 +129,8 @@ object VpnConfig {
             }
             options.onEngineFiles?.invoke(done)
         }
+        // After the engine's changes to the groups: our proxy is in none of them.
+        options.mesh?.let { carry -> MeshConfig.add(root, carry).also { options.onMeshName?.invoke(it) } }
         val profileBlock = (root["profile"] as? MutableMap<Any?, Any?>) ?: linkedMapOf<Any?, Any?>().also { root["profile"] = it }
         profileBlock["store-selected"] = true
         val dns = root["dns"] as? MutableMap<Any?, Any?>

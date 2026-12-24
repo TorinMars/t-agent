@@ -42,6 +42,12 @@ object MihomoApi {
     fun selectBody(proxy: String): String = Json.write(mapOf("name" to proxy))
 
     /** The groups of the answer of GET /proxies, in the order of the profile's `GLOBAL` group (the others after it); the proxy list of a group keeps its order. */
+    /**
+     * The name of the private network's proxy while the core carries it (MeshConfig), or null: it is the app's own and is not offered as a member of any
+     * group (GLOBAL lists every proxy of the config).
+     */
+    @Volatile var hidden: String? = null
+
     fun parseGroups(text: String): List<Group> {
         val all = (((try { Json.parse(text) } catch (e: JsonException) { null }) as? Map<*, *>)?.get("proxies") as? Map<*, *>) ?: return emptyList()
         fun proxyOf(name: String): Proxy {
@@ -56,7 +62,7 @@ object MihomoApi {
             val members = entry["all"] as? List<*> ?: return@mapNotNull null
             if (type !in GROUP_TYPES || key !is String) return@mapNotNull null
             Group(
-                key, type, entry["now"] as? String, members.filterIsInstance<String>().map { proxyOf(it) },
+                key, type, entry["now"] as? String, members.filterIsInstance<String>().filter { it != hidden }.map { proxyOf(it) },
                 (entry["testUrl"] as? String)?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
                 (entry["fixed"] as? String)?.takeIf { it.isNotEmpty() },
             )

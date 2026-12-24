@@ -4,6 +4,17 @@ Newest first. The current version is in `VERSION.json`; the "Recent versions" li
 
 For the Claude / developer taking over: read `AGENTS.md` (development and release rules) and this file first, then start working.
 
+## The private network together with the T-Agent VPN (2026-12-24, branch `feat/mesh-with-vpn`, not merged or released)
+
+- Built: with the T-Agent VPN on, the private network goes beside it (the netstack helper with a loopback proxy; the VPN core sends the mesh addresses to it), changes between the two ways by itself, and reports `via` ("Together with the T-Agent VPN" in `docs/design/private-network.md`).
+- Checked: JVM and Go tests; on the emulator only with stand-ins.
+- NOT verified: the real hub, a real phone and its maker's battery rules, another VPN app, a restart of a phone, the home network overlap on real Wi-Fi, battery use.
+
+## T-Agent Browser moved to t-browser (2026-12-24, branch `feat/browser-app-contract`)
+
+- `apps/browser/` is frozen (except rebuilding the built `ui/dist/`); the server loads `lib/browser-app-contract/` ("T-Agent Browser lives in t-browser" in `AGENTS.md`; status in `docs/design/browser-app.md`).
+- `tab-model.js` differs from t-browser in one comment (a path), so `--check` against a t-browser checkout names it while `apps/browser/` exists; the code is the same.
+
 ## The choice bubbles of the microphone (2026-12-24, branch `feat/voice-bubbles`, not merged or released)
 
 - Built: holding any microphone of the session's input records, four separate pills come out of it, and letting go in place translates and sends ("The choice bubbles of the microphone" in `docs/design/page-terminal-and-bottom-bar.md`; `voice-bubbles.mjs`, `voice-hold.mjs`, `VoiceBubbles.jsx`). `voice-input.js` hands each press over with the event `voice-press`; the dimmed hold-to-talk screen (`voice-overlay.js`) is gone.

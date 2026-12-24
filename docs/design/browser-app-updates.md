@@ -56,3 +56,25 @@ Each side watches the folder and also looks every 2 s. The service reads a reque
 | The server stops or is killed | The copy is removed at the stop, else at the next start; the app says the service did not answer (10 s after a request, 2 min without progress), or the waiter opens the old app after 60 s |
 
 **Not covered.** A real installed app replaced by a real build and signature; two T-Agent servers with different data homes on one Mac writing the same files (only a PM2 or app-started server with the rebuild on does); an installed app too old to have this code is updated only when it is closed.
+
+## The app's source from a pinned t-browser release
+
+> Built, but not used until the switch: there is no pin file yet, and nothing outside the tests requires the service. The automatic rebuild above still builds from `apps/browser`. Code: `services/browser-app-fetch.js`, `lib/source-tar.js`, `lib/browser-app-archives.js`, `services/update-source.js` (`browserArchive`), `routes/update-source.js`. Tests: `test/browser-app-fetch.test.js`.
+
+The app has its own repository, `TorinMars/t-browser`. After the switch t-agent keeps only a pin naming one of its releases, and each Mac engine builds from that release's source archive.
+
+**The pin** (`validatePin`), exactly these fields: `repository` (`owner/name`), `version` (`X.Y.Z`), `tag` (`v<version>`), `commit` (40 hex), `asset` (`t-browser-<version>-src.tar.gz`), `size` (at most 64 MiB), `sha256` and `source_hash` (64 hex). Anything else, an unknown field included, is `PIN_INVALID`. `source_hash` is t-browser's source hash of the unpacked archive; it is passed on, not computed here.
+
+**Folders.** `<data home>/browser-app/archives/<sha256>.tar.gz` and `<data home>/browser-app/src/<version>-<first 12 of sha256>/`, folders 0700.
+
+**The archive** (`ensureArchive`). A file that is there with the pinned size and SHA-256 is used. Else it is downloaded from `https://github.com/<repository>/releases/download/<tag>/<asset>` to a temporary name (`.part-<pid>`), with redirects only to the HTTPS hosts of GitHub's release downloads and through the engine's proxy settings (the request of `services/vpn-core-binary.js`). Reading stops as soon as more than the pinned size arrives. Only a file with the pinned size and SHA-256 takes the archive's name.
+
+**The second source.** When GitHub does not give the pinned file (no answer, another status, a wrong size or checksum), the main engine is asked by the SHA-256, if one is marked, is another engine, is linked and reachable, lists `update:source`, and "Get updates from" is not "GitHub". Its copy passes the same check. When it cannot give it either, the error is GitHub's. A main engine without the route answers 404, which is such a case. After a failure the same error is given again without a download until a pause is over (1 min, doubling, at most 6 h; `retry_at` on the error); nothing is scheduled here.
+
+**The main engine's side.** `GET /v1/update-source/browser-app/:sha256[/info]` (the guards of the other routes there: link tokens, `files:read`, only on the main engine). It serves only a regular file held under exactly that name and checks the 64-hex pattern before it builds a path. It does not download on demand; that comes with the pin, in the switch.
+
+**Unpacking** (`ensureSource`, `lib/source-tar.js`). The archive is read by our own tar reader, not unpacked by `tar`: the listing of `tar` differs between systems, and here what is written is exactly what was checked. All entries are checked before the first file is written. Accepted: regular files and folders below the one top folder `t-browser-<version>/`. Refused, and with it the whole archive (`ARCHIVE_UNSAFE`): an absolute path, an empty, `.` or `..` part, a backslash, a path outside the top folder, a symbolic or hard link, a device or any other type, an extended header that renames a link or changes a size, a broken header, more than 10,000 entries, more than 200 MiB of files, and two files with one name (also when they differ only in case on this disk). `package.json` and `main/index.js` must be there (`SOURCE_INCOMPLETE`). The files are written into `.<name>.partial-<pid>` and the folder is renamed when it is whole, so a half-written folder is never taken for a complete one; leftovers of a process that is gone are removed at the next run.
+
+**Cleaning up** (`prune(pins)`). Keeps the archives and source folders of the given pins (the current and the previous one), removes everything else under `browser-app/`, follows no link and leaves the temporary names of running processes.
+
+**Errors** carry a code (`PIN_INVALID`, `DOWNLOAD_FAILED`, `SIZE_MISMATCH`, `CHECKSUM_MISMATCH`, `ARCHIVE_UNSAFE`, `SOURCE_INCOMPLETE`, `STORE_FAILED`) and a constant English sentence without paths. No page shows them yet, so they have no Chinese text.

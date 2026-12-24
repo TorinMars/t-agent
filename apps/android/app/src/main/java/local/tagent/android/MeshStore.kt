@@ -39,6 +39,11 @@ class MeshStore(context: Context) {
         get() = MeshRestore.wanted(prefs.getString(KEY_WAS_UP)?.let { it == "on" }, helperPid)
         set(value) = prefs.putString(KEY_WAS_UP, if (value) "on" else "off")
 
+    /** It is up only because another device asked ([local.tagent.android.core.MeshHold]): the idle time ends it. Per phone, like [wasUp]. */
+    var wokenOnly: Boolean
+        get() = prefs.getBoolean(KEY_WOKEN_ONLY, false)
+        set(value) = prefs.putBoolean(KEY_WOKEN_ONLY, value)
+
     /** The recent restores that count against the limit (wall clock). */
     var restartTimes: List<Long>
         get() = VpnRestore.decodeTimes(prefs.getString(KEY_RESTARTS))
@@ -52,6 +57,7 @@ class MeshStore(context: Context) {
     /** Forgets the registration and the key pair (the engine removed this phone): a later join makes a new pair. */
     fun forget() {
         prefs.remove(KEY_WAS_UP)
+        prefs.remove(KEY_WOKEN_ONLY)
         prefs.remove(KEY_PID)
         prefs.remove(KEY_RESTARTS)
         prefs.remove(KEY_ASKED)
@@ -79,6 +85,11 @@ class MeshStore(context: Context) {
         get() = prefs.getString(KEY_PID)?.toIntOrNull() ?: 0
         set(value) = if (value <= 0) prefs.remove(KEY_PID) else prefs.putString(KEY_PID, value.toString())
 
+    /** The pid of the helper beside the T-Agent VPN ([MeshBeside]), to end one a dead app process left behind. */
+    var besidePid: Int
+        get() = prefs.getString(KEY_BESIDE)?.toIntOrNull() ?: 0
+        set(value) = if (value <= 0) prefs.remove(KEY_BESIDE) else prefs.putString(KEY_BESIDE, value.toString())
+
     /** The id of the last wake request taken (a request is taken once, also when the engine replays it). */
     var lastRequest: String?
         get() = prefs.getString(KEY_REQUEST)
@@ -93,8 +104,10 @@ class MeshStore(context: Context) {
         const val KEY_ALLOW = "allow_wake_over_vpn"
         const val KEY_REPLACED = "replaced_vpn"
         const val KEY_PID = "helper_pid"
+        const val KEY_BESIDE = "beside_pid"
         const val KEY_REQUEST = "last_request"
         const val KEY_WAS_UP = "was_up"
+        const val KEY_WOKEN_ONLY = "woken_only"
         const val KEY_RESTARTS = "restart_times"
         const val KEY_ASKED = "asked_back"
     }

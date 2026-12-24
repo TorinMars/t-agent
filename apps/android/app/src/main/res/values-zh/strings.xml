@@ -557,6 +557,7 @@
     <string name="vpn_state_stopping">正在停止</string>
     <string name="vpn_problem">VPN 无法运行</string>
     <string name="vpn_comes_back">重启手机和更新后会自动恢复。</string>
+    <string name="vpn_carries_mesh">同时承载私有网络</string>
     <string name="vpn_autostart">允许 T-Agent 自启动</string>
     <string name="vpn_autostart_detail">在小米、OPPO、vivo 和华为手机上，请允许 T-Agent 自启动，否则系统重启后不会启动它。</string>
     <string name="vpn_replace_other">这会关闭当前开着的 VPN（例如 Clash）。Android 同一时间只允许一个 VPN。</string>
@@ -927,12 +928,15 @@
     <string name="mesh_line_not_joined">未加入</string>
     <string name="mesh_line_off">已加入 · 未开启</string>
     <string name="mesh_line_up">已开启</string>
-    <string name="mesh_intro">让这部手机加入你的私有网络：手机上所有 App 都能访问你的其他设备和家里的网络，其他设备也能访问这部手机。它使用 Android 的 VPN，只用于组网，其余流量不受影响。它不会一直开着：你打开它，或别的设备需要这部手机时才会启动，空闲一段时间后自动停止（时间见下方）。</string>
+    <string name="mesh_intro">让这部手机加入你的私有网络：手机上的应用可以访问你的其他设备和家里的网络。你打开它，或别的设备需要这部手机时启动。</string>
     <string name="mesh_switch">私有网络</string>
     <string name="mesh_state_not_registered">打开后加入主引擎的网络</string>
     <string name="mesh_state_off">未开启。你打开它，或别的设备需要这部手机时会自动启动。</string>
     <string name="mesh_state_starting">正在启动…</string>
     <string name="mesh_state_up">已开启</string>
+    <string name="mesh_state_up_vpn">已开启，经由 T-Agent VPN</string>
+    <string name="mesh_via_vpn_limit">它经由 T-Agent VPN 运行。其他设备不能主动连到这台手机，不走这个 VPN 的应用访问不到私有网络。</string>
+    <string name="mesh_via_own_vpn">它使用自己的 Android VPN，只用于私有网络，其他设备可以连到这台手机。下面的“空闲时停止”此时生效。</string>
     <string name="mesh_state_stopping">正在停止…</string>
     <string name="mesh_state_error">因故障已停止</string>
     <string name="mesh_no_engine">还没有配对任何引擎。</string>
@@ -953,6 +957,7 @@
     <string name="mesh_section_settings">设置</string>
     <string name="mesh_idle">空闲时停止</string>
     <string name="mesh_idle_never">从不</string>
+    <string name="mesh_idle_via_vpn">你打开的：一直开着。别的设备启动的：过了这段时间后停止。</string>
     <plurals name="mesh_idle_minutes">
         <item quantity="other">没有流量 %1$d 分钟后</item>
     </plurals>
@@ -960,16 +965,16 @@
     <string name="mesh_allow_wake_detail">默认关闭。别的设备需要这部手机而另一个 VPN（例如 Clash）正开着时，手机会回答“正被其他 VPN 占用”，并且不动那个 VPN。打开后，这样的请求可以顶替另一个 VPN。</string>
     <string name="mesh_vpn_settings">Android 的 VPN 设置</string>
     <string name="mesh_vpn_settings_detail">查看哪个 VPN 正开着，或重新打开另一个。</string>
-    <string name="mesh_outro">Android 同一时间只允许一个 VPN。它启动时会顶替当前开着的 VPN，停止后会提醒你把那个 VPN 重新打开。要把这部手机从网络中移除，请使用“私有网络”页面或 tcli mesh remove。</string>
+    <string name="mesh_outro">Android 同一时间只允许一个 VPN。它启动时会顶替当前开着的 VPN，停止后会提醒你把那个 VPN 重新打开。要把这部手机从网络中移除，请使用“私有网络”页面或 tcli mesh remove。开启了 T-Agent VPN 时，私有网络经由它运行，不会顶替它。</string>
     <string name="mesh_replace_title">要顶替正在开着的 VPN 吗？</string>
     <string name="mesh_replace_other">这会顶替当前开着的 VPN（例如 Clash），直到私有网络停止。之后会有通知提醒你把它重新打开。</string>
-    <string name="mesh_replace_tagent">这会顶替 T-Agent VPN，直到私有网络停止。之后会有通知提醒你把它重新打开。</string>
     <string name="mesh_replace_action">顶替</string>
     <string name="mesh_comes_back">重启手机和更新后会自动恢复。</string>
     <string name="mesh_came_back">已自动重新开启：应用更新、被关闭或手机重启前它是开着的。</string>
     <string name="notify_mesh_restore">点按重新开启私有网络</string>
     <string name="mesh_restore_consent">Android 不再允许 T-Agent 的 VPN：可能被其他 VPN 应用接管了。</string>
     <string name="mesh_restore_other_vpn">当前开着另一个 VPN，私有网络不会自行顶替它。</string>
+    <string name="mesh_restore_vpn_ended">承载私有网络的 T-Agent VPN 已关闭。</string>
     <string name="mesh_restore_too_often">T-Agent 连续多次被关闭，所以私有网络没有自动重新开启。</string>
     <string name="mesh_vpn_back_title">请重新打开你的 VPN</string>
     <string name="mesh_vpn_back_text">私有网络已停止，被它顶替的 VPN 仍是关闭的。点按以打开 Android 的 VPN 设置。</string>

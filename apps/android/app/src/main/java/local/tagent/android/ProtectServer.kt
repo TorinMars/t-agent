@@ -25,6 +25,8 @@ class ProtectServer(private val service: VpnService, private val path: File, pri
     @Volatile private var bound: LocalSocket? = null
     /** The pid of the running core, set as soon as the launcher returns it; 0 before. */
     @Volatile var corePid = 0
+    /** The pid of the private network's helper beside the core ([MeshBeside]), whose hub socket leaves the tunnel the same way; 0 without one. */
+    @Volatile var helperPid = 0
     private val protectedCount = AtomicInteger()
     private val refusedCount = AtomicInteger()
 
@@ -54,9 +56,9 @@ class ProtectServer(private val service: VpnService, private val path: File, pri
                 val peer = client.peerCredentials
                 // The launcher returns the pid right after the core's exec; a first socket can only come later, but wait a moment for it to be set.
                 val until = System.currentTimeMillis() + CoreProtect.PID_WAIT_MS
-                while (corePid <= 0 && System.currentTimeMillis() < until && server != null) Thread.sleep(20)
-                if (!CoreProtect.accepts(peer.uid, Process.myUid(), peer.pid, corePid)) {
-                    refused(CoreProtect.refusal(peer.uid, Process.myUid(), peer.pid, corePid) ?: "a request refused")
+                while (!CoreProtect.accepts(peer.uid, Process.myUid(), peer.pid, corePid, helperPid) && peer.uid == Process.myUid() && System.currentTimeMillis() < until && server != null) Thread.sleep(20)
+                if (!CoreProtect.accepts(peer.uid, Process.myUid(), peer.pid, corePid, helperPid)) {
+                    refused(CoreProtect.refusal(peer.uid, Process.myUid(), peer.pid, corePid, helperPid) ?: "a request refused")
                     client.outputStream.write(CoreProtect.FAILED)
                     return
                 }
@@ -111,6 +113,7 @@ class ProtectServer(private val service: VpnService, private val path: File, pri
         try { bound?.close() } catch (e: Exception) { }
         bound = null
         corePid = 0
+        helperPid = 0
         path.delete()
     }
 }

@@ -2,7 +2,8 @@
 // The routes of the Android app for the private network ("The phone as a member" in docs/design/private-network.md), mounted at /api/android-app/mesh behind the login (the app's
 // web view cookie) and the main-engine gate of /api/android-app (middleware/phone-apps-main-only.js):
 //   POST /join   { device_id, name?, public_key }  registers the phone's public key on the hub; { member, subnet, mtu, keepalive, hub: { endpoint, public_key }, routes }
-//   POST /state  { device_id, state, reason?, request? }  what the phone says about its tunnel (an answer to a wake request carries its `request`); { ok }
+//   POST /state  { device_id, state, reason?, request?, via? }  what the phone says about its tunnel (an answer to a wake request carries its `request`; `via`
+//                 is `system` or `vpn` with the state `up`: which way it is up); { ok }
 //   GET  /       { enabled }  whether the app Private network is on at this engine (the phone shows its screen accordingly)
 // Errors: { error, message } with the code of services/mesh.js (404 MESH_NO_MEMBER tells the phone that it was removed).
 const express = require('express');
@@ -26,7 +27,7 @@ function createMeshAppRouter({ phone = defaultPhone, enabled = defaultEnabled, r
   const body = req => (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {});
   router.get('/', (req, res) => res.set('Cache-Control', 'no-store').json({ enabled: Boolean(enabled()) }));
   router.post('/join', (req, res) => respond(res, () => service().join({ deviceId: body(req).device_id, name: body(req).name, publicKey: body(req).public_key })));
-  router.post('/state', (req, res) => respond(res, () => service().report({ deviceId: body(req).device_id, state: body(req).state, reason: body(req).reason, request: body(req).request })));
+  router.post('/state', (req, res) => respond(res, () => service().report({ deviceId: body(req).device_id, state: body(req).state, reason: body(req).reason, request: body(req).request, via: body(req).via })));
   router.use((error, req, res, next) => (error && error.type ? sendError(res, new MeshError('MESH_INVALID_REQUEST', 'Invalid JSON body')) : next(error)));
   return router;
 }

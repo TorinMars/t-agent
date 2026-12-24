@@ -86,16 +86,20 @@ async function draw(page, rows, [column, row], bracketed) {
   await page.evaluate(([x, y]) => window.sockets.at(-1).emit(`\r\x1b[2K\x1b[${y + 1};${x + 1}H`), [column, row]);
   await page.waitForFunction(text => !document.querySelector('.h5-xterm:not([hidden]) .xterm-rows').textContent.includes(text), sentinel);
 }
+// Translate and send, the owner's decision of 2026-12-24 (the plain send is as typed): Option/Alt+Enter on a computer, the send arrow held on a touch screen.
+async function translateSend(page) {
+  const own = page.locator('.h5-draft-actions #h5-translate-button'); // the classic touch draft box keeps its own Send
+  if (await own.isVisible()) return own.click();
+  if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) return page.locator('#h5-translate-send').click({ delay: 650 });
+  return page.locator('#h5-translate-input').press('Alt+Enter');
+}
 async function press(page, input, button, text) {
   const before = (await typedToTerminal(page)).length;
   if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) await input.focus(); // on a phone the key bar can sit over the box
   else await input.click();
   await input.fill(text);
-  // "Send as typed": on a computer an item of the input row's tools menu; on a phone the send arrow held.
-  if (button === '#h5-translate-send' && await page.locator('#h5-line-tools').count()) await page.locator('#h5-line-tools').click();
-  else if (button === '#h5-translate-send') button = null;
-  if (button) await page.locator(button).click();
-  else await page.locator('#h5-translate-button').click({ delay: 650 });
+  if (button === '#h5-translate-button') await translateSend(page); // translate and send
+  else await page.locator(button).click(); // the plain send, as typed
   await page.waitForFunction(count => window.sockets.at(-1).sent.filter(item => !item.startsWith('{')).length >= count + 2, before);
   await page.waitForTimeout(250); // nothing more follows
   const sent = (await typedToTerminal(page)).slice(before);

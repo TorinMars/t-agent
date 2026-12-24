@@ -91,7 +91,7 @@ function EventText({ notice, now, clamp = 2, scroll = false }) {
 
 // Drag, tap and long press of a phone banner. A tap opens; a swipe up (aside in a list: `axis` 'x') sends it away; a pull down or a long press expands it; it
 // follows the finger and springs back when it did not go far enough (no spring with reduced motion).
-function useGesture({ axis = 'y', onTap, onDismiss, onExpand }) {
+function useGesture({ axis = 'y', stays = false, onTap, onDismiss, onExpand }) {
   const [offset, setOffset] = useState(0);
   const [phase, setPhase] = useState('rest'); // rest | drag | away
   const start = useRef(null);
@@ -101,7 +101,7 @@ function useGesture({ axis = 'y', onTap, onDismiss, onExpand }) {
   const finish = (fast, delta) => {
     setPhase('rest');
     setOffset(0);
-    if (fast) { setPhase('away'); setOffset(delta); setTimeout(() => latest.current.onDismiss(), reduced() ? 0 : 160); }
+    if (fast && !stays) { setPhase('away'); setOffset(delta); setTimeout(() => latest.current.onDismiss(), reduced() ? 0 : 160); }
   };
   useEffect(() => () => clearPress(), []);
   const bind = {
@@ -155,7 +155,7 @@ function useGesture({ axis = 'y', onTap, onDismiss, onExpand }) {
 
 // A banner of the phone: the icon tile, the title and time, two lines of text. `expanded` shows the whole text (up to about 6 lines, then it scrolls).
 function Banner({ notice, now, expanded, leaving, role, axis, onOpen, onDismiss, onExpand, className }) {
-  const gesture = useGesture({ axis, onTap: () => onOpen(notice), onDismiss: () => onDismiss(notice.id), onExpand: () => onExpand(notice.id) });
+  const gesture = useGesture({ axis, stays: notice.sticky, onTap: () => onOpen(notice), onDismiss: () => onDismiss(notice.id), onExpand: () => onExpand(notice.id) });
   return (
     <Box
       className={`h5-notice h5-notice-event h5-notice-banner${notice.actions.length ? ' h5-notice-action' : ''}${className ? ` ${className}` : ''}`} data-notice-id={notice.id} data-kind={notice.kind} data-motion="keep"
@@ -207,6 +207,7 @@ function Card({ notice, now, leaving, role, onOpen, onDismiss, onRun }) {
         '& .h5-notice-close': { opacity: 0 }, '&:hover .h5-notice-close, &:focus-within .h5-notice-close': { opacity: 1 },
         '& .h5-notice-buttons': { maxHeight: 0, opacity: 0, overflow: 'hidden', mt: 0, transition: 'opacity 0.15s', [REDUCED]: { transition: 'none' } }, // the room comes at once, the buttons fade in
         '&:hover .h5-notice-buttons, &:focus-within .h5-notice-buttons': { maxHeight: 40, opacity: 1, mt: 1, overflow: 'visible' },
+        ...(notice.sticky ? { '& .h5-notice-buttons': { maxHeight: 40, opacity: 1, mt: 1 } } : null), // a notice that stays shows its choices at once
       })}
     >
       <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
@@ -227,10 +228,12 @@ function Card({ notice, now, leaving, role, onOpen, onDismiss, onRun }) {
           })}
         </Box>
       ) : null}
-      <IconButton
-        className="h5-notice-close" size="small" aria-label={t('Close')} title={t('Close')} onClick={event => { event.stopPropagation(); onDismiss(notice.id); }}
-        sx={theme => ({ ...material(theme), position: 'absolute', top: -8, left: -8, width: 22, height: 22, p: 0, color: 'text.primary', transition: 'opacity 0.12s', [REDUCED]: { transition: 'none' } })}
-      ><Icon name="close" size={12} /></IconButton>
+      {notice.sticky ? null : (
+        <IconButton
+          className="h5-notice-close" size="small" aria-label={t('Close')} title={t('Close')} onClick={event => { event.stopPropagation(); onDismiss(notice.id); }}
+          sx={theme => ({ ...material(theme), position: 'absolute', top: -8, left: -8, width: 22, height: 22, p: 0, color: 'text.primary', transition: 'opacity 0.12s', [REDUCED]: { transition: 'none' } })}
+        ><Icon name="close" size={12} /></IconButton>
+      )}
     </Box>
   );
 }
@@ -469,9 +472,12 @@ export function Notice({ state, ui }) {
     return () => document.removeEventListener('mousemove', onMove, true);
   }, []);
 
-  const dismiss = id => { if (expandedId === id) setExpandedId(null); leave.current(id); };
+  // `dismiss` folds an open banner and takes the notice away; a notice that stays (`sticky`) leaves only through one of its actions (`run`).
+  const sticky = id => list.some(entry => entry.id === id && entry.sticky);
+  const gone = id => { if (expandedId === id) setExpandedId(null); leave.current(id); };
+  const dismiss = id => { if (!sticky(id)) gone(id); else if (expandedId === id) setExpandedId(null); };
   const open = notice => { if (notice.open) { dismiss(notice.id); notice.open(); } else if (touch) setExpandedId(notice.id); else dismiss(notice.id); };
-  const run = (notice, action) => { dismiss(notice.id); action.run(); };
+  const run = (notice, action) => { gone(notice.id); action.run(); };
   // A capsule's holds (`why`: 'open', 'pointer', 'focus') belong to that notice and end with it (the timers forget a notice that left the list).
   const hold = (id, on, why = 'open') => { if (on) timers.current.hold(id, `capsule-${why}`); else timers.current.release(id, `capsule-${why}`); };
 
@@ -482,7 +488,7 @@ export function Notice({ state, ui }) {
       const current = ui.get().notices || [];
       if (!current.length) return;
       if (listOpen) { setListOpen(false); return; }
-      const target = newest(current);
+      const target = newest(current.filter(entry => !entry.sticky));
       if (expandedId !== null || target) dismiss(expandedId !== null ? expandedId : target.id);
     };
     document.addEventListener('keydown', onKey);
@@ -536,7 +542,7 @@ export function Notice({ state, ui }) {
           <Box className="h5-notice-listhead" sx={{ pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: 1, px: 0.5 }}>
             <Typography variant="subtitle2" sx={{ flex: '1 1 auto', fontWeight: 600 }}>{t('{1} notices').replace('{1}', String(shape.events.length))}</Typography>
             <ButtonBase className="h5-notice-less" onClick={() => setListOpen(false)} {...keepFocus} sx={PILL}>{t('Show less')}</ButtonBase>
-            <ButtonBase className="h5-notice-clear" onClick={() => { setListOpen(false); for (const entry of shape.events) leave.current(entry.id); }} {...keepFocus} sx={PILL}>{t('Clear all')}</ButtonBase>
+            <ButtonBase className="h5-notice-clear" onClick={() => { setListOpen(false); for (const entry of shape.events) if (!entry.sticky) leave.current(entry.id); }} {...keepFocus} sx={PILL}>{t('Clear all')}</ButtonBase>
           </Box>
         ) : null}
         {cards.map(notice => <CardHost key={notice.id} notice={notice} now={now} leaving={isLeaving(notice.id)} claim={claim} onOpen={open} onDismiss={dismiss} onRun={run} />)}

@@ -91,7 +91,8 @@ export function useLineVoice(ui, { block, open, question, target, fixed = false 
     if (control && control.state !== 'idle') control.stop();
   }, [open, giveUp]);
 
-  // The keys of voice input, heard before the draft box's own (h5.js): Ctrl+' starts and stops; while it records, Enter waits for the last words and sends, and
+  // The keys of voice input, heard before the draft box's own (h5.js): Ctrl+' starts and stops; while it records, Enter waits for the last words and sends them as
+  // spoken, Option/Alt+Enter waits, translates and sends, and
   // Escape only stops (a waiting send: nothing is sent). Escape while the mic is held is voice-hold.mjs: the recording is thrown away.
   useEffect(() => {
     if (!block) return undefined;
@@ -120,7 +121,7 @@ export function useLineVoice(ui, { block, open, question, target, fixed = false 
       if (control.state === 'idle' && !now.current.sending) return;
       take(event);
       if (event.repeat || now.current.sending) return;
-      finishAndSend(event.altKey ? 'spoken-send' : 'default');
+      finishAndSend(event.altKey ? 'translate' : 'spoken-send'); // Enter: as spoken; Option/Alt+Enter: translate, then send
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
@@ -132,7 +133,7 @@ export function useLineVoice(ui, { block, open, question, target, fixed = false 
   return { state, mode, sending, message, hold, toggle, press };
 }
 
-// Touch: the send arrow held for `HOLD_SEND_MS` sends as typed, without translating (the form's submit, as the computer menu's "Send as typed"), with a tick;
+// Touch: the send arrow held for `HOLD_SEND_MS` translates and sends (`translateDraft`, as the computer menu's "Translate and send"), with a tick;
 // the click of that press is then nothing (`quietRelease`). A finger that moves away, or a shorter press, is not a hold.
 const HOLD_SEND_MS = 500;
 const HOLD_SLOP = 10;
@@ -156,7 +157,7 @@ function quietRelease() {
   window.addEventListener('click', drop, true);
   for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, up, true);
 }
-function useHoldSend(on) {
+function useHoldSend(ui, on) {
   const hold = useRef({ timer: 0, x: 0, y: 0 });
   const stop = useCallback(() => clearTimeout(hold.current.timer), []);
   useEffect(() => stop, [stop]);
@@ -169,8 +170,7 @@ function useHoldSend(on) {
       hold.current.timer = setTimeout(() => {
         quietRelease();
         keyTick();
-        const form = document.getElementById('h5-translate');
-        if (form && form.requestSubmit) form.requestSubmit();
+        if (ui.actions.translateDraft) ui.actions.translateDraft();
       }, HOLD_SEND_MS);
     },
     onPointerMove: event => { if (Math.hypot(event.clientX - hold.current.x, event.clientY - hold.current.y) > HOLD_SLOP) stop(); },
@@ -180,7 +180,7 @@ function useHoldSend(on) {
 }
 
 // The right end of the row: the caption (the recording, the translation, why the mic could not start), the mic and, while the row holds text, the send arrow
-// (`#h5-translate-button`: translate, then send; h5.js hears its click on the bottom area; held on a touch screen: as typed). The arrow stays in the tree without a size while there is no text,
+// (`#h5-translate-send`: the plain send, as typed, by the form's submit; held on a touch screen: translate, then send). The arrow stays in the tree without a size while there is no text,
 // so the voice outcomes can press it. `tools`: what the "+" before the mic does (a computer: the tools' menu, opened at the button; a touch screen whose
 // handle is hidden or has no fan: the floating window of keys and tools), null for no "+". `before`: a control a host puts left of the send arrow (a chat's Stop).
 export function LineEnd({ ui, voice, translating, pointer = true, draft = false, tools = null, before = null }) {
@@ -214,8 +214,8 @@ export function LineEnd({ ui, voice, translating, pointer = true, draft = false,
   useLayoutEffect(() => { if (ui.actions.refitDraft) ui.actions.refitDraft(); }, [ui, kind, words.length]);
   const title = t(!pointer ? 'Voice input: hold to speak, release to send' : listening && voice.mode === 'free' ? 'Voice input: click to send' : 'Voice input: click or hold to speak');
   const sendShown = draft && !kind;
-  const holdSend = useHoldSend(!pointer);
-  const sendName = t(pointer ? 'Translate and send' : 'Translate and send. Hold: send as typed, without translating');
+  const holdSend = useHoldSend(ui, !pointer);
+  const sendName = t(pointer ? 'Send' : 'Send. Hold: translate and send');
   return (
     <Box className="h5-ib-end" sx={END}>
       {words ? <Box component="span" className="h5-ib-caption" role="status" aria-live={kind === 'listening' && !picked ? 'off' : 'polite'} data-kind={kind} sx={[CAPTION, (kind === 'error' || voice.hold.pick === 'cancel') && { color: 'error.main' }]}>{words}</Box> : null}
@@ -234,7 +234,8 @@ export function LineEnd({ ui, voice, translating, pointer = true, draft = false,
       ><Icon name="voice" size={14} /></ButtonBase>
       {before}
       <ButtonBase
-        id="h5-translate-button" className="h5-ib-send" type="button" disabled={translating} aria-label={sendName} title={pointer ? t('Translate to English and send') : sendName} {...holdSend}
+        id="h5-translate-send" className="h5-ib-send" type="button" disabled={translating} aria-label={sendName} title={sendName} {...holdSend}
+        onClick={() => document.getElementById('h5-translate')?.requestSubmit()}
         aria-hidden={sendShown ? undefined : true} tabIndex={sendShown ? 0 : -1} data-shown={sendShown ? '' : undefined} onMouseDown={event => event.preventDefault()} sx={SEND_SX}
       ><Icon name="send" size={14} /></ButtonBase>
     </Box>

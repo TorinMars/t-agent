@@ -193,6 +193,9 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     /** The bubble that shows what another device copied, beside the line. */
     private var bubble: ClipBubbleWindow? = null
 
+    /** The panel "Recent clipboard"; it keeps the last list in memory while the service runs. */
+    private var recent: RecentClipboardWindow? = null
+
     /** The states behind the status on the edge, watched while the line's window exists and its switch is on (no timer: it is told of each change). */
     private var statusWatch: BallStatusWatch? = null
 
@@ -214,6 +217,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
                 view?.visibility = visibility
                 ball?.visibility = visibility
                 bubble?.setHidden(hidden)
+                recent?.setHidden(hidden)
                 if (hidden) removeMouseView()
             }
 
@@ -232,6 +236,17 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         manager = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
         bubble = ClipBubbleWindow(this, handler, object : ClipBubbleWindow.Host {
             override fun line(): Triple<LineEdge, Area, Float>? = lineBox?.let { Triple(lineEdge, it, lineY) }
+
+            override fun area(): Area = this@FloatBallService.area()
+
+            override fun keyboardTop(): Float? = keyboardTop
+
+            override fun done() = haptic(Haptic.CLICK)
+
+            override fun locked(): Boolean = isLocked()
+        })
+        recent = RecentClipboardWindow(this, handler, object : RecentClipboardWindow.Host {
+            override fun line(): Pair<LineEdge, Float>? = if (view == null) null else lineEdge to lineY
 
             override fun area(): Area = this@FloatBallService.area()
 
@@ -280,6 +295,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         if (::shots.isInitialized) shots.shutDown()
         handler.removeCallbacksAndMessages(null)
         removeLine()
+        recent?.forget()
         removeMouseView()
         if (FloatBallHub.listener === this) FloatBallHub.listener = null
     }
@@ -296,7 +312,10 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         readWindows()
         refresh()
         if (keyboardBefore != keyboardTop && !busy()) placeLine(animate = true)
-        if (keyboardBefore != keyboardTop) bubble?.place()
+        if (keyboardBefore != keyboardTop) {
+            bubble?.place()
+            recent?.place()
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -306,6 +325,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         // the line takes the same place on the new one. The touch is cancelled too, so a lift after the turn runs nothing.
         if (::touch.isInitialized) for (e in touch.cancel(SystemClock.uptimeMillis())) act(e)
         bubble?.dismiss(animate = false)
+        recent?.close(animate = false)
         closeFan(fade = false)
         hideBall()
         cancelMouse()
@@ -397,7 +417,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
             entryKind = item.kind,
             ownEntry = item.ownEntry,
         )
-        if (!ClipBubble.shows(conditions)) return
+        if (!ClipBubble.shows(conditions) || recent?.isOpen == true) return
         wakeLine()
         bubble?.show(item)
     }
@@ -527,6 +547,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
         closeFan(fade = false)
         passer.reset()
         bubble?.dismiss(animate = false)
+        recent?.close(animate = false)
         hideBall()
         cancelMouse()
         endPlace()
@@ -1078,10 +1099,11 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
      */
     private fun openFan() {
         bubble?.dismiss(animate = true)
+        recent?.close(animate = false)
         if (view == null) return
         closeFan(fade = false)
         val area = area()
-        val fanButtons = FanContent.fan(Build.VERSION.SDK_INT, canScreenshot())
+        val fanButtons = FanContent.fan(Build.VERSION.SDK_INT, canScreenshot(), ClipboardSync.active(this))
         val columnButtons = FanContent.column(keyboardControl() != null)
         val (dockX, dockY) = dockedBall()
         val shape = FanGeometry.layout(dockX, dockY, lineEdge.dock, fanButtons.size, columnButtons.size, area, keyboardTop, density)
@@ -1297,7 +1319,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
      * phone cannot do ([BallGestures.unavailable]: App settings shows it disabled with the reason). The tool comes only from the pull-out or the fan ([startMouse]).
      */
     private fun run(action: GestureAction) {
-        if (!BallGestures.runs(action, isLocked(), Build.VERSION.SDK_INT, canScreenshot())) return
+        if (!BallGestures.runs(action, isLocked(), Build.VERSION.SDK_INT, canScreenshot(), ClipboardSync.active(this))) return
         when (action) {
             GestureAction.BACK -> performGlobalAction(GLOBAL_ACTION_BACK)
             GestureAction.HOME -> performGlobalAction(GLOBAL_ACTION_HOME)
@@ -1312,8 +1334,21 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
             GestureAction.MEDIA_PREVIOUS -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
             GestureAction.SCREENSHOT -> shots.screen()
             GestureAction.SEND_CLIPBOARD -> sendClipboard()
+            GestureAction.RECENT_CLIPBOARD -> openRecentClipboard()
             GestureAction.SELECT, GestureAction.NONE, GestureAction.PASS_TAP -> Unit
         }
+    }
+
+    override fun openRecentClipboard() {
+        if (view == null || isLocked()) return
+        bubble?.dismiss(animate = false)
+        shots.dismiss() // a selection still shown goes
+        readWindows() // the keyboard as it is now
+        recent?.open()
+    }
+
+    override fun clipboardChanged() {
+        recent?.refresh()
     }
 
     /** The send activity reads the clipboard while it is in front; the service itself never does. */
@@ -1428,6 +1463,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
      */
     private fun startMouse(x: Float, y: Float, t: Long) {
         bubble?.dismiss(animate = true)
+        recent?.close(animate = false)
         cancelMouse()
         shots.dismiss() // a selection still shown goes
         animator?.cancel()

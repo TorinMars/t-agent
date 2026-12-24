@@ -4,7 +4,7 @@ import java.math.BigInteger
 import java.util.Base64
 
 // The phone as a member of the private network ("The phone as a member" in docs/design/private-network.md): the rules that need no Android class. The Android side is
-// MeshVpnService.kt (the VPN and the helper process), MeshController.kt (starting and the engine's wake requests), MeshStore.kt (what is kept) and MeshActivity.kt (the
+// MeshVpnService.kt (the VPN and the helper process), MeshBeside.kt (the helper beside the T-Agent VPN), MeshController.kt (starting and the engine's wake requests), MeshStore.kt (what is kept) and MeshActivity.kt (the
 // screen). Covered by MeshTest.
 
 /** X25519 (RFC 7748), for the phone's WireGuard key pair: Android's own provider has it only from API 33, the app supports 26. The private half never leaves the phone. */
@@ -147,10 +147,11 @@ data class MeshRegistration(
 object MeshWire {
     fun joinBody(deviceId: String, name: String, publicKey: String): String = Json.write(linkedMapOf("device_id" to deviceId, "name" to name, "public_key" to publicKey))
 
-    fun stateBody(deviceId: String, state: MeshReport, reason: String?, request: String?): String {
+    fun stateBody(deviceId: String, state: MeshReport, reason: String?, request: String?, via: MeshWay? = null): String {
         val map = linkedMapOf<String, Any?>("device_id" to deviceId, "state" to state.wire)
         if (!reason.isNullOrEmpty()) map["reason"] = reason
         if (!request.isNullOrEmpty()) map["request"] = request
+        if (via != null) map["via"] = via.wire
         return Json.write(map)
     }
 
@@ -162,7 +163,26 @@ object MeshWire {
             "allowedIPs" to reg.vpnRoutes(), "keepalive" to reg.keepalive, "controlSocket" to controlSocket,
         ),
     )
+
+    /**
+     * The same program's configuration beside the T-Agent VPN (no tun device): a proxy on loopback with a name and password of this start, the app's [protect]
+     * socket for the hub socket, no inbound connections, and no keepalive until a wake asks for it (the command `keepalive` on the control socket).
+     */
+    fun besideConfig(reg: MeshRegistration, privateKey: String, controlSocket: String, protect: String, carry: MeshCarry): String = Json.write(
+        linkedMapOf(
+            "privateKey" to privateKey, "address" to reg.address, "mtu" to reg.mtu,
+            "hub" to linkedMapOf("endpoint" to reg.hubEndpoint, "publicKey" to reg.hubPublicKey),
+            "allowedIPs" to reg.vpnRoutes(), "keepalive" to 0, "controlSocket" to controlSocket,
+            "noInbound" to true, "protect" to protect, "proxyPort" to carry.port, "proxyUser" to carry.user, "proxyPassword" to carry.password,
+        ),
+    )
 }
+
+/**
+ * The two ways the private network is up ("Together with the T-Agent VPN" in docs/design/private-network.md): [SYSTEM], its own VPN, while the T-Agent VPN is
+ * off; [VPN], the helper beside the T-Agent VPN. The person never chooses: it follows whether that VPN is on.
+ */
+enum class MeshWay(val wire: String) { SYSTEM("system"), VPN("vpn") }
 
 /** The state words the phone tells the engine (the same list as STATES of services/mesh-phone.js; test/android-app.test.js checks both). */
 enum class MeshReport(val wire: String) {
@@ -193,7 +213,7 @@ enum class MeshSource { PERSON, REMOTE }
 /** What to do with a request to bring the tunnel up. */
 sealed class MeshStart {
     /** Start now; [replacing] is true when another VPN is on and goes away with it (a turn-back-on notice is posted when our tunnel ends). */
-    data class Start(val replacing: Boolean) : MeshStart()
+    data class Start(val replacing: Boolean, val way: MeshWay = MeshWay.SYSTEM) : MeshStart()
     object AlreadyUp : MeshStart()
 
     /** Only for the person: Android's consent dialog first. */
@@ -206,7 +226,8 @@ sealed class MeshStart {
 
 object MeshPolicy {
     /**
-     * The start rules ("Another VPN on the phone" in docs/design/private-network.md): a phone with no registration says so; a tunnel that is up stays up; with another VPN
+     * The start rules ("Another VPN on the phone" in docs/design/private-network.md): a phone with no registration says so; a tunnel that is up stays up; with the
+     * T-Agent VPN on, the private network goes beside it ([MeshWay.VPN]: nothing is replaced and nothing is asked); with another app's VPN
      * on, the person is asked and a remote wake is refused ("busy with another VPN") unless the setting "Allow waking over another VPN" is on ([VpnSlot]); without
      * Android's consent only the person can go on (a remote wake says "needs consent"). [consent] calls VpnService.prepare, which takes the VPN slot, so it is asked
      * only after the other VPN's rule allowed the start. [agreed]: the person said "Replace".
@@ -216,6 +237,8 @@ object MeshPolicy {
         if (up) return MeshStart.AlreadyUp
         val path = if (source == MeshSource.PERSON) VpnPath.MESH_SWITCH else VpnPath.MESH_WAKE
         return when (VpnSlot.step(path, other, if (source == MeshSource.PERSON) agreed else allowWakeOverVpn)) {
+            // The T-Agent VPN has the slot, and the consent: the helper goes beside it.
+            SlotStep.BESIDE -> MeshStart.Start(replacing = false, way = MeshWay.VPN)
             SlotStep.ASK_PERSON -> MeshStart.AskReplace(other)
             SlotStep.LEAVE -> MeshStart.Refuse(MeshReport.BUSY_VPN, null)
             SlotStep.PREPARE -> when {

@@ -19,7 +19,7 @@ Enforced on the server.
 - confirm: kept as a request until the person answers it; the command waits (5 minutes) and tells the result.
 - page: refused, with the place on the page.
 
-A write that changes another engine or device through a page route (the shared clipboard of another device) needs a session of the main engine, as `--engine` does (`managesOthers` in the registry). Operations: creating, renaming, moving, restoring a task, archiving a task with no running session, starting, opening and renaming a session and `check-update` are done at once and recorded. Restart, update, stopping a running session and archiving a task with running sessions are confirm. Nothing is deleted permanently. An operation is recorded as `started`, then `applied` or `failed`; a restart or an update stays `started`, since it happens later and may end the process.
+A write that changes another engine or device through a page route (the shared clipboard of another device) needs a session of the main engine, as `--engine` does (`managesOthers` in the registry). Operations: creating, renaming, moving, restoring a task, archiving a task with no running session, starting, opening and renaming a session, adding and removing a task link (`tcli task link`, [task-links.md](task-links.md)) and `check-update` are done at once and recorded. Restart, update, stopping a running session and archiving a task with running sessions are confirm. Nothing is deleted permanently. An operation is recorded as `started`, then `applied` or `failed`; a restart or an update stays `started`, since it happens later and may end the process.
 
 ## The confirmation
 

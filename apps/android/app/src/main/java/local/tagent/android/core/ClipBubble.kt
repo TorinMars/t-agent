@@ -64,12 +64,12 @@ object ClipBubble {
             (c.entryKind == "text" || c.entryKind == "image") && !c.ownEntry
 
     /**
-     * The one line of a text: each run of white space, line breaks and control characters is one space, at most [PREVIEW_CHARS] characters (code
+     * The one line of a text: each run of white space, line breaks and control characters is one space, at most [most] characters (code
      * points), cut only between two characters as a person sees them, with an ellipsis at the end when something was left out.
      */
-    fun preview(text: String): String {
+    fun preview(text: String, most: Int = PREVIEW_CHARS): String {
         // Enough of a long text for the cut: one character as a person sees it is rarely more than a few units.
-        val room = PREVIEW_CHARS * 8
+        val room = most * 8
         val flat = StringBuilder()
         var space = false
         var more = false
@@ -94,7 +94,7 @@ object ClipBubble {
         var next = boundary.next()
         while (next != BreakIterator.DONE) {
             count += line.codePointCount(end, next)
-            if (count > PREVIEW_CHARS) break
+            if (count > most) break
             end = next
             next = boundary.next()
         }

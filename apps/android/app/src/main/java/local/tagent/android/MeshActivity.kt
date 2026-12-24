@@ -14,12 +14,12 @@ import local.tagent.android.core.MeshPolicy
 import local.tagent.android.core.MeshReason
 import local.tagent.android.core.MeshSource
 import local.tagent.android.core.MeshStart
-import local.tagent.android.core.OtherVpn
+import local.tagent.android.core.MeshWay
 
 /**
  * App settings › Private network ("The phone as a member" in docs/design/private-network.md): joins this phone to the mesh of the main engine, starts and stops its tunnel
  * (the system VPN: every app of the phone reaches the mesh and the home network), shows its state, address and last handshake, and has the two choices: the idle time and
- * "Allow waking over another VPN". Android's VPN consent and the question before another VPN is replaced are asked here, never from a background wake. Built again
+ * "Allow waking over another VPN". With the T-Agent VPN on, it goes beside that VPN and the screen says so. Android's VPN consent and the question before another VPN is replaced are asked here, never from a background wake. Built again
  * whenever [MeshRuntime] changes.
  */
 class MeshActivity : SettingsScreen() {
@@ -86,7 +86,7 @@ class MeshActivity : SettingsScreen() {
             MeshLine.NOT_REGISTERED -> R.string.mesh_state_not_registered
             MeshLine.OFF -> R.string.mesh_state_off
             MeshLine.STARTING -> R.string.mesh_state_starting
-            MeshLine.UP -> R.string.mesh_state_up
+            MeshLine.UP -> if (MeshRuntime.beside) R.string.mesh_state_up_vpn else R.string.mesh_state_up
             MeshLine.STOPPING -> R.string.mesh_state_stopping
             MeshLine.ERROR -> R.string.mesh_state_error
         },
@@ -114,9 +114,10 @@ class MeshActivity : SettingsScreen() {
                     startByPerson()
                 }
             } else {
-                MeshVpnService.stop(this, MeshReason.PERSON)
+                MeshController.stop(this, MeshReason.PERSON)
             }
         }
+        if (MeshRuntime.up) note(getString(if (MeshRuntime.beside) R.string.mesh_via_vpn_limit else R.string.mesh_via_own_vpn))
         reasonText(MeshRuntime.problem)?.let { note(it, error = true) }
         if (MeshRuntime.up) note(getString(if (MeshRuntime.restored) R.string.mesh_came_back else R.string.mesh_comes_back))
 
@@ -133,7 +134,10 @@ class MeshActivity : SettingsScreen() {
         }
 
         section(R.string.mesh_section_settings)
-        row(getString(R.string.mesh_idle), idleText(store.idleMinutes)) { chooseIdle(store) }
+        // Beside the T-Agent VPN the idle time ends only what another device started.
+        val idle = idleText(store.idleMinutes)
+        val idleLine = if (MeshRuntime.beside && store.idleMinutes > 0) "$idle\n${getString(R.string.mesh_idle_via_vpn)}" else idle
+        row(getString(R.string.mesh_idle), idleLine) { chooseIdle(store) }
         switchRow(getString(R.string.mesh_allow_wake), getString(R.string.mesh_allow_wake_detail), store.allowWakeOverVpn) { toggle ->
             store.allowWakeOverVpn = toggle.isChecked
         }
@@ -158,6 +162,7 @@ class MeshActivity : SettingsScreen() {
     private fun startByPerson() {
         val app = applicationContext
         val store = MeshStore(app)
+        store.wokenOnly = false // the person holds it now (MeshHold)
         if (store.registration == null) {
             busy = true
             joinProblem = null
@@ -188,17 +193,17 @@ class MeshActivity : SettingsScreen() {
                 val intent = try { VpnService.prepare(app) } catch (e: RuntimeException) { null }
                 if (intent == null) startByPerson() else consent.launch(intent)
             }
-            is MeshStart.AskReplace -> askReplace(decision.other)
-            is MeshStart.Start -> begin(decision.replacing || replaceAgreed)
+            is MeshStart.AskReplace -> askReplace()
+            is MeshStart.Start -> if (decision.way == MeshWay.VPN) beginBeside() else begin(decision.replacing || replaceAgreed)
             is MeshStart.Refuse -> build()
         }
     }
 
     /** MD2 dialog: the VPN that is on goes away until the private network stops. */
-    private fun askReplace(other: OtherVpn) {
+    private fun askReplace() {
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.mesh_replace_title)
-            .setMessage(if (other == OtherVpn.TAGENT) R.string.mesh_replace_tagent else R.string.mesh_replace_other)
+            .setMessage(R.string.mesh_replace_other)
             .setNegativeButton(android.R.string.cancel) { _, _ -> build() }
             .setOnCancelListener { build() }
             // Only now may prepare() take the other VPN's slot.
@@ -207,6 +212,18 @@ class MeshActivity : SettingsScreen() {
                 startByPerson()
             }
             .show()
+    }
+
+    /** The T-Agent VPN is on: the private network goes beside it. */
+    private fun beginBeside() {
+        replaceAgreed = false
+        MeshRuntime.set(MeshRuntime.Status.STARTING, way = MeshWay.VPN)
+        if (!MihomoVpnService.meshOn(this, null, wake = false)) {
+            MeshRuntime.set(MeshRuntime.Status.OFF)
+            joinProblem = R.string.mesh_problem_refused
+        }
+        MeshController.clearBackNotice(this)
+        build()
     }
 
     private fun begin(replacing: Boolean) {

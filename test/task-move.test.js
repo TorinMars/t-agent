@@ -173,6 +173,9 @@ function seedTask(side, { title = 'Notes', folder = 'notes' } = {}) {
   insertTerminal.run(taskId, 'term-opencode', 'OpenCode 1', 'opencode', 'ses_dfb2ee326ffenXILrXxvHwj6qe', 0, dir);
   insertTerminal.run(taskId, 'term-plain', ZH, null, null, 1, path.join(dir, 'src'));
   side.db.prepare("INSERT INTO task_todos (task_id, content, completed, sort_order) VALUES (?, 'write tests', 0, 1)").run(taskId);
+  const insertLink = side.db.prepare('INSERT INTO task_links (task_id, url, name, sort_order, added_by, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+  insertLink.run(taskId, 'https://example.com/second', ZH, 1, 'claude', '2026-11-02 10:00:00');
+  insertLink.run(taskId, 'https://example.com/first', 'First', 0, '', '2026-11-02 10:00:00');
   // Claude Code names the project after the real path (/private/var/... on macOS).
   const real = fs.realpathSync(dir);
   const project = path.join(side.claudeDir, 'projects', claudeProjectName(real));
@@ -239,6 +242,8 @@ test('a move: folder, links, modes, .git, a large file in chunks, sessions, rows
   assert.equal(preview.body.folder.files, 7);
   assert.deepEqual(preview.body.sessions, { claude: 1, codex: 0, missing: 0 }, 'a Codex or OpenCode row has no session to carry');
   assert.deepEqual(preview.body.targets.map(target => [target.name, target.supported, target.refusal]), [['K01', true, null]]);
+  assert.ok(preview.body.links > 0, 'the dialog knows the task has links');
+  assert.deepEqual(preview.body.targets.map(target => target.task_links), [true], 'and which target keeps them');
   const started = await A.page('POST', `/${seed.taskId}/move`, { target: B.instanceId });
   assert.equal(started.status, 202, JSON.stringify(started.body));
   const again = await A.page('POST', `/${seed.taskId}/move`, { target: B.instanceId });
@@ -272,6 +277,9 @@ test('a move: folder, links, modes, .git, a large file in chunks, sessions, rows
   assert.equal(terminals[2].agent, null, 'an old OpenCode row arrives as a plain terminal');
   assert.equal(terminals[3].title, ZH);
   assert.equal(B.db.prepare('SELECT COUNT(*) AS n FROM task_todos WHERE task_id = ?').get(task.id).n, 1);
+  assert.deepEqual(B.db.prepare('SELECT url, name, added_by FROM task_links WHERE task_id = ? ORDER BY sort_order').all(task.id), [
+    { url: 'https://example.com/first', name: 'First', added_by: '' }, { url: 'https://example.com/second', name: ZH, added_by: 'claude' },
+  ], 'links move in order, with who added them');
   // Sessions: in the project folder of the new path, their cwd rewritten (message text kept).
   const newReal = fs.realpathSync(newDir);
   const claudeFile = path.join(B.claudeDir, 'projects', claudeProjectName(newReal), `${CLAUDE_ID}.jsonl`);

@@ -45,6 +45,7 @@ import kotlin.math.roundToInt
 class CopiedItem(
     /** The clip as it was written (label and extra included), so a tap can write it again. */
     val clip: ClipData,
+    val id: String,
     /** `text` or `image`. */
     val kind: String,
     /** [ClipBubble.preview] of a text; empty for a picture. */
@@ -229,6 +230,7 @@ class ClipBubbleWindow(private val service: AccessibilityService, private val ha
             dismiss(animate = true)
             return
         }
+        ClipboardSync.setCurrent(service, copied.id)
         val field = focusedField()
         val accepted = field?.performAction(AccessibilityNodeInfo.ACTION_PASTE) == true
         val words = service.getString(

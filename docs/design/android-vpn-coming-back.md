@@ -13,7 +13,7 @@ T-Agent never takes the VPN slot from another VPN app without the person saying 
 - A remote wake with "Allow waking over another VPN" off: nothing happens, the phone reports `busy-vpn`.
 - The person turns the private network or the VPN on (switch, notification tap, tile): "Replace the VPN that is on?" first, `prepare()` only after "Replace". The tile opens the VPN screen for it.
 - A restore: never. One notification says why.
-- The app's own two VPNs replace each other as before: turning the VPN on replaces the private network without a question; the private network asks before it replaces the VPN.
+- The app's own two never replace each other: turning the VPN on takes the slot without a question, and the private network goes on beside it; turned on, woken or restored while the VPN is on, the private network goes beside it (`SlotStep.BESIDE`, no `prepare()`; "Together with the T-Agent VPN" in [private-network.md](private-network.md)).
 
 A network of another app's VPN that leaves this app out (its per-app list) is still listed by Android, so it is still found.
 
@@ -38,7 +38,7 @@ Before this version nothing recorded the wish. When nothing is saved, a core sti
 
 ## The two broadcasts
 
-The private network's tunnel has a restore of its own, which decides first: while it is up or coming back, the VPN's restore does nothing (`meshComingBack` in `VpnRestore.decide`), and turning the VPN on ends the tunnel's wish to come back ("Coming back after an update, a restart and the end of the process" in [private-network.md](private-network.md)).
+The private network's tunnel has a restore of its own. The VPN's restore does not wait for it; the private network goes beside the VPN, and when both are about to be restored it waits for the VPN's start ("Coming back after an update, a restart and the end of the process" in [private-network.md](private-network.md)).
 
 `BootReceiver` gets `BOOT_COMPLETED` (after the phone starts and is unlocked once) and `MY_PACKAGE_REPLACED` (after the app is updated; the app's own updater installs in the background, the process ends, and the new app gets this broadcast: "Updates" in [android-app.md](android-app.md)). For both it calls `NotificationService.sync` and `VpnRestorer.restore(reason)`; both only ask Android to start their service, so the receiver returns at once and neither waits for the other. Android 12 and later allow an app in the background to start a foreground service when it "receives the `ACTION_BOOT_COMPLETED`, `ACTION_LOCKED_BOOT_COMPLETED`, or `ACTION_MY_PACKAGE_REPLACED` intent action in a broadcast receiver" (the exemptions in developer.android.com/develop/background-work/services/fgs/restrictions-bg-start). Android 15 forbids a `BOOT_COMPLETED` receiver to launch the types `dataSync`, `camera`, `mediaPlayback`, `phoneCall`, `mediaProjection` and `microphone` (behavior-changes-15, "Restrictions on BOOT_COMPLETED broadcast receivers launching foreground services"); `systemExempted` is not one of them. The type `systemExempted` itself needs the app to be a VPN app "configured using Settings > Network & Internet > VPN" (the service types page), which the consent makes it; the manifest has `FOREGROUND_SERVICE_SYSTEM_EXEMPTED` and `RECEIVE_BOOT_COMPLETED` already. A refusal (`ForegroundServiceStartNotAllowedException`, an `IllegalStateException`, or a `SecurityException`) is caught in `MihomoVpnService.send` and turns into the notification, never a crash; a refusal inside the service's own `startForeground` does the same.
 

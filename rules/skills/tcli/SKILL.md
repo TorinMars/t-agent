@@ -41,7 +41,7 @@ ${TA_TCLI:+node} "${TA_TCLI:-tcli}" help
 - `settings`: read and change T-Agent's settings. `tcli settings help`
 - `app`: apps on, off, pinned. `tcli app help`
 - `system`: update, restart. `tcli system help`
-- `task`: T-Agent's tasks. `tcli task help`
+- `task`: T-Agent's tasks and links. `tcli task help`
 - `report`: tell the T-Agent developers about a problem in T-Agent itself or a feature it lacks. `tcli report help`
 
 ## Rules for every group

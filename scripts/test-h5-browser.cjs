@@ -1010,15 +1010,15 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       await input.blur();
     }
 
-    // Hardware keyboard keys in the draft box (the viewport is at its full height): Enter is translate-and-send, Option+Enter (Alt+Enter) is the send arrow, and neither
+    // Hardware keyboard keys in the draft box (the viewport is at its full height): Enter sends as typed, Option+Enter (Alt+Enter) translates and sends, and neither
     // inserts a new line; Cmd+Enter is a new line and an IME Enter does nothing. scripts/test-h5-enter-keys-browser.cjs covers these keys in detail.
     {
       const input = page.locator('#h5-translate-input');
       const returns = () => page.evaluate(() => window.sockets[0].sent.filter(item => item === '\r').length);
-      assert.match(await page.locator('#h5-translate-button').getAttribute('title'), /\((↩|Enter)\)$/, 'the translate tooltip names its shortcut');
-      // The touch "Send as is" is an icon button: its title is its name (the computer's menu item still names the shortcut).
+      assert.match(await page.locator('#h5-translate-button').getAttribute('title'), /\((⌥↩|Alt\+Enter)\)$/, 'the translate tooltip names its shortcut');
+      // The touch "Send as is" is an icon button: its title is its name (the computer's plain Send names Enter).
       assert.equal(await page.locator('#h5-translate-send').getAttribute('title'), 'Send as is', 'the touch send-as-is title is its name');
-      for (const combo of ['Enter']) {
+      for (const combo of ['Alt+Enter']) {
         const requests = translateRequests.length;
         const before = await returns();
         await input.focus(); await input.fill('shortcut please');
@@ -1034,17 +1034,17 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
         const requests = translateRequests.length;
         const before = await returns();
         await input.focus(); await input.fill('echo  typed');
-        await page.keyboard.press('Alt+Enter');
+        await page.keyboard.press('Enter');
         await page.waitForFunction(count => window.sockets[0].sent.filter(item => item === '\r').length > count, before);
-        assert.deepEqual((await sent()).slice(-2), ['echo  typed', '\r'], 'Option+Enter sends as typed, with no new line added');
-        assert.equal(translateRequests.length, requests, 'Option+Enter makes no translate request');
+        assert.deepEqual((await sent()).slice(-2), ['echo  typed', '\r'], 'Enter sends as typed, with no new line added');
+        assert.equal(translateRequests.length, requests, 'Enter makes no translate request');
         assert.equal(await input.inputValue(), '');
       }
       {
         const requests = translateRequests.length;
         const inputs = (await sent()).length;
         await input.focus(); await input.fill('FAIL shortcut');
-        await page.keyboard.press('Enter');
+        await page.keyboard.press('Alt+Enter');
         await page.waitForFunction(() => document.getElementById('h5-translate-send').disabled === false);
         await page.waitForTimeout(300);
         assert.equal(translateRequests.length, requests + 1);
@@ -1744,7 +1744,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     // shows both versions, and offers the update.
     const openUpdate = async () => { await page.locator('#h5-header-more').click(); await page.locator('#h5-header-update').click(); };
     await page.locator('#h5-header-more').click();
-    assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"], #h5-header-more-menu [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-input-block', 'h5-header-editor', 'h5-refresh', 'h5-header-update'], 'More: Terminal width, Input line over the prompt, Refresh the page, Update; the handle switches are in Settings, the session actions in the row menu');
+    assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"], #h5-header-more-menu [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-header-links-item', 'h5-input-block', 'h5-header-editor', 'h5-refresh', 'h5-header-update'], 'More: Terminal width, Input line over the prompt, Refresh the page, Update; the handle switches are in Settings, the session actions in the row menu');
     await page.locator('#h5-header-update').click();
     await page.locator('#h5-update-dialog [role="dialog"]').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#h5-update-dialog [role="dialog"]').getAttribute('aria-modal'), 'true');

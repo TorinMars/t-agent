@@ -77,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, MainMenuActions, NSMen
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let window = MainWindowController(version: appVersion(), dataStore: .default(), autosave: true, inspectable: preferences.webInspector,
+        let window = MainWindowController(version: appVersion(), sourceHash: appSourceHash(), dataStore: .default(), autosave: true, inspectable: preferences.webInspector,
                                           inputSources: .system,
                                           server: { [weak self] in self?.failover.shown?.url ?? self?.monitor.config.url ?? AppConfig.defaultURL },
                                           openExternal: services.openURL)

@@ -827,7 +827,7 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.ok(description, 'the service description exists');
   // It says plainly what it does: the system actions of its gestures, opening T-Agent, the select tool's reads and screenshots, and the one tap it passes on.
   for (const words of [/floating ball/, /system actions you choose/, /Back/, /Home/, /recent apps/, /notifications/, /opens T-Agent or goes back to the app you were in/,
-    /quick settings, locking the screen, a screenshot of the whole screen, opening T-Music, and the media keys play \/ pause, next and previous/, /which windows are shown/, /screenshot of the region you chose/,
+    /quick settings, locking the screen, a screenshot of the whole screen, opening T-Music, the recent entries of the shared clipboard \(a list; a tap on one copies it to this phone\\'s clipboard\), and the media keys play \/ pause, next and previous/, /which windows are shown/, /screenshot of the region you chose/,
     /reads the screen\\'s elements only while this tool is out, and takes screenshots only of what you chose/,
     /no network access and sends nothing anywhere/,
     /A tap on the line .*is passed to the app below: the service performs that one tap for you at the same point, and no other tap or swipe/]) assert.match(description[1], words);
@@ -861,7 +861,7 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.doesNotMatch(ballView, /Badge|BallDot|DotColor|drawDot|\bdot\b/, 'no Wheel badge and no status dot');
   for (const icon of ['ic_ball_normal', 'ic_shot_copy', 'ic_shot_share', 'ic_shot_screenshot', 'ic_shot_expand', 'ic_shot_send', 'ic_shot_close',
     'ic_gesture_back', 'ic_gesture_home', 'ic_gesture_recents', 'ic_gesture_notifications', 'ic_gesture_quick_settings', 'ic_gesture_open_app', 'ic_gesture_lock',
-    'ic_gesture_play_pause', 'ic_music_next', 'ic_music_previous', 'ic_music_note']) {
+    'ic_gesture_play_pause', 'ic_gesture_recent_clipboard', 'ic_clip_picture', 'ic_music_next', 'ic_music_previous', 'ic_music_note']) {
     const xml = read(path.join(MAIN, 'res', 'drawable', `${icon}.xml`));
     assert.match(xml, /android:viewportWidth="24"/);
     assert.match(xml, /android:strokeWidth="1\.5"/);
@@ -895,7 +895,7 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   assert.match(code, /is LineEvent\.Tapped -> \{\s+val action = assignment\[event\.slot\]\s+if \(action == GestureAction\.PASS_TAP\) passTap\(event\.x, event\.y\) else run\(action\)/);
   assert.match(code, /if \(!TapPass\.allowed\(isLocked\(\), /);
   // Every action runs through one gate: never on the lock screen, never None, never an action this phone cannot do.
-  assert.match(code, /private fun run\(action: GestureAction\) \{\s+if \(!BallGestures\.runs\(action, isLocked\(\), Build\.VERSION\.SDK_INT, canScreenshot\(\)\)\) return/);
+  assert.match(code, /private fun run\(action: GestureAction\) \{\s+if \(!BallGestures\.runs\(action, isLocked\(\), Build\.VERSION\.SDK_INT, canScreenshot\(\), ClipboardSync\.active\(this\)\)\) return/);
   assert.match(code, /GestureAction\.SCREENSHOT -> shots\.screen\(\)/, 'the whole-screen screenshot goes through BallShots');
   // The activities it starts, the named exception: T-Agent's MainActivity for "Open T-Agent", with the launcher's intent, after the toggle said so, and
   // T-Music's screen for "Open T-Music", the same way.
@@ -964,6 +964,12 @@ test('the floating ball: its own accessibility service, an overlay without SYSTE
   const hubCode = read(path.join(KOTLIN, 'FloatBallHub.kt'));
   assert.match(hubCode, /moveTaskToBack\(true\)/);
   assert.doesNotMatch(hubCode, /startActivity|performGlobalAction/);
+  // The panel "Recent clipboard": an accessibility overlay that never takes the focus, writes the clipboard only through ClipboardSync and never reads it.
+  const panel = read(path.join(KOTLIN, 'RecentClipboardWindow.kt'));
+  assert.match(panel, /TYPE_ACCESSIBILITY_OVERLAY/);
+  assert.match(panel, /FLAG_NOT_FOCUSABLE/);
+  assert.match(panel, /ClipboardSync\.copy\(/);
+  assert.doesNotMatch(panel, /ClipboardManager|getPrimaryClip|TYPE_APPLICATION_OVERLAY|performGlobalAction|startActivity|android\.util\.Log/);
   // Skip ads: the node cache follows its content changes (on with them, off without them and after a scan that ran without them; Android 13+).
   const skip = read(path.join(KOTLIN, 'SkipAdService.kt')).split('\n').filter(line => !/^\s*(\/\/|\/\*|\*)/.test(line)).join('\n');
   assert.match(skip, /serviceInfo = info\s+contentAsked = content\s+cache\(content\)/);
@@ -1198,10 +1204,10 @@ test('the VPN: the pinned official core, its notice, the fd launcher, the servic
   for (const part of ['toolbar.inflateMenu(R.menu.apps)', 'AppListTransfer.decode(', 'AppListTransfer.encode(selection)', 'R.string.vpn_apps_replace_title', 'change(next)']) assert.ok(picker.includes(part), `AppsActivity.kt lacks ${part}`);
   const pickerMenu = read(path.join(MAIN, 'res', 'menu', 'apps.xml'));
   for (const id of ['apps_paste', 'apps_copy']) assert.match(pickerMenu, new RegExp(`android:id="@\\+id/${id}"[\\s\\S]*?app:showAsAction="never"`));
-  // The protect server answers only the core (its UID and pid), takes the descriptor from the bytes it reads, and answers one byte; the core installs its
+  // The protect server answers only the core and the private network's helper beside it (the app's UID and their pids), takes the descriptor from the bytes it reads, and answers one byte; the core installs its
   // hook before it reads the config (a first start may download the geo databases while parsing).
   const protectServer = read(path.join(KOTLIN, 'ProtectServer.kt'));
-  for (const part of ['peerCredentials', 'CoreProtect.accepts(peer.uid, Process.myUid(), peer.pid, corePid)', 'ancillaryFileDescriptors', 'service.protect(', 'Os.close(fd)', 'Namespace.FILESYSTEM']) {
+  for (const part of ['peerCredentials', 'CoreProtect.accepts(peer.uid, Process.myUid(), peer.pid, corePid, helperPid)', 'ancillaryFileDescriptors', 'service.protect(', 'Os.close(fd)', 'Namespace.FILESYSTEM']) {
     assert.ok(protectServer.includes(part), `ProtectServer.kt lacks ${part}`);
   }
   const coreMain = read(path.join(ROOT, 'apps', 'android', 'core', 'main.go'));

@@ -26,6 +26,9 @@ enum class FanButton(val action: GestureAction?, val group: FanGroup, val stayDo
     MEDIA_PLAY_PAUSE(GestureAction.MEDIA_PLAY_PAUSE, FanGroup.DEVICE),
     MEDIA_NEXT(GestureAction.MEDIA_NEXT, FanGroup.DEVICE),
 
+    /** Takes the place of [FanContent.RECENT_CLIPBOARD_REPLACES] while the shared clipboard is available. */
+    RECENT_CLIPBOARD(GestureAction.RECENT_CLIPBOARD, FanGroup.APP),
+
     /** The column on the opposite edge: the line itself (hide it, place it), the ball's settings and the on-screen keyboard. */
     HIDE_LINE(null, FanGroup.BALL),
     PLACE_LINE(null, FanGroup.BALL, stayDown = true),
@@ -41,16 +44,24 @@ object FanContent {
         FanButton.MEDIA_PREVIOUS, FanButton.MEDIA_PLAY_PAUSE, FanButton.MEDIA_NEXT,
     )
 
+    /**
+     * The button whose place [FanButton.RECENT_CLIPBOARD] takes while the Shared clipboard app is on and this phone shares (the owner's decision,
+     * 2026-12-24). Its action stays one a gesture can have.
+     */
+    val RECENT_CLIPBOARD_REPLACES: FanButton = FanButton.LOCK_SCREEN
+
     /** The column's buttons, top to bottom. */
     val COLUMN_ORDER: List<FanButton> = listOf(FanButton.HIDE_LINE, FanButton.PLACE_LINE, FanButton.BALL_SETTINGS, FanButton.KEYBOARD)
 
     /**
      * The fan's buttons on Android [api] with the screenshot capability granted or not: the actions this phone cannot do are left out, not greyed
      * ([BallGestures.unavailable]), so the arcs keep their spacing and the outer one is just shorter. The select tool needs the finger and the window
-     * content, which every phone the ball runs on has.
+     * content, which every phone the ball runs on has. With [clipboard] (the shared clipboard is on and this phone shares) the recent list takes the place of
+     * [RECENT_CLIPBOARD_REPLACES]; on a phone where that button is left out the list has no place to take and is not added.
      */
-    fun fan(api: Int, canScreenshot: Boolean): List<FanButton> =
+    fun fan(api: Int, canScreenshot: Boolean, clipboard: Boolean = false): List<FanButton> =
         FAN_ORDER.filter { button -> button.action?.let { BallGestures.unavailable(it, api, canScreenshot) == null } ?: true }
+            .map { if (clipboard && it == RECENT_CLIPBOARD_REPLACES) FanButton.RECENT_CLIPBOARD else it }
 
     /** The column's buttons: the keyboard's is left out where the accessibility service has no soft keyboard control ([keyboardControl], Android 7 and later). */
     fun column(keyboardControl: Boolean): List<FanButton> = COLUMN_ORDER.filter { it != FanButton.KEYBOARD || keyboardControl }

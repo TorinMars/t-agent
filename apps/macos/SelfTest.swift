@@ -109,6 +109,9 @@ func runSelfTest() -> Never {
 
     // Version.
     check("version: CFBundleShortVersionString", appVersion(["CFBundleShortVersionString": "2.133.1"]) == "2.133.1")
+    let hashText = String(repeating: "0a1b2c3d", count: 8)
+    check("version: TAgentSourceHash, only hex", appSourceHash(["TAgentSourceHash": hashText]) == hashText
+          && appSourceHash(["TAgentSourceHash": "not hex!"]) == nil && appSourceHash([:]) == nil && appSourceHash(nil) == nil)
     check("version: dev outside a bundle", appVersion(nil) == "dev" && appVersion(["CFBundleShortVersionString": " "]) == "dev")
 
     // Data home.
@@ -737,6 +740,31 @@ func runSelfTest() -> Never {
     window.clipboardMessage(body: "\u{4E2D}\u{6587}\nline two", scheme: "http", host: "127.0.0.1", port: 3000)
     check("window: a text from the page goes to the pasteboard, other origins, empty, too long and non-text do not",
           pasted == ["selected in Claude", "\u{4E2D}\u{6587}\nline two"])
+
+    // Reopen from the page: the handler, what it takes, which bundle, the command. The real reopen never runs here.
+    var reopened = 0
+    window.reopenApp = { reopened += 1 }
+    check("window: the tagentReopen handler is installed and holds the window weakly", window.reopenMessages?.target === window)
+    window.reopenMessage(body: "reopen", mainFrame: true, scheme: "http", host: "127.0.0.1", port: 3000)
+    window.reopenMessage(body: "reopen", mainFrame: false, scheme: "http", host: "127.0.0.1", port: 3000)
+    window.reopenMessage(body: "reopen", mainFrame: true, scheme: "http", host: "evil.example", port: 3000)
+    window.reopenMessage(body: "other", mainFrame: true, scheme: "http", host: "127.0.0.1", port: 3000)
+    window.reopenMessage(body: 1, mainFrame: true, scheme: "http", host: "127.0.0.1", port: 3000)
+    check("window: only 'reopen' from the server's own top frame reopens", reopened == 1)
+    let mine = "/Users/me/Applications/T-Agent.app"
+    let ids = [mine: appBundleID, "/Applications/T-Agent.app": appBundleID]
+    check("reopen: ~/Applications first, then /Applications, else the running bundle",
+          reopenBundlePath(home: "/Users/me", running: "/x/T-Agent.app", bundleID: { ids[$0] }) == mine
+          && reopenBundlePath(home: "/Users/you", running: "/x/T-Agent.app", bundleID: { ids[$0] }) == "/Applications/T-Agent.app"
+          && reopenBundlePath(home: "/Users/me", running: "/x/T-Agent.app", bundleID: { _ in "other.app" }) == "/x/T-Agent.app"
+          && reopenBundlePath(home: "/Users/me", running: "/x/T-Agent", bundleID: { _ in nil }) == nil)
+    let command = reopenCommand(pid: 4242, bundle: "/Users/me/My Apps/T-Agent.app")
+    check("reopen: waits for this process, then opens the bundle by its path in a new instance",
+          command.path == "/bin/sh" && command.arguments.count == 5 && command.arguments[0] == "-c"
+          && command.arguments[1].contains("kill -0 \"$1\"") && command.arguments[1].hasSuffix("exec /usr/bin/open -n \"$2\"")
+          && Array(command.arguments[2...]) == ["t-agent-reopen", "4242", "/Users/me/My Apps/T-Agent.app"])
+    check("window: the user agent carries the build hash when the build knows it",
+          makeWebViewConfiguration(version: "9.9.9", sourceHash: hashText, dataStore: .nonPersistent()).applicationNameForUserAgent == "T-AgentApp/9.9.9 T-AgentBuild/\(hashText)")
 
     // English input while spelling, through the window (its key state is faked: the window is never on screen here).
     check("window: the tagentInputSource handler is installed and holds the window weakly", window.inputSourceMessages?.target === window)

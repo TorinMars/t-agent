@@ -16,6 +16,7 @@ import { createMapSessionLinks } from './map-session-links.mjs';
 import { startNeeds } from './needs-sheet-state.mjs';
 import { startComposerTip } from './composer-swipe-state.mjs';
 import { settingAnswerBase, startBrowserRequests } from './attention-browser-requests.mjs';
+import { startMacAppWatch } from './mac-app-watch.mjs';
 import { startPlanUsage } from './plan-usage-feed.mjs';
 import { api, errorText, t } from './common.jsx';
 import OwnLink from '../../lib/own-link.js';
@@ -267,6 +268,9 @@ onSubsChange(back.sync);
 // The Android app asks the page to take its Back first (docs/design/android-edge-drawer.md); a browser never calls it.
 window.h5PageBack = () => back.pop();
 
+// In the Mac app on this Mac's own server: says when the running app is not the installed one and offers to reopen it (mac-app-watch.mjs).
+const macApp = startMacAppWatch(ui, { api, t, get: localGet, set: localSet });
+if (macApp) ui.actions.macApp = macApp;
 // T-Attention: the list, its live stream and the reminders run from the start (the badge on the Attention button); the panel is drawn when opened.
 startAttentionFeed(ui, { t, api });
 // Mind map topics linked to tasks (map-task-links.mjs): h5.js hands this to the mind map view as `options.tasks`.

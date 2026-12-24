@@ -392,7 +392,7 @@
 
     <!-- The floating ball (FloatBallService.kt, docs/design/android-floating-ball.md) -->
     <string name="float_ball_service_label">T-Agent 悬浮球</string>
-    <string name="float_ball_service_description">在其他应用上方显示 T-Agent 悬浮球。它的手势会执行你在 T-Agent 设置里为它们选的系统操作：默认快速横滑是返回，长横滑是回到桌面；下滑打开最近使用的应用，长下滑打开通知；上滑打开 T-Agent，或回到你刚才所在的应用。你还可以选择快捷设置、锁屏、整屏截图、打开 T-Music，以及媒体键播放 / 暂停、下一首和上一首（像耳机按键一样发给正在播放音乐的应用）。轻点悬浮线（除非你给“点按”选了别的操作）会传给下面的应用：服务在同一位置替你完成这一次点按，不做其他任何点按或滑动。按住悬浮球不动会展开包含所有这些操作的扇形菜单；它的其他按钮可以隐藏悬浮球、放置悬浮球、打开悬浮球设置，以及隐藏或显示屏幕键盘。把悬浮球向侧边拉出并按住，它会变成一个用来选取和截取的光标：按下后原地松开，它会读取光标下的元素（轮廓和文字），让你截取它或复制文字；按下后拖动，它会截取你选的区域并保存到相册。只有这个工具拉出时它才读取屏幕上的元素，也只截取你选的内容。它还会读取当前显示的窗口（以便停在键盘上方）。其他设备往共享剪贴板复制内容时，它可以在悬浮线旁用小气泡显示出来；只有点击气泡时，它才会查找正在输入的框并粘贴进去。它没有网络权限，不会把任何东西发到别处。</string>
+    <string name="float_ball_service_description">在其他应用上方显示 T-Agent 悬浮球。它的手势会执行你在 T-Agent 设置里为它们选的系统操作：默认快速横滑是返回，长横滑是回到桌面；下滑打开最近使用的应用，长下滑打开通知；上滑打开 T-Agent，或回到你刚才所在的应用。你还可以选择快捷设置、锁屏、整屏截图、打开 T-Music、共享剪贴板的最近记录（一个列表，点一条就复制到本机剪贴板），以及媒体键播放 / 暂停、下一首和上一首（像耳机按键一样发给正在播放音乐的应用）。轻点悬浮线（除非你给“点按”选了别的操作）会传给下面的应用：服务在同一位置替你完成这一次点按，不做其他任何点按或滑动。按住悬浮球不动会展开包含所有这些操作的扇形菜单；它的其他按钮可以隐藏悬浮球、放置悬浮球、打开悬浮球设置，以及隐藏或显示屏幕键盘。把悬浮球向侧边拉出并按住，它会变成一个用来选取和截取的光标：按下后原地松开，它会读取光标下的元素（轮廓和文字），让你截取它或复制文字；按下后拖动，它会截取你选的区域并保存到相册。只有这个工具拉出时它才读取屏幕上的元素，也只截取你选的内容。它还会读取当前显示的窗口（以便停在键盘上方）。其他设备往共享剪贴板复制内容时，它可以在悬浮线旁用小气泡显示出来；只有点击气泡时，它才会查找正在输入的框并粘贴进去。它没有网络权限，不会把任何东西发到别处。</string>
     <string name="ball_shot_screenshot">截图</string>
     <string name="ball_shot_copy_text">复制文字</string>
     <string name="ball_shot_expand">展开</string>
@@ -557,6 +557,7 @@
     <string name="vpn_state_stopping">正在停止</string>
     <string name="vpn_problem">VPN 无法运行</string>
     <string name="vpn_comes_back">重启手机和更新后会自动恢复。</string>
+    <string name="vpn_carries_mesh">同时承载私有网络</string>
     <string name="vpn_autostart">允许 T-Agent 自启动</string>
     <string name="vpn_autostart_detail">在小米、OPPO、vivo 和华为手机上，请允许 T-Agent 自启动，否则系统重启后不会启动它。</string>
     <string name="vpn_replace_other">这会关闭当前开着的 VPN（例如 Clash）。Android 同一时间只允许一个 VPN。</string>
@@ -927,12 +928,15 @@
     <string name="mesh_line_not_joined">未加入</string>
     <string name="mesh_line_off">已加入 · 未开启</string>
     <string name="mesh_line_up">已开启</string>
-    <string name="mesh_intro">让这部手机加入你的私有网络：手机上所有 App 都能访问你的其他设备和家里的网络，其他设备也能访问这部手机。它使用 Android 的 VPN，只用于组网，其余流量不受影响。它不会一直开着：你打开它，或别的设备需要这部手机时才会启动，空闲一段时间后自动停止（时间见下方）。</string>
+    <string name="mesh_intro">让这部手机加入你的私有网络：手机上的应用可以访问你的其他设备和家里的网络。你打开它，或别的设备需要这部手机时启动。</string>
     <string name="mesh_switch">私有网络</string>
     <string name="mesh_state_not_registered">打开后加入主引擎的网络</string>
     <string name="mesh_state_off">未开启。你打开它，或别的设备需要这部手机时会自动启动。</string>
     <string name="mesh_state_starting">正在启动…</string>
     <string name="mesh_state_up">已开启</string>
+    <string name="mesh_state_up_vpn">已开启，经由 T-Agent VPN</string>
+    <string name="mesh_via_vpn_limit">它经由 T-Agent VPN 运行。其他设备不能主动连到这台手机，不走这个 VPN 的应用访问不到私有网络。</string>
+    <string name="mesh_via_own_vpn">它使用自己的 Android VPN，只用于私有网络，其他设备可以连到这台手机。下面的“空闲时停止”此时生效。</string>
     <string name="mesh_state_stopping">正在停止…</string>
     <string name="mesh_state_error">因故障已停止</string>
     <string name="mesh_no_engine">还没有配对任何引擎。</string>
@@ -953,6 +957,7 @@
     <string name="mesh_section_settings">设置</string>
     <string name="mesh_idle">空闲时停止</string>
     <string name="mesh_idle_never">从不</string>
+    <string name="mesh_idle_via_vpn">你打开的：一直开着。别的设备启动的：过了这段时间后停止。</string>
     <plurals name="mesh_idle_minutes">
         <item quantity="other">没有流量 %1$d 分钟后</item>
     </plurals>
@@ -960,16 +965,16 @@
     <string name="mesh_allow_wake_detail">默认关闭。别的设备需要这部手机而另一个 VPN（例如 Clash）正开着时，手机会回答“正被其他 VPN 占用”，并且不动那个 VPN。打开后，这样的请求可以顶替另一个 VPN。</string>
     <string name="mesh_vpn_settings">Android 的 VPN 设置</string>
     <string name="mesh_vpn_settings_detail">查看哪个 VPN 正开着，或重新打开另一个。</string>
-    <string name="mesh_outro">Android 同一时间只允许一个 VPN。它启动时会顶替当前开着的 VPN，停止后会提醒你把那个 VPN 重新打开。要把这部手机从网络中移除，请使用“私有网络”页面或 tcli mesh remove。</string>
+    <string name="mesh_outro">Android 同一时间只允许一个 VPN。它启动时会顶替当前开着的 VPN，停止后会提醒你把那个 VPN 重新打开。要把这部手机从网络中移除，请使用“私有网络”页面或 tcli mesh remove。开启了 T-Agent VPN 时，私有网络经由它运行，不会顶替它。</string>
     <string name="mesh_replace_title">要顶替正在开着的 VPN 吗？</string>
     <string name="mesh_replace_other">这会顶替当前开着的 VPN（例如 Clash），直到私有网络停止。之后会有通知提醒你把它重新打开。</string>
-    <string name="mesh_replace_tagent">这会顶替 T-Agent VPN，直到私有网络停止。之后会有通知提醒你把它重新打开。</string>
     <string name="mesh_replace_action">顶替</string>
     <string name="mesh_comes_back">重启手机和更新后会自动恢复。</string>
     <string name="mesh_came_back">已自动重新开启：应用更新、被关闭或手机重启前它是开着的。</string>
     <string name="notify_mesh_restore">点按重新开启私有网络</string>
     <string name="mesh_restore_consent">Android 不再允许 T-Agent 的 VPN：可能被其他 VPN 应用接管了。</string>
     <string name="mesh_restore_other_vpn">当前开着另一个 VPN，私有网络不会自行顶替它。</string>
+    <string name="mesh_restore_vpn_ended">承载私有网络的 T-Agent VPN 已关闭。</string>
     <string name="mesh_restore_too_often">T-Agent 连续多次被关闭，所以私有网络没有自动重新开启。</string>
     <string name="mesh_vpn_back_title">请重新打开你的 VPN</string>
     <string name="mesh_vpn_back_text">私有网络已停止，被它顶替的 VPN 仍是关闭的。点按以打开 Android 的 VPN 设置。</string>
@@ -1012,6 +1017,14 @@
     <string name="clip_bubble_other_device">其他设备</string>
     <string name="clip_bubble_description">在%1$s上复制：%2$s。点两下即可粘贴或复制。</string>
     <string name="gesture_send_clipboard">发送剪贴板</string>
+    <string name="gesture_recent_clipboard">最近的剪贴板</string>
+    <string name="gesture_needs_shared_clipboard">需要开启共享剪贴板应用和本机的共享</string>
+    <string name="clip_panel_empty">还没有复制过内容</string>
+    <string name="clip_panel_unreachable">连不上 T-Agent</string>
+    <string name="clip_panel_retry">重试</string>
+    <string name="clip_panel_copy_failed">复制失败</string>
+    <string name="clip_panel_row">%1$s，%2$s：%3$s。双击即可复制。</string>
+    <string name="clip_panel_yesterday">昨天</string>
 
     <!-- App settings › Bluetooth battery and its reminder. -->
     <string name="bt_battery_title">蓝牙电量</string>

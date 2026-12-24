@@ -11,6 +11,14 @@ func appVersion(_ info: [String: Any]? = Bundle.main.infoDictionary) -> String {
     return value.isEmpty ? "dev" : value
 }
 
+/// The hash of the shell code this app was built from (TAgentSourceHash of its Info.plist, lib/mac-app-source.js), or nil outside a bundle and in an
+/// app built before the key. Read at start: the bundle on disk may be replaced later.
+func appSourceHash(_ info: [String: Any]? = Bundle.main.infoDictionary) -> String? {
+    guard let value = info?["TAgentSourceHash"] as? String, (8...128).contains(value.count),
+          value.unicodeScalars.allSatisfy({ "0123456789abcdef".unicodeScalars.contains($0) }) else { return nil }
+    return value
+}
+
 // MARK: - Configuration
 
 /// What runs the server, from `supervisor` of app.json. Only PM2 and launchd can be controlled by the app.

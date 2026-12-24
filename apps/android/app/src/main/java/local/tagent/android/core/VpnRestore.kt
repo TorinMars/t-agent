@@ -24,11 +24,11 @@ object VpnRestore {
     /**
      * What a restore does now. Nothing when the person does not want the VPN on, or when it runs already (Android's own Always-on VPN may have started it
      * first). Otherwise it starts only when everything a start needs is there: the core (an arm64 phone), a profile, and Android's consent for this app's VPN;
-     * a missing piece needs the person, so the app asks with a notification instead. Nothing either when the private network's tunnel is coming back or is up
-     * ([meshComingBack], [MeshRestore]): Android allows one VPN, and the tunnel that was up when the process ended goes first.
+     * a missing piece needs the person, so the app asks with a notification instead. The private network is no reason to wait: it goes beside this VPN
+     * ([MeshRestore]).
      */
-    fun decide(wantedOn: Boolean, hasProfile: Boolean, coreInstalled: Boolean, alreadyRunning: Boolean, meshComingBack: Boolean = false, other: OtherVpn = OtherVpn.NONE, consent: () -> Boolean): Decision = when {
-        !wantedOn || alreadyRunning || meshComingBack -> Decision(Action.NOTHING)
+    fun decide(wantedOn: Boolean, hasProfile: Boolean, coreInstalled: Boolean, alreadyRunning: Boolean, other: OtherVpn = OtherVpn.NONE, consent: () -> Boolean): Decision = when {
+        !wantedOn || alreadyRunning -> Decision(Action.NOTHING)
         !coreInstalled -> Decision(Action.ASK, Missing.CORE)
         !hasProfile -> Decision(Action.ASK, Missing.PROFILE)
         // Another VPN is left alone; the consent is not even asked about then, since prepare() would take its slot.

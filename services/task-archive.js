@@ -7,6 +7,8 @@
 // The sort_order a new task gets on every path that makes one, so a restored task is ordered like a new one.
 const NEW_TASK_SORT_ORDER = 0;
 
+const { attachLinks } = require('./task-links');
+
 const fail = (code, statusCode) => Object.assign(new Error(code), { statusCode });
 
 function owned(database, owner, id) {
@@ -20,7 +22,8 @@ function listTasks(database, owner, { status, archived = false } = {}) {
   const values = [owner];
   if (status) { filters.push('status = ?'); values.push(status); }
   const order = archived ? 'archived_at DESC, id DESC' : 'sort_order ASC, created_at DESC';
-  return database.prepare(`SELECT * FROM tasks WHERE ${filters.join(' AND ')} ORDER BY ${order}`).all(...values);
+  const tasks = database.prepare(`SELECT * FROM tasks WHERE ${filters.join(' AND ')} ORDER BY ${order}`).all(...values);
+  return attachLinks(database, owner, tasks); // every list of tasks carries their `links` (docs/design/task-links.md)
 }
 
 // The ids behind the run state, sub-agent and next-session views.

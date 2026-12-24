@@ -22,6 +22,28 @@ class FanContentTest {
     }
 
     @Test
+    fun theRecentClipboardTakesTheLocksPlaceWhileTheSharedClipboardIsAvailable() {
+        val without = FanContent.fan(35, true, false)
+        val with = FanContent.fan(35, true, true)
+        assertEquals("off or not sharing: the fan as it was", FanContent.FAN_ORDER, without)
+        assertEquals(13, with.size)
+        val at = without.indexOf(FanContent.RECENT_CLIPBOARD_REPLACES)
+        assertEquals(FanButton.LOCK_SCREEN, without[at])
+        assertEquals(FanButton.RECENT_CLIPBOARD, with[at])
+        assertEquals("every other button keeps its place", without.filterIndexed { i, _ -> i != at }, with.filterIndexed { i, _ -> i != at })
+        assertEquals(FanGroup.APP, FanButton.RECENT_CLIPBOARD.group)
+        // The same number of buttons, so the same places on the screen.
+        fun places(buttons: List<FanButton>) = FanGeometry.layout(0f, 400f, EdgeDock.LEFT, buttons.size, 4, Area(0f, 24f, 360f, 752f), null, 1f).fan
+        assertEquals(places(without), places(with))
+        // Below Android 9 the lock is left out, so the list has no place to take.
+        assertFalse(FanButton.RECENT_CLIPBOARD in FanContent.fan(26, false, true))
+        assertEquals(FanContent.fan(26, false, false), FanContent.fan(26, false, true))
+        // The lock stays an action a gesture can have.
+        assertTrue(GestureAction.LOCK_SCREEN in BallGestures.choices(GestureSlot.DOUBLE_TAP))
+        assertTrue(BallGestures.runs(GestureAction.LOCK_SCREEN, false, 35, true, true))
+    }
+
+    @Test
     fun actionsThePhoneCannotDoAreLeftOutNotGreyed() {
         val old = FanContent.fan(26, false) // Android 8: no lock, no screenshot
         assertEquals(11, old.size)

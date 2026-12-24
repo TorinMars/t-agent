@@ -1295,3 +1295,26 @@ test('a schema 31 database gets the pin columns of the shared clipboard (schema 
   assert.deepEqual(after.prepare('SELECT text, pin, pinned_at FROM clipboard_entries').get(), { text: 'kept', pin: '', pinned_at: 0 });
   after.close();
 });
+
+// Schema 32 (task links) and 33 (the pins of the shared clipboard) came from two branches: a database before either gets both.
+for (const from of [31, 32]) {
+  test(`a schema ${from} database gets ${from === 31 ? 'the task links table and ' : ''}the clipboard pin columns and keeps its entries`, t => {
+    const root = temp(t);
+    assert.equal(openDb({ TAGENT_HOME: root }).status, 0);
+    const file = path.join(root, 'db.sqlite');
+    const old = new Database(file);
+    old.exec(['pin', 'pinned_at', 'pin_updated_at', 'pin_updated_by'].map(column => `ALTER TABLE clipboard_entries DROP COLUMN ${column};`).join(' '));
+    if (from === 31) old.exec('DROP TABLE task_links');
+    old.prepare("INSERT INTO clipboard_entries (id, kind, text, source_kind, source_id, created_at, updated_at, sync_seq) VALUES ('e1', 'text', 'kept', 'web', 'x', 1, 1, 1)").run();
+    old.pragma(`user_version = ${from}`);
+    old.close();
+    const result = openDb({ TAGENT_HOME: root });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, new RegExp(`schema ${from} is migrated to ${CODE_SCHEMA}; `));
+    const after = new Database(file, { readonly: true });
+    assert.equal(after.pragma('user_version', { simple: true }), CODE_SCHEMA);
+    assert.equal(after.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'task_links'").get().n, 1);
+    assert.deepEqual(after.prepare('SELECT text, pin, pinned_at FROM clipboard_entries').get(), { text: 'kept', pin: '', pinned_at: 0 });
+    after.close();
+  });
+}

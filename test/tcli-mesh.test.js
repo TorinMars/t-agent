@@ -160,6 +160,11 @@ test('wake asks the phone by name or address and prints its answer; a refused wa
   assert.equal(up.code, 0, up.err);
   assert.match(up.out, /My phone \(10\.8\.8\.20\) is up/);
   assert.equal(state.wakes.at(-1), 'phone-1');
+  state.wakeAnswer = { ok: true, state: 'up', via: 'vpn' };
+  assert.match((await tcli(['mesh', 'wake', 'my phone'])).out, /is up, through the T-Agent VPN/);
+  const word = phone => formatMembers([{ ...STATUS.members[1], phone }]);
+  assert.match(word({ state: 'up', via: 'vpn' }), /up, through the T-Agent VPN/);
+  assert.match(word({ state: 'stopped' }), /stopped$/);
   state.wakeAnswer = { ok: false, state: 'busy-vpn' };
   const busy = await tcli(['mesh', 'wake', '10.8.8.20']);
   state.wakeAnswer = { ok: true, state: 'up' };

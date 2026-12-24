@@ -10,11 +10,12 @@ class VpnSlotTest {
         val p = SlotStep.PREPARE
         val a = SlotStep.ASK_PERSON
         val l = SlotStep.LEAVE
+        val b = SlotStep.BESIDE
         // path to (another app's VPN: not allowed, allowed) and (the app's own other VPN: not allowed, allowed)
         val table = mapOf(
-            VpnPath.MESH_WAKE to listOf(l, p, l, p),
-            VpnPath.MESH_SWITCH to listOf(a, p, a, p),
-            VpnPath.MESH_RESTORE to listOf(l, l, l, l),
+            VpnPath.MESH_WAKE to listOf(l, p, b, b),
+            VpnPath.MESH_SWITCH to listOf(a, p, b, b),
+            VpnPath.MESH_RESTORE to listOf(l, l, b, b),
             VpnPath.VPN_SWITCH to listOf(a, p, p, p),
             VpnPath.VPN_RESTORE to listOf(l, l, l, l),
         )

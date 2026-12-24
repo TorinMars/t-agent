@@ -20,7 +20,7 @@ export const DURATIONS = {
   feedback: 3000, feedbackWarning: 5000, feedbackAction: 8000,
 };
 export function durationFor(notice, mode) {
-  if (!notice) return null;
+  if (!notice || notice.sticky) return null;
   if (Number(notice.ms) > 0) return Number(notice.ms);
   const action = Array.isArray(notice.actions) && notice.actions.length > 0;
   if (notice.shape === EVENT) return DURATIONS[`event${mode === 'touch' ? 'Touch' : 'Pointer'}${action ? 'Action' : ''}`];
@@ -33,7 +33,8 @@ export function durationFor(notice, mode) {
 // a new notice with the key of a live one replaces it, and `removeKeys` takes every notice of a key back when the condition has ended. `options.event` ({ title, kind, time, open }) makes it an event; `kind` names its icon: 'attention' (default), 'session',
 // 'link', 'device', 'update'. `time` is a time in ms; `open` a function that opens what the notice is about. An action may carry `tone` ('primary' or
 // 'danger': the filled button of a computer card, the error-coloured row of a pulled-down phone banner) and `raw` (its label is already translated: the
-// caller put a site or a name into it).
+// caller put a site or a name into it). `options.sticky` (an event with actions): it stays until one of them is chosen; it has no close button and no
+// timer, and a tap, a swipe, Escape and "Clear all" leave it.
 export function makeNotice(id, message, type, options = {}, now = Date.now()) {
   const text = String(message === undefined || message === null ? '' : message).trim();
   const given = Array.isArray(options.actions) && options.actions.length ? options.actions : [options.action];
@@ -57,6 +58,7 @@ export function makeNotice(id, message, type, options = {}, now = Date.now()) {
     record.kind = String(event.kind || 'attention');
     record.time = Number.isFinite(Number(event.time)) && event.time !== null && event.time !== '' ? Number(event.time) : now;
     record.open = typeof event.open === 'function' ? event.open : null;
+    if (options.sticky === true && actions.length) record.sticky = true;
   }
   return record;
 }
@@ -71,7 +73,7 @@ export function addNotice(list, record) {
   if (record.shape === FEEDBACK) next = next.filter(entry => entry.shape !== FEEDBACK || (entry.type === 'error') !== (record.type === 'error'));
   else next = next.filter(entry => !(entry.shape === EVENT && entry.title === record.title && entry.message === record.message && entry.kind === record.kind));
   next = [...next, record];
-  const events = next.filter(entry => entry.shape === EVENT);
+  const events = next.filter(entry => entry.shape === EVENT && !entry.sticky);
   if (events.length > MAX_EVENTS) {
     const drop = new Set(events.slice(0, events.length - MAX_EVENTS).map(entry => entry.id));
     next = next.filter(entry => !drop.has(entry.id));

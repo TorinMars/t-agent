@@ -189,19 +189,19 @@ test('the Mac app probe: ~/Applications first, then /Applications, its version a
     serverVersion: () => '2.133.1', ...extra,
   });
   const probe = make();
-  assert.deepEqual(await probe.probe(), { installed: true, path: path.join(home, 'Applications/T-Agent.app'), version: '2.133.1', matches_server: true, shell_current: null });
+  assert.deepEqual(await probe.probe(), { installed: true, path: path.join(home, 'Applications/T-Agent.app'), version: '2.133.1', hash: null, matches_server: true, shell_current: null });
   clock += 29000;
   await probe.probe();
   assert.equal(reads.length, 1, 'cached');
   clock += 2000;
   present.delete(path.join(home, 'Applications/T-Agent.app/Contents/Info.plist'));
-  assert.deepEqual(await probe.probe(), { installed: true, path: '/Applications/T-Agent.app', version: '2.0.0', matches_server: false, shell_current: null });
+  assert.deepEqual(await probe.probe(), { installed: true, path: '/Applications/T-Agent.app', version: '2.0.0', hash: null, matches_server: false, shell_current: null });
   assert.equal(reads.length, 2);
   present.clear();
   clock += 31000;
-  assert.deepEqual(await probe.probe(), { installed: false, path: null, version: null, matches_server: false, shell_current: null });
+  assert.deepEqual(await probe.probe(), { installed: false, path: null, version: null, hash: null, matches_server: false, shell_current: null });
   const unreadable = appInfo.createMacAppProbe({ platform: 'darwin', homedir: () => home, exists: () => true, readPlist: async () => { throw new Error('bad plist'); }, serverVersion: () => '1' });
-  assert.deepEqual(await unreadable.probe(), { installed: true, path: path.join(home, 'Applications/T-Agent.app'), version: null, matches_server: false, shell_current: null });
+  assert.deepEqual(await unreadable.probe(), { installed: true, path: path.join(home, 'Applications/T-Agent.app'), version: null, hash: null, matches_server: false, shell_current: null });
   assert.equal(await make({ platform: 'linux' }).probe(), null);
 });
 
@@ -219,7 +219,7 @@ test('the Mac app probe: shell_current compares TAgentSourceHash with the curren
   let answer = await probe.probe();
   assert.equal(answer.matches_server, false, 'an older version');
   assert.equal(answer.shell_current, true, 'built from the same shell code');
-  assert.equal('hash' in answer, false, 'the hash itself is not part of the answer');
+  assert.equal(answer.hash, 'abc', 'the installed hash, which the page compares with the running app');
   current = 'def';
   assert.equal((await probe.probe()).shell_current, false);
   assert.equal(reads, 1, 'cached');

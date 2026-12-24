@@ -134,6 +134,10 @@
   // Task ids repeat between services: everything kept per task is keyed by this. The shell hands it back from a row of the list.
   const taskRef = (from, taskId) => `${from.key}|${taskId}`;
   const findTask = (from, taskId) => from.tasks.find(entry => String(entry.id) === String(taskId));
+  // The state of the task links section below, declared early: the list and activity publishers call into it.
+  let linksReading = null; // the ref whose links are being read
+  let shownRunning = ''; // the shown session while its program runs
+  let linksDialogSeq = 0;
   // The row a ref names. A bare id (T-Attention's way back) is a task of this machine.
   function resolveRef(ref) {
     const text = String(ref);
@@ -459,7 +463,7 @@
       publishActivity();
       if (back) { publishSources(); syncFeeds(); } // it came back without a reload: its feed too, and what it can do is read again below
       if (from.key !== 'local' && !Array.isArray(from.capabilities)) {
-        readInfo(from).catch(() => { /* an older or offline Engine: no archive UI */ }).finally(() => { showArchived(); if (archives(from)) refreshArchived(); });
+        readInfo(from).catch(() => { /* an older or offline Engine: no archive UI */ }).finally(() => { publishTaskLinks(); showArchived(); if (archives(from)) refreshArchived(); });
       }
       return true;
     } catch (error) {
@@ -819,6 +823,7 @@
     persistExpanded();
     readOpenLists();
     if (sessionOrder.dragging) { sessionOrder.later = true; return; } // a session row is being dragged: the list is drawn again at the drop
+    publishTaskLinks();
     showArchived(); // first: the entry is there with an empty list too, and `readInfo` of an expanded list may just have changed what the Engine can do
     if (!listReady) { note('Loading…'); return; }
     const listed = listedSources();
@@ -1588,6 +1593,7 @@
       ['Rename', () => void askTaskRename(from, item)],
       ['Remember this', () => askRemember(from, item, null, '')],
       ['Edit working directory', () => { closeTerminalMenu(); ui.set({ taskDialog: dialogFor('workdir', from, item) }); }],
+      ...linksItem(from, item),
       ...(choosesVisibility(from) ? [['Visible to', () => void askVisibility(from, item)]] : []),
       ...(movesTasks(from) ? [['Move to another machine\u2026', () => void askTaskMove(from, item)]] : []),
       ...(archives(from) ? [['Archive', () => void askArchive(from, item)]] : []),
@@ -2291,7 +2297,7 @@
     menuRuns = items.map(item => (item[5] ? null : item[1])); // item[5]: disabled
     menuCreate = items.findIndex(item => item[3]);
     menuQuick = items.map(item => item[4] || null);
-    ui.set({ menu: { title, items: items.map(([label, , kind, , quick, disabled, look]) => ({ label, kind: kind || null, pick: Boolean(quick), disabled: Boolean(disabled), icon: (look && look.icon) || null, note: (look && look.note) || '', more: Boolean(look && look.more), backend: (look && look.backend) || null, level: (look && look.level) || 0, rule: Boolean(look && look.rule), checked: look && look.checked !== undefined ? Boolean(look.checked) : null })), rename: null, renameValue: '', naming, task: naming ? menuTask : null, name: newName, anchor, ...extra } });
+    ui.set({ menu: { title, items: items.map(([label, , kind, , quick, disabled, look]) => ({ label, kind: kind || null, pick: Boolean(quick), disabled: Boolean(disabled), icon: (look && look.icon) || null, note: (look && look.note) || '', more: Boolean(look && look.more), backend: (look && look.backend) || null, hint: (look && look.hint) || '', level: (look && look.level) || 0, rule: Boolean(look && look.rule), checked: look && look.checked !== undefined ? Boolean(look.checked) : null })), rename: null, renameValue: '', naming, task: naming ? menuTask : null, name: newName, anchor, ...extra } });
   }
   // The rename field takes the place of the row in the task list ({ kind, id, task } of the row, `task` being its ref: `default` is a terminal id in every task); the sheet of
   // actions goes away.
@@ -4456,6 +4462,7 @@
       if (Object.keys(tasks).length) all[from.key] = tasks;
     }
     if (JSON.stringify(all) !== JSON.stringify(ui.get().terminalActivity || {})) { ui.set({ terminalActivity: all }); viewer?.activity(); }
+    noteShownRun(all);
     // The terminals whose process runs, { sourceKey: { taskId: [terminalId] } }: the header's and the Recent list's green dot (session-look.mjs).
     const live = {};
     for (const from of listedSources()) { const snap = snapshotOf(from); if (snap && snap.live && Object.keys(snap.live).length) live[from.key] = snap.live; }
@@ -5141,6 +5148,151 @@
       gesture: () => s.clipboard?.gesture(),
     };
   };
+  // ── The web links of a task ("The page" in docs/design/task-links.md; TaskLinks.jsx, TaskLinksDialog.jsx). The links come with every task list
+  // (`links` of each task); `state.taskLinks` is the shown task's: { ref, title, ok, hint, links }. `ok`: its engine keeps links ('tasks:links'); `hint`: why
+  // not (English, shown on the disabled entries), '' while that is not known yet. ──
+  function LINKS_OLD_HINT() { return 'This engine\'s version does not support links yet'; }
+  function linksState(from, item) {
+    if (from.status === 'offline') return { ok: false, hint: `${keep(sourceName(from))} is offline, so this is not available right now` };
+    if (from.linksUnsupported) return { ok: false, hint: LINKS_OLD_HINT() };
+    // This machine has no capability list: a server with links sends the array with every task (an older process serving newer page files does not).
+    if (from.key === 'local') return Array.isArray(item.links) ? { ok: true, hint: '' } : { ok: false, hint: LINKS_OLD_HINT() };
+    if (!Array.isArray(from.capabilities)) return { ok: false, hint: '' };
+    return from.capabilities.includes('tasks:links') ? { ok: true, hint: '' } : { ok: false, hint: LINKS_OLD_HINT() };
+  }
+  function publishTaskLinks() {
+    const item = task && findTask(source, task.id);
+    let next = null;
+    if (item) {
+      const state = linksState(source, item);
+      const links = state.ok ? item.links || [] : [];
+      if (links.length) refreshOwnAddresses();
+      next = { ref: taskRef(source, item.id), title: item.title, ...state, links: links.map(link => ({ id: link.id, url: link.url, name: link.name, added_by: link.added_by || '', own: Boolean(ownLinkOf(link.url, { source })) })) };
+    }
+    if (JSON.stringify(next) === JSON.stringify(ui.get().taskLinks || null)) return;
+    const before = ui.get().taskLinks;
+    const patch = { taskLinks: next };
+    // Another task (or none) is shown: the open menu or sheet of the old one goes.
+    if (!next || !before || before.ref !== next.ref) { if (ui.get().linksPopup) patch.linksPopup = null; if (ui.get().linkMenu) patch.linkMenu = null; }
+    ui.set(patch);
+  }
+  // The list of tasks of `from` keeps the links its requests answered with.
+  function setTaskItemLinks(from, taskId, links) {
+    const item = findTask(from, taskId);
+    if (!item || !Array.isArray(links)) return;
+    item.links = links;
+    publishTaskLinks();
+  }
+  const linksPath = (from, taskId) => `${from.tasksBase}/${taskId}/links`;
+  // A refusal that says the engine has no links: its entries are disabled from then on.
+  function noteLinksRefusal(from, error) {
+    if (!error || !error.data || error.data.code !== 'LINKS_UNSUPPORTED') return false;
+    from.linksUnsupported = true;
+    publishTaskLinks();
+    return true;
+  }
+  // Links changed elsewhere (another device, `tcli task link add` by a program) have no push: the shown task's links are read again when the window gets
+  // the focus or becomes visible, when the menu or the sheet opens, and when the shown session's program stops running.
+  function refreshTaskLinks() {
+    const shown = ui.get().taskLinks;
+    const hit = shown && shown.ok && resolveRef(shown.ref);
+    if (!hit || linksReading === shown.ref) return;
+    linksReading = shown.ref;
+    api('GET', linksPath(hit.from, hit.item.id))
+      .then(answer => setTaskItemLinks(hit.from, hit.item.id, answer && answer.links), error => { noteLinksRefusal(hit.from, error); })
+      .finally(() => { linksReading = null; });
+  }
+  window.addEventListener('focus', refreshTaskLinks);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshTaskLinks(); });
+  function noteShownRun(activity) {
+    const shown = ui.get().shownTarget;
+    const key = shown && shown.terminalId ? `${shown.sourceKey}|${shown.taskId}|${shown.terminalId}` : '';
+    const running = key && activity[shown.sourceKey]?.[shown.taskId]?.[shown.terminalId] === 'running' ? key : '';
+    if (shownRunning && shownRunning === key && !running) refreshTaskLinks();
+    shownRunning = running;
+  }
+  function linksItem(from, item) {
+    const state = linksState(from, item);
+    if (!state.ok && !state.hint) return [];
+    const ref = taskRef(from, item.id);
+    const open = () => { closeTerminalMenu(); ui.actions.openTaskLinks(ref, { focus: (item.links || []).length ? 'first' : 'paste' }); };
+    return [['Links\u2026', open, null, false, null, !state.ok, { hint: state.hint }]];
+  }
+  ui.actions.openLinksList = anchor => {
+    const shown = ui.get().taskLinks;
+    if (!shown || !shown.ok) return;
+    ui.set({ linksPopup: { kind: ui.get().wide ? 'menu' : 'sheet', ref: shown.ref, anchor } });
+    refreshTaskLinks();
+  };
+  const dialogSame = seq => { const dialog = ui.get().linksDialog; return dialog && dialog.seq === seq ? dialog : null; };
+  const patchLinksDialog = (seq, patch) => { const dialog = dialogSame(seq); if (dialog) ui.set({ linksDialog: { ...dialog, ...patch } }); };
+  // `focus`: 'paste', 'first' or the id of a link whose name is edited. The rows are read fresh, so `seen` of the save is what the person saw.
+  ui.actions.openTaskLinks = (ref, { focus = 'paste' } = {}) => {
+    const hit = resolveRef(ref);
+    if (!hit || !linksState(hit.from, hit.item).ok) return;
+    const { from, item } = hit;
+    const seq = ++linksDialogSeq;
+    ui.set({ linksPopup: null, linkMenu: null, linksDialog: { seq, ref, title: item.title, focus, stage: 'loading', links: [], error: '', errorIndex: null, busy: false } });
+    api('GET', linksPath(from, item.id)).then(answer => {
+      setTaskItemLinks(from, item.id, answer && answer.links);
+      patchLinksDialog(seq, { stage: 'ready', links: (answer && answer.links) || [] });
+    }, error => {
+      noteLinksRefusal(from, error);
+      patchLinksDialog(seq, { stage: 'error', error: (error.data && error.data.error) || error.message });
+    });
+  };
+  ui.actions.closeTaskLinks = () => { if (!ui.get().linksDialog?.busy) ui.set({ linksDialog: null }); };
+  ui.actions.saveTaskLinks = async body => {
+    const dialog = ui.get().linksDialog;
+    const hit = dialog && resolveRef(dialog.ref);
+    if (!hit || dialog.busy) return;
+    patchLinksDialog(dialog.seq, { busy: true, error: '', errorIndex: null });
+    try {
+      const answer = await api('PUT', linksPath(hit.from, hit.item.id), body);
+      setTaskItemLinks(hit.from, hit.item.id, answer && answer.links);
+      if (dialogSame(dialog.seq)) ui.set({ linksDialog: null });
+    } catch (error) {
+      noteLinksRefusal(hit.from, error);
+      const data = error.data || {};
+      patchLinksDialog(dialog.seq, { busy: false, error: data.error || error.message, errorIndex: Number.isInteger(data.index) ? data.index : null });
+    }
+  };
+  // Removes at once; Undo sends the removed entry back to its place, with who added it.
+  ui.actions.removeTaskLink = async (ref, linkId) => {
+    const hit = resolveRef(ref);
+    if (!hit) return;
+    const { from, item } = hit;
+    try {
+      const answer = await api('DELETE', `${linksPath(from, item.id)}/${linkId}`);
+      setTaskItemLinks(from, item.id, answer.links);
+      const { at, ...removed } = answer.removed;
+      ui.notify('Link removed', 'success', {
+        action: {
+          label: 'Undo',
+          run: () => void api('POST', linksPath(from, item.id), { links: [removed], at }).then(back => setTaskItemLinks(from, item.id, back && back.links), error => tell(`Could not restore the link: ${error.message}`, 'error')),
+        },
+      });
+    } catch (error) {
+      if (!noteLinksRefusal(from, error)) tell(`Could not remove the link: ${error.message}`, 'error');
+    }
+  };
+  // Opens a link of the task `ref`: a page of this T-Agent in place, any other through OpenLink (a new tab; the apps hand it to the system). With a
+  // modified click the browser keeps its own new tab or window, except in the apps.
+  ui.actions.openTaskLink = (ref, url, event) => {
+    const hit = resolveRef(ref);
+    const env = OpenLink.environment();
+    if (event && (event.metaKey || event.ctrlKey || event.shiftKey) && !env.app) return;
+    if (event) event.preventDefault();
+    refreshOwnAddresses();
+    const own = hit ? ownLinkOf(url, { source: hit.from }) : null;
+    if (!own) { OpenLink.open(url, env); return; }
+    void ownLinkThere(own).then(there => { if (there) openOwnLink(own); else if (env.app) OpenLink.open(url, env); else askLink(url); });
+  };
+  // Every link of the tasks of every listed engine, for the search (command-index.mjs).
+  ui.actions.linkIndex = () => listedSources().flatMap(from => from.tasks.filter(item => linksState(from, item).ok).flatMap(item => (item.links || []).map(link => ({
+    ref: taskRef(from, item.id), id: link.id, url: link.url, name: link.name, taskTitle: item.title,
+  }))));
+
   // ── Links to this T-Agent's own pages open in place ("Links to this T-Agent's own pages open in place" in docs/design/open-links.md; lib/own-link.js) ──
   // The engines' addresses (GET /api/system/own-addresses, and each service's base URL), read at the first terminal or chat and again when a link comes, at most
   // every OWN_ADDRESSES_MS; a tap is decided with what was read (the page's own address always counts).
@@ -5150,7 +5302,7 @@
   function refreshOwnAddresses() {
     if (Date.now() - ownAddressesAt < OWN_ADDRESSES_MS) return;
     ownAddressesAt = Date.now();
-    void api('GET', '/api/system/own-addresses').then(answer => { if (answer && Array.isArray(answer.urls)) ownAddresses = answer; }, () => {});
+    void api('GET', '/api/system/own-addresses').then(answer => { if (answer && Array.isArray(answer.urls)) { ownAddresses = answer; publishTaskLinks(); } }, () => {});
   }
   function ownLinkOf(url, s) {
     const known = ownAddresses || { urls: [], linked: [] };
@@ -5521,15 +5673,16 @@
     const keys = text.replace(/\n/g, '\r');
     return send(target, asPaste(target, text) ? `\x1b[200~${keys}\x1b[201~` : keys);
   }
-  // Two ways to send what is in the box. Translate button: translate first, then send the English result (sendTranslation). Send arrow: send the text as typed
-  // (sendTyped), with no translation and no request to the translator. Both are followed by one Enter (after text already on the input line, the translation
+  // Two ways to send what is in the box. The plain send (Enter, the send arrow: `#h5-translate-send`, the form's submit) sends the text as typed (sendTyped), with
+  // no translation and no request to the translator. Translate and send (Option/Alt+Enter, `#h5-translate-button`, the menu row) translates first, then sends the
+  // English result (sendTranslation). The owner's decision, 2026-12-24. Both are followed by one Enter (after text already on the input line, the translation
   // goes on a new line first, so that Enter sends both). A box with only spaces sends nothing.
   // The box never blocks typing: while a translation runs the user can keep typing; after the send only the text that was sent is taken out of the box, and the
   // focus stays in the box. When the translation fails nothing is sent, the error is shown and the text stays in the box.
   //
   // "Review before sending" (the switch of the Translation settings, `review_before_send` of GET /api/translate/config): the Translate action puts the English in the
   // box and sends nothing; the person reads it and edits it. `review` remembers { chinese, english } while the box is still that translation (or an edit of it).
-  // While it is, the Translate action (the button, or Enter from a hardware keyboard) SENDS the box as it is, with no new request, as the send arrow does, and
+  // While it is, the Translate action (the button, or Option/Alt+Enter from a hardware keyboard) SENDS the box as it is, with no new request, as the plain send does, and
   // hands the pair (the text that went out, the remembered Chinese) to the Learn collection; if the box has Chinese in it again, Translate translates as usual.
   // Escape in the box, while it holds the unchanged English, puts the Chinese back. Clearing the box or typing something else drops the memory. "Review before
   // sending" in docs/design/page-terminal-and-bottom-bar.md.
@@ -5602,7 +5755,7 @@
           const english = String(outgoing).replace(/\r\n?/g, '\n').trim();
           review = { chinese: typed, english };
           setBox(english);
-          tell(hardwareEnter() ? 'Translated: check it, then press Enter or Translate to send. Esc puts your text back.' : 'Translated: check it, then tap Translate to send', 'success');
+          tell(hardwareEnter() ? 'Translated: check it, then press Enter to send. Esc puts your text back.' : 'Translated: check it, then tap Send', 'success');
           return;
         }
       } else if (!mine && !typedText(typed).trim()) throw new Error('Nothing to send');
@@ -5614,7 +5767,7 @@
       }
       // Sent after a real translation: the sentence becomes a study card ("Collection hooks" in docs/design/learn-english.md), in the background.
       if (translated && window.LearnCollect) window.LearnCollect.sentence(withoutMarkers(outgoing, blocks), withoutMarkers(text, blocks), taskTitle);
-      // A reviewed translation sent with the send arrow: the text that went out and the Chinese it came from.
+      // A reviewed translation sent with the plain send: the text that went out and the Chinese it came from.
       if (fromReview && window.LearnCollect) window.LearnCollect.sentence(withoutMarkers(text, blocks), withoutMarkers(fromReview.chinese, blocks), taskTitle);
       review = null;
       const now = translateInput.value; // typed on while the translation ran: keep what came after the sent text
@@ -5626,7 +5779,7 @@
       // touch screen the on-screen keyboard stays open and the box stays shown. The bar buttons keep the box's focus on press (mousedown is cancelled), and
       // the focus is put back here in case something else took it.
       // Exception (the user's rules, 2026-11-28 and 2026-12-06): on a touch screen with its on-screen keyboard up, a send that finished closes the keyboard
-      // (the box is blurred, so a third-party keyboard goes down too), both translate-and-send and the send arrow. A computer and a hardware keyboard
+      // (the box is blurred, so a third-party keyboard goes down too), both translate-and-send and the plain send. A computer and a hardware keyboard
       // keep the focus.
       const closeKeyboard = !hardwareEnter();
       if (target === (mine ? chat : session) && !target.disposed && !closeKeyboard) {
@@ -5648,14 +5801,14 @@
       ui.set({ translating: false });
     }
   }
-  translateForm.addEventListener('submit', event => { event.preventDefault(); void submitBox(false); }); // the send arrow: as typed
+  translateForm.addEventListener('submit', event => { event.preventDefault(); void submitBox(false); }); // the plain send: as typed
   ui.actions.translateDraft = toBox => void submitBox(true, toBox);
   ui.actions.refitDraft = () => { autosize(); relayoutBar(); }; // the input line: its font, row height or width changed
   // The keys of the box (the user's rule; there is one box for the phone and the computer layouts):
-  // - Enter from a hardware keyboard is the translate-and-send button (the same submitBox, so an empty box or a running translation does nothing). It never adds a line.
+  // - Enter from a hardware keyboard sends the text as typed (the same submitBox, so an empty box or a running translation does nothing). It never adds a line.
   // - Enter from an on-screen keyboard stays a new line (the browser inserts it): that keyboard has no other way to make one, and the buttons are right there.
   // - Cmd+Enter or Ctrl+Enter inserts a new line at the caret, replacing a selection. Only a hardware keyboard can press them. Browsers do nothing for these, so it is done here.
-  // - Shift+Enter is a new line (the browser's own). Option+Enter (Alt+Enter) is the send arrow, as typed.
+  // - Shift+Enter is a new line (the browser's own). Option+Enter (Alt+Enter) translates and sends.
   // - An Enter that confirms an IME candidate is left alone in every combination: isComposing, or keyCode 229 (Safari ends the composition before this keydown).
   // A browser cannot name the keyboard, so "hardware" is: a computer (pointer mode), or a touch device where a hardware key was seen (`hasKeyboard`, entry.jsx) and no
   // on-screen keyboard is open right now (`hasKeyboard` is never cleared, so a keyboard taken away later must not turn the on-screen Return into a send).
@@ -5726,7 +5879,7 @@
     if (event.metaKey || event.ctrlKey) { event.preventDefault(); insertNewline(); return; }
     if (!event.altKey && !hardwareEnter()) return; // the on-screen Return: the browser's new line
     event.preventDefault();
-    if (!event.repeat) void submitBox(!event.altKey); // a held key sends once
+    if (!event.repeat) void submitBox(event.altKey); // a held key sends once
   });
   // An image copied and pasted (or dropped) into the box is uploaded like "Upload image or file" and its link is put into the box at the caret, so text can
   // be added around it before sending ("Images in the text box" in docs/design/page-terminal-and-bottom-bar.md). Text paste is not touched. A failed
@@ -5809,8 +5962,8 @@
     sweep();
     ui.actions.useDraft = () => drafts.useOffer();
   }
-  // Send (translate, then send) sits in the draft box on a touch screen and in the row on a computer, so it is remounted when the input mode changes:
-  // its click is heard on the bottom area, which stays.
+  // The draft box's own Send (translate, then send) is remounted when the input mode changes, so its click is heard on the bottom area, which stays. The plain
+  // send buttons (`#h5-translate-send`) submit the form; the menu rows, drawn outside this area, call `translateDraft` themselves.
   bottomArea.addEventListener('click', event => { if (event.target.closest && event.target.closest('#h5-translate-button')) void submitBox(true); });
   // The draft box is hidden (no height) until it has the focus, a button is pressed, voice is recording or a translation runs (CSS only, see TranslateBar). It covers the terminal:
   // the page layout reserves nothing for it (`--h5-bar-extra` is a negative top margin of `#h5-bottom`), so no fit and no PTY resize happens. The terminal is moved up by the

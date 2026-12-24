@@ -57,6 +57,14 @@ their words.
 - Presence: `POST presence {visible, client}` when the view is shown or hidden and every 15 s while visible; when the page is left, with `keepalive`. `client` is one id per page load.
 - 501 `CHAT_UNSUPPORTED` shows "This engine needs an update for chat sessions". 404 or `CHAT_NOT_CHAT` reads the task's sessions again.
 
+## Coming back to a session
+
+- A chat that was shown is kept in the page's memory (`chat/chat-cache.mjs`: the last 6, at most about 4 million characters, the least recently shown goes first; one larger than that is not kept). It is only a copy of server data: nothing is stored on the device and a reload starts empty.
+- It is drawn in the frame of the click, at the place it was left (at the newest message if it was left there). Then the snapshot and the newest history page are read: events that continue the kept conversation are applied in place; a log that starts elsewhere (the engine restarted), another agent session or a record changed by a terminal replaces it.
+- A conversation that is loading, unsupported, failed or switched is not kept, and a message whose send has no answer yet is not kept with it.
+- The view's code is read in an idle moment once the task list shows a chat session. Pressing a chat's row, or resting the pointer on it for 150ms, asks for its snapshot and history; the answer is used once, only for that session, and not after 10s.
+- A first visit shows the header, the status line and the composer (with its draft) at once; only after 300ms three quiet bars stand where the conversation will be (no words; "Loading…" is their accessible name).
+
 ## Reducer rules
 
 - `delta` events build a text or thinking block; the final `assistant` block of the same `message.id` replaces it in place (same row). `tool_input` deltas are ignored: the finished call draws its line.
@@ -164,7 +172,15 @@ A request is a card that sits on the top edge of the composer, with a dot in the
 
 ## The header
 
-On a phone a chat's header is one 49px line: the kind tile with its state border, the task's name (cut with an ellipsis; a tap switches the session), the device tag, New session (hidden below 360px) and More. The session's name and the plan usage are in More ("task · session", and "Plan usage" with the figure); it does not collapse while the keyboard is up. On a computer the header is as for every session, with the panel button; model, effort and mode are on the status line. The "New session" dialog offers no model for a Claude terminal, so it offers none for a chat either.
+A chat session's header is a terminal session's header on every device and width (the owner's decision, 2026-12-24; it replaces the earlier one-line 49px phone header): the same component path, height, rows, controls, order and sizes, the same collapse while the keyboard is up and the same items behind More on a narrow phone. Switching between Terminal and Chat changes the selected side of the control and nothing else. The status line under the task's name shows the state tile, the device tag and the session's name, and the header carries "Plan usage". The status line above the composer ([The status line](#the-status-line)) stays as it is, so near the limit a phone shows the plan's percentage twice.
+
+What differs, each because a chat has no terminal:
+
+- No "Wide terminal", in the bar or in More, and no input block.
+- The blue backend tag does not open "Switch backend".
+- A computer has the side panel button ("Activity panel") in the place of the width switch.
+
+Regression: `scripts/test-h5-chat-state-browser.cjs` (terminal and chat headers compared part by part at 390, 360, 320px and on a computer, in both languages, with the keyboard up).
 
 ## Phone
 
@@ -209,6 +225,8 @@ The two views: `test/h5-view-switch.test.js` (the device's memory and decisions)
 The fixtures' stand-in engine lives only in the tests; the page has no stand-in of its own.
 
 ## Checked against the real server
+
+`scripts/test-h5-chat-state-browser.cjs` uses the real server and a second one linked to it: the state looks of a chat tile, coming back to a chat, and the two headers part by part.
 
 `scripts/test-h5-claude-chat-e2e-browser.cjs` runs the real server with temporary data and agent homes, the scripted stand-in in the place of the Agent
 SDK (the preload of `scripts/claude-chat-real-check.js`, so the host, routes and event stream are the real ones) and the real page at 1440x900 and 390x844

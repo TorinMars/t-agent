@@ -743,7 +743,7 @@ async function quiet(browser, base, engine, width = 393) {
   const status = await page.locator('.h5-chat-statusrow').boundingBox();
   assert.ok(Math.abs(status.height - 29) <= 0.5, `one line (${status.height})`);
   assert.ok(await page.locator('.h5-chat-statusrow > div').evaluate(node => node.scrollWidth <= node.clientWidth), 'it fits');
-  // The default mode is in the plus menu; More says the session.
+  // The default mode is in the plus menu; More is a terminal's: no item of a chat's own.
   setInfo(engine, { permission_mode: 'default' });
   await page.locator('#h5-chat-mode').waitFor({ state: 'detached', ...WAIT });
   await page.locator('#h5-chat-plus').tap();
@@ -752,7 +752,8 @@ async function quiet(browser, base, engine, width = 393) {
   await page.keyboard.press('Escape');
   await page.locator('#h5-chat-mode-menu').waitFor({ state: 'detached', ...WAIT });
   await page.locator('#h5-header-more').tap();
-  assert.match(await page.locator('#h5-header-about').textContent(), /SELF-TAGENT.*Chat one/);
+  await page.locator('#h5-refresh').waitFor(WAIT);
+  assert.equal(await page.locator('#h5-header-about, #h5-header-usage, #h5-term-width').count(), 0);
   await page.keyboard.press('Escape');
   assert.deepEqual(t.errors, []);
   await t.context.close();
@@ -843,8 +844,8 @@ async function row(browser, base, engine, { wide, width = 390, zh = false }) {
   await input.fill('');
   await until(async () => (await height()) === empty, 'back to one line');
   if (!wide) {
-    assert.ok(Math.abs((await page.locator('.h5-header').boundingBox()).height - 49) <= 0.5, 'a header of one line');
-    assert.equal(await page.locator('#h5-usage').isVisible(), false, 'no meter in a phone chat header');
+    assert.ok(Math.abs((await page.locator('.h5-header').boundingBox()).height - 56) <= 0.5, 'the header of a terminal session');
+    assert.equal(await page.locator('.h5-header .h5-task-subline #h5-session-name').isVisible(), true, 'its status line');
     assert.ok(await page.locator('#h5-header-new-session').isVisible() || width < 360);
     assert.ok((await page.locator('#h5-task-name').boundingBox()).height <= 24, 'the name on one line');
   }

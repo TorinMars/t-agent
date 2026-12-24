@@ -34,7 +34,7 @@ import { startAppsRecent } from './apps-recent.mjs';
 import { startPanels } from './panels.mjs';
 import { startAppsNav } from './apps-nav.mjs';
 // Settings, with the Plugin market and its plugin pages, is a chunk of its own (screen-settings.jsx), loaded when Settings first opens (lazy-screens.jsx).
-import { preloadOnIntent } from './lazy-screens.jsx';
+import { ChatToolsScreen, ViewControlScreen, preloadOnIntent } from './lazy-screens.jsx';
 import { startUsageTracking } from './usage-track.mjs';
 import { startUsageTime } from './usage-time.mjs';
 import { leaveSettings } from './unsaved-cards.mjs';
@@ -67,6 +67,11 @@ const ui = createStore({ ...initialState(), wide: wideQuery.matches, input: inpu
 ui.media = { wideQuery, inputMode };
 // The Claude chat view is a chunk of its own (chat/chat-mount.jsx), asked for by h5.js `showChat`.
 ui.loadChat = () => import('./chat/chat-mount.jsx');
+// Before a chat is opened (h5.js `prefetchChat`): the view and the chunks of the composer's chat parts and of the header's Terminal | Chat.
+ui.preloadChat = () => {
+  for (const part of [ChatToolsScreen, ViewControlScreen]) void part.preload().catch(() => {});
+  return ui.loadChat();
+};
 // The kind of a file (file-kinds.mjs), for h5.js: it decides how the file sheet reads a file (text, image or raw bytes).
 ui.fileKinds = { kindOf, isRaw: kind => RAW_KINDS.has(kind) };
 // The rules of the shared task order (task-order.mjs), for h5.js: where each task goes, and the whole order to save after a move.

@@ -190,7 +190,7 @@ const badge = (view, selector) => view.page.waitForFunction(sel => {
 
 // The "needs you" notice of a request for the given tool ("No notice for the chat that is shown" in docs/design/claude-chat-page.md).
 const needsNotice = view => view.page.locator('.h5-notice', { hasText: 'permission to use Write' });
-// The phone header while a chat waits is one line: the tile (its border says the state), the name cut with an ellipsis and the device; no second line.
+// The phone header while a chat waits is a terminal's: the name cut with an ellipsis over the status line with the tile (its border says the state).
 async function assertHeaderFits(page, label) {
   for (const width of [390, 360]) {
     await page.setViewportSize({ width, height: 844 });
@@ -200,7 +200,7 @@ async function assertHeaderFits(page, label) {
       const name = document.getElementById('h5-task-name').getBoundingClientRect();
       return { height: header.getBoundingClientRect().height, name: name.height, overflow: document.documentElement.scrollWidth > window.innerWidth, line: Boolean(header.querySelector('.h5-task-subline')) };
     });
-    assert.ok(Math.abs(seen.height - 49) <= 0.5 && seen.name <= 24 && !seen.overflow && !seen.line, `${label} at ${width}: ${JSON.stringify(seen)}`);
+    assert.ok(Math.abs(seen.height - 56) <= 0.5 && seen.name <= 24 && !seen.overflow && seen.line, `${label} at ${width}: ${JSON.stringify(seen)}`);
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await settled(page);

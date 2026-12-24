@@ -520,3 +520,105 @@ test('the status row splits a path so that the folder name stays whole', async (
   assert.deepEqual(folderSplit('/Users/someone'), ['', '~']);
   assert.deepEqual(folderSplit('/work'), ['', '/work']);
 });
+
+// ── Coming back to a session ──
+
+const reply = body => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
+const said = (n, value) => ({ uuid: `u-${n}`, type: 'user', timestamp: fx.at(n), message: { role: 'user', content: value } });
+// A server for one kept conversation: its log is `first`..`last`, the history `messages`, the stream gives `events` once and stays open.
+function kept({ first = 1, last = 0, messages = [], events = [], session = 's' } = {}) {
+  const calls = [];
+  const fetcher = async (url, options = {}) => {
+    calls.push(url.replace('/b/chat', ''));
+    if (url.includes('/history')) return reply({ messages, next: null });
+    if (url.includes('/events')) {
+      let sent = false;
+      return { ok: true, status: 200, body: { getReader: () => ({ read: () => {
+        if (!sent && events.length) { sent = true; return Promise.resolve({ done: false, value: new TextEncoder().encode(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')) }); }
+        return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+      } }) } };
+    }
+    return reply({ state: 'idle', session_id: session, first_seq: first, last_seq: last, pending: [], queue: [], info: fx.INFO });
+  };
+  return { fetcher, calls };
+}
+const conversation = async (messages, lastSeq) => {
+  const [S] = await load();
+  const state = S.reduce(S.createChat(), { type: 'snapshot', snapshot: { state: 'idle', session_id: 's', last_seq: lastSeq } });
+  return S.reduce(state, { type: 'history', messages, next: null });
+};
+const texts = controller => controller.state.items.map(item => item.text);
+
+test('a kept conversation is drawn at once and changed in place by the replayed events', async () => {
+  const [, , A] = await load();
+  const cached = await conversation([said(1, 'one')], 3);
+  const { fetcher, calls } = kept({ first: 1, last: 4, messages: [said(1, 'one'), said(2, 'two')], events: [{ seq: 4, type: 'user', id: 'x', text: 'two' }] });
+  const controller = A.createChatController({ base: '/b/chat', fetcher, cached });
+  assert.equal(controller.getSnapshot().loading, false);
+  assert.deepEqual(texts(controller), ['one']);
+  const item = controller.state.items[0];
+  controller.start();
+  await settle();
+  assert.deepEqual(texts(controller), ['one', 'two']);
+  assert.equal(controller.state.items[0], item, 'what was there stays as it was');
+  assert.ok(calls.includes('/events?after=3'));
+  controller.destroy();
+});
+
+test('a kept conversation is replaced when the server log no longer continues it, or something else wrote into it', async () => {
+  const [, , A] = await load();
+  for (const server of [
+    kept({ first: 900, last: 901, messages: [said(5, 'new')] }), // the server started again
+    kept({ first: 1, last: 3, messages: [said(5, 'new')] }), // a terminal continued it
+    kept({ first: 1, last: 3, messages: [said(5, 'new')], session: 'other' }),
+  ]) {
+    const controller = A.createChatController({ base: '/b/chat', fetcher: server.fetcher, cached: await conversation([said(1, 'one')], 3) });
+    controller.start();
+    await settle();
+    assert.deepEqual(texts(controller), ['new']);
+    controller.destroy();
+  }
+});
+
+test('what was asked before the view is made is used once, and only for its own session', async () => {
+  const [, , A] = await load();
+  let at = 0;
+  const { fetcher, calls } = kept({ messages: [said(1, 'one')] });
+  const ahead = A.createAhead({ fetcher, now: () => at });
+  ahead.ask('/b/chat');
+  ahead.ask('/b/chat');
+  await settle();
+  assert.deepEqual(calls, ['', '/history?limit=50']);
+  assert.equal(ahead.take('/c/chat'), null);
+  const asked = ahead.take('/b/chat');
+  assert.equal(ahead.take('/b/chat'), null);
+  const controller = A.createChatController({ base: '/b/chat', fetcher, ahead: asked });
+  controller.start();
+  await settle();
+  assert.deepEqual(texts(controller), ['one']);
+  assert.equal(calls.filter(url => url === '').length, 1, 'not read a second time');
+  controller.destroy();
+  ahead.ask('/b/chat');
+  at = A.AHEAD_MS + 1;
+  assert.equal(ahead.take('/b/chat'), null, 'too old to use');
+});
+
+test('the kept conversations are bounded: the least recently shown goes first', async () => {
+  const { createChatCache } = await import('../scripts/h5-shell/chat/chat-cache.mjs');
+  const cache = createChatCache({ sessions: 2, chars: 1000 });
+  cache.set('a', { text: 'a' });
+  cache.set('b', { text: 'b' });
+  cache.get('a');
+  cache.set('c', { text: 'c' });
+  assert.deepEqual(cache.keys(), ['a', 'c']);
+  cache.set('d', { text: 'x'.repeat(985) });
+  assert.deepEqual(cache.keys(), ['d'], 'the size bound');
+  cache.set('d', { text: 'x'.repeat(2000) });
+  assert.deepEqual(cache.keys(), [], 'one larger than the cache is not kept');
+});
+
+test('a message whose send has no answer yet is not kept', async () => {
+  const [S, , A] = await load();
+  const state = S.reduce(await conversation([said(1, 'one')], 1), { type: 'send', id: 'p', text: 'two' });
+  assert.deepEqual(A.keptState(state).held, []);
+});

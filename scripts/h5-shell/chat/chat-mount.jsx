@@ -2,15 +2,25 @@
 // into the element h5.js put in the terminal area, keeps the stream while the page is visible and tells the server whether the session is shown.
 // shell-core.mjs is imported only to keep the first screen's modules in one shared chunk (see there).
 import '../shell-core.mjs';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { PageTheme } from '../PageTheme.jsx';
 import { ChatView } from './ChatView.jsx';
-import { PRESENCE_MS, createChatController, createId } from './chat-api.mjs';
+import { PRESENCE_MS, createAhead, createChatController, createId } from './chat-api.mjs';
+import { createChatCache } from './chat-cache.mjs';
 
 const CLIENT = createId(); // one per page load: how the server tells this view from another
+const cache = createChatCache(); // by `base`, so never one session's conversation for another
+const ahead = createAhead();
+
+// The person is about to open this session (h5.js: the press or the hover on its row).
+export const prefetch = base => ahead.ask(base);
 
 export function createChatView(host, { ui, base, onStatus, openFile, openChange, openLink, onGone, onSwitched, notify, edit }) {
-  const controller = createChatController({ base, client: CLIENT, onGone, onSwitched, notify });
+  const kept = cache.get(base);
+  // What the view keeps for itself: the lines that are open and the place in the conversation (ChatView.jsx, ChatList.jsx).
+  const memory = { ...(kept && kept.view) };
+  const controller = createChatController({ base, client: CLIENT, onGone, onSwitched, notify, cached: kept && kept.state, ahead: ahead.take(base) });
   controller.notify = notify;
   // Whether the side panel (a phone's sheet) is open: the header's button and the running line change it.
   const listeners = new Set();
@@ -23,7 +33,8 @@ export function createChatView(host, { ui, base, onStatus, openFile, openChange,
     toggle: () => setPanel(!shownPanel), close: () => setPanel(false), show: key => { seq += 1; focused = { key, seq }; setPanel(true); },
   };
   const root = createRoot(host);
-  root.render(<PageTheme><ChatView ui={ui} controller={controller} openFile={openFile} openChange={openChange} openLink={openLink} onStatus={onStatus} edit={edit} panel={panel} /></PageTheme>);
+  // Drawn now, not in a later turn of the event loop: a kept conversation is there in the frame of the click.
+  flushSync(() => root.render(<PageTheme><ChatView ui={ui} controller={controller} openFile={openFile} openChange={openChange} openLink={openLink} onStatus={onStatus} edit={edit} panel={panel} memory={memory} /></PageTheme>));
   // Presence: the notifiers send nothing for a session a page shows. Told when the value changes and again while visible (the server forgets it
   // after 50 s); `keepalive` when the page is left.
   let shown = null;
@@ -66,6 +77,8 @@ export function createChatView(host, { ui, base, onStatus, openFile, openChange,
       window.removeEventListener('pagehide', leave);
       window.removeEventListener('pageshow', back);
       presence(false, true);
+      const state = controller.kept();
+      if (state) cache.set(base, { state, view: memory }); else cache.delete(base);
       controller.destroy();
       document.documentElement.removeAttribute('data-chat-panel');
       root.unmount();

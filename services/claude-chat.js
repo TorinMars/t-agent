@@ -850,9 +850,12 @@ function createClaudeChatHost({
     const replay = reset
       ? [JSON.stringify({ seq: entry.log.firstSeq() - 1, at: now(), type: 'reset', reason: reset, session_id: entry.info.session_id || row.sessionId }), ...events]
       : events;
+    const first = !entry.listeners.size;
     entry.listeners.add(listener);
     entry.closers.add(close);
-    return { replay, unsubscribe: () => { entry.listeners.delete(listener); entry.closers.delete(close); } };
+    // A page that has the stream open counts as connected to the session (`watched` of `sessions()`): the activity feeds are told.
+    if (first) adapter.changed();
+    return { replay, unsubscribe: () => { entry.closers.delete(close); if (entry.listeners.delete(listener) && !entry.listeners.size) adapter.changed(); } };
   }
 
   // A message for the session, from the page or from T-Agent itself (`source`). Synchronous: what can be refused is thrown here, what fails at the
@@ -1142,6 +1145,8 @@ function createClaudeChatHost({
       const background = [...entry.background.values()];
       return {
         taskId: entry.taskId, terminalId: entry.terminalId, activity: entry.tracker, live: Boolean(entry.query || entry.starting),
+        // A page has the event stream of a session that can be used open: it is shown as connected, also while no process runs.
+        watched: entry.listeners.size > 0 && entry.state !== 'error' && entry.state !== 'stopped',
         turn: entry.turnActive || entry.starting || entry.pending.size > 0 || (Boolean(entry.query) && entry.queue.length > 0),
         waiting: entry.pending.size > 0,
         ...backgroundCounts(background),

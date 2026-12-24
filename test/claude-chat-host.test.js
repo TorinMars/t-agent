@@ -704,3 +704,19 @@ test('history comes from the transcript in pages, without what a rewind left beh
   assert.deepEqual([older.messages.map(message => message.uuid), older.next], [['u1'], null]);
   assert.deepEqual(historyPage(null, {}), { messages: [], next: null });
 });
+
+test('a page with the event stream open counts as connected, also while no process runs, and the feeds are told', () => {
+  let told = 0;
+  const t = setup({ adapter: { changed: () => { told += 1; } } });
+  const first = t.watch('a');
+  assert.deepEqual(t.host.sessions().map(item => [item.live, item.watched]), [[false, true]]);
+  assert.equal(told, 1);
+  const second = t.watch('a');
+  assert.equal(told, 1, 'a second page changes nothing');
+  first.stop();
+  assert.equal(t.host.sessions()[0].watched, true);
+  second.stop();
+  second.stop();
+  assert.equal(t.host.sessions()[0].watched, false);
+  assert.equal(told, 2);
+});

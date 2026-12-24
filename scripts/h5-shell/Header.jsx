@@ -23,7 +23,7 @@ import { overlay } from './overlay.mjs';
 import { COMPACT, TOUCH, isCompact } from './theme.mjs';
 import { AGENT_NAMES, STATE_WORDS, WAITING_WORDS, stateWord } from './session-state.mjs';
 import { DeviceTag, NEW_SESSION_KEYS } from './TaskDrawer.jsx';
-import { Mark as AgentMark, PlanUsageButton, usePlanFigure } from './PlanUsage.jsx';
+import { PlanUsageButton } from './PlanUsage.jsx';
 import { waitingCount } from './waiting.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore } from './use-store.mjs';
@@ -161,16 +161,16 @@ export function Header({ ui }) {
   ) : null;
   const nb = state.notebook;
   if (nb) return <NotebookHeader ui={ui} state={state} wide={wide} docked={docked} fold={fold} device={device} tiny={tiny} />;
-  // A phone's chat has one line: the tile, the name and the device; the session's name and the plan usage are in More ("The header" in
-  // docs/design/claude-chat-page.md). It stays the same with the keyboard up.
-  const chatPhone = !wide && Boolean(state.chat);
-  const collapsed = !wide && state.typing && !chatPhone;
+  // A chat session has the header of a terminal session, part by part ("The header" in docs/design/claude-chat-page.md), so switching between the two
+  // moves nothing. What only one of them can have: "Wide terminal" (a chat has no terminal to widen; `terminalWidth` keeps the last terminal's value),
+  // the Switch backend dialog on the blue tag (a chat cannot switch), and a chat's side panel on a computer, in the place of "Wide terminal".
+  const width = state.chat ? null : state.terminalWidth;
+  const collapsed = !wide && state.typing;
   return (
     <AppBar position="static" color="default" elevation={0} className="h5-header" data-layout={wide ? 'wide' : 'phone'} data-collapsed={collapsed ? '' : undefined}
       sx={{ flex: '0 0 auto', position: 'relative', zIndex: 3, bgcolor: 'background.paper', backgroundImage: overlay(1), borderBottom: 1, borderColor: 'divider', ...(collapsed ? COLLAPSED_HEADER : null), ...(state.compact ? COMPACT_HEADER : null) }}>
       {/* 47px + the 1px line = 48px on a computer and on a collapsed phone header; 55px + 1px = 56px on a phone (the skeleton in h5.html has the same heights). */}
-      {/* A phone chat's buttons touch (44px targets), so that the status line keeps room for the session name and the state word. */}
-      <Toolbar ref={barRef} data-window-drag variant="dense" disableGutters sx={{ minHeight: state.compact ? COMPACT.header - 1 : wide || collapsed ? 47 : chatPhone ? 48 : 55, px: wide ? 1 : 0.5, gap: wide ? (tight ? 0.5 : 1) : state.chat ? 0 : 0.5 }}>
+      <Toolbar ref={barRef} data-window-drag variant="dense" disableGutters sx={{ minHeight: state.compact ? COMPACT.header - 1 : wide || collapsed ? 47 : 55, px: wide ? 1 : 0.5, gap: wide ? (tight ? 0.5 : 1) : 0.5 }}>
         {wide ? (
           // Wide layout: fold the permanent sidebar away and back (the state is remembered; entry.jsx `toggleSidebar`).
           <IconButton id="h5-sidebar-toggle" {...named(t(fold))} aria-expanded={!state.sidebarCollapsed} aria-controls="h5-tasks" onClick={() => ui.actions.toggleSidebar()} sx={{ color: 'text.secondary' }}>
@@ -202,17 +202,6 @@ export function Header({ ui }) {
               </Typography>
             ) : <Box id="h5-session-name" className="h5-session-name" component="span" hidden />}
           </ButtonBase>
-        ) : chatPhone ? (
-          <ButtonBase id="h5-title-switch" className="h5-title-switch h5-chat-title" aria-haspopup="dialog" onClick={() => ui.actions.openSwitcher && ui.actions.openSwitcher()}
-            aria-label={t('Recent sessions')} title={t('Recent sessions')}
-            sx={theme => ({ flex: '1 1 0', minWidth: 0, height: 44, gap: 1, px: 0.5, justifyContent: 'flex-start', textAlign: 'left', borderRadius: 1, '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 } })}>
-            {state.hasTarget ? <StateTile ui={ui} agent={state.agent} chat /> : null}
-            <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="span" noWrap translate={state.taskName ? 'no' : undefined}
-              sx={{ flex: '0 1 auto', minWidth: 0, fontSize: 15, lineHeight: '22px', fontWeight: 500 }}>{taskName}</Typography>
-            {device}
-            <BackendBadge backend={state.backend} />
-            <Box id="h5-session-name" className="h5-session-name" component="span" translate="no" hidden>{state.sessionName}</Box>
-          </ButtonBase>
         ) : collapsed ? (
           <Box className="h5-task-line" sx={{ flex: '1 1 auto', minWidth: 0, pl: 0.5, display: 'flex', alignItems: 'center', gap: 1 }}>
             {state.hasTarget ? <StateTile ui={ui} agent={state.agent} chat={Boolean(state.chat)} /> : null}
@@ -227,7 +216,7 @@ export function Header({ ui }) {
             <Typography id="h5-task-name" className="h5-task-name" variant="subtitle1" component="div" noWrap translate={state.taskName ? 'no' : undefined}
               sx={{ fontWeight: 500, lineHeight: '22px' }}>{taskName}</Typography>
             <Box className="h5-task-subline" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, height: 20, ...NARROW_SUBLINE }}>
-              {state.hasTarget ? <StateTile ui={ui} agent={state.agent} chat={false} /> : null}
+              {state.hasTarget ? <StateTile ui={ui} agent={state.agent} chat={Boolean(state.chat)} /> : null}
               {device}
               <BackendBadge backend={state.backend} onClick={state.backendSwitch ? () => ui.actions.openBackendSwitch() : undefined} />
               <Typography id="h5-session-name" className="h5-session-name" variant="caption" component="span" color="text.secondary" noWrap translate="no" sx={{ flex: '0 1 auto', minWidth: 0 }}>{state.sessionName || ' '}</Typography>
@@ -249,22 +238,21 @@ export function Header({ ui }) {
             ) : null}
           </>
         ) : null}
-        {wide && state.terminalWidth ? <WidthButton width={state.terminalWidth} ui={ui} /> : null}
-        {/* "Terminal" and "Chat" of a Claude session. A phone has its button in the terminal's tool row (Terminal.jsx) and, in a chat, in the composer's plus menu. */}
-        {state.viewSwitch && !collapsed && wide ? <ViewControlScreen state={state} ui={ui} icons={iconSwitch} /> : null}
-        {/* A computer's chat has its side panel (to-dos, sub-agents, background tasks) here; its model and mode are in the composer. */}
+        {wide && width ? <WidthButton width={width} ui={ui} /> : null}
+        {/* A computer's chat has its side panel (to-dos, sub-agents, background tasks) here; its model and mode are in the composer. Before the
+            Terminal | Chat control, where a terminal has "Wide terminal", so that the control stays where it is. */}
         {state.chat && wide ? (
           <IconButton id="h5-chat-panel-button" {...named(t('Activity panel'))} aria-pressed={state.chat.panel} onClick={() => ui.actions.chatPanel()} sx={{ color: state.chat.panel ? 'primary.main' : 'text.secondary', bgcolor: state.chat.panel ? 'action.selected' : 'transparent' }}>
             <Icon name="sidePanel" size={22} />
           </IconButton>
         ) : null}
+        {/* "Terminal" and "Chat" of a Claude session. A phone has its button in the terminal's tool row (Terminal.jsx) and, in a chat, in the composer's plus menu. */}
+        {state.viewSwitch && !collapsed && wide ? <ViewControlScreen state={state} ui={ui} icons={iconSwitch} /> : null}
         <NewSessionButton ui={ui} touch={state.touch} />
-        {(state.chat && !wide) || narrowBar ? null : <SearchButton ui={ui} />}
-        {/* A phone's chat has no meter in the header: it stays in the page, hidden, for its details sheet (opened from More and the status line). */}
-        <PlanUsageButton ui={ui} phone={!wide} compact={narrowBar} hidden={chatPhone} />
-        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : state.terminalWidth} remember={state.hasTarget} chat={Boolean(state.chat)}
-          offerNew={!wide && tiny} offerSearch={(state.chat && !wide) || narrowBar || (!wide && tiny)}
-          about={chatPhone ? [taskName, state.sessionName].filter(Boolean).join(' · ') : ''} />
+        {narrowBar ? null : <SearchButton ui={ui} />}
+        <PlanUsageButton ui={ui} phone={!wide} compact={narrowBar} />
+        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : width} remember={state.hasTarget} chat={Boolean(state.chat)}
+          offerNew={!wide && tiny} offerSearch={narrowBar || (!wide && tiny)} />
       </Toolbar>
     </AppBar>
   );
@@ -436,8 +424,7 @@ function StateWord({ ui }) {
 // Settings, "Mouse handle" (MouseHandleSettings.jsx), not here.
 // The session's own actions (Rename, Copy text, Restart, Switch backend, Fork, Remember this, Delete session) are not here: they are in the session row's
 // menu in the task list, on a phone and on a computer ("Session actions" in docs/design/page-terminal-and-bottom-bar.md).
-function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, chat = false, about = '', offerNew = false, offerSearch = false }) {
-  const figure = usePlanFigure(ui);
+function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, chat = false, offerNew = false, offerSearch = false }) {
   const terminalRows = remember && !chat; // the input block belongs to a terminal screen
   const anchor = useRef(null);
   const [open, setOpen] = useState(false);
@@ -459,17 +446,7 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
       </IconButton>
       <Menu id="h5-header-more-menu" anchorEl={anchor.current} open={open} onClose={() => setOpen(false)} slotProps={{ list: { 'aria-label': label, dense: !phone }, transition: { onExited: afterClose } }}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
-        {about ? (
-          <Box component="li" role="none" id="h5-header-about" translate="no" sx={{ px: 2, py: 0.5, maxWidth: 320, typography: 'caption', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{about}</Box>
-        ) : null}
-        {about ? (
-          <MenuItem id="h5-header-usage" aria-haspopup="dialog" onClick={() => { setOpen(false); ui.actions.openPlanUsage(); }} sx={TOUCH_ROW}>
-            <ListItemIcon><AgentMark agent="claude" size={18} /></ListItemIcon>
-            <ListItemText>{t('Plan usage')}</ListItemText>
-            {figure ? <Box component="span" sx={{ ml: 2, typography: 'caption', color: figure.level === 'normal' ? 'text.secondary' : figure.level === 'error' ? 'error.light' : 'warning.light' }}>{`${figure.short} ${figure.used}%`}</Box> : null}
-          </MenuItem>
-        ) : null}
-        {/* What the bar does not show: a phone narrower than 360px (New session, Search), a phone's chat and a narrow computer window (Search). */}
+        {/* What the bar does not show: a phone narrower than 360px (New session, Search) and a narrow computer window (Search). */}
         {offerNew ? (
           <MenuItem id="h5-header-more-new" aria-haspopup="dialog" onClick={() => { setOpen(false); newSession(ui); }} sx={TOUCH_ROW}>
             <ListItemIcon><Icon name="add" size={20} /></ListItemIcon>

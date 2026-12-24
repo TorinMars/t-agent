@@ -518,7 +518,7 @@ function Sessions({ ui, taskId, sessions, menu, drag, hot, compact }) {
           sx={theme => ({ display: 'flex', alignItems: 'center', gap: 0.5, pr: 0.5, [TOUCH]: { gap: 1, pr: 0 }, borderRadius: 2, ...(row.current || (hot && hot === hitKey(taskId, row)) ? SELECTED_SX(theme) : HOVER_SX), ...REVEAL_SX, ...HELD_ROW_SX })}
         >
           <ListItemButton
-            component="button" className="h5-terminal-main" aria-current={row.current ? 'true' : undefined}
+            component="button" className="h5-terminal-main" aria-current={row.current ? 'true' : undefined} data-chat={row.ui === 'chat' ? `${taskId}|${row.id}` : undefined}
             selected={row.current} onClick={() => ui.actions.openRow(taskId, row)}
             sx={{ flex: '1 1 auto', minWidth: 0, minHeight: ONE_LINE_ROW.height, py: 0, pl: 1, pr: 0.5, borderRadius: 2, gap: 1, textAlign: 'left', '&:hover, &.Mui-selected, &.Mui-selected:hover': { bgcolor: 'transparent' }, [TOUCH]: { minHeight: ONE_LINE_ROW.touchHeight } }}
           >

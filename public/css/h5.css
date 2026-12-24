@@ -51,6 +51,9 @@ body { -webkit-text-size-adjust: 100%; }
 .h5-terminal .h5-xterm { position: absolute; inset: 4px 4px 2px; }
 /* A Claude chat view (scripts/h5-shell/chat/) fills the terminal area. */
 .h5-terminal .h5-chat { position: absolute; inset: 0; overflow: hidden; }
+/* The chat view's code takes longer than a moment (h5.js `showChat`): three quiet bars where the conversation will be, as ChatView.jsx draws them. */
+.h5-terminal .h5-chat-wait::before { content: ''; position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: min(100% - 32px, 728px); height: 60px; opacity: .08;
+  background: linear-gradient(currentColor, currentColor) 0 0 / 60% 12px no-repeat, linear-gradient(currentColor, currentColor) 0 24px / 85% 12px no-repeat, linear-gradient(currentColor, currentColor) 0 48px / 45% 12px no-repeat; color: #fff; }
 /* The bar "This session runs in the other view" (ViewSwitch.jsx) takes its height from the chat, so that no line lies under it. */
 .h5-terminal:has(#h5-view-bar) .h5-chat { top: 40px; }
 html[data-input="touch"] .h5-terminal:has(#h5-view-bar) .h5-chat { top: 66px; }

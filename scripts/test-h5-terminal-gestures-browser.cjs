@@ -22,6 +22,7 @@ async function openPage(browser, contextOptions, { storage = null } = {}) {
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(storage => {
+    localStorage.setItem('h5-input-block', 'off'); // this script tests the classic bottom bar, not the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md)
     if (storage && !sessionStorage.getItem('seeded')) { for (const [key, value] of Object.entries(storage)) localStorage.setItem(key, value); sessionStorage.setItem('seeded', '1'); }
     window.sockets = [];
     window.WebSocket = class {

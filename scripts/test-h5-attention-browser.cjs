@@ -103,6 +103,7 @@ async function openPage(browser, { viewport, touch = true, notify = true, items 
   const pluginsNow = () => { const all = PLUGINS(db.configs); const claude = all.listeners.find(entry => entry.name === 'claude'); claude.local = { ...claude.local, ...db.claudeLocal }; return all; };
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(({ notify: on }) => {
+    localStorage.setItem('h5-input-block', 'off'); // this script tests the classic bottom bar, not the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md)
     window.sockets = [];
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }

@@ -106,7 +106,7 @@ function LostBanner({ link, ui }) {
 // for the person, so it is answered where the person is looking, without opening T-Attention or the extension. The same card as in "Needs you"
 // (AttentionBrowserRequests.jsx), at the bottom of the terminal, over the agent's output and under the copy and link bars at the top; the oldest
 // request first, with how many more wait after it. The page reads `browserRequests`. The answer is the person's click, through the page's own answer route.
-// With the input block on the left edge (`#h5-bottom[data-block]`, "The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md) the bar floats over
+// With the input row (`#h5-bottom[data-block]`, "The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md) the bar floats over
 // the terminal and reserves nothing, so the card keeps clear of it by itself: 32px from the left edge (the handle is 20px wide, the terminal's gutter 24px; h5.css), and
 // above (or under) the open box (`useRequestPlace`, `requestPlace` in input-block.mjs), never behind it.
 const REQUEST_SPOT = { position: 'absolute', left: 8, right: 8, bottom: 8, mx: 'auto', maxWidth: 560, zIndex: 3, display: 'flex', flexDirection: 'column', gap: 0.5 };
@@ -290,7 +290,7 @@ const BOTTOM = state => ({
   // T-Attention's count, browser requests included (the same number as the Attention button).
   attentionNeeds: needsTotal(state.attention && state.attention.needs, state.browserRequests), attentionOpen: Boolean(state.attention && state.attention.open),
   designOpen: Boolean(state.design && state.design.open), switcherOpen: Boolean(state.switcher),
-  // The question the shown terminal waits at ('select' or 'accept', else ''): an open input block folds away for it (see `InputBlock` below).
+  // The question the shown terminal waits at ('select' or 'accept', else ''): the input row is not drawn for it (see `BottomArea` below).
   question: columnStatus({ target: state.shownTarget }, { activity: state.terminalActivity }).kind || '',
 });
 // The upload row (the page is not locked while a file goes up: "Upload without locking the page" in docs/design/upload-oss.md): a slim row above the draft
@@ -959,7 +959,7 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
       </MenuItem>,
     );
   }
-  if (single) {
+  if (single && (pointer || !line)) { // a touch screen's row has no such menu, and its bottom navigation owns the id
     // T-Attention (Attention.jsx): opens or closes the side panel, as the rail's Attention button does. Its name carries the "Needs you" count.
     menuItems.push(
       // Not a row of the input line's menu; it stays in the page for what looks for its id.

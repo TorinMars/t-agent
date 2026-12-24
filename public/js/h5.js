@@ -3534,7 +3534,7 @@
     });
   }
   // The shown terminal's cell height in CSS px (the drawn screen's height over its rows) goes to `state.terminalCell`, which keeps the last measure while the terminal is hidden (0 until the first one): the input block's open line
-  // is one of these high, like a row of Claude Code's own prompt ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md). It is measured when the
+  // is one of these high, like a row of Claude Code's own prompt ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md). It is measured when the
   // terminal is fitted (a new session, another one shown, a font size change, the input mode) and when the drawn screen changes size (`s.cellObserver`), never by a timer.
   function publishCell(s) {
     if (s.disposed || s !== session) return;
@@ -5621,7 +5621,7 @@
       return;
     }
     // With a keyboard, Escape leaves the draft box for the terminal (the text stays in the box).
-    // In the input block's open box (Terminal.jsx) the same Escape also folds the box into the block (the first Escape of the saved commands list only closes the list).
+    // In the input row (Terminal.jsx) the same Escape also folds the row (the first Escape of the saved commands list only closes the list).
     if (event.key === 'Escape' && deskKeys() && !event.isComposing && session && !session.disposed) {
       event.preventDefault();
       session.term.focus();
@@ -5739,8 +5739,8 @@
     const height = barOuterHeight();
     // Touch: the whole box covers the terminal (it is hidden at rest). Computer: the box is always shown and its resting line has its own room in the
     // layout, so only the growth beyond one line covers the terminal (the terminal is moved for it, never resized while typing).
-    // The input block on the left edge (`data-block`, Terminal.jsx): the bar floats over the terminal and keeps no room in the layout, and the terminal is never moved for it:
-    // the box and the block cover what they cover, the terminal does not change ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md).
+    // The input row (`data-block`, Terminal.jsx): the bar floats over the terminal and keeps no room in the layout, and the terminal is never moved for it:
+    // the row covers what it covers, the terminal does not change ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md).
     // The docked row (`data-block="dock"`) keeps one row in the layout: what a draft of several lines grows beyond it lies over the terminal's last rows,
     // and the terminal is not moved for it either.
     const block = bottomArea.getAttribute('data-block');
@@ -5773,7 +5773,7 @@
     if (records.some(record => record.attributeName === 'data-hold')) autosize(); // the press ended: a box that lost focus meanwhile collapses now
     relayoutBar();
   }).observe(translateForm, { attributes: true, subtree: true, attributeFilter: ['class', 'data-hold'] });
-  // The bar becomes the input block (or the open box, or the bottom bar again): the box's height, the overlap and the terminal's shift are measured again.
+  // The bar becomes the input row (or the bottom bar again): the box's height, the overlap and the terminal's shift are measured again.
   new MutationObserver(() => { autosize(); relayoutBar(); }).observe(bottomArea, { attributes: true, attributeFilter: ['data-block'] });
   // The bar size also changes when the window turns or the font loads: keep the overlap and the measured layout current (no animation).
   new ResizeObserver(() => { if (!flips.length) syncBar(false); }).observe(translateForm);

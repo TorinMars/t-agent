@@ -22,6 +22,7 @@ async function openPage(browser, viewport, { agent, translate } = {}) {
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(() => {
+    localStorage.setItem('h5-input-block', 'off'); // this script tests the classic bottom bar, not the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md)
     // The haptic tick of the keys (key-feedback.mjs) through navigator.vibrate, counted.
     window.vibrations = [];
     Object.defineProperty(navigator, 'vibrate', { configurable: true, value: ms => { window.vibrations.push(ms); return true; } });

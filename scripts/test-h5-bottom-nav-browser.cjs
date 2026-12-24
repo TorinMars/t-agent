@@ -34,6 +34,7 @@ async function openPage(browser, { viewport, touch = false, url = '/h5' }) {
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(() => {
+    localStorage.setItem('h5-input-block', 'off'); // this script tests the classic bottom bar, not the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md)
     localStorage.setItem('h5-apps-pinned', JSON.stringify({ maps: 1, learn: 2, protos: 3 })); // the phone bar shows the first pin: Mind maps
     window.sockets = [];
     window.WebSocket = class {

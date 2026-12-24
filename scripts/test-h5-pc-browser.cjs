@@ -28,6 +28,7 @@ async function openPage(browser, { viewport, touch = false, remote = false, stor
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(saved => {
+    localStorage.setItem('h5-input-block', 'off'); // this script tests the classic bottom bar, not the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md)
     if (saved) for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
     window.sockets = [];
     window.FakeSocket = class {
@@ -328,11 +329,11 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       activity = {};
       const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
       await page.locator('#h5-tasks').waitFor({ state: 'visible' });
-      // In a Claude terminal on a computer the input bar is the block on the left edge ("The input block on the left edge" in docs/design/page-terminal-and-bottom-bar.md): open its box first.
+      // In a Claude terminal on a computer the input bar may be the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md): unfold it first.
       // The input line has no buttons: its right click menu has Saved commands.
       const reveal = async () => {
         if (!(await page.locator('#h5-bottom[data-block]').count())) { await page.locator('#h5-commands').click(); return; }
-        if (await page.locator('#h5-bottom[data-block="collapsed"]').count()) await page.locator('#h5-input-block-show').click();
+        if (await page.locator('#h5-bottom[data-block="collapsed"]').count()) await page.locator('#h5-row-prompt').click();
         await page.locator('#h5-translate').click({ button: 'right', position: { x: 80, y: 4 } });
         await page.locator('#h5-line-commands').click();
       };

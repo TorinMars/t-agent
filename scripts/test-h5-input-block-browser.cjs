@@ -102,7 +102,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await shot(page, 'ours');
 
       // Typing: the send arrow comes; Enter translates and sends; the row stays ours with the focus.
-      await page.keyboard.type('先看一下费用');
+      await page.keyboard.type('\u5148\u770b\u4e00\u4e0b\u8d39\u7528');
       const arrow = await rect(page, '#h5-translate-button');
       near(arrow.width, 24, 0.5, 'the send arrow, 24px wide');
       near(arrow.height, screen.cell, 0.6, 'and one row high');
@@ -119,12 +119,12 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await shot(page, 'typed');
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('Translated text')), null, { timeout: 5000 });
-      assert.deepEqual(server.translations, ['先看一下费用'], 'Enter translates');
+      assert.deepEqual(server.translations, ['\u5148\u770b\u4e00\u4e0b\u8d39\u7528'], 'Enter translates');
       await inputIs(page, '');
       assert.equal((await place(page)).mode, 'open');
       await focusIs(page, 'field', 'the focus stays after a send');
       // The arrow does the same; Alt+Enter sends as typed.
-      await page.keyboard.type('第二句');
+      await page.keyboard.type('\u7b2c\u4e8c\u53e5');
       await page.locator('#h5-translate-button').click();
       await page.waitForFunction(() => window.H5UI && window.sockets.at(-1).sent.filter(item => item.includes('Translated text')).length === 2, null, { timeout: 5000 });
       assert.equal(server.translations.length, 2);
@@ -907,7 +907,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       const words = await page.evaluate(() => ({ hint: document.getElementById('h5-translate-input').placeholder, mark: document.getElementById('h5-row-prompt').getAttribute('aria-label'), mic: document.getElementById('h5-line-mic').getAttribute('aria-label') }));
       assert.ok(/[\u4e00-\u9fff]/.test(words.hint) && /[\u4e00-\u9fff]/.test(words.mark) && /[\u4e00-\u9fff]/.test(words.mic), `Chinese names (${JSON.stringify(words)})`);
       assert.ok(await page.evaluate(() => { const input = document.getElementById('h5-translate-input'); return input.scrollWidth <= input.clientWidth + 1; }), 'the hint fits the row');
-      await page.keyboard.type('你好，世界');
+      await page.keyboard.type('\u4f60\u597d\uff0c\u4e16\u754c');
       near((await place(page)).b.height, screen.cell, 0.6, 'Chinese text keeps the row one row high');
       await shot(page, 'chinese-narrow');
       await page.locator('#h5-row-prompt').click();

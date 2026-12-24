@@ -6,7 +6,7 @@
 // grows upward to four rows; a tap on the mark folds it (the red hollow mark, the caption "Terminal's input" for a moment) and a tap again brings it back
 // with the draft; a keyboard that is up is swapped in place: the terminal's own keyboard floats over the terminal, which is moved and not resized, as high
 // as the system keyboard was, so the row does not move; a tap on the terminal's own prompt row shows and hides the terminal's keyboard; Claude's question
-// hides the row; footers of different heights; a plain shell has the row docked, with the terminal's keyboard under it; the switch off keeps the classic
+// hides the row; with the handle hidden or its fan off the row has a plus for the floating window of keys and tools; footers of different heights; a plain shell has the row docked, with the terminal's keyboard under it; the switch off keeps the classic
 // bar with its key row and tools row. H5_SHOT_DIR=<dir> saves screenshots (3x).
 const assert = require('node:assert/strict');
 const { ontoPrompt, focusIs, CLEAR, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf } = require('./h5-input-row-kit.cjs');
@@ -89,7 +89,7 @@ async function phone(browser, width, zh) {
   near(typingTop, open.b.top - KEYBOARD + (await page.evaluate(() => window.innerHeight - document.getElementById('h5-terminal').getBoundingClientRect().bottom)) - (760 - KEYBOARD - (await rect(page, '#h5-terminal')).bottom), KEYBOARD, `${label}: moved up with the keyboard`);
   assert.ok((await rect(page, '#h5-bottom')).bottom + under * screen.cell <= 760 - KEYBOARD + 1, `${label}: the row and the footer rows are above the keyboard`);
   assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('h5-translate-input')).caretColor), GREEN, `${label}: a green caret`);
-  await page.keyboard.type(zh ? '先看一下费用' : 'Also check the fee');
+  await page.keyboard.type(zh ? '\u5148\u770b\u4e00\u4e0b\u8d39\u7528' : 'Also check the fee');
   const arrow = await rect(page, '#h5-translate-button');
   near(arrow.width, 44, 0.5, `${label}: the send arrow's box is 44px wide`);
   assert.ok((await rect(page, '#h5-line-mic')).right <= arrow.left + 0.5, `${label}: the mic is left of the arrow`);
@@ -100,7 +100,7 @@ async function phone(browser, width, zh) {
   await page.waitForFunction(cell => Math.abs(document.getElementById('h5-bottom').getBoundingClientRect().height - 4 * cell) < 1.5, screen.cell);
   await onPrompt(page, under);
   await shot(page, `${tag}-long`);
-  await page.locator('#h5-translate-input').fill(zh ? '先看一下费用' : 'Also check the fee');
+  await page.locator('#h5-translate-input').fill(zh ? '\u5148\u770b\u4e00\u4e0b\u8d39\u7528' : 'Also check the fee');
   await page.waitForFunction(cell => Math.abs(document.getElementById('h5-bottom').getBoundingClientRect().height - cell) < 1, screen.cell);
 
   // The swap: a tap on the mark while the system keyboard is up. Our row folds, the system keyboard goes down, the terminal's own keyboard comes, as high
@@ -111,7 +111,7 @@ async function phone(browser, width, zh) {
   near(await rowTop(page), typingTop, 0.6, `${label}: the mark stays while the keyboards change`);
   const note = await page.evaluate(() => { const node = document.getElementById('h5-row-note'); const r = node && node.getBoundingClientRect(); return node ? { text: node.textContent, right: r.right, bottom: r.bottom, width: document.getElementById('h5-terminal').getBoundingClientRect().right } : null; });
   assert.ok(note, `${label}: the caption says whose input it is now`);
-  assert.equal(note.text, zh ? '终端的输入框' : 'Terminal\'s input');
+  assert.equal(note.text, zh ? '\u7ec8\u7aef\u7684\u8f93\u5165\u6846' : 'Terminal\'s input');
   near(note.bottom, typingTop, 0.6, `${label}: on the rule above the row`);
   near(note.right, note.width, 0.6, `${label}: at the right`);
   await keyboard(page, 0);
@@ -146,7 +146,7 @@ async function phone(browser, width, zh) {
   await oskIs(page, false);
   await page.waitForTimeout(100);
   near(await rowTop(page), typingTop, 1, `${label}: and is where it was with the system keyboard up`);
-  assert.equal(await page.evaluate(() => document.getElementById('h5-translate-input').value), zh ? '先看一下费用' : 'Also check the fee', `${label}: the draft is kept`);
+  assert.equal(await page.evaluate(() => document.getElementById('h5-translate-input').value), zh ? '\u5148\u770b\u4e00\u4e0b\u8d39\u7528' : 'Also check the fee', `${label}: the draft is kept`);
   await settle(page);
 
   // The send arrow translates and sends; on a phone the keyboard goes after a send.
@@ -243,6 +243,30 @@ async function phone(browser, width, zh) {
       await page.locator('#h5-row-prompt').tap();
       await focusIs(page, 'field');
       await page.waitForFunction(() => window.H5UI.get().osk === false);
+      await context.close();
+    }
+
+    // ── The handle is hidden, or its fan is off: the row has a plus that shows and hides the floating window "Keys and tools" ──
+    for (const key of ['h5-mouse-handle-shown', 'h5-handle-fan']) {
+      const server = { translations: [], question: null };
+      const { context, page } = await openPage(browser, server, { viewport: { width: 390, height: 760 }, touch: true, storage: { ...CLEAR, [key]: 'off' } });
+      await claudeOn(page);
+      const under = await drawFooter(page, 0);
+      await modeIs(page, 'open');
+      await onPrompt(page, under);
+      const plus = page.locator('#h5-line-tools');
+      await plus.waitFor({ state: 'visible' });
+      const box = await rect(page, '#h5-line-tools');
+      near(box.width, 44, 0.5, `${key}: the plus is 44px wide`);
+      assert.ok(box.right <= (await rect(page, '#h5-line-mic')).left + 0.5, 'left of the mic');
+      assert.equal(await page.evaluate(() => Boolean(window.H5UI.get().keysTools)), false);
+      await plus.tap();
+      await page.waitForFunction(() => window.H5UI.get().keysTools === true);
+      await page.waitForTimeout(400);
+      await shot(page, `phone-plus-${key === 'h5-handle-fan' ? 'fan-off' : 'handle-hidden'}`);
+      await onPrompt(page, under);
+      await plus.tap();
+      await page.waitForFunction(() => window.H5UI.get().keysTools === false);
       await context.close();
     }
 

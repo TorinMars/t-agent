@@ -425,7 +425,7 @@ function StateWord({ ui }) {
 // The session's own actions (Rename, Copy text, Restart, Switch backend, Fork, Remember this, Delete session) are not here: they are in the session row's
 // menu in the task list, on a phone and on a computer ("Session actions" in docs/design/page-terminal-and-bottom-bar.md).
 function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, chat = false, offerNew = false, offerSearch = false }) {
-  const terminalRows = remember && !chat; // the input block belongs to a terminal screen
+  const terminalRows = remember && !chat; // the input row belongs to a terminal screen
   const anchor = useRef(null);
   const [open, setOpen] = useState(false);
   const [widthOpen, setWidthOpen] = useState(false);

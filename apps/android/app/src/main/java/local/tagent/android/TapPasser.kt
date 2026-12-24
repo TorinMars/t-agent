@@ -5,13 +5,11 @@ import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.os.Handler
 import android.os.SystemClock
+import local.tagent.android.core.TapOutcomes
 import local.tagent.android.core.TapPass
 
-/** Whether the last tap the floating line tried to pass on was refused by the system, in this process's memory only (App settings reads it). */
-object TapPassOutcome {
-    @Volatile
-    var refused = false
-}
+/** How the floating line's passes ended, in this process's memory only (App settings reads it); written and read on the main thread. */
+val tapPassOutcomes = TapOutcomes()
 
 /**
  * Performs the person's tap on the line once more on the window below ("Passing a tap to the app below" in docs/design/android-line-tap-through.md): the
@@ -55,12 +53,12 @@ class TapPasser(private val service: AccessibilityService, private val handler: 
         val path = Path().apply { moveTo(x.coerceAtLeast(0f), y.coerceAtLeast(0f)) }
         val answer = object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
-                TapPassOutcome.refused = false
+                tapPassOutcomes.completed()
                 done(mine)
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
-                TapPassOutcome.refused = true
+                tapPassOutcomes.cancelled()
                 done(mine)
             }
         }
@@ -71,7 +69,7 @@ class TapPasser(private val service: AccessibilityService, private val handler: 
             false
         }
         if (!sent) {
-            TapPassOutcome.refused = true
+            tapPassOutcomes.notSent()
             done(mine)
         }
     }

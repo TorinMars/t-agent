@@ -129,11 +129,34 @@ class BallGesturesTest {
     @Test
     fun theServiceIsToBeTurnedOffAndOnWhenPassingIsSetAndCannotWork() {
         val pass = GestureAction.PASS_TAP
-        assertTrue(TapPass.needsRestart(serviceOn = true, tap = pass, granted = false, lastRefused = false))
-        assertTrue(TapPass.needsRestart(serviceOn = true, tap = pass, granted = true, lastRefused = true))
-        assertFalse(TapPass.needsRestart(serviceOn = true, tap = pass, granted = true, lastRefused = false))
-        assertFalse(TapPass.needsRestart(serviceOn = false, tap = pass, granted = false, lastRefused = true))
-        assertFalse(TapPass.needsRestart(serviceOn = true, tap = GestureAction.NONE, granted = false, lastRefused = true))
+        assertTrue(TapPass.needsRestart(serviceOn = true, tap = pass, granted = false, failing = false))
+        assertTrue(TapPass.needsRestart(serviceOn = true, tap = pass, granted = true, failing = true))
+        assertFalse(TapPass.needsRestart(serviceOn = true, tap = pass, granted = true, failing = false))
+        assertFalse(TapPass.needsRestart(serviceOn = false, tap = pass, granted = false, failing = true))
+        assertFalse(TapPass.needsRestart(serviceOn = true, tap = GestureAction.NONE, granted = false, failing = true))
+    }
+
+    @Test
+    fun onlyARefusedRequestOrThreeCancelsInARowSayThatPassingFails() {
+        val o = TapOutcomes()
+        assertFalse(o.failing)
+        o.cancelled()
+        assertFalse("one cancelled pass is ordinary", o.failing)
+        o.cancelled()
+        assertFalse(o.failing)
+        o.completed()
+        o.cancelled()
+        o.cancelled()
+        assertFalse("a completed pass starts the count again", o.failing)
+        o.cancelled()
+        assertTrue(o.failing)
+        o.completed()
+        assertFalse(o.failing)
+        o.notSent()
+        assertTrue("the system did not take the request", o.failing)
+        o.completed()
+        assertFalse(o.failing)
+        assertEquals(3, TapPass.CANCELS_IN_A_ROW)
     }
 
     @Test

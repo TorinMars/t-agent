@@ -36,6 +36,7 @@ async function openPage(browser, { viewport, touch = true, reduced = false }) {
   const db = { off: new Set(['usage-time']) };
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.addInitScript(() => {
+    localStorage.setItem('h5-chat-swipe-tip', '1'); // the one-time tip "Swipe up for recent sessions" was seen: its capsule lies over the header, where the pulls start
     window.sockets = [];
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }

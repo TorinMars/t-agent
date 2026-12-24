@@ -8,6 +8,12 @@
 - When you change a feature, update its topic file (not the index). A new area gets a new lower-case-kebab file with a `# ` title and the "Part of" line, and a row in the table of `DESIGN.md`. Code comments name the place as `"<heading or bold title>" in docs/design/<file>.md`.
 - Handoff notes (current state, unverified items, known limitations, things to watch out for): `docs/HANDOFF.md` (older sections in `docs/HANDOFF-archive.md`). Read it before taking over.
 
+## T-Agent Browser lives in t-browser
+
+- The app is developed in its own repository, `TorinMars/t-browser` (there it is the repository root). `apps/browser/` here is frozen until it is removed: do not edit it; make a change to the app in t-browser.
+- One exception, the built output `apps/browser/ui/dist/`: when a t-agent file that goes into it changed (such as the Chinese dictionary), rebuild it with `node scripts/build-browser-ui.js` and commit it with that change. The sources in `apps/browser/ui/` stay frozen like `main/`.
+- `lib/browser-app-contract/` holds byte-identical copies of the t-browser files the server loads. Never edit them here: run `node scripts/sync-browser-app-contract.js --from <t-browser folder>` (`--check` only compares). While `apps/browser/` exists, `test/browser-app-contract.test.js` also keeps them equal to it.
+
 ## Language
 
 - All source code, comments, documentation, test names, commit messages and agent rules are written in English.

@@ -4,7 +4,7 @@
 
 The browser records its own errors and what goes wrong in its extensions, and sends it to the main engine, where `tcli browser diag` reads it. So a problem of the browser can be looked into without asking the person to restart it with a debugging port (the request behind it: agent report r-69aec4d8; the owner's decisions of 2026-12-23: on by default during the test period, a company computer reports like any other).
 
-Code: `apps/browser/main/diag-scrub.js` (what may be kept), `diag-recorder.js` (the waiting file and the sending), `diag-host.js` (the listeners), `services/browser-diag.js` (the store, the way to the main engine), `routes/browser-diag.js`, `scripts/tcli-browser-diag.js`. Tests: `test/browser-diag.test.js`, `test/browser-app-diagnostics-electron.test.js`. The debug log: `debug-log.js` (the files), `debug-log-host.js`, `webauthn-preload.js`, `webauthn-shape.js`, `test/browser-app-debuglog.test.js`, `test/browser-app-debuglog-electron.test.js`.
+Code: `apps/browser/main/diag-scrub.js` (what may be kept), `diag-recorder.js` (the waiting file and the sending), `diag-host.js` (the listeners), `services/browser-diag.js` (the store, the way to the main engine; it cleans with the copy `lib/browser-app-contract/diag-scrub.js`), `routes/browser-diag.js`, `scripts/tcli-browser-diag.js`. Tests: `test/browser-diag.test.js`, `test/browser-app-diagnostics-electron.test.js`. The debug log: `debug-log.js` (the files), `debug-log-host.js`, `webauthn-preload.js`, `webauthn-shape.js`, `test/browser-app-debuglog.test.js`, `test/browser-app-debuglog-electron.test.js`.
 
 ## What is recorded
 

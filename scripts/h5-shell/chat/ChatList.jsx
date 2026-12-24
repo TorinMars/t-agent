@@ -19,17 +19,21 @@ const NATIVE = () => typeof CSS !== 'undefined' && CSS.supports('overflow-anchor
 // The reading column: at most `theme.chat.column` wide, in the middle, with the chat's side room.
 export const column = theme => ({ boxSizing: 'border-box', width: '100%', maxWidth: theme.chat.column, mx: 'auto', px: `${theme.chat.gutter}px`, [TOUCH]: { px: `${theme.chat.gutterTouch}px` } });
 
-export function ChatList({ rows, renderRow, onReachTop, sends = 0 }) {
+// `memory.place`: where the person was when the session was left: { follow, key, offset, left }. Left above the end, the list opens with the same row
+// at the same place; left at the end, at the end, whatever came since.
+export function ChatList({ rows, renderRow, onReachTop, sends = 0, memory = {} }) {
+  const [back] = useState(() => (memory.place && !memory.place.follow && rows.some(row => row.key === memory.place.key) ? memory.place : null));
+  const restore = useRef(back);
   const box = useRef(null);
   const content = useRef(null);
-  const follow = useRef(true);
+  const follow = useRef(!back);
   const last = useRef(0); // the scroll position at the last scroll event: smaller now means the person went up
   const anchor = useRef(null); // { node, top }: the row at the top of the view and where it was in the content
-  const window_ = useRef({ start: 0, key: null }); // the first row drawn
+  const window_ = useRef({ start: back ? -1 : 0, key: back ? back.key : null }); // the first row drawn
   const seen = useRef(null); // the keys already shown once: a new one at the end fades in
   const [, setVersion] = useState(0);
-  const [away, setAway] = useState(false);
-  const left = useRef(null); // the key of the last row when the person left the end: what came after it is counted on the pill
+  const [away, setAway] = useState(Boolean(back));
+  const left = useRef(back ? back.left : null); // the key of the last row when the person left the end: what came after it is counted on the pill
   const held = useRef(false); // the person opens or closes a line: what they see stays, also at the end
 
   // While the end is followed the window keeps to the last LIMIT rows; scrolled up, nothing above the person is taken away.
@@ -49,12 +53,18 @@ export function ChatList({ rows, renderRow, onReachTop, sends = 0 }) {
     while (low < high) { const mid = (low + high) >> 1; if (list[mid].offsetTop + list[mid].offsetHeight > node.scrollTop) high = mid; else low = mid + 1; }
     anchor.current = low < list.length ? { node: list[low], top: list[low].offsetTop } : null;
     last.current = node.scrollTop;
+    if (anchor.current && node.clientHeight) memory.place = { follow: follow.current, key: list[low].dataset.key, offset: list[low].offsetTop - node.scrollTop, left: left.current };
   };
   // After anything changed what is drawn or how tall it is, before it is painted: to the end while following; else the remembered row stays put.
   const keep = () => {
     const node = box.current;
     if (!node || !content.current) return;
-    if (follow.current) {
+    if (restore.current) {
+      const row = content.current.querySelector(`[data-key="${CSS.escape(restore.current.key)}"]`);
+      if (row && !node.clientHeight) return; // not laid out yet
+      if (row) node.scrollTop = row.offsetTop - restore.current.offset;
+      restore.current = null;
+    } else if (follow.current) {
       if (node.scrollHeight - node.scrollTop - node.clientHeight > 0) node.scrollTop = node.scrollHeight;
     } else if (anchor.current && anchor.current.node.isConnected) {
       const moved = anchor.current.node.offsetTop - anchor.current.top;

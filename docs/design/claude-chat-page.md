@@ -57,6 +57,14 @@ their words.
 - Presence: `POST presence {visible, client}` when the view is shown or hidden and every 15 s while visible; when the page is left, with `keepalive`. `client` is one id per page load.
 - 501 `CHAT_UNSUPPORTED` shows "This engine needs an update for chat sessions". 404 or `CHAT_NOT_CHAT` reads the task's sessions again.
 
+## Coming back to a session
+
+- A chat that was shown is kept in the page's memory (`chat/chat-cache.mjs`: the last 6, at most about 4 million characters, the least recently shown goes first; one larger than that is not kept). It is only a copy of server data: nothing is stored on the device and a reload starts empty.
+- It is drawn in the frame of the click, at the place it was left (at the newest message if it was left there). Then the snapshot and the newest history page are read: events that continue the kept conversation are applied in place; a log that starts elsewhere (the engine restarted), another agent session or a record changed by a terminal replaces it.
+- A conversation that is loading, unsupported, failed or switched is not kept, and a message whose send has no answer yet is not kept with it.
+- The view's code is read in an idle moment once the task list shows a chat session. Pressing a chat's row, or resting the pointer on it for 150ms, asks for its snapshot and history; the answer is used once, only for that session, and not after 10s.
+- A first visit shows the header, the status line and the composer (with its draft) at once; only after 300ms three quiet bars stand where the conversation will be (no words; "Loading…" is their accessible name).
+
 ## Reducer rules
 
 - `delta` events build a text or thinking block; the final `assistant` block of the same `message.id` replaces it in place (same row). `tool_input` deltas are ignored: the finished call draws its line.

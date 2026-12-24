@@ -82,7 +82,7 @@ export const RecentRow = React.memo(function RecentRow({ row, when, ui, rename, 
       })}
     >
       <ListItemButton
-        component="button" className="h5-recent-main" aria-current={row.current ? 'true' : undefined} selected={sheet ? false : row.current} tabIndex={sheet && !selected ? -1 : undefined}
+        component="button" className="h5-recent-main" data-chat={row.ui === 'chat' ? `${row.ref}|${row.terminalId}` : undefined} aria-current={row.current ? 'true' : undefined} selected={sheet ? false : row.current} tabIndex={sheet && !selected ? -1 : undefined}
         onClick={() => (sheet ? sheet.onOpen() : ui.actions.openRow(row.ref, target))}
         sx={{
           flex: '1 1 auto', minWidth: 0, minHeight: ONE_LINE_ROW.height, py: 0, pl: 1, pr: sheet ? 6 : 1, gap: 1, borderRadius: 2, textAlign: 'left',

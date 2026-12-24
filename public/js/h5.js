@@ -208,6 +208,8 @@
   // The shell notebook shown instead of a terminal ({ key, source, taskId, terminalId, view, status }), see `showNotebook`; null when none is.
   let notebook = null;
   let chat = null; // the Claude chat session shown (`showChat`)
+  let chatCodeAsked = false; // the chat view's code was asked for (`preloadChatCode`)
+  let chatModule = null; // the chat view's code once it is there: from then on a view is made in the click that asks for it
   let viewer = null; // "Terminal" and "Chat" of a Claude session (view-switch.mjs), made below
   let startState = 'idle'; // 'waiting' from the start of the page until the server's list was weighed (or the person did something), then 'done' ("Which session opens at start")
   let mods = {};
@@ -792,6 +794,7 @@
   const deviceTag = from => ({ key: from.key, local: from === LOCAL, label: from.label, name: from.name || '', instanceId: from.instanceId, offline: from.status === 'offline' });
 
   function renderTasks() {
+    preloadChatCode();
     persistExpanded();
     readOpenLists();
     if (sessionOrder.dragging) { sessionOrder.later = true; return; } // a session row is being dragged: the list is drawn again at the drop
@@ -3119,12 +3122,17 @@
     terminalHost.append(el);
     const mine = { key, source: from, taskId: current.id, terminalId: row.terminal_id, el, view: null, status: null, ready: null };
     chat = mine;
+    // While the view's code is still on its way (a click right after the start on a slow line), the area says so only after a moment.
+    const waiting = chatModule ? 0 : setTimeout(() => { if (chat === mine && !mine.view) el.classList.add('h5-chat-wait'); }, 300);
     refreshOwnAddresses();
     publishChat();
     publishChatImages();
     const base = `${from.tasksBase}/${current.id}/terminals/${encodeURIComponent(row.terminal_id)}/chat`;
-    mine.ready = ui.loadChat().then(module => {
+    const make = module => {
+      chatModule = module;
+      clearTimeout(waiting);
       if (chat !== mine) return null;
+      el.classList.remove('h5-chat-wait');
       mine.view = module.createChatView(el, {
         ui,
         base,
@@ -3140,11 +3148,46 @@
         onSwitched: () => { if (chat === mine && !viewer.switching(mine.key)) void followSwitch(from, mine.taskId, mine.terminalId, 'terminal'); },
       });
       return mine.view;
-    }, () => { if (chat === mine) tell('This part of the page could not be loaded. Check the connection and reload the page.', 'error'); return null; });
+    };
+    // With the code at hand the view is drawn now: a kept conversation is there in the first frame.
+    mine.ready = chatModule ? Promise.resolve(make(chatModule))
+      : ui.loadChat().then(make, () => { if (chat === mine) tell('This part of the page could not be loaded. Check the connection and reload the page.', 'error'); return null; });
     ackChat();
     if (pointerMode()) translateInput.focus({ preventScroll: true });
     autosize();
   }
+  // ── A chat session asked for before it is opened ("Coming back to a session" in docs/design/claude-chat-page.md) ──
+  // At the press on its row (the task list, Recent, the sheet), or when the pointer rests on it, the view's code and its conversation are asked for;
+  // what is not opened is dropped unused. The code alone is loaded at an idle moment once the page knows of a chat session.
+  const CHAT_HOVER_MS = 150;
+  let chatHover = 0;
+  const chatCode = () => ui.preloadChat().then(module => (chatModule = module), () => null); // a failure: opening the session says so
+  function prefetchChat(value) {
+    const [sourceKey, taskId, id] = value.split('|');
+    const hit = resolveRef(`${sourceKey}|${taskId}`);
+    if (!hit || hit.from.status === 'offline' || (chat && chat.key === warmKey(hit.from, hit.item.id, id))) return;
+    const base = `${hit.from.tasksBase}/${hit.item.id}/terminals/${encodeURIComponent(id)}/chat`;
+    void chatCode().then(module => module && module.prefetch(base));
+  }
+  const chatRowAt = event => (event.target && event.target.closest ? event.target.closest('[data-chat]') : null);
+  document.addEventListener('pointerdown', event => { const row = chatRowAt(event); if (row) prefetchChat(row.dataset.chat); }, { capture: true, passive: true });
+  document.addEventListener('pointerover', event => {
+    const row = event.pointerType === 'mouse' ? chatRowAt(event) : null;
+    if (!row || row.contains(event.relatedTarget)) return;
+    clearTimeout(chatHover);
+    chatHover = setTimeout(() => { if (row.dataset.chat) prefetchChat(row.dataset.chat); }, CHAT_HOVER_MS); // gone when it became a terminal meanwhile
+  }, { capture: true, passive: true });
+  document.addEventListener('pointerout', event => { const row = chatRowAt(event); if (row && !row.contains(event.relatedTarget)) clearTimeout(chatHover); }, { capture: true, passive: true });
+  // The page's lists hold a chat session: its code is loaded when the page has nothing else to do.
+  function preloadChatCode() {
+    if (chatCodeAsked) return;
+    const chats = rows => Array.isArray(rows) && rows.some(row => row && row.ui === 'chat');
+    if (!chats(terminals) && !chats(recentList) && ![...peeks.values()].some(peek => chats(peek.terminals))) return;
+    chatCodeAsked = true;
+    const load = () => void chatCode();
+    if (window.requestIdleCallback) window.requestIdleCallback(load, { timeout: 4000 }); else setTimeout(load, 1500);
+  }
+
   // ── "Terminal" and "Chat", the two views of one Claude session (scripts/h5-shell/view-switch.mjs; "One kind, two views" in docs/design/claude-chat-page.md) ──
   const viewIdent = (from, taskId, id) => {
     const shared = sharedEntry({ sourceKey: from.key, taskId: String(taskId), terminalId: String(id), title: '' });

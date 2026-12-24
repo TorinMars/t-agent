@@ -29,9 +29,23 @@ function Line({ name, text, retry }) {
   );
 }
 
+// The conversation is on its way: nothing for a moment, then three quiet bars where it will be.
+export const WAIT_MS = 300;
+function Waiting() {
+  const [late, setLate] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setLate(true), WAIT_MS); return () => clearTimeout(timer); }, []);
+  if (!late) return null;
+  return (
+    <Box className="h5-chat-waiting" role="status" aria-label={t('Loading…')} sx={theme => ({ ...column(theme), py: 1.5, display: 'flex', flexDirection: 'column', gap: 1.5 })}>
+      {['60%', '85%', '45%'].map(width => <Box key={width} sx={{ width, height: 12, borderRadius: 1, bgcolor: 'action.hover' }} />)}
+    </Box>
+  );
+}
+
 function Loading({ view, retry }) {
+  if (view.loading && !view.unsupported && !view.failed) return <Waiting />;
   const text = view.unsupported ? t('This engine needs an update for chat sessions')
-    : view.failed ? t(view.failed) : view.loading ? t('Loading…') : '';
+    : view.failed ? t(view.failed) : '';
   if (!text) return null;
   return (
     <Box className="h5-chat-empty" sx={theme => ({ ...column(theme), py: 1.5, fontSize: 14, color: view.failed || view.unsupported ? 'error.main' : 'text.secondary', display: 'flex', alignItems: 'center', gap: 1 })}>
@@ -65,15 +79,18 @@ function Queue({ items, takeBack }) {
   );
 }
 
-export function ChatView({ ui, controller, openFile, openChange, openLink, onStatus, edit, panel }) {
+// `memory`: kept by chat-mount.jsx while the session is not shown (`open`, `more`, `place`).
+export function ChatView({ ui, controller, openFile, openChange, openLink, onStatus, edit, panel, memory = {} }) {
   const touch = useStore(ui, state => state.input === 'touch');
   const view = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const panelOpen = useSyncExternalStore(panel.subscribe, panel.get);
   const panelFocus = useSyncExternalStore(panel.subscribe, panel.focus);
   const phone = !useMediaQuery('(min-width: 900px)', { noSsr: true });
   const { chat } = view;
-  const [open, setOpen] = useState(() => new Set());
-  const [more, setMore] = useState(() => new Map());
+  const [open, setOpen] = useState(() => memory.open || new Set());
+  const [more, setMore] = useState(() => memory.more || new Map());
+  memory.open = open;
+  memory.more = more;
   const rows = useMemo(() => toRows(chat, open), [chat, open]);
   const queued = useMemo(() => queuedMessages(chat), [chat.queue]); // eslint-disable-line react-hooks/exhaustive-deps
   const root = useRef(null);
@@ -109,7 +126,7 @@ export function ChatView({ ui, controller, openFile, openChange, openLink, onSta
       <Loading view={view} retry={() => controller.retry()} />
       {view.olderFailed ? <Line name="h5-chat-history-failed" text={view.olderFailed} retry={() => { void controller.retryOlder(); }} /> : null}
       {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
-      {empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} />}
+      {empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} memory={memory} />}
       <Queue items={queued} takeBack={id => controller.takeBack(id)} />
       {view.unsupported || view.failed ? null : <ChatStatusRow ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />}
       <ChatRequest pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />

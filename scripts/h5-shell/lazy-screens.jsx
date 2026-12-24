@@ -139,6 +139,8 @@ export const ViewDialogScreen = screen(viewSwitch, 'ViewDialog', state => Boolea
 
 // "Updated to v…" (UpdatedNotice.jsx): no button opens it. The updater calls this when the update status says the person has a notice to see; the
 // chunk asks for the notice, waits until the page is free and draws the dialog in a root of its own. A chunk that cannot be loaded shows nothing.
+// "T-Agent {version} is ready" (update-ready.mjs): loaded when the update status names a prepared version, and to take the notice back.
+export const showUpdateReady = (ui, status) => import('./screen-update-ready.jsx').then(module => module.syncUpdateReady(ui, status), () => {});
 export const showUpdatedNotice = ui => import('./screen-updated.jsx').then(module => module.showUpdatedNotice(ui), () => {});
 
 // The Run dialog of a browser workflow ("Run from the page" in docs/design/browser-workflows.md): Settings opens it with `{ workflow }` (a workflow or its

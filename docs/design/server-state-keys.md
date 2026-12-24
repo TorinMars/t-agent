@@ -106,11 +106,13 @@ The server keeps small pieces of state in two key / value tables: `system_state`
 | `live_terminals_v1` | system_state | device | the terminals of this machine whose shell was live, with when each was last used, so a service restart brings them back; shells exist on this machine only | `routes/terminal.js` |
 | `terminal_order_v1:<task>` | system_state | device | the order of the terminals of a task of this machine; other engines read it through the link with the task | `routes/terminal.js` |
 | `update_source_v1` | system_state | device | the choice "Get updates from" of this engine (automatic, the main engine, GitHub): which of the two an engine can reach is a fact of its network, so each engine has its own | `services/update-source.js` |
+| `update_background_v1` | system_state | device | the switch "Download updates in the background" of this engine (on when missing): it describes what this computer's service does by itself, so each engine has its own | `services/update-prepare.js` |
 | `public_address_v1` | system_state | device | the web address people reach this engine at behind a reverse proxy (Settings → Connection → Public address): every engine sits behind its own name, so it is set per engine and never copied to another | `services/public-address.js` |
 | `remote_engine_names_v1` | system_state | device | which `remote_servers` rows of this machine take their name from their engine (row ids are machine-relative) | `services/engine-name.js` |
 | `terminal_pending_deletes_v1` | system_state | runtime | the sessions of this machine the person deleted with Undo and their deadlines, so a restart finishes the delete instead of bringing the session back | `services/terminal-delete-later.js` |
 | `updated_running_v1` | system_state | runtime | the version this service ran at its last start, to notice an update | `services/updated-notice.js` |
 | `update_state` | system_state | runtime | the progress and result of the last update of this machine | `services/update-manager.js` |
+| `update_prepared_v1` | system_state | runtime | the update this machine has downloaded ahead (version, commit, time, whether its packages were fetched) and the version its packages were last fetched for | `services/update-prepare.js` |
 | `settings_sync_v1` | system_state | runtime | the settings sync's clocks and value hashes per group | `services/settings-sync.js` |
 | `settings_sync_peers_v1` | system_state | runtime | the settings sync's state per peer | `services/settings-sync.js` |
 | `sign_in_handover_used_v1` | system_state | runtime | the ids of sign-in hand-overs already used, each until it expires (at most a minute and a half), so a hand-over works once | `services/sign-in-handover.js` |

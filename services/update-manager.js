@@ -1,4 +1,5 @@
 const fs = require('fs');
+const os = require('os');
 const crypto = require('crypto');
 const path = require('path');
 const https = require('https');
@@ -17,6 +18,7 @@ const {
 } = require('../lib/version-utils');
 const { copyRelease, stageArchive, stageGithubArchive } = require('./archive-updater');
 const { createUpdateSource } = require('./update-source');
+const { createUpdatePrepare } = require('./update-prepare');
 const { prepareWorkspace, trackedChanges, dirtyError } = require('../lib/git-update-workspace');
 const { createUpdateWhenIdle, RESTART_REQUIRED, DEFAULT_QUIET_MS } = require('./update-when-idle');
 const { detectSupervisor } = require('../lib/update-supervisor');
@@ -340,10 +342,11 @@ async function pendingRestart(git = execGit) {
   return { pending: true, target: head || null };
 }
 
-async function check(options) {
+// A check someone asked for (the page, a nudge of a linked engine) downloads a new version at once; the engine's own timer checks leave that to
+// services/update-prepare.js (`background`).
+async function check({ background = false, ...options } = {}) {
   if (applyPromise || restartPromise) throw new Error('UPDATE_IN_PROGRESS');
-  if (checkPromise) return checkPromise;
-  checkPromise = runCheck({ ...options, quiet: true }).catch(error => {
+  if (!checkPromise) checkPromise = runCheck({ ...options, quiet: true }).catch(error => {
     // One of two short codes for the page (lib/update-check-error.js). The output of the failed command stays in the service log: it is not put into the
     // status, so the page never shows it. The last good result (versions, last_checked_at, last_good_status) stays as it was.
     const { code, cause } = classifyCheckError(error);
@@ -351,7 +354,10 @@ async function check(options) {
     saveState({ status: 'failed', stage: null, error: code, error_cause: cause, error_details: own ? error.details || null : null, last_check_failed_at: new Date().toISOString(), message: 'Update check failed' });
     throw Object.assign(new Error(code), { cause_code: cause });
   }).finally(() => { checkPromise = null; });
-  return checkPromise;
+  const answer = await checkPromise;
+  if (background || config.updateCheckEnabled === false) return answer;
+  void prepareInBackground();
+  return publicState();
 }
 
 function execGit(args, timeout = 60_000, { quiet = false, env = {} } = {}) {
@@ -407,7 +413,11 @@ function installDependencies() {
 async function runApply({ force = false, expectNoRestart = false } = {}) {
   clearLog();
   saveState({ status: 'updating', stage: 'refreshing_version', error: null, message: 'Confirming the remote version' });
-  const checked = await runCheck({ force: true });
+  // A version that was downloaded ahead and is still the announced one is applied as it is, without asking the network again.
+  const prepared = force ? null : await preparation.ready(state.remote_version);
+  const checked = prepared
+    ? { ...publicState(), status: 'available', remote_version: prepared.version, restart_required: prepared.restart_required }
+    : await runCheck({ force: true });
   const source = checkedSource;
   if (checked.status !== 'available') throw new Error('NO_UPDATE_AVAILABLE');
   // The target was re-read just now: an update that was allowed to skip the idle check must not restart because the remote moved meanwhile.
@@ -415,9 +425,10 @@ async function runApply({ force = false, expectNoRestart = false } = {}) {
 
   let restartRequired = true;
   if (installationType() === 'archive') await applyArchiveUpdate(checked, source);
-  else restartRequired = await applyGitUpdate(checked, force, source);
+  else restartRequired = await applyGitUpdate(checked, force, source, prepared);
 
   if (!restartRequired) {
+    await preparation.drop();
     logUpdate('completed', 'Frontend update finished; dependency install, build and service restart skipped, existing shell connections kept');
     return saveState({ status: 'current', stage: 'completed', restart_required: false,
       local_version: checked.remote_version, error: null, error_details: null,
@@ -430,6 +441,23 @@ async function runApply({ force = false, expectNoRestart = false } = {}) {
   // A non-zero exit code makes both systemd Restart=on-failure and macOS KeepAlive bring the new version up.
   setTimeout(() => process.exit(75), 750).unref();
   return publicState();
+}
+
+// The packages of a new version, fetched ahead into npm's cache: an install of its two package files in a temporary folder of its own, without scripts, removed
+// afterwards. node_modules of this install is not touched; the install at the restart finds the packages in the cache.
+async function prefetchDependencies(commit) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-update-deps-'));
+  try {
+    for (const file of ['package.json', 'package-lock.json']) fs.writeFileSync(path.join(folder, file), `${await quietGit(['show', `${commit}:${file}`])}\n`);
+    await runUpdateCommand(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], {
+      cwd: folder,
+      env: { ...npmEnv(), npm_config_loglevel: 'warn' },
+      timeout: 10 * 60_000,
+      maxBuffer: 8 * 1024 * 1024,
+    }, { stage: 'prefetching', errorCode: 'NPM_PREFETCH_FAILED', quiet: true });
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 function verifyNodePty() {
@@ -458,16 +486,18 @@ async function backupDatabase(metadata = {}) {
   return backupPath;
 }
 
-async function applyGitUpdate(checked, force, source) {
+async function applyGitUpdate(checked, force, source, prepared = null) {
   saveState({ status: 'updating', stage: 'checking_workspace', message: 'Checking the Git workspace' });
   const changes = await trackedChanges(execGit);
   if (changes.length && !force) throw dirtyError(changes);
 
-  saveState({ status: 'updating', stage: 'fetching', message: 'Fetching Git updates' });
-  // From the main engine the check that ran just before has fetched and verified the commit.
+  // From the main engine the check that ran just before has fetched and verified the commit; a prepared one is here already.
   const fromMain = checked.source === 'main';
-  if (!fromMain) await execGit(['fetch', config.gitRemote, `+refs/heads/${config.gitBranch}:refs/remotes/${config.gitRemote}/${config.gitBranch}`]);
-  const target = fromMain ? source.commit : `${config.gitRemote}/${config.gitBranch}`;
+  if (!prepared) {
+    saveState({ status: 'updating', stage: 'fetching', message: 'Fetching Git updates' });
+    if (!fromMain) await execGit(['fetch', config.gitRemote, `+refs/heads/${config.gitBranch}:refs/remotes/${config.gitRemote}/${config.gitBranch}`]);
+  }
+  const target = prepared ? prepared.commit : fromMain ? source.commit : `${config.gitRemote}/${config.gitBranch}`;
   if (!target) throw new Error('NO_GIT_CHANGES');
   const remoteVersionText = await execGit(['show', `${target}:VERSION.json`]);
   const targetManifest = validateVersionManifest(JSON.parse(remoteVersionText));
@@ -517,7 +547,10 @@ async function apply(options = {}) {
   // A restart was accepted and the process exits within a second, or a restart is being prepared: an update started now would be cut off halfway.
   // Nothing is saved, the state stays as it is.
   if (serverRestart.pending() || restartPromise) throw Object.assign(new Error('RESTART_PENDING'), { statusCode: 409 });
-  applyPromise = runApply(options).catch(error => {
+  // A download that is under way is waited for: the two never run beside each other.
+  const downloading = preparation.running();
+  if (downloading) saveState({ status: 'updating', stage: 'waiting_for_download', error: null, message: 'Waiting for the background download to finish' });
+  applyPromise = (downloading ? downloading.then(() => runApply(options)) : runApply(options)).catch(error => {
     if (error.message === RESTART_REQUIRED) throw error; // the state is what the re-check just saved: available
     saveState({
       status: 'blocked',
@@ -563,7 +596,7 @@ async function prepareRestart(target) {
 }
 
 async function restartForPending({ target } = {}) {
-  if (applyPromise || restartPromise) throw new Error('UPDATE_IN_PROGRESS');
+  if (applyPromise || restartPromise || preparation.running()) throw new Error('UPDATE_IN_PROGRESS');
   if (serverRestart.pending()) throw new Error('RESTART_PENDING');
   const run = prepareRestart(target).finally(() => { if (restartPromise === run) restartPromise = null; });
   restartPromise = run;
@@ -581,6 +614,38 @@ const serverRestart = createServerRestart({
   exit: code => process.exit(code),
   schedule: (fn, ms) => setTimeout(fn, ms).unref(),
 });
+
+// "Download updates in the background" (services/update-prepare.js).
+const preparation = createUpdatePrepare({
+  db,
+  git: quietGit,
+  isGit: () => installationType() === 'git',
+  runningCommit,
+  remote: config.gitRemote,
+  branch: config.gitBranch,
+  prefetch: prefetchDependencies,
+  busy: () => Boolean(applyPromise || restartPromise) || serverRestart.pending(),
+  log: message => logUpdate('background', message),
+  checksEnabled: config.updateCheckEnabled !== false,
+  lastCheckedAt: () => state.last_checked_at,
+  check: () => check({ background: true }),
+  state: () => ({ status: state.status, remote_version: state.remote_version, checked_source: checkedSource }),
+});
+// One preparation for the newest version that was announced; a version announced while it ran is taken next.
+async function prepareInBackground() {
+  const version = state.remote_version;
+  await preparation.prepare(checkedSource);
+  if (state.remote_version !== version) await preparation.prepare(checkedSource);
+}
+const background = {
+  view: () => ({ enabled: preparation.enabled(), supported: installationType() === 'git' }),
+  async set(enabled) {
+    await preparation.setEnabled(enabled);
+    // Turned on: what is known to be available is downloaded now.
+    if (enabled) void prepareInBackground();
+    return background.view();
+  },
+};
 
 // "Update all" (updateWhenIdle below): the idle wait that updates or restarts this service once a person asked for it. Nothing starts it by itself.
 const idleUpdate = createUpdateWhenIdle({
@@ -613,6 +678,7 @@ function publicState() {
     check_interval_seconds: config.updateCheckIntervalMs / 1000,
     log: recentLog(),
     update_when_idle: idleUpdate.publicState(),
+    ...preparation.publicState((localManifest && localManifest.app_version) || state.local_version),
   };
 }
 
@@ -623,7 +689,8 @@ function markNotified(version) {
 
 function start() {
   if (!config.updateCheckEnabled || timer) return;
-  const schedule = () => check().catch(error => console.error('[update-check]', safeError(error) + (error.cause_code && error.cause_code !== error.message ? ` (${error.cause_code})` : '')));
+  void preparation.restore().catch(error => console.error('[update-check]', safeError(error))).finally(() => preparation.start());
+  const schedule = () => check({ background: true }).catch(error => console.error('[update-check]', safeError(error) + (error.cause_code && error.cause_code !== error.message ? ` (${error.cause_code})` : '')));
   setTimeout(schedule, Math.min(config.updateCheckStartupDelayMs, config.updateCheckIntervalMs)).unref();
   timer = setInterval(schedule, config.updateCheckIntervalMs);
   timer.unref();
@@ -643,4 +710,4 @@ const requestRestart = () => serverRestart.request();
 // True from an accepted restart until the exit, and while a restart is being prepared: POST /api/system/apply-update answers 409 RESTART_PENDING.
 const restartPending = () => serverRestart.pending() || Boolean(restartPromise);
 
-module.exports = { apply, check, markNotified, publicState, readLocalManifest, start, npmEnv, bootId, runningVersion, setIdleProbe, updateWhenIdle, restartSupport, requestRestart, restartPending };
+module.exports = { apply, check, markNotified, publicState, readLocalManifest, start, npmEnv, bootId, runningVersion, setIdleProbe, updateWhenIdle, restartSupport, requestRestart, restartPending, background };

@@ -111,6 +111,11 @@ I18n.add({
   'Update failed: {1}': '更新失败：{1}',
   // "Updated to v…" (UpdatedNotice.jsx)
   'Updated to v{1}': '已更新到 v{1}',
+  'T-Agent {1} is ready': 'T-Agent {1} 已准备好',
+  'v{1} is downloaded and ready. Restart to use it.': 'v{1} 已下载完成，重启后生效。',
+  'v{1} is downloaded and ready. Install it to use it.': 'v{1} 已下载完成，安装后生效。',
+  'Downloading v{1} in the background…': '正在后台下载 v{1}…',
+  'Not downloaded in the background: {1}': '未能在后台下载：{1}',
   // The banner of an engine on an older version (VersionSkew.jsx); {3} is the list of features, already translated
   '{1} runs an older version (v{2}). {3} is not in step with it until it updates.': '{1} 运行的是旧版本（v{2}）。在它更新之前，{3}与它不同步。',
   '{1} runs an older version (v{2}). {3} are not in step with it until it updates.': '{1} 运行的是旧版本（v{2}）。在它更新之前，{3}与它不同步。',

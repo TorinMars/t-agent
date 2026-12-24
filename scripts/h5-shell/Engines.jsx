@@ -30,7 +30,7 @@ import { ClaudeChatLimitSection } from './ClaudeChatLimit.jsx';
 import { ClaudeCodeSection } from './ClaudeCodeSettings.jsx';
 import { EnvironmentSection } from './EnvironmentCompare.jsx';
 import { MainEngineSection } from './MainEngine.jsx';
-import { UpdateSourceSetting } from './UpdateSourceSetting.jsx';
+import { UpdateBackgroundSetting, UpdateSourceSetting } from './UpdateSourceSetting.jsx';
 import { ADVANCED_SECTIONS } from './settings-target.mjs';
 import { ScopeLabel, SettingsSyncStatus, SyncNote, refreshSettingsSync, useSyncAfterSave } from './ScopeLabel.jsx';
 import { orderDevices } from './device-order.mjs';
@@ -707,6 +707,7 @@ export function DeviceGroups({ state, ui, request = null, detailsRequest = null,
         />
       ) : null}
       <UpdateSourceSetting key={infoKey} path={infoServer ? `/api/device-settings/${infoServer.id}/system/update-source` : '/api/system/update-source'} opened={infoOpened} />
+      <UpdateBackgroundSetting key={`background:${infoKey}`} path={infoServer ? `/api/device-settings/${infoServer.id}/system/update-background` : '/api/system/update-background'} opened={infoOpened} />
       <Actions>
         {/* Restart keeps its own button and confirmation dialog (Restart.jsx); it is for this machine only. */}
         {!infoServer && restartHere ? <RestartButton restart={localRestart} bootId={localRestart.bootId} /> : null}

@@ -52,7 +52,8 @@ export function classify(status) {
   if (status.status === 'available') {
     if (status.install_type === 'docker') return { ...base, phase: 'unavailable', reason: 'This engine is managed by Docker. Update the image on the host' };
     const blocked = status.update_when_idle && status.update_when_idle.blocked_by;
-    return { ...base, phase: 'ready', ...(blocked && blocked.length ? { blocked } : {}) };
+    const downloaded = Boolean(status.prepared && status.prepared.version === target);
+    return { ...base, phase: 'ready', ...(downloaded ? { downloaded } : {}), ...(blocked && blocked.length ? { blocked } : {}) };
   }
   if (status.status === 'current') return { ...base, phase: 'unavailable', reason: 'Up to date' };
   if (status.status === 'local_newer') return { ...base, phase: 'unavailable', reason: 'Current version is newer' };
@@ -282,7 +283,7 @@ function LinkedRow({ row, locked, choose, onToggle, onRetry }) {
   const last = failed ? [versions, lastCheckedText(row.checkedAt, tfill)].filter(Boolean).join(' · ') : '';
   const line = failed ? checkFailureText(row.kind, row.name, tfill)
     : row.phase === 'checking' ? t('Checking…')
-    : row.phase === 'ready' ? [versions, row.note ? t(row.note) : blockedText(row.blocked, tfill)].filter(Boolean).join(' · ')
+    : row.phase === 'ready' ? [versions, row.downloaded ? t('Ready to restart') : '', row.note ? t(row.note) : blockedText(row.blocked, tfill)].filter(Boolean).join(' · ')
       : greyed ? [pill ? '' : t(row.reason), row.current].filter(Boolean).join(' · ') // the pill already says "Up to date"
         : progressText(row);
   const tone = row.phase === 'done' ? 'success.main' : row.phase === 'failed' || row.phase === 'timeout' || failed ? 'error' : 'text.secondary';
@@ -303,7 +304,7 @@ function LinkedRow({ row, locked, choose, onToggle, onRetry }) {
           <Box component="span" className="h5-update-linked-name" translate="no" title={row.name} sx={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{row.name}</Box>
           {row.linked ? <Typography component="span" variant="caption" color={greyed ? 'text.disabled' : 'text.secondary'} sx={{ flexShrink: 0 }}>{t('Linked')}</Typography> : null}
         </Box>
-        <Typography className="h5-update-linked-state" variant="body2" color={greyed ? 'text.disabled' : tone} sx={{ overflowWrap: 'anywhere' }} translate={row.phase === 'ready' && !row.note && !row.blocked ? 'no' : undefined}>{line}</Typography>
+        <Typography className="h5-update-linked-state" variant="body2" color={greyed ? 'text.disabled' : tone} sx={{ overflowWrap: 'anywhere' }} translate={row.phase === 'ready' && !row.note && !row.blocked && !row.downloaded ? 'no' : undefined}>{line}</Typography>
         {last ? <Typography className="h5-update-linked-last" variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{last}</Typography> : null}
       </Box>
       {failed && onRetry ? <Button className="h5-update-linked-retry" size="small" onClick={() => onRetry(row.id)} sx={{ flexShrink: 0 }}>{t('Try again')}</Button> : null}

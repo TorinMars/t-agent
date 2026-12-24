@@ -168,7 +168,7 @@ function Banner({ notice, now, expanded, leaving, role, axis, onOpen, onDismiss,
       })}
     >
       <Tile notice={notice} />
-      <EventText notice={notice} now={now} clamp={expanded ? 0 : 2} scroll={expanded} />
+      <EventText notice={notice} now={now} clamp={expanded || notice.sticky ? 0 : 2} scroll={expanded} />
     </Box>
   );
 }
@@ -516,8 +516,9 @@ export function Notice({ state, ui }) {
           ) : top ? (
             <Box sx={{ position: 'relative', width: '100%', isolation: 'isolate' }}>
               <BannerHost key={(expanded || top).id} notice={expanded || top} now={now} expanded={Boolean(expanded)} leaving={isLeaving((expanded || top).id)} claim={claim} onOpen={open} onDismiss={dismiss} onExpand={id => setExpandedId(id)} />
-              {expanded ? <ActionRows notice={expanded} onRun={run} /> : null}
-              {!expanded ? shape.behind.map((notice, index) => (
+              {/* A notice that stays shows its choices at once, as its card does on a computer. */}
+              {expanded || top.sticky ? <ActionRows notice={expanded || top} onRun={run} /> : null}
+              {!expanded && !top.sticky ? shape.behind.map((notice, index) => (
                 <Box key={notice.id} className="h5-notice-edge" aria-hidden="true" sx={theme => ({ ...material(theme), position: 'absolute', zIndex: -1 - index, left: 12 * (index + 1), right: 12 * (index + 1), bottom: -7 * (index + 1), height: 40, borderRadius: `${theme.notices.radius.banner}px`, opacity: 1 - 0.25 * index })} />
               )) : null}
             </Box>

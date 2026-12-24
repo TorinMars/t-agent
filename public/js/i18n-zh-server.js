@@ -344,6 +344,7 @@ I18n.add({
   "Failed to create the working directory: {1}": "工作目录创建失败: {1}",
   "Fast-forwarding the code": "正在快进代码",
   "Fetching Git updates": "正在获取 Git 更新",
+  "Waiting for the background download to finish": "正在等待后台下载完成",
   "File does not exist": "文件不存在",
   "Finished in {1}ms": "完成，耗时 {1}ms",
   "Frontend update finished; dependency install, build and service restart skipped, existing shell connections kept": "前端更新完成，跳过依赖安装、构建和服务重启，保留现有 Shell 连接",

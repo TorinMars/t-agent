@@ -95,8 +95,19 @@ function createEngineUpdateSourceRouter(options = {}) {
   return router;
 }
 
-function createUpdateSourceSettingsRouter({ source = () => require('../services/update-source').createUpdateSource({ db: require('../db') }) } = {}) {
+function createUpdateSourceSettingsRouter({
+  source = () => require('../services/update-source').createUpdateSource({ db: require('../db') }),
+  background = () => require('../services/update-manager').background,
+} = {}) {
   const router = express.Router();
+  // "Download updates in the background" (services/update-prepare.js).
+  router.get('/update-background', (req, res) => {
+    try { res.set('Cache-Control', 'no-store').json(background().view()); } catch (error) { send(res, error); }
+  });
+  router.put('/update-background', express.json({ limit: '1kb' }), async (req, res) => {
+    if (typeof (req.body && req.body.enabled) !== 'boolean') return res.status(400).json({ error: 'VALIDATION_FAILED' });
+    try { res.set('Cache-Control', 'no-store').json(await background().set(req.body.enabled)); } catch (error) { send(res, error); }
+  });
   router.get('/update-source', async (req, res) => {
     try { res.set('Cache-Control', 'no-store').json(view(await source().resolve())); } catch (error) { send(res, error); }
   });

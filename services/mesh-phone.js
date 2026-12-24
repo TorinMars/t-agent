@@ -12,6 +12,8 @@
 //   busy-vpn        another VPN is on and the phone is set not to replace it for a remote wake
 //   not-registered  the phone has no registration (or the engine no longer knows it)
 //   error           the tunnel could not start (`reason` says why)
+// With `up` the phone says which way it is up (`via`): `system`, the private network's own VPN, or `vpn`, through the T-Agent VPN ("Together with the T-Agent VPN").
+// An older app sends none.
 // Nothing here holds a key of the phone, and nothing is logged but the verb and the member's id.
 const crypto = require('node:crypto');
 const meshNet = require('../lib/mesh-net');
@@ -22,6 +24,7 @@ const DEVICE_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const NAME_MAX = 60;
 const WAKE_TIMEOUT_MS = 25_000;
 const STATES = Object.freeze(['up', 'stopped', 'needs-consent', 'busy-vpn', 'not-registered', 'error']);
+const WAYS = Object.freeze(['system', 'vpn']);
 const MTU = 1280;
 const KEEPALIVE = 25;
 
@@ -93,15 +96,16 @@ function createMeshPhone({
   }
 
   // What the phone says about itself (a wake's answer, a stop, a revoke). `request` is the id the wake event carried, when this answers one.
-  function report({ deviceId, state: word, reason, request } = {}) {
+  function report({ deviceId, state: word, reason, request, via } = {}) {
     const id = `phone:${deviceId}`;
     const current = read();
     if (!DEVICE_ID.test(String(deviceId || '')) || !find(current, id)) throw new MeshError('MESH_NO_MEMBER', 'This phone is not a member of the private network', 404);
     if (!STATES.includes(word)) throw new MeshError('MESH_BAD_STATE', 'Unknown state');
     const text = String(reason || '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 200);
-    phones.set(id, { state: word, reason: STOP_REASONS[text] || text, at: now() });
+    const way = word === 'up' && WAYS.includes(via) ? { via } : {};
+    phones.set(id, { state: word, reason: STOP_REASONS[text] || text, at: now(), ...way });
     const wait = pending.get(String(request || ''));
-    if (wait && wait.member === id) { pending.delete(request); wait.resolve({ state: word, reason: text }); }
+    if (wait && wait.member === id) { pending.delete(request); wait.resolve({ state: word, reason: text, ...way }); }
     return { ok: true };
   }
 
@@ -119,7 +123,7 @@ function createMeshPhone({
       throw new MeshError('MESH_NO_EVENT', 'The wake request could not be sent', 500);
     }
     const result = await answer;
-    return { ok: result.state === 'up', state: result.state, reason: REASONS[result.state] || result.reason || '', member: { id: member.id, name: member.name, address: member.address } };
+    return { ok: result.state === 'up', state: result.state, reason: REASONS[result.state] || result.reason || '', ...(result.via ? { via: result.via } : {}), member: { id: member.id, name: member.name, address: member.address } };
   }
 
   // Removes any member but this computer: on the hub first (a failure leaves everything as it was), then the record; a phone is told to stop and forget.
@@ -151,7 +155,7 @@ function createMeshPhone({
   const decorate = member => {
     if (member.kind !== 'phone') return {};
     const last = phones.get(member.id);
-    return { phone: last ? { state: last.state, reason: last.reason, at: last.at } : null };
+    return { phone: last ? { state: last.state, reason: last.reason, at: last.at, ...(last.via ? { via: last.via } : {}) } : null };
   };
 
   return { join, report, wake, remove, rename, decorate, STATES };

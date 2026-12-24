@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Builds the phone's member of the private network from apps/mesh ("The phone as a member" in docs/design/private-network.md): tagent-mesh-tun, a static linux/arm64 program
-// (CGO off) that the app's VPN service starts as a process of its own with the tun descriptor left open, the same way as the VPN core (docs/design/android-vpn.md "The fd launcher").
+// (CGO off) that the app starts as a process of its own, the same way as the VPN core (docs/design/android-vpn.md "The fd launcher"): on the tun descriptor of the private network's VPN,
+// or without one beside the T-Agent VPN, as a member with its own network stack and a local proxy ("Together with the T-Agent VPN").
 //   apps/android/app/src/main/jniLibs/arm64-v8a/libtagentmesh.so       the program (named lib*.so so that Android installs it executable into nativeLibraryDir)
 //   apps/android/app/src/main/assets/licenses/wireguard-go-MIT.txt      the licence of the WireGuard module it contains
 // Neither is committed. A build is cached in apps/android/.cache/ under the hash of its inputs (every file of apps/mesh except dist, the Go version, the flags). Run by Gradle

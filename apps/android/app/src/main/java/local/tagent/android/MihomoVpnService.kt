@@ -8,11 +8,22 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import androidx.core.app.ServiceCompat
 import local.tagent.android.core.Capture
 import local.tagent.android.core.Json
 import local.tagent.android.core.LogTail
+import local.tagent.android.core.MeshHandover
+import local.tagent.android.core.MeshKeepalive
+import local.tagent.android.core.MeshReason
+import local.tagent.android.core.MeshReport
+import local.tagent.android.core.MeshRestore
+import local.tagent.android.core.MeshSource
+import local.tagent.android.core.MeshWay
+import local.tagent.android.core.OtherVpn
+import local.tagent.android.core.MeshIdle
 import local.tagent.android.core.MihomoApi
 import local.tagent.android.core.Notices
 import local.tagent.android.core.PowerCounts
@@ -49,6 +60,8 @@ import java.util.concurrent.Executors
  *   Nothing reads the core's traffic in the background: the VPN screen reads it itself while it is shown.
  * - It comes back by itself while the person wants it on ([VpnStore.wantedOn], docs/design/android-vpn-coming-back.md): [VpnRestorer] starts it after a
  *   restart of the phone and an update of the app, and it is sticky while wanted, so Android starts it again (a null intent) after it ended the process.
+ * - While the private network is on, it goes beside this VPN ("Together with the T-Agent VPN" in docs/design/private-network.md): this service starts, feeds
+ *   and stops its helper ([MeshBeside]) with the core, and hands the private network back to its own VPN when this one ends.
  * - Its notification is the app's one ongoing row, shared with the live connection of the notifications ([OngoingNotice]); it shows no speed and changes only
  *   with a state. When the VPN stops with an error, an ordinary notice says so ([Notifier.showVpnStopped]), so nothing lives only in the row the person may hide.
  */
@@ -65,6 +78,15 @@ class MihomoVpnService : VpnService() {
         const val ACTION_RELOAD = "local.tagent.android.vpn.RELOAD"
         /** On ACTION_RELOAD: when the reload cannot be made, restart at once (the person asked on the VPN screen) instead of by the rule of [VpnApplier]. */
         const val EXTRA_RESTART_IF_FAILS = "local.tagent.android.vpn.RESTART_IF_FAILS"
+        /** The private network beside this VPN: [EXTRA_MESH] is on, off or status. */
+        const val ACTION_MESH = "local.tagent.android.vpn.MESH"
+        private const val EXTRA_MESH = "local.tagent.android.vpn.MESH_DO"
+        private const val EXTRA_MESH_REQUEST = "local.tagent.android.vpn.MESH_REQUEST"
+        private const val EXTRA_MESH_WAKE = "local.tagent.android.vpn.MESH_WAKE"
+        private const val EXTRA_MESH_RESTORE = "local.tagent.android.vpn.MESH_RESTORE"
+        private const val EXTRA_MESH_REASON = "local.tagent.android.vpn.MESH_REASON"
+        /** After Android took the VPN away, how long to wait before looking which VPN is on. */
+        private const val REVOKED_LOOK_MS = 2_000L
         /** How long the core has for a reload: its providers may be fetched while it applies them. */
         private const val RELOAD_TIMEOUT_MS = 90_000
         /** On ACTION_START: the [VpnRestore.Reason] of a start that brings the VPN back without the person. */
@@ -89,6 +111,29 @@ class MihomoVpnService : VpnService() {
         fun start(context: Context, restore: VpnRestore.Reason? = null): Boolean = send(context, ACTION_START, foreground = true, restore)
 
         fun stop(context: Context): Boolean = send(context, ACTION_STOP, foreground = false)
+
+        private fun mesh(context: Context, what: String, extras: Intent.() -> Unit = {}): Boolean = try {
+            context.startService(Intent(context, MihomoVpnService::class.java).setAction(ACTION_MESH).putExtra(EXTRA_MESH, what).apply(extras))
+            true
+        } catch (e: IllegalStateException) {
+            false
+        } catch (e: SecurityException) {
+            false
+        }
+
+        /** The private network on beside this VPN ([request]: the wake it answers; [wake]: with the keepalive; [restore]: without the person). */
+        fun meshOn(context: Context, request: String?, wake: Boolean, restore: Boolean = false): Boolean = mesh(context, "on") {
+            putExtra(EXTRA_MESH_REQUEST, request)
+            putExtra(EXTRA_MESH_WAKE, wake)
+            putExtra(EXTRA_MESH_RESTORE, restore)
+        }
+
+        fun meshOff(context: Context, reason: String): Boolean = mesh(context, "off") { putExtra(EXTRA_MESH_REASON, reason) }
+
+        /** Reads the helper's status now (the private network's screen was opened). */
+        fun meshStatus(context: Context) {
+            mesh(context, "status")
+        }
 
         /** Sets the tunnel up again with the current apps, profile and mode (a no-op while the VPN is off). */
         fun restart(context: Context) {
@@ -130,6 +175,14 @@ class MihomoVpnService : VpnService() {
     }
 
     private val commands = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    /** The private network's helper beside this VPN; only on the commands thread. */
+    private val beside by lazy {
+        MeshBeside(this, onLost = { lost -> queue { meshLost(lost) } }, onNetwork = { queue { meshNetworks() } })
+    }
+    /** The wake that the next "up" answers, and whether that start was made without the person. */
+    private var meshRequest: String? = null
+    private var meshRestoring = false
     private val random = SecureRandom()
     private var tun: ParcelFileDescriptor? = null
     @Volatile private var pid = 0
@@ -155,6 +208,21 @@ class MihomoVpnService : VpnService() {
                 val restartIfFails = intent?.getBooleanExtra(EXTRA_RESTART_IF_FAILS, false) ?: false
                 commands.execute { reloadProfile(restartIfFails) }
             }
+            ACTION_MESH -> {
+                val what = intent?.getStringExtra(EXTRA_MESH)
+                val request = intent?.getStringExtra(EXTRA_MESH_REQUEST)
+                val wake = intent?.getBooleanExtra(EXTRA_MESH_WAKE, false) ?: false
+                val restore = intent?.getBooleanExtra(EXTRA_MESH_RESTORE, false) ?: false
+                val reason = intent?.getStringExtra(EXTRA_MESH_REASON) ?: MeshReason.PERSON
+                commands.execute {
+                    when (what) {
+                        "on" -> meshOn(request, wake, restore)
+                        "off" -> meshOff(reason)
+                        "status" -> meshRead()
+                    }
+                }
+                if (!VpnRuntime.running) return START_NOT_STICKY
+            }
             ACTION_RESTART -> {
                 if (!foreground()) return START_NOT_STICKY
                 epoch++
@@ -171,7 +239,6 @@ class MihomoVpnService : VpnService() {
                 store.wantedOn = VpnRestore.next(store.wantedOn, event)
                 if (restore == null) {
                     restoreOver()
-                    MeshRestorer.personChoseVpn(this) // this VPN was chosen: the private network does not come back over it
                 }
                 if (!foreground(restore)) return START_NOT_STICKY
                 commands.execute {
@@ -223,12 +290,14 @@ class MihomoVpnService : VpnService() {
         store.wantedOn = VpnRestore.next(store.wantedOn, VpnRestore.Event.REVOKED)
         restoreOver()
         epoch++
-        commands.execute { stopAll(null) }
+        commands.execute { stopAll(null, revoked = true) }
     }
 
     override fun onDestroy() {
         epoch++
+        main.removeCallbacksAndMessages(null)
         stopCore()
+        if (MeshRuntime.beside) MeshRuntime.set(MeshRuntime.Status.OFF)
         commands.shutdown()
         if (VpnRuntime.status != VpnRuntime.Status.OFF) VpnRuntime.set(VpnRuntime.Status.OFF, VpnRuntime.problem)
         OngoingNotice.refresh(this)
@@ -279,29 +348,16 @@ class MihomoVpnService : VpnService() {
             .setConfigureIntent(PendingIntent.getActivity(this, 0, Intent(this, VpnActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         for (name in scope.allowed) tryApp { builder.addAllowedApplication(name) }
         for (name in scope.disallowed) tryApp { builder.addDisallowedApplication(name) }
+        // The private network's switch is on: it goes beside this VPN. Its own VPN hands over first, without reporting a stop.
+        val meshStore = MeshStore(this)
+        val carries = MeshHandover.carriesAtStart(meshStore.wasUp || MeshRuntime.running, meshStore.registration != null, MeshVpnService.helper(this).isFile)
+        MeshVpnService.handOver()
+        if (carries) MeshRuntime.set(MeshRuntime.Status.STARTING, way = MeshWay.VPN)
         val device = try { builder.establish() } catch (e: Exception) { null } ?: return fail(getString(R.string.vpn_error_not_allowed))
         tun = device
 
         val port = freePort()
         val secret = ByteArray(32).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
-        val text = try {
-            // The provider files and geo databases mirrored from the main engine ("Files" in docs/design/vpn-engine-core.md): read from the mirror.
-            val mirror = EngineFilesRunner.startOptions(store)
-            VpnConfig.build(
-                profile,
-                VpnConfig.Options(
-                    controllerPort = port, secret = secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, engineTests = engine.use, onEngineGroups = { VpnRuntime.engineGroups = it.toSet() },
-                    engineFiles = mirror.providers, engineGeo = mirror.geo, onEngineFiles = { VpnRuntime.engineFilesInRun = it },
-                ),
-            )
-        } catch (e: VpnConfigException) {
-            return fail(getString(R.string.vpn_error_bad_profile))
-        }
-        // The config holds the proxies' passwords and the controller's secret: written private to the app, and only for the core to read.
-        store.config.writeText("")
-        store.config.setReadable(false, false)
-        store.config.setReadable(true, true)
-        store.config.writeText(text)
         if (store.log.length() > MAX_LOG_BYTES) store.log.delete()
         // Where this run's part of the log begins (the log goes on across runs): the fallback reads only this run's lines.
         val logStart = store.log.length()
@@ -315,6 +371,29 @@ class MihomoVpnService : VpnService() {
         } catch (e: Exception) {
             null
         } ?: return fail(getString(R.string.vpn_error_protect))
+        // The helper first: the core's configuration names its proxy. Without it the VPN starts all the same.
+        MihomoApi.hidden = null
+        if (carries && !startBeside()) meshFailed()
+        if (epoch != mine) return
+        val text = try {
+            // The provider files and geo databases mirrored from the main engine ("Files" in docs/design/vpn-engine-core.md): read from the mirror.
+            val mirror = EngineFilesRunner.startOptions(store)
+            VpnConfig.build(
+                profile,
+                VpnConfig.Options(
+                    controllerPort = port, secret = secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, engineTests = engine.use, onEngineGroups = { VpnRuntime.engineGroups = it.toSet() },
+                    mesh = beside.carry, onMeshName = { MihomoApi.hidden = it },
+                    engineFiles = mirror.providers, engineGeo = mirror.geo, onEngineFiles = { VpnRuntime.engineFilesInRun = it },
+                ),
+            )
+        } catch (e: VpnConfigException) {
+            return fail(getString(R.string.vpn_error_bad_profile))
+        }
+        // The config holds the proxies' passwords and the controller's secret: written private to the app, and only for the core to read.
+        store.config.writeText("")
+        store.config.setReadable(false, false)
+        store.config.setReadable(true, true)
+        store.config.writeText(text)
         // The capture's sockets: the core serves its commands, the app answers which app owns a connection. Without the second, capture by app finds nothing.
         val captureDir = CaptureClient.dir(this)
         uidServer = if (Build.VERSION.SDK_INT >= 29) {
@@ -377,6 +456,7 @@ class MihomoVpnService : VpnService() {
             VpnRuntime.captureProblem = Words.captureError(this, answer)
         }
         VpnRuntime.set(VpnRuntime.Status.ON, null, port, secret)
+        if (beside.running) meshUp()
         VpnLog.upload(this, force = true)
         stoppedNotice(null)
         VpnRestorer.clearAsk(this)
@@ -502,8 +582,10 @@ class MihomoVpnService : VpnService() {
         fun options(reload: Boolean) = VpnConfig.Options(
             controllerPort = VpnRuntime.port, secret = VpnRuntime.secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, engineTests = VpnRuntime.engineTests, onEngineGroups = { VpnRuntime.engineGroups = it.toSet() },
             engineFiles = mirror.providers, engineGeo = mirror.geo, onEngineFiles = { inRun = it }, reload = reload,
+            mesh = beside.carry, onMeshName = { MihomoApi.hidden = it },
         )
         val text = try { VpnConfig.build(profile, options(false)) } catch (e: VpnConfigException) { return "the profile cannot be used" }
+        if (beside.carry == null) MihomoApi.hidden = null
         val plan = VpnReload.plan(running, text)
         val switching = store.profileSubscription != store.coreSubscription
         when (plan.kind) {
@@ -552,6 +634,169 @@ class MihomoVpnService : VpnService() {
     private fun groups(): List<MihomoApi.Group>? =
         VpnController.get(MihomoApi.proxiesPath(), 8000)?.takeIf { it.status == 200 }?.let { MihomoApi.parseGroups(it.body) }
 
+    // ---- The private network beside this VPN ----
+
+    private fun queue(block: () -> Unit) {
+        try { commands.execute(block) } catch (e: java.util.concurrent.RejectedExecutionException) { /* the service is gone */ }
+    }
+
+    private fun startBeside(): Boolean {
+        val store = MeshStore(this)
+        val registration = store.registration ?: return false
+        val server = protectServer ?: return false
+        val mine = epoch
+        val carry = beside.start(registration, store.keys().first, File(VpnStore(this).dir, "protect.sock"), { server.helperPid = it }) { epoch != mine } ?: return false
+        appLog(VpnStore(this), "info", "The private network goes beside the VPN: ${carry.nets.joinToString(", ")} through it" +
+            if (carry.direct.isEmpty()) "" else "; ${carry.direct.joinToString(", ")} is this phone's own network and is reached directly")
+        return true
+    }
+
+    /** The helper is up and the core has its rules. */
+    private fun meshUp() {
+        MeshRuntime.set(MeshRuntime.Status.UP, way = MeshWay.VPN)
+        MeshRuntime.touch()
+        MeshRuntime.restored = meshRestoring
+        MeshRestorer.up(this)
+        meshKeepalive()
+        meshRead()
+        MeshController.report(this, MeshReport.UP, if (meshRestoring) MeshReason.RESTORED else null, meshRequest)
+        meshRequest = null
+        meshRestoring = false
+        VpnRuntime.notifyChanged()
+    }
+
+    private fun meshFailed() {
+        beside.stop()
+        MeshRestorer.done()
+        MeshRuntime.set(MeshRuntime.Status.OFF, MeshReason.HELPER_FAILED, MeshWay.VPN)
+        MeshController.report(this, MeshReport.ERROR, MeshReason.HELPER_FAILED, meshRequest)
+        meshRequest = null
+        meshRestoring = false
+        VpnRuntime.notifyChanged()
+    }
+
+    private fun meshOn(request: String?, wake: Boolean, restore: Boolean) {
+        if (VpnRuntime.status != VpnRuntime.Status.ON || pid <= 0) {
+            // The VPN ended meanwhile: the private network's own VPN.
+            if (!VpnRuntime.running) {
+                MeshRestorer.done()
+                if (!MeshVpnService.start(this, if (wake || restore) MeshSource.REMOTE else MeshSource.PERSON, request, false, restore)) {
+                    MeshController.report(this, MeshReport.ERROR, MeshReason.START_REFUSED, request)
+                }
+                stopSelf()
+            }
+            MeshRestorer.done()
+            return
+        }
+        if (wake) MeshRuntime.wokenSec = System.currentTimeMillis() / 1000
+        meshRequest = request
+        meshRestoring = restore
+        if (beside.running) {
+            meshUp()
+            return
+        }
+        MeshRuntime.set(MeshRuntime.Status.STARTING, way = MeshWay.VPN)
+        if (!startBeside()) return meshFailed()
+        // When the core takes the new config in place this goes on here; a restart of the core ends in meshUp() of startCore.
+        if (applyMesh()) meshUp()
+    }
+
+    private fun meshOff(reason: String) {
+        val was = beside.running || MeshRuntime.beside
+        if (!was) return
+        main.removeCallbacks(keepaliveCheck)
+        beside.stop()
+        MeshRuntime.set(MeshRuntime.Status.OFF, way = MeshWay.VPN)
+        if (VpnRuntime.status == VpnRuntime.Status.ON && pid > 0) applyMesh()
+        if (reason != MeshReason.REMOVED) MeshController.report(this, MeshReport.STOPPED, reason)
+        VpnRuntime.notifyChanged()
+    }
+
+    /** The helper ended by itself: its rules go, the switch shows why, and the next start of either tries again. */
+    private fun meshLost(lost: Int) {
+        if (beside.pid != lost) return
+        meshFailed()
+        if (VpnRuntime.status == VpnRuntime.Status.ON && pid > 0) applyMesh()
+    }
+
+    /** The phone moved to another network: a gateway network that is now its own is reached directly. */
+    private fun meshNetworks() {
+        if (VpnRuntime.status == VpnRuntime.Status.ON && pid > 0 && beside.refreshNets()) applyMesh()
+    }
+
+    /**
+     * Gives the running core the private network's part of the config as it is now: a reload in place, which keeps the open connections, or a restart of the
+     * core when that cannot be done. True when the reload did it (after a restart, startCore has done the rest).
+     */
+    private fun applyMesh(): Boolean {
+        val store = VpnStore(this)
+        val problem = try { reloadNow(store) } catch (e: Exception) { "an error (${e.javaClass.simpleName})" }
+        if (problem == null) {
+            VpnApplier.reloaded()
+            return true
+        }
+        appLog(store, "info", "The private network is applied by a restart, not in place: $problem")
+        epoch++
+        restoring = null
+        stopCore()
+        startCore()
+        return false
+    }
+
+    private val keepaliveCheck = Runnable { queue { meshKeepalive() } }
+
+    /** After a wake: the keepalive while the wake and the traffic are recent; one check every [MeshIdle.CHECK_MS] only while it is on. */
+    private fun meshKeepalive() {
+        main.removeCallbacks(keepaliveCheck)
+        if (!beside.running || MeshRuntime.wokenSec <= 0) return
+        val status = beside.status()
+        val seconds = MeshKeepalive.seconds(System.currentTimeMillis() / 1000, MeshRuntime.wokenSec, status?.lastTrafficSec ?: 0L, MeshStore(this).idleMinutes)
+        beside.keepalive(seconds)
+        if (seconds == 0) MeshRuntime.wokenSec = 0 else main.postDelayed(keepaliveCheck, MeshIdle.CHECK_MS)
+    }
+
+    private fun meshRead() {
+        val status = if (beside.running) beside.status() else null
+        if (status != null) MeshRuntime.update(status.lastHandshakeSec, status.rxBytes, status.txBytes, status.lastTrafficSec)
+    }
+
+    /**
+     * This VPN ended: the private network goes back to its own VPN when that can start without the person, else it asks ([MeshHandover]). After Android took
+     * the slot away nothing is started.
+     */
+    private fun meshAfterVpn(revoked: Boolean) {
+        meshRequest = null
+        meshRestoring = false
+        if (MeshRuntime.ownVpn) return // it never came beside this VPN
+        val store = MeshStore(this)
+        val on = store.wasUp
+        if (MeshRuntime.beside) MeshRuntime.set(MeshRuntime.Status.OFF, way = MeshWay.VPN)
+        val registered = store.registration != null
+        val helper = MeshVpnService.helper(this).isFile
+        if (revoked) {
+            val app = applicationContext
+            Handler(Looper.getMainLooper()).postDelayed({
+                val next = MeshHandover.afterVpnEnds(on, registered, helper, true, MeshController.otherVpn(app)) { false }
+                if (next.action == MeshHandover.Action.ASK && !MeshRuntime.running && MeshStore(app).wasUp) {
+                    MeshRestorer.ask(app, next.problem ?: MeshRestore.VPN_ENDED, MeshRestore.Reason.APP)
+                }
+            }, REVOKED_LOOK_MS)
+            return
+        }
+        // Only one VPN is on at a time and it was this one, so no other is on.
+        val next = MeshHandover.afterVpnEnds(on, registered, helper, false, OtherVpn.NONE) { MeshController.consentGranted(this) }
+        when (next.action) {
+            MeshHandover.Action.NOTHING -> Unit
+            MeshHandover.Action.ASK -> MeshRestorer.ask(this, next.problem ?: MeshRestore.VPN_ENDED, MeshRestore.Reason.APP)
+            MeshHandover.Action.SYSTEM -> {
+                MeshRuntime.set(MeshRuntime.Status.STARTING)
+                if (!MeshVpnService.start(this, MeshSource.PERSON, null, false)) {
+                    MeshRestorer.ask(this, MeshReason.START_REFUSED, MeshRestore.Reason.APP)
+                }
+            }
+        }
+    }
+
     // ---- Supervision and stop ----
 
     /**
@@ -591,6 +836,8 @@ class MihomoVpnService : VpnService() {
     }
 
     private fun stopCore() {
+        main.removeCallbacks(keepaliveCheck)
+        beside.stop()
         val running = pid
         pid = 0
         if (running > 0) NativeLauncher.stop(running)
@@ -603,7 +850,7 @@ class MihomoVpnService : VpnService() {
         tun = null
     }
 
-    private fun stopAll(problem: String?) {
+    private fun stopAll(problem: String?, revoked: Boolean = false) {
         epoch++
         logStop(if (problem != null) "error" else "off")
         VpnRuntime.engineTests = false
@@ -612,6 +859,7 @@ class MihomoVpnService : VpnService() {
         stopCore()
         VpnRuntime.set(VpnRuntime.Status.OFF, problem)
         if (problem != null) stoppedNotice(problem)
+        meshAfterVpn(revoked)
         leaveRow()
     }
 
@@ -633,6 +881,7 @@ class MihomoVpnService : VpnService() {
         stopCore()
         VpnRuntime.set(VpnRuntime.Status.OFF, message)
         stoppedNotice(message)
+        meshAfterVpn(revoked = false)
         leaveRow()
         VpnRestorer.failed(this, restore)
     }

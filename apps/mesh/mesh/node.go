@@ -48,6 +48,9 @@ type Node struct {
 	mu       sync.Mutex
 	closed   bool
 
+	counting  *countingTun // a phone's member only (cfg.NoInbound)
+	keepalive atomic.Int64 // the persistent keepalive in seconds as it is now
+
 	beforePingRead func() // tests only: runs after an echo is sent, before its reply is read; nil otherwise
 }
 
@@ -89,9 +92,18 @@ func newNode(cfg Config, dialOut func(network, target string) (net.Conn, error))
 		n.gateway = append(n.gateway, netip.MustParsePrefix(g))
 	}
 	// Inbound to this member's own address: stack A hands unmatched TCP and UDP flows to the forwarders.
-	stk.SetTransportProtocolHandler(tcp.ProtocolNumber, tcp.NewForwarder(stk, 0, 1024, n.handleTCP).HandlePacket)
-	stk.SetTransportProtocolHandler(udp.ProtocolNumber, udp.NewForwarder(stk, n.handleUDP).HandlePacket)
+	// Not on a phone beside its VPN (NoInbound): the stack then refuses them, and only answers pings.
+	if !cfg.NoInbound {
+		stk.SetTransportProtocolHandler(tcp.ProtocolNumber, tcp.NewForwarder(stk, 0, 1024, n.handleTCP).HandlePacket)
+		stk.SetTransportProtocolHandler(udp.ProtocolNumber, udp.NewForwarder(stk, n.handleUDP).HandlePacket)
+	}
 	var wgDev tun.Device = tdev
+	if cfg.NoInbound {
+		n.counting = &countingTun{Device: tdev}
+		n.counting.last.Store(time.Now().Unix())
+		wgDev = n.counting
+	}
+	n.keepalive.Store(int64(cfg.Keepalive))
 	if len(n.gateway) > 0 {
 		gw, err := newGatewayStack(cfg.MTU, n.handleTCP, n.handleUDP)
 		if err != nil {
@@ -102,7 +114,12 @@ func newNode(cfg Config, dialOut func(network, target string) (net.Conn, error))
 	}
 
 	logger := device.NewLogger(device.LogLevelError, "mesh: ")
-	n.dev = device.NewDevice(wgDev, conn.NewDefaultBind(), logger)
+	var bind conn.Bind = conn.NewDefaultBind()
+	if cfg.Protect != "" {
+		// The hub socket leaves the phone outside its VPN: no packet is sent from a socket the app did not take out.
+		bind = newProtectedBind(cfg.Protect)
+	}
+	n.dev = device.NewDevice(wgDev, bind, logger)
 	if err := n.dev.IpcSet(cfg.ipc()); err != nil {
 		n.dev.Close()
 		return nil, fmt.Errorf("wireguard config: %w", err)
@@ -112,7 +129,7 @@ func newNode(cfg Config, dialOut func(network, target string) (net.Conn, error))
 		return nil, err
 	}
 	if cfg.ProxyPort > 0 {
-		p, err := ListenProxy("127.0.0.1:"+strconv.Itoa(cfg.ProxyPort), n)
+		p, err := ListenProxyAuth("127.0.0.1:"+strconv.Itoa(cfg.ProxyPort), n, cfg.ProxyUser, cfg.ProxyPassword)
 		if err != nil {
 			n.dev.Close()
 			return nil, err
@@ -244,6 +261,19 @@ func (n *Node) handleUDP(r *udp.ForwarderRequest) {
 	}()
 }
 
+// SetKeepalive sets the persistent keepalive towards the hub (0 = off). Turning it on sends one at once, so the hub
+// learns where this member is now and can reach it.
+func (n *Node) SetKeepalive(seconds int) error {
+	if seconds < 0 || seconds > 65535 {
+		return fmt.Errorf("keepalive out of range")
+	}
+	if err := n.dev.IpcSet(fmt.Sprintf("public_key=%s\nupdate_only=true\npersistent_keepalive_interval=%d\n", hexKey(n.cfg.Hub.PublicKey), seconds)); err != nil {
+		return err
+	}
+	n.keepalive.Store(int64(seconds))
+	return nil
+}
+
 // Status is the state the engine shows.
 type Status struct {
 	Up            bool     `json:"up"`
@@ -256,12 +286,16 @@ type Status struct {
 	UDPFlows      int64    `json:"udpFlows"`
 	StartedAt     int64    `json:"startedAt"`
 	GatewayRoutes []string `json:"gatewayRoutes"`
-	LastTraffic   int64    `json:"lastTraffic,omitempty"` // unix seconds of the last packet through the tun device (TunNode only; keepalives do not count)
+	LastTraffic   int64    `json:"lastTraffic,omitempty"` // unix seconds of the last packet of use (a phone's members; keepalives do not count)
+	Keepalive     int64    `json:"keepalive"`             // the persistent keepalive in seconds now, 0 = off
 }
 
 func (n *Node) Status() Status {
 	s := Status{Up: true, Address: n.self.String(), Proxy: n.ProxyAddr(), TCPFlows: n.tcpFlows.Load(),
-		UDPFlows: n.udpFlows.Load(), StartedAt: n.started.Unix(), GatewayRoutes: n.cfg.GatewayRoutes}
+		UDPFlows: n.udpFlows.Load(), StartedAt: n.started.Unix(), GatewayRoutes: n.cfg.GatewayRoutes, Keepalive: n.keepalive.Load()}
+	if n.counting != nil {
+		s.LastTraffic = n.counting.last.Load()
+	}
 	if out, err := n.dev.IpcGet(); err == nil {
 		for _, line := range strings.Split(out, "\n") {
 			k, v, ok := strings.Cut(line, "=")

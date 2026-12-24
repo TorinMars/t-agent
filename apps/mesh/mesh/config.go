@@ -24,6 +24,12 @@ type Config struct {
 	ControlSocket string   `json:"controlSocket"` // unix socket path, "" = none
 	DenyPorts     []int    `json:"denyPorts"`     // inbound ports never forwarded to 127.0.0.1
 	ListenPort    int      `json:"listenPort"`    // WireGuard UDP port; 0 = any (a member behind NAT needs none)
+
+	// The member of a phone beside its VPN core ("Together with the T-Agent VPN" in docs/design/private-network.md).
+	NoInbound     bool   `json:"noInbound"`     // no connection from another member is forwarded to this device; packets of use are counted (lastTraffic)
+	Protect       string `json:"protect"`       // unix socket of the app that takes the WireGuard socket out of the phone's VPN, "" = none
+	ProxyUser     string `json:"proxyUser"`     // the proxy asks for this name and password (SOCKS5 only), "" = none
+	ProxyPassword string `json:"proxyPassword"` // a secret: never logged
 }
 
 type Hub struct {
@@ -82,6 +88,12 @@ func (c *Config) Normalize() error {
 	}
 	if c.ProxyPort < 0 || c.ProxyPort > 65535 {
 		return errors.New("proxyPort out of range")
+	}
+	if (c.ProxyUser == "") != (c.ProxyPassword == "") || len(c.ProxyUser) > 255 || len(c.ProxyPassword) > 255 {
+		return errors.New("proxyUser and proxyPassword go together, at most 255 bytes each")
+	}
+	if c.NoInbound && len(c.GatewayRoutes) > 0 {
+		return errors.New("a member without inbound connections cannot be a gateway")
 	}
 	return nil
 }

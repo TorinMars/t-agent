@@ -1204,10 +1204,10 @@ test('the VPN: the pinned official core, its notice, the fd launcher, the servic
   for (const part of ['toolbar.inflateMenu(R.menu.apps)', 'AppListTransfer.decode(', 'AppListTransfer.encode(selection)', 'R.string.vpn_apps_replace_title', 'change(next)']) assert.ok(picker.includes(part), `AppsActivity.kt lacks ${part}`);
   const pickerMenu = read(path.join(MAIN, 'res', 'menu', 'apps.xml'));
   for (const id of ['apps_paste', 'apps_copy']) assert.match(pickerMenu, new RegExp(`android:id="@\\+id/${id}"[\\s\\S]*?app:showAsAction="never"`));
-  // The protect server answers only the core (its UID and pid), takes the descriptor from the bytes it reads, and answers one byte; the core installs its
+  // The protect server answers only the core and the private network's helper beside it (the app's UID and their pids), takes the descriptor from the bytes it reads, and answers one byte; the core installs its
   // hook before it reads the config (a first start may download the geo databases while parsing).
   const protectServer = read(path.join(KOTLIN, 'ProtectServer.kt'));
-  for (const part of ['peerCredentials', 'CoreProtect.accepts(peer.uid, Process.myUid(), peer.pid, corePid)', 'ancillaryFileDescriptors', 'service.protect(', 'Os.close(fd)', 'Namespace.FILESYSTEM']) {
+  for (const part of ['peerCredentials', 'CoreProtect.accepts(peer.uid, Process.myUid(), peer.pid, corePid, helperPid)', 'ancillaryFileDescriptors', 'service.protect(', 'Os.close(fd)', 'Namespace.FILESYSTEM']) {
     assert.ok(protectServer.includes(part), `ProtectServer.kt lacks ${part}`);
   }
   const coreMain = read(path.join(ROOT, 'apps', 'android', 'core', 'main.go'));

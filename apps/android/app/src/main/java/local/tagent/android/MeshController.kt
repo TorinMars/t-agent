@@ -14,6 +14,7 @@ import local.tagent.android.core.MeshRegistration
 import local.tagent.android.core.MeshReport
 import local.tagent.android.core.MeshSource
 import local.tagent.android.core.MeshStart
+import local.tagent.android.core.MeshWay
 import local.tagent.android.core.MeshWake
 import local.tagent.android.core.MeshWire
 import local.tagent.android.core.OtherVpn
@@ -22,7 +23,7 @@ import local.tagent.android.core.Json
 /**
  * The private network on the phone ("The phone as a member" in docs/design/private-network.md): joining the engine, the engine's wake requests (the event `mesh-wake` of
  * the live connection, [handleEvent]), what is on the phone that a start would replace ([otherVpn]), and the reports to the engine ([report]). The tunnel itself is
- * [MeshVpnService]; the rules are in core/Mesh.kt.
+ * [MeshVpnService], or beside the app's VPN [MihomoVpnService]; the rules are in core/Mesh.kt and core/MeshBeside.kt.
  */
 object MeshController {
     sealed class Join {
@@ -41,7 +42,7 @@ object MeshController {
     private fun userAgent() = "T-AgentAndroid/" + BuildConfig.VERSION_NAME
 
     /**
-     * Another VPN that is on now: this app's own VPN (T-Agent VPN) or another app's (Clash and the like). Our own tunnel is not counted: on Android 11 and later a
+     * Another VPN that is on now: this app's own VPN (T-Agent VPN, beside which the private network goes) or another app's (Clash and the like). Our own tunnel is not counted: on Android 11 and later a
      * VPN network says when it is this app's (also the one of a process that just ended, still being taken down).
      */
     @Suppress("DEPRECATION")
@@ -50,7 +51,7 @@ object MeshController {
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: return OtherVpn.NONE
         val others = try {
             val vpns = manager.allNetworks.mapNotNull { manager.getNetworkCapabilities(it) }.filter { it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
-            if (Build.VERSION.SDK_INT >= 30) vpns.count { it.ownerUid != Process.myUid() } else vpns.size - (if (MeshRuntime.up) 1 else 0)
+            if (Build.VERSION.SDK_INT >= 30) vpns.count { it.ownerUid != Process.myUid() } else vpns.size - (if (MeshRuntime.up && MeshRuntime.ownVpn) 1 else 0)
         } catch (e: RuntimeException) {
             0
         }
@@ -86,17 +87,26 @@ object MeshController {
         return Join.Done(registration)
     }
 
+    /** The switch off (the person, or the engine removed the phone), in whichever way it is up. */
+    fun stop(context: Context, reason: String = MeshReason.PERSON) {
+        val own = MeshRuntime.ownVpn
+        MeshRestorer.stopped(context, reason)
+        if (own) MeshVpnService.stop(context, reason) else if (VpnRuntime.running) MihomoVpnService.meshOff(context, reason)
+        else if (MeshRuntime.running) Live.post { MeshRuntime.set(MeshRuntime.Status.OFF) }
+    }
+
     /** Tells the engine the state of the tunnel (a background thread of its own); [request] is the id of the wake request this answers. A 404 means the engine removed this phone. */
     fun report(context: Context, state: MeshReport, reason: String? = null, request: String? = null) {
         val app = context.applicationContext
         val store = MeshStore(app)
         if (store.registration == null && state != MeshReport.NOT_REGISTERED) return
         val base = base(app) ?: return
+        val via = if (state == MeshReport.UP) MeshRuntime.way else null
         Live.background {
             val cookie = try { CookieManager.getInstance().getCookie(base) } catch (e: Throwable) { null }
             val answer = HttpCall(
                 "POST", "$base/api/android-app/mesh/state", cookie, userAgent(), mapOf("X-Requested-With" to "XMLHttpRequest"),
-                readTimeoutMs = 15_000, maxBytes = 16 * 1024, jsonBody = MeshWire.stateBody(store.deviceId, state, reason, request),
+                readTimeoutMs = 15_000, maxBytes = 16 * 1024, jsonBody = MeshWire.stateBody(store.deviceId, state, reason, request, via),
             ).execute()
             if (answer != null && answer.status == 404) forgetAndStop(app)
         }
@@ -105,8 +115,11 @@ object MeshController {
     /** The engine no longer knows this phone: the tunnel ends and the registration and key pair are dropped (a new join makes a new pair). */
     fun forgetAndStop(context: Context) {
         MeshStore(context).forget()
-        if (MeshRuntime.running) MeshVpnService.stop(context, MeshReason.REMOVED)
-        Live.post { MeshRuntime.set(MeshRuntime.Status.OFF) }
+        if (MeshRuntime.running) stop(context, MeshReason.REMOVED)
+    }
+
+    private fun wakeBeside(context: Context, request: String) {
+        if (!MihomoVpnService.meshOn(context, request, wake = true)) report(context, MeshReport.ERROR, MeshReason.START_REFUSED, request)
     }
 
     /** One event of the live connection: the engine asks this phone to bring the tunnel up, or says it was removed. Never starts anything the rules refuse. */
@@ -124,12 +137,14 @@ object MeshController {
         // Another VPN is looked for first: asking about the consent takes its slot (VpnSlot).
         val decision = MeshPolicy.decide(MeshSource.REMOTE, store.registration != null, MeshRuntime.up, otherVpn(app), store.allowWakeOverVpn) { consentGranted(app) }
         when (decision) {
-            is MeshStart.AlreadyUp -> {
+            is MeshStart.AlreadyUp -> if (MeshRuntime.beside) {
+                wakeBeside(app, request.id)
+            } else {
                 MeshRuntime.touch()
                 report(app, MeshReport.UP, null, request.id)
             }
             is MeshStart.Refuse -> report(app, decision.report, decision.reason, request.id)
-            is MeshStart.Start -> if (!MeshVpnService.start(app, MeshSource.REMOTE, request.id, decision.replacing)) report(app, MeshReport.ERROR, MeshReason.START_REFUSED, request.id)
+            is MeshStart.Start -> if (decision.way == MeshWay.VPN) wakeBeside(app, request.id) else if (!MeshVpnService.start(app, MeshSource.REMOTE, request.id, decision.replacing)) report(app, MeshReport.ERROR, MeshReason.START_REFUSED, request.id)
             // Only the person is asked; a remote wake never gets these.
             is MeshStart.AskConsent, is MeshStart.AskReplace -> report(app, MeshReport.NEEDS_CONSENT, null, request.id)
         }

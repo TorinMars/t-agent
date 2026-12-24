@@ -79,6 +79,11 @@ class MeshStore(context: Context) {
         get() = prefs.getString(KEY_PID)?.toIntOrNull() ?: 0
         set(value) = if (value <= 0) prefs.remove(KEY_PID) else prefs.putString(KEY_PID, value.toString())
 
+    /** The pid of the helper beside the T-Agent VPN ([MeshBeside]), to end one a dead app process left behind. */
+    var besidePid: Int
+        get() = prefs.getString(KEY_BESIDE)?.toIntOrNull() ?: 0
+        set(value) = if (value <= 0) prefs.remove(KEY_BESIDE) else prefs.putString(KEY_BESIDE, value.toString())
+
     /** The id of the last wake request taken (a request is taken once, also when the engine replays it). */
     var lastRequest: String?
         get() = prefs.getString(KEY_REQUEST)
@@ -93,6 +98,7 @@ class MeshStore(context: Context) {
         const val KEY_ALLOW = "allow_wake_over_vpn"
         const val KEY_REPLACED = "replaced_vpn"
         const val KEY_PID = "helper_pid"
+        const val KEY_BESIDE = "beside_pid"
         const val KEY_REQUEST = "last_request"
         const val KEY_WAS_UP = "was_up"
         const val KEY_RESTARTS = "restart_times"

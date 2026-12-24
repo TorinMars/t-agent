@@ -557,6 +557,7 @@
     <string name="vpn_state_stopping">Stopping</string>
     <string name="vpn_problem">The VPN could not run</string>
     <string name="vpn_comes_back">Comes back after a restart and after an update.</string>
+    <string name="vpn_carries_mesh">Carries the private network</string>
     <string name="vpn_autostart">Allow Autostart for T-Agent</string>
     <string name="vpn_autostart_detail">On Xiaomi, OPPO, vivo and Huawei phones allow Autostart for T-Agent, or the system will not start it after a restart.</string>
     <string name="vpn_replace_other">This turns off the VPN that is on now (for example Clash). Android allows one VPN at a time.</string>
@@ -942,6 +943,8 @@
     <string name="mesh_state_off">Off. It starts when you turn it on or when another device asks for this phone.</string>
     <string name="mesh_state_starting">Starting…</string>
     <string name="mesh_state_up">On</string>
+    <string name="mesh_state_up_vpn">On, through the T-Agent VPN</string>
+    <string name="mesh_via_vpn_limit">Through the VPN, other devices cannot open connections to this phone.</string>
     <string name="mesh_state_stopping">Stopping…</string>
     <string name="mesh_state_error">Stopped with a problem</string>
     <string name="mesh_no_engine">No engine is paired yet.</string>
@@ -970,16 +973,16 @@
     <string name="mesh_allow_wake_detail">Off by default. When another device asks for this phone while another VPN (for example Clash) is on, the phone answers “busy with another VPN” and leaves that VPN alone. Turn it on to let that request replace the other VPN.</string>
     <string name="mesh_vpn_settings">Android’s VPN settings</string>
     <string name="mesh_vpn_settings_detail">See which VPN is on, or turn another one on again.</string>
-    <string name="mesh_outro">Android allows one VPN at a time. When this one starts it replaces the VPN that is on now, and when it stops you are asked to turn that one back on. To remove this phone from the network, use the Private network page or tcli mesh remove.</string>
+    <string name="mesh_outro">Android allows one VPN at a time. When this one starts it replaces the VPN that is on now, and when it stops you are asked to turn that one back on. To remove this phone from the network, use the Private network page or tcli mesh remove. With the T-Agent VPN on, the private network goes through it and replaces nothing.</string>
     <string name="mesh_replace_title">Replace the VPN that is on?</string>
     <string name="mesh_replace_other">This replaces the VPN that is on now (for example Clash) until the private network stops. You will get a notice to turn it back on.</string>
-    <string name="mesh_replace_tagent">This replaces the T-Agent VPN until the private network stops. You will get a notice to turn it back on.</string>
     <string name="mesh_replace_action">Replace</string>
     <string name="mesh_comes_back">Comes back after a restart and after an update.</string>
     <string name="mesh_came_back">Turned on again by itself: it was on when the app was updated or closed, or the phone restarted.</string>
     <string name="notify_mesh_restore">Tap to turn the private network back on</string>
     <string name="mesh_restore_consent">Android no longer allows T-Agent\'s VPN: another VPN app may have taken over.</string>
     <string name="mesh_restore_other_vpn">Another VPN is on. The private network does not replace it by itself.</string>
+    <string name="mesh_restore_vpn_ended">The T-Agent VPN, which carried the private network, was turned off.</string>
     <string name="mesh_restore_too_often">T-Agent was closed several times in a row, so the private network did not start again by itself.</string>
     <string name="mesh_vpn_back_title">Turn your VPN back on</string>
     <string name="mesh_vpn_back_text">The private network stopped, and the VPN it replaced is still off. Tap to open Android’s VPN settings.</string>

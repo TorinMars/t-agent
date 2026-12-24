@@ -2,7 +2,9 @@ package mesh
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -17,17 +19,21 @@ import (
 // told apart by the first byte. Everything is dialed through the mesh (the userspace stack).
 // Only IP literals are accepted as destinations: the mesh has no names.
 type Proxy struct {
-	ln net.Listener
-	d  Dialer
-	wg sync.WaitGroup
+	ln             net.Listener
+	d              Dialer
+	wg             sync.WaitGroup
+	user, password string // when set, SOCKS5 asks for them (RFC 1929) and HTTP CONNECT is refused
 }
 
-func ListenProxy(addr string, d Dialer) (*Proxy, error) {
+func ListenProxy(addr string, d Dialer) (*Proxy, error) { return ListenProxyAuth(addr, d, "", "") }
+
+// ListenProxyAuth is ListenProxy that serves only a SOCKS5 client with this name and password (both empty: no authentication).
+func ListenProxyAuth(addr string, d Dialer, user, password string) (*Proxy, error) {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
-	p := &Proxy{ln: ln, d: d}
+	p := &Proxy{ln: ln, d: d, user: user, password: password}
 	go p.serve()
 	return p, nil
 }
@@ -55,6 +61,8 @@ func (p *Proxy) handle(c net.Conn) {
 	}
 	if first[0] == 5 {
 		p.socks(c, br)
+	} else if p.user != "" {
+		fmt.Fprint(c, "HTTP/1.1 407 Proxy Authentication Required\r\nConnection: close\r\n\r\n")
 	} else {
 		p.httpConnect(c, br)
 	}
@@ -176,7 +184,11 @@ func (p *Proxy) socks(c net.Conn, br *bufio.Reader) {
 	if _, err := readFull(br, methods); err != nil {
 		return
 	}
-	c.Write([]byte{5, 0}) // no authentication: the proxy listens on 127.0.0.1 only
+	if p.user == "" {
+		c.Write([]byte{5, 0}) // no authentication: the proxy listens on 127.0.0.1 only
+	} else if !p.authenticate(c, br, methods) {
+		return
+	}
 	rh := make([]byte, 3)
 	if _, err := readFull(br, rh); err != nil || rh[0] != 5 {
 		return
@@ -206,6 +218,44 @@ func (p *Proxy) socks(c net.Conn, br *bufio.Reader) {
 	default:
 		socksReply(c, 7, nil)
 	}
+}
+
+// authenticate runs the name and password exchange of RFC 1929; false ends the connection.
+func (p *Proxy) authenticate(c net.Conn, br *bufio.Reader, methods []byte) bool {
+	if bytes.IndexByte(methods, 2) < 0 {
+		c.Write([]byte{5, 0xff}) // none of the offered methods
+		return false
+	}
+	c.Write([]byte{5, 2})
+	field := func() (string, bool) {
+		n, err := br.ReadByte()
+		if err != nil {
+			return "", false
+		}
+		b := make([]byte, n)
+		_, err = readFull(br, b)
+		return string(b), err == nil
+	}
+	version, err := br.ReadByte()
+	if err != nil || version != 1 {
+		return false
+	}
+	user, ok := field()
+	if !ok {
+		return false
+	}
+	password, ok := field()
+	if !ok {
+		return false
+	}
+	// Both are compared, in constant time.
+	good := subtle.ConstantTimeCompare([]byte(user), []byte(p.user)) & subtle.ConstantTimeCompare([]byte(password), []byte(p.password))
+	if good != 1 {
+		c.Write([]byte{1, 1})
+		return false
+	}
+	c.Write([]byte{1, 0})
+	return true
 }
 
 // udpAssociate relays datagrams between the client's UDP socket and mesh UDP flows, one flow per destination.

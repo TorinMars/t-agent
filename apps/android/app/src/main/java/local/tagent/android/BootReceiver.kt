@@ -20,7 +20,7 @@ class BootReceiver : BroadcastReceiver() {
             else -> return
         }
         NotificationService.sync(context)
-        // The private network first: the VPN's restore stays out of the way while the tunnel is coming back.
+        // With the VPN coming back too, the private network waits for it and goes beside it.
         MeshRestorer.restore(context, if (reason == VpnRestore.Reason.BOOT) MeshRestore.Reason.BOOT else MeshRestore.Reason.UPDATE)
         VpnRestorer.restore(context, reason)
         AdbForwardService.sync(context)

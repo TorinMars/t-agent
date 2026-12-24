@@ -345,7 +345,7 @@ test('android: no user-facing English literals in the Kotlin', () => {
   const SINK = /(?:\b(?:setText|setTitle|setMessage|setContentTitle|setContentText|setSubText|setTicker|setPositiveButton|setNegativeButton|setNeutralButton|linesDialog|row|actionRow|section)\(\s*|Toast\.makeText\([^,]+,\s*|(?<!layout)\.(?:text|title|subtitle|label|hint|contentDescription|stateDescription)\s*=\s*|\b(?:contentDescription|hint)\s*=\s*)"((?:[^"\\]|\\.)*)"/g;
   // Deliberate English in the core: logs, the copied diagnostics (Battery, Last selection), and names that are data (stored or sent to the engine).
   const CORE_DATA = new Set(['PowerReport.kt', 'BallShot.kt', 'CoreProtect.kt', 'SelfRoute.kt', 'LogTail.kt']);
-  const CORE_DATA_LINES = [/const val UNNAMED = /, /const val FALLBACK = /, /var name = "Imported rules"/, /file\["name"\] = "T-Agent rules"/];
+  const CORE_DATA_LINES = [/const val UNNAMED = /, /const val FALLBACK = /, /var name = "Imported rules"/, /file\["name"\] = "T-Agent rules"/, /"(?:IP-CIDR|NETWORK),/]; // the last: rules written into the VPN core's configuration
   const offenders = [];
   for (const file of files) {
     const relative = path.relative(source, file).split(path.sep).join('/');

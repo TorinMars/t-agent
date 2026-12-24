@@ -6404,6 +6404,7 @@ I18n.add({
   "No sound from the microphone. Check the input device in the system's sound settings.": "\u9ea6\u514b\u98ce\u6ca1\u6709\u58f0\u97f3\u3002\u8bf7\u5728\u7cfb\u7edf\u7684\u58f0\u97f3\u8bbe\u7f6e\u91cc\u68c0\u67e5\u8f93\u5165\u8bbe\u5907\u3002",
   "No sound from the microphone. The T-Agent app was updated while it was open: reopen it.": "\u9ea6\u514b\u98ce\u6ca1\u6709\u58f0\u97f3\u3002T-Agent \u5e94\u7528\u5728\u6253\u5f00\u671f\u95f4\u88ab\u66f4\u65b0\u4e86\uff0c\u8bf7\u91cd\u65b0\u6253\u5f00\u5b83\u3002",
   "The T-Agent app was updated": "T-Agent \u5e94\u7528\u5df2\u66f4\u65b0",
+  "Reopen the Mac app": "\u91cd\u65b0\u6253\u5f00 Mac \u5e94\u7528",
   "Reopen it to use the new version. Until then the microphone may not work in it.": "\u91cd\u65b0\u6253\u5f00\u540e\u624d\u4f1a\u7528\u4e0a\u65b0\u7248\u672c\u3002\u5728\u8fd9\u4e4b\u524d\uff0c\u5e94\u7528\u91cc\u7684\u9ea6\u514b\u98ce\u53ef\u80fd\u7528\u4e0d\u4e86\u3002",
   "Quit it (\u2318Q) and open it again.": "\u8bf7\u9000\u51fa\uff08\u2318Q\uff09\u540e\u518d\u6253\u5f00\u3002",
   "Voice input is not set up. Open Settings.": "\u8bed\u97f3\u8f93\u5165\u5c1a\u672a\u8bbe\u7f6e\u3002\u8bf7\u6253\u5f00\u8bbe\u7f6e\u3002",

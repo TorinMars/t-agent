@@ -1278,3 +1278,20 @@ test('a database created at schema 29 has nothing to migrate: the default is "Wh
   after.close();
   assert.equal(require('../services/learn').AUDIO_SETTINGS.audio_sentences_at.default, 'start');
 });
+
+test('a schema 31 database gets the pin columns of the shared clipboard (schema 33) and keeps its entries', t => {
+  const root = temp(t);
+  assert.equal(openDb({ TAGENT_HOME: root }).status, 0);
+  const file = path.join(root, 'db.sqlite');
+  const old = new Database(file);
+  old.exec(['pin', 'pinned_at', 'pin_updated_at', 'pin_updated_by'].map(column => `ALTER TABLE clipboard_entries DROP COLUMN ${column};`).join(' '));
+  old.prepare("INSERT INTO clipboard_entries (id, kind, text, source_kind, source_id, created_at, updated_at, sync_seq) VALUES ('e1', 'text', 'kept', 'web', 'x', 1, 1, 1)").run();
+  old.pragma('user_version = 31');
+  old.close();
+  const result = openDb({ TAGENT_HOME: root });
+  assert.equal(result.status, 0, result.stderr);
+  const after = new Database(file, { readonly: true });
+  assert.equal(after.pragma('user_version', { simple: true }), CODE_SCHEMA);
+  assert.deepEqual(after.prepare('SELECT text, pin, pinned_at FROM clipboard_entries').get(), { text: 'kept', pin: '', pinned_at: 0 });
+  after.close();
+});

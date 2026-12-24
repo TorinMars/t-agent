@@ -12,12 +12,14 @@ Text and images copied on one of the person's devices are on the others (the own
 
 Default off (it reads the clipboard), tcli group `clip`, test area `clipboard`, no page-time surface.
 
+Pins and the history panel of the Mac are parts of this same app: no new app, no pinned place; their settings are on the app's page and, for the panel's shortcut, among the Desktop window's preferences.
+
 ## Who does what
 
 - **Every engine** keeps the whole history: its database and `<data home>/clipboard/` (images). The main engine is one of them; it is the engine the phone talks to (the app's routes are main-engine only). The history is **shared** state, company computers included, because the owner wants K01 in it.
 - **A Mac engine** also watches its system clipboard and writes to it, while the app is on and the switch "Share this device's clipboard" is on.
 - **Any other engine** keeps and syncs the history; its page says that its clipboard is not shared (not a Mac).
-- **The web page** shows the history, copies an entry to the browser's clipboard, and adds the browser's clipboard with one button (or a paste on the app's page). A browser cannot watch a clipboard by itself.
+- **The web page** shows the history with the pinned entries first (their letter in the row, a pin button on each row; "Pinned as B", "Unpinned"; "Clear all" asks and offers "Clear unpinned" too), copies an entry to the browser's clipboard, and adds the browser's clipboard with one button (or a paste on the app's page). A browser cannot watch a clipboard by itself.
 - **Dense rows** (with a pointer; `dense-rows.mjs`): a history entry is one 32px line with the text at the left and "<device> · <time>" in caption at the right end; a longer text takes two lines (44px at most, the whole of it in the tooltip), an image is at most 40px high, Copy and Delete are 28px buttons, and the search field (32px) shares its line with "Add from this device". Rows are measured by `scripts/test-h5-dense-lists-browser.cjs`; touch input mode keeps the finger sizes.
 - **The phone** (phase 2) receives automatically, woken by an engine event, and sends with one tap.
 
@@ -38,17 +40,31 @@ The switch is **device** state (`clipboard_device_v1`, default on): it describes
 | `created_at` | ms |
 | `updated_at`, `updated_by` | the last change (delete or restore), and the engine that made it |
 | `deleted` | 1: a tombstone, with no content |
+| `pin`, `pinned_at` | the letter of a pinned entry and the time it was pinned; empty and 0 otherwise ("Pins") |
+| `pin_updated_at`, `pin_updated_by` | the last change of the pin, and the engine that made it |
 | `sync_seq` | this database's change number (local, never sent) |
 
 A copy of files (Finder) is not an entry. Content that equals the newest entry, made less than 60 s before, is not added again (Apple's Universal Clipboard brings the same copy to a second Mac). The history is kept without a limit of age.
 
-**Privacy.** Everything that is copied is kept, passwords from password managers included (the owner's choice). The ways out: delete one entry (with Undo), "Clear all" (asks first, cannot be undone), and the switch of a device.
+The four pin fields are schema 33 (`ensureTable` of `services/clipboard-store.js` adds them to an older database).
+
+**Privacy.** Everything that is copied is kept, passwords from password managers included (the owner's choice). The ways out: delete one entry (with Undo), "Clear all" (asks first, cannot be undone), "Clear unpinned" in the same question, and the switch of a device.
+
+## Pins
+
+A pinned entry stays at the top and keeps a letter: the first free one of `b c d e f g h i j k l m n o r s t u x` when it is pinned (`p` and `y` are keys of the panel's own actions). At most 19; pinning a twentieth answers 409 `CLIPBOARD_PIN_LIMIT` "No more than 19 entries can be pinned.". The pinned entries are listed first, in the order of pinning (`pinned_at`, then id); then the history, newest first. Pinning changes neither `updated_at` nor the entry's place in the history. It is part of the shared history: every engine and device shows the same pins with the same letters.
+
+- **Deleting** a pinned entry removes its pin. Undo brings the entry back with its pin, with its letter if that is still free, else the next free one (none free: unpinned).
+- **Clear all** removes everything, pins included. **Clear unpinned** removes every entry that is not pinned and cannot be undone either.
 
 ## Merge rule (nothing is lost)
 
 - Entries are a **union by id**: two engines that copy at the same time give two entries.
 - The list is newest first by `created_at`, then by id, the same on every device. An engine gives no two of its entries one time (a later entry of the same millisecond takes the next one).
-- For one id the later `updated_at` wins; at a tie a tombstone wins; then the greater `updated_by`. Only delete and restore change an entry.
+- For one id the later `updated_at` wins; at a tie a tombstone wins; then the greater `updated_by`. Only delete and restore change these.
+- **The pin is a register of its own** beside that: the later `pin_updated_at` wins, then the greater `pin_updated_by`, letter and `pinned_at`. A deleted entry is never pinned. So a pin and a delete on two engines do not undo each other by accident.
+- **One letter, one entry.** Two engines that cannot reach each other may give the same letter to two entries, or together pin more than 19. After all pages of a round, every engine applies the same rule: in the order of pinning (then id) each entry keeps its letter while no earlier one has it; the others then take the first free letter in the same order; one that finds none is unpinned (the entry stays). The change is stamped one millisecond after the pin it replaces, so engines that see the same pins write the same thing, and any later change of a person wins.
+- **Clear unpinned** removes the entries made by then that have no pin and whose pin was not changed since, as tombstones (`updated_by` of the clearing engine, so every engine writes the same one), and stores a mark `{ at, by }` (`clipboard_clear_unpinned_v1`, the later mark wins). The mark travels with the pages of the sync and is applied after the rows of the round, because the pins decide what it takes; an entry that arrives later and that the mark would take is refused. The pins known where the clear was made decide: a pin made on another engine in the second before the sync carried the clear there is lost with its entry.
 - **Clear all** is a mark `{ at, by }` (`clipboard_clear_v1`), the later mark wins: every entry created by then is removed with its image, and such an entry that arrives later is refused. (A copy made on a computer whose clock is behind, right after a clear, can be refused.)
 - Delete removes the content and the image file is collected later; the record is kept in `undo_deletes` for the window of Undo ([deleting-and-undo.md](deleting-and-undo.md)). A restore has a newer `updated_at`, so it wins on every engine.
 
@@ -72,7 +88,9 @@ States of the watcher (`state` in the API): `off` (app off), `paused` (switch of
 
 ## Sync between engines
 
-`services/clipboard-sync.js`, `routes/clipboard-sync.js`; capability `clipboard:sync`; link tokens only; pages and image pieces travel in the settings sync's AES-256-GCM envelopes (HKDF info `t-agent clipboard v1`). **Pull and poke:** an engine asks each online peer for the rows after the highest change number it has from it (`POST /v1/clipboard/pull`), fetches the images it lacks in pieces of 1 MB (`POST /v1/clipboard/blob`), then applies. After a local change it sends `POST /v1/clipboard/poke` to its peers, which pull at once (150 ms debounce), so a copy arrives in about a second. A peer that applied something pokes its own peers. A round also runs at the start, when a link comes online and every 60 s. `GET /v1/clipboard/status` and `PUT /v1/clipboard/device` serve the list of devices. Sync and watcher run only while the app is on.
+`services/clipboard-sync.js`, `routes/clipboard-sync.js`; capability `clipboard:sync` (pins need no capability: an older peer ignores the pin fields, and its status has no `pins: true`); link tokens only; pages and image pieces travel in the settings sync's AES-256-GCM envelopes (HKDF info `t-agent clipboard v1`). **Pull and poke:** an engine asks each online peer for the rows after the highest change number it has from it (`POST /v1/clipboard/pull`), fetches the images it lacks in pieces of 1 MB (`POST /v1/clipboard/blob`), then applies. After a local change it sends `POST /v1/clipboard/poke` to its peers, which pull at once (150 ms debounce), so a copy arrives in about a second. A peer that applied something pokes its own peers. A round also runs at the start, when a link comes online and every 60 s.
+
+**Older peers.** A peer without pins keeps syncing everything else: its rows carry no pin, so they never change a pin here (a tombstone of it still removes the entry and its pin), and it ignores the pin fields and the unpinned mark (it learns a "Clear unpinned" from the tombstones). Pins do not pass through it to a third engine. When both sides first know pins, the puller reads that peer's rows again from the start, once (`pins` in `clipboard_sync_peers_v1`), so entries taken before get their pins. `GET /v1/clipboard/status` and `PUT /v1/clipboard/device` serve the list of devices. Sync and watcher run only while the app is on.
 
 ## The API of the page and the Android app
 
@@ -80,17 +98,18 @@ Mounted at `/api/clipboard` (the page) and `/api/android-app/clipboard` (the app
 
 | Call | Answer |
 | --- | --- |
-| `GET /?q=&before=&limit=` | `{ entries, more, seq, device: { state, share, error }, limits: { text_bytes, image_bytes }, enabled }`, newest first; `before` is a `created_at` |
+| `GET /?q=&before=&limit=` | `{ entries, pins, more, seq, device: { state, share, error }, limits: { text_bytes, image_bytes }, enabled }`. Without `before`, `entries` is the pinned entries (order of pinning) followed by the history, newest first; `limit` (50, at most 200) counts the history only, so a short read such as the phone's still finds the newest. With `before` (a `created_at` of a history entry) only history. `pins` has the pinned entries (of the search) on every page. `history_panel: true` on this Mac's own page (a local address) while the desktop window runs with the panel's shortcut on |
 | `GET /changes?after=<seq>&wait=<0-25>` | long poll: `{ seq, entries, cleared_at, enabled }` with the entries (tombstones included) changed after `seq`; `reset: true` when `after` is beyond the engine's numbers (read the list again) |
 | `GET /entries/:id` | the entry with its whole text |
 | `GET /entries/:id/image` | the image bytes |
 | `POST /` | `{ kind: 'text', text }` or `{ kind: 'image', mime, data (base64) }`, with `source: { kind: 'phone'\|'web', name }` -> `{ entry, added }`. A phone's id is the header `X-TA-Device`. 409 `CLIPBOARD_OFF`, 413 `CLIPBOARD_TOO_LARGE`, 400 `CLIPBOARD_INVALID` |
 | `DELETE /entries/:id` | `{ ok, undo }`; `POST /entries/:id/restore` -> `{ entry }` |
-| `DELETE /` | clear all: `{ ok, removed }` |
+| `PUT /entries/:id/pin` | `{ pinned: true \| false }` -> `{ entry, pins }`. 400 `VALIDATION_FAILED`, 404 `CLIPBOARD_NOT_FOUND`, 409 `CLIPBOARD_PIN_LIMIT` |
+| `DELETE /` | clear all: `{ ok, removed }`; `DELETE /?keep=pins` clears the unpinned ones. Any other `keep` is 400 `VALIDATION_FAILED` and removes nothing |
 | `GET /devices` | `{ devices: [{ instance_id, name, self, online, supported, share, state }] }` |
 | `PUT /devices/:instanceId` | `{ share }` -> the same list |
 
-An entry in an answer: `{ id, kind, text, truncated, mime, size, created_at, updated_at, deleted, source: { kind, id, name } }`. `text` is cut after 64 KB in lists and changes (`truncated: true`; fetch the entry). A request of the Android app carries `X-TA-Device` (and `X-TA-Device-Name`); the list and changes answers then also have `phone: { share }`, `POST /` answers 409 `CLIPBOARD_PAUSED` while that switch is off, `GET /devices` ends with the phones (`instance_id` `phone:<id>`) and `PUT /devices/phone:<id>` sets one's switch.
+An entry in an answer: `{ id, kind, text, truncated, mime, size, created_at, updated_at, deleted, source: { kind, id, name }, pin, pinned_at }` (`pin` is the letter or `''`). `text` is cut after 64 KB in lists and changes (`truncated: true`; fetch the entry). A request of the Android app carries `X-TA-Device` (and `X-TA-Device-Name`); the list and changes answers then also have `phone: { share }`, `POST /` answers 409 `CLIPBOARD_PAUSED` while that switch is off, `GET /devices` ends with the phones (`instance_id` `phone:<id>`) and `PUT /devices/phone:<id>` sets one's switch.
 
 ## Phase 2: the Android app
 
@@ -138,11 +157,78 @@ The owner's request (2026-12-24): when the computer receives a copy of another d
 
 Tests: `ClipBubbleTest.swift` (in the window's `--self-test`), `test/clip-bubbles.test.js`, `scripts/test-h5-attention-widget-browser.cjs`.
 
+## The history panel on the Mac
+
+A panel with the interaction of the open-source clipboard manager Maccy (MIT), over our own shared clipboard: what was copied on every device of the person, not a history of its own. The engine's part ("The API of the panel") is built; the native panel in the desktop window is built next, against that API.
+
+**Where it lives.** In the T-Attention desktop window of a Mac (`widgets/macos`, AppKit; [attention-desktop-window.md](attention-desktop-window.md)): it runs all the time, registers global shortcuts without a permission, talks to this Mac's engine and already asks for the Accessibility permission for pasting. The panel is native and dark, in the window's material. It exists only while the Shared clipboard app is on. Its shortcut has a switch among the window's preferences (`clip_history`, "Clipboard history with Shift+Command+V", on by default, kept on this Mac; `widget.clip-history` of `tcli settings`).
+
+**Opening and closing.** Shift+Command+V opens it at the pointer (top left corner at the pointer, moved to stay inside the visible frame of that screen), and closes it. The app in front stays in front and keeps its cursor: the panel takes the keyboard without activating the window's app. It closes on Escape (the first one closes, it does not clear the search), on a click outside, when another app takes the keyboard, and after copying or pasting; the search is dropped. With Shift+Command still held after opening, each further press of V moves the highlight one row down (wrapping); letting go then copies the highlighted row and closes. Letting go without a second press does nothing.
+
+**Choosing an entry only copies it.** Return and a click copy it to this Mac's clipboard and close; the person pastes with Command+V. This is the main path and what the footer shows first. Option+Return and Option+click copy and paste, as an extra.
+
+**The panel.** 450 pt wide; as high as its content, at most 70% of the screen's visible height and 640 pt; 8 pt corners, a light hairline edge. A search row (32 pt: magnifier, field "Type to search", a clear mark) that has the keyboard from the start. The pinned entries, a hairline, the history. A row is 24 pt, one line of 13 pt: a text cut in the middle with leading and trailing spaces as `·`, a line break as `⏎`, a tab as `⇥` (dim); a picture as a thumbnail up to 40 pt high and "Picture"; a 14 pt pin mark at the left of a pinned row, replaced by a check on the entry that is on this Mac's clipboard now; at the right, dim 11 pt, the device and the shortcut (`⌘1` to `⌘9` for the first nine of the history as shown, `⌘B` for a pinned one), always shown. The highlighted row has the system's selected tint; the pointer highlights a row; the matched part of a search is bold, and when the middle cut would hide it the row is cut so it stays visible. A footer (24 pt, 11 pt dim): "⏎ Copy   ⌥⏎ Paste   ⌥P Pin   ⌥⌫ Delete" ("Unpin" on a pinned row) and the number of entries; for 5 s after a delete "Deleted   ⌘Z Undo". A preview (a second panel of 360 pt to the right, or to the left without room) appears 1.5 s after a row is highlighted and at once with Command+Y, which also hides it (it comes back 1.5 s after the next change of the highlight): at most 10,000 characters monospaced 12 pt, or the picture, then "Copied on", "Copied" and for a picture its size. States: loading (three dim rows), "Nothing copied yet", "No matches", "T-Agent could not be reached" with "Try again", "Shared clipboard is off" with "Open its page". The footer is not shown while loading, unreachable or off.
+
+| Key | Does |
+| --- | --- |
+| typing | filters by a case-insensitive part of the text; a picture never matches; the first row is highlighted |
+| Down, Ctrl+N, Ctrl+J / Up, Ctrl+P, Ctrl+K | next / previous row, no wrap |
+| Command+Down, Page Down / Command+Up, Page Up | last / first row |
+| Return | copy the highlighted entry and close |
+| Option+Return | copy, close and paste (Command+V) |
+| Command+1 to 9 | copy that entry of the history and close |
+| Option+1 to 9 | copy and paste it |
+| Command+letter, Option+letter | the same for the pinned entry with that letter |
+| Option+P | pin or unpin the highlighted entry |
+| Option+Delete | delete it everywhere; Command+Z puts it back within 5 minutes |
+| Option+Command+Delete | "Clear the history? Pinned entries stay. This cannot be undone." |
+| Control+U | empty the search |
+| Command+Y | show or hide the preview |
+| Command+, | open the Shared clipboard page |
+| Escape | close |
+
+**Pins** are those of the shared history ("Pins"): the same on every device, shown first on the app's page too.
+
+**Pasting** needs the Accessibility permission of the desktop window, the one the bubble uses. Without it the entry is copied, the panel stays open and its footer says "Copied. Allow pasting in System Settings" with "Open Settings".
+
+**Not taken from Maccy:** paste without formatting (entries are plain text and pictures), fuzzy and regular-expression search, sort orders, popup positions, the menu bar icon, ignore lists (one shared history with its own rules), and copying the search text on Return with no match. Control+letter is never a pin's shortcut, so Ctrl+N, P, J, K and U keep their meaning. Copying an entry does not move it in the history; a new pin goes to the end of the pinned group.
+
+### The API of the panel
+
+At `/api/attention/widget/history`, with the desktop window's credential as for every route of the window (`Authorization: Bearer <token>` from this machine; else 401 `WIDGET_TOKEN_INVALID`). JSON; errors `{ error, message }`; `Cache-Control: no-store`. Code: `routes/clip-panel.js`, `services/clip-panel.js`; test `test/clip-panel.test.js`. "Off" below means the app Shared clipboard is off: every route but the list and the changes then answers 409 `CLIPBOARD_OFF`. An id outside `[A-Za-z0-9_-]{1,100}`, or of no live entry, answers 404 `CLIPBOARD_NOT_FOUND`. Errors of any route: 500 `INTERNAL_ERROR`.
+
+A **row**: `{ id, kind: "text" | "image", text, truncated, tail, snippet, pin, pinned_at, created_at, size, mime, device, source_kind: "engine" | "phone" | "web", image }`.
+
+- `text`: the first 1,000 characters (empty for a picture). `truncated`: there is more; `tail` then holds the last 200 characters (else `""`), for the cut in the middle.
+- `snippet`: with `q`, when the first match starts at character 200 or later: up to 200 characters starting 60 before the match; else `""`. Show it, cut at its start, so the match is visible.
+- `pin`: the letter in lower case, or `""`; `pinned_at` ms or 0. `created_at` ms. `size` bytes.
+- `device`: the name stored with the entry (an engine's name, a phone's name, "Web page", "TM1 (tcli)"); `source_kind` says which kind.
+- `image`: for a picture the path of its file on this Mac (make the thumbnail, the preview and its pixel size from it), else `null`. A path without extension; the type is `mime`.
+
+| Call | Parameters | Answer | Errors |
+| --- | --- | --- | --- |
+| `GET /` | `q` (part of the text, any case), `before` (the `created_at` of the last history row), `limit` (history rows, default 100, at most 200) | `{ enabled, share, state, seq, current, pins: [row], entries: [row], more, total, matched }`. `pins`: all pinned entries of the search, in the order of pinning, on every page. `entries`: the history without the pinned ones, newest first. `total`: all entries, pins included; `matched`: those of the search (= `total` without `q`). While off: `enabled: false`, empty lists, 0, `current: null` | none |
+| `GET /changes` | `after` (the `seq` the panel has), `current` (the id it has, empty for none), `wait` (0 to 10 s) | `{ seq, current, enabled, share, state }`. Held until the history's number is not `after` or the entry on the clipboard is not `current`, else until `wait` ends; answers at once without `after` or `wait`. After a change, read `GET /` again | 400 `VALIDATION_FAILED` (bad `after`) |
+| `GET /entries/:id` | | `{ entry: row, chars }`: `entry.text` is at most 10,000 characters, `entry.truncated` says there is more, `entry.tail` is `""`; `chars` is the whole length | 404, 409 |
+| `GET /entries/:id/image` | | the picture's bytes with its type (the same file as `image`) | 404 (not a picture too), 409 |
+| `POST /entries/:id/copy` | no body | `{ ok: true, current }`, sent when this Mac's clipboard holds the entry. No new entry is made (the echo rule) | 404, 409 `CLIPBOARD_OFF` (also while this Mac's sharing switch is off), 503 `CLIPBOARD_NOT_WRITTEN` |
+| `PUT /entries/:id/pin` | `{ "pinned": true \| false }` | `{ entry: row, pins: [row] }` | 400 `VALIDATION_FAILED`, 404, 409 `CLIPBOARD_PIN_LIMIT`, 409 `CLIPBOARD_OFF` |
+| `DELETE /entries/:id` | | `{ ok: true, undo: { kind: "clipboard", deleted_at, expires_at, window_ms } }` (times ISO 8601) | 404, 409 |
+| `POST /entries/:id/restore` | no body | `{ entry: row }` | 404 `DELETE_NOT_UNDOABLE`, 410 `UNDO_EXPIRED`, 409 `CLIPBOARD_OFF` |
+| `DELETE /?keep=pins` | `keep=pins` is required | `{ ok: true, removed }`: clears the unpinned entries on every device, no Undo | 400 `VALIDATION_FAILED`, 409 |
+
+- `current`: the id of the entry that is on this Mac's clipboard now (the last one this Mac copied or the engine wrote, while it is a live entry), else `null`. It is kept in memory: `null` after a restart until the next copy, and while this Mac's sharing is off. A copy the engine cannot see (files in Finder) does not clear it.
+- `enabled`: the app is on; `share`: this Mac's switch; `state`: the watcher's state ("The Mac helper"). With `share` false the list is shown but a copy is refused.
+- The preference: `prefs.clip_history` of the tick (boolean, default true). The engine does not check it on these routes; the window registers the shortcut while it is true and the tick's app is on.
+- Opening the app's page (Command+, and "Open its page"): the page address `<base>/?clipboard=1` (handled by `lib/own-link.js`), opened like the window opens its other pages.
+- Paging: ask with `before` while `more` is true. A search is a new `GET /` with `q`.
+
 ## tcli
 
-`tcli clip list|get|set|rm|restore|clear` ("tcli clip" in [tcli.md](tcli.md)), relay `/api/tcli/clip` (terminal credential, this machine only).
+`tcli clip list|get|set|rm|restore|pin|unpin|clear` ("tcli clip" in [tcli.md](tcli.md)), relay `/api/tcli/clip` (terminal credential, this machine only).
 
 - `rm <id>...` (`POST /clip/remove { ids }`) and `rm --text <text>|-` (`POST /clip/remove-text { text, yes }`) call the store's delete of the page for each entry, so the tombstones reach the other engines by the same pull and poke, and each keeps its Undo record. The ids travel in the body: an empty or dot id in a path would reach the route that clears everything.
 - By text means the whole text of a live text entry, one trailing newline aside on both sides: never a part of a text, never an image. Without `--yes` it only counts. At most 500 entries in one call.
 - `restore <id>...` (`POST /clip/restore { ids }`) is the page's Undo: only within its window of 5 minutes, on the engine that removed the entry.
 - Like `list`, `get` and `clear`, these work while the app is off (only `set` is refused then).
+- `list` shows the pinned entries first, marked `pin <letter>`; `pin <id>` and `unpin <id>` (`PUT /clip/:id/pin`); `clear --yes --keep-pins` (`DELETE /clip?keep=pins`).

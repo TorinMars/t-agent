@@ -5220,6 +5220,7 @@
     else if (kind === 'learn') ui.actions.openLearn(value === 'coach' ? 'chat' : value);
     else if (kind === 'mail') ui.actions.openMail(value);
     else if (kind === 'restart') ui.actions.openRestartList();
+    else if (kind === 'clipboard') ui.actions.openClipboard();
     else if (value === 'service') ui.actions.openServiceSettings();
     else ui.actions.openSettings(value);
   }
@@ -6372,7 +6373,7 @@
     const attentionAsked = 'attention' in asked;
     const mapAsked = 'map' in asked;
     // A link to a destination page. On a phone the drawer lies over every page, so it does not open by itself over one, asked for here or shown already.
-    const pageAsked = attentionAsked || mapAsked || ['proto', 'mail', 'settings', 'learn'].some(kind => kind in asked);
+    const pageAsked = attentionAsked || mapAsked || ['proto', 'mail', 'settings', 'learn', 'clipboard'].some(kind => kind in asked);
     const pageShown = () => { const s = ui.get(); return Boolean(s.settingsOpen || s.app || (s.attention && s.attention.open)); };
     // The link of the T-Attention task of a restart (?restartList=<instance id>): the list of interrupted sessions opens.
     if ('restart' in asked) setTimeout(() => ui.actions.openRestartList(), 0);
@@ -6383,6 +6384,8 @@
     if (asked.proto) setTimeout(() => ui.actions.openPrototypes(asked.proto), 0);
     // A link to the inbox (?mail=1) or to a message of it (?mail=<message id>): the Mail page opens; a value that is not an id opens the inbox.
     if (asked.mail) setTimeout(() => ui.actions.openMail(asked.mail), 0);
+    // A link to the Shared clipboard page (?clipboard=1, "Open its page" of the history panel on the Mac).
+    if (asked.clipboard) setTimeout(() => ui.actions.openClipboard(), 0);
     // A link to a part of Settings (?settings=android-app): the sheet opens on that group or part (an id it does not know shows the sheet as it is).
     // ?settings=service is the phone apps' "Service settings" when they load the page: the sheet as it is, also inside the app.
     if (asked.settings === 'service') setTimeout(() => ui.actions.openServiceSettings(), 0);

@@ -82,11 +82,16 @@ function createClipboardSync({
       const key = sealKey(peer, status.public_key);
       const saved = readPeers()[peer.id];
       let after = isPlainObject(saved) && saved.instance_id === status.instance_id ? int(saved.seq) : 0;
+      // The first time both know pins, the peer's rows are read again: the pins of entries already taken were not in them.
+      const pins = status.pins === true;
+      if (pins && !(saved && saved.pins)) after = 0;
       if (after > int(status.max_seq)) after = 0;
+      let unpinned = null;
       for (let pages = 0; after < int(status.max_seq) && pages < MAX_PAGES_PER_ROUND; pages += 1) {
         const answer = await call(peer, `${ROUTE}/pull`, { method: 'POST', body: { instance_id: me(), public_key: linkKeys.publicKey(), after, limit: PAGE } });
         const page = open(key, answer && answer.sealed, aadOf('pull', status.instance_id, peer.id));
         if (store.mergeClear(page.clear)) applied += 1;
+        if (page.clear_unpinned) unpinned = page.clear_unpinned;
         const mark = store.clearMark();
         for (const row of Array.isArray(page.entries) ? page.entries : []) {
           if (isPlainObject(row) && !row.deleted && row.kind === 'image' && SHA.test(String(row.blob || '')) && !(mark && row.created_at <= mark.at) && !store.hasBlob(row.blob)) {
@@ -98,10 +103,13 @@ function createClipboardSync({
         const next = int(page.next);
         if (next <= after) break;
         after = next;
-        updatePeer(peer.id, { instance_id: status.instance_id, seq: after });
+        updatePeer(peer.id, { instance_id: status.instance_id, seq: after, pins });
         if (!page.more) break;
       }
-      updatePeer(peer.id, { instance_id: status.instance_id, supported: true, last_error: null, last_sync_at: now() });
+      // Both after all pages: the pins decide what a "Clear unpinned" takes, and which of two entries keeps a letter.
+      if (store.mergeClearUnpinned(unpinned)) applied += 1;
+      applied += store.settlePins();
+      updatePeer(peer.id, { instance_id: status.instance_id, supported: true, last_error: null, last_sync_at: now(), pins });
     } catch (error) {
       if (error && error.statusCode === 404) updatePeer(peer.id, { supported: false, last_error: null });
       else {
@@ -171,7 +179,7 @@ function createClipboardSync({
   function engineStatus(link) {
     requirePeer(link, { whileOff: true });
     const self = identity();
-    return { instance_id: self.instance_id, name: self.name, public_key: linkKeys.publicKey(), max_seq: store.maxSeq(), device: clipboard.device() };
+    return { instance_id: self.instance_id, name: self.name, public_key: linkKeys.publicKey(), max_seq: store.maxSeq(), device: clipboard.device(), pins: true };
   }
   function enginePull(link, body) {
     const peer = requirePeer(link);

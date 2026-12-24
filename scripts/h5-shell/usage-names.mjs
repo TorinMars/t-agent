@@ -49,7 +49,7 @@ const LABELS = {
   'h5-catalog-install': 'Install', 'h5-catalog-on': 'Turn on', 'h5-catalog-open': 'Open', 'h5-chat-command': 'Command', 'h5-chat-mention': 'Mention a file (@)',
   'h5-chat-panel-button': 'Activity panel', 'h5-chat-plus': 'Add files and tools', 'h5-chat-stop': 'Stop', 'h5-chat-suggest': 'Suggestion', 'h5-chat-tasks': 'Background tasks', 'h5-choice-earlier': 'Earlier sessions',
   'h5-claude-chat-limit-save': 'Save', 'h5-claude-code-auto': 'Automatic setting', 'h5-claude-code-install': 'Install', 'h5-claude-code-managed': 'Managed setting',
-  'h5-clip-add': 'Add from this device', 'h5-clip-clear': 'Clear all', 'h5-clip-copy': 'Copy', 'h5-clip-delete': 'Delete', 'h5-clip-more': 'Show more', 'h5-clipboard-cancel': 'Dismiss',
+  'h5-attention-widget-clip-history': 'Clipboard history with Shift+Command+V', 'h5-clip-add': 'Add from this device', 'h5-clip-clear': 'Clear all', 'h5-clip-clear-unpinned': 'Clear unpinned', 'h5-clip-pin': 'Pin', 'h5-clip-copy': 'Copy', 'h5-clip-delete': 'Delete', 'h5-clip-more': 'Show more', 'h5-clipboard-cancel': 'Dismiss',
   'h5-clipboard-copy': 'Copy', 'h5-clipboard-copy-translation': 'Copy translation', 'h5-clipboard-translate': 'Translating…', 'h5-close-tasks': 'Close', 'h5-collapse-all': 'Collapse all',
   'h5-command-all': 'All apps', 'h5-command-back': 'Close search', 'h5-command-clear': 'Clear', 'h5-command-more': 'Actions', 'h5-command-row': 'Search result', 'h5-command-tile': 'App tile',
   'h5-commands': 'Saved commands', 'h5-confirm-accept': 'Confirm', 'h5-confirm-cancel': 'Cancel', 'h5-confirm-extra': 'Extra choice', 'h5-copy-all': 'Copy all', 'h5-copy-close': 'Close',

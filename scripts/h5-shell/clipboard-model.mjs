@@ -3,6 +3,7 @@ export const CLIPBOARD_URL = 'api/clipboard';
 export const APP_URL = 'api/apps/clipboard';
 export const entryUrl = id => `${CLIPBOARD_URL}/entries/${encodeURIComponent(id)}`;
 export const imageUrl = id => `${entryUrl(id)}/image`;
+export const pinUrl = id => `${entryUrl(id)}/pin`;
 export const listUrl = ({ q = '', limit = 50 } = {}) => `${CLIPBOARD_URL}?limit=${limit}${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}`;
 export const changesUrl = after => `${CLIPBOARD_URL}/changes?after=${after}&wait=20`;
 export const deviceUrl = id => `${CLIPBOARD_URL}/devices/${encodeURIComponent(id)}`;

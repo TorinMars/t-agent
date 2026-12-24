@@ -42,7 +42,8 @@ if (storedSchema > 0 && storedSchema < codeSchema) {
 // schema 12 the usage data tables and schema 13 the English learning tables (learn_cards, learn_reviews); schema 26 the tables usage_time and
 // memories (services/usage-time.js, "Usage time and memories" in docs/design/usage-time.md), new tables only, so nothing else is needed for them;
 // schema 27 the access log tables access_devices, access_device_ips and access_events (services/access-log.js, docs/design/access-log.md), the same way;
-// schema 30 the table attention_runs (the run records of scheduled tasks, services/attention-runs.js), the same way.
+// schema 30 the table attention_runs (the run records of scheduled tasks, services/attention-runs.js), the same way; schema 33 the pin columns of
+// clipboard_entries (services/clipboard-store.js ensureTable, called below).
 // Schema 14: the sync columns of learn_cards and learn_reviews and the table learn_card_moves. They are added to a schema 13 database before
 // schema.sql runs, because schema.sql makes indexes on them (services/learn-sync-store.js; a database without learn_cards gets it all from schema.sql).
 // Schema 15: learn_cards.phonetic, added there too. Schema 17: learn_reviews.expected, tag and hinted, and the table learn_reports, the same way.
@@ -61,6 +62,7 @@ if (fsrsReplay && fsrsReplay.replayed) {
 require('../services/ui-events').ensureSchema(db);
 const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
 db.exec(schema);
+require('../services/clipboard-store').ensureTable(db);
 // Every key of system_state and engine_identity is declared with its scope (lib/server-state-keys.js); a row with any other key is refused.
 require('../lib/server-state-keys').guard(db);
 // The rows of keys that were retired with their feature are removed (RETIRED in the same file).

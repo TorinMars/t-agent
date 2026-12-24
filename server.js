@@ -359,7 +359,7 @@ app.use('/api/android-app/skip-rules', require('./routes/android-skip-rules').cr
 // The private network of this engine (routes/mesh.js, docs/design/private-network.md): its status, settings and ping for the page.
 app.use('/api/mesh', require('./routes/mesh').createMeshRouter());
 // The shared clipboard's history and devices for the page (routes/clipboard.js, docs/design/shared-clipboard.md).
-app.use('/api/clipboard', require('./routes/clipboard').createClipboardRouter());
+app.use('/api/clipboard', require('./routes/clipboard').createClipboardRouter({ historyPanel: () => attentionWidgetSettings.prefs().clip_history && attentionWidget.state().running }));
 app.use('/api/vpn/engine-core', require('./routes/vpn-engine-core').createVpnPageEngineCoreRouter());
 // The VPN log (services/vpn-log.js, "The VPN log" in docs/design/vpn-log.md): read for the page; before the router of /api/vpn.
 app.use('/api/vpn/log', require('./routes/vpn-log').createVpnLogReadRouter());

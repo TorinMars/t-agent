@@ -14,9 +14,10 @@ import { Icon } from './Icons.jsx';
 import { copyText } from './copy-text.mjs';
 import { DENSE_FIELD, DENSE_ROW, POINTER, ROW_BUTTON, ROW_META } from './dense-rows.mjs';
 import { isApp } from './store.mjs';
-import { CLIPBOARD_URL, changed, changesUrl, deviceUrl, entryUrl, imageUrl, listUrl, sourceName, stateText } from './clipboard-model.mjs';
+import { CLIPBOARD_URL, changed, changesUrl, deviceUrl, entryUrl, imageUrl, listUrl, pinUrl, sourceName, stateText } from './clipboard-model.mjs';
 
-// The Shared clipboard app (docs/design/shared-clipboard.md): the history, newest first, with copy, delete and clear all, and the switch of every device.
+// The Shared clipboard app (docs/design/shared-clipboard.md): the pinned entries, then the history newest first, with pin, copy, delete and clear all,
+// and the switch of every device.
 // While `active` it follows the changes with a long poll of GET api/clipboard/changes.
 function useDevices(active) {
   const [devices, setDevices] = useState(null);
@@ -46,7 +47,7 @@ export function ClipboardDevices({ ui, active }) {
         <SwitchRow
           key={device.instance_id || device.name} id={`h5-clip-device-${device.instance_id}`} className="h5-clip-device" data-instance={device.instance_id}
           label={device.self ? `${keep(device.name)} (${t('this computer')})` : keep(device.name)} secondary={t(stateText(device))}
-          inputLabel={tfill('Share the clipboard of {0}', keep(device.name))}
+          inputLabel={tfill('Share the clipboard of {1}', keep(device.name))}
           checked={device.share !== false && device.supported !== false && device.share !== null}
           disabled={busy || !device.instance_id || device.share === null || device.share === undefined}
           onChange={share => void toggle(device, share)}
@@ -55,6 +56,9 @@ export function ClipboardDevices({ ui, active }) {
     </Section>
   );
 }
+
+// The small labels over the two groups of the list.
+const GROUP_SX = { display: 'block', listStyle: 'none', lineHeight: 2, mt: 0.5 };
 
 // The image of an entry as PNG (the one image type the browsers can put on the clipboard).
 async function pngBlob(id) {
@@ -177,16 +181,49 @@ export function ClipboardHistory({ ui, active }) {
       });
     } catch (error) { ui.notify(`${t('Could not delete the entry')}: ${errorText(error)}`, 'error'); }
   };
-  const clearAll = async () => {
-    const sure = await ui.confirm({ title: t('Clear the whole history?'), body: [t('Every entry is removed from every linked device. This cannot be undone.')], confirmLabel: t('Clear all'), destructive: true });
-    if (!sure) return;
-    try { await api('DELETE', CLIPBOARD_URL); await read(); } catch (error) { ui.notify(`${t('Could not clear the history')}: ${errorText(error)}`, 'error'); }
+  const pin = async (entry, pinned) => {
+    try {
+      const answer = await api('PUT', pinUrl(entry.id), { pinned });
+      await read();
+      ui.notify(pinned ? tfill('Pinned as {1}', answer.entry.pin.toUpperCase()) : t('Unpinned'), 'success');
+    } catch (error) { ui.notify(errorText(error), 'error'); }
   };
+  const clearAll = async () => {
+    const pins = Boolean(data.pins && data.pins.length);
+    const answer = await ui.confirm({
+      title: t('Clear the whole history?'), confirmLabel: t('Clear all'), destructive: true, extraLabel: pins ? t('Clear unpinned') : '', extraDestructive: true, extraTrack: 'h5-clip-clear-unpinned',
+      body: [t('Every entry is removed from every linked device. This cannot be undone.'), ...(pins ? [t('Clear unpinned keeps the pinned entries.')] : [])],
+    });
+    if (!answer) return;
+    try { await api('DELETE', answer === 'extra' ? `${CLIPBOARD_URL}?keep=pins` : CLIPBOARD_URL); await read(); } catch (error) { ui.notify(`${t('Could not clear the history')}: ${errorText(error)}`, 'error'); }
+  };
+  const row = entry => (
+    <ListItem key={entry.id} className="h5-clip-entry" data-id={entry.id} data-pin={entry.pin || undefined} disableGutters divider sx={{ alignItems: 'flex-start', gap: 1, [POINTER]: { alignItems: 'center', gap: 0.5, py: 0, minHeight: DENSE_ROW.line } }}>
+      <Box sx={{ flex: '1 1 auto', minWidth: 0, py: 0.5, [POINTER]: { display: 'flex', alignItems: 'center', gap: 1, py: '1px' } }}>
+        {entry.kind === 'image' ? (
+          <Box component="img" className="h5-clip-image" src={imageUrl(entry.id)} alt={t('Copied image')} loading="lazy" sx={{ display: 'block', maxWidth: '100%', maxHeight: 120, borderRadius: 1, [POINTER]: { maxHeight: 40, minWidth: 0, mr: 'auto' } }} />
+        ) : (
+          <Typography className="h5-clip-text" variant="body2" translate="no" title={entry.text.slice(0, 600)} sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 3, overflow: 'hidden', [POINTER]: { flex: '1 1 0', minWidth: 0, lineHeight: DENSE_ROW.text, WebkitLineClamp: 2 } }}>{entry.text.slice(0, 600)}</Typography>
+        )}
+        <Typography className="h5-clip-meta" variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere', ...ROW_META }}>
+          {entry.pin ? <Box component="span" className="h5-clip-letter" translate="no" sx={{ display: 'inline-block', minWidth: 16, px: 0.5, mr: 0.75, textAlign: 'center', border: 1, borderColor: 'divider', borderRadius: 0.5, color: 'text.primary' }}>{entry.pin.toUpperCase()}</Box> : null}
+          {keep(sourceName(entry, devices))} · {agoWords(new Date(entry.created_at).toISOString(), t)}
+        </Typography>
+      </Box>
+      <IconButton className="h5-clip-pin" color={entry.pin ? 'primary' : 'default'} onClick={() => void pin(entry, !entry.pin)} sx={ROW_BUTTON} {...named(t(entry.pin ? 'Unpin' : 'Pin'))}><Icon name="pushpin" size={22} /></IconButton>
+      <IconButton className="h5-clip-copy" onClick={() => void copy(entry)} sx={ROW_BUTTON} {...named(t('Copy'))}><Icon name="copy" size={22} /></IconButton>
+      <IconButton className="h5-clip-delete" onClick={() => void remove(entry)} sx={ROW_BUTTON} {...named(t('Delete'))}><Icon name="delete" size={22} /></IconButton>
+    </ListItem>
+  );
 
   if (!data) return <Section id="clipboard-history"><Hint>{t('Loading…')}</Hint></Section>;
+  // The engine lists the pinned entries first.
+  const pinned = data.entries.filter(entry => entry.pin);
+  const rest = data.entries.filter(entry => !entry.pin);
   return (
     <Section id="clipboard-history" title="History" sx={{ [POINTER]: { p: 1, gap: 0.5 } }}>
       {data.failed ? <Hint id="h5-clip-failed">{data.failed}</Hint> : null}
+      {data.history_panel ? <Hint id="h5-clip-panel-hint">{t('On this Mac: Shift+Command+V opens the history at the pointer.')}</Hint> : null}
       {/* With a pointer the search and the button share one line; in touch input mode the box is not there for the layout. */}
       <Box sx={{ display: 'contents', [POINTER]: { display: 'flex', alignItems: 'center', gap: 1, py: 0.5 } }}>
         <TextField id="h5-clip-search" label={t('Search')} value={query} onChange={event => { setQuery(event.target.value); setLimit(50); }} fullWidth size="small" sx={DENSE_FIELD} />
@@ -196,22 +233,10 @@ export function ClipboardHistory({ ui, active }) {
       </Box>
       {data.entries.length ? (
         <List id="h5-clip-list" disablePadding>
-          {data.entries.map(entry => (
-            <ListItem key={entry.id} className="h5-clip-entry" data-id={entry.id} disableGutters divider sx={{ alignItems: 'flex-start', gap: 1, [POINTER]: { alignItems: 'center', gap: 0.5, py: 0, minHeight: DENSE_ROW.line } }}>
-              <Box sx={{ flex: '1 1 auto', minWidth: 0, py: 0.5, [POINTER]: { display: 'flex', alignItems: 'center', gap: 1, py: '1px' } }}>
-                {entry.kind === 'image' ? (
-                  <Box component="img" className="h5-clip-image" src={imageUrl(entry.id)} alt={t('Copied image')} loading="lazy" sx={{ display: 'block', maxWidth: '100%', maxHeight: 120, borderRadius: 1, [POINTER]: { maxHeight: 40, minWidth: 0, mr: 'auto' } }} />
-                ) : (
-                  <Typography className="h5-clip-text" variant="body2" translate="no" title={entry.text.slice(0, 600)} sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 3, overflow: 'hidden', [POINTER]: { flex: '1 1 0', minWidth: 0, lineHeight: DENSE_ROW.text, WebkitLineClamp: 2 } }}>{entry.text.slice(0, 600)}</Typography>
-                )}
-                <Typography className="h5-clip-meta" variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere', ...ROW_META }}>
-                  {keep(sourceName(entry, devices))} · {agoWords(new Date(entry.created_at).toISOString(), t)}
-                </Typography>
-              </Box>
-              <IconButton className="h5-clip-copy" onClick={() => void copy(entry)} sx={ROW_BUTTON} {...named(t('Copy'))}><Icon name="copy" size={22} /></IconButton>
-              <IconButton className="h5-clip-delete" onClick={() => void remove(entry)} sx={ROW_BUTTON} {...named(t('Delete'))}><Icon name="delete" size={22} /></IconButton>
-            </ListItem>
-          ))}
+          {pinned.length ? <Typography className="h5-clip-group" variant="overline" color="text.secondary" component="li" sx={GROUP_SX}>{t('Pinned entries')}</Typography> : null}
+          {pinned.map(row)}
+          {pinned.length && rest.length ? <Typography className="h5-clip-group" variant="overline" color="text.secondary" component="li" sx={GROUP_SX}>{t('Recent')}</Typography> : null}
+          {rest.map(row)}
         </List>
       ) : <Hint id="h5-clip-empty">{t(query.trim() ? 'Nothing matches' : 'Nothing has been copied yet')}</Hint>}
       <Actions>

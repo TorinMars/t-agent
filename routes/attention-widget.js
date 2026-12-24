@@ -37,6 +37,7 @@ const { RemoteAttentionError } = require('../services/remote-attention');
 const { WidgetError } = require('../services/attention-widget');
 const { fromThisMachine } = require('../lib/terminal-relay-auth');
 const { ClipboardError } = require('../services/clipboard-store');
+const { createClipPanelRouter } = require('./clip-panel');
 
 const BEARER = /^Bearer[ \t]+(\S+)[ \t]*$/i;
 const SETTINGS_PATH = /^\/settings(?:\/accessibility)?\/?$/i;
@@ -447,6 +448,8 @@ function createAttentionWidgetRoutes({
   bridgeWaitMs = BRIDGE_WAIT_MS,
   // The bubble of the shared clipboard at the line (services/clip-bubbles.js).
   clips = () => require('../services/clip-bubbles').getClipBubbles(),
+  // The clipboard history panel of the window (services/clip-panel.js).
+  clipPanel = () => require('../services/clip-panel').getClipPanel(),
   // The read copies of linked engines (services/attention-copy.js), or null when they are off.
   copies = () => require('../services/attention-copy').sharedCopy(),
   remoteTtlMs = REMOTE_TTL_MS,
@@ -1012,7 +1015,7 @@ function createAttentionWidgetRoutes({
   };
   api.get('/notices', handle(async (req, res) => res.json(notices.list({ after: afterOf(req.query.after) }))));
 
-  // The window's preferences (the settings card's switches): { hotkeys, dim_when_idle, show_activity, line_pass_through, clip_bubble }. A window older than /tick reads them at
+  // The window's preferences (the settings card's switches): { hotkeys, dim_when_idle, show_activity, line_pass_through, clip_bubble, clip_history }. A window older than /tick reads them at
   // start and every 5 s. The tick keeps them for prefsTtlMs; the settings card's save (PUT /settings, here) drops that at once.
   api.get('/prefs', handle(async (req, res) => res.json(settings.prefs())));
   let prefsKept = null; // { at, prefs }
@@ -1061,6 +1064,10 @@ function createAttentionWidgetRoutes({
     }
     res.json({ ok: true });
   }));
+
+  // The history panel of the window ("The API of the panel" in docs/design/shared-clipboard.md). No preference check here: `clip_history` only
+  // decides whether the window registers the shortcut.
+  api.use('/history', createClipPanelRouter({ panel: clipPanel, maxWaitS: CLIP_WAIT_MAX_S }));
 
   api.use((req, res) => sendError(res, 404, 'NOT_FOUND', 'Not found'));
 

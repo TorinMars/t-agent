@@ -128,18 +128,18 @@ ui.dismissNotices = match => {
 };
 ui.clearNotices = () => ui.set({ notices: [], notice: null });
 // The one confirm dialog (Confirm.jsx): `await ui.confirm({ title, body, confirmLabel, cancelLabel, destructive })` is true when confirmed and false when
-// cancelled (Cancel, Escape, a press outside); with `extraLabel` a third button answers 'extra'. `body`: a string or a list of lines, already translated; a line that is user content (a name, an address)
+// cancelled (Cancel, Escape, a press outside); with `extraLabel` a third button answers 'extra' (in the error colour with `extraDestructive`). `body`: a string or a list of lines, already translated; a line that is user content (a name, an address)
 // is `{ raw: 'text', lead: 'Task' }`: never translated, with the optional words `lead` before it. A new question answers the open one with false.
 let questions = 0;
 let openQuestion = null;
-ui.confirm = ({ title = '', body = [], confirmLabel = '', cancelLabel = '', extraLabel = '', destructive = false } = {}) => new Promise(resolve => {
+ui.confirm = ({ title = '', body = [], confirmLabel = '', cancelLabel = '', extraLabel = '', extraDestructive = false, extraTrack = '', destructive = false } = {}) => new Promise(resolve => {
   if (openQuestion) openQuestion.resolve(false);
   const id = ++questions;
   openQuestion = { id, resolve };
   const lines = (Array.isArray(body) ? body : [body]).map(line => (line && typeof line === 'object'
     ? { text: String(line.raw === undefined || line.raw === null ? '' : line.raw), raw: true, lead: String(line.lead || '') }
     : { text: String(line === undefined || line === null ? '' : line), raw: false, lead: '' })).filter(line => line.text);
-  ui.set({ confirm: { id, title: String(title), body: lines, confirmLabel: String(confirmLabel || t('Confirm')), cancelLabel: String(cancelLabel || t('Cancel')), extraLabel: String(extraLabel || ''), destructive: Boolean(destructive) } });
+  ui.set({ confirm: { id, title: String(title), body: lines, confirmLabel: String(confirmLabel || t('Confirm')), cancelLabel: String(cancelLabel || t('Cancel')), extraLabel: String(extraLabel || ''), extraDestructive: Boolean(extraDestructive), extraTrack: String(extraTrack || ''), destructive: Boolean(destructive) } });
 });
 ui.answerConfirm = (value, id) => {
   if (!openQuestion || (id !== undefined && id !== null && id !== openQuestion.id)) return;

@@ -1655,6 +1655,7 @@ I18n.add({
   "kind is text or image": "kind 只能是 text 或 image",
   "The source device is missing": "缺少来源设备",
   "There is no such entry": "没有这个条目",
+  "No more than 19 entries can be pinned.": "最多固定 19 条。",
   "The clipboard could not be written": "无法写入剪贴板",
   "The desktop window or the shared clipboard is not running": "桌面浮窗或共享剪贴板没有运行",
   "This entry cannot be restored": "此条目无法恢复",

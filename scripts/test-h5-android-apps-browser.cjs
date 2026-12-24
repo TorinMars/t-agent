@@ -105,8 +105,10 @@ async function openPage(browser, mode) {
 }
 
 const shot = async (page, name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
-const posted = page => page.evaluate(() => window.__posted.filter(([name]) => name === 'tagentApp').map(([, body]) => body));
-const waitPosted = async (page, count) => { await page.waitForFunction(n => window.__posted.filter(([name]) => name === 'tagentApp').length >= n, count); };
+// What the page asked of the app: every `tagentApp` message but `edge:ready`, which the page posts by itself when it is drawn (`readyCount`).
+const posted = page => page.evaluate(() => window.__posted.filter(([name, body]) => name === 'tagentApp' && body !== 'edge:ready').map(([, body]) => body));
+const waitPosted = async (page, count) => { await page.waitForFunction(n => window.__posted.filter(([name, body]) => name === 'tagentApp' && body !== 'edge:ready').length >= n, count); };
+const readyCount = page => page.evaluate(() => window.__posted.filter(([name, body]) => name === 'tagentApp' && body === 'edge:ready').length);
 const waitBar = async page => {
   await page.locator('#h5-command-input').waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-command-input');
@@ -217,6 +219,7 @@ async function insideTheApp(browser) {
   await waitPosted(page, count);
   assert.equal((await posted(page))[count - 1], 'openApp:music');
   assert.deepEqual((await posted(page)).filter(body => !body.startsWith('openApp:')), [], 'nothing but openApp so far');
+  assert.equal(await readyCount(page), 1, 'edge:ready once for the page load');
 
   // The Settings home: the line "Android-only apps" opens the app's own App settings.
   await page.evaluate(() => window.H5UI.actions.openServiceSettings());

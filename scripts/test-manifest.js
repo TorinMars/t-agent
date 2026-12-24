@@ -203,9 +203,9 @@ module.exports = {
     },
     {
       name: 'prototypes',
-      sources: [H + 'Prototype*.jsx', H + 'prototypes-model.mjs', H + 'ago.mjs', H + 'prototype-canvas.mjs', H + 'prototype-handles.mjs', H + 'prototype-layers.mjs', H + 'prototype-properties.mjs', H + 'prototype-swipe.mjs', H + 'prototype-zoom.mjs', H + 'prototype-icons.mjs', H + 'prototype-words.mjs', H + 'prototype-edit-model.mjs', H + 'screen-prototypes.jsx', H + 'dense-rows.mjs', 'lib/prototype-doc.js', 'lib/prototype-diff.js', 'lib/prototype-edit.js', 'services/prototype*.js', 'routes/prototype.js',
+      sources: [H + 'Prototype*.jsx', H + 'prototypes-model.mjs', H + 'ago.mjs', H + 'prototype-canvas.mjs', H + 'prototype-handles.mjs', H + 'prototype-layers.mjs', H + 'prototype-properties.mjs', H + 'prototype-swipe.mjs', H + 'prototype-zoom.mjs', H + 'prototype-hold.mjs', H + 'prototype-icons.mjs', H + 'prototype-words.mjs', H + 'prototype-edit-model.mjs', H + 'screen-prototypes.jsx', H + 'dense-rows.mjs', 'lib/prototype-doc.js', 'lib/prototype-diff.js', 'lib/prototype-edit.js', 'services/prototype*.js', 'routes/prototype.js',
         'routes/tcli-prototype.js', 'scripts/tcli-proto.js'],
-      tests: ['scripts/test-h5-prototypes-browser.cjs', 'scripts/test-h5-prototype-versions-browser.cjs', 'scripts/test-h5-prototype-swipe-browser.cjs', 'scripts/test-h5-prototype-zoom-browser.cjs', 'scripts/test-h5-prototype-canvas-browser.cjs', 'scripts/test-h5-prototype-handles-browser.cjs', 'scripts/test-h5-prototype-multi-browser.cjs', 'scripts/test-h5-prototype-props-browser.cjs', 'scripts/test-h5-prototype-layers-browser.cjs', 'scripts/test-h5-dense-lists-browser.cjs'],
+      tests: ['scripts/test-h5-prototypes-browser.cjs', 'scripts/test-h5-prototype-versions-browser.cjs', 'scripts/test-h5-prototype-swipe-browser.cjs', 'scripts/test-h5-prototype-zoom-browser.cjs', 'scripts/test-h5-prototype-comment-keyboard-browser.cjs', 'scripts/test-h5-prototype-canvas-browser.cjs', 'scripts/test-h5-prototype-handles-browser.cjs', 'scripts/test-h5-prototype-multi-browser.cjs', 'scripts/test-h5-prototype-props-browser.cjs', 'scripts/test-h5-prototype-layers-browser.cjs', 'scripts/test-h5-dense-lists-browser.cjs'],
     },
     {
       name: 'own-words',
@@ -297,7 +297,7 @@ module.exports = {
     {
       name: 'claude-chat',
       sources: ['scripts/h5-shell/chat/**', 'scripts/h5-shell/session-kind.mjs', 'scripts/h5-shell/ChatComposer.jsx', 'scripts/h5-shell/ViewSwitch.jsx', 'scripts/h5-shell/screen-view-switch.jsx', 'scripts/h5-shell/view-switch.mjs', 'scripts/h5-shell/SessionViewSettings.jsx', 'scripts/h5-shell/ClaudeChatLimit.jsx', 'scripts/h5-shell/ComposerGestures.jsx', 'scripts/h5-shell/composer-swipe*.mjs', 'scripts/h5-shell/sheet-pull.mjs', 'scripts/h5-shell/Switcher.jsx', 'services/claude-chat*.js', 'routes/claude-chat*.js', 'test-support/claude-chat-fixtures.js', 'test-support/fake-claude-person.js', 'test-support/fake-claude-sdk.js', 'lib/own-link.js'],
-      tests: ['scripts/test-h5-claude-chat-browser.cjs', 'scripts/test-h5-claude-chat-e2e-browser.cjs', 'scripts/test-h5-claude-chat-scroll-browser.cjs', 'scripts/test-h5-view-switch-browser.cjs', 'scripts/test-h5-chat-swipe-recent-browser.cjs', 'scripts/test-h5-chat-state-browser.cjs'],
+      tests: ['scripts/test-h5-claude-chat-browser.cjs', 'scripts/test-h5-claude-chat-e2e-browser.cjs', 'scripts/test-h5-claude-chat-scroll-browser.cjs', 'scripts/test-h5-view-switch-browser.cjs', 'scripts/test-h5-chat-swipe-recent-browser.cjs', 'scripts/test-h5-chat-state-browser.cjs', 'scripts/test-h5-chat-images-browser.cjs'],
     },
     {
       name: 'login-page',

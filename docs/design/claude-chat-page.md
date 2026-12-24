@@ -219,7 +219,7 @@ MCP server states, rewinding and forking a chat, searching the transcript, and t
 
 ## Tests
 
-`test/claude-chat-state.test.js` (reducer, words, controller) and `scripts/test-h5-claude-chat-browser.cjs`, both with `test-support/claude-chat-fixtures.js`.
+`test/claude-chat-state.test.js` (reducer, words, controller) and `scripts/test-h5-claude-chat-browser.cjs`, both with `test-support/claude-chat-fixtures.js`. `scripts/test-h5-chat-images-browser.cjs` adds, removes and sends images from the composer against the real server (phone and computer, English and Chinese) and fails on any page error.
 The two views: `test/h5-view-switch.test.js` (the device's memory and decisions), `test/claude-chat-view-switch.test.js` (the server) and
 `scripts/test-h5-view-switch-browser.cjs` (the real server with a stand-in Claude, a computer and a phone).
 The fixtures' stand-in engine lives only in the tests; the page has no stand-in of its own.

@@ -217,8 +217,9 @@ const SCENARIOS = {
     // The page's Settings button (the bottom navigation) asks the app for its native settings; the sheet stays closed.
     await page.locator('#h5-open-tasks').waitFor();
     await phoneGo(page, 'settings');
-    await page.waitForFunction(() => window.__posted.some(([name]) => name === 'tagentApp'));
-    assert.deepEqual(await page.evaluate(() => window.__posted.filter(([name]) => name === 'tagentApp')), [['tagentApp', 'settings']]);
+    await page.waitForFunction(() => window.__posted.some(([name, body]) => name === 'tagentApp' && body === 'settings'));
+    // `edge:ready` is posted once when the page is drawn, to every version of the app (docs/design/android-edge-drawer.md).
+    assert.deepEqual(await page.evaluate(() => window.__posted.filter(([name]) => name === 'tagentApp')), [['tagentApp', 'edge:ready'], ['tagentApp', 'settings']]);
     assert.equal(await page.locator('#h5-settings').isVisible(), false, 'the page\'s own sheet does not open');
     await page.evaluate(() => { window.__posted.length = 0; });
     // An older build of the app (no native settings) keeps the page's sheet behind the button.
@@ -226,7 +227,7 @@ const SCENARIOS = {
     await old.page.locator('#h5-open-tasks').waitFor();
     await phoneGo(old.page, 'settings');
     await old.page.locator('#h5-settings').waitFor();
-    assert.deepEqual(await old.page.evaluate(() => window.__posted.filter(([name]) => name === 'tagentApp')), [], 'an old app is not asked');
+    assert.deepEqual(await old.page.evaluate(() => window.__posted.filter(([name]) => name === 'tagentApp')), [['tagentApp', 'edge:ready']], 'an old app is not asked for its settings; it ignores edge:ready');
     await old.context.close();
     await openInfo(page);
     assert.equal(await text(page, '#h5-android-app-moved'), 'VPN subscription and skip-ad rules: edit this in the Android app: Settings \u203a VPN / Skip ads.');

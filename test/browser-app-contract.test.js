@@ -8,12 +8,7 @@ const { run, parseArgs, FILES } = require('../scripts/sync-browser-app-contract'
 
 const ROOT = path.join(__dirname, '..');
 const CONTRACT = path.join(ROOT, 'lib', 'browser-app-contract');
-const FROZEN = path.join(ROOT, 'apps', 'browser');
 const read = file => fs.readFileSync(file, 'utf8');
-
-test('the copies equal apps/browser/main while the frozen app is here', { skip: !fs.existsSync(FROZEN) && 'apps/browser is removed' }, () => {
-  for (const name of FILES) assert.equal(read(path.join(CONTRACT, name)), read(path.join(FROZEN, 'main', name)), name);
-});
 
 test('the copies load, and require only each other and Node', () => {
   for (const name of FILES) {
@@ -22,23 +17,6 @@ test('the copies load, and require only each other and Node', () => {
       assert.ok(id.startsWith('node:') || FILES.includes(`${id.replace(/^\.\//, '')}.js`), `${name} requires ${id}`);
     }
   }
-});
-
-test('the server loads nothing from apps/browser', () => {
-  const sources = ['server.js'];
-  for (const folder of ['services', 'routes', 'lib']) {
-    for (const file of fs.readdirSync(path.join(ROOT, folder), { recursive: true })) {
-      if (/\.[cm]?js$/.test(file)) sources.push(path.join(folder, file));
-    }
-  }
-  const found = [];
-  for (const file of sources) {
-    for (const [, id] of read(path.join(ROOT, file)).matchAll(/(?:\brequire\(|\bimport\(|\bfrom\s)\s*['"`](\.[^'"`]*)['"`]/g)) {
-      const target = path.resolve(ROOT, path.dirname(file), id);
-      if (target === FROZEN || target.startsWith(FROZEN + path.sep)) found.push(`${file}: ${id}`);
-    }
-  }
-  assert.deepEqual(found, []);
 });
 
 // A temporary t-agent root (`root`) and t-browser folder (`browser`) with made-up file contents.
@@ -75,14 +53,11 @@ test('check names missing and differing copies, write brings them in sync', t =>
   assert.equal(read(copy('tab-model.js')), '// tab-model.js\n');
 });
 
-test('without a folder the source is apps/browser/main, and it is named', t => {
-  const { root, browser, lines, call, copy } = folders(t);
+test('without a folder nothing is compared or written, and it says how to name one', t => {
+  const { lines, call, copy } = folders(t);
   assert.equal(call({}), 2);
-  assert.match(lines[0], /apps\/browser is gone/);
-  fs.cpSync(path.join(browser, 'main'), path.join(root, 'apps', 'browser', 'main'), { recursive: true });
-  assert.equal(call({}), 0);
-  assert.equal(lines[0], `source: ${path.join(root, 'apps', 'browser', 'main')}`);
-  assert.equal(read(copy('diag-scrub.js')), '// diag-scrub.js\n');
+  assert.match(lines[0], /--from <dir> or T_BROWSER_DIR/);
+  assert.equal(fs.existsSync(copy('diag-scrub.js')), false);
 });
 
 test('a folder without the files is refused and nothing is written', t => {

@@ -31,7 +31,6 @@ const DEV_ONLY_SCRIPTS = [
   /^h5-shell-test-script\.cjs$/, // serves the page bundles to the browser tests
   /^h5-input-row-kit\.cjs$/, // opens the page and reads the input row for the browser tests
   /^build-page-bundles\.js$/, // builds public/js/h5-shell.js and public/js/chunks
-  /^build-browser-ui\.js$/, // builds apps/browser/ui/dist, which is committed like the page bundles
   /^claude-chat-real-check(-server|-page|-terminal)?\.js$/, // the check of Claude chats run by hand before a release, its --page and terminal parts and what it loads into its own test server
 ];
 const CODE = /\.(?:c|m)?js$/;

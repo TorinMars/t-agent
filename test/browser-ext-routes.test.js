@@ -80,7 +80,6 @@ test('page routes: list with the extension folder and server URL, a pair code, r
     assert.ok(path.isAbsolute(empty.body.extension_dir) && empty.body.extension_dir.endsWith(path.join('extensions', 'chrome')));
     assert.equal(typeof empty.body.extension_present, 'boolean');
     assert.equal(typeof empty.body.app_installed, 'boolean');
-    assert.equal(empty.body.app_update, null, 'no automatic rebuild was made in this process');
     assert.equal(empty.body.default_kind, null);
     assert.equal(empty.body.server_url, 'http://127.0.0.1:3000');
     const made = await call(env.base, 'POST', '/api/browser-ext/pair-code');

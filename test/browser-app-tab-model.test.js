@@ -1,15 +1,9 @@
-// The pure logic of T-Agent Browser's tabs (apps/browser/main/tab-model.js): the address field, the window.open decision and the tab list.
-// It has no Electron import, so it runs everywhere. The IPC surface and the process-model flags are checked against the source text of the
-// Electron files, which only load inside Electron (test/browser-app-electron.test.js runs the real app). "Phase plan" 1.1 in docs/design/browser-app.md.
+// The pure logic of T-Agent Browser's tabs in lib/browser-app-contract/tab-model.js (a copy of t-browser's, which the bookmarks of the server
+// load): the address field, the window.open decision and the tab list.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const { DEFAULT_SEARCH_URL, isAllowedUrl, normalizeInput, windowOpenDecision, TabList } = require('../apps/browser/main/tab-model');
-const { CHANNELS, EVENT_CHANNEL, EVENTS } = require('../apps/browser/main/ipc-surface');
+const { DEFAULT_SEARCH_URL, isAllowedUrl, normalizeInput, windowOpenDecision, TabList } = require('../lib/browser-app-contract/tab-model');
 
-const MAIN = path.join(__dirname, '..', 'apps', 'browser', 'main');
-const read = name => fs.readFileSync(path.join(MAIN, name), 'utf8');
 const search = text => DEFAULT_SEARCH_URL.replace('%s', encodeURIComponent(text));
 
 test('the address field: a typed word or phrase becomes a search', () => {
@@ -141,58 +135,4 @@ test('the tab list: activate, move and update', () => {
   const copy = list.get(3);
   copy.title = 'changed outside';
   assert.equal(list.get(3).title, 'Hello', 'a snapshot is a copy');
-});
-
-test('the IPC surface: preload.js repeats exactly the channels and events of ipc-surface.js, and exposes no raw ipcRenderer', () => {
-  const preload = read('preload.js');
-  for (const channel of Object.values(CHANNELS)) assert.ok(preload.includes(`'${channel}'`), `preload.js lacks ${channel}`);
-  assert.deepEqual(Object.keys(CHANNELS).sort(), ['activate', 'back', 'close', 'create', 'detach', 'forward', 'list', 'move', 'moveToWindow', 'navigate', 'reload', 'reopenClosed', 'stop', 'windows']);
-  assert.ok(preload.includes(`'${EVENT_CHANNEL}'`));
-  const names = /const EVENT_NAMES = \[([^\]]*)\]/.exec(preload)[1].split(',').map(part => part.trim().replace(/'/g, ''));
-  assert.deepEqual(names.sort(), Object.values(EVENTS).sort());
-  assert.deepEqual(Object.keys(EVENTS).sort(), ['activated', 'agent', 'closed', 'created', 'favicon', 'flags', 'loading', 'moved', 'security', 'title', 'url']);
-  assert.equal((preload.match(/exposeInMainWorld/g) || []).length, 1, 'one exposed object');
-  assert.ok(!/exposeInMainWorld\([^)]*ipcRenderer\s*[,)]/.test(preload.replace(/\n/g, ' ')));
-  // The main process handles every request channel.
-  const windowSource = read('window.js');
-  const { CHROME_CHANNELS, PAGE_CHANNELS, COMMANDS } = require('../apps/browser/main/ipc-surface');
-  for (const channel of [...Object.values(CHROME_CHANNELS), ...Object.values(PAGE_CHANNELS)]) assert.ok(preload.includes(`'${channel}'`), `preload.js lacks ${channel}`);
-  const commandNames = /const COMMAND_NAMES = \[([^\]]*)\]/.exec(preload)[1].split(',').map(part => part.trim().replace(/'/g, ''));
-  assert.deepEqual(commandNames.sort(), Object.values(COMMANDS).sort());
-  assert.ok(windowSource.includes('CHROME_CHANNELS.state'));
-  const { MENU_CHANNELS } = require('../apps/browser/main/ipc-surface');
-  const menuSources = read('tab-menus.js') + read('bookmark-menus.js');
-  for (const [key, channel] of Object.entries(MENU_CHANNELS)) {
-    assert.ok(preload.includes(`'${channel}'`), `preload.js lacks ${channel}`);
-    assert.ok(menuSources.includes(`MENU_CHANNELS.${key}`), `no menu file handles ${key}`);
-  }
-  for (const key of Object.keys(CHANNELS)) assert.ok(windowSource.includes(`CHANNELS.${key}`), `window.js does not handle ${key}`);
-});
-
-test('the title bar: hidden on macOS with the traffic lights centred in the tab strip, the normal frame elsewhere, no room for them in full screen', () => {
-  const { titleBarOptions, windowButtonsInStrip } = require('../apps/browser/main/title-bar');
-  assert.deepEqual(titleBarOptions('darwin'), { titleBarStyle: 'hidden', trafficLightPosition: { x: 13, y: 13 } });
-  assert.deepEqual(titleBarOptions('linux'), {});
-  assert.deepEqual(titleBarOptions('win32'), {});
-  assert.equal(windowButtonsInStrip('darwin', false), true);
-  assert.equal(windowButtonsInStrip('darwin', true), false);
-  assert.equal(windowButtonsInStrip('linux', false), false);
-  // Only the main windows ask for it: popups and the other windows keep their title bar.
-  assert.ok(read('window.js').includes('...titleBarOptions(process.platform),'));
-  for (const file of ['tabs.js', 'extensions.js', 'pairing.js']) assert.ok(!read(file).includes('titleBar'), file);
-});
-
-test('the process model: tabs and the UI window are sandboxed and isolated, tabs get no preload, and permission requests are denied', () => {
-  const tabs = read('tabs.js');
-  const win = read('window.js');
-  const index = read('index.js');
-  for (const source of [tabs, win]) {
-    for (const flag of ['sandbox: true', 'contextIsolation: true', 'nodeIntegration: false', 'nodeIntegrationInSubFrames: false', 'webviewTag: false']) assert.ok(source.includes(flag), flag);
-  }
-  assert.ok(!/preload\s*:/.test(tabs), 'a tab is untrusted web content and gets no preload');
-  assert.ok(win.includes("preload: path.join(__dirname, 'preload.js')"));
-  assert.ok(index.includes('setPermissionRequestHandler((_contents, _permission, callback) => callback(false))'));
-  assert.ok(index.includes('setPermissionCheckHandler(() => false)'));
-  assert.ok(index.includes("'persist:tagent-browser'"), 'a persistent profile partition');
-  assert.ok(!/\.tagent|T_AGENT|TAGENT_HOME/.test(index), "the profile never uses the T-Agent engine's folders");
 });

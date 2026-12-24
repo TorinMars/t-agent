@@ -290,13 +290,26 @@ const DOT = theme => ({
   border: `${theme.inputRow.markEdge}px solid var(--h5-ib-bg, var(--h5-bg))`, pointerEvents: 'none',
 });
 
-// The caption "Terminal's input" after a fold on a touch screen: on the rule above the row, at the right, for a moment (`ms`: the theme's
+// The caption "Terminal's input" after a fold on a touch screen: at the right end of the folded row, or on the rule above it when the terminal's own input
+// holds text at the fold (`onRule`: a long text reaches the right end). Its opaque box begins on a cell of the terminal, so it never cuts a letter in half. Shown for a moment (`ms`: the theme's
 // `inputRow.noteMs`), then it fades (motion.mjs; with reduced motion it is gone at once). `since`: a number that changes with each fold; 0 shows nothing.
-export function FoldNote({ since, ms }) {
+export function FoldNote({ since, ms, onRule = false }) {
   const [shown, setShown] = useState(0);
   const node = useRef(null);
+  const rule = useRef(false); // where it stands is decided at the fold and stays: it does not jump when the first key is typed
+  useLayoutEffect(() => {
+    const box = node.current && node.current.firstElementChild;
+    const mark = document.getElementById('h5-row-prompt');
+    const cell = mark ? mark.getBoundingClientRect().width / 2 : 0; // the mark is two cells wide
+    if (!box || !(cell > 0)) return;
+    box.style.width = '';
+    const words = box.getBoundingClientRect();
+    const from = words.left - mark.getBoundingClientRect().left;
+    box.style.width = `${(words.width + from - Math.floor(from / cell) * cell).toFixed(2)}px`;
+  }, [shown]);
   useEffect(() => {
     if (!since) { setShown(0); return undefined; }
+    rule.current = onRule;
     setShown(since);
     let animation = null;
     const timer = setTimeout(() => {
@@ -305,13 +318,14 @@ export function FoldNote({ since, ms }) {
       animation.onfinish = () => setShown(0);
     }, ms);
     return () => { clearTimeout(timer); if (animation) { animation.onfinish = null; animation.cancel(); } };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [since, ms]);
   if (!shown || shown !== since) return null;
-  return <Box ref={node} className="h5-ib-note" id="h5-row-note" role="status" sx={NOTE}><span>{t('Terminal\'s input')}</span></Box>;
+  return <Box ref={node} className="h5-ib-note" id="h5-row-note" role="status" data-rule={rule.current ? '' : undefined} sx={NOTE}><span>{t('Terminal\'s input')}</span></Box>;
 }
 // As wide as the terminal area from the mark on (`--h5-ib-span`, Terminal.jsx `useRowPlace`), the words at its right end on the terminal's background.
 const NOTE = theme => ({
-  position: 'absolute', left: 0, bottom: '100%', width: 'var(--h5-ib-span, 100%)', height: 'var(--h5-ib-row)', boxSizing: 'border-box', pr: 1, textAlign: 'right', pointerEvents: 'none',
+  position: 'absolute', left: 0, bottom: 0, '&[data-rule]': { bottom: '100%' }, width: 'var(--h5-ib-span, 100%)', height: 'var(--h5-ib-row)', boxSizing: 'border-box', textAlign: 'right', pointerEvents: 'none',
   fontFamily: theme.typography.fontFamily, ...theme.typography.caption, lineHeight: 'var(--h5-ib-row)', color: 'text.secondary', whiteSpace: 'nowrap',
-  '& > span': { display: 'inline-block', px: 0.75, bgcolor: 'var(--h5-ib-bg, var(--h5-bg))' },
+  '& > span': { display: 'inline-block', boxSizing: 'border-box', height: '100%', verticalAlign: 'top', pl: 1, pr: 1.5, bgcolor: 'var(--h5-ib-bg, var(--h5-bg))' },
 });

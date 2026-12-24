@@ -111,10 +111,12 @@ async function phone(browser, width, zh) {
   await modeIs(page, 'collapsed');
   // (The terminal's keyboard waits for the system keyboard to go, or at most h5.js `OSK_SWAP_MS`.)
   near(await rowTop(page), typingTop, 0.6, `${label}: the mark stays while the keyboards change`);
-  const note = await page.evaluate(() => { const node = document.getElementById('h5-row-note'); const r = node && node.getBoundingClientRect(); return node ? { text: node.textContent, right: r.right, bottom: r.bottom, width: document.getElementById('h5-terminal').getBoundingClientRect().right } : null; });
+  const note = await page.evaluate(() => { const node = document.getElementById('h5-row-note'); const r = node && node.getBoundingClientRect(); const box = node && node.firstElementChild.getBoundingClientRect(); const mark = document.getElementById('h5-row-prompt').getBoundingClientRect(); return node ? { text: node.textContent, right: r.right, top: r.top, cells: (box.left - mark.left) / (mark.width / 2), opaque: getComputedStyle(node.firstElementChild).backgroundColor, width: document.getElementById('h5-terminal').getBoundingClientRect().right } : null; });
   assert.ok(note, `${label}: the caption says whose input it is now`);
   assert.equal(note.text, zh ? '\u7ec8\u7aef\u7684\u8f93\u5165\u6846' : 'Terminal\'s input');
-  near(note.bottom, typingTop, 0.6, `${label}: on the rule above the row`);
+  near(note.top, typingTop, 0.6, `${label}: on the folded row itself, whose own input is empty`);
+  near(note.cells, Math.round(note.cells), 0.06, `${label}: its box begins on a cell of the terminal, no half letter beside it`);
+  assert.match(note.opaque, /^rgb\(/, `${label}: opaque`);
   near(note.right, note.width, 0.6, `${label}: at the right`);
   await keyboard(page, 0);
   await oskIs(page, true);
@@ -254,6 +256,17 @@ async function fingers(browser, terminal) {
     assert.equal(await switcher(), false, 'the rest of the terminal opens nothing');
     await page.locator('#h5-row-prompt').tap();
     await modeIs(page, 'open');
+    // The terminal's own input holds text: the caption keeps off the row and stands on the rule above it, again from a cell's edge.
+    await page.evaluate(() => window.H5UI.set({ terminalPromptText: true }));
+    await page.locator('#h5-row-prompt').tap();
+    await page.locator('#h5-row-note').waitFor();
+    const caption = await page.evaluate(() => { const note = document.getElementById('h5-row-note'); const m = document.getElementById('h5-row-prompt').getBoundingClientRect(); return { bottom: note.getBoundingClientRect().bottom, top: m.top, cells: (note.firstElementChild.getBoundingClientRect().left - m.left) / (m.width / 2) }; });
+    near(caption.bottom, caption.top, 0.6, 'on the rule while the terminal holds text');
+    near(caption.cells, Math.round(caption.cells), 0.06, 'from a whole cell');
+    await shot(page, 'phone-caption-rule');
+    await page.locator('#h5-row-prompt').tap();
+    await modeIs(page, 'open');
+    await page.evaluate(() => { document.activeElement.blur(); window.H5UI.set({ terminalPromptText: false }); });
   }
   await drag(await middle('#h5-translate-input'), 1, -4);
   await focusIs(page, 'field', `${label}: a tap on the row is a tap`);

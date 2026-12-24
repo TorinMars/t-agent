@@ -726,7 +726,7 @@ export function BottomArea({ ui }) {
       {list}
       <UploadRow ui={ui} />
       {block ? <RowPrompt owner={owner} mark={Boolean(mark)} onTap={tapPrompt} /> : null}
-      {block && mode === 'collapsed' ? <FoldNote since={foldedAt} ms={theme.inputRow.noteMs} /> : null}
+      {block && mode === 'collapsed' ? <FoldNote onRule={state.promptText} since={foldedAt} ms={theme.inputRow.noteMs} /> : null}
       {/* The composer of a chat; for a terminal the wrapper is not there for the layout (`display: contents`). It stays in the tree, so that the
           elements h5.js and voice-input.js hold are never remounted. */}
       <Box className="h5-composer" sx={state.chat ? CHAT_BOX : { display: 'contents' }}>

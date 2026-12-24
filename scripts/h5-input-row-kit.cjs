@@ -175,6 +175,12 @@ const columnCovered = (page, docked) => page.evaluate(dock => {
   const bar = document.getElementById('h5-bottom');
   const mark = document.getElementById('h5-row-prompt');
   const form = document.getElementById('h5-translate').getBoundingClientRect();
+  // The middle and the last line at the mark's column belong to the row (its opaque box), and the one mark stands on the first line (docked: the last).
+  const at = mark.getBoundingClientRect();
+  const line = at.height;
+  const inRow = y => { const hit = document.elementFromPoint(at.left + 3, y); return Boolean(hit) && bar.contains(hit); };
+  if (!dock && !(inRow(form.top + line * 1.5) && inRow(form.bottom - line / 2))) return false;
+  if (Math.abs(dock ? at.bottom - form.bottom : at.top - form.top) > 1 || document.querySelectorAll('.h5-ib-glyph').length !== 1) return false;
   const seen = value => { const c = getComputedStyle(value.node, value.part).backgroundColor; return c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)'; };
   if (!dock) return seen({ node: bar, part: null }) && Math.abs(bar.getBoundingClientRect().height - form.height) < 1.5;
   const cover = getComputedStyle(mark, '::before');

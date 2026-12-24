@@ -164,6 +164,12 @@ module.exports = {
   // Changed files that no test can be affected by.
   ignore: ['.gitignore', '.github/**', 'LICENSE*', '.claude/**', '.codex/**'],
 
+  // Unit tests that read whole folders of sources and so name no single file: a changed file that matches `sources` selects the test. It does not count as
+  // covered by that (a source that nothing else reaches is still a full run).
+  sourceScans: [
+    { test: 'test/h5-undeclared-names.test.js', sources: ['scripts/h5-shell/**', 'scripts/mindmap/**', 'scripts/notebook/**', 'public/js/*.js', 'lib/*.{js,mjs}', 'services/attention-schedule.js'] },
+  ],
+
   // Sources of the page. A file here that no area claims selects a full run of the browser scripts, as does any file of "shellWide".
   pageRoots: ['public/', 'scripts/h5-shell/', 'scripts/mindmap/', 'scripts/notebook/'],
 
@@ -296,7 +302,7 @@ module.exports = {
     },
     {
       name: 'claude-chat',
-      sources: ['scripts/h5-shell/chat/**', 'scripts/h5-shell/session-kind.mjs', 'scripts/h5-shell/ChatComposer.jsx', 'scripts/h5-shell/ViewSwitch.jsx', 'scripts/h5-shell/screen-view-switch.jsx', 'scripts/h5-shell/view-switch.mjs', 'scripts/h5-shell/SessionViewSettings.jsx', 'scripts/h5-shell/ClaudeChatLimit.jsx', 'scripts/h5-shell/ComposerGestures.jsx', 'scripts/h5-shell/composer-swipe*.mjs', 'scripts/h5-shell/sheet-pull.mjs', 'scripts/h5-shell/Switcher.jsx', 'services/claude-chat*.js', 'routes/claude-chat*.js', 'test-support/claude-chat-fixtures.js', 'test-support/fake-claude-person.js', 'test-support/fake-claude-sdk.js', 'lib/own-link.js'],
+      sources: ['scripts/h5-shell/chat/**', 'scripts/h5-shell/session-kind.mjs', 'scripts/h5-shell/ChatComposer.jsx', 'scripts/h5-shell/ViewSwitch.jsx', 'scripts/h5-shell/screen-view-switch.jsx', 'scripts/h5-shell/view-switch.mjs', 'scripts/h5-shell/SessionViewSettings.jsx', 'scripts/h5-shell/ClaudeChatLimit.jsx', 'scripts/h5-shell/ComposerGestures.jsx', 'scripts/h5-shell/composer-swipe*.mjs', 'scripts/h5-shell/sheet-pull.mjs', 'scripts/h5-shell/Switcher.jsx', 'services/claude-chat*.js', 'routes/claude-chat*.js', 'test-support/claude-chat-fixtures.js', 'test-support/fake-chat-server.js', 'test-support/fake-claude-person.js', 'test-support/fake-claude-sdk.js', 'lib/own-link.js'],
       tests: ['scripts/test-h5-claude-chat-browser.cjs', 'scripts/test-h5-claude-chat-e2e-browser.cjs', 'scripts/test-h5-claude-chat-scroll-browser.cjs', 'scripts/test-h5-view-switch-browser.cjs', 'scripts/test-h5-chat-swipe-recent-browser.cjs', 'scripts/test-h5-chat-state-browser.cjs', 'scripts/test-h5-chat-images-browser.cjs'],
     },
     {
@@ -344,14 +350,15 @@ module.exports = {
     },
     {
       name: 'navigation-and-dialogs',
-      sources: [H + 'BottomNav.jsx', H + 'NavRail.jsx', H + 'TopLayer.jsx', H + 'Panel*.jsx', H + 'panels.mjs', H + 'top-sheet.jsx', H + 'MindmapLayer.jsx', H + 'layers-*.mjs', H + 'layer-subs.mjs', H + 'nav-model.mjs', H + 'apps-registry.mjs', 'lib/apps-registry.mjs', H + 'apps-screens.jsx', H + 'Notice.jsx', H + 'notices-model.mjs', H + 'screen-dialogs.jsx', H + 'Engines.jsx', H + 'Header.jsx', H + 'CommandBar.jsx', H + 'cut-title.mjs', H + 'CommandGestures.jsx', H + 'command-index.mjs', H + 'command-pull.mjs', H + 'apps-recent.mjs', H + 'apps-nav.mjs', H + 'apps-usage-model.mjs', H + 'app-doors.mjs', H + 'screen-command.jsx', H + 'AllApps.jsx', H + 'AppMenu.jsx', H + 'all-apps-model.mjs', H + 'apps-actions.mjs', H + 'app-open.mjs', H + 'android-apps.mjs', H + 'screen-all-apps.jsx', 'public/offline.html', 'public/js/offline.js', 'services/page-*.js', 'routes/page-state.js',
+      sources: [H + 'BottomNav.jsx', H + 'NavRail.jsx', H + 'TopLayer.jsx', H + 'Panel*.jsx', H + 'panels.mjs', H + 'top-sheet.jsx', H + 'MindmapLayer.jsx', H + 'layers-*.mjs', H + 'layer-subs.mjs', H + 'PartBoundary.jsx', H + 'nav-model.mjs', H + 'apps-registry.mjs', 'lib/apps-registry.mjs', H + 'apps-screens.jsx', H + 'Notice.jsx', H + 'notices-model.mjs', H + 'screen-dialogs.jsx', H + 'Engines.jsx', H + 'Header.jsx', H + 'CommandBar.jsx', H + 'cut-title.mjs', H + 'CommandGestures.jsx', H + 'command-index.mjs', H + 'command-pull.mjs', H + 'apps-recent.mjs', H + 'apps-nav.mjs', H + 'apps-usage-model.mjs', H + 'app-doors.mjs', H + 'screen-command.jsx', H + 'AllApps.jsx', H + 'AppMenu.jsx', H + 'all-apps-model.mjs', H + 'apps-actions.mjs', H + 'app-open.mjs', H + 'android-apps.mjs', H + 'screen-all-apps.jsx', 'public/offline.html', 'public/js/offline.js', 'services/page-*.js', 'routes/page-state.js',
         'lib/access-gate.js'],
       tests: ['scripts/test-h5-bottom-nav-browser.cjs', 'scripts/test-h5-nav-rail-browser.cjs', 'scripts/test-h5-compact-browser.cjs', 'scripts/test-h5-phone-header-browser.cjs', 'scripts/test-h5-notices-browser.cjs',
         'scripts/test-h5-lazy-screens-browser.cjs', 'scripts/test-h5-touch-targets-browser.cjs', 'scripts/test-h5-phone-targets-browser.cjs', 'scripts/test-h5-dialog-pattern-browser.cjs', 'scripts/test-h5-dense-theme-browser.cjs', 'scripts/test-h5-create-dialogs-browser.cjs',
         'scripts/test-h5-browser.cjs', 'scripts/test-h5-pc-browser.cjs', 'scripts/test-h5-phase2-browser.cjs', 'scripts/test-h5-phase3-browser.cjs', 'scripts/test-h5-load-browser.cjs',
         'scripts/test-h5-render-count-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-offline-view-browser.cjs', 'scripts/test-session-redirect-browser.cjs',
         'scripts/test-h5-updated-notice-browser.cjs', 'scripts/test-h5-assets-browser.cjs', 'scripts/test-h5-entry-same-browser.cjs',
-        'scripts/test-h5-link-shared-browser.cjs', 'scripts/test-h5-command-browser.cjs', 'scripts/test-h5-apps-browser.cjs', 'scripts/test-h5-android-apps-browser.cjs', 'scripts/test-h5-bar-pins-browser.cjs', 'scripts/test-h5-top-layers-browser.cjs', 'scripts/test-h5-panel-browser.cjs'],
+        'scripts/test-h5-link-shared-browser.cjs', 'scripts/test-h5-command-browser.cjs', 'scripts/test-h5-apps-browser.cjs', 'scripts/test-h5-android-apps-browser.cjs', 'scripts/test-h5-bar-pins-browser.cjs', 'scripts/test-h5-top-layers-browser.cjs', 'scripts/test-h5-panel-browser.cjs',
+        'scripts/test-h5-part-boundary-browser.cjs'],
     },
     {
       // The bottom sheets that follow the finger ("Bottom sheets" in docs/design/page-dialogs.md) and the sheets built on them.

@@ -19,6 +19,7 @@ import { PanelPlate } from './PanelPlate.jsx';
 import { measureTerminalBox, trackTerminalBox } from './terminal-box.mjs';
 import { TermMenu } from './TermMenu.jsx';
 import { PageTheme } from './PageTheme.jsx';
+import { PartBoundary } from './PartBoundary.jsx';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
 import { isApp, shallowEqual } from './store.mjs';
 // Drawn from chunks that are loaded when first opened (lazy-screens.jsx).
@@ -29,11 +30,20 @@ import { appScreen } from './apps-screens.jsx';
 
 // A sheet or dialog that is closed when the page starts is not drawn at all until it is opened the first time (the first render of the page is
 // shorter); from then on it stays mounted, so MUI runs its closing animation and gives the focus back as usual.
-function Lazy({ open, children }) {
+// `close(ui)`: closes it when it cannot be drawn (PartBoundary.jsx); the next opening tries again. The screens of lazy-screens.jsx have that of their own.
+function Lazy({ open, ui, close, children }) {
   const [seen, setSeen] = useState(open);
   if (open && !seen) setSeen(true);
-  return seen || open ? children : null;
+  if (!seen && !open) return null;
+  return close ? <PartBoundary ui={ui} resetKey={open} onError={() => close(ui)}>{children}</PartBoundary> : children;
 }
+const closeMenu = ui => ui.set({ menu: null });
+const closeBackendSwitch = ui => ui.set({ backendSwitch: null });
+const closeNewTask = ui => ui.set({ newTaskOpen: false });
+// The place of the wide layout's task list, for the line that stands there when the list cannot be drawn; on a phone the drawer closes and a notice says it.
+const SIDEBAR_PLACE = { position: 'fixed', top: 0, left: 'var(--h5-nav-width, 0px)', width: 'var(--h5-sidebar-width)', zIndex: 1 };
+// The bottom bar's line keeps clear of a phone's home indicator.
+const BOTTOM_PLACE = { pb: 'calc(4px + env(safe-area-inset-bottom))' };
 
 // A part of the page drawn from the named keys of the state (use-store.mjs `useStoreKeys`): a change of another key does not draw it again.
 function Part({ ui, keys, part: Component }) {
@@ -95,6 +105,7 @@ const OPEN = state => ({
   folded: state.wide && state.sidebarCollapsed,
   settings: state.settingsOpen,
   viewAsk: Boolean(state.viewAsk),
+  wide: state.wide,
   learn: isApp(state, 'learn'),
   protos: isApp(state, 'protos'),
   mail: isApp(state, 'mail'),
@@ -152,32 +163,32 @@ export function App({ ui }) {
     <PageTheme>
       <CssBaseline />
       <div className="h5-app" id="h5-app" inert={tasksModal}>
-        <Header ui={ui} />
-        <TerminalArea ui={ui} />
-        <BottomArea ui={ui} />
+        <PartBoundary ui={ui} inline><Header ui={ui} /></PartBoundary>
+        <PartBoundary ui={ui} inline sx={{ mb: 'auto' }}><TerminalArea ui={ui} /></PartBoundary>
+        <PartBoundary ui={ui} inline sx={BOTTOM_PLACE}><BottomArea ui={ui} /></PartBoundary>
       </div>
-      <TaskDrawer ui={ui} />
+      <PartBoundary ui={ui} inline={open.wide} sx={SIDEBAR_PLACE} resetKey={tasksModal} onError={() => ui.actions.closeTasks && ui.actions.closeTasks()}><TaskDrawer ui={ui} /></PartBoundary>
       {/* The finger on the Sessions drawer of a phone: the edge swipe that opens it, the drag that closes it, a touch that catches it (DrawerGestures.jsx). */}
-      <DrawerGestures ui={ui} />
+      <PartBoundary ui={ui}><DrawerGestures ui={ui} /></PartBoundary>
       {/* The finger on the phone's bottom bar: a swipe up from it opens the Needs you sheet (BarGestures.jsx). */}
-      <BarGestures ui={ui} />
+      <PartBoundary ui={ui}><BarGestures ui={ui} /></PartBoundary>
       {/* The finger on a chat's composer: a swipe up from it opens the Recent sessions sheet (ComposerGestures.jsx). */}
-      <ComposerGestures ui={ui} />
+      <PartBoundary ui={ui}><ComposerGestures ui={ui} /></PartBoundary>
       {/* The pull down on the session header that opens the search and command bar (CommandGestures.jsx). */}
-      <CommandGestures ui={ui} />
+      <PartBoundary ui={ui}><CommandGestures ui={ui} /></PartBoundary>
       {/* The navigation rail of the wide layout, (NavRail.jsx). */}
-      <NavRail ui={ui} />
+      <PartBoundary ui={ui}><NavRail ui={ui} /></PartBoundary>
       {/* Its phone counterpart: the bottom navigation of the narrow layout (BottomNav.jsx). */}
-      <BottomNav ui={ui} />
+      <PartBoundary ui={ui}><BottomNav ui={ui} /></PartBoundary>
       {/* The Listen mini player bar: on every destination while a mix is loaded and the Listen screen is not on screen (ListenDock.jsx). */}
-      <Part ui={ui} keys={DOCK_KEYS} part={ListenDock} />
+      <PartBoundary ui={ui}><Part ui={ui} keys={DOCK_KEYS} part={ListenDock} /></PartBoundary>
       {/* The scrim and the grip of the mind maps layer (its box is a plain element of h5.html, placed by h5.js): MindmapLayer.jsx. */}
-      <Part ui={ui} keys={MAP_KEYS} part={MindmapLayer} />
-      <Part ui={ui} keys={PLATE_KEYS} part={PanelPlate} />
+      <PartBoundary ui={ui}><Part ui={ui} keys={MAP_KEYS} part={MindmapLayer} /></PartBoundary>
+      <PartBoundary ui={ui}><Part ui={ui} keys={PLATE_KEYS} part={PanelPlate} /></PartBoundary>
       <Lazy open={open.settings}><Whole ui={ui} part={SettingsDrawer} /></Lazy>
       {/* The open app: the Learn page, the Prototypes page, the inbox of Mail, Usage time, Memories or Engine proxy (`OPEN_APPS`). */}
       {OPEN_APPS.map(({ id, keys }) => <Lazy key={id} open={open[id]}><Part ui={ui} keys={keys} part={appScreen(id)} /></Lazy>)}
-      <Lazy open={open.menu}><Part ui={ui} keys={TERM_MENU_KEYS} part={TermMenu} /></Lazy>
+      <Lazy open={open.menu} ui={ui} close={closeMenu}><Part ui={ui} keys={TERM_MENU_KEYS} part={TermMenu} /></Lazy>
       <Lazy open={open.copy}><Part ui={ui} keys={COPY_KEYS} part={CopyScreen} /></Lazy>
       {/* The file tree comes first: a file opened from it lies over it (a modal sheet opened after it). */}
       <Lazy open={open.files}><Part ui={ui} keys={SHEET_KEYS} part={FileTreeSheet} /></Lazy>
@@ -190,14 +201,14 @@ export function App({ ui }) {
       <Lazy open={open.paste}><Part ui={ui} keys={PASTE_KEYS} part={PasteScreen} /></Lazy>
       <Lazy open={open.taskDialog}><Part ui={ui} keys={TASK_DIALOG_KEYS} part={TaskDialogScreen} /></Lazy>
       {/* The Switch backend dialog (BackendSwitch.jsx): over the page, from the session header's menu, its blue tag or a session row's menu. */}
-      <Lazy open={open.backendSwitch}><Part ui={ui} keys={BACKEND_SWITCH_KEYS} part={BackendSwitchDialog} /></Lazy>
+      <Lazy open={open.backendSwitch} ui={ui} close={closeBackendSwitch}><Part ui={ui} keys={BACKEND_SWITCH_KEYS} part={BackendSwitchDialog} /></Lazy>
       <Lazy open={open.viewAsk}><Part ui={ui} keys={VIEW_ASK_KEYS} part={ViewDialogScreen} /></Lazy>
       {/* The two create dialogs: they lie over the task sheet of a phone, outside it, so it closing after a create does not take them away mid-animation. */}
-      <Lazy open={open.naming}><Part ui={ui} keys={NEW_SESSION_KEYS} part={NewSessionDialog} /></Lazy>
+      <Lazy open={open.naming} ui={ui} close={closeMenu}><Part ui={ui} keys={NEW_SESSION_KEYS} part={NewSessionDialog} /></Lazy>
       <Lazy open={open.startCommand}><Part ui={ui} keys={START_COMMAND_KEYS} part={StartCommandDialog} /></Lazy>
       {/* "Name this session" after a /clear (screen-name-ask.jsx): over the page, opened by h5.js when the shown terminal has a naming request. */}
       <Lazy open={open.nameAsk}><Part ui={ui} keys={NAME_ASK_KEYS} part={NameAskScreen} /></Lazy>
-      <Lazy open={open.newTask}><Part ui={ui} keys={NEW_TASK_KEYS} part={NewTaskDialog} /></Lazy>
+      <Lazy open={open.newTask} ui={ui} close={closeNewTask}><Part ui={ui} keys={NEW_TASK_KEYS} part={NewTaskDialog} /></Lazy>
       {/* The session switcher of the single view, over the terminal (Switcher.jsx; opened by the switch button, `#h5-cycle`). */}
       <Lazy open={open.switcher}><Part ui={ui} keys={SWITCHER_KEYS} part={SwitcherScreen} /></Lazy>
       {/* The search and command bar (CommandBar.jsx; the header's search icon, Ctrl or Cmd+K, the pull down of a phone). */}
@@ -206,10 +217,11 @@ export function App({ ui }) {
       <Lazy open={open.allApps}><Part ui={ui} keys={ALL_APPS_KEYS} part={AllAppsScreen} /></Lazy>
       {/* The mouse handle and ball over the terminal, in both input modes (lazy-screens.jsx `MouseBallScreen`); its chunk is asked for when the first terminal is shown, not at start. */}
       <Lazy open={open.ball}><Part ui={ui} keys={BALL_KEYS} part={MouseBallScreen} /></Lazy>
-      <Part ui={ui} keys={CONFIRM_KEYS} part={ConfirmDialog} />
-      <Part ui={ui} keys={NOTICE_KEYS} part={Notice} />
+      {/* A question that cannot be drawn is answered with false. The notices have no other place to say that they failed. */}
+      <PartBoundary ui={ui} onError={() => ui.answerConfirm(false)}><Part ui={ui} keys={CONFIRM_KEYS} part={ConfirmDialog} /></PartBoundary>
+      <PartBoundary silent><Part ui={ui} keys={NOTICE_KEYS} part={Notice} /></PartBoundary>
       {/* Inside a phone app signed in to an engine that is not the main one: a screen over everything (PhoneAppGate.jsx). */}
-      <PhoneAppGate />
+      <PartBoundary ui={ui}><PhoneAppGate /></PartBoundary>
     </PageTheme>
   );
 }

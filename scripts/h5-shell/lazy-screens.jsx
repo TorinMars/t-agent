@@ -11,11 +11,13 @@
 // import with the same error at once), so only a reload fetches it again. The next opening still tries (a browser that does not remember it loads it).
 import { Component, Suspense, lazy, useState } from 'react';
 import { t } from './common.jsx';
+import { noticePartFailed, reportPartError } from './PartBoundary.jsx';
 import { isApp } from './store.mjs';
 
 const FAILED = 'This part of the page could not be loaded. Check the connection and reload the page.';
 
-// Draws nothing for its children's errors and reports each one (`onError`); a new `attempt` starts over.
+// Also a screen that is loaded but cannot be drawn ends here: it closes the same way, and the notice says that instead ("When a part cannot be drawn" in
+// docs/design/page-shell.md). Draws nothing for its children's errors and reports each one (`onError`); a new `attempt` starts over.
 class LoadBoundary extends Component {
   constructor(props) { super(props); this.state = { failed: null }; }
   static getDerivedStateFromError(error) { return { failed: error }; }
@@ -28,11 +30,12 @@ class LoadBoundary extends Component {
 // failed load. (`props` serves a screen whose open state is its owner's, not the store's: the Update dialog.)
 function screen(load, name, isOpen, close) {
   let loading = null;
+  let loadError = null; // what the last failed import answered: any other error is one of drawing
   let ready = false; // the chunk is there: from then on the screen stays drawn while it is closed (its closing animation, as before)
   const preload = () => {
     if (!loading) {
       loading = load();
-      loading.then(() => { ready = true; }, () => { loading = null; }); // after a failure the next opening (or hover) asks again
+      loading.then(() => { ready = true; }, error => { loading = null; loadError = error; }); // after a failure the next opening (or hover) asks again
     }
     return loading;
   };
@@ -47,11 +50,12 @@ function screen(load, name, isOpen, close) {
     if (gaveUp && !open) setGaveUp(false);
     if (!ready && !open) return null; // closed after a failed load: nothing is asked for until it opens again
     if (gaveUp) return null;
-    const failed = () => {
+    const failed = error => {
       Loaded = make(); // React.lazy remembers a failure for good: the next opening gets a new one
       setAttempt(value => value + 1);
       setGaveUp(true);
       close(props.ui, props);
+      if (error !== loadError) { reportPartError(error); noticePartFailed(props.ui, error); return; }
       if (props.ui && props.ui.notify) props.ui.notify(t(FAILED), 'error');
     };
     return (

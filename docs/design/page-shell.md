@@ -35,6 +35,18 @@ One page for computers and phones since 2.88.0: `public/h5.html` with `public/cs
 
 The page's navigation rail (wide layout), the page layout right of it, the session header and the phone's task drawer: see [page-navigation.md](page-navigation.md).
 
+## When a part cannot be drawn
+
+React takes a whole root away when drawing throws and no boundary catches it. Until v2.337.0 the page had none around its own parts (only the chunks of the lazy screens and of Listen had one, for a failed load), so one missing import in the images of a chat message left a blank page. Now `PartBoundary` (`scripts/h5-shell/PartBoundary.jsx`) keeps a defect to its part:
+
+- **In place** (`inline`): one compact line, "This part could not be shown", the first line of the error and "Reload" (reloads the page), stands where the part was. The header, the terminal area, the bottom area, the task list of the wide layout, the conversation (`chat/chat-mount.jsx`, a root of its own), the bars over the terminal (inside `#h5-terminal`, so the terminal h5.js put there stays) and the images of a chat message (inside the composer, so the box and Send stay).
+- **With a notice** (the same words, Reload as its action): the parts with no place of their own: the navigation, the gestures, a phone's task drawer, menus and dialogs, and every screen of `lazy-screens.jsx`. What was open is closed (`onError`, the screen's own `close`), so nothing waits for it and the page takes input; the next opening draws it again (`resetKey`). The chunk that could not be loaded keeps its own notice ("Check the connection").
+- **App itself** has one around it in `entry.jsx`: the line alone, but not a blank page.
+- The header, the terminal area and the composer are never drawn again in place: h5.js and voice-input.js hold their elements, so only a reload brings them back.
+- A caught error is still said to the window (`window.reportError`): it is in the console, and a browser script that listens for `pageerror` fails as before.
+- A new part of `App.jsx` gets a boundary; a new dialog drawn there without a chunk gives `Lazy` its `ui` and `close`.
+- `scripts/test-h5-part-boundary-browser.cjs` builds the page in memory with parts that throw on demand (the page that ships has no such hook) and fails one part at a time.
+
 ## Multi-column view and pane mode (removed)
 
 **The multi-column view is removed** (the owner, 2026-12-14: "it is no longer needed"; "Multi-column view removed" in [HANDOFF.md](../HANDOFF.md)). The page has no navigation item, layout or frame for it, and the page no longer has a pane mode: `/h5?pane=<id>` opened at the top level is the normal page, and the page does not read `window.H5Pane` or `state.pane` (they are gone). The stored layout keys (`h5-columns`, `h5-column:<id>` in the shared page state) are kept for older peers and ignored: an older engine still writes them, and a person whose layout says "on" lands on Sessions. This page forgets the browser's old `pane:<id>:...` keys once (`h5-pane-keys-purged`, `entry.jsx`). The server still sends the framing headers (`frame-ancestors 'self'` plus `CLIENT_FRAME_ORIGINS`, `lib/client-embedding.js`); they stay for now. The attention stream no longer looks at a `pane` Referer (the check went in step 3).

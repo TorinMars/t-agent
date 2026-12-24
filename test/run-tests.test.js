@@ -700,6 +700,18 @@ test('selection: the tests of the Chrome extension are selected by the file they
   assert.deepEqual(dead.deadGlobs, ['x extension tests: extensions/chrome/test/nothing.test.cjs', 'x extension sources: extensions/chrome/nothing.js']);
 });
 
+test('selection: a test that reads whole folders of sources is selected by any of them, and covers none', () => {
+  const files = ['public/js/a.js', 'public/js/h5-shell.js', 'test/scan.test.js', 'test/other.test.js'];
+  const manifest = { ...emptyManifest(), sourceScans: [{ test: 'test/scan.test.js', sources: ['public/js/*.js'] }] };
+  const read = file => (file === 'test/other.test.js' ? "read('public/js/a.js')" : '');
+  const one = select.selectChanged({ files, changed: ['public/js/a.js'], manifest, readText: read });
+  assert.deepEqual([...one.unit.keys()].sort(), ['test/other.test.js', 'test/scan.test.js']);
+  assert.match(one.unit.get('test/scan.test.js')[0], /reads every source of the page/);
+  assert.notEqual(select.selectChanged({ files, changed: ['public/js/a.js'], manifest, readText: () => '' }).full.unit, null, 'a source that nothing else reaches is still a FULL RUN');
+  const dead = select.checkAreaCoverage({ files, manifest: { ...manifest, sourceScans: [{ test: 'test/gone.test.js', sources: ['lib/*.js'] }] } });
+  assert.deepEqual(dead.deadGlobs, ['source scan test: test/gone.test.js', 'source scan sources: lib/*.js']);
+});
+
 test('selection: an area selects its browser scripts, shell-wide selects all of them', () => {
   const a = pick(['scripts/h5-shell/Attention.jsx']);
   assert.deepEqual(a.browser, ['scripts/test-h5-attention-browser.cjs', 'scripts/test-h5-attention-calendar-browser.cjs']);

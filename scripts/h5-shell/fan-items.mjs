@@ -22,11 +22,14 @@ export const ARC_ITEMS = Object.freeze([
   { id: 'paste', label: 'Paste', note: 'Sends the clipboard', group: 'input', icon: 'paste' },
   { id: 'copy', label: 'Copy text', note: 'Opens the copy view', group: 'view', icon: 'copy', needs: 'copy' },
   { id: 'width', label: 'Terminal width', note: 'Fit to screen or Wide', group: 'view', icon: 'columnWidth', needs: 'width' },
-  { id: 'esc', label: 'Esc', note: 'Sends Escape to the terminal', group: 'input', icon: null, text: 'Esc' },
+  // The floating window "Keys and tools" (FloatKeys.jsx): a switch, shown or hidden (2026-12-24, the owner: it took the place of Esc, which the window has
+  // and which can be put back in any slot). `env.floatOn` marks it `on` (the white ring) and its label reads "Hide keys and tools".
+  { id: 'float', label: 'Keys and tools', note: 'A floating window over the session', group: 'input', icon: 'fanKeys' },
 ]);
 
 // The functions that are not in a slot of the default fan but can be put in one ("Customizable buttons" in docs/design/page-terminal-mouse-ball.md).
 export const EXTRA_ITEMS = Object.freeze([
+  { id: 'esc', label: 'Esc', note: 'Sends Escape to the terminal', group: 'input', icon: null, text: 'Esc' },
   { id: 'draft', label: 'Draft keyboard', note: 'Also in the tools row', group: 'input', icon: 'draftKeyboard', needs: 'touch' },
 ]);
 // Every function a slot of the arcs can run: the default ones in their default order, then the others. A function can be in one slot only.
@@ -48,17 +51,19 @@ export const GROUP_NAMES = Object.freeze({
   tool: 'The handle’s tools', view: 'Text and view', input: 'Typing and sending', app: 'T-Agent places', handle: 'The handle itself',
 });
 
-// The buttons this page has now. `env`: { touch, sessions, needs, newSession, docs, commands, voice, copy, width } (booleans; a missing one counts as absent,
+// The buttons this page has now. `env`: { touch, sessions, needs, newSession, docs, commands, voice, copy, width, floatOn } (booleans; a missing one counts as absent,
 // except that a missing `touch` counts as a computer). `layout`: the person's own order of the arcs, a list of function ids (fan-layout.mjs `parseLayout`;
 // absent: the default order, `ARC_ITEMS`); the arcs hold what is in it that this page has, in its order, so a function the page lacks is left out and the
 // buttons after it move up. Returns { arc, column }, each a list of the item records above, in order.
 export function fanContent(env = {}, layout = null) {
   const has = item => !item.needs || Boolean(env[item.needs]);
   const slots = Array.isArray(layout) ? layout.map(itemById).filter(Boolean) : ARC_ITEMS;
-  const state = item => (item.id === 'study' && env.studyOn ? { ...item, on: true, note: STUDY_ON_NOTE } : item);
-  return { arc: slots.filter(has), column: COLUMN_ITEMS.filter(has).map(state) };
+  const state = item => (item.id === 'study' && env.studyOn ? { ...item, on: true, note: STUDY_ON_NOTE } : item.id === 'float' && env.floatOn ? { ...item, on: true, label: FLOAT_ON_LABEL, note: FLOAT_ON_NOTE } : item);
+  return { arc: slots.filter(has).map(state), column: COLUMN_ITEMS.filter(has).map(state) };
 }
 export const STUDY_ON_NOTE = 'On. Tap to switch it off';
+export const FLOAT_ON_LABEL = 'Hide keys and tools';
+export const FLOAT_ON_NOTE = 'Shown. Choose it again to hide it';
 
 // The text the pill shows under the name of a button: a stay-down button says how it is chosen, the others where else the function lives.
 export const noteOf = item => item.note;

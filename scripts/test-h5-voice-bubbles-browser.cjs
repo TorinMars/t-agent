@@ -322,6 +322,37 @@ async function phone(browser, { width, height, lang }) {
   await quiet(page, 'a hidden page');
   assert.deepEqual(server.translations, []);
 
+  // A recording started for the person by another part (the Voice tool of the floating window "Keys and tools" and the handle's menu click the
+  // button without a pointer): the pills are buttons at the microphone, a tap on one ends with it, a tap on the microphone translates and sends,
+  // and a second click of that tool only stops (the text stays).
+  const byTool = async words => {
+    await reset(page, server);
+    await page.evaluate(value => { window.lastWords = value; document.getElementById('h5-voice').click(); }, words);
+    await page.waitForFunction(() => document.getElementById('h5-voice').voiceInput.state === 'listening', null, { timeout: 8000 });
+    await page.locator('.h5-voice-choices[data-phase="tap"] [data-voice-bubble]').first().waitFor({ timeout: 8000 });
+    await page.waitForTimeout(300);
+  };
+  const tapAt = async point => { await kit.touch('touchStart', point); await page.waitForTimeout(60); await kit.up(); };
+  await byTool('started by a tool');
+  const byToolSeen = await checkPlace(page, '#h5-voice', `${label}, started by a tool`);
+  assert.equal(byToolSeen.phase, 'tap');
+  await tapAt(centre(await rect(page, '[data-voice-bubble="translate-box"]')));
+  await boxIs(page, 'Translated text');
+  await gone(page);
+  await quiet(page, 'started by a tool: translate, to the input box');
+  assert.deepEqual(server.translations, ['started by a tool']);
+  await byTool('ended on the microphone');
+  await tapAt(centre(await rect(page, '#h5-voice')));
+  await sentToTerminal(page);
+  await gone(page);
+  assert.deepEqual(server.translations, ['ended on the microphone']);
+  await byTool('the tool again');
+  await page.evaluate(() => document.getElementById('h5-voice').click());
+  await gone(page);
+  await boxIs(page, 'the tool again');
+  await quiet(page, 'started and stopped by a tool');
+  assert.deepEqual(server.translations, []);
+
   // Without a translator: two pills, and letting go in place sends what was said.
   server.config = { enabled: false, hasApiKey: false };
   at = await kit.hold('no translator', { pills: false });

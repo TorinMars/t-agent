@@ -130,7 +130,8 @@ const SURFACE = theme => ({ bgcolor: 'background.paper', backgroundImage: 'linea
 const PILL = [SURFACE, {
   position: 'absolute', left: 0, top: 0, height: 28, borderRadius: '14px', typography: 'caption', color: 'text.primary', whiteSpace: 'nowrap', transition: 'none', pointerEvents: 'none',
   '& .MuiChip-label': { px: 1.5 },
-  [TOUCH]: { height: 36, borderRadius: '18px', typography: 'body2' },
+  // A pill that is a button (a hands-free recording) keeps its place in touch input mode: the theme's 44px hit area would make it `relative` (`HIT_44`).
+  [TOUCH]: { height: 36, borderRadius: '18px', typography: 'body2', '&.MuiChip-clickable': { position: 'absolute' } },
 }];
 // The first pill is what a plain release does: a primary outline, and primary text while the pointer rests on the microphone.
 const PLAIN = { boxSizing: 'border-box', border: '1px solid', borderColor: 'primary.main' };

@@ -32,6 +32,7 @@ async function openPage(browser, { viewport, touch = false, url = '/h5', attenti
   page.on('pageerror', error => pageErrors.push(error.message));
   if (insets) await (await context.newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride', { insets });
   await page.addInitScript(() => {
+    localStorage.setItem('h5-input-block', 'off'); // this script tests the swipes on the rows of the classic bottom bar, not the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md)
     localStorage.setItem('h5-apps-pinned', JSON.stringify({ maps: 1 })); // pinned: the first of the apps on the rail
     window.sockets = [];
     window.WebSocket = class {

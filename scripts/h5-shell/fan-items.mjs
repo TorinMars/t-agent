@@ -15,10 +15,10 @@ export const ARC_ITEMS = Object.freeze([
   { id: 'sessions', label: 'Recent sessions', note: 'Also a swipe up from the bottom rows', group: 'app', icon: 'cycleSessions', needs: 'sessions' },
   { id: 'needs', label: 'Needs you', note: 'What is waiting for you', group: 'app', icon: 'attention', needs: 'needs' },
   { id: 'newSession', label: 'New session', note: 'Starts a session in this task', group: 'app', icon: 'add', needs: 'newSession' },
-  { id: 'docs', label: 'Docs and files', note: 'Also in the tools row', group: 'app', icon: 'designDoc', needs: 'docs' },
-  { id: 'commands', label: 'Saved commands', note: 'Also in the tools row', group: 'input', icon: 'commands', needs: 'commands' },
+  { id: 'docs', label: 'Docs and files', note: 'Also in Keys and tools', group: 'app', icon: 'designDoc', needs: 'docs' },
+  { id: 'commands', label: 'Saved commands', note: 'Also in Keys and tools', group: 'input', icon: 'commands', needs: 'commands' },
   { id: 'customize', label: 'Customize buttons', note: 'Choose what each button does', group: 'handle', icon: 'edit' },
-  { id: 'voice', label: 'Voice input', note: 'Also in the tools row', group: 'input', icon: 'voice', needs: 'voice' },
+  { id: 'voice', label: 'Voice input', note: 'Also in Keys and tools', group: 'input', icon: 'voice', needs: 'voice' },
   { id: 'paste', label: 'Paste', note: 'Sends the clipboard', group: 'input', icon: 'paste' },
   { id: 'copy', label: 'Copy text', note: 'Opens the copy view', group: 'view', icon: 'copy', needs: 'copy' },
   { id: 'width', label: 'Terminal width', note: 'Fit to screen or Wide', group: 'view', icon: 'columnWidth', needs: 'width' },
@@ -30,7 +30,7 @@ export const ARC_ITEMS = Object.freeze([
 // The functions that are not in a slot of the default fan but can be put in one ("Customizable buttons" in docs/design/page-terminal-mouse-ball.md).
 export const EXTRA_ITEMS = Object.freeze([
   { id: 'esc', label: 'Esc', note: 'Sends Escape to the terminal', group: 'input', icon: null, text: 'Esc' },
-  { id: 'draft', label: 'Draft keyboard', note: 'Also in the tools row', group: 'input', icon: 'draftKeyboard', needs: 'touch' },
+  { id: 'draft', label: 'Draft keyboard', note: 'Also in Keys and tools', group: 'input', icon: 'draftKeyboard', needs: 'touch' },
 ]);
 // Every function a slot of the arcs can run: the default ones in their default order, then the others. A function can be in one slot only.
 export const FUNCTION_ITEMS = Object.freeze([...ARC_ITEMS, ...EXTRA_ITEMS]);

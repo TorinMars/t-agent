@@ -50,6 +50,7 @@ async function openPage(browser, base, { wide = false, zh = false, viewport = { 
   // The terminals' sockets: open at once, and what the page sends is kept (a key press is a send).
   await page.addInitScript(lang => {
     if (lang) localStorage.setItem('ta-lang', 'zh');
+    localStorage.setItem('h5-input-block', 'off'); // the rows of the classic bottom bar; the input row over the prompt: scripts/test-h5-input-row-phone-browser.cjs
     window.sockets = [];
     window.WebSocket = class {
       constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }

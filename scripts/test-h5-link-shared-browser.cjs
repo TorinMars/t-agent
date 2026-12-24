@@ -87,6 +87,7 @@ async function openPage(browser, server, { device = COMPUTER, chinese = false, s
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(language => {
+    localStorage.setItem('h5-input-block', 'off'); // this script uses the microphone of the classic bottom bar, not the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md)
     if (language) localStorage.setItem('ta-lang', language);
     setInterval(() => { const accept = document.getElementById('h5-confirm-accept'); if (accept) accept.click(); }, 20); // the one confirm dialog (Confirm.jsx) is accepted at once
     window.sockets = [];

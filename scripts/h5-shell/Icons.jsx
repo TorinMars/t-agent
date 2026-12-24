@@ -230,10 +230,10 @@ export const DRAWN = {
   fanMove: 'M12 3v18 M3 12h18 M9 6l3-3 3 3 M9 18l3 3 3-3 M6 9l-3 3 3 3 M18 9l3 3-3 3',
   // The fan's "Keys and tools" (the floating window, FloatKeys.jsx): a small window with its title bar, a row of three keys and a long key.
   fanKeys: 'M4.5 5h15a1.5 1.5 0 0 1 1.5 1.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-11A1.5 1.5 0 0 1 4.5 5z M3 9h18 M7 12.5h1.5 M11.25 12.5h1.5 M15.5 12.5H17 M7 15.75h10',
-  // The drag strip of the input block's open box (Terminal.jsx `InputBlockControls`): six dots in two columns. The library has no grip.
   // The note toolbar of Mind maps: a quote (two quote marks) and a code block (a framed pair of angle brackets). The library has neither.
   noteQuote: 'M5 7h5v5.5c0 2.5-1.7 4-4 4.5 M5 7v5.5h5 M14 7h5v5.5c0 2.5-1.7 4-4 4.5 M14 7v5.5h5',
   noteCodeBlock: 'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z M10 9l-3 3 3 3 M14 9l3 3-3 3',
+  // The drag strip of the floating window "Keys and tools" (FloatKeys.jsx): six dots in two columns. The library has no grip.
   grip: 'M9 6.5h.01 M15 6.5h.01 M9 12h.01 M15 12h.01 M9 17.5h.01 M15 17.5h.01',
   // The bookmark star of a page that is bookmarked (T-Agent Browser, apps/browser/ui): the star shape drawn filled (`FILLED` below). The library's star is the outline.
   starFilled: 'M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7L12 16.8 6.9 19.5l1-5.7-4.1-4 5.7-.8z',

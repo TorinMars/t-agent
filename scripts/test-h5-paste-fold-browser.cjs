@@ -82,7 +82,7 @@ const give = (input, text, kind = 'paste') => input.evaluate((element, [value, t
 }, [text, kind]);
 const waitFor = async (check, label) => { for (let i = 0; i < 100; i += 1) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 50)); } throw new Error(`Timed out: ${label}`); };
 const sendArrow = async page => {
-  if (await page.locator('#h5-more').isVisible()) await page.locator('#h5-more').click();
+  await page.locator('#h5-line-tools').click(); // "Send as typed" is in the input row's tools menu
   await page.locator('#h5-translate-send').click();
 };
 // What reaches the terminal for one send, without the Enter that follows.

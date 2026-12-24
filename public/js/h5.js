@@ -3546,7 +3546,7 @@
       if (s === session) { layoutWide(s); publishCell(s); }
     });
   }
-  // The shown terminal's cell height in CSS px (the drawn screen's height over its rows) goes to `state.terminalCell`, which keeps the last measure while the terminal is hidden (0 until the first one): the input block's open line
+  // The shown terminal's cell height in CSS px (the drawn screen's height over its rows) goes to `state.terminalCell`, which keeps the last measure while the terminal is hidden (0 until the first one): the input row
   // is one of these high, like a row of Claude Code's own prompt ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md). It is measured when the
   // terminal is fitted (a new session, another one shown, a font size change, the input mode) and when the drawn screen changes size (`s.cellObserver`), never by a timer.
   function publishCell(s) {

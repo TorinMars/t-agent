@@ -6,7 +6,8 @@
 // grows upward to four rows; a tap on the mark folds it (the red hollow mark, the caption "Terminal's input" for a moment) and a tap again brings it back
 // with the draft; a keyboard that is up is swapped in place: the terminal's own keyboard floats over the terminal, which is moved and not resized, as high
 // as the system keyboard was, so the row does not move; a tap on the terminal's own prompt row shows and hides the terminal's keyboard; Claude's question
-// hides the row; with the handle hidden or its fan off the row has a plus for the floating window of keys and tools; footers of different heights; a plain shell has the row docked, with the terminal's keyboard under it; the switch off keeps the classic
+// hides the row; with the handle hidden or its fan off the row has a plus for the floating window of keys and tools; a pull up on the row opens Recent sessions, a swipe
+// to the right the drawer, the send arrow held sends as typed; footers of different heights; a plain shell has the row docked, with the terminal's keyboard under it; the switch off keeps the classic
 // bar with its key row and tools row. H5_SHOT_DIR=<dir> saves screenshots (3x).
 const assert = require('node:assert/strict');
 const { ontoPrompt, focusIs, CLEAR, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf } = require('./h5-input-row-kit.cjs');
@@ -205,12 +206,100 @@ async function phone(browser, width, zh) {
   await context.close();
 }
 
+// Fingers on the row (CDP): a pull up that starts on the row, on its mark or, folded, on the terminal's prompt row opens Recent sessions; a swipe to the
+// right pulls the drawer out; a small move stays a tap; the microphone keeps the finger; the send arrow held sends as typed.
+async function fingers(browser, terminal) {
+  const server = { translations: [], question: null };
+  const { context, page } = await openPage(browser, server, { viewport: { width: 390, height: 760 }, touch: true, storage: CLEAR, terminal });
+  const claude = terminal === 'Claude 1';
+  if (claude) await ontoPrompt(page); else await modeIs(page, 'dock');
+  const label = claude ? 'over the prompt' : 'docked';
+  const cdp = await context.newCDPSession(page);
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const drag = async (from, dx, dy) => {
+    await touch('touchStart', from.x, from.y);
+    for (let i = 1; i <= 12; i += 1) { await touch('touchMove', from.x + dx * i / 12, from.y + dy * i / 12); await page.waitForTimeout(16); }
+    await page.waitForTimeout(120);
+    await touch('touchEnd');
+  };
+  const middle = async selector => { const r = await rect(page, selector); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+  const switcher = () => page.evaluate(() => Boolean(window.H5UI.get().switcher));
+  const opens = async (from, what) => {
+    const mode = (await place(page)).mode;
+    await drag(from, 0, -380);
+    await page.waitForFunction(() => window.H5UI.get().switcher && document.querySelector('.h5-switcher-sheet'), null, { timeout: 4000 }).catch(() => assert.fail(`${label}: a pull up on ${what} opens Recent sessions`));
+    await page.waitForTimeout(450);
+    const sheet = await rect(page, '.h5-switcher-sheet');
+    near(sheet.bottom, 760, 1, `${label}: from ${what} the sheet stands on the page's bottom edge`);
+    if (what === 'the field') await shot(page, `phone-recent-${claude ? 'prompt' : 'dock'}`);
+    await page.evaluate(() => window.H5UI.actions.closeSwitcher());
+    await page.waitForFunction(() => !document.querySelector('#h5-switcher'));
+    assert.equal((await place(page)).mode, mode, `${label}: the pull up on ${what} was no tap`);
+    assert.deepEqual(await stateOf(page), { osk: false, keyboard: null, soft: false }, `${label}: and no keyboard came`);
+  };
+  await opens(await middle('#h5-translate-input'), 'the field');
+  await opens(await middle('#h5-row-prompt'), 'the mark');
+  if (claude) {
+    // A few px are still a tap: the mark folds the row.
+    await drag(await middle('#h5-row-prompt'), 1, -4);
+    await modeIs(page, 'collapsed');
+    assert.equal(await switcher(), false);
+    const mark = await middle('#h5-row-prompt');
+    await opens(mark, 'the folded mark');
+    await opens({ x: 200, y: mark.y }, 'the folded prompt row');
+    // The terminal above it keeps its own scroll.
+    await drag({ x: 200, y: mark.y - 150 }, 0, -200);
+    await page.waitForTimeout(350);
+    assert.equal(await switcher(), false, 'the rest of the terminal opens nothing');
+    await page.locator('#h5-row-prompt').tap();
+    await modeIs(page, 'open');
+  }
+  await drag(await middle('#h5-translate-input'), 1, -4);
+  await focusIs(page, 'field', `${label}: a tap on the row is a tap`);
+  await page.evaluate(() => document.activeElement.blur());
+  // Sideways: the drawer.
+  await drag(await middle('#h5-translate-input'), 170, 6);
+  await page.waitForFunction(() => window.H5UI.get().tasksOpen === true, null, { timeout: 4000 });
+  assert.equal(await switcher(), false);
+  await page.evaluate(() => window.H5UI.actions.closeTasks());
+  await page.waitForFunction(() => !document.getElementById('h5-tasks'));
+  // The microphone keeps the finger: no sheet, nothing is sent.
+  const mic = await middle('#h5-line-mic');
+  await touch('touchStart', mic.x, mic.y);
+  await page.waitForFunction(() => document.getElementById('h5-voice').voiceInput.state === 'listening', null, { timeout: 8000 });
+  for (let i = 1; i <= 10; i += 1) await touch('touchMove', mic.x - 20 * i, mic.y - 40 * i);
+  assert.equal(await switcher(), false, `${label}: the microphone keeps the finger`);
+  await touch('touchEnd');
+  await page.waitForFunction(() => document.getElementById('h5-voice').voiceInput.state === 'idle', null, { timeout: 8000 });
+  assert.deepEqual(server.translations, []);
+  // The arrow held: as typed, once, without a translation; a tap translates.
+  await page.locator('#h5-translate-input').fill('git status');
+  await page.locator('#h5-translate-button[data-shown]').waitFor();
+  assert.match(await page.locator('#h5-translate-button').getAttribute('aria-label'), /Hold: send as typed/);
+  const arrow = await middle('#h5-translate-button');
+  const typed = () => page.evaluate(() => window.sockets.at(-1).sent.filter(item => item.includes('git status')).length);
+  await touch('touchStart', arrow.x, arrow.y);
+  await page.waitForTimeout(700);
+  await touch('touchEnd');
+  await inputIs(page, '');
+  await page.waitForTimeout(300);
+  assert.deepEqual([await typed(), server.translations], [1, []], `${label}: held, the text goes as typed, once`);
+  await page.locator('#h5-translate-input').fill('git diff');
+  await page.locator('#h5-translate-button[data-shown]').tap();
+  await page.waitForFunction(() => window.sockets.at(-1).sent.some(item => item.includes('Translated text')), null, { timeout: 5000 });
+  assert.deepEqual(server.translations, ['git diff'], `${label}: a tap translates and sends`);
+  await context.close();
+}
+
 (async () => {
   const browser = await launch();
   try {
     await phone(browser, 390, false);
     await phone(browser, 320, false);
     await phone(browser, 390, true);
+    await phone(browser, 320, true);
+    await fingers(browser, 'Claude 1');
+    await fingers(browser, 'Shell 1');
 
     // ── A plain shell on a phone: the docked row, the terminal's own keyboard under it ──
     {

@@ -12,6 +12,7 @@ import { SHORTCUT_LABEL, clockText, isVoiceShortcut } from './input-block.mjs';
 import { blockOpen, setBlockOpen } from './input-block-state.mjs';
 import { DURATION, EASING, play } from './motion.mjs';
 import { TOUCH } from './theme.mjs';
+import { keyTick } from './Osk.jsx';
 import { useVoiceStatus } from './VoiceBubbles.jsx';
 import { addVoiceGuard, finishVoice, giveUpVoice, pressMic, useVoiceHold, voiceHold } from './voice-hold.mjs';
 
@@ -130,8 +131,36 @@ export function useLineVoice(ui, { block, open, question, target }) {
   return { state, mode, sending, message, hold, toggle, press };
 }
 
+// Touch: the send arrow held for `HOLD_SEND_MS` sends as typed, without translating (the form's submit, as the computer menu's "Send as typed"), with a tick;
+// the click of that press is then not a send. A finger that moves away, or a shorter press, is not a hold.
+const HOLD_SEND_MS = 500;
+const HOLD_SLOP = 10;
+function useHoldSend(on) {
+  const hold = useRef({ timer: 0, x: 0, y: 0, sent: false });
+  const stop = useCallback(() => clearTimeout(hold.current.timer), []);
+  useEffect(() => stop, [stop]);
+  if (!on) return {};
+  return {
+    onPointerDown: event => {
+      stop();
+      Object.assign(hold.current, { x: event.clientX, y: event.clientY, sent: false });
+      if (event.button !== 0) return;
+      hold.current.timer = setTimeout(() => {
+        hold.current.sent = true;
+        keyTick();
+        const form = document.getElementById('h5-translate');
+        if (form && form.requestSubmit) form.requestSubmit();
+      }, HOLD_SEND_MS);
+    },
+    onPointerMove: event => { if (Math.hypot(event.clientX - hold.current.x, event.clientY - hold.current.y) > HOLD_SLOP) stop(); },
+    onPointerUp: stop, onPointerCancel: stop, onPointerLeave: stop,
+    onContextMenu: event => event.preventDefault(), // the system's own long press menu
+    onClickCapture: event => { if (hold.current.sent) { hold.current.sent = false; event.preventDefault(); event.stopPropagation(); } },
+  };
+}
+
 // The right end of the row: the caption (the recording, the translation, why the mic could not start), the mic and, while the row holds text, the send arrow
-// (`#h5-translate-button`: translate, then send; h5.js hears its click on the bottom area). The arrow stays in the tree without a size while there is no text,
+// (`#h5-translate-button`: translate, then send; h5.js hears its click on the bottom area; held on a touch screen: as typed). The arrow stays in the tree without a size while there is no text,
 // so the voice outcomes can press it. `tools`: what the "+" before the mic does (a computer: the tools' menu, opened at the button; a touch screen whose
 // handle is hidden or has no fan: the floating window of keys and tools), null for no "+". `before`: a control a host puts left of the send arrow (a chat's Stop).
 export function LineEnd({ ui, voice, translating, pointer = true, draft = false, tools = null, before = null }) {
@@ -165,6 +194,8 @@ export function LineEnd({ ui, voice, translating, pointer = true, draft = false,
   useLayoutEffect(() => { if (ui.actions.refitDraft) ui.actions.refitDraft(); }, [ui, kind, words.length]);
   const title = t(!pointer ? 'Voice input: hold to speak, release to send' : listening && voice.mode === 'free' ? 'Voice input: click to send' : 'Voice input: click or hold to speak');
   const sendShown = draft && !kind;
+  const holdSend = useHoldSend(!pointer);
+  const sendName = t(pointer ? 'Translate and send' : 'Translate and send. Hold: send as typed, without translating');
   return (
     <Box className="h5-ib-end" sx={END}>
       {words ? <Box component="span" className="h5-ib-caption" role="status" aria-live={kind === 'listening' && !picked ? 'off' : 'polite'} data-kind={kind} sx={[CAPTION, (kind === 'error' || voice.hold.pick === 'cancel') && { color: 'error.main' }]}>{words}</Box> : null}
@@ -183,7 +214,7 @@ export function LineEnd({ ui, voice, translating, pointer = true, draft = false,
       ><Icon name="voice" size={14} /></ButtonBase>
       {before}
       <ButtonBase
-        id="h5-translate-button" className="h5-ib-send" type="button" disabled={translating} aria-label={t('Translate and send')} title={t('Translate to English and send')}
+        id="h5-translate-button" className="h5-ib-send" type="button" disabled={translating} aria-label={sendName} title={pointer ? t('Translate to English and send') : sendName} {...holdSend}
         aria-hidden={sendShown ? undefined : true} tabIndex={sendShown ? 0 : -1} data-shown={sendShown ? '' : undefined} onMouseDown={event => event.preventDefault()} sx={SEND_SX}
       ><Icon name="send" size={14} /></ButtonBase>
     </Box>
@@ -238,7 +269,7 @@ export function RowPrompt({ owner, mark = false, onTap }) {
       <span className="h5-ib-glyph" aria-hidden="true">{'\u276f\u00a0'}</span>
       {owner === 'terminal' ? (
         <svg className="h5-ib-hollow" aria-hidden="true" viewBox="0 0 10 16" preserveAspectRatio="xMidYMid meet">
-          <path d="M2.2 3.2 L4.6 3.2 L8.2 8 L4.6 12.8 L2.2 12.8 L5.8 8 Z" fill="none" stroke="currentColor" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          <path d="M1.7 1.8 L4.3 1.8 L8.2 8 L4.3 14.2 L1.7 14.2 L5.6 8 Z" fill="none" stroke="currentColor" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
         </svg>
       ) : null}
       {mark ? <Box component="span" className="h5-ib-dot" aria-hidden="true" sx={DOT} /> : null}

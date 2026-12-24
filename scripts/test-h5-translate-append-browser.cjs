@@ -91,9 +91,11 @@ async function press(page, input, button, text) {
   if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) await input.focus(); // on a phone the key bar can sit over the box
   else await input.click();
   await input.fill(text);
-  // On a computer "Send as typed" is an item of More tools (the one-row bottom area); on a phone it is in the draft box.
-  if (button === '#h5-translate-send' && await page.locator('#h5-more').isVisible()) await page.locator('#h5-more').click();
-  await page.locator(button).click();
+  // "Send as typed": on a computer an item of the input row's tools menu; on a phone the send arrow held.
+  if (button === '#h5-translate-send' && await page.locator('#h5-line-tools').count()) await page.locator('#h5-line-tools').click();
+  else if (button === '#h5-translate-send') button = null;
+  if (button) await page.locator(button).click();
+  else await page.locator('#h5-translate-button').click({ delay: 650 });
   await page.waitForFunction(count => window.sockets.at(-1).sent.filter(item => !item.startsWith('{')).length >= count + 2, before);
   await page.waitForTimeout(250); // nothing more follows
   const sent = (await typedToTerminal(page)).slice(before);
@@ -103,13 +105,18 @@ async function press(page, input, button, text) {
 const translate = (page, input, text = 'one') => press(page, input, '#h5-translate-button', text);
 // The PTY size the page asked for last.
 const ptySize = page => page.evaluate(() => JSON.parse(window.sockets.at(-1).sent.filter(item => item.startsWith('{"type":"resize"')).at(-1)));
-// Uploads a picture with the key bar's image button and returns what the page typed for it.
+// Uploads a picture with the row's "Upload image or file" and returns what the page typed for it.
 async function uploadImage(page) {
   const before = (await typedToTerminal(page)).length;
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#h5-image').click()]);
+  // A computer: the row's tools menu; a phone: the handle's floating window of keys and tools.
+  const phone = !(await page.locator('#h5-line-tools').count());
+  if (phone) await page.evaluate(() => window.H5UI.actions.toggleKeysTools());
+  const pick = async () => { if (!phone) await page.locator('#h5-line-tools').click(); await page.locator(phone ? '#h5-float-keys [data-tool="image"]' : '#h5-line-image').click(); };
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), pick()]);
   await chooser.setFiles({ name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a', 'hex') });
   await page.waitForFunction(count => window.sockets.at(-1).sent.filter(item => !item.startsWith('{')).length > count, before);
   await page.locator('.h5-upload-overlay').waitFor({ state: 'detached' });
+  if (phone) await page.evaluate(() => window.H5UI.actions.toggleKeysTools());
   return (await typedToTerminal(page)).slice(before);
 }
 // Claude Code's input box holding the pasted link: the pointer and a no-break space, the link and its trailing space broken over rows of the terminal

@@ -88,7 +88,7 @@ async function draw(page, rows) {
 const fill = async (input, text) => { await input.click(); await input.fill(text); };
 const pressTranslate = page => page.locator('#h5-translate-button').click();
 async function pressSendArrow(page) {
-  if (await page.locator('#h5-more').isVisible()) await page.locator('#h5-more').click(); // on a computer "Send as typed" is an item of More tools
+  await page.locator('#h5-line-tools').click(); // on a computer "Send as typed" is in the input row's tools menu
   await page.locator('#h5-translate-send').click();
 }
 const waitFor = async (check, label) => { for (let i = 0; i < 100; i += 1) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 50)); } throw new Error(`Timed out: ${label}`); };

@@ -81,7 +81,7 @@ const pasted = (page, text) => typed(page).then(list => list.filter(item => item
 const focusTerminal = page => page.evaluate(() => document.querySelector('.h5-xterm:not([hidden]) textarea').focus());
 const terminalFocused = page => page.evaluate(() => document.activeElement === document.querySelector('.h5-xterm:not([hidden]) textarea'));
 async function tapPaste(page) {
-  await page.locator('#h5-commands').tap();
+  await page.evaluate(() => window.H5UI.actions.openCommands()); // what "Saved commands" of the handle's floating window and fan does (the input row has no button for it)
   await page.locator('.h5-add-menu [role="menuitem"]', { hasText: 'Paste text' }).tap();
   await page.locator('.h5-add-menu').waitFor({ state: 'detached' });
 }

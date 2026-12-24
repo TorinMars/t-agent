@@ -588,7 +588,7 @@ export function mountView(host, options) {
     let selectedByTap = false;
     cell.addEventListener('pointerdown', () => { selectedByTap = selected === id; });
     cell.addEventListener('click', event => {
-      if (event.target.closest('button, input, textarea, a, label')) return;
+      if (event.target.closest('button, input, textarea, a, label, .nb-stdin')) return;
       if (window.getSelection && String(window.getSelection())) return; // text was marked: left as it is
       // On a touch screen the first tap selects; a second tap on a text edits it.
       if (touchInput() && type === 'markdown' && selectedByTap) { editText(id); return; }
@@ -596,6 +596,8 @@ export function mountView(host, options) {
       cell.focus({ preventScroll: true });
     });
     cell.addEventListener('focusin', event => {
+      // A finger on the input of a running command: selecting the cell would grow its first row and move the field from under the tap.
+      if (touchInput() && event.target.closest('.nb-stdin')) { setCommandMode(false); return; }
       if (selected !== id) select(id);
       setCommandMode(event.target === cell);
     });
@@ -856,6 +858,7 @@ export function mountView(host, options) {
         field.focus({ preventScroll: true });
       });
       box.append(ask, field, hide);
+      ask.addEventListener('click', () => field.focus({ preventScroll: true })); // the question takes the tap for its field
       box.addEventListener('submit', event => {
         event.preventDefault();
         const text = field.value;

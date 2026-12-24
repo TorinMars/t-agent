@@ -215,6 +215,7 @@ async function openPage(browser, base, wide, extra = {}) {
   await context.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copied = text; }, readText: async () => 'git diff --stat' }, configurable: true });
   });
+  if (extra.locale === 'zh-CN') await context.addInitScript(() => localStorage.setItem('ta-lang', 'zh'));
   const page = await context.newPage();
   const errors = [];
   const sockets = [];
@@ -437,6 +438,7 @@ async function computer(browser, base, engine) {
   await page.keyboard.press('y');
   await waitFor(page, () => document.activeElement?.dataset?.type === 'code');
   const ops = engine.state.opsPosts.length;
+  await until(() => nb.cells.length === count + 1 && nb.cells.every(cell => cell.type === 'code'), `${label}: the engine has the added cell`);
   const kept = nb.cells.length;
   await page.keyboard.press('d');
   await page.keyboard.press('d');
@@ -824,7 +826,7 @@ async function phone(browser, base, engine) {
 
   // The first tap selects (no keyboard), the second edits.
   const cell = codeCell(page, 0);
-  await cell.locator('.nb-hl').tap();
+  await cell.locator('.nb-code').tap();
   assert.equal(await cell.getAttribute('data-selected'), '');
   assert.equal(await cell.evaluate(node => node === document.activeElement), true, `${label}: selected, not edited`);
   for (const name of ['.nb-run', '.nb-more']) {

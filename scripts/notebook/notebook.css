@@ -109,6 +109,8 @@ html[data-input="touch"] .nb-root .nb-dim-btn::after, html[data-input="touch"] .
 .nb-stdin { display: flex; align-items: flex-start; margin: 0; }
 .nb-stdin-ask { flex: 0 1 auto; white-space: pre-wrap; }
 .nb-root .nb-stdin-input { flex: 1 1 4ch; min-width: 4ch; height: var(--nb-r); margin: 0; padding: 0; border: 0; border-radius: 0; outline: 0; background: transparent; font: inherit; color: var(--h5-nb-command); caret-color: var(--h5-nb-caret); }
+/* A finger gets a band of 44px over the line that draws nothing: the row does not grow. */
+html[data-input="touch"] .nb-root .nb-stdin-input { height: var(--h5-nb-tap-touch); margin: calc((var(--nb-r) - var(--h5-nb-tap-touch)) / 2) 0; }
 .nb-root .nb-hide { position: relative; flex: none; margin-left: 1ch; font-family: var(--h5-nb-ui); font-size: var(--h5-nb-small); line-height: var(--nb-r); color: var(--h5-nb-dim); white-space: nowrap; }
 .nb-root .nb-hide::before { content: "\2610  "; }
 .nb-root .nb-hide[aria-pressed="true"]::before { content: "\2611  "; }

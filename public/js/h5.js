@@ -342,7 +342,12 @@
     const layer = oskFloats() ? document.getElementById('h5-osk-float') : null;
     return layer ? layer.offsetHeight : 0;
   }
-  new ResizeObserver(() => { if (!keyboardOpen && !oskFloats() && terminalHost.clientHeight >= TERMINAL_MIN_HEIGHT) closedTerminalHeight = terminalHost.clientHeight; }).observe(terminalHost);
+  // The box also changes by itself while a keyboard is up: the header folds and unfolds one frame after the viewport was read (React draws it then). The shift
+  // is measured again before that frame is painted, or the terminal and its input row stand 8px off until the next settle timer.
+  new ResizeObserver(() => {
+    if (keyboardOpen || oskFloats()) holdTerminalSize();
+    else if (terminalHost.clientHeight >= TERMINAL_MIN_HEIGHT) closedTerminalHeight = terminalHost.clientHeight;
+  }).observe(terminalHost);
   window.visualViewport?.addEventListener('resize', fitViewport);
   window.visualViewport?.addEventListener('scroll', fitViewport);
   window.addEventListener('resize', fitViewport);

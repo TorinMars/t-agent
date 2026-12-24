@@ -20,6 +20,15 @@ const keyboard = (page, height) => page.evaluate(value => window.setKeyboard(val
 const stateOf = page => page.evaluate(() => { const s = window.H5UI.get(); return { osk: Boolean(s.osk), keyboard: s.keyboard || null, soft: Boolean(s.softKeyboard) }; });
 const oskIs = (page, on) => page.waitForFunction(value => Boolean(window.H5UI.get().osk) === value && Boolean(document.getElementById('h5-osk-float')) === value, on, { timeout: 4000 });
 const rowTop = async page => (await rect(page, '#h5-row-prompt')).top;
+const frames = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+// Where the mark is in every frame in which the terminal's box changes size with the system keyboard up: this observer is made after the page's own, so it
+// reads what that frame paints. `watchedMark` stops it and returns the places.
+const watchMark = page => page.evaluate(() => {
+  window.markTops = [];
+  window.markWatch = new ResizeObserver(() => { if (window.H5UI.get().softKeyboard) window.markTops.push(document.getElementById('h5-row-prompt').getBoundingClientRect().top); });
+  window.markWatch.observe(document.getElementById('h5-terminal'));
+});
+const watchedMark = page => page.evaluate(() => { window.markWatch.disconnect(); return window.markTops; });
 const asker = (page, server) => async kind => {
   server.question = kind;
   await page.evaluate(value => {
@@ -88,8 +97,12 @@ async function phone(browser, width, zh) {
   // A tap on the row: the field takes the focus (the system keyboard comes); the terminal is moved, not resized, and the row goes with its prompt row.
   await page.locator('#h5-translate-input').tap();
   await focusIs(page, 'field');
+  await watchMark(page);
   await keyboard(page, KEYBOARD);
   await page.waitForFunction(() => window.H5UI.get().softKeyboard === true);
+  // The header folds to one row for the typing: the terminal's box has its size then.
+  await page.locator('.h5-header[data-collapsed]').waitFor();
+  await frames(page);
   await onPrompt(page, under);
   const typingTop = await rowTop(page);
   near(typingTop, open.b.top - KEYBOARD + (await page.evaluate(() => window.innerHeight - document.getElementById('h5-terminal').getBoundingClientRect().bottom)) - (760 - KEYBOARD - (await rect(page, '#h5-terminal')).bottom), KEYBOARD + screen.cell, `${label}: moved up with the keyboard`); // (a row of slack: the header may still be settling)
@@ -115,7 +128,11 @@ async function phone(browser, width, zh) {
   // as the system one was: the mark has not moved, and the terminal was not resized.
   await page.locator('#h5-row-prompt').tap();
   await modeIs(page, 'collapsed');
-  // (The terminal's keyboard waits for the system keyboard to go, or at most h5.js `OSK_SWAP_MS`.)
+  // (The terminal's keyboard waits for the system keyboard to go, or at most h5.js `OSK_SWAP_MS`.) The header unfolds with the draft's focus gone.
+  await page.locator('.h5-header[data-collapsed]').waitFor({ state: 'detached' });
+  await frames(page);
+  const painted = await watchedMark(page);
+  assert.ok(painted.length >= 2 && painted.every(top => Math.abs(top - typingTop) <= 0.6), `${label}: the mark is where it belongs in every frame as the header folds and unfolds: ${painted.join(', ')} vs ${typingTop}`);
   near(await rowTop(page), typingTop, 0.6, `${label}: the mark stays while the keyboards change`);
   const note = await page.evaluate(() => { const node = document.getElementById('h5-row-note'); const r = node && node.getBoundingClientRect(); const box = node && node.firstElementChild.getBoundingClientRect(); const mark = document.getElementById('h5-row-prompt').getBoundingClientRect(); return node ? { text: node.textContent, right: r.right, top: r.top, cells: (box.left - mark.left) / (mark.width / 2), opaque: getComputedStyle(node.firstElementChild).backgroundColor, width: document.getElementById('h5-terminal').getBoundingClientRect().right } : null; });
   assert.ok(note, `${label}: the caption says whose input it is now`);

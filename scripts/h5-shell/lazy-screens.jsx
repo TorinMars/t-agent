@@ -119,7 +119,11 @@ export const PasteScreen = screen(dialogs, 'PasteDialog', state => Boolean(state
 export const RetainScreen = screen(dialogs, 'RetainDialog', state => state.retainUrl !== null, ui => ui.actions.retainClose && ui.actions.retainClose());
 // The mouse handle and the mouse ball over the terminal (MouseBall.jsx; the handle scrolls and the ball comes out of it): loaded in both input modes,
 // when the first terminal is shown (App.jsx `Lazy`), not at start. Nothing to close after a failed load.
-export const MouseBallScreen = screen(() => import('./screen-mouse-ball.jsx'), 'MouseBall', () => true, () => {});
+const mouseBall = () => import('./screen-mouse-ball.jsx');
+export const MouseBallScreen = screen(mouseBall, 'MouseBall', () => true, () => {});
+// The floating window "Keys and tools" that the handle's fan shows, and the keys that come while Claude asks (FloatKeys.jsx), in the handle's chunk:
+// FloatKeysGate.jsx says when (`shown`, `ask`). Nothing to close after a failed load.
+export const FloatKeysScreen = screen(mouseBall, 'FloatKeys', (state, props) => Boolean(props.shown || props.ask), () => {});
 
 // The parts of a Claude chat's composer (ChatComposer.jsx): drawn only while one is shown.
 export const ChatToolsScreen = screen(() => import('./ChatComposer.jsx'), 'ChatTools', state => Boolean(state.chatView), () => {});

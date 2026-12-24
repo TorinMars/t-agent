@@ -3,7 +3,7 @@
 // Checked: a long press on the handle opens the fan (13 + 5 buttons at the measured radii, 36 px buttons, the column 33 px from the left edge, the handle's own disc
 // replaced by the open ring, the first three uses with a legend of every label); sliding highlights the nearest button (48 px, a tick, one pill with the name and
 // where else the function lives); lifting on a button runs the page's own action (the actions are stubbed and recorded: switcher, needs, docs, commands, draft keyboard,
-// voice, paste, copy, width, Esc, terminal keyboard, handle settings; Study mode, the handle's own button, opens the study bubble: the Learn setting "Study with the handle" is on in this mock; with it off the button is still in the fan, and it is left out only when the Learn app is off or an older server has no such setting); the lift on the ball or on empty space cancels with no action; Scroll, Mouse and Move are
+// voice, paste, copy, width, terminal keyboard, handle settings; Keys and tools shows and hides the window "Keys and tools"; Study mode, the handle's own button, opens the study bubble: the Learn setting "Study with the handle" is on in this mock; with it off the button is still in the fan, and it is left out only when the Learn app is off or an older server has no such setting); the lift on the ball or on empty space cancels with no action; Scroll, Mouse and Move are
 // chosen by staying 300 ms (a lift earlier closes the fan) and the same touch carries on as that tool (the terminal scrolls, the ball comes out under the finger, the
 // handle is carried and placed); Hide the handle hides it with an Undo capsule and its switch in Settings brings it back; the switch "Long press shows all actions" off
 // keeps today's long press (the handle is picked up to move it); Handle settings opens the More menu where the options are; with the on-screen keyboard open
@@ -86,9 +86,9 @@ const STUB = () => {
 
 const LABELS = {
   scroll: 'Scroll', mouse: 'Mouse', sessions: 'Recent sessions', needs: 'Needs you', newSession: 'New session', docs: 'Docs and files', commands: 'Saved commands', customize: 'Customize buttons', draft: 'Draft keyboard', voice: 'Voice input',
-  paste: 'Paste', copy: 'Copy text', width: 'Terminal width', esc: 'Esc', hide: 'Hide the handle', move: 'Move the handle', settings: 'Handle settings', keyboard: 'Terminal keyboard',
+  paste: 'Paste', copy: 'Copy text', width: 'Terminal width', esc: 'Esc', float: 'Keys and tools', hide: 'Hide the handle', move: 'Move the handle', settings: 'Handle settings', keyboard: 'Terminal keyboard',
 };
-const ARC_ORDER = ['scroll', 'mouse', 'sessions', 'needs', 'newSession', 'docs', 'commands', 'customize', 'voice', 'paste', 'copy', 'width', 'esc'];
+const ARC_ORDER = ['scroll', 'mouse', 'sessions', 'needs', 'newSession', 'docs', 'commands', 'customize', 'voice', 'paste', 'copy', 'width', 'float'];
 const COLUMN_ORDER = ['hide', 'move', 'study', 'settings', 'keyboard'];
 const EXPECTED = { // the action each lift runs: [name, ...args]
   sessions: ['openSwitcher'], needs: ['openNeeds'], newSession: null, docs: ['openDesign'], commands: ['openCommands'], draft: ['key', { action: 'draft' }], voice: ['voice'],
@@ -233,6 +233,23 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       await touch('touchEnd');
       await fanGone();
       await idle();
+      if (id === 'float') {
+        // The switch of the floating window "Keys and tools" (its own script: test-h5-float-keys-browser.cjs): no page action, the window comes; chosen again it goes.
+        assert.deepEqual(await calls(), [], 'Keys and tools runs no page action');
+        await page.locator('#h5-float-keys').waitFor({ state: 'visible', timeout: 5000 });
+        assert.equal(await page.evaluate(() => localStorage.getItem('h5-float-keys-shown')), 'on');
+        const again = await handlePoint();
+        await openFan(again);
+        assert.equal(await page.locator('#h5-handle-fan .h5-fan-button[data-fan-button="float"]').getAttribute('data-on'), '', 'the button shows that the window is shown');
+        await hoverOn(id, again);
+        assert.match(await page.locator('#h5-handle-fan .h5-fan-pill').innerText(), /Hide keys and tools\s+Shown\. Choose it again to hide it/);
+        await touch('touchEnd');
+        await fanGone();
+        await idle();
+        await page.locator('#h5-float-keys').waitFor({ state: 'detached', timeout: 5000 });
+        assert.equal(await page.evaluate(() => localStorage.getItem('h5-float-keys-shown')), null);
+        continue;
+      }
       assert.deepEqual(await calls(), [EXPECTED[id]], `${LABELS[id]} runs ${EXPECTED[id][0]}`);
     }
 
@@ -520,10 +537,10 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       assert.equal(await czp.locator('#h5-fan-buttons-restore').isDisabled(), true, 'nothing to restore yet');
       const heights = await czp.evaluate(() => [...document.querySelectorAll('#h5-fan-buttons [data-fan-slot], #h5-fan-buttons-close')].map(el => el.getBoundingClientRect().height));
       assert.ok(heights.every(height => height >= 43.5), `touch targets of 44 px: ${heights}`);
-      // Slot 1 (inner arc 1) runs Esc now: it swaps with the slot Esc was in.
+      // Slot 1 (inner arc 1) runs Keys and tools now: it swaps with the slot that function was in.
       await czp.locator('#h5-fan-buttons [data-fan-slot="0"]').click();
-      await czp.locator('li[data-fan-function="esc"]').click();
-      await czp.waitForFunction(() => { try { return JSON.parse(localStorage.getItem('h5-fan-layout'))[0] === 'esc'; } catch { return false; } });
+      await czp.locator('li[data-fan-function="float"]').click();
+      await czp.waitForFunction(() => { try { return JSON.parse(localStorage.getItem('h5-fan-layout'))[0] === 'float'; } catch { return false; } });
       const layout = JSON.parse(await stored());
       assert.equal(layout.length, 13);
       assert.equal(layout[12], 'scroll', 'the other slot took what this one had');
@@ -531,6 +548,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       // In the slot of Customize buttons the functions that are in no slot cannot be chosen: the way back stays.
       await czp.locator('#h5-fan-buttons [data-fan-slot="7"]').click();
       assert.equal(await czp.locator('li[data-fan-function="draft"]').getAttribute('aria-disabled'), 'true');
+      assert.equal(await czp.locator('li[data-fan-function="esc"]').getAttribute('aria-disabled'), 'true', 'Esc is a function in no slot of the default fan');
       await czp.keyboard.press('Escape');
       await czp.waitForFunction(() => !document.querySelector('[role="listbox"]'));
       // Draft keyboard (in no slot) takes the place of Mouse (slot 2).
@@ -539,15 +557,15 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       await czp.waitForFunction(() => { try { return JSON.parse(localStorage.getItem('h5-fan-layout'))[1] === 'draft'; } catch { return false; } });
       await czp.locator('#h5-fan-buttons-close').click();
       await sheet.waitFor({ state: 'detached', timeout: 5000 });
-      // The fan shows it: Esc first (amber, its own group), Draft keyboard second, Scroll last (blue), no Mouse; the colours follow the function.
+      // The fan shows it: Keys and tools first (amber, its own group), Draft keyboard second, Scroll last (blue), no Mouse; the colours follow the function.
       await fanAt();
       const shown = await spots();
-      assert.equal(shown.esc.index, 0);
+      assert.equal(shown.float.index, 0);
       assert.equal(shown.draft.index, 1);
       assert.equal(shown.scroll.index, 12);
       assert.equal(shown.mouse, undefined, 'Mouse is in no slot now');
       assert.equal(shown.customize.index > 0, true, 'Customize buttons is still in the fan');
-      assert.deepEqual([shown.esc.group, shown.draft.group, shown.scroll.group], ['input', 'input', 'tool']);
+      assert.deepEqual([shown.float.group, shown.draft.group, shown.scroll.group], ['input', 'input', 'tool']);
       await tz('touchEnd');
       await czp.waitForFunction(() => !document.getElementById('h5-handle-fan'));
       // Restore defaults clears it.
@@ -606,7 +624,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       const da = await darea();
       assert.equal(Object.keys(db).includes('draft'), false, 'a computer has no draft keyboard key');
       assert.equal(Object.keys(db).includes('keyboard'), false, 'and no terminal keyboard');
-      for (const id of ['scroll', 'mouse', 'sessions', 'needs', 'newSession', 'docs', 'commands', 'customize', 'voice', 'paste', 'copy', 'width', 'esc', 'hide', 'move', 'study', 'settings']) assert.ok(db[id], `${id} is there`);
+      for (const id of ['scroll', 'mouse', 'sessions', 'needs', 'newSession', 'docs', 'commands', 'customize', 'voice', 'paste', 'copy', 'width', 'float', 'hide', 'move', 'study', 'settings']) assert.ok(db[id], `${id} is there`);
       assert.equal(Object.keys(db).length, 17, '13 + 4 buttons');
       for (const id of Object.keys(db)) { near(db[id].w, 36, 0.6, `${id} keeps 36 px on a computer`); }
       near(db.sessions.x, da.right - 74.75, 0.8, 'the same radius on a wide window');

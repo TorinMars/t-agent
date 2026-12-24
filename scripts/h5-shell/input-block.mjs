@@ -124,7 +124,7 @@ export function onPromptRow(y, { bottom, row = null, cell = 0, slack = 1 } = {})
 }
 
 // Where the browser request card of the session shown sits (Terminal.jsx `SessionRequest`): `bottom`, the distance in px from the bottom of the terminal area to the
-// card's bottom edge. By default 8px. While the input box is open (`box`: { bottom, top } of its vertical range, from the area's bottom) the card never covers the
+// card's bottom edge. By default 8px. While the input row is open (`box`: { bottom, top } of its vertical range, from the area's bottom) the card never covers the
 // box and the box never covers the card: under the box when the card fits there (a tall footer under the prompt), else above it, else (a window too short for
 // both) as high as the area allows, and then the card is the layer on top (`over`), because a request waits for the person. Folded, only the prompt mark is
 // drawn, so only the open row needs room.

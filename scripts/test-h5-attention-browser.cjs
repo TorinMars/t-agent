@@ -17,7 +17,7 @@
 //   tab; a tap never opens the edit view; none without a link; 44px; it fits at 320px), the Link and Link label fields of the edit view (filled
 //   from the task, PATCH of the changed ones, emptied ones cleared with null, the server's 400 message in the error line), and the web addresses
 //   inside the reason, the context card and the history drawn as links (never a javascript: one).
-// - phone 320x640 (touch): seven 44px buttons in row 2 (Docs left out, reached from the saved commands list); the sheet's controls are 44px; the
+// - phone 320x640 (touch): six 44px buttons in row 2 (Docs left out, reached from the saved commands list); the sheet's controls are 44px; the
 //   Plugins rows fit the width with 44px buttons.
 // - computer 1440x900 (mouse): the panel every app has (the whole height and width right of the rail, over the page): the terminal, the page and the
 //   bottom row keep their width and the terminal its cols (no PTY resize); a press outside (the terminal, the translate field) closes it and does nothing
@@ -329,9 +329,9 @@ const editLayout = page => page.evaluate(() => {
       assert.equal(await page.locator('#h5-design').getAttribute('aria-label'), 'Docs');
       const buttons = await row2(page);
       // T-Attention is a destination of the rail (on a phone in the drawer), no tool of row 2.
-      assert.deepEqual(buttons.map(b => b.id).slice(-2), ['h5-design', 'h5-cycle']);
-      assert.equal(buttons.length, 7);
-      assert.ok(buttons.every(b => b.width >= 43.99 && b.height >= 43.99), `seven 44px buttons at 390px: ${JSON.stringify(buttons.map(b => [b.width, b.height]))}`);
+      assert.deepEqual(buttons.map(b => b.id).slice(-2), ['h5-voice', 'h5-design'], 'no Recent button in touch input mode: a swipe up from the rows opens the sheet');
+      assert.equal(buttons.length, 6);
+      assert.ok(buttons.every(b => b.width >= 43.99 && b.height >= 43.99), `six 44px buttons at 390px: ${JSON.stringify(buttons.map(b => [b.width, b.height]))}`);
       assert.notEqual(await page.locator('#h5-open-tasks').getAttribute('data-mark'), 'none', 'the menu button carries a mark (a number for waiting sessions, else a dot for T-Attention)');
       assert.equal(await page.locator('#h5-bnav').count(), 0, 'no bottom navigation');
       assert.equal(await page.locator('#h5-attention-sheet').count(), 0, 'the panel is drawn only when it is opened');
@@ -1094,12 +1094,12 @@ const editLayout = page => page.evaluate(() => {
       await context.close();
     }
 
-    // ── Phone 320x640, touch: the seven tools fit, Docs among them ──
+    // ── Phone 320x640, touch: the six tools fit, Docs among them ──
     {
       const { context, page, errors } = await openPage(browser, { viewport: { width: 320, height: 640 } });
       await page.waitForFunction(`${ATTENTION_LABEL} === 'Attention (2)'`);
       const buttons = await row2(page);
-      assert.equal(buttons.length, 7, `seven buttons at 320px: ${buttons.map(b => b.id)}`);
+      assert.equal(buttons.length, 6, `six buttons at 320px: ${buttons.map(b => b.id)}`);
       assert.ok(buttons.some(b => b.id === 'h5-design'), 'Docs fits at 320px');
       assert.equal(await page.locator('#h5-open-tasks').isVisible(), true, 'T-Attention is one tap and one choice away: the menu button');
       assert.ok(buttons.every((b, i) => b.width >= 43.99 && b.height >= 43.99 && b.right <= 320.01 && (i === 0 || buttons[i - 1].right <= b.left + 0.01)), `44px buttons: ${JSON.stringify(buttons.map(b => [b.left, b.right, b.height]))}`);
@@ -1133,10 +1133,10 @@ const editLayout = page => page.evaluate(() => {
       assert.deepEqual(errors, []);
       await context.close();
     }
-    // At 360px the seven tools fit too, and the saved commands list has no Docs entry.
+    // At 360px the six tools fit too, and the saved commands list has no Docs entry.
     {
       const { context, page, errors } = await openPage(browser, { viewport: { width: 360, height: 740 } });
-      assert.equal((await row2(page)).length, 7);
+      assert.equal((await row2(page)).length, 6);
       await page.locator('#h5-commands').tap();
       await page.locator('.h5-add-menu').waitFor();
       assert.equal(await page.locator('#h5-commands-docs').count(), 0);

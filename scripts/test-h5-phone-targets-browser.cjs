@@ -256,7 +256,7 @@ const SCREENS = [
   ['terminal keyboard', async page => { await openTerminal(page); await tap(page, '[data-action="keyboard"]'); await page.locator('#h5-osk').waitFor(); }],
   ['header More', async page => { await openTerminal(page); await tap(page, '#h5-header-more'); await page.locator('#h5-header-more-menu [role="menuitem"]').first().waitFor(); }],
   ['saved commands', async page => { await openTerminal(page); await tap(page, '#h5-commands'); await page.locator('.h5-add-menu').waitFor(); }],
-  ['Recent sessions', async page => { await openTerminal(page, 'Claude: login fix'); await page.evaluate(() => window.H5UI.actions.openTasks()); await openTerminal(page); await tap(page, '#h5-cycle'); await page.locator('.h5-switcher-sheet').waitFor(); }],
+  ['Recent sessions', async page => { await openTerminal(page, 'Claude: login fix'); await page.evaluate(() => window.H5UI.actions.openTasks()); await openTerminal(page); await tap(page, '#h5-title-switch'); await page.locator('.h5-switcher-sheet').waitFor(); }],
   ['design document', async page => { await openTerminal(page); await tap(page, '#h5-design'); await page.locator('#h5-design-body .md-code-toolbar button').waitFor(); }],
   ['file tree', async page => { await openTerminal(page); await tap(page, '#h5-design'); await tap(page, '#h5-design-files'); await page.locator('#h5-files-tree [data-path="README.md"]').waitFor(); }],
   ['a file', async page => { await openTerminal(page); await tap(page, '#h5-design'); await tap(page, '#h5-design-files'); await tap(page, '#h5-files-tree [data-path="package.json"]'); await page.locator('#h5-file-modes').waitFor(); }],

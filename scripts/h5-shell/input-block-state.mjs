@@ -49,8 +49,8 @@ export function subscribeHandle(listener) {
 }
 
 // The open row's vertical range { bottom, top } as distances in px from the bottom of the terminal area, or null while the row is not open over the terminal (folded,
-// only the prompt mark is drawn; docked, it is under the terminal). `useBlockPlace` (Terminal.jsx) publishes it wherever it places the box; the browser request card of the session
-// (`SessionRequest`) reads it to stay clear of the box (`requestBottom` in input-block.mjs).
+// only the prompt mark is drawn; docked, it is under the terminal). `useRowPlace` (Terminal.jsx) publishes it wherever it places the row; the browser request card of the session
+// (`SessionRequest`) reads it to stay clear of it (`requestPlace` in input-block.mjs).
 let range = null;
 const rangeListeners = new Set();
 export const boxRange = () => range;

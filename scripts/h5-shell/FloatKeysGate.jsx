@@ -1,7 +1,7 @@
 // When the floating window "Keys and tools" (FloatKeys.jsx, in the mouse handle's chunk) is drawn ("The floating window: keys and tools" in
 // docs/design/page-terminal-mouse-ball.md): over the session page, a terminal or a chat, while the window is shown on this device (float-keys-state.mjs; the
 // fan's button "Keys and tools" shows and hides it), or, in touch input mode with the window hidden, while the shown terminal waits at a question of Claude's
-// (the page's activity state, as the input block reads it: Terminal.jsx `question`), for the small group of keys that answers it. Nothing is drawn, and the
+// (the page's activity state, as the input row reads it: Terminal.jsx `question`), for the small group of keys that answers it. Nothing is drawn, and the
 // chunk is not asked for, while neither holds: a page that never shows the window never loads it.
 // For the other parts of the page (the input row's plus, where the handle is hidden): `ui.actions.toggleKeysTools()` shows or hides the window, as the fan's
 // button does, and `ui.get().keysTools` says whether it is shown on this device.

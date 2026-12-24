@@ -20,7 +20,8 @@ import { phoneViewOf } from './phone-nav.mjs';
 // a strip a little inside the edge (`EDGE` in drag-model.mjs): the first 24px are the system's back swipe.
 //
 // A second start, for a phone browser whose back swipe owns the edge (iOS Safari, the Home Screen app) and whose menu button is far from the thumb: a swipe to the
-// right that starts on the terminal's icon row or on a chat's status line (`ROW_STARTS`; not the key row, which scrolls sideways) pulls the drawer out the same
+// right that starts on the terminal's icon row, on the input row over the prompt (not in its text while that has the focus: the finger moves the caret) or on a
+// chat's status line (`ROW_STARTS`; not the key row, which scrolls sideways) pulls the drawer out the same
 // way. It is claimed only when the first 6px go mostly sideways to the right, and never starts while text is selected, on a slider, on something that scrolls
 // sideways, or on the voice button or while it listens.
 //
@@ -32,7 +33,7 @@ const DRAWER_WIDTH = 320; // px: the drawer's width on a wide phone, min(320px, 
 // The width the page gives the drawer, for the moments before its paper is drawn.
 const drawerWidth = () => Math.min(DRAWER_WIDTH, window.innerWidth - 56);
 const NO_EDGE = '#h5-mouse-handle, #h5-mouse-ball, [data-no-edge-swipe]';
-const ROW_STARTS = '#h5-actions, .h5-chat-statusrow';
+const ROW_STARTS = '#h5-actions, .h5-chat-statusrow, #h5-bottom[data-block] #h5-translate, #h5-row-prompt';
 
 // The drawer's root, paper and scrim, or null while none is drawn.
 function partsOf() {
@@ -83,7 +84,7 @@ function rowAllowed(state, target) {
   if (phoneViewOf(state) !== 'sessions' || !onlyPages() || document.querySelector('.MuiModal-root:not(.MuiModal-hidden)')) return false;
   if (String(window.getSelection?.() || '') !== '') return false;
   // (A file input is a button: it lies over its icon.)
-  if (target.closest(`${NO_EDGE}, #h5-voice, [role="slider"], input:not([type="file"])`) || document.querySelector('.h5-voice.starting, .h5-voice.listening')) return false;
+  if (target.closest(`${NO_EDGE}, #h5-voice, [data-voice-mic], textarea:focus, [role="slider"], input:not([type="file"])`) || document.querySelector('.h5-voice.starting, .h5-voice.listening')) return false;
   return !scrolledSideways(target, { anyScroll: true });
 }
 

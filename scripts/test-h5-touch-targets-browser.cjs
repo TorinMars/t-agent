@@ -88,9 +88,9 @@ async function openPage(browser, viewport) {
       await page.locator('#h5-tasks .h5-terminal-list[aria-label="Fix login"] .h5-terminal-main', { hasText: 'Terminal 1' }).tap();
       await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
       const main = await check('main');
-      // Row 2 at rest: seven buttons (T-Attention is in the bottom navigation), every one at least 44px wide, inside the screen, none on top of another.
+      // Row 2 at rest: six buttons (Recent sessions is a swipe up from the rows, T-Attention is on the drawer's rail), every one at least 44px wide, inside the screen, none on top of another.
       const row2 = await page.evaluate(() => [...document.querySelectorAll('#h5-actions > button, #h5-actions > label')].map(b => b.getBoundingClientRect()).filter(b => b.width > 0).map(b => ({ left: b.left, right: b.right, width: b.width, height: b.height })));
-      const count = 7;
+      const count = 6;
       assert.equal(row2.length, count, `${viewport.width}px: ${count} buttons in row 2`);
       assert.ok(row2.every((b, i) => b.width >= MIN - 0.01 && b.height >= MIN - 0.01 && b.left >= 0 && b.right <= viewport.width && (i === 0 || row2[i - 1].right <= b.left + 0.01)), `${viewport.width}px: row 2 has ${count} 44px buttons in the screen: ${JSON.stringify(row2.map(b => Math.round(b.width * 10) / 10))}`);
       // Row 1: 44px keys (the seven keys and More keys), side by side and never on top of each other (their drawn faces are 4px apart).

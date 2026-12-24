@@ -46,7 +46,7 @@ async function openPage(browser, { origin, own, other, otherId, otherName, viewp
   await page.addInitScript(() => {
     window.sent = [];
     window.WebSocket = class {
-      constructor(url) { this.url = url; this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen?.(); this.onmessage?.({ data: JSON.stringify({ type: 'history', data: '$ ', cols: 60, rows: 20 }) }); }, 0); }
+      constructor(url) { this.url = url; this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen?.(); this.onmessage?.({ data: JSON.stringify({ type: 'history', data: `${'\r\n'.repeat(12)}${'\u2500'.repeat(30)}\r\n\u276f\u00a0\r\n${'\u2500'.repeat(30)}` /* Claude's prompt: the input row lies on it */, cols: 60, rows: 20 }) }); }, 0); }
       send(data) { window.sent.push(String(data)); }
       close() { this.readyState = 3; }
     };

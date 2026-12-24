@@ -56,7 +56,8 @@ function Tools({ ui, state, info, onMenu }) {
         {item('h5-chat-commands', 'slash', 'Commands', { onClick: run(() => setCommands(document.getElementById('h5-chat-plus'))) })}
         {item('h5-chat-add-commands', 'commands', 'Saved commands', { onClick: run(() => onMenu(true, document.getElementById('h5-chat-plus'))) })}
         {item('h5-chat-add-docs', 'designDoc', 'Docs', { onClick: run(() => ui.actions.openDesign()) })}
-        {item('h5-chat-add-recent', 'cycleSessions', 'Recent sessions', { onClick: run(() => ui.actions.pressSwitcher()) })}
+        {/* With a pointer only: in touch input mode Recent sessions is the swipe up from the composer (and the header's title), as in a terminal. */}
+        {pointer ? item('h5-chat-add-recent', 'cycleSessions', 'Recent sessions', { onClick: run(() => ui.actions.pressSwitcher()) }) : null}
         {/* A status line with no room for the model leaves it out (ChatStatusRow.jsx): its sheet opens from here then. */}
         {anchor && document.querySelector('.h5-chat-statusrow[data-drop~="model"]') ? item('h5-chat-add-model', 'chatSession', 'Model and effort', { onClick: run(() => document.getElementById('h5-chat-selector')?.click()) }) : null}
         {hiddenMode ? item('h5-chat-add-mode', 'shield', 'Permission mode', { onClick: run(() => setModes(document.getElementById('h5-chat-plus'))) }) : null}

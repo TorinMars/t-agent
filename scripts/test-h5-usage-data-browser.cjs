@@ -243,7 +243,7 @@ async function checkGroup(page, { wide }) {
       await page.locator('#h5-keys [data-key="Escape"]').tap();
       await page.locator('#h5-keys-more').tap(); // Ctrl is behind "More keys"
       await page.locator('#h5-keys [data-modifier="ctrl"]').tap();
-      await page.locator('#h5-cycle').tap();
+      await page.locator('#h5-title-switch').tap(); // touch input mode has no Recent button in the tools row
       await page.locator('#h5-switcher').waitFor({ state: 'visible' });
       report.push(await fallbackCount(page, 'phone: switcher open'));
       await page.keyboard.press('Escape');
@@ -251,8 +251,8 @@ async function checkGroup(page, { wide }) {
       const deadline = Date.now() + 15000;
       while (!server.batches.length && Date.now() < deadline) await page.waitForTimeout(250);
       const sent = events(server);
-      assert.deepEqual(sent.map(event => event.key), ['h5-task-item', 'h5-terminal-main', 'key:Escape', 'h5-keys-more', 'mod:ctrl', 'h5-cycle']);
-      assert.deepEqual(sent.map(event => event.surface), ['task-list', 'task-list', 'key-row', 'key-row', 'key-row', 'tool-row']);
+      assert.deepEqual(sent.map(event => event.key), ['h5-task-item', 'h5-terminal-main', 'key:Escape', 'h5-keys-more', 'mod:ctrl', 'h5-title-switch']);
+      assert.deepEqual(sent.map(event => event.surface), ['task-list', 'task-list', 'key-row', 'key-row', 'key-row', 'header']);
       assert.equal(sent[4].state, 'on', 'the new state of a toggle key');
       for (const event of sent) assert.deepEqual([event.layout, event.input, event.pane], ['narrow', 'touch', false]);
       await openUsageGroup(page);

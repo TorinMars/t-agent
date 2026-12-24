@@ -111,7 +111,7 @@ function LostBanner({ link, ui }) {
 // above (or under) the open box (`useRequestPlace`, `requestPlace` in input-block.mjs), never behind it.
 const REQUEST_SPOT = { position: 'absolute', left: 8, right: 8, bottom: 8, mx: 'auto', maxWidth: 560, zIndex: 3, display: 'flex', flexDirection: 'column', gap: 0.5 };
 // Writes the card's bottom (and its layer, when the window leaves no room beside the box) straight to the element: it follows a dragged or growing box and a card that
-// changes height without drawing React again. Only an open input box has any effect; otherwise `bottom` stays 8px as in the style above.
+// changes height without drawing React again. Only an open input row has any effect; otherwise `bottom` stays 8px as in the style above.
 function useRequestPlace(spot, on) {
   useLayoutEffect(() => {
     const node = spot.current;
@@ -570,6 +570,15 @@ export function BottomArea({ ui }) {
     area.addEventListener('click', tap);
     return () => area.removeEventListener('click', tap);
   }, [ui, mode, pointer, state.terminalPromptRow, state.terminalCell]);
+  // Folded on a touch screen, a swipe up from the terminal's own prompt row opens Recent sessions, as from our row (ComposerGestures.jsx asks here).
+  useEffect(() => {
+    if (mode !== 'collapsed' || pointer) return undefined;
+    ui.actions.onFoldedPrompt = y => {
+      const screen = drawnScreen();
+      return Boolean(screen) && onPromptRow(y, { bottom: screen.getBoundingClientRect().bottom, row: state.terminalPromptRow, cell: state.terminalCell });
+    };
+    return () => { delete ui.actions.onFoldedPrompt; };
+  }, [ui, mode, pointer, state.terminalPromptRow, state.terminalCell]);
   // The question hides an open row and remembers it; when it is over the row comes back with the focus (input-block.mjs `reopenAfterQuestion`): not after a
   // change of session, and not with the focus when that moved outside the terminal area and the row (a dialog, the search field).
   const folded = useRef(null); // { session, touched }: the question hid an open row
@@ -1007,8 +1016,9 @@ function CompactTools({ state, ui, onMenu, menu = false, pointer, mode, narrowBy
       <IconButton id="h5-voice" className="h5-voice" sx={state.chat ? CHAT_VOICE : look} title={t(pointer ? 'Voice input: click to start speaking' : 'Voice input: hold to speak, release to stop')} aria-label={t('Voice input')} aria-pressed="false"><Icon name="voice" size={size} /></IconButton>
       {single && !narrow && !state.chat ? commandsButton : null}
       {(phone || (single && !narrow)) && !state.chat ? docsButton : null}
-      {/* Recent sessions: the session switcher (Switcher.jsx); a press while it is open switches to its selected row. */}
-      {state.chat ? null : <IconButton
+      {/* Recent sessions: the session switcher (Switcher.jsx); a press while it is open switches to its selected row. Not in touch input mode (the
+          owner's decision, 2026-12-24): there a swipe up from these rows opens the sheet, as in a chat (ComposerGestures.jsx). */}
+      {state.chat || phone ? null : <IconButton
         id="h5-cycle" data-action="cycle" sx={look} {...named(recent)} aria-haspopup="dialog" aria-expanded={switcherOpen ? 'true' : 'false'}
         aria-controls={switcherOpen ? 'h5-switcher' : undefined} onClick={() => ui.actions.pressSwitcher()}
       ><Icon name="cycleSessions" size={size} /></IconButton>}

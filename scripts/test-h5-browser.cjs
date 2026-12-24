@@ -336,7 +336,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     // Row 2 (reference design): terminal keyboard, draft keyboard, upload image, saved commands, voice; equal buttons filling the width, below the function key row. Send and translate-and-send are not shown while the box is hidden.
     {
       const row2 = await page.evaluate(() => [...document.querySelectorAll('#h5-actions button, #h5-actions [role="button"]')].map(b => { const r = b.getBoundingClientRect(); return { label: b.getAttribute('aria-label'), left: r.left, right: r.right, top: r.top, width: r.width, height: r.height }; }).filter(b => b.width > 0));
-      assert.deepEqual(row2.map(b => b.label), ['Terminal keyboard', 'Draft keyboard', 'Upload image or file', 'Saved commands', 'Voice input', 'Docs', 'Recent sessions'], 'row 2: the two keyboards, image, saved commands, voice, Docs, recent sessions (T-Attention is in the bottom navigation)');
+      assert.deepEqual(row2.map(b => b.label), ['Terminal keyboard', 'Draft keyboard', 'Upload image or file', 'Saved commands', 'Voice input', 'Docs'], 'row 2: the two keyboards, image, saved commands, voice, Docs (Recent sessions is a swipe up from the rows; T-Attention is on the rail in the drawer)');
       assert.ok(row2.every(b => Math.abs(b.top - row2[0].top) <= 1 && Math.abs(b.width - row2[0].width) <= 1 && b.height >= 40), 'row 2: one row of equal, finger-sized buttons');
       assert.ok(row2[0].left >= 0 && row2.at(-1).right <= 390, 'row 2 fits the screen');
       assert.equal(await page.evaluate(() => document.querySelector('#h5-actions').getBoundingClientRect().top >= document.getElementById('h5-keys').getBoundingClientRect().bottom - 1), true, 'row 2 is below the function keys');
@@ -547,7 +547,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       assert.ok(active.keys.top - active.form.bottom <= 12, 'right above the keys, not floating away');
       assert.ok(active.root.bottom <= active.keys.top + 1 && active.keys.bottom <= active.voice.top + 1, 'the box is above the function keys, and the action row below them');
       // ONE row ("Draft box"): the text field on the left, then the two send actions on its bottom line: "Send as is" (an icon button) and the primary "Send".
-      // The tool row keeps all seven tools while the box is shown: no button appears or disappears.
+      // The tool row keeps all six tools while the box is shown: no button appears or disappears.
       assert.ok(Math.abs(active.send.bottom - active.root.bottom) <= 1 && active.send.left >= active.root.right - 1 && active.send.bottom <= active.keys.top + 1, 'the send actions sit at the right of the text, on its row, inside the draft box');
       assert.ok(Math.abs(active.send.top - active.translate.top) <= 1 && active.send.right <= active.translate.left + 1, '"Send as is" is left of "Send" on one line');
       assert.ok(active.translate.right <= 390 && active.translate.right >= 390 - 16 && active.send.height >= 44 && active.translate.height >= 44 && active.send.width >= 44, 'right-aligned, fit the screen and finger-sized');
@@ -556,7 +556,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       assert.deepEqual([looks.send.text, looks.send.label, looks.send.type, looks.send.form], ['', 'Send as is', 'submit', 'h5-translate'], '"Send as is" is the form\'s submit, an icon button named "Send as is"');
       assert.ok(/MuiIconButton-root/.test(looks.send.classes) && /MuiButton-contained/.test(looks.translate.classes) && /MuiButton-colorPrimary/.test(looks.translate.classes), 'a secondary icon action and one primary contained "Send"');
       assert.deepEqual([looks.translate.text, looks.translate.label, looks.aa], ['Send', 'Translate and send', 0], 'the primary button says "Send" and is named "Translate and send"; no "Aa" mark any more');
-      assert.equal(await page.evaluate(() => [...document.querySelectorAll('#h5-actions > button, #h5-actions > label')].filter(el => el.getBoundingClientRect().width > 0).length), 7, 'the tool row keeps its seven tools while the draft box is shown');
+      assert.equal(await page.evaluate(() => [...document.querySelectorAll('#h5-actions > button, #h5-actions > label')].filter(el => el.getBoundingClientRect().width > 0).length), 6, 'the tool row keeps its six tools while the draft box is shown');
       assert.ok(active.root.width > 200 && active.root.left >= 0 && active.root.right <= active.send.left, 'the field takes the free width left of the buttons');
       assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.h5-translate-input')).borderTopLeftRadius), '8px', 'the text field has the theme\'s 8px corners');
       // The terminal is moved, not resized: same box, same element height, same rows, no resize message; it only moves up.
@@ -1744,7 +1744,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     // shows both versions, and offers the update.
     const openUpdate = async () => { await page.locator('#h5-header-more').click(); await page.locator('#h5-header-update').click(); };
     await page.locator('#h5-header-more').click();
-    assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"], #h5-header-more-menu [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-header-editor', 'h5-refresh', 'h5-header-update'], 'More: Terminal width, Refresh the page, Update; the handle switches are in Settings, the session actions in the row menu');
+    assert.deepEqual(await page.locator('#h5-header-more-menu [role="menuitem"], #h5-header-more-menu [role="menuitemcheckbox"]').evaluateAll(items => items.map(el => el.id)), ['h5-term-width', 'h5-input-block', 'h5-header-editor', 'h5-refresh', 'h5-header-update'], 'More: Terminal width, Input line over the prompt, Refresh the page, Update; the handle switches are in Settings, the session actions in the row menu');
     await page.locator('#h5-header-update').click();
     await page.locator('#h5-update-dialog [role="dialog"]').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#h5-update-dialog [role="dialog"]').getAttribute('aria-modal'), 'true');
@@ -1819,9 +1819,9 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       await narrow.page.waitForFunction(() => !document.getAnimations().some(a => a.playState === 'running') && !document.querySelector('.h5-bar-moving'), null, { timeout: 3000 });
       const row = await narrow.page.evaluate(() => { const r = id => document.getElementById(id).getBoundingClientRect(); const ids = ['h5-image', 'h5-commands', 'h5-voice', 'h5-translate-send', 'h5-translate-button'];
         const boxes = [...document.querySelectorAll('#h5-actions button, #h5-actions [role="button"]')].map(b => b.getBoundingClientRect()).filter(box => box.width > 0);
-        return { allEight: [...document.querySelectorAll('#h5-actions > button, #h5-actions > label')].filter(el => el.getBoundingClientRect().width >= 44).length === 7, inside: ids.every(id => r(id).left >= 0 && r(id).right <= innerWidth && r(id).width >= 32 && r(id).height >= 40), overflow: document.documentElement.scrollWidth > innerWidth, noOverlap: boxes.every((box, i) => i === 0 || boxes[i - 1].right <= box.left + 0.5) };
+        return { allEight: [...document.querySelectorAll('#h5-actions > button, #h5-actions > label')].filter(el => el.getBoundingClientRect().width >= 44).length === 6, inside: ids.every(id => r(id).left >= 0 && r(id).right <= innerWidth && r(id).width >= 32 && r(id).height >= 40), overflow: document.documentElement.scrollWidth > innerWidth, noOverlap: boxes.every((box, i) => i === 0 || boxes[i - 1].right <= box.left + 0.5) };
       });
-      assert.deepEqual(row, { allEight: true, inside: true, overflow: false, noOverlap: true }, 'at 360px all seven tools stay (44px each) and the send actions of the draft box fit');
+      assert.deepEqual(row, { allEight: true, inside: true, overflow: false, noOverlap: true }, 'at 360px all six tools stay (44px each) and the send actions of the draft box fit');
       await narrow.context.close();
     }
 
@@ -1842,7 +1842,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       const row2 = () => small.page.evaluate(() => [...document.querySelectorAll('#h5-actions button, #h5-actions [role="button"]')].map(b => b.getBoundingClientRect()).filter(box => box.width > 0).map(box => ({ left: box.left, right: box.right, width: box.width, height: box.height })));
       const resting = await row2();
       if (process.env.H5_SHOT_DIR && viewport.width === 320) await small.page.screenshot({ path: path.join(process.env.H5_SHOT_DIR, 'h5-row2-320-rest.png') });
-      const restCount = 7; // the seven tools (T-Attention is in the bottom navigation) fit from 320px
+      const restCount = 6; // the six tools (Recent sessions is a swipe up, T-Attention is on the drawer's rail) fit from 320px
       assert.ok(resting.length === restCount && resting.every((box, i) => box.left >= 0 && box.right <= innerWidthOf(viewport) && box.width >= 40 && box.height >= 40 && (i === 0 || resting[i - 1].right <= box.left + 0.5)), `row 2 at rest: ${restCount} buttons of at least 40px at ${viewport.width}px`);
       await small.page.locator('#h5-translate-input').focus();
       await small.page.waitForFunction(() => !document.getAnimations().some(a => a.playState === 'running') && !document.querySelector('.h5-bar-moving'), null, { timeout: 3000 });

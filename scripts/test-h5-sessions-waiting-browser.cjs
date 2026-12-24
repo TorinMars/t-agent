@@ -123,7 +123,7 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
     await page.waitForFunction(() => !document.getElementById('h5-tasks'));
 
     // ── The switcher: first row "Next session that needs you · <name>" (the one that waited longest: Claude work, pushed first) ──
-    await page.locator('#h5-cycle').tap();
+    await page.locator('#h5-title-switch').tap();
     const next = page.locator('#h5-switcher-next');
     await next.waitFor({ state: 'visible' });
     await page.waitForFunction(() => /Claude work/.test(document.getElementById('h5-switcher-next').textContent), null, { timeout: 8000 });
@@ -133,7 +133,7 @@ const termText = page => page.evaluate(() => { const t = document.querySelector(
     await page.locator('#h5-switcher').waitFor({ state: 'detached' });
     await push(page, {});
     await waitBadge(page, '#h5-open-tasks', null);
-    await page.locator('#h5-cycle').tap();
+    await page.locator('#h5-title-switch').tap();
     await page.locator('#h5-switcher').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#h5-switcher-next').count(), 0, 'no row when nothing waits');
     await page.evaluate(() => window.H5UI.actions.closeSwitcher());

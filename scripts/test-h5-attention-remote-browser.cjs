@@ -14,6 +14,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { unmarked } = require('./browser-test-text.cjs');
+const { openAttention, attentionLabel } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -178,14 +179,14 @@ async function openPage(browser, world, { viewport, touch = true, zh = false }) 
   if (!(await terminal.isVisible())) await page.locator('.h5-task-item', { hasText: 'Fix login' })[how]();
   await terminal[how]();
   await page.waitForFunction(() => innerWidth >= 900 || !document.body.classList.contains('h5-tasks-open') && Math.abs(document.getElementById('h5-app').getBoundingClientRect().left) < 0.5);
-  await page.waitForFunction(() => document.getElementById('h5-attention') && window.openStreams('/api/attention/stream').length === 1);
+  await page.waitForFunction(() => window.H5UI && window.openStreams('/api/attention/stream').length === 1);
   if (world.remotes) await page.waitForFunction(() => window.openStreams('/api/remote-servers/7/attention/stream').length === 1);
   return { context, page };
 }
 
 async function openSheet(page, how) {
   if (how === 'click' && await page.locator('#h5-more').isVisible()) await page.locator('#h5-more').click(); // a computer: T-Attention is in More tools
-  await page.locator('#h5-attention')[how]();
+  await openAttention(page, how);
   await page.locator('#h5-more-menu .MuiBackdrop-root').waitFor({ state: 'hidden' }); // the closing menu no longer takes the pointer
   await page.locator(`${SHEET} .h5-attention-panel`).waitFor({ state: 'visible' });
   await page.waitForFunction(sheet => { const el = document.querySelector(`${sheet} .h5-attention-panel`); return el && ['none', 'matrix(1, 0, 0, 1, 0, 0)'].includes(getComputedStyle(el).transform); }, SHEET);
@@ -244,7 +245,7 @@ async function testPhone(browser) {
   assert.equal(await page.locator(`${SHEET} .h5-attention-failed`).getAttribute('data-engine'), 'remote:10');
   assert.equal(await page.evaluate(() => window.openStreams('/api/remote-servers/11/attention/stream').length), 0, 'no stream for an engine without T-Attention');
   // The badge counts every engine: waiting for you and in review (1 + 1 here, 3 + 1 on K01).
-  assert.equal(await page.locator('#h5-attention').getAttribute('aria-label'), 'Attention (6)');
+  assert.equal(await attentionLabel(page), 'Attention (6)');
   // Every control is 44px; the add sheet (the round +) has "on <engine>".
   await page.evaluate(() => { document.getElementById('h5-attention-body').scrollTop = 0; }); await page.waitForFunction(() => document.getElementById('h5-attention-fab').dataset.shown === 'true'); await page.locator('#h5-attention-fab').tap();
   await page.locator('#h5-attention-add-on').waitFor({ state: 'visible' });
@@ -264,7 +265,7 @@ async function testPhone(browser) {
   assert.equal(await page.locator('.h5-notice-title').textContent(), 'Needs you · Pick a region (K01)');
   assert.equal(await notice(page).textContent(), 'eu or us?');
   await row(page, 'remote:7:30').waitFor();
-  assert.equal(await page.locator('#h5-attention').getAttribute('aria-label'), 'Attention (7)');
+  assert.equal(await attentionLabel(page), 'Attention (7)');
   // A completed sub-task changes its row without a reminder. The remote task with the same id is untouched.
   await page.evaluate(change => window.emitOn('/api/attention/stream', change), { kind: 'updated', item: { ...LOCAL_ITEMS()[3], status: 'review', attention_reason: 'Look at it', updated_at: '2026-11-06T00:00:00Z' }, previous: LOCAL_ITEMS()[3], event: { actor: 'claude', type: 'status' } });
   await page.locator('#h5-attention-body .h5-attention-row[data-key="local:11"][data-status="review"]').waitFor();
@@ -408,7 +409,7 @@ async function testPhone(browser) {
   await page.locator('#h5-attention-add-sheet > .MuiBackdrop-root').tap({ position: { x: 195, y: 100 } });
   await page.locator('#h5-attention-add-sheet').waitFor({ state: 'detached' });
   assert.equal(await page.locator(`${SHEET} .h5-attention-engine`).count() > 0, true, 'the tags stay while Down is listed with its line');
-  assert.equal(await page.locator('#h5-attention').getAttribute('aria-label'), 'Attention (3)', 'this machine alone: waiting for you, and two in review');
+  assert.equal(await attentionLabel(page), 'Attention (3)', 'this machine alone: waiting for you, and two in review');
   const reads = remoteCalls(world, 'GET').filter(call => call.path.includes('include_done')).length;
   await page.evaluate(() => window.H5UI.actions.setDeviceVisible('remote:7', true));
   await row(page, 'remote:7:200').waitFor();

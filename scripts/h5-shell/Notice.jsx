@@ -17,6 +17,7 @@ import { TOUCH } from './theme.mjs';
 import { LONG_TEXT, createTimers, durationFor, layout, newest, splitError, timeText } from './notices-model.mjs';
 import { REDUCED, prefersReducedMotion as reduced } from './motion.mjs';
 import { isApp } from './store.mjs';
+import { DRAWER_RAIL_PX } from './nav-model.mjs';
 
 const slideDown = keyframes({ from: { transform: 'translateY(-140%)', opacity: 0.4 }, to: { transform: 'none', opacity: 1 } });
 const slideLeft = keyframes({ from: { transform: 'translateX(32px)', opacity: 0 }, to: { transform: 'none', opacity: 1 } });
@@ -51,6 +52,10 @@ const useNow = active => {
   }, [active]);
   return now;
 };
+// While a phone's navigation drawer is open (`body.h5-tasks-open`, set by App.jsx on the narrow layout only) the notices keep clear of its rail: they start
+// 8px right of it, so a banner never lies over the rail's items ("While the drawer is open" in docs/design/toast.md).
+const DRAWER_OPEN = 'body.h5-tasks-open &';
+const RAIL_CLEAR = DRAWER_RAIL_PX + 8; // the rail with its line, and the banner's margin
 const BAR = 'var(--h5-notice-bar, 0px)'; // the bottom of the top full-screen layer's bar, set on the container (useLayerBar)
 const HIDDEN = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' };
 const roleOf = notice => (notice.type === 'error' ? 'alert' : 'status');
@@ -496,7 +501,7 @@ export function Notice({ state, ui }) {
     return createPortal(
       <>
         {dim ? <Box className="h5-notice-dim" onClick={() => { if (expanded) dismiss(expanded.id); else setListOpen(false); }} {...keepFocus} sx={theme => ({ position: 'fixed', inset: 0, zIndex: theme.zIndex.snackbar, bgcolor: theme.notices.dim, pointerEvents: 'auto', animation: `${fade} 0.2s` })} /> : null}
-        <Box className="h5-notices h5-notices-touch" sx={theme => ({ ...root, zIndex: theme.zIndex.snackbar + 1, top: `max(env(safe-area-inset-top) + 8px, ${BAR} + 8px)`, left: 8, right: 8, alignItems: 'center', gap: 1, maxHeight: `calc(100dvh - max(env(safe-area-inset-top), ${BAR}) - 16px)` })} data-below-bar={barBottom ? 'true' : undefined}>
+        <Box className="h5-notices h5-notices-touch" sx={theme => ({ ...root, zIndex: theme.zIndex.snackbar + 1, top: `max(env(safe-area-inset-top) + 8px, ${BAR} + 8px)`, left: 8, right: 8, alignItems: 'center', gap: 1, maxHeight: `calc(100dvh - max(env(safe-area-inset-top), ${BAR}) - 16px)`, [DRAWER_OPEN]: { left: RAIL_CLEAR } })} data-below-bar={barBottom ? 'true' : undefined}>
           {listOpen ? (
             <Box className="h5-notice-list" sx={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 1, overflowY: 'auto', overscrollBehavior: 'contain', pointerEvents: 'none', touchAction: 'pan-y', minHeight: 0 }}>
               <ButtonBase className="h5-notice-less" onClick={() => setListOpen(false)} {...keepFocus} sx={PILL}>{t('Show less')}</ButtonBase>
@@ -537,7 +542,7 @@ export function Notice({ state, ui }) {
         {cards.map(notice => <CardHost key={notice.id} notice={notice} now={now} leaving={isLeaving(notice.id)} claim={claim} onOpen={open} onDismiss={dismiss} onRun={run} />)}
         {!listOpen && shape.folded > 0 ? <ButtonBase className="h5-notice-more" onClick={() => setListOpen(true)} {...keepFocus} sx={PILL}>{t('{1} notices').replace('{1}', String(shape.events.length))}</ButtonBase> : null}
       </Box>
-      {capsules.length ? <Box className="h5-notices h5-notices-capsules" data-below-bar={barBottom ? 'true' : undefined} sx={theme => ({ ...root, top: `max(12px, ${BAR} + 8px)`, left: '50%', transform: 'translateX(-50%)', alignItems: 'center', gap: 1, zIndex: theme.zIndex.snackbar + 1 })}>{capsules}</Box> : null}
+      {capsules.length ? <Box className="h5-notices h5-notices-capsules" data-below-bar={barBottom ? 'true' : undefined} sx={theme => ({ ...root, top: `max(12px, ${BAR} + 8px)`, left: '50%', transform: 'translateX(-50%)', alignItems: 'center', gap: 1, zIndex: theme.zIndex.snackbar + 1, [DRAWER_OPEN]: { left: `calc(50% + ${RAIL_CLEAR / 2 - 4}px)`, maxWidth: `calc(100vw - ${RAIL_CLEAR + 8}px)` } })}>{capsules}</Box> : null}
     </>,
     noticeHost(),
   );

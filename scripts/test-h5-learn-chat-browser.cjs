@@ -24,6 +24,7 @@ const assert = require('node:assert/strict');
 process.env.T_AGENT_DATA_DIR = process.env.T_AGENT_DATA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'tagent-learn-chat-browser-'));
 
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
+const { phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -240,7 +241,7 @@ async function toTerminal(page) {
   if (!(await row.count())) await page.locator('.h5-task-item', { hasText: 'Fix login' }).tap();
   await row.tap();
   await page.waitForFunction(() => !document.body.classList.contains('h5-tasks-open'));
-  await page.waitForFunction(() => document.documentElement.hasAttribute('data-bnav'));
+  await page.waitForFunction(() => window.H5UI && window.H5UI.get().taskList);
 }
 async function openMenu(page) {
   await page.locator('#h5-learn-chat-more').tap();
@@ -256,7 +257,7 @@ const menuGone = page => page.waitForFunction(() => !document.querySelector('#h5
     {
       const { context, page, mock } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
       await toTerminal(page);
-      await page.locator('#h5-bnav-learn').tap();
+      await phoneGo(page, 'learn');
       // Frame 1: after Mistakes, the overline "Ask" and the English chat card with its count (read from GET /chats: the summary has none).
       const entry = page.locator('#h5-learn-mode-chat');
       await entry.waitFor();

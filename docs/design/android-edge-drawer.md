@@ -22,7 +22,7 @@ The page posts `edge:ready` once per load to every version of the Android app, w
 
 **Order:** an edge said by the system is believed; only a Back without one asks the guard. So one swipe never opens twice or also goes Back. Android 15 starts a gesture for a Back key and the navigation bar's button too, naming the left edge with no point (`touchX` and `touchY` 0): that is no edge (`EdgeDrawer.edgeOf`).
 
-The page decides whether the drawer may open, with the rules of its own edge swipe ("Edge swipe and drag" in [page-navigation.md](page-navigation.md)): not under a dialog, sheet or top layer, not off the Sessions page, not on the wide layout, not while it is open, and not while the on-screen keyboard is up (the app says so in `tagentEdge.keyboard`). Then the swipe does nothing; it still is not a Back. Outside the excluded part the system hides an open keyboard itself. A drawer the page had begun to pull before the system took the touch is taken over by the gesture.
+The page decides whether the drawer may open, with the rules of its own edge swipe ("Edge swipe and drag" in [page-navigation.md](page-navigation.md)): over every destination's page (Settings, T-Attention and the apps too, since 2026-12-24), not under a dialog, menu or sheet, not over a page inside a page, not on the wide layout, not while it is open, and not while the on-screen keyboard is up (the app says so in `tagentEdge.keyboard`). Then the swipe does nothing; it still is not a Back. Outside the excluded part the system hides an open keyboard itself. A drawer the page had begun to pull before the system took the touch is taken over by the gesture.
 
 ## The right edge
 

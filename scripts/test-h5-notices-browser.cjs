@@ -614,11 +614,49 @@ async function keyed(browser) {
   await context.close();
 }
 
+// A phone's navigation drawer is open: a banner and a capsule keep clear of its rail ("While the drawer is open" in docs/design/toast.md).
+async function drawer(browser) {
+  for (const width of [390, 320]) {
+    const { context, page } = await openPage(browser, { viewport: { width, height: 667 }, touch: true });
+    // A phone with no session to bring back starts on its drawer.
+    await page.evaluate(() => window.H5UI.actions.closeTasks());
+    await page.waitForFunction(() => !document.body.classList.contains('h5-tasks-open'));
+    await event(page, 'Review · DOWN CODE MAIN', 'Finished the migration and wrote a long summary of everything that changed');
+    await feedback(page, 'Saved the settings of this device and of every linked engine', 'error');
+    await page.locator('.h5-notice-banner').waitFor();
+    await settle(page);
+    assert.ok((await rect(page, '.h5-notices-touch')).x <= 8, 'the banner spans the width while the drawer is closed');
+    await page.evaluate(() => window.H5UI.actions.openTasks());
+    await page.locator('#h5-drawer-rail').waitFor({ state: 'visible' });
+    await page.waitForFunction(() => document.body.classList.contains('h5-tasks-open'));
+    await page.waitForFunction(() => Math.round(document.querySelector('#h5-drawer-rail').getBoundingClientRect().left) === 0);
+    const rail = await rect(page, '#h5-drawer-rail');
+    for (const selector of ['.h5-notice-banner', '.h5-notice-capsule']) {
+      const box = await rect(page, selector);
+      assert.ok(box.x >= rail.right + 7.5, `${selector} starts right of the rail at ${width}px: ${box.x} / ${rail.right}`);
+      assert.ok(box.right <= width - 7.5, `${selector} stays on the screen at ${width}px: ${box.right}`);
+    }
+    // Every item of the rail is the topmost element at its centre.
+    const covered = await page.evaluate(() => [...document.querySelectorAll('#h5-drawer-rail button, #h5-drawer-rail a')].filter(el => el.getClientRects().length).filter(el => {
+      const box = el.getBoundingClientRect();
+      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return !(top && (el.contains(top) || top.contains(el)));
+    }).map(el => el.id || el.getAttribute('aria-label')));
+    assert.deepEqual(covered, [], `no notice over the rail's items at ${width}px`);
+    assert.ok(await noSideScroll(page));
+    await shot(page, `drawer-open-${width}`);
+    await page.evaluate(() => window.H5UI.actions.closeTasks());
+    await page.waitForFunction(() => !document.body.classList.contains('h5-tasks-open'));
+    assert.ok((await rect(page, '.h5-notices-touch')).x <= 8, 'back to the whole width when the drawer closes');
+    await context.close();
+  }
+}
+
 (async () => {
   if (process.env.H5_SHOT_DIR) fs.mkdirSync(process.env.H5_SHOT_DIR, { recursive: true });
   const browser = await chromium.launch();
   try {
-    for (const [name, run] of [['phone', phone], ['reduced motion', reduced], ['computer', computer], ['keyed notices and layers', keyed]]) {
+    for (const [name, run] of [['phone', phone], ['reduced motion', reduced], ['computer', computer], ['keyed notices and layers', keyed], ['the drawer of a phone', drawer]]) {
       await run(browser);
       console.log(`ok ${name}`);
     }

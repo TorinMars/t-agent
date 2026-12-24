@@ -1,19 +1,19 @@
-// The Needs you sheet (NeedsSheet.jsx, BarGestures.jsx, BottomSheet.jsx `stops`), in real Chromium with every route mocked. "The Needs you sheet" in
-// docs/design/page-attention.md.
-// - 390x844 (touch): a swipe up that starts on the bottom bar opens the sheet at its half stop; a swipe that starts on the terminal (it scrolls as before),
-//   on the page above the bar, under a dialog or under Settings opens nothing; a drag up on the header goes to full, down goes back to half and a longer
-//   drag down closes it; a quick flick on the bar opens it too; the Back button closes it. The header (the count of the Attention badge, "N working" that
-//   opens T-Attention), the rows (questions, then reviews; Handled, Confirm, Send back, Open session), the buttons send the same requests as the
-//   T-Attention page's, a title opens the task in T-Attention, the empty state, New task, the bar's hidden button for a keyboard, reduced motion.
-//   The one-time tip: shown once, then never again (also after a reload).
-// - 1440x900: no bar; a click on the red count of the rail's Attention item opens a 400px side sheet with the same list, the item itself opens the page,
+// The Needs you sheet (NeedsSheet.jsx, BottomSheet.jsx `stops`), in real Chromium with every route mocked. "The Needs you sheet" in
+// docs/design/page-attention-needs.md.
+// - 390x844 (touch): there is no bottom bar, so no swipe at the bottom edge opens anything and there is no tip about one; the same rows are reached on the
+//   T-Attention page from the drawer's rail. The sheet itself (opened by its action, as the handle's menu does) is at its half stop; a drag up on the header
+//   goes to full, down goes back to half and a longer drag down closes it; the Back button closes it. The header (the count of the Attention badge, "N working"
+//   that opens T-Attention), the rows (questions, then reviews; Handled, Confirm, Send back, Open session), the buttons send the same requests as the
+//   T-Attention page's, a title opens the task in T-Attention, the empty state, New task, reduced motion.
+// - 1440x900: a click on the red count of the rail's Attention item opens a 400px side sheet with the same list, the item itself opens the page,
 //   Cmd or Ctrl+Shift+Y and Escape toggle it, T-Attention's panel and the side sheet take turns.
-// H5_SHOT_DIR=<dir> saves screenshots (the half and the full stop, the tip, the empty state, the side sheet).
+// H5_SHOT_DIR=<dir> saves screenshots (the half and the full stop, the empty state, the side sheet).
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
+const { phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -122,23 +122,16 @@ const pickSession = async page => {
   await page.waitForFunction(() => !document.body.classList.contains('h5-tasks-open'));
   await page.waitForFunction(() => window.sockets.some(s => s.url.includes('/terminal/ws') && s.readyState === 1));
   await page.evaluate(() => window.sockets.filter(s => s.url.includes('/terminal/ws')).at(-1).onmessage?.({ data: JSON.stringify({ type: 'history', data: Array.from({ length: 60 }, (_, i) => `line ${i}`).join('\r\n') + '\r\n$ ', cols: 40, rows: 20 }) }));
-  await page.waitForFunction(() => document.querySelector('#h5-bnav .h5-bnav-item') && window.H5UI.get().attention.status === 'ready');
-  await page.waitForFunction(() => document.querySelector('#h5-attention .MuiBadge-badge')?.textContent);
+  await page.waitForFunction(() => window.H5UI.get().attention.status === 'ready' && window.H5UI.get().attention.needs > 0);
 };
 const openSession = async (browser, options) => {
   const made = await openPage(browser, options);
   await pickSession(made.page);
   return made;
 };
-// Nothing is closing or settling: no open modal is left over from the gesture before (a closing sheet stays in the page until its exit ends) and the bar is in place.
-const quiet = page => page.waitForFunction(() => {
-  const bar = document.getElementById('h5-bnav');
-  return bar && Math.round(bar.getBoundingClientRect().bottom) === window.innerHeight && !document.querySelector('.MuiModal-root:not(.MuiModal-hidden), #h5-switcher, dialog[open]');
-});
 async function touch(cdp, type, point, timestamp) { await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [{ x: point.x, y: point.y }] : [], ...(timestamp ? { timestamp } : {}) }); }
 // One finger from `from` to `to`; `pause`: a still moment before the let-go (a slow drag has no flick).
-async function drag(page, cdp, from, to, { steps = 14, pause = 160, end = true, wait = true } = {}) {
-  if (wait && from.y >= 788) await quiet(page);
+async function drag(page, cdp, from, to, { steps = 14, pause = 160, end = true } = {}) {
   await touch(cdp, 'touchStart', from);
   for (let i = 1; i <= steps; i += 1) {
     await touch(cdp, 'touchMove', { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps });
@@ -147,56 +140,23 @@ async function drag(page, cdp, from, to, { steps = 14, pause = 160, end = true, 
   if (pause) await page.waitForTimeout(pause);
   if (end) await touch(cdp, 'touchEnd');
 }
-// A quick flick: the events are sent one after the other without waiting for each answer, so they reach the page a few milliseconds apart (a finger's speed;
-// the awaited moves of `drag` are tens of milliseconds apart and never fast enough for a flick). Each event carries its own time (`FLICK_STEP_MS` apart, from now), so
-// the page measures the speed from those times and not from when the browser happened to hand the events over (a few arrive together, with one time, and then
-// the speed would be 0 and a flick would be taken for a slow short drag).
-const FLICK_STEP_MS = 8;
-async function flick(page, cdp, from, to, steps = 5) {
-  await quiet(page);
-  const t0 = Date.now() / 1000;
-  const at = index => t0 + (index * FLICK_STEP_MS) / 1000;
-  await touch(cdp, 'touchStart', from, at(0));
-  const moves = [];
-  for (let i = 1; i <= steps; i += 1) moves.push(touch(cdp, 'touchMove', { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps }, at(i)));
-  await Promise.all(moves);
-  await touch(cdp, 'touchEnd', null, at(steps + 1));
-}
-const BAR = { x: 195, y: 844 - 28 };
+const openNeeds = async page => { await page.evaluate(() => window.H5UI.actions.openNeeds()); await page.locator(BODY).waitFor({ state: 'visible' }); };
 const closeSheet = async page => { await page.evaluate(() => window.H5UI.actions.closeNeeds()); await page.waitForFunction(() => !window.H5UI.get().needsOpen); await page.waitForFunction(() => !document.querySelector('#h5-needs-sheet [data-sheet-body]')); };
 
 async function phoneChecks(browser) {
   const { context, page, calls, db } = await openSession(browser, { viewport: { width: 390, height: 844 }, touch: true });
   const cdp = await context.newCDPSession(page);
-  const bar = await rectOf(page, '#h5-bnav');
-  assert.deepEqual([bar.y, bar.h], [844 - 56, 56], 'the 56px bar at the bottom');
-  assert.equal(await page.locator('#h5-attention .MuiBadge-badge').textContent(), '5', 'the badge: one question and four reviews');
-  assert.equal(await page.locator('#h5-bnav').evaluate(el => getComputedStyle(el).touchAction), 'none', 'the bar never scrolls');
+  assert.equal(await page.locator('#h5-bnav').count(), 0, 'no bottom navigation');
+  assert.match(await page.locator('#h5-open-tasks').getAttribute('aria-label'), /5 items need you/, 'the menu button says what waits');
 
-  // A drag up that does not start on the bar: the terminal scrolls as before; the page above the bar opens nothing.
+  // A swipe up from the bottom edge is the terminal's: it opens nothing, and no hidden button is left of the old gesture.
   await drag(page, cdp, { x: 195, y: 500 }, { x: 195, y: 160 });
-  await drag(page, cdp, { x: 195, y: bar.y - 12 }, { x: 195, y: 300 });
+  await drag(page, cdp, { x: 195, y: 844 - 28 }, { x: 195, y: 380 });
   await page.waitForTimeout(250);
-  assert.equal(await needsOpen(page), false, 'a swipe on the terminal or above the bar opens nothing');
-  assert.equal(await page.locator('#h5-needs-sheet').count(), 0, 'the sheet is not drawn');
-  // A swipe down or sideways on the bar is the bar\'s own (a tap target), not the sheet\'s.
-  await drag(page, cdp, BAR, { x: 195, y: 840 }, { steps: 4 });
-  await drag(page, cdp, BAR, { x: 330, y: BAR.y }, { steps: 6 });
-  assert.equal(await needsOpen(page), false, 'down and sideways on the bar open nothing');
-
-  // The two gestures of the phone do not collide: a pull down on the header (the search's) never opens the sheet, a swipe up on the bar (the sheet's) never opens the search.
-  await drag(page, cdp, { x: 195, y: 40 }, { x: 195, y: 260 });
-  await page.waitForTimeout(300);
-  assert.equal(await needsOpen(page), false, 'a pull down on the header does not open the sheet');
-  if (await page.evaluate(() => Boolean(window.H5UI.get().commandBar))) await page.evaluate(() => window.H5UI.actions.closeCommandBar());
-  await page.waitForFunction(() => !window.H5UI.get().commandBar && !document.querySelector('.MuiModal-root:not(.MuiModal-hidden)'));
-  // A slow swipe up on the bar opens the sheet at its half stop.
-  await drag(page, cdp, BAR, { x: 195, y: 380 });
-  await page.waitForFunction(() => window.H5UI.get().needsOpen);
-  await page.locator(BODY).waitFor({ state: 'visible' });
-  assert.equal(await page.evaluate(() => Boolean(window.H5UI.get().commandBar)), false, 'a swipe up on the bar does not open the search');
-  // The end event is not stopped: the bar button under the finger is released, no ripple stays pressed.
-  await page.waitForFunction(() => !document.querySelector('#h5-bnav .MuiTouchRipple-child'), null, { timeout: 2000 });
+  assert.equal(await needsOpen(page), false, 'a swipe at the bottom opens nothing');
+  assert.equal(await page.locator('#h5-needs-sheet, #h5-bnav-needs').count(), 0, 'the sheet is not drawn');
+  assert.equal(await page.locator('.h5-notice', { hasText: 'Swipe up' }).count(), 0, 'no tip about a swipe');
+  await openNeeds(page);
   const half = await still(page);
   assert.equal(await stopOf(page), 'half');
   assert.ok(Math.abs(half - 844 * 0.56 * 0 - (844 - 0.56 * 844)) <= 2, `the half stop: the sheet is 56% of the screen (top ${half})`);
@@ -248,34 +208,12 @@ async function phoneChecks(browser) {
   await page.waitForFunction(() => !document.querySelector('#h5-needs-sheet [data-sheet-body]'));
   assert.equal(await page.evaluate(() => document.querySelectorAll('#h5-needs-sheet').length), 0, 'closed by the drag down');
 
-  // A short slow swipe up does not open it; a quick flick does, at half.
-  await drag(page, cdp, BAR, { x: 195, y: BAR.y - 120 });
-  await page.waitForTimeout(500);
-  assert.equal(await needsOpen(page), false, 'a short slow swipe: the sheet goes back down');
-  await page.waitForFunction(() => !document.querySelector('#h5-needs-sheet [data-sheet-body]'));
-  await flick(page, cdp, BAR, { x: 195, y: BAR.y - 90 });
-  await page.waitForFunction(() => window.H5UI.get().needsOpen);
-  await page.locator(BODY).waitFor({ state: 'visible' });
-  assert.ok(Math.abs((await still(page)) - half) <= 2 && (await stopOf(page)) === 'half', 'a flick opens it at half');
+  await openNeeds(page);
+  await still(page);
   // The Back button closes it.
   await page.evaluate(() => history.back());
   await page.waitForFunction(() => !window.H5UI.get().needsOpen);
   await page.waitForFunction(() => !document.querySelector('#h5-needs-sheet [data-sheet-body]'));
-
-  // The bar's hidden button: for a keyboard and a screen reader, a chip while it has the focus.
-  const hidden = await rectOf(page, '#h5-bnav-needs');
-  assert.ok(hidden.w <= 2 && hidden.h <= 2, 'out of sight until it has the focus');
-  assert.equal(await page.locator('#h5-bnav-needs').getAttribute('aria-label'), 'Needs you (5)');
-  await page.keyboard.press('Tab');
-  await page.locator('#h5-bnav-needs').focus();
-  await page.keyboard.press('Tab').catch(() => {});
-  await page.locator('#h5-bnav-needs').focus();
-  assert.ok((await rectOf(page, '#h5-bnav-needs')).h >= 44, 'a 44px chip above the bar while it has the keyboard focus');
-  await page.keyboard.press('Enter');
-  await page.waitForFunction(() => window.H5UI.get().needsOpen);
-  await page.locator(BODY).waitFor({ state: 'visible' });
-  await still(page);
-  await closeSheet(page);
 
   // Actions: the same requests as the T-Attention page sends.
   await page.evaluate(() => window.H5UI.actions.openNeeds());
@@ -307,7 +245,7 @@ async function phoneChecks(browser) {
 
   // The T-Attention page: the same two buttons send the same requests.
   const before = patches(calls).length;
-  await page.locator('#h5-attention').tap();
+  await phoneGo(page, 'attention');
   await page.locator('#h5-attention-sheet .h5-attention-panel').waitFor({ state: 'visible' });
   await page.waitForTimeout(400);
   await page.locator('#h5-attention-sheet .h5-attention-row[data-id="6"] .h5-attention-action[data-action="confirm"]').tap();
@@ -318,7 +256,7 @@ async function phoneChecks(browser) {
   assert.deepEqual(fromPage.map(entry => entry[0]), ['/api/attention/6', '/api/attention/7']);
   assert.deepEqual(fromPage[0][1], fromSheet[0][1], 'Confirm: the same body on the page and in the sheet');
   assert.deepEqual(fromPage[1][1], fromSheet[1][1], 'Send back is Reject: the same body on the page and in the sheet');
-  await page.locator('#h5-attention-close').tap();
+  await phoneGo(page, 'sessions');
   await page.waitForFunction(() => !window.H5UI.get().attention.open);
   await page.waitForTimeout(400);
 
@@ -355,29 +293,6 @@ async function phoneChecks(browser) {
   await page.locator('#h5-needs-new-task').click();
   await page.waitForFunction(() => window.H5UI.get().newTaskOpen && !window.H5UI.get().needsOpen);
 
-  // Under a dialog the swipe opens nothing (the dialog's scrim is over the bar); under Settings, where the bar stays usable, it opens nothing either.
-  await drag(page, cdp, BAR, { x: 195, y: 380 }, { wait: false });
-  await page.waitForTimeout(300);
-  assert.equal(await needsOpen(page), false, 'off under a dialog');
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => !window.H5UI.get().newTaskOpen);
-  await page.locator('#h5-bnav-settings').tap();
-  await page.waitForFunction(() => window.H5UI.get().settingsOpen);
-  await page.waitForTimeout(500);
-  await drag(page, cdp, BAR, { x: 195, y: 380 }, { wait: false });
-  await page.waitForTimeout(300);
-  assert.equal(await needsOpen(page), false, 'off under Settings, a page that is a modal');
-  await page.locator('#h5-bnav-sessions').tap();
-  await page.waitForFunction(() => !window.H5UI.get().settingsOpen);
-  await page.waitForTimeout(400);
-  // Open, the sheet is not started again from the bar (a touch under its scrim is not on the bar).
-  await page.evaluate(() => window.H5UI.actions.openNeeds());
-  await page.locator(BODY).waitFor({ state: 'visible' });
-  await still(page);
-  await drag(page, cdp, BAR, { x: 195, y: 200 }, { wait: false });
-  assert.equal(await needsOpen(page), true, 'still open');
-  assert.equal(await stopOf(page), 'half');
-  await closeSheet(page);
   assert.ok(db.items.length > 0);
   await context.close();
 }
@@ -385,9 +300,7 @@ async function phoneChecks(browser) {
 async function reducedMotionChecks(browser) {
   const { context, page } = await openSession(browser, { viewport: { width: 390, height: 844 }, touch: true, reducedMotion: true });
   const cdp = await context.newCDPSession(page);
-  await drag(page, cdp, BAR, { x: 195, y: 380 });
-  await page.waitForFunction(() => window.H5UI.get().needsOpen);
-  await page.locator(BODY).waitFor({ state: 'visible' });
+  await openNeeds(page);
   const half = await still(page);
   assert.equal(await stopOf(page), 'half');
   assert.ok(Math.abs(half - 844 * 0.44) <= 2, 'reduced motion: the half stop');
@@ -402,35 +315,11 @@ async function reducedMotionChecks(browser) {
   await context.close();
 }
 
-async function tipChecks(browser) {
-  // The tip: once the first count is there, a capsule says how to open the sheet; it is remembered, so it does not come again (also after a reload).
-  // (Not while a dialog or the task drawer is open: the tip waits for a calm moment, so the test opens a session first, as a person would.)
-  const { context, page } = await openSession(browser, { viewport: { width: 390, height: 844 }, touch: true });
-  const tip = page.locator('.h5-notice', { hasText: 'Swipe up on the bar for what needs you' });
-  await tip.waitFor({ state: 'visible', timeout: 8000 });
-  assert.equal(await page.locator('.h5-notice').count(), 1, 'one capsule');
-  await shot(page, 'needs-tip-390.png');
-  assert.equal(await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('ta-page-state') || '{}')).includes('h5-needs-tip')), true, 'remembered in the shared page state');
-  await page.locator('.h5-notice button', { hasText: 'OK' }).first().click();
-  await page.waitForFunction(() => !document.querySelector('.h5-notice'));
-  await page.reload();
-  await pickSession(page);
-  await page.waitForTimeout(3500);
-  assert.equal(await page.locator('.h5-notice', { hasText: 'Swipe up on the bar' }).count(), 0, 'not shown again after a reload');
-  // On a computer: no tip.
-  const wide = await openPage(browser, { viewport: { width: 1440, height: 900 } });
-  await wide.page.waitForFunction(() => window.H5UI.get().attention.status === 'ready' && window.H5UI.get().attention.needs > 0);
-  await wide.page.waitForTimeout(3500);
-  assert.equal(await wide.page.locator('.h5-notice', { hasText: 'Swipe up on the bar' }).count(), 0, 'no tip on a computer');
-  await wide.context.close();
-  await context.close();
-}
-
 async function wideChecks(browser) {
   const { context, page, calls } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
   await page.locator('#h5-columns-nav').waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.querySelector('#h5-nav-attention-count')?.textContent === '5');
-  assert.equal(await page.locator('#h5-bnav').evaluate(el => getComputedStyle(el).display), 'none', 'no bar on the wide layout');
+  assert.equal(await page.locator('#h5-bnav').count(), 0, 'no bar on the wide layout');
   // A click on the red count opens the side sheet; the page of T-Attention stays closed.
   await page.locator('#h5-nav-attention-count').click();
   await page.waitForFunction(() => window.H5UI.get().needsOpen);
@@ -510,8 +399,6 @@ async function wideChecks(browser) {
     console.log('needs sheet, phone: ok');
     await reducedMotionChecks(browser);
     console.log('needs sheet, reduced motion: ok');
-    await tipChecks(browser);
-    console.log('needs sheet, tip: ok');
     await wideChecks(browser);
     console.log('needs sheet, wide: ok');
   } finally {

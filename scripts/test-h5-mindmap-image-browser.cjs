@@ -11,6 +11,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://localhost:4931';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -86,7 +87,7 @@ async function openPage(browser, { touch, width, scale }) {
 async function openView(page, touch) {
   if (touch) {
     if (await page.locator('#h5-tasks').isVisible().catch(() => false)) { await page.locator('#h5-close-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); }
-    await page.locator('#h5-bnav-maps').tap();
+    await phoneGo(page, 'maps');
   } else {
     await page.evaluate(() => window.H5UI.actions.openMindmaps());
   }
@@ -97,7 +98,7 @@ const topicTextsUnused = null;
 async function openView(page, touch) {
   if (touch) {
     if (await page.locator('#h5-tasks').isVisible().catch(() => false)) { await page.locator('#h5-close-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); }
-    await page.locator('#h5-bnav-maps').tap();
+    await phoneGo(page, 'maps');
   } else {
     await page.evaluate(() => window.H5UI.actions.openMindmaps());
   }

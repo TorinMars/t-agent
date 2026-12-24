@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { SPRING_EASING, SPRING_MS, prefersReducedMotion } from './motion.mjs';
 import { claimGesture, velocityOf } from './sheet-drag.mjs';
 import { appOffset, claimEdge, drawerOffset, inEdge, releaseDrawer, translateXOf } from './drag-model.mjs';
-import { phoneView } from './nav-model.mjs';
+import { phoneViewOf } from './phone-nav.mjs';
 
 // The finger on the Sessions drawer of a phone ("The Sessions drawer follows the finger" in docs/design/page-navigation.md): a swipe from the left
 // edge pulls it out, a swipe to the left pushes it away, and a finger that lands while it opens or closes takes it over where it is. It is the
@@ -13,10 +13,16 @@ import { phoneView } from './nav-model.mjs';
 // and the finger places its paper from then on; a let-go that does not open it closes it the way a close button does, and MUI's slide goes on from
 // where the finger left it. A finger that lands on a drawer that is closing opens it again at once and holds it, so it can be taken either way.
 //
-// Where the edge swipe does not start (the touch stays the page's): off the Sessions page (another destination is open), under any modal or sheet,
-// on the wide layout, on the mouse handle or the ball, on something that scrolls sideways and is not at its start,
-// and on a terminal that is panned sideways (its own pan goes back). It starts in a strip a little inside the edge (`EDGE` in drag-model.mjs): the
-// first 24px are the system's back swipe.
+// The drawer opens over every destination's page, not only Sessions: the swipe starts over a page's frame (`data-nav-page`: TopLayer.jsx, AppSheet.jsx, T-Attention,
+// Mail) and over the mind maps' list, as long as no page inside it is open (a Settings group, a Learn mode, a prototype's viewer: `data-sub`, and a map's editor),
+// where only the back arrow leads out. Where it does not start (the touch stays the page's): under any dialog, sheet or menu, on the wide layout, on the mouse
+// handle or the ball, on something that scrolls sideways and is not at its start, and on a terminal that is panned sideways (its own pan goes back). It starts in
+// a strip a little inside the edge (`EDGE` in drag-model.mjs): the first 24px are the system's back swipe.
+//
+// A second start, for a phone browser whose back swipe owns the edge (iOS Safari, the Home Screen app) and whose menu button is far from the thumb: a swipe to the
+// right that starts on the terminal's icon row or on a chat's status line (`ROW_STARTS`; not the key row, which scrolls sideways) pulls the drawer out the same
+// way. It is claimed only when the first 6px go mostly sideways to the right, and never starts while text is selected, on a slider, on something that scrolls
+// sideways, or on the voice button or while it listens.
 //
 // In the Android app with "Left edge opens the task list" on (docs/design/android-edge-drawer.md) the app sets `window.tagentEdge` and the strip starts
 // at 0; a swipe the system took as a Back gesture drives the same drawer through `window.h5EdgeDrawer`.
@@ -26,6 +32,7 @@ const DRAWER_WIDTH = 320; // px: the drawer's width on a wide phone, min(320px, 
 // The width the page gives the drawer, for the moments before its paper is drawn.
 const drawerWidth = () => Math.min(DRAWER_WIDTH, window.innerWidth - 56);
 const NO_EDGE = '#h5-mouse-handle, #h5-mouse-ball, [data-no-edge-swipe]';
+const ROW_STARTS = '#h5-actions, .h5-chat-statusrow';
 
 // The drawer's root, paper and scrim, or null while none is drawn.
 function partsOf() {
@@ -36,10 +43,10 @@ function partsOf() {
   return paper ? { root, paper, scrim: scrim || null } : null;
 }
 
-// Is a box between `target` and the page scrollable sideways and not at its start (so a swipe to the right is its own)?
-function scrolledSideways(target) {
+// Is a box between `target` and the page scrollable sideways and, with `atStart` false, not at its start (so a swipe to the right is its own)?
+function scrolledSideways(target, { anyScroll = false } = {}) {
   for (let el = target; el && el !== document.body; el = el.parentElement) {
-    if (el.scrollLeft > 0 && el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
+    if ((anyScroll || el.scrollLeft > 0) && el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
   }
   return false;
 }
@@ -52,15 +59,32 @@ const appEdge = () => window.tagentEdge;
 // The Android app's `tagentApp` listener (the iPhone app has a script message instead, so nothing is posted there).
 const androidApp = () => (Object.prototype.hasOwnProperty.call(window, 'tagentApp') ? window.tagentApp : null);
 
+// Is what lies over the session page only pages the drawer may open over: no dialog, sheet or menu, and no page inside a page?
+function onlyPages() {
+  if (document.querySelector('#h5-switcher, dialog[open]')) return false;
+  const modals = [...document.querySelectorAll(`.MuiModal-root:not(.MuiModal-hidden):not(#${ROOT})`)];
+  if (modals.some(modal => !modal.matches('[data-nav-page]') && !modal.querySelector(':scope > [data-nav-page]'))) return false;
+  if (modals.some(modal => modal.querySelector('[data-sub][data-open]'))) return false;
+  // The mind maps are a plain view: its editor is a page inside it, and its own dialogs lie over it.
+  return !document.querySelector('#h5-mindmap:not([hidden]) .mm-editor:not([hidden]), #h5-mindmap:not([hidden]) .mm-dialog-wrap');
+}
+
 // May a touch in the edge strip start the drawer now?
 function edgeAllowed(state, target) {
-  if (state.wide || state.tasksOpen) return false;
-  const view = phoneView({ settingsOpen: state.settingsOpen, attentionOpen: Boolean(state.attention && state.attention.open), app: state.app });
-  if (view !== 'sessions') return false;
-  if (document.querySelector(`.MuiModal-root:not(.MuiModal-hidden):not(#${ROOT}), #h5-switcher`)) return false; // a sheet, a dialog, a menu or the switcher is on top
+  if (state.wide || state.tasksOpen || !onlyPages()) return false;
   if (appEdge()?.on && appEdge().keyboard) return false; // the on-screen keyboard is up: the edge does nothing
-  if (!(target instanceof Element) || target.closest(NO_EDGE) || scrolledSideways(target) || terminalPanned()) return false;
-  return true;
+  if (!(target instanceof Element) || target.closest(NO_EDGE) || scrolledSideways(target)) return false;
+  return !(phoneViewOf(state) === 'sessions' && terminalPanned());
+}
+
+// May a touch on the terminal's icon row or a chat's status line start it?
+function rowAllowed(state, target) {
+  if (state.wide || state.tasksOpen || !(target instanceof Element) || !target.closest(ROW_STARTS)) return false;
+  if (phoneViewOf(state) !== 'sessions' || !onlyPages() || document.querySelector('.MuiModal-root:not(.MuiModal-hidden)')) return false;
+  if (String(window.getSelection?.() || '') !== '') return false;
+  // (A file input is a button: it lies over its icon.)
+  if (target.closest(`${NO_EDGE}, #h5-voice, [role="slider"], input:not([type="file"])`) || document.querySelector('.h5-voice.starting, .h5-voice.listening')) return false;
+  return !scrolledSideways(target, { anyScroll: true });
 }
 
 // The drawer at `offset` px from its open place: the finger moves it, so no transition.
@@ -164,7 +188,7 @@ export function DrawerGestures({ ui }) {
         } else if (g.held) place(parts, offset, size);
         return;
       }
-      if (!inEdge(touch.clientX, Boolean(appEdge()?.on)) || !edgeAllowed(state, target)) return;
+      if (!(inEdge(touch.clientX, Boolean(appEdge()?.on)) && edgeAllowed(state, target)) && !rowAllowed(state, target)) return;
       g = { kind: 'edge', id: touch.identifier, x0: touch.clientX, y0: touch.clientY, dx: 0, size: 0, offset: 0, current: 0, origin: 'closed', held: false, closing: false, samples: [], mode: null, parts: null, target };
     };
     const onMove = event => {

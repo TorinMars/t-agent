@@ -67,7 +67,7 @@ test('every recorded control of the sources has a name, in English and Chinese',
   const { REGISTRY } = await import('../scripts/h5-shell/apps-registry.mjs');
   const apps = Object.fromEntries(REGISTRY.map(app => [app.id, app.title]));
   const keys = recorded();
-  for (const app of REGISTRY) { keys.set(`h5-nav-${app.id}`, 'registry'); keys.set(`h5-bnav-${app.id}`, 'registry'); }
+  for (const app of REGISTRY) { keys.set(`h5-nav-${app.id}`, 'registry'); keys.set(`h5-bnav-${app.id}`, 'registry'); } // `h5-bnav-*`: recorded by pages that had a bottom bar; the stored data keeps its names
   assert.ok(keys.size > 600, `found ${keys.size} controls`);
   const unnamed = [];
   const untranslated = new Set();

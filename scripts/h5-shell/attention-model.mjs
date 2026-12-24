@@ -322,7 +322,7 @@ export function stepMove(items, ref, step) {
 // A reminder that is due now: a "Remind me" task whose time came and that is not done yet (`schedule_state === 'due'`). A prompt or a script that is
 // due is the engine's own business (a script runs; a prompt that was not sent is in Needs you already), so it is no reminder.
 export const isDueReminder = item => Boolean(item) && item.schedule_state === 'due' && !CLOSED_STATUSES.includes(item.status) && thenOf(item).kind === 'remind';
-// THE count of "Needs you": the number on the Attention button (the rail and the bottom navigation) and in the header line of the panel. Tasks that wait
+// THE count of "Needs you": the number on the Attention button (the rail, and a phone's menu button) and in the header line of the panel. Tasks that wait
 // for the person (waiting_user), tasks in review, and reminders that are due: each task once.
 export const needsCount = items => (items || []).filter(item => item && (item.status === 'waiting_user' || item.status === 'review' || isDueReminder(item))).length;
 

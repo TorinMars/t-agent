@@ -1,5 +1,5 @@
 // The registry of destinations and apps (lib/apps-registry.mjs, scripts/h5-shell/apps-screens.jsx): "The registry" and "Migration" (step 1) in
-// docs/design/apps-and-navigation.md. It scans sources the way test/local-storage-keys.test.js does; the page's rail and bottom bar are built from it.
+// docs/design/apps-and-navigation.md. It scans sources the way test/local-storage-keys.test.js does; the page's rail is built from it.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -35,7 +35,7 @@ function dictionary() {
 }
 
 // The lists of step 6 ("Navigation (layout C)" in docs/design/apps-and-navigation.md): the core items, always shown, and the items of the apps while they are pinned. The ids of the
-// pinned apps are the ones they have always had (v2.251.0: `#h5-nav-maps`, `#h5-bnav-learn`, ...).
+// pinned apps are the ones they have always had (v2.251.0: `#h5-nav-maps`, `#h5-nav-learn`, ...).
 const CORE_RAIL = [
   { view: 'sessions', id: 'h5-nav-sessions', icon: 'terminalKeyboard', label: 'Sessions' },
   { view: 'attention', id: 'h5-nav-attention', icon: 'attention', label: 'Attention', toggle: true },
@@ -46,18 +46,6 @@ const PINNED_RAIL = {
   learn: { view: 'learn', id: 'h5-nav-learn', icon: 'learn', label: 'Learn', pinned: true },
   mail: { view: 'mail', id: 'h5-nav-mail', icon: 'mail', label: 'Mail', pinned: true },
 };
-const CORE_PHONE = [
-  { view: 'sessions', id: 'h5-bnav-sessions', icon: 'terminalKeyboard', label: 'Sessions', toggle: false },
-  { view: 'attention', id: 'h5-attention', icon: 'attention', label: 'Attention', toggle: false },
-];
-const SETTINGS_PHONE = { view: 'settings', id: 'h5-bnav-settings', icon: 'setting', label: 'Settings', toggle: false };
-const PINNED_PHONE = {
-  maps: { view: 'maps', id: 'h5-bnav-maps', icon: 'mindmap', label: 'Mind maps', pinned: true, toggle: false },
-  protos: { view: 'protos', id: 'h5-bnav-protos', icon: 'prototypes', label: 'Prototypes', pinned: true, toggle: false },
-  learn: { view: 'learn', id: 'h5-bnav-learn', icon: 'learn', label: 'Learn', pinned: true, toggle: false },
-  mail: { view: 'mail', id: 'h5-bnav-mail', icon: 'mail', label: 'Mail', pinned: true, toggle: false },
-};
-
 test('every entry is complete, and ids, aliases and DOM ids are unique', async () => {
   const { REGISTRY, CORE, APPS, validateEntry } = await registry();
   assert.deepEqual(REGISTRY.flatMap(validateEntry), []);
@@ -70,7 +58,7 @@ test('every entry is complete, and ids, aliases and DOM ids are unique', async (
   assert.equal(new Set(settingsIds).size, settingsIds.length, 'an id of openSettings names one entry');
   const links = REGISTRY.flatMap(entry => entry.aliases.links);
   assert.equal(new Set(links).size, links.length, 'a query parameter opens one entry');
-  const domIds = REGISTRY.flatMap(entry => (entry.nav ? [entry.nav.rail && entry.nav.railId, entry.nav.bar && entry.nav.barId] : [])).filter(Boolean);
+  const domIds = REGISTRY.flatMap(entry => (entry.nav ? [entry.nav.rail && entry.nav.railId] : [])).filter(Boolean);
   assert.equal(new Set(domIds).size, domIds.length, 'DOM ids are unique');
   assert.ok(Object.isFrozen(REGISTRY) && Object.isFrozen(REGISTRY[0].nav) && Object.isFrozen(REGISTRY[0].aliases.links), 'the data is frozen');
   for (const entry of REGISTRY) assert.equal(entry.kind === 'core', !entry.canDisable, `${entry.id}: only a core entry cannot be turned off`);
@@ -97,7 +85,7 @@ test('validateEntry names what is wrong with an entry, and defineApps refuses it
   broken(entry => { entry.aliases = {}; }, /aliases/);
   broken(entry => { entry.settings = null; }, /settings is/);
   const native = JSON.parse(JSON.stringify(REGISTRY.find(entry => entry.id === 'vpn')));
-  native.nav = { rail: 'top', bar: false, railId: 'h5-nav-vpn' };
+  native.nav = { rail: 'top', railId: 'h5-nav-vpn' };
   assert.match(validateEntry(native).join('\n'), /on the web|has a screen of the page/, 'an Android-only app cannot be a destination of the page');
 });
 
@@ -127,7 +115,6 @@ test('every registry icon resolves to a drawn icon in each place the page draws 
   const places = {
     'CommandBar.jsx (the tiles and results of the search and command bar)': ['scripts/h5-shell/CommandBar.jsx', REGISTRY.filter(entry => entry.kind === 'app' && entry.platforms.includes('web'))],
     'CatalogueList.jsx (Apps and plugins)': ['scripts/h5-shell/CatalogueList.jsx', REGISTRY.filter(entry => entry.kind === 'app' && entry.platforms.includes('web'))],
-    'BottomNav.jsx (the bar)': ['scripts/h5-shell/BottomNav.jsx', REGISTRY.filter(entry => entry.nav && entry.platforms.includes('web'))],
     'NavRail.jsx (the rail)': ['scripts/h5-shell/NavRail.jsx', REGISTRY.filter(entry => entry.nav && entry.platforms.includes('web'))],
   };
   for (const [place, [file, entries]] of Object.entries(places)) {
@@ -211,7 +198,7 @@ test('platforms: a list for a platform, and Android-only entries never reach the
   assert.ok(appsFor('web').every(entry => entry.platforms.includes('web')));
   assert.equal(appsFor('web').length + android.length, REGISTRY.length);
   assert.deepEqual(appsFor('ios'), []);
-  const shown = ['rail', 'rail-bottom', 'bar'].flatMap(place => navigation(place).map(entry => entry.id));
+  const shown = ['rail', 'rail-bottom'].flatMap(place => navigation(place).map(entry => entry.id));
   for (const entry of android) {
     assert.equal(entry.nav, null, `${entry.id} has no place in the navigation`);
     assert.ok(!shown.includes(entry.id), `${entry.id} is in no list of the page`);
@@ -220,9 +207,8 @@ test('platforms: a list for a platform, and Android-only entries never reach the
   assert.ok(!shown.includes('mail'), 'an app is in no fixed list: only while it is pinned (step 6)');
   assert.deepEqual(navigation('rail').map(entry => entry.id), ['sessions', 'attention'], 'the rail holds the core; the apps are pinned');
   assert.deepEqual(navigation('rail-bottom').map(entry => entry.id), ['settings']);
-  assert.deepEqual(navigation('bar').map(entry => entry.id), ['sessions', 'attention', 'settings']);
-  assert.deepEqual(navItem(navigation('rail')[1], 'rail'), { view: 'attention', id: 'h5-nav-attention', icon: 'attention', label: 'Attention', toggle: true });
-  assert.deepEqual(navItem(navigation('bar')[1], 'bar'), { view: 'attention', id: 'h5-attention', icon: 'attention', label: 'Attention' });
+  assert.deepEqual(navItem(navigation('rail')[1]), { view: 'attention', id: 'h5-nav-attention', icon: 'attention', label: 'Attention', toggle: true });
+  assert.ok(REGISTRY.every(entry => !entry.nav || (entry.nav.bar === undefined && entry.nav.barId === undefined)), 'a phone has no bar of its own: its rail is in the drawer');
 });
 
 test('pinning and turning off: only apps with a page of their own can be pinned, core can do neither', async () => {
@@ -233,27 +219,19 @@ test('pinning and turning off: only apps with a page of their own can be pinned,
   }
 });
 
-test('the rail and the phone bar: the core, the apps that are on, the pins first; the bar has the first pin and Apps', async () => {
-  const { RAIL_DESTINATIONS, railDestinations, SETTINGS_DESTINATION, phoneDestinations, pinnedItems, BAR_PINS, BAR_APPS_ITEM } = await navModel();
+test('the rail, on a computer and in a phone\'s drawer: the core, then the apps that are on, the pins first', async () => {
+  const { RAIL_DESTINATIONS, railDestinations, pinnedItems } = await navModel();
   const { APPS, appIdsFor } = await registry();
   assert.deepEqual(RAIL_DESTINATIONS, CORE_RAIL);
-  assert.equal(BAR_PINS, 1);
   // Every app with a screen of its own on the page is on the rail while it is on, by itself; nothing else is, and no code adds a destination.
   const withScreen = APPS.filter(entry => entry.platforms.includes('web') && entry.screen !== 'none').map(entry => entry.id);
-  assert.deepEqual(appIdsFor('rail'), withScreen);
+  assert.deepEqual(appIdsFor(), withScreen);
   assert.deepEqual(railDestinations({ on: APPS.map(entry => entry.id) }).slice(CORE_RAIL.length).map(item => item.view), withScreen);
   assert.deepEqual(railDestinations({ on: [] }), CORE_RAIL);
   assert.deepEqual(railDestinations({ on: ['maps', 'mail'], pins: ['mail'] }).slice(CORE_RAIL.length), [PINNED_RAIL.mail, { view: 'maps', id: 'h5-nav-maps', icon: 'mindmap', label: 'Mind maps' }]);
-  assert.deepEqual(SETTINGS_DESTINATION, { view: 'settings', id: 'h5-bnav-settings', icon: 'setting', label: 'Settings' });
-  const apps = { ...BAR_APPS_ITEM, toggle: false };
-  assert.deepEqual(phoneDestinations(), [...CORE_PHONE, apps, SETTINGS_PHONE], 'nothing pinned: four items');
-  assert.deepEqual(phoneDestinations(['learn']), [...CORE_PHONE, PINNED_PHONE.learn, apps, SETTINGS_PHONE], 'the pinned app sits between Attention and Apps');
-  assert.deepEqual(phoneDestinations(['protos', 'maps']), [...CORE_PHONE, PINNED_PHONE.protos, apps, SETTINGS_PHONE], 'the bar has one place: the first pin');
-  assert.deepEqual(phoneDestinations(['mail']), [...CORE_PHONE, PINNED_PHONE.mail, apps, SETTINGS_PHONE]);
   // Ids that are no pinnable app of the page (an unknown app of a newer engine, a core entry, an Android-only app, an app with no screen) are left out; one id counts once.
-  assert.deepEqual(pinnedItems(['nope', 'settings', 'music', 'browser', 'maps', 'maps', 'learn'], 'rail').map(item => item.view), ['maps', 'learn']);
-  assert.deepEqual(pinnedItems(['nope', 'music', 'maps', 'learn'], 'bar', 1).map(item => item.view), ['maps']);
-  assert.deepEqual(pinnedItems(undefined, 'bar', 1), []);
+  assert.deepEqual(pinnedItems(['nope', 'settings', 'music', 'browser', 'maps', 'maps', 'learn']).map(item => item.view), ['maps', 'learn']);
+  assert.deepEqual(pinnedItems(undefined), []);
   // A title that does not fit under an icon has a short label; the whole title stays the item's name.
   const network = railDestinations({ on: ['mesh'] }).at(-1);
   assert.deepEqual([network.label, network.name], ['Network', 'Private network']);
@@ -265,7 +243,7 @@ test('an app has an item exactly when it can be pinned, and a core entry always 
     if (entry.kind === 'app') assert.equal(Boolean(entry.nav), entry.pinnable, `${entry.id}: nav (the item it shows while pinned) and pinnable go together`);
   }
   const mail = REGISTRY.find(entry => entry.id === 'mail');
-  assert.deepEqual(validateEntry({ ...mail, pinnable: false }), ['mail: an app with an item in the bar and the rail is pinnable']);
+  assert.deepEqual(validateEntry({ ...mail, pinnable: false }), ['mail: an app with an item in the rail is pinnable']);
   assert.deepEqual(validateEntry({ ...mail, nav: null }), ['mail: a pinnable app has the item it shows when pinned (nav)']);
 });
 
@@ -343,7 +321,7 @@ test('Usage time and Memories have a screen of their own and a surface; Browser 
   assert.deepEqual(REGISTRY.filter(entry => entry.screen === 'none').map(entry => entry.id), ['browser'], 'only Browser extension has no screen');
   for (const [id, page, surface] of [['usage-time', 'usage-time', 'usage-time'], ['memories', 'memories', 'memories']]) {
     const entry = appById(id);
-    assert.deepEqual([entry.screen, entry.page, entry.surface, entry.pinnable, entry.canDisable, entry.nav], ['lazy', page, surface, true, true, { rail: 'top', bar: true, railId: `h5-nav-${id}`, barId: `h5-bnav-${id}`, ...(entry.nav.short ? { short: entry.nav.short } : {}) }], `${id}: pinnable, so an item of the bar and the rail like Mail's`);
+    assert.deepEqual([entry.screen, entry.page, entry.surface, entry.pinnable, entry.canDisable, entry.nav], ['lazy', page, surface, true, true, { rail: 'top', railId: `h5-nav-${id}`, ...(entry.nav.short ? { short: entry.nav.short } : {}) }], `${id}: pinnable, so an item of the rail like Mail's`);
     assert.equal(entry.settings.page, `app:${id}`, `${id}: its header's settings action opens its page`);
   }
   assert.deepEqual(appById('browser').settings.parts, ['browser-skill', 'browser-workflows', 'browser-sites', 'browser-app', 'browser-app-default', 'browser-app-profile'], 'one Browser entry for both backends: the app adds three parts, no new group');
@@ -368,9 +346,8 @@ test('Engine proxy: an app of the page, off by default, pinnable by the person, 
   assert.deepEqual([entry.tcli, entry.surface, entry.test], [null, null, 'engine-proxy'], 'no tcli group; no page-time surface; its own test area');
   assert.deepEqual(entry.settings, { group: 'app:engine-proxy', page: 'app:engine-proxy', parts: ['engine-proxy'], device: [] });
   assert.equal(REGISTRY.filter(item => item.platforms.includes('web') && !['engine-proxy', 'mesh', 'clipboard'].includes(item.id)).every(item => item.default === 'on'), true, 'the other apps of the page stay on by default');
-  const { RAIL_DESTINATIONS, phoneDestinations } = await navModel();
+  const { RAIL_DESTINATIONS } = await navModel();
   assert.equal(RAIL_DESTINATIONS.some(item => item.view === 'engine-proxy'), false, 'the rail gains no destination by code');
-  assert.equal(phoneDestinations([]).some(item => item.view === 'engine-proxy'), false, 'nor the bar');
   const { PARTS } = await import('../scripts/h5-shell/settings-tabs.mjs');
   assert.deepEqual(PARTS['engine-proxy'], ['app:engine-proxy', 'all', 'app:engine-proxy']);
   assert.match(read('docs/design/apps-and-navigation.md'), /### Engine proxy/, 'the answers are in the design document');
@@ -397,15 +374,16 @@ test('the usage surfaces come from the registry, in the page and on the server, 
 });
 
 // Step 11, "The gate for new features" (docs/design/apps-and-navigation.md, and the rule in AGENTS.md): a feature does not add itself to the page outside the registry.
-test('the gate: no app has a Settings group, a place on the bar or a screen outside the registry', async () => {
+test('the gate: no app has a Settings group, a destination or a screen outside the registry', async () => {
   const { REGISTRY } = await registry();
-  const { RAIL_DESTINATIONS, phoneDestinations } = await navModel();
+  const { RAIL_DESTINATIONS } = await navModel();
   const apps = REGISTRY.filter(entry => entry.kind === 'app');
   const coreIds = REGISTRY.filter(entry => entry.kind === 'core').map(entry => entry.id);
   // Question 2: no pinned place by code. The fixed lists hold the core only; the apps come from the person's pins.
   assert.deepEqual(RAIL_DESTINATIONS.map(item => item.view).sort(), coreIds.filter(id => id !== 'settings').sort());
-  // The one item that is no entry is the bar's Apps button (the owner's decision, 2026-12-22); the rail draws the same button apart from its destinations.
-  assert.deepEqual(phoneDestinations([]).map(item => item.view).sort(), ['apps', 'attention', 'sessions', 'settings']);
+  // A phone's rail is the same component in the drawer (the owner's decision, 2026-12-24): it has no list of its own, and no bottom navigation is left.
+  assert.equal(fs.existsSync(path.join(SHELL, 'BottomNav.jsx')), false);
+  assert.match(read('scripts/h5-shell/TaskDrawer.jsx'), /<NavRail ui=\{ui\} drawer \/>/);
   for (const entry of apps) assert.equal(entry.default === 'on' || entry.default === 'off', true, `${entry.id} says whether it is on or off by default`);
   // Question 3: the settings of an app are its own page (`app:<id>`), never a Settings group of the home.
   const { GROUPS } = await import('../scripts/h5-shell/settings-groups.mjs');
@@ -444,8 +422,8 @@ test('the layers: Settings, Mind maps, Prototypes and Learn have `presentation: 
   assert.deepEqual(validateEntry({ ...sample, presentation: 'sheet' }).filter(text => /presentation/.test(text)).length, 1);
   assert.deepEqual(validateEntry({ ...sample, screen: 'none', page: null, nav: null, pinnable: false }).filter(text => /layer has a screen/.test(text)).length, 1);
   // The pins and the Settings groups did not change: the layer is a way an app is shown.
-  const { phoneDestinations } = await navModel();
-  assert.deepEqual(phoneDestinations([]).map(item => item.view), ['sessions', 'attention', 'apps', 'settings']);
+  const { railDestinations } = await navModel();
+  assert.deepEqual(railDestinations({ on: [] }).map(item => item.view), ['sessions', 'attention']);
 });
 
 // The label under an icon and the title of an app's panel are one name (the registry's): the label is the title or a word of it, and in Chinese the same

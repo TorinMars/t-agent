@@ -435,7 +435,7 @@ async function phone(browser) {
   // Full screen, a back arrow, nothing sideways.
   const dialog = await page.locator('#h5-engine-proxy-page .MuiDialog-paper').boundingBox();
   assert.deepEqual([Math.round(dialog.width), Math.round(dialog.height)], [390, 844], 'a full-screen dialog on a phone');
-  assert.equal(await page.locator('.h5-app-sheet-close').getAttribute('aria-label'), 'Back');
+  assert.equal(await page.locator('.h5-app-sheet-close').getAttribute('aria-label'), 'Close');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll at 390px');
   const body = page.locator('.h5-app-sheet-body');
   assert.ok(await body.evaluate(node => node.scrollWidth <= node.clientWidth), 'the body does not scroll sideways');

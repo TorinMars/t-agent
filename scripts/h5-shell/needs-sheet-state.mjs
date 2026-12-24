@@ -1,20 +1,11 @@
-// The open state of the Needs you sheet and what starts it besides the bar's swipe ("The Needs you sheet" in docs/design/page-attention-needs.md): the actions
-// `openNeeds`, `closeNeeds` and `toggleNeeds` (the store's `needsOpen`), the keyboard shortcut (Cmd or Ctrl+Shift+Y) and the one-time tip. The sheet itself is
-// NeedsSheet.jsx (a lazy chunk); the swipe is BarGestures.jsx.
-import { needsTotal } from './attention-browser-requests.mjs';
-import { isShownChatRequest } from './attention-model.mjs';
-import { isNeedsShortcut, needsTipDue } from './needs-model.mjs';
+// The open state of the Needs you sheet and what starts it ("The Needs you sheet" in docs/design/page-attention-needs.md): the actions `openNeeds`,
+// `closeNeeds` and `toggleNeeds` (the store's `needsOpen`) and the keyboard shortcut (Cmd or Ctrl+Shift+Y). The sheet itself is NeedsSheet.jsx (a lazy chunk).
+// A wide screen opens it from the rail's badge or the shortcut; a phone reaches the same rows on the T-Attention page, from the drawer's rail.
+import { isNeedsShortcut } from './needs-model.mjs';
 import { isApp } from './store.mjs';
-import { readShared, writeShared } from './shared-store.mjs';
 
-// The tip was shown to this person: a shared page choice (the same on every device and engine; "Key audit" in docs/design/shared-page-state.md), set once and never cleared.
-export const NEEDS_TIP_KEY = 'h5-needs-tip';
-export const TIP_TEXT = 'Swipe up on the bar for what needs you';
-const TIP_DELAY_MS = 1500; // after the first count: the page has settled
-const TIP_MS = 10000;
-
-// `t`: the translator; `apple`: Cmd instead of Ctrl.
-export function startNeeds(ui, { t = text => text, apple = false, doc = document } = {}) {
+// `apple`: Cmd instead of Ctrl.
+export function startNeeds(ui, { apple = false, doc = document } = {}) {
   // (This sheet itself does not count: while it is closing, the person may open it again at once.)
   // The search and command bar and the All apps page count at once, before their chunks have drawn them.
   // Nor does T-Attention's panel of a wide screen: the two take turns.
@@ -31,7 +22,6 @@ export function startNeeds(ui, { t = text => text, apple = false, doc = document
       if (state.design && state.design.open && ui.actions.closeDesign) ui.actions.closeDesign();
       if (state.files && state.files.open && ui.actions.closeFiles) ui.actions.closeFiles();
     }
-    writeShared(NEEDS_TIP_KEY, '1'); // a person who has opened it needs no tip
     ui.set({ needsOpen: true });
   };
   ui.actions.closeNeeds = () => {
@@ -60,36 +50,11 @@ export function startNeeds(ui, { t = text => text, apple = false, doc = document
   };
   doc.addEventListener('keydown', onKey, true);
 
-  // The one-time tip: a feedback capsule "Swipe up on the bar for what needs you" the first time something needs the person on a phone, once per person.
-  let tipTimer = 0;
-  let tipShown = false;
-  // While the chat that is shown waits on a request there is no tip, also for the other things that wait, and one that is up goes: it would lie over
-  // the chat the person is answering.
-  const onScreen = s => ((s.attention && s.attention.items) || []).filter(item => isShownChatRequest(item, s, doc.visibilityState !== 'hidden')).length;
-  const count = s => (onScreen(s) ? 0 : needsTotal(s.attention && s.attention.needs, s.browserRequests));
-  const due = s => needsTipDue({ seen: false, count: count(s), narrow: !s.wide, touch: s.input === 'touch' });
-  const seen = () => readShared(NEEDS_TIP_KEY) === '1';
-  const maybeTip = () => {
-    if (tipShown || tipTimer || !due(ui.get())) return; // the cheap checks first: this runs on every change of the page
-    if (seen()) { tipShown = true; return; }
-    tipTimer = setTimeout(() => {
-      tipTimer = 0;
-      const now = ui.get();
-      if (now.needsOpen || modalOpen() || (now.notices && now.notices.length) || !due(now)) return; // not now (a dialog, or another notice: "The bar has changed" and this tip take turns): the next change looks again
-      if (seen()) { tipShown = true; return; }
-      tipShown = true;
-      writeShared(NEEDS_TIP_KEY, '1');
-      ui.notify(t(TIP_TEXT), 'info', { key: 'needs-tip', ms: TIP_MS, action: { label: 'OK', run: () => {} } });
-    }, TIP_DELAY_MS);
-  };
   const stopSubscribe = ui.subscribe(() => {
     const s = ui.get();
     const now = others(s);
     if (now && !otherOpen && s.wide && s.needsOpen) ui.actions.closeNeeds();
     otherOpen = now;
-    if (ui.dismissNotices && (s.notices || []).some(notice => notice.key === 'needs-tip') && onScreen(s)) ui.dismissNotices('needs-tip');
-    if (!tipShown) maybeTip();
   });
-  maybeTip();
-  return { stop() { doc.removeEventListener('keydown', onKey, true); stopSubscribe(); clearTimeout(tipTimer); } };
+  return { stop() { doc.removeEventListener('keydown', onKey, true); stopSubscribe(); } };
 }

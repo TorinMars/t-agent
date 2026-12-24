@@ -1,4 +1,4 @@
-// The navigation of the page (scripts/h5-shell/nav-model.mjs): the rail's destinations and keys, the phone bar and the page that is current.
+// The navigation of the page (scripts/h5-shell/nav-model.mjs): the rail's destinations and keys, a phone's menu mark and the page that is current.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -60,14 +60,13 @@ test('the rail shows what fits the height, keeps a place for Apps, and Apps stan
   assert.equal(appsIsCurrent('attention', []), false);
 });
 
-test('the phone bottom navigation: Sessions, Attention, the first pin, Apps and Settings, and the one that is shown', async () => {
-  const { phoneDestinations, phoneView } = await load();
-  const views = pins => phoneDestinations(pins).map(item => item.view);
-  assert.deepEqual(phoneDestinations().map(item => [item.view, item.id]), [['sessions', 'h5-bnav-sessions'], ['attention', 'h5-attention'], ['apps', 'h5-bnav-apps'], ['settings', 'h5-bnav-settings']], 'nothing pinned: four destinations');
-  assert.deepEqual(views(['maps']), ['sessions', 'attention', 'maps', 'apps', 'settings'], 'the pinned app: five destinations');
-  assert.deepEqual(views(['learn', 'maps']), ['sessions', 'attention', 'learn', 'apps', 'settings'], 'the bar shows the first pin only');
+test('a phone: the drawer\'s rail, the menu button\'s mark and the page that is shown', async () => {
+  const { phoneView, menuMark, DRAWER_RAIL_PX, DRAWER_RAIL_ITEM_PX } = await load();
+  assert.deepEqual([DRAWER_RAIL_PX, DRAWER_RAIL_ITEM_PX], [49, 44], '48px and its divider, 44px targets');
+  assert.deepEqual(menuMark({ waiting: 2, needs: 3 }), { count: 2, dot: false }, 'the sessions that wait come first');
+  assert.deepEqual(menuMark({ waiting: 0, needs: 3 }), { count: 0, dot: true }, 'else a dot for what T-Attention has');
+  assert.deepEqual(menuMark({}), { count: 0, dot: false });
   assert.equal(phoneView({ app: { id: 'protos' } }), 'protos');
-  assert.ok(phoneDestinations().every(item => !item.toggle), 'on a phone every destination is a page');
   assert.equal(phoneView({}), 'sessions');
   assert.equal(phoneView({ attentionOpen: true }), 'attention');
   assert.equal(phoneView({ app: { id: 'maps' } }), 'maps');

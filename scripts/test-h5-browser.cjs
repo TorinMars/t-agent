@@ -7,6 +7,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { answerConfirm } = require('./h5-confirm-helper.cjs');
 const { settled: pageSettled } = require('./browser-test-wait.cjs');
+const { phoneDrawer, phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -1775,11 +1776,11 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     await Promise.all([page.waitForEvent('load'), page.locator('#h5-refresh').click()]);
     await page.waitForSelector('#h5-header-more');
     assert.equal(await page.evaluate(() => window.beforeRefresh === true), false, 'the page was loaded again');
-    // Settings is a destination of the bottom navigation (the drawer has no destination rows on a phone).
-    assert.equal(await page.locator('#h5-bnav-settings svg').count(), 1, 'a gear icon');
-    assert.equal(await page.locator('#h5-bnav-settings').textContent(), 'Settings', 'a labelled item');
-    if (await page.locator('#h5-tasks').isVisible()) { await page.locator('#h5-close-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); }
-    await page.locator('#h5-bnav-settings').tap();
+    // Settings is a destination of the rail inside the drawer.
+    await phoneDrawer(page);
+    assert.equal(await page.locator('#h5-drawer-rail #h5-nav-settings svg').count(), 1, 'a gear icon');
+    assert.equal(await page.locator('#h5-drawer-rail #h5-nav-settings').getAttribute('aria-label'), 'Settings', 'a named item');
+    await phoneGo(page, 'settings');
     await page.locator('#h5-settings').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#h5-settings #h5-lang').count(), 1, 'the settings have the language button');
     assert.equal(await page.locator('#h5-lang').textContent(), '\u4e2d\u6587', 'it names the other language');
@@ -1791,9 +1792,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     await Promise.all([page.waitForURL(`${ORIGIN}/torin/hide/login?return_to=/h5`), page.locator('#h5-logout').tap()]);
     assert.ok(calls.includes('POST /auth/logout'));
     await page.goto(`${ORIGIN}/h5`);
-    await page.locator('#h5-bnav-settings').waitFor();
-    if (await page.locator('#h5-tasks').isVisible()) { await page.locator('#h5-close-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); }
-    await page.locator('#h5-bnav-settings').tap();
+    await phoneGo(page, 'settings');
     await page.locator('#h5-settings').waitFor({ state: 'visible' });
     // The settings sheet has no updater any more: the Update button's modal does the whole flow.
     assert.equal(await page.locator('#h5-settings #h5-update-check, #h5-settings #h5-update-log, #h5-settings #h5-update-hint').count(), 0, 'no updater in Settings');

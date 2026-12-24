@@ -29,6 +29,7 @@ const { openGroup, openPluginPage, closePluginPage, pluginPage } = require('./se
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { phoneDrawer, phoneGo, ATTENTION_LABEL, attentionLabel } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -259,7 +260,7 @@ const groupKeys = page => page.evaluate(() => [...document.querySelectorAll('#h5
 const idsIn = (page, group) => page.evaluate(key => [...document.querySelectorAll(`#h5-attention-sheet .h5-attention-group[data-group="${key}"] .h5-attention-row`)].map(node => Number(node.dataset.id)), group);
 const row = (page, id) => page.locator(`#h5-attention-sheet .h5-attention-row[data-id="${id}"]`);
 const notice = page => page.locator('.h5-notice .h5-notice-message');
-const label = page => page.locator('#h5-attention').getAttribute('aria-label');
+const label = page => attentionLabel(page);
 const layerDepth = page => page.evaluate(() => (history.state && history.state.h5Layer) || 0);
 const row2 = page => page.evaluate(() => [...document.querySelectorAll('#h5-actions > button, #h5-actions > label')].filter(b => b.getBoundingClientRect().width > 0).map(b => ({ id: b.id || b.dataset.action, ...b.getBoundingClientRect().toJSON() })));
 
@@ -321,17 +322,17 @@ const editLayout = page => page.evaluate(() => {
     {
       const { context, page, errors, calls, db, fsReads } = await openPage(browser, { viewport: { width: 390, height: 844 } });
       // Row 2: Docs (the design document) and Attention take the places of the design document and Files buttons.
-      await page.waitForFunction(() => document.getElementById('h5-attention').getAttribute('aria-label') === 'Attention (2)');
-      assert.equal(await page.locator('#h5-attention').getAttribute('title'), 'Attention (2)');
-      assert.equal(await page.locator('#h5-attention .h5-attention-badge .MuiBadge-badge').textContent(), '2', 'the badge counts the tasks that need the user: waiting for you and in review (and due reminders)');
+      await page.waitForFunction(`${ATTENTION_LABEL} === 'Attention (2)'`);
+      assert.match(await page.locator('#h5-open-tasks').getAttribute('title'), /2 items need you$/, 'the count of the tasks that need the user: waiting for you and in review (and due reminders)');
       assert.equal(await page.locator('#h5-files').count(), 0, 'no Files button in row 2');
       assert.equal(await page.locator('#h5-design').getAttribute('aria-label'), 'Docs');
       const buttons = await row2(page);
-      // T-Attention is a destination of the bottom navigation (#h5-attention there), no longer a tool of row 2.
+      // T-Attention is a destination of the rail (on a phone in the drawer), no tool of row 2.
       assert.deepEqual(buttons.map(b => b.id).slice(-2), ['h5-design', 'h5-cycle']);
       assert.equal(buttons.length, 7);
       assert.ok(buttons.every(b => b.width >= 43.99 && b.height >= 43.99), `seven 44px buttons at 390px: ${JSON.stringify(buttons.map(b => [b.width, b.height]))}`);
-      assert.equal(await page.locator('#h5-bnav #h5-attention').count(), 1, 'Attention is in the bottom navigation');
+      assert.notEqual(await page.locator('#h5-open-tasks').getAttribute('data-mark'), 'none', 'the menu button carries a mark (a number for waiting sessions, else a dot for T-Attention)');
+      assert.equal(await page.locator('#h5-bnav').count(), 0, 'no bottom navigation');
       assert.equal(await page.locator('#h5-attention-sheet').count(), 0, 'the panel is drawn only when it is opened');
       assert.deepEqual(calls.map(call => `${call.method} ${call.path}`), ['GET /api/attention?include_done=1&limit=200&copies=1'], 'the list is read once at start (with the read copies of other engines)');
       assert.equal(await page.evaluate(() => window.streams.length), 1, 'the live stream is open');
@@ -339,13 +340,13 @@ const editLayout = page => page.evaluate(() => {
 
       // Open: the Home view (an older server: no parent_id): Needs you (waiting_user, then review), Working, To do, then "Done: N" folded; the
       // order inside a section.
-      await page.locator('#h5-attention').tap();
+      await phoneGo(page, 'attention');
       const sheet = page.locator('#h5-attention-sheet .h5-attention-panel');
       await sheet.waitFor({ state: 'visible' });
       await settled(page, '#h5-attention-sheet .h5-attention-panel');
       const box = await sheet.boundingBox();
-      // A page of its own over the terminal page, ending at the bottom navigation (56px).
-      assert.ok(box.width === 390 && Math.abs(box.height - (844 - 56)) <= 1 && box.y === 0, `full-screen sheet above the bottom navigation (${JSON.stringify(box)})`);
+      // A page of its own over the terminal page, the whole height of the screen.
+      assert.ok(box.width === 390 && Math.abs(box.height - 844) <= 1 && box.y === 0, `full-screen sheet (${JSON.stringify(box)})`);
       assert.equal(await sheet.getAttribute('role'), 'dialog', 'the phone keeps its modal page (not the floating side sheet of a computer)');
       assert.equal(await page.locator('.h5-attention-outside').count(), 0, 'no outside layer on a phone');
       assert.deepEqual(await groupKeys(page), ['needs_you', 'working', 'todo', 'closed']);
@@ -361,11 +362,11 @@ const editLayout = page => page.evaluate(() => {
       assert.equal(await row(page, 7).locator('.h5-attention-reason').count(), 0, 'the finished tasks are folded');
       assert.equal(await row(page, 3).locator('.h5-attention-reason').count(), 0, 'a working task shows no reason');
       assert.equal(await row(page, 4).locator('.h5-attention-source').count(), 0, 'no badge for the user\'s own task');
-      // The header of the full-screen page: a back arrow first, the title in h6, the counts.
+      // The header of the full-screen page: the menu button of the navigation drawer first, the title in h6, the counts.
       phoneLayout = await panelLayout(page);
       assert.equal(phoneLayout.counts, 'Needs you: 2 · Open: 6', 'the header counts what needs the person and what is open');
-      assert.equal(await page.locator('#h5-attention-close').getAttribute('aria-label'), 'Back', 'a back arrow on a phone');
-      assert.equal(await page.evaluate(() => document.querySelector('.h5-attention-panel header').firstElementChild.id), 'h5-attention-close', 'the back arrow comes first');
+      assert.equal(await page.locator('#h5-attention-close').count(), 0, 'no back arrow on a phone');
+      assert.equal(await page.evaluate(() => document.querySelector('.h5-attention-panel header').firstElementChild.id), 'h5-attention-menu', 'the menu button comes first');
       await row(page, 1).locator('.h5-attention-details').tap();
       await page.locator('#h5-attention-edit .MuiDialog-paper').waitFor({ state: 'visible' });
       phoneEdit = await editLayout(page);
@@ -377,7 +378,7 @@ const editLayout = page => page.evaluate(() => {
       // 44px targets.
       const small = await page.evaluate(() => [...document.querySelectorAll('#h5-attention-sheet button, #h5-attention-sheet input')].map(node => { const r = (node.closest('.MuiInputBase-root') || node).getBoundingClientRect(); return { id: node.id || node.className.split(' ')[0], w: r.width, h: r.height }; }).filter(r => r.w && (r.w < 44 || r.h < 44)));
       assert.deepEqual(small, [], 'every control of the sheet is 44px');
-      for (const id of ['h5-attention-close', 'h5-attention-fab']) assert.equal(await page.locator(`#${id}`).getAttribute('aria-label'), await page.locator(`#${id}`).getAttribute('title'));
+      for (const id of ['h5-attention-menu', 'h5-attention-fab']) assert.equal(await page.locator(`#${id}`).getAttribute('aria-label'), await page.locator(`#${id}`).getAttribute('title'));
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-attention-phone.png') });
 
       // Quick add: POST { title }. A phone has no row at the top: the round + opens the add sheet (the same field), and an add closes it.
@@ -495,7 +496,7 @@ const editLayout = page => page.evaluate(() => {
       const moved = { ...db.items.find(item => item.id === 3), status: 'waiting_user', attention_reason: 'Approve the plan?', updated_at: new Date().toISOString() };
       await page.evaluate(change => window.emitChange(change), { kind: 'updated', item: moved, previous: { ...moved, status: 'working' }, event: { actor: 'claude', type: 'status', from_status: 'working', to_status: 'waiting_user' } });
       await page.locator('.h5-notice', { hasText: 'Needs you · Refactor login' }).filter({ hasText: 'Approve the plan?' }).waitFor();
-      await page.waitForFunction(() => document.getElementById('h5-attention').getAttribute('aria-label') === 'Attention (2)');
+      await page.waitForFunction(`${ATTENTION_LABEL} === 'Attention (2)'`);
       assert.deepEqual(await idsIn(page, 'needs_you'), [3, 1], 'the newest change first');
       assert.deepEqual(await page.evaluate(() => [window.notes, window.permissionAsks]), [[], 0], 'no Notification is made and the permission is not asked for');
       assert.ok(await page.evaluate(() => window.tones) > tonesBefore, 'a sound was played');
@@ -545,7 +546,7 @@ const editLayout = page => page.evaluate(() => {
       // Escape closes the sheet (one layer).
       await page.keyboard.press('Escape');
       await sheet.waitFor({ state: 'hidden' });
-      await page.locator('#h5-attention').tap();
+      await phoneGo(page, 'attention');
       await sheet.waitFor({ state: 'visible' });
       await page.waitForFunction(() => (history.state && history.state.h5Layer) === 1);
       await page.goBack();
@@ -553,7 +554,7 @@ const editLayout = page => page.evaluate(() => {
       assert.equal(await layerDepth(page), 0);
 
       // Context recall: the card of a task that needs the user.
-      await page.locator('#h5-attention').tap();
+      await phoneGo(page, 'attention');
       await sheet.waitFor({ state: 'visible' });
       await row(page, 1).locator('.h5-attention-details').tap();
       await edit.waitFor({ state: 'visible' });
@@ -591,7 +592,7 @@ const editLayout = page => page.evaluate(() => {
       await sheet.waitFor({ state: 'hidden' });
       await page.waitForFunction(() => window.sockets.some(socket => socket.url.includes('t2')) && document.getElementById('h5-session-name').textContent === 'Claude 1');
       // A file of the context opens in the file sheet (inside the folder of task 1).
-      await page.locator('#h5-attention').tap();
+      await phoneGo(page, 'attention');
       await sheet.waitFor({ state: 'visible' });
       await row(page, 1).locator('.h5-attention-details').tap();
       await page.locator('.h5-attention-file[data-path="src/login.js"] button').tap();
@@ -602,7 +603,7 @@ const editLayout = page => page.evaluate(() => {
       await page.locator('#h5-design-close').tap();
       await page.locator('#h5-design-sheet .h5-design-panel').waitFor({ state: 'hidden' });
       // A file outside every task folder opens the same way.
-      await page.locator('#h5-attention').tap();
+      await phoneGo(page, 'attention');
       await sheet.waitFor({ state: 'visible' });
       await row(page, 1).locator('.h5-attention-details').tap();
       await page.locator('.h5-attention-file[data-path="/etc/hosts"] button').tap();
@@ -616,7 +617,7 @@ const editLayout = page => page.evaluate(() => {
       await page.locator('.h5-notice', { hasText: 'Could not ask for a summary' }).locator('.h5-notice-close').tap();
       await page.locator('.h5-notice', { hasText: 'Could not ask for a summary' }).waitFor({ state: 'detached' });
       // Copy resume command: a task whose T-Agent task is not in this list.
-      await page.locator('#h5-attention').tap();
+      await phoneGo(page, 'attention');
       await sheet.waitFor({ state: 'visible' });
       if (await page.locator('#h5-attention-closed-toggle').getAttribute('aria-expanded') === 'false') await page.locator('#h5-attention-closed-toggle').tap();
       await row(page, 7).locator('.h5-attention-open').tap();
@@ -865,7 +866,7 @@ const editLayout = page => page.evaluate(() => {
           context: { pending: { kind: 'question', text: 'Which one? See https://example.test/a or https://example.test/b.' }, last_reply: 'Opened https://example.test/pr/9 for it.', summary: { text: 'Doing: https://example.test/doc', at: AT } } },
       ];
       const { context, page, errors, calls } = await openPage(browser, { viewport: { width: 390, height: 844 }, items: LINKED });
-      await page.locator('#h5-attention').tap();
+      await phoneGo(page, 'attention');
       await page.locator('#h5-attention-sheet .h5-attention-panel').waitFor({ state: 'visible' });
       await settled(page, '#h5-attention-sheet .h5-attention-panel');
       // The row link: a real link with the label (or "Open link") as its name.
@@ -979,7 +980,7 @@ const editLayout = page => page.evaluate(() => {
       const edit = page.locator('#h5-attention-edit .MuiDialog-paper');
       const shownName = () => page.locator('#h5-session-name').textContent();
       const patches = () => calls.filter(call => call.method === 'PATCH').length;
-      await page.locator('#h5-attention').tap();
+      await phoneGo(page, 'attention');
       await sheet.waitFor({ state: 'visible' });
       await settled(page, '#h5-attention-sheet .h5-attention-panel');
       // The chip: the terminal glyph, the session's name in the task list and its live state (t2 finished: Needs you; t1 idle).
@@ -1044,14 +1045,13 @@ const editLayout = page => page.evaluate(() => {
       await page.waitForFunction(() => document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="2"]')?.dataset.status === 'review');
       await stays('Reject');
 
-      // A tap on the row opens its session: the task and terminal are selected, the T-Attention page closes and the bottom navigation shows Sessions;
+      // A tap on the row opens its session: the task and terminal are selected, the T-Attention page closes and Sessions is shown;
       // the status is not changed (no PATCH); a notice names the task with a Details action.
       const before = patches();
       await row(page, 1).locator('.h5-attention-open').tap();
       await sheet.waitFor({ state: 'hidden' });
       await page.waitForFunction(() => window.sockets.some(socket => socket.url.includes('t2')) && document.getElementById('h5-session-name').textContent === 'Claude 1');
-      assert.equal(await page.locator('#h5-bnav .h5-bnav-item[data-view="sessions"]').getAttribute('aria-current'), 'page', 'Sessions is the shown destination');
-      assert.equal(await page.locator('#h5-bnav .h5-bnav-item[data-view="attention"]').getAttribute('aria-current'), null);
+      assert.equal(await page.evaluate(() => window.H5UI.get().attention.open), false, 'Sessions is the shown destination');
       const snack = page.locator('.h5-notice-action');
       await snack.waitFor({ state: 'visible' });
       assert.equal(await snack.locator('.h5-notice-message').textContent(), 'Opened from T-Attention: Allow Bash in the repo');
@@ -1066,7 +1066,7 @@ const editLayout = page => page.evaluate(() => {
       await sheet.waitFor({ state: 'visible' });
       await edit.waitFor({ state: 'visible' });
       assert.equal(await page.locator('#h5-attention-edit-name').inputValue(), 'Allow Bash in the repo');
-      assert.equal(await page.locator('#h5-bnav .h5-bnav-item[data-view="attention"]').getAttribute('aria-current'), 'page');
+      assert.equal(await page.evaluate(() => window.H5UI.get().attention.open), true, 'T-Attention is the shown destination');
       await snack.waitFor({ state: 'hidden' });
       await page.keyboard.press('Escape');
       await edit.waitFor({ state: 'hidden' });
@@ -1096,18 +1096,18 @@ const editLayout = page => page.evaluate(() => {
     // ── Phone 320x640, touch: the seven tools fit, Docs among them ──
     {
       const { context, page, errors } = await openPage(browser, { viewport: { width: 320, height: 640 } });
-      await page.waitForFunction(() => document.getElementById('h5-attention').getAttribute('aria-label') === 'Attention (2)');
+      await page.waitForFunction(`${ATTENTION_LABEL} === 'Attention (2)'`);
       const buttons = await row2(page);
       assert.equal(buttons.length, 7, `seven buttons at 320px: ${buttons.map(b => b.id)}`);
       assert.ok(buttons.some(b => b.id === 'h5-design'), 'Docs fits at 320px');
-      assert.equal(await page.locator('#h5-bnav #h5-attention').isVisible(), true, 'T-Attention in the bottom navigation');
+      assert.equal(await page.locator('#h5-open-tasks').isVisible(), true, 'T-Attention is one tap and one choice away: the menu button');
       assert.ok(buttons.every((b, i) => b.width >= 43.99 && b.height >= 43.99 && b.right <= 320.01 && (i === 0 || buttons[i - 1].right <= b.left + 0.01)), `44px buttons: ${JSON.stringify(buttons.map(b => [b.left, b.right, b.height]))}`);
       if (SHOTS) await page.locator('#h5-actions').screenshot({ path: path.join(SHOTS, 'h5-attention-row2-320.png') });
       await page.locator('#h5-design').tap();
       await page.locator('#h5-design-body h1', { hasText: 'Design of Fix login' }).waitFor();
       await page.locator('#h5-design-close').tap();
       await page.locator('#h5-design-sheet .h5-design-panel').waitFor({ state: 'hidden' });
-      await page.locator('#h5-attention').tap();
+      await phoneGo(page, 'attention');
       await settled(page, '#h5-attention-sheet .h5-attention-panel');
       const small = await page.evaluate(() => [...document.querySelectorAll('#h5-attention-sheet button')].map(node => node.getBoundingClientRect()).filter(r => r.width && (r.width < 44 || r.height < 44)).length);
       assert.equal(small, 0);

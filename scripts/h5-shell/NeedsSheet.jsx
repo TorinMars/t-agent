@@ -15,8 +15,8 @@ import { NeedsList, sessionFinder } from './NeedsList.jsx';
 import { TOUCH } from './theme.mjs';
 
 // The Needs you sheet ("The Needs you sheet" in docs/design/page-attention-needs.md): what needs the person, from T-Attention's data, without leaving the
-// session. On a phone a bottom sheet with two stops (BottomSheet.jsx `stops`: half height, then full), opened by a swipe up on the bottom bar
-// (BarGestures.jsx), the shortcut or the bar's hidden button; on the wide layout a 400px side sheet from the right, opened by the shortcut (Cmd or
+// session. On a phone a bottom sheet with two stops (BottomSheet.jsx `stops`: half height, then full), opened by the shortcut with a hardware keyboard (a
+// finger reaches the same rows on the T-Attention page, from the drawer's rail); on the wide layout a 400px side sheet from the right, opened by the shortcut (Cmd or
 // Ctrl+Shift+Y) and by a click on the rail's Attention badge. Both draw the same header, list (NeedsList.jsx) and footer. Header: "Needs you" and the
 // count (the number on the Attention badge), and "N working" which opens the T-Attention page. A row's buttons are T-Attention's own; the title opens the task
 // there. Footer: New task. The state is the store's `needsOpen` (needs-sheet-state.mjs).

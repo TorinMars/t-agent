@@ -19,6 +19,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
+const { phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const PUBLIC = process.env.H5_MOTION_PUBLIC ? path.resolve(process.env.H5_MOTION_PUBLIC) : path.join(root, 'public');
 const REPORT_ONLY = process.env.H5_MOTION_REPORT === '1';
@@ -185,13 +186,13 @@ async function strip(browser, page, cdp, dir, label, action) {
 async function strips(browser, dir) {
   const { context, page, cdp } = await openPhone(browser, 'no-preference');
   await closeTasks(page);
-  await page.locator('#h5-bnav-settings').tap();
+  await phoneGo(page, 'settings');
   await page.locator('#h5-settings').waitFor();
-  await page.locator('#h5-bnav-sessions').tap();
+  await phoneGo(page, 'sessions');
   await page.waitForFunction(() => !document.getElementById('h5-settings'));
   await page.waitForTimeout(400);
-  await strip(browser, page, cdp, dir, 'destination-switch', () => page.locator('#h5-bnav-settings').tap());
-  await page.locator('#h5-bnav-sessions').tap();
+  await strip(browser, page, cdp, dir, 'destination-switch', () => phoneGo(page, 'settings'));
+  await phoneGo(page, 'sessions');
   await page.waitForFunction(() => !document.getElementById('h5-settings'));
   await tasksOpen(page);
   await strip(browser, page, cdp, dir, 'expand', () => taskItem(page, 'Task 01').tap());
@@ -237,9 +238,9 @@ async function interactions(browser, { reducedMotion, throttle = 1, sample = tru
   const { context, page, cdp } = await openPhone(browser, reducedMotion);
   await closeTasks(page);
   // The Settings chunk is loaded once first, so the measured switch is the switch itself and not the download of its code.
-  await page.locator('#h5-bnav-settings').tap();
+  await phoneGo(page, 'settings');
   await page.locator('#h5-settings').waitFor();
-  await page.locator('#h5-bnav-sessions').tap();
+  await phoneGo(page, 'sessions');
   await page.waitForFunction(() => !document.getElementById('h5-settings'));
   await page.waitForTimeout(400);
   if (throttle > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
@@ -251,8 +252,8 @@ async function interactions(browser, { reducedMotion, throttle = 1, sample = tru
     await page.waitForTimeout(600);
     settled[label] = await page.evaluate(() => window.__motion.running());
   };
-  await step('destination-in', async () => { await page.locator('#h5-bnav-settings').tap(); await page.locator('#h5-settings').waitFor(); });
-  await step('destination-out', () => page.locator('#h5-bnav-sessions').tap(), () => page.waitForFunction(() => !document.getElementById('h5-settings')));
+  await step('destination-in', async () => { await phoneGo(page, 'settings'); await page.locator('#h5-settings').waitFor(); });
+  await step('destination-out', () => phoneGo(page, 'sessions'), () => page.waitForFunction(() => !document.getElementById('h5-settings')));
   await tasksOpen(page);
   await step('list-remove', () => removeTask(page, 3));
   await step('expand', async () => { await taskItem(page, 'Task 01').tap(); await sessionsShown(page, 'Task 01', true); });

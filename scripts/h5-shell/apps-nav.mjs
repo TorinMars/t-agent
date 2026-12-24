@@ -1,11 +1,12 @@
-// The apps that are on and the pins of the bar and the rail, and the one-time notice "The bar has changed" ("Built in step 6" in docs/design/apps-built-steps-6-11.md). `state.appPins` is the list of the
-// pinned apps in the order of their pin time (the first is on the phone bar, all of them head the apps of the wide rail). Where it comes from, in order of trust:
+// The apps that are on and the pins of the rail ("Built in step 6" in docs/design/apps-built-steps-6-11.md). `state.appPins` is the list of the pinned apps in the order of
+// their pin time (they head the apps of the rail: the wide layout's and the one inside a phone's drawer). Where it comes from, in order of trust:
 //   - at once, at start: the shared page state key `h5-apps-pinned` (a flat signed map { <app id>: ±ms }, mirrored in this browser before the server answers);
 //   - then `GET /api/apps` (`pins.order`: only the apps that are on, can be pinned and have a screen), read at start, when the page is shown again and every 60 s, and after every
 //     change of the page state's key (`onShared`: another device pinned or unpinned);
-//   - and at once whenever All apps, the search bar or "Apps and plugins" get an answer of the server (`ui.actions.setAppsData`): a pin or an unpin shows on the bar before any read.
-// The second one-time notice, "New app: <name>" ("Built in step 11"): when the registry has an app that this person has not seen yet (compared with the shared page state key
-// `h5-apps-known`), a notice says what is new, with Open (or Turn on for an app that is off). It goes after the Updated capsule and the notice above, never together with another one.
+//   - and at once whenever All apps, the search bar or "Apps and plugins" get an answer of the server (`ui.actions.setAppsData`): a pin or an unpin shows on the rail before any read.
+// The one-time notice "New app: <name>" ("Built in step 11"): when the registry has an app that this person has not seen yet (compared with the shared page state key
+// `h5-apps-known`), a notice says what is new, with Open (or Turn on for an app that is off). It goes after the Updated capsule, never together with another one. (The notice "The
+// bar has changed" of the old phone bar went with the bar; its key `h5-bar-notice` stays declared, so a value an older page wrote is still accepted.)
 // Pure parts first (a Node test loads them), then the little that touches the store.
 import { REGISTRY, appById, appIdsFor, pinnedItem } from './apps-registry.mjs';
 import { localGet, localSet } from './local-keys.mjs';
@@ -16,7 +17,6 @@ import { openApp } from './app-open.mjs';
 import { createAppActions } from './apps-actions.mjs';
 
 export const PINNED_KEY = 'h5-apps-pinned';
-export const BAR_NOTICE_KEY = 'h5-bar-notice';
 export const KNOWN_KEY = 'h5-apps-known';
 const ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
@@ -27,14 +27,14 @@ export function pinsFromMap(value) {
   if (typeof map === 'string') { try { map = JSON.parse(map); } catch { map = null; } }
   if (!map || typeof map !== 'object' || Array.isArray(map)) return [];
   return Object.entries(map)
-    .filter(([id, at]) => ID.test(id) && Number.isFinite(at) && at > 0 && pinnedItem(id, 'bar'))
+    .filter(([id, at]) => ID.test(id) && Number.isFinite(at) && at > 0 && pinnedItem(id))
     .sort(([a, x], [b, y]) => (x - y) || (a < b ? -1 : 1))
     .map(([id]) => id);
 }
 // The ids of an answer of GET /api/apps (`pins.order`), kept only when the page has an item for them; null for an answer that has no pins (an older engine).
 export function pinsFromAnswer(answer) {
   const order = answer && answer.pins && Array.isArray(answer.pins.order) ? answer.pins.order : null;
-  return order ? order.filter(id => typeof id === 'string' && pinnedItem(id, 'bar')) : null;
+  return order ? order.filter(id => typeof id === 'string' && pinnedItem(id)) : null;
 }
 // The pins that show: Learn goes with its switch ("English learning" off) at once, before the server's answer.
 export const visiblePins = (pins, learnOn = true) => (Array.isArray(pins) ? pins.filter(id => learnOn || id !== 'learn') : []);
@@ -51,39 +51,8 @@ export function cleanOn(value) {
 // The ids of an answer of GET /api/apps that are on and have an item on the page; null for an answer with no list.
 export function onFromAnswer(answer) {
   if (!answer || !Array.isArray(answer.apps)) return null;
-  const places = appIdsFor('rail');
+  const places = appIdsFor();
   return answer.apps.filter(app => app && app.on !== false && places.includes(app.id)).map(app => app.id);
-}
-
-// ── The one-time notice ──
-// The old bar showed Mind maps and Learn or Prototypes; these three left it.
-export const OLD_BAR_APPS = ['maps', 'learn', 'protos'];
-export const NOTICE_TITLE = 'The bar has changed';
-export const NOTICE_ACTION = 'Open All apps';
-export const NOTICE_MS = 20000;
-// The sentences, whole, so the Chinese dictionary can translate them (`names` are the titles, already translated and joined: "Mind maps and Learn").
-const WORDS = {
-  barOne: '{1} is on the bar.', barMany: '{1} are on the bar.', railOne: '{1} is on the rail.', railMany: '{1} are on the rail.',
-  gone: '{1} is in search and All apps.', goneMany: '{1} are in search and All apps.', all: 'Everything else is in search and All apps.',
-};
-// The text of the notice for this layout. `pinned`: the titles of the apps on the bar (phone) or the rail (wide), `gone`: the titles of the old apps that left it and are on.
-// `list(titles)` joins titles for the language ("Mind maps and Learn"); `translate(template)` translates a sentence; the titles are translated by the caller.
-export function noticeMessage({ wide = false, pinned = [], gone = [], list = titles => titles.join(', '), translate = text => text } = {}) {
-  const fill = (template, titles) => translate(template).replace('{1}', list(titles));
-  const parts = [];
-  if (pinned.length) parts.push(fill(pinned.length === 1 ? (wide ? WORDS.railOne : WORDS.barOne) : (wide ? WORDS.railMany : WORDS.barMany), pinned));
-  if (gone.length) parts.push(fill(gone.length === 1 ? WORDS.gone : WORDS.goneMany, gone));
-  else if (!pinned.length) parts.push(translate(WORDS.all));
-  return parts.join(' ');
-}
-// The apps of the old bar that are not on this layout's bar or rail now (and are on), in the old order, by the registry's title.
-export function goneApps(shownPins, on = () => true) {
-  return OLD_BAR_APPS.filter(id => !shownPins.includes(id) && on(id));
-}
-// Whether the notice is due: the server decided that this person had the old bar (`seeded: 'migrated'`), it was not shown yet (on any device), this is the top page, and
-// nothing else is in the way (a dialog, the drawer, a sheet, another notice).
-export function noticeDue({ seeded = null, seen = false, busy = false } = {}) {
-  return seeded === 'migrated' && !seen && !busy;
 }
 
 // ── The "New app" notice ──
@@ -147,11 +116,8 @@ export function startAppsNav(ui, { api, t = text => text, doc = document, win = 
   const GAP_MS = 3000;
   const SETTLE_MS = 400;
   let at = 0;
-  let seeded = null;
   let on = new Set(); // the apps that are on, from the last answer (nothing known: every app counts as on)
   let known = false;
-  let noticeTimer = 0;
-  let noticeDone = false;
   const startedAt = Date.now();
   let rows = []; // the apps this page lists, from the last answer (appRows)
   let newTimer = 0;
@@ -177,8 +143,6 @@ export function startAppsNav(ui, { api, t = text => text, doc = document, win = 
       rows = appRows(answer, { android: inAndroidApp() });
       evaluateNew();
     }
-    if (answer.seeded === 'migrated' || answer.seeded === 'fresh') seeded = answer.seeded;
-    maybeNotice();
   }
   async function load() {
     at = Date.now();
@@ -190,7 +154,7 @@ export function startAppsNav(ui, { api, t = text => text, doc = document, win = 
     const row = rows.find(app => app.id === id);
     if (!row) return false;
     const answer = await createAppActions({
-      query: appsQuery(), api, notify: ui.notify, translate: t, wide: () => Boolean(ui.get().wide), onData: take, setLearn: value => { if (ui.actions.setLearnEnabled) ui.actions.setLearnEnabled(value); },
+      query: appsQuery(), api, notify: ui.notify, translate: t, onData: take, setLearn: value => { if (ui.actions.setLearnEnabled) ui.actions.setLearnEnabled(value); },
     }).turnOn(row);
     return Boolean(answer);
   };
@@ -211,7 +175,9 @@ export function startAppsNav(ui, { api, t = text => text, doc = document, win = 
     settle = setTimeout(() => void load(), SETTLE_MS);
   });
 
-  // The notice. It waits for a quiet moment: no dialog, drawer, sheet, search bar, All apps page or other notice (the Needs you tip is a notice: they take turns).
+  // The "New app" notice. A first visit (no known map once the page state has been read) records every app of the registry and says nothing. Otherwise the apps of this page that
+  // the map lacks are new: the notice waits for a quiet moment (no dialog, drawer, sheet, search bar, All apps page or other notice) and for the Updated capsule (`state.updatedNotice`, for at most 20 s), so
+  // the notices take turns. It records the apps as seen when it is shown, so the other devices stay quiet.
   const modalOpen = () => Boolean(doc.querySelector('.MuiModal-root:not(.MuiModal-hidden), dialog[open]'));
   // `tasksOpen` is true all the time on a wide screen (the task list is the sidebar there, not a sheet over the page), so it only counts on a phone.
   const busy = () => {
@@ -219,36 +185,7 @@ export function startAppsNav(ui, { api, t = text => text, doc = document, win = 
     return Boolean(state.commandBar || state.allApps || state.needsOpen || (state.tasksOpen && !state.wide) || state.settingsOpen || (state.attention && state.attention.open)
       || (state.notices && state.notices.length) || modalOpen());
   };
-  const seen = () => readShared(BAR_NOTICE_KEY) === '1';
-  function show() {
-    noticeTimer = 0;
-    if (noticeDone) return;
-    if (!noticeDue({ seeded, seen: seen(), busy: busy() })) { if (seen()) noticeDone = true; return; }
-    const state = ui.get();
-    const shown = visiblePins(state.appPins, state.learnEnabled !== false);
-    const place = state.wide ? shown : shown.slice(0, 1);
-    // The wide rail lists every app that is on, so none of them left it.
-    const gone = state.wide ? [] : goneApps(place, id => (known ? on.has(id) : true) && (id !== 'learn' || state.learnEnabled !== false));
-    noticeDone = true;
-    writeShared(BAR_NOTICE_KEY, '1'); // once per person: the key is shared, so the other devices stay quiet
-    ui.notifyEvent({
-      title: t(NOTICE_TITLE), kind: 'update', key: 'bar-changed', ms: NOTICE_MS,
-      message: noticeMessage({ wide: Boolean(state.wide), pinned: place.map(id => t(titleOf(id))), gone: gone.map(id => t(titleOf(id))), list: listOf, translate: t }),
-      open: () => ui.actions.openAllApps && ui.actions.openAllApps(),
-      actions: [{ label: NOTICE_ACTION, run: () => ui.actions.openAllApps && ui.actions.openAllApps() }],
-    });
-  }
-  function maybeNotice() {
-    if (noticeDone || noticeTimer || !noticeDue({ seeded, seen: false, busy: false })) return;
-    if (seen()) { noticeDone = true; return; }
-    noticeTimer = setTimeout(show, delayMs); // the page has settled
-  }
-
-  // The "New app" notice. A first visit (no known map once the page state has been read) records every app of the registry and says nothing. Otherwise the apps of this page that
-  // the map lacks are new: the notice waits for a quiet moment as the one above does, and also for that one and for the Updated capsule (`state.updatedNotice`, for at most 20 s), so
-  // the notices take turns. It records the apps as seen when it is shown, so the other devices stay quiet.
-  const waiting = () => (seeded === 'migrated' && !noticeDone && !seen())
-    || (ui.get().updatedNotice === 'pending' && Date.now() - startedAt < 20000);
+  const waiting = () => ui.get().updatedNotice === 'pending' && Date.now() - startedAt < 20000;
   function evaluateNew() {
     if (newDone || !rows.length || !stateReady()) return;
     const map = cleanKnown(readShared(KNOWN_KEY));
@@ -273,7 +210,7 @@ export function startAppsNav(ui, { api, t = text => text, doc = document, win = 
     const openRow = () => { if (row) openApp(ui, actionOf({ kind: 'app', id: row.id, off: false, opens: row.opens, settingsId: row.settingsId })); };
     const turnOn = async () => {
       const answer = await createAppActions({
-        query: appsQuery(), api, notify: ui.notify, translate: t, wide: () => Boolean(ui.get().wide), onData: take, setLearn: value => { if (ui.actions.setLearnEnabled) ui.actions.setLearnEnabled(value); },
+        query: appsQuery(), api, notify: ui.notify, translate: t, onData: take, setLearn: value => { if (ui.actions.setLearnEnabled) ui.actions.setLearnEnabled(value); },
       }).turnOn(row);
       if (answer) ui.notify(t('{1} turned on').replace('{1}', t(row.title)), 'success');
     };
@@ -287,6 +224,6 @@ export function startAppsNav(ui, { api, t = text => text, doc = document, win = 
     if (now !== learnOn) { learnOn = now; if (now) void load(); }
   });
   // Looks again at every change of the page (cheap checks first), so a notice that had to wait for a dialog comes when it closes.
-  const stopSubscribe = ui.subscribe(() => { if (!noticeDone && !noticeTimer && seeded === 'migrated') maybeNotice(); if (newPending && !newTimer) soonNew(); });
-  return { stop() { clearInterval(timer); clearTimeout(settle); clearTimeout(noticeTimer); clearTimeout(newTimer); doc.removeEventListener('visibilitychange', later); win.removeEventListener('focus', later); stopShared(); stopSubscribe(); stopLearn(); } };
+  const stopSubscribe = ui.subscribe(() => { if (newPending && !newTimer) soonNew(); });
+  return { stop() { clearInterval(timer); clearTimeout(settle); clearTimeout(newTimer); doc.removeEventListener('visibilitychange', later); win.removeEventListener('focus', later); stopShared(); stopSubscribe(); stopLearn(); } };
 }

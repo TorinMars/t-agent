@@ -29,6 +29,7 @@ import './upload-model.mjs';
 import './waiting.mjs';
 import './NavRail.jsx';
 import './apps-recent.mjs';
+import './app-open.mjs';
 import './apps-nav.mjs';
 import './lazy-screens.jsx';
 import './usage-track.mjs';

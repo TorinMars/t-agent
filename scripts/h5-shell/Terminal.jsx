@@ -846,8 +846,8 @@ function CommandsList({ rows, at = null, fill = false, dense = false }) {
 //   page. When the area is narrower than SINGLE_NARROW px, Saved commands and Docs go into More too (`#h5-more-commands`, `#h5-more-docs`); Recent sessions stays a button. "More tools" carries no badge here: the rail and the bottom navigation show the T-Attention count.
 // - 'phone' (touch input): seven tools as flat 44px icon buttons that share the width of a 48px row: terminal keyboard, draft keyboard, upload, saved
 //   commands, voice, Docs and Recent sessions (seven fit from 320px). The set never changes with the state (the send buttons are in the draft box). The
-//   active tool is drawn in the primary colour. T-Attention is not among them: on a phone it is a destination of the bottom navigation (BottomNav.jsx,
-//   which carries `#h5-attention`); a touch screen on the wide layout has it in the navigation rail.
+//   active tool is drawn in the primary colour. T-Attention is not among them: on a phone it is a destination of the drawer's rail
+//   (NavRail.jsx); a touch screen on the wide layout has it in the navigation rail.
 // Recent sessions (`ui.actions.pressSwitcher`, h5.js) opens the session switcher (Switcher.jsx; "Session switcher" in docs/design/session-switcher.md),
 // and a press while it is open switches to its selected row. It shows no count, and the selected look (`aria-expanded`) while the switcher is open.
 // The elements h5.js and voice-input.js hold (the file input, the voice button) keep their place among the children in every mode (the `null`

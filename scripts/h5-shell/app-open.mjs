@@ -9,6 +9,8 @@ export function openApp(ui, action) {
   const state = ui.get();
   if (state.settingsOpen && ui.actions.closeSettings) ui.actions.closeSettings();
   if (state.attention && state.attention.open && ui.actions.closeAttention) ui.actions.closeAttention();
+  // A phone: the app may be chosen over the page of another one (the drawer's Apps sheet), which goes away first. (The wide layout's panels do it: panels.mjs.)
+  if (!state.wide && state.app && state.app.id !== action.id && ui.actions[APP_CLOSERS[state.app.id]]) ui.actions[APP_CLOSERS[state.app.id]]();
   if (action.opens === 'page' && ui.actions[APP_DOORS[action.id]]) ui.actions[APP_DOORS[action.id]]();
   else if (action.opens === 'native' && ui.actions.openNativeApp) ui.actions.openNativeApp(action.id);
   else if (action.settingsId) ui.actions.openSettings(action.settingsId);

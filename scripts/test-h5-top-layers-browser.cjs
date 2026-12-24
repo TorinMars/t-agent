@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
+const { phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -113,7 +114,7 @@ async function layerGone(page, id) { await page.waitForFunction(sel => { const e
 async function phone(browser) {
   const { context, page } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
   const finger = fingers(page, context);
-  await page.locator('#h5-bnav-apps').waitFor({ state: 'visible' });
+  await page.locator('#h5-open-tasks, #h5-tasks').first().waitFor({ state: 'visible' });
   assert.equal(await page.locator('#h5-layers').count(), 0, 'no Layers button in the header');
   assert.equal(await page.locator('#h5-pull-tab').count(), 0, 'no tab under the header');
   const head = await rect(page, '.h5-header');
@@ -126,8 +127,8 @@ async function phone(browser) {
   await page.evaluate(() => window.H5UI.actions.closeCommandBar());
   await page.waitForFunction(() => !window.H5UI.get().commandBar && !document.getElementById('h5-command-input'));
   await settle(page);
-  // The bar's Apps item opens the list of apps.
-  await page.locator('#h5-bnav-apps').tap();
+  // The rail's Apps button opens the list of apps.
+  await phoneGo(page, 'apps');
   await page.locator('#h5-all-apps-grid').waitFor({ state: 'visible' });
   await settle(page);
   await shot(page, 'phone-apps');
@@ -135,10 +136,10 @@ async function phone(browser) {
   await page.waitForFunction(() => !window.H5UI.get().allApps);
   await settle(page);
   const openFromApps = async id => {
-    await page.locator('#h5-bnav-apps').tap();
+    await phoneGo(page, 'apps');
     await page.locator(`.h5-all-apps-tile[data-id="${id}"] .h5-all-apps-open`).tap();
   };
-  const openers = { settings: () => page.locator('#h5-bnav-settings').tap(), protos: () => openFromApps('protos'), learn: () => openFromApps('learn') };
+  const openers = { settings: () => phoneGo(page, 'settings'), protos: () => openFromApps('protos'), learn: () => openFromApps('learn') };
 
   // Each layer: an 88dvh sheet from the top, over a scrim, ending above the bar; the terminal keeps its size.
   const draft = page.locator('#h5-draft, textarea').first();
@@ -148,9 +149,8 @@ async function phone(browser) {
     await page.locator(`#${frame} .h5-layer`).waitFor({ state: 'visible' });
     await settle(page);
     const paper = await layerPaper(page, frame);
-    const bar = await rect(page, '#h5-bnav');
     assert.ok(paper.y === 0 && paper.w === 390 && Math.abs(paper.h - Math.round(844 * 0.88)) <= 2, `${id}: 88dvh from the top (${JSON.stringify(paper)})`);
-    assert.ok(paper.bottom < bar.y, `${id}: ends above the bar`);
+    assert.equal(await page.locator(`#${frame}-menu, #${frame === 'h5-learn' ? 'h5-learn-nav-menu' : frame + '-menu'}`).count() >= 1, true, `${id}: the menu button in its title row`);
     assert.equal(await openId(page), id);
     assert.equal(await page.locator(`#${frame} .h5-layer-bar #${frame}-title, #${frame}-title`).first().isVisible(), true, `${id}: a title`);
     assert.equal(await terminalBox(page), before, `${id}: the terminal keeps its size`);
@@ -173,7 +173,7 @@ async function phone(browser) {
   assert.equal(await openId(page), null);
 
   // Settings: a group is a sub-page inside the layer; Escape goes one step at a time.
-  await page.locator('#h5-bnav-settings').tap();
+  await phoneGo(page, 'settings');
   await page.locator('#h5-settings .h5-layer').waitFor({ state: 'visible' });
   await settle(page);
   await page.locator('#h5-settings .h5-settings-row').first().tap();
@@ -197,20 +197,20 @@ async function phone(browser) {
   assert.equal(await openId(page), null, 'the second Back closed the layer');
 
   // A tap beside the sheet (the dimmed strip above the bar) closes it; Escape closes it.
-  await page.locator('#h5-bnav-settings').tap();
+  await phoneGo(page, 'settings');
   await page.locator('#h5-settings .h5-layer').waitFor({ state: 'visible' });
   await settle(page);
   const strip = Math.round((await layerPaper(page, 'h5-settings')).bottom + 8);
   await page.touchscreen.tap(195, strip);
   await layerGone(page, 'h5-settings');
-  await page.locator('#h5-bnav-settings').tap();
+  await phoneGo(page, 'settings');
   await page.locator('#h5-settings .h5-layer').waitFor({ state: 'visible' });
   await settle(page);
   await page.keyboard.press('Escape');
   await layerGone(page, 'h5-settings');
 
   // A swipe up on the header of the layer closes it.
-  await page.locator('#h5-bnav-settings').tap();
+  await phoneGo(page, 'settings');
   await page.locator('#h5-settings .h5-layer').waitFor({ state: 'visible' });
   await settle(page);
   await finger.drag({ x: 150, y: 400 }, { x: 150, y: 60 }); // inside the list: the content scrolls, the layer stays
@@ -219,21 +219,23 @@ async function phone(browser) {
   await finger.drag({ x: 150, y: paper2.bottom - 10 }, { x: 150, y: 40 }); // the grip
   await layerGone(page, 'h5-settings');
 
-  // The bar: Settings and the pinned Learn open their layers, a second tap closes; one layer at a time.
-  await page.locator('#h5-bnav-learn').tap();
+  // The drawer's rail: Settings and the pinned Learn open their layers, one layer at a time.
+  await phoneGo(page, 'learn');
   await page.locator('#h5-learn .h5-layer').waitFor({ state: 'visible' });
   assert.equal(await openId(page), 'learn');
-  await page.locator('#h5-bnav-settings').tap();
+  await phoneGo(page, 'settings');
   await page.locator('#h5-settings .h5-layer').waitFor({ state: 'visible' });
   assert.equal(await openId(page), 'settings');
   await page.waitForFunction(() => !document.querySelector('#h5-learn .h5-layer'), null, { timeout: 4000 });
-  await page.locator('#h5-bnav-settings').tap();
+  await phoneGo(page, 'settings');
+  assert.equal(await openId(page), 'settings', 'choosing the shown destination on the drawer\'s rail only closes the drawer');
+  await phoneGo(page, 'sessions');
   await layerGone(page, 'h5-settings');
-  assert.equal(await openId(page), null, 'a second tap on the open layer closed it');
+  assert.equal(await openId(page), null);
   // Sessions closes a layer.
-  await page.locator('#h5-bnav-learn').tap();
+  await phoneGo(page, 'learn');
   await page.locator('#h5-learn .h5-layer').waitFor({ state: 'visible' });
-  await page.locator('#h5-bnav-sessions').tap();
+  await phoneGo(page, 'sessions');
   await layerGone(page, 'h5-learn');
 
   assert.equal(await terminalBox(page), before, 'the terminal never changed size');

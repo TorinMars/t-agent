@@ -2,16 +2,12 @@
 // server (PUT /api/apps/<id>, the same calls as the All apps menu and "Apps and plugins") with a capsule that has Undo ("Deleting and undo" in docs/design/deleting-and-undo.md). The plans are the
 // pure functions of all-apps-model.mjs. Requests and the capsule are handed in, so a Node test can run it with a made-up server (test/h5-apps-pin.test.js).
 import { UNDO_MS } from './undoable-delete.mjs';
-import { offText, pinOrder, pinText, placeOf, planPin, planUnpin, stepRequest, undoSteps, unpinText } from './all-apps-model.mjs';
+import { offText, pinOrder, pinText, planPin, planUnpin, stepRequest, undoSteps, unpinText } from './all-apps-model.mjs';
 
-// `api(method, url, body)`, `notify(text, kind, options)`, `translate(text)`, `describe(error)` (the person's text of an error), `wide()` (the layout now), `onData(answer)` (the
+// `api(method, url, body)`, `notify(text, kind, options)`, `translate(text)`, `describe(error)` (the person's text of an error), `onData(answer)` (the
 // page keeps the latest answer of GET /api/apps), `setLearn(on)` (Learn is one choice in two rows: the page follows it at once), `query` (the platform query of
 // android-apps.mjs, added to every request so the answers keep listing the Android-only apps inside the Android app).
-export function createAppActions({ query = '', api, notify, translate = text => text, describe = error => String((error && error.message) || error), wide = () => false, onData = () => {}, setLearn = () => {} }) {
-  const titleIn = (data, id) => {
-    const app = data && Array.isArray(data.apps) ? data.apps.find(item => item && item.id === id) : null;
-    return app ? app.title : id;
-  };
+export function createAppActions({ query = '', api, notify, translate = text => text, describe = error => String((error && error.message) || error), onData = () => {}, setLearn = () => {} }) {
   const fail = error => notify(`${translate('Failed')}: ${describe(error)}`, 'error');
   const undoable = (text, undo) => notify(translate(text), 'info', { ms: UNDO_MS, action: { label: 'Undo', run: () => { void undo(); } } });
 
@@ -37,13 +33,12 @@ export function createAppActions({ query = '', api, notify, translate = text => 
   async function pin(app, data) {
     const before = pinOrder(data);
     try {
-      const plan = planPin(before, app.id, wide());
+      const plan = planPin(before, app.id);
       if (plan.already) return null;
       const answer = await run(plan.steps);
       if (!answer) return null;
       onData(answer);
-      const dropped = plan.dropped ? titleIn(data, plan.dropped) : null;
-      undoable(pinText(app.title, placeOf(wide()), dropped), () => restore(before));
+      undoable(pinText(app.title), () => restore(before));
       return answer;
     } catch (error) {
       fail(error);

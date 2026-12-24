@@ -9,6 +9,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -135,7 +136,7 @@ function tools(page, touch) {
     // A phone: Mind maps in the bottom navigation (the drawer, open at the start, lies over it: closed first).
     if (touch && await page.locator('#h5-tasks').isVisible().catch(() => false)) { await page.locator('#h5-close-tasks').tap(); await page.locator('#h5-tasks').waitFor({ state: 'hidden' }); }
     // A computer: the full-window view (the rail's Mind maps opens it too, test-h5-nav-rail-browser.cjs).
-    if (touch) await press(page.locator('#h5-bnav-maps')); else await page.evaluate(() => window.H5UI.actions.openMindmaps());
+    if (touch) await phoneGo(page, 'maps'); else await page.evaluate(() => window.H5UI.actions.openMindmaps());
     await page.locator('#mm-new').waitFor();
   };
   // The one list: its rows (service, title, tag) in order, and the lines of the services that cannot list their maps now.

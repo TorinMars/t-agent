@@ -886,17 +886,16 @@ async function row(browser, base, engine, { wide, width = 390, zh = false }) {
   setInfo(engine, { cwd: CWD });
   await until(async () => (await folder.getAttribute('title')).replace(/\u2063/g, '') !== long, 'the folder again');
   if (!wide) {
-    // The box has the focus and there is no system keyboard: the bottom navigation stays, and the row sits right above it, with no empty room.
+    // There is no bottom navigation: the composer sits at the bottom edge, with the system keyboard down and up.
     assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-translate-input');
-    const gap = await page.evaluate(() => document.querySelector('#h5-bnav').getBoundingClientRect().top - document.querySelector('.h5-composer').getBoundingClientRect().bottom);
-    assert.ok(gap >= 3 && gap <= 9, `the composer over the bar (${gap})`);
-    // The system keyboard up (the window gets shorter under the focused box): the bar goes and the row is at the bottom edge; down again, the bar is back.
-    const bar = () => page.evaluate(() => document.documentElement.hasAttribute('data-bnav'));
+    const gap = await page.evaluate(() => window.innerHeight - document.querySelector('.h5-composer').getBoundingClientRect().bottom);
+    assert.ok(gap >= 3 && gap <= 9, `the composer at the bottom edge (${gap})`);
     await page.setViewportSize({ width, height: 500 });
-    await until(async () => { const r = await composer.boundingBox(); const left = 500 - r.y - r.height; return !(await bar()) && left >= 3 && left <= 9; }, `the composer at the bottom over the keyboard (${name})`);
+    await until(async () => { const r = await composer.boundingBox(); const left = 500 - r.y - r.height; return left >= 3 && left <= 9; }, `the composer at the bottom over the keyboard (${name})`);
     await shot(page, `row-${name}-keyboard.png`);
     await page.setViewportSize({ width, height: 844 });
-    await until(bar, `the bar is back (${name})`);
+    // The page takes the keyboard's room back a moment later: wait until the composer is at the bottom and the conversation has its height again.
+    await until(async () => { const r = await composer.boundingBox(); const left = 844 - r.y - r.height; return left >= 3 && left <= 9 && await page.locator('.h5-chat-scroll').evaluate(node => node.clientHeight > 600); }, `the composer back at the bottom (${name})`);
     await settled(page);
   }
   // The person's message: a small block with its time at the left and no row of actions under it. With a pointer Copy and Edit show on hover and with

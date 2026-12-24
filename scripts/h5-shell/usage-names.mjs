@@ -52,6 +52,10 @@ const LABELS = {
   'h5-clip-add': 'Add from this device', 'h5-clip-clear': 'Clear all', 'h5-clip-copy': 'Copy', 'h5-clip-delete': 'Delete', 'h5-clip-more': 'Show more', 'h5-clipboard-cancel': 'Dismiss',
   'h5-clipboard-copy': 'Copy', 'h5-clipboard-copy-translation': 'Copy translation', 'h5-clipboard-translate': 'Translating…', 'h5-close-tasks': 'Close', 'h5-collapse-all': 'Collapse all',
   'h5-command-all': 'All apps', 'h5-command-back': 'Close search', 'h5-command-clear': 'Clear', 'h5-command-more': 'Actions', 'h5-command-row': 'Search result', 'h5-command-tile': 'App tile',
+  'h5-header-links': 'Links', 'h5-header-links-item': 'Links', 'h5-tasklink-item': 'Open link', 'h5-tasklink-more': 'More', 'h5-tasklink-edit': 'Edit links…',
+  'h5-tasklinks-row': 'Open link', 'h5-tasklinks-add': 'Add links…', 'h5-tasklinks-edit': 'Edit links…', 'h5-tasklinks-sheet-row': 'Open link', 'h5-tasklinks-sheet-add': 'Add links…',
+  'h5-tasklinks-sheet-edit': 'Edit links…', 'h5-tasklink-menu-open': 'Open', 'h5-tasklink-menu-copy': 'Copy link', 'h5-tasklink-menu-edit': 'Edit…', 'h5-tasklink-menu-remove': 'Remove',
+  'h5-tasklink-grip': 'Reorder', 'h5-tasklink-remove': 'Remove', 'h5-tasklinks-cancel': 'Cancel', 'h5-tasklinks-save': 'Save', 'h5-tasklinks-paste': 'Add links…',
   'h5-commands': 'Saved commands', 'h5-confirm-accept': 'Confirm', 'h5-confirm-cancel': 'Cancel', 'h5-confirm-extra': 'Extra choice', 'h5-copy-all': 'Copy all', 'h5-copy-close': 'Close',
   'h5-copy-next': 'Next match', 'h5-copy-widen': 'Widen terminal', 'h5-cycle': 'Recent sessions', 'h5-design': 'Docs', 'h5-design-back': 'Back to files', 'h5-design-close': 'Close',
   'h5-design-edit': 'Edit', 'h5-design-files': 'Files', 'h5-design-more': 'More', 'h5-design-more-item': 'Menu item', 'h5-design-outline': 'Outline', 'h5-design-outline-close': 'Close outline',
@@ -220,6 +224,7 @@ export const words = () => [...Object.values(LABELS), ...Object.values(NAMES), .
 
 // The part of the page a control belongs to, by the start of its key: it is said before the control's own label ("Editor: Save").
 const AREAS = [
+  [/^h5-(tasklink|header-links)/, 'Links'],
   [/^h5-(access|authenticator|passkey)/, 'Sign-in'], [/^h5-(backend|claude-code|claude-chat-limit)/, 'Agents'], [/^h5-(all-apps|app-|apps-|phone-apps)/, 'Apps'], [/^h5-android/, 'Android app'], [/^h5-iphone/, 'iPhone app'],
   [/^h5-(attention|guide|browser-request|needs)/, 'T-Attention'], [/^h5-cal/, 'Calendar'], [/^h5-(browser|site-)/, 'Browser'], [/^h5-workflow|^h5-browser-workflows/, 'Workflows'], [/^h5-chat/, 'Chat'], [/^h5-clip/, 'Clipboard'],
   [/^h5-command/, 'Search'], [/^h5-(design|file-|files-)/, 'Docs'], [/^h5-viewer/, 'Picture viewer'], [/^h5-editor/, 'Editor'], [/^h5-(engine-proxy|subscription)/, 'Engine proxy'],

@@ -31,6 +31,7 @@ import { blockEnabled, setBlockEnabled, subscribe as subscribeBlock } from './in
 import { ViewControlScreen } from './lazy-screens.jsx';
 import { BackendBadge } from './BackendBadge.jsx';
 import { backendSwitchOpen } from './BackendSwitch.jsx';
+import { HeaderLinksButton } from './TaskLinks.jsx';
 
 // The device of the shown task, as the task list tags it: its row's own engine tag (h5.js tags the rows whenever the order can be changed or more than one
 // device is listed), drawn by the same DeviceTag in its closed look. Without a tag (one device and no sorting, or a task its list does not show) the
@@ -44,6 +45,7 @@ const HEADER = state => {
     wide: state.wide, sidebarCollapsed: state.sidebarCollapsed, tasksOpen: state.tasksOpen, taskName: state.taskName, sourceLabel: state.sourceLabel,
     sessionName: state.sessionName, terminalWidth: state.terminalWidth, tag: shown ? shown.device : null,
     hasTarget: Boolean(state.shownTarget), agent: state.terminalAgent || '', backend: state.terminalBackend || null, updateDot: Boolean(state.updateDot), notebook: state.notebook, chat: state.chat, viewSwitch: state.viewSwitch,
+    links: state.taskLinks || null,
     typing: state.keyboard === 'draft' && Boolean(state.softKeyboard), touch: state.input === 'touch', compact: isCompact(state),
     backendSwitch: backendSwitchOpen(state) && !state.chat, // the blue tag opens the Switch backend dialog (BackendSwitch.jsx)
   };
@@ -245,11 +247,13 @@ export function Header({ ui }) {
         ) : null}
         {/* "Terminal" and "Chat" of a Claude session. A phone has its button in the terminal's tool row (Terminal.jsx) and, in a chat, in the composer's plus menu. */}
         {state.viewSwitch && !collapsed && wide ? <ViewControlScreen state={state} ui={ui} icons={iconSwitch} /> : null}
+        {/* The phone's Links button (TaskLinks.jsx): a computer has the link bar under the header. */}
+        {!wide && !collapsed ? <HeaderLinksButton ui={ui} info={state.links} /> : null}
         <NewSessionButton ui={ui} touch={state.touch} />
         {narrowBar ? null : <SearchButton ui={ui} />}
         <PlanUsageButton ui={ui} phone={!wide} compact={narrowBar} />
         <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : width} remember={state.hasTarget}
-          offerNew={!wide && tiny} offerSearch={narrowBar || (!wide && tiny)} />
+          offerNew={!wide && tiny} offerSearch={narrowBar || (!wide && tiny)} links={state.links} />
       </Toolbar>
     </AppBar>
   );
@@ -353,7 +357,8 @@ function NotebookHeader({ ui, state, wide, docked, fold, device, tiny }) {
         <NewSessionButton ui={ui} touch={state.touch} />
         <SearchButton ui={ui} />
         <PlanUsageButton ui={ui} phone={!wide} />
-        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} notebook offerNew={!wide && tiny} offerSearch={!wide && tiny} />
+        {!wide ? <HeaderLinksButton ui={ui} info={state.links} /> : null}
+        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} notebook offerNew={!wide && tiny} offerSearch={!wide && tiny} links={state.links} />
       </Toolbar>
     </AppBar>
   );
@@ -418,7 +423,7 @@ function StateWord({ ui }) {
 // Settings, "Mouse handle" (MouseHandleSettings.jsx), not here.
 // The session's own actions (Rename, Copy text, Restart, Switch backend, Fork, Remember this, Delete session) are not here: they are in the session row's
 // menu in the task list, on a phone and on a computer ("Session actions" in docs/design/page-terminal-and-bottom-bar.md).
-function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, offerNew = false, offerSearch = false }) {
+function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, remember = false, offerNew = false, offerSearch = false, links = null }) {
   const anchor = useRef(null);
   const [open, setOpen] = useState(false);
   const [widthOpen, setWidthOpen] = useState(false);
@@ -458,6 +463,17 @@ function MoreMenu({ ui, phone, updateDot, notebook = false, width = null, rememb
             <ListItemIcon sx={wideNow ? { color: 'primary.light' } : undefined}><Icon name="columnWidth" size={20} /></ListItemIcon>
             <ListItemText>{widthLabel(widthItem)}</ListItemText>
             <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', ml: 2 }}><Icon name="treeChevron" size={16} /></Box>
+          </MenuItem>
+        ) : null}
+        {/* "Add links…" of a task without links, else "Links" (the menu, or the sheet of a phone); a task whose engine has no links says so (docs/design/task-links.md). */}
+        {links && (links.ok || links.hint) ? (
+          <MenuItem id="h5-header-links-item" disabled={!links.ok} aria-haspopup="dialog"
+            onClick={() => {
+              setOpen(false);
+              if (links.links.length) ui.actions.openLinksList(anchor.current); else ui.actions.openTaskLinks(links.ref, { focus: 'paste' });
+            }} sx={TOUCH_ROW}>
+            <ListItemIcon><Icon name="link" size={20} /></ListItemIcon>
+            <ListItemText primary={t(links.links.length ? 'Links' : 'Add links…')} secondary={links.ok ? null : t(links.hint)} slotProps={{ secondary: { sx: { whiteSpace: 'normal' } } }} />
           </MenuItem>
         ) : null}
         <InputBlockRow remember={remember} />

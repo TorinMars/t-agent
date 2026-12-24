@@ -28,7 +28,7 @@
 | Step state (T-Attention first-run guide) | check-circle / its outer path | 4765721 | `attentionDone` for a done step, `attentionOpen` for one that is not; decorative, the state is also in hidden text |
 | Hide setup guide (T-Attention first-run guide) | close | 4767096 | `close` |
 | Add task (T-Attention quick add); New session (the session header's `#h5-header-new-session`, 22px) | plus | 7834345 | `add` |
-| Open link (T-Attention edit view and the link button of a row) | link | 4766965 | `link` |
+| Open link (T-Attention edit view and the link button of a row); a task's links (bar, menus, sheet, header button, 14px in the bar) | link | 4766965 | `link` |
 | Scheduled once (the row line of a T-Attention task scheduled once) | time-circle | 4765741 | `clockCircle`, 14px, decorative; Ant Design's clock-circle |
 | Recurring (the row line of a repeating T-Attention task) | sync | 4765811 | `sync`, 14px, decorative |
 | Sends a prompt (the row line of a scheduled T-Attention prompt) | send | 9230696 | `send`, the same icon as Send, 14px, decorative |

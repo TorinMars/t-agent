@@ -228,8 +228,14 @@ const INPUT_ROW = {
   edge: 4, foot: 4, footTouch: 12,
 };
 
+// The web links of a task ("The page" in docs/design/task-links.md; the owner's approved prototypes pr-6nb1hg2ubl and pr-ame0a4je20, 2026-12-24): the
+// computer's link bar under the session header (`bar`, `barTouch` in touch input mode), its items (`item` high with a `icon` link icon and `fontSize`
+// text, at most `maxWidth` wide) and the width of the Links menu.
+const TASK_LINKS = { bar: 26, barTouch: 44, item: 24, maxWidth: 140, icon: 14, fontSize: 12, gap: 4, menu: 320, dialog: 560 };
+
 const OPTIONS = {
   palette,
+  taskLinks: TASK_LINKS,
   sessionState: SESSION_STATE,
   inputRow: INPUT_ROW,
   typography: CHAT_TYPE,

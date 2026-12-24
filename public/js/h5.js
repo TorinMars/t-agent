@@ -1054,6 +1054,18 @@
   ui.actions.expandAll = () => setAllExpanded(true);
   ui.actions.collapseAll = () => setAllExpanded(false);
   ui.actions.closeTasks = closeTasks;
+  // On a phone the drawer lies over every destination's page ("The rail on a phone" in docs/design/page-navigation.md). A page that opens while the drawer
+  // is open (a link, a notice's tap, the command bar, the start of the page) would be hidden under it: the drawer closes. The menu button and the edge
+  // swipe open the drawer over a page that is shown already, which changes no page and is left alone.
+  const pageKey = state => (state.settingsOpen ? 'settings' : state.attention && state.attention.open ? 'attention' : state.app ? `app:${state.app.id}` : '');
+  let shownPage = pageKey(ui.get());
+  ui.subscribe(() => {
+    const state = ui.get();
+    const next = pageKey(state);
+    if (next === shownPage) return;
+    shownPage = next;
+    if (next && state.tasksOpen && !isWide()) closeTasks();
+  });
   // Force refresh: forget what the browser kept for this site (Cache Storage) and load the page again from the network, so a phone that holds an old
   // copy of the scripts gets the new ones. The login, the settings and the open task are kept (they are in the cookie and localStorage).
   ui.actions.refresh = async () => {

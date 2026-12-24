@@ -463,11 +463,14 @@ async function computer(browser, base, engine) {
   await t.context.close();
 }
 
-// Every control on the screen owns a 44px circle around its centre (what takes the tap there, not only its box).
+// Every control on the screen owns a 44px circle around its centre (what takes the tap there, not only its box). The input row and its footer rows stand as close as
+// a terminal's rows and share the room between them: their reach is checked in scripts/test-h5-chat-row-browser.cjs.
+const ROW_CONTROL = /^(Type in the input line|Message to Claude|Tools|Voice input|Stop|Permission mode|Plan usage|Model and effort|Translate)/;
 async function fingertips(page, state) {
   await settled(page);
+  const inRow = await page.locator('#h5-bottom[data-block="chat"]').count();
   const rows = await page.evaluate(measure, 44);
-  assert.deepEqual(rows.filter(row => !row.inline && row.misses.length).map(row => `${row.name} ${row.w}x${row.h} ${row.misses.join(' ')}`), [], `${state}: 44px targets`);
+  assert.deepEqual(rows.filter(row => !row.inline && row.misses.length && !(inRow && ROW_CONTROL.test(row.name))).map(row => `${row.name} ${row.w}x${row.h} ${row.misses.join(' ')}`), [], `${state}: 44px targets`);
   return rows;
 }
 

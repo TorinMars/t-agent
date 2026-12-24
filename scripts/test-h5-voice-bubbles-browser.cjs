@@ -643,7 +643,8 @@ async function chatComposer(browser, classic = false) {
     let at = await kit.hold('chat words');
     const seen = await checkPlace(page, mic, classic ? 'the chat composer' : 'the chat row');
     assert.deepEqual(seen.pills.map(pill => pill.id), OUTCOMES);
-    assert.match(seen.status.text, /release to translate and send$/);
+    assert.equal(Boolean(seen.status), classic, 'the row says it in its own caption');
+    assert.match(seen.words, /release to translate and send$/);
     await shot(page, classic ? 'chat-classic-held' : 'chat-held');
     await kit.up();
     await page.waitForFunction(() => document.getElementById('h5-translate-input').value === '' && !window.H5UI.get().translating, null, { timeout: 8000 });

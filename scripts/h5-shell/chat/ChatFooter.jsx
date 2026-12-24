@@ -57,7 +57,7 @@ function Folder({ ui, cwd, short, touch }) {
       <Box component="span" className="h5-chat-folder-name" sx={{ ...CUT, flex: head ? '0 0 auto' : '0 1 auto', maxWidth: '100%' }}>{tail}</Box>
     </Box>
   );
-  const place = { flex: '0 1 auto', minWidth: '6ch', maxWidth: '40ch' };
+  const place = { flex: '0 1 auto', minWidth: 'var(--h5-chat-folder-least)', maxWidth: '40ch' };
   return touch ? <Box component="span" id="h5-chat-folder" className="h5-chat-folder" title={words} sx={{ ...CUT, ...place }}>{text}</Box> : (
     <ButtonBase id="h5-chat-folder" className="h5-chat-folder" aria-label={`${t('Working directory')} ${words}`} title={words} onClick={() => ui.actions.openDesign()} sx={[control(false), place]}>{text}</ButtonBase>
   );
@@ -112,8 +112,8 @@ export function ChatFooter({ ui, chat, view, phone, onPanel }) {
           </>
         ) : null}
       </Box>
-      <Box ref={line} className="h5-chat-footer-info" data-shape={`${shape.folder} ${shape.model}`}
-        sx={{ ...LINE, '& > [data-part]': { display: 'flex', flex: '0 0 auto', minWidth: 0 }, '& > [data-part="folder"]': { flex: '0 1 auto', minWidth: '6ch' }, '&[data-drop~="branch"] > [data-part="branch"], &[data-drop~="context"] > [data-part="context"]': { display: 'none' }, '&[data-drop~="model"] > [data-part="model"]': { flex: '0 1 auto' } }}>
+      <Box ref={line} className="h5-chat-footer-info" style={{ '--h5-chat-folder-least': `${Math.min(6, folderName(info.cwd || '').length)}ch` }} data-shape={`${shape.folder} ${shape.model}`}
+        sx={{ ...LINE, '& > [data-part]': { display: 'flex', flex: '0 0 auto', minWidth: 0 }, '& > [data-part="folder"]': { flex: '0 1 auto', minWidth: 'var(--h5-chat-folder-least)' }, '&[data-drop~="branch"] > [data-part="branch"], &[data-drop~="context"] > [data-part="context"]': { display: 'none' }, '&[data-drop~="model"] > [data-part="model"]': { flex: '0 1 auto' } }}>
         {parts.map(([name, part], index) => <Box key={name} component="span" data-part={name}>{index ? DOT : null}{part}</Box>)}
       </Box>
     </Box>

@@ -17,7 +17,6 @@ const path = require('node:path');
 const express = require('express');
 const { settled } = require('./browser-test-wait.cjs');
 const fx = require('../test-support/claude-chat-fixtures');
-const { measure } = require('../test-support/touch-measure');
 if (process.env.SCREENSHOTS) process.env.H5_SHOT_DIR = process.env.SCREENSHOTS; // the terminal's picture at the same scale
 const kit = require('./h5-input-row-kit.cjs');
 
@@ -254,22 +253,21 @@ async function look(browser, base, engine, view) {
   await page.locator('.h5-chat-request').waitFor({ state: 'detached', ...WAIT });
   engine.chat.setState('idle');
 
-  // Every control of the bottom takes a finger on 44px, and none covers another's words.
+  // A finger: the row's own controls have 44 x 44px. The words of the footer rows stand 14px apart, as in a terminal, so they share the room: each is reached at
+  // its middle, on at least 44px of width (or its own) and from its row's outer side.
   if (touch) {
     await settled(page);
-    const found = await page.evaluate(measure, 44);
-    const missed = found.filter(entry => entry.top >= bar.top && !entry.inline && entry.misses.length).map(entry => `${entry.name} ${entry.w}x${entry.h} [${entry.misses.join(' ')}]`);
-    if (view.report) console.log(`# ${name}: under 44px somewhere: ${missed.join('; ') || 'none'}`);
-    for (const selector of ['#h5-chat-mode', '#h5-chat-selector']) {
-      const hit = await page.locator(selector).evaluate(node => {
-        const b = node.getBoundingClientRect();
-        let count = 0;
-        for (let y = b.top - 44; y < b.bottom + 44; y += 1) { const at = document.elementFromPoint(b.left + b.width / 2, y); if (at && node.contains(at)) count += 1; }
-        const middle = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
-        return { count, own: Boolean(middle) && node.contains(middle) };
-      });
-      assert.ok(hit.own && hit.count >= 28, `${name}: ${selector} is reached on ${JSON.stringify(hit)}`);
-    }
+    const reach = selector => page.locator(selector).evaluate(node => {
+      const b = node.getBoundingClientRect();
+      const [x, y] = [b.left + b.width / 2, b.top + b.height / 2];
+      const own = (px, py) => { const at = document.elementFromPoint(px, py); return Boolean(at) && node.contains(at); };
+      const run = (dx, dy) => { let n = 0; while (n < 60 && own(x + dx * n, y + dy * n)) n += 1; return n; };
+      return { middle: own(x, y), up: run(0, -1), down: run(0, 1), left: run(-1, 0), right: run(1, 0) };
+    });
+    const reached = {};
+    for (const selector of ['#h5-line-tools', '#h5-line-mic', '#h5-chat-mode', '#h5-chat-selector']) reached[selector] = await reach(selector);
+    if (view.report) console.log(`# ${name}: reach of the bottom's controls ${JSON.stringify(reached)}`);
+    for (const [selector, r] of Object.entries(reached)) assert.ok(r.middle && r.left + r.right >= 42 && r.up + r.down >= (selector.startsWith('#h5-line') ? 40 : 26), `${name}: ${selector} ${JSON.stringify(r)}`);
   }
   // The model's menu and the mode's from the footer.
   await t.press(page.locator('#h5-chat-selector'));

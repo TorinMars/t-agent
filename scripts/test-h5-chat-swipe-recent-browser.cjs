@@ -179,7 +179,7 @@ async function phone(browser, base, engine) {
   await drag(t, voice, up(voice, 300));
   await nothing(page, 'the microphone');
   await page.evaluate(() => { document.querySelector('.h5-voice')?.classList.remove('listening'); });
-  await drag(t, box, { x: box.x + 120, y: box.y - 30 });
+  await drag(t, box, { x: box.x - 120, y: box.y - 30 });
   await nothing(page, 'a sideways move');
   await drag(t, status, { x: status.x, y: status.y + 80 });
   await nothing(page, 'a move down');

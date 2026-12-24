@@ -10,7 +10,7 @@
 // scripts/test-h5-voice-bubbles-browser.cjs); reduced motion; a plain shell has the row docked under the terminal;
 // Chinese; a narrow window; the switch off keeps the classic bar. No PTY resize but the mode's own. H5_SHOT_DIR=<dir> saves screenshots.
 const assert = require('node:assert/strict');
-const { ontoPrompt, focusIs, area, CLEAR, columnCovered, around, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, focusOf, shot, screenOf, onRow, drawBoxed, dialogField, drawDialog, drawFooter, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, centre, cardKit, launch, promptOf } = require('./h5-input-row-kit.cjs');
+const { grownChecks, ontoPrompt, focusIs, area, CLEAR, columnCovered, around, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, focusOf, shot, screenOf, onRow, drawBoxed, dialogField, drawDialog, drawFooter, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, centre, cardKit, launch, promptOf } = require('./h5-input-row-kit.cjs');
 useOrigin('http://localhost:4597');
 const GREEN = 'rgb(102, 187, 106)'; // the theme's success colour: our row
 const handleShown = page => page.waitForFunction(() => document.getElementById('h5-mouse-handle')?.style.display === 'block', null, { timeout: 5000 });
@@ -148,10 +148,19 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       near((await promptOf(page)).bottom, grown.b.bottom, 0.6, 'the button stays on Claude\'s row, the last one');
       assert.equal(await columnCovered(page, false), true, 'the terminal\'s own rule and prompt are not seen beside the draft');
       await shot(page, 'three-lines');
+      // Every line the draft adds covers the whole width, up to the most it takes on this window; then it scrolls inside.
+      await grownChecks(page, [2, 3], { label: 'computer' });
+      await page.locator('#h5-translate-input').fill(Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n'));
+      await page.waitForFunction(cell => document.getElementById('h5-bottom').getBoundingClientRect().height > 5 * cell, screen.cell);
+      const most = await page.evaluate(cell => { const bar = document.getElementById('h5-bottom').getBoundingClientRect(); const left = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect().left + 3; const rows = Math.round(bar.height / cell); return Array.from({ length: rows - 1 }, (_, i) => Boolean(document.elementFromPoint(left, bar.top + (i + 0.5) * cell)?.closest('#h5-bottom'))); }, screen.cell);
+      assert.ok(most.length >= 5 && most.every(Boolean), `the most lines: ${most.length} added rows covered`);
+      await shot(page, 'most-lines');
+      await page.locator('#h5-translate-input').fill('line one\nline two\nline three');
+      await page.waitForFunction(cell => Math.abs(document.getElementById('h5-bottom').getBoundingClientRect().height - 3 * cell) < 1.5, screen.cell);
 
       // With a pointer nothing grows: a click one row above the line is the terminal's.
       const above = await rect(page, '#h5-translate');
-      await page.mouse.click(above.left + 40, above.top - 8);
+      await page.mouse.click(above.left + 40, above.top - screen.cell - 8); // (above the rule this grown draft draws)
       await focusIs(page, 'terminal', 'a click above the line goes to the terminal');
       await page.locator('#h5-translate-input').click();
       // A click on Claude's mark folds our row away: Claude's own input shows with its own cursor, nothing is drawn, the draft is kept, the focus in the terminal.
@@ -918,6 +927,14 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       const before = (await sentOf(page)).length;
       await page.keyboard.press('ArrowUp');
       await page.waitForFunction(count => window.sockets.at(-1).sent.slice(count).some(item => item.includes('[A')), before, { timeout: 3000 });
+      // A draft that wraps on the field: the lines under its first one cover the whole width, with no rule.
+      await page.locator('#h5-translate-input').fill('a long answer of my own that says which of the two I would take and why, '.repeat(3));
+      await page.waitForFunction(() => document.getElementById('h5-bottom').getAttribute('data-grown') === 'option');
+      const wrapped = await page.evaluate(() => { const bar = document.getElementById('h5-bottom'); const box = bar.getBoundingClientRect(); const drawn = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect(); const cell = drawn.height / window.terms.at(-1).rows; const hit = y => (document.elementFromPoint(drawn.left + 3, y)?.closest('#h5-bottom') ? 'row' : 'terminal'); return [hit(box.top + cell / 2), hit(box.top + 1.5 * cell), hit(box.top - cell / 2), getComputedStyle(bar, '::before').content]; });
+      assert.deepEqual(wrapped, ['terminal', 'row', 'terminal', 'none']);
+      await shot(page, 'dialog-field-wrapped');
+      await page.locator('#h5-translate-input').fill('');
+      await page.waitForFunction(() => !document.getElementById('h5-bottom').hasAttribute('data-grown'));
       // A permission dialog after Tab (made-up text): the field is what follows "No, ", and that label stays the terminal's.
       await page.evaluate(() => new Promise(done => {
         const term = window.terms.at(-1);

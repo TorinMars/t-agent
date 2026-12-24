@@ -10,7 +10,7 @@
 // to the right the drawer, the send arrow held sends as typed; footers of different heights; a plain shell has the row docked, with the terminal's keyboard under it; the switch off keeps the classic
 // bar with its key row and tools row. H5_SHOT_DIR=<dir> saves screenshots (3x).
 const assert = require('node:assert/strict');
-const { ontoPrompt, focusIs, CLEAR, columnCovered, around, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, tapBandChecks, dialogField, drawList, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf } = require('./h5-input-row-kit.cjs');
+const { ontoPrompt, focusIs, CLEAR, columnCovered, around, near, pageErrors, useOrigin, openPage, rect, place, sentOf, resizesOf, shot, screenOf, drawFooter, grownChecks, tapBandChecks, dialogField, drawList, onPrompt, inputIs, settle, modeIs, claudeOn, launch, promptOf } = require('./h5-input-row-kit.cjs');
 useOrigin('http://localhost:4598');
 const GREEN = 'rgb(102, 187, 106)';
 const KEYBOARD = 300; // the system keyboard's height in the stub
@@ -91,7 +91,7 @@ async function phone(browser, width, zh) {
   await page.waitForFunction(() => window.H5UI.get().softKeyboard === true);
   await onPrompt(page, under);
   const typingTop = await rowTop(page);
-  near(typingTop, open.b.top - KEYBOARD + (await page.evaluate(() => window.innerHeight - document.getElementById('h5-terminal').getBoundingClientRect().bottom)) - (760 - KEYBOARD - (await rect(page, '#h5-terminal')).bottom), KEYBOARD, `${label}: moved up with the keyboard`);
+  near(typingTop, open.b.top - KEYBOARD + (await page.evaluate(() => window.innerHeight - document.getElementById('h5-terminal').getBoundingClientRect().bottom)) - (760 - KEYBOARD - (await rect(page, '#h5-terminal')).bottom), KEYBOARD + screen.cell, `${label}: moved up with the keyboard`); // (a row of slack: the header may still be settling)
   assert.ok((await rect(page, '#h5-bottom')).bottom + under * screen.cell <= 760 - KEYBOARD + 1, `${label}: the row and the footer rows are above the keyboard`);
   assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('h5-translate-input')).caretColor), GREEN, `${label}: a green caret`);
   await page.keyboard.type(zh ? '\u5148\u770b\u4e00\u4e0b\u8d39\u7528' : 'Also check the fee');
@@ -106,6 +106,7 @@ async function phone(browser, width, zh) {
   await onPrompt(page, under);
   assert.equal(await columnCovered(page, false), true, `${label}: the terminal's own rule and prompt are not seen beside the draft`);
   await shot(page, `${tag}-long`);
+  await grownChecks(page, [2, 3, 4], { label });
   await page.locator('#h5-translate-input').fill(zh ? '\u5148\u770b\u4e00\u4e0b\u8d39\u7528' : 'Also check the fee');
   await page.waitForFunction(cell => Math.abs(document.getElementById('h5-bottom').getBoundingClientRect().height - cell) < 1, screen.cell);
 

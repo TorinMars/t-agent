@@ -398,4 +398,34 @@ async function tapBandChecks(page, { below = true, label = '' } = {}) {
   await page.waitForTimeout(200);
   assert.equal(await focusOf(page), 'none', `${label}: a drag from the band is no tap`);
 }
-module.exports = { tapBandChecks, ontoPrompt, focusIs, SHOTS, CLEAR, columnCovered, around, STREAM, near, pageErrors, useOrigin, openPage, rect, area, place, sentOf, resizesOf, focusOf, shot, drawPrompt, screenOf, onRow, drawFooter, drawBoxed, drawDialog, dialogField, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, cellOf, centre, reload, cardKit, launch, promptOf };
+// A draft of `lines` lines over the prompt: the lines it adds cover the whole width, under the row's own rule; the input's row keeps the program's mark; a
+// shorter draft gives the rows back. -> nothing; the box is left empty.
+async function grownChecks(page, counts, { label = '', shoot = null } = {}) {
+  const screen = await screenOf(page);
+  const look = () => page.evaluate(() => {
+    const bar = document.getElementById('h5-bottom');
+    const box = bar.getBoundingClientRect();
+    const drawn = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect();
+    const cell = drawn.height / window.terms.at(-1).rows;
+    const what = (x, y) => { const node = document.elementFromPoint(x, y); return !node ? '' : node.closest('#h5-row-prompt') ? 'mark' : node.closest('#h5-bottom') ? 'row' : node.closest('.h5-xterm') ? 'terminal' : node.id || node.tagName; };
+    const rows = Math.round(box.height / cell);
+    const added = [];
+    for (let i = 0; i < rows - 1; i += 1) added.push(what(drawn.left + 3, box.top + (i + 0.5) * cell).replace('mark', 'row')); // (in touch input mode the clear button's 44px area reaches up into them)
+    const rule = getComputedStyle(bar, '::before');
+    return { rows, added, input: what(drawn.left + 3, box.bottom - cell / 2), rule: what(drawn.left + 3, box.top - cell / 2).replace('mark', rows === 1 ? 'terminal' : 'row'), above: what(drawn.left + 3, box.top - 1.5 * cell), drawsRule: rule.content !== 'none' && rule.backgroundImage.includes('gradient'), grown: bar.getAttribute('data-grown') };
+  });
+  const fill = async count => {
+    await page.locator('#h5-translate-input').fill(Array.from({ length: count }, (_, i) => `line ${i + 1}`).join('\n'));
+    await page.waitForFunction(({ n, cell }) => Math.abs(document.getElementById('h5-bottom').getBoundingClientRect().height - n * cell) < 1.5, { n: count, cell: screen.cell });
+    await page.waitForFunction(on => document.getElementById('h5-bottom').hasAttribute('data-grown') === on, count > 1);
+  };
+  for (const count of counts) {
+    await fill(count);
+    assert.deepEqual(await look(), { rows: count, added: Array(count - 1).fill('row'), input: 'mark', rule: 'row', above: 'terminal', drawsRule: true, grown: 'prompt' }, `${label}: ${count} lines`);
+    if (shoot) await shoot(count);
+  }
+  await fill(1);
+  assert.deepEqual(await look(), { rows: 1, added: [], input: 'mark', rule: 'terminal', above: 'terminal', drawsRule: false, grown: null }, `${label}: the rows are the terminal's again`);
+  await page.locator('#h5-translate-input').fill('');
+}
+module.exports = { grownChecks, tapBandChecks, ontoPrompt, focusIs, SHOTS, CLEAR, columnCovered, around, STREAM, near, pageErrors, useOrigin, openPage, rect, area, place, sentOf, resizesOf, focusOf, shot, drawPrompt, screenOf, onRow, drawFooter, drawBoxed, drawDialog, dialogField, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, cellOf, centre, reload, cardKit, launch, promptOf };

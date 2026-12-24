@@ -376,14 +376,22 @@ function useRowPlace(root, ui, floating, mode, cell, promptRow, field, session) 
     node.style.setProperty('--h5-ib-lines', String(now.current.lines || 1));
     node.style.left = `${Number((left - app.left).toFixed(2))}px`;
     node.style.bottom = `${Number((app.bottom - area.bottom + bottom).toFixed(2))}px`; // a row edge may be between two px
-    node.style.right = open ? `${Math.round(app.right - area.right + rightInset({ area, handle: handleBox(), bottom, height }))}px` : 'auto';
+    const inset = open ? rightInset({ area, handle: handleBox(), bottom, height }) : 0;
+    node.style.right = open ? `${Math.round(app.right - area.right + inset)}px` : 'auto';
+    // A draft longer than the program's input lies over the terminal's output: those lines are covered over the whole width (`BLOCK_SURFACE`), from the
+    // terminal's left edge (`--h5-ib-indent`) to its right one (`--h5-ib-inset`, past the handle's inset).
+    const grown = open && now.current.cell > 0 && height > (now.current.lines || 1) * now.current.cell + now.current.cell / 2;
+    if (grown) node.setAttribute('data-grown', now.current.option ? 'option' : 'prompt'); else node.removeAttribute('data-grown');
+    node.style.setProperty('--h5-ib-indent', `${Math.max(0, Number((left - area.left).toFixed(2)))}px`);
+    node.style.setProperty('--h5-ib-inset', `${Math.max(0, Math.round(inset))}px`);
     node.style.setProperty('--h5-ib-span', `${Math.max(0, Math.round(area.right - left))}px`); // the fold caption's width (InputLine.jsx `FoldNote`)
     setBoxRange(open ? { bottom: Math.round(bottom), top: Math.round(bottom + height) } : null); // the browser request card keeps clear of the open row
   }, [root]);
   useLayoutEffect(() => {
     const node = root.current;
     if (!floating || !node) {
-      if (node) for (const name of ['left', 'right', 'bottom', '--h5-ib-span', '--h5-ib-mark', '--h5-ib-lines']) node.style.removeProperty(name);
+      if (node) for (const name of ['left', 'right', 'bottom', '--h5-ib-span', '--h5-ib-mark', '--h5-ib-lines', '--h5-ib-indent', '--h5-ib-inset']) node.style.removeProperty(name);
+      if (node) node.removeAttribute('data-grown');
       setBoxRange(null);
       return undefined;
     }
@@ -460,6 +468,15 @@ const BLOCK_SURFACE = theme => ({
   '&[data-block="none"] .h5-ib-prompt': { visibility: 'hidden' },
   // Over the program's input only the cells of its text are covered (`--h5-ib-lines` of them, more for a longer draft), in the terminal's colour.
   '&[data-block="open"]': { width: 'auto', minHeight: `calc(var(--h5-ib-lines, 1) * ${ROW})`, bgcolor: 'var(--h5-ib-bg, var(--h5-bg))', '& #h5-translate': ROW_FORM(theme) },
+  // The lines a longer draft adds, over the whole width of the terminal: above the input's rows on the prompt, under the first rows of a dialog's field. The
+  // input's own rows keep the program's mark. Over the prompt the draft has covered the terminal's rule above it, so the row draws one over its top line.
+  '&[data-grown]::after': { content: '""', position: 'absolute', zIndex: -1, left: 'calc(var(--h5-ib-indent, 0px) * -1)', right: 'calc(var(--h5-ib-inset, 0px) * -1)', bgcolor: 'var(--h5-ib-bg, var(--h5-bg))' },
+  '&[data-grown="prompt"]::after': { top: 0, bottom: `calc(var(--h5-ib-lines, 1) * ${ROW})` },
+  '&[data-grown="option"]::after': { top: `calc(var(--h5-ib-lines, 1) * ${ROW})`, bottom: 0 },
+  '&[data-grown="prompt"]::before': {
+    content: '""', position: 'absolute', bottom: '100%', height: ROW, left: 'calc(var(--h5-ib-indent, 0px) * -1)', right: 'calc(var(--h5-ib-inset, 0px) * -1)',
+    background: `linear-gradient(${theme.inputRow.rule}, ${theme.inputRow.rule}) center / 100% 1px no-repeat var(--h5-ib-bg, var(--h5-bg))`,
+  },
   // Our row is empty while the program's own input holds text: nothing is drawn, so what was typed there is seen. The field is there: typing or a tap on it
   // makes the row ours to see again.
   '&[data-block="open"][data-hollow]': {

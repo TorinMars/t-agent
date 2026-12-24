@@ -894,6 +894,8 @@ async function row(browser, base, engine, { wide, width = 390, zh = false }) {
     await until(async () => { const r = await composer.boundingBox(); const left = 500 - r.y - r.height; return left >= 3 && left <= 9; }, `the composer at the bottom over the keyboard (${name})`);
     await shot(page, `row-${name}-keyboard.png`);
     await page.setViewportSize({ width, height: 844 });
+    // The page takes the keyboard's room back a moment later: wait until the composer is at the bottom and the conversation has its height again.
+    await until(async () => { const r = await composer.boundingBox(); const left = 844 - r.y - r.height; return left >= 3 && left <= 9 && await page.locator('.h5-chat-scroll').evaluate(node => node.clientHeight > 600); }, `the composer back at the bottom (${name})`);
     await settled(page);
   }
   // The person's message: a small block with its time at the left and no row of actions under it. With a pointer Copy and Edit show on hover and with

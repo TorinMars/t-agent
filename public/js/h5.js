@@ -6218,6 +6218,9 @@
     const terminalLink = asked.terminal;
     const attentionAsked = 'attention' in asked;
     const mapAsked = 'map' in asked;
+    // A link to a destination page. On a phone the drawer lies over every page, so it does not open by itself over one, asked for here or shown already.
+    const pageAsked = attentionAsked || mapAsked || ['proto', 'mail', 'settings', 'learn'].some(kind => kind in asked);
+    const pageShown = () => { const s = ui.get(); return Boolean(s.settingsOpen || s.app || (s.attention && s.attention.open)); };
     // The link of the T-Attention task of a restart (?restartList=<instance id>): the list of interrupted sessions opens.
     if ('restart' in asked) setTimeout(() => ui.actions.openRestartList(), 0);
     // A link into Learn (?learn=coach, the coach's reminder in T-Attention; ?learn=mistakes, progress … a screen of Learn, LEARN_VIEWS). Once the switch is
@@ -6250,7 +6253,7 @@
     }
     renderTasks(); // "Loading…"
     // A phone with nothing to bring back opens on the task sheet at once; that does not wait for the lists.
-    if (!terminalAsked && !attentionAsked && !mapAsked && !(savedId > 0) && !isWide()) ui.set({ tasksOpen: true, wide: false });
+    if (!terminalAsked && !pageAsked && !pageShown() && !(savedId > 0) && !isWide()) ui.set({ tasksOpen: true, wide: false });
     const reads = new Map([[LOCAL, loadSource(LOCAL)]]);
     if (assumed !== LOCAL) reads.set(assumed, loadSource(assumed));
     void loadLinks(); // the "⋯" of a task needs it, the list does not wait for it
@@ -6291,7 +6294,7 @@
     if (!task) showEmpty('Choose a session', { create: true }); // nothing to bring back: "New session" instead of an input row
     startReady = true;
     evaluateStart();
-    // A wide screen always has the sidebar. A phone opens the sheet only when no task is shown, and not over Settings opened meanwhile.
-    if (isWide() || (!task && !ui.get().settingsOpen && !attentionAsked)) openTasks();
+    // A wide screen always has the sidebar. A phone opens the sheet only when no task is shown, and not over a destination's page.
+    if (isWide() || (!task && !pageAsked && !pageShown())) openTasks();
   })();
 })();

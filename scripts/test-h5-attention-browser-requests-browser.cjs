@@ -150,6 +150,10 @@ async function waitTasks(page, touch) {
 
 async function openPanel(page, how) {
   await openAttention(page, how);
+  await openPanelSettled(page);
+}
+
+async function openPanelSettled(page) {
   await page.locator(`${SHEET} .h5-attention-panel`).waitFor({ state: 'visible' });
   await page.waitForFunction(sheet => { const el = document.querySelector(`${sheet} .h5-attention-panel`); return el && ['none', 'matrix(1, 0, 0, 1, 0, 0)'].includes(getComputedStyle(el).transform); }, SHEET);
 }
@@ -180,7 +184,9 @@ async function phone(browser) {
   await settle(page);
   assert.equal(await page.locator('.h5-notice-banner .h5-notice-title').first().textContent(), 'Needs you · FIX LOGIN', 'the newest request on top');
   assert.equal(await page.locator('.h5-notice-more').textContent(), '1 more', 'the site request is the banner behind');
-  await openPanel(page, 'tap');
+  // By the action: the banner lies over the top of the drawer's rail until it goes, and this scene keeps the banner.
+  await page.evaluate(() => window.H5UI.actions.openAttention());
+  await openPanelSettled(page);
   await cardOf(page, 'ap_action_1').waitFor();
   assert.equal(await page.locator(`${SHEET} .h5-browser-request`).count(), 2);
   const needs = page.locator(`${SHEET} .h5-attention-group[data-group="needs_you"]`);

@@ -14,7 +14,7 @@ const { openGroup, openPluginPage } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const { openAttention } = require('./h5-phone-nav.cjs');
+const { phoneGo, openAttention } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -96,7 +96,8 @@ async function openPage(browser, { viewport, touch = true, db: start = {} }) {
   if (!(await row.isVisible())) await page.locator('.h5-task-item', { hasText: 'Fix login' })[how]();
   await row[how]();
   await page.waitForFunction(() => innerWidth >= 900 || !document.body.classList.contains('h5-tasks-open') && Math.abs(document.getElementById('h5-app').getBoundingClientRect().left) < 0.5);
-  await page.locator('#h5-attention').waitFor({ state: 'attached' }); // in More tools (hidden) on a computer
+  // In More tools (hidden) on a computer; a phone reaches it from the drawer's rail.
+  await page.waitForFunction(() => window.H5UI && window.H5UI.actions.openAttention && window.H5UI.get().attention.status === 'ready');
   return { context, page, errors, calls, db, how };
 }
 
@@ -179,7 +180,7 @@ async function openPanel(page, how) {
       assert.equal(await page.locator('#h5-guide .h5-guide-done-line').textContent(), 'Claude Code on this machine reports here.');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-guide-phone-390-done.png') });
 
-      await page.locator('#h5-attention-close')[how]();
+      await phoneGo(page, 'sessions'); // a phone's page has the menu button, no close button
       await page.locator('#h5-attention-sheet .h5-attention-panel').waitFor({ state: 'hidden' });
       await openPanel(page, how);
       await page.waitForFunction(() => document.querySelector('#h5-attention-empty'));
@@ -204,7 +205,7 @@ async function openPanel(page, how) {
       await page.locator('#h5-guide-close-panel')[how]();
       await guide(page).waitFor({ state: 'detached' });
       assert.deepEqual(puts(calls), [{ dismissed: true }]);
-      await page.locator('#h5-attention-close')[how]();
+      await phoneGo(page, 'sessions'); // a phone's page has the menu button, no close button
       await page.locator('#h5-attention-sheet .h5-attention-panel').waitFor({ state: 'hidden' });
       // Settings → Plugin market → T-Attention's page: "Show setup guide" brings it back.
       await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));

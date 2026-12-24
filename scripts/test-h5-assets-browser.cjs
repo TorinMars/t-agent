@@ -149,7 +149,7 @@ async function waitFor(condition, what) {
       assert.equal(await page.evaluate(() => I18n.get()), zh ? 'zh' : 'en');
       // Each part of a combined script ran: the globals of the first run (i18n, toast, client auth) and of the second (the terminal helpers, mind map).
       assert.deepEqual(await page.evaluate(() => [typeof I18n, typeof Toast, typeof TerminalProtocol, typeof VoiceInput, typeof MindMap]), Array(5).fill('object'));
-      if (zh) assert.ok(/[\u4e00-\u9fff]/.test(await page.locator('body').innerText()), 'the Chinese page is drawn in Chinese');
+      if (zh) assert.ok(/[\u4e00-\u9fff]/.test(await page.evaluate(() => document.body.innerText + [...document.querySelectorAll('[aria-label]')].map(el => el.getAttribute('aria-label')).join(' '))), 'the Chinese page is drawn in Chinese');
       const all = seen.filter(entry => entry.url === '/h5' || isAsset(entry));
       firstLoad[zh ? 'zh' : 'en'] = { requests: all.length, bytes: all.reduce((sum, entry) => sum + entry.bytes, 0), encodings: [...new Set(loaded.map(entry => entry.encoding))].join('/') };
       await context.close();

@@ -219,7 +219,7 @@ async function phone(browser) {
   await finger.drag({ x: 150, y: paper2.bottom - 10 }, { x: 150, y: 40 }); // the grip
   await layerGone(page, 'h5-settings');
 
-  // The bar: Settings and the pinned Learn open their layers, a second tap closes; one layer at a time.
+  // The drawer's rail: Settings and the pinned Learn open their layers, one layer at a time.
   await phoneGo(page, 'learn');
   await page.locator('#h5-learn .h5-layer').waitFor({ state: 'visible' });
   assert.equal(await openId(page), 'learn');
@@ -228,8 +228,10 @@ async function phone(browser) {
   assert.equal(await openId(page), 'settings');
   await page.waitForFunction(() => !document.querySelector('#h5-learn .h5-layer'), null, { timeout: 4000 });
   await phoneGo(page, 'settings');
+  assert.equal(await openId(page), 'settings', 'choosing the shown destination on the drawer\'s rail only closes the drawer');
+  await phoneGo(page, 'sessions');
   await layerGone(page, 'h5-settings');
-  assert.equal(await openId(page), null, 'a second tap on the open layer closed it');
+  assert.equal(await openId(page), null);
   // Sessions closes a layer.
   await phoneGo(page, 'learn');
   await page.locator('#h5-learn .h5-layer').waitFor({ state: 'visible' });

@@ -16,10 +16,12 @@ async function phoneGo(page, view) {
 
 module.exports = { phoneDrawer, phoneGo };
 
-// Opens T-Attention on any layout: the rail's item or the "More" item where there is one on screen, else (a phone) the drawer's rail.
+// Opens T-Attention on any layout: the "More" item where its menu is open, else the computer's rail, else (a phone) the drawer's rail.
 async function openAttention(page, how = 'click') {
-  const item = page.locator('#h5-nav-attention:visible, #h5-attention:visible').first();
-  if (await item.count()) await item[how]();
+  const more = page.locator('#h5-attention:visible');
+  const rail = page.locator('#h5-columns-nav #h5-nav-attention:visible');
+  if (await more.count()) await more[how]();
+  else if (await rail.count()) await rail[how]();
   else if (page.viewportSize().width < 900) await phoneGo(page, 'attention');
   else await page.locator('#h5-attention')[how]();
 }

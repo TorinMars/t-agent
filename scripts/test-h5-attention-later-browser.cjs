@@ -200,7 +200,7 @@ async function testPhone(browser) {
   const { context, page, how } = await openPage(browser, world, { viewport: { width: 390, height: 844 } });
   // One count: waiting for you (1) + in review (2) + due reminders (2) = 5; the badge and the header line say the same.
   await page.waitForFunction(`${ATTENTION_LABEL} === 'Attention (5)'`);
-  assert.equal(await page.locator('#h5-attention .h5-attention-badge .MuiBadge-badge').textContent(), '5');
+  assert.match(await page.locator('#h5-open-tasks').getAttribute('aria-label'), /5 items need you$/);
   await openSheet(page, how);
   assert.equal(await counts(page), 'Needs you: 5 · Open: 8');
   // A due reminder: the "Due now" label and a 44px Later button at the right of its row; other rows have neither.

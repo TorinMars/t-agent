@@ -323,8 +323,7 @@ const editLayout = page => page.evaluate(() => {
       const { context, page, errors, calls, db, fsReads } = await openPage(browser, { viewport: { width: 390, height: 844 } });
       // Row 2: Docs (the design document) and Attention take the places of the design document and Files buttons.
       await page.waitForFunction(`${ATTENTION_LABEL} === 'Attention (2)'`);
-      assert.equal(await page.locator('#h5-attention').getAttribute('title'), 'Attention (2)');
-      assert.equal(await page.locator('#h5-attention .h5-attention-badge .MuiBadge-badge').textContent(), '2', 'the badge counts the tasks that need the user: waiting for you and in review (and due reminders)');
+      assert.match(await page.locator('#h5-open-tasks').getAttribute('title'), /2 items need you$/, 'the count of the tasks that need the user: waiting for you and in review (and due reminders)');
       assert.equal(await page.locator('#h5-files').count(), 0, 'no Files button in row 2');
       assert.equal(await page.locator('#h5-design').getAttribute('aria-label'), 'Docs');
       const buttons = await row2(page);
@@ -332,7 +331,7 @@ const editLayout = page => page.evaluate(() => {
       assert.deepEqual(buttons.map(b => b.id).slice(-2), ['h5-design', 'h5-cycle']);
       assert.equal(buttons.length, 7);
       assert.ok(buttons.every(b => b.width >= 43.99 && b.height >= 43.99), `seven 44px buttons at 390px: ${JSON.stringify(buttons.map(b => [b.width, b.height]))}`);
-      assert.equal(await page.locator('#h5-open-tasks .h5-waiting-badge .MuiBadge-dot:not(.MuiBadge-invisible)').count(), 1, 'the menu button says T-Attention has something');
+      assert.notEqual(await page.locator('#h5-open-tasks').getAttribute('data-mark'), 'none', 'the menu button carries a mark (a number for waiting sessions, else a dot for T-Attention)');
       assert.equal(await page.locator('#h5-bnav').count(), 0, 'no bottom navigation');
       assert.equal(await page.locator('#h5-attention-sheet').count(), 0, 'the panel is drawn only when it is opened');
       assert.deepEqual(calls.map(call => `${call.method} ${call.path}`), ['GET /api/attention?include_done=1&limit=200&copies=1'], 'the list is read once at start (with the read copies of other engines)');

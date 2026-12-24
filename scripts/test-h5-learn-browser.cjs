@@ -1294,9 +1294,9 @@ async function toTerminal(page) {
         mock.enabled = true;
         await page.clock.fastForward(61000);
         await waitFor(async () => (await ui(page, 'learnEnabled')) === true, 'on again');
-        await page.locator(nav).waitFor();
+        if (!touch) await page.locator(nav).waitFor(); // on a phone the rail is inside the drawer, which `phoneGo` opens
         assert.equal(await ui(page, 'learnOpen'), false, 'Learn does not open by itself');
-        await page.locator(nav).click();
+        if (touch) await phoneGo(page, 'learn'); else await page.locator(nav).click();
         await page.locator('#h5-learn').waitFor();
         await context.close();
       }

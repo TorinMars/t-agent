@@ -162,7 +162,7 @@
     let dirty = false;
     let lastWrite = 0;
     let timer = null;
-    const focused = () => typeof document !== 'undefined' && document.activeElement === input;
+    const focused = () => typeof document !== 'undefined' && document.activeElement === (input.element !== undefined ? input.element : input); // h5.js: `element` null while the box holds another text
     const show = next => { note = next; onNote(next); };
     const remote = () => (id ? cleanDraft(store.get(draftKey(id)), id, now()) : null);
     const localKey = () => id || pageKey;

@@ -303,6 +303,8 @@ async function look(browser, base, engine, view) {
     for (const selector of ['#h5-line-tools', '#h5-line-mic', '#h5-chat-mode', '#h5-chat-selector']) reached[selector] = await reach(selector);
     if (view.report) console.log(`# ${name}: reach of the bottom's controls ${JSON.stringify(reached)}`);
     for (const [selector, r] of Object.entries(reached)) assert.ok(r.middle && r.left + r.right >= 42 && r.up + r.down >= (selector.startsWith('#h5-line') ? 40 : 26), `${name}: ${selector} ${JSON.stringify(r)}`);
+    // Near the row's line is on it: 12px above focuses the field. Below, the footer words keep their taps.
+    await kit.tapBandChecks(page, { below: false, label: name });
   }
   // The model's menu and the mode's from the footer.
   await t.press(page.locator('#h5-chat-selector'));

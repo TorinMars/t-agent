@@ -1,4 +1,4 @@
-// TerminalInputLine.read: does the input line under the cursor already hold typed text? Fake xterm buffers (the xterm 5.5 buffer API) stand for the screens
+// TerminalInputLine (public/js/terminal-input-line.js): where is the program's input line, and does it already hold typed text? Fake xterm buffers (the xterm 5.5 buffer API) stand for the screens
 // of Claude Code and shells; a few cases go through a real headless xterm to prove the API is used the way xterm provides it.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -206,4 +206,275 @@ test('a real xterm screen: Claude Code with a pasted image link, the pointer fol
   const empty = await realScreen(`${'─'.repeat(30)}\r\n${CLAUDE}${NBSP}\x1b[7mT\x1b[27m\x1b[2mry "fix lint errors"\x1b[22m\r\n${'─'.repeat(30)}\x1b[2;3H`);
   assert.deepEqual(read(empty.buffer.active), { known: true, hasText: false }, 'the placeholder after the same pointer');
   empty.dispose();
+});
+
+// ── Finding the program's input line for the row over it (`recognise`) ──
+const { recognise, trackCursor, PROFILES, SCAN_ROWS } = require('../public/js/terminal-input-line');
+const AGENTS = PROFILES.filter(profile => profile.family === 'agent');
+const cellWidth = ch => (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uff00-\uff60\u{1f300}-\u{1faff}]/u.test(ch) ? 2 : 1);
+// The drawn rows of a screen as strings, the cursor untracked (no cursor evidence): the frame alone decides.
+function promptRowOf(rows) {
+  const lines = rows.map(row => {
+    const cells = [];
+    for (const ch of row) { cells.push({ ch, width: cellWidth(ch) }); if (cellWidth(ch) === 2) cells.push({ ch: '', width: 0 }); }
+    return {
+      isWrapped: false,
+      length: Math.max(cells.length, 100),
+      getCell: x => { const c = cells[x] || { ch: '', width: 1 }; return { getChars: () => c.ch, getWidth: () => c.width, isDim: () => 0, isInverse: () => 0, isFgPalette: () => false, getFgColor: () => -1 }; },
+    };
+  });
+  const found = recognise({ baseY: 0, cursorY: 0, cursorX: 0, length: lines.length, type: 'normal', getLine: y => lines[y] }, { profiles: AGENTS });
+  return found.state === 'input' ? found.row : null;
+}
+
+const rule = cols => '\u2500'.repeat(cols);
+// The footer as Claude Code 2.1.357 draws it (captured from the CLI at 100 and 60 columns); agent rows as with running background agents.
+const footer = ({ cols = 100, prompt = ['\u276f\u00a0'], agents = 0, label = '' } = {}) => [
+  label ? `${rule(cols - label.length - 4)} ${label} ${rule(2)}` : rule(cols),
+  ...prompt,
+  rule(cols),
+  '  F5.2 H \u2022 55%',
+  `  \u23f5\u23f5 auto mode on${agents ? ` \u00b7 ${agents} background tasks \u00b7 \u2193 to manage` : ' (shift+tab to cycle) \u00b7 \u2190 for agents'}`,
+  ...(agents ? ['', '  \u25cf main', ...Array.from({ length: agents }, () => '  \u25cb general-purpose  Reading test helpers      2m 15s \u00b7 \u2193 315.2k tokens')] : []),
+];
+const transcript = ['\u276f The service restarted and the list is empty.', '', '\u23fa I looked at the logs.', '\u276f\u00a0again please', '', '                                          \u25cf high \u00b7 /effort'];
+const promptAt = (find, rows) => { const at = find(rows); return at === null ? null : rows[at]; };
+
+test('the prompt row is found under the rule, with any number of agents under it', () => {
+  for (const agents of [0, 1, 6]) {
+    const rows = [...transcript, ...footer({ agents })];
+    assert.equal(promptRowOf(rows), transcript.length + 1, `${agents} agents`);
+  }
+});
+
+test('a labelled rule, typed and wrapped text, a narrow terminal, wide characters and shell mode are all found', () => {
+  const cases = {
+    label: footer({ label: 'Layout tidy-up' }),
+    typed: footer({ prompt: ['\u276f\u00a0fix the list'] }),
+    wrapped: footer({ cols: 60, prompt: ['\u276f\u00a0a very long draft that has to wrap onto a second row of', '  the prompt because it is wider than sixty columns', '  \u4e2d\u6587\u5bbd\u5b57\u7b26\u4e5f\u8981\u6362\u884c', '', '  fourth'] }),
+    narrow: footer({ cols: 60, agents: 2, label: 'A rather long session name here' }),
+    wide: footer({ prompt: ['\u276f\u00a0\u4e2d\u6587\u8f93\u5165 \ud83d\ude00'] }),
+    plainSpace: footer({ prompt: ['\u276f text'] }),
+    trimmed: footer({ prompt: ['\u276f'] }),
+    shellMode: footer({ prompt: ['!\u00a0ls'] }),
+  };
+  for (const [name, rows] of Object.entries(cases)) assert.equal(promptRowOf([...transcript, ...rows]), transcript.length + 1, name);
+});
+
+test('no prompt row without a footer', () => {
+  const cases = {
+    empty: [],
+    blank: ['', '', ''],
+    shell: ['$ ls', 'README.md', '$ '],
+    transcriptOnly: transcript,
+    // Dialogs and lists in place of the prompt: their rows are not directly under a rule, or have no rule below.
+    trust: [rule(100), ' Trust this folder?', '', ' \u276f No, exit', '   Yes, I trust this folder'],
+    permission: [...transcript, rule(100), ' Bash command', '', ' Do you want to proceed?', '\u276f 1. Yes', '  2. No', '', ' Esc to cancel'],
+    ruleAboveOnly: [rule(100), '\u276f 1. Yes', '  2. No', 'Esc to cancel', rule(100)],
+    markdownRule: [rule(100), '\u276f quoted line', 'more text'],
+    topRow: ['\u276f\u00a0', rule(100)],
+  };
+  for (const [name, rows] of Object.entries(cases)) assert.equal(promptAt(promptRowOf, rows), null, name);
+});
+
+test('the lowest prompt that fits wins, and only the bottom of the screen is looked at', () => {
+  const rows = [...footer({ prompt: ['\u276f\u00a0old'] }), ...transcript, ...footer({ prompt: ['\u276f\u00a0new'] })];
+  assert.equal(promptAt(promptRowOf, rows), '\u276f\u00a0new');
+  assert.equal(promptRowOf([...footer(), ...Array.from({ length: SCAN_ROWS }, () => 'x')]), null);
+});
+
+// The screens measured on a real Claude Code 2.1.358 (fullscreen and classic renderer) and a zsh, rebuilt with made-up text: the same frame, the same place of
+// the cursor (row and column), shown or hidden, the same screen buffer. The table is in docs/design/page-terminal-and-bottom-bar.md.
+const COLS = 100;
+const ROWS = 30;
+const BAR = rule(COLS);
+const HIDE = '\x1b[?25l';
+const SHOW = '\x1b[?25h';
+const ALT = '\x1b[?1049h';
+const P = '\u276f\u00a0';
+const draw = (rows, top) => `${rows.map((row, i) => `\x1b[${top + i + 1};1H${row}`).join('')}`;
+const at = (row, col) => `\x1b[${row + 1};${col + 1}H`;
+const box = (prompt, top = 25) => draw([BAR, ...prompt, BAR, '  H5.5 M \u2022 100%', '  \u23f8 manual mode on'], top);
+async function screen(data, { cols = COLS, rows = ROWS } = {}) {
+  const term = new Terminal({ cols, rows, allowProposedApi: true, scrollback: 100 });
+  const cursor = trackCursor(term);
+  await new Promise(resolve => term.write(data, resolve));
+  return { term, cursor, see: (profiles = AGENTS) => recognise(term.buffer.active, { cursorVisible: cursor.visible(), profiles }) };
+}
+const input = (row, firstRow, lastRow, column, hasText, profile = 'claude', kind = 'prompt') => ({ state: 'input', kind, row, firstRow, lastRow, column, hasText, profile });
+const none = { state: 'none', kind: null, row: null, firstRow: null, lastRow: null, column: null, hasText: false, profile: null };
+const LIST = ['\u2594'.repeat(COLS), '  Select a colour', '    1.  Red', '  \u276f 2.  Green', '  esc to cancel'];
+
+const SEL = '\x1b[38;2;177;185;249m\u276f\x1b[39m';
+const BLUE = '\x1b[38;2;177;185;249m';
+const GREY = '\x1b[38;2;168;168;168m';
+const PLAIN = '\x1b[39m';
+const ask = (...field) => [BAR, '  Ask \u00b7 A or B', '', '    1. A', '       Choose option A.', '    2. B', '       Choose option B.', '', ...field];
+const MEASURED = {
+  'the empty prompt with a suggestion': [ALT + box([`${P}\x1b[2mTry "add a test"\x1b[22m`]) + at(26, 2), input(26, 26, 26, 2, false)],
+  'a draft of one line': [ALT + box([`${P}hello draft`]) + at(26, 13), input(26, 26, 26, 2, true)],
+  'the cursor inside a draft': [ALT + box([`${P}hello draft`]) + at(26, 5), input(26, 26, 26, 2, true)],
+  'a draft of three lines, the cursor on the last': [ALT + box([`${P}one`, '  two', '  three'], 23) + at(26, 7), input(24, 24, 26, 2, true)],
+  'a draft of three lines, the cursor on the first': [ALT + box([`${P}one`, '  two', '  three'], 23) + at(24, 5), input(24, 24, 26, 2, true)],
+  'a draft that fills the row and goes on': [ALT + box([`${P}${'y'.repeat(98)}`, '  yy'], 24) + at(26, 4), input(25, 25, 26, 2, true)],
+  'wide characters': [ALT + box([`${P}\u4e2d\u6587 test`]) + at(26, 11), input(26, 26, 26, 2, true)],
+  'shell mode': [ALT + box(['!\u00a0ls -l']) + at(26, 7), input(26, 26, 26, 2, true)],
+  'the slash menu above the prompt': [ALT + draw(['  \u276f /first    Does a thing', '    /second   Does another'], 22) + box([`${P}/`]) + at(26, 3), input(26, 26, 26, 2, true)],
+  'the shortcut list under the prompt': [ALT + draw([BAR, P, BAR, '  ! for shell mode', '  / for commands'], 20) + at(21, 2), input(21, 21, 21, 2, false)],
+  'a turn running': [ALT + draw(['\u2736 Working\u2026'], 23) + box([P]) + at(26, 2), input(26, 26, 26, 2, false)],
+  'a permission dialog while a draft waits in the box': [ALT + draw(['  Do you want to proceed?', '  1. Yes', '  4. No'], 16) + box([`${P}draft`]) + at(26, 7), input(26, 26, 26, 2, true)],
+  'the classic renderer, the normal buffer': [draw([BAR, P, BAR, '  \u23f8 manual mode on'], 5) + at(6, 2), input(6, 6, 6, 2, false)],
+  'the model picker (the cursor hidden on the selected row)': [ALT + HIDE + draw(LIST, 16) + at(19, 2), none],
+  'the resume picker (the cursor hidden at the bottom)': [ALT + HIDE + draw(['  Resume session', '  \u2315 type to search', '  esc to close'], 22) + at(29, 0), none],
+  'background tasks': [ALT + HIDE + draw(['\u2594'.repeat(COLS), '  Background', '  No tasks currently running', '  \u276f Earlier in this session (0)', '  esc to close'], 22) + at(27, 2), none],
+  'the question about a folder': [HIDE + draw([BAR, ' Trust this folder?', '', ' \u276f No, exit', '   Yes, I trust this folder'], 1) + at(4, 1), none],
+  'a question with choices': [ALT + HIDE + draw([BAR, '  Ask \u00b7 Choose', '  \u276f 1. A', '    2. B', '  enter to select \u00b7 esc to cancel'], 18) + at(20, 2), none],
+  'the transcript view': [ALT + HIDE + draw([BAR, '  Showing detailed transcript \u00b7 ctrl+o to toggle'], 28) + at(29, 0), none],
+  'the settings search: a search field': [ALT + draw(['\u2594'.repeat(COLS), '  Settings  Status   Config', '', '  \u2315 \x1b[2mSearch settings\u2026\x1b[22m', '', '  \u276f Auto-compact   on'], 2) + at(5, 4), input(5, 5, 5, 4, false, 'claude-search', 'search')],
+  'the history search under the box (classic)': [draw([BAR, `${P}draft`, BAR, '  H5.5 M', '  search prompts: '], 5) + at(9, 18), input(9, 9, 9, 18, false, 'claude-search', 'search')],
+  'the settings search, classic': [draw([BAR, '  Settings  Status', '', '  \u2315 Search settings\u2026'], 5) + SHOW + at(8, 4), input(8, 8, 8, 4, true, 'claude-search', 'search')],
+  'a question, the free-text option before typing': [ALT + draw(ask(`  ${SEL} ${GREY}3. ${PLAIN}\x1b[2mType something else\x1b[22m`), 19) + at(27, 7), input(27, 27, 27, 7, false, 'claude-option', 'option')],
+  'a question, its field with text': [ALT + draw(ask(`  ${SEL} ${GREY}3. ${PLAIN}my own answer`), 19) + at(27, 20), input(27, 27, 27, 7, true, 'claude-option', 'option')],
+  'a question, its field wrapped, the cursor on the second row': [ALT + draw(ask(`  ${SEL} ${GREY}3. ${PLAIN}a long answer`, '      that goes on'), 18) + at(27, 18), input(26, 26, 27, 7, true, 'claude-option', 'option')],
+  'a question, the highlight on another option': [ALT + HIDE + draw(['  Ask \u00b7 A or B', '  \u276f 1. A', '    2. B', '    3. my own answer'], 20) + at(21, 2), none],
+  'a permission, the No field before typing': [ALT + draw([' Do you want to proceed?', '   1. Yes', ` ${SEL} ${GREY}4. ${BLUE}No, ${PLAIN}\x1b[2mand tell Claude what to do differently\x1b[22m`], 25) + at(27, 10), input(27, 27, 27, 10, false, 'claude-option', 'option')],
+  'a permission, the No field with text': [ALT + draw([` ${SEL} ${GREY}4. ${BLUE}No, ${PLAIN}do not run it`], 27) + at(27, 23), input(27, 27, 27, 10, true, 'claude-option', 'option')],
+};
+
+test('the measured screens of Claude Code: where the input line is, and when there is none', async () => {
+  for (const [name, [data, expected]] of Object.entries(MEASURED)) {
+    const { term, see } = await screen(data);
+    assert.deepEqual(see(), expected, name);
+    term.dispose();
+  }
+});
+
+test('a shell: its input line is reported, a running command cannot be told, a full-screen program has none', async () => {
+  const cases = {
+    'a prompt': ['empty % ', { state: 'input', kind: 'prompt', row: 0, firstRow: 0, lastRow: 0, column: 8, hasText: false, profile: 'shell' }],
+    'a draft': ['empty % echo hello', { state: 'input', kind: 'prompt', row: 0, firstRow: 0, lastRow: 0, column: 8, hasText: true, profile: 'shell' }],
+    'a wrapped draft': [`empty % ${'z'.repeat(100)}`, { state: 'input', kind: 'prompt', row: 0, firstRow: 0, lastRow: 1, column: 8, hasText: true, profile: 'shell' }],
+    'a command running': ['empty % sleep 3\r\n', { ...none, state: 'unknown' }],
+    'a pager': [`${ALT}1\r\n2\r\n:`, none],
+    'an editor': [`${ALT}\x1b[2J~\r\n~\x1b[1;1H`, none],
+    'a program that hides the cursor': [`${HIDE}50% done`, none],
+  };
+  for (const [name, [data, expected]] of Object.entries(cases)) {
+    const { term, see } = await screen(data);
+    assert.deepEqual(see(PROFILES), expected, name);
+    term.dispose();
+  }
+});
+
+test('a Claude session asks about agent programs only: a shell prompt after it is left takes no row', async () => {
+  const { term, see } = await screen(`${box([`${P}/exit`], 5)}${at(12, 0)}Resume this session with:\r\nempty % `);
+  assert.deepEqual(see(), none);
+  assert.equal(see(PROFILES).profile, 'shell');
+  term.dispose();
+});
+
+test('what only looks like a prompt does not count', async () => {
+  const cases = {
+    'a selection mark in a list, the cursor shown on it': draw(['  Pick one', '\u276f Green', '  Red'], 3) + at(4, 2),
+    'an earlier message of the person': draw([`${P}an earlier message`, '', '\u23fa Done.'], 3) + at(6, 0),
+    'a printed box away from the cursor': draw([BAR, `${P}printed by a command`, BAR], 3) + at(10, 0),
+  };
+  for (const [name, data] of Object.entries(cases)) {
+    const { term, see } = await screen(data);
+    assert.deepEqual(see(), none, name);
+    term.dispose();
+  }
+});
+
+test('a hidden cursor: an older Claude Code that draws its own still has its prompt, boxed or ruled; a list has none', async () => {
+  const older = await screen(`${HIDE}${box([`${P}hi\x1b[7m \x1b[27m`])}${at(29, 0)}`);
+  assert.deepEqual(older.see(), input(26, 26, 26, 2, true));
+  older.term.dispose();
+  const wide = '\u2500'.repeat(30);
+  const boxed = `\u256d${wide}\u256e\r\n\u2502 > hello                      \u2502\r\n\u2570${wide}\u256f\r\n  ? for shortcuts`;
+  for (const data of [boxed + at(1, 9), HIDE + boxed]) {
+    const { term, see } = await screen(data);
+    assert.deepEqual(see(), input(1, 1, 1, 4, true, 'claude-boxed'));
+    term.dispose();
+  }
+});
+
+test('the rows are those of the live screen, after scrolling too', async () => {
+  const { term, see } = await screen(`${Array.from({ length: 60 }, (_, i) => `line ${i}`).join('\r\n')}${box([P])}${at(26, 2)}`);
+  assert.ok(term.buffer.active.baseY > 0);
+  assert.equal(see().row, 26);
+  term.dispose();
+});
+
+test('another program is one new entry of the table', async () => {
+  const made = { name: 'made-up', family: 'agent', markers: ['\u00bb'], frame: { rule: /^={4,}/, side: false, continuation: /^\./ }, dimPlaceholder: false, hiddenCursor: 'none' };
+  const rows = draw(['==========', '\u00bb \x1b[2mfaint counts here\x1b[22m', '.more', '=========='], 3) + at(5, 3);
+  const { term, cursor, see } = await screen(rows);
+  assert.deepEqual(see(), none);
+  assert.deepEqual(see([...AGENTS, made]), input(4, 4, 5, 2, true, 'made-up'));
+  await new Promise(resolve => term.write(HIDE, resolve));
+  assert.equal(cursor.visible(), false);
+  assert.deepEqual(see([...AGENTS, made]), none, 'its entry says a hidden cursor means no input');
+  term.dispose();
+});
+
+test('no buffer is unknown', () => {
+  assert.equal(recognise(null).state, 'unknown');
+  assert.equal(recognise({}).state, 'unknown');
+});
+
+// ── Cursor visibility ──
+test('the cursor tracking follows DECTCEM, the resets and a reset of the terminal; xterm still handles the sequences', async () => {
+  const { term, cursor } = await screen('');
+  const write = data => new Promise(resolve => term.write(data, resolve));
+  const hidden = () => term._core.coreService.isCursorHidden;
+  assert.equal(cursor.visible(), true);
+  await write(HIDE);
+  assert.deepEqual([cursor.visible(), hidden()], [false, true]);
+  await write(SHOW);
+  assert.deepEqual([cursor.visible(), hidden()], [true, false]);
+  await write('\x1b[?2004;25l');
+  assert.equal(cursor.visible(), false, 'among other modes');
+  assert.equal(term.modes.bracketedPasteMode, false);
+  await write('\x1b[?2004h');
+  assert.equal(cursor.visible(), false, 'another mode says nothing');
+  await write('\x1b[!p');
+  assert.equal(cursor.visible(), true, 'a soft reset');
+  await write(`${HIDE}\x1bc`);
+  assert.equal(cursor.visible(), true, 'a full reset');
+  await write(HIDE);
+  term.reset();
+  cursor.reset();
+  assert.equal(cursor.visible(), true);
+  term.dispose();
+});
+
+test('a replayed session keeps its cursor state, and terminals keep their own', async () => {
+  const { TerminalSnapshot } = require('../lib/terminal-snapshot');
+  for (const [end, visible] of [[HIDE, false], [SHOW, true]]) {
+    const server = new TerminalSnapshot(COLS, ROWS);
+    await server.write(ALT + box([`${P}draft`]) + at(26, 7) + end);
+    const { data } = await server.snapshot(state => state);
+    await server.dispose();
+    const page = await screen('');
+    const other = await screen(HIDE);
+    page.term.reset();
+    page.cursor.reset();
+    await new Promise(resolve => page.term.write(data, resolve));
+    assert.equal(page.cursor.visible(), visible);
+    assert.equal(page.term.buffer.active.type, 'alternate');
+    assert.equal(other.cursor.visible(), false);
+    page.term.dispose();
+    other.term.dispose();
+  }
+});
+
+test('a search field is no input to read, a dialog field is; a field is known only by a shown cursor', async () => {
+  const search = await screen(ALT + draw(['  \u2315 compact'], 5) + at(5, 11));
+  assert.deepEqual(read(search.term.buffer.active, { cursorVisible: true }), { known: false, hasText: false });
+  search.term.dispose();
+  const field = await screen(ALT + draw(['  \u276f 3. my answer'], 5) + at(5, 16));
+  assert.deepEqual(read(field.term.buffer.active, { cursorVisible: true }), { known: true, hasText: true });
+  for (const cursorVisible of [false, null]) assert.notEqual(recognise(field.term.buffer.active, { cursorVisible, profiles: AGENTS }).kind, 'option');
+  field.term.dispose();
 });

@@ -20,6 +20,9 @@ async function openPage(browser, { keepSockets = true, clock = false } = {}) {
   page.on('pageerror', error => pageErrors.push(error.message));
   if (clock) await page.clock.install();
   await page.addInitScript(keep => {
+    // The one-time tip "Swipe up for recent sessions" (composer-swipe-state.mjs) is marked as seen: its capsule comes 2.5 s after a second recent session, so
+    // it may arrive between the two listener counts below, and the notices' host, a React portal, adds some 140 listeners the first time it is used.
+    localStorage.setItem('h5-chat-swipe-tip', '1');
     // keep: the list holds every socket (to look at them); otherwise only their number, so a closed terminal can be collected.
     window.sockets = keep ? [] : { length: 0, push() { this.length += 1; } };
     window.FakeSocket = class {
@@ -173,9 +176,13 @@ const resizes = (page, index) => page.evaluate(i => window.sockets[i].sent.filte
       const coldMs = await pick(leakPage, 'Term 5');
       console.log(`switch to a warm terminal ${warmMs.toFixed(1)} ms, to a new one ${coldMs.toFixed(1)} ms (a real one also waits for the socket and the replay)`);
       for (const name of ['Term 2', 'Term 1']) await pick(leakPage, name);
+      // No notice may come between the two counts (its host would be counted as growth).
+      const noNotice = async when => assert.equal(await leakPage.locator('.h5-notice').count(), 0, `no notice on the page ${when}`);
+      await noNotice('before the count');
       const before = await listeners();
       for (let i = 0; i < 10; i += 1) await pick(leakPage, `Term ${(i % 5) + 1}`);
       const after = await listeners();
+      await noNotice('after the count');
       console.log(`listeners before ${before.listeners}, after 10 switches ${after.listeners}; DOM nodes ${before.nodes} -> ${after.nodes}`);
       assert.equal(after.listeners, before.listeners, 'switching does not grow the event listeners');
       assert.equal(await leakPage.locator('.h5-xterm').count(), 3, 'three terminals at most');

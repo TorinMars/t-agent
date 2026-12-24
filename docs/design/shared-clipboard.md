@@ -100,7 +100,7 @@ The owner's decisions: the phone **receives automatically** and **sends with one
 
 **The receive rule** (`core/SharedClipboard.kt`, `pick`): the newest live entry of another device, at most 10 minutes old, newer than the last entry taken or sent and than this phone's newest own entry. A received clip is labelled and carries an extra, so a tap on Send answers "Already in the shared clipboard" and posts nothing. Pictures are written as a content address of the app's `FileProvider` (`cache/clipboard/`, the newest 3 kept).
 
-**Sending with one tap** (`ClipboardSendActivity`, a windowless activity that reads the clipboard once it has the focus, closes and posts): the Quick Settings tile "Send clipboard", the button of the ongoing notification (while the app is on and the phone shares; the connection's own button makes room, Android shows three), and the floating ball's gesture action "Send clipboard" (assignable, not a button of the fan: the fan's buttons and places stay as learnt, and this app is off by default). `ClipboardShareActivity` is "Shared clipboard" in other apps' share sheets (text and pictures). It takes only `content:` addresses that are not the app's own, so it cannot be made to send this app's files. A picture that is not PNG or JPEG is converted to PNG (JPEG when that is over 10 MB). A toast says sent, too large, off, or why not.
+**Sending with one tap** (`ClipboardSendActivity`, a windowless activity that reads the clipboard once it has the focus, closes and posts): the Quick Settings tile "Send clipboard", the button of the ongoing notification (while the app is on and the phone shares; the connection's own button makes room, Android shows three), and the floating ball's gesture action "Send clipboard" (assignable, not a button of the fan: the fan's buttons and places stay as learnt, and this app is off by default; the recent list alone is in the fan, "The recent list at the floating line"). `ClipboardShareActivity` is "Shared clipboard" in other apps' share sheets (text and pictures). It takes only `content:` addresses that are not the app's own, so it cannot be made to send this app's files. A picture that is not PNG or JPEG is converted to PNG (JPEG when that is over 10 MB). A toast says sent, too large, off, or why not.
 
 **The switches.** The app's own switch is the engine's. The phone's switch "Share this phone's clipboard" is kept on the main engine (`services/clipboard-phones.js`, key `clipboard_phones_v1`, at most 8 phones, gone 90 days after the last request) and listed with the computers on the app's page. Off: the phone neither takes entries nor can send. The phone's id is random, made once per install.
 
@@ -121,6 +121,23 @@ The owner's request: after a copy on the computer, a phone in use shows a small 
 - **Not done:** no bubble for an entry that arrived while the screen was off or locked; no device name on the pill; not tried on a real phone.
 
 Tests: `ClipBubbleTest.kt`.
+
+### The recent list at the floating line
+
+The owner's request (2026-12-24): a button of the floating ball's fan opens the recent clipboard; a tap on an entry copies it and the panel closes.
+
+- **How it opens.** The action "Recent clipboard" (`recentClipboard`), a button of the long-press fan in the place of Lock the screen (the owner's decision, 2026-12-24; "The long-press fan" in [android-floating-ball.md](android-floating-ball.md)) and assignable to a gesture. It can run only while the app is on and this phone shares, never on the lock screen.
+- **Window.** `RecentClipboardWindow.kt`, owned by `FloatBallService`: an accessibility overlay over the whole screen with a 32% scrim, touchable and not focusable, so the app below keeps its focus and its keyboard. The card is 12 dp from the screen edge the line is on, centred on the line's height, inside the screen without its bars and cutout and above the keyboard with 8 dp margins; its width is the smaller of 320 dp and the screen less 32 dp, its height at most 60% of that box, and the list scrolls. The rules are `core/ClipPanel.kt`.
+- **Look.** The dark surface, light edge and ink of the fan's pills, 8 dp corners; a 40 dp title row with a close button; rows of 56 dp: up to two lines of the text (white space as single spaces) or a 40 dp picture and "Picture", then the device and how long ago ("just now", minutes, hours, "yesterday", else the date). A check marks the entry last taken, sent or picked on this phone (its id is kept, not its content; the service never reads the clipboard, so it does not see a later copy made on the phone).
+- **The tap** writes the entry to the clipboard as a received one is written (the label and the extra, so "Send clipboard" answers that it is there already); a text cut in the list is fetched whole first. The row shows a check and "Copied" for 400 ms with the ball's click, then the panel closes (100 ms fade). It does not paste. Nothing older than the list's newest entry replaces the choice later. A failure says "Could not copy" on the row and the panel stays.
+- **It closes** by the close button or a tap outside, and at once when the screen goes off, the phone locks, the screen rotates, the line is hidden, the service stops, or the fan or the select tool opens; also when the app or this phone's sharing turns out to be off. The bubble does not show while it is open.
+- **Data.** One `GET /?limit=20` when it opens, and again when the engine's `clipboard` event arrives while it is open; no timer. The last list stays in memory while the service runs, so the panel opens at once with a thin progress line; with nothing known, three placeholder rows. "Nothing copied yet"; "T-Agent could not be reached" with "Try again" under the kept list. Entries are never logged or written to disk.
+- **Pictures.** The API has no small form of a picture, so a row shows a thumbnail only when the bytes are in the cache already (the newest received or picked ones) and a picture glyph otherwise; the bytes are fetched on the tap.
+- **TalkBack** reads a row as "<device>, <time>: <preview>. Double tap to copy.".
+- **Debug builds** have `ClipPanelDebugReceiver` (shell only) for stand-in entries and states on the emulator.
+- **Not done:** not tried on a real phone.
+
+Tests: `ClipPanelTest.kt`, `FanContentTest.kt`, `BallGesturesTest.kt`, `test/android-app.test.js`.
 
 ## The bubble at the Mac's edge line
 

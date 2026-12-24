@@ -186,7 +186,7 @@ class FloatBallActivity : SettingsScreen() {
         }
         for (slot in GestureSlot.entries) {
             val action = now[slot]
-            val why = BallGestures.unavailable(action, Build.VERSION.SDK_INT, canScreenshot)
+            val why = BallGestures.unavailable(action, Build.VERSION.SDK_INT, canScreenshot, ClipboardSync.active(this))
             var words = getString(settingWords(action)) + (why?.let { " · " + getString(reasonOf(it)) } ?: "")
             if (slot == GestureSlot.HOLD) words += "\n" + getString(holdHelp(action))
             val item = row(getString(slotName(slot)), words) { choose(settings, slot, canScreenshot) }
@@ -322,7 +322,7 @@ class FloatBallActivity : SettingsScreen() {
     /** The single-choice dialog of a slot: its actions, those this phone cannot do disabled with the reason; a choice takes effect at once. */
     private fun choose(settings: FloatBallSettings, slot: GestureSlot, canScreenshot: Boolean) {
         val choices = BallGestures.choices(slot)
-        val reasons = choices.map { BallGestures.unavailable(it, Build.VERSION.SDK_INT, canScreenshot) }
+        val reasons = choices.map { BallGestures.unavailable(it, Build.VERSION.SDK_INT, canScreenshot, ClipboardSync.active(this)) }
         val labels = choices.mapIndexed { i, action -> getString(settingWords(action)) + (reasons[i]?.let { " (" + getString(reasonOf(it)) + ")" } ?: "") }
         val adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_single_choice, labels) {
             override fun isEnabled(position: Int): Boolean = reasons[position] == null
@@ -380,6 +380,7 @@ class FloatBallActivity : SettingsScreen() {
         Unavailable.NEEDS_ANDROID_9 -> R.string.gesture_needs_android_9
         Unavailable.NEEDS_ANDROID_11 -> R.string.gesture_needs_android_11
         Unavailable.NEEDS_SCREENSHOT_CAPABILITY -> R.string.gesture_needs_screenshot_capability
+        Unavailable.NEEDS_SHARED_CLIPBOARD -> R.string.gesture_needs_shared_clipboard
     }
 
     /**

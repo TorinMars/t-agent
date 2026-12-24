@@ -81,6 +81,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/VpnSlot.kt` | Pure. Android's one VPN slot: for each path that may start one of the two VPNs, whether `prepare()` may be called, the person is asked, or the other VPN is left alone |
 | `app/src/main/java/local/tagent/android/core/SharedClipboard.kt` | Pure. The shared clipboard on the phone: the requests to the engine, its answers, which entry goes onto the phone's clipboard, the size limits and how a send ended |
 | `app/src/main/java/local/tagent/android/core/ClipBubble.kt` | Pure. The bubble at the floating line: when it shows, its preview, its timings and swipe, its place, what a tap ends as |
+| `app/src/main/java/local/tagent/android/core/ClipPanel.kt` | Pure. The panel "Recent clipboard" at the floating line: which entries it lists, a row's text and age, its size and place |
 | `app/src/main/java/local/tagent/android/core/BluetoothBattery.kt` | Pure. The Bluetooth battery reminder: when to remind, what is remembered of a device, and the reading of hands-free battery reports |
 | `app/src/main/java/local/tagent/android/core/BluetoothDevices.kt` | Pure. The lists of the Bluetooth battery screen: connected, paired but not connected, and which devices a fresh look takes out |
 | `app/src/main/java/local/tagent/android/core/MihomoApi.kt` | Pure. The core's controller: paths and bodies, the proxy groups with their last delays, the delay and traffic answers, speed and byte texts |
@@ -148,6 +149,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/MouseView.kt` | The drawings in a window that takes no touches: the select tool's plus cursor, the dashed line, the dwell ring, the hover outline, the locked highlight with its kind badge, the region |
 | `app/src/main/java/local/tagent/android/LensView.kt` | The lens drawn as vectors on the canvas in an overlay child as wide as the screen: the dark lens grown out of the left or right edge, the white chevron or the action's icon, the dashed ghost and the 120 ms shrink of a cancel, the ring that fills during the hold; it takes a `LensSpec` and no touches |
 | `app/src/main/java/local/tagent/android/FanView.kt` | The long-press fan's drawing in a full-screen window that takes no touches: the dim, the round buttons in their groups' colours with white icons, the one under the finger grown with a primary ring and the stay's ring, the open ball in the five colours, the label pill, and the names of every button in the first three openings |
+| `app/src/main/java/local/tagent/android/RecentClipboardWindow.kt` | The panel "Recent clipboard": an overlay with a scrim and a card of the newest entries of the shared clipboard; a tap on one copies it and closes |
 | `app/src/main/java/local/tagent/android/BallShots.kt` | The select-and-capture tool: the reads at the cursor, the card (Copy, Share, Screenshot, Expand), the compact bar, the region screenshot (and the whole-screen one of the gesture action) saved to Pictures/T-Agent |
 | `app/src/main/java/local/tagent/android/SkipRulesFile.kt` | The copy of the merged rules in the app's own folder (what the service reads) |
 | `app/src/main/java/local/tagent/android/SkipRulesSync.kt` | Fetches the merged rules from the engine (login cookie, at most every 30 minutes) and sends the per-app switch; used by the app, never by the service |
@@ -287,6 +289,8 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/test/java/local/tagent/android/core/VpnSlotTest.kt` | The VPN slot: every path, with and without another VPN, allowed or not, and that the consent is not asked about before |
 | `app/src/test/java/local/tagent/android/core/SharedClipboardTest.kt` | The shared clipboard: the receive rule and the phone's own entries, the size limits, the requests, the answers, the send results, the event and the row's button |
 | `app/src/test/java/local/tagent/android/core/ClipBubbleTest.kt` | The bubble: when it shows, the preview cut, the timer, the swipe, the tap outcome, the place |
+| `app/src/test/java/local/tagent/android/core/ClipPanelTest.kt` | The panel "Recent clipboard": the listed entries, a row's text and age, its size and place |
+| `app/src/debug/java/local/tagent/android/ClipPanelDebugReceiver.kt` | Debug builds only: stand-in entries and states for the panel "Recent clipboard" from `adb shell am broadcast`, for the emulator |
 | `app/src/test/java/local/tagent/android/core/BluetoothBatteryTest.kt` | The reminder rule and the battery reports |
 | `app/src/test/java/local/tagent/android/core/BluetoothDevicesTest.kt` | Those lists |
 | `app/src/main/cpp/launcher.c`, `app/src/main/cpp/CMakeLists.txt` | The fd launcher (C, NDK): starts the VPN core with the tun descriptor left open for it |

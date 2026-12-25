@@ -11,13 +11,13 @@ import Typography from '@mui/material/Typography';
 import { api, t } from './common.jsx';
 import { Hint, Section } from './Form.jsx';
 import { deviceTargets } from './DeviceTarget.jsx';
-import { columnNote, compareTools, deviceState, missingHints, orderColumns, summaryText } from './environment-compare.mjs';
+import { columnNote, compareTools, deviceState, missingHints, orderColumns, summaryCount, summaryText } from './environment-compare.mjs';
 
 // Settings → Connection → Environment ("Environment" in docs/design/environment-compare.md): the tools agent sessions rely on, a row per tool and a
 // column per machine (this one and every linked device, by name), from each machine's own environment check: GET /api/environment/tools here and
 // /api/device-settings/<id>/environment/tools for a linked device (POST to probe again, "Check again"). A version that is not the newest is orange, a
 // missing tool red with the install hint of the check under the table. A linked device that is offline or too old says so in its column's header.
-// The Devices row of the group list shows the same summary ("2 differences · 1 missing", `useEnvironmentSummary`): the lists are read when the
+// The Environment row of the group list shows the same summary as a count badge, with the words ("2 differences · 1 missing", `useEnvironmentSummary`) as its title: the lists are read when the
 // sheet opens while a device is linked (each machine keeps its answer for ten minutes, so this is cheap) and again when the group opens after a minute.
 const FRESH_MS = 60_000;
 let snapshot = { columns: [], busy: false, at: 0 };
@@ -66,10 +66,11 @@ export function refreshEnvironment({ localName = '', fresh = false, maxAge = 0, 
 
 const read = () => snapshot;
 const useEnvironment = () => useSyncExternalStore(subscribe, read);
-// The summary of the Devices row in the group list: '' while nothing differs or nothing was read.
+// The summary of the Environment row in the group list, { text, count }: '' and 0 while nothing differs or nothing was read.
 export function useEnvironmentSummary() {
   const { columns } = useEnvironment();
-  return summaryText(compareTools(columns), t);
+  const result = compareTools(columns);
+  return { text: summaryText(result, t), count: summaryCount(result) };
 }
 
 const TONE = { diff: 'warning.main', missing: 'error.main', na: 'text.disabled', unknown: 'text.secondary', none: 'text.disabled', same: 'text.primary' };

@@ -286,8 +286,23 @@ const OSK = {
 // text, at most `maxWidth` wide) and the width of the Links menu.
 const TASK_LINKS = { bar: 26, barTouch: 44, item: 24, maxWidth: 140, icon: 14, fontSize: 12, gap: 4, menu: 320, dialog: 560 };
 
+// The frame of Settings ("The Settings home" in docs/design/apps-and-navigation.md; the owner's request, 2026-12-25, prototypes pr-dn7f52ia85 and
+// pr-sxcmyw02at). Read as `theme.settingsFrame`. `foot`: the foot of the list with a pointer (`footTouch`: the least height of its buttons in touch
+// input mode and on a phone); `badge`: a group's note as a count; `column`: the widest a group's page is on a computer; `index`: "On this page"
+// (SettingsIndex.jsx: drawn from `paneMin` of the pane's width and `minParts` headings on; `top`: the room above it, `inset`: the room above a
+// heading that was scrolled to, `line`: how far under the top of the pane a heading counts as at the top); `row` and `heading`: a row of the
+// phone's first page and the line of a section's name there.
+const SETTINGS_FRAME = {
+  foot: 40, footTouch: 44,
+  badge: { height: 18, fontSize: 11, background: alpha(base.palette.warning.main, 0.16) },
+  column: 768,
+  index: { width: 200, gap: 24, paneMin: 1040, minParts: 3, fontSize: 13, top: 64, inset: 12, line: 64 },
+  row: 48, heading: 36,
+};
+
 const OPTIONS = {
   palette,
+  settingsFrame: SETTINGS_FRAME,
   taskLinks: TASK_LINKS,
   sessionState: SESSION_STATE,
   inputRow: INPUT_ROW,

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
 import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
@@ -22,6 +21,7 @@ import { refreshMainEngine } from './main-engine-store.mjs';
 import { queryTokens, searchSettings } from './settings-search.mjs';
 import InputAdornment from '@mui/material/InputAdornment';
 import { SettingsTabs } from './SettingsTabs.jsx';
+import { SettingsIndex } from './SettingsIndex.jsx';
 import { UsageRecordingGroup } from './UsageData.jsx';
 import { VersionUpdatesGroup } from './VersionUpdates.jsx';
 import { AgentChangesGroup } from './AgentChanges.jsx';
@@ -49,7 +49,7 @@ import { SHEET_HEADER_SX } from './top-sheet.jsx';
 const pagePath = () => (/^\/h5(\/|$)/.test(location.pathname) ? '/h5' : '/');
 
 // "Account and security": the alerts about new devices (shared, the Shared tab), then the access mode of a device, the authenticator, the passkeys beside its code (Passkeys.jsx, not in local-access mode), the devices that used this service
-// with their sign-ins (AccessLog.jsx) and the CLI tokens (AttentionSettings.jsx). Log out is a row under the home's list (LogoutRow).
+// with their sign-ins (AccessLog.jsx) and the CLI tokens (AttentionSettings.jsx). Log out is a button in the foot of the home's list (LogoutButton).
 function AccountGroup({ ui, request }) {
   const [opened, setOpened] = useState(0);
   const [info, setInfo] = useState({ local: false, loopbackOnly: false, host: '', bound: false });
@@ -127,18 +127,21 @@ function AccountGroup({ ui, request }) {
 
 // ---- The page: the group list and one page per group -------------------------------------------------------------------------------------------
 
-// The language of this page: the text button on the right shows the name of the OTHER language; switching reloads the page in it.
-function LanguageRow() {
+// The foot of the list: the version, the language and Log out, one row ("The Settings home" in docs/design/apps-and-navigation.md). `phone` and touch
+// input mode keep 44px buttons; `compact` (a computer with a pointer) has the dense theme's small text buttons in a 40px row.
+const footButton = (compact, phone) => ({
+  size: compact ? 'small' : 'medium',
+  sx: theme => ({ flex: '0 0 auto', minWidth: phone ? theme.settingsFrame.footTouch : 0, ...(phone ? { minHeight: theme.settingsFrame.footTouch } : {}), ...(compact ? dense({ minHeight: DENSE_SIZES.button }) : {}) }),
+});
+
+// The language of this page: the button shows the name of the OTHER language; switching reloads the page in it.
+function LanguageButton({ compact, phone }) {
   const english = typeof I18n !== 'undefined' && I18n.get() === 'en';
-  return (
-    <ListItem className="h5-setting-row" secondaryAction={<Button id="h5-lang" sx={dense({ paddingTop: 0, paddingBottom: 0, minHeight: DENSE_SIZES.button })} translate="no" onClick={() => { if (typeof I18n !== 'undefined') I18n.toggle(); }}>{english ? '中文' : 'English'}</Button>} sx={{ minHeight: 48, ...dense({ minHeight: 32, paddingTop: 0, paddingBottom: 0, '& .MuiListItemText-root': { marginTop: 0, marginBottom: 0 } }) }}>
-      <ListItemText primary={<span className="h5-setting-label">{t('Language')}</span>} slotProps={{ primary: { variant: 'body2' } }} />
-    </ListItem>
-  );
+  return <Button id="h5-lang" {...footButton(compact, phone)} translate="no" title={t('Language')} onClick={() => { if (typeof I18n !== 'undefined') I18n.toggle(); }}>{english ? '中文' : 'English'}</Button>;
 }
 
-// Log out: a row in the error colour (an exit action goes last, under the groups).
-function LogoutRow({ ui }) {
+// Log out, in the error colour, last.
+function LogoutButton({ ui, compact, phone }) {
   const logout = async () => {
     try {
       await api('POST', '/auth/logout', {});
@@ -147,14 +150,10 @@ function LogoutRow({ ui }) {
       location.replace(`${(meta && meta.content) || '/auth/login'}?return_to=${pagePath()}`);
     } catch { ui.notify(t('Log out failed. Please retry later.'), 'error'); }
   };
-  return (
-    <ListItemButton id="h5-logout" className="h5-setting-row" onClick={() => void logout()} sx={{ minHeight: 48, color: 'error.main', ...dense({ minHeight: 32, paddingTop: 0, paddingBottom: 0, '& .MuiListItemText-root': { marginTop: 0, marginBottom: 0 } }) }}>
-      <ListItemText primary={<span className="h5-setting-label">{t('Log out')}</span>} slotProps={{ primary: { variant: 'body2' } }} />
-    </ListItemButton>
-  );
+  return <Button id="h5-logout" color="error" {...footButton(compact, phone)} onClick={() => void logout()}>{t('Log out')}</Button>;
 }
 
-// The version of this service at the bottom of the group list (GET /api/system/version, read when the page opens; nothing on an error).
+// The version of this service in the foot (GET /api/system/version, read when the page opens; nothing on an error).
 function VersionLine() {
   const [version, setVersion] = useState('');
   useEffect(() => {
@@ -163,22 +162,23 @@ function VersionLine() {
     return () => { alive = false; };
   }, []);
   if (!version) return <span id="h5-settings-version" hidden />;
-  return <Typography id="h5-settings-version" variant="caption" component="p" color="text.secondary" translate="no" sx={{ m: 0, px: 2, py: 2, ...dense({ paddingTop: '8px', paddingBottom: '8px' }) }}>{`T-Agent v${version.replace(/^v/, '')}`}</Typography>;
+  return <Typography id="h5-settings-version" variant="caption" component="p" color="text.disabled" noWrap translate="no" sx={{ m: 0 }}>{`T-Agent v${version.replace(/^v/, '')}`}</Typography>;
 }
 
-// The rows under the groups, on a computer and on a phone: Language, Log out, the version.
-function PageFooter({ ui }) {
+function PageFooter({ ui, compact = false, phone = false }) {
   return (
-    <>
-      <Divider />
-      <List disablePadding aria-label={t('This browser')}>
-        <LanguageRow />
-        <LogoutRow ui={ui} />
-      </List>
-      <VersionLine />
-    </>
+    <Box
+      className="h5-settings-foot" role="group" aria-label={t('This browser')}
+      sx={theme => ({ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 0.5, pl: 2, pr: 1, minHeight: theme.settingsFrame.row, borderTop: 1, borderColor: 'divider', ...(compact ? dense({ minHeight: theme.settingsFrame.foot }) : {}) })}
+    >
+      <Box sx={{ flex: '1 1 auto', minWidth: 0 }}><VersionLine /></Box>
+      <LanguageButton compact={compact} phone={phone} />
+      <LogoutButton ui={ui} compact={compact} phone={phone} />
+    </Box>
   );
 }
+
+const QUICK_ROW = { px: 2, borderBottom: 1, borderColor: 'divider', boxSizing: 'border-box' };
 
 // The two switches people change most, on the first page of Settings on a phone: voice input of this device and the reminder sound of this page.
 // The same settings as the switches in their groups (voice-input.js and the T-Attention reminders), so both always show the same.
@@ -189,12 +189,12 @@ function QuickSwitches({ ui }) {
   const [sound, setSound] = useState(() => (prefs ? Boolean(prefs().sound) : null));
   if (!Voice && sound === null) return null;
   return (
-    <Box component="section" id="h5-settings-quick" aria-labelledby="h5-settings-quick-title" sx={{ pt: 1 }}>
-      <Typography id="h5-settings-quick-title" variant="overline" component="h3" color="text.secondary" sx={{ display: 'block', px: 2, pt: 1 }}>{t('Quick switches')}</Typography>
-      {Voice ? <SwitchRow inputId="h5-quick-voice" label={t('Voice input')} checked={voice} onChange={on => Voice.setEnabled(on)} sx={{ px: 2 }} /> : null}
+    <Box component="section" id="h5-settings-quick" aria-labelledby="h5-settings-quick-title" sx={{ flexShrink: 0 }}>
+      <Typography id="h5-settings-quick-title" component="h3" sx={theme => ({ ...SUBHEADER, m: 0, lineHeight: `${theme.settingsFrame.heading}px` })}>{t('Quick switches')}</Typography>
+      {Voice ? <SwitchRow inputId="h5-quick-voice" label={t('Voice input')} checked={voice} onChange={on => Voice.setEnabled(on)} sx={QUICK_ROW} /> : null}
       {sound !== null ? (
         <SwitchRow
-          inputId="h5-quick-sound" label={t('Reminder sound')} checked={sound} sx={{ px: 2 }}
+          inputId="h5-quick-sound" label={t('Reminder sound')} checked={sound} sx={QUICK_ROW}
           onChange={on => { ui.actions.attentionSetSound(on); setSound(Boolean(ui.actions.attentionPrefs().sound)); }}
         />
       ) : null}
@@ -242,21 +242,34 @@ function SettingsSearch({ query, setQuery }) {
 
 // The matches of the search as list rows: the name of the part with the match marked, then "· group · tab" in the secondary colour. A row opens the tab, group
 // and part (`ui.actions.openSettings(part)`, which places the tab; unsaved edits are asked about first when the tab changes).
-function SearchResults({ ui, results, tokens, tab, onPick }) {
+function SearchResults({ results, onPick, compact = false }) {
+  const mark = result => result.pieces.map((piece, index) => (piece.hit ? <Box key={index} component="mark" sx={{ bgcolor: 'transparent', color: 'primary.main', fontWeight: 500 }}>{piece.text}</Box> : <span key={index}>{piece.text}</span>));
+  const place = result => `${result.groupTitle}${result.tabLabel ? ` · ${result.tabLabel}` : ''}`;
   if (!results.length) return <Typography id="h5-settings-no-result" variant="body2" color="text.secondary" sx={{ px: 2, py: 2 }}>{t('No setting matches')}</Typography>;
   return (
     <List id="h5-settings-results" aria-label={t('Search results')} disablePadding>
       {results.map(result => (
         <ListItem key={result.id} disablePadding divider>
-          <ListItemButton id={`h5-settings-result-${result.id}`} className="h5-settings-result" data-part={result.id} onClick={() => onPick(result)} sx={{ minHeight: 56, px: 2 }}>
-            <ListItemText
-              slotProps={{ primary: { variant: 'body1', sx: { overflowWrap: 'anywhere' } } }}
-              primary={<>
-                {result.pieces.map((piece, index) => (piece.hit ? <Box key={index} component="mark" sx={{ bgcolor: 'transparent', color: 'primary.main', fontWeight: 500 }}>{piece.text}</Box> : <span key={index}>{piece.text}</span>))}
-                <Box component="span" className="h5-settings-result-place" sx={{ color: 'text.secondary' }}>{` · ${result.groupTitle}${result.tabLabel ? ` · ${result.tabLabel}` : ''}`}</Box>
-              </>}
-            />
-            <Chevron />
+          <ListItemButton
+            id={`h5-settings-result-${result.id}`} className="h5-settings-result" data-part={result.id} onClick={() => onPick(result)}
+            title={compact ? `${result.pieces.map(piece => piece.text).join('')} · ${place(result)}` : undefined} sx={compact ? ONE_LINE : { minHeight: 56, px: 2 }}
+          >
+            {compact ? (
+              // With a pointer one line: the name, then where it is at the right.
+              <Box sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 1 }}>
+                <Typography component="span" variant="body2" noWrap className="h5-settings-result-name" sx={{ flex: '0 0 auto', maxWidth: '75%' }}>{mark(result)}</Typography>
+                <Typography component="span" variant="caption" color="text.secondary" noWrap className="h5-settings-result-place" sx={{ flex: '0 1 auto', minWidth: 0, ml: 'auto' }}>{place(result)}</Typography>
+              </Box>
+            ) : (
+              <ListItemText
+                slotProps={{ primary: { variant: 'body1', sx: { overflowWrap: 'anywhere' } } }}
+                primary={<>
+                  {mark(result)}
+                  <Box component="span" className="h5-settings-result-place" sx={{ color: 'text.secondary' }}>{` · ${place(result)}`}</Box>
+                </>}
+              />
+            )}
+            {compact ? null : <Chevron />}
           </ListItemButton>
         </ListItem>
       ))}
@@ -266,51 +279,77 @@ function SearchResults({ ui, results, tokens, tab, onPick }) {
 
 // The home's list ("The Settings home" in docs/design/apps-and-navigation.md): four sections (General, Account and engines, Apps, Advanced), each under a list subheader.
 // A row is a group page of this page (`type` group: on a computer a vertical tab list's row, the chosen one in the primary colour with a bar at its left edge; on a phone a
-// two-line row that opens the group's page), or a row that opens a page over the home (T-Attention, an app: `page`), "All apps (n)" (All apps) or the line
-// "Android-only apps" (inside the Android app: it opens the app's own App settings, where the four apps are set up). A row may carry a note in the warning colour under its title: the Environment row says how the machines' tools differ.
-const SUBHEADER = { bgcolor: 'transparent', color: 'text.secondary', typography: 'overline', lineHeight: '40px', px: 2, position: 'static', ...dense({ lineHeight: '28px' }) };
-// `compact` (a computer with a pointer): every row is one line of 32px. A second line's description moves to the row's `title`; an app keeps a short state
-// ("On", "Off") and the Environment row its note, at the right. The "Apps and plugins" row keeps its counts as a second caption line (too long for the right).
+// row that opens the group's page), or a row that opens a page over the home (T-Attention, an app: `page`), "All apps" (All apps) or the line "Android-only apps" (inside
+// the Android app: it opens the app's own App settings, where the four apps are set up). Every row of a computer with a pointer and of a phone is one line. At its right:
+// an app's short state, the count of "Apps and plugins" and of "All apps", and the badge of a row's note (the Environment row: how many things differ or are missing);
+// the whole words are in the row's title and accessible name.
+const SUBHEADER = { display: 'block', bgcolor: 'transparent', color: 'text.secondary', typography: 'overline', lineHeight: '40px', px: 2, position: 'static', ...dense({ lineHeight: '28px' }) };
+// `compact` (a computer with a pointer): every row is one line of 32px. A second line's description moves to the row's `title`.
 const ONE_LINE = { minHeight: 32, py: 0.25, px: 2, gap: 1 };
+
+// The count of a row's note, a small badge in the warning colour on its faint tint.
+const Badge = ({ count }) => (
+  <Box
+    component="span" className="h5-settings-group-note" aria-hidden="true"
+    sx={theme => {
+      const { height, fontSize, background } = theme.settingsFrame.badge;
+      return { flex: '0 0 auto', boxSizing: 'border-box', minWidth: height, height, px: 0.5, borderRadius: `${height / 2}px`, bgcolor: background, color: 'warning.main', fontSize, fontWeight: 600, lineHeight: `${height}px`, textAlign: 'center' };
+    }}
+  >{count}</Box>
+);
+const RowState = ({ className, children }) => <Typography component="span" variant="caption" color="text.secondary" className={className} sx={{ flex: '0 0 auto' }}>{children}</Typography>;
+// "2 differences · 1 missing" as it is read aloud: "Environment, 2 differences, 1 missing".
+const spoken = (title, words) => [title, ...words.split(' · ')].join(', ');
+
 function HomeList({ sections, current, wide, compact, counts, onRow }) {
   const notes = { environment: useEnvironmentSummary() };
   // "Apps and plugins" says how much there is, once it is read.
   const countLine = counts ? t(`${counts.installed} installed · ${counts.available} available`) : '';
-  const note = row => (notes[row.id] ? <Box component="span" className="h5-settings-group-note" sx={{ display: 'block', color: 'warning.main' }}>{notes[row.id]}</Box> : null);
   const rowText = row => {
-    if (row.type === 'all-apps') return { title: `${t('All apps')} (${row.count})`, summary: t('Every app that is on, with pin and unpin') };
+    if (row.type === 'all-apps') return { title: t('All apps'), summary: t('Every app that is on, with pin and unpin') };
     if (row.type === 'android') return { title: t('Android-only apps'), summary: t('T-Music, VPN, Skip ads and Floating ball are set up in the Android app.') };
     if (row.type === 'app') return { title: t(row.title), summary: t(row.status) };
-    return { title: t(row.title), summary: row.id === 'plugins' && countLine ? countLine : t(row.summary) };
+    return { title: t(row.title), summary: t(row.summary) };
+  };
+  // The words of a row that are only a number at its right (or a badge).
+  const rowWords = row => {
+    if (row.type === 'all-apps') return String(row.count);
+    if (row.id === 'plugins') return countLine;
+    return (notes[row.id] && notes[row.id].text) || '';
   };
   const rowId = row => (row.type === 'group' ? `h5-settings-group-${row.id}` : row.type === 'app' ? `h5-settings-app-${row.id}` : row.type === 'all-apps' ? 'h5-settings-all-apps' : row.type === 'android' ? 'h5-settings-android-only' : `h5-settings-page-${row.id}`);
-  const icon = row => (row.type === 'app' || row.id === 'plugins' ? <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', mr: compact ? 0 : 2, color: 'text.secondary' }}><Icon name={row.type === 'app' ? row.icon : 'apps'} size={compact ? 20 : 24} /></Box> : null);
-  const shortState = row => {
-    if (row.type === 'app') return <Typography component="span" variant="caption" color="text.secondary" className="h5-settings-row-state" sx={{ flex: '0 0 auto' }}>{t(row.status === 'Off' ? 'Off' : 'On')}</Typography>;
-    if (row.type !== 'group' || !notes[row.id]) return null;
-    return <Typography component="span" variant="caption" noWrap className="h5-settings-group-note" sx={{ flex: '0 1 auto', minWidth: 0, color: 'warning.main' }}>{notes[row.id]}</Typography>;
+  const icon = row => (row.type === 'app' || row.id === 'plugins' ? <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', mr: compact ? 0 : 0.5, color: 'text.secondary' }}><Icon name={row.type === 'app' ? row.icon : 'apps'} size={compact || !wide ? 20 : 24} /></Box> : null);
+  // What stands at the right of a row. `short`: an app's On or Off (the two-line row of a touch computer says it under the name).
+  const aside = (row, short) => {
+    if (row.type === 'app') return short ? <RowState className="h5-settings-row-state">{t(row.status === 'Off' ? 'Off' : 'On')}</RowState> : null;
+    if (row.type === 'all-apps') return <RowState className="h5-settings-row-count">{row.count}</RowState>;
+    if (row.id === 'plugins') return counts ? <RowState className="h5-settings-row-count">{counts.installed}</RowState> : null;
+    return notes[row.id] && notes[row.id].count ? <Badge count={notes[row.id].count} /> : null;
   };
   return (
-    <List component="div" id="h5-settings-groups" role={wide ? 'tablist' : undefined} aria-orientation={wide ? 'vertical' : undefined} aria-label={t('Settings groups')} onKeyDown={moveFocus} disablePadding sx={{ py: compact ? 0 : wide ? 1 : 0 }}>
+    <List component="div" id="h5-settings-groups" role={wide ? 'tablist' : undefined} aria-orientation={wide ? 'vertical' : undefined} aria-label={t('Settings groups')} onKeyDown={moveFocus} disablePadding sx={{ flexShrink: 0, py: compact ? 0 : wide ? 1 : 0 }}>
       {sections.map(section => [
-        <ListSubheader key={`${section.id}-title`} component="div" id={`h5-settings-section-${section.id}`} className="h5-settings-section" disableSticky sx={SUBHEADER}>{t(section.title)}</ListSubheader>,
+        <ListSubheader key={`${section.id}-title`} component="div" id={`h5-settings-section-${section.id}`} className="h5-settings-section" disableSticky sx={wide ? SUBHEADER : theme => ({ ...SUBHEADER, lineHeight: `${theme.settingsFrame.heading}px` })}>{t(section.title)}</ListSubheader>,
         ...section.rows.map(row => {
           const text = rowText(row);
           const group = row.type === 'group';
           const selected = group && current === row.id;
-          const common = { id: rowId(row), 'data-row': row.id || row.type, onClick: event => onRow(row, event.currentTarget) };
+          const words = rowWords(row);
+          const common = { id: rowId(row), 'data-row': row.id || row.type, onClick: event => onRow(row, event.currentTarget), 'aria-label': words ? spoken(text.title, words) : undefined };
           if (wide) {
+            // The title: the whole words of a number or a badge, else the description that a one-line row leaves out.
+            const title = row.type === 'all-apps' ? spoken(text.title, words) : words || (compact ? text.summary : undefined);
             return (
               <ListItemButton
                 key={row.key} {...common} className={`h5-settings-row ${group ? 'h5-settings-group-item' : 'h5-settings-page-item'}`} data-group={group ? row.id : undefined}
                 role={group ? 'tab' : 'button'} aria-selected={group ? (selected ? 'true' : 'false') : undefined} aria-controls={group ? `h5-set-${row.id}` : undefined}
                 tabIndex={selected || (!current && row.key === sections[0].rows[0].key) ? 0 : -1} selected={selected}
-                sx={theme => ({ ...(compact ? ONE_LINE : { minHeight: 48, px: 2 }), '&.Mui-selected': { color: 'primary.main', boxShadow: `inset 3px 0 0 ${theme.palette.primary.main}` } })}
-                title={compact ? (group ? notes[row.id] || text.summary : text.summary) : undefined}
+                sx={theme => ({ ...(compact ? ONE_LINE : { minHeight: 48, px: 2, gap: 1 }), '&.Mui-selected': { color: 'primary.main', boxShadow: `inset 3px 0 0 ${theme.palette.primary.main}` } })}
+                title={title}
               >
                 {icon(row)}
-                <ListItemText primary={text.title} secondary={row.id === 'plugins' ? countLine || null : compact ? null : group ? note(row) : text.summary} sx={compact ? { my: 0 } : undefined} slotProps={{ primary: { variant: 'body2', noWrap: compact, sx: { fontWeight: selected ? 500 : 400 } }, secondary: { variant: 'caption' } }} />
-                {compact ? shortState(row) : null}
+                <ListItemText primary={text.title} secondary={compact || group || row.type === 'all-apps' ? null : text.summary} sx={compact ? { my: 0 } : undefined} slotProps={{ primary: { variant: 'body2', noWrap: true, sx: { fontWeight: selected ? 500 : 400 } }, secondary: { variant: 'caption' } }} />
+                {aside(row, compact)}
                 {group ? null : <Chevron />}
               </ListItemButton>
             );
@@ -318,10 +357,11 @@ function HomeList({ sections, current, wide, compact, counts, onRow }) {
           return (
             <ListItemButton
               key={row.key} {...common} className={`h5-settings-row ${group ? 'h5-settings-group-item' : 'h5-settings-page-item'}`} data-group={group ? row.id : undefined}
-              aria-controls={group ? `h5-set-${row.id}` : undefined} sx={{ minHeight: 72, px: 2 }}
+              aria-controls={group ? `h5-set-${row.id}` : undefined} title={words || undefined} divider sx={theme => ({ height: theme.settingsFrame.row, py: 0, px: 2, gap: 1, boxSizing: 'border-box' })}
             >
               {icon(row)}
-              <ListItemText primary={text.title} secondary={<>{text.summary}{note(row)}</>} slotProps={{ primary: { variant: 'body1' }, secondary: { variant: 'body2' } }} />
+              <ListItemText primary={text.title} sx={{ my: 0 }} slotProps={{ primary: { variant: 'body1', noWrap: true } }} />
+              {aside(row, true)}
               <Chevron />
             </ListItemButton>
           );
@@ -340,11 +380,12 @@ function HomeList({ sections, current, wide, compact, counts, onRow }) {
 // open, so edits survive a change of group or device tab; each reads its data when it is shown. The Shared / device tab row is drawn inside the groups that have per-device parts
 // (`nav.tabs`, Form.jsx).
 // It is a layer (TopLayer.jsx, "The layers" in docs/design/page-navigation.md): pulled down from the top over the session page, which stays as it is under it.
-// - Computer (`state.wide`): a top sheet centred over the page, up to 840px wide, right of the rail (the rail stays usable), with a title row (title, close button). Left, a 248px pane: the search,
-//   the home's list as a vertical tab list under its four subheaders, Language, Log out and the version. Right, the chosen group as cards in a column of at most 720px. Escape, the close button and a
-//   click beside it close it; the focus goes back to the button that opened it.
-// - Phone: an 88dvh top sheet over the full width with the title row, a close button and a grip: the search, the home's list as two-line rows, the quick switches, Language, Log out and the
-//   version. A group opens as a sub-page that slides in inside the sheet (a back arrow in its own header), and Escape and the phone's back button return to the list first, then close the layer.
+// - Computer (`state.wide`): the panel right of the rail (the rail stays usable), with a title row (title, close button). Left, a 248px pane: the search, the home's list as a vertical tab list
+//   under its four subheaders, which scrolls between them, and a foot that stays at the bottom (the version, the language, Log out). Right, the chosen group as cards in a column of at most 768px
+//   and, where the pane has the room, "On this page" (SettingsIndex.jsx). Escape and the close button close it; the focus goes back to the button that opened it.
+// - Phone: an 88dvh top sheet over the full width with the title row, a close button and a grip: the search, the quick switches, the home's list as one-line rows of 48px and the foot, which
+//   scrolls with the list. A group opens as a sub-page that slides in inside the sheet (a back arrow in its own header), and Escape and the phone's back button return to the list first, then
+//   close the layer.
 export function SettingsDrawer({ state, ui }) {
   // A target is used once: the page opened again later (the gear, or `settingsOpen` set directly) starts without it.
   useEffect(() => { if (!state.settingsOpen && state.settingsTarget) ui.set({ settingsTarget: null }); }, [state.settingsOpen]); // eslint-disable-line react-hooks/exhaustive-deps -- only a closed page drops it
@@ -430,7 +471,7 @@ function SettingsPage({ state, ui, open, done }) {
     const leave = result.tab !== null && result.tab !== targets.tab ? ui.settingsLeave() : true;
     if (leave === true) go(); else void leave.then(ok => { if (ok) go(); });
   };
-  const search = { query, setQuery, results, tokens, pick, tab: targets.tab };
+  const search = { query, setQuery, results, tokens, pick };
   // A group page that has the tab row opens on a tab that has something of it (Shared for a page of shared parts, a device for the one of per-device parts).
   const choose = id => {
     focusTitle.current = true;
@@ -472,30 +513,33 @@ function SettingsPage({ state, ui, open, done }) {
   );
   const compact = wide && state.input === 'pointer';
   const list = <HomeList sections={sections} current={current} wide={wide} compact={compact} counts={home.counts} onRow={onRow} />;
-  return wide ? <WidePage state={state} ui={ui} list={list} current={current} close={close} pane={pane} search={search} open={open} done={done}><DenseTheme on={compact}>{tree}</DenseTheme></WidePage>
+  return wide ? <WidePage ui={ui} list={list} current={current} compact={compact} close={close} pane={pane} search={search} open={open} done={done}><DenseTheme on={compact}>{tree}</DenseTheme></WidePage>
     : <PhonePage state={state} ui={ui} list={list} current={current} back={() => setChosen(null)} close={close} pane={pane} search={search} open={open} done={done}>{tree}</PhonePage>;
 }
 
-function WidePage({ state, ui, list, current, close, pane, search, open, done, children }) {
+function WidePage({ ui, list, current, compact, close, pane, search, open, done, children }) {
   const root = useRef(null);
   // The focus moves into the page (the chosen group of the list) and goes back to the button that opened it when the layer closes (the layer's own focus return does the second).
   useEffect(() => {
     const tabNode = root.current && root.current.querySelector('.h5-settings-group-item[tabindex="0"]');
     if (tabNode && !root.current.contains(document.activeElement)) tabNode.focus({ preventScroll: true });
   }, []);
-  // The layer (TopLayer.jsx): a top sheet centred over the session area, up to 840px wide, the rail still usable. Two panes keep the group pages in it (a sub-page is not a layer in a layer);
-  // Escape and a click beside it close it (back.mjs too).
+  // The layer (TopLayer.jsx): the panel right of the rail, the rail still usable. Two panes keep the group pages in it (a sub-page is not a layer in a layer); Escape closes it (back.mjs too).
   return (
     <TopLayer id="h5-settings" surface="settings" open={open} wide onClose={close} onExited={done} title={t('Settings')} titleId="h5-settings-title" closeId="h5-close-settings" paperClassName="h5-settings-page">
       <Box ref={root} role="region" aria-labelledby="h5-settings-title" className="h5-settings-layout" data-layout="wide" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex' }}>
-        <Box component="nav" aria-label={t('Settings')} className="h5-settings-list" sx={{ flex: '0 0 248px', width: 248, display: 'flex', flexDirection: 'column', minHeight: 0, overflowY: 'auto', borderRight: 1, borderColor: 'divider' }}>
+        <Box component="nav" aria-label={t('Settings')} className="h5-settings-list" sx={{ flex: '0 0 248px', width: 248, display: 'flex', flexDirection: 'column', minHeight: 0, borderRight: 1, borderColor: 'divider' }}>
           <SettingsSearch query={search.query} setQuery={search.setQuery} />
-          {search.tokens.length ? <SearchResults ui={ui} results={search.results} tokens={search.tokens} tab={search.tab} onPick={search.pick} /> : list}
-          <Box sx={{ flex: '1 1 auto' }} />
-          <PageFooter ui={ui} />
+          <Box className="h5-settings-scroll" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }}>
+            {search.tokens.length ? <SearchResults results={search.results} onPick={search.pick} compact={compact} /> : list}
+          </Box>
+          <PageFooter ui={ui} compact={compact} />
         </Box>
         <Box ref={pane} className="h5-settings-body" sx={{ flex: '1 1 auto', minWidth: 0, overflowY: 'auto', px: 3, py: 2, ...dense({ paddingTop: '12px', paddingBottom: '12px' }) }}>
-          <Box sx={{ maxWidth: 720 }}>{children}</Box>
+          <Box sx={{ display: 'flex', alignItems: 'flex-start' }}>
+            <Box className="h5-settings-column" sx={theme => ({ flex: `0 1 ${theme.settingsFrame.column}px`, minWidth: 0 })}>{children}</Box>
+            <SettingsIndex paneRef={pane} group={current} />
+          </Box>
         </Box>
       </Box>
     </TopLayer>
@@ -528,14 +572,14 @@ function PhonePage({ state, ui, list, current, back, close, pane, search, open, 
       paperClassName="h5-settings-page" sub={sub}>
       <Box className="h5-settings-list" data-layout="phone" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
         <SettingsSearch query={search.query} setQuery={search.setQuery} />
-        {search.tokens.length ? <SearchResults ui={ui} results={search.results} tokens={search.tokens} tab={search.tab} onPick={search.pick} /> : (
+        {search.tokens.length ? <SearchResults results={search.results} onPick={search.pick} /> : (
           <>
-            {list}
             <QuickSwitches ui={ui} />
+            {list}
           </>
         )}
         <Box sx={{ flex: '1 1 auto', minHeight: 16 }} />
-        <PageFooter ui={ui} />
+        <PageFooter ui={ui} phone />
       </Box>
     </TopLayer>
   );

@@ -36,8 +36,11 @@ class WsClient(
     private val verifier: HostnameVerifier? = null,
     private val connectTimeoutMs: Int = 10_000,
     private val maxMessage: Int = 1024 * 1024,
+    /** Where the bytes to the engine go; only a test passes another one. */
+    private val outputOf: (Socket) -> OutputStream = { it.getOutputStream() },
 ) {
     @Volatile private var socket: Socket? = null
+    @Volatile private var tcp: Socket? = null // the TCP socket, under TLS too
     private var input: InputStream? = null
     private var output: OutputStream? = null
     private val writeLock = Any()
@@ -52,6 +55,7 @@ class WsClient(
     fun connect() {
         val raw = Socket()
         socket = raw
+        tcp = raw
         raw.connect(java.net.InetSocketAddress(host, port), connectTimeoutMs)
         raw.soTimeout = connectTimeoutMs
         raw.tcpNoDelay = true
@@ -64,7 +68,7 @@ class WsClient(
             secured
         } else raw
         input = live.getInputStream().buffered()
-        output = live.getOutputStream().buffered()
+        output = outputOf(live).buffered()
         val key = ByteArray(16).also { random.nextBytes(it) }.let { Base64.getEncoder().encodeToString(it) }
         val request = StringBuilder()
         request.append("GET ").append(path).append(" HTTP/1.1\r\n")
@@ -175,7 +179,10 @@ class WsClient(
         }
     }
 
-    /** One message from this app (always masked, as the standard asks of a client). False when the connection is gone. */
+    /**
+     * One message from this app (always masked, as the standard asks of a client). False when the connection is gone, or when the write is refused with a
+     * RuntimeException: Android refuses network I/O on the main thread that way (NetworkOnMainThreadException, which plain Kotlin here cannot name).
+     */
     private fun send(opcode: Int, payload: ByteArray): Boolean {
         val out = output ?: return false
         val mask = ByteArray(4).also { random.nextBytes(it) }
@@ -194,6 +201,8 @@ class WsClient(
             true
         } catch (e: IOException) {
             false
+        } catch (e: RuntimeException) {
+            false
         }
     }
 
@@ -203,15 +212,20 @@ class WsClient(
 
     private fun sendClose(code: Int) { send(OP_CLOSE, byteArrayOf((code ushr 8).toByte(), (code and 0xff).toByte())) }
 
-    /** Ends the connection (a close message first); [run] returns. */
+    /** Ends the connection (a close message first); [run] returns. Never throws; on Android call it off the main thread, else no close message goes out. */
     fun close() {
         closing = true
         sendClose(1000)
         closeQuietly()
     }
 
+    // Never throws. Closing TLS writes a last message, which can be refused like any write: the TCP socket under it is closed then.
     private fun closeQuietly() {
-        try { socket?.close() } catch (e: IOException) { /* closed already */ }
+        try {
+            socket?.close()
+        } catch (e: Exception) {
+            try { tcp?.close() } catch (ignored: Exception) { /* closed already */ }
+        }
     }
 
     private companion object {

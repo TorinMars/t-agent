@@ -176,7 +176,7 @@ function createClaudeChatHost({
     entry = {
       key, taskId: Number(taskId), terminalId: String(terminalId), log: createEventLog({ now, ...logLimits }), listeners: new Set(), closers: new Set(),
       gen: 0, query: null, input: null, starting: false, launch: null, heard: false, signedOut: false,
-      state: 'none', error: null, turnStartedAt: null, turnActive: false, stateEvents: false,
+      state: 'none', error: null, opened: false, turnStartedAt: null, turnActive: false, stateEvents: false,
       stderr: createStderrTail(), pending: new Map(), queue: [], sent: new Set(), sentQueue: '[]', background: new Map(), info: null, costBase: 0, resumable: false,
       recycleTimer: null, delta: null, deltaTimer: null, messageIds: new Map(), lastActive: now(),
       usage: null, todos: null, tasks: createTasks(now), commandInfo: { terminal: [], skills: [] }, commandList: null, child: null, leaf: null, leafTimer: null,
@@ -228,7 +228,9 @@ function createClaudeChatHost({
   const stateEvent = entry => ({ type: 'state', state: entry.state, ...(entry.error ? { error: entry.error } : {}), ...(entry.turnStartedAt && entry.state !== 'starting' ? { turn_started_at: entry.turnStartedAt } : {}) });
   function setState(entry, forced = null, error = null) {
     const state = forced || computeState(entry);
-    const next = state === 'error' || state === 'stopped' ? error : null;
+    const ended = state === 'error' || state === 'stopped';
+    if (ended) entry.opened = false;
+    const next = ended ? error : null;
     const startedAt = entry.turnActive && state !== 'starting' ? entry.turnStartedAt : null;
     if (state === entry.state && JSON.stringify(next) === JSON.stringify(entry.error) && startedAt === entry.sentStartedAt) return;
     entry.state = state;
@@ -857,12 +859,14 @@ function createClaudeChatHost({
     const replay = reset
       ? [JSON.stringify({ seq: entry.log.firstSeq() - 1, at: now(), type: 'reset', reason: reset, session_id: entry.info.session_id || row.sessionId }), ...events]
       : events;
-    const first = !entry.listeners.size;
     entry.listeners.add(listener);
     entry.closers.add(close);
-    // A page that has the stream open counts as connected to the session (`watched` of `sessions()`): the activity feeds are told.
-    if (first) adapter.changed();
-    return { replay, unsubscribe: () => { entry.closers.delete(close); if (entry.listeners.delete(listener) && !entry.listeners.size) adapter.changed(); } };
+    // A session a page opened stays open until it ends (`open` of `sessions()`): the page's stream comes and goes in normal use.
+    if (!entry.opened && entry.state !== 'error' && entry.state !== 'stopped') {
+      entry.opened = true;
+      adapter.changed();
+    }
+    return { replay, unsubscribe: () => { entry.closers.delete(close); entry.listeners.delete(listener); } };
   }
 
   // A message for the session, from the page or from T-Agent itself (`source`). Synchronous: what can be refused is thrown here, what fails at the
@@ -906,6 +910,7 @@ function createClaudeChatHost({
 
   function begin(entry, launch) {
     entry.gen += 1;
+    entry.opened = true;
     entry.starting = true;
     entry.heard = false;
     entry.signedOut = false;
@@ -1061,6 +1066,11 @@ function createClaudeChatHost({
     if (had) closeProcess(entry, 'stopped', null, { final: true });
     note(entry, null, true);
     entry.tracker.report('end');
+    // Without a process (ended for being idle) no state changes: closing ends the session all the same.
+    if (entry.opened) {
+      entry.opened = false;
+      adapter.changed();
+    }
     return had;
   }
 
@@ -1152,8 +1162,9 @@ function createClaudeChatHost({
       const background = [...entry.background.values()];
       return {
         taskId: entry.taskId, terminalId: entry.terminalId, activity: entry.tracker, live: Boolean(entry.query || entry.starting),
-        // A page has the event stream of a session that can be used open: it is shown as connected, also while no process runs.
-        watched: entry.listeners.size > 0 && entry.state !== 'error' && entry.state !== 'stopped',
+        // A page opened the session or its process started, and it has not ended since: it is shown as open, also while no process runs (one
+        // ended for being idle included). Kept in memory only: after a restart of the server it is open again from the next page or start.
+        open: entry.opened && entry.state !== 'error' && entry.state !== 'stopped',
         turn: entry.turnActive || entry.starting || entry.pending.size > 0 || (Boolean(entry.query) && entry.queue.length > 0),
         waiting: entry.pending.size > 0,
         ...backgroundCounts(background),

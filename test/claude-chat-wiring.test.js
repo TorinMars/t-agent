@@ -153,7 +153,7 @@ test('the default T-Attention reporter reaches the service of this computer', as
   assert.deepEqual(warnings, []);
 });
 
-test('the activity feed of the server lists a chat a page has open as live, and its background work at once', async () => {
+test('the activity feed of the server lists a chat a page opened as live, and its background work at once', async () => {
   await withFakeModule(async sdk => {
     const host = chat.createClaudeChatHost({ adapter: terminal.chatAdapter });
     terminal.setChatHost(host);
@@ -165,7 +165,9 @@ test('the activity feed of the server lists a chat a page has open as live, and 
       assert.ok(live().includes(id), 'open in a page, no process yet');
       assert.ok(!terminal.liveTerminalIds(task.id).includes(id), 'nothing has the folder open');
       stream.unsubscribe();
-      assert.ok(!live().includes(id));
+      assert.ok(live().includes(id), 'the page left its stream: the chat stays open');
+      host.stop(task.id, id);
+      assert.ok(!live().includes(id), 'closed');
       host.submit(task.id, id, { id: 'a', text: 'hi' });
       await until(() => sdk.queries.length, 'the query');
       sdk.last().emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'b1', task_type: 'local_bash' }] });

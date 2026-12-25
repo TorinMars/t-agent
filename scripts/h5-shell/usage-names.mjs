@@ -115,7 +115,7 @@ const LABELS = {
   'h5-learn-voice-try': 'Playing…', 'h5-line-mic': 'Voice input', 'h5-line-tools': 'Tools', 'h5-row-prompt': 'Use the input line', 'h5-link-code-close': 'Done', 'h5-link-code-new': 'New code',
   'h5-link-copy': 'Copied', 'h5-link-generate': 'Generate a linking code', 'h5-link-join': 'Join another service', 'h5-link-join-cancel': 'Cancel', 'h5-link-join-done': 'Done',
   'h5-link-join-send': 'Link services', 'h5-link-more': 'More', 'h5-link-next-show': 'Show the next code', 'h5-link-next-show-input': 'Show the next code', 'h5-link-unlink': 'Remove',
-  'h5-link-unlink-accept': 'Remove', 'h5-link-unlink-cancel': 'Cancel', 'h5-linked-answers': 'Accept answers to requests from linked devices', 'h5-listen-dock-close': 'Close player',
+  'h5-link-unlink-accept': 'Remove', 'h5-link-unlink-cancel': 'Cancel', 'h5-linked-answers': 'Accept answers to requests from linked devices', 'h5-list-more': 'Details', 'h5-listen-dock-close': 'Close player',
   'h5-listen-dock-open': 'Open Listen', 'h5-listen-dock-play': 'Pause', 'h5-logout': 'Log out', 'h5-mac-app-reopen': 'Reopen the Mac app', 'action:Reopen': 'Reopen', 'action:Later': 'Later', 'h5-mail-account-edit': 'Edit', 'h5-mail-account-remove': 'Remove', 'h5-mail-add': 'Add a mailbox',
   'h5-mail-add-save': 'Checking the login…', 'h5-mail-archive': 'Archive', 'h5-mail-close': 'Close', 'h5-mail-edit-save': 'Checking the login…', 'h5-mail-enabled': 'Mail',
   'h5-mail-images': 'Show images', 'h5-mail-more': 'Loading…', 'h5-mail-open': 'Open inbox', 'h5-mail-reader-back': 'Back', 'h5-mail-refresh': 'Refresh', 'h5-mail-row': '(unknown sender)',

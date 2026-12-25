@@ -84,7 +84,7 @@ async function openPage(browser, { supported = true, enabled = false, zh = false
       await page.evaluate(() => { window.peer.failNext = { status: 500, body: { error: 'INTERNAL_ERROR' } }; });
       await page.click('#h5-peer-fs-enabled');
       await page.waitForFunction(() => /INTERNAL_ERROR/.test(document.getElementById('h5-peer-fs-feedback').textContent) && !document.getElementById('h5-peer-fs-enabled').disabled);
-      assert.match(await page.locator('#h5-peer-fs-feedback').textContent(), /^Failed: INTERNAL_ERROR$/);
+      assert.match(await page.locator('#h5-peer-fs-feedback').textContent(), /^Something went wrong \(INTERNAL_ERROR\)\.$/);
       assert.equal(await page.isChecked('#h5-peer-fs-enabled'), true, 'still on, as on the server');
       assert.equal(await page.evaluate(() => window.peer.enabled), true);
 

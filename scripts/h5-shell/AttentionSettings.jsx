@@ -6,12 +6,13 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import { api, confirmAsk, errorText, t } from './common.jsx';
-import { Actions, Feedback, Field, Hint, Section, SubHeading, SwitchRow, failure, useFeedback } from './Form.jsx';
+import { Actions, Feedback, Field, Hint, Section, SubHeading, failure, useFeedback } from './Form.jsx';
 import TextField from './TextField.jsx';
 import { BASE } from './attention-feed.mjs';
 import { AttentionGuide } from './AttentionGuide.jsx';
 import { ScopeLabel, ScopedHeading, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { LocalOnly } from './DeviceTarget.jsx';
+import { SettingsPart, SwitchSettingRow } from './SettingRows.jsx';
 
 // The parts that came from the old "T-Attention" group of the settings sheet: the setup guide and the AI summary (the T-Attention page of the Plugin market,
 // PluginPage.jsx), the reminders of this page (the in-page notice and the sound; remembered in this browser: Touch, sound and vibration) and the CLI tokens
@@ -153,12 +154,16 @@ export function SummarySettings({ opened }) {
 // notifiers set up under Plugins (Telegram).
 export function Reminders({ ui, prefs, setPrefs }) {
   return (
-    <Section id="reminders">
-      <ScopedHeading label={<ScopeLabel follow={false} />}><SubHeading>{t('Reminders on this device')}</SubHeading></ScopedHeading>
-      <Hint>{t('When a task starts to need you, fails or is ready for review, this page shows a notice. A change you make on this page gives no reminder.')}</Hint>
+    <SettingsPart
+      sec="reminders" title="Reminders on this device" aside={<ScopeLabel follow={false} />}
+      hint={<Hint>{t('A change you make on this page gives no reminder.')}</Hint>}
+    >
       {/* Takes effect at once (this browser): a switch row. */}
-      <SwitchRow inputId="h5-attention-sound" label={t('Play a short sound')} checked={Boolean(prefs.sound)} onChange={on => { ui.actions.attentionSetSound(on); setPrefs(ui.actions.attentionPrefs()); }} />
-    </Section>
+      <SwitchSettingRow
+        inputId="h5-attention-sound" title={t('Play a short sound')} desc={t('When a task starts to need you, fails or is ready for review, this page shows a notice.')}
+        checked={Boolean(prefs.sound)} save={on => { ui.actions.attentionSetSound(on); setPrefs(ui.actions.attentionPrefs()); }}
+      />
+    </SettingsPart>
   );
 }
 

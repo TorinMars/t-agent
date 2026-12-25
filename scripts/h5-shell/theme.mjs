@@ -49,6 +49,13 @@ const FINGER = { [TOUCH]: { minWidth: 44, minHeight: 44 } };
 // Measured on the page by scripts/test-h5-phone-targets-browser.cjs ("Phone touch targets" in docs/design/page-bundles-and-tests.md).
 export const HIT_44 = { position: 'relative', '&::after': { content: '""', position: 'absolute', left: 0, right: 0, top: 'calc(50% - 22px)', bottom: 'calc(50% - 22px)' } };
 
+// Settings as rows (SettingRows.jsx; "Settings rows" in docs/design/settings-rows.md): the numbers of a row, in one place, read as `theme.settings`.
+// `row` / `twoLines`: the smallest height of a row of one line and of two, with a pointer on a computer (`pointer`) and otherwise (`touch`).
+export const SETTINGS_ROWS = Object.freeze({
+  pointer: { row: 36, twoLines: 44, control: 28, padY: 3 }, touch: { row: 48, twoLines: 48, control: 44, padY: 8 },
+  padLeft: 16, padRight: 12, gap: 12, selectWidth: 224, radioRow: 56, dot: 7, savedMs: 1500, headingLine: 28, nameShare: '38%', savedPhoneFont: '0.625rem',
+});
+
 // The Material UI dark theme, with the buttons and inputs made flat and compact: sentence case, no shadow, one corner radius. The colours are as they come,
 // plus `notice`: a filled blue for a request that waits for the user on top of the dark terminal (the copy bar, Terminal.jsx). It is the primary
 // hue (MUI blue) at 800: the dark theme's own blues (primary #90caf9, info #29b6f6) are too light for white text, while white on blue 800 is 5.7:1
@@ -314,6 +321,7 @@ const OPTIONS = {
   chat: CHAT,
   mouseHandle: MOUSE_HANDLE,
   handleFan: HANDLE_FAN,
+  settings: SETTINGS_ROWS,
   components: {
     ...DIALOGS,
     ...MENUS,

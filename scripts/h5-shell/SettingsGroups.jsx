@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Group } from './Form.jsx';
+import { SettingsPart } from './SettingRows.jsx';
 import { InTab } from './DeviceTarget.jsx';
 import { CosSection, OssSection } from './StorageSettings.jsx';
 import { BailianSection } from './BailianSettings.jsx';
@@ -7,8 +8,8 @@ import { DeepSeekSection, GlmSection } from './AgentBackends.jsx';
 import { TranslateSection } from './TranslateSettings.jsx';
 import { VoiceSection } from './VoiceSettings.jsx';
 import { SessionDefaultsSection } from './SessionDefaults.jsx';
-import { SkillsEverywhereSection } from './WantedSkills.jsx';
-import { SharedRulesSection } from './SharedRules.jsx';
+import { SkillsEverywhereHint, SkillsEverywhereSection } from './WantedSkills.jsx';
+import { SharedRulesHint, SharedRulesSection } from './SharedRules.jsx';
 import { RestartContinueSection } from './RestartContinueSettings.jsx';
 import { AgentSkillsSection } from './AgentSkillsSettings.jsx';
 import { SessionViewSection } from './SessionViewSettings.jsx';
@@ -55,10 +56,17 @@ export function NewSessionsGroup({ state, request }) {
   return (
     <Group id="new-sessions" title="New sessions" onOpen={() => setOpened(count => count + 1)} request={request}>
       <InTab part="agent-config"><SessionDefaultsSection opened={opened} /></InTab>
-      <InTab part="restart-continue"><RestartContinueSection opened={opened} /></InTab>
-      <InTab part="session-view"><SessionViewSection /></InTab>
-      <InTab part="shared-rules"><SharedRulesSection state={state} opened={opened} /></InTab>
-      <InTab part="agent-skills-wanted"><SkillsEverywhereSection opened={opened} /></InTab>
+      <SettingsPart name="sessions" title="Sessions">
+        <InTab part="restart-continue"><RestartContinueSection opened={opened} /></InTab>
+        <InTab part="session-view"><SessionViewSection /></InTab>
+      </SettingsPart>
+      <SettingsPart
+        name="rules-skills" title="Rules and skills on every device"
+        hint={<><SharedRulesHint /><SkillsEverywhereHint /></>}
+      >
+        <InTab part="shared-rules"><SharedRulesSection state={state} opened={opened} /></InTab>
+        <InTab part="agent-skills-wanted"><SkillsEverywhereSection opened={opened} /></InTab>
+      </SettingsPart>
       <InTab part="agent-skills"><AgentSkillsSection opened={opened} /></InTab>
     </Group>
   );

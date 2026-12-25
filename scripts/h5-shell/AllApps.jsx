@@ -17,6 +17,7 @@ import { PINNED_HINT, PINNED_MARK, gridMove, tilesOf } from './all-apps-model.mj
 import { actionOf, appRows } from './command-index.mjs';
 import { appsUrl, inAndroidApp } from './android-apps.mjs';
 import { openApp, openAppSettings } from './app-open.mjs';
+import { panelOf } from './panels.mjs';
 import { STALE_MARK, staleIds } from './apps-usage-model.mjs';
 import { readPluginEntries } from './catalogue-read.mjs';
 import { catalogueCounts, catalogueItems } from './catalogue-model.mjs';
@@ -40,12 +41,21 @@ const PANEL_SX = { left: 'var(--h5-nav-width, 0px)', '& .MuiBackdrop-root': { le
 const PANEL_PAPER = { m: 0, width: APPS_PANEL_WIDTH, maxWidth: 'calc(100% - 32px)', height: '100%', maxHeight: '100%', borderRadius: '0 8px 8px 0', backgroundImage: 'none' };
 const gridSx = wide => ({ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: wide ? 1 : 0.5, px: wide ? 1.5 : 1, pt: 1, pb: 1 });
 
+// On its way up it takes no press and no key, like every panel (PanelDrop.jsx).
+const setInert = on => node => { const root = node.closest('.MuiModal-root'); if (root) root.inert = on; };
+const GOING_UP = Object.freeze({ onEnter: setInert(false), onExit: setInert(true) });
+
 export function AllApps({ state, ui }) {
   const open = Boolean(state.allApps);
   const wide = Boolean(state.wide);
   // The body is drawn again from scratch at each opening, and stays as it was while it closes.
   const seq = useRef(0);
-  if (state.allApps && seq.current !== state.allApps.seq) seq.current = state.allApps.seq;
+  // Whether it was opened over a panel: MUI then puts the focus back into it. Over the session page panels.mjs does, by the rule of every panel.
+  const overPanel = useRef(false);
+  if (state.allApps && seq.current !== state.allApps.seq) {
+    seq.current = state.allApps.seq;
+    overPanel.current = Boolean(panelOf(ui.get()));
+  }
   const close = () => ui.actions.closeAllApps();
   const body = <Body key={seq.current} ui={ui} wide={wide} touch={state.input !== 'pointer'} close={close} />;
   if (!wide) {
@@ -62,7 +72,8 @@ export function AllApps({ state, ui }) {
   return (
     <Dialog
       id="h5-all-apps" open={open} onClose={close} maxWidth={false} aria-labelledby="h5-all-apps-title" sx={PANEL_SX} slots={{ transition: TopSlide }}
-      slotProps={{ paper: { className: 'h5-all-apps-paper h5-all-apps-panel', sx: PANEL_PAPER } }}
+      disableRestoreFocus={!overPanel.current}
+      slotProps={{ paper: { className: 'h5-all-apps-paper h5-all-apps-panel', sx: PANEL_PAPER }, transition: GOING_UP }}
     >
       {body}
     </Dialog>

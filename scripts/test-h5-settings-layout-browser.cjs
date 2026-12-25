@@ -153,12 +153,11 @@ async function testHome(browser, width, height) {
   // Learn is pinned, so it comes first; Prototypes is off and has no row; the rows say what they are.
   const learn = page.locator('#h5-settings-app-learn');
   assert.match(await learn.textContent(), /Learn/);
-  if (wide) {
-    // A computer with a pointer: one line, the short state at the right, the whole state in the row's title.
-    assert.equal(await learn.locator('.h5-settings-row-state').textContent(), 'On');
-    assert.match(await learn.getAttribute('title'), /On · Pinned to the (bar|rail)/);
-  } else assert.match(await learn.textContent(), /On · Pinned to the (bar|rail)/);
-  assert.match(await page.locator('#h5-settings-all-apps').textContent(), /All apps \(7\)/);
+  // One line, the short state at the right; with a pointer the whole state is in the row's title.
+  assert.equal(await learn.locator('.h5-settings-row-state').textContent(), 'On');
+  if (wide) assert.match(await learn.getAttribute('title'), /On · Pinned to the (bar|rail)/);
+  assert.equal(await page.locator('#h5-settings-all-apps').getAttribute('aria-label'), 'All apps, 7');
+  assert.equal(await page.locator('#h5-settings-all-apps .h5-settings-row-count').textContent(), '7');
   assert.equal(await page.locator('#h5-settings-android-only').count(), 0, 'the Android-only apps line is for the Android app');
   if (!wide) await assertFits(page, `${width} home`);
   else assert.equal(await shownGroup(page), 'new-sessions', 'the first group is shown at the right');
@@ -287,8 +286,8 @@ async function testChinese(browser) {
   assert.deepEqual(await page.locator('#h5-settings-groups .h5-settings-section').allTextContents(), ZH_SECTIONS);
   assert.equal(await page.locator('#h5-settings-group-keys-storage .MuiListItemText-primary').textContent(), '\u5bc6\u94a5\u4e0e\u5b58\u50a8');
   assert.equal(await page.locator('#h5-settings-group-phone-mac-apps .MuiListItemText-primary').textContent(), '\u624b\u673a\u4e0e Mac \u5e94\u7528');
-  assert.match(await page.locator('#h5-settings-all-apps').textContent(), /\u5168\u90e8\u5e94\u7528 \(7\)/);
-  assert.match(await page.locator('#h5-settings-app-learn').textContent(), /\u5df2\u5f00\u542f \u00b7 \u56fa\u5b9a\u5728\u5e95\u90e8\u680f|\u5df2\u5f00\u542f \u00b7 \u56fa\u5b9a\u5728\u4fa7\u680f/);
+  assert.equal(await page.locator('#h5-settings-all-apps').getAttribute('aria-label'), '\u5168\u90e8\u5e94\u7528, 7');
+  assert.equal(await page.locator('#h5-settings-app-learn .h5-settings-row-state').textContent(), '\u5f00\u542f');
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -306,8 +305,8 @@ async function testDense(browser) {
   const edges = await page.evaluate(() => { const top = selector => document.querySelector(selector).getBoundingClientRect(); return [Math.round(top('#h5-settings .h5-settings-list .MuiOutlinedInput-root').top - top('#h5-settings .h5-layer-bar').bottom), Math.round(top('#h5-set-new-sessions-title').top - top('#h5-settings .h5-layer-bar').bottom)]; });
   assert.deepEqual(edges, [8, 12], 'the search field and the page title sit right under the title row');
   assert.ok((await heights(page, '.h5-settings-section')).every(height => height === 28), 'group labels');
-  assert.deepEqual([...new Set(await heights(page, '#h5-settings-groups .h5-settings-row:not(#h5-settings-group-plugins), #h5-settings .h5-settings-list .h5-setting-row'))], [32], 'every row of the left column is one line of 32px');
-  assert.ok((await heights(page, '#h5-settings-group-plugins'))[0] <= 44, 'the plugins row keeps its counts on a second caption line');
+  assert.deepEqual([...new Set(await heights(page, '#h5-settings-groups .h5-settings-row'))], [32], 'every row of the left column is one line of 32px');
+  assert.deepEqual(await heights(page, '#h5-settings .h5-settings-foot'), [40], 'the foot');
   assert.equal(await page.locator('#h5-set-new-sessions-title').evaluate(el => getComputedStyle(el).fontSize), '20px', 'the page title is h6');
   const card = page.locator('#h5-sec-agent-config');
   assert.equal(await card.evaluate(el => getComputedStyle(el).padding), '12px 16px');
@@ -327,7 +326,7 @@ async function testDense(browser) {
   await openSheet(touch.page);
   assert.equal(await touch.page.locator('#h5-settings').getAttribute('data-layout'), 'wide');
   assert.deepEqual(await heights(touch.page, '#h5-settings .h5-layer-bar'), [56], 'touch keeps the title row');
-  await assertTouch(touch.page, '#h5-close-settings, #h5-settings-groups .h5-settings-row, #h5-settings .h5-settings-list .h5-setting-row, #h5-settings .MuiOutlinedInput-root, #h5-set-new-sessions .MuiButton-root', 'touch on the wide layout');
+  await assertTouch(touch.page, '#h5-close-settings, #h5-settings-groups .h5-settings-row, #h5-settings .h5-settings-foot button, #h5-settings .MuiOutlinedInput-root, #h5-set-new-sessions .MuiButton-root', 'touch on the wide layout');
   assert.deepEqual(touch.errors, []);
   await touch.context.close();
 }

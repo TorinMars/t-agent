@@ -119,7 +119,10 @@ Each direction has one meaning, and each is a shortcut to something a button alr
 
 ## The Settings home
 
-The home becomes four sections, one and a half phone screens (screen `settings` of each prototype):
+The home is four sections (screen `settings` of each prototype). Its frame (the owner's request, 2026-12-25, prototypes pr-dn7f52ia85 and pr-sxcmyw02at; numbers in `theme.settingsFrame`):
+
+- **A computer:** the search, the list, which scrolls, and a foot that never does: one row with the version, the language and Log out (40px; 44px buttons in touch input mode). A row is one line with a pointer. A group's note is a count badge (Environment: how many differences and missing tools; the whole note is the row's title and accessible name). "Apps and plugins" and "All apps" show their count at the right. The group's page is a column of at most 768px, and where the pane is 1040px or wider and the group has three or more parts with a heading (`h3`), **On this page** lists them at its right: the part at the top is marked, a press scrolls to it and focuses it (`SettingsIndex.jsx`, `settings-index-model.mjs`). A search result is one line with a pointer.
+- **A phone:** the search, the quick switches (voice input, reminder sound), then the sections as one-line rows of 48px (the icon of an app, the name, On or Off, a count or the badge, a chevron; a group's summary is the first line of its page), and the same foot at the end of the list. While the search has text, the switches and section names are not shown.
 
 - **General:** New sessions (today's Claude group: defaults, whether an interrupted session continues after a restart, shared rules, skills), Translation and voice input, Touch, sound and vibration, T-Attention (notifiers, message rules, AI summary, setup guide).
 - **Account and engines:** Engines (the device list, linking, the main engine, file access, this device's name and version), Keys and storage (Tencent COS, Alibaba OSS and Bailian, DeepSeek, GLM), Account and security (authenticator, passkeys, devices and sign-ins, CLI tokens, access alerts), Phone and Mac apps (pairing, APK, the Mac app).

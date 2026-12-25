@@ -163,7 +163,7 @@ const LABELS = {
   'h5-restart-close': 'Close', 'h5-restart-confirm': 'Restart', 'h5-restart-continue': 'Continue interrupted sessions after a restart', 'h5-restart-continue-all': 'Continue all',
   'h5-restart-engine': 'Restart an engine', 'h5-restart-menu': 'Interrupted by the restart', 'h5-restart-open': 'Open', 'h5-restart-refresh': 'Refresh now', 'h5-retain-copy': 'Copy',
   'h5-search': 'Search', 'h5-search-back': 'Back', 'h5-search-clear': 'Clear', 'h5-search-close': 'Close', 'h5-session-defaults-save': 'Save', 'h5-settings-back': 'Back',
-  'h5-settings-row': 'Settings row', 'h5-settings-search-clear': 'Clear search', 'h5-settings-sync-now': 'Sync now', 'h5-shared-rules-edit': 'Edit shared rules',
+  'h5-settings-index-entry': 'On this page', 'h5-settings-row': 'Settings row', 'h5-settings-search-clear': 'Clear search', 'h5-settings-sync-now': 'Sync now', 'h5-shared-rules-edit': 'Edit shared rules',
   'h5-shared-rules-editor-cancel': 'Cancel', 'h5-shared-rules-editor-save': 'Save', 'h5-shared-rules-load-latest': 'Load the latest', 'h5-shared-rules-overwrite': 'Overwrite',
   'h5-shown-device': 'Shown device', 'h5-sidebar-toggle': 'Fold the task list', 'h5-sign-in-accept': 'Accept sign-in from linked devices', 'h5-site-delete': 'Delete',
   'h5-start-command-recent': 'Recent', 'h5-start-command-toggle': 'Command', 'h5-study-another': 'Another round', 'h5-study-backspace': 'Backspace', 'h5-study-close': 'Close',

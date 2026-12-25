@@ -78,11 +78,11 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     const GROUPS = ['New sessions', 'Translation and voice input', 'Touch, sound and vibration', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Apps and plugins', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates']; // the group rows of the home, in the order of its sections (the page rows and the app rows are not groups)
     assert.equal((await calls()).length, 0, 'nothing is read until a group is opened');
     assert.deepEqual(await listedTitles(page), GROUPS);
-    // The first page: the groups as two-line rows (a 44px touch target at least), then Language and Log out, Log out last.
-    const rows = await page.evaluate(() => [...document.querySelectorAll('#h5-settings .h5-settings-group-item, #h5-settings .h5-setting-row')].map(el => ({ id: el.id, height: Math.round(el.getBoundingClientRect().height), text: el.querySelector('.MuiListItemText-primary').textContent })));
-    assert.deepEqual(rows.map(row => row.text), [...GROUPS, 'Language', 'Log out']);
-    assert.equal(rows.at(-1).id, 'h5-logout', 'the Log out row itself is the button');
+    // The first page: the groups as one-line rows (a 44px touch target at least), then the foot with the language and Log out, Log out last.
+    const rows = await page.evaluate(() => [...document.querySelectorAll('#h5-settings .h5-settings-group-item')].map(el => ({ id: el.id, height: Math.round(el.getBoundingClientRect().height), text: el.querySelector('.MuiListItemText-primary').textContent })));
+    assert.deepEqual(rows.map(row => row.text), GROUPS);
     assert.ok(rows.every(row => row.height >= 44), `every row is a 44px touch target: ${JSON.stringify(rows)}`);
+    assert.deepEqual(await page.locator('#h5-settings .h5-settings-foot button').evaluateAll(nodes => nodes.map(node => [node.id, Math.round(node.getBoundingClientRect().height) >= 44])), [['h5-lang', true], ['h5-logout', true]]);
     assert.equal(await page.locator('#h5-settings').getByText('Log out', { exact: true }).count(), 1, 'the Log out text is not repeated');
     assert.equal(await page.locator('#h5-settings-page').isVisible(), false, 'no group page is open yet');
 

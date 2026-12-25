@@ -132,12 +132,12 @@ async function android(browser) {
   await page.locator('#h5-osk').waitFor();
   assert.deepEqual(await added(page, () => press(page, '#h5-osk [data-char="q"]')), [8], 'a key of the keyboard ticks 8 ms by default');
 
-  // The Touch, sound and vibration group: in General after Translation and voice input (before Engines), its summary, four choices with Light chosen, Try it.
+  // The Touch, sound and vibration group: in General after Translation and voice input (before Engines), a one-line row, four choices with Light chosen, Try it.
   await page.evaluate(() => window.H5UI.actions.openSettings());
   await page.locator('#h5-settings-groups').waitFor({ state: 'visible' });
   const groups = await listedGroups(page);
   assert.deepEqual(groups.slice(groups.indexOf('translation'), groups.indexOf('translation') + 3), ['translation', 'sound-vibration', 'engines']);
-  assert.match(await page.locator('#h5-settings-group-sound-vibration').innerText(), /Touch, sound and vibration\s+Key vibration, reminder sound, mouse handle/);
+  assert.match(await page.locator('#h5-settings-group-sound-vibration').innerText(), /^Touch, sound and vibration$/);
   await openGroup(page, 'sound-vibration');
   assert.equal(await page.locator('#h5-sec-key-haptics-title').innerText(), 'Vibration on key taps');
   assert.deepEqual(await choices(page), [{ value: 'off', checked: false }, { value: 'light', checked: true }, { value: 'medium', checked: false }, { value: 'strong', checked: false }]);

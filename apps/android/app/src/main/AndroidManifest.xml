@@ -221,6 +221,11 @@
             android:name=".CallDeclineReceiver"
             android:exported="false" />
 
+        <!-- A button of a notification that the app does without opening (AskActionReceiver.kt). -->
+        <receiver
+            android:name=".AskActionReceiver"
+            android:exported="false" />
+
         <!-- The accessibility service that taps "Skip" on an app's opening ad and closes the pop-ups of a rule file (SkipAdService.kt, "Skipping splash ads and
              pop-ups" in docs/design/android-skip-ads.md). Android lets only the person turn it on. exported="true" with the BIND_ACCESSIBILITY_SERVICE permission is the
              form Android documents: only the system can hold that permission, so only the system can bind it. -->

@@ -7,17 +7,23 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
+import local.tagent.android.core.Ask
+import local.tagent.android.core.AskAction
+import local.tagent.android.core.Asks
 import local.tagent.android.core.BLUETOOTH_BATTERY_CHANNEL_ID
 import local.tagent.android.core.Calls
 import local.tagent.android.core.Notice
 import local.tagent.android.core.NoticeChannel
 import local.tagent.android.core.NoticeTarget
 import local.tagent.android.core.Notices
+import local.tagent.android.core.QuietUpdates
 import local.tagent.android.core.TargetDecision
+import local.tagent.android.core.UpdateLine
 import java.time.Instant
 
 /**
@@ -33,7 +39,7 @@ class Notifier(context: Context) {
     private val manager = NotificationManagerCompat.from(this.context)
 
     /**
-     * Creates the five channels (creating one again changes nothing; the person's own choices for a channel stay; the ongoing row's channel is made by
+     * Creates the six channels (creating one again changes nothing; the person's own choices for a channel stay; the ongoing row's channel is made by
      * [OngoingNotice.ensureChannel]) and deletes the retired Calls and VPN channels. [force]: the language changed (AppLocale.refresh), so the ongoing row's
      * channel is made again too, for its new name.
      */
@@ -48,6 +54,7 @@ class Notifier(context: Context) {
         channel(NoticeChannel.NEEDS_YOU.id, R.string.notify_channel_needs_you, R.string.notify_channel_needs_you_detail, NotificationManager.IMPORTANCE_HIGH)
         channel(NoticeChannel.UPDATES.id, R.string.notify_channel_updates, R.string.notify_channel_updates_detail, NotificationManager.IMPORTANCE_DEFAULT)
         channel(NoticeChannel.MESSAGES.id, R.string.notify_channel_messages, R.string.notify_channel_messages_detail, NotificationManager.IMPORTANCE_DEFAULT)
+        channel(NoticeChannel.AGENT_UPDATES.id, R.string.notify_channel_agent_updates, R.string.notify_channel_agent_updates_detail, NotificationManager.IMPORTANCE_LOW)
         OngoingNotice.ensureChannel(context, force)
         // Calls: high (the heads-up and the full-screen call screen), but silent and without vibration: the app rings the call itself (CallSound,
         // "The app rings the call" in docs/design/android-calls.md), so the channel must not ring a second time on phones where a channel sound works.
@@ -81,8 +88,16 @@ class Notifier(context: Context) {
         if (!allowed()) return
         val channel = if (missed) Calls.MISSED_CHANNEL else Notices.channelFor(notice)
         val id = Notices.idFor(notice)
+        if (channel == NoticeChannel.AGENT_UPDATES) {
+            showUpdate(notice, id)
+            return
+        }
         val target = if (NoticeTarget.decide(notice.target, bases) == TargetDecision.Ignore) null else notice.target
-        val body = notice.text.ifEmpty { notice.from ?: "" }
+        val ask = notice.ask
+        val title = if (ask == null) notice.title else context.getString(R.string.ask_title, context.getString(Words.askKind(ask.kind)), notice.title)
+        val body = if (ask == null) notice.text.ifEmpty { notice.from ?: "" } else Asks.expanded(notice.title, ask)
+        // Collapsed there is one line: what is asked, not the task's title once more.
+        val line = ask?.text ?: body
         val publicVersion = NotificationCompat.Builder(context, channel.id)
             .setSmallIcon(R.drawable.ic_stat_tagent)
             .setContentTitle(Words.publicText(context, Notices.publicText(channel)))
@@ -90,8 +105,8 @@ class Notifier(context: Context) {
         val builder = NotificationCompat.Builder(context, channel.id)
             .setSmallIcon(R.drawable.ic_stat_tagent)
             .setColor(context.getColor(R.color.primary))
-            .setContentTitle(if (missed) context.getString(R.string.notify_missed, notice.title) else notice.title)
-            .setContentText(body.lineSequence().firstOrNull() ?: "")
+            .setContentTitle(if (missed) context.getString(R.string.notify_missed, title) else title)
+            .setContentText(line.lineSequence().firstOrNull() ?: "")
             .setStyle(NotificationCompat.BigTextStyle().bigText(body).setSummaryText(notice.from))
             .setContentIntent(open(id, MainActivity.ACTION_OPEN_NOTICE, target))
             .setAutoCancel(true)
@@ -107,6 +122,7 @@ class Notifier(context: Context) {
             )
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicVersion)
+        if (ask != null) for (button in Asks.buttons(ask)) builder.addAction(action(notice, ask, button, id, bases))
         try {
             manager.notify(id, builder.build())
             val summary = NotificationCompat.Builder(context, NoticeChannel.UPDATES.id)
@@ -122,6 +138,97 @@ class Notifier(context: Context) {
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(publicVersion)
             manager.notify(Notices.ID_GROUP, summary.build())
+        } catch (e: SecurityException) {
+            // The permission was taken away while the notice came in: nothing to show.
+        }
+    }
+
+    /**
+     * One button of an ask. An action that needs nothing more goes to [AskActionReceiver], after the phone is unlocked (Android 12 and later);
+     * every other one opens the page of the task (or the link).
+     */
+    private fun action(notice: Notice, ask: Ask, button: AskAction, id: Int, bases: List<String>): NotificationCompat.Action {
+        val words = context.getString(Words.askAction(Asks.word(ask.kind, button.id)))
+        // The data tells the pending intents of different buttons apart; extras alone do not.
+        val data = Uri.fromParts("tagent-ask", "${notice.key}/${button.id.wire}", null)
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val background = Asks.inBackground(notice, button.id)
+        val tap = if (background) {
+            val intent = Intent(context, AskActionReceiver::class.java).setAction(AskActionReceiver.ACTION_ACT).setData(data)
+                .putExtra(AskActionReceiver.EXTRA_KEY, Asks.actKey(notice))
+                .putExtra(AskActionReceiver.EXTRA_ACTION, button.id.wire)
+                .putExtra(AskActionReceiver.EXTRA_NOTIFICATION, id)
+            PendingIntent.getBroadcast(context, id, intent, flags)
+        } else {
+            val wanted = Asks.openTarget(notice, button.id)
+            val intent = Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_NOTICE).setData(data).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (NoticeTarget.decide(wanted, bases) != TargetDecision.Ignore) intent.putExtra(MainActivity.EXTRA_NOTICE_TARGET, wanted)
+            PendingIntent.getActivity(context, id, intent, flags)
+        }
+        return NotificationCompat.Action.Builder(0, words, tap).setAuthenticationRequired(background).build()
+    }
+
+    /** After a button's action was done: the item's notification goes, and the group's summary with the last one. */
+    fun cancelItem(id: Int) {
+        manager.cancel(id)
+        val system = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val others = system.activeNotifications.any { it.id != id && it.id != Notices.ID_GROUP && it.notification.group == Notices.GROUP_KEY }
+        if (!others) manager.cancel(Notices.ID_GROUP)
+    }
+
+    /**
+     * A quiet update: a child of the silent group "Updates" with its summary (the count and the newest titles). Nothing in the group alerts: the
+     * channel is of low importance, the children leave alerting to the summary and the summary leaves it to the children. A tap opens T-Attention's
+     * Updates.
+     */
+    @SuppressLint("MissingPermission")
+    private fun showUpdate(notice: Notice, id: Int) {
+        val sender = notice.from ?: context.getString(R.string.notify_channel_agent_updates)
+        fun builder(tapCode: Int) = NotificationCompat.Builder(context, NoticeChannel.AGENT_UPDATES.id)
+            .setSmallIcon(R.drawable.ic_stat_tagent)
+            .setColor(context.getColor(R.color.primary))
+            .setContentIntent(open(tapCode, MainActivity.ACTION_OPEN_NOTICE, Asks.UPDATES_PATH))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setGroup(QuietUpdates.GROUP_KEY)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                NotificationCompat.Builder(context, NoticeChannel.AGENT_UPDATES.id)
+                    .setSmallIcon(R.drawable.ic_stat_tagent)
+                    .setContentTitle(Words.publicText(context, Notices.publicText(NoticeChannel.AGENT_UPDATES)))
+                    .build(),
+            )
+        val child = builder(id)
+            .setContentTitle(sender)
+            .setContentText(notice.title)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(QuietUpdates.body(notice.title, notice.text)))
+            .setWhen(whenOf(notice))
+            .setShowWhen(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
+        try {
+            val system = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val active = system.activeNotifications
+                .filter { it.notification.group == QuietUpdates.GROUP_KEY && it.id != Notices.ID_UPDATES_SUMMARY }
+                .map {
+                    val extras = it.notification.extras
+                    UpdateLine(
+                        it.id, extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "",
+                        extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ?: "", it.notification.`when`,
+                    )
+                }
+            val lines = QuietUpdates.lines(active, UpdateLine(id, sender, notice.title, whenOf(notice)))
+            manager.notify(id, child.build())
+            val count = context.resources.getQuantityString(R.plurals.notify_updates_count, lines.size, lines.size)
+            val style = NotificationCompat.InboxStyle()
+            for (line in lines.take(QuietUpdates.LINES_MAX)) style.addLine(context.getString(R.string.notify_updates_line, line.sender, line.title))
+            val summary = builder(Notices.ID_UPDATES_SUMMARY)
+                .setContentTitle(context.getString(R.string.notify_updates_group))
+                .setContentText(count)
+                .setStyle(style)
+                .setGroupSummary(true)
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            manager.notify(Notices.ID_UPDATES_SUMMARY, summary.build())
         } catch (e: SecurityException) {
             // The permission was taken away while the notice came in: nothing to show.
         }

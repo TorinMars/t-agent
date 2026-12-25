@@ -13,8 +13,9 @@ const express = require('express');
 const Database = require('better-sqlite3');
 const notify = require('../services/attention-notify');
 const queueLib = require('../services/android-notices');
-const { createAndroidNotifier, compareVersions, CALL_MIN_APP, NO_RING } = require('../plugins/notifiers/android');
-const { createAndroidNoticesRouter } = require('../routes/android-notices');
+const { createAndroidNotifier, compareVersions, CALL_MIN_APP, NO_RING, OLDER_APP } = require('../plugins/notifiers/android');
+const { createAndroidNoticesRouter, createAndroidItemsRouter } = require('../routes/android-notices');
+const { AttentionError } = require('../services/attention');
 const { createAttentionRelay, createEngineRouter, CAPABILITY } = require('../services/attention-relay');
 const { request: realRequest } = require('../services/remote-client');
 
@@ -327,6 +328,130 @@ test('a browser that reads the notices is not an app, and /devices lists the pho
   assert.match(devices[0].last_seen, /^\d{4}-\d\d-\d\dT/);
 });
 
+// ---- Quiet notices and apps of two ages ----
+
+test('a poll without quiet=1 is never handed a quiet notice, sleeps through it and moves past it; a poll with it gets every notice', async t => {
+  const { get, notices } = await startRoute(t);
+  const oldApp = { ...APP, 'X-T-Agent-Device': 'Old phone' };
+  await get('?after=0', oldApp);
+  await get('?after=0&quiet=1', APP);
+  const older = get('?after=0&wait=25', oldApp);
+  const newer = get('?after=0&wait=25&quiet=1', APP);
+  await until(() => notices.waiters('owner') === 2, 'both phones wait');
+  notices.push('owner', { kind: 'direct', text: 'quiet one', level: 'update', quiet: true });
+  assert.deepEqual((await newer).body.notices.map(notice => [notice.text, notice.quiet]), [['quiet one', true]]);
+  assert.equal(notices.waiters('owner'), 1, 'the older app sleeps on');
+  notices.push('owner', { kind: 'direct', text: 'loud one', level: 'urgent' });
+  const got = (await older).body;
+  assert.deepEqual([got.seq, got.notices.map(notice => notice.text)], [2, ['loud one']]);
+  assert.deepEqual((await get('?after=0&quiet=1', APP)).body.notices.map(notice => notice.text), ['quiet one', 'loud one']);
+  notices.push('owner', { kind: 'direct', text: 'quiet two', quiet: true });
+  assert.deepEqual((await get('?after=2', oldApp)).body, { seq: 3, notices: [] }, 'the seq moves on');
+  assert.deepEqual((await get('?after=3', oldApp)).body, { seq: 3, notices: [] });
+  assert.equal(notices.connected(), true);
+  assert.equal((await get('?quiet=2', APP)).status, 400);
+});
+
+test('the notifier says so when a quiet message reaches no app that knows quiet notices', async () => {
+  const notices = queueLib.createAndroidNotices();
+  const plugin = createAndroidNotifier({ notices });
+  const send = quiet => plugin.notify({ reason: 'direct', mode: 'message', item: null, message: { text: `m${Math.random()}`, quiet }, owner: 'owner' });
+  notices.begin('owner', { name: 'Old phone', version: '2.357.0', quiet: false });
+  assert.deepEqual(await send(true), { outcome: 'skipped', detail: OLDER_APP });
+  assert.deepEqual(await send(false), { outcome: 'sent' });
+  notices.begin('owner', { name: 'Pixel 8', version: '2.358.0', quiet: true });
+  assert.deepEqual(await send(true), { outcome: 'sent' });
+  assert.equal(notices.list('owner', 0).notices.length, 3);
+});
+
+// ---- The buttons of a notification ----
+
+async function startItems(t, { items = [], rows = [], copies = null, remoteCall = null } = {}) {
+  const store = new Map(items.map(item => [item.id, { ...item }]));
+  const updates = [];
+  const service = {
+    get: id => { if (!store.has(id)) throw new AttentionError('NOT_FOUND', 'Task not found', 404); return store.get(id); },
+    update: (id, body, options) => { updates.push([id, body, options]); Object.assign(store.get(id), { status: body.status }); return store.get(id); },
+  };
+  const db = { prepare: () => ({ get: (id, owner) => rows.find(row => row.id === id && owner === 'owner') }) };
+  const remote = { call: remoteCall || (async () => { throw new Error('no remote'); }) };
+  const app = express();
+  app.use('/act', createAndroidItemsRouter({ db, service, remote, copies: () => copies, clientOrigin: (req, res, next) => next(), requireAuth: (req, res, next) => { if (req.get('cookie') !== 'sid=ok') return res.status(401).json({ error: 'AUTH_REQUIRED' }); req.session = { user: { login: 'owner' } }; return next(); } }));
+  const server = http.createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+  const act = async (key, action, cookie = 'sid=ok') => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/act/items/${key}/act`, { method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) });
+    return { status: response.status, body: await response.json() };
+  };
+  return { act, updates };
+}
+
+test('confirm, handled and done change the item as the window does, each only from its states', async t => {
+  const { act, updates } = await startItems(t, { items: [{ id: 1, status: 'review' }, { id: 2, status: 'waiting_user' }, { id: 3, status: 'todo', schedule_state: 'due' }, { id: 4, status: 'waiting_user' }, { id: 5, status: 'todo', schedule_state: 'waiting' }] });
+  const confirmed = await act('local:1', 'confirm');
+  assert.deepEqual([confirmed.status, confirmed.body.id, confirmed.body.status], [200, 1, 'done']);
+  assert.equal((await act('local:2', 'handled')).body.status, 'working');
+  assert.equal((await act('local:3', 'done')).body.status, 'done');
+  assert.equal((await act('local:4', 'done')).body.status, 'done');
+  assert.deepEqual(updates.map(([id, body, options]) => [id, body, options.actor]), [
+    [1, { status: 'done' }, 'user'],
+    [2, { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Handled' } }, 'user'],
+    [3, { status: 'done' }, 'user'],
+    [4, { status: 'done' }, 'user'],
+  ]);
+  for (const [key, action] of [['local:1', 'confirm'], ['local:2', 'handled'], ['local:5', 'done'], ['local:4', 'confirm']]) {
+    const refused = await act(key, action);
+    assert.deepEqual([refused.status, refused.body.error, typeof refused.body.message], [409, 'WRONG_STATUS', 'string'], `${key} ${action}`);
+  }
+  for (const action of ['send_back', 'later', 'constructor', '', 5]) assert.equal((await act('local:1', action)).status, 400, String(action));
+  for (const key of ['local:99', 'remote:9:1', 'K01:7', 'local:x']) assert.deepEqual([(await act(key, 'confirm')).status], [404], key);
+  assert.equal((await act('local:1', 'confirm', 'sid=no')).status, 401);
+  assert.equal(updates.length, 4);
+});
+
+test('an item of a connected service is changed on its own engine; a copy of an offline one answers as for the window', async t => {
+  const calls = [];
+  const remoteCall = async (row, { method, path: pathname, body }) => {
+    calls.push([row.id, method, pathname, body]);
+    return method === 'GET' ? { item: { id: 5, status: 'review' } } : { id: 5, status: 'done' };
+  };
+  const rows = [{ id: 3 }];
+  const live = await startItems(t, { rows, remoteCall });
+  assert.deepEqual((await live.act('remote:3:5', 'confirm')).body, { id: 5, status: 'done' });
+  assert.deepEqual(calls, [[3, 'GET', '/5', undefined], [3, 'PATCH', '/5', { status: 'done' }]]);
+  const copies = { covers: () => true, peerOnline: () => false, nudge() {}, offline: ({ method }) => (method === 'GET' ? { status: 200, body: { item: { id: 5, status: 'review' } } } : { status: 409, body: { error: 'OWNER_OFFLINE' } }) };
+  const offline = await startItems(t, { rows, copies });
+  const refused = await offline.act('remote:3:5', 'confirm');
+  assert.deepEqual([refused.status, refused.body.error, typeof refused.body.message], [409, 'OWNER_OFFLINE', 'string']);
+});
+
+test('server.js mounts the buttons of a notification behind the /api gate and before the T-Attention routes', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  const gate = source.indexOf("app.use('/api', (req, res, next) => {\n  if (req.path === '/remote/v1'");
+  const mount = source.indexOf("app.use('/api/attention/plugins/android'");
+  const attention = source.indexOf("app.use('/api/attention', attentionRoutes.router)");
+  assert.ok(gate > 0 && mount > gate && attention > mount);
+});
+
+test('the key of a relayed notice is accepted by the buttons and changes the item on the engine that owns it', async t => {
+  const notices = queueLib.createAndroidNotices();
+  const plugin = createAndroidNotifier({ notices });
+  notices.begin('owner', { name: 'Pixel 8', version: '2.216.0' });
+  const item = { id: 5, title: 'On K01', status: 'waiting_user' };
+  await plugin.notify({ reason: 'status', mode: 'message', owner: 'owner', item, origin: { name: 'K01', key: 'remote:3:5' } });
+  await plugin.notify({ reason: 'status', mode: 'message', owner: 'owner', item, origin: { name: 'K01', key: null } });
+  await plugin.notify({ reason: 'status', mode: 'message', owner: 'owner', item });
+  const [relayed, unnamed, own] = notices.list('owner', 0).notices;
+  assert.deepEqual([relayed.key, relayed.act_key, relayed.target], ['K01:5', 'remote:3:5', '/']);
+  assert.deepEqual([Object.keys(unnamed), Object.keys(own), own.key], [KEYS, KEYS, 'local:5']);
+  const calls = [];
+  const items = await startItems(t, { rows: [{ id: 3 }], remoteCall: async (row, { method, path: pathname, body }) => { calls.push([row.id, method, pathname, body]); return method === 'GET' ? { item: { id: 5, status: 'waiting_user' } } : { id: 5, status: 'working' }; } });
+  assert.equal((await items.act(relayed.act_key, 'handled')).body.status, 'working');
+  assert.deepEqual(calls.map(call => call.slice(0, 3)), [[3, 'GET', '/5'], [3, 'PATCH', '/5']]);
+  assert.equal(items.updates.length, 0, 'nothing of this engine changed');
+});
+
 // ---- The notifier ----
 
 test('the manifest and the notifier: direct, message / call / off, ready only with a connected app', async () => {
@@ -529,6 +654,7 @@ function link(a, b, { online = true } = {}) {
     from.peersOf.push({ id: `link-${from.name}-${to.name}`, name: to.name, online, remoteServerId: from.peersOf.length + 1, instanceId: to.instanceId, baseUrl: to.url, token });
     to.links.push({ id: `link-${to.name}-${from.name}`, token, peer_instance_id: from.instanceId, name: from.name, revoked: false });
   }
+  for (const device of [a, b]) for (const record of device.links) record.remote_server_id = device.peersOf.find(peer => peer.name === record.name).remoteServerId;
 }
 const setOnline = (device, peerName, online) => { device.peersOf.find(peer => peer.name === peerName).online = online; device.serviceLinks.emit(`link-${device.name}-${peerName}`); };
 const relayPosts = device => device.received.filter(entry => entry.method === 'POST' && entry.path === '/v1/attention/notify-relay');
@@ -544,6 +670,8 @@ test('an item decided on an engine without an app is relayed to the linked engin
   const [notice] = noticesOf(other);
   assert.deepEqual([notice.kind, notice.title, notice.text, notice.status, notice.from, notice.key, notice.target, notice.scheduled],
     ['item', 'Item 7', 'Approve the command', 'waiting_user', 'A', 'A:7', '/', false]);
+  // The key B's own window gives the item: the buttons of the notification act by it.
+  assert.equal(notice.act_key, `remote:${other.links[0].remote_server_id}:7`);
   assert.equal(noticesOf(main).length, 0, 'A made no notice itself');
   assert.equal(relayPosts(other).length, 1, 'one delivery');
   assert.equal(JSON.parse(relayPosts(other)[0].raw).notifier, 'android');

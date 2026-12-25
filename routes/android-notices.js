@@ -14,11 +14,21 @@
 //    how long ago it last did, so the phone knows its choices are current without being woken for it.
 //    Every answer has `lang` ("en" or "zh") when the person chose the page's language (`ta-lang` of the shared page state): the app's native screens follow
 //    it ("The Android app" in docs/design/interface-language.md). Left out while the person never chose; an older app ignores it.
+//    `quiet=1` (an app that knows quiet notices): the poll gets the notices with `quiet: true` too. Without it they are left out and never wake it.
 //  - GET /api/android-notices/devices   { devices: [{ name, app_version, connected, last_seen }] } for the notifier card of the page.
+//
+// createAndroidItemsRouter, mounted at /api/attention/plugins/android behind the same login and same-origin rule: the buttons of a notification that
+// need nothing more from the person, so the app does them without opening.
+//  - POST /items/:key/act { action: 'confirm' | 'handled' | 'done' } -> the item as its owner gives it. `key`: `local:<id>` or `remote:<row>:<id>`, as
+//    the desktop window names items (routes/attention-widget.js, whose meaning of the three actions this follows). Errors are { error, message }:
+//    400 another action, 404 an unknown item or device, 409 the item is no longer in the state the action needs.
 const express = require('express');
 const { defaultNotices, appFromHeaders, WAIT_MAX_SECONDS } = require('../services/android-notices');
+const { AttentionError } = require('../services/attention');
+const { RemoteAttentionError } = require('../services/remote-attention');
 
 const WHOLE = /^\d{1,15}$/;
+const REMOTE_TIMEOUT_MS = 4000;
 
 function createAndroidNoticesRouter(options = {}) {
   const queue = () => options.notices || defaultNotices();
@@ -57,20 +67,21 @@ function createAndroidNoticesRouter(options = {}) {
   });
 
   router.get('/', async (req, res) => {
-    const { after, wait, events, vpn } = req.query;
+    const { after, wait, events, vpn, quiet } = req.query;
     if (after !== undefined && !(typeof after === 'string' && WHOLE.test(after))) return res.status(400).json({ error: 'INVALID_AFTER' });
     if (wait !== undefined && !(typeof wait === 'string' && WHOLE.test(wait))) return res.status(400).json({ error: 'INVALID_WAIT' });
     if (events !== undefined && events !== '0' && events !== '1') return res.status(400).json({ error: 'INVALID_EVENTS' });
     if (vpn !== undefined && vpn !== '0' && vpn !== '1') return res.status(400).json({ error: 'INVALID_VPN' });
+    if (quiet !== undefined && quiet !== '0' && quiet !== '1') return res.status(400).json({ error: 'INVALID_QUIET' });
     const vpnOn = vpn === '1' && events === '1';
     const seconds = Math.min(wait === undefined ? 0 : Number(wait), WAIT_MAX_SECONDS);
     const owner = ownerOf(req);
     const notices = queue();
     const app = appFromHeaders(req.get('user-agent'), req.get('x-t-agent-device'));
-    const end = notices.begin(owner, app);
+    const end = notices.begin(owner, app && { ...app, quiet: quiet === '1' });
     if (app) appPolled(app.version);
     if (vpnOn) phoneVpn();
-    const handle = notices.wait(owner, after === undefined ? undefined : Number(after), seconds * 1000, { events: events === '1' });
+    const handle = notices.wait(owner, after === undefined ? undefined : Number(after), seconds * 1000, { events: events === '1', quiet: quiet === '1' });
     let closed = false;
     // The request ended before an answer (the app went away, or its network dropped): the waiter is freed and the poll counts as ended.
     res.on('close', () => { if (!res.writableFinished) { closed = true; handle.cancel(); } });
@@ -91,4 +102,61 @@ function createAndroidNoticesRouter(options = {}) {
   return router;
 }
 
-module.exports = { createAndroidNoticesRouter };
+// The three actions, each only from the states in which the ask of an item offers it (lib/attention-ask.mjs).
+const ACTIONS = {
+  confirm: { allows: item => item.status === 'review', message: 'The task is not waiting for review', body: { status: 'done' } },
+  handled: { allows: item => item.status === 'waiting_user', message: 'The task does not need you', body: { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Handled' } } },
+  done: { allows: item => item.status === 'waiting_user' || (item.status === 'todo' && item.schedule_state === 'due'), message: 'The task does not need you', body: { status: 'done' } },
+};
+
+// options: db, service (this machine's T-Attention, or the main engine's: attention-main.js reader), remote, copies() -> the read copies or null.
+function createAndroidItemsRouter(options = {}) {
+  const db = () => options.db || require('../db');
+  const service = () => options.service || require('../services/attention-main').getAttentionMain().reader(require('../services/attention').defaultService());
+  const remote = () => options.remote || require('../services/remote-attention').getRemoteAttention();
+  const copies = options.copies || (() => require('../services/attention-copy').sharedCopy());
+  const notFound = res => res.status(404).json({ error: 'NOT_FOUND', message: 'Task not found' });
+
+  // The owner of an item: { get(id), update(id, body) }, or null for a device that is not connected.
+  function ownerEngine(engine, login) {
+    if (engine === 'local') {
+      const local = service();
+      return { get: async id => local.get(id), update: async (id, body) => local.update(id, body, { actor: 'user' }) };
+    }
+    const row = db().prepare('SELECT * FROM remote_servers WHERE id = ? AND owner_id = ? AND enabled = 1').get(Number(engine.slice('remote:'.length)), login);
+    if (!row) return null;
+    const call = (method, pathname, body) => remote().call(row, { method, path: pathname, body, ...(method === 'GET' ? { timeoutMs: REMOTE_TIMEOUT_MS } : {}) });
+    const live = {
+      get: async id => { const found = await call('GET', `/${id}`); return found && found.item ? found.item : null; },
+      update: (id, body) => call('PATCH', `/${id}`, body),
+    };
+    const copy = copies();
+    return copy && copy.covers(row.id) ? require('./attention-widget').copyEngine(live, Number(row.id), copy) : live;
+  }
+
+  const router = express.Router();
+  router.use(options.clientOrigin || require('../middleware/client-origin'), options.requireAuth || require('../middleware/auth'));
+  router.post('/items/:key/act', express.json({ limit: '4kb' }), async (req, res) => {
+    try {
+      const name = req.body && req.body.action;
+      if (typeof name !== 'string' || !Object.prototype.hasOwnProperty.call(ACTIONS, name)) {
+        return res.status(400).json({ error: 'VALIDATION_FAILED', message: 'action must be confirm, handled or done' });
+      }
+      const key = require('./attention-widget').parseItemKey(req.params.key);
+      const engine = key && ownerEngine(key.engine, (req.session && req.session.user && req.session.user.login) || '');
+      const item = engine && await engine.get(key.id);
+      if (!item) return notFound(res);
+      const action = ACTIONS[name];
+      if (!action.allows(item)) return res.status(409).json({ error: 'WRONG_STATUS', message: action.message });
+      return res.json(await engine.update(key.id, action.body));
+    } catch (error) {
+      if (error instanceof AttentionError) return res.status(error.statusCode).json({ error: error.code, message: error.message });
+      if (error instanceof RemoteAttentionError) return res.status(error.statusCode).json({ message: 'The attention service failed', ...error.body });
+      console.error(`Android notification action: ${error && (error.stack || error.message)}`);
+      return res.status(500).json({ error: 'INTERNAL_ERROR', message: 'The attention service failed' });
+    }
+  });
+  return router;
+}
+
+module.exports = { createAndroidNoticesRouter, createAndroidItemsRouter };

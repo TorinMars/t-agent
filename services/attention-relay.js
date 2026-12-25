@@ -381,8 +381,9 @@ function createAttentionRelay(options) {
     const origin = originOf(link);
     const ask = cleanAsk(given.item && given.item.ask);
     if (ask) item.ask = ask;
+    // The key of the item here: the desktop window's notices and the buttons of the Android app's notification name it by it.
+    if (everyone || given.notifier === 'android') origin.key = windowKey(link, item.id);
     if (everyone) {
-      origin.key = windowKey(link, item.id);
       // The bubble's text may be the item's result, which the cards of the other notifiers do not use.
       const result = text(given.item && given.item.result, 500);
       if (result) item.result = result;

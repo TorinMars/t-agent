@@ -6,7 +6,7 @@
 // puts its own into its own queue.
 //
 // A notice (the contract the window reads, keep it exact):
-//   { seq, at, kind: 'item' | 'direct' | 'test', title, text, from, status, key, target, seconds }
+//   { seq, at, kind: 'item' | 'direct' | 'test', title, text, from, status, key, target, seconds, level, quiet, ask }
 //   seq      a whole number, one higher for every notice of this server process (the first is 1)
 //   at       when it was pushed, ISO 8601
 //   title    one line, at most 200 characters
@@ -16,13 +16,19 @@
 //   key      the window's item key ('local:12', 'remote:3:12') for kind 'item', else null
 //   target   the absolute http(s) address to open on a click (no user name or password), or null
 //   seconds  how long to show it; 0 = until it is clicked or closed
+//   level    'ask' (an item), 'update' or 'urgent' (a direct message), else null
+//   quiet    true: no bubble, the message is in the updates list (docs/design/attention-updates.md)
+//   ask      what an item asks of the person (lib/attention-ask.mjs), else null
 //
 // The window state (setWidgetState): the launcher of services/attention-widget.js tells the notifier whether a window can show notices on this
 // machine ({ supported, blocked, enabled, running, url }); server.js wires it. Without it (tests, another platform) nothing is ready.
+const { cleanAsk } = require('../lib/attention-ask.mjs');
+
 const NOTICES_MAX = 20;
 const NOTICE_MAX_AGE_MS = 10 * 60 * 1000;
 const RECENT_MS = 60 * 1000; // what a window that has just started gets (no `after`)
 const KINDS = ['item', 'direct', 'test'];
+const LEVELS = ['ask', 'update', 'urgent'];
 const LIMITS = Object.freeze({ title: 200, text: 500, from: 80, status: 40, key: 64, target: 2000 });
 const SECONDS_MAX = 600;
 
@@ -79,6 +85,9 @@ function normalizeNotice(input = {}, { seq, at, defaultSeconds = 8 } = {}) {
     key: item ? lineOrNull(input.key, LIMITS.key) : null,
     target: safeTarget(input.target),
     seconds: seconds === null ? defaultSeconds : seconds,
+    level: LEVELS.includes(input.level) ? input.level : null,
+    quiet: input.quiet === true,
+    ask: item ? cleanAsk(input.ask) : null,
   };
 }
 

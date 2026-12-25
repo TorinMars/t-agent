@@ -380,6 +380,21 @@ CREATE TABLE IF NOT EXISTS attention_copy_queue (
 );
 CREATE INDEX IF NOT EXISTS idx_attention_copy_queue_item ON attention_copy_queue (owner, item_id, id);
 
+-- Updates of agent sessions (schema 34, services/attention-updates.js, docs/design/attention-updates.md): what `tcli notify` said, kept 7 days and at
+-- most the newest 500. uid: made by the engine that took the message, so a write delivered twice is stored once; sender: JSON, engine-neutral
+-- { instance_id, engine_name, task_id, terminal_id, name }; level: update | urgent. ensureUpdatesTable makes the same table.
+CREATE TABLE IF NOT EXISTS attention_updates (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid      TEXT NOT NULL UNIQUE,
+  at       TEXT NOT NULL,
+  title    TEXT,
+  text     TEXT NOT NULL,
+  sender   TEXT,
+  link     TEXT,
+  level    TEXT NOT NULL DEFAULT 'update',
+  read_at  TEXT
+);
+
 -- Bearer tokens ('tatt_...') for the CLI and listener plugins: only the sha256 hash is stored, the token is shown once. They reach /api/attention* only.
 CREATE TABLE IF NOT EXISTS attention_tokens (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,

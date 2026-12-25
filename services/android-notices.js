@@ -7,7 +7,7 @@
 // NOTICE_MAX_AGE_MS. A notice is relayed to another linked engine only before it is made (services/attention-relay.js relays the delivery, not the notice).
 //
 // A notice (the contract the app reads, keep it exact; core/Notices.kt parses it):
-//   { seq, at, kind: 'item' | 'direct' | 'test', title, text, from, status, key, target, scheduled, mode }
+//   { seq, at, kind: 'item' | 'direct' | 'test', title, text, from, status, key, target, scheduled, mode, level, quiet, ask }
 //   seq        a whole number, one higher for every notice of this owner in this server process (the first is 1)
 //   at         when it was pushed, ISO 8601
 //   title      one line, at most 200 characters
@@ -20,6 +20,9 @@
 //   mode       'message' (a notification) or 'call' (an alert that rings like an incoming call: the channel "Calls", a call screen); a notice of an older
 //              engine has no mode and counts as a message, and an app of a version before calls ignores the field and shows a normal notification.
 //              A direct message is always a message.
+//   level      'ask' (an item), 'update' or 'urgent' (a direct message), else null
+//   quiet      true: no sound and no pop-up; the message is in the updates list (docs/design/attention-updates.md)
+//   ask        what an item asks of the person (lib/attention-ask.mjs), else null
 //
 // The connection: every poll of an app (user agent `T-AgentAndroid/<version>`, the device name in the header `X-T-Agent-Device`) is noted. The notifier
 // is ready while a poll is open or one ended less than CONNECTED_GRACE_MS ago (the app asks again at once, so a gap is short).
@@ -33,6 +36,7 @@
 // latest of them too (a phone that comes back after the engine restarted reads them after its reset).
 const { cleanLine, cleanText, cleanLineOrNull, safeTarget } = require('./widget-notices');
 const { TOPICS: EVENT_TOPICS } = require('./engine-events');
+const { cleanAsk } = require('../lib/attention-ask.mjs');
 
 const NOTICES_MAX = 200;
 const NOTICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -44,6 +48,7 @@ const DEVICES_MAX = 20;
 const DEVICE_FORGET_MS = 30 * 24 * 60 * 60 * 1000;
 const KINDS = ['item', 'direct', 'test'];
 const MODES = ['message', 'call'];
+const LEVELS = ['ask', 'update', 'urgent'];
 const LIMITS = Object.freeze({ title: 200, text: 500, from: 80, status: 40, key: 64, target: 2000, device: 60, version: 20 });
 const AGENT = /T-AgentAndroid\/(\S+)/;
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
@@ -90,6 +95,9 @@ function normalizeNotice(input = {}, { seq, at } = {}) {
     target: cleanTarget(input.target),
     scheduled: item && input.scheduled === true,
     mode: input.kind !== 'direct' && input.mode === 'call' ? 'call' : 'message',
+    level: LEVELS.includes(input.level) ? input.level : null,
+    quiet: input.quiet === true,
+    ask: item ? cleanAsk(input.ask) : null,
   };
 }
 

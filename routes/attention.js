@@ -14,6 +14,7 @@ const os = require('node:os');
 const express = require('express');
 const { AttentionError, recentFinishedOf } = require('../services/attention');
 const { fromThisMachine } = require('../lib/terminal-relay-auth');
+const { addUpdateRoutes } = require('./attention-updates');
 
 // The origin a page stream was opened on (the address the browser has in its tab), for the browser extension to find that tab; null when the Host
 // header is not a plain host name or address with an optional port.
@@ -140,7 +141,7 @@ function createCounter({ windowMs, max, now = Date.now }) {
 // ?children=lift|delete of DELETE /:id (capability attention:delete-children): what happens to the sub-tasks; the service refuses any other value.
 const childrenParam = req => (typeof req.query.children === 'string' && req.query.children ? req.query.children : undefined);
 
-function createAttentionRoutes({ service, summary = null, plugins = null, installer = null, market = null, vscodeInstaller = null, instanceId = null, pairingClaims = { windowMs: 60 * 1000, max: 5, lockMs: 60 * 1000, requests: 30 }, heartbeatMs = 25000, failedAuth = { windowMs: 15 * 60 * 1000, max: 20 }, tokenRequests = { windowMs: 60 * 1000, max: 600 }, now = Date.now, isLocal = fromThisMachine, pages = null, copies = null, main = null } = {}) {
+function createAttentionRoutes({ service, summary = null, plugins = null, installer = null, market = null, vscodeInstaller = null, instanceId = null, pairingClaims = { windowMs: 60 * 1000, max: 5, lockMs: 60 * 1000, requests: 30 }, heartbeatMs = 25000, failedAuth = { windowMs: 15 * 60 * 1000, max: 20 }, tokenRequests = { windowMs: 60 * 1000, max: 600 }, now = Date.now, isLocal = fromThisMachine, pages = null, copies = null, main = null, updates = null } = {}) {
   if (!service) throw new Error('createAttentionRoutes needs the attention service');
   const failures = createCounter({ ...failedAuth, now });
   const perToken = createCounter({ ...tokenRequests, now });
@@ -194,6 +195,9 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
     return res.status(204).end();
   }));
   router.all(/^\/tokens(?:\/.*)?$/i, (req, res) => sendError(res, 404, 'NOT_FOUND', 'Not found'));
+
+  // The updates of agent sessions (routes/attention-updates.js): before the item routes, which read `:id`.
+  if (updates) addUpdateRoutes(router, updates);
 
   // AI summary (services/attention-summary.js): the browser session only.
   const owner = req => req.session.user.login;
@@ -307,7 +311,10 @@ function createAttentionRoutes({ service, summary = null, plugins = null, instal
     // While another engine is the main one the changes are the main engine's (services/attention-main.js): no copies, no local tasks.
     const through = mainOf() && mainOf().mode() === 'through';
     const copy = through ? null : copiesOf(req);
-    const source = through ? { onChange: fn => mainOf().onChange(fn) } : copy ? { onChange: fn => { const own = service.onChange(fn); const copied = copy.onChange(fn); return () => { own(); copied(); }; } } : service;
+    const tasks = through ? { onChange: fn => mainOf().onChange(fn) } : copy ? { onChange: fn => { const own = service.onChange(fn); const copied = copy.onChange(fn); return () => { own(); copied(); }; } } : service;
+    // A change of the updates list kept here comes on the same stream ({ kind: 'updates', unread }); a list on the main engine tells through `tasks`.
+    const list = typeof updates === 'function' ? updates() : updates;
+    const source = list ? { onChange: fn => { const own = tasks.onChange(fn); const listed = list.onChange(fn); return () => { own(); listed(); }; } } : tasks;
     const stream = serveChangeStream(req, res, source, {
       heartbeatMs,
       active: () => tokenId === null || service.tokenActive(tokenId),

@@ -379,14 +379,14 @@ test('tcli notify reaches email: sendDirect sends a direct email through the rea
   const plugin = email.createEmailNotifier({ createTransport: fake.createTransport });
   const service = notify.createAttentionNotify({ db: makeDb(), sessionSecret: SECRET, onChange: null, getOwner: () => 'owner', notifiers: [plugin], manifests: { email: MANIFEST }, log: () => {} });
   t.after(() => service.stop());
-  service.saveRules('owner', { messageDelayMinutes: 0 });
+  service.saveRules('owner', { messageDelayMinutes: 0, updates: 'bubble' });
   // Not set up: a status change plans nothing and logs nothing; a direct message is refused as not configured.
   await Promise.all(service.handle({ kind: 'updated', item: ITEM, previous: { ...ITEM, status: 'working' } }));
   assert.equal(service.recent().length, 0);
-  await assert.rejects(service.sendDirect({ owner: 'owner', text: 'Build finished' }), error => error.code === 'NOTIFY_NOT_CONFIGURED');
+  assert.deepEqual((await service.sendDirect({ owner: 'owner', text: 'Build finished' })).results.map(result => result.outcome), ['kept', 'skipped']);
   service.savePluginConfig('email', 'owner', { values: GMAIL });
   const answer = await service.sendDirect({ owner: 'owner', title: 'Build finished', text: 'All 1837 tests passed.\nReady to release.', from: 'Fix CI · Claude 1', link: 'https://t.example.com/', via: ['email'] });
-  assert.deepEqual(answer.results, [{ notifier: 'email', outcome: 'sent' }]);
+  assert.deepEqual(answer.results, [{ notifier: 'updates', outcome: 'kept' }, { notifier: 'email', outcome: 'sent' }]);
   const mail = fake.made.at(-1).mails[0];
   assert.equal(mail.subject, '[T-Agent] Build finished');
   assert.match(mail.text, /All 1837 tests passed\.\nReady to release\./);

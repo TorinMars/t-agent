@@ -21,14 +21,14 @@ const makeDb = () => {
   return db;
 };
 const clock = (start = Date.parse('2026-11-17T10:00:00Z')) => { const value = { now: start }; value.fn = () => value.now; return value; };
-const KEYS = ['seq', 'at', 'kind', 'title', 'text', 'from', 'status', 'key', 'target', 'seconds'];
+const KEYS = ['seq', 'at', 'kind', 'title', 'text', 'from', 'status', 'key', 'target', 'seconds', 'level', 'quiet', 'ask'];
 
 test('the queue: seq goes up by one, every notice has exactly the contract fields, oldest first after `after`', () => {
   const time = clock();
   const queue = notices.createWidgetNotices({ now: time.fn });
   assert.deepEqual(queue.list(), { seq: 0, notices: [] });
-  const first = queue.push({ kind: 'direct', title: 'Build', text: 'Done', from: 'Fix CI', target: 'https://t.example.com/x', seconds: 5 });
-  assert.deepEqual(first, { seq: 1, at: '2026-11-17T10:00:00.000Z', kind: 'direct', title: 'Build', text: 'Done', from: 'Fix CI', status: null, key: null, target: 'https://t.example.com/x', seconds: 5 });
+  const first = queue.push({ kind: 'direct', title: 'Build', text: 'Done', from: 'Fix CI', target: 'https://t.example.com/x', seconds: 5, level: null, quiet: false, ask: null });
+  assert.deepEqual(first, { seq: 1, at: '2026-11-17T10:00:00.000Z', kind: 'direct', title: 'Build', text: 'Done', from: 'Fix CI', status: null, key: null, target: 'https://t.example.com/x', seconds: 5, level: null, quiet: false, ask: null });
   time.now += 1000;
   const second = queue.push({ kind: 'item', title: 'Fix login', text: 'Approve', status: 'waiting_user', key: 'local:12', target: null, seconds: 0 });
   assert.equal(second.seq, 2);
@@ -193,7 +193,7 @@ test('through the notify service: loaded from the folder, message-only, quietly 
   // Not ready: no line on a status change, refused for tcli notify, and the test explains it.
   await Promise.all(service.handle({ kind: 'updated', item, previous: { ...item, status: 'working' } }));
   assert.equal(service.recent().length, 0);
-  await assert.rejects(service.sendDirect({ owner: 'owner', text: 'hello', via: 'widget' }), error => error.code === 'NOTIFY_NOT_CONFIGURED');
+  assert.deepEqual((await service.sendDirect({ owner: 'owner', text: 'hello', via: 'widget' })).results, [{ notifier: 'updates', outcome: 'kept' }, { notifier: 'widget', outcome: 'skipped', detail: 'not set up' }]);
   assert.deepEqual(await service.testPlugin('widget', 'owner'), { ok: false, message: widget.NOT_READY.stopped });
   const overview = service.overview('owner').find(row => row.name === 'widget');
   assert.deepEqual([overview.configured, overview.summary, overview.settings, overview.test], [false, widget.NOT_READY.stopped, true, true]);
@@ -205,7 +205,7 @@ test('through the notify service: loaded from the folder, message-only, quietly 
   await Promise.all(service.handle({ kind: 'updated', item: { ...item, id: 5 }, previous: { ...item, id: 5, status: 'working' } }));
   assert.equal(service.recent()[0].outcome, 'sent');
   const answer = await service.sendDirect({ owner: 'owner', title: 'Build', text: 'Done', from: 'CI', link: 'https://ci.example.com/', via: ['widget'] });
-  assert.deepEqual(answer.results, [{ notifier: 'widget', outcome: 'sent' }]);
+  assert.deepEqual(answer.results, [{ notifier: 'updates', outcome: 'kept' }, { notifier: 'widget', outcome: 'sent' }]);
   assert.deepEqual(await service.testPlugin('widget', 'owner'), { ok: true, message: 'Test bubble sent to the desktop window' });
   assert.deepEqual(queue.list({ after: 0 }).notices.map(notice => [notice.kind, notice.title, notice.text, notice.key, notice.target, notice.seconds]), [
     ['item', 'Deploy', 'Ready to check', 'local:5', 'http://127.0.0.1:3000/', 30],

@@ -16,6 +16,8 @@ const TEST_CALL_TEXT = 'This is a test call from T-Agent. Strong alerts ring lik
 const NO_RING = 'The Android app needs an update before it can ring';
 // The first app version that rings (the T-Agent version of the release that brought calls): an older app shows a call notice as a normal notification.
 const CALL_MIN_APP = '2.228.0';
+// The first app version that knows a quiet notice (`quiet: true`): an older app shows it as any other message.
+const QUIET_MIN_APP = '2.357.0';
 
 // -1, 0 or 1 for two versions of the form X.Y.Z; an empty or unreadable version is older than everything.
 function compareVersions(a, b) {
@@ -72,7 +74,7 @@ function createAndroidNotifier(options = {}) {
     if (!relayed && Number.isSafeInteger(item && item.id)) return `/?openAttention=local:${item.id}`;
     return '/';
   }
-  function itemNotice(item, origin) {
+  function itemNotice(item, origin, ask) {
     const relayed = Boolean(origin && typeof origin === 'object');
     const from = relayed ? textOf(origin.name) || null : null;
     return {
@@ -84,25 +86,30 @@ function createAndroidNotifier(options = {}) {
       key: Number.isSafeInteger(item.id) ? (relayed ? `${from || 'linked'}:${item.id}` : `local:${item.id}`) : null,
       target: itemTarget(item, relayed),
       scheduled: isReminder(item),
+      level: 'ask',
+      ask: ask || null,
     };
   }
   function directNotice(message, link) {
     const text = textOf(message && message.text);
     if (!text) throw new AndroidNoticeError('The message has no text');
-    return { kind: 'direct', title: textOf(message.title) || DIRECT_TITLE, text, from: textOf(message.from) || null, status: null, key: null, target: lib().cleanTarget(link) || '/' };
+    return {
+      kind: 'direct', title: textOf(message.title) || DIRECT_TITLE, text, from: textOf(message.from) || null, status: null, key: null, target: lib().cleanTarget(link) || '/',
+      level: message.level || null, quiet: message.quiet === true,
+    };
   }
 
   // ---- The contract interface ----
-  async function notify({ item, reason, mode, link, origin, message, owner } = {}) {
+  async function notify({ item, reason, mode, link, origin, message, owner, ask } = {}) {
     const why = whyNotReady();
     if (why) throw new AndroidNoticeError(why, 409);
     // A direct message is never a call. A call for an app that cannot ring is not made here: the caller sends a message instead.
     if (mode === 'call' && reason !== 'direct') {
       if (!canRing()) return { fallback: 'message', error: NO_RING };
-      notices().push(ownerOf(owner), { ...itemNotice(item || {}, origin), mode: 'call' });
+      notices().push(ownerOf(owner), { ...itemNotice(item || {}, origin, ask), mode: 'call' });
       return { outcome: 'call_sent' };
     }
-    const notice = reason === 'direct' ? directNotice(message, link) : itemNotice(item || {}, origin);
+    const notice = reason === 'direct' ? directNotice(message, link) : itemNotice(item || {}, origin, ask);
     notices().push(ownerOf(owner), notice);
     return { outcome: 'sent' };
   }
@@ -130,6 +137,7 @@ function createAndroidNotifier(options = {}) {
     label: 'Android app',
     configFields: [],
     direct: true,
+    quiet: true, // takes a quiet update: the app keeps it without a sound
     ready,
     whyNotReady,
     notify,
@@ -144,5 +152,6 @@ module.exports.itemText = itemText;
 module.exports.NOT_READY = NOT_READY;
 module.exports.NO_RING = NO_RING;
 module.exports.CALL_MIN_APP = CALL_MIN_APP;
+module.exports.QUIET_MIN_APP = QUIET_MIN_APP;
 module.exports.compareVersions = compareVersions;
 module.exports.DIRECT_TITLE = DIRECT_TITLE;

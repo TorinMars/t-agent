@@ -19,7 +19,7 @@ const BASE = '/api/attention-notify';
 const OUTCOME_LABELS = {
   sent: 'Sent', fallback_sent: 'Sent as a message (the call failed)', call_failed: 'Call failed', call_timeout: 'Rang, no answer', call_answered: 'Answered',
   call_declined: 'Declined', call_sent: 'Call sent to the phone', call_scheduled: 'Call planned', message_scheduled: 'Message planned', cancelled: 'Not sent: it changed before the wait ended', duplicate: 'Skipped: sent less than 10 minutes ago', quiet_hours: 'Skipped: quiet hours',
-  rate_limited: 'Skipped: hourly limit reached', skipped: 'Skipped: not set up', error: 'Error', foreground: 'Skipped: the session was open on screen',
+  held: 'Kept until the phone connects', rate_limited: 'Skipped: hourly limit reached', skipped: 'Skipped: not set up', error: 'Error', foreground: 'Skipped: the session was open on screen',
   relayed: 'Sent through the sender device', relay_failed: 'Not sent: the sender device could not send it', relay_offline: 'Not sent: the sender device is offline',
 };
 const QR_POLL_MS = 2000;

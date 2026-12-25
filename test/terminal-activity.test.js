@@ -292,6 +292,37 @@ test('a question from a tool hook (AskUserQuestion, ExitPlanMode) is ended by it
   } finally { tracker.stop(); }
 });
 
+test('a stop report (Stop, or Interrupt after Esc) ends a tool wait and a Notification wait and leaves a finished turn that an ack clears', () => {
+  for (const tool of [true, false]) {
+    for (const kind of ['select', 'accept']) {
+      const tracker = createActivityTracker({ process: 'claude' }, '/bin/bash', () => {}, HOOKED);
+      try {
+        tracker.report('start');
+        tracker.report('attention', { kind, tool });
+        tracker.acknowledge();
+        assert.equal(tracker.waitingKind(), kind, 'an open question is not cleared by seeing it');
+        tracker.report('stop');
+        assert.equal(tracker.state(), 'done');
+        assert.equal(tracker.waitingKind(), null);
+        assert.equal(tracker.awaitingAnswer(), false);
+        tracker.acknowledge();
+        assert.equal(tracker.state(), 'idle');
+      } finally { tracker.stop(); }
+    }
+  }
+});
+
+test('a start report (PostToolUse, or PermissionDenied of a question tool) ends a tool wait', () => {
+  const tracker = createActivityTracker({ process: 'claude' }, '/bin/bash', () => {}, HOOKED);
+  try {
+    tracker.report('start');
+    tracker.report('attention', { kind: 'accept', tool: true });
+    tracker.report('start');
+    assert.equal(tracker.state(), 'running');
+    assert.equal(tracker.waitingKind(), null);
+  } finally { tracker.stop(); }
+});
+
 test('a Notification question is replaced by the tool question that follows, and returning to the shell ends any question', async () => {
   const pty = { process: 'claude' };
   const tracker = createActivityTracker(pty, '/bin/bash', () => {}, HOOKED);

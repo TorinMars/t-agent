@@ -18,6 +18,8 @@
 // The Android app is relayed too, but by another rule (androidSender()): there is no stored choice and no single sender. A phone is paired with one engine
 // (its live connection, services/android-notices.js), so a delivery decided on another engine goes to the linked engine whose app is connected. This device
 // first: with an app connected here nothing is relayed, so no engine sends twice; else the online linked engine with an app and the smallest instance id.
+// A delivery (never a test) with no app connected anywhere goes to a holder, an engine that keeps notices for a phone it knows (`holds` of its status;
+// an older engine reports none and is never one): the one that saw its phone most recently, this one included.
 //
 // The desktop window bubble (`widget`) goes to every engine: the engine that decides shows its own bubble and hands the same notice to each online linked
 // engine (everywhere(), broadcast()), which shows it when its own window notifier is on and ready. A received notice is never handed on, an offline or
@@ -129,6 +131,8 @@ function createAttentionRelay(options) {
 
   const me = () => { try { const value = identity() || {}; return { instance_id: String(value.instance_id || ''), name: String(value.name || '') }; } catch { return { instance_id: '', name: '' }; } };
   const localReady = name => { try { return Boolean(notify && notify.localReady(name)); } catch { return false; } };
+  const localHolds = name => { try { return Boolean(notify && notify.localHolds && notify.localHolds(name)); } catch { return false; } };
+  const localSeen = name => { try { return (notify && notify.localSeen && notify.localSeen(name)) || 0; } catch { return 0; } };
 
   function readChoice() {
     const row = db.prepare('SELECT value FROM system_state WHERE key = ?').get(STATE_KEY);
@@ -155,7 +159,7 @@ function createAttentionRelay(options) {
 
   // ---- The linked devices ----
   const entryOf = id => {
-    if (!cache.has(id)) cache.set(id, { supported: null, ready: null, android: null, widget: null, instanceId: null, choice: null, effective: null, at: null, failed: false, generation: 0, pending: null });
+    if (!cache.has(id)) cache.set(id, { supported: null, ready: null, android: null, holds: null, seenAt: 0, widget: null, instanceId: null, choice: null, effective: null, at: null, failed: false, generation: 0, pending: null });
     return cache.get(id);
   };
   const fresh = entry => entry.at !== null && now() - entry.at < (entry.failed ? RETRY_PROBE_MS : CACHE_MS);
@@ -172,6 +176,8 @@ function createAttentionRelay(options) {
       instanceId: status && typeof status.instance_id === 'string' && INSTANCE_ID.test(status.instance_id) ? status.instance_id : null,
       ready: Boolean(telegram && telegram.ready === true),
       android: Boolean(status && status.notifiers && status.notifiers.android && status.notifiers.android.ready === true),
+      holds: Boolean(status && status.notifiers && status.notifiers.android && status.notifiers.android.holds === true),
+      seenAt: status && status.notifiers && status.notifiers.android && Number.isSafeInteger(status.notifiers.android.seen_at) ? status.notifiers.android.seen_at : 0,
       widget: status && status.notifiers && status.notifiers.widget ? status.notifiers.widget.ready === true : null,
       choice: cleanChoice(status && status.sender && status.sender.telegram),
       effective: status && status.effective && typeof status.effective.telegram === 'string' ? status.effective.telegram : null,
@@ -193,9 +199,9 @@ function createAttentionRelay(options) {
       if (!current()) return;
       Object.assign(entry, { supported: found.supported, failed: false, at: now() });
       if (found.supported) {
-        Object.assign(entry, { ready: found.ready, android: found.android, widget: found.widget, instanceId: found.instanceId || peer.instanceId || null, choice: found.choice, effective: found.effective });
+        Object.assign(entry, { ready: found.ready, android: found.android, holds: found.holds, seenAt: found.seenAt, widget: found.widget, instanceId: found.instanceId || peer.instanceId || null, choice: found.choice, effective: found.effective });
         exchange(peer, found.choice);
-      } else Object.assign(entry, { ready: null, android: null, widget: null, choice: null, effective: null });
+      } else Object.assign(entry, { ready: null, android: null, holds: null, seenAt: 0, widget: null, choice: null, effective: null });
     }, error => {
       if (error && error.statusCode === 401) { try { serviceLinks.noteUnauthorized(peer.remoteServerId); } catch { /* the next 401 tries again */ } }
       if (!current()) return;
@@ -247,35 +253,45 @@ function createAttentionRelay(options) {
 
   // ---- Who shows an Android notification ----
   // { self, peer, none }. This device when an app is connected here (preferred, so a delivery is never made twice); else the online linked device that
-  // reported an app (GET .../status `notifiers.android.ready`), the smallest instance id first so that every device picks the same one; else nobody.
-  function androidSender() {
+  // reported an app (GET .../status `notifiers.android.ready`), the smallest instance id first so that every device picks the same one; else, with
+  // `holders` (a delivery, not a test), the holder that saw its phone last (`holds` set in the answer); else nobody.
+  function androidSender({ holders = false } = {}) {
     if (localReady('android')) return { self: true, peer: null, none: false };
     const rows = peers().map(peer => ({ peer, entry: entryOf(peer.id), id: idOf(peer) || '' }))
       .filter(row => row.peer.online && row.entry.supported === true && row.entry.android === true)
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    return rows.length ? { self: false, peer: rows[0].peer, none: false } : { self: false, peer: null, none: true };
+    if (rows.length) return { self: false, peer: rows[0].peer, none: false };
+    const keeping = !holders ? [] : [
+      ...(localHolds('android') ? [{ peer: null, id: me().instance_id, seenAt: localSeen('android') }] : []),
+      ...peers().map(peer => ({ peer, entry: entryOf(peer.id), id: idOf(peer) || '' }))
+        .filter(row => row.peer.online && row.entry.supported === true && row.entry.holds === true)
+        .map(row => ({ peer: row.peer, id: row.id, seenAt: row.entry.seenAt })),
+    ].sort((a, b) => b.seenAt - a.seenAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return keeping.length ? { self: keeping[0].peer === null, peer: keeping[0].peer, none: false, holds: true } : { self: false, peer: null, none: true };
   }
   // Whether a delivery of this notifier may find a device that can send it, as far as is known now (attention-notify.js `reachable`): Telegram's sender is
   // looked up when the time comes, so it always counts; the Android app counts when it is connected here, or a linked online device may have one (it has
-  // reported one, or it was not asked yet or not for a while: it is asked again in the background). The desktop window counts the same way.
+  // reported one, or it was not asked yet or not for a while: it is asked again in the background). The desktop window counts the same way. An engine
+  // that keeps notices for a phone it knows counts as one that may have the app.
   function canReach(name) {
     if (name !== 'android' && !BROADCAST.has(name)) return RELAYED.has(name);
-    if (localReady(name)) return true;
+    if (localReady(name) || (name === 'android' && localHolds(name))) return true;
     refreshInBackground();
     return peers().some(peer => {
       const entry = entryOf(peer.id);
       if (!peer.online || entry.supported === false) return false;
-      return entry[name] === true || !fresh(entry);
+      return entry[name] === true || (name === 'android' && entry.holds === true) || !fresh(entry);
     });
   }
 
   // For attention-notify's deliver(): the linked device to relay to, or null to send here (this device is the sender, or nobody is). Waits for a
-  // stale peer at most as long as one probe takes.
-  async function target(name) {
+  // stale peer at most as long as one probe takes. `holders` (a delivery, never a test): a linked engine that would only keep it may be chosen, and
+  // the answer then says `holds`.
+  async function target(name, { holders = false } = {}) {
     if (!RELAYED.has(name)) return null;
     await refreshStale();
-    const sender = name === 'android' ? androidSender() : resolve(name);
-    return sender.peer ? { peer: sender.peer, name: sender.peer.name } : null;
+    const sender = name === 'android' ? androidSender({ holders }) : resolve(name);
+    return sender.peer ? { peer: sender.peer, name: sender.peer.name, ...(sender.holds ? { holds: true } : {}) } : null;
   }
 
   // Every online linked engine that knows this broadcast notifier: [{ peer, name, ready (as last reported) }].
@@ -357,6 +373,8 @@ function createAttentionRelay(options) {
   // ---- The sender side ----
   // This device is the one that sends a relayed delivery of this notifier: Telegram, the resolved sender; the Android app, an app connected here.
   const sendsHere = name => (name === 'android' ? localReady('android') : resolve(name).self);
+  // A delivery is also taken by an engine that keeps it for its phone; a test is not.
+  const takesDelivery = name => sendsHere(name) || (name === 'android' && localHolds('android'));
   // The key of an item of the linked engine as the window of THIS engine lists it (routes/attention-widget.js): `local:<id>` when that engine is the
   // main one this engine keeps its tasks on, else `remote:<row>:<id>` of the connected service behind the link; null when neither is known.
   function windowKey(link, id) {
@@ -377,7 +395,7 @@ function createAttentionRelay(options) {
     if (given.reason === 'direct') return acceptDirect(link, given);
     const item = relayItem(given.item);
     if (!item.status) throw fault('INVALID_ITEM', 400);
-    if (!everyone && !sendsHere(given.notifier)) throw fault('NOT_SENDER', 409);
+    if (!everyone && !takesDelivery(given.notifier)) throw fault('NOT_SENDER', 409);
     const origin = originOf(link);
     const ask = cleanAsk(given.item && given.item.ask);
     if (ask) item.ask = ask;
@@ -396,7 +414,7 @@ function createAttentionRelay(options) {
     if (given.mode !== 'message') throw fault('INVALID_MODE', 400);
     const message = relayMessage(given.message);
     if (!message) throw fault('INVALID_MESSAGE', 400);
-    if (!BROADCAST.has(given.notifier) && !sendsHere(given.notifier)) throw fault('NOT_SENDER', 409);
+    if (!BROADCAST.has(given.notifier) && !takesDelivery(given.notifier)) throw fault('NOT_SENDER', 409);
     const origin = originOf(link);
     if (given.notifier === 'telegram') noteRelaying(link);
     return notify.acceptRelayDirect({ notifier: given.notifier, message, link: cleanLink(given.link), origin });
@@ -413,7 +431,7 @@ function createAttentionRelay(options) {
   function status() {
     return {
       instance_id: me().instance_id,
-      notifiers: { telegram: { ready: localReady('telegram') }, android: { ready: localReady('android') }, widget: { ready: localReady('widget') } },
+      notifiers: { telegram: { ready: localReady('telegram') }, android: { ready: localReady('android'), holds: localHolds('android'), seen_at: localSeen('android') || null }, widget: { ready: localReady('widget') } },
       sender: { telegram: readChoice() },
       effective: { telegram: effectiveId('telegram') },
     };

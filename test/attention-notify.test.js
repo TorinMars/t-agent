@@ -698,6 +698,28 @@ test('a terminal of this server is on screen whatever host name the listener wro
   assert.deepEqual(fake.calls.map(call => call.item.id), [2, 3], 'asked, and not on screen');
 });
 
+// ---- A notifier that keeps messages while it cannot send ----
+test('a notifier that holds gets item and direct messages, recorded as held; a failing or absent holds() leaves it skipped', async () => {
+  const state = { holds: true };
+  const kept = fakeNotifier('kept', { ready: () => false, notify: () => ({ outcome: 'held', detail: 'away' }) });
+  Object.assign(kept.plugin, { direct: true, holds: () => { if (state.holds === null) throw new Error('broken'); return state.holds; } });
+  const { service, bus } = setup({ notifiers: [kept.plugin] });
+  service.saveRules('owner', { updates: 'bubble' });
+  bus.emit(change('updated', item(1, 'waiting_user'), item(1, 'working')));
+  await settle();
+  assert.deepEqual(service.recent().map(entry => [entry.outcome, entry.detail]), [['held', 'away']]);
+  const send = () => service.sendDirect({ owner: 'owner', title: 't', text: 'x' });
+  assert.deepEqual((await send()).results.map(result => result.outcome), ['kept', 'held']);
+  assert.equal((await send()).results[1].outcome, 'duplicate', 'a held message counts as delivered');
+  assert.equal(service.localReady('kept'), false);
+  assert.equal(service.localHolds('kept'), true);
+  state.holds = null;
+  assert.equal(service.localHolds('kept'), false);
+  bus.emit(change('updated', item(2, 'waiting_user'), item(2, 'working')));
+  await settle();
+  assert.equal(service.recent().filter(entry => entry.item_id === 2).length, 0, 'not set up: nothing is recorded for it');
+});
+
 // ---- Direct messages (sendDirect, tcli notify) ----
 // Two fake notifiers that take direct messages ('fake' and 'mail') and one that does not ('legacy').
 function directSetup({ mailReady = true, ...extra } = {}) {

@@ -713,6 +713,8 @@ function createAttentionNotify(options) {
     try {
       const answer = await relay.send(target.peer, payload);
       if (answer.outcome === 'error') return remember({ ...base, outcome: 'relay_failed', detail: answer.detail || 'the sender could not send' });
+      // The sender keeps it until its phone connects.
+      if (answer.outcome === 'held') return remember({ ...base, outcome: 'held', ...(answer.detail ? { detail: answer.detail } : {}) });
       return remember({ ...base, outcome: 'relayed', detail: answer.outcome });
     } catch (failure) {
       const offline = Boolean(failure && failure.offline);
@@ -777,12 +779,12 @@ function createAttentionNotify(options) {
   async function deliverHere({ plugin, owner, rules, item, previous, mode, reason, origin = null, link: givenLink, attempt = 0 }) {
     if (!origin && relay && relay.handles(plugin.name)) {
       let target = null;
-      try { target = await relay.target(plugin.name); } catch (error) { log('warn', `${plugin.name}: the sender is not known: ${safeError(error)}`); }
+      try { target = await relay.target(plugin.name, { holders: true }); } catch (error) { log('warn', `${plugin.name}: the sender is not known: ${safeError(error)}`); }
       if (target) return relayOut({ plugin, owner, rules, item, previous, mode, reason, target, attempt });
     }
     const base = { notifier: plugin.name, item_id: item.id, status: item.status, mode, ...(origin ? { origin: origin.name } : {}) };
     const config = store(plugin.name).read(owner);
-    if (typeof plugin.ready === 'function' && !plugin.ready(config)) return remember({ ...base, outcome: 'skipped', detail: 'not set up' });
+    if (typeof plugin.ready === 'function' && !plugin.ready(config) && !safeHolds(plugin.name)) return remember({ ...base, outcome: 'skipped', detail: 'not set up' });
     const link = origin ? (givenLink || '') : absoluteLink(item, rules.publicUrl);
     const pluginLog = (level, message) => log(level, `${plugin.name}: ${message}`);
     const values = effectiveValues(schemaOf(plugin.name), readSettings(plugin.name, owner).values);
@@ -791,7 +793,9 @@ function createAttentionNotify(options) {
     const send = async (kind, why, extra = {}) => plugin.notify({ item, previous, reason: why, mode: kind, config, values, log: pluginLog, link, owner, ask: origin ? cleanAsk(item.ask) : askFor(item), ...from, ...extra });
     const message = async (why, extra) => {
       if (!allow(plugin.name, 'message', rules)) return remember({ ...base, mode: 'message', outcome: 'rate_limited' });
-      await send('message', why, extra);
+      const result = await send('message', why, extra);
+      // Of what a plugin says, only `held` is taken for an item: it was kept, not sent.
+      if (result && result.outcome === 'held') return remember({ ...base, mode: 'message', outcome: 'held', ...(result.detail ? { detail: String(result.detail).slice(0, 200) } : {}) });
       return remember({ ...base, mode: 'message', outcome: why === 'call_failed' ? 'fallback_sent' : 'sent' });
     };
     try {
@@ -1032,9 +1036,17 @@ function createAttentionNotify(options) {
   // ---- One Telegram sender for linked devices (services/attention-relay.js) ----
   // Telegram (or another relayed notifier) is set up and switched on here, so this device can send.
   const safeReady = name => { try { return localReady(name); } catch { return false; } };
+  // A notifier that cannot send now but keeps its messages (the Android app with a known phone that is not connected): switched on and saying so.
+  const safeHolds = name => {
+    try {
+      const plugin = byName.get(name);
+      return Boolean(plugin && typeof plugin.holds === 'function' && isEnabled(plugin.name, getOwner()) && plugin.holds(store(plugin.name).read(getOwner())) === true);
+    } catch { return false; }
+  };
+  const localSeen = name => { try { const plugin = byName.get(name); return plugin && typeof plugin.lastSeen === 'function' ? Number(plugin.lastSeen()) || 0 : 0; } catch { return 0; } };
   // A notifier that can send now, here or through a linked device (relay.canReach: Telegram's sender is looked up when the time comes, so it always counts;
   // the Android app counts when this engine or a linked one has an app connected, as far as it is known). Not this: nothing is recorded for it at all.
-  const reachable = name => safeReady(name) || Boolean(relay && (relay.handles(name) || broadcasts(name)) && (typeof relay.canReach !== 'function' || relay.canReach(name)));
+  const reachable = name => safeReady(name) || safeHolds(name) || Boolean(relay && (relay.handles(name) || broadcasts(name)) && (typeof relay.canReach !== 'function' || relay.canReach(name)));
   function localReady(name) {
     const plugin = byName.get(name);
     if (!plugin) return false;
@@ -1110,18 +1122,20 @@ function createAttentionNotify(options) {
     const enabled = isEnabled(plugin.name, owner);
     let target = null;
     if (enabled && relay && relay.handles(plugin.name)) {
-      try { target = await relay.target(plugin.name); } catch (error) { log('warn', `${plugin.name}: the sender is not known: ${safeError(error)}`); }
+      try { target = await relay.target(plugin.name, { holders: true }); } catch (error) { log('warn', `${plugin.name}: the sender is not known: ${safeError(error)}`); }
     }
-    let ready = Boolean(target);
+    let ready = Boolean(target && !target.holds);
     if (enabled && !target) {
       try {
         ready = typeof plugin.ready === 'function' ? plugin.ready(store(plugin.name).read(owner)) === true : requiredSet(schemaOf(plugin.name), readSettings(plugin.name, owner).values);
       } catch { ready = false; }
     }
+    // Not ready, but the message would be kept (here, or by the linked device that was chosen).
+    const holds = Boolean(target && target.holds) || (enabled && !target && !ready && safeHolds(plugin.name));
     // The desktop window: this device's own, and those of the linked devices.
     const here = ready;
     const others = enabled && broadcasts(plugin.name) ? await linkedWindows(plugin.name) : [];
-    return { plugin, enabled, target, here, others, ready: here || others.some(other => other.ready) };
+    return { plugin, enabled, target, here, others, holds, ready: here || others.some(other => other.ready) };
   }
   // Sends on this device (also for a direct message relayed here: `origin`). The plugin gets { reason: 'direct', mode: 'message', item: null, message }.
   // `message.keep` (only when true, `tcli notify --keep`): the message stays until it is closed; a plugin it means nothing to ignores it.
@@ -1134,7 +1148,7 @@ function createAttentionNotify(options) {
   async function directLocal({ plugin, owner, rules, message, origin = null }) {
     const base = directBase(plugin, origin ? { origin: origin.name } : {});
     const config = store(plugin.name).read(owner);
-    if (typeof plugin.ready === 'function' && !plugin.ready(config)) return remember({ ...base, outcome: 'skipped', detail: 'not set up' });
+    if (typeof plugin.ready === 'function' && !plugin.ready(config) && !safeHolds(plugin.name)) return remember({ ...base, outcome: 'skipped', detail: 'not set up' });
     if (!counted(plugin.name, rules, message)) return remember({ ...base, outcome: 'rate_limited' });
     try {
       const result = await plugin.notify({
@@ -1156,6 +1170,7 @@ function createAttentionNotify(options) {
     try {
       const answer = await relay.send(target.peer, payload);
       if (answer.outcome === 'error') return remember({ ...base, outcome: 'relay_failed', detail: answer.detail || 'the sender could not send' });
+      if (answer.outcome === 'held') return remember({ ...base, outcome: 'held', ...(answer.detail ? { detail: answer.detail } : {}) });
       // The Android app's engine says why it showed nothing (the app is older): the reason is kept, not only "skipped".
       if (plugin.name === 'android' && answer.outcome === 'skipped' && answer.detail) return remember({ ...base, outcome: 'skipped', detail: answer.detail });
       return remember({ ...base, outcome: 'relayed', detail: answer.outcome });
@@ -1184,7 +1199,7 @@ function createAttentionNotify(options) {
     const { plugin } = route;
     const base = directBase(plugin);
     if (!route.enabled) return remember({ ...base, outcome: 'skipped', detail: 'turned off' });
-    if (!route.ready) return remember({ ...base, outcome: 'skipped', detail: 'not set up' });
+    if (!route.ready && !route.holds) return remember({ ...base, outcome: 'skipped', detail: 'not set up' });
     if (quiet) return remember({ ...base, outcome: 'quiet_hours' });
     // A quiet update: a notifier that can take it without interrupting (the window, the app) gets it quiet and without `keep`; another one gets
     // nothing, unless the command named it.
@@ -1197,7 +1212,7 @@ function createAttentionNotify(options) {
     let entry;
     if (route.target) entry = await directRelay({ plugin, message, target: route.target });
     else entry = route.others.length ? await directEverywhere({ route, owner, rules, message }) : await directLocal({ plugin, owner, rules, message });
-    const delivered = entry.outcome === 'sent' || (entry.outcome === 'relayed' && entry.detail === 'sent') || Boolean(entry.also_on);
+    const delivered = ['sent', 'held'].includes(entry.outcome) || (entry.outcome === 'relayed' && ['sent', 'held'].includes(entry.detail)) || Boolean(entry.also_on);
     if (!delivered) directSent.delete(key); // what was not sent may be sent again at once
     return entry;
   }
@@ -1225,7 +1240,7 @@ function createAttentionNotify(options) {
     const hush = level === 'update' && rules.updates !== 'bubble';
     const stored = await keepUpdate(message, sender);
     const routes = await Promise.all(directPlugins().filter(plugin => !chosen || chosen.has(plugin.name)).map(plugin => directRoute(plugin, owner)));
-    if (!stored && !routes.some(route => route.ready)) throw directError('NOTIFY_NOT_CONFIGURED', 'No notifier can send messages. Set up Telegram or email in Settings → T-Attention', 409);
+    if (!stored && !routes.some(route => route.ready || route.holds)) throw directError('NOTIFY_NOT_CONFIGURED', 'No notifier can send messages. Set up Telegram or email in Settings → T-Attention', 409);
     for (const [key, at] of directSent) if (now() - at >= DIRECT_DEDUPE_MS) directSent.delete(key);
     const quiet = inQuietHours(rules.quietHours, new Date(now()));
     const entries = await Promise.all(routes.map(route => directOne({ route, owner, rules, message, quiet, hush, named: Boolean(chosen) })));
@@ -1249,7 +1264,7 @@ function createAttentionNotify(options) {
       agentMessages: rules.agentMessages !== false,
       updates: rules.updates === 'bubble' ? 'bubble' : 'quiet',
       quietHours: { enabled: Boolean(quiet.enabled), start: quiet.start, end: quiet.end, timeZone: quiet.timeZone || '', active: inQuietHours(quiet, new Date(now())) },
-      notifiers: routes.map(route => ({ name: route.plugin.name, label: route.plugin.label || route.plugin.name, enabled: route.enabled, ready: route.ready, ...(route.target ? { via: route.target.name } : !route.here && route.ready ? { via: route.others.filter(other => other.ready).map(other => other.name).join(', ') } : {}) })),
+      notifiers: routes.map(route => ({ name: route.plugin.name, label: route.plugin.label || route.plugin.name, enabled: route.enabled, ready: route.ready, ...(route.holds && !route.ready ? { holds: true } : {}), ...(route.target ? { via: route.target.name } : !route.here && route.ready ? { via: route.others.filter(other => other.ready).map(other => other.name).join(', ') } : {}) })),
     };
   }
 
@@ -1331,7 +1346,7 @@ function createAttentionNotify(options) {
 
   return {
     handle, listener, createRouter, getRules, saveRules, notifiers, overview, defaultOwner: () => getOwner(),
-    getPluginConfig, savePluginConfig, testPlugin, isEnabled, reload, purgePlugin, localReady, acceptRelay, relayTest, sendDirect, acceptRelayDirect, directStatus,
+    getPluginConfig, savePluginConfig, testPlugin, isEnabled, reload, purgePlugin, localReady, localHolds: safeHolds, localSeen, acceptRelay, relayTest, sendDirect, acceptRelayDirect, directStatus,
     setRelay(value) { relay = value || null; },
     has: name => byName.has(name),
     rules: owner => getRules(owner),

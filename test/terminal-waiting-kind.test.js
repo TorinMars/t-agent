@@ -113,6 +113,24 @@ test('a hook report names the kind: the activity stays done for older pages, the
   assert.deepEqual(kindsOf([task.id]), {}, 'a closed terminal waits for nothing');
 });
 
+test('a stop report (Interrupt after Esc) ends an open question: a plain done with no kind, which the ack clears', () => {
+  const row = terminal.createTerminal(task.id, { agent: 'claude' });
+  const { token } = open(task.id, row.terminal_id);
+  const id = String(task.id);
+  const report = (event, options) => terminal.reportHook(task.id, row.terminal_id, token, event, undefined, options);
+  for (const options of [{ kind: 'select', via: 'tool' }, { kind: 'accept' }]) {
+    report('start');
+    report('attention', options);
+    assert.equal(kindsOf([task.id])[id][row.terminal_id], options.kind);
+    assert.equal(report('stop'), 204);
+    assert.deepEqual(kindsOf([task.id]), {});
+    assert.equal(activityOf([task.id])[id][row.terminal_id], 'done');
+    terminal.acknowledgeActivity(task.id, row.terminal_id);
+    assert.equal(activityOf([task.id])[id], undefined);
+  }
+  terminal.controlSession(task.id, 'close', row.terminal_id);
+});
+
 test('the activity stream sends the kinds with the activity, and a kind change is pushed', async () => {
   const row = terminal.createTerminal(task.id, { agent: 'claude' });
   const { token } = open(task.id, row.terminal_id);

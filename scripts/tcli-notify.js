@@ -56,10 +56,13 @@ notifier that is set up and ready is used)
             every Mac of the user (this one and the
             linked ones that are online)
   android   a notification in the T-Agent Android
-            app; it needs a phone with the app
-            connected. When the phone is paired with
+            app. When the phone is paired with
             another linked engine, the message is
-            relayed there for you.
+            relayed there for you. For a phone seen
+            in the last 7 days but not connected now,
+            it is kept up to 24 hours and shown when
+            the app comes back ("kept until the phone
+            connects").
   A notifier that is not set up or not ready is
   skipped quietly. Run "tcli notify status" to see
   which can send now.
@@ -102,7 +105,8 @@ Rules
 
 Exit codes and what to tell the user
   0  kept as an update, or sent on at least one
-     notifier.
+     notifier ("kept until the phone connects"
+     counts as sent: do not send it again).
   1  skipped by the user's rules (quiet hours,
      the same message within a minute, the
      hourly limit): do not try again, tell the
@@ -122,6 +126,7 @@ Exit codes and what to tell the user
 const OUTCOME_TEXT = {
   kept: 'kept',
   sent: 'sent',
+  held: 'kept until the phone connects',
   quiet_hours: 'skipped: quiet hours',
   duplicate: 'skipped: the same message was sent less than a minute ago',
   rate_limited: 'skipped: hourly limit reached',
@@ -134,7 +139,7 @@ function describe(result) {
   const detail = result.detail ? String(result.detail) : '';
   if (outcome === 'relayed') {
     const inner = OUTCOME_TEXT[detail] || (detail === 'skipped' ? 'skipped there: not set up' : detail === 'error' ? 'failed there' : detail || 'unknown');
-    return { text: `relayed through ${result.via || 'the sender device'} (${inner})`, sent: detail === 'sent', failed: detail === 'error' };
+    return { text: `relayed through ${result.via || 'the sender device'} (${inner})`, sent: detail === 'sent' || detail === 'held', failed: detail === 'error' };
   }
   if (outcome === 'skipped') return { text: `skipped: ${detail || 'not set up'}`, sent: false, failed: false };
   if (outcome === 'relay_offline') return { text: `failed: the sender device${result.via ? ` ${result.via}` : ''} is offline`, sent: false, failed: true };
@@ -142,7 +147,7 @@ function describe(result) {
   if (outcome === 'error' && !result.also_on) return { text: `failed: ${detail || 'error'}`, sent: false, failed: true };
   const also = Array.isArray(result.also_on) ? result.also_on.join(', ') : '';
   const text = outcome === 'error' ? `failed here: ${detail || 'error'}` : OUTCOME_TEXT[outcome] || outcome;
-  return { text: also ? `${text} (also on ${also})` : text, sent: outcome === 'sent' || outcome === 'kept' || Boolean(also), failed: false };
+  return { text: also ? `${text} (also on ${also})` : text, sent: outcome === 'sent' || outcome === 'kept' || outcome === 'held' || Boolean(also), failed: false };
 }
 
 // `quiet`: the answer's flag, the message is in the list and interrupted nothing.
@@ -159,7 +164,7 @@ function formatStatus(status) {
   if (status.updates) rows.push(['Updates', status.updates === 'bubble' ? 'bubble (every message is shown)' : 'quiet (only urgent messages interrupt)']);
   const notifiers = Array.isArray(status.notifiers) ? status.notifiers : [];
   for (const notifier of notifiers) {
-    const state = !notifier.enabled ? 'turned off' : !notifier.ready ? 'not set up' : notifier.via ? `ready (through ${notifier.via})` : 'ready';
+    const state = !notifier.enabled ? 'turned off' : !notifier.ready ? (notifier.holds ? 'not connected (messages are kept)' : 'not set up') : notifier.via ? `ready (through ${notifier.via})` : 'ready';
     rows.push([notifier.name, state]);
   }
   if (!notifiers.length) rows.push(['Notifiers', 'none can send messages']);

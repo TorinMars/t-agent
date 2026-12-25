@@ -75,8 +75,16 @@ function swiftSkipReason() {
   return null;
 }
 
+// The only checks the self-test may skip: they place the real window on a real screen, so with no display online they print
+// "SKIP <name>: no display". Any other skipped name fails the test.
+const SCREEN_CHECKS = [
+  'place: the bubble sits left of a window at the right',
+  'place: the bubble follows a drag to the other side',
+  'bubble: the next list brings them, the bubble grows and keeps its top',
+];
+
 const skip = swiftSkipReason();
-test('the widget compiles and its self-test passes', { skip: skip || false, timeout: 240000 }, () => {
+test('the widget compiles and its self-test passes', { skip: skip || false, timeout: 240000 }, t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-widget-'));
   try {
     const binary = path.join(dir, 'taw');
@@ -93,8 +101,15 @@ test('the widget compiles and its self-test passes', { skip: skip || false, time
     assert.deepEqual(failed, [], `self-test failures:\n${failed.join('\n')}\n${run.stderr}`);
     assert.equal(run.status, 0, `self-test exit ${run.status}\n${run.stderr}`);
     const passed = lines.filter(line => line.startsWith('ok   ')).length;
-    assert.ok(passed >= 200, `only ${passed} checks ran`);
-    assert.match(run.stdout, new RegExp(`^${passed} passed, 0 failed$`, 'm'));
+    const skipped = lines.filter(line => line.startsWith('SKIP ')).map(line => {
+      const name = SCREEN_CHECKS.find(item => line === `SKIP ${item}: no display`);
+      assert.ok(name, `this check must not be skipped: ${line}`);
+      return name;
+    });
+    for (const name of skipped) t.diagnostic(`skipped, no display: ${name}`);
+    assert.ok(passed + skipped.length >= 200, `only ${passed} checks ran`);
+    const tail = skipped.length ? `, ${skipped.length} skipped` : '';
+    assert.match(run.stdout, new RegExp(`^${passed} passed, 0 failed${tail}$`, 'm'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

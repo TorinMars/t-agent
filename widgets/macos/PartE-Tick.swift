@@ -4,7 +4,7 @@ import AppKit
 // MARK: - Part E: one request per tick
 //
 // GET {TA_WIDGET_URL}/api/attention/widget/tick?after=<notice seq>&items=<etag>[&activity=0][&line=blocked][&paste=0|1] every 5 s answers
-// { etag, list, notices, activity, prefs, clips }: `list` is the answer of GET /items, or null when the window's etag (of the list
+// { etag, list, notices, updates, activity, prefs, clips } (`updates`: Part H, absent from an older T-Agent): `list` is the answer of GET /items, or null when the window's etag (of the list
 // it shows) is still the server's; `notices`, `activity` (null with activity=0, sent while show_activity is off) and
 // `prefs` are the answers of GET /notices?after, /activity and /prefs. A refresh after the window's own change asks
 // without the etag, so the list always comes. A list that comes while a row is pressed or an action is out is dropped
@@ -22,6 +22,7 @@ struct TickAnswer {
     var prefs: Data?
     var clipsActive = false  // ClipBubble.swift
     var clipApp = false  // ClipHistoryModel.swift: the app Shared clipboard is on
+    var updates: UpdatesList?  // Part H
 }
 
 /// Nil when it is not a tick answer (no `list` field, or a list that is not one).
@@ -38,7 +39,8 @@ func decodeTick(_ data: Data) -> TickAnswer? {
     let etag = (object["etag"] as? String).flatMap { $0.range(of: "^[A-Za-z0-9_-]{1,64}$", options: .regularExpression) != nil ? $0 : nil }
     return TickAnswer(etag: etag ?? "", list: list, notices: part("notices"), activity: part("activity"), prefs: part("prefs"),
                       clipsActive: jsonBool((object["clips"] as? [String: Any])?["active"]) ?? false,
-                      clipApp: jsonBool((object["clips"] as? [String: Any])?["app"]) ?? false)
+                      clipApp: jsonBool((object["clips"] as? [String: Any])?["app"]) ?? false,
+                      updates: decodeUpdates(object["updates"]))
 }
 
 /// When GET /tick is used: not for tickRetryDelay after a 404. `etag`: of the list the window shows, nil when it shows
@@ -107,6 +109,7 @@ extension WidgetController {
             if !(200..<300).contains(code) { self.clips.active = false }
             if code == 404 {
                 self.ticks.poll.notFound(self.now())
+                self.setUpdates(nil)
                 self.refresh(then: done)
                 self.pollNotices()
                 self.pollActivity()
@@ -117,6 +120,7 @@ extension WidgetController {
                 self.ticks.poll.etag = nil
                 if self.showActivity { self.setActivity([]) }  // a stale "running" would mislead
                 if generation == self.refreshGeneration, !self.refreshPaused {
+                    self.setUpdates(nil)
                     self.apply(nil, problem: code == 401 || code == 403 ? L("T-Agent did not accept the widget token") : L("Could not reach T-Agent"))
                 }
                 done?()
@@ -129,6 +133,7 @@ extension WidgetController {
             self.setClipHistoryApp(answer.clipApp)
             if self.showActivity, let activity = answer.activity { self.setActivity(decodeActivity(activity) ?? []) }
             if generation == self.refreshGeneration, !self.refreshPaused {
+                self.setUpdates(answer.updates)
                 if let list = answer.list {
                     self.ticks.poll.etag = answer.etag.isEmpty ? nil : answer.etag
                     self.apply(list, problem: nil)

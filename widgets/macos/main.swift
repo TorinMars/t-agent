@@ -11,8 +11,8 @@
 //   ClipHistory, ClipHistory{Model,Views,Keys}      the history panel of the shared clipboard (Shift+Command+V)
 //   Views, Views-Forms, Views-Bubble                the views
 //   Controller (the class and its stored state), Controller-Window, Controller-Rows, Controller-Data, Controller-Testing
-//   PartB-Actions, PartC-Activity, PartD-Preferences, PartE-Tick, PartF-Look
-//   SampleData (--render-sample), SelfTest, LinePointerTest, ClipBubbleTest and ClipHistoryTest (--self-test)
+//   PartB-Actions, PartC-Activity, PartD-Preferences, PartE-Tick, PartF-Look, PartH-Calm (asks and updates)
+//   SampleData (--render-sample), SelfTest, LinePointerTest, ClipBubbleTest, ClipHistoryTest and PartH-CalmTest (--self-test)
 //
 //   swiftc -O -swift-version 5 -framework AppKit widgets/macos/*.swift -o taw
 //   TA_WIDGET_URL=http://127.0.0.1:3000 TA_WIDGET_TOKEN=<token> ./taw [--parent-pid PID] [--no-persist]

@@ -380,6 +380,7 @@ func actionStatus(_ action: RowAction) -> String? {
 /// Whether a row or bubble may run this action on the task as the list has it now.
 func actionAllowed(_ action: RowAction, _ item: WidgetItem) -> Bool {
     if action == .done { return !finishedStatuses.contains(item.status) }
+    if action == .later { return item.ask?.actions.contains { $0.id == "later" } == true }  // Part H
     return rowActions(for: item).contains(action)
 }
 

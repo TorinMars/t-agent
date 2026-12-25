@@ -6,7 +6,7 @@ import AppKit
 
 /// The numbers of the Android app's floating line (`LineLook` in core/BallLook.kt, "Look" in
 /// docs/design/android-floating-ball.md), read as points: a bar 4 wide and 40 tall, 2 in from the screen's edge, three
-/// segments of 12 with 2 between them, a 1 dark outline just outside each. The window is the pointer's target, 16 x 64 (watched from outside while
+/// segments of 12 with 2 between them (a fourth for updates makes it 54, still inside the box), a 1 dark outline just outside each. The window is the pointer's target, 16 x 64 (watched from outside while
 /// clicks pass through it, LinePointer.swift).
 enum LineMetrics {
     static let barWidth: CGFloat = 4
@@ -33,10 +33,11 @@ enum LineMetrics {
 let lineLight = NSColor(srgbRed: 0xE3 / 255, green: 0xE8 / 255, blue: 0xF0 / 255, alpha: 1)
 let lineDark = NSColor(srgbRed: 0x1C / 255, green: 0x22 / 255, blue: 0x29 / 255, alpha: 1)
 
-/// How one segment is drawn: off, the light fill (open tasks), red (needs you), teal (agents running), or unknown (there
+/// How one segment is drawn: off, the light fill (open tasks), red (needs you), teal (agents running), blue (unread
+/// updates, Part H), or unknown (there
 /// is no list: the off look with a dashed line).
 enum SegmentLook: Equatable {
-    case off, open, needs, running, unknown
+    case off, open, needs, running, updates, unknown
 }
 
 /// The three numbers behind the line; nil while there is no list.
@@ -44,41 +45,45 @@ struct LineCounts: Equatable {
     var open: Int?
     var needs: Int?
     var running: Int
+    var updates: Int?  // unread updates; nil while the tick has none (an older T-Agent): then three segments
 }
 
-/// The segments, top to bottom: unfinished tasks, needs you, running.
+/// The segments, top to bottom: unfinished tasks, needs you, running, and unread updates when there is a list of them.
 func lineSegments(_ counts: LineCounts) -> [SegmentLook] {
     func look(_ value: Int?, _ on: SegmentLook) -> SegmentLook {
         guard let value = value else { return .unknown }
         return value > 0 ? on : .off
     }
     return [look(counts.open, .open), look(counts.needs, .needs), look(counts.running, .running)]
+        + (counts.updates.map { [look($0, .updates)] } ?? [])
 }
 
 /// The tooltip and VoiceOver label of the line: "12 open · 6 need you · 1 running", with the exact numbers.
 func lineSpeech(_ counts: LineCounts) -> String {
     func exact(_ value: Int?) -> String { value.map { String(max($0, 0)) } ?? "\u{2013}" }
-    return L("{1} open · {2} need you · {3} running", exact(counts.open), exact(counts.needs), exact(counts.running))
+    let text = L("{1} open · {2} need you · {3} running", exact(counts.open), exact(counts.needs), exact(counts.running))
+    return counts.updates.map { text + " \u{00B7} " + L("{1} new updates", exact($0)) } ?? text
 }
 
 /// The segments' rectangles, top to bottom, in a box whose `edge` side is the screen's edge.
-func lineSegmentRects(edge: LineEdge, in box: NSRect) -> [NSRect] {
+func lineSegmentRects(edge: LineEdge, in box: NSRect, count: Int = 3) -> [NSRect] {
     let x = edge == .left ? box.minX + LineMetrics.inset : box.maxX - LineMetrics.inset - LineMetrics.barWidth
-    let top = box.midY + LineMetrics.barHeight / 2
-    return (0..<3).map { index in
+    let top = box.midY + (CGFloat(count) * (LineMetrics.segment + LineMetrics.gap) - LineMetrics.gap) / 2
+    return (0..<count).map { index in
         NSRect(x: x, y: top - LineMetrics.segment - CGFloat(index) * (LineMetrics.segment + LineMetrics.gap),
                width: LineMetrics.barWidth, height: LineMetrics.segment)
     }
 }
 
-/// Draws the three segments as BallView.drawLine does: each filled in its look, then its own dark outline outside it.
+/// Draws the segments as BallView.drawLine does: each filled in its look, then its own dark outline outside it.
 func drawLineSegments(_ looks: [SegmentLook], edge: LineEdge, in box: NSRect) {
-    for (look, rect) in zip(looks, lineSegmentRects(edge: edge, in: box)) {
+    for (look, rect) in zip(looks, lineSegmentRects(edge: edge, in: box, count: looks.count)) {
         let shape = NSBezierPath(roundedRect: rect, xRadius: LineMetrics.radius, yRadius: LineMetrics.radius)
         switch look {
         case .open: lineLight.withAlphaComponent(LineMetrics.fillAlpha).setFill()
         case .needs: NSColor.systemRed.setFill()
         case .running: toneColor("teal").setFill()
+        case .updates: NSColor.systemBlue.setFill()
         case .off, .unknown: lineDark.withAlphaComponent(LineMetrics.offTintAlpha).setFill()
         }
         shape.fill()

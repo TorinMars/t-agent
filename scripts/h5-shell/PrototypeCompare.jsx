@@ -14,7 +14,7 @@ import { api, errorText, named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { overlay } from './overlay.mjs';
 import { TOUCH } from './theme.mjs';
-import { DeviceFrame, useSize } from './PrototypeFrame.jsx';
+import { DeviceFrame, useSize, ScreenDocument } from './PrototypeFrame.jsx';
 import { ZoomChip, useProtoZoom } from './PrototypeZoom.jsx';
 import { tf } from './prototype-words.mjs';
 import {
@@ -115,8 +115,8 @@ export function CompareView({ id, a, b, mode, phone, touch = false, frame, devic
     </Box>
   );
   const iframe = (side, source, screen) => (
-    <iframe key={`${side}:${screen.id}:${source.length}`} ref={side === 'a' ? frameA : frameB} className="h5-proto-compare-screen" data-side={side} title={`${keep(screen.name)} (${tf('Version {1}', side === 'a' ? a : b)})`}
-      sandbox="allow-scripts" srcDoc={source} onLoad={event => zoom.tell(event.currentTarget)} style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff' }} />
+    <ScreenDocument key={`${side}:${screen.id}`} ref={side === 'a' ? frameA : frameB} className="h5-proto-compare-screen" data-side={side} title={`${keep(screen.name)} (${tf('Version {1}', side === 'a' ? a : b)})`}
+      srcDoc={source} onLoad={event => zoom.tell(event.currentTarget)} style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff' }} />
   );
   const missing = (side, number) => (
     <Box className="h5-proto-compare-missing" data-side={side}

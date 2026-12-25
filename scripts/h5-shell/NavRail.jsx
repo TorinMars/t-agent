@@ -13,7 +13,7 @@ import { countRender, useStore } from './use-store.mjs';
 import { isApp, shallowEqual } from './store.mjs';
 import { APP_CLOSERS, APP_DOORS } from './app-doors.mjs';
 import { LAYER_IDS } from './layers-model.mjs';
-import { chooseLayer } from './layers-actions.mjs';
+import { chooseLayer, leaveFirst } from './layers-actions.mjs';
 import { goToPhoneView } from './phone-nav.mjs';
 import { measureTerminalBox } from './terminal-box.mjs';
 import { DRAWER_RAIL_ITEM_PX, DRAWER_RAIL_PX, NAV_WIDTH, NAV_WIDTH_COMPACT, RAIL_APPS_ITEM, RAIL_DESTINATIONS, appsIsCurrent, railApps, railFit, railKey, railView } from './nav-model.mjs';
@@ -98,6 +98,9 @@ export function NavRail({ ui, drawer = false }) {
   const choose = item => {
     if (drawer) { goToPhoneView(ui, item.view); return; }
     if (item.view === 'apps') { if (ui.actions.toggleAllApps) ui.actions.toggleAllApps(); return; }
+    leaveFirst(ui, () => go(item));
+  };
+  const go = item => {
     // Mind maps, Prototypes and Learn are layers over the session page (layers-actions.mjs): a tap opens one, or closes it when it is the open one.
     if (LAYER_IDS.includes(item.view)) { chooseLayer(ui, item.view); return; }
     const settings = ui.get().settingsOpen;
@@ -158,7 +161,7 @@ export function NavRail({ ui, drawer = false }) {
   const closePanel = event => { if (state.appsOpen && !event.target.closest('#h5-nav-apps') && ui.actions.closeAllApps) ui.actions.closeAllApps(); };
   const settingsItem = (
     <ButtonBase id="h5-nav-settings" className="h5-nav-item" data-view="settings" {...named(settingsLabel)} aria-current={settingsCurrent ? 'page' : undefined}
-      onClick={() => (drawer ? goToPhoneView(ui, 'settings') : chooseLayer(ui, 'settings'))}
+      onClick={() => (drawer ? goToPhoneView(ui, 'settings') : leaveFirst(ui, () => chooseLayer(ui, 'settings')))}
       sx={theme => ({ ...RAIL_ACTION_SX, borderRadius: '50%', ...(compact ? { height: drawer ? DRAWER_RAIL_ITEM_PX : COMPACT.railItem, borderRadius: 0 } : {}), color: settingsCurrent ? theme.palette.primary.main : theme.palette.text.secondary,
         backgroundColor: settingsCurrent ? alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) : 'transparent',
         '@media (hover: hover)': { '&:hover': { backgroundColor: theme.palette.action.hover } },

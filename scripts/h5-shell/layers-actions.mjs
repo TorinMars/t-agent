@@ -24,6 +24,18 @@ function openLayerById(ui, id) {
   if (ui.actions[APP_DOORS[id]]) { ui.actions[APP_DOORS[id]](); noteAppOpened(id); }
 }
 
+let asked = 0;
+// Runs `go` once Prototypes may be left (store.mjs `appLeave`): at once, or after the person's answer (the Editor's question stays with `closeApp`). Asked before anything else changes, so that "Keep
+// editing" leaves the page as it was; of several presses while a question or a save is on its way, the last one goes.
+export function leaveFirst(ui, go) {
+  const open = ui.get().app;
+  const guard = open && open.id === 'protos' && ui.appLeave ? ui.appLeave.protos : null;
+  asked += 1;
+  const mine = asked;
+  const may = guard ? guard() : true;
+  if (may === true) go(); else void may.then(ok => { if (ok && mine === asked) go(); });
+}
+
 // A tap on a layer's item of the rail or the bar: opens it, or closes it when it is the one that is open (the page under it is Sessions).
 export function chooseLayer(ui, id) {
   if (toggleLayer(openLayer(ui.get()), id) === 'close') closeLayer(ui); else openLayerById(ui, id);

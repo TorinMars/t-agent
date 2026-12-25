@@ -62,6 +62,7 @@ const PANEL_BAR_SX = dense({ minHeight: DENSE_SIZES.titleRow, paddingTop: 0, pad
 
 // A sub-page reads whether the layer around it is a phone's (`wide` false), so its own header keeps the bar's look.
 const LayerContext = createContext({ wide: false });
+const PHONE_SCRIM = theme => ({ backgroundColor: theme.layerScrim });
 export const useLayer = () => useContext(LayerContext);
 
 // `bar`: false leaves the title row to the content (a screen with a title row of its own); `title` / `titleId` / `closeId` name the row it draws; `start`: nodes at its left end, before the
@@ -107,7 +108,7 @@ export function TopLayer({ id, menuId, surface, open, onClose, onStep, onExited,
         // A phone's layer also comes down when it is mounted already open, which is how every lazy screen mounts (MUI's Drawer skips that).
         transition: { onExited, ...(wide ? {} : { appear: true }) },
         // The panel covers all the scrim would dim: none is drawn, so it slides over the session page itself.
-        ...(wide ? { backdrop: { invisible: true, transitionDuration: 0 } } : {}),
+        ...(wide ? { backdrop: { invisible: true, transitionDuration: 0 } } : { backdrop: { sx: PHONE_SCRIM } }),
         paper: { className: `h5-layer ${paperClassName}`.trim(), role: 'dialog', 'aria-modal': 'true', ...(bar ? { 'aria-labelledby': titleId } : { 'aria-label': label || title }), ...(wide ? { 'data-full': '' } : {}), ...paperProps, ...swipe, sx: [PAPER_SX, wide && PANEL_SX].filter(Boolean) },
       }}
     >

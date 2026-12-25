@@ -298,7 +298,7 @@ const panelLayout = page => page.evaluate(() => {
       group: group.dataset.group, label: text(group.querySelector('.h5-attention-group-label') || group.querySelector('span.h5-attention-group-title')), count: text(group.querySelector('.h5-attention-group-count')),
     })),
     rows: [...panel.querySelectorAll('.h5-attention-row')].map(node => ({
-      id: node.dataset.id, status: text(node.querySelector('.h5-attention-status')), detail: text(node.querySelector('.h5-attention-reason, .h5-attention-progress')),
+      id: node.dataset.id, status: text(node.querySelector('.h5-attention-status, .h5-ask-label')), detail: text(node.querySelector('.h5-attention-reason, .h5-attention-progress')),
       actions: [...node.querySelectorAll('.h5-attention-action')].map(text), link: Boolean(node.querySelector('.h5-attention-row-link')),
       session: text(node.querySelector('.h5-attention-session-name')), details: Boolean(node.querySelector('.h5-attention-details')),
       titleSize: getComputedStyle(node.querySelector('.h5-attention-title')).fontSize,
@@ -335,7 +335,7 @@ const editLayout = page => page.evaluate(() => {
       assert.notEqual(await page.locator('#h5-open-tasks').getAttribute('data-mark'), 'none', 'the menu button carries a mark (a number for waiting sessions, else a dot for T-Attention)');
       assert.equal(await page.locator('#h5-bnav').count(), 0, 'no bottom navigation');
       assert.equal(await page.locator('#h5-attention-sheet').count(), 0, 'the panel is drawn only when it is opened');
-      assert.deepEqual(calls.map(call => `${call.method} ${call.path}`), ['GET /api/attention?include_done=1&limit=200&copies=1'], 'the list is read once at start (with the read copies of other engines)');
+      assert.deepEqual(calls.map(call => `${call.method} ${call.path}`).filter(call => !call.includes('/api/attention/updates')), ['GET /api/attention?include_done=1&limit=200&copies=1'], 'the list is read once at start (with the read copies of other engines)');
       assert.equal(await page.evaluate(() => window.streams.length), 1, 'the live stream is open');
       assert.equal(await page.evaluate(() => window.streams[0].url), '/api/attention/stream?tab=1&copies=1', 'the top page opens this machine\'s stream as an open page (Open session of the desktop window)');
 
@@ -359,7 +359,7 @@ const editLayout = page => page.evaluate(() => {
       assert.equal(await page.locator('#h5-attention-closed-toggle .h5-attention-group-title').textContent(), 'Done: 2');
       assert.equal(await row(page, 3).locator('.h5-attention-status').textContent(), 'Working', 'each row has its status');
       assert.equal(await row(page, 2).locator('.h5-attention-reason').textContent(), 'Claude finished. Review the result.');
-      assert.equal(await row(page, 1).locator('.h5-attention-source').textContent(), 'claude', 'the source badge');
+      assert.equal(await row(page, 1).locator('.h5-ask-label').textContent(), 'Permission', 'a row that needs the user says what it asks');
       assert.equal(await row(page, 1).locator('.h5-attention-reason').textContent(), 'Allow Bash: npm test', 'a row that needs the user shows what is pending');
       assert.equal(await row(page, 7).locator('.h5-attention-reason').count(), 0, 'the finished tasks are folded');
       assert.equal(await row(page, 3).locator('.h5-attention-reason').count(), 0, 'a working task shows no reason');
@@ -992,7 +992,7 @@ const editLayout = page => page.evaluate(() => {
       assert.equal(await row(page, 1).locator('.h5-attention-session-state').getAttribute('title'), 'Needs you');
       assert.equal(await row(page, 2).locator('.h5-attention-session-name').textContent(), 'Terminal 1');
       assert.equal(await row(page, 2).locator('.h5-attention-session-state').getAttribute('data-state'), 'idle');
-      assert.equal(await row(page, 1).locator('.h5-attention-meta .h5-attention-status + .h5-attention-session').count(), 1, 'the chip follows the status pill in the meta line');
+      assert.equal(await row(page, 1).locator('.h5-ask-meta .h5-attention-session').count(), 1, 'the chip is at the end of the ask\'s first line');
       // No chip: a task added by hand, one from the CLI, one whose session is gone (t9 is not among the task's terminals), one of another machine.
       for (const id of [4, 5, 9]) assert.equal(await row(page, id).locator('.h5-attention-session').count(), 0, `no chip on ${id}`);
       for (const id of [4, 5, 9]) assert.equal(await row(page, id).locator('.h5-attention-details').count(), 0, `no Details button on ${id}`);
@@ -1039,10 +1039,11 @@ const editLayout = page => page.evaluate(() => {
       const [popup] = await Promise.all([context.waitForEvent('page'), row(page, 2).locator('a.h5-attention-row-link').tap()]);
       await popup.close();
       await stays('the link');
-      // Reject sends at once (no dialog): the notice offers "Add a reason" and Undo; Undo puts the task back in Review.
+      // "Send back…" asks for the reason first; the notice offers Undo, which puts the task back in Review.
       await row(page, 2).locator('.h5-attention-action[data-action="reject"]').tap();
-      await page.locator('.h5-notice-action-button[data-action="Undo"]').waitFor();
-      assert.equal(await page.locator('#h5-attention-reject').count(), 0, 'no dialog asks first');
+      await page.locator('#h5-attention-reject-reason').fill('Not yet');
+      await page.locator('#h5-attention-reject-confirm').tap();
+      await page.locator('#h5-attention-reject').waitFor({ state: 'detached' });
       await page.locator('.h5-notice-action-button[data-action="Undo"]').tap();
       await page.waitForFunction(() => document.querySelector('#h5-attention-sheet .h5-attention-row[data-id="2"]')?.dataset.status === 'review');
       await stays('Reject');

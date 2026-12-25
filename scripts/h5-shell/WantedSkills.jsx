@@ -1,6 +1,8 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import Box from '@mui/material/Box';
 import { api, errorText, t } from './common.jsx';
-import { Feedback, Hint, Section, SwitchRow, useFeedback } from './Form.jsx';
+import { Feedback, Hint, SwitchRow, useFeedback } from './Form.jsx';
+import { RowAnchor, RowNotes, SwitchSettingRow } from './SettingRows.jsx';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { WANTED_SKILLS, isWanted, wantedNote } from './wanted-skills.mjs';
 
@@ -31,56 +33,57 @@ function refresh() {
   return reading;
 }
 
-// One shared hook: reads when `opened` changes, saves one name. `save(name, on)` resolves true when the choice was stored.
+// One shared hook: reads when `opened` changes, saves one name. `save(name, on)` rejects when the choice could not be stored.
 function useWantedChoice(opened) {
   const state = useWanted();
-  const [feedback, say] = useFeedback();
   const [synced, track, clearSync] = useSyncAfterSave('agent-skills-wanted');
   useEffect(() => { if (opened) void refresh(); }, [opened]);
   const save = async (name, on) => {
-    say('');
     clearSync();
-    try {
-      const data = await api('PUT', URL, { skills: { [name]: on } });
-      emit({ loaded: true, supported: true, skills: (data && data.skills) || {}, configured: Boolean(data && data.configured) });
-      void track();
-      return true;
-    } catch (error) { say(`${t('Failed')}: ${errorText(error)}`, true); return false; }
+    const data = await api('PUT', URL, { skills: { [name]: on } });
+    emit({ loaded: true, supported: true, skills: (data && data.skills) || {}, configured: Boolean(data && data.configured) });
+    void track();
   };
-  return { state, feedback, synced, save };
+  return { state, synced, save };
+}
+
+// The hint under the surface of "Rules and skills on every device".
+export function SkillsEverywhereHint() {
+  const state = useWanted();
+  if (!state.supported) return null;
+  return <Hint id="h5-agent-skills-wanted-help">{t('Turned-on skills are installed on every linked device; turned-off ones are removed.')}</Hint>;
 }
 
 export function SkillsEverywhereSection({ opened }) {
-  const { state, feedback, synced, save } = useWantedChoice(opened);
+  const { state, synced, save } = useWantedChoice(opened);
   if (!state.supported) return <span id="h5-agent-skills-wanted" hidden />; // an older engine: no shared choice
   return (
-    <Section id="agent-skills-wanted" title="Skills on every device" aside={<ScopeLabel id="agent-skills-wanted" scope="shared" />}>
-      <div id="h5-agent-skills-wanted" aria-busy={state.loaded ? 'false' : 'true'}>
+    <RowAnchor sec="agent-skills-wanted">
+      <Box id="h5-agent-skills-wanted" role="group" aria-label={t('Skills on every device')} aria-busy={state.loaded ? 'false' : 'true'}>
         {WANTED_SKILLS.map(skill => (
-          <SwitchRow
+          <SwitchSettingRow
             key={skill.name} className="h5-wanted-skill" data-skill={skill.name} inputId={`h5-wanted-skill-${skill.name}`}
-            label={skill.translate ? t(skill.label) : <span translate="no">{skill.label}</span>} inputLabel={skill.label}
-            checked={isWanted(state, skill.name)} disabled={!state.loaded} onChange={on => void save(skill.name, on)}
-            secondary={wantedNote(state, skill.name) ? t(wantedNote(state, skill.name)) : null}
+            title={skill.translate ? t(skill.label) : <span translate="no">{skill.label}</span>} inputLabel={skill.label}
+            checked={isWanted(state, skill.name)} disabled={!state.loaded} save={on => save(skill.name, on)}
+            desc={wantedNote(state, skill.name) ? t(wantedNote(state, skill.name)) : null}
           />
         ))}
-      </div>
-      <Hint id="h5-agent-skills-wanted-help">{t('Turned-on skills are installed on every linked device; turned-off ones are removed.')}</Hint>
-      <Feedback id="h5-agent-skills-wanted-feedback" feedback={feedback} />
-      <SyncNote id="h5-agent-skills-wanted-sync" note={synced} />
-    </Section>
+      </Box>
+      <RowNotes><SyncNote id="h5-agent-skills-wanted-sync" note={synced} /></RowNotes>
+    </RowAnchor>
   );
 }
 
 // The browser skill's switch in the Browser extension part: the same choice as the "Browser" row above.
 export function BrowserSkillSwitch({ opened }) {
-  const { state, feedback, synced, save } = useWantedChoice(opened);
+  const { state, synced, save } = useWantedChoice(opened);
+  const [feedback, say] = useFeedback();
   if (!state.supported) return null;
   return (
     <>
       <SwitchRow
         id="h5-browser-skill-row" inputId="h5-browser-skill" label={t('Browser skill')} checked={isWanted(state, 'browser')} disabled={!state.loaded}
-        onChange={on => void save('browser', on)}
+        onChange={on => { say(''); save('browser', on).catch(error => say(`${t('Failed')}: ${errorText(error)}`, true)); }}
         secondary={t('Teaches Claude Code to use tcli browser. Turn it on to install it on every linked device; the same switch as in Skills on every device.')}
         aside={<ScopeLabel id="agent-skills-wanted" scope="shared" />}
       />

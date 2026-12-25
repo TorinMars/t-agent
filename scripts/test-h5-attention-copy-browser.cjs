@@ -33,12 +33,12 @@ const node = (id, title, status, parent, order, extra = {}) => ({
 });
 const copy = (owner, engine, item, extra = {}) => ({ ...item, owner, owner_name: owner === 'inst-k01' ? 'K01' : 'Far', owner_engine: engine, copy: true, pending: [], dropped: [], ...extra });
 const LOCAL_ITEMS = () => [
-  node(1, 'Allow Bash', 'waiting_user', null, 10, { attention_reason: 'Claude needs your permission' }),
+  node(1, 'Allow Bash', 'waiting_user', null, 10, { attention_reason: 'Claude needs your permission', context: { tagent: { task_id: 99, terminal_id: 'gone' } } }),
   node(10, 'Release 2.0', 'todo', null, 50, { source: 'user' }),
 ];
 const K01_ITEMS = () => [
   node(1, 'Deploy site', 'review', null, 30, { result: 'Deployed to staging' }),
-  node(2, 'Answer the question', 'waiting_user', null, 5, { attention_reason: 'Which region?' }),
+  node(2, 'Answer the question', 'waiting_user', null, 5, { attention_reason: 'Which region?', context: { tagent: { task_id: 99, terminal_id: 'gone' } } }),
   node(10, 'Remote parent', 'todo', null, 60),
   node(11, 'Remote child', 'todo', 10, 55),
 ];

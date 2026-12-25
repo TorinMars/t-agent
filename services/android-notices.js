@@ -7,7 +7,7 @@
 // NOTICE_MAX_AGE_MS. A notice is relayed to another linked engine only before it is made (services/attention-relay.js relays the delivery, not the notice).
 //
 // A notice (the contract the app reads, keep it exact; core/Notices.kt parses it):
-//   { seq, at, kind: 'item' | 'direct' | 'test', title, text, from, status, key, target, scheduled, mode }
+//   { seq, at, kind: 'item' | 'direct' | 'test', title, text, from, status, key, target, scheduled, mode, level, quiet, ask }
 //   seq        a whole number, one higher for every notice of this owner in this server process (the first is 1)
 //   at         when it was pushed, ISO 8601
 //   title      one line, at most 200 characters
@@ -15,11 +15,17 @@
 //   from       who sent it (a direct message's `from`, or the linked device), one line of at most 80 characters, or null
 //   status     the item status for kind 'item' (waiting_user, review, done, failed ...), else null
 //   key        what the notification is kept under for kind 'item' ('local:12'): the same key updates one notification instead of stacking; else null
+//   act_key    only for an item relayed from another engine that this one can name: `local:<id>` or `remote:<row>:<id>`, the key the app's buttons
+//              act by (routes/android-notices.js); left out otherwise. An older app ignores it.
 //   target     what a tap opens: a page path of the engine ('/...') or an absolute http(s) address without a user name or password, or null
 //   scheduled  true for a scheduled reminder that came due (the channel "Needs you"), else false
 //   mode       'message' (a notification) or 'call' (an alert that rings like an incoming call: the channel "Calls", a call screen); a notice of an older
 //              engine has no mode and counts as a message, and an app of a version before calls ignores the field and shows a normal notification.
 //              A direct message is always a message.
+//   level      'ask' (an item), 'update' or 'urgent' (a direct message), else null
+//   quiet      true: no sound and no pop-up; the message is in the updates list (docs/design/attention-updates.md). Only a poll that says it knows
+//              quiet notices (`quiet=1`) gets one: an older app would show it with a sound. An older poll's `seq` moves past it, so it never comes later.
+//   ask        what an item asks of the person (lib/attention-ask.mjs), else null
 //
 // The connection: every poll of an app (user agent `T-AgentAndroid/<version>`, the device name in the header `X-T-Agent-Device`) is noted. The notifier
 // is ready while a poll is open or one ended less than CONNECTED_GRACE_MS ago (the app asks again at once, so a gap is short).
@@ -33,6 +39,7 @@
 // latest of them too (a phone that comes back after the engine restarted reads them after its reset).
 const { cleanLine, cleanText, cleanLineOrNull, safeTarget } = require('./widget-notices');
 const { TOPICS: EVENT_TOPICS } = require('./engine-events');
+const { cleanAsk } = require('../lib/attention-ask.mjs');
 
 const NOTICES_MAX = 200;
 const NOTICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -43,7 +50,9 @@ const WAIT_MAX_SECONDS = 600;
 const DEVICES_MAX = 20;
 const DEVICE_FORGET_MS = 30 * 24 * 60 * 60 * 1000;
 const KINDS = ['item', 'direct', 'test'];
+const ACT_KEY = /^(?:local|remote:[1-9]\d{0,14}):[1-9]\d{0,14}$/;
 const MODES = ['message', 'call'];
+const LEVELS = ['ask', 'update', 'urgent'];
 const LIMITS = Object.freeze({ title: 200, text: 500, from: 80, status: 40, key: 64, target: 2000, device: 60, version: 20 });
 const AGENT = /T-AgentAndroid\/(\S+)/;
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
@@ -90,6 +99,10 @@ function normalizeNotice(input = {}, { seq, at } = {}) {
     target: cleanTarget(input.target),
     scheduled: item && input.scheduled === true,
     mode: input.kind !== 'direct' && input.mode === 'call' ? 'call' : 'message',
+    level: LEVELS.includes(input.level) ? input.level : null,
+    quiet: input.quiet === true,
+    ask: item ? cleanAsk(input.ask) : null,
+    ...(item && typeof input.act_key === 'string' && ACT_KEY.test(input.act_key) ? { act_key: input.act_key } : {}),
   };
 }
 
@@ -123,7 +136,7 @@ function createAndroidNotices({ now = () => Date.now(), max = NOTICES_MAX, maxAg
     if (state.notices.length > max) state.notices = state.notices.slice(state.notices.length - max);
   };
   const copy = notice => ({ ...notice });
-  const after = (state, seq) => state.notices.filter(notice => notice.seq > seq).map(copy);
+  const after = (state, seq, quiet) => state.notices.filter(notice => notice.seq > seq && (quiet || !notice.quiet)).map(copy);
   const eventCopy = event => (event.data === undefined ? { seq: event.seq, at: event.at, topic: event.topic } : { seq: event.seq, at: event.at, topic: event.topic, data: JSON.parse(JSON.stringify(event.data)) });
   const eventsAfter = (state, seq) => [...state.events.values()].filter(event => event.seq > seq).sort((a, b) => a.seq - b.seq).map(eventCopy);
 
@@ -134,7 +147,8 @@ function createAndroidNotices({ now = () => Date.now(), max = NOTICES_MAX, maxAg
     state.seq = notice.seq;
     state.notices.push(notice);
     prune(state);
-    for (const waiter of [...state.waiters]) waiter.wake();
+    // A poll that is not handed quiet notices sleeps on through one: it moves past it with its next answer.
+    for (const waiter of [...state.waiters]) if (waiter.quiet || !notice.quiet) waiter.wake();
     return copy(notice);
   }
 
@@ -185,19 +199,21 @@ function createAndroidNotices({ now = () => Date.now(), max = NOTICES_MAX, maxAg
   // The answer to a poll without waiting: { seq, notices } (oldest first), { reset: true, seq } when `after` is ahead of the latest seq (this server
   // restarted since the app saw it: the app starts again from 0), and, without `after` (a first poll), { seq, notices: [] }: the app joins at the present
   // and gets only what comes next. With `events` (a poll that reads them) the answer also has `events` (oldest first; a first poll gets none).
-  function list(owner, afterSeq, { events = false } = {}) {
+  // Without `quiet` (the poll of an app that does not know quiet notices) the quiet ones are left out; `seq` is the latest all the same.
+  function list(owner, afterSeq, { events = false, quiet = true } = {}) {
     const state = stateOf(owner);
     prune(state);
     if (afterSeq === undefined || afterSeq === null) return events ? { seq: state.seq, notices: [], events: [] } : { seq: state.seq, notices: [] };
     if (afterSeq > state.seq) return { reset: true, seq: state.seq };
-    return events ? { seq: state.seq, notices: after(state, afterSeq), events: eventsAfter(state, afterSeq) } : { seq: state.seq, notices: after(state, afterSeq) };
+    const notices = after(state, afterSeq, quiet);
+    return events ? { seq: state.seq, notices, events: eventsAfter(state, afterSeq) } : { seq: state.seq, notices };
   }
 
   // A poll: answers at once when there is something to say (list), else waits up to `waitMs` for the next push (or, with `events`, the next event).
   // Returns { promise, cancel }; cancel() (the request was closed) frees the waiter and the promise resolves with null.
-  function wait(owner, afterSeq, waitMs, { events = false } = {}) {
+  function wait(owner, afterSeq, waitMs, { events = false, quiet = true } = {}) {
     const state = stateOf(owner);
-    const first = list(owner, afterSeq, { events });
+    const first = list(owner, afterSeq, { events, quiet });
     if (first.reset || first.notices.length || (events && first.events.length) || !(waitMs > 0)) return { promise: Promise.resolve(first), cancel() {} };
     let settle;
     const promise = new Promise(resolve => { settle = resolve; });
@@ -205,7 +221,8 @@ function createAndroidNotices({ now = () => Date.now(), max = NOTICES_MAX, maxAg
     let done = false;
     const waiter = {
       events,
-      wake() { finish(list(owner, afterSeq, { events })); },
+      quiet,
+      wake() { finish(list(owner, afterSeq, { events, quiet })); },
     };
     function finish(answer) {
       if (done) return;
@@ -215,7 +232,7 @@ function createAndroidNotices({ now = () => Date.now(), max = NOTICES_MAX, maxAg
       settle(answer);
     }
     state.waiters.add(waiter);
-    timer = timers.setTimeout(() => finish(list(owner, afterSeq, { events })), Math.min(waitMs, WAIT_MAX_SECONDS * 1000));
+    timer = timers.setTimeout(() => finish(list(owner, afterSeq, { events, quiet })), Math.min(waitMs, WAIT_MAX_SECONDS * 1000));
     return { promise, cancel() { finish(null); } };
   }
 
@@ -232,6 +249,7 @@ function createAndroidNotices({ now = () => Date.now(), max = NOTICES_MAX, maxAg
       state.devices.set(app.name, device);
     }
     device.version = app.version || device.version;
+    device.quiet = app.quiet === true;
     device.open += 1;
     device.lastSeen = now();
     let ended = false;
@@ -248,6 +266,11 @@ function createAndroidNotices({ now = () => Date.now(), max = NOTICES_MAX, maxAg
     const list = owner === undefined ? [...owners.values()] : [stateOf(owner)];
     return list.some(state => [...state.devices.values()].some(isLive));
   }
+  // True when a connected app's latest poll said it knows quiet notices.
+  function takesQuiet(owner) {
+    const list = owner === undefined ? [...owners.values()] : [stateOf(owner)];
+    return list.some(state => [...state.devices.values()].some(device => device.quiet && isLive(device)));
+  }
   // [{ name, app_version, connected, last_seen }], connected first, then the latest seen. owner undefined: every owner.
   function devices(owner) {
     const states = owner === undefined ? [...owners.values()] : [stateOf(owner)];
@@ -257,7 +280,7 @@ function createAndroidNotices({ now = () => Date.now(), max = NOTICES_MAX, maxAg
   }
 
   return {
-    push, event, engineEvent, list, wait, begin, connected, devices,
+    push, event, engineEvent, list, wait, begin, connected, takesQuiet, devices,
     latestSeq: owner => stateOf(owner).seq,
     size: owner => { const state = stateOf(owner); prune(state); return state.notices.length; },
     waiters: owner => stateOf(owner).waiters.size,

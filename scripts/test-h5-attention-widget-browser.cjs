@@ -155,7 +155,7 @@ async function assertFits(page, label) {
       await page.selectOption('#h5-attention-widget-language', 'en');
       await page.waitForFunction(() => /Failed/.test(document.getElementById('h5-attention-widget-feedback-shared').innerText));
       await page.waitForFunction(() => document.getElementById('h5-attention-widget-language').value === 'zh');
-      assert.equal(await page.locator('#h5-attention-widget-feedback-shared').innerText(), 'Failed: VALIDATION_FAILED');
+      assert.equal(await page.locator('#h5-attention-widget-feedback-shared').innerText(), 'Failed: language must be one of: auto, en, zh');
       model.failPut = false;
       await openGroup();
       await page.waitForFunction(() => { const input = document.getElementById('h5-attention-widget-enabled'); return input && !input.disabled; });

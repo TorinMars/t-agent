@@ -50,6 +50,10 @@ final class NoticeBubbleView: NSView {
     let textField = NSTextField(wrappingLabelWithString: "")
     let fromField = NSTextField(labelWithString: "")
     let moreField = NSTextField(labelWithString: "")
+    let ask: ItemAsk?  // what the task asks (Part H); nil: the plain notice
+    let kindField = NSTextField(labelWithString: "")  // the ask's label and the sender
+    private(set) var commandBlock: CommandBlockView?
+    private(set) var detailField: NSTextField?
     let dot = NSView()
     var preferredHeight: CGFloat = 60
     private(set) var contentStack = NSStackView()
@@ -64,8 +68,9 @@ final class NoticeBubbleView: NSView {
     static let padding: CGFloat = 12
     static let column: CGFloat = 26  // where the text starts, right of the dot
 
-    init(notice: WidgetNotice, more: Int, tooltip: String) {
+    init(notice: WidgetNotice, more: Int, tooltip: String, ask: ItemAsk? = nil) {
         self.notice = notice
+        self.ask = ask
         super.init(frame: NSRect(x: 0, y: 0, width: bubbleWidth, height: 60))
         let background = makeBackground(radius: 12)
         background.frame = bounds
@@ -86,15 +91,37 @@ final class NoticeBubbleView: NSView {
             field.translatesAutoresizingMaskIntoConstraints = false
             field.widthAnchor.constraint(equalToConstant: width).isActive = true
         }
-        setUp(titleField, notice.title, size: 12, weight: .semibold, color: .labelColor, lines: 2, width: contentWidth - 18)
-        setUp(textField, notice.text, size: 11, weight: .regular, color: .labelColor, lines: 3, width: contentWidth)
+        setUp(titleField, notice.title, size: 12, weight: .semibold, color: .labelColor, lines: 2,
+              width: ask == nil ? contentWidth - 18 : contentWidth)
+        setUp(textField, ask.map(askText) ?? notice.text, size: 11, weight: .regular, color: .labelColor, lines: ask == nil ? 3 : 4,
+              width: contentWidth)
         setUp(fromField, notice.from, size: 10, weight: .regular, color: .secondaryLabelColor, lines: 1, width: contentWidth)
         setUp(moreField, more > 0 ? L("+{1} more", String(more)) : "", size: 10, weight: .medium, color: .secondaryLabelColor,
               lines: 1, width: contentWidth)
 
         var views: [NSView] = [titleField]
-        if !notice.text.isEmpty { views.append(textField) }
-        if !notice.from.isEmpty { views.append(fromField) }
+        if let ask = ask {
+            // The label and the sender on top, then the title, what it asks, its detail; the buttons come under them.
+            setUp(kindField, [L(ask.label), notice.from].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "), size: 11,
+                  weight: .semibold, color: .secondaryLabelColor, lines: 1, width: contentWidth - 18)
+            textField.toolTip = askText(ask)
+            textField.setAccessibilityValue(askText(ask))
+            views = [kindField, titleField, textField]
+            if !ask.detail.isEmpty && ask.command {
+                let block = CommandBlockView(text: ask.detail, width: contentWidth)
+                commandBlock = block
+                views.append(block)
+            } else if !ask.detail.isEmpty {
+                let field = NSTextField(labelWithString: "")
+                setUp(field, ask.detail.oneLine, size: 11, weight: .regular, color: .secondaryLabelColor, lines: 1, width: contentWidth)
+                field.toolTip = ask.detail
+                detailField = field
+                views.append(field)
+            }
+        } else {
+            if !notice.text.isEmpty { views.append(textField) }
+            if !notice.from.isEmpty { views.append(fromField) }
+        }
         if more > 0 { views.append(moreField) }
         let stack = NSStackView(views: views)
         contentStack = stack
@@ -102,7 +129,7 @@ final class NoticeBubbleView: NSView {
         stack.alignment = .leading
         stack.spacing = 4
         stack.setCustomSpacing(3, after: titleField)
-        if notice.text.isEmpty && !notice.from.isEmpty { stack.setCustomSpacing(4, after: titleField) }
+        if ask == nil && notice.text.isEmpty && !notice.from.isEmpty { stack.setCustomSpacing(4, after: titleField) }
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
 
@@ -121,7 +148,7 @@ final class NoticeBubbleView: NSView {
             dot.widthAnchor.constraint(equalToConstant: 8),
             dot.heightAnchor.constraint(equalToConstant: 8),
             dot.leadingAnchor.constraint(equalTo: leadingAnchor, constant: NoticeBubbleView.padding),
-            dot.topAnchor.constraint(equalTo: titleField.topAnchor, constant: 4),
+            dot.topAnchor.constraint(equalTo: (ask == nil ? titleField : kindField).topAnchor, constant: ask == nil ? 4 : 3),
             closeButton.topAnchor.constraint(equalTo: topAnchor, constant: 8),
             closeButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             closeButton.widthAnchor.constraint(equalToConstant: 18),
@@ -133,7 +160,11 @@ final class NoticeBubbleView: NSView {
         toolTip = tooltip
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel(notice.text.isEmpty ? notice.title : notice.title + ". " + notice.text.oneLine)
+        if let ask = ask {
+            setAccessibilityLabel([L(ask.label), notice.title, askText(ask).oneLine, ask.detail.oneLine].filter { !$0.isEmpty }.joined(separator: ". "))
+        } else {
+            setAccessibilityLabel(notice.text.isEmpty ? notice.title : notice.title + ". " + notice.text.oneLine)
+        }
         setAccessibilityHelp(tooltip)
     }
 

@@ -226,8 +226,8 @@ async function insideTheApp(browser) {
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
   const line = page.locator('#h5-settings-android-only');
   await line.waitFor();
-  assert.match(await line.textContent(), /Android-only apps/);
-  assert.match(await line.textContent(), /T-Music, VPN, Skip ads and Floating ball/);
+  // A phone's row is one line: the name only (it opens the app's own App settings, which hold the four apps).
+  assert.equal(await line.textContent(), 'Android-only apps');
   await page.waitForTimeout(400);
   await shot(page, 'phone-settings-home');
   await line.tap();

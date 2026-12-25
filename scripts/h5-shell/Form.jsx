@@ -15,12 +15,14 @@ import { PageScope } from './page-scope.mjs';
 import { registerCard } from './unsaved-cards.mjs';
 import { dense } from './theme.mjs';
 import { screenDialog } from './screen-dialog.mjs';
+import { failureText } from './failure-text.mjs';
 
 // The small form parts of the Settings page (Settings.jsx) and its groups (Engines.jsx, AttentionSettings.jsx, ...). One look for every group, in
 // Material Design 2: a group is a page of cards (`Group`, `Section`), an option that takes effect at once is a switch row (`SwitchRow`), a field is an
 // outlined small text field with a label (`Field`), the buttons of a card sit at its bottom right (`Actions`). See "Settings page" in
 // docs/design/page-files-and-settings.md.
-export const failure = error => `${t('Failed')}: ${error.message}`;
+// A bare code becomes a sentence (failure-text.mjs).
+export const failure = error => failureText(error, t);
 // A part of a group reads its data each time the group opens: `opened` counts the openings (0 before the first one).
 export const useOnOpen = (opened, load) => useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
 // "<what> are removed from every linked device." while the settings are shared with a linked device, else from this device (the Delete questions).

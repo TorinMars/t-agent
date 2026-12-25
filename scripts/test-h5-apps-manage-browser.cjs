@@ -135,6 +135,14 @@ const overflow = page => page.evaluate(() => [...document.querySelectorAll('#h5-
   .filter(node => !node.closest('.MuiTouchRipple-root') && !node.closest('#h5-market-kinds') && !node.closest('.MuiTabs-scroller') && node.getBoundingClientRect().width && node.getBoundingClientRect().right > innerWidth + 0.5)
   .map(node => `${node.tagName}.${node.id || String(node.className).slice(0, 60)}`));
 
+// The home's row "Apps and plugins": the installed number at the right; both counts in its title and accessible name.
+async function assertPluginsRow(page) {
+  const row = page.locator('#h5-settings-group-plugins[title="10 installed · 4 available"]');
+  await row.waitFor();
+  assert.equal(await row.locator('.h5-settings-row-count').textContent(), '10');
+  assert.equal(await row.getAttribute('aria-label'), 'Apps and plugins, 10 installed, 4 available');
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
@@ -143,7 +151,7 @@ const overflow = page => page.evaluate(() => [...document.querySelectorAll('#h5-
       const { context, page, how, errors, calls, db } = await openPage(browser, { viewport: { width: 390, height: 844 } });
       // The Settings home: one row with what is installed and what can be added (8 apps on and 2 plugins; 3 apps and 1 plugin to add).
       await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
-      await page.locator('#h5-settings-group-plugins', { hasText: '10 installed · 4 available' }).waitFor();
+      await assertPluginsRow(page);
       assert.equal(await page.locator('#h5-settings-page-manage-apps').count(), 0);
       await page.locator('#h5-settings-group-plugins').scrollIntoViewIfNeeded();
       await shot(page, 'catalogue-home-390');
@@ -254,7 +262,7 @@ const overflow = page => page.evaluate(() => [...document.querySelectorAll('#h5-
     {
       const { context, page, how, errors, calls } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false });
       await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
-      await page.locator('#h5-settings-group-plugins', { hasText: '10 installed · 4 available' }).waitFor();
+      await assertPluginsRow(page);
       await shot(page, 'catalogue-home-1440');
       await openCatalogue(page);
       assert.ok((await appRow(page, 'maps').boundingBox()).height <= 41, '40px rows with a pointer');

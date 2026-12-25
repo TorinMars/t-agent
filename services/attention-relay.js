@@ -23,6 +23,7 @@
 // engine (everywhere(), broadcast()), which shows it when its own window notifier is on and ready. A received notice is never handed on, an offline or
 // older engine is left out (its status does not list `widget`), and nothing is tried again.
 const express = require('express');
+const { cleanAsk } = require('../lib/attention-ask.mjs');
 
 const CAPABILITY = 'notify:relay';
 const ROUTE = '/v1/attention/notify-relay';
@@ -95,7 +96,10 @@ const oneLine = (value, max) => (typeof value === 'string' ? value.replace(CONTR
 function relayMessage(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.text !== 'string') return null;
   const body = value.text.replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(CONTROL, '').trim().slice(0, 3000);
-  return body ? { title: oneLine(value.title, 200), text: body, from: oneLine(value.from, 200), ...(value.keep === true ? { keep: true } : {}) } : null;
+  return body ? {
+    title: oneLine(value.title, 200), text: body, from: oneLine(value.from, 200), ...(value.keep === true ? { keep: true } : {}),
+    ...(value.level === 'update' || value.level === 'urgent' ? { level: value.level } : {}), ...(value.quiet === true ? { quiet: true } : {}),
+  } : null;
 }
 const cleanLink = value => {
   if (typeof value !== 'string' || !value || value.length > 2000) return '';
@@ -375,8 +379,11 @@ function createAttentionRelay(options) {
     if (!item.status) throw fault('INVALID_ITEM', 400);
     if (!everyone && !sendsHere(given.notifier)) throw fault('NOT_SENDER', 409);
     const origin = originOf(link);
+    const ask = cleanAsk(given.item && given.item.ask);
+    if (ask) item.ask = ask;
+    // The key of the item here: the desktop window's notices and the buttons of the Android app's notification name it by it.
+    if (everyone || given.notifier === 'android') origin.key = windowKey(link, item.id);
     if (everyone) {
-      origin.key = windowKey(link, item.id);
       // The bubble's text may be the item's result, which the cards of the other notifiers do not use.
       const result = text(given.item && given.item.result, 500);
       if (result) item.result = result;

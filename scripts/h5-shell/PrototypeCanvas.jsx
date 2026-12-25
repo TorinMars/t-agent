@@ -11,7 +11,7 @@ import { alpha } from '@mui/material/styles';
 import { named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { overlay } from './overlay.mjs';
-import { DeviceFrame, useSize } from './PrototypeFrame.jsx';
+import { DeviceFrame, useSize, ScreenDocument } from './PrototypeFrame.jsx';
 import { srcdocOf } from './prototypes-model.mjs';
 import { tf } from './prototype-words.mjs';
 import { useHandles } from './PrototypeSelection.jsx';
@@ -43,12 +43,10 @@ function coveredByModal() {
   return [...document.querySelectorAll('.MuiModal-root:not(.MuiModal-hidden)')].some(el => !(viewer && el.contains(viewer)));
 }
 
-let pictureSeq = 0;
-// The key changes with the document: an iframe whose srcdoc is replaced would add an entry to the history that Back walks.
 function Picture({ html, css, frame }) {
-  const picture = useMemo(() => { pictureSeq += 1; return { key: pictureSeq, srcdoc: srcdocOf({ html, css }) }; }, [html, css]);
+  const srcdoc = useMemo(() => srcdocOf({ html, css }), [html, css]);
   return (
-    <iframe key={picture.key} className="h5-proto-board-picture" title="" tabIndex={-1} aria-hidden="true" sandbox="allow-scripts" srcDoc={picture.srcdoc}
+    <ScreenDocument className="h5-proto-board-picture" title="" tabIndex={-1} aria-hidden="true" srcDoc={srcdoc}
       style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff', pointerEvents: 'none' }} />
   );
 }
@@ -66,7 +64,7 @@ const BoardFrame = memo(({ item, screen, html, css, frame, active, live, editing
           <Box className="h5-proto-board-placeholder" translate="no" sx={{ width: frame.width, height: frame.height, display: 'grid', placeItems: 'center', bgcolor: 'grey.200', color: 'grey.700', fontSize: 32, px: 2, textAlign: 'center', overflow: 'hidden' }}>{screen.name}</Box>
         ) : edited ? (
           // The screen being edited: sandboxed like every screen (no allow-same-origin); it takes the pointer and the keys.
-          <iframe key={`live:${screen.id}:${liveDoc.length}:${draw}`} ref={frameRef} className="h5-proto-screen" translate="no" title={screen.name} sandbox="allow-scripts" srcDoc={liveDoc} onLoad={onLoad}
+          <ScreenDocument key={`live:${screen.id}:${draw}`} ref={frameRef} className="h5-proto-screen" translate="no" title={screen.name} srcDoc={liveDoc} onLoad={onLoad}
             style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff' }} />
         ) : <Picture html={html} css={css} frame={frame} />}
       </DeviceFrame>

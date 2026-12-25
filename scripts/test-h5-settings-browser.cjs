@@ -69,20 +69,20 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(await page.locator('#h5-update-check, #h5-update-log, #h5-update-hint').count(), 0, 'the updater moved to the header Update button');
     // The header Update button reads the update state for its red dot when the page loads; that is not a settings read.
     const openGroup = id => openSettingsGroup(page, id);
-    // T-Attention reads its list (and opens its live stream) when the page loads, for the badge of row 2: not a settings read either. Nor is the
+    // T-Attention reads its list (and opens its live stream) when the page loads, for the badge of row 2, and its Updates once (attention-feed.mjs): not settings reads either. Nor is the
     // plan usage of the session header (GET /api/agent-usage, docs/design/plan-usage-page.md).
     // Linked services is read when the sheet opens: an older server answers 404 and the group is not drawn. So are the linked devices, the main engine and the settings
     // sync, which decide whether the tabs at the top are drawn (here: no linked device, no tabs).
-    const calls = () => page.evaluate(() => window.calls.filter(call => !call.url.startsWith('/api/system/') && !call.url.startsWith('/api/service-links') && call.url !== '/api/device-settings/devices' && call.url !== '/api/settings-sync' && call.url !== '/api/main-engine' && !/^\/api\/attention(\?|$)/.test(call.url) && !call.url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(call.url) && call.url !== '/api/apps' && !call.url.startsWith('/api/usage-time/summary') && !/^\/api\/(plugin-market\/(status|installed)|attention\/(plugins|market))$/.test(call.url))); // the rows of the home's Apps section read the apps and their use, and the counts of "Apps and plugins" (catalogue-read.mjs); the first screen reads the two usage switches (usage-track.mjs, usage-time.mjs)
+    const calls = () => page.evaluate(() => window.calls.filter(call => !call.url.startsWith('/api/system/') && !call.url.startsWith('/api/service-links') && call.url !== '/api/device-settings/devices' && call.url !== '/api/settings-sync' && call.url !== '/api/main-engine' && !/^\/api\/attention(\/updates)?(\?|$)/.test(call.url) && !call.url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(call.url) && call.url !== '/api/apps' && !call.url.startsWith('/api/usage-time/summary') && !/^\/api\/(plugin-market\/(status|installed)|attention\/(plugins|market))$/.test(call.url))); // the rows of the home's Apps section read the apps and their use, and the counts of "Apps and plugins" (catalogue-read.mjs); the first screen reads the two usage switches (usage-track.mjs, usage-time.mjs)
     assert.equal(await page.locator('#h5-settings-tabs').count(), 0, 'no tabs without a linked device');
     const GROUPS = ['New sessions', 'Translation and voice input', 'Touch, sound and vibration', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Apps and plugins', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates']; // the group rows of the home, in the order of its sections (the page rows and the app rows are not groups)
     assert.equal((await calls()).length, 0, 'nothing is read until a group is opened');
     assert.deepEqual(await listedTitles(page), GROUPS);
-    // The first page: the groups as two-line rows (a 44px touch target at least), then Language and Log out, Log out last.
-    const rows = await page.evaluate(() => [...document.querySelectorAll('#h5-settings .h5-settings-group-item, #h5-settings .h5-setting-row')].map(el => ({ id: el.id, height: Math.round(el.getBoundingClientRect().height), text: el.querySelector('.MuiListItemText-primary').textContent })));
-    assert.deepEqual(rows.map(row => row.text), [...GROUPS, 'Language', 'Log out']);
-    assert.equal(rows.at(-1).id, 'h5-logout', 'the Log out row itself is the button');
+    // The first page: the groups as one-line rows (a 44px touch target at least), then the foot with the language and Log out, Log out last.
+    const rows = await page.evaluate(() => [...document.querySelectorAll('#h5-settings .h5-settings-group-item')].map(el => ({ id: el.id, height: Math.round(el.getBoundingClientRect().height), text: el.querySelector('.MuiListItemText-primary').textContent })));
+    assert.deepEqual(rows.map(row => row.text), GROUPS);
     assert.ok(rows.every(row => row.height >= 44), `every row is a 44px touch target: ${JSON.stringify(rows)}`);
+    assert.deepEqual(await page.locator('#h5-settings .h5-settings-foot button').evaluateAll(nodes => nodes.map(node => [node.id, Math.round(node.getBoundingClientRect().height) >= 44])), [['h5-lang', true], ['h5-logout', true]]);
     assert.equal(await page.locator('#h5-settings').getByText('Log out', { exact: true }).count(), 1, 'the Log out text is not repeated');
     assert.equal(await page.locator('#h5-settings-page').isVisible(), false, 'no group page is open yet');
 

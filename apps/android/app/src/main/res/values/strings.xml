@@ -1068,4 +1068,34 @@
     <string name="bt_battery_line_off">Off</string>
     <string name="bt_battery_line_not_allowed">Needs the Nearby devices permission</string>
     <string name="bt_battery_line_on">Reminds at %1$d%%</string>
+
+    <!-- What an item asks, on its notification, and the quiet updates of agent sessions. -->
+    <string name="notify_channel_agent_updates">Agent updates</string>
+    <string name="notify_channel_agent_updates_detail">What agent sessions report. Silent; the list is in T-Attention, Updates.</string>
+    <string name="notify_updates_group">Updates</string>
+    <string name="notify_updates_line">%1$s: %2$s</string>
+    <string name="ask_title">%1$s · %2$s</string>
+    <string name="ask_kind_reminder">Reminder</string>
+    <string name="ask_kind_review">Check and confirm</string>
+    <string name="ask_kind_signin">Sign-in check</string>
+    <string name="ask_kind_restart">Interrupted sessions</string>
+    <string name="ask_kind_error">Stopped with an error</string>
+    <string name="ask_kind_permission">Permission</string>
+    <string name="ask_kind_question">Question</string>
+    <string name="ask_action_done">Mark as done</string>
+    <string name="ask_action_it_was_me">It was me</string>
+    <string name="ask_action_later">Later</string>
+    <string name="ask_action_confirm">Confirm</string>
+    <string name="ask_action_send_back">Send back</string>
+    <string name="ask_action_open_session">Open session</string>
+    <string name="ask_action_open_link">Open link</string>
+    <string name="ask_action_reply">Reply</string>
+    <string name="ask_action_handled">Handled</string>
+    <string name="ask_action_not_me">Not me</string>
+    <string name="ask_action_show_sessions">Show sessions</string>
+    <string name="ask_action_failed">Could not do that. Open T-Attention.</string>
+    <plurals name="notify_updates_count">
+        <item quantity="one">%d update</item>
+        <item quantity="other">%d updates</item>
+    </plurals>
 </resources>

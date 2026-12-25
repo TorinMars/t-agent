@@ -20,6 +20,9 @@ struct WidgetNotice: Equatable {
     var key: String = ""
     var target: String = ""  // an http(s) address noticeTarget accepts, else empty
     var seconds: Double = noticeDefaultSeconds  // 0: until it is closed
+    var level: String = ""  // ask, update or urgent ("": none, or an older server)
+    var quiet = false  // no bubble: it is in the updates list (Part H)
+    var ask: ItemAsk?
 }
 
 /// The address a notice may open: an absolute http(s) address with a host and without a user name or password
@@ -54,7 +57,8 @@ func decodeNotice(_ object: [String: Any]) -> WidgetNotice? {
                         status: (looseText(object["status"]) ?? "").trimmed,
                         key: (looseText(object["key"]) ?? "").trimmed,
                         target: (object["target"] as? String).flatMap(noticeTarget) ?? "",
-                        seconds: noticeSeconds(object["seconds"]))
+                        seconds: noticeSeconds(object["seconds"]), level: (looseText(object["level"]) ?? "").trimmed,
+                        quiet: jsonBool(object["quiet"]) ?? false, ask: decodeAsk(object["ask"]))
 }
 
 /// The answer of GET /notices: the latest seq of the server and its notices, oldest first; nil when it is not one.
@@ -316,6 +320,7 @@ func displayOrder(_ items: [WidgetItem], _ section: Section, engines: [EngineInf
 enum RowAction: String {
     case confirm, reject, handled, link, session, reply, sendNow, runAgain, terminal, open, done
     case allow  // the notice about the Accessibility permission (ClipBubble.swift)
+    case later, security, sessions  // actions of an ask (Part H)
 
     var label: String {
         switch self {
@@ -331,6 +336,9 @@ enum RowAction: String {
         case .open: return L("Open")
         case .done: return L("Done")
         case .allow: return L("Open System Settings")
+        case .later: return L("Later")
+        case .security: return L("Not me")
+        case .sessions: return L("Show sessions")
         }
     }
 
@@ -351,6 +359,9 @@ enum RowAction: String {
         case .open: return "arrow.up.right.square"
         case .done: return "checkmark"
         case .allow: return "gearshape"
+        case .later: return "clock"
+        case .security: return "shield"
+        case .sessions: return "list.bullet"
         }
     }
 }
@@ -395,6 +406,7 @@ struct Row: Equatable {
     var mark: RowMark = .none  // the symbol before the title of a scheduled task (Part G)
     var schedule = ""  // the schedule line (Part G): the rule, the next time, the last done, where the prompt or script goes
     var script = false  // the action is a script: its Open session is "Open terminal"
+    var ask: ItemAsk?  // of a Needs you row: its text buttons replace the icons (Part H)
 
     var isChild: Bool { depth > 0 }
     /// The tooltip of the link button: the label, else the address.
@@ -452,7 +464,8 @@ func summarize(_ list: ItemList) -> Summary {
                        tag: showTags ? EngineTag(name: shortName(engine?.name ?? item.engine), colorIndex: engine?.colorIndex ?? -1) : nil,
                        link: item.link, linkLabel: item.linkLabel, openPath: item.openPath,
                        canReply: item.session?.canReply ?? false, mark: rowMark(item),
-                       schedule: scheduleLine(item, now: scheduleClock()), script: item.timing.then.kind == "script")
+                       schedule: scheduleLine(item, now: scheduleClock()), script: item.timing.then.kind == "script",
+                       ask: section == .needs ? item.ask : nil)
         }
     }
     // A task waiting for its time is not counted (the line and the heading stay as they were without schedules).

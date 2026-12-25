@@ -223,8 +223,8 @@ async function checkList(page, world, how) {
   assert.equal(await row(page, 'remote:7:1').locator('.h5-attention-schedule').getAttribute('data-icon'), 'send');
   assert.equal(await row(page, 'remote:7:1').locator('.h5-attention-schedule-session').getAttribute('translate'), 'no');
   // Row buttons of the tasks whose time came.
-  assert.deepEqual(await row(page, 'local:7').locator('.h5-attention-action').allTextContents(), ['Send now', 'Handled']);
-  assert.deepEqual(await row(page, 'local:8').locator('.h5-attention-action').allTextContents(), ['Open terminal', 'Run again', 'Handled']);
+  assert.deepEqual(await row(page, 'local:7').locator('.h5-attention-action').allTextContents(), ['Send now', 'Mark as done'], 'the retry first, then the ask\'s button');
+  assert.deepEqual(await row(page, 'local:8').locator('.h5-attention-action').allTextContents(), ['Run again', 'Open session', 'Handled', 'Open terminal']);
   assert.equal(await row(page, 'local:8').locator('.h5-attention-reason').textContent(), 'Script failed (exit 2) at 03:00');
   void how;
 }
@@ -355,7 +355,7 @@ async function testComputer(browser) {
   const background = { ...world.dbs['/api/attention'].items.find(entry => entry.id === 8), context: null, updated_at: new Date(NOW.getTime() + 5000).toISOString() };
   await page.evaluate(entry => window.emitOn('/api/attention/stream', { kind: 'updated', item: entry, event: null }), background);
   await page.waitForFunction(() => [...document.querySelectorAll('#h5-attention-body .h5-attention-row[data-key="local:8"] .h5-attention-action')].some(el => el.textContent === 'View log'));
-  assert.deepEqual(await row(page, 'local:8').locator('.h5-attention-action').allTextContents(), ['View log', 'Run again', 'Handled']);
+  assert.deepEqual(await row(page, 'local:8').locator('.h5-attention-action').allTextContents(), ['Run again', 'Mark as done', 'View log']);
   await row(page, 'local:8').locator('.h5-attention-action', { hasText: 'View log' }).click();
   await page.locator('#h5-attention-edit').waitFor();
   // The "Repeats" choices of this machine include every N hours and every N minutes.

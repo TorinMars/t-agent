@@ -10,7 +10,8 @@ import Typography from '@mui/material/Typography';
 import TextField from './TextField.jsx';
 import { api, confirmAsk, t } from './common.jsx';
 import { discardQuestion } from './unsaved-cards.mjs';
-import { Actions, Feedback, Hint, Section, failure, useFeedback } from './Form.jsx';
+import { Feedback, Hint, failure, useFeedback } from './Form.jsx';
+import { ButtonRow, RowAnchor, RowNotes } from './SettingRows.jsx';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { screenDialog } from './screen-dialog.mjs';
 
@@ -30,7 +31,7 @@ const lineCount = text => (text ? text.replace(/\n$/, '').split('\n').length : 0
 
 // The editor: full screen on a phone, a large dialog on a wide screen. Saves with the revision the text was read at; when the shared text changed
 // meanwhile (409) the person chooses to load the latest text or to overwrite it. Ctrl+S / Cmd+S saves.
-function SharedRulesDialog({ open, wide, onClose, onSaved }) {
+function SharedRulesDialog({ open, configured, wide, onClose, onSaved }) {
   const [loaded, setLoaded] = useState(null); // the last text read or saved: { content, content_revision }
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -88,6 +89,8 @@ function SharedRulesDialog({ open, wide, onClose, onSaved }) {
     <Dialog id="h5-shared-rules-editor" open={open} onClose={requestClose} onKeyDown={onKeyDown} {...screenDialog(!wide)} fullWidth maxWidth="md" aria-labelledby="h5-shared-rules-editor-title">
       <DialogTitle id="h5-shared-rules-editor-title" sx={{ pb: 0.5 }}>{t('Edit shared rules')}</DialogTitle>
       <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+        <Hint id="h5-shared-rules-help">{t('Claude rules for every linked device. Each device writes them to its shared rules file, which its CLAUDE.md imports. The rest of CLAUDE.md stays each device\'s own.')}</Hint>
+        {loaded && !configured ? <Hint id="h5-shared-rules-editor-new">{t('Not shared yet. The editor starts from this device\'s shared rules file; saving shares the text with every linked device.')}</Hint> : null}
         {loaded ? <Hint id="h5-shared-rules-editor-target">{t('Saved for every linked device')}</Hint> : null}
         {loaded ? (
           <TextField
@@ -116,7 +119,12 @@ function SharedRulesDialog({ open, wide, onClose, onSaved }) {
   );
 }
 
-// The card: what the shared rules are, how long the text is, and the editor. `opened` goes up each time the group opens: the text is read again then.
+// The hint under the surface of "Rules and skills on every device".
+export function SharedRulesHint() {
+  return <Hint>{t('Running Claude sessions read the new rules when they start again.')}</Hint>;
+}
+
+// The row: how long the shared text is, and the editor. `opened` goes up each time the group opens: the text is read again then.
 export function SharedRulesSection({ state, opened }) {
   const [data, setData] = useState(null);
   const [supported, setSupported] = useState(true);
@@ -130,24 +138,24 @@ export function SharedRulesSection({ state, opened }) {
   useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
   if (!supported) return <span id="h5-shared-rules" hidden />; // an older engine: no shared rules
   const lines = data ? lineCount(data.content) : 0;
+  const count = data && data.configured
+    ? (lines === 1 ? t('1 line') : lines ? t('{1} lines').replace('{1}', String(lines)) : t('Empty'))
+    : t('Not shared yet');
   return (
-    <Section id="shared-rules" title="Shared rules" aside={<ScopeLabel id="shared-rules" scope="shared" />}>
-      <Hint id="h5-shared-rules-help">{t('Claude rules for every linked device. Each device writes them to its shared rules file, which its CLAUDE.md imports. The rest of CLAUDE.md stays each device\'s own.')}</Hint>
-      {data ? (
-        <Typography id="h5-shared-rules-state" variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-          {data.configured
-            ? (lines === 1 ? t('1 line') : lines ? t('{1} lines').replace('{1}', String(lines)) : t('Empty'))
-            : t('Not shared yet. The editor starts from this device\'s shared rules file; saving shares the text with every linked device.')}
-        </Typography>
-      ) : null}
-      {data && data.last && data.last.action === 'failed' ? (
-        <Typography id="h5-shared-rules-error" variant="body2" color="error" sx={{ overflowWrap: 'anywhere' }}>{`${t('The shared rules could not be written on this device')}: ${ERRORS[data.last.code] ? t(ERRORS[data.last.code]) : data.last.message || data.last.code}`}</Typography>
-      ) : null}
-      <Hint>{t('Running Claude sessions read the new rules when they start again.')}</Hint>
-      <Feedback id="h5-shared-rules-feedback" feedback={feedback} />
-      <SyncNote id="h5-shared-rules-sync" note={synced} />
-      <Actions><Button id="h5-shared-rules-edit" disabled={!data} onClick={() => { clearSync(); setEditing(true); }}>{t('Edit shared rules')}</Button></Actions>
-      <SharedRulesDialog open={editing} wide={Boolean(state && state.wide)} onClose={() => setEditing(false)} onSaved={answer => { setData(answer); void track(); }} />
-    </Section>
+    <RowAnchor sec="shared-rules">
+      <ButtonRow
+        title={t('Shared rules')} titleId="h5-sec-shared-rules-title" side={<ScopeLabel id="shared-rules" scope="shared" />}
+        desc={data ? <><span id="h5-shared-rules-state">{count}</span>{' · '}{t(data.configured ? 'For every linked device' : 'Saving shares it with every linked device')}</> : null}
+        buttonId="h5-shared-rules-edit" buttonLabel={t('Edit shared rules')} disabled={!data} onClick={() => { clearSync(); setEditing(true); }}
+      />
+      <RowNotes>
+        {data && data.last && data.last.action === 'failed' ? (
+          <Typography id="h5-shared-rules-error" variant="body2" color="error" sx={{ overflowWrap: 'anywhere' }}>{`${t('The shared rules could not be written on this device')}: ${ERRORS[data.last.code] ? t(ERRORS[data.last.code]) : data.last.message || data.last.code}`}</Typography>
+        ) : null}
+        <Feedback id="h5-shared-rules-feedback" feedback={feedback} />
+        <SyncNote id="h5-shared-rules-sync" note={synced} />
+      </RowNotes>
+      <SharedRulesDialog open={editing} configured={Boolean(data && data.configured)} wide={Boolean(state && state.wide)} onClose={() => setEditing(false)} onSaved={answer => { setData(answer); void track(); }} />
+    </RowAnchor>
   );
 }

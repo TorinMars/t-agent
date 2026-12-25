@@ -83,6 +83,9 @@ export function summaryText({ differences = 0, missing = 0 } = {}, t = text => t
   return said.join(' · ');
 }
 
+// How many things to look at the summary counts: the badge of the Environment row (Settings.jsx).
+export const summaryCount = ({ differences = 0, missing = 0 } = {}) => differences + missing;
+
 // What a column's header says under the machine's name when it has no report, '' when it has one.
 export function columnNote(column) {
   if (column.state === 'loading') return 'Checking…';

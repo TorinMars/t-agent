@@ -100,7 +100,7 @@ async function openPage(browser, { supported = true, enabled = true, zh = false 
       await page.evaluate(() => { window.exec.failNext = { status: 500, body: { error: 'INTERNAL_ERROR' } }; });
       await page.click('#h5-engine-exec-enabled');
       await page.waitForFunction(() => /INTERNAL_ERROR/.test(document.getElementById('h5-engine-exec-feedback').textContent) && !document.getElementById('h5-engine-exec-enabled').disabled);
-      assert.match(await page.locator('#h5-engine-exec-feedback').textContent(), /^Failed: INTERNAL_ERROR$/);
+      assert.match(await page.locator('#h5-engine-exec-feedback').textContent(), /^Something went wrong \(INTERNAL_ERROR\)\.$/);
       assert.equal(await page.isChecked('#h5-engine-exec-enabled'), false, 'still off, as on the server');
 
       const outside = await page.evaluate(() => [...document.querySelectorAll('#h5-engine-exec, #h5-engine-exec *')].filter(el => { const box = el.getBoundingClientRect(); return box.width > 0 && (box.right > document.documentElement.clientWidth + 0.5 || box.left < -0.5); }).map(el => el.id || el.className));

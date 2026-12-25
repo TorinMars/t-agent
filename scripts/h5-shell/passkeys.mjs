@@ -1,7 +1,10 @@
 // The passkeys of Settings → Account and security (Passkeys.jsx; "The page" in docs/design/passkey-login.md): the requests to the server, in one place,
 // and the words of a row. No React. `request(method, url, body)` is common.jsx `api` (passed in, so the unit test needs no fetch); `credentials` is
 // `navigator.credentials`; `t` translates.
+import { dayWords, sinceWords, timeOf } from './ago.mjs';
 import { creationOptions, creationResult } from './passkey-codec.mjs';
+
+export { timeOf };
 
 // The passkey routes are part of the login router (routes/auth.js), mounted at /auth like GET /auth/me.
 export const PASSKEYS = '/auth/passkeys';
@@ -24,37 +27,14 @@ export async function addPasskey(request, credentials, name) {
   return request('POST', `${PASSKEYS}/register/verify`, body);
 }
 
-// A time of the server (ms or seconds since 1970, ISO text, or SQLite's "YYYY-MM-DD HH:MM:SS" in UTC) as ms, or NaN.
-export function timeOf(value) {
-  if (value === null || value === undefined || value === '') return NaN;
-  if (typeof value === 'number') return value < 1e11 ? value * 1000 : value;
-  const text = String(value).trim();
-  if (/^\d+$/.test(text)) return timeOf(Number(text));
-  const sqlite = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(text);
-  return Date.parse(sqlite ? `${text.replace(' ', 'T')}Z` : text);
-}
-
-const pad = n => String(n).padStart(2, '0');
-const monthDay = at => { const d = new Date(at); return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-const DAY = 86400000;
-
-// "Used just now", "Used 5 min ago", "Used 3 h ago", "Used 2 days ago" within a week, "Used on 11-02" after that; "Never used".
-export function usedText(at, { now = Date.now(), t = text => text } = {}) {
-  const time = timeOf(at);
-  if (!Number.isFinite(time)) return t('Never used');
-  const minutes = Math.max(0, Math.round((now - time) / 60000));
-  if (minutes < 1) return t('Used just now');
-  if (minutes < 60) return t(`Used ${minutes} min ago`);
-  if (minutes < 1440) return t(`Used ${Math.round(minutes / 60)} h ago`);
-  if (now - time < 7 * DAY) return t(`Used ${Math.round(minutes / 1440)} days ago`);
-  return t(`Used on ${monthDay(time)}`);
-}
-
-// The line under a passkey's name: "Added 11-30 · Used 3 h ago".
-export function passkeyLine(passkey, options = {}) {
-  const t = options.t || (text => text);
+// The line under a passkey's name: "Added Nov 30 · used 3 h ago", or "never used".
+export function passkeyLine(passkey, { now = Date.now(), t = text => text, locale = 'en-US' } = {}) {
   const added = timeOf(passkey && passkey.created_at);
-  return [Number.isFinite(added) ? t(`Added ${monthDay(added)}`) : '', usedText(passkey && passkey.last_used_at, options)].filter(Boolean).join(' · ');
+  const used = timeOf(passkey && passkey.last_used_at);
+  const since = Number.isFinite(used) ? sinceWords(used, t, { now, locale }) : '';
+  if (!Number.isFinite(added)) return since ? t('last used {1}').replace('{1}', since) : t('never used');
+  const day = dayWords(added, { now, locale });
+  return (since ? t('Added {1} · used {2}').replace('{2}', since) : t('Added {1} · never used')).replace('{1}', day);
 }
 
 // A name is one line of at most 60 characters ('' keeps the server's name for it).

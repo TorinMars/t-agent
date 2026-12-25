@@ -295,6 +295,11 @@ const OSK = {
 // text, at most `maxWidth` wide) and the width of the Links menu.
 const TASK_LINKS = { bar: 26, barTouch: 44, item: 24, maxWidth: 140, icon: 14, fontSize: 12, gap: 4, menu: 320, dialog: 560 };
 
+// Lists of things on a Settings page (SettingRows.jsx `ThingRow`, `AddRow`, `LogRow`; "Lists of things" in docs/design/settings-rows.md), read as
+// `theme.settingsLists`: `warnTint`: the warning colour's share in the row of a thing that needs a look; `eventTime` / `eventWhat`: the widths of the
+// time and of the words of a line of a log on a computer.
+export const SETTINGS_LISTS = Object.freeze({ warnTint: 0.12, eventTime: 108, eventWhat: 200, eventPad: 4 });
+
 // A T-Attention item that needs the person, as an ask ("The page" in docs/design/attention-updates.md; the owner's request, 2026-12-25, prototypes
 // pr-57nhjdp89g and pr-hugpo0xkgd). Read as `theme.ask`: the lines of its text and detail, the kind label's height and font size, the buttons with a
 // pointer and their least tap height, the command block, and the width under which the title takes a line of its own.
@@ -331,6 +336,7 @@ const OPTIONS = {
   settings: SETTINGS_ROWS,
   // The scrim of a phone's top layers (TopLayer.jsx, MindmapLayer.jsx): 32% black.
   layerScrim: 'rgba(0, 0, 0, 0.32)',
+  settingsLists: SETTINGS_LISTS,
   components: {
     ...DIALOGS,
     ...MENUS,

@@ -16,7 +16,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const merge = require('../services/page-state-merge');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
-const { openGroup, backToList } = require('./settings-test-helper.cjs');
+const { openGroup, backToList, deviceTabs, chooseDeviceTab } = require('./settings-test-helper.cjs');
 const { settled } = require('./browser-test-wait.cjs');
 const { phoneGo, openAttention } = require('./h5-phone-nav.cjs');
 
@@ -182,14 +182,12 @@ async function settingsView(page, name) {
   await page.evaluate(() => window.H5UI.actions.openSettings());
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
   await openGroup(page, 'engines'); // the Shared / device tab row is drawn inside the pages that have parts of both kinds
-  await page.locator('#h5-settings-tabs [role="tab"]').first().waitFor();
+  await page.locator('#h5-settings-tabs-row').waitFor();
   await settled(page);
-  const tabs = await page.locator('#h5-settings-tabs [role="tab"]').evaluateAll(nodes => nodes.map(node => ({ label: node.querySelector('.h5-settings-tab-name').textContent, note: (node.querySelector('.h5-settings-tab-note') || {}).textContent || '' })));
+  // A phone's select: "<device> · this device" is the label and its note.
+  const tabs = (await deviceTabs(page)).map(([, words]) => { const [label, note] = words.split(' · '); return { label, note: note ? note.charAt(0).toUpperCase() + note.slice(1) : '' }; });
   // This device's tab: "Show in task list" (this device's own switch) and the device list (Engines), then the Environment table (Environment).
-  const tab = page.locator('#h5-settings-tab-local');
-  await tab.scrollIntoViewIfNeeded();
-  await tab.tap();
-  await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true');
+  await chooseDeviceTab(page, 'local', locator => locator.tap());
   await openGroup(page, 'info');
   await page.locator('#h5-shown-devices .h5-engine-name').first().waitFor();
   const shown = await page.locator('#h5-shown-devices .h5-engine-name').allTextContents();

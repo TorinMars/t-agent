@@ -1,14 +1,14 @@
 // Browser test of the Shared / device tab row (scripts/h5-shell/SettingsTabs.jsx, DeviceTarget.jsx, settings-tabs.mjs, Form.jsx) in real Chromium, with the server mocked. Since step 8
 // of layout C the row is drawn inside the pages that hold parts of both kinds (Engines, Account and security, Connection details), not at the top of the sheet.
 // Reading and saving through a linked device's tab is scripts/test-h5-device-settings-browser.cjs; the pills inside the tabs are scripts/test-h5-settings-scope-browser.cjs.
-// - phone 390: the tabs are Shared, this device, K01, an older device (disabled), an offline unknown device (disabled) and an offline one with the feature (enabled, the line says so);
+// - phone 390: the select "Settings of" (no row of tabs): Shared, this device, K01, an older device (disabled), an offline unknown device (disabled) and an offline one with the feature (enabled, the line says so);
 //   Engines draws the shared parts in Shared (main engine, settings sync) and the per-device ones in a device tab; a page with parts of one kind only says so in a tab of the other kind.
 // - a page of one kind (Keys and storage, Translation and voice input) has no tab row and is the same in every tab.
 // - a remembered tab of a device that cannot be chosen now falls back to Shared and stays remembered.
 // - `ui.actions.openSettings(id)` moves to the tab that holds the part in a page with the row, and never moves it for a page without.
 // - find a setting: a result names its page and tab; the question before a tab change that loses an edit.
 // - the settings sync turned off: no Shared tab; this device's tab draws every part.
-// - phone 320 and Chinese: the tab row scrolls with its buttons, nothing is wider than the screen, the texts are translated.
+// - computer 1440: the row of tabs with the arrow keys. phone 320 and Chinese: the select, nothing is wider than the screen, the texts are translated.
 // H5_SHOT_DIR=<dir> saves 390px (3x) screenshots of Engines in each tab.
 // - Chinese 320: the tabs, the notes and the line under them are translated; device names are not.
 // - the settings sync turned off (GET /api/settings-sync answers `off()` of routes/settings-sync.js) while the device list has K01: no Shared tab;
@@ -98,13 +98,13 @@ function mockServer({ scopes, devices, syncOff }) {
 }
 
 // Since step 8 the Shared / device tab row is not at the top of the sheet: it is inside Engines, Account and security and Connection details.
-const { openGroup: openGroupOf } = require('./settings-test-helper.cjs');
+const { openGroup: openGroupOf, chosenDeviceTab: chosenTab, chooseDeviceTab, pressDeviceTab, deviceTabs } = require('./settings-test-helper.cjs');
 async function openEngines(page) {
   await openGroupOf(page, 'engines');
-  await page.locator('#h5-settings-tabs').waitFor({ state: 'visible' });
+  await page.locator('#h5-settings-tabs-row').waitFor({ state: 'visible' });
 }
-async function openPage(browser, { width = 390, zh = false, stored = null, syncOff = false } = {}) {
-  const context = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: SHOTS ? 3 : 1 });
+async function openPage(browser, { width = 390, zh = false, stored = null, syncOff = false, wide = false } = {}) {
+  const context = await browser.newContext(wide ? { viewport: { width: 1440, height: 900 } } : { viewport: { width, height: 800 }, hasTouch: true, isMobile: true, deviceScaleFactor: SHOTS ? 3 : 1 });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -136,15 +136,12 @@ async function openSheet(page, target = null) {
   await openEngines(page); // the tab row is drawn inside the pages that have per-device parts (Engines is the first of them)
   await settled(page);
 }
+const tap = locator => locator.tap();
 async function chooseTab(page, value) {
-  if (!(await page.locator('#h5-settings-tabs').isVisible().catch(() => false))) await openEngines(page); // the tab row is inside the page of a group that has per-device parts
-  const tab = page.locator(`#h5-settings-tab-${value}`);
-  await tab.scrollIntoViewIfNeeded();
-  await tab.tap();
-  await page.waitForFunction(id => document.getElementById(`h5-settings-tab-${id}`).getAttribute('aria-selected') === 'true', value);
-  await settled(page);
+  if (!(await page.locator('#h5-settings-tabs-row').isVisible().catch(() => false))) await openEngines(page); // the tab row is inside the page of a group that has per-device parts
+  await chooseDeviceTab(page, value, tap);
 }
-const chosenTab = page => page.evaluate(() => document.querySelector('#h5-settings-tabs [role="tab"][aria-selected="true"]').dataset.tab);
+const waitTab = (page, value) => page.waitForFunction(wanted => document.getElementById('h5-settings-tabs-row')?.dataset.tab === wanted, value);
 const openGroup = (page, id) => openSettingsGroup(page, id);
 async function assertFits(page, label) {
   const result = await page.evaluate(() => {
@@ -182,26 +179,22 @@ async function workdirShows(page, expected) {
   await page.waitForFunction(value => document.getElementById('h5-workdir')?.value === value, expected, { timeout: 10000 }).catch(() => {});
   assert.equal(await page.locator('#h5-workdir').inputValue(), expected);
 }
-const scrollRow = page => page.evaluate(() => {
-  const scroller = document.querySelector('#h5-settings-tabs .MuiTabs-scroller');
-  const buttons = [...document.querySelectorAll('#h5-settings-tabs .MuiTabScrollButton-root')].map(el => getComputedStyle(el).opacity !== '0' && el.getBoundingClientRect().width > 0);
-  return { overflow: scroller.scrollWidth > scroller.clientWidth, buttons };
-});
 
 async function testTabs(browser) {
   const { context, page, errors } = await openPage(browser);
   await openSheet(page);
-  const tabs = await page.locator('#h5-settings-tabs [role="tab"]').evaluateAll(nodes => nodes.map(node => [node.dataset.tab, node.innerText.replace(/\s+/g, ' ').trim(), node.getAttribute('aria-disabled') === 'true' || node.disabled]));
-  assert.deepEqual(tabs, [
-    ['shared', 'Shared', false], ['4', 'Away Offline', true], ['2', 'K01', false],
-    ['3', 'Old Mac Update Old Mac first', true], ['5', 'Sleeping Offline', false], ['local', 'T01 This device', false],
+  assert.deepEqual(await deviceTabs(page), [
+    ['shared', 'Shared', false], ['4', 'Away · offline', true], ['2', 'K01', false],
+    ['3', 'Old Mac · update Old Mac first', true], ['5', 'Sleeping · offline', false], ['local', 'T01 · this device', false],
   ], 'Shared, then every device by name, this one among them');
-  assert.equal(await page.locator('#h5-settings-tabs [role="tablist"]').getAttribute('aria-label'), 'Settings for');
-  assert.equal(await page.getAttribute('#h5-settings-tab-3', 'title'), 'Old Mac is too old to be changed from here. Update Old Mac first.');
+  // A phone: one select "Settings of" of 44px, and no row of tabs.
+  assert.equal(await page.locator('#h5-settings-tabs-row [role="tab"]').count(), 0, 'no row of tabs on a phone');
+  assert.equal(await page.locator('#h5-settings-tabs-row label').textContent(), 'Settings of');
+  assert.ok((await page.locator('#h5-settings-tabs-row .MuiInputBase-root').boundingBox()).height >= 43.5, 'the select is a touch target');
   assert.equal(await chosenTab(page), 'shared');
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), 'Changes here are copied to every linked device');
   // The row is drawn once, in the shown page, under its description.
-  assert.equal(await page.locator('#h5-settings-tabs').count(), 1);
+  assert.equal(await page.locator('#h5-settings-device').count(), 1);
   assert.equal(await page.locator('#h5-set-keys-storage .h5-group-tabs, #h5-set-translation .h5-group-tabs').count(), 0, 'a page of one kind has no row');
   // Shared: the shared parts of Engines; a device tab: the per-device ones.
   assert.deepEqual(await marksOf(page, SHARED_MARKS.concat(DEVICE_MARKS)), SHARED_MARKS, 'Shared: the main engine, not the working directory');
@@ -233,16 +226,28 @@ async function testTabs(browser) {
   // A disabled tab cannot be chosen; an offline device that has the feature can, and the line under the tabs says it is offline.
   await openSettingsGroup(page, 'engines');
   await chooseTab(page, '2');
-  await page.locator('#h5-settings-tab-3').tap({ force: true }).catch(() => {});
+  await page.locator('#h5-settings-device').selectOption('3', { timeout: 500 }).catch(() => {});
   assert.equal(await chosenTab(page), '2', 'an older device cannot be chosen');
   await chooseTab(page, '5');
   assert.equal(unmarked(await page.locator('#h5-settings-tab-hint').innerText()), 'Sleeping is offline. Its settings can be read and saved again once it is back online.');
-  // The arrow keys move between the tabs, Enter chooses one.
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+// A computer keeps the row of tabs: the same entries, the arrow keys move between them and Enter chooses one.
+async function testWideTabs(browser) {
+  const { context, page, errors } = await openPage(browser, { wide: true });
+  await openSheet(page);
+  assert.equal(await page.locator('#h5-settings-device').count(), 0, 'no select on a computer');
+  assert.deepEqual((await deviceTabs(page)).map(entry => entry[1]), ['Shared', 'Away Offline', 'K01', 'Old Mac Update Old Mac first', 'Sleeping Offline', 'T01 This device']);
+  assert.equal(await page.locator('#h5-settings-tabs [role="tablist"]').getAttribute('aria-label'), 'Settings for');
+  await page.locator('#h5-settings-tab-5').click();
+  await waitTab(page, '5');
   await page.locator('#h5-settings-tab-5').focus();
   await page.keyboard.press('ArrowLeft');
   assert.equal(await page.evaluate(() => document.activeElement.dataset.tab), '2', 'disabled tabs are skipped');
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.getElementById('h5-settings-tab-2').getAttribute('aria-selected') === 'true');
+  await waitTab(page, '2');
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -259,7 +264,7 @@ async function testRememberedDisabled(browser) {
 async function testOpenSettings(browser) {
   const { context, page, errors } = await openPage(browser, { stored: '2' });
   const groupOpen = id => page.waitForFunction(group => !document.getElementById(`h5-set-${group}`).hidden && document.getElementById('h5-settings-page').hasAttribute('data-open'), id);
-  const tabChosen = value => page.waitForFunction(id => document.getElementById(`h5-settings-tab-${id}`).getAttribute('aria-selected') === 'true', value);
+  const tabChosen = value => waitTab(page, value);
   // A per-device part from code: this device's tab, even with K01 remembered; the page opens on the part.
   await openSheet(page, { id: 'workdir', seq: 1 });
   await groupOpen('engines');
@@ -318,7 +323,7 @@ async function testSearchAndPointer(browser) {
   assert.equal(await page.locator('#h5-settings-result-cos').innerText(), 'Tencent Cloud COS · Keys and storage');
   await search.fill('passkey');
   await page.locator('#h5-settings-result-passkeys').tap();
-  await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true');
+  await waitTab(page, 'local');
   await page.waitForFunction(() => { const node = document.getElementById('h5-set-account-security'); return node && !node.hidden && document.getElementById('h5-sec-passkeys').getBoundingClientRect().top < 600; });
   assert.equal(await search.inputValue(), '', 'a choice empties the field');
   // An edit that the change of tab would lose is asked about: Keep editing stays, Discard changes the tab.
@@ -326,15 +331,15 @@ async function testSearchAndPointer(browser) {
   await chooseTab(page, 'local');
   await workdirShows(page, WORKDIR.local); // typing before the read answers would be replaced by it
   await page.fill('#h5-workdir', '/edited/dir');
-  await page.locator('#h5-settings-tab-shared').tap();
+  await pressDeviceTab(page, 'shared', tap);
   await page.locator('#h5-confirm').waitFor({ state: 'visible' });
   const asked = await answerConfirm(page, false, { touch: true });
   assert.match(asked, /Discard changes\?/);
   assert.match(asked, /Working directory has edits that are not saved\./);
   assert.equal(await chosenTab(page), 'local', 'Keep editing stays on the tab');
-  await page.locator('#h5-settings-tab-shared').tap();
+  await pressDeviceTab(page, 'shared', tap);
   await answerConfirm(page, true, { touch: true });
-  await page.waitForFunction(() => document.getElementById('h5-settings-tab-shared').getAttribute('aria-selected') === 'true');
+  await waitTab(page, 'shared');
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -343,13 +348,11 @@ async function testSearchAndPointer(browser) {
 async function testSyncOff(browser) {
   let { context, page, errors } = await openPage(browser, { syncOff: true });
   await openSheet(page);
-  const tabs = await page.locator('#h5-settings-tabs [role="tab"]').evaluateAll(nodes => nodes.map(node => [node.dataset.tab, node.innerText.replace(/\s+/g, ' ').trim(), node.getAttribute('aria-disabled') === 'true' || node.disabled]));
-  assert.deepEqual(tabs, [
-    ['4', 'Away Offline', true], ['2', 'K01', false], ['3', 'Old Mac Update Old Mac first', true], ['5', 'Sleeping Offline', false], ['local', 'T01 This device', false],
+  assert.deepEqual(await deviceTabs(page), [
+    ['4', 'Away · offline', true], ['2', 'K01', false], ['3', 'Old Mac · update Old Mac first', true], ['5', 'Sleeping · offline', false], ['local', 'T01 · this device', false],
   ], 'no Shared tab without the sync');
   assert.equal(await chosenTab(page), 'local', 'this device\'s tab is chosen at first (it holds every part then), wherever its name places it');
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), 'Changes here are saved on this device');
-  assert.equal(await page.getAttribute('#h5-settings-tab-local', 'title'), 'Changes here are saved on this device');
   // This device's tab draws every part (the shared ones are this device's own now); no status line of the sync and no pill.
   assert.deepEqual(await marksOf(page, SHARED_MARKS.concat(DEVICE_MARKS)), DEVICE_MARKS.concat(SHARED_MARKS).sort((a, b) => SHARED_MARKS.concat(DEVICE_MARKS).indexOf(a) - SHARED_MARKS.concat(DEVICE_MARKS).indexOf(b)).filter(mark => mark !== '#h5-sec-settings-sync'), 'the device parts; the main engine has nothing to show without the sync');
   assert.equal(await page.locator('#h5-sec-settings-sync').count(), 0, 'no "Settings sync" status line');
@@ -364,8 +367,8 @@ async function testSyncOff(browser) {
   await assertFits(page, '390 sync off K01');
   // A shared part opened from code stays on this device: there is no Shared tab to move to.
   await page.evaluate(() => window.H5UI.actions.openSettings('main-engine'));
-  await page.waitForFunction(() => document.getElementById('h5-settings-tab-local').getAttribute('aria-selected') === 'true');
-  assert.equal(await page.locator('#h5-settings-tab-shared').count(), 0);
+  await waitTab(page, 'local');
+  assert.equal((await deviceTabs(page)).some(entry => entry[0] === 'shared'), false);
   assert.deepEqual(errors, []);
   await context.close();
   // A remembered Shared tab: this device for now, and still remembered for when the sync is back.
@@ -386,20 +389,12 @@ async function testSyncOff(browser) {
 async function testNarrow(browser, zh) {
   const { context, page, errors } = await openPage(browser, { width: 320, zh });
   await openSheet(page);
-  // Six tabs do not fit: the row scrolls, and the end button shows.
-  await page.waitForFunction(() => {
-    const [start, end] = [...document.querySelectorAll('#h5-settings-tabs .MuiTabScrollButton-root')].map(el => getComputedStyle(el).opacity !== '0' && el.getBoundingClientRect().width > 0);
-    return start === false && end === true;
-  }, null, { timeout: 10000 }).catch(() => {});
-  const row = await scrollRow(page);
-  assert.ok(row.overflow, 'the tabs overflow at 320');
-  assert.deepEqual(row.buttons, [false, true], 'at the start only the end button shows');
-  await page.locator('#h5-settings-tabs .MuiTabScrollButton-root').last().tap();
-  await page.waitForFunction(() => document.querySelector('#h5-settings-tabs .MuiTabs-scroller').scrollLeft > 0);
+  // Six devices fit one select at 320 too: nothing scrolls sideways and there is no row of tabs.
+  assert.equal(await page.locator('#h5-settings-tabs-row [role="tab"]').count(), 0);
   await assertFits(page, `320${zh ? ' zh' : ''} folded`);
   if (zh) {
-    const names = await page.locator('#h5-settings-tabs [role="tab"]').allInnerTexts();
-    assert.deepEqual(names.map(text => unmarked(text).replace(/\s+/g, ' ').trim()), ['\u5171\u4eab', 'Away \u79bb\u7ebf', 'K01', 'Old Mac \u8bf7\u5148\u5347\u7ea7 Old Mac', 'Sleeping \u79bb\u7ebf', 'T01 \u672c\u673a']);
+    const names = (await deviceTabs(page)).map(entry => unmarked(entry[1]));
+    assert.deepEqual(names, ['\u5171\u4eab', 'Away · \u79bb\u7ebf', 'K01', 'Old Mac · \u8bf7\u5148\u5347\u7ea7 Old Mac', 'Sleeping · \u79bb\u7ebf', 'T01 · \u672c\u673a']);
     assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), '\u8fd9\u91cc\u7684\u4fee\u6539\u4f1a\u590d\u5236\u5230\u6240\u6709\u5173\u8054\u8bbe\u5907');
     await chooseTab(page, 'local');
     assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), '\u53ea\u6709\u672c\u673a\u4f7f\u7528\u8fd9\u4e9b\u8bbe\u7f6e');
@@ -423,6 +418,7 @@ async function testNarrow(browser, zh) {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
     await testTabs(browser);
+    await testWideTabs(browser);
     await testRememberedDisabled(browser);
     await testOpenSettings(browser);
     await testSearchAndPointer(browser);

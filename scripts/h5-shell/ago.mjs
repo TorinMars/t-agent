@@ -26,3 +26,43 @@ export function agoWords(iso, translate, now = Date.now()) {
   if (kind === 'day') return fill(value === 1 ? '{1} day ago' : '{1} days ago');
   return value;
 }
+
+// ---- One way of writing a time (the lists of Settings → Account and security; "Lists of things" in docs/design/settings-rows.md) ----
+
+// The page's language as a locale for the date words.
+export const pageLocale = () => (typeof I18n !== 'undefined' && I18n.get() === 'zh' ? 'zh-CN' : 'en-US');
+
+// A time of the server (ms or seconds since 1970, ISO text, or SQLite's "YYYY-MM-DD HH:MM:SS" in UTC) as ms, or NaN.
+export function timeOf(value) {
+  if (value === null || value === undefined || value === '') return NaN;
+  if (typeof value === 'number') return value < 1e11 ? value * 1000 : value;
+  const text = String(value).trim();
+  if (/^\d+$/.test(text)) return timeOf(Number(text));
+  const sqlite = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(text);
+  return Date.parse(sqlite ? `${text.replace(' ', 'T')}Z` : text);
+}
+
+// "Dec 21", and "Dec 21, 2025" when it is not this year. '' without a time.
+export function dayWords(at, { now = Date.now(), locale = pageLocale() } = {}) {
+  if (!Number.isFinite(at)) return '';
+  const date = new Date(at);
+  const year = date.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' };
+  return date.toLocaleDateString(locale, { month: 'short', day: 'numeric', ...year });
+}
+
+// How long ago for the last week ("just now", "5 min ago", "3 h ago", "2 days ago"), then the day (dayWords).
+export function sinceWords(at, translate, options = {}) {
+  if (!Number.isFinite(at)) return '';
+  const now = options.now ?? Date.now();
+  const iso = new Date(at).toISOString();
+  return agoParts(iso, now)[0] === 'date' ? dayWords(at, { ...options, now }) : agoWords(iso, translate, now);
+}
+
+// The exact time of an event: "10:38" today, "Dec 24, 23:58" before.
+export function clockWords(at, { now = Date.now(), locale = pageLocale() } = {}) {
+  if (!Number.isFinite(at)) return '';
+  const date = new Date(at);
+  const clock = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+  if (date.toDateString() === new Date(now).toDateString()) return clock;
+  return `${dayWords(at, { now, locale })}${locale.startsWith('zh') ? ' ' : ', '}${clock}`;
+}

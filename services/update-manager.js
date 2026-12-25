@@ -23,6 +23,7 @@ const { prepareWorkspace, trackedChanges, dirtyError } = require('../lib/git-upd
 const { createUpdateWhenIdle, RESTART_REQUIRED, DEFAULT_QUIET_MS } = require('./update-when-idle');
 const { detectSupervisor } = require('../lib/update-supervisor');
 const { createServerRestart } = require('../lib/server-restart');
+const { pruneBackups } = require('../lib/backup-retention');
 const { classifyCheckError, githubUnreadable, withDeadline } = require('../lib/update-check-error');
 
 const projectRoot = path.resolve(__dirname, '..');
@@ -504,6 +505,10 @@ async function backupDatabase(metadata = {}) {
   const started = Date.now();
   await db.backup(backupPath);
   logUpdate('backing_up', `Backup finished in ${Date.now() - started}ms: ${backupPath}`);
+  // Only after a backup that succeeded. The new one is protected, so it stays even when the clock went back.
+  const { removed, kept } = pruneBackups(backupDir, { log: message => logUpdate('backing_up', message), protect: [path.basename(backupPath)] });
+  const older = removed.filter(name => name.endsWith('.sqlite')).length;
+  if (older) logUpdate('backing_up', `Removed ${older} older ${older === 1 ? 'backup' : 'backups'}, kept ${kept.length}`);
   return backupPath;
 }
 

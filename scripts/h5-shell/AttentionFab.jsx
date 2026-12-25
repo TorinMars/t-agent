@@ -5,7 +5,7 @@ import { Icon } from './Icons.jsx';
 import { fabScroll } from './fab-scroll.mjs';
 
 // The round "+" of the T-Attention list on a phone ("Adding on a phone" in docs/design/page-attention.md): an MD2 floating action button in the
-// theme's primary colours at the bottom right of the page, above the safe area, which opens the add sheet. It leaves
+// theme's primary colours at the bottom right of the sheet (which ends above the bottom of the screen, so no safe area is added), which opens the add sheet. It leaves
 // while the list scrolls down and comes back when it scrolls up or reaches the top, so it does not cover the rows' buttons on the right: it
 // listens to the scroll of whatever scrolls inside the panel (scroll events do not bubble, so the capture phase of its parent), moves only
 // `transform` and `opacity`, and keeps no timer. Hidden, it is out of the tab order and invisible to assistive technology.
@@ -30,7 +30,7 @@ export function AttentionFab({ onClick }) {
       ref={ref} id="h5-attention-fab" color="primary" {...named(t('Add a task'))} aria-haspopup="dialog" onClick={onClick} data-shown={shown ? 'true' : 'false'} tabIndex={shown ? undefined : -1}
       aria-hidden={shown ? undefined : 'true'}
       sx={{
-        position: 'absolute', right: 16, bottom: 'calc(16px + env(safe-area-inset-bottom))', zIndex: 2,
+        position: 'absolute', right: 16, bottom: 16, zIndex: 2,
         transform: shown ? 'none' : 'translateY(24px) scale(0.8)', opacity: shown ? 1 : 0, visibility: shown ? 'visible' : 'hidden', pointerEvents: shown ? 'auto' : 'none',
         transition: 'transform 200ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms, visibility 0s linear ' + (shown ? '0s' : '200ms'),
       }}

@@ -218,6 +218,8 @@ async function phone(browser) {
   await settle(page);
   await finger.drag({ x: 150, y: 400 }, { x: 150, y: 60 }); // inside the list: the content scrolls, the layer stays
   assert.equal(await openId(page), 'settings');
+  // A touch that follows the list's drag at once is still the list's (Chrome sends it to what was scrolled), and no finger crosses the screen that fast.
+  await settle(page);
   const paper2 = await layerPaper(page, 'h5-settings');
   await finger.drag({ x: 150, y: paper2.bottom - 10 }, { x: 150, y: 40 }); // the grip
   await layerGone(page, 'h5-settings');
@@ -249,6 +251,7 @@ async function phone(browser) {
 async function phoneEvery(browser) {
   const { context, page } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
   const focused = () => page.evaluate(() => document.activeElement && document.activeElement.id);
+  const finger = fingers(page, context);
   const act = expression => () => page.evaluate(expression);
   for (const [label, root, open, close] of [
     ['Shared clipboard', '#h5-clipboard-page', () => window.H5UI.actions.openClipboard(), '#h5-clipboard-page .h5-app-sheet-close'],
@@ -261,7 +264,7 @@ async function phoneEvery(browser) {
     assert.ok(box.y === 0 && box.w === 390 && Math.abs(box.h - Math.round(844 * 0.88)) <= 2, `${label}: 88dvh (${JSON.stringify(box)})`);
     assert.equal(await page.locator(`${paper} .h5-design-handle`).isVisible(), true, `${label}: the grip`);
     assert.equal(await page.locator(`${root} .h5-nav-menu`).isVisible(), true, `${label}: the menu button`);
-    assert.equal(await page.evaluate(query => { const el = document.elementFromPoint(195, 830); return Boolean(el.closest(`${query}.MuiModal-root`)) && el.classList.contains('MuiBackdrop-root') && /^rgba\(0, 0, 0, 0\.\d+\)$/.test(getComputedStyle(el).backgroundColor); }, root), true, `${label}: the page shows under the scrim`);
+    assert.equal(await page.evaluate(query => { const el = document.elementFromPoint(195, 830); return Boolean(el.closest(`${query}.MuiModal-root`)) && el.classList.contains('MuiBackdrop-root') && getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0.32)'; }, root), true, `${label}: the page shows under the scrim`);
     await shot(page, `phone-layer-${label.replace(/\s/g, '-')}`);
     await closesToTop(page, paper, () => page.keyboard.press('Escape'), `${label}, Escape`);
     await layerGone(page, root.slice(1));
@@ -279,6 +282,11 @@ async function phoneEvery(browser) {
     await page.evaluate(open);
     await settle(page);
     await closesToTop(page, paper, () => page.touchscreen.tap(195, 830), `${label}, a tap beside it`);
+    await layerGone(page, root.slice(1));
+    await page.evaluate(open);
+    await settle(page);
+    const grip = await rect(page, `${paper} .h5-design-handle`);
+    await finger.drag({ x: 150, y: grip.y + 5 }, { x: 150, y: 40 });
     await layerGone(page, root.slice(1));
   }
   // Another destination takes its place: the old one still goes up.

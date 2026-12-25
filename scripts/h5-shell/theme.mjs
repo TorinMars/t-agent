@@ -329,6 +329,8 @@ const OPTIONS = {
   mouseHandle: MOUSE_HANDLE,
   handleFan: HANDLE_FAN,
   settings: SETTINGS_ROWS,
+  // The scrim of a phone's top layers (TopLayer.jsx, MindmapLayer.jsx): 32% black.
+  layerScrim: 'rgba(0, 0, 0, 0.32)',
   components: {
     ...DIALOGS,
     ...MENUS,

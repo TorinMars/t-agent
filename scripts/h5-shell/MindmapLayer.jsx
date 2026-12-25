@@ -26,7 +26,7 @@ export function MindmapLayer({ state, ui }) {
     <>
       {/* A phone: the menu button of every destination's page, in the place the view keeps for it at the left of its list's title row (mindmap.js `start`). */}
       {!state.wide && state.mindmapMenuHost ? createPortal(<NavMenuButton ui={ui} id="h5-mindmap-menu" />, state.mindmapMenuHost) : null}
-      <Backdrop id="h5-mindmap-scrim" open={open} onClick={() => ui.actions.closeMindmaps()} invisible={Boolean(state.wide)} sx={state.wide ? [BASE, { zIndex: 1199 }] : BASE} />
+      <Backdrop id="h5-mindmap-scrim" open={open} onClick={() => ui.actions.closeMindmaps()} invisible={Boolean(state.wide)} sx={state.wide ? [BASE, { zIndex: 1199 }] : [BASE, theme => ({ backgroundColor: theme.layerScrim })]} />
       {state.wide ? null : (
         <Box id="h5-mindmap-grip" aria-hidden="true" {...swipe} data-no-edge-swipe=""
           sx={{ position: 'fixed', zIndex: 1251, left: 0, right: 0, top: 'var(--h5-map-height, 0px)', maxWidth: 840, mx: 'auto', bgcolor: 'background.default', borderRadius: '0 0 8px 8px', opacity: open ? 1 : 0, transition: 'opacity 150ms' }}>

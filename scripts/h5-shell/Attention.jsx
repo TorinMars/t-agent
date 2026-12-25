@@ -35,7 +35,7 @@ import { useListMotion } from './list-motion.mjs';
 import mapTaskLink from '../../lib/map-task-link.js';
 import {
   MAX_INDENT, PRIORITY_LABELS, STATUS_LABELS, buildTree, collapseId, contextOf, engineOf, groupItems, groupOf, hasTree, homeDetail, homeGroups,
-  isShownSession, keyOf, moveLocal, overdue, parseKey, readCollapsed, safeLink, sessionOf, shortTime, statusOfGroup, statusesOfGroup,
+  isShownSession, keyOf, moveLocal, overdue, parseKey, readCollapsed, readOnlyOf, safeLink, sessionOf, shortTime, statusOfGroup, statusesOfGroup,
   SCHEDULE_CAPABILITY, SNOOZE_CAPABILITY, engineHas, isDueReminder, localInstanceOf, localStamp, needsCount,
   timedSections, whenChoices, whenText,
 } from './attention-model.mjs';
@@ -45,7 +45,7 @@ import {
   retryActions, scriptTerminal, targetName, rowLine, itemFrequency, pauseOn, scheduleActions,
 } from './attention-schedule.mjs';
 import { DENSE, DENSE_BUTTON_SX } from './attention-dense-sizes.mjs';
-import { DenseRow, STATUS_TONE } from './AttentionDense.jsx';
+import { DenseRow, STATUS_TONE, StillCheck } from './AttentionDense.jsx';
 import { AttentionCalendar } from './AttentionCalendar.jsx';
 import { AttentionFab } from './AttentionFab.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
@@ -172,6 +172,7 @@ function ScheduleLine({ line }) {
 // there; `dismiss` reads the note of a dropped one. `line`: the schedule line of a task with a schedule (`scheduleLine`). In Scheduled and Recurring
 // the status pill is left out (every task there is To do until its time). `later`: the row's reminder is due and can be moved to later ("Later and
 // Undo" in docs/design/page-attention.md): the row has a "Due now" label and a Later button at its right, which opens the menu of times.
+// A read-only row (`readOnlyOf`) has no row button and its circle only shows the state.
 function Row({ item, node, ui, onOpen, fields, fold, act, onAsk, busy, hold, tag, section, session, shown, onJump, ownerName, dismiss, line, later, dense }) {
   const done = item.status === 'done';
   const detail = homeDetail(item, section);
@@ -184,7 +185,8 @@ function Row({ item, node, ui, onOpen, fields, fold, act, onAsk, busy, hold, tag
   // A scheduled task that waits for the person: a prompt whose session was busy has "Send now", a failed script "Open terminal" and "Run again".
   const baseActions = item.status === 'review' ? ['Confirm', 'Reject'] : item.status === 'waiting_user' ? [...retryActions(item), 'Handled'] : [];
   // Stop waiting while a prompt waits for its session; Pause or Resume on the rows of Scheduled and Recurring, where a schedule has its next time.
-  const actions = [...baseActions, ...scheduleActions(item, { canPause: TIMED.has(section) && pauseOn(ui.get().sources, engineOf(item)) !== false })];
+  const readOnly = readOnlyOf(item);
+  const actions = readOnly ? [] : [...baseActions, ...scheduleActions(item, { canPause: TIMED.has(section) && pauseOn(ui.get().sources, engineOf(item)) !== false })];
   const pending = Array.isArray(item.pending) && item.pending.length > 0;
   const dropped = Array.isArray(item.dropped) && item.dropped.length > 0;
   const linked = Boolean(safeLink(item.link_url));
@@ -239,9 +241,11 @@ function Row({ item, node, ui, onOpen, fields, fold, act, onAsk, busy, hold, tag
         {...rowProps}
         sx={theme => ({ display: 'flex', alignItems: 'flex-start', borderBottom: 1, borderColor: 'divider', py: 0.25, pl: `${indent * INDENT_PX}px`, ...(hold ? ROW_SX : {}), ...(session ? DETAILS_SX(theme) : {}), ...(shown ? SHOWN_SX(theme) : {}) })}
       >
-        <IconButton className="h5-attention-check" {...named(t(mark))} aria-pressed={done} onClick={toggle} sx={{ flex: '0 0 auto', mt: dense ? '3px' : 0.25, ml: 0.5, color: 'text.secondary', ...(dense ? { width: DENSE.button, height: DENSE.button, p: 0 } : null) }}>
-          <Icon name="attentionOpen" size={dense ? 18 : 22} />
-        </IconButton>
+        {readOnly ? <StillCheck done={false} size={dense ? 18 : 22} sx={{ mt: dense ? '3px' : 0.25, ml: 0.5, ...(dense ? { width: DENSE.button, height: DENSE.button, p: 0 } : null) }} /> : (
+          <IconButton className="h5-attention-check" {...named(t(mark))} aria-pressed={done} onClick={toggle} sx={{ flex: '0 0 auto', mt: dense ? '3px' : 0.25, ml: 0.5, color: 'text.secondary', ...(dense ? { width: DENSE.button, height: DENSE.button, p: 0 } : null) }}>
+            <Icon name="attentionOpen" size={dense ? 18 : 22} />
+          </IconButton>
+        )}
         <Box sx={{ flex: '1 1 auto', minWidth: 0, pb: 0.5, pr: fold || linked || session || mapTarget ? 0 : 1.5 }}>
           <AskCard
             item={item} ask={ask} tag={tag} busy={busy} retry={retry} openProps={{ ...openProps, title: [itemWords(item, item.title, t), ask.text, ask.detail].filter(Boolean).join('\n') }} onAction={(id, event) => onAsk(item, id, { session, later, event })}
@@ -282,7 +286,7 @@ function Row({ item, node, ui, onOpen, fields, fold, act, onAsk, busy, hold, tag
     return (
       <DenseRow
         rowProps={{ ...rowProps, sx: theme => ({ display: 'flex', alignItems: 'flex-start', minHeight: DENSE.row, boxSizing: 'border-box', borderBottom: 1, borderColor: 'divider', pl: `${indent * INDENT_PX}px`, ...(hold ? ROW_SX : {}), ...(session ? DETAILS_SX(theme) : { '@media (hover: hover)': { '&:hover': { backgroundImage: `linear-gradient(${theme.palette.action.hover}, ${theme.palette.action.hover})` } } }), ...(shown ? SHOWN_SX(theme) : {}) }) }}
-        openProps={openProps} check={{ label: mark, done, onClick: toggle }} tag={tag} status={TIMED.has(section) ? null : item.status}
+        openProps={openProps} check={{ label: mark, done, onClick: readOnly ? null : toggle }} tag={tag} status={TIMED.has(section) ? null : item.status}
         struck={done || item.status === 'cancelled'} title={{ done }}
         head={{
           hint: node && node.parent ? `↳ ${itemWords(node.parent, node.parent.title, t)}` : null, dueNow: isDueReminder(item), frequency: <FrequencyMark item={item} />,
@@ -304,9 +308,11 @@ function Row({ item, node, ui, onOpen, fields, fold, act, onAsk, busy, hold, tag
       {...rowProps}
       sx={theme => ({ display: 'flex', alignItems: 'flex-start', borderBottom: 1, borderColor: 'divider', pl: `${indent * INDENT_PX}px`, ...(hold ? ROW_SX : {}), ...(session ? DETAILS_SX(theme) : {}), ...(shown ? SHOWN_SX(theme) : {}) })}
     >
-      <IconButton className="h5-attention-check" {...named(t(mark))} aria-pressed={done} onClick={toggle} sx={{ flex: '0 0 auto', mt: 0.25, ml: 0.5, color: done ? 'success.light' : 'text.secondary' }}>
-        <Icon name={done ? 'attentionDone' : 'attentionOpen'} size={22} />
-      </IconButton>
+      {readOnly ? <StillCheck done={done} size={22} sx={{ mt: 0.25, ml: 0.5 }} /> : (
+        <IconButton className="h5-attention-check" {...named(t(mark))} aria-pressed={done} onClick={toggle} sx={{ flex: '0 0 auto', mt: 0.25, ml: 0.5, color: done ? 'success.light' : 'text.secondary' }}>
+          <Icon name={done ? 'attentionDone' : 'attentionOpen'} size={22} />
+        </IconButton>
+      )}
       <Box sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column' }}>
         <ListItemButton
           {...openProps} sx={{ flex: '0 0 auto', minWidth: 0, display: 'block', py: 1, pl: 0.5, pr: fold || linked || session || mapTarget ? 0.5 : 2 }}
@@ -719,7 +725,7 @@ function GroupList({ needCount, dense = false, room = false, ui, attention, grou
           <Box key={entry.key} className="h5-attention-offline" data-engine={entry.key} role="status" sx={{ px: 2, py: 1, typography: 'caption', color: 'text.secondary', borderBottom: 1, borderColor: 'divider', overflowWrap: 'anywhere' }}>
             <Box component="span" sx={{ color: 'warning.light' }}>{t(entry.linked ? `${keep(entry.name)} is offline` : `${keep(entry.name)} is not linked to this device`)}</Box>
             {entry.asOf ? <Box component="span" className="h5-attention-as-of" title={when(entry.asOf)}>{` · ${t(`Its tasks as of ${shortTime(entry.asOf)}`)}`}</Box> : null}
-            {entry.linked ? ` · ${t('Changes are sent when it is back')}` : ''}
+            {` · ${t(entry.linked ? 'Changes are sent when it is back' : 'Read only here')}`}
           </Box>
         ))}
         {attention.status === 'ready' && !attention.mainOffline && !items.length && !requests.length ? (

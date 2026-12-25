@@ -5,7 +5,7 @@ import { t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { BrowserRequestCard } from './AttentionBrowserRequests.jsx';
 import { requestKey } from './attention-browser-requests.mjs';
-import { contextOf, engineOf, localInstanceOf, sessionOf } from './attention-model.mjs';
+import { contextOf, engineOf, localInstanceOf, readOnlyOf, sessionOf } from './attention-model.mjs';
 import { canLater, pageAsk, retryOf } from './attention-ask-model.mjs';
 import { AskCard } from './AskCard.jsx';
 import { retryActions } from './attention-schedule.mjs';
@@ -35,7 +35,7 @@ function NeedsRow({ row, session, tag, busy, sources, onAction, onDetails }) {
   return (
     <Box component="li" className="h5-needs-row" data-key={row.key} data-kind={row.kind} data-status={item.status} sx={{ listStyle: 'none', borderBottom: 1, borderColor: 'divider', px: 1.5, py: 0.75 }}>
       <AskCard
-        item={item} ask={ask} tag={tag} busy={busy.has(row.key)} retry={retryOf(retryActions(item))} onAction={(id, event) => onAction(row, id, event)}
+        item={item} ask={ask} tag={tag} busy={busy.has(row.key)} retry={readOnlyOf(item) ? null : retryOf(retryActions(item))} onAction={(id, event) => onAction(row, id, event)}
         openProps={{ className: 'h5-needs-open', title: [itemWords(item, item.title, t), ask.text, ask.detail].filter(Boolean).join('\n'), onClick: () => onDetails(row.key) }}
         chip={session ? <SessionChip session={session} dense /> : source ? <Box component="span" className="h5-needs-source" translate="no">{source}</Box> : null}
         actionClass="h5-needs-action" actionsClass="h5-needs-actions"

@@ -16,6 +16,9 @@ export const MAIN_CAPABILITY = 'attention:main';
 // This machine's own instance id (`state.sources`' local entry), for the session of a task that the main engine holds.
 export const localInstanceOf = sources => { const local = (Array.isArray(sources) ? sources : []).find(source => source && source.key === 'local'); return (local && local.instanceId) || null; };
 export const engineOf = item => (item && item.engine) || 'local';
+// The copy of a device known only through another one (`copy:<instance id>`, attention-feed.mjs): it can only be read here, so the page offers
+// no change of it ("Page" in docs/design/attention-copies.md).
+export const readOnlyOf = item => engineOf(item).startsWith('copy:');
 export const keyOf = item => (item && item.key != null ? item.key : item ? item.id : null);
 export const itemKey = (engine, id) => `${engine}:${id}`;
 // An item as the feed keeps it: tagged with its engine and key (a new object; the item of the answer is not changed).

@@ -18,6 +18,7 @@ import { LONG_TEXT, createTimers, durationFor, layout, newest, splitError, timeT
 import { REDUCED, prefersReducedMotion as reduced } from './motion.mjs';
 import { isApp } from './store.mjs';
 import { DRAWER_RAIL_PX } from './nav-model.mjs';
+import { useBackSurface } from './use-back-surface.mjs';
 
 const slideDown = keyframes({ from: { transform: 'translateY(-140%)', opacity: 0.4 }, to: { transform: 'none', opacity: 1 } });
 const slideLeft = keyframes({ from: { transform: 'translateX(32px)', opacity: 0 }, to: { transform: 'none', opacity: 1 } });
@@ -498,6 +499,8 @@ export function Notice({ state, ui }) {
     return () => document.removeEventListener('keydown', onKey);
   });
 
+  // Back on a phone closes the opened banner or the list, as a tap on the dim does.
+  useBackSurface(touch && (listOpen || expandedId !== null), () => { if (expandedId !== null) dismiss(expandedId); else setListOpen(false); });
   if (!list.length) return null;
   const isLeaving = id => leaving.has(id);
   const capsules = shape.capsules.map(notice => <CapsuleHost key={notice.id} notice={notice} leaving={isLeaving(notice.id)} claim={claim} onDismiss={dismiss} onRun={run} onHold={hold} />);

@@ -500,6 +500,7 @@ async function checkRemember(page, server, { touch }) {
   await page.locator('#h5-task-dialog.h5-remember-dialog').waitFor({ state: 'visible' });
   await page.locator('#h5-remember-text').fill('not this one');
   await closesWithExit(page, '#h5-task-dialog-cancel', '#h5-task-dialog');
+  if (!touch) await page.mouse.move(5, 5); // that press moved no pointer: it must not stay over what is drawn there next (the day bars' tooltips)
   assert.equal(server.notes.length, count);
 }
 

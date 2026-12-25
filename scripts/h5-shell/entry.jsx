@@ -43,7 +43,7 @@ import { startUsageTime } from './usage-time.mjs';
 import { leaveSettings } from './unsaved-cards.mjs';
 import { errorCode as backendErrorCode, failureText as backendFailure, keyMissingBackend as backendKeyMissing, switchRuns, forkRuns, forkDefault } from './agent-backend.mjs';
 import { switchView } from './backend-switch.mjs';
-import { onSubsChange, openSubs } from './layer-subs.mjs';
+import { onSubsChange, openSubs, openSurfaces, trackSurface } from './layer-subs.mjs';
 
 // The Mac app's merged title bar: the title rows of the panels drag the window. They are marked as the pointer comes to them (the app reads the
 // attribute at the press), so the frames of the panels need no code for it; the attribute does nothing outside the Mac app.
@@ -262,7 +262,9 @@ const back = createBackLayers({
     if (s.switcher) layers.push({ close: () => ui.actions.closeSwitcher() });
     return layers;
   },
+  over: openSurfaces, // menus drawn in place, side panels, the notices' list (use-back-surface.mjs)
 });
+ui.backSurface = trackSurface; // for the plain DOM views outside this bundle (the notebook)
 ui.subscribe(back.sync);
 onSubsChange(back.sync);
 // The Android app asks the page to take its Back first (docs/design/android-edge-drawer.md); a browser never calls it.

@@ -32,6 +32,7 @@ import { listenError, readyProblem } from './learn-listen-api.mjs';
 import { act, engine, listenApi } from './learn-listen-engine.mjs';
 import { dock } from './listen-dock.mjs';
 import { screenDialog, useLeave } from './screen-dialog.mjs';
+import { useBackSurface } from './use-back-surface.mjs';
 
 // Listen, the recent-words radio of the Learn page (its own lazy chunk, screen-learn-listen.jsx, loaded when the Listen card of the Learn home is
 // tapped; "Listen" in docs/design/learn-english-page.md and "Listen on every page" in docs/design/learn-english-listen.md). The server writes
@@ -231,6 +232,7 @@ export function ListenPlayer({ phone, settings, setSettings, hush = false, onClo
   const leave = () => gone.leave(onClose);
   const leaveRef = useRef(leave);
   leaveRef.current = leave;
+  useBackSurface(!phone, () => leaveRef.current()); // Back leaves the side panel, as Escape does
   // Computer: Escape leaves the side panel before Learn takes it.
   useEffect(() => {
     if (phone) return undefined;

@@ -20,6 +20,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { backCloses } = require('./h5-back-helper.cjs');
 
 process.env.T_AGENT_DATA_DIR = process.env.T_AGENT_DATA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'tagent-learn-ask-browser-'));
 
@@ -399,6 +400,10 @@ async function tapKeys(page, keys) {
       assert.equal(await page.locator('#h5-learn-gap-input').inputValue(), gapWord.slice(0, 1));
       assert.equal(await panel.count(), 1, 'the panel stays');
       await shot(page, 'learn-ask-desktop.png');
+      // The system's Back closes the panel, not the mode.
+      await backCloses(page, '#h5-learn-ask', '#h5-learn-view-title');
+      await page.locator('#h5-learn-ask-open').click();
+      await panel.waitFor();
       // Escape closes the panel, not the mode; the focus goes back to the answer field.
       await page.locator('#h5-learn-ask-input').focus();
       await page.keyboard.press('Escape');

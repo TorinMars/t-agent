@@ -166,3 +166,37 @@ test('a leave that has to ask goes on after a yes only, and of several the last 
   leaveFirst(ui, () => gone.push('at once'));
   assert.deepEqual(gone, ['second', 'at once']);
 });
+
+test('a small surface that is no modal takes Back by its own close, over the modals it appeared over and under a later one', async () => {
+  const { createBackLayers } = await import('../scripts/h5-shell/back.mjs');
+  const { openSurfaces, trackSurface, onSubsChange } = await import('../scripts/h5-shell/layer-subs.mjs');
+  const page = fakePage();
+  const back = createBackLayers({ win: page.win, doc: page.doc, over: openSurfaces, closeTimeoutMs: 50 });
+  const off = onSubsChange(back.sync);
+  const layer = page.modal('layer');
+  await settle();
+  const closed = [];
+  trackSurface(() => closed.push('panel'));
+  await settle();
+  assert.equal(back.depth, 2);
+  const popover = page.modal('popover over the panel');
+  await settle();
+  page.win.back();
+  await settle();
+  assert.equal(popover.isConnected, false, 'the later modal goes first');
+  assert.deepEqual(closed, []);
+  page.win.back();
+  await settle();
+  assert.deepEqual(closed, ['panel']);
+  assert.equal(layer.isConnected, true, 'the layer under it stays');
+  assert.equal(back.depth, 1);
+  const release = trackSurface(() => closed.push('menu'));
+  await settle();
+  release(); // closed by itself
+  release();
+  await settle();
+  assert.equal(back.depth, 1);
+  assert.equal(openSurfaces().length, 0);
+  off();
+  back.dispose();
+});

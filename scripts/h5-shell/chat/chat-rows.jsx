@@ -17,6 +17,7 @@ import { TOUCH } from '../theme.mjs';
 import { PREVIEW_LINES, agentType, clip, clockTime, duration, money, relativePath, resultNote, stepsSpan, tokens, toolDetail, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
 import { copyText, renderChatMarkdown, splitAddresses, useMarkdown } from './chat-markdown.mjs';
 import { Since } from './Since.jsx';
+import { useBackSurface } from '../use-back-surface.mjs';
 
 const WRAP = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
 const HOVER = { '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } }, '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main', outlineOffset: -2 } };
@@ -393,6 +394,7 @@ function MessageMenu({ anchor, actions, onClose }) {
 function useMessageMenu(touch) {
   const [anchor, setAnchor] = useState(null);
   const close = () => setAnchor(null);
+  useBackSurface(Boolean(anchor), close);
   const open = event => {
     if (!touch || (event.target !== event.currentTarget && event.target.closest('a, button, .h5-chat-code'))) return;
     if (event.type === 'contextmenu') event.preventDefault();

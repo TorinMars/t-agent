@@ -16,3 +16,16 @@ export function onSubsChange(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
+
+// A small surface that is no modal and has to close on Back (a menu drawn in place, a side panel, the notices' list): `close` is what Back calls
+// (back.mjs `over`). Returns the function that says it closed by itself (once). Escape stays the surface's own.
+const surfaces = [];
+export const openSurfaces = () => surfaces.slice();
+export function trackSurface(close) {
+  let done = false;
+  const release = () => { if (done) return; done = true; surfaces.splice(surfaces.indexOf(surface), 1); fire(); };
+  const surface = { close: () => { release(); close(); } };
+  surfaces.push(surface);
+  fire();
+  return release;
+}

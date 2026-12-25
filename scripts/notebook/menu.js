@@ -1,14 +1,18 @@
 // The menus of the notebook view (a cell's, the prompt row's "+"). With a pointer a menu at the button; on a touch screen the look of the page's
 // bottom sheet (8px top corners, the grip, 44px rows over a dimmed page). The view is plain DOM, so it cannot use the MUI Menu or BottomSheet: the
-// sheet closes with a tap outside or Escape, not by dragging it down.
+// sheet closes with a tap outside, Escape or the system's Back, not by dragging it down.
 import { el } from './dom.js';
 
-let open = null; // { layer, opener }
+let open = null; // { layer, opener, release }
+
+// The page's Back closes what the notebook draws over itself, through the page's own history door (`H5UI.backSurface`, back.mjs). Returns the release.
+export const backSurface = close => (typeof window !== 'undefined' && window.H5UI && window.H5UI.backSurface ? window.H5UI.backSurface(close) : () => {});
 
 export function closeMenu({ focus = false } = {}) {
   if (!open) return;
-  const { layer, opener } = open;
+  const { layer, opener, release } = open;
   open = null;
+  release();
   layer.remove();
   if (opener && opener.isConnected) {
     opener.setAttribute('aria-expanded', 'false');
@@ -41,7 +45,7 @@ export function openMenu(anchor, items, { label, sheet = false, animate = true }
     else if (event.key === 'ArrowDown' && nodes.length) { event.preventDefault(); nodes[(at + 1) % nodes.length].focus(); }
     else if (event.key === 'ArrowUp' && nodes.length) { event.preventDefault(); nodes[(at - 1 + nodes.length) % nodes.length].focus(); }
   });
-  open = { layer, opener: anchor };
+  open = { layer, opener: anchor, release: backSurface(() => closeMenu({ focus: true })) };
   anchor.setAttribute('aria-expanded', 'true');
   document.body.append(layer);
   if (!sheet) {

@@ -11,6 +11,7 @@
 //   address; a chat of this engine and of a linked one; a browser and the Mac app) open in place; every other link is as before.
 // SCREENSHOTS=<dir> saves the pictures.
 const assert = require('node:assert/strict');
+const { backCloses } = require('./h5-back-helper.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -416,6 +417,11 @@ async function computer(browser, base, engine) {
   await page.keyboard.press('Escape');
   await page.locator('#h5-chat-slash-suggest').waitFor({ state: 'detached', ...WAIT });
   assert.equal(await page.locator('#h5-translate-input').inputValue(), '/re');
+  await page.locator('#h5-translate-input').fill('');
+  await page.locator('#h5-translate-input').pressSequentially('/re');
+  await offered.first().waitFor(WAIT);
+  await backCloses(page, '#h5-chat-slash-suggest', '#h5-translate-input');
+  assert.equal(await page.locator('#h5-translate-input').inputValue(), '/re');
   await page.locator('#h5-translate-input').fill('a /');
   assert.equal(await offered.count(), 0, 'only at the start');
   await page.locator('#h5-translate-input').fill('');
@@ -617,6 +623,8 @@ async function parts(browser, base, engine, wide, width = 390) {
     await page.locator('.h5-chat-bubble').first().hover();
     await page.locator('.h5-chat-edit').first().click();
   } else {
+    await page.locator('.h5-chat-bubble').first().tap();
+    await backCloses(page, '.h5-chat-pop', '.h5-chat-bubble');
     await page.locator('.h5-chat-bubble').first().tap();
     await page.locator('.h5-chat-pop-edit').tap();
   }

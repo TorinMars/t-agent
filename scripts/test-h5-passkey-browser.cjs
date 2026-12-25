@@ -353,19 +353,19 @@ async function checkSettings(browser, viewport, touch) {
   await page.locator('#h5-passkeys .h5-passkey').first().waitFor();
   assert.equal(await page.locator('#h5-sec-passkeys-title').textContent(), 'Passkeys');
   assert.deepEqual(await page.locator('#h5-passkeys .h5-passkey-name').allTextContents(), ['iPhone', 'YubiKey']);
-  assert.match(await row(page, 'pk1').locator('.h5-passkey-line').textContent(), /^Added \d\d-\d\d · Used 3 h ago$/);
-  assert.match(await row(page, 'pk2').locator('.h5-passkey-line').textContent(), /^Added \d\d-\d\d · Never used$/);
-  assert.equal(await row(page, 'pk1').locator('.h5-passkey-synced').textContent(), 'Synced passkey');
+  assert.match(await row(page, 'pk1').locator('.h5-passkey-line').textContent(), /^Added [A-Z][a-z]{2} \d\d?(, \d{4})? · used 3 h ago( · Synced passkey)?$/);
+  assert.match(await row(page, 'pk2').locator('.h5-passkey-line').textContent(), /^Added [A-Z][a-z]{2} \d\d?(, \d{4})? · never used$/);
+  assert.equal(await row(page, 'pk1').locator('.h5-passkey-synced').textContent(), ' · Synced passkey');
   assert.equal(await row(page, 'pk2').locator('.h5-passkey-synced').count(), 0);
   // Its place: after the authenticator, before the devices.
-  const order = await page.evaluate(() => [...document.querySelectorAll('#h5-set-account-security .h5-setting-section')].map(node => node.id));
+  const order = await page.evaluate(() => [...document.querySelectorAll('#h5-set-account-security [id^="h5-sec-"]:not([id$="-title"])')].map(node => node.id));
   assert.ok(order.indexOf('h5-sec-authenticator') < order.indexOf('h5-sec-passkeys') && order.indexOf('h5-sec-passkeys') < order.indexOf('h5-sec-access-devices'), order.join());
   if (SHOTS) await page.locator('#h5-sec-passkeys').screenshot({ path: path.join(SHOTS, `passkey-settings-${label}.png`) });
 
   // Add: the virtual authenticator makes a passkey; the server gets its attestation for the challenge it gave; the list is read again; a notice.
   const add = page.locator('#h5-passkey-add');
   assert.equal(await add.isDisabled(), false);
-  assert.equal(await add.innerText(), 'Add a passkey');
+  assert.match(await add.innerText(), /^Add a passkey\s+Face ID, Touch ID, Windows Hello or a security key\. The 6-digit code keeps working\.$/);
   await press(touch, add);
   await wait(() => server.requests.some(r => r.path === '/auth/passkeys/register/verify'), 'register verify');
   const { credential } = server.requests.find(r => r.path === '/auth/passkeys/register/verify').body;
@@ -439,7 +439,7 @@ async function checkSettings(browser, viewport, touch) {
   // Local-access mode: no card.
   Object.assign(server, { mode: 'local', usable: true });
   await openPasskeys(page);
-  await page.waitForFunction(() => document.querySelector('#h5-access-title') && /Local access only/.test(document.querySelector('#h5-access-title').textContent));
+  await page.waitForFunction(() => document.querySelector('#h5-access-hint') && /^Local access only:/.test(document.querySelector('#h5-access-hint').textContent));
   assert.equal(await page.locator('#h5-sec-passkeys').count(), 0);
   assert.deepEqual(errors, []);
   await context.close();

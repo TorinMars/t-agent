@@ -26,6 +26,8 @@ export const CODE_SENTENCES = Object.freeze({
   DEVICE_SETTINGS_UNSUPPORTED: 'That device runs an older version. Update it first.',
   SETTINGS_UNAVAILABLE: 'The settings cannot be read right now. Try again.',
   LINK_JOIN_FAILED: 'Could not link the device. Try again.',
+  AUTH_CODE_INVALID: 'The code is invalid or already used. Wait for the next code.',
+  AUTH_RATE_LIMITED: 'Too many attempts. Try again in 15 minutes.',
   AGENT_CONFIG_FAILED: 'The setting could not be saved. Try again.',
   AGENT_CONFIG_UNSUPPORTED: 'This engine runs an older version that cannot keep this setting. Update it first.',
   AGENT_SKILL_FAILED: 'The skill could not be written. Try again.',

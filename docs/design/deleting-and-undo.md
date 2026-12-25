@@ -36,7 +36,7 @@ The user's request of 2026-12-10, after a review of Apple's guidance: prefer Und
 | Delete a browser workflow on every device | `BrowserWorkflows.jsx` | Question (follow-up) | Deleted on every engine through the settings sync; a restore would need a tombstone rule there. |
 | Delete a site library entry | `BrowserSites.jsx` | No question (as before; follow-up: Undo) | |
 | Remove a browser (its pairing) | `BrowserExtSettings.jsx` | Question | Revokes the browser's token. |
-| Revoke a CLI token, a remote access pairing, a script's permissions | `AttentionSettings.jsx`, `RemoteAccess.jsx`, `AttentionGrant.jsx` | Question | Programs that use them stop at once. |
+| Revoke a command line token, a remote access pairing, a script's permissions | `AttentionSettings.jsx`, `RemoteAccess.jsx`, `AttentionGrant.jsx` | Question | Programs that use them stop at once. |
 | Remove the T-Attention hooks | `PluginSettings.jsx` | Question | Changes Claude's settings file, another program's. |
 | Delete the translation, upload or voice settings; clear a backend key or the Coding Plan key; remove the Bailian key or a plugin's saved secret | the Settings pages | Question (the plugin secret and the Bailian key: a button inside the form, as before) | Secret keys: a key that is gone is not kept anywhere. |
 | Remove a plugin (on this device or on every device), unlink a local plugin | `MarketDialogs.jsx`, `PluginPage.jsx` | Question | Deletes files on disk. |

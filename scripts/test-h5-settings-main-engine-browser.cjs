@@ -13,7 +13,7 @@
 // H5_SHOT_DIR=<dir> saves screenshots (390 at 3x).
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
-const { openGroup, backToList } = require('./settings-test-helper.cjs');
+const { openGroup, backToList, deviceTabs } = require('./settings-test-helper.cjs');
 const { settled } = require('./browser-test-wait.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -95,7 +95,7 @@ function mockServer({ scopes, initial, peers }) {
 const { openGroup: openGroupOf } = require('./settings-test-helper.cjs');
 async function openEngines(page) {
   await openGroupOf(page, 'engines');
-  await page.locator('#h5-settings-tabs').waitFor({ state: 'visible' });
+  await page.locator('#h5-settings-tabs-row').waitFor({ state: 'visible' });
 }
 async function openPage(browser, { width = 390, zh = false, main = null, peers = true } = {}) {
   const wide = width >= 900;
@@ -155,7 +155,7 @@ async function assertFits(page, label, touch) {
 async function testNoMain(browser) {
   const { context, page, errors } = await openPage(browser, { main: null });
   await openSheet(page);
-  assert.equal(await page.locator('#h5-settings-tabs [role="tab"][aria-selected="true"]').getAttribute('data-tab'), 'shared');
+  assert.equal(await page.locator('#h5-settings-tabs-row').getAttribute('data-tab'), 'shared');
   assert.equal(await hint(page), LINE.none);
   assert.equal(await page.getAttribute('#h5-settings-tab-hint', 'data-main'), 'no-main');
   // The core parts are read-only; their values stay in view.
@@ -318,7 +318,7 @@ async function testSelfAndNoTab(browser) {
   // No Shared tab (the sync has no peer): no card, nothing locked, the old line.
   ({ context, page, errors } = await openPage(browser, { main: null, peers: false }));
   await openSheet(page);
-  assert.equal(await page.locator('#h5-settings-tabs [role="tab"][data-tab="shared"]').count(), 0);
+  assert.equal((await deviceTabs(page)).some(entry => entry[0] === 'shared'), false);
   await openTranslate(page);
   assert.equal(await lockedCount(page), 0);
   assert.equal(await isDisabled(page, '#h5-tr-model'), false);

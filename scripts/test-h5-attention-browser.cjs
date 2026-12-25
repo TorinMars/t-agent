@@ -833,9 +833,10 @@ const editLayout = page => page.evaluate(() => {
       assert.equal(await page.evaluate(() => localStorage.getItem('h5-attention-sound')), '0');
       await openGroup(page, 'account-security');
       await page.locator('#h5-attention-token-create').tap();
-      await page.locator('#h5-attention-token-feedback', { hasText: 'Enter a name for the token' }).waitFor();
+      await page.locator('#h5-attention-token-save').tap();
+      await page.locator('#h5-attention-token-error', { hasText: 'Enter a name for the token' }).waitFor();
       await page.locator('#h5-attention-token-name').fill('phone hooks');
-      await page.locator('#h5-attention-token-create').tap();
+      await page.locator('#h5-attention-token-save').tap();
       await page.locator('#h5-attention-token-value').waitFor();
       assert.equal(await page.locator('#h5-attention-token-value').textContent(), 'tatt_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG');
       assert.deepEqual(calls.filter(call => call.path === '/api/attention/tokens' && call.method === 'POST').map(call => call.body), [{ name: 'phone hooks' }]);

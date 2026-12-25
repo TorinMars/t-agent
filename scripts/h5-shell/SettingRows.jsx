@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
+import ButtonBase from '@mui/material/ButtonBase';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import IconButton from '@mui/material/IconButton';
@@ -7,7 +8,7 @@ import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
 import Switch from '@mui/material/Switch';
 import Typography from '@mui/material/Typography';
-import { useTheme } from '@mui/material/styles';
+import { alpha, useTheme } from '@mui/material/styles';
 import { Reveal, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { INPUT_INSIDE, failure } from './Form.jsx';
@@ -300,6 +301,95 @@ export function ListRow({ title, detail, detailTitle, detailClassName, state = n
       {more ? (
         <Reveal in={open} id={blockId} className="h5-list-under h5-list-details" sx={{ gridColumn: '1 / -1', minWidth: 0, typography: 'caption', color: 'text.secondary', overflowWrap: 'anywhere', userSelect: 'text', cursor: 'auto', '& > p': { margin: 0 } }}>{more}</Reveal>
       ) : null}
+    </Box>
+  );
+}
+
+// ---- Lists of things ("Lists of things" in docs/design/settings-rows.md): a row is one thing (a passkey, a device, a token), not one setting. ----
+
+// One thing: `icon` (optional), its `name` with `chips`, the dim line `desc` (beside the name, under it on a phone), `actions` (text buttons; on a phone
+// they stay beside it, or with `stack`, take a line of their own) and `menu` (the "⋯" button, always at the right of the first line). `tone` 'warning': a thing that needs a look, with
+// a faint tint. `nameProps` / `descProps` go to those elements.
+export function ThingRow({ icon = null, name, nameProps = {}, chips = null, desc = null, descProps = {}, actions = null, stack = false, menu = null, tone = null, className, ...rest }) {
+  // Without an icon there is no column for it, so the name starts where the other rows' titles do.
+  const areas = icon ? '"icon text actions menu"' : '"text actions menu"';
+  return (
+    <Box
+      className={['h5-row', 'h5-thing-row', className].filter(Boolean).join(' ')} {...rest}
+      sx={[theme => ({
+        ...rowSx(theme), display: 'grid', alignItems: 'center', alignContent: 'center', columnGap: 1,
+        gridTemplateColumns: icon ? 'auto minmax(0, 1fr) auto auto' : 'minmax(0, 1fr) auto auto', gridTemplateAreas: areas,
+        ...(stack ? { [NARROW]: { gridTemplateAreas: icon ? '"icon text text menu" "icon actions actions actions"' : '"text text menu" "actions actions actions"' } } : {}),
+        ...(tone ? { backgroundColor: alpha(theme.palette[tone].main, theme.settingsLists.warnTint) } : {}),
+      }), theme => denseRow(theme)]}
+    >
+      {icon ? <Box component="span" aria-hidden="true" sx={{ gridArea: 'icon', display: 'inline-flex', color: tone ? `${tone}.main` : 'text.secondary' }}>{icon}</Box> : null}
+      <Box sx={{ gridArea: 'text', display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.5, minWidth: 0 }}>
+        <Box component="span" sx={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1, rowGap: 0.5, minWidth: 0 }}>
+          <Typography component="span" variant="body1" translate="no" {...nameProps} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{name}</Typography>
+          {chips}
+        </Box>
+        {desc ? (
+          <Typography
+            component="span" variant="body2" color="text.secondary" {...descProps}
+            sx={{ minWidth: 0, overflowWrap: 'anywhere', ...dense({ typography: 'caption' }), [NARROW]: { flexBasis: '100%' } }}
+          >{desc}</Typography>
+        ) : null}
+      </Box>
+      {actions ? <Box sx={{ gridArea: 'actions', display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 0.5, minWidth: 0, ...(stack ? { [NARROW]: { justifyContent: 'flex-start', marginLeft: -1 } } : {}) }}>{actions}</Box> : null}
+      {menu ? <Box component="span" sx={{ gridArea: 'menu', display: 'flex', justifyContent: 'flex-end', marginRight: -1 }}>{menu}</Box> : null}
+    </Box>
+  );
+}
+
+// The last row of a list: a row that is a button, with a plus, its title in the primary colour and a dim line (`desc`).
+export function AddRow({ id, title, desc = null, disabled = false, onClick }) {
+  return (
+    <ButtonBase
+      id={id} className="h5-add-row h5-row" disabled={disabled} onClick={onClick}
+      sx={[theme => ({
+        ...rowSx(theme), display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: 1, width: '100%', textAlign: 'left', fontFamily: 'inherit',
+        color: theme.palette.primary.main, '&.Mui-disabled': { color: theme.palette.action.disabled }, '&.Mui-focusVisible, &:hover': { backgroundColor: theme.palette.action.hover },
+      }), theme => denseRow(theme)]}
+    >
+      <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: 'none' }}><Icon name="add" size={16} /></Box>
+      <Box component="span" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 1.5, minWidth: 0, [NARROW]: { flexDirection: 'column', alignItems: 'flex-start' } }}>
+        <Typography component="span" variant="body1" sx={{ overflowWrap: 'anywhere' }}>{title}</Typography>
+        {desc ? <Typography component="span" variant="body2" color="text.secondary" className="h5-setting-hint" sx={{ overflowWrap: 'anywhere', ...dense({ typography: 'caption' }) }}>{desc}</Typography> : null}
+      </Box>
+    </ButtonBase>
+  );
+}
+
+// A row that only says something (the note of a part that is set on another device's own page).
+// `tight`: the row holds one control of the full row height, so it takes no space of its own above and below.
+export function NoteRow({ tight = false, children }) {
+  return <Box className="h5-row h5-note-row" sx={[theme => ({ ...rowSx(theme), display: 'flex', flexDirection: 'column', justifyContent: 'center' }), theme => denseRow(theme), tight ? { paddingTop: 0, paddingBottom: 0 } : {}]}>{children}</Box>;
+}
+
+// A small heading inside a surface (an `h4`: the index of a page lists only `h3`).
+export function SubHead({ id, children }) {
+  return (
+    <Box className="h5-row h5-subhead" sx={theme => ({ borderTop: `1px solid ${theme.palette.divider}`, padding: `${theme.settings.touch.padY}px ${theme.settings.padRight}px 0 ${theme.settings.padLeft}px` })}>
+      <Typography id={id} component="h4" variant="caption" color="text.secondary" className="h5-setting-subheading" sx={{ m: 0, display: 'block' }}>{children}</Typography>
+    </Box>
+  );
+}
+
+// One line of a log: the `time`, `what` happened and `who` (dim; under them on a phone).
+export function LogRow({ time, what, whatProps = {}, who, whoProps = {}, className, ...rest }) {
+  return (
+    <Box
+      className={['h5-row', 'h5-log-row', className].filter(Boolean).join(' ')} {...rest}
+      sx={[theme => ({
+        ...rowSx(theme), minHeight: 0, display: 'grid', alignItems: 'baseline', alignContent: 'center', columnGap: 1,
+        gridTemplateColumns: `${theme.settingsLists.eventTime}px ${theme.settingsLists.eventWhat}px minmax(0, 1fr)`, gridTemplateAreas: '"time what who"',
+        [NARROW]: { gridTemplateColumns: 'auto minmax(0, 1fr)', gridTemplateAreas: '"time what" "who who"', paddingTop: `${theme.settingsLists.eventPad}px`, paddingBottom: `${theme.settingsLists.eventPad}px` },
+      }), theme => dense({ paddingTop: `${theme.settings.pointer.padY}px`, paddingBottom: `${theme.settings.pointer.padY}px` })]}
+    >
+      <Typography component="span" variant="caption" color="text.secondary" sx={{ gridArea: 'time', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{time}</Typography>
+      <Typography component="span" variant="body2" {...whatProps} sx={{ gridArea: 'what', minWidth: 0, overflowWrap: 'anywhere' }}>{what}</Typography>
+      <Typography component="span" variant="caption" color="text.secondary" {...whoProps} sx={{ gridArea: 'who', minWidth: 0, overflowWrap: 'anywhere' }}>{who}</Typography>
     </Box>
   );
 }

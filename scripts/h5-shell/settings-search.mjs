@@ -67,7 +67,7 @@ export const PART_INFO = {
   'widget-enabled': { title: 'Show the desktop window', keywords: ['widget', 'floating window', 'Mac', 'desktop'] },
   'widget-language': { title: 'Window language', keywords: ['widget', 'language', 'desktop window'] },
   'attention-summary': { title: 'AI summary', keywords: ['summary', 'model', 'translate', 'T-Attention'] },
-  'cli-tokens': { title: 'CLI tokens', keywords: ['token', 't-attention command', 'revoke', 'API'] },
+  'cli-tokens': { title: 'Command line tokens', keywords: ['CLI', 'token', 't-attention command', 'revoke', 'API'] },
   access: { title: 'Access mode', keywords: ['local only', 'authenticator', 'external access', 'code', 'security'] },
   authenticator: { title: 'Authenticator', keywords: ['2FA', 'two-factor', 'TOTP', 'code', 'recovery codes', 'replace'] },
   passkeys: { title: 'Passkeys', keywords: ['passkey', 'Face ID', 'Touch ID', 'WebAuthn', 'security key', 'sign in'] },

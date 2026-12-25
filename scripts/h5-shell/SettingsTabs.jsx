@@ -2,9 +2,10 @@ import Box from '@mui/material/Box';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
+import TextField from './TextField.jsx';
 import { t } from './common.jsx';
 import { Icon } from './Icons.jsx';
-import { tabEntries, tabHint } from './settings-tabs.mjs';
+import { optionText, tabEntries, tabHint } from './settings-tabs.mjs';
 import { chooseTabChecked, useDeviceTargets, useMainShared } from './DeviceTarget.jsx';
 
 // The device switch of the Settings page, at the top of its group list (Settings.jsx): Shared, this device (its engine name, "This device" under it), then each linked device
@@ -13,6 +14,8 @@ import { chooseTabChecked, useDeviceTargets, useMainShared } from './DeviceTarge
 // under its name. The row scrolls sideways when the tabs do not fit, with
 // a scroll button at each end that shows while there is more to see; the arrow keys move between the tabs (MUI Tabs). The line under the row says
 // what a change in the chosen tab affects. Device names are user content: never translated.
+// The narrow layout (a phone) has one select "Settings of" instead of the row, with the same entries, names and states; choosing one does what pressing
+// its tab does (`chooseTabChecked`). `state.wide` decides which of the two is drawn, here and nowhere else.
 const ScrollStart = () => <Box component="span" sx={{ display: 'inline-flex', transform: 'rotate(180deg)' }}><Icon name="treeChevron" size={16} /></Box>;
 const ScrollEnd = () => <Box component="span" sx={{ display: 'inline-flex' }}><Icon name="treeChevron" size={16} /></Box>;
 
@@ -25,6 +28,22 @@ function TabLabel({ entry }) {
   );
 }
 
+// The select is the page's own TextField, a native one: a phone shows its own list of the devices.
+function DeviceSelect({ tab, entries }) {
+  return (
+    <Box sx={{ px: 2, pt: 1 }}>
+      <TextField
+        id="h5-settings-device" select fullWidth size="small" label={t('Settings of')} value={tab} onChange={event => chooseTabChecked(event.target.value)}
+        slotProps={{ inputLabel: { shrink: true } }}
+      >
+        {entries.map(entry => (
+          <option key={entry.value} value={entry.value} disabled={entry.disabled} data-tab={entry.value} translate={entry.value === 'shared' ? undefined : 'no'}>{optionText(entry)}</option>
+        ))}
+      </TextField>
+    </Box>
+  );
+}
+
 export function SettingsTabs({ state }) {
   const { tab, devices, shared } = useDeviceTargets();
   const main = useMainShared();
@@ -33,8 +52,8 @@ export function SettingsTabs({ state }) {
   const entries = tabEntries(devices, { localName: (local && local.name) || '', t, shared });
   const hint = tabHint(tab, devices, { t, shared, main: main.line });
   return (
-    <Box id="h5-settings-tabs-row" sx={{ minWidth: 0, borderBottom: 1, borderColor: 'divider' }}>
-      <Tabs
+    <Box id="h5-settings-tabs-row" data-tab={tab} sx={{ minWidth: 0, ...(state.wide ? { borderBottom: 1, borderColor: 'divider' } : {}) }}>
+      {state.wide ? <Tabs
         id="h5-settings-tabs" value={tab} onChange={(_, value) => chooseTabChecked(value)} aria-label={t('Settings for')}
         variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile
         slots={{ startScrollButtonIcon: ScrollStart, endScrollButtonIcon: ScrollEnd }}
@@ -47,7 +66,7 @@ export function SettingsTabs({ state }) {
             sx={{ minHeight: 48, minWidth: 72, px: 1.5, py: 0.75, textTransform: 'none', '&.Mui-disabled': { color: 'text.disabled' } }}
           />
         ))}
-      </Tabs>
+      </Tabs> : <DeviceSelect tab={tab} entries={entries} />}
       {hint ? <Typography id="h5-settings-tab-hint" variant="caption" component="p" color={tab === 'shared' && main.locked ? 'warning.main' : 'text.secondary'} data-main={tab === 'shared' && main.line ? (main.reason || 'ok') : undefined} role={tab === 'shared' && main.locked ? 'status' : undefined} sx={{ m: 0, px: 2, pb: 1, pt: 0.5, overflowWrap: 'anywhere' }}>{hint}</Typography> : null}
     </Box>
   );

@@ -1289,6 +1289,7 @@ const editLayout = page => page.evaluate(() => {
       // On a computer the plugin's page is the panel every app has, over the Settings page, and the rows and its close button work with the mouse.
       await attentionPage.locator('#h5-plugins-notifiers .h5-plugin-notifier[data-name="telegram"]').click();
       await page.locator('.h5-plugin-page[data-name="telegram"] #h5-plugin-config-telegram-callSeconds').waitFor();
+      await page.waitForFunction(() => !document.getAnimations().some(a => /^h5-motion:panel/.test(a.id) && a.playState !== 'finished')); // the panel has arrived
       const pageBox = await pluginPage(page, 'telegram').locator('.h5-sheet-panel').boundingBox();
       assert.deepEqual(pageBox, { x: 48, y: 0, width: 1392, height: 900 }, 'the panel right of the rail');
       assert.deepEqual(await pluginsFit(page), []);

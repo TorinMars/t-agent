@@ -406,6 +406,7 @@ async function wideChecks(browser) {
   await waitBarClosed(page);
   await waitAll(page);
   // A panel right of the rail, the whole height, over the page.
+  await page.waitForFunction(() => !document.getAnimations().some(a => /^h5-motion:panel/.test(a.id) && a.playState !== 'finished')); // the panel has arrived
   const paper = await page.locator('.h5-all-apps-paper').boundingBox();
   assert.ok(Math.abs(paper.width - 440) < 2 && Math.abs(paper.x - 48) < 1 && paper.y === 0 && paper.height === 900, `a panel beside the rail: ${JSON.stringify(paper)}`);
   // The arrow keys move over the tiles as a grid: the first tile has the focus.

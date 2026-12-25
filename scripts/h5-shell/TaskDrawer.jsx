@@ -42,6 +42,7 @@ import { SEARCH_CAPTION, hitKey, hotIndex, keepTask, moveHot, searchHits, showCa
 import { REDUCED, usePulse } from './motion.mjs';
 import { quietWord, sessionLook } from './session-look.mjs';
 import { StateSquare, TileState } from './SessionIndicator.jsx';
+import { screenDialog } from './screen-dialog.mjs';
 
 const GLYPHS = { shell: '>_', claude: '✳' };
 const CLAUDE_COLOR = '#d97757'; // Claude's own colour for its sparkle, on the session tiles and in the New session dialog
@@ -916,7 +917,7 @@ export function NewTaskDialog({ state, ui }) {
   const busy = state.creatingTask;
   const close = () => ui.actions.closeNewTask();
   return (
-    <Dialog id="h5-new-task-dialog" open={open} onClose={close} fullWidth maxWidth="sm" fullScreen={phone} aria-labelledby="h5-new-task-title-label" sx={CREATE_DIALOG_SX}>
+    <Dialog id="h5-new-task-dialog" open={open} onClose={close} fullWidth maxWidth="sm" {...screenDialog(phone)} aria-labelledby="h5-new-task-title-label" sx={CREATE_DIALOG_SX}>
       <Box component="form" id="h5-new-task" className="h5-new-task" autoComplete="off" onSubmit={submit} sx={DIALOG_FORM_SX}>
         <DialogTitle id="h5-new-task-title-label" sx={phone ? { pt: 'max(16px, env(safe-area-inset-top))' } : null}>{t('New task')}</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>

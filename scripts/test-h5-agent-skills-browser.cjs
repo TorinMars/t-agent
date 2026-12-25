@@ -243,7 +243,7 @@ async function testDetails(browser, { wide, chinese }) {
       await openGroup('alibaba-cloud');
       await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled') && !document.getElementById('h5-oss-agent-enabled').disabled);
       assert.equal(await page.locator('#h5-oss-agent-enabled').isChecked(), true);
-      assert.equal(await page.locator('#h5-oss-agent-enabled').evaluate(node => node.closest('#h5-sec-oss-agent-card') !== null), true, 'the switch is a part of the upload storage settings (its own card after the two services)');
+      assert.equal(await page.locator('#h5-oss-agent-enabled').evaluate(node => node.closest('#h5-sec-oss-agent-card') !== null), true, 'the switch is a part of the upload storage settings (its own row after the two services)');
       assert.match(await page.locator('#h5-oss-agent').innerText(), /^Let agent sessions manage OSS files \(tcli\)\n+Claude sessions in T-Agent terminals can manage files in this bucket with tcli \(list, upload, download, copy, move, delete\)\. The access key stays on this server\./);
       await assertFits(page, 'phone before');
       await shot('phone-before');
@@ -267,12 +267,12 @@ async function testDetails(browser, { wide, chinese }) {
       // Off, then a failed save shows the error and what is in effect.
       await openGroup('alibaba-cloud');
       await tap('#h5-oss-agent-enabled');
-      await page.locator('#h5-oss-agent-feedback', { hasText: 'Saved' }).waitFor();
+      await page.locator('#h5-oss-agent-enabled-saved', { hasText: 'Saved' }).waitFor();
       assert.ok(model.calls.includes('PUT /api/oss/agent-access {"enabled":false}'), model.calls.join(', '));
       assert.equal(await page.locator('#h5-oss-agent-enabled').isChecked(), false);
       model.access.failPut = true;
       await tap('#h5-oss-agent-enabled');
-      await page.locator('#h5-oss-agent-feedback', { hasText: 'Failed' }).waitFor();
+      await page.locator('#h5-oss-agent-enabled-error', { hasText: 'Failed' }).waitFor();
       await page.waitForFunction(() => !document.getElementById('h5-oss-agent-enabled').disabled);
       assert.equal(await page.locator('#h5-oss-agent-enabled').isChecked(), false, 'the switch shows what is in effect');
       await assertFits(page, 'phone after');
@@ -350,6 +350,7 @@ async function testDetails(browser, { wide, chinese }) {
       await page.waitForFunction(() => document.getElementById('h5-oss-agent')?.hidden === true);
       assert.equal(await page.locator('#h5-oss-agent-enabled').count(), 0);
       assert.equal(await page.locator('#h5-oss-agent').isHidden(), true);
+      await page.locator('#h5-sec-oss .h5-row-line').click();
       assert.ok(await page.locator('#h5-oss-save').isVisible());
       // Alibaba Cloud shows its switch each time it is shown; nothing is saved.
       assert.deepEqual(model.calls.filter(call => call.includes('agent-access')), ['GET /api/oss/agent-access']);

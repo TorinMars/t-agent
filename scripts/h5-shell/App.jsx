@@ -85,8 +85,8 @@ const CONFIRM_KEYS = ['confirm'];
 const OPEN_APPS = [
   { id: 'learn', keys: ['app', 'wide', 'input', 'hasKeyboard'] }, // beside the rail on a computer, a layer over the page on a phone (Learn.jsx)
   { id: 'protos', keys: ['app', 'wide', 'input'] }, // the same (Prototypes.jsx)
-  { id: 'mail', keys: ['app', 'wide', 'input'] }, // the inbox of the Mail plugin: a dialog over the page, full screen on a phone (Mail.jsx)
-  { id: 'usage-time', keys: ['app', 'wide', 'input'] }, // the Time view as an app: a dialog, full screen on a phone (UsageTimeApp.jsx)
+  { id: 'mail', keys: ['app', 'wide', 'input'] }, // the inbox of the Mail plugin: the panel, a top layer on a phone (Mail.jsx)
+  { id: 'usage-time', keys: ['app', 'wide', 'input'] }, // the Time view as an app: the panel, a top layer on a phone (UsageTimeApp.jsx)
   { id: 'memories', keys: ['app', 'wide', 'input'] }, // the Memories view as an app, the same (MemoriesApp.jsx)
   { id: 'engine-proxy', keys: ['app', 'wide', 'input'] }, // the switch of this engine's proxy as an app, the same (EngineProxyApp.jsx)
   { id: 'mesh', keys: ['app', 'wide', 'input'] }, // the private network as an app, the same (MeshApp.jsx)

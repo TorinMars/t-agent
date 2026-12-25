@@ -54,6 +54,8 @@ export const HIT_44 = { position: 'relative', '&::after': { content: '""', posit
 export const SETTINGS_ROWS = Object.freeze({
   pointer: { row: 36, twoLines: 44, control: 28, padY: 3 }, touch: { row: 48, twoLines: 48, control: 44, padY: 8 },
   padLeft: 16, padRight: 12, gap: 12, selectWidth: 224, radioRow: 56, dot: 7, savedMs: 1500, headingLine: 28, nameShare: '38%', savedPhoneFont: '0.625rem',
+  // The form a row opens: fields side by side from `twoColumns` px of form width (pointer), the gaps between its fields and parts, its bottom padding.
+  form: { twoColumns: 600, columnGap: 12, rowGap: 12, gap: 12, padBottom: 12 },
 });
 
 // The Material UI dark theme, with the buttons and inputs made flat and compact: sentence case, no shadow, one corner radius. The colours are as they come,

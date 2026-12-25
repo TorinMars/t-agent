@@ -13,6 +13,7 @@ import { discardQuestion } from './unsaved-cards.mjs';
 import { Feedback, Hint, failure, useFeedback } from './Form.jsx';
 import { ButtonRow, RowAnchor, RowNotes } from './SettingRows.jsx';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
+import { screenDialog } from './screen-dialog.mjs';
 
 // "Shared rules" (`#h5-sec-shared-rules`), a shared part of the Settings group "Claude": one text of Claude rules for every linked device (GET and PUT
 // /api/shared-rules, settings sync group shared-rules, a core setting, so the page's `api` sends both to the main engine when one is marked). Every
@@ -85,7 +86,7 @@ function SharedRulesDialog({ open, configured, wide, onClose, onSaved }) {
   };
 
   return (
-    <Dialog id="h5-shared-rules-editor" open={open} onClose={requestClose} onKeyDown={onKeyDown} fullScreen={!wide} fullWidth maxWidth="md" aria-labelledby="h5-shared-rules-editor-title">
+    <Dialog id="h5-shared-rules-editor" open={open} onClose={requestClose} onKeyDown={onKeyDown} {...screenDialog(!wide)} fullWidth maxWidth="md" aria-labelledby="h5-shared-rules-editor-title">
       <DialogTitle id="h5-shared-rules-editor-title" sx={{ pb: 0.5 }}>{t('Edit shared rules')}</DialogTitle>
       <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
         <Hint id="h5-shared-rules-help">{t('Claude rules for every linked device. Each device writes them to its shared rules file, which its CLAUDE.md imports. The rest of CLAUDE.md stays each device\'s own.')}</Hint>

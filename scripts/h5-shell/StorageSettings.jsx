@@ -5,14 +5,16 @@ import Typography from '@mui/material/Typography';
 import { api, confirmAsk, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { TEST_SUCCESS, probeCors, stepText } from './oss-test.mjs';
-import { Actions, Feedback, Field, Hint, Section, SharedFrom, SwitchRow, failure, removedText, useFeedback, useOnOpen, useUnsavedGuard } from './Form.jsx';
+import { Feedback, Field, Hint, SharedFrom, SwitchRow, failure, removedText, useFeedback, useOnOpen, useUnsavedGuard } from './Form.jsx';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
-import { useSettingsTab } from './DeviceTarget.jsx';
+import { SharedLock, useSettingsTab } from './DeviceTarget.jsx';
+import { FieldGrid, FormActions, FormColumn, HowItWorks, RowAnchor, RowNotes, RowState, SettingRow, SwitchSettingRow } from './SettingRows.jsx';
+import { storageState, storageSummary } from './keys-rows.mjs';
 
-// The cloud storage of the Settings page ("Two services side by side" in docs/design/upload-oss.md): Tencent Cloud COS in the group Tencent Cloud, Alibaba Cloud
-// OSS and the tcli switch in the group Alibaba Cloud (both in the Shared tab). Both cards read `GET /api/oss/config` (both services and the upload choice) through one store, so
-// the switch "Use for image and file upload" of one card turns the other card's off at once.
-// The two storage services of "Image and file upload", each with its own card: Alibaba Cloud OSS and Tencent Cloud COS, both kept side by side, one of
+// The cloud storage of the Settings page ("Two services side by side" in docs/design/upload-oss.md): the rows Tencent Cloud COS and Alibaba Cloud OSS,
+// each of which opens its form, and the tcli switch, in "Keys and storage". Both rows read `GET /api/oss/config` (both services and the upload choice)
+// through one store, so the switch "Use for image and file upload" of one form turns the other's off at once.
+// The two storage services of "Image and file upload", each with its own row: Alibaba Cloud OSS and Tencent Cloud COS, both kept side by side, one of
 // them (or none) used for upload ("Two services side by side" in docs/design/upload-oss.md). The fields are the same; their labels follow the service.
 // `accessKeyId` holds a COS SecretId, `accessKeySecret` a SecretKey. The ids of the OSS card are `h5-oss-*`, those of the COS card `h5-cos-*`.
 const OSS_SERVICES = {
@@ -71,29 +73,28 @@ function StorageCard({ provider }) {
   return <OssServiceCard provider={provider} config={config} shared={shared} loadError={loadError} onConfig={ossChanged} />;
 }
 
-// "Tencent Cloud COS": its own card (`#h5-sec-cos`, the ids `h5-cos-*`).
+// "Tencent Cloud COS": its own row (`#h5-sec-cos`, the ids `h5-cos-*`).
 export function CosSection({ opened }) {
   useOnOpen(opened, loadOss);
   return <StorageCard provider="cos" />;
 }
 
-// "Alibaba Cloud OSS" (`#h5-sec-oss`, the ids `h5-oss-*`) and the card of the tcli switch.
+// "Alibaba Cloud OSS" (`#h5-sec-oss`, the ids `h5-oss-*`) and the row of the tcli switch.
 export function OssSection({ opened }) {
   useOnOpen(opened, loadOss);
   return (
     <>
       <StorageCard provider="oss" />
-      <Section id="oss-agent-card"><OssAgentAccess opened={opened} /></Section>
+      <OssAgentAccess opened={opened} />
     </>
   );
 }
 
 // "Let agent sessions manage OSS files (tcli)": whether the Claude sessions in this Client's terminals may use the bucket through the tcli
-// command (GET / PUT /api/oss/agent-access, on by default). Read each time the group opens and saved at once, without Save: a switch row under the
-// upload form, in the same card. An older server answers 404 and nothing is drawn.
+// command (GET / PUT /api/oss/agent-access, on by default). Read each time the group opens and saved at once: a switch row under the two services. An
+// older server answers 404 and nothing is drawn.
 function OssAgentAccess({ opened }) {
   const [setting, setSetting] = useState({ loaded: false, supported: true, enabled: false });
-  const [busy, setBusy] = useState(false);
   const [feedback, say] = useFeedback();
   const [synced, track] = useSyncAfterSave('oss-agent-access');
   const read = async () => Boolean((await api('GET', '/api/oss/agent-access') || {}).enabled);
@@ -106,30 +107,34 @@ function OssAgentAccess({ opened }) {
   };
   useOnOpen(opened, load);
   const change = async enabled => {
-    setBusy(true);
-    setSetting(current => ({ ...current, enabled }));
+    say('');
     try {
       const saved = await api('PUT', '/api/oss/agent-access', { enabled });
       setSetting(current => ({ ...current, enabled: Boolean(saved && saved.enabled) }));
-      say('Saved');
       void track();
     } catch (error) {
-      say(failure(error), true);
       try { const now = await read(); setSetting(current => ({ ...current, enabled: now })); } // show what is really in effect
-      catch { setSetting(current => ({ ...current, enabled: !enabled })); }
-    } finally { setBusy(false); }
+      catch { /* the value before the change stays */ }
+      throw error; // the row says why
+    }
   };
   if (!setting.supported) return <span id="h5-oss-agent" hidden />;
   return (
-    <Box id="h5-oss-agent" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-      <SwitchRow
-        inputId="h5-oss-agent-enabled" label={t('Let agent sessions manage OSS files (tcli)')} checked={setting.enabled} disabled={!setting.loaded || busy} onChange={enabled => void change(enabled)}
-        secondary={t('Claude sessions in T-Agent terminals can manage files in this bucket with tcli (list, upload, download, copy, move, delete). The access key stays on this server.')}
-        aside={<ScopeLabel id="oss-agent-access" scope="shared" />}
-      />
-      <Feedback id="h5-oss-agent-feedback" feedback={feedback} />
-      <SyncNote id="h5-oss-agent-sync" note={synced} />
-    </Box>
+    <RowAnchor sec="oss-agent-card">
+      <SharedLock part="oss">
+        <Box id="h5-oss-agent">
+          <SwitchSettingRow
+            inputId="h5-oss-agent-enabled" title={t('Let agent sessions manage OSS files (tcli)')} titleId="h5-sec-oss-agent-card-title" checked={setting.enabled} disabled={!setting.loaded} save={change}
+            desc={t('Claude sessions in T-Agent terminals can manage files in this bucket with tcli (list, upload, download, copy, move, delete). The access key stays on this server.')}
+            side={<ScopeLabel id="oss-agent-access" scope="shared" />}
+          />
+          <RowNotes>
+            <Feedback id="h5-oss-agent-feedback" feedback={feedback} />
+            <SyncNote id="h5-oss-agent-sync" note={synced} />
+          </RowNotes>
+        </Box>
+      </SharedLock>
+    </RowAnchor>
   );
 }
 
@@ -139,7 +144,7 @@ function OssServiceCard({ provider, config, shared, loadError, onConfig }) {
   const saved = useMemo(() => ossServices(config)[provider], [config, provider]);
   const upload = ossUploadProvider(config);
   const id = service.prefix; // the element ids: h5-oss-* and h5-cos-*
-  const [form, setForm] = useState(EMPTY_OSS_FORM);
+  const [values, setForm] = useState(EMPTY_OSS_FORM);
   const [busy, setBusy] = useState(false);
   const [feedback, say, clearSaved] = useFeedback();
   const [testing, setTesting] = useState(false);
@@ -147,7 +152,7 @@ function OssServiceCard({ provider, config, shared, loadError, onConfig }) {
   const [testSupported, setTestSupported] = useState(true);
   const [synced, track] = useSyncAfterSave('oss');
   const { shared: syncs } = useSettingsTab();
-  const guard = useUnsavedGuard(form, { title: service.title, group: provider === 'cos' ? 'tencent-cloud' : 'alibaba-cloud' });
+  const guard = useUnsavedGuard(values, { title: service.title, group: provider === 'cos' ? 'tencent-cloud' : 'alibaba-cloud' });
   const set = key => event => { setForm(current => ({ ...current, [key]: event.target.value })); clearSaved(); };
   // The saved values come into the form when the page read them, unless there are edits that are not saved (they survive leaving the group).
   const bring = (values, force = false) => {
@@ -157,7 +162,7 @@ function OssServiceCard({ provider, config, shared, loadError, onConfig }) {
     setForm(next);
   };
   useEffect(() => { if (loaded) bring(saved); }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps -- bring only reads
-  const typed = () => Object.fromEntries(OSS_FIELDS.map(([key]) => [key, form[key].trim()]));
+  const typed = () => Object.fromEntries(OSS_FIELDS.map(([key]) => [key, values[key].trim()]));
   // "Test upload": the server writes, reads back and deletes one tiny object with the fields as typed (saved or not), then this page sends a small form
   // POST of the kind a real upload makes, which is the bucket's CORS rule for this page's address ("Test upload" in docs/design/page-files-and-settings.md).
   // An answer of 404 means a server without the route: the button goes away.
@@ -204,33 +209,54 @@ function OssServiceCard({ provider, config, shared, loadError, onConfig }) {
     } catch (error) { say(failure(error), true); }
     finally { setBusy(false); }
   };
+  const complete = ossComplete(saved);
+  const summary = loaded ? storageSummary(saved, complete) : null;
+  const rowState = loaded ? storageState(complete, upload === provider) : null;
+  const form = (
+    <SharedLock part={provider}>
+      <FormColumn>
+        <SharedFrom id={`h5-${id}-shared`} from={shared} />
+        {loadError ? <Hint id={`h5-${id}-load-error`}>{loadError}</Hint> : null}
+        {/* Takes effect at once: a switch row, not a part of the form below. */}
+        <SwitchRow
+          inputId={`h5-${id}-enabled`} label={t('Use for image and file upload')} checked={upload === provider} disabled={!loaded || busy || (upload !== provider && !complete)}
+          onChange={enabled => void chooseUpload(enabled ? provider : '')} secondary={t('Only one storage service is used for uploads.')}
+        />
+        <FieldGrid>
+          {OSS_FIELDS.map(([key, fixed]) => {
+            const secret = key === 'accessKeySecret';
+            return (
+              <Field
+                key={key} id={`h5-${id}-${key}`} label={fixed || service.labels[key]} value={values[key]} onChange={set(key)} type={secret ? 'password' : 'text'} autoComplete={secret ? 'new-password' : 'off'}
+                slotProps={RAISED} placeholder={secret && saved.hasAccessKeySecret ? t('Saved. Leave empty to keep it.') : service.examples[key] || EXAMPLES[key] || ''}
+              />
+            );
+          })}
+        </FieldGrid>
+        {saved.hasAccessKeySecret ? null : <Hint id={`h5-${id}-secret-hint`}>{t('The secret is required for first-time setup.')}</Hint>}
+        <HowItWorks><span id={`h5-${id}-hint`}>{t(service.hint)}</span></HowItWorks>
+        <FormActions start={<Button id={`h5-${id}-clear`} color="error" disabled={busy} onClick={() => void persist(true)}>{t('Delete settings')}</Button>}>
+          {testSupported ? <Button id={`h5-${id}-test`} disabled={busy || testing} onClick={() => void runTest()}>{t(testing ? 'Testing…' : 'Test upload')}</Button> : null}
+          <Button id={`h5-${id}-save`} variant="contained" disabled={busy || !guard.unsaved()} onClick={() => void persist(false)}>{t('Save')}</Button>
+        </FormActions>
+        <Feedback id={`h5-${id}-feedback`} feedback={feedback} />
+        {testResult.message ? (
+          <Box id={`h5-${id}-test-result`} role="status" sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, color: testResult.ok ? 'success.main' : testResult.error ? 'error.main' : 'text.secondary' }}>
+            {testResult.ok ? <Icon name="attentionDone" size={20} /> : null}
+            <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{testResult.message}</Typography>
+          </Box>
+        ) : <span id={`h5-${id}-test-result`} hidden />}
+        <SyncNote id={`h5-${id}-sync`} note={synced} />
+      </FormColumn>
+    </SharedLock>
+  );
   return (
-    <Section id={id} title={service.title} aside={<ScopeLabel id="oss" scope="shared" />}>
-      <SharedFrom id={`h5-${id}-shared`} from={shared} />
-      {loadError ? <Hint id={`h5-${id}-load-error`}>{loadError}</Hint> : null}
-      {/* Takes effect at once: a switch row, not a part of the form below. */}
-      <SwitchRow
-        inputId={`h5-${id}-enabled`} label={t('Use for image and file upload')} checked={upload === provider} disabled={!loaded || busy || (upload !== provider && !ossComplete(saved))}
-        onChange={enabled => void chooseUpload(enabled ? provider : '')} secondary={t('Only one storage service is used for uploads.')}
+    <RowAnchor sec={id}>
+      <SettingRow
+        rowKey={provider} title={t(service.title)} titleId={`h5-sec-${id}-title`} side={<ScopeLabel id="oss" scope="shared" />}
+        desc={summary ? summary.text || t(summary.label) : null} state={rowState ? <RowState tone={rowState.tone}>{t(rowState.text)}</RowState> : null}
+        unsaved={guard.unsaved()} more={form}
       />
-      {OSS_FIELDS.map(([key, fixed]) => (
-        <Field key={key} id={`h5-${id}-${key}`} label={fixed || service.labels[key]} value={form[key]} onChange={set(key)} type={key === 'accessKeySecret' ? 'password' : 'text'} autoComplete={key === 'accessKeySecret' ? 'new-password' : 'off'} slotProps={RAISED} placeholder={service.examples[key] || EXAMPLES[key] || ''} />
-      ))}
-      <Hint id={`h5-${id}-secret-hint`}>{t(saved.hasAccessKeySecret ? 'Secret saved; leave empty to keep it.' : 'The secret is required for first-time setup.')}</Hint>
-      <Hint id={`h5-${id}-hint`}>{t(service.hint)}</Hint>
-      <Actions>
-        <Button id={`h5-${id}-clear`} color="error" disabled={busy} onClick={() => void persist(true)}>{t('Delete settings')}</Button>
-        {testSupported ? <Button id={`h5-${id}-test`} disabled={busy || testing} onClick={() => void runTest()}>{t(testing ? 'Testing…' : 'Test upload')}</Button> : null}
-        <Button id={`h5-${id}-save`} variant="contained" disabled={busy || !guard.unsaved()} onClick={() => void persist(false)}>{t('Save')}</Button>
-      </Actions>
-      <Feedback id={`h5-${id}-feedback`} feedback={feedback} />
-      {testResult.message ? (
-        <Box id={`h5-${id}-test-result`} role="status" sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, color: testResult.ok ? 'success.main' : testResult.error ? 'error.main' : 'text.secondary' }}>
-          {testResult.ok ? <Icon name="attentionDone" size={20} /> : null}
-          <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{testResult.message}</Typography>
-        </Box>
-      ) : <span id={`h5-${id}-test-result`} hidden />}
-      <SyncNote id={`h5-${id}-sync`} note={synced} />
-    </Section>
+    </RowAnchor>
   );
 }

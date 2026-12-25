@@ -35,6 +35,7 @@ import { PhoneMonth, TimeGrid, WeekStrip, YearLegend, YearView, dayName } from '
 import { usePager } from './CalendarPager.jsx';
 import { atOf, canDragEvent, ghostOf, movedSchedule, slotDefaults, todoBody, wallDate } from './calendar-edit.mjs';
 import { TOUCH } from './theme.mjs';
+import { screenDialog, useLeave } from './screen-dialog.mjs';
 
 // The calendar view of T-Attention ("Calendar view" in docs/design/page-attention-calendar.md): the month (Sunday first), each day's events from
 // every engine's items (calendar-model.mjs), the selected day's agenda and "N to do without a date"; a phone draws dots in 48px day buttons and a
@@ -255,8 +256,10 @@ function NewEventDialog({ ui, state, engines, date, slot, wide, onClose }) {
   const put = (key, value) => setForm(current => ({ ...current, [key]: value }));
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
   // With edits a press outside does nothing, and Escape, Close, Cancel and Back ask first ("This event is not saved.").
+  const sheet = useLeave(!wide); // on a phone it goes back up before the owner removes it
+  const close = () => sheet.leave(onClose);
   const requestClose = (event, reason) => {
-    if (!dirty) { onClose(); return; }
+    if (!dirty) { close(); return; }
     if (reason !== 'backdropClick') setDiscarding(true);
   };
   const choose = value => {
@@ -287,14 +290,14 @@ function NewEventDialog({ ui, state, engines, date, slot, wide, onClose }) {
     }
     setBusy(true);
     setError('');
-    try { await ui.actions.attentionCreate(body, engine); ui.notify(t('Saved'), 'success'); onClose(); }
+    try { await ui.actions.attentionCreate(body, engine); ui.notify(t('Saved'), 'success'); close(); }
     catch (failure) { setError(`${t('Could not save')}: ${errorText(failure)}`); }
     finally { setBusy(false); }
   };
   return (
     <Dialog
-      open onClose={requestClose} fullScreen={!wide} fullWidth maxWidth="sm" aria-labelledby="h5-cal-new-title" id="h5-cal-new"
-      slotProps={{ paper: { component: 'form', noValidate: true, onSubmit: event => void save(event), sx: wide ? null : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
+      open={sheet.open} onClose={requestClose} {...screenDialog(!wide)} fullWidth maxWidth="sm" aria-labelledby="h5-cal-new-title" id="h5-cal-new"
+      slotProps={{ transition: { onExited: sheet.onExited }, paper: { component: 'form', noValidate: true, onSubmit: event => void save(event), sx: wide ? null : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
     >
       <DialogTitle component="div" sx={{ display: 'flex', alignItems: 'center', gap: 1, pr: 1, py: 1 }}>
         <Typography id="h5-cal-new-title" variant="h6" component="h2" sx={{ flex: '1 1 auto' }}>{t('New event')}</Typography>
@@ -350,7 +353,7 @@ function NewEventDialog({ ui, state, engines, date, slot, wide, onClose }) {
         <Button id="h5-cal-new-cancel" onClick={() => requestClose()}>{t('Cancel')}</Button>
         <Button id="h5-cal-new-save" type="submit" variant="contained" disabled={busy}>{t('Save')}</Button>
       </DialogActions>
-      <DiscardDialog open={discarding} text="This event is not saved." onKeep={() => setDiscarding(false)} onDiscard={() => { setDiscarding(false); onClose(); }} />
+      <DiscardDialog open={discarding} text="This event is not saved." onKeep={() => setDiscarding(false)} onDiscard={() => { setDiscarding(false); close(); }} />
     </Dialog>
   );
 }

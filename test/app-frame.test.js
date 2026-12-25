@@ -25,12 +25,13 @@ test('every app with a screen of the page uses the shared frame', async () => {
   }
 });
 
-test('the frames that have a phone dialog of their own draw the panel on the wide layout', () => {
-  for (const file of ['AppSheet.jsx', 'PanelPage.jsx', 'Mail.jsx']) {
+test('the frames of the apps are the one layer on a phone too, and the pages over Settings draw the panel on the wide layout', () => {
+  for (const file of ['AppSheet.jsx', 'Mail.jsx']) {
     const source = read(file);
-    assert.match(source, /if \(wide\) \{\s*return \(\s*<TopLayer\b/, `${file} returns the panel when wide`);
-    assert.doesNotMatch(source, /wide \?\s*\{\s*(width|height):/, `${file} gives its dialog no size of its own on the wide layout`);
+    assert.match(source, /<TopLayer\b[^>]*?wide=\{wide\}/s, `${file} draws the panel when wide and a top layer on a phone`);
+    assert.doesNotMatch(source, /<(Dialog|Drawer)\b/, `${file} has no frame of its own`);
   }
+  assert.match(read('PanelPage.jsx'), /if \(wide\) \{\s*return \(\s*<TopLayer\b/, 'PanelPage.jsx returns the panel when wide');
   for (const file of ['AppPage.jsx', 'PluginPage.jsx']) assert.doesNotMatch(read(file), /<(Dialog|Drawer)\b/, `${file} draws through PanelPage`);
 });
 

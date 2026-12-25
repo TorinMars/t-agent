@@ -12,6 +12,7 @@
 // H5_SHOT_DIR=<dir> saves screenshots (phones at 3x).
 const { chromium } = require('playwright');
 const { openPluginPage } = require('./settings-test-helper.cjs');
+const { opensFromTop, closesToTop } = require('./h5-layer-motion.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -44,7 +45,7 @@ const detailOf = id => {
 };
 
 async function openPage(browser, { wide = false, chinese = false, model, query = '' }) {
-  const context = await browser.newContext({ viewport: wide ? { width: 1440, height: 900 } : { width: 390, height: 844 }, ...(wide ? {} : { isMobile: true, hasTouch: true }), ...(SHOTS && !wide ? { deviceScaleFactor: 3 } : {}) });
+  const context = await browser.newContext({ reducedMotion: 'no-preference', viewport: wide ? { width: 1440, height: 900 } : { width: 390, height: 844 }, ...(wide ? {} : { isMobile: true, hasTouch: true }), ...(SHOTS && !wide ? { deviceScaleFactor: 3 } : {}) });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -154,9 +155,13 @@ const calls = (model, prefix) => model.calls.filter(call => call.startsWith(pref
       model.pageSize = 3;
       const { page, errors, press, shot, settled } = await openPage(browser, { model });
       assert.equal(calls(model, 'GET /api/mail').length, 0, 'nothing is read until the inbox opens');
-      await page.evaluate(() => window.H5UI.actions.openMail());
+      await opensFromTop(page, '#h5-mail-page .h5-layer', () => page.evaluate(() => window.H5UI.actions.openMail()), 'the inbox');
       await page.locator('.h5-mail-row').first().waitFor();
       await settled();
+      const layer = await page.locator('#h5-mail-page .h5-layer').boundingBox();
+      assert.ok(layer.y === 0 && layer.width === 390 && Math.abs(layer.height - 844 * 0.88) <= 2, `the inbox is a layer of 88dvh (${JSON.stringify(layer)})`);
+      assert.equal(await page.locator('#h5-mail-page .h5-design-handle').isVisible(), true, 'the grip');
+      assert.equal(await page.locator('#h5-mail-menu').isVisible(), true, 'the menu button');
       assert.equal(await page.locator('.h5-mail-row').count(), 3, 'a page of three messages');
       const first = page.locator('.h5-mail-row').first();
       assert.equal(await first.getAttribute('data-unread'), 'true');
@@ -198,7 +203,7 @@ const calls = (model, prefix) => model.calls.filter(call => call.startsWith(pref
       await page.locator('#h5-mail-account').selectOption('');
       await page.waitForFunction(() => document.querySelectorAll('.h5-mail-row').length === 3);
 
-      // A message: its own dialog, the headers, the attachment.
+      // A message: a sub-page inside the layer, the headers, the attachment.
       await press(page.locator('.h5-mail-row').first());
       await page.locator('.h5-mail-reader .h5-mail-title').waitFor();
       await page.waitForFunction(() => document.querySelector('.h5-mail-frame'));
@@ -269,6 +274,21 @@ const calls = (model, prefix) => model.calls.filter(call => call.startsWith(pref
       model.listError = false;
       await press(page.locator('.h5-mail-error button'));
       await page.waitForFunction(() => document.querySelectorAll('.h5-mail-row').length === 3);
+      // The reader is a sub-page of the layer: Escape and Back go from the message to the inbox, then close the layer, which goes back up.
+      const reader = page.locator('#h5-mail-reader .h5-mail-title');
+      for (const step of [() => page.keyboard.press('Escape'), () => page.evaluate(() => history.back())]) {
+        await press(page.locator('.h5-mail-row').first());
+        await reader.waitFor();
+        await settled();
+        const sub = await page.locator('#h5-mail-reader').boundingBox();
+        const paper = await page.locator('#h5-mail-page .h5-layer').boundingBox();
+        assert.ok(sub.y >= paper.y && sub.y + sub.height <= paper.y + paper.height + 1 && sub.width === paper.width, `the reader lies inside the layer (${JSON.stringify(sub)})`);
+        await step();
+        await page.waitForFunction(() => !document.getElementById('h5-mail-reader'));
+        assert.equal(await page.locator('#h5-mail-page .h5-mail-row').count(), 3, 'one step: the inbox is still open');
+      }
+      await closesToTop(page, '#h5-mail-page .h5-layer', () => page.evaluate(() => history.back()), 'the inbox');
+      await page.waitForFunction(() => !document.getElementById('h5-mail-page'));
       assert.deepEqual(errors, [], 'no script error');
       await page.context().close();
     }

@@ -13,7 +13,7 @@
 // H5_SHOT_DIR=<dir> saves screenshots (390 at 3x).
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
-const { openGroup, backToList, deviceTabs } = require('./settings-test-helper.cjs');
+const { openRow, openGroup, backToList, deviceTabs } = require('./settings-test-helper.cjs');
 const { settled } = require('./browser-test-wait.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -273,6 +273,11 @@ async function testNotReachable(browser) {
     assert.equal(await isDisabled(page, '#h5-tr-model'), true);
     assert.deepEqual((await calls(page)).filter(call => call.includes('main-settings')), [], `${name}: the main engine is not asked`);
     if (name === 'offline') await shot(page, 'main-engine-offline-390');
+    // A row that opens a form still opens while locked: its form is what cannot be changed.
+    await openGroup(page, 'alibaba-cloud');
+    await openRow(page, 'oss');
+    assert.equal(await page.evaluate(() => Boolean(document.getElementById('h5-oss-bucket').closest('.h5-main-locked'))), true, `${name}: the form is locked`);
+    assert.equal(await isDisabled(page, '#h5-oss-bucket'), true, `${name}: and its fields disabled`);
     // The card still works, and shows the state of the main engine.
     await openGroup(page, 'main-engine');
     const state = await page.locator('#h5-main-engine-current .h5-main-engine-state').innerText();

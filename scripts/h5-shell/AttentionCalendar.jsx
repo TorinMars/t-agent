@@ -16,6 +16,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import { DialogError, deviceParts, deviceText, errorText, named, t, useShared, keep } from './common.jsx';
+import { Held } from './held-dialog.jsx';
 import { writeShared } from './shared-store.mjs';
 import { DeviceTag } from './TaskDrawer.jsx';
 import { shortName } from './task-order.mjs';
@@ -29,7 +30,7 @@ import {
 } from './calendar-model.mjs';
 import { CAL_VIEWS, CAL_VIEW_KEY, allDayEvents, calViewOf, shiftView, timeOf, endOf, viewRange, viewTitle, weekOf, yearMarks } from './calendar-views.mjs';
 import { ADD_ON_KEY, attentionKeyHandlers } from './Attention.jsx';
-import { DiscardDialog, ScheduleFields, Words, YearlyFields, lunarText } from './AttentionDialogs.jsx';
+import { ScheduleFields, askDiscard, Words, YearlyFields, lunarText } from './AttentionDialogs.jsx';
 import { HUE, KindDot, dayWords, durationWords, wordOr } from './CalendarParts.jsx';
 import { PhoneMonth, TimeGrid, WeekStrip, YearLegend, YearView, dayName } from './CalendarViews.jsx';
 import { usePager } from './CalendarPager.jsx';
@@ -205,9 +206,9 @@ function Legend() {
 }
 
 // "N to do without a date": the open items with neither a schedule nor a due date, in a dialog of the one pattern; a tap opens the item.
-function UndatedDialog({ items, tagOf, onOpen, onClose }) {
+function UndatedDialog({ items, tagOf, onOpen, onClose, held }) {
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="h5-cal-undated-title" id="h5-cal-undated-dialog">
+    <Dialog {...held} onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="h5-cal-undated-title" id="h5-cal-undated-dialog">
       <DialogTitle id="h5-cal-undated-title">{t('To do without a date')}</DialogTitle>
       <DialogContent dividers sx={{ px: 1 }}>
         <Box role="list">
@@ -243,7 +244,6 @@ function NewEventDialog({ ui, state, engines, date, slot, wide, onClose }) {
   const [kind, setKind] = useState('once');
   const [form, setForm] = useState(() => newForm(date, slotDefaults(date, slot)));
   const [initial] = useState(form); // the form as it opened: a different one has edits ("Discard changes?")
-  const [discarding, setDiscarding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const on = useShared(ADD_ON_KEY);
@@ -260,7 +260,7 @@ function NewEventDialog({ ui, state, engines, date, slot, wide, onClose }) {
   const close = () => sheet.leave(onClose);
   const requestClose = (event, reason) => {
     if (!dirty) { close(); return; }
-    if (reason !== 'backdropClick') setDiscarding(true);
+    if (reason !== 'backdropClick') void askDiscard('This event is not saved.').then(sure => { if (sure) close(); });
   };
   const choose = value => {
     if (!value) return;
@@ -353,7 +353,6 @@ function NewEventDialog({ ui, state, engines, date, slot, wide, onClose }) {
         <Button id="h5-cal-new-cancel" onClick={() => requestClose()}>{t('Cancel')}</Button>
         <Button id="h5-cal-new-save" type="submit" variant="contained" disabled={busy}>{t('Save')}</Button>
       </DialogActions>
-      <DiscardDialog open={discarding} text="This event is not saved." onKeep={() => setDiscarding(false)} onDiscard={() => { setDiscarding(false); close(); }} />
     </Dialog>
   );
 }
@@ -571,7 +570,7 @@ export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen,
         </Fab>
       )}
       {adding ? <NewEventDialog ui={ui} state={state} engines={engines} date={adding.date} slot={adding.minutes} wide={wide} onClose={() => setAdding(null)} /> : null}
-      {undated ? <UndatedDialog items={noDate} tagOf={tagOf} onOpen={key => { setUndated(false); onOpen(key); }} onClose={() => setUndated(false)} /> : null}
+      <Held value={undated}>{(shown, held) => <UndatedDialog items={noDate} tagOf={tagOf} onOpen={key => { setUndated(false); onOpen(key); }} onClose={() => setUndated(false)} held={held} />}</Held>
     </Box>
   );
 }

@@ -152,7 +152,7 @@ An empty chat shows a greeting by the time of day, the bottom (the input box wit
 
 ## The side panel
 
-On a computer the header's panel button, the status line or a sub-agent's row opens it: 320px at the right, and the session area gets narrower (`html[data-chat-panel]`). On a phone the same content is a bottom sheet. Two tabs: To-dos, and Background tasks, which holds the sub-agents and the background commands (`taskList` in chat-format.mjs, which the status line counts too):
+On a computer the header's panel button, the status line or a sub-agent's row opens it: 320px at the right, and the session area gets narrower (`html[data-chat-panel]`). On a phone the same content is a bottom sheet. On a computer the focus goes to the panel's first control when the person opens it and back to the button that opened it when it closes; Escape closes it when the focus is in it, or when nothing else takes the key (no dialog, menu or small surface open, no field or terminal focused). Two tabs: To-dos, and Background tasks, which holds the sub-agents and the background commands (`taskList` in chat-format.mjs, which the status line counts too):
 
 - "Running N", and "Stop all tasks" when something can be stopped; it asks first (Cancel first), since it cannot be undone.
 - One row per running one: its name (the sub-agent's description, or the command), a chevron, the time it has run, and Stop. Opened in place: a sub-agent's steps; a command's summary and, once it ended, its last output lines (there are none before that).

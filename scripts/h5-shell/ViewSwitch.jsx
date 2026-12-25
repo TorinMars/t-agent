@@ -13,6 +13,7 @@ import IconButton from '@mui/material/IconButton';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { named, t, keep } from './common.jsx';
+import { Held } from './held-dialog.jsx';
 import { Icon } from './Icons.jsx';
 import { overlay } from './overlay.mjs';
 import { LAYER } from './theme.mjs';
@@ -116,11 +117,14 @@ const waitingText = ({ queued, attached }) => {
 };
 
 export function ViewDialog({ ui }) {
-  const ask = useStore(ui, s => s.viewAsk);
-  if (!ask) return null;
+  const asked = useStore(ui, s => s.viewAsk);
+  return <Held value={asked}>{(ask, held) => <ViewAskDialog ask={ask} ui={ui} held={held} />}</Held>;
+}
+
+function ViewAskDialog({ ask, ui, held }) {
   const to = ask.to;
   return (
-    <Dialog id="h5-view-ask" open onClose={() => ui.actions.viewCancel()} aria-labelledby="h5-view-ask-title" maxWidth="xs" fullWidth>
+    <Dialog id="h5-view-ask" {...held} onClose={() => ui.actions.viewCancel()} aria-labelledby="h5-view-ask-title" maxWidth="xs" fullWidth>
       <DialogTitle id="h5-view-ask-title">{t(to === 'chat' ? 'Switch to chat now?' : 'Switch to terminal now?')}</DialogTitle>
       <DialogContent>
         {ask.state ? <DialogContentText variant="body2">{t((CONSEQUENCE[ask.state] || CONSEQUENCE.unknown)[to])}</DialogContentText> : null}

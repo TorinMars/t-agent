@@ -18,7 +18,7 @@ import RadioGroup from '@mui/material/RadioGroup';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import { DialogError, Reveal, api, deviceText, errorText, named, t, keep } from './common.jsx';
+import { DialogError, Reveal, api, deviceText, errorText, named, t, keep, confirmAsk } from './common.jsx';
 import { baseOf } from './attention-feed.mjs';
 import { DeviceTag } from './TaskDrawer.jsx';
 import { Field } from './Form.jsx';
@@ -610,7 +610,6 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [childMode, setChildMode] = useState('lift'); // what the delete does with the sub-tasks
-  const [discarding, setDiscarding] = useState(null); // null, or what to do after "Discard" (close, or open a sub-task)
   const [moreOpen, setMoreOpen] = useState(false); // for as long as this dialog is open only
   const [adding, setAdding] = useState(false);
   const [subTitle, setSubTitle] = useState('');
@@ -627,6 +626,8 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
   const dirty = isDirty(opened, form, timed);
   const changed = changedOutside(opened, item, shape);
   const reload = () => { const merged = reloadMerge(opened, item, form, shape); setForm(merged.form); setOpened(merged.opened); };
+  // `next` is what follows "Discard" (close, open a sub-task, go to the map).
+  const discardThen = next => { void askDiscard('Your edits to this task are not saved.').then(sure => { if (sure) next(); }); };
   // Close asks first when there are edits ("Discard changes?"); a press on the backdrop does nothing then.
   // On a phone it goes back up before the owner removes it (screen-dialog.mjs).
   const sheet = useLeave(!wide);
@@ -634,7 +635,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
   const requestClose = (event, reason) => {
     if (!dirty) { close(); return; }
     if (reason === 'backdropClick') return;
-    setDiscarding(() => close);
+    discardThen(close);
   };
   const save = async event => {
     if (event) event.preventDefault();
@@ -721,7 +722,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
   const mapTarget = mapTaskLink.cleanMapRef(item.meta && item.meta.mindmap);
   const viewInMap = () => {
     const go = () => { onLeave(); void ui.actions.openMindmap(mapTarget); };
-    if (dirty) setDiscarding(() => go); else go();
+    if (dirty) discardThen(go); else go();
   };
   const children = fields ? childrenOf(items, key) : [];
   const options = fields ? parentOptions(items, item) : []; // the tasks of its own engine only
@@ -873,7 +874,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
               {children.map(child => (
                 <Box component="li" key={keyOf(child)}>
-                  <ButtonBase className="h5-attention-child" data-id={child.id} onClick={() => (dirty ? setDiscarding(() => () => onOpen(keyOf(child))) : onOpen(keyOf(child)))} sx={{ width: '100%', justifyContent: 'flex-start', gap: 1, minHeight: 36, px: 0.5, borderRadius: 1, typography: 'body2', color: 'primary.light', textAlign: 'left', 'html[data-input="touch"] &': { minHeight: 44 } }}>
+                  <ButtonBase className="h5-attention-child" data-id={child.id} onClick={() => (dirty ? discardThen(() => onOpen(keyOf(child))) : onOpen(keyOf(child)))} sx={{ width: '100%', justifyContent: 'flex-start', gap: 1, minHeight: 36, px: 0.5, borderRadius: 1, typography: 'body2', color: 'primary.light', textAlign: 'left', 'html[data-input="touch"] &': { minHeight: 44 } }}>
                     <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} translate="no">{itemText(child, child.title, t)}</Box>
                     <Box component="span" sx={{ flex: '0 0 auto', ...SMALL }}>{t(STATUS_LABELS[child.status] || 'To do')}</Box>
                   </ButtonBase>
@@ -934,21 +935,12 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
           <Button id="h5-attention-delete-confirm" color="error" disabled={busy} onClick={() => void remove()}>{t('Delete')}</Button>
         </DialogActions>
       </Dialog>
-      <DiscardDialog open={Boolean(discarding)} text="Your edits to this task are not saved." onKeep={() => setDiscarding(null)} onDiscard={() => { const next = discarding; setDiscarding(null); if (next) next(); }} />
     </Dialog>
   );
 }
 
-// "Discard changes?" in the one dialog pattern: Keep editing, then Discard (error colour). Escape and Back keep editing. Also used by New event.
-export function DiscardDialog({ open, text, onKeep, onDiscard }) {
-  return (
-    <Dialog open={open} onClose={onKeep} fullWidth maxWidth="xs" aria-labelledby="h5-attention-discard-title" aria-describedby="h5-attention-discard-text" id="h5-attention-discard">
-      <DialogTitle id="h5-attention-discard-title">{t('Discard changes?')}</DialogTitle>
-      <DialogContent><DialogContentText id="h5-attention-discard-text" variant="body2">{t(text)}</DialogContentText></DialogContent>
-      <DialogActions>
-        <Button id="h5-attention-discard-keep" autoFocus onClick={onKeep}>{t('Keep editing')}</Button>
-        <Button id="h5-attention-discard-confirm" color="error" onClick={onDiscard}>{t('Discard')}</Button>
-      </DialogActions>
-    </Dialog>
-  );
-}
+// "Discard changes?" through the one confirm dialog: Keep editing (focused), then Discard (error colour). Escape and Back keep editing. Also used by New event.
+export const askDiscard = text => confirmAsk({
+  title: t('Discard changes?'), body: [t(text)], confirmLabel: t('Discard'), cancelLabel: t('Keep editing'), destructive: true,
+  ids: { dialog: 'h5-attention-discard', title: 'h5-attention-discard-title', text: 'h5-attention-discard-text', cancel: 'h5-attention-discard-keep', accept: 'h5-attention-discard-confirm' },
+});

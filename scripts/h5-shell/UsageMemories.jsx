@@ -3,16 +3,11 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import Chip from '@mui/material/Chip';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogContentText from '@mui/material/DialogContentText';
-import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
 import TextField from './TextField.jsx';
 import Typography from '@mui/material/Typography';
-import { api, named, t } from './common.jsx';
+import { api, named, t, confirmAsk } from './common.jsx';
 import { Feedback, Hint, Section, SwitchRow, failure, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { Icon } from './Icons.jsx';
@@ -44,7 +39,6 @@ export function UsageMemories({ ui, opened, shown }) {
   const [editing, setEditing] = useState(null); // { uid, text, busy }
   const [busy, setBusy] = useState(false);
   const [writing, setWriting] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const [feedback, say] = useFeedback();
   const seq = useRef(0);
   const end = useRef(null);
@@ -147,16 +141,24 @@ export function UsageMemories({ ui, opened, shown }) {
         remove: () => api('POST', '/api/usage-time/undoable-clear?table=memories'),
         gone: () => { setItems([]); setDigest(null); setMore(false); },
         restore: async () => { await api('POST', '/api/usage-time/undo-clear?table=memories'); await load(); },
-        fallback: { open: () => setConfirming(true) },
+        fallback: { open: () => { void askClear(); } },
       });
     } catch (error) { say(failure(error), true); }
     finally { setBusy(false); }
   };
   const clear = async () => {
     setBusy(true);
-    try { await api('DELETE', '/api/usage-time?table=memories'); setConfirming(false); await load(); say('Memories cleared'); }
+    try { await api('DELETE', '/api/usage-time?table=memories'); await load(); say('Memories cleared'); }
     catch (error) { say(failure(error), true); }
     finally { setBusy(false); }
+  };
+  // The one confirm dialog: the focus on Cancel, Clear in the error colour.
+  const askClear = async () => {
+    const sure = await confirmAsk({
+      title: t('Clear memories?'), body: [t('Every event, note and digest is deleted, here and on the linked machines that keep the same data. This cannot be undone.')], confirmLabel: t('Clear'), destructive: true,
+      ids: { dialog: 'h5-memories-clear-dialog', title: 'h5-memories-clear-title', text: 'h5-memories-clear-text', cancel: 'h5-memories-clear-cancel', accept: 'h5-memories-clear-confirm' },
+    });
+    if (sure) await clear();
   };
   const lookup = titleLookup(state);
   const heading = digest ? digestHeading(digest, Date.now(), t) : null;
@@ -281,16 +283,6 @@ export function UsageMemories({ ui, opened, shown }) {
           </Box>
         </Box>
       </Section>
-      <Dialog id="h5-memories-clear-dialog" open={confirming} onClose={() => setConfirming(false)} fullWidth maxWidth="xs" aria-labelledby="h5-memories-clear-title" aria-describedby="h5-memories-clear-text">
-        <DialogTitle id="h5-memories-clear-title">{t('Clear memories?')}</DialogTitle>
-        <DialogContent>
-          <DialogContentText id="h5-memories-clear-text" variant="body2">{t('Every event, note and digest is deleted, here and on the linked machines that keep the same data. This cannot be undone.')}</DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button id="h5-memories-clear-cancel" autoFocus onClick={() => setConfirming(false)}>{t('Cancel')}</Button>
-          <Button id="h5-memories-clear-confirm" color="error" disabled={busy} onClick={() => void clear()}>{t('Clear')}</Button>
-        </DialogActions>
-      </Dialog>
     </>
   );
 }

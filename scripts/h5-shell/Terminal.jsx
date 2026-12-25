@@ -41,6 +41,7 @@ import { useTheme } from '@mui/material/styles';
 import { blockEnabled, blockOpen, boxRange, handleBox, setBlockOpen, setBoxRange, setFooterSlot, subscribe as subscribeBlock, subscribeHandle, subscribeRange } from './input-block-state.mjs';
 import { shallowEqual } from './store.mjs';
 import { countRender, useStore, useStoreKeys } from './use-store.mjs';
+import { useBackSurface } from './use-back-surface.mjs';
 
 // The terminal area. h5.js puts the xterm element in after these; React draws only the note and the copy bars (the mouse handle, which also
 // scrolls, is drawn by the mouse ball's chunk, MouseBall.jsx).
@@ -578,6 +579,7 @@ export function BottomArea({ ui }) {
   const state = useStore(ui, BOTTOM, shallowEqual);
   countRender('BottomArea');
   const [menu, setMenu] = useState(false); // the saved commands list (and Paste text) is open
+  useBackSurface(menu, () => setMenu(false));
   const [menuAt, setMenuAt] = useState(null); // where the list opens: the left edge of the button that opened it (computer row), else the left side
   // The input row over the prompt (above): which row the session gets, whose it is, and where it lies.
   const root = useRef(null);

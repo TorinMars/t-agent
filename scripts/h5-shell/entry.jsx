@@ -43,7 +43,7 @@ import { startUsageTime } from './usage-time.mjs';
 import { leaveSettings, registerCard } from './unsaved-cards.mjs';
 import { errorCode as backendErrorCode, failureText as backendFailure, keyMissingBackend as backendKeyMissing, switchRuns, forkRuns, forkDefault } from './agent-backend.mjs';
 import { switchView } from './backend-switch.mjs';
-import { onSubsChange, openSubs } from './layer-subs.mjs';
+import { onSubsChange, openSubs, openSurfaces, trackSurface } from './layer-subs.mjs';
 
 // The Mac app's merged title bar: the title rows of the panels drag the window. They are marked as the pointer comes to them (the app reads the
 // attribute at the press), so the frames of the panels need no code for it; the attribute does nothing outside the Mac app.
@@ -133,14 +133,14 @@ ui.clearNotices = () => ui.set({ notices: [], notice: null });
 // is `{ raw: 'text', lead: 'Task' }`: never translated, with the optional words `lead` before it. A new question answers the open one with false.
 let questions = 0;
 let openQuestion = null;
-ui.confirm = ({ title = '', body = [], confirmLabel = '', cancelLabel = '', extraLabel = '', extraDestructive = false, extraTrack = '', destructive = false } = {}) => new Promise(resolve => {
+ui.confirm = ({ title = '', body = [], confirmLabel = '', cancelLabel = '', extraLabel = '', extraDestructive = false, extraTrack = '', destructive = false, ids = null } = {}) => new Promise(resolve => {
   if (openQuestion) openQuestion.resolve(false);
   const id = ++questions;
   openQuestion = { id, resolve };
   const lines = (Array.isArray(body) ? body : [body]).map(line => (line && typeof line === 'object'
     ? { text: String(line.raw === undefined || line.raw === null ? '' : line.raw), raw: true, lead: String(line.lead || '') }
     : { text: String(line === undefined || line === null ? '' : line), raw: false, lead: '' })).filter(line => line.text);
-  ui.set({ confirm: { id, title: String(title), body: lines, confirmLabel: String(confirmLabel || t('Confirm')), cancelLabel: String(cancelLabel || t('Cancel')), extraLabel: String(extraLabel || ''), extraDestructive: Boolean(extraDestructive), extraTrack: String(extraTrack || ''), destructive: Boolean(destructive) } });
+  ui.set({ confirm: { id, title: String(title), body: lines, confirmLabel: String(confirmLabel || t('Confirm')), cancelLabel: String(cancelLabel || t('Cancel')), extraLabel: String(extraLabel || ''), extraDestructive: Boolean(extraDestructive), extraTrack: String(extraTrack || ''), destructive: Boolean(destructive), ids } });
 });
 ui.answerConfirm = (value, id) => {
   if (!openQuestion || (id !== undefined && id !== null && id !== openQuestion.id)) return;
@@ -264,7 +264,9 @@ const back = createBackLayers({
     if (s.switcher) layers.push({ close: () => ui.actions.closeSwitcher() });
     return layers;
   },
+  over: openSurfaces, // menus drawn in place, side panels, the notices' list (use-back-surface.mjs)
 });
+ui.backSurface = trackSurface; // for the plain DOM views outside this bundle (the notebook)
 ui.subscribe(back.sync);
 onSubsChange(back.sync);
 // The Android app asks the page to take its Back first (docs/design/android-edge-drawer.md); a browser never calls it.

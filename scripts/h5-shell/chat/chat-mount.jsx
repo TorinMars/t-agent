@@ -28,8 +28,25 @@ export function createChatView(host, { ui, base, onStatus, openFile, openChange,
   let shownPanel = false;
   let focused = null; // the task a row asked the panel to show: { key, seq }
   let seq = 0;
-  const setPanel = open => { shownPanel = open; if (!open) focused = null; for (const listener of [...listeners]) listener(); };
+  // A computer's side panel takes the focus when the person opens it and gives it back when it closes ("Panel" in docs/design/claude-chat-page.md).
+  let opener = null;
+  let wantsFocus = false;
+  const giveBack = () => {
+    const at = document.activeElement;
+    const side = document.querySelector('aside#h5-chat-panel');
+    if (!side || (at && at !== document.body && !side.contains(at))) return; // a phone's sheet, or the focus is elsewhere by now
+    const to = opener && opener.isConnected && opener !== document.body ? opener : document.getElementById('h5-chat-panel-button');
+    if (to) to.focus({ preventScroll: true });
+  };
+  const setPanel = open => {
+    if (open && !shownPanel) { opener = document.activeElement; wantsFocus = true; }
+    if (!open && shownPanel) giveBack();
+    shownPanel = open;
+    if (!open) focused = null;
+    for (const listener of [...listeners]) listener();
+  };
   const panel = {
+    takeFocus: () => { const wanted = wantsFocus; wantsFocus = false; return wanted; },
     get: () => shownPanel, focus: () => focused, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
     toggle: () => setPanel(!shownPanel), close: () => setPanel(false), show: key => { seq += 1; focused = { key, seq }; setPanel(true); },
   };

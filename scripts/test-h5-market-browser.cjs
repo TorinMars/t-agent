@@ -414,6 +414,7 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       // Git URL: a bad address is refused here; a failing clone shows its error in the dialog; an expired preview offers "Prepare again".
       await page.locator('#h5-market-git-open').tap();
       await page.locator('#h5-market-git-url').fill('http://example.test/x.git');
+      assert.equal(await page.locator('#h5-market-git-next').evaluate(el => el.classList.contains('MuiButton-contained')), false, 'Check creates nothing: a text button');
       await page.locator('#h5-market-git-next').tap();
       await page.locator('#h5-market-git-error', { hasText: 'Use an https:// or git@ address' }).waitFor();
       const before = prepares(calls).length;
@@ -526,6 +527,7 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       assert.equal(vsc.posts.length, 0, 'nothing is installed before the button');
       assert.deepEqual(await overflow(page), []);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-vscode-dialog-390.png') });
+      assert.equal(await page.locator('#h5-vscode-run').evaluate(el => el.classList.contains('MuiButton-contained')), false, 'the run button is a text button');
       await page.locator('#h5-vscode-run').tap();
       await page.locator('#h5-vscode-done').waitFor();
       assert.deepEqual(vsc.posts, [{ name: 't-agent-vscode', target: 'desktop' }]);
@@ -545,6 +547,7 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       await page.locator('#h5-vscode-notfound').waitFor();
       assert.match(await page.locator('#h5-vscode-notfound').textContent(), /VS Code \(code\) not found.*VSCODE_CLI_PATH/);
       vsc.cli = true;
+      assert.equal(await page.locator('#h5-vscode-recheck').evaluate(el => el.classList.contains('MuiButton-contained')), false, 'Check again is a text button');
       await page.locator('#h5-vscode-recheck').tap();
       await page.locator('#h5-vscode-run').waitFor();
       await page.locator('#h5-vscode-dialog .MuiDialogActions-root button', { hasText: 'Cancel' }).tap();
@@ -568,6 +571,7 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       assert.equal(await page.locator('#h5-vscode-failed .MuiAlertTitle-root').textContent(), 'The install failed');
       assert.match(await page.locator('#h5-vscode-dialog .h5-vscode-row-line').textContent(), /^Failed: it needs VS Code 1\.85/);
       vsc.post = null;
+      assert.equal(await page.locator('#h5-vscode-retry').evaluate(el => el.classList.contains('MuiButton-contained')), false, 'Try again is a text button');
       await page.locator('#h5-vscode-retry').tap();
       await page.locator('#h5-vscode-done').waitFor();
       assert.deepEqual(vsc.posts.slice(-2), [{ name: 'yaml-snippets', target: 'desktop' }, { name: 'yaml-snippets', target: 'desktop' }]);

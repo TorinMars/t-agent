@@ -17,6 +17,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import { Pill, api, deviceParts, deviceText, errorText, named, t, useShared, keep } from './common.jsx';
+import { Held } from './held-dialog.jsx';
 import { VIEW_KEY } from './attention-feed.mjs';
 import { emptyUpdates } from './attention-updates-model.mjs';
 import { AttentionUpdates } from './AttentionUpdates.jsx';
@@ -442,7 +443,9 @@ function WhenChip({ at, label, onChange, disabled }) {
         {choices.map(choice => <MenuItem key={choice.id} className="h5-attention-when-choice" data-choice={choice.id} onClick={() => { close(); onChange({ at: choice.at, label: t(choice.label) }); }}>{t(choice.label)}</MenuItem>)}
         <MenuItem className="h5-attention-when-choice" data-choice="pick" onClick={() => { close(); setPicking(true); }}>{t('Pick\u2026')}</MenuItem>
       </Menu>
-      {picking ? <PickTimeDialog title="When" confirm="Set" initial={at || new Date(Date.now() + 3600000)} onCancel={() => setPicking(false)} onPick={date => { setPicking(false); onChange({ at: date, label: whenText(date, new Date(), t) }); }} id="h5-attention-when-pick" /> : null}
+      <Held value={picking}>
+        {(shown, held) => <PickTimeDialog title="When" confirm="Set" initial={at || new Date(Date.now() + 3600000)} onCancel={() => setPicking(false)} onPick={date => { setPicking(false); onChange({ at: date, label: whenText(date, new Date(), t) }); }} held={held} id="h5-attention-when-pick" />}
+      </Held>
     </>
   );
 }
@@ -1002,7 +1005,7 @@ export function AttentionPanel({ state, ui }) {
         </BottomSheet>
       ) : null}
       {searching ? <AttentionSearch items={items} dense={dense} wide={side} tagOf={tagOf} onOpen={key => { setSearching(false); setEditing(key); }} onClose={() => setSearching(false)} /> : null}
-      {reasonItem ? <RejectDialog key={keyOf(reasonItem)} item={reasonItem} sendBack={rows.sendingBack} onCancel={() => setReasoning(null)} onReject={rows.submitReason} /> : null}
+      <Held value={reasonItem}>{(item, held) => <RejectDialog key={keyOf(item)} item={item} sendBack={rows.sendingBack} onCancel={() => setReasoning(null)} onReject={rows.submitReason} held={held} />}</Held>
       {/* onLeave: the user goes to a terminal or a file from the context card; the edit view closes, and on a phone the sheet too. */}
       {item ? (
         <EditDialog

@@ -12,6 +12,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { closesWithExit } = require('./h5-exit-helper.cjs');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
 const { phoneGo } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
@@ -460,8 +461,7 @@ async function askChecks(browser, { viewport, touch = false, zh = false }) {
     await page.locator(`${listRow(13)} [data-action="reject"]`).click();
     await page.locator('#h5-attention-reject').waitFor();
     assert.equal(patches(calls).length, 1, 'nothing is sent before the reason');
-    await page.keyboard.press('Escape');
-    await page.locator('#h5-attention-reject').waitFor({ state: 'detached' });
+    await closesWithExit(page, '#h5-attention-reject-cancel', '#h5-attention-reject');
     await page.locator(`${listRow(11)} [data-action="open-session"]`).click();
     await page.waitForFunction(() => window.sockets.some(socket => socket.url.includes('d1')));
   }

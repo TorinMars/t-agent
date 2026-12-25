@@ -137,7 +137,7 @@ module.exports = {
     'scripts/h5-activity-stream-mock.cjs', 'scripts/h5-input-row-kit.cjs',
     H + 'App.jsx', H + 'Confirm.jsx', H + 'waiting.mjs', H + 'store.mjs', H + 'use-store.mjs', H + 'shared-store.mjs', H + 'shell-core.mjs', H + 'theme.mjs', H + 'Form.jsx',
     H + 'Icons.jsx', H + 'TextField.jsx', H + 'common.jsx', H + 'agent-mark.mjs', H + 'entry.jsx', H + 'lazy-screens.jsx', H + 'local-keys.mjs', H + 'Dialogs.jsx',
-    H + 'Header.jsx', H + 'back.mjs', H + 'document-key.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'motion.mjs', H + 'screen-dialog.mjs', H + 'PageTheme.jsx', H + 'undoable-delete.mjs',
+    H + 'Header.jsx', H + 'back.mjs', H + 'use-back-surface.mjs', H + 'held-dialog.jsx', H + 'document-key.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'motion.mjs', H + 'screen-dialog.mjs', H + 'PageTheme.jsx', H + 'undoable-delete.mjs',
     H + 'overlay.mjs', H + 'StateDot.jsx', H + 'session-state.mjs', H + 'session-look.mjs', H + 'SessionIndicator.jsx',
   ],
 
@@ -261,7 +261,7 @@ module.exports = {
       tests: ['scripts/test-terminal-*-browser.cjs', 'scripts/test-h5-terminal-gestures-browser.cjs', 'scripts/test-h5-osk-browser.cjs',
         'scripts/test-h5-enter-keys-browser.cjs', 'scripts/test-h5-ime-pairs-browser.cjs', 'scripts/test-h5-key-haptics-browser.cjs',
         'scripts/test-h5-space-key-browser.cjs', 'scripts/test-h5-paste-browser.cjs', 'scripts/test-h5-upload-target-browser.cjs', 'scripts/test-h5-tui-wheel-browser.cjs', 'scripts/test-h5-wheel-stuck-browser.cjs', 'scripts/test-h5-handle-smooth-browser.cjs',
-        'scripts/test-h5-warm-terminals-browser.cjs', 'scripts/test-h5-resize-sync-browser.cjs', 'scripts/test-h5-compact-draft-browser.cjs', 'scripts/test-h5-claude-backend-browser.cjs', 'scripts/test-h5-deepseek-recent-e2e-browser.cjs', 'scripts/test-h5-continue-drafts-browser.cjs',
+        'scripts/test-h5-warm-terminals-browser.cjs', 'scripts/test-h5-resize-sync-browser.cjs', 'scripts/test-h5-resize-recover-browser.cjs', 'scripts/test-h5-compact-draft-browser.cjs', 'scripts/test-h5-claude-backend-browser.cjs', 'scripts/test-h5-deepseek-recent-e2e-browser.cjs', 'scripts/test-h5-continue-drafts-browser.cjs',
         'scripts/test-h5-initial-command-browser.cjs', 'scripts/test-h5-translate-append-browser.cjs', 'scripts/test-h5-paste-fold-browser.cjs', 'scripts/test-h5-translate-review-browser.cjs', 'scripts/test-h5-peek-after-switch-browser.cjs',
         'scripts/test-h5-viewport-collapse-browser.cjs', 'scripts/test-h5-open-link-browser.cjs', 'scripts/test-h5-own-link-browser.cjs', 'scripts/test-h5-open-terminal-link-browser.cjs',
         'scripts/test-h5-file-links-browser.cjs', 'scripts/test-h5-presence-browser.cjs', 'scripts/test-h5-voice-toggle-browser.cjs', 'scripts/test-h5-voice-bubbles-browser.cjs', 'scripts/test-h5-voice-engine-browser.cjs',

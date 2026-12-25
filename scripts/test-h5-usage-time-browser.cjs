@@ -11,6 +11,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { closesWithExit } = require('./h5-exit-helper.cjs');
 const { settled } = require('./browser-test-wait.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -312,6 +313,7 @@ async function checkTime(page, server, { touch, wide }) {
   await settled(page);
   assert.deepEqual(await page.locator('#h5-usage-time-clear-dialog .MuiDialogActions-root button').allTextContents(), ['Cancel', 'Clear']);
   await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-usage-time-clear-cancel', null, { timeout: 5000 }); // a destructive question starts on Cancel
+  assert.ok((await page.locator('#h5-usage-time-clear-confirm').getAttribute('class')).includes('MuiButton-colorError'), 'the error colour');
   await press(page, touch, page.locator('#h5-usage-time-clear-confirm'));
   await showPart(page, 'time');
   await page.locator('#h5-usage-tasks-empty').waitFor({ state: 'visible' });
@@ -497,8 +499,8 @@ async function checkRemember(page, server, { touch }) {
   await press(page, touch, page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Remember this' }));
   await page.locator('#h5-task-dialog.h5-remember-dialog').waitFor({ state: 'visible' });
   await page.locator('#h5-remember-text').fill('not this one');
-  await press(page, touch, page.locator('#h5-task-dialog-cancel'));
-  await page.locator('#h5-task-dialog').waitFor({ state: 'detached' });
+  await closesWithExit(page, '#h5-task-dialog-cancel', '#h5-task-dialog');
+  if (!touch) await page.mouse.move(5, 5); // that press moved no pointer: it must not stay over what is drawn there next (the day bars' tooltips)
   assert.equal(server.notes.length, count);
 }
 

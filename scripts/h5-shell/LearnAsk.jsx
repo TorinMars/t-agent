@@ -14,6 +14,7 @@ import { BottomSheet } from './BottomSheet.jsx';
 import { Fmt, TranslatorNotice, tf } from './Learn.jsx';
 import { ASK_QUESTION_MAX, askCaption, askChips, askKind, askState, boldParts, mergeMessages, ndjsonLines, textLang } from './learn-model.mjs';
 import { dense, DENSE_SIZES } from './theme.mjs';
+import { useBackSurface } from './use-back-surface.mjs';
 
 // "Ask about this question" ("Ask about this question" in docs/design/learn-english-page.md): a conversation with the translation model about the card
 // on screen, opened with the Ask button of every practice card. On a phone an MD2 modal bottom sheet over the card (`#h5-learn-ask`,
@@ -174,6 +175,7 @@ export function AskPanel({ open, onClose, phone, card, exercise, result, answer,
     const el = field && field.current;
     if (el && (keys || el.inputMode === 'none')) setTimeout(() => { if (el.isConnected) el.focus({ preventScroll: true }); }, 0);
   };
+  useBackSurface(open && !phone, () => close()); // the side panel of a computer (a phone's sheet is a modal, which back.mjs finds)
   // Escape closes the side panel (on a phone the sheet is a modal, which closes on Escape itself) before Learn closes the mode; keys typed here stay here.
   useEffect(() => {
     if (phone || !open) return undefined;

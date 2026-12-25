@@ -115,6 +115,7 @@ async function run(browser, wide) {
   assert.ok(await page.locator('#h5-task-dialog-ok').isEnabled());
   const fit = await page.evaluate(() => { const box = document.querySelector('#h5-task-dialog .MuiDialog-paper'); return { scroll: box.scrollWidth, client: box.clientWidth, right: box.getBoundingClientRect().right, width: innerWidth }; });
   assert.ok(fit.scroll <= fit.client && fit.right <= fit.width, `${label}: the dialog fits ${JSON.stringify(fit)}`);
+  assert.equal(await page.locator('#h5-task-dialog-ok').evaluate(el => el.classList.contains('MuiButton-contained')), false, `${label}: Move creates nothing: a text button`);
   await press(page.locator('#h5-task-dialog-ok'));
 
   // ── The progress dialog ──

@@ -8,6 +8,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { backCloses } = require('./h5-back-helper.cjs');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
@@ -185,6 +186,8 @@ const waitAck = (url, id, from = 0) => new Promise((resolve, reject) => {
       await page.locator('.h5-add-menu').waitFor({ state: 'detached', timeout: 2000 });
       await page.waitForTimeout(200);
       assert.equal((await lastSocket(page)).filter(item => !item.startsWith('{')).length, typedBefore, `${label}: the Escape that closed the menu was not sent to the terminal`);
+      await page.locator('#h5-commands').click();
+      await backCloses(page, '.h5-add-menu', '#h5-commands'); // the system's Back closes the list, as Escape does
       await page.evaluate(() => document.activeElement && document.activeElement.blur());
       if (SHOTS && viewport.width === 1440) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-sidebar-open.png') });
 

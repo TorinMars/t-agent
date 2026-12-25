@@ -23,10 +23,10 @@ import { itemText } from './keep.mjs';
 // The reason of a Reject ("Reject in one tap" in docs/design/page-attention.md): Reject sends at once with no reason, and the notice's "Add a reason" opens
 // this form, which adds the reason as one more note of the task ("Rejected: <reason>"). A small form in the one dialog pattern: Enter saves, Escape and
 // Cancel leave the task as it is. "Send back…" of an ask opens the same form first (`sendBack`), where the reason may stay empty.
-export function RejectDialog({ item, onCancel, onReject, sendBack = false }) {
+export function RejectDialog({ item, onCancel, onReject, held, sendBack = false }) {
   const [reason, setReason] = useState('');
   return (
-    <Dialog open onClose={onCancel} fullWidth maxWidth="xs" aria-labelledby="h5-attention-reject-title" id="h5-attention-reject">
+    <Dialog {...held} onClose={onCancel} fullWidth maxWidth="xs" aria-labelledby="h5-attention-reject-title" id="h5-attention-reject">
       <Box component="form" onSubmit={event => { event.preventDefault(); if (sendBack || reason.trim()) onReject(reason.trim()); }}>
         <DialogTitle id="h5-attention-reject-title">{t(sendBack ? 'Send back' : 'Add a reason')}</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>

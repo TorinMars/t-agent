@@ -16,6 +16,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { closesWithExit } = require('./h5-exit-helper.cjs');
 const { openAttention, ATTENTION_LABEL, attentionLabel } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
@@ -255,8 +256,7 @@ async function testPhone(browser) {
   assert.equal(await page.locator('#h5-attention-later-pick-time-helper-text').textContent(), 'Choose a time that has not passed');
   await page.locator('#h5-attention-later-pick-date').fill('2026-11-22');
   await page.locator('#h5-attention-later-pick-time').fill('15:30');
-  await page.locator('#h5-attention-later-pick-confirm').tap();
-  await page.locator('#h5-attention-later-pick').waitFor({ state: 'detached' });
+  await closesWithExit(page, '#h5-attention-later-pick-confirm', '#h5-attention-later-pick');
   assert.deepEqual(calls(world, 'POST', call => /snooze/.test(call.path)).at(-1).body, { until: local(11, 22, 15, 30) });
   await press(page, 'Undo', how);
   await page.waitForFunction(() => document.querySelector('#h5-attention-body .h5-attention-row[data-key="local:4"]')?.closest('.h5-attention-group')?.dataset.group === 'todo');
@@ -366,7 +366,7 @@ async function testPhone(browser) {
   await page.locator('.h5-attention-when-choice[data-choice="pick"]').tap();
   await page.locator('#h5-attention-when-pick-date').fill('2026-11-24');
   await page.locator('#h5-attention-when-pick-time').fill('08:15');
-  await page.locator('#h5-attention-when-pick-confirm').tap();
+  await closesWithExit(page, '#h5-attention-when-pick-confirm', '#h5-attention-when-pick');
   assert.equal(await chip.textContent(), 'When: Tue 08:15');
   await chip.tap();
   await page.locator('.h5-attention-when-choice[data-choice="none"]').tap();

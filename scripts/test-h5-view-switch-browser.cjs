@@ -4,6 +4,7 @@
 // Claude is never started. SCREENSHOTS=<dir> saves pictures.
 'use strict';
 const assert = require('node:assert/strict');
+const { closesWithExit } = require('./h5-exit-helper.cjs');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -343,8 +344,7 @@ async function switching(browser) {
     await choose(view, 'terminal');
     await ask(view).waitFor();
     assert.match(await ask(view).textContent(), /Switch to terminal now\?.*Claude is working in this session/);
-    await page.locator('#h5-view-ask-cancel').click();
-    await ask(view).waitFor({ state: 'detached' });
+    await closesWithExit(page, '#h5-view-ask-cancel', '#h5-view-ask');
     assert.equal(await uiOf(first), 'chat');
     await choose(view, 'terminal');
     await page.locator('#h5-view-ask-switch').click();

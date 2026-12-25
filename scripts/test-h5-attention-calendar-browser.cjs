@@ -15,6 +15,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { closesWithExit } = require('./h5-exit-helper.cjs');
 const rules = require('../services/attention-schedule');
 const lunar = require('../lib/lunar');
 const { openAttention } = require('./h5-phone-nav.cjs');
@@ -259,7 +260,7 @@ async function testPhone(browser) {
   await page.locator('#h5-cal-undated').tap();
   await page.locator('#h5-cal-undated-dialog').waitFor();
   assert.deepEqual(await page.locator('#h5-cal-undated-dialog .h5-cal-undated-row').evaluateAll(els => els.map(el => el.dataset.key)), ['local:8', 'local:9']);
-  await page.locator('#h5-cal-undated-dialog .h5-cal-undated-row[data-key="local:8"]').tap();
+  await closesWithExit(page, '#h5-cal-undated-dialog .h5-cal-undated-row[data-key="local:8"]', '#h5-cal-undated-dialog');
   await page.locator('#h5-attention-edit').waitFor();
   assert.equal(await page.locator('#h5-attention-edit-name').inputValue(), 'Release 2.0');
   await page.locator('#h5-attention-edit-close').tap();

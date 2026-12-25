@@ -14,6 +14,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { closesWithExit } = require('./h5-exit-helper.cjs');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
 const { settled } = require('./browser-test-wait.cjs');
 
@@ -407,8 +408,7 @@ async function computer(browser) {
   await waitUntil(() => world.subCalls.some(call => call.method === 'DELETE'), 'the DELETE');
   assert.equal(world.subCalls.find(call => call.method === 'DELETE').path, '/api/vpn/subscriptions/bad1');
   await page.waitForFunction(() => !document.querySelector('.h5-subscription-row[data-id="bad1"]'));
-  await page.locator('#h5-subscriptions-close').click();
-  await page.locator('#h5-subscriptions-dialog').waitFor({ state: 'detached' });
+  await closesWithExit(page, '#h5-subscriptions-close', '#h5-subscriptions-dialog');
   world.subs = SUBS();
 
   // The page of the app in Settings holds the same switch (the part `engine-proxy`).

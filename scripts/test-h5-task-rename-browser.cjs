@@ -6,6 +6,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { closesWithExit } = require('./h5-exit-helper.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -151,8 +152,7 @@ async function run(browser, wide) {
   await askRename('Beta two');
   await fill('#h5-task-rename-title', '   ');
   assert.equal(await page.locator('#h5-task-dialog-ok').isDisabled(), true, `${label}: no empty title`);
-  await press(page.locator('#h5-task-dialog-cancel'));
-  await dialog.waitFor({ state: 'detached' });
+  await closesWithExit(page, '#h5-task-dialog-cancel', '#h5-task-dialog');
 
   // ── With the folder, the shown task: the name follows the title until it is edited; the paths are shown; a bad name stops Save ──
   await askRename('Alpha');

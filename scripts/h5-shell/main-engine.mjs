@@ -160,7 +160,7 @@ export const CORE_PARTS = Object.freeze(new Set([
 export const isCorePart = id => CORE_PARTS.has(id);
 // Core parts that lock their own controls: a part with a control of this browser in it (the voice input switch, which must stay usable), and the rows
 // that open a form (they still open while locked; the form is locked, SharedLock in DeviceTarget.jsx).
-export const SELF_LOCKING = Object.freeze(new Set(['voice', 'cos', 'oss', 'bailian', 'deepseek', 'glm']));
+export const SELF_LOCKING = Object.freeze(new Set(['translate', 'voice', 'cos', 'oss', 'bailian', 'deepseek', 'glm']));
 
 // ---- The card ----
 export const COMPANY_NOTE = 'Company computers can’t be the main engine';

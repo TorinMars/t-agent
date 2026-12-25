@@ -14,7 +14,7 @@
 // H5_SHOT_DIR=<dir> saves 390px (3x) screenshots of Alibaba Cloud, Plugin market and Main engine with the labels.
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
-const { openGroup: openSettingsGroup, backToList, groupShown, listedGroups, wideLayout, openPluginPage, closePluginPage } = require('./settings-test-helper.cjs');
+const { openRow, openGroup: openSettingsGroup, backToList, groupShown, listedGroups, wideLayout, openPluginPage, closePluginPage } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -243,12 +243,14 @@ async function testLinkedPhone(browser) {
   assert.equal(await page.locator('#h5-sec-translate .h5-scope-detail').textContent(), 'Changed on K01, 5 min ago');
   assert.equal(await page.locator('#h5-sec-voice .h5-scope-detail').count(), 0, 'a change made on this device is not news');
   // A shared save: Saved, then "Copied to linked devices" once K01 has it.
+  await openRow(page, 'translate');
   await page.locator('#h5-tr-model').fill('edited-model'); // Save is disabled until the card changes
   await press(page.locator('#h5-tr-save'));
   await page.waitForFunction(() => document.getElementById('h5-tr-feedback').textContent === 'Translation settings saved');
   await page.waitForFunction(() => (document.getElementById('h5-tr-sync') || {}).textContent === 'Copying to linked devices…');
   await page.waitForFunction(() => (document.getElementById('h5-tr-sync') || {}).textContent === 'Copied to linked devices', null, { timeout: 12000 });
   // K02 is offline: the save says it waits for it.
+  await openRow(page, 'voice');
   await page.locator('#h5-vi-model').fill('edited-model');
   await press(page.locator('#h5-vi-save'));
   await page.waitForFunction(() => (document.getElementById('h5-vi-sync') || {}).textContent === 'Will be copied when K02 is online', null, { timeout: 12000 });
@@ -363,6 +365,7 @@ async function testHidden(browser, sync) {
   assert.deepEqual(parts, ['h5-sec-device-info', 'h5-sec-device-plugins', 'h5-sec-task-list-devices', 'h5-sec-engine-name', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-workdir', 'h5-sec-claude-code', 'h5-sec-claude-chat-limit']);
   // A save says Saved and nothing about copying.
   await openSettingsGroup(page, 'translation');
+  await openRow(page, 'translate');
   await page.locator('#h5-tr-model').fill('edited-again');
   await page.locator('#h5-tr-save').scrollIntoViewIfNeeded();
   await press(page.locator('#h5-tr-save'));

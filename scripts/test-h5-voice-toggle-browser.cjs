@@ -149,6 +149,7 @@ async function run(browser, { label, viewport, touch, minWidth }) {
   // The two ready switches and the start delays of the recording above (the fake microphone was live in it).
   await page.evaluate(() => window.VoiceInput.setEnabled(true));
   await openSwitch(page);
+  await page.locator('#h5-vi-mic-title').click(); // the row "Microphone" holds the switches and the start delays
   assert.equal(await page.locator('#h5-vi-stay').isChecked(), true, `${label}: stays ready after speaking by default`);
   assert.equal(await page.locator('#h5-vi-keep').isChecked(), false, `${label}: not kept ready all the time by default`);
   await page.locator('#h5-vi-times tbody tr').first().waitFor({ state: 'visible' });

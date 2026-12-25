@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import Button from '@mui/material/Button';
 import TextField from './TextField.jsx';
-import { api, confirmAsk, t } from './common.jsx';
-import { Actions, Feedback, Field, Hint, Section, SharedFrom, SwitchRow, failure, removedText, useFeedback, useOnOpen, useUnsavedGuard } from './Form.jsx';
+import { api, confirmAsk, t, tfill } from './common.jsx';
+import { Feedback, Field, SharedFrom, SwitchRow, failure, removedText, useFeedback, useOnOpen, useUnsavedGuard } from './Form.jsx';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
-import { useSettingsTab } from './DeviceTarget.jsx';
+import { SharedLock, useSettingsTab } from './DeviceTarget.jsx';
 import { KeyFrom } from './KeyFrom.jsx';
+import { FieldGrid, FormActions, FormColumn, HowItWorks, RowState, SettingRow, SettingsPart } from './SettingRows.jsx';
+import { translationRow } from './translation-rows.mjs';
 
 // Where the key of each provider is typed (once): its own group ("One key per provider" in docs/design/settings-sync.md). Texts are whole sentences.
 const KEY_PLACE = {
@@ -19,9 +21,9 @@ const hasKey = item => (item && item.has_key !== undefined ? item.has_key === tr
 const INSTRUCTIONS_MAX = 2000;
 const NO_EXTRA = { instructions: '', review: false };
 
-// "Translation" (`#h5-sec-translate`), the first card of the Translation group of the Shared tab: the service that translates what you type, with one key per
-// provider, the person's glossary and preferences and the "Review before sending" switch (both belong to the person, not to a provider, and are saved with
-// the card's Save button like the rest). Says when a linked service provides it (SharedFrom).
+// "Translation" (`#h5-sec-translate`), the first part of the Translation group: one row that says what is set up and opens its form (the service that
+// translates what you type, with one key per provider, the person's glossary and preferences and the "Review before sending" switch; both belong to the
+// person, not to a provider, and are saved with the form's Save like the rest). Says when a linked service provides it (SharedFrom).
 export function TranslateSection({ opened }) {
   const [providers, setProviders] = useState({});
   const [current, setCurrent] = useState('');
@@ -30,6 +32,7 @@ export function TranslateSection({ opened }) {
   const [extra, setExtra] = useState(NO_EXTRA); // { instructions, review } as edited
   const [loadedExtra, setLoadedExtra] = useState(NO_EXTRA); // as stored
   const [busy, setBusy] = useState(false);
+  const [chosen, setChosen] = useState(null); // the stored provider, null before the answer is read
   const [feedback, say, clearSaved] = useFeedback();
   const [synced, track] = useSyncAfterSave('translate');
   const saved = providers[current] || {};
@@ -54,6 +57,7 @@ export function TranslateSection({ opened }) {
       setCurrent(config.provider || ids[0] || '');
       setDrafts({});
       setShared(config.shared_from || null);
+      setChosen(config.provider || '');
       say('');
     } catch (error) { say(failure(error), true); }
   };
@@ -77,31 +81,45 @@ export function TranslateSection({ opened }) {
     finally { setBusy(false); }
   };
   useOnOpen(opened, () => (guard.unsaved() ? undefined : load()));
+  const row = translationRow(chosen === null ? null : { provider: chosen, providers, review: loadedExtra.review, shared });
+  const words = item => (item.args ? tfill(item.text, ...item.args) : t(item.text));
+  const body = (
+    <SharedLock part="translate">
+      <FormColumn>
+        <SharedFrom id="h5-tr-shared" from={shared} />
+        <TextField id="h5-tr-provider" select label={t('Translation service')} size="small" fullWidth value={current} onChange={event => { setCurrent(event.target.value); clearSaved(); }} slotProps={{ select: { native: true } }}>
+          {Object.keys(providers).map(id => <option key={id} value={id}>{`${providers[id].label}${hasKey(providers[id]) ? ` (${t('Key saved')})` : ''}`}</option>)}
+        </TextField>
+        {KEY_PLACE[current] ? <KeyFrom id="h5-tr-key" text={hasKey(saved) ? KEY_PLACE[current].has : KEY_PLACE[current].none} target={KEY_PLACE[current].group} /> : null}
+        <FieldGrid>
+          <Field id="h5-tr-url" label="Endpoint" value={field('baseUrl')} onChange={edit('baseUrl')} />
+          <Field id="h5-tr-model" label="Model" value={field('model')} onChange={edit('model')} />
+        </FieldGrid>
+        <SwitchRow
+          id="h5-tr-review-row" inputId="h5-tr-review" label={t('Review before sending')} secondary={t('Put the English in the box first; send it yourself')}
+          checked={extra.review} onChange={review => editExtra({ review })}
+        />
+        <TextField
+          id="h5-tr-instructions" label={t('Glossary and preferences')} size="small" fullWidth multiline minRows={3} maxRows={10} autoComplete="off"
+          helperText={t('Words and style the translation follows, one per line, for example "<Chinese term> = <English term>". At most 2000 characters.')}
+          value={extra.instructions} onChange={event => editExtra({ instructions: event.target.value })} slotProps={{ htmlInput: { maxLength: INSTRUCTIONS_MAX, spellCheck: false } }}
+        />
+        <HowItWorks><span id="h5-tr-hint">{t('The key of each provider is typed once, in its own group, stored encrypted and never sent to the browser. The selected provider is used after saving. Only input with Chinese is translated; terminals on remote engines work too.')}</span></HowItWorks>
+        <FormActions start={<Button id="h5-tr-clear" color="error" disabled={busy} onClick={() => void save(true)}>{t('Delete all settings')}</Button>}>
+          <Button id="h5-tr-save" variant="contained" disabled={busy || !guard.unsaved()} onClick={() => void save(false)}>{t('Save')}</Button>
+        </FormActions>
+        <Feedback id="h5-tr-feedback" feedback={feedback} />
+        <SyncNote id="h5-tr-sync" note={synced} />
+      </FormColumn>
+    </SharedLock>
+  );
   return (
-    <Section id="translate" title="Translation" aside={<ScopeLabel id="translate" scope="shared" />}>
-      <SharedFrom id="h5-tr-shared" from={shared} />
-      <TextField id="h5-tr-provider" select label={t('Translation service')} size="small" fullWidth value={current} onChange={event => { setCurrent(event.target.value); clearSaved(); }} slotProps={{ select: { native: true } }}>
-        {Object.keys(providers).map(id => <option key={id} value={id}>{`${providers[id].label}${hasKey(providers[id]) ? ` (${t('Key saved')})` : ''}`}</option>)}
-      </TextField>
-      {KEY_PLACE[current] ? <KeyFrom id="h5-tr-key" text={hasKey(saved) ? KEY_PLACE[current].has : KEY_PLACE[current].none} target={KEY_PLACE[current].group} /> : null}
-      <Field id="h5-tr-url" label="Endpoint" value={field('baseUrl')} onChange={edit('baseUrl')} />
-      <Field id="h5-tr-model" label="Model" value={field('model')} onChange={edit('model')} />
-      <SwitchRow
-        id="h5-tr-review-row" inputId="h5-tr-review" label={t('Review before sending')} secondary={t('Put the English in the box first; send it yourself')}
-        checked={extra.review} onChange={review => editExtra({ review })}
+    <SettingsPart sec="translate" title="Translation">
+      <SettingRow
+        rowKey="translate" title={t('Translation service')} titleId="h5-tr-row-title" side={<ScopeLabel id="translate" scope="shared" />}
+        desc={row.desc ? words(row.desc) : null} state={row.state ? <RowState tone={row.state.tone}>{words(row.state)}</RowState> : null}
+        unsaved={guard.unsaved()} more={body} moreId="h5-tr-form"
       />
-      <TextField
-        id="h5-tr-instructions" label={t('Glossary and preferences')} size="small" fullWidth multiline minRows={3} maxRows={10} autoComplete="off"
-        helperText={t('Words and style the translation follows, one per line, for example "<Chinese term> = <English term>". At most 2000 characters.')}
-        value={extra.instructions} onChange={event => editExtra({ instructions: event.target.value })} slotProps={{ htmlInput: { maxLength: INSTRUCTIONS_MAX, spellCheck: false } }}
-      />
-      <Hint>{t('The key of each provider is typed once, in its own group, stored encrypted and never sent to the browser. The selected provider is used after saving. Only input with Chinese is translated; terminals on remote engines work too.')}</Hint>
-      <Actions>
-        <Button id="h5-tr-clear" color="error" disabled={busy} onClick={() => void save(true)}>{t('Delete all settings')}</Button>
-        <Button id="h5-tr-save" variant="contained" disabled={busy || !guard.unsaved()} onClick={() => void save(false)}>{t('Save')}</Button>
-      </Actions>
-      <Feedback id="h5-tr-feedback" feedback={feedback} />
-      <SyncNote id="h5-tr-sync" note={synced} />
-    </Section>
+    </SettingsPart>
   );
 }

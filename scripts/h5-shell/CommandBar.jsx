@@ -8,7 +8,7 @@ import Typography from '@mui/material/Typography';
 import { Pill, api, errorText, named, t, useShared, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs'; // adds the envelope icons of the Mail app to the registry's icons ("UI icons" in docs/design/page-ui-icons.md)
-import { DENSE_SIZES, MotionFade, MotionSlide, TOUCH } from './theme.mjs';
+import { DENSE_SIZES, MotionSlide, TopSlide, TOUCH } from './theme.mjs';
 import { useStoreKeys } from './use-store.mjs';
 import { APPS_RECENT_KEY, cleanRecent, noteAppOpened } from './apps-recent.mjs';
 import { actionOf, appRows, emptyState, moveRow, searchCommands, sessionEntries } from './command-index.mjs';
@@ -22,7 +22,7 @@ import { cutTitleProps } from './cut-title.mjs';
 // The search and command bar ("The search and command bar" and "Built in step 4" in docs/design/apps-built-steps-1-5.md): one field that finds apps, sessions, tasks and
 // settings by their names and titles (command-index.mjs), and, while the field is empty, the Recent apps and the grid of the apps that are on. Opened by the search icon
 // of the header, Ctrl or Cmd+K and the pull down of a phone (CommandGestures.jsx); `state.commandBar` is `{ seq }` while it is open. It is a MUI Dialog (so the back button,
-// Escape and the focus trap are the page's): on a phone a full-screen page that slides in from the top (the top sheet look), on a computer a 640px dialog under the top edge.
+// Escape and the focus trap are the page's): on a phone a full-screen page that slides in from the top (the top sheet look), on a computer a 640px dialog under the top edge that slides down from it and goes back up.
 // What a row does: an app opens through its door (`ui.actions.openMindmaps`, `openLearn`, `openPrototypes`, `openMail`; an app with no page of its own, Settings), and an app
 // that is off is turned on first (PUT /api/apps/<id>, the same call as the switch of "Apps and plugins"); a session or a task opens through `ui.actions.openRow`; a setting through
 // `ui.actions.openSettings(id)`. Arrow keys move the selection, Enter opens it. Typing never animates (a search changes the list at once).
@@ -37,7 +37,7 @@ const ROW_ID = index => `h5-cmd-row-${index}`;
 
 export function CommandBar({ state, ui }) {
   const open = Boolean(state.commandBar);
-  // The body is drawn again from scratch at each opening (the text, the selection) and stays as it was while the bar fades out.
+  // The body is drawn again from scratch at each opening (the text, the selection) and stays as it was while the bar goes.
   const seq = useRef(0);
   const restore = useRef(true); // the focus goes back to where it was on Escape, not after a result was chosen (that result takes the focus)
   if (state.commandBar && seq.current !== state.commandBar.seq) { seq.current = state.commandBar.seq; restore.current = true; }
@@ -47,7 +47,7 @@ export function CommandBar({ state, ui }) {
   return (
     <Dialog
       id="h5-command-bar" open={open} onClose={close} fullScreen={!wide} maxWidth={false} disableRestoreFocus={!restore.current}
-      slots={{ transition: wide ? MotionFade : MotionSlide }}
+      slots={{ transition: wide ? TopSlide : MotionSlide }}
       slotProps={{ transition: wide ? {} : { direction: 'down' }, paper: { className: 'h5-command-paper', 'aria-label': t('Search'), sx: wide ? { ...WIDE_PAPER, width: touch ? WIDE_WIDTH : DENSE_WIDTH } : PHONE_PAPER } }}
       sx={wide ? { '& .MuiDialog-container': { alignItems: 'flex-start' } } : undefined}
     >

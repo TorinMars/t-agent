@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef } from 'react';
 import Box from '@mui/material/Box';
 import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
@@ -6,21 +6,20 @@ import Typography from '@mui/material/Typography';
 import { named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { NavMenuButton } from './NavMenuButton.jsx';
-import { MotionSlide, PanelFade, PANEL_DURATION, DIALOG_RADIUS, dense, DENSE_SIZES } from './theme.mjs';
+import { MotionSlide, DIALOG_RADIUS, dense, DENSE_SIZES } from './theme.mjs';
 import { SHEET_HEADER_SX, SheetHandle, useSwipeUp } from './top-sheet.jsx';
 import { trackSub } from './layer-subs.mjs';
-import { pageIn } from './motion.mjs';
-import { isSwitching } from './panels.mjs';
+import { PanelDrop } from './PanelDrop.jsx';
 
 // The shared frame of a top layer ("The layers" and "The panel" in docs/design/page-navigation.md): MUI's Drawer from the top (like the design document and the file tree
 // sheets: `top-sheet.jsx`), so the focus trap, Escape and the system's Back (back.mjs) come with it. The session page stays as it is under it: no scroll lock and no
 // resize, so the terminal keeps its size and keeps running, and the draft is untouched.
 //
 // Computer (`wide`): THE panel every app has, T-Attention, Settings and the pages over it included: the whole height and the whole width right of the rail (the rail
-// stays usable), square corners, a title row with the close button at the top right (40px with a pointer, 56px in touch input mode), no grip. It only fades, in and
-// out (theme.mjs `PanelFade`): it is a destination that covers the session page, not a sheet that travels. There is no other size: an app's screen uses this frame and draws
-// none of its own (test/app-frame.test.js). Mind maps has the same rectangle with its own frame (MindmapLayer.jsx). One panel taking another's place does not slide:
-// the frame stays and the content fades in (panels.mjs).
+// stays usable), square corners, a title row with the close button at the top right (40px with a pointer, 56px in touch input mode), no grip. It is a layer over the
+// terminal: it comes down from the top and goes back up (PanelDrop.jsx), with the Drawer's shadow under its lower edge while it travels. There is no other size: an app's
+// screen uses this frame and draws none of its own (test/app-frame.test.js). Mind maps has the same rectangle with its own frame (MindmapLayer.jsx). One panel taking
+// another's place slides down over it, and the old one stays still under it until the new one has arrived.
 // Phone (Settings, Prototypes and Learn): 88dvh high over the full width, with the title row and the grip at the bottom edge (a swipe up on the header or the grip
 // follows the finger and closes it); the root ends above the Listen mini bar. A tap beside it closes it. The title row starts with the phone's menu button, which
 // opens the navigation drawer over the sheet; a sheet with a title row of its own draws it there itself.
@@ -44,6 +43,8 @@ const ROOT_SX = {
     [`body:has(#h5-learn-listen[data-layout="side"]) &#h5-learn ${SIDE}`]: { marginRight: '400px' },
   },
 };
+// The panel's root is the rectangle it travels in: nothing of it (its shadow included) is drawn over the rail or the Listen mini bar.
+const WIDE_ROOT_SX = { overflow: 'hidden' };
 const PAPER_SX = {
   height: 'min(88dvh, 100%)', maxHeight: 'none', width: '100%', maxWidth: LAYER_WIDTH, mx: 'auto', borderRadius: `0 0 ${DIALOG_RADIUS}px ${DIALOG_RADIUS}px`, backgroundImage: 'none',
   display: 'flex', flexDirection: 'column', overflow: 'hidden', pt: 'env(safe-area-inset-top)', color: 'text.primary',
@@ -52,7 +53,7 @@ const PAPER_SX = {
 };
 
 // The panel of a computer: it fills its root (which starts right of the rail and ends above the Listen mini bar), and keeps clear of a tablet's safe areas.
-const PANEL_SX = { height: '100%', maxWidth: 'none', borderRadius: 0, boxShadow: 'none', pr: 'env(safe-area-inset-right)', pb: 'env(safe-area-inset-bottom)' };
+const PANEL_SX = { height: '100%', maxWidth: 'none', borderRadius: 0, pr: 'env(safe-area-inset-right)', pb: 'env(safe-area-inset-bottom)' };
 
 // A phone's title row: the menu button 4px from the edge, its 24px icon then where the title was.
 const PHONE_BAR_SX = { pl: 0.5 };
@@ -70,9 +71,6 @@ export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = 
   sub = null, paperClassName = '', paperProps = null, rootProps = null, zIndex = 0, restoreFocus = false, children }) {
   const swipe = useSwipeUp(() => onClose());
   const context = useMemo(() => ({ wide }), [wide]);
-  const switching = wide && isSwitching();
-  // The content of a panel that took another's place fades in (MD2 fade through); the frame does not move.
-  const entered = useCallback(node => { if (node && wide && isSwitching()) pageIn(node); }, [wide]);
   const handle = (event, reason) => {
     if (reason === 'backdropClick') { onClose(); return; }
     if (!onStep) { onClose(); return; }
@@ -102,18 +100,18 @@ export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = 
   }, [wide, open, id]);
   return (
     <Drawer
-      anchor="top" id={id} {...rootProps} data-nav-page={wide ? undefined : ''} data-surface={surface} data-layer={surface} data-layout={wide ? 'wide' : undefined} open={open} onClose={handle} sx={[ROOT_SX, zIndex ? { zIndex: theme => theme.zIndex.drawer + zIndex } : null]}
-      {...(wide ? { slots: { transition: PanelFade }, transitionDuration: switching ? 0 : PANEL_DURATION } : {})}
+      anchor="top" id={id} {...rootProps} data-nav-page={wide ? undefined : ''} data-surface={surface} data-layer={surface} data-layout={wide ? 'wide' : undefined} open={open} onClose={handle} sx={[ROOT_SX, wide && WIDE_ROOT_SX, zIndex ? { zIndex: theme => theme.zIndex.drawer + zIndex } : null]}
+      {...(wide ? { slots: { transition: PanelDrop } } : {})}
       ModalProps={{ disableScrollLock: true, closeAfterTransition: false, ...(wide ? { disableEnforceFocus: true, disableRestoreFocus: !restoreFocus } : {}) }}
       slotProps={{
         transition: { onExited },
-        // The panel covers all the scrim would dim: none is drawn, so its fade is from and to the session page itself.
-        ...(wide ? { backdrop: { invisible: true } } : {}),
+        // The panel covers all the scrim would dim: none is drawn, so it slides over the session page itself.
+        ...(wide ? { backdrop: { invisible: true, transitionDuration: 0 } } : {}),
         paper: { className: `h5-layer ${paperClassName}`.trim(), role: 'dialog', 'aria-modal': 'true', ...(bar ? { 'aria-labelledby': titleId } : { 'aria-label': label || title }), ...(wide ? { 'data-full': '' } : {}), ...paperProps, ...swipe, sx: [PAPER_SX, wide && PANEL_SX].filter(Boolean) },
       }}
     >
       <LayerContext.Provider value={context}>
-        <Box ref={entered} className="h5-layer-body" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden' }}>
+        <Box className="h5-layer-body" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative', overflow: 'hidden' }}>
           {bar ? (
             <Box className="h5-layer-bar" data-layer-bar sx={[SHEET_HEADER_SX, wide && PANEL_BAR_SX, !wide && PHONE_BAR_SX]}>
               {/* A phone: the menu button of every destination's page (NavMenuButton.jsx). */}

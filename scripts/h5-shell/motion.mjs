@@ -87,8 +87,6 @@ export const DURATION = {
   pageOut: 90, // a destination page that goes (MD2 fade through: the outgoing part)
   layerIn: 225, // a top layer that is pulled down (MD2: a sheet enters with the decelerate curve)
   layerOut: 195, // a top layer that goes back up (the accelerate curve)
-  panelIn: 150, // a computer's panel that opens: a fade (MD2 entering)
-  panelOut: 90, // a computer's panel that closes: a shorter fade (MD2 leaving)
 };
 export const PAGE_SCALE = 0.92; // MD2 fade through: the incoming page grows from 92%
 export const ROW_SHIFT_PX = 4; // a row that comes starts this far above its place
@@ -108,7 +106,7 @@ export function canAnimate(el) {
 // Plays one animation of ours on `el` with Web Animations: `kind` names it, `keyframes` change only transform and opacity. With reduce motion the
 // transform keyframes go and what is left is a fade of at most SOFT_FADE.enter (nothing when nothing is left), and an exit (`exit: true`, something
 // that goes) is not played at all: it is gone at once. Returns the Animation, or null.
-export function play(el, kind, keyframes, { duration, easing = EASING.standard, exit = false } = {}) {
+export function play(el, kind, keyframes, { duration, easing = EASING.standard, exit = false, fill } = {}) {
   if (!canAnimate(el)) return null;
   let frames = keyframes;
   let ms = duration;
@@ -118,7 +116,7 @@ export function play(el, kind, keyframes, { duration, easing = EASING.standard, 
     if (!frames.some(frame => 'opacity' in frame)) return null;
     ms = Math.min(duration, SOFT_FADE.enter);
   }
-  const animation = el.animate(frames, { duration: ms, easing });
+  const animation = el.animate(frames, { duration: ms, easing, ...(fill ? { fill } : {}) });
   animation.id = `${MOTION_ID}:${kind}`;
   return animation;
 }
@@ -166,15 +164,105 @@ export function pageOut(el) {
   return play(el, 'page-out', [{ opacity: 1 }, { opacity: 0 }], { duration: DURATION.pageOut, easing: EASING.accelerate, exit: true });
 }
 
-// A computer's panel drawn as a plain element (the mind map's; TopLayer.jsx's has the same pair in theme.mjs `PanelFade`). It is a destination that
-// covers the session page, so it only fades, in and out, and never slides ("The panel" in docs/design/page-navigation.md). With reduce motion both are
-// immediate.
-export function panelIn(el) {
-  if (prefersReducedMotion()) return null;
-  return play(el, 'panel-in', [{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.panelIn, easing: EASING.decelerate });
+// ---- A computer's panel ("The panel" in docs/design/page-navigation.md) ----
+// It comes down from the top edge over the session page and goes back up: only `transform`, the durations and curves of a top layer. The same functions move
+// MUI's panels (PanelDrop.jsx), the plate under them (PanelPlate.jsx) and the mind maps' plain view (public/js/h5.js). While an element travels it carries
+// `data-panel-moving` (its shadow, where it has none of its own). With reduce motion all of it is immediate (`play` drops the transforms).
+const PANEL_ABOVE = 'translateY(-100%)';
+const PANEL_UNDER_Z = '1199'; // a panel that is being replaced: under the panels (the theme's drawer, 1200), over the plate (1198)
+export const PANEL_HOLD_MS = 4000; // the longest a replaced panel waits for the new one (a screen whose code does not come)
+let opening = null; // the plate of the open panel: { plate, covered: a panel has been shown on it }
+const held = new Map(); // replaced panels that stay until the new one has arrived: element -> { done, zIndex, timer }
+
+const panelAnimations = el => (typeof el.getAnimations === 'function' ? el.getAnimations().filter(a => isOurs(a, 'panel-in') || isOurs(a, 'panel-out')) : []);
+// The transform the element is drawn with now, or null.
+function seenTransform(el) {
+  const transform = getComputedStyle(el).transform;
+  return transform && transform !== 'none' ? transform : null;
 }
+function travel(el, kind, from, to, options) {
+  const animation = play(el, kind, [{ transform: from }, { transform: to }], options);
+  if (!animation) return null;
+  el.setAttribute('data-panel-moving', '');
+  if (animation.addEventListener) animation.addEventListener('finish', () => el.removeAttribute('data-panel-moving'));
+  return animation;
+}
+function unhold(el) {
+  const entry = held.get(el);
+  if (!entry) return null;
+  held.delete(el);
+  clearTimeout(entry.timer);
+  return entry;
+}
+// A replaced panel that is opened again before the new one has arrived: it is no longer held. Returns whether it was.
+export function panelUnhold(el) {
+  const entry = unhold(el);
+  if (!entry) return false;
+  el.style.zIndex = entry.zIndex;
+  el.inert = false;
+  return true;
+}
+// The new panel has arrived: the ones it replaced are taken away (`except`: the element that arrived, which may itself have been replaced meanwhile).
+function releaseHeld(except) {
+  for (const el of [...held.keys()]) {
+    if (except && el.contains(except)) continue;
+    unhold(el).done();
+  }
+}
+
+// The plate of the panel is drawn (`el`) or taken away (null). A plate that comes while no panel was open slides down at once.
+export function panelPlate(el, { switching = false } = {}) {
+  if (!el) { opening = null; releaseHeld(); return; }
+  opening = { plate: el, covered: switching };
+  if (!switching) travel(el, 'panel-in', PANEL_ABOVE, 'none', { duration: DURATION.layerIn, easing: EASING.decelerate });
+}
+
+// A panel is shown. It comes down from above the window, or from where it is seen when it was on its way up. The first panel of an opening belongs to the
+// plate's slide: while that runs it joins it at the same progress, and after it has ended it is shown in place, so the opening is seen once. A panel that takes
+// another's place (`switching`) or lies over one (a page over Settings) always slides. `inPlace`: it was held where it is (`panelUnhold`) and stays there.
+export function panelIn(el, { switching = false, inPlace = false } = {}) {
+  if (!el) return null;
+  const mine = panelAnimations(el);
+  const from = mine.length ? seenTransform(el) : null;
+  for (const animation of mine) animation.cancel();
+  el.removeAttribute('data-panel-moving');
+  let at = 0;
+  let slide = !inPlace || Boolean(from);
+  if (slide && !from && !switching && opening) {
+    const plate = running(opening.plate, 'panel-in');
+    if (plate) at = plate.currentTime || 0;
+    else if (!opening.covered) slide = false;
+  }
+  if (opening) opening.covered = true;
+  const animation = slide ? travel(el, 'panel-in', from || PANEL_ABOVE, 'none', { duration: DURATION.layerIn, easing: EASING.decelerate }) : null;
+  if (!animation) { releaseHeld(el); return null; }
+  if (at) animation.currentTime = at;
+  animation.addEventListener?.('finish', () => releaseHeld(el));
+  return animation;
+}
+
+// A panel is closed: it goes back up out of the top edge and stays there (`fill`) until it is taken away. Returns the Animation, or null (immediate).
 export function panelOut(el) {
-  return play(el, 'panel-out', [{ opacity: 1 }, { opacity: 0 }], { duration: DURATION.panelOut, easing: EASING.accelerate, exit: true });
+  if (!el) return null;
+  const from = seenTransform(el) || 'none';
+  for (const animation of panelAnimations(el)) animation.cancel();
+  return travel(el, 'panel-out', from, PANEL_ABOVE, { duration: DURATION.layerOut, easing: EASING.accelerate, exit: true, fill: 'forwards' });
+}
+
+// A panel whose place another one takes: it stays where it is, inert and under the new one, until that one has arrived; then `done` takes it away.
+export function panelHold(el, done) {
+  if (!el || prefersReducedMotion() || (typeof document !== 'undefined' && document.hidden)) { done(); return; }
+  unhold(el);
+  held.set(el, { done, zIndex: el.style.zIndex, timer: setTimeout(() => { if (unhold(el)) done(); }, PANEL_HOLD_MS) });
+  el.inert = true;
+  el.style.zIndex = PANEL_UNDER_Z;
+}
+
+// A plain element that was taken out of view and stays in the page (the mind map's): nothing of a panel's motion is left on it.
+export function panelClear(el) {
+  unhold(el);
+  for (const animation of panelAnimations(el)) animation.cancel();
+  el.removeAttribute('data-panel-moving');
 }
 
 // A page that is drawn while it is open and kept for its exit: `present` stays true after `open` turned false until `done()` (its exit ended). With
@@ -229,4 +317,4 @@ export function useLeaveWith(open, ids) {
 
 // The plain scripts of the page (public/js/h5.js) ask through `window.TAMotion`: the shell module runs before them (h5.html). `pageIn` / `pageOut`
 // give the full-window mind map the destinations' motion.
-if (typeof window !== 'undefined') window.TAMotion = { reduced: prefersReducedMotion, subscribe: subscribeReducedMotion, pageIn, pageOut, layerIn, layerOut, panelIn, panelOut };
+if (typeof window !== 'undefined') window.TAMotion = { reduced: prefersReducedMotion, subscribe: subscribeReducedMotion, pageIn, pageOut, layerIn, layerOut, panelIn, panelOut, panelHold, panelClear };

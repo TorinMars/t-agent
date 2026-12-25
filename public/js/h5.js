@@ -4122,6 +4122,8 @@
     s.sync = message.resize_sync === true && Number.isInteger(message.cols) && Number.isInteger(message.rows);
     s.ptySize = s.sync ? { cols: message.cols, rows: message.rows } : null;
     forgetAsk(s);
+    // `onopen` sent a size before this history said how to ask: the history may carry the size from before it, and the PTY takes it. So it counts as asked.
+    if (s.sync && s.sentSize && (s.sentSize.cols !== message.cols || s.sentSize.rows !== message.rows)) awaitAnswer(s, s.asked = s.sentSize);
     const history = typeof message.data === 'string' ? message.data : '';
     const write = s.clipboard ? (data, done) => s.clipboard.writeHistory(data, done) : (data, done) => s.term.write(data, done); // a replayed OSC 52 never asks again
     write(history, () => {

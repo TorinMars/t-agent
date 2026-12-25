@@ -8,15 +8,15 @@ import ListItemButton from '@mui/material/ListItemButton';
 import ListItemText from '@mui/material/ListItemText';
 import TextField from './TextField.jsx';
 import Typography from '@mui/material/Typography';
-import { api, confirmAsk, named, t } from './common.jsx';
+import { api, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { DeviceGroups } from './Engines.jsx';
 import { AppsGroup } from './AppsGroup.jsx';
-import { Actions, Feedback, Field, Group, Hint, Section, SettingsNav, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
+import { SettingsNav, SwitchRow } from './Form.jsx';
 import { GROUP_PAGES, groupInfo, settingsTarget } from './settings-target.mjs';
 import { groupHasTabs, tabForTarget } from './settings-tabs.mjs';
-import { ScopeLabel, refreshSettingsSync } from './ScopeLabel.jsx';
-import { InTab, LocalOnly, chooseTab, refreshDeviceTargets, useDeviceTargets, useSettingsTab } from './DeviceTarget.jsx';
+import { refreshSettingsSync } from './ScopeLabel.jsx';
+import { chooseTab, refreshDeviceTargets, useDeviceTargets, useSettingsTab } from './DeviceTarget.jsx';
 import { refreshMainEngine } from './main-engine-store.mjs';
 import { queryTokens, searchSettings } from './settings-search.mjs';
 import InputAdornment from '@mui/material/InputAdornment';
@@ -25,10 +25,7 @@ import { SettingsIndex } from './SettingsIndex.jsx';
 import { UsageRecordingGroup } from './UsageData.jsx';
 import { VersionUpdatesGroup } from './VersionUpdates.jsx';
 import { AgentChangesGroup } from './AgentChanges.jsx';
-import { AccessAlertsSection, AccessDevicesSection } from './AccessLog.jsx';
-import { PasskeysSection } from './Passkeys.jsx';
-import { LinkedAnswersSection } from './LinkedAnswersSettings.jsx';
-import { TokenList } from './AttentionSettings.jsx';
+import { AccountSecurityGroup } from './AccountSecurityGroup.jsx';
 import { useVoiceEnabled } from './VoiceSettings.jsx';
 import { KeysStorageGroup, NewSessionsGroup, SoundGroup, TranslationGroup } from './SettingsGroups.jsx';
 import { PluginsGroup } from './PluginMarketGroup.jsx';
@@ -47,83 +44,6 @@ import { SHEET_HEADER_SX } from './top-sheet.jsx';
 
 // The address this page was opened at, to come back to after a login or a switch: `/` or `/h5` (an iPhone Home Screen app starts at /h5).
 const pagePath = () => (/^\/h5(\/|$)/.test(location.pathname) ? '/h5' : '/');
-
-// "Account and security": the alerts about new devices (shared, the Shared tab), then the access mode of a device, the authenticator, the passkeys beside its code (Passkeys.jsx, not in local-access mode), the devices that used this service
-// with their sign-ins (AccessLog.jsx) and the CLI tokens (AttentionSettings.jsx). Log out is a button in the foot of the home's list (LogoutButton).
-function AccountGroup({ ui, request }) {
-  const [opened, setOpened] = useState(0);
-  const [info, setInfo] = useState({ local: false, loopbackOnly: false, host: '', bound: false });
-  const [loaded, setLoaded] = useState(false);
-  const [code, setCode] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [feedback, say] = useFeedback();
-  const load = async () => {
-    try {
-      const user = await api('GET', '/auth/me');
-      setInfo({ local: user.access_mode === 'local', loopbackOnly: ['127.0.0.1', '::1', 'localhost'].includes(user.listen_host), host: user.listen_host, bound: Boolean(user.authenticator_bound) });
-      setLoaded(true);
-      say('');
-    } catch (error) { say(failure(error), true); }
-  };
-  const switchMode = async () => {
-    if (!info.local && !await confirmAsk({
-      title: t('Switch to local access only?'),
-      body: [t('No code is needed after the switch.'), t('Phones, other computers and remote clients (including connections that use this Client as an engine) can no longer reach it.'), t('Sessions on other devices end immediately.')],
-      confirmLabel: t('Switch'), destructive: true,
-    })) return;
-    setBusy(true);
-    say('');
-    try {
-      const result = await api('POST', '/auth/mode', info.local ? { mode: 'remote', code: code.trim() } : { mode: 'local' });
-      // A phone is not the local machine: switching to local access only locks this page out too.
-      if (result.locked_out) { say('Switched to local access only. This device is not the local machine and can no longer connect; use the browser on the server itself.'); return; }
-      location.replace(pagePath());
-    } catch (error) {
-      const data = error.data || {};
-      if (data.error === 'AUTHENTICATOR_BINDING_REQUIRED') { location.href = (data.redirect || '/auth/setup?return_to=/').replace(/return_to=[^&]*/, `return_to=${pagePath()}`); return; }
-      const known = { AUTH_CODE_INVALID: 'The code is invalid or already used. Wait for the next code.', AUTH_RATE_LIMITED: 'Too many attempts. Try again in 15 minutes.' }[data.error];
-      say(known || `${t('Switch failed')}: ${error.message}`, true);
-    } finally { setBusy(false); }
-  };
-  const hint = !loaded ? '' : t(info.local
-    ? 'Only access from this machine is accepted, with no code; other devices and remote clients cannot reach this client.'
-    : 'An authenticator login is required; phones, other computers and remote clients can connect.')
-    + (!info.local && info.loopbackOnly ? ` ${t('Note: the service currently listens only on')} ${info.host}. ${t('To let other devices connect, set HOST=0.0.0.0 in .env and restart the service.')}` : '');
-  return (
-    <Group id="account-security" title="Account and security" onOpen={() => { setOpened(count => count + 1); void load(); }} request={request}>
-      <InTab part="access-alerts"><AccessAlertsSection opened={opened} /></InTab>
-      <InTab part="linked-answers"><LinkedAnswersSection opened={opened} /></InTab>
-      <InTab part="access">
-        <Section id="access" title="Access mode" aside={<ScopeLabel id="access" />}>
-          <LocalOnly id="h5-access-remote">
-            <Typography id="h5-access-title" variant="body1" component="strong" className="h5-setting-minor">{loaded ? t(info.local ? 'Local access only' : 'Authenticator + allow external access') : ''}</Typography>
-            <Hint id="h5-access-hint">{hint}</Hint>
-            {info.local && info.bound ? (
-              <Box id="h5-access-code-row">
-                <Field id="h5-access-code" label="6-digit authenticator code (verified when switching back to external access)" value={code} onChange={event => setCode(digitsOnly(event.target.value, 6))} autoComplete="one-time-code" htmlInput={{ inputMode: 'numeric' }} />
-              </Box>
-            ) : <span id="h5-access-code-row" hidden />}
-            <Actions>
-              <Button id="h5-access-switch" variant="contained" disabled={busy || !loaded} onClick={() => void switchMode()}>{loaded ? t(info.local ? 'Switch to: authenticator + external access' : 'Switch to: local access only (no verification)') : ''}</Button>
-            </Actions>
-            <Feedback id="h5-access-feedback" feedback={feedback} />
-          </LocalOnly>
-        </Section>
-      </InTab>
-      <InTab part="authenticator">
-        <Section id="authenticator" title="Authenticator" aside={<ScopeLabel id="authenticator" />}>
-          <LocalOnly id="h5-authenticator-remote">
-            <Hint>{t('Computer and phone share one binding. A login lasts 30 days and renews while in use. Replacing it ends the old authenticator, its recovery codes and other devices’ logins at once.')}</Hint>
-            <Actions><Button id="h5-authenticator-replace" component="a" href={`/auth/setup?return_to=${pagePath()}`}>{t('Replace authenticator')}</Button></Actions>
-          </LocalOnly>
-        </Section>
-      </InTab>
-      <InTab part="passkeys"><PasskeysSection opened={opened} local={!loaded || info.local} ui={ui} /></InTab>
-      <InTab part="access-devices"><AccessDevicesSection opened={opened} /></InTab>
-      <InTab part="cli-tokens"><TokenList opened={opened} /></InTab>
-    </Group>
-  );
-}
 
 // ---- The page: the group list and one page per group -------------------------------------------------------------------------------------------
 
@@ -503,7 +423,7 @@ function SettingsPage({ state, ui, open, done }) {
       <SoundGroup ui={ui} request={requestFor('sound-vibration')} />
       <KeysStorageGroup request={requestFor('keys-storage')} />
       <DeviceGroups state={state} ui={ui} request={requestFor('engines')} detailsRequest={requestFor('connection-details')} envRequest={requestFor('environment')} />
-      <AccountGroup ui={ui} request={requestFor('account-security')} />
+      <AccountSecurityGroup ui={ui} request={requestFor('account-security')} />
       <AppsGroup request={requestFor('phone-mac-apps')} />
       <PluginsGroup state={state} ui={ui} request={requestFor('plugins')} pageRequest={passed && passed.page ? passed : null} />
       <UsageRecordingGroup ui={ui} request={requestFor('usage-recording')} />

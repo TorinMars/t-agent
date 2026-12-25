@@ -76,7 +76,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     const calls = () => page.evaluate(() => window.calls.filter(call => !call.url.startsWith('/api/system/') && !call.url.startsWith('/api/service-links') && call.url !== '/api/device-settings/devices' && call.url !== '/api/settings-sync' && call.url !== '/api/main-engine' && !/^\/api\/attention(\/updates)?(\?|$)/.test(call.url) && !call.url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(call.url) && call.url !== '/api/apps' && !call.url.startsWith('/api/usage-time/summary') && !/^\/api\/(plugin-market\/(status|installed)|attention\/(plugins|market))$/.test(call.url))); // the rows of the home's Apps section read the apps and their use, and the counts of "Apps and plugins" (catalogue-read.mjs); the first screen reads the two usage switches (usage-track.mjs, usage-time.mjs)
     assert.equal(await page.locator('#h5-settings-tabs').count(), 0, 'no tabs without a linked device');
     const GROUPS = ['New sessions', 'Translation and voice input', 'Touch, sound and vibration', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Apps and plugins', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates']; // the group rows of the home, in the order of its sections (the page rows and the app rows are not groups)
-    assert.equal((await calls()).length, 0, 'nothing is read until a group is opened');
+    assert.deepEqual((await calls()).map(call => call.url), [], 'nothing is read until a group is opened');
     assert.deepEqual(await listedTitles(page), GROUPS);
     // The first page: the groups as one-line rows (a 44px touch target at least), then the foot with the language and Log out, Log out last.
     const rows = await page.evaluate(() => [...document.querySelectorAll('#h5-settings .h5-settings-group-item')].map(el => ({ id: el.id, height: Math.round(el.getBoundingClientRect().height), text: el.querySelector('.MuiListItemText-primary').textContent })));
@@ -459,13 +459,13 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.waitForFunction(() => !document.querySelector('.h5-token-row'));
     assert.equal(await page.locator('#h5-token-list').textContent(), 'No tokens created yet');
 
-    // Access mode (in "Account and security"): external access is on; switching to local access only asks first, and a refused code is explained.
+    // Sign-in (in "Account and security"): external access is on; "Change…" asks first, and a refused code is explained.
     await openGroup('account-security');
-    assert.deepEqual(await page.locator('#h5-set-account-security .h5-setting-subheading').allTextContents(), ['Access mode', 'Authenticator', 'Passkeys', 'Devices and sign-ins', 'Recent events', 'tcli authorization failures', 'CLI tokens']);
-    await page.waitForFunction(() => document.getElementById('h5-access-switch').textContent !== '');
-    assert.equal(await page.locator('#h5-access-title').textContent(), 'Authenticator + allow external access');
-    assert.match(await page.locator('#h5-access-hint').textContent(), /listens only on 127\.0\.0\.1/);
-    assert.equal(await page.locator('#h5-access-code-row').isHidden(), true);
+    assert.deepEqual(await page.locator('#h5-set-account-security .h5-setting-subheading').allTextContents(), ['Alerts and requests', 'Sign-in', 'Passkeys', 'Devices and sign-ins', 'Recent events', 'CLI tokens']);
+    await page.waitForFunction(() => !document.getElementById('h5-access-switch').disabled);
+    assert.match(await page.locator('#h5-access-hint').textContent(), /^Authenticator and external access: a login is required/);
+    assert.match(await page.locator('#h5-access-listen').textContent(), /listens only on 127\.0\.0\.1/);
+    assert.equal(await page.locator('#h5-access-code').count(), 0, 'no code field in the page');
     await page.click('#h5-access-switch');
     const modeAsked = await answerConfirm(page, false, { touch: true });
     assert.match(modeAsked, /Switch to local access only\?/);
@@ -476,17 +476,20 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.waitForFunction(() => !document.getElementById('h5-access-feedback').hidden);
     assert.equal(await page.locator('#h5-access-feedback').textContent(), 'The code is invalid or already used. Wait for the next code.');
     assert.deepEqual((await calls()).find(call => call.url === '/auth/mode').body, { mode: 'local' });
-    // The code field takes a pasted "123 456" and keeps only digits.
+    // Local access only: "Change…" opens the dialog; its code field takes a pasted "123 456" and keeps only digits.
     await page.evaluate(() => { state.mode = 'local'; });
     await openGroup('connection-details');
     await openGroup('account-security');
-    await page.waitForFunction(() => !document.getElementById('h5-access-code-row').hidden);
+    await page.waitForFunction(() => /^Local access only:/.test(document.getElementById('h5-access-hint').textContent));
+    await page.click('#h5-access-switch');
+    await page.locator('#h5-access-code').waitFor();
     await page.fill('#h5-access-code', '12 34-56 78');
     assert.equal(await page.inputValue('#h5-access-code'), '123456');
-    await page.click('#h5-access-code');
     await page.fill('#h5-access-code', '');
     await page.keyboard.insertText('987 654');
     assert.equal(await page.inputValue('#h5-access-code'), '987654', 'a pasted or autofilled spaced code is not cut');
+    await page.locator('#h5-access-mode-cancel').tap();
+    await page.locator('#h5-access-mode').waitFor({ state: 'detached' });
     await page.evaluate(() => { state.mode = 'remote'; });
     assert.equal(await page.locator('#h5-authenticator-replace').getAttribute('href'), '/auth/setup?return_to=/', 'opened at /, the page comes back to /');
 

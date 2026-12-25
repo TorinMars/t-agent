@@ -2,30 +2,78 @@ import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
 import FormControlLabel from '@mui/material/FormControlLabel';
-import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
-import { api, confirmAsk, errorText, t } from './common.jsx';
+import { DialogError, Pill, api, confirmAsk, errorText, t } from './common.jsx';
 import { Actions, Feedback, Field, Hint, Section, SubHeading, failure, useFeedback } from './Form.jsx';
 import TextField from './TextField.jsx';
 import { BASE } from './attention-feed.mjs';
 import { AttentionGuide } from './AttentionGuide.jsx';
 import { ScopeLabel, ScopedHeading, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
-import { LocalOnly } from './DeviceTarget.jsx';
-import { SettingsPart, SwitchSettingRow } from './SettingRows.jsx';
+import { LocalOnly, OwnPageNote, useDeviceTarget } from './DeviceTarget.jsx';
+import { AddRow, NoteRow, RowNotes, SettingsPart, SwitchSettingRow, ThingRow } from './SettingRows.jsx';
+import { TcliFailures } from './AccessLog.jsx';
+import { pageLocale } from './ago.mjs';
+import { tokenLine } from './account-words.mjs';
+import { dense } from './theme.mjs';
 
 // The parts that came from the old "T-Attention" group of the settings sheet: the setup guide and the AI summary (the T-Attention page of the Plugin market,
 // PluginPage.jsx), the reminders of this page (the in-page notice and the sound; remembered in this browser: Touch, sound and vibration) and the CLI tokens
 // (`Authorization: Bearer tatt_...` for the `t-attention` CLI and the listener plugins; only /api/attention* accepts them: Account and security).
 // The token endpoints take the browser session only. A new token is shown once, here, and never again.
-const when = value => { const at = Date.parse(value || ''); return Number.isFinite(at) ? new Date(at).toLocaleString() : ''; };
 
-export function TokenList({ opened }) {
-  const [tokens, setTokens] = useState(null);
+// "Create a token": the name, then Create (One dialog pattern, docs/design/page-dialogs.md). `create(label)` resolves to '' or the sentence of a failure.
+function CreateTokenDialog({ open, onClose, create }) {
   const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const send = async event => {
+    event.preventDefault();
+    if (busy) return;
+    const label = name.trim();
+    if (!label) { setError(t('Enter a name for the token')); return; }
+    setBusy(true);
+    setError('');
+    const refused = await create(label);
+    setBusy(false);
+    if (refused) setError(refused); else onClose();
+  };
+  return (
+    <Dialog
+      id="h5-attention-token-dialog" open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="xs" aria-labelledby="h5-attention-token-dialog-title"
+      slotProps={{ transition: { onExited: () => { setName(''); setError(''); } } }}
+    >
+      <Box component="form" autoComplete="off" noValidate onSubmit={event => void send(event)}>
+        <DialogTitle id="h5-attention-token-dialog-title">{t('Create a token')}</DialogTitle>
+        <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+          <Field
+            id="h5-attention-token-name" label="Token name" value={name} autoFocus disabled={busy} error={Boolean(error)} placeholder={t('e.g. laptop claude')}
+            onChange={event => { setName(event.target.value); setError(''); }} htmlInput={{ maxLength: 60, enterKeyHint: 'done' }} sx={{ mt: 1 }}
+          />
+          {error ? <DialogError id="h5-attention-token-error">{error}</DialogError> : null}
+        </DialogContent>
+        <DialogActions>
+          <Button id="h5-attention-token-cancel" disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
+          <Button id="h5-attention-token-save" type="submit" variant="contained" disabled={busy}>{t('Create token')}</Button>
+        </DialogActions>
+      </Box>
+    </Dialog>
+  );
+}
+
+const smallButton = { whiteSpace: 'nowrap', ...dense({ minHeight: 28, paddingTop: 0, paddingBottom: 0 }) };
+
+// "CLI tokens" of Settings → Account and security: one row per token, "Create a token", then the refused tcli calls (AccessLog.jsx).
+export function TokenList({ opened }) {
+  const { remote } = useDeviceTarget();
+  const [tokens, setTokens] = useState(null);
+  const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState(null); // { name, token } shown once
   const [copyLabel, setCopyLabel] = useState('Copy');
-  const [busy, setBusy] = useState(false);
   const [feedback, say] = useFeedback();
   const codeNode = useRef(null);
   const load = async () => {
@@ -33,19 +81,16 @@ export function TokenList({ opened }) {
     catch (error) { setTokens([]); say(failure(error), true); }
   };
   useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- read each time the group is opened
-  const create = async () => {
-    const label = name.trim();
-    if (!label) { say('Enter a name for the token', true); return; }
-    setBusy(true);
+  const create = async label => {
+    say('');
     try {
       const result = await api('POST', `${BASE}/tokens`, { name: label });
       setCreated({ name: result.name || label, token: result.token });
       setCopyLabel('Copy');
-      setName('');
       say('Token created. Copy it now: it is shown only once.');
       await load();
-    } catch (error) { say(failure(error), true); }
-    finally { setBusy(false); }
+      return '';
+    } catch (error) { return failure(error); }
   };
   const revoke = async token => {
     if (!await confirmAsk({ title: t('Revoke this token?'), body: [{ raw: token.name }, t('Programs that use it stop working at once.')], confirmLabel: t('Revoke'), destructive: true })) return;
@@ -64,36 +109,38 @@ export function TokenList({ opened }) {
     }
   };
   return (
-    <Section id="cli-tokens">
-      <ScopedHeading label={<ScopeLabel />}><SubHeading>{t('CLI tokens')}</SubHeading></ScopedHeading>
+    <SettingsPart sec="cli-tokens" title="CLI tokens" aside={<ScopeLabel />}>
       {/* A new token is shown once: it never crosses a link, so another device's tokens are made on its own page. */}
-      <LocalOnly id="h5-attention-tokens-remote">
-        <Hint>{t('The t-attention command and the listener plugins (for example Claude Code hooks) sign in with a token. A token can only read and change T-Attention tasks.')}</Hint>
-        <Box id="h5-attention-tokens" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          {tokens && tokens.length ? tokens.map(token => (
-            <Paper key={token.id} variant="outlined" className="h5-attention-token" data-id={token.id} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, p: 1 }}>
-              <Box sx={{ minWidth: 0 }}>
-                <Typography component="strong" variant="body2" sx={{ display: 'block', fontWeight: 500, overflowWrap: 'anywhere' }} translate="no">{token.name}</Typography>
-                <Typography variant="caption" component="small" color="text.secondary" sx={{ display: 'block', overflowWrap: 'anywhere' }}>
-                  {`${t('Created')} ${when(token.created_at)} · ${token.last_used_at ? `${t('Last used')} ${when(token.last_used_at)}` : t('Never used')}`}
-                </Typography>
+      {remote ? <NoteRow><OwnPageNote id="h5-attention-tokens-remote" /></NoteRow> : (
+        <>
+          <Box id="h5-attention-tokens" role="list" aria-labelledby="h5-sec-cli-tokens-title">
+            {tokens && tokens.length ? tokens.map(token => (
+              <ThingRow
+                key={token.id} className="h5-attention-token" data-id={token.id} role="listitem" name={token.name} nameProps={{ color: token.revoked_at ? 'text.secondary' : 'text.primary' }}
+                desc={tokenLine(token, { t, locale: pageLocale() })} descProps={{ className: 'h5-attention-token-line' }}
+                chips={token.revoked_at ? <Pill className="h5-attention-token-revoked" label={t('Revoked')} sx={{ height: 20, fontSize: 12 }} /> : null}
+                actions={token.revoked_at ? null : <Button className="h5-attention-token-revoke" color="error" onClick={() => void revoke(token)} sx={smallButton}>{t('Revoke')}</Button>}
+              />
+            )) : tokens ? <NoteRow><Hint>{t('No tokens created yet')}</Hint></NoteRow> : null}
+          </Box>
+          <AddRow
+            id="h5-attention-token-create" title={t('Create a token')} onClick={() => setCreating(true)}
+            desc={t('The t-attention command and the listener plugins (for example Claude Code hooks) sign in with a token. A token can only read and change T-Attention tasks.')}
+          />
+          {created ? (
+            <NoteRow>
+              <Box id="h5-attention-token-created" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+                <Typography component="code" variant="body2" id="h5-attention-token-value" ref={codeNode} translate="no" sx={{ fontFamily: 'monospace', overflowWrap: 'anywhere', wordBreak: 'break-all', userSelect: 'all', minWidth: 0 }}>{created.token}</Typography>
+                <Button id="h5-attention-token-copy" onClick={() => void copy()} sx={{ flex: '0 0 auto', ...smallButton }}>{t(copyLabel)}</Button>
               </Box>
-              {token.revoked_at ? <Typography variant="caption" color="text.secondary" className="h5-attention-token-revoked">{t('Revoked')}</Typography>
-                : <Button size="small" className="h5-attention-token-revoke" onClick={() => void revoke(token)}>{t('Revoke')}</Button>}
-            </Paper>
-          )) : tokens ? <Hint>{t('No tokens created yet')}</Hint> : null}
-        </Box>
-        <Field id="h5-attention-token-name" label="Token name" value={name} onChange={event => setName(event.target.value)} placeholder={t('e.g. laptop claude')} htmlInput={{ maxLength: 60 }} />
-        <Actions><Button id="h5-attention-token-create" variant="contained" disabled={busy} onClick={() => void create()}>{t('Create token')}</Button></Actions>
-        {created ? (
-          <Paper id="h5-attention-token-created" variant="outlined" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, p: 1 }}>
-            <Typography component="code" variant="body2" id="h5-attention-token-value" ref={codeNode} translate="no" sx={{ fontFamily: 'monospace', overflowWrap: 'anywhere', wordBreak: 'break-all', userSelect: 'all' }}>{created.token}</Typography>
-            <Button id="h5-attention-token-copy" size="small" variant="outlined" onClick={() => void copy()} sx={{ flex: '0 0 auto' }}>{t(copyLabel)}</Button>
-          </Paper>
-        ) : null}
-        <Feedback id="h5-attention-token-feedback" feedback={feedback} />
-      </LocalOnly>
-    </Section>
+            </NoteRow>
+          ) : null}
+          <RowNotes><Feedback id="h5-attention-token-feedback" feedback={feedback} /></RowNotes>
+          <TcliFailures opened={opened} />
+          <CreateTokenDialog open={creating} onClose={() => setCreating(false)} create={create} />
+        </>
+      )}
+    </SettingsPart>
   );
 }
 

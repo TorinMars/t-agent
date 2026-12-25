@@ -43,18 +43,10 @@ async function openGroup(target, id, tab = null) {
     await settled(pageOf(target));
   }
   if (!tab && LEGACY_KIND[id]) {
-    const chosen = await target.evaluate(() => { const node = document.querySelector('#h5-settings-tabs [role="tab"][aria-selected="true"]'); return node ? node.id.replace('h5-settings-tab-', '') : null; });
+    const chosen = await chosenDeviceTab(target);
     if (chosen && (LEGACY_KIND[id] === 'shared') !== (chosen === 'shared')) tab = LEGACY_KIND[id] === 'shared' ? 'shared' : 'local';
   }
-  if (tab) {
-    const button = target.locator(`#h5-set-${group} #h5-settings-tab-${tab}`);
-    if (await button.count()) {
-      await button.scrollIntoViewIfNeeded();
-      await button.click();
-      await target.waitForFunction(value => document.getElementById(`h5-settings-tab-${value}`).getAttribute('aria-selected') === 'true', tab);
-      await settled(pageOf(target));
-    }
-  }
+  if (tab && (await target.locator(`#h5-set-${group} #h5-settings-tabs-row`).count())) await chooseDeviceTab(target, tab);
 }
 
 // A row of "Keys and storage" or "Translation and voice input" that opens its form (`cos`, `oss`, `deepseek`, `glm`, `translate`, `voice`): opened, unless it is open already. `force`: a phone's test may
@@ -74,6 +66,31 @@ async function backToList(target) {
   await target.locator('#h5-settings-back').click();
   await target.waitForFunction(() => { const page = document.getElementById('h5-settings-page'); return !page || !page.hasAttribute('data-open'); });
   await settled(pageOf(target));
+}
+
+// The device switch of a page with per-device parts (SettingsTabs.jsx): the row of tabs on a computer, the select "Settings of" on a phone. The chosen
+// entry is `data-tab` of the row in both.
+const chosenDeviceTab = target => target.evaluate(() => { const row = document.getElementById('h5-settings-tabs-row'); return row ? row.dataset.tab : null; });
+const isSelect = target => target.evaluate(() => Boolean(document.getElementById('h5-settings-device')));
+// Chooses the entry `value` and waits for nothing more: a question about unsaved edits may come first. `press` clicks or taps a tab.
+async function pressDeviceTab(target, value, press = locator => locator.click()) {
+  if (await isSelect(target)) {
+    await target.locator('#h5-settings-device').selectOption(String(value));
+    return;
+  }
+  const tab = target.locator(`#h5-settings-tab-${value}`);
+  await tab.scrollIntoViewIfNeeded();
+  await press(tab);
+}
+async function chooseDeviceTab(target, value, press) {
+  if ((await chosenDeviceTab(target)) !== String(value)) await pressDeviceTab(target, value, press);
+  await target.waitForFunction(wanted => document.getElementById('h5-settings-tabs-row').dataset.tab === wanted, String(value));
+  await settled(pageOf(target));
+}
+// The entries: [tab, words, disabled].
+async function deviceTabs(target) {
+  return (await isSelect(target) ? target.locator('#h5-settings-device option') : target.locator('#h5-settings-tabs [role="tab"]'))
+    .evaluateAll(nodes => nodes.map(node => [node.dataset.tab, (node.tagName === 'OPTION' ? node.textContent : node.innerText).replace(/\s+/g, ' ').trim(), node.disabled || node.getAttribute('aria-disabled') === 'true']));
 }
 
 // The groups in the home's list, in order (their ids), and their titles (the rows of the apps and the pages are not groups).
@@ -156,4 +173,4 @@ async function closeMouseHandle(page) {
 // The ids the header's More menu no longer holds.
 const GONE_FROM_MORE = ['h5-mouse-ball-program', 'h5-mouse-handle-shown', 'h5-handle-fan-switch', 'h5-handle-fade-switch', 'h5-header-vscode', 'h5-header-workflow'];
 
-module.exports = { openRow, openMouseHandle, closeMouseHandle, GONE_FROM_MORE, openGroup, backToList, groupShown, listedGroups, listedTitles, engineAction, engineActions, wideLayout, openPluginPage, closePluginPage, pluginPage };
+module.exports = { openRow, chosenDeviceTab, deviceTabs, pressDeviceTab, chooseDeviceTab, openMouseHandle, closeMouseHandle, GONE_FROM_MORE, openGroup, backToList, groupShown, listedGroups, listedTitles, engineAction, engineActions, wideLayout, openPluginPage, closePluginPage, pluginPage };

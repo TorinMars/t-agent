@@ -162,16 +162,20 @@ async function checkRemote(page, server, { touch }) {
   assert.equal(await row(page, DEVICE).locator('.h5-access-current').textContent(), 'This device');
   assert.equal(await row(page, 'old000000001').locator('.h5-access-revoked').textContent(), 'Signed out');
   const line = await row(page, 'phone00000001').locator('.h5-access-line').textContent();
-  assert.ok(/^First seen .+ · Last seen 3 h ago · 127\.0\.0\.1 \(tunnel\) · 3 addresses$/.test(line), line);
-  assert.ok(/· 127\.0\.0\.1$/.test(await row(page, DEVICE).locator('.h5-access-line').textContent()), 'this device keeps its plain address');
-  assert.equal(await row(page, 'phone00000001').locator('.h5-access-unconfirmed').innerText().then(text => text.replace(/\s+/g, ' ').trim()), 'Not confirmed yet It was me');
-  assert.equal(await row(page, DEVICE).locator('.h5-access-unconfirmed').count(), 0);
+  assert.match(line, /^Not confirmed yet · last seen 3 h ago · 127\.0\.0\.1 \(tunnel\) · 3 addresses · since [A-Z][a-z]{2} \d\d?(, \d{4})?$/);
+  assert.match(await row(page, DEVICE).locator('.h5-access-line').textContent(), /^Last seen 1 min ago · 127\.0\.0\.1 · since /, 'this device keeps its plain address');
+  // The device that is not confirmed is a row in the warning tone with both answers on it.
+  assert.equal(await page.locator('.h5-access-device.h5-access-unconfirmed').count(), 1);
+  assert.deepEqual(await row(page, 'phone00000001').locator('button:not(.h5-access-more)').allTextContents(), ['It was me', 'Sign out']);
   assert.match(await page.locator('#h5-access-ip-note').textContent(), /^All visits come from the tunnel/);
   assert.equal(await page.locator('#h5-access-local-hint').count(), 0);
 
-  // The refusals of the tcli relays of this machine: the hint, the count, one line each with the task or the scheduled task.
+  // The refusals of the tcli relays of this machine (a row of the tokens): the count, and behind "Show" the hint and one line each.
+  await page.locator('#h5-access-tcli-show').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#h5-access-tcli-failures').isVisible(), false, 'closed at first');
+  await press(page, touch, page.locator('#h5-access-tcli-show'));
   await page.locator('#h5-access-tcli-failures').waitFor({ state: 'visible' });
-  assert.equal(await page.locator('#h5-access-tcli-title').textContent(), 'tcli authorization failures');
+  assert.equal(await page.locator('#h5-access-tcli-title').textContent(), 'Refused tcli calls');
   assert.equal(await page.locator('#h5-access-tcli-hint').textContent(), 'A program is using an old terminal token: restart it in a terminal, or make it a scheduled task');
   assert.equal(await page.locator('#h5-access-tcli-count').textContent(), '53 refusals since this machine started (the last 2 are listed)');
   const failures = await page.locator('.h5-access-tcli-failure').allTextContents();
@@ -183,7 +187,7 @@ async function checkRemote(page, server, { touch }) {
   // The menus: this device can only be renamed; a signed-out device cannot be signed out again.
   assert.deepEqual(await menuItems(page, touch, DEVICE), ['h5-access-rename']);
   await closeMenu(page, DEVICE);
-  assert.deepEqual(await menuItems(page, touch, 'phone00000001'), ['h5-access-rename', 'h5-access-revoke', 'h5-access-forget']);
+  assert.deepEqual(await menuItems(page, touch, 'phone00000001'), ['h5-access-rename', 'h5-access-forget'], 'Sign out is on the row');
   await closeMenu(page, 'phone00000001');
   assert.deepEqual(await menuItems(page, touch, 'old000000001'), ['h5-access-rename', 'h5-access-forget']);
   await closeMenu(page, 'old000000001');
@@ -191,7 +195,7 @@ async function checkRemote(page, server, { touch }) {
   // "It was me".
   await press(page, touch, row(page, 'phone00000001').locator('.h5-access-confirm'));
   await wait(() => server.requests.some(r => r.method === 'POST' && r.path === '/api/access/devices/phone00000001/confirm'), 'confirm');
-  await row(page, 'phone00000001').locator('.h5-access-unconfirmed').waitFor({ state: 'detached' });
+  await page.locator('.h5-access-device.h5-access-unconfirmed').waitFor({ state: 'detached' });
 
   // Rename: Enter submits; the body is the name.
   await choose(page, touch, 'phone00000001', 'h5-access-rename');
@@ -205,7 +209,7 @@ async function checkRemote(page, server, { touch }) {
   await page.locator('#h5-access-rename').waitFor({ state: 'detached' });
   await row(page, 'phone00000001').locator('.h5-access-name', { hasText: 'My phone' }).waitFor();
 
-  // Sign out: a destructive confirmation, then POST revoke.
+  // Sign out (confirmed above, so it is in the menu again): a destructive confirmation, then POST revoke.
   await choose(page, touch, 'phone00000001', 'h5-access-revoke');
   await page.locator('#h5-access-revoke-dialog-text').waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-access-revoke-dialog-cancel', null, { timeout: 5000 }); // a destructive question starts on Cancel
@@ -225,15 +229,21 @@ async function checkRemote(page, server, { touch }) {
   await wait(() => server.requests.some(r => r.method === 'DELETE' && r.path === '/api/access/devices/old000000001'), 'forget');
   await row(page, 'old000000001').waitFor({ state: 'detached' });
 
-  // Events: 30, then Load more asks before the last id.
-  assert.equal(await page.locator('#h5-access-events .h5-access-event').count(), 30);
+  // Events: the three newest, then the rest in place; the server has more, so the row says so, and Load more asks before the last id.
+  const shownEvents = () => page.locator('#h5-access-events .h5-access-event:visible').count();
+  assert.equal(await shownEvents(), 3);
+  assert.equal(await page.locator('#h5-access-events-all').textContent(), 'Show more events');
+  await press(page, touch, page.locator('#h5-access-events-all'));
+  await page.locator('#h5-access-events-all').waitFor({ state: 'detached' });
+  assert.equal(await shownEvents(), 30);
   assert.equal(await page.locator('.h5-access-event[data-event="100"] .h5-access-event-what').textContent(), 'Signed in · Code accepted');
-  assert.match(await page.locator('.h5-access-event[data-event="97"] .h5-access-event-meta').textContent(), /· Unknown device · 127\.0\.0\.1$/);
+  assert.match(await page.locator('.h5-access-event[data-event="97"] .h5-access-event-meta').textContent(), /^Unknown device · 127\.0\.0\.1$/);
   assert.equal(await page.locator('.h5-access-event[data-event="95"] .h5-access-event-what').textContent(), 'Refused: signed out device');
   await press(page, touch, page.locator('#h5-access-events-more'));
   await wait(() => server.requests.some(r => r.path === '/api/access/events?before=71&limit=30'), 'load more');
   await page.locator('#h5-access-events .h5-access-event').nth(34).waitFor();
   await page.locator('#h5-access-events-more').waitFor({ state: 'detached' });
+  assert.equal(await shownEvents(), 35);
 
   // The alert switch: PUT on change.
   await openSecurity(page);
@@ -251,7 +261,7 @@ async function checkRemote(page, server, { touch }) {
   assert.ok(width <= (touch ? 390 : 1440), `no sideways scroll: ${width}`);
   if (touch) {
     assert.equal(await page.evaluate(() => document.documentElement.dataset.input), 'touch');
-    const small = await page.evaluate(() => [...document.querySelectorAll('#h5-sec-access-devices button, #h5-sec-access-alerts .h5-switch-row')]
+    const small = await page.evaluate(() => [...document.querySelectorAll('#h5-sec-access-devices button, #h5-sec-cli-tokens button, #h5-sec-access-alerts .h5-switch-row')]
       .filter(el => el.getClientRects().length).map(el => { const box = el.getBoundingClientRect(); return { cls: el.className, w: box.width, h: box.height }; })
       .filter(box => box.h < 43.5 || box.w < 43.5));
     assert.deepEqual(small, [], 'touch targets of at least 44px');

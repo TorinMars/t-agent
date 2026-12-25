@@ -107,18 +107,15 @@ test('in a browser page the same file sets window.TAPasskey, and the shell door 
 });
 
 test('the Settings card: the line of a row, the name rule, and the requests in their order', async () => {
-  const { passkeyLine, usedText, timeOf, nameProblem, addPasskey, listPasskeys, renamePasskey, removePasskey, PASSKEYS } = await load('passkeys.mjs');
+  const { passkeyLine, timeOf, nameProblem, addPasskey, listPasskeys, renamePasskey, removePasskey, PASSKEYS } = await load('passkeys.mjs');
   const now = new Date(2026, 10, 30, 12, 0).getTime();
   const minute = 60000;
-  assert.equal(usedText(null, { now }), 'Never used');
-  assert.equal(usedText(now - 10000, { now }), 'Used just now');
-  assert.equal(usedText(now - 5 * minute, { now }), 'Used 5 min ago');
-  assert.equal(usedText(now - 3 * 60 * minute, { now }), 'Used 3 h ago');
-  assert.equal(usedText(now - 2 * 1440 * minute, { now }), 'Used 2 days ago');
-  assert.equal(usedText(new Date(2026, 10, 2, 9).getTime(), { now }), 'Used on 11-02');
-  assert.equal(passkeyLine({ created_at: new Date(2026, 10, 30, 8).getTime(), last_used_at: null }, { now }), 'Added 11-30 · Never used');
-  assert.equal(passkeyLine({ created_at: 'nonsense', last_used_at: now - 5 * minute }, { now }), 'Used 5 min ago', 'no date: only the used part');
-  assert.equal(passkeyLine({ created_at: new Date(2026, 0, 5).getTime(), last_used_at: null }, { now, t: text => `<${text}>` }), '<Added 01-05> · <Never used>', 'each piece is translated');
+  const added = new Date(2026, 10, 2, 8).getTime();
+  assert.equal(passkeyLine({ created_at: added, last_used_at: null }, { now }), 'Added Nov 2 · never used');
+  assert.equal(passkeyLine({ created_at: added, last_used_at: now - 5 * minute }, { now }), 'Added Nov 2 · used 5 min ago');
+  assert.equal(passkeyLine({ created_at: added, last_used_at: now - 10000 }, { now }), 'Added Nov 2 · used just now');
+  assert.equal(passkeyLine({ created_at: 'nonsense', last_used_at: new Date(2025, 11, 21).getTime() }, { now }), 'last used Dec 21, 2025', 'no date: only the used part');
+  assert.equal(passkeyLine({ created_at: new Date(2026, 0, 5).getTime(), last_used_at: null }, { now, t: text => `<${text}>` }), '<Added Jan 5 · never used>', 'the whole line is translated');
   // Times as the server may send them: ms, seconds, ISO text, SQLite UTC text, digits in text.
   const at = Date.UTC(2026, 10, 30, 4, 5, 6);
   for (const value of [at, at / 1000, '2026-11-30T04:05:06Z', '2026-11-30 04:05:06', String(at)]) assert.equal(timeOf(value), at, String(value));

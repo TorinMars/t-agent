@@ -229,6 +229,10 @@ export function tabEntries(devices, { localName = '', t = plain, shared = true }
   ];
 }
 
+// The words of an entry as an option of the phone's select "Settings of" (SettingsTabs.jsx): the name with its state after it ("Home Mac · this device",
+// "K01 · offline", "Old Mac · update Old Mac first").
+export const optionText = entry => (entry.note ? `${entry.label} · ${entry.note.charAt(0).toLowerCase()}${entry.note.slice(1)}` : entry.label);
+
 // The line under the tab row: what a change in the chosen tab affects. `main`: the English line of the main engine (main-engine.mjs sharedState), which
 // replaces the Shared tab's own line once the page knows how shared settings are changed ('' on a server without a main engine).
 export function tabHint(tab, devices, { t = plain, shared = true, main = '' } = {}) {

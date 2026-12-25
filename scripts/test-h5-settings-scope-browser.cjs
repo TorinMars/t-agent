@@ -102,10 +102,10 @@ function mockServer({ sync, scopes }) {
 }
 
 // Since step 8 the Shared / device tab row is not at the top of the sheet: it is inside Engines, Account and security and Connection details.
-const { openGroup: openGroupOf } = require('./settings-test-helper.cjs');
+const { openGroup: openGroupOf, chosenDeviceTab, chooseDeviceTab, deviceTabs } = require('./settings-test-helper.cjs');
 async function openEngines(page) {
   await openGroupOf(page, 'engines');
-  await page.locator('#h5-settings-tabs').waitFor({ state: 'visible' });
+  await page.locator('#h5-settings-tabs-row').waitFor({ state: 'visible' });
 }
 async function openPage(browser, { width = 390, zh = false, sync = 'linked', wide = false }) {
   const scale = SHOTS && !wide ? 3 : 1;
@@ -146,9 +146,8 @@ async function openSheet(page) {
   await settled(page);
 }
 async function chooseTab(page, value, press) {
-  if (!(await page.locator('#h5-settings-tabs').isVisible().catch(() => false))) await openEngines(page); // the tab row is inside the page of a group that has per-device parts
-  await press(page.locator(`#h5-settings-tab-${value}`));
-  await page.waitForFunction(id => document.getElementById(`h5-settings-tab-${id}`).getAttribute('aria-selected') === 'true', value);
+  if (!(await page.locator('#h5-settings-tabs-row').isVisible().catch(() => false))) await openEngines(page); // the tab row is inside the page of a group that has per-device parts
+  await chooseDeviceTab(page, value, press);
   await settled(page);
 }
 // Shows a group, or leaves it when it is shown (on a phone: back to the group list, where the device tabs are). Showing it reads the settings sync.
@@ -200,7 +199,7 @@ async function testLinkedPhone(browser) {
   const { context, page, errors, press } = await openPage(browser, { width: 390 });
   await openSheet(page);
   await openEngines(page); // the tab row is drawn inside the pages that have per-device parts (Engines is the first of them)
-  assert.deepEqual(await page.locator('#h5-settings-tabs [role="tab"]').evaluateAll(nodes => nodes.map(node => node.dataset.tab)), ['shared', 'local'], 'no device list here: Shared and This device');
+  assert.deepEqual((await deviceTabs(page)).map(entry => entry[0]), ['shared', 'local'], 'no device list here: Shared and This device');
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), 'Changes here are copied to every linked device');
   assert.equal(await page.locator('#h5-set-account-security').isVisible(), false, 'Account and security is a group of this device');
   // Alibaba Cloud and Tencent Cloud in Shared: the upload cards (waiting for K02, so their details line stays), the tcli switch of OSS.
@@ -334,10 +333,10 @@ async function testNarrow(browser) {
     ['plugins', [], () => document.getElementById('h5-plugins-installed')],
     ['info', INFO, () => document.querySelectorAll('#h5-shown-devices .h5-shown-device').length === 1],
     ['apps', APPS, () => document.getElementById('h5-android-app-moved')],
-    ['account-security', [], () => document.getElementById('h5-access-title').textContent],
+    ['account-security', [], () => document.getElementById('h5-access-hint').textContent],
   ]) {
     // Only the pages that hold parts of both kinds have the tab row (Engines, Account and security, Connection details).
-    if (['main-engine', 'plugins', 'info', 'account-security'].includes(id) && (await page.getAttribute(`#h5-settings-tab-${TAB_OF[id]}`, 'aria-selected', { timeout: 1000 }).catch(() => null)) !== 'true') await chooseTab(page, TAB_OF[id], press);
+    if (['main-engine', 'plugins', 'info', 'account-security'].includes(id) && (await chosenDeviceTab(page)) !== TAB_OF[id]) await chooseTab(page, TAB_OF[id], press);
     await toggleGroup(page, id, press);
     await page.waitForFunction(ready);
     assert.deepEqual(await labelsOf(page, id), expected, `320 ${id}`);
@@ -351,7 +350,7 @@ async function testNarrow(browser) {
 async function testHidden(browser, sync) {
   const { context, page, errors, press } = await openPage(browser, { width: 390, sync });
   await openSheet(page);
-  assert.equal(await page.locator('#h5-settings-tabs').count(), 0, `${sync}: no tabs`);
+  assert.equal(await page.locator('#h5-settings-tabs-row').count(), 0, `${sync}: no tabs`);
   // No tabs: the groups of this device, then the shared ones; Main engine has nothing without the sync.
   assert.deepEqual(await listedGroups(page), HOME_GROUPS);
   for (const id of ['alibaba-cloud', 'translation', 'info', 'connection', 'plugins', 'account-security']) await toggleGroup(page, id, press);
@@ -397,7 +396,7 @@ async function testChinese(browser) {
   const { context, page, errors, press } = await openPage(browser, { width: 390, zh: true });
   await openSheet(page);
   await openEngines(page);
-  assert.deepEqual(await page.locator('#h5-settings-tabs [role="tab"]').allInnerTexts(), ['\u5171\u4eab', '\u672c\u673a']);
+  assert.deepEqual((await deviceTabs(page)).map(entry => entry[1]), ['\u5171\u4eab', '\u672c\u673a']);
   assert.equal(await page.locator('#h5-settings-tab-hint').innerText(), '\u8fd9\u91cc\u7684\u4fee\u6539\u4f1a\u590d\u5236\u5230\u6240\u6709\u5173\u8054\u8bbe\u5907');
   await toggleGroup(page, 'alibaba-cloud', press);
   await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled'));

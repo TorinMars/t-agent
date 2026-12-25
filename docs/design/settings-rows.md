@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-The owner's request (2026-12-25, prototypes pr-dn7f52ia85 and pr-sxcmyw02at): Settings was long (New sessions was about 1700px on a computer and 2700px on a phone) because a setting was a full-width field in a card with paragraphs around it and often a Save button. It is now rows. Built so far: New sessions, Touch, sound and vibration, Keys and storage and Translation and voice input; the other groups still use `Section`, `SettingsCard` and `SwitchRow` of `Form.jsx` and move to these components later.
+The owner's request (2026-12-25, prototypes pr-dn7f52ia85 and pr-sxcmyw02at): Settings was long (New sessions was about 1700px on a computer and 2700px on a phone) because a setting was a full-width field in a card with paragraphs around it and often a Save button. It is now rows. Built so far: New sessions, Touch, sound and vibration, Keys and storage, Translation and voice input, and Account and security; the other groups still use `Section`, `SettingsCard` and `SwitchRow` of `Form.jsx` and move to these components later.
 
 ## The rules
 
@@ -54,6 +54,18 @@ What is quiet about a row (worth knowing, not worth a line) is not a `title`: a 
 - **Keys and storage** (`SettingsGroups.jsx`): part "File storage" (Tencent Cloud COS and Alibaba Cloud OSS as form rows, `StorageSettings.jsx`, and the tcli switch) and part "Model providers" (DeepSeek, GLM and Bailian as form rows, `AgentBackends.jsx` and `BailianSettings.jsx`; Bailian's region is saved when chosen, inside its form). What a row says is in `keys-rows.mjs` (test/h5-keys-rows.test.js; the page: scripts/test-h5-settings-keys-browser.cjs).
 - **Translation and voice input** (`TranslateSettings.jsx`, `VoiceSettings.jsx`): part "Translation" (the form row "Translation service") and part "Voice input" (the switch "Enable voice input", the form row "Recognition" and the row "Microphone" with this device's readiness switches and start delays), in one `FormRows`. A row of a linked service says "Provided by ..." instead of its own setup. What a row says is in `translation-rows.mjs` (test/h5-translation-rows.test.js; the page: scripts/test-h5-settings-translation-browser.cjs).
 - **Touch, sound and vibration**: key vibration (a radio row per strength, or one row with "This device cannot vibrate"), "Play a short sound" and the four mouse handle switches.
+
+## Lists of things
+
+Account and security (`AccountSecurityGroup.jsx`) lists things, not settings: passkeys, devices, sign-ins and CLI tokens. A row is one thing.
+
+- `ThingRow({ icon, name, chips, desc, actions, stack, menu, tone })`: the name with its chips, one dim line (beside the name; under it on a phone), text buttons and the "⋯" menu. `stack` puts the buttons on a line of their own on a phone (two answers). `tone: 'warning'` tints a thing that needs a look (a device that is not confirmed) and keeps its answers on the row.
+- `AddRow({ id, title, desc, onClick })`: the last row of a list, a button that makes one more.
+- `SubHead`, `LogRow({ time, what, who })`: a log inside the surface, under an `h4`: three lines at first, then the rest in place (`Reveal`). `NoteRow({ tight })`: a row that only says something, or holds one button.
+- The parts: Shared tab "Alerts and requests"; a device's tab "Sign-in" (access mode with "Change…", which confirms, or from local access only asks for the authenticator's code in a dialog; the authenticator), "Passkeys", "Devices and sign-ins" (with "Recent events") and "CLI tokens" (with "Refused tcli calls").
+- Times (`ago.mjs`): within a week "just now", "5 min ago", "3 h ago", "2 days ago", then "Dec 21", with the year when it is not this one; an event is exact ("10:38" today, else "Dec 24, 23:58").
+- No button on the page is contained; only a dialog with a field has one.
+- Test: `scripts/test-h5-settings-account-browser.cjs` (computer and phone) and `test/h5-account-words.test.js`.
 
 ## Errors
 

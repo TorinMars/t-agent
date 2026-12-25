@@ -7,7 +7,7 @@ import { alpha } from '@mui/material/styles';
 import { t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
-import { RejectDialog, useRowActions } from './attention-actions.jsx';
+import { ASK_RUN, RejectDialog, useRowActions } from './attention-actions.jsx';
 import { needsTotal } from './attention-browser-requests.mjs';
 import { keyOf } from './attention-model.mjs';
 import { NEEDS_SIDE_WIDTH, NEEDS_STOPS, needsRows, workingCount } from './needs-model.mjs';
@@ -38,27 +38,26 @@ export function NeedsSheet({ state, ui }) {
   const close = () => ui.actions.closeNeeds();
   const reasonItem = actions.reasoning == null ? null : items.find(entry => keyOf(entry) === actions.reasoning);
 
-  // Open session: the sheet goes away and the session shows (as a tap on the row of a session in T-Attention does).
-  const onAction = (row, name) => {
-    if (name === 'Open session') {
+  // The buttons of an ask (AskCard.jsx). Whatever leaves the sheet closes it first.
+  const onAction = (row, id, event) => {
+    if (id === 'open_session') {
       const session = sessionFor(row.item);
       if (!session) return;
       close();
       ui.actions.openRow(session.taskId, { kind: 'terminal', id: session.terminalId });
-      return;
-    }
-    actions.run(row.item, name);
+    } else if (id === 'later') {
+      const box = event.currentTarget.getBoundingClientRect();
+      ui.actions.attentionLater(row.key, { x: Math.round(box.right), y: Math.round(box.bottom), align: 'right' });
+    } else if (id === 'retry') void actions.runNow(row.item);
+    else if (id === 'send_back') actions.sendBack(row.item);
+    else if (id === 'security') { close(); ui.actions.openSettings('access-devices'); }
+    else if (id === 'sessions') {
+      close();
+      if (ui.actions.openRestartList) ui.actions.openRestartList(); else ui.actions.openAttention({ item: row.key });
+    } else actions.run(row.item, ASK_RUN[id]);
   };
   const toAttention = item => { close(); ui.actions.openAttention(item ? { item } : {}); };
   const newTask = () => { close(); if (ui.actions.openNewTask) ui.actions.openNewTask(); };
-  const list = {
-    ...actions,
-    later: (row, event) => {
-      const box = event.currentTarget.getBoundingClientRect();
-      ui.actions.attentionLater(row.key, { x: Math.round(box.right), y: Math.round(box.bottom), align: 'right' });
-    },
-  };
-
   const header = (
     <Box component="header" data-sheet-grip="" sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 1, minHeight: 56, pl: 2, pr: 0.5, borderBottom: 1, borderColor: 'divider' }}>
       <Typography id="h5-needs-title" variant="h6" component="h2" sx={{ flex: '0 1 auto', minWidth: 0 }} noWrap>{t('Needs you')}</Typography>
@@ -73,7 +72,7 @@ export function NeedsSheet({ state, ui }) {
   );
   const body = (
     <Box id="h5-needs-body" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch' }}>
-      <NeedsList dense={state.input === 'pointer'} rows={rows} requests={requests} tagOf={tagOf} sessionFor={sessionFor} actions={list} onAction={onAction} onDetails={toAttention} />
+      <NeedsList rows={rows} requests={requests} tagOf={tagOf} sessionFor={sessionFor} actions={actions} sources={state.sources} onAction={onAction} onDetails={toAttention} />
     </Box>
   );
   const footer = (
@@ -81,7 +80,7 @@ export function NeedsSheet({ state, ui }) {
       <Button id="h5-needs-new-task" variant="outlined" color="primary" fullWidth startIcon={<Icon name="add" size={18} />} onClick={newTask} sx={{ minHeight: 40, [TOUCH]: { minHeight: 44 } }}>{t('New task')}</Button>
     </Box>
   );
-  const dialog = reasonItem ? <RejectDialog key={keyOf(reasonItem)} item={reasonItem} onCancel={() => actions.setReasoning(null)} onReject={actions.submitReason} /> : null;
+  const dialog = reasonItem ? <RejectDialog key={keyOf(reasonItem)} item={reasonItem} sendBack={actions.sendingBack} onCancel={() => actions.setReasoning(null)} onReject={actions.submitReason} /> : null;
 
   if (wide) {
     return (

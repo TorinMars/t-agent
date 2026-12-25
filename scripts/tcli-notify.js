@@ -32,11 +32,17 @@ Options
                            (default: the T-Agent
                            page, when its address
                            is set in the rules)
+  --urgent                 interrupt the user:
+                           only when they
+                           must act now
   --keep                   the message stays
                            on screen until it
                            is closed (the
                            desktop window's
-                           bubble)
+                           bubble). Only with
+                           --urgent, or when
+                           the rules show
+                           every message
   --json                   print the JSON answer
 
 The text is at most ${TEXT_MAX} characters. The
@@ -58,6 +64,15 @@ notifier that is set up and ready is used)
   skipped quietly. Run "tcli notify status" to see
   which can send now.
 
+A message is an update
+  It is kept in T-Attention -> Updates for 7
+  days and does not interrupt (the user's rules
+  may show it anyway). --urgent interrupts: use
+  it when the user must act now. A question
+  belongs in a T-Attention task
+  ("t-attention wait"), which goes away when it
+  is answered.
+
 When to send
   A long task finished or failed while the user
   may be away, or you need a decision and
@@ -68,12 +83,11 @@ When to send
 Examples
   tcli notify "The release build finished:
     412 tests pass."
-  tcli notify --title "Decision needed" "Keep
-    the old API or remove it? I stopped until
-    you answer."
+  tcli notify --urgent "The deploy stopped
+    half way: check the server now."
   tcli notify --via telegram --file ./summary.md
   tcli notify --via widget,android --keep
-    "Release 1.2.3 is out."
+    --urgent "Release 1.2.3 failed."
 
 Rules
   Never put secrets or private data in a
@@ -87,15 +101,16 @@ Rules
   conversation instead.
 
 Exit codes and what to tell the user
-  0  sent on at least one notifier.
+  0  kept as an update, or sent on at least one
+     notifier.
   1  skipped by the user's rules (quiet hours,
      the same message within a minute, the
      hourly limit): do not try again, tell the
-     user in the conversation. Nothing set up
-     (NOTIFY_NOT_CONFIGURED): tell the user to
-     set up Telegram or email in Settings →
-     T-Attention. Or wrong
-     usage: fix the command once.
+     user in the conversation. Nothing could be
+     kept or sent (NOTIFY_NOT_CONFIGURED): tell
+     the user to set up Telegram or email in
+     Settings → T-Attention. Or wrong usage:
+     fix the command once.
   2  not in a T-Agent terminal, or agent
      messages are off (NOTIFY_AGENT_ACCESS_OFF):
      do not ask the user to turn it on.
@@ -105,6 +120,7 @@ Exit codes and what to tell the user
 `;
 
 const OUTCOME_TEXT = {
+  kept: 'kept',
   sent: 'sent',
   quiet_hours: 'skipped: quiet hours',
   duplicate: 'skipped: the same message was sent less than a minute ago',
@@ -126,18 +142,21 @@ function describe(result) {
   if (outcome === 'error' && !result.also_on) return { text: `failed: ${detail || 'error'}`, sent: false, failed: true };
   const also = Array.isArray(result.also_on) ? result.also_on.join(', ') : '';
   const text = outcome === 'error' ? `failed here: ${detail || 'error'}` : OUTCOME_TEXT[outcome] || outcome;
-  return { text: also ? `${text} (also on ${also})` : text, sent: outcome === 'sent' || Boolean(also), failed: false };
+  return { text: also ? `${text} (also on ${also})` : text, sent: outcome === 'sent' || outcome === 'kept' || Boolean(also), failed: false };
 }
 
-function formatResults(results) {
+// `quiet`: the answer's flag, the message is in the list and interrupted nothing.
+function formatResults(results, { quiet = false } = {}) {
   const width = results.reduce((max, result) => Math.max(max, String(result.notifier).length), 0);
-  return results.map(result => `${String(result.notifier).padEnd(width)}  ${describe(result).text}`).join('\n');
+  const note = result => (quiet && result.notifier === 'updates' && result.outcome === 'kept' ? ' (quiet: shown in T-Attention -> Updates)' : '');
+  return results.map(result => `${String(result.notifier).padEnd(width)}  ${describe(result).text}${note(result)}`).join('\n');
 }
 
 function formatStatus(status) {
   const quiet = status.quietHours || {};
   const quietText = !quiet.enabled ? 'off' : `${quiet.start}-${quiet.end}${quiet.timeZone ? ` ${quiet.timeZone}` : ''}${quiet.active ? ', now (nothing is sent)' : ', not now'}`;
   const rows = [['Agent messages', status.agentMessages ? 'on' : 'off (Settings → T-Attention → Rules)'], ['Quiet hours', quietText]];
+  if (status.updates) rows.push(['Updates', status.updates === 'bubble' ? 'bubble (every message is shown)' : 'quiet (only urgent messages interrupt)']);
   const notifiers = Array.isArray(status.notifiers) ? status.notifiers : [];
   for (const notifier of notifiers) {
     const state = !notifier.enabled ? 'turned off' : !notifier.ready ? 'not set up' : notifier.via ? `ready (through ${notifier.via})` : 'ready';
@@ -178,11 +197,11 @@ function createNotifyGroup({ parseArgs, callJson, usage, EXIT }) {
   }
 
   async function send(ctx, argv) {
-    const { flags, positional } = parseArgs(argv, { values: ['file', 'title', 'via', 'link'], bools: ['keep'] });
+    const { flags, positional } = parseArgs(argv, { values: ['file', 'title', 'via', 'link'], bools: ['keep', 'urgent'] });
     if (flags.help) { ctx.stdout.write(HELP); return EXIT.ok; }
     const fromStdin = positional.length === 1 && positional[0] === '-';
     const sources = [flags.file !== undefined, fromStdin, positional.length > 0 && !fromStdin].filter(Boolean).length;
-    if (sources === 0) throw usage('Usage: tcli notify <text...> | - | --file F [--title T] [--via telegram,email,widget,android] [--link URL] [--keep]');
+    if (sources === 0) throw usage('Usage: tcli notify <text...> | - | --file F [--title T] [--via telegram,email,widget,android] [--link URL] [--urgent] [--keep]');
     if (sources > 1) throw usage('Give the text one way: as arguments, - for stdin, or --file F');
     let text;
     if (flags.file === '-' || fromStdin) text = await readStdin(ctx.stdin, usage);
@@ -196,13 +215,17 @@ function createNotifyGroup({ parseArgs, callJson, usage, EXIT }) {
     const via = parseVia(flags.via, usage);
     // The relay is read only now: a usage error is reported first, also outside a T-Agent terminal.
     const relay = ctx.relay();
-    const body = { text, ...(flags.title !== undefined ? { title: flags.title } : {}), ...(via !== undefined ? { via } : {}), ...(flags.link !== undefined ? { link: flags.link } : {}), ...(flags.keep ? { keep: true } : {}) };
+    const body = { text, ...(flags.title !== undefined ? { title: flags.title } : {}), ...(via !== undefined ? { via } : {}), ...(flags.link !== undefined ? { link: flags.link } : {}), ...(flags.keep ? { keep: true } : {}), ...(flags.urgent ? { urgent: true } : {}) };
     const answer = await callJson(relay, 'POST', '/notify', { body, timeoutMs: SEND_TIMEOUT_MS });
     const results = Array.isArray(answer && answer.results) ? answer.results : [];
     if (flags.json) ctx.out(JSON.stringify(answer, null, 2));
-    else ctx.out(formatResults(results) || 'No notifier answered');
+    else ctx.out(formatResults(results, { quiet: answer.quiet === true }) || 'No notifier answered');
     const seen = results.map(describe);
-    if (seen.some(result => result.sent)) return EXIT.ok;
+    if (seen.some(result => result.sent)) {
+      const interrupted = results.some((result, index) => result.notifier !== 'updates' && seen[index].sent);
+      if (flags.urgent && !interrupted && !flags.json) ctx.stderr.write('tcli: kept as an update, but no notifier interrupted the user\n');
+      return EXIT.ok;
+    }
     if (seen.some(result => result.failed)) {
       if (!flags.json) ctx.stderr.write('tcli: the message was not sent\n');
       return EXIT.server;

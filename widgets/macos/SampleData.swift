@@ -195,6 +195,7 @@ func renderSample(_ dir: String) -> Never {
     renderActivitySample(controller, dir: dir, save: save)  // Part C
     renderLookSamples(controller, dir: dir, save: save)  // Part F
     renderScheduleSamples(controller, dir: dir, save: save)  // Part G
+    renderCalmSamples(controller, dir: dir, save: save)  // Part H
     exit(controller.testOnScreen || written.isEmpty ? 1 : 0)
 }
 
@@ -202,6 +203,7 @@ func renderSample(_ dir: String) -> Never {
 let sampleLineCounts: [(String, LineCounts)] = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 0), (1, 0, 1), (0, 1, 1), (1, 1, 1)]
     .map { ("\($0.0)\($0.1)\($0.2)", LineCounts(open: $0.0, needs: $0.1, running: $0.2)) }
     + [("no list", LineCounts(open: nil, needs: nil, running: 0))]
+    + [("1110 updates", LineCounts(open: 1, needs: 1, running: 1, updates: 0)), ("1111 updates", LineCounts(open: 1, needs: 1, running: 1, updates: 2))]
 
 /// Every look of the line on a white window and on a dark terminal, at the left and the right edge: the real size (2x)
 /// beside the same drawing four times larger. `zoom` 1 leaves out the large one.
@@ -295,4 +297,137 @@ func renderLineSamples(_ controller: WidgetController, dir: String, save: (Strin
         }
     }
     controller.testClearNotices()
+}
+
+// MARK: - Part H: asks and updates
+
+/// The `ask` of one kind as the server writes it (lib/attention-ask.mjs); `live`: its terminal takes a reply.
+func sampleAsk(_ kind: String, live: Bool = true) -> [String: Any] {
+    func action(_ id: String, _ label: String, _ extra: [String: Any] = [:]) -> [String: Any] {
+        ["id": id, "label": label].merging(extra) { _, new in new }
+    }
+    func ask(_ label: String, _ text: String, _ actions: [[String: Any]], detail: String? = nil, command: Bool = false) -> [String: Any] {
+        ["kind": kind, "label": label, "text": text, "detail": detail ?? NSNull(),
+         "detail_kind": detail == nil ? NSNull() : (command ? "command" : "text") as Any, "actions": actions]
+    }
+    let primary: [String: Any] = ["primary": true], quiet: [String: Any] = ["tone": "quiet"]
+    let answer = [action("open_session", "Open session", primary)] + (live ? [action("reply", "Reply")] : []) + [action("handled", "Handled", quiet)]
+    switch kind {
+    case "question":
+        return ask("Question", "Both branches are tested. Merge feat/chat-box and feat/panel-drop now, or wait for the flaky test fix?", answer)
+    case "permission":
+        return ask("Permission", "Claude wants to run a command", answer,
+                   detail: "node publish.js --platform douyin,xiaohongshu --video out/2026-12-26-agent-video-part-1.mp4", command: true)
+    case "review":
+        return ask("Check and confirm", "Finished. Check it and confirm.",
+                   [action("confirm", "Confirm", primary), action("send_back", "Send back"), action("open_session", "Open session", quiet)],
+                   detail: "All 932 checks pass; the branch is ready to merge")
+    case "signin":
+        return ask("Sign-in check", "Was it you? If not, sign that device out.",
+                   [action("done", "It was me", primary), action("security", "Not me", ["tone": "danger"])])
+    case "reminder":
+        return ask("Reminder", "Send the weekly report", [action("done", "Mark as done", primary), action("later", "Later")])
+    case "error":
+        return ask("Stopped with an error", "API Error: 529 overloaded_error. The session stopped in the middle of the test run.",
+                   [action("open_session", "Open session", primary), action("handled", "Handled", quiet)])
+    case "restart":
+        return ask("Interrupted sessions", "A restart interrupted sessions.",
+                   [action("sessions", "Show sessions", primary), action("done", "Mark as done", quiet)])
+    default:
+        return [:]
+    }
+}
+
+let sampleAskKinds = ["question", "permission", "review", "signin", "reminder", "error"]
+
+/// The sample list with an ask on each task of Needs you, and a reminder that is due.
+func sampleAskList() -> ItemList {
+    var list = sampleList()
+    let kinds = ["local:12": "permission", "local:9": "review", "local:14": "signin", "remote:7:3": "question"]
+    for index in list.items.indices {
+        if let kind = kinds[list.items[index].key] { list.items[index].ask = decodeAsk(sampleAsk(kind, live: list.items[index].session?.live == true)) }
+    }
+    return list
+}
+
+/// One task that waits, of this ask kind, and the notice about it.
+func sampleAskCase(_ kind: String) -> (list: ItemList, notice: WidgetNotice) {
+    let titles = ["question": "Merge steps 2 and 3, test and release", "permission": "Make and publish the three AI agent videos",
+                  "review": "Refactor the login flow", "signin": "New sign-in from a phone", "reminder": "Weekly report",
+                  "error": "Run the nightly test suite", "restart": "Restart left sessions waiting"]
+    let status = kind == "review" ? "review" : kind == "reminder" ? "todo" : "waiting_user"
+    var object: [String: Any] = [
+        "key": "local:50", "status": status, "title": titles[kind] ?? kind, "sort_order": 1, "ask": sampleAsk(kind),
+        "session": ["engine": "local", "task_id": "50", "terminal_id": "t1", "agent": "claude", "live": true,
+                    "open_path": "/?openTerminal=local:50:t1"],
+    ]
+    if kind == "reminder" { object["schedule_state"] = "due" }
+    let item = decodeItem(object)!
+    let notice = decodeNotice(["seq": 60, "kind": "item", "title": item.title, "status": status, "key": "local:50",
+                               "from": "TM1 \u{00B7} TAGENT", "level": "ask", "ask": sampleAsk(kind)])!
+    return (ItemList(items: [item], engines: [EngineInfo(key: "local", name: "MacBook", local: true, colorIndex: 0)], failed: []), notice)
+}
+
+func sampleUpdates(unread: Int = 2, offline: Bool = false, empty: Bool = false, now: Date = Date()) -> UpdatesList {
+    func entry(_ id: Int, _ ago: TimeInterval, _ title: String, _ text: String, _ sender: String, read: Bool, link: String = "") -> UpdateEntry {
+        UpdateEntry(id: id, at: now.addingTimeInterval(-ago), title: title, text: text, sender: sender, link: link, read: read)
+    }
+    let items = empty ? [] : [
+        entry(9, 60, "T-Agent v2.356.1 released", "Fix: stopping Remote ADB on Android no longer closes the app.\nThe design index is shorter.",
+              "TAGENT-1224", read: unread < 1, link: "https://github.com/example/t-agent/releases/tag/v2.356.1"),
+        entry(8, 1800, "T-Agent v2.356.0 released", "T-Agent Browser moved to its own repository.", "TAGENT-1224", read: unread < 2),
+        entry(7, 30000, "", "Enter sends at once, a long press makes a new line; the translate button moved.", "TBROWSER", read: true),
+        entry(6, 200000, "Videos published", "All three videos are published.", "\u{89C6}\u{9891}\u{5236}\u{4F5C}", read: true),
+    ]
+    return UpdatesList(unread: empty ? 0 : unread, items: items, offline: offline)
+}
+
+/// --render-sample, Part H: the ask bubble of every kind, the panel's rows with asks and the Updates section, the line.
+func renderCalmSamples(_ controller: WidgetController, dir: String, save: (String, Bool) -> Void) {
+    func path(_ name: String) -> String { (dir as NSString).appendingPathComponent(name) }
+    for dark in [false, true] {
+        let suffix = dark ? "dark" : "light"
+        controller.setAppearance(dark: dark)
+        for kind in sampleAskKinds + ["restart"] {
+            let sample = sampleAskCase(kind)
+            controller.testClearNotices()
+            controller.loadForTest(sample.list)
+            controller.testPlaceWidget(right: true)
+            controller.testShowNotices([sample.notice])
+            let name = "bubble-ask-\(kind)-\(suffix).png"
+            save(name, controller.renderBubbleScene(path(name), dark: dark))
+        }
+        controller.testClearNotices()
+        controller.setUpdates(nil)
+        controller.loadForTest(sampleAskList())
+        let asks = "panel-asks-\(suffix).png"
+        save(asks, controller.renderPanel(path(asks), dark: dark))
+        controller.scrollList(to: 150)
+        let more = "panel-asks-scrolled-\(suffix).png"
+        save(more, controller.renderPanel(path(more), dark: dark))
+        var quietList = sampleAskList()
+        quietList.items = quietList.items.filter { $0.key == "local:9" || $0.key == "local:30" }
+        quietList.failed = []
+        let at = controller.now()  // earlier renders set a fixed clock
+        for (state, updates) in [("unread", sampleUpdates(now: at)), ("opened", sampleUpdates(now: at)), ("empty", sampleUpdates(empty: true, now: at)),
+                                 ("offline", sampleUpdates(offline: true, now: at))] {
+            controller.setUpdates(nil)
+            controller.loadForTest(quietList)
+            controller.setUpdates(updates)
+            if state == "opened" { controller.toggleUpdate(9) }
+            controller.positionDetail()
+            controller.detail.contentView?.layoutSubtreeIfNeeded()
+            controller.scrollList(to: max(controller.documentView.frame.height - controller.scrollView.frame.height, 0))
+            let name = "panel-updates-\(state)-\(suffix).png"
+            save(name, controller.renderPanel(path(name), dark: dark))
+        }
+        for (state, unread) in [("on", 2), ("off", 0)] {
+            controller.loadForTest(sampleAskList())
+            controller.setUpdates(sampleUpdates(unread: unread, now: at))
+            controller.testPlaceWidget(right: true)
+            let name = "line-updates-\(state)-\(suffix).png"
+            save(name, controller.renderBubbleScene(path(name), dark: dark, bubble: false))
+        }
+        controller.setUpdates(nil)
+    }
 }

@@ -137,7 +137,7 @@ module.exports = {
     'scripts/h5-activity-stream-mock.cjs', 'scripts/h5-input-row-kit.cjs',
     H + 'App.jsx', H + 'Confirm.jsx', H + 'waiting.mjs', H + 'store.mjs', H + 'use-store.mjs', H + 'shared-store.mjs', H + 'shell-core.mjs', H + 'theme.mjs', H + 'Form.jsx',
     H + 'Icons.jsx', H + 'TextField.jsx', H + 'common.jsx', H + 'agent-mark.mjs', H + 'entry.jsx', H + 'lazy-screens.jsx', H + 'local-keys.mjs', H + 'Dialogs.jsx',
-    H + 'Header.jsx', H + 'back.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'motion.mjs', H + 'PageTheme.jsx', H + 'undoable-delete.mjs',
+    H + 'Header.jsx', H + 'back.mjs', H + 'document-key.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'motion.mjs', H + 'PageTheme.jsx', H + 'undoable-delete.mjs',
     H + 'overlay.mjs', H + 'StateDot.jsx', H + 'session-state.mjs', H + 'session-look.mjs', H + 'SessionIndicator.jsx',
   ],
 
@@ -145,7 +145,7 @@ module.exports = {
   areas: [
     {
       name: 'attention',
-      sources: [H + 'Attention*.jsx', H + 'attention-*.mjs', H + 'bound-schedules.mjs', H + 'Calendar*.jsx', H + 'calendar-*.mjs', H + 'screen-attention.jsx', H + 'guide-model.mjs',
+      sources: [H + 'Attention*.jsx', H + 'AskCard.jsx', H + 'attention-*.mjs', 'lib/attention-*.mjs', H + 'bound-schedules.mjs', H + 'Calendar*.jsx', H + 'calendar-*.mjs', H + 'screen-attention.jsx', H + 'guide-model.mjs',
         'services/attention*.js', 'routes/attention*.js', 'lib/attention-*.js', 'lib/lunar.js', 'widgets/macos/**', H + 'map-task-links.mjs', 'lib/map-task-link.js', H + 'map-session-links.mjs', 'lib/map-session-link.js'],
       tests: ['scripts/test-h5-attention*-browser.cjs', 'scripts/test-h5-open-attention-link-browser.cjs', 'scripts/test-h5-map-task-links-browser.cjs', 'scripts/test-h5-mindmap-task-e2e-browser.cjs'],
     },
@@ -321,7 +321,7 @@ module.exports = {
       // The Needs you sheet ("The Needs you sheet" in docs/design/page-attention-needs.md): the two-stop bottom sheet, the side sheet of the
       // wide layout, and the row buttons it shares with the T-Attention panel (BottomSheet.jsx and sheet-drag.mjs are in motion-and-sheets too).
       name: 'needs-sheet',
-      sources: [H + 'NeedsSheet.jsx', H + 'NeedsList.jsx', H + 'sheet-pull.mjs', H + 'needs-model.mjs', H + 'needs-sheet-state.mjs', H + 'attention-actions.jsx', H + 'screen-needs.jsx', H + 'BottomSheet.jsx', H + 'sheet-drag.mjs', H + 'attention-dense-sizes.mjs'],
+      sources: [H + 'NeedsSheet.jsx', H + 'NeedsList.jsx', H + 'AskCard.jsx', H + 'sheet-pull.mjs', H + 'needs-model.mjs', H + 'needs-sheet-state.mjs', H + 'attention-actions.jsx', H + 'screen-needs.jsx', H + 'BottomSheet.jsx', H + 'sheet-drag.mjs', H + 'attention-dense-sizes.mjs'],
       tests: ['scripts/test-h5-needs-sheet-browser.cjs', 'scripts/test-h5-attention-dense-browser.cjs', 'scripts/test-h5-motion-sheets-browser.cjs', 'scripts/test-h5-drawer-rail-browser.cjs', 'scripts/test-h5-attention-browser.cjs'],
     },
     {

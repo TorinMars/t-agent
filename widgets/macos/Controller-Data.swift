@@ -106,7 +106,9 @@ extension WidgetController {
     }
 
     func enqueue(_ notices: [WidgetNotice]) {
-        let notices = withoutScheduleTwins(notices)  // Part G: the server's notice of a firing the window already shows
+        // Part H: a quiet one is only in the updates list: no bubble, but the next tick comes at once.
+        if notices.contains(where: { $0.quiet }) && tickMode && ticks.poll.inFlight == 0 { sendTick(wantList: false) }
+        let notices = withoutScheduleTwins(notices.filter { !$0.quiet })  // Part G: the server's notice of a firing the window already shows
         guard !notices.isEmpty else { return }
         noticeQueue.add(notices)
         if noticeQueue.current == nil { showNextNotice() }
@@ -119,16 +121,8 @@ extension WidgetController {
             return
         }
         noteActivity()  // Part D: a new notice brings the window back to full opacity
-        let view = NoticeBubbleView(notice: notice, more: noticeQueue.more, tooltip: bubbleTooltip(notice))
-        view.onClick = { [weak self] in self?.bubbleClicked() }
-        view.onClose = { [weak self] in self?.dismissNotice() }
-        view.onEnter = { [weak self] in self?.bubbleEntered() }
-        view.onExit = { [weak self] in self?.bubbleExited() }
-        attachBubbleActions(view)
-        view.frame = NSRect(x: 0, y: 0, width: bubbleWidth, height: view.preferredHeight)
-        bubbleView = view
         bubbleHovered = false
-        bubble.contentView = view
+        let view = buildBubble(notice)
         let placed = placeBubble(NSSize(width: bubbleWidth, height: view.preferredHeight))
         let start = bubbleStartFrame(placed.frame, toLeft: placed.toLeft, reduceMotion: reduceMotion())
         bubbleSlides = start != placed.frame
@@ -149,7 +143,11 @@ extension WidgetController {
         }
         if !options.offscreen { bubble.invalidateShadow() }
         positionClip()  // makes room for it
-        announce(notice.text.isEmpty ? notice.title : notice.title + ". " + notice.text.oneLine)
+        if let ask = view.ask {
+            announce([L(ask.label), notice.title, askText(ask).oneLine].joined(separator: ". "))
+        } else {
+            announce(notice.text.isEmpty ? notice.title : notice.title + ". " + notice.text.oneLine)
+        }
         startBubbleTimer()
     }
 
@@ -165,9 +163,25 @@ extension WidgetController {
         positionClip()
     }
 
+    /// The view of a notice (with the ask of its task, Part H), put into the bubble's window.
+    @discardableResult
+    func buildBubble(_ notice: WidgetNotice) -> NoticeBubbleView {
+        let view = NoticeBubbleView(notice: notice, more: noticeQueue.more, tooltip: bubbleTooltip(notice),
+                                    ask: bubbleAsk(notice, item: bubbleItem(notice)))
+        view.onClick = { [weak self] in self?.bubbleClicked() }
+        view.onClose = { [weak self] in self?.dismissNotice() }
+        view.onEnter = { [weak self] in self?.bubbleEntered() }
+        view.onExit = { [weak self] in self?.bubbleExited() }
+        attachBubbleActions(view)
+        view.frame = NSRect(x: 0, y: 0, width: bubbleWidth, height: view.preferredHeight)
+        bubbleView = view
+        bubble.contentView = view
+        return view
+    }
+
     func startBubbleTimer() {
         stopBubbleTimer()
-        guard let notice = noticeQueue.current, notice.seconds > 0, !bubbleHovered, !bubbleReply.active else { return }
+        guard let notice = noticeQueue.current, notice.seconds > 0, !bubbleHovered, !bubbleReply.active, !calm.bubbleMenuOpen else { return }
         bubbleSeconds = notice.seconds
         let timer = Timer(timeInterval: notice.seconds, repeats: false) { [weak self] _ in self?.bubbleTimedOut() }
         RunLoop.main.add(timer, forMode: .common)

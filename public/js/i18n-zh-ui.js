@@ -1,6 +1,15 @@
 // Chinese translations of the UI text (public/h5.html with the Material UI shell in scripts/h5-shell, public/login.html and public/js/*.js). English text is the key.
 // {1}, {2} ... mark the variable parts of a sentence. This file is data: it is the only place (besides i18n-zh-server.js and i18n-zh-extra.js) with Chinese text.
 I18n.add({
+  "Urgent": "紧急",
+  "Open update": "打开消息",
+  "Could not read the updates": "无法读取动态",
+  "Could not mark the updates as read": "无法将动态标为已读",
+  "No updates yet. What agent sessions send with tcli notify is kept here for 7 days.": "还没有动态。agent 会话用 tcli notify 发送的消息会在这里保留 7 天。",
+  "Updates from agents": "来自 agent 的动态",
+  "Quiet: kept in Updates, no bubble, no sound": "安静：只记在动态里，没有气泡和声音",
+  "Bubble: shown at once, as before": "气泡：像以前一样立即显示",
+  "An agent that must reach you at once sends with tcli notify --urgent.": "需要立刻找到你的 agent 用 tcli notify --urgent 发送。",
   "Apps and plugins": "应用与插件",
   "Available": "可添加",
   "Installed ({1})": "已安装（{1}）",
@@ -4440,6 +4449,8 @@ I18n.add({
   "That prototype is not there any more": "这个原型已经不在了",
   "The prototype could not be read": "读不到这个原型",
   "Delete this prototype?": "删除这个原型？",
+  "Discard your comment?": "放弃这条评论吗？",
+  "What you typed is not sent yet.": "你输入的内容还没有发送。",
   "Its screens, versions and comments are removed. This cannot be undone.": "它的页面、版本和评论都会被删除，无法撤销。",
   "Prototype deleted": "原型已删除",
   "Rotate": "旋转",
@@ -6306,4 +6317,11 @@ I18n.add({
   "The update was stopped": "更新已被停止",
   "Copying the new version took too long": "复制新版本超时",
   "Installing the new version": "正在安装新版本",
+  // The Mac window: asks and the updates list (widgets/macos).
+  "{1} new updates": "{1} 条新更新",
+  "1 new update": "1 条新更新",
+  "In 10 minutes": "10 分钟后",
+  "Tomorrow at 09:00": "明天 09:00",
+  "Mark all read": "全部标为已读",
+  "No updates yet.": "还没有更新。",
 });

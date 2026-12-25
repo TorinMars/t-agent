@@ -306,11 +306,13 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       assert.equal(await screenName(page), 'Menu', 'in comment mode a tap comments, it does not navigate');
       // A press beside the card keeps the typed text; with an empty field it closes.
       await page.locator('#h5-proto-compose-text').fill('half a thought');
-      await page.mouse.click(5, 5);
+      // Beside the card in the viewer: right of the rail, which the box does not cover.
+      const besides = await page.locator('#h5-proto-stage').boundingBox().catch(() => null) || { x: 60, y: 120 };
+      await page.mouse.click(besides.x + 8, besides.y + 8);
       await page.waitForTimeout(500);
       assert.equal(await page.locator('#h5-proto-compose-text').inputValue(), 'half a thought');
       await page.locator('#h5-proto-compose-text').fill('');
-      await page.mouse.click(5, 5);
+      await page.mouse.click(besides.x + 8, besides.y + 8);
       await page.locator('#h5-proto-compose-text').waitFor({ state: 'detached' });
 
       // Reply and resolve on the panel; an agent's reply (through the API) shows with its author.
@@ -345,6 +347,15 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await frameOf(page).locator('#fresh').waitFor({ state: 'attached', timeout: 20000 });
       assert.equal(await screenName(page), 'Cart', 'the screen that was shown is still shown');
       assert.match(await text(page, '#h5-proto-subtitle'), /Version 2/);
+      // A new version of the same length adds no entry to the tab's history: a `srcdoc` replaced in place would, and back.mjs's history.go would then travel
+      // through the screen's entries instead of the page's own ("Sandbox" in docs/design/prototypes.md).
+      const entries = await page.evaluate(() => history.length);
+      for (const words of ['Fresh FROM the agent', 'Fresh from THE agent', 'Fresh from the AGENT']) {
+        const sameLength = changed.map(screen => ({ ...screen, html: screen.html.replace('Fresh from the agent', words) }));
+        await call(api, 'PUT', `/${made.id}`, { screens: sameLength, css: sampleCss(), start: 'home', message: 'same length' });
+        await frameOf(page).locator('#fresh', { hasText: new RegExp(words) }).waitFor({ state: 'attached', timeout: 20000 });
+        assert.equal(await page.evaluate(() => history.length), entries, `no history entry for a new version of a screen (${words})`);
+      }
 
       // More: Copy link, then Delete with a confirmation.
       await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN }).catch(() => {});
@@ -493,6 +504,13 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await page.touchscreen.tap(195, 40); // the dimmed page above the sheet
       await page.waitForTimeout(500);
       assert.equal(await page.locator('#h5-proto-compose-text').inputValue(), 'Another one', 'a tap beside the sheet keeps the text');
+      // The system's Back asks before it discards the text.
+      await page.evaluate(() => history.back());
+      await page.locator('#h5-confirm-accept').waitFor({ state: 'visible' });
+      assert.match(await text(page, '#h5-confirm'), /Discard your comment\?[\s\S]*What you typed is not sent yet\./);
+      await page.locator('#h5-confirm-cancel').tap();
+      await page.locator('#h5-confirm-accept').waitFor({ state: 'hidden' });
+      assert.equal(await page.locator('#h5-proto-compose-text').inputValue(), 'Another one');
       await page.locator('#h5-proto-compose-save').tap();
       await page.waitForFunction(() => document.querySelectorAll('.h5-proto-pin[data-comment]').length === 2);
       await shot(page, 'pins-390');
@@ -963,6 +981,110 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
         await big.page.locator('#h5-protos').waitFor({ state: 'detached' });
         await big.context.close();
       }
+    }
+
+    // ── Leaving with something unsent or unsaved ("Leaving" in docs/design/prototypes.md, docs/design/prototype-editing.md) ──
+    {
+      const made = (await call(api, 'POST', '', { title: 'Leaving', device: 'phone' })).body;
+      await call(api, 'PUT', `/${made.id}`, { screens: [{ id: 'home', name: 'Home', html: '<!doctype html><body><button class="btn">Order now</button></body>' }], css: '.btn{margin:200px 40px;padding:20px 40px}', message: 'first' });
+      const { context, page } = await openPage(browser, api, { viewport: { width: 1440, height: 900 } });
+      let save = null; // what the next saves of the edit meet: null, 'slow' or 'fail'
+      await page.route(`${ORIGIN}/api/prototypes/${made.id}`, async route => {
+        if (route.request().method() !== 'PUT' || !save) return route.fallback();
+        if (save === 'fail') return route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"no room"}' });
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        return route.fallback();
+      });
+      // One press, as the person does it: a mouse press at the middle of the rail item, whatever lies over it.
+      const rail = async () => { const at = await page.locator('#h5-nav-sessions').boundingBox(); await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2); };
+      const gone = () => page.locator('#h5-protos').waitFor({ state: 'detached', timeout: 10000 });
+      const open = async () => { await page.evaluate(id => window.H5UI.actions.openPrototypes({ id }), made.id); await page.locator('iframe.h5-proto-screen').waitFor(); await page.waitForTimeout(500); };
+      const box = page.locator('#h5-proto-compose-text');
+      const question = page.locator('#h5-confirm[role="presentation"], #h5-confirm').first();
+      const writeAt = async () => {
+        await page.locator('#h5-proto-comment').click();
+        await page.locator('#h5-proto-panel').waitFor({ state: 'visible' });
+        await page.locator('iframe.h5-proto-screen').click({ position: { x: 100, y: 100 } });
+        await box.waitFor({ state: 'visible' });
+      };
+      const focused = () => page.evaluate(() => (document.activeElement ? document.activeElement.id : ''));
+
+      // No box: a press on the rail leaves at once.
+      await open();
+      await rail();
+      await gone();
+      // An empty box: one press leaves, without a question.
+      await open();
+      await writeAt();
+      await rail();
+      await gone();
+      assert.equal(await page.locator('#h5-proto-compose-popover').count(), 0);
+      assert.equal(await page.locator('#h5-confirm-accept').isVisible(), false);
+      // Text in the box: one press asks. Tab stays in the box; "Keep editing" has the focus and gives it back to the field with its text.
+      await open();
+      await writeAt();
+      await box.fill('not sent yet');
+      for (let i = 0; i < 6; i += 1) {
+        await page.keyboard.press('Tab');
+        assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('#h5-proto-compose-popover'))), true, 'Tab stays in the box');
+      }
+      assert.equal(await page.locator('#h5-proto-compose-popover [role="dialog"]').count(), 1);
+      await rail();
+      await question.waitFor({ state: 'visible' });
+      assert.match(await text(page, '#h5-confirm'), /Discard your comment\?[\s\S]*What you typed is not sent yet\./);
+      await until(focused, 'h5-confirm-cancel', 'Keep editing has the focus');
+      assert.equal(await text(page, '#h5-confirm-cancel'), 'Keep editing');
+      await page.locator('#h5-confirm-cancel').click();
+      await until(focused, 'h5-proto-compose-text', 'the focus is back in the field');
+      assert.equal(await box.inputValue(), 'not sent yet');
+      // The system's and the browser's Back asks too, and the box stays.
+      await page.evaluate(() => history.back());
+      await question.waitFor({ state: 'visible' });
+      await page.locator('#h5-confirm-cancel').click();
+      await page.locator('#h5-confirm-accept').waitFor({ state: 'hidden' });
+      assert.equal(await box.inputValue(), 'not sent yet');
+      // Settings asks before it opens; "Keep editing" leaves the page as it was.
+      await page.locator('#h5-nav-settings').click();
+      await question.waitFor({ state: 'visible' });
+      await page.locator('#h5-confirm-cancel').click();
+      await page.locator('#h5-confirm-accept').waitFor({ state: 'hidden' });
+      assert.equal(await page.locator('[data-layer="settings"]').count(), 0);
+      // "Discard" leaves.
+      await rail();
+      await page.locator('#h5-confirm-accept').click();
+      await gone();
+
+      // A save on its way is waited for without a question.
+      const edit = async words => {
+        await open();
+        await page.locator('#h5-proto-edit').click();
+        await page.locator('#h5-proto-edit-panel').waitFor({ state: 'visible' });
+        await frameOf(page).locator('button.btn').click();
+        await page.locator('#h5-proto-text').fill(words);
+        await page.waitForFunction(() => !document.querySelector('#h5-proto-save').disabled);
+      };
+      const stored = async () => (await call(api, 'GET', `/${made.id}`)).body.screens[0].html;
+      await edit('Saved while leaving');
+      save = 'slow';
+      await page.locator('#h5-proto-save').click();
+      await rail();
+      await page.waitForTimeout(500);
+      assert.equal(await page.locator('#h5-confirm-accept').isVisible(), false, 'no question while the save is on its way');
+      assert.equal(await page.locator('#h5-protos').count(), 1, 'still there while it saves');
+      await gone();
+      assert.match(await stored(), /Saved while leaving/);
+      // A save that fails asks.
+      save = null;
+      await edit('Never saved');
+      save = 'fail';
+      await page.locator('#h5-proto-save').click();
+      await rail();
+      await question.waitFor({ state: 'visible' });
+      assert.match(await text(page, '#h5-confirm'), /Discard your changes\?/);
+      await page.locator('#h5-confirm-accept').click();
+      await gone();
+      assert.doesNotMatch(await stored(), /Never saved/);
+      await context.close();
     }
     assert.ok(!pageErrors.length, `page errors: ${pageErrors.join('; ')}`);
     console.log('prototypes browser test passed');

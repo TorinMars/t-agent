@@ -42,7 +42,7 @@ func decodeSession(_ value: Any?) -> ItemSession? {
 
 extension RowAction {
     /// Opens something in the browser and never touches the task: stays on while the row's request is out.
-    var opensOnly: Bool { self == .link || self == .session || self == .terminal || self == .open }
+    var opensOnly: Bool { [.link, .session, .terminal, .open, .security, .sessions].contains(self) }
 }
 
 /// The buttons of a row, left to right: Open link, Open session, the row's actions, and Reply after Handled when the
@@ -57,6 +57,10 @@ func rowButtons(_ row: Row) -> [RowAction] {
 /// a direct or test message, or a task the list does not have.
 func bubbleActions(_ notice: WidgetNotice, item: WidgetItem?) -> [RowAction] {
     if notice.kind == clipPermissionNotice { return [.allow] }
+    if bubbleAsk(notice, item: item) != nil {  // Part H: the actions of the ask as the list has it now
+        guard let item = item, item.key == notice.key, let ask = item.ask else { return [] }
+        return askEntries(ask).map { $0.action }
+    }
     if scheduleNoticeKinds.contains(notice.kind) { return scheduleBubbleActions(notice, item: item) }  // Part G
     guard notice.kind == "item", !notice.key.isEmpty, let item = item, item.key == notice.key else { return [] }
     let actions = rowActions(for: item)
@@ -249,9 +253,12 @@ final class ReplyField: NSTextField, NSTextFieldDelegate {
 
 /// Under the bubble's text: the task's buttons, or, after Reply, the reply field with Send, and a red line when the
 /// reply failed.
+let bubbleAskButtons = 3  // buttons an ask bubble shows; the rest is under "More"
+
 final class BubbleActionsView: NSView {
     let actions: [RowAction]
     private(set) var buttons: [ActionButton] = []
+    private(set) var moreButton: NSPopUpButton?  // the fourth action of an ask and later
     let field: ReplyField
     let sendButton = PanelButton(label: L("Send"), tint: .controlAccentColor)
     let errorField = NSTextField(wrappingLabelWithString: "")
@@ -264,21 +271,41 @@ final class BubbleActionsView: NSView {
 
     var replying: Bool { !replyRow.isHidden }
 
-    init(actions: [RowAction], width: CGFloat) {
+    init(actions: [RowAction], width: CGFloat, ask: ItemAsk? = nil) {
         self.actions = actions
         field = ReplyField(width: width - sendButton.intrinsicContentSize.width - 6)
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 20))
         translatesAutoresizingMaskIntoConstraints = false
         widthAnchor.constraint(equalToConstant: width).isActive = true
-        for action in actions {
-            let button = ActionButton(action)
+        let entries = ask.map { askEntries($0).filter { entry in actions.contains(entry.action) } }
+        if let entries = entries {
+            buttons = entries.prefix(bubbleAskButtons).map { AskButton($0, filled: true) }
+        } else {
+            buttons = actions.map { ActionButton($0) }
+        }
+        for button in buttons {
             button.target = self
             button.action = #selector(buttonClicked(_:))
-            buttons.append(button)
         }
         buttonRow.orientation = .horizontal
-        buttonRow.spacing = 6
+        buttonRow.spacing = entries == nil ? 6 : 12
         buttons.forEach { buttonRow.addArrangedSubview($0) }
+        if let entries = entries, entries.count > bubbleAskButtons {
+            let more = NSPopUpButton(frame: .zero, pullsDown: true)
+            more.isBordered = false
+            more.font = .systemFont(ofSize: 11)
+            more.addItem(withTitle: L("More"))  // the title of a pull-down
+            for entry in entries.dropFirst(bubbleAskButtons) {
+                let item = NSMenuItem(title: entry.label, action: #selector(moreChosen(_:)), keyEquivalent: "")
+                item.target = self
+                item.identifier = NSUserInterfaceItemIdentifier(entry.action.rawValue)
+                more.menu?.addItem(item)
+            }
+            more.setAccessibilityLabel(L("More"))
+            more.translatesAutoresizingMaskIntoConstraints = false
+            buttonRow.addArrangedSubview(more)
+            moreButton = more
+        }
         replyRow.orientation = .horizontal
         replyRow.spacing = 6
         replyRow.alignment = .centerY
@@ -317,11 +344,12 @@ final class BubbleActionsView: NSView {
 
     /// The control under a point of this view, or nil (the press then belongs to the bubble).
     func control(at point: NSPoint) -> NSView? {
-        let shown: [NSView] = replying ? [field, sendButton] : buttons
+        let shown: [NSView] = replying ? [field, sendButton] : buttons + (moreButton.map { [$0 as NSView] } ?? [])
         return shown.first { !$0.isHidden && $0.convert($0.bounds, to: self).contains(point) }
     }
 
     func showReply() {
+        buttons.forEach { $0.keyEquivalent = "" }  // Return belongs to the field now
         buttonRow.isHidden = true
         replyRow.isHidden = false
         showError(nil)
@@ -332,6 +360,7 @@ final class BubbleActionsView: NSView {
         field.stringValue = ""
         replyRow.isHidden = true
         buttonRow.isHidden = false
+        buttons.forEach { if ($0 as? AskButton)?.filled == true { $0.keyEquivalent = "\r" } }
         showError(nil)
         update()
     }
@@ -346,9 +375,13 @@ final class BubbleActionsView: NSView {
     private func update() {
         sendButton.isEnabled = !busy && replyText(field.typed) != nil
         buttons.forEach { $0.isEnabled = !busy }
+        moreButton?.isEnabled = !busy
     }
 
     @objc private func buttonClicked(_ sender: ActionButton) { onAction(sender.rowAction) }
+    @objc private func moreChosen(_ sender: NSMenuItem) {
+        if let action = sender.identifier.flatMap({ RowAction(rawValue: $0.rawValue) }) { onAction(action) }
+    }
     @objc private func sendClicked() { onSend() }
 }
 
@@ -459,12 +492,14 @@ extension WidgetController {
 
     /// Puts the buttons of the notice's task under the bubble's text (none for other notices).
     func attachBubbleActions(_ view: NoticeBubbleView) {
-        let actions = bubbleActions(view.notice, item: bubbleItem(view.notice))
+        let item = bubbleItem(view.notice)
+        let actions = bubbleActions(view.notice, item: item)
         guard !actions.isEmpty else {
             if view.actionsView != nil { view.setActions(nil) }
             return
         }
-        let row = BubbleActionsView(actions: actions, width: bubbleWidth - NoticeBubbleView.column - NoticeBubbleView.padding)
+        let row = BubbleActionsView(actions: actions, width: bubbleWidth - NoticeBubbleView.column - NoticeBubbleView.padding,
+                                    ask: view.ask)
         row.onAction = { [weak self] action in self?.bubbleActionClicked(action) }
         row.onSend = { [weak self] in self?.sendBubbleReply() }
         row.onCancel = { [weak self] in self?.cancelBubbleReply() }
@@ -474,7 +509,12 @@ extension WidgetController {
     /// After a refresh the bubble's buttons and tooltip follow the task (a notice can come before the list that has its
     /// new status). Never while a reply is open.
     func refreshBubbleActions() {
-        guard let view = bubbleView, !bubbleReply.active else { return }
+        guard let view = bubbleView, !bubbleReply.active, !calm.bubbleMenuOpen else { return }
+        if bubbleAsk(view.notice, item: bubbleItem(view.notice)) != view.ask {  // Part H: the words changed, so the whole bubble
+            buildBubble(view.notice)
+            resizeBubble()
+            return
+        }
         let tooltip = bubbleTooltip(view.notice)
         view.toolTip = tooltip
         view.setAccessibilityHelp(tooltip)
@@ -484,7 +524,7 @@ extension WidgetController {
     }
 
     /// The bubble keeps its top beside the window when its height changes.
-    fileprivate func resizeBubble() {
+    func resizeBubble() {
         guard let view = bubbleView else { return }
         bubble.setFrame(placeBubble(NSSize(width: bubbleWidth, height: view.preferredHeight)).frame, display: !options.offscreen)
         if !options.offscreen { bubble.invalidateShadow() }
@@ -498,6 +538,15 @@ extension WidgetController {
             startBubbleReply()
             return
         }
+        if action == .later, let view = bubbleView {
+            // The bubble stays while the menu is open; a choice closes it (laterChosen).
+            calm.bubbleMenuOpen = true
+            stopBubbleTimer()
+            showLaterMenu(notice.key, under: view.actionsView ?? view)
+            calm.bubbleMenuOpen = false
+            if noticeQueue.current == notice { startBubbleTimer() }
+            return
+        }
         dismissNotice()
         switch action {
         case .open:  // Part G: what a click on the bubble opens
@@ -505,6 +554,8 @@ extension WidgetController {
             if let key = target.item { openItemPage(key) } else if let session = target.session { openTerminalPage(session) } else if let url = target.url { openPage(url) }
         case .session, .terminal: openSession(notice.key)
         case .allow: clips.paster?.askPermission()
+        case .link: openLink(notice.key)
+        case .security, .sessions: openItemPage(notice.key)
         default: runAction(notice.key, action)
         }
     }
@@ -711,6 +762,7 @@ extension WidgetController {
 
     // For --self-test and --render-sample.
     var testBubbleActions: [String] { bubbleView?.actionsView?.buttons.map { $0.label } ?? [] }
+    var testBubbleButtons: [ActionButton] { bubbleView?.actionsView?.buttons ?? [] }
     var testBubbleReplying: Bool { bubbleView?.actionsView?.replying ?? false }
     var testBubbleError: String {
         guard let field = bubbleView?.actionsView?.errorField, !field.isHidden else { return "" }

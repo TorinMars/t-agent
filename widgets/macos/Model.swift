@@ -32,6 +32,7 @@ struct WidgetItem: Equatable {
     var linkLabel: String = ""  // link_label on one line
     var session: ItemSession?  // the agent's terminal (Part B); nil from an older server or a task without one
     var timing = ItemTiming()  // the schedule fields (Part G); empty from an owner without schedules
+    var ask: ItemAsk?  // what a waiting task asks (Part H); nil from an older server
 }
 
 struct EngineInfo: Equatable {
@@ -65,7 +66,7 @@ func decodeItem(_ object: [String: Any]) -> WidgetItem? {
                       sortOrder: looseNumber(object["sort_order"]) ?? 0,
                       link: (object["link_url"] as? String).flatMap(taskLink) ?? "",
                       linkLabel: ((object["link_label"] as? String) ?? "").oneLine,
-                      session: decodeSession(object["session"]), timing: decodeTiming(object))
+                      session: decodeSession(object["session"]), timing: decodeTiming(object), ask: decodeAsk(object["ask"]))
 }
 
 /// The link of a task when the window may open it, trimmed: an http(s) address with a host and without a user name or

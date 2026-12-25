@@ -43,10 +43,11 @@ extension WidgetController {
     func lineCounts() -> LineCounts {
         let terminals = showActivity ? live.terminals : []
         let running = activityCounts(terminals).running
-        guard let summary = summary else { return LineCounts(open: nil, needs: nil, running: running) }
+        guard let summary = summary else { return LineCounts(open: nil, needs: nil, running: running, updates: calm.updates?.unread) }
         let keys = Set(summary.needs.map { $0.key })
         let needs = (list?.items ?? []).filter { keys.contains($0.key) }
-        return LineCounts(open: summary.unfinished, needs: needsYouCount(needs, terminals: terminals), running: running)
+        return LineCounts(open: summary.unfinished, needs: needsYouCount(needs, terminals: terminals), running: running,
+                          updates: calm.updates?.unread)
     }
 
     private func dragBegan() {
@@ -190,8 +191,10 @@ extension WidgetController {
         view.widthAnchor.constraint(equalToConstant: fullWidth).isActive = true
         let key = row.key
         let indent = rowIndent(row)
+        // Part H: a Needs you row with an ask has text buttons under it instead of icons on its title line.
+        let asks = row.ask.map { _ in rowAskEntries(row) } ?? []
         let actions = rowButtons(row)
-        let buttons = actions.map { $0 == .link ? makeLinkButton(row) : makeActionButton($0, key) }
+        let buttons = row.ask != nil ? asks.map { makeAskButton($0, key) } : actions.map { $0 == .link ? makeLinkButton(row) : makeActionButton($0, key) }
         view.actionButtons = buttons
 
         let titleField = NSTextField(labelWithAttributedString: rowTitleText(row))
@@ -202,10 +205,10 @@ extension WidgetController {
         titleField.setContentHuggingPriority(.init(1), for: .horizontal)
         titleField.setAccessibilityElement(false)
         var lineViews: [NSView] = rowMarkView(row).map { [$0, titleField] } ?? [titleField]  // Part G: the symbol of a scheduled task
-        lineViews += buttons
+        if row.ask == nil { lineViews += buttons }
         // In place of the action buttons while the row's action is out (setPending).
-        let spinner = actions.contains { !$0.opensOnly } ? makeRowSpinner() : nil
-        if let spinner = spinner { lineViews.append(spinner) }
+        let spinner = (row.ask != nil ? buttons.map { $0.rowAction } : actions).contains { !$0.opensOnly } ? makeRowSpinner() : nil
+        if let spinner = spinner, row.ask == nil { lineViews.append(spinner) }
         view.spinner = spinner
         if let tag = row.tag { lineViews.append(EnginePill(tag)) }
         let line = NSStackView(views: lineViews)
@@ -214,19 +217,21 @@ extension WidgetController {
         line.spacing = 1
         line.setCustomSpacing(6, after: titleField)
         if lineViews.first !== titleField, let mark = lineViews.first { line.setCustomSpacing(3, after: mark) }
-        if let last = buttons.last, row.tag != nil { line.setCustomSpacing(5, after: last) }
-        if let spinner = spinner, row.tag != nil { line.setCustomSpacing(5, after: spinner) }
+        if row.ask == nil, let last = buttons.last, row.tag != nil { line.setCustomSpacing(5, after: last) }
+        if row.ask == nil, let spinner = spinner, row.tag != nil { line.setCustomSpacing(5, after: spinner) }
         line.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(line)
-        let lineHeight: CGFloat = buttons.isEmpty && row.tag == nil ? 16 : rowIconSize
+        let lineHeight: CGFloat = (buttons.isEmpty || row.ask != nil) && row.tag == nil ? 16 : rowIconSize
         NSLayoutConstraint.activate([
             line.topAnchor.constraint(equalTo: view.topAnchor),
             line.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             line.widthAnchor.constraint(equalToConstant: fullWidth),
             line.heightAnchor.constraint(equalToConstant: lineHeight),
         ])
-        let second = rowSecondLine(row)
-        if second.isEmpty {
+        let second = row.ask.map { [L($0.label), askText($0).oneLine].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ") } ?? rowSecondLine(row)
+        if row.ask != nil {
+            addAskBlock(row, to: view, under: line, buttons: buttons, indent: indent, width: fullWidth - indent)
+        } else if second.isEmpty {
             line.bottomAnchor.constraint(equalTo: view.bottomAnchor).isActive = true
         } else {
             let width = fullWidth - indent
@@ -255,8 +260,9 @@ extension WidgetController {
         // A click opens the details: VoiceOver's press does the same, and it is the last of the row's actions.
         view.setAccessibilityHelp(L("Open details"))
         view.onOpen = { [weak self] in self?.openItemPage(key) }
-        view.setAccessibilityCustomActions(actions.map { action in
-            NSAccessibilityCustomAction(name: action == .link ? L("Open link: {1}", row.linkTitle) : action.label) { [weak self] in
+        view.setAccessibilityCustomActions(rowAllActions(row).map { entry in
+            let action = entry.action
+            return NSAccessibilityCustomAction(name: action == .link ? L("Open link: {1}", row.linkTitle) : entry.label) { [weak self] in
                 guard let self = self else { return false }
                 self.performRowAction(key, action)
                 return true
@@ -279,6 +285,43 @@ extension WidgetController {
         rowViews[key] = view
     }
 
+    /// The ask of a row (Part H): its label and words in two lines, then its text buttons.
+    private func addAskBlock(_ row: Row, to view: TaskRowView, under line: NSView, buttons: [ActionButton], indent: CGFloat, width: CGFloat) {
+        guard let ask = row.ask else { return }
+        let text = NSMutableAttributedString(string: L(ask.label), attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.labelColor])
+        text.append(NSAttributedString(string: " \u{00B7} " + askText(ask).oneLine, attributes: [
+            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.labelColor]))
+        let field = NSTextField(wrappingLabelWithString: "")
+        field.attributedStringValue = text
+        field.maximumNumberOfLines = 2
+        field.lineBreakMode = .byWordWrapping
+        field.cell?.truncatesLastVisibleLine = true
+        field.preferredMaxLayoutWidth = width
+        field.setAccessibilityElement(false)
+        field.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(field)
+        let bar = NSStackView(views: buttons + (view.spinner.map { [$0 as NSView] } ?? []))
+        bar.orientation = .horizontal
+        bar.alignment = .centerY
+        bar.spacing = 12
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bar)
+        NSLayoutConstraint.activate([
+            field.topAnchor.constraint(equalTo: line.bottomAnchor, constant: 0),
+            field.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: indent),
+            field.widthAnchor.constraint(equalToConstant: width),
+            bar.topAnchor.constraint(equalTo: field.bottomAnchor, constant: 4),
+            bar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: indent),
+            bar.heightAnchor.constraint(equalToConstant: 20),
+            bar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+    }
+
+    private func makeAskButton(_ entry: AskEntry, _ key: String) -> ActionButton {
+        wireRowButton(AskButton(entry, filled: false), key)
+    }
+
     /// Open link: the tooltip is the link's label, else its address; a click opens it and never reaches the row.
     private func makeLinkButton(_ row: Row) -> ActionButton {
         let button = makeActionButton(.link, row.key)
@@ -288,7 +331,10 @@ extension WidgetController {
     }
 
     private func makeActionButton(_ action: RowAction, _ key: String) -> ActionButton {
-        let button = ActionButton(action, icon: true)
+        wireRowButton(ActionButton(action, icon: true), key)
+    }
+
+    private func wireRowButton(_ button: ActionButton, _ key: String) -> ActionButton {
         button.target = self
         button.action = #selector(actionButtonClicked(_:))
         button.identifier = NSUserInterfaceItemIdentifier(key)
@@ -364,6 +410,7 @@ extension WidgetController {
             if !shown.scheduled.isEmpty { addSection(L("Scheduled"), shown.scheduled, .scheduled, empty: "") }
             if !shown.recurring.isEmpty { addSection(L("Recurring"), shown.recurring, .recurring, empty: "") }
             addFinishedGroup(shown, after: summary.failed.isEmpty ? 5 : 8)  // Part D: the Finished group
+            addUpdatesSection()  // Part H
             for name in summary.failed {
                 addLine(plain(L("Could not load {1}", name), size: 11, color: .tertiaryLabelColor), after: 3)
             }

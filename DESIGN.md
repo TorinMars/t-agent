@@ -131,6 +131,7 @@
 | [attention-prompt-schedules.md](docs/design/attention-prompt-schedules.md) | T-Attention prompt schedules: delivering a prompt (waiting for a busy session, a deleted session replaced and its conversation resumed, a stopped one started, the engine API), the frequency warning and its acknowledgement, Pause and Resume, and the warning before a bound session or task is deleted. | 13 KB |
 | [attention-copies.md](docs/design/attention-copies.md) | T-Attention read copies on every linked engine: the copy sync, an offline owner "as of", queued and refused actions, no double notification. | 11 KB |
 | [attention-notifiers.md](docs/design/attention-notifiers.md) | Telling the user on another channel: rules, the wait before a message, one Telegram sender, direct messages, Telegram, email, the desktop bubble, the Android app. | 48 KB |
+| [attention-updates.md](docs/design/attention-updates.md) | Updates of agent sessions (the list that does not interrupt) and the ask of an item that waits for the person. | 6 KB |
 | [attention-desktop-window.md](docs/design/attention-desktop-window.md) | The native macOS window: launch, auth, API and merge rules, notices, panel look, live activity, settings, page link to a terminal. | 34 KB |
 
 ### Browser, files and tools

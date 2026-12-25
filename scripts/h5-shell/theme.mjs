@@ -295,6 +295,10 @@ const OSK = {
 // text, at most `maxWidth` wide) and the width of the Links menu.
 const TASK_LINKS = { bar: 26, barTouch: 44, item: 24, maxWidth: 140, icon: 14, fontSize: 12, gap: 4, menu: 320, dialog: 560 };
 
+// A T-Attention item that needs the person, as an ask ("The page" in docs/design/attention-updates.md; the owner's request, 2026-12-25, prototypes
+// pr-57nhjdp89g and pr-hugpo0xkgd). Read as `theme.ask`: the lines of its text and detail, the kind label's height and font size, the buttons with a
+// pointer and their least tap height, the command block, and the width under which the title takes a line of its own.
+const ASK = { textLines: 4, detailLines: 2, label: 18, labelSize: 11, button: DENSE_SIZES.button, tap: 44, code: 'rgba(0, 0, 0, 0.32)', mono: TERMINAL_FONT, narrow: 520 };
 // The frame of Settings ("The Settings home" in docs/design/apps-and-navigation.md; the owner's request, 2026-12-25, prototypes pr-dn7f52ia85 and
 // pr-sxcmyw02at). Read as `theme.settingsFrame`. `foot`: the foot of the list with a pointer (`footTouch`: the least height of its buttons in touch
 // input mode and on a phone); `badge`: a group's note as a count; `column`: the widest a group's page is on a computer; `index`: "On this page"
@@ -313,6 +317,7 @@ const OPTIONS = {
   palette,
   settingsFrame: SETTINGS_FRAME,
   taskLinks: TASK_LINKS,
+  ask: ASK,
   sessionState: SESSION_STATE,
   inputRow: INPUT_ROW,
   osk: OSK,

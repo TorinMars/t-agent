@@ -12,6 +12,7 @@ function fakePage() {
     addEventListener: (type, fn) => { listeners[type] = fn; },
     removeEventListener: type => { delete listeners[type]; },
     setTimeout: (fn, ms) => setTimeout(fn, ms),
+    clearTimeout: id => clearTimeout(id),
     Event: class { constructor(type, init) { this.type = type; Object.assign(this, init); } },
     MutationObserver: class { constructor(fn) { this.fn = fn; observers.push(this); } observe() {} disconnect() {} },
     history: {
@@ -127,4 +128,41 @@ test('a layer that takes the back press as a step inside itself (a sub-page) sta
   assert.equal(back.depth, 0);
   assert.deepEqual(page.pops, [], 'no history.go round trip');
   back.dispose();
+});
+
+test('a history step that never reports back (a frame took its entries) is not waited for: later layers get their entry again', async () => {
+  const { createBackLayers } = await import('../scripts/h5-shell/back.mjs');
+  const page = fakePage();
+  page.win.history.go = delta => { page.pops.push(delta); }; // no popstate
+  const back = createBackLayers({ win: page.win, doc: page.doc, closeTimeoutMs: 50, goTimeoutMs: 60 });
+  const viewer = page.modal('viewer');
+  await settle();
+  viewer.remove();
+  await settle();
+  assert.deepEqual(page.pops, [-1]);
+  page.modal('settings');
+  await settle();
+  assert.equal(back.depth, 0, 'the step is still waited for');
+  await new Promise(resolve => setTimeout(resolve, 80));
+  assert.equal(back.depth, 1, 'given up: the open layer has an entry');
+  back.dispose();
+});
+
+test('a leave that has to ask goes on after a yes only, and of several the last one', async () => {
+  const { leaveFirst } = await import('../scripts/h5-shell/layers-actions.mjs');
+  const answers = [];
+  const ui = { get: () => ({ app: { id: 'protos' } }), appLeave: { protos: () => new Promise(resolve => answers.push(resolve)) } };
+  const gone = [];
+  leaveFirst(ui, () => gone.push('first'));
+  leaveFirst(ui, () => gone.push('second'));
+  answers[0](true);
+  answers[1](true);
+  await settle();
+  assert.deepEqual(gone, ['second']);
+  leaveFirst(ui, () => gone.push('kept'));
+  answers[2](false);
+  await settle();
+  ui.appLeave.protos = () => true;
+  leaveFirst(ui, () => gone.push('at once'));
+  assert.deepEqual(gone, ['second', 'at once']);
 });

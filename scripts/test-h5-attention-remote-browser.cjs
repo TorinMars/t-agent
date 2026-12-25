@@ -26,7 +26,7 @@ const node = (id, title, status, parent, order, extra = {}) => ({
   id, title, status, parent_id: parent, sort_order: order, custom_status: null, result: null, priority: 'none', source: 'claude', updated_at: AT, created_at: AT, ...extra,
 });
 const LOCAL_ITEMS = () => [
-  node(1, 'Allow Bash', 'waiting_user', null, 10, { attention_reason: 'Claude needs your permission' }),
+  node(1, 'Allow Bash', 'waiting_user', null, 10, { attention_reason: 'Claude needs your permission', context: { tagent: { task_id: 99, terminal_id: 'gone' } } }),
   node(2, 'Check the PR', 'review', null, 20, { result: 'PR #1' }),
   node(10, 'Release 2.0', 'todo', null, 50, { source: 'user' }),
   node(11, 'Changelog', 'todo', 10, 40),
@@ -39,7 +39,7 @@ const REMOTE_ITEMS = () => [
   }),
   node(3, 'Second review', 'review', null, 10, { result: 'Drafted' }),
   node(4, 'Third review', 'review', null, 5),
-  node(2, 'Answer the question', 'waiting_user', null, 5, { attention_reason: 'Which region?' }),
+  node(2, 'Answer the question', 'waiting_user', null, 5, { attention_reason: 'Which region?', context: { tagent: { task_id: 99, terminal_id: 'gone' } } }),
   node(10, 'Remote parent', 'todo', null, 60),
   node(11, 'Remote child', 'todo', 10, 55),
   node(14, 'Remote chores', 'todo', null, 20),
@@ -282,13 +282,11 @@ async function testPhone(browser) {
   assert.deepEqual([last(world, 'PATCH').path, last(world, 'PATCH').body], ['/api/remote-servers/7/attention/2', { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Handled' } }]);
   assert.equal(await row(page, 'local:1').getAttribute('data-status'), 'waiting_user', 'this machine\'s task 2 and 1 are not touched');
   await row(page, 'remote:7:4').locator('.h5-attention-action[data-action="reject"]').tap();
-  await page.waitForFunction(() => document.querySelector('#h5-attention-body .h5-attention-group[data-group="working"] .h5-attention-row[data-key="remote:7:4"]'));
-  assert.deepEqual([last(world, 'PATCH').path, last(world, 'PATCH').body], ['/api/remote-servers/7/attention/4', { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Rejected' } }], 'Reject goes to K01 at once');
-  await page.locator('.h5-notice-action-button[data-action="Add a reason"]').tap();
   await page.locator('#h5-attention-reject-reason').fill('Missing tests');
   await page.locator('#h5-attention-reject-confirm').tap();
   await page.locator('#h5-attention-reject').waitFor({ state: 'detached' });
-  assert.deepEqual([last(world, 'PATCH').path, last(world, 'PATCH').body], ['/api/remote-servers/7/attention/4', { activity: { kind: 'note', text: 'Rejected: Missing tests' } }]);
+  await page.waitForFunction(() => document.querySelector('#h5-attention-body .h5-attention-group[data-group="working"] .h5-attention-row[data-key="remote:7:4"]'));
+  assert.deepEqual([last(world, 'PATCH').path, last(world, 'PATCH').body], ['/api/remote-servers/7/attention/4', { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Rejected: Missing tests' } }], 'Send back goes to K01 with its reason');
   // Local 11 went to Review, so its whole tree (local 10) is in Needs you now.
   assert.equal(await page.locator('#h5-attention-body .h5-attention-group[data-group="needs_you"] .h5-attention-level[data-level="needs_you:10"] .h5-attention-row[data-key="local:11"]').count(), 1);
   // Drag: K01's last To do row held and dragged over this machine's rows to the top: it stays in K01's block (before K01's 10, on K01's URL).

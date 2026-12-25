@@ -25,8 +25,12 @@ import { localGet, localSet } from './local-keys.mjs';
 import { MAIN_CAPABILITY, SNOOZE_CAPABILITY, applyChange, attentionEngines, descendantsOf, engineHas, engineOf, itemKey, keyOf, needsCount, parseKey, reminderFor, showsNotice, tagItem, whenText, NEEDS_NOTICE, isShownChatRequest, needsNoticeOver } from './attention-model.mjs';
 import { donePlan, doneText, rejectUndo } from './attention-undo.mjs';
 import { itemWords, keep } from './keep.mjs';
+import { UPDATES_PAGE, emptyUpdates, markRead, takeFailure, takeNewest, takeOlder } from './attention-updates-model.mjs';
+import { writeShared } from './shared-store.mjs';
 
 export const BASE = '/api/attention';
+// The chosen view of the panel: 'list', 'calendar' or 'updates' (the shared page state).
+export const VIEW_KEY = 'h5-attention-view';
 // The API of an engine's T-Attention: this machine's own, or a connected service's through this Client's proxy (h5.js names it 'remote:<id>').
 // A device known only through another one (`copy:<instance id>`): its copies on this machine, read only.
 export const baseOf = engine => (!engine || engine === 'local' ? BASE : String(engine).startsWith('copy:') ? `${BASE}/copies/${encodeURIComponent(String(engine).slice(5))}` : `/api/remote-servers/${String(engine).replace(/^remote:/, '')}/attention`);
@@ -298,12 +302,60 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
   }
   const stopSweep = typeof ui.subscribe === 'function' ? ui.subscribe(sweepNotices) : null;
 
+  // ── Updates: the messages of agent sessions ("The page" in docs/design/attention-updates.md) ──
+  // This machine's route answers for the main engine too. Read once at the start (the count of the toggle, and whether there is a route at all), then
+  // while the view is shown; a change tells the unread count at once.
+  let updatesShown = false;
+  let updatesSeq = 0;
+  const updatesOf = () => current().updates || emptyUpdates();
+  const setUpdates = change => patch({ updates: change(updatesOf()) });
+  async function loadUpdates() {
+    const seq = ++updatesSeq;
+    if (updatesOf().status === 'idle') setUpdates(state => ({ ...state, status: 'loading' }));
+    try {
+      const answer = await api('GET', `${BASE}/updates?limit=${UPDATES_PAGE}`);
+      if (seq !== updatesSeq || stopped) return;
+      // An answer that is not a list is no such route.
+      setUpdates(state => (answer && Array.isArray(answer.updates) ? takeNewest(state, answer) : takeFailure(state, { status: 404 })));
+    } catch (error) {
+      if (seq === updatesSeq && !stopped) setUpdates(state => takeFailure(state, error));
+    }
+  }
+  ui.actions.attentionUpdatesLoad = loadUpdates;
+  ui.actions.attentionUpdatesWatch = shown => { updatesShown = Boolean(shown); if (updatesShown) void loadUpdates(); };
+  ui.actions.attentionUpdatesOlder = async () => {
+    const last = updatesOf().items.at(-1);
+    if (!last) return;
+    try {
+      const answer = await api('GET', `${BASE}/updates?limit=${UPDATES_PAGE}&before=${last.id}`);
+      setUpdates(state => takeOlder(state, answer));
+    } catch (error) { setUpdates(state => takeFailure(state, error)); }
+  };
+  // `what`: a list of ids, or 'all'.
+  ui.actions.attentionUpdatesRead = async what => {
+    updatesSeq += 1; // a read on its way does not bring the old marks back
+    setUpdates(state => markRead(state, what));
+    try {
+      const answer = await api('POST', `${BASE}/updates/read`, what === 'all' ? { all: true } : { ids: what });
+      if (answer && Number.isFinite(answer.unread)) setUpdates(state => ({ ...state, unread: answer.unread }));
+    } catch (error) {
+      ui.notify(`${t('Could not mark the updates as read')}: ${(error && error.data && typeof error.data.message === 'string' && t(error.data.message)) || (error && error.message) || ''}`, 'error');
+      void loadUpdates();
+    }
+  };
+
   function onChange(entry, message) {
     if (!alive(entry)) return;
     let change;
     try { change = JSON.parse(message.data); } catch { return; }
     // An owner went offline or came back (this machine's stream with copies): the list says so, read again.
     if (change && change.kind === 'owners') { if (entry.local) void load(entry); return; }
+    if (change && change.kind === 'updates') {
+      if (!entry.local) return;
+      if (Number.isFinite(change.unread)) setUpdates(state => ({ ...state, supported: true, unread: change.unread }));
+      if (updatesShown && current().open) void loadUpdates();
+      return;
+    }
     if (!change || !change.item || change.item.id == null) return;
     const tag = item => (change.copy && item.owner ? tagCopy(item) : tagItem(item, entry.key));
     change = { ...change, item: tag(change.item), ...(change.previous ? { previous: tag(change.previous) } : {}) };
@@ -355,7 +407,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
       entry.retry = 0;
       entry.live = true;
       patch();
-      if (Date.now() - entry.loadedAt > 1500) void load(entry);
+      if (Date.now() - entry.loadedAt > 1500) { void load(entry); if (entry.local) void loadUpdates(); }
     });
     es.addEventListener('error', () => {
       if (entry.es !== es) return;
@@ -458,6 +510,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
       return;
     }
     reportSeen();
+    void loadUpdates();
     for (const entry of entries.values()) {
       void load(entry);
       if (!entry.es) { entry.retry = 0; connect(entry); }
@@ -477,8 +530,10 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
   const blur = () => { const el = document.activeElement; if (el && el !== document.body && typeof el.blur === 'function') el.blur(); };
   const loadAll = ({ notReady = false } = {}) => Promise.all([...entries.values()].filter(entry => !notReady || entry.status !== 'ready').map(entry => load(entry)));
   // Where the focus goes when the panel of a wide screen closes is panels.mjs's one rule for every panel.
-  ui.actions.openAttention = ({ item = null } = {}) => {
+  // `view`: the view to open on ('updates': ?openAttention=updates).
+  ui.actions.openAttention = ({ item = null, view = null } = {}) => {
     const state = ui.get();
+    if (view) writeShared(VIEW_KEY, view);
     blur();
     // A wide screen shows one of them at a time: the file viewer and the file tree make way.
     if (state.wide) {
@@ -658,6 +713,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
   });
 
   sync();
+  void loadUpdates();
   return {
     stop() { stopped = true; if (stopSweep) stopSweep(); clearTimeout(hiddenTimer); for (const entry of entries.values()) { clearTimeout(entry.timer); clearTimeout(entry.loadTimer); if (entry.es) entry.es.close(); entry.es = null; } },
     load: () => loadAll(),

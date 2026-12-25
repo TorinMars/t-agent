@@ -11,6 +11,7 @@ const DIRECT_TITLE = 'Message from an agent';
 const TEST_TITLE = 'Test message';
 const TEST_TEXT = 'This is a test from T-Agent. Messages about tasks that need you show up here as notifications; tap one to open it.';
 const NOT_READY = 'No Android app is connected';
+const OLDER_APP = 'the app is older';
 const TEST_CALL_TITLE = 'Test call';
 const TEST_CALL_TEXT = 'This is a test call from T-Agent. Strong alerts ring like this; open it to see where a tap leads, or dismiss it.';
 const NO_RING = 'The Android app needs an update before it can ring';
@@ -72,7 +73,7 @@ function createAndroidNotifier(options = {}) {
     if (!relayed && Number.isSafeInteger(item && item.id)) return `/?openAttention=local:${item.id}`;
     return '/';
   }
-  function itemNotice(item, origin) {
+  function itemNotice(item, origin, ask) {
     const relayed = Boolean(origin && typeof origin === 'object');
     const from = relayed ? textOf(origin.name) || null : null;
     return {
@@ -81,29 +82,38 @@ function createAndroidNotifier(options = {}) {
       text: itemText(item),
       from,
       status: textOf(item.status) || null,
+      // `key` keeps one notification; a relayed item's is no item of this engine, so the buttons act by `act_key` (the key in this engine's window).
+      ...(relayed && textOf(origin.key) ? { act_key: textOf(origin.key) } : {}),
       key: Number.isSafeInteger(item.id) ? (relayed ? `${from || 'linked'}:${item.id}` : `local:${item.id}`) : null,
       target: itemTarget(item, relayed),
       scheduled: isReminder(item),
+      level: 'ask',
+      ask: ask || null,
     };
   }
   function directNotice(message, link) {
     const text = textOf(message && message.text);
     if (!text) throw new AndroidNoticeError('The message has no text');
-    return { kind: 'direct', title: textOf(message.title) || DIRECT_TITLE, text, from: textOf(message.from) || null, status: null, key: null, target: lib().cleanTarget(link) || '/' };
+    return {
+      kind: 'direct', title: textOf(message.title) || DIRECT_TITLE, text, from: textOf(message.from) || null, status: null, key: null, target: lib().cleanTarget(link) || '/',
+      level: message.level || null, quiet: message.quiet === true,
+    };
   }
 
   // ---- The contract interface ----
-  async function notify({ item, reason, mode, link, origin, message, owner } = {}) {
+  async function notify({ item, reason, mode, link, origin, message, owner, ask } = {}) {
     const why = whyNotReady();
     if (why) throw new AndroidNoticeError(why, 409);
     // A direct message is never a call. A call for an app that cannot ring is not made here: the caller sends a message instead.
     if (mode === 'call' && reason !== 'direct') {
       if (!canRing()) return { fallback: 'message', error: NO_RING };
-      notices().push(ownerOf(owner), { ...itemNotice(item || {}, origin), mode: 'call' });
+      notices().push(ownerOf(owner), { ...itemNotice(item || {}, origin, ask), mode: 'call' });
       return { outcome: 'call_sent' };
     }
-    const notice = reason === 'direct' ? directNotice(message, link) : itemNotice(item || {}, origin);
+    const notice = reason === 'direct' ? directNotice(message, link) : itemNotice(item || {}, origin, ask);
     notices().push(ownerOf(owner), notice);
+    // A quiet notice is handed only to an app whose poll says it knows one; the message is in the updates list all the same.
+    if (notice.quiet && !notices().takesQuiet()) return { outcome: 'skipped', detail: OLDER_APP };
     return { outcome: 'sent' };
   }
   // kind 'call': a test call (the page's "Test call"); else the test message.
@@ -130,6 +140,7 @@ function createAndroidNotifier(options = {}) {
     label: 'Android app',
     configFields: [],
     direct: true,
+    quiet: true, // takes a quiet update: the app keeps it without a sound
     ready,
     whyNotReady,
     notify,
@@ -142,6 +153,7 @@ module.exports = createAndroidNotifier();
 module.exports.createAndroidNotifier = createAndroidNotifier;
 module.exports.itemText = itemText;
 module.exports.NOT_READY = NOT_READY;
+module.exports.OLDER_APP = OLDER_APP;
 module.exports.NO_RING = NO_RING;
 module.exports.CALL_MIN_APP = CALL_MIN_APP;
 module.exports.compareVersions = compareVersions;

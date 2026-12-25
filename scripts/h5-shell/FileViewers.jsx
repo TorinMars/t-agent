@@ -3,6 +3,7 @@ import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import { t } from './common.jsx';
 import { TABLE_ROWS, parseDelimited, separatorOf } from './file-formats.mjs';
+import { useDocumentKey } from './document-key.mjs';
 
 // The file sheet's views that are not lines of text (Design.jsx): an image, a PDF, an audio or video file, the table of a CSV / TSV file and the
 // preview of an HTML file. The text views (code, JSON, sources) are drawn by file-view.mjs renderText. `onFailed(code)` tells the sheet that the file
@@ -142,9 +143,11 @@ export const withPreviewCsp = content => {
   return doctype ? `${doctype[0]}${PREVIEW_CSP}${text.slice(doctype[0].length)}` : `${PREVIEW_CSP}${text}`;
 };
 export function HtmlPreview({ content, name }) {
+  const doc = withPreviewCsp(content);
+  const frameKey = useDocumentKey(doc);
   return (
     <Box className="h5-file-viewer" data-kind="html" sx={{ ...FILL, display: 'flex', bgcolor: '#fff' }}>
-      <Box component="iframe" id="h5-file-html" sandbox="" referrerPolicy="no-referrer" translate="no" srcDoc={withPreviewCsp(content)} title={name} sx={{ flex: '1 1 auto', border: 0, width: '100%', height: '100%', display: 'block', bgcolor: '#fff' }} />
+      <Box key={frameKey} component="iframe" id="h5-file-html" sandbox="" referrerPolicy="no-referrer" translate="no" srcDoc={doc} title={name} sx={{ flex: '1 1 auto', border: 0, width: '100%', height: '100%', display: 'block', bgcolor: '#fff' }} />
     </Box>
   );
 }

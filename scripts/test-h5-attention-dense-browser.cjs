@@ -120,14 +120,19 @@ async function pointerChecks(browser) {
   assert.equal(await page.locator('#h5-nav-attention-count').textContent(), '4');
 
   for (const id of [4, 5, 9, 8]) assert.equal(await height(row(page, id)), 32, `row ${id} is one line`);
-  for (const id of [1, 2, 3, 6, 7]) assert.ok(await height(row(page, id)) <= 64, `row ${id}: ${await height(row(page, id))}`);
-  for (const id of [1, 2, 3, 7]) assert.ok(await height(row(page, id)) <= 56, `row ${id} with a second line: ${await height(row(page, id))}`);
+  assert.ok(await height(row(page, 6)) <= 64, `row 6: ${await height(row(page, 6))}`);
+  for (const id of [1, 2, 3, 7]) {
+    assert.ok(await height(row(page, id)) > 56, `row ${id} is an ask`);
+    assert.equal(await row(page, id).locator('.MuiButton-contained').count(), 1, `one contained button on row ${id}`);
+  }
   for (const size of await heights(page, '#h5-attention-sheet .h5-attention-group-title[data-group]:not(span), #h5-attention-closed-toggle')) assert.ok(size >= 28 && size <= 32, `a heading: ${size}`);
   for (const size of await heights(page, '#h5-attention-sheet .h5-attention-row button')) assert.ok(size <= 32, `a button of a row: ${size}`);
   assert.equal(await row(page, 9).locator('.h5-attention-status').textContent(), 'To do', 'the status at the start');
   assert.match(await row(page, 9).locator('.h5-attention-updated').textContent(), /^\d\d-\d\d \d\d:\d\d$/);
   const tooltip = await row(page, 2).locator('.h5-attention-open').getAttribute('title');
-  for (const part of [LONG, REASON, 'Two parts rebuilt', 'High', 'Due 2026-01-02']) assert.ok(tooltip.includes(part), `the tooltip has ${part}`);
+  for (const part of [LONG, REASON, 'Two parts rebuilt']) assert.ok(tooltip.includes(part), `the tooltip has ${part}`);
+  assert.equal(await row(page, 2).locator('.h5-attention-priority').textContent(), 'High');
+  assert.equal(await row(page, 2).locator('.h5-attention-due').textContent(), 'Due 2026-01-02');
   assert.equal(await row(page, 1).locator('.h5-attention-source').textContent(), 'claude');
   // The sub-tasks keep their indent.
   const left = id => row(page, id).locator('.h5-attention-check').evaluate(node => node.getBoundingClientRect().left);
@@ -143,7 +148,7 @@ async function pointerChecks(browser) {
   await row(page, 4).locator('.h5-attention-fold').click();
   await row(page, 5).waitFor({ state: 'visible' });
   const edit = page.locator('#h5-attention-edit .MuiDialog-paper');
-  for (const target of ['.h5-attention-second', '.h5-attention-updated', '.h5-attention-open']) {
+  for (const target of ['.h5-ask-text', '.h5-attention-updated', '.h5-attention-title']) {
     await row(page, 2).locator(target).click();
     await edit.waitFor({ state: 'visible' });
     assert.equal(await page.locator('#h5-attention-edit-name').inputValue(), LONG, `${target} opens the task`);
@@ -155,9 +160,11 @@ async function pointerChecks(browser) {
   await row(page, 3).locator('.h5-attention-action[data-action="confirm"]').click();
   await patched(page, calls, 3, { status: 'done' });
   await row(page, 2).locator('.h5-attention-action[data-action="reject"]').click();
+  await page.locator('#h5-attention-reject-reason').fill('Not yet');
+  await page.locator('#h5-attention-reject-confirm').click();
   await patched(page, calls, 2, { status: 'working' });
-  await row(page, 1).locator('.h5-attention-action[data-action="handled"]').click();
-  await patched(page, calls, 1, { status: 'working' });
+  await row(page, 1).locator('.h5-attention-action[data-action="mark-as-done"]').click();
+  await patched(page, calls, 1, { status: 'done' });
 
   // The search: one line each, the status first.
   await page.locator('#h5-attention-search').click();
@@ -179,7 +186,7 @@ async function pointerChecks(browser) {
   const needs = await openPage(browser, { viewport: { width: 1440, height: 900 } });
   await needs.page.evaluate(() => window.H5UI.actions.openNeeds());
   await needs.page.locator('#h5-needs-sheet .h5-needs-row').first().waitFor();
-  for (const size of await heights(needs.page, '#h5-needs-sheet .h5-needs-row')) assert.ok(size <= 64, `a row of the sheet: ${size}`);
+  for (const node of await needs.page.locator('#h5-needs-sheet .h5-needs-row').all()) assert.equal(await node.locator('.MuiButton-contained').count(), 1, 'one contained button a row');
   for (const size of await heights(needs.page, '#h5-needs-sheet .h5-needs-action')) assert.equal(size, 28, 'a button of the sheet');
   assert.ok((await needs.page.locator('#h5-needs-sheet .h5-needs-row[data-key="local:2"] .h5-needs-open').getAttribute('title')).includes(REASON));
   await shot(needs.page, 'dense-pointer-needs.png');

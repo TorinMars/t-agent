@@ -4086,6 +4086,10 @@ I18n.add({
   "Button use": "按钮使用情况",
   "Which button, where and when; never what you type. It stays on your machines.": "哪个按钮、在哪里、什么时候；不记录你输入的内容。只保存在你自己的机器上。",
   "How long the page and sessions are in use; no text or commands. It stays on your machines.": "页面和会话使用了多久；不含任何文字或命令。只保存在你自己的机器上。",
+  "A one-time code that the app scans.": "一次性的配对码，在应用里扫描。",
+  "This app": "当前应用",
+  "Phone apps": "手机应用",
+  "Not built": "尚未构建",
   // ---- Keys and storage as rows that open their form (SettingRows.jsx, keys-rows.mjs) ----
   "The keys of cloud storage and of model providers for Claude sessions. A key is stored encrypted and never shown again.": "云存储的密钥，以及 Claude 会话可以使用的模型服务商的密钥。密钥加密保存，不会再次显示。",
   "File storage": "文件存储",
@@ -4207,7 +4211,6 @@ I18n.add({
   "APK": "APK",
   "download": "下载",
   "The T-Agent Android app shows this same page, with a few things a browser cannot do: it closes any keyboard after sending, vibrates with the strength you choose and stays signed in. This engine offers the app of its own version here, without a store, and the app updates itself from it.": "T-Agent Android 应用显示的就是这个页面，并补上几件浏览器做不到的事：发送后收起任何键盘、按你选的强度振动、保持登录。这台引擎在这里提供和它同版本的应用，不需要应用商店，应用也会从这里自动更新。",
-  "Get the app": "获取应用",
   "Version {1} · {2}": "版本 {1} · {2}",
   "Download the app": "下载应用",
   "Release page": "发布页面",

@@ -7,7 +7,9 @@ import ListItemText from '@mui/material/ListItemText';
 import Typography from '@mui/material/Typography';
 import { api, t } from './common.jsx';
 import { MinorHeading } from './Form.jsx';
+import { SettingRow } from './SettingRows.jsx';
 import { copyText } from './copy-text.mjs';
+import { dense } from './theme.mjs';
 
 // The one-time pairing code of the phone apps, shared by "iPhone app" (IphoneApp.jsx) and "Android app" (AndroidApp.jsx) in Settings → Apps
 // ("Pairing" in docs/design/ios-app.md and docs/design/android-app.md). "Show a pairing code" asks POST /api/system/app-pairing for a code and
@@ -68,17 +70,19 @@ export function usePairingCode({ opened, remote, app }) {
   return { pair, error, busy, copied, now, make, copy };
 }
 
-// The button, then the code. `prefix` names the element ids (`h5-iphone-app`, `h5-android-app`); `openInApp` adds "Open in the app".
+// The row "Sign in the app": its button, then the code in place under it. `prefix` names the element ids (`h5-iphone-app`, `h5-android-app`);
+// `openInApp` adds "Open in the app".
 export function PairingCode({ prefix, code, openInApp = false }) {
   const { pair, error, busy, copied, now, make, copy } = code;
   const left = pair ? timeLeft(pair.expires_at, now) : '';
   const urls = pair && Array.isArray(pair.urls) ? pair.urls.filter(url => typeof url === 'string') : [];
   return (
-    <>
-      {!pair ? (
-        <Box><Button id={`${prefix}-pair`} variant="outlined" disabled={busy} onClick={make}>{t('Show a pairing code')}</Button></Box>
-      ) : (
-        <Box id={`${prefix}-code`} sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, alignItems: 'flex-start' }}>
+    <SettingRow
+      className="h5-pairing-row" title={t('Sign in the app')} desc={t('A one-time code that the app scans.')}
+      control={pair ? null : <Button id={`${prefix}-pair`} disabled={busy} onClick={make} sx={{ whiteSpace: 'nowrap', ...dense({ minHeight: 28, paddingTop: 0, paddingBottom: 0 }) }}>{t('Show a pairing code')}</Button>}
+      error={error} errorId={`${prefix}-error`}
+      extra={pair ? (
+        <Box id={`${prefix}-code`} sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, alignItems: 'flex-start', py: 1 }}>
           {left ? (
             <Box
               component="img" id={`${prefix}-qr`} src={svgSource(pair.qr_svg)} alt={t('Pairing code')}
@@ -100,15 +104,14 @@ export function PairingCode({ prefix, code, openInApp = false }) {
             <Typography id={`${prefix}-left`} variant="body2" color={left ? 'text.secondary' : 'warning.main'}>
               {left ? t(`Code expires in ${left}`) : t('This code has expired. Make a new one.')}
             </Typography>
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-              {openInApp && left ? <Button id={`${prefix}-open`} variant="outlined" component="a" href={pair.link}>{t('Open in the app')}</Button> : null}
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, ml: -1 }}>
+              {openInApp && left ? <Button id={`${prefix}-open`} component="a" href={pair.link}>{t('Open in the app')}</Button> : null}
               <Button id={`${prefix}-new`} disabled={busy} onClick={make}>{t('New code')}</Button>
               {left ? <Button id={`${prefix}-copy`} onClick={copy}>{copied ? t('Copied') : t('Copy setup link')}</Button> : null}
             </Box>
           </Box>
         </Box>
-      )}
-      {error ? <Typography id={`${prefix}-error`} role="alert" variant="body2" color="error.main">{error}</Typography> : null}
-    </>
+      ) : null}
+    />
   );
 }

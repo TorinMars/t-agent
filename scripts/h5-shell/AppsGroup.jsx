@@ -1,8 +1,8 @@
 import { useState, useSyncExternalStore } from 'react';
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import { t } from './common.jsx';
-import { Group, Hint, Section } from './Form.jsx';
+import { Group, Hint } from './Form.jsx';
+import { NoteRow, SettingsPart } from './SettingRows.jsx';
 import { InTab, OwnPageNote, useDeviceTarget } from './DeviceTarget.jsx';
 import { mainState, subscribe as subscribeMain } from './main-engine-store.mjs';
 import { OPEN_MAIN, appsNote, phoneAppsMain, phoneAppsShown, selfMainNote } from './phone-apps.mjs';
@@ -39,16 +39,16 @@ function PhoneApps({ opened }) {
       </>
     );
   }
-  if (shown === 'own-page') return <Section id="phone-apps"><OwnPageNote id="h5-phone-apps-own-page" /></Section>;
+  if (shown === 'own-page') return <SettingsPart sec="phone-apps" title="Phone apps"><NoteRow><OwnPageNote id="h5-phone-apps-own-page" /></NoteRow></SettingsPart>;
   const main = shown === 'main' ? phoneAppsMain(known.view) : known.view.main;
   return (
-    <Section id="phone-apps">
-      <Hint id="h5-phone-apps-main">{t(shown === 'main' ? appsNote(main.name) : selfMainNote(main.name))}</Hint>
-      {shown === 'main' && main.url ? (
-        <Box>
-          <Button id="h5-phone-apps-open-main" variant="text" component="a" href={main.url} target="_blank" rel="noopener noreferrer">{t(OPEN_MAIN(main.name))}</Button>
-        </Box>
-      ) : null}
-    </Section>
+    <SettingsPart sec="phone-apps" title="Phone apps">
+      <NoteRow>
+        <Hint id="h5-phone-apps-main">{t(shown === 'main' ? appsNote(main.name) : selfMainNote(main.name))}</Hint>
+        {shown === 'main' && main.url ? (
+          <Button id="h5-phone-apps-open-main" component="a" href={main.url} target="_blank" rel="noopener noreferrer" sx={{ alignSelf: 'flex-start', ml: -1 }}>{t(OPEN_MAIN(main.name))}</Button>
+        ) : null}
+      </NoteRow>
+    </SettingsPart>
   );
 }

@@ -95,6 +95,8 @@ async function openSheet(page) {
   await openGroup(page, 'engines', 'local');
 }
 const rowNote = page => page.locator('#h5-settings-group-environment .h5-settings-group-note');
+// The badge counts; the words are the row's title.
+const rowWords = page => page.locator('#h5-settings-group-environment').getAttribute('title');
 const table = page => page.evaluate(() => {
   const head = [...document.querySelectorAll('#h5-env-table thead th')].map(cell => cell.innerText.replace(/\s+/g, ' ').trim());
   const rows = [...document.querySelectorAll('#h5-env-table tbody tr')].map(row => [row.querySelector('th').innerText.trim(), ...[...row.querySelectorAll('td')].map(cell => `${cell.innerText.trim()}:${cell.dataset.tone}`)]);
@@ -109,7 +111,8 @@ async function testMockup(browser) {
   await openSheet(page);
   // Before the group is opened, its row in the list says how the machines differ.
   await rowNote(page).waitFor({ state: 'visible' });
-  assert.equal(await rowNote(page).innerText(), '2 differences · 1 missing');
+  assert.equal(await rowNote(page).innerText(), '3');
+  assert.equal(await rowWords(page), '2 differences · 1 missing');
   await openGroup(page, 'environment');
   await waitTable(page);
   const { head, rows } = await table(page);
@@ -147,7 +150,8 @@ async function testMockup(browser) {
   await page.locator('#h5-env-check').click();
   await page.waitForFunction(() => document.getElementById('h5-env-summary').innerText === '1 difference · 1 missing');
   assert.deepEqual(await page.evaluate(() => window.calls.filter(call => call.method === 'POST').map(call => call.url).sort()), ['/api/device-settings/2/environment/tools', '/api/environment/tools']);
-  assert.equal(await rowNote(page).innerText(), '1 difference · 1 missing');
+  assert.equal(await rowNote(page).innerText(), '2');
+  assert.equal(await rowWords(page), '1 difference · 1 missing');
   assert.deepEqual(errors, []);
   await context.close();
 }
@@ -180,7 +184,7 @@ async function testPhone(browser) {
   const { context, page, errors } = await openPage(browser, { width: 390 });
   await openSheet(page);
   await rowNote(page).waitFor({ state: 'visible' });
-  assert.equal(await rowNote(page).innerText(), '2 differences · 1 missing', 'the phone\'s group list says it too');
+  assert.equal(await rowWords(page), '2 differences · 1 missing', 'the phone\'s group list says it too');
   await openGroup(page, 'environment');
   await waitTable(page);
   await page.locator('#h5-sec-environment').scrollIntoViewIfNeeded();
@@ -211,7 +215,7 @@ async function testChinese(browser) {
   const { context, page, errors } = await openPage(browser, { zh: true });
   await openSheet(page);
   await rowNote(page).waitFor({ state: 'visible' });
-  assert.equal(await rowNote(page).innerText(), '2 \u5904\u4e0d\u540c · \u7f3a\u5c11 1 \u9879');
+  assert.equal(await rowWords(page), '2 \u5904\u4e0d\u540c · \u7f3a\u5c11 1 \u9879');
   await openGroup(page, 'environment');
   await waitTable(page);
   const { head, rows } = await table(page);

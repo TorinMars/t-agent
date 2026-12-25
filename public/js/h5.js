@@ -176,6 +176,10 @@
   const isShown = (from, taskId) => from === source && Boolean(task) && String(task.id) === String(taskId);
   let terminals = [];
   let terminalsState = 'none'; // what `terminals` is for the selected task: 'loading', 'ready' or 'error'
+  // While the same task's list is read again (`loadTerminals`: a view switch, a chat that is gone), `terminals` is empty and the list under the task
+  // keeps drawing these rows, so they stay in place and an open "⋯" menu keeps its row. Only drawing reads them: a press on one waits for the answer.
+  let terminalsRef = null; // the task (`taskRef`) `terminals` was last read for
+  let heldRows = null;
   let terminalsAt = 0; // when the read that gave `terminals` was asked (this page's clock; 0: not read by this page, e.g. rows handed over): see `publishRecent`
   let terminalsSeq = 0; // the newest `loadTerminals`: an older one is ignored when it answers, also when the same task was selected again
   // The session order ("Session order" below). `dragging`: a session row is being dragged, and the list is not drawn again until the drop (`later`: it was
@@ -554,11 +558,11 @@
     return { ...entry, waiting: null, status: status === null && !live ? null : running ? 'running' : 'idle', line: live ? live.line : running ? 'Notebook · Running' : 'Notebook · Idle' };
   }
   // The sessions of the selected task: its terminals, each with "⋯" actions.
-  function ownSessions() {
+  function ownSessions(list) {
     return {
-      label: 'Phone terminals', note: null, movable: ordersTerminals(source) && terminals.length > 1,
+      label: 'Phone terminals', note: null, movable: ordersTerminals(source) && list.length > 1,
       rows: [
-        ...terminals.map(row => sessionRow(source, task, row, row.terminal_id === terminalId)),
+        ...list.map(row => sessionRow(source, task, row, row.terminal_id === terminalId)),
       ],
     };
   }
@@ -591,16 +595,17 @@
     // A search opens the task that has a matching session, like a tap would (what is typed in the list: `searchTasks`).
     const open = expanded.has(ref) || searchOpens(from, item, selected);
     // A tap opens or closes the list of sessions under the task. Going to a session is a tap on that session.
-    const hasSessions = Boolean(selected && terminals.length);
+    const own = !selected ? [] : terminals.length || terminalsState !== 'loading' ? terminals : heldRows || [];
+    const hasSessions = own.length > 0;
     // The selected task: "+" on the right of its row adds a terminal.
-    const ownList = hasSessions ? ownSessions() : terminalsState === 'error' ? { label: item.title, note: 'Could not load the sessions', rows: [] } : null;
+    const ownList = hasSessions ? ownSessions(own) : terminalsState === 'error' ? { label: item.title, note: 'Could not load the sessions', rows: [] } : null;
     const peek = peeks.get(ref);
     // An offline service's rows are dimmed; the ones only known from what this engine last read (`lastKnown`) cannot be opened or changed.
     const offline = from.status === 'offline';
     if (offline && from.lastKnown) return { id: item.id, ref, title: item.title, selected: false, expanded: false, add: false, offline, stale: true, count: null, sessions: null };
     return {
       id: item.id, ref, title: item.title, selected, expanded: open, add: true, offline, ...activeIn(from, item.id), sessionStates: sessionStates(from, item.id), ...sessionLive(from, item.id),
-      count: open ? (selected ? (hasSessions ? terminals.length : null) : (peek && peek.status === 'ready' ? peek.terminals.length : null)) : null,
+      count: open ? (selected ? (hasSessions ? own.length : null) : (peek && peek.status === 'ready' ? peek.terminals.length : null)) : null,
       sessions: open ? (selected ? ownList : peekSessions(from, item)) : null,
     };
   }
@@ -1248,6 +1253,7 @@
         if (row.id === terminalId && session && (session.ws || session.timer)) return;
         const entry = terminals.find(candidate => candidate.terminal_id === row.id);
         if (entry) switchTerminal(entry);
+        else if (terminalsState === 'loading') wantedTerminal = row.id; // a row kept during a re-read: shown when the answer is here
       }
       return;
     }
@@ -1520,6 +1526,8 @@
     if (isShown(from, item.id)) {
       const entry = terminals.find(candidate => candidate.terminal_id === row.id);
       if (entry) openTerminalMenu(entry, anchor, opts);
+      // A "⋯" of a row kept during a re-read: its menu opens when the answer is here, on the row as it is then.
+      else if (terminalsState === 'loading') void terminalsLoaded.then(() => { if (anchor.isConnected && !ui.get().menu) ui.actions.rowMore(ref, row, anchor, opts); });
       return;
     }
     const peek = peeks.get(taskRef(from, item.id));
@@ -2164,6 +2172,9 @@
     if (notebook && !(task && notebook.source === source && String(notebook.taskId) === String(task.id))) closeNotebook(); // a notebook is not kept warm
     if (chat && !(task && chat.source === source && String(chat.taskId) === String(task.id))) closeChat();
     const carried = task && Array.isArray(known) && known.length ? [...known] : null;
+    const ref = task ? taskRef(source, task.id) : null;
+    heldRows = !carried && ref && ref === terminalsRef ? (terminals.length ? [...terminals] : heldRows) : null;
+    terminalsRef = ref;
     terminals = carried || [];
     terminalsAt = carried ? knownAt : 0;
     terminalsState = carried ? 'ready' : 'loading';
@@ -2203,6 +2214,7 @@
       // The row says the list could not be read, and the next open of the list reads it again. A terminal connected early stays shown (a lost one reconnects or
       // ends by itself); only the terminal area of a task with nothing shown says so.
       terminals = [];
+      heldRows = null;
       terminalsState = 'error';
       wantedTerminal = null;
       if (!(early && session && !session.disposed)) showEmpty(`Could not load terminals: ${error.message}`);
@@ -2210,6 +2222,7 @@
       return;
     }
     terminalsState = 'ready';
+    heldRows = null;
     terminals = Array.isArray(rows) ? rows : [];
     terminalsAt = askedAt;
     if (Array.isArray(rows)) forgetViews(from, current.id, rows);
@@ -2995,32 +3008,35 @@
       if (mindmapLeaving === finish) mindmapLeaving = null;
       view.destroy();
       if (mindmap) return; // opened again meanwhile: the view is the new one's
+      if (window.TAMotion && window.TAMotion.panelClear) window.TAMotion.panelClear(mindmapView);
       mindmapView.inert = false;
       mindmapView.hidden = true;
       mindmapView.style.height = mindmapView.style.top = mindmapView.style.transform = mindmapView.style.transition = '';
       document.documentElement.style.removeProperty('--h5-map-height');
     };
     const leave = () => {
-      // A computer: the panel's fade; a phone: the layer goes back up.
+      // The view goes back up: a computer's panel or a phone's layer.
       const out = window.TAMotion && (isWide() ? window.TAMotion.panelOut : window.TAMotion.layerOut);
-      const fade = out ? out(mindmapView) : null;
-      if (fade) { mindmapView.inert = true; mindmapLeaving = finish; fade.onfinish = fade.oncancel = () => { if (mindmapLeaving === finish) finish(); }; } else finish();
+      const going = out ? out(mindmapView) : null;
+      if (going) { mindmapView.inert = true; mindmapLeaving = finish; going.onfinish = going.oncancel = () => { if (mindmapLeaving === finish) finish(); }; } else finish();
     };
     mindmapView.inert = true;
     mindmapLeaving = finish;
     ui.set(state => ({ mindmapLayers: [], ...(state.app && state.app.id === 'maps' ? { app: null } : {}) }));
-    // Whether another panel takes its place is known once the whole action has run (a change of app is two steps): then the view goes at once.
+    // Whether another panel takes its place is known once the whole action has run (a change of app is two steps): then the view stays still under the new
+    // one until that has arrived.
     queueMicrotask(() => {
       if (mindmapLeaving !== finish) return;
       const state = ui.get();
-      if (isWide() && (state.settingsOpen || state.app || (state.attention && state.attention.open))) finish(); else leave();
+      const replaced = isWide() && (state.settingsOpen || state.app || (state.attention && state.attention.open));
+      if (replaced && window.TAMotion && window.TAMotion.panelHold) window.TAMotion.panelHold(mindmapView, () => { if (mindmapLeaving === finish) finish(); }); else leave();
     });
   }
   ui.actions.closeMindmaps = () => { if (mindmap) { void mindmap.flush(); closeMindmaps(); } }; // the rail's other destinations (a waiting save is sent)
   function openMindmaps() {
     if (mindmap) return;
     if (!isWide()) closeTasks();
-    if (mindmapLeaving) mindmapLeaving(); // the last view's fade out ends now
+    if (mindmapLeaving) mindmapLeaving(); // the last view's way out ends now
     mindmapView.inert = false;
     mindmapView.hidden = false;
     window.visualViewport?.addEventListener('resize', fitMindmapView);
@@ -3037,10 +3053,9 @@
     ui.set({ mindmapMenuHost: menuHost });
     openApp('maps');
     fitMindmapView();
-    // In the panel that was open already only the content fades in; from the session page a computer's panel fades in and a phone's layer slides down.
-    const switching = isWide() && ui.panelSwitching && ui.panelSwitching();
-    if (switching && window.TAMotion && window.TAMotion.pageIn) window.TAMotion.pageIn(mindmapView, { scale: false });
-    else if (window.TAMotion && window.TAMotion.layerIn) (isWide() ? window.TAMotion.panelIn : window.TAMotion.layerIn)(mindmapView);
+    // It comes down from the top: a computer's panel (over the one that was open, if any) or a phone's layer.
+    if (isWide() && window.TAMotion && window.TAMotion.panelIn) window.TAMotion.panelIn(mindmapView, { switching: Boolean(ui.panelSwitching && ui.panelSwitching()) });
+    else if (window.TAMotion && window.TAMotion.layerIn) window.TAMotion.layerIn(mindmapView);
   }
   ui.actions.openMindmaps = openMindmaps;
   // A map opened at a topic (the way back of a task, and the link ?map=<instance>|<mapId>&topic=<topicId>; "Opening a map at a topic" in

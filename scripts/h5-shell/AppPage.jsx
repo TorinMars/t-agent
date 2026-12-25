@@ -33,7 +33,7 @@ import { STALE_HINT, STALE_MARK, isStale } from './apps-usage-model.mjs';
 
 const TCLI_NOTE = 'Agent sessions use this app with its tcli command group. It keeps working while the app is off.';
 
-export function AppPage({ id, ctx, onBack, onOpen }) {
+export function AppPage({ id, ctx, onBack, onOpen, open, onExited }) {
   const entry = appById(id.slice(4));
   const { ui, wide, opened } = ctx;
   const [data, setData] = useState(null); // GET /api/apps; null until read
@@ -75,7 +75,7 @@ export function AppPage({ id, ctx, onBack, onOpen }) {
     try { await (on ? actions.pin(row, data) : actions.unpin(row, data)); } finally { if (alive.current) setBusy(false); }
   };
   return (
-    <PanelPage wide={wide} page={id} titleId={titleId} title={entry ? t(entry.title) : ''} onBack={onBack} bodyClass="h5-plugin-page-body">
+    <PanelPage wide={wide} page={id} titleId={titleId} title={entry ? t(entry.title) : ''} onBack={onBack} open={open} onExited={onExited} bodyClass="h5-plugin-page-body">
           {!entry ? <Hint>{t('This app was not found.')}</Hint> : (
             <>
               <SettingsCard id="h5-sec-app-about" className="h5-app-about" data-app={entry.id} data-on={row && row.on ? 'true' : 'false'}>

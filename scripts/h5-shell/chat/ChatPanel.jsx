@@ -125,10 +125,10 @@ function Body({ chat, cwd, stopTask, output, focus }) {
           </>
         ) : null}
       </Box>
-      <Dialog open={asking} onClose={() => setAsking(false)} className="h5-chat-stop-all-dialog">
+      <Dialog open={asking} onClose={() => setAsking(false)} fullWidth maxWidth="xs" className="h5-chat-stop-all-dialog">
         <DialogTitle>{stoppable.length === 1 ? t('Stop the running task?') : tfill('Stop all {1} tasks?', stoppable.length)}</DialogTitle>
         <DialogActions>
-          <Button onClick={() => setAsking(false)}>{t('Cancel')}</Button>
+          <Button autoFocus onClick={() => setAsking(false)}>{t('Cancel')}</Button>
           <Button color="error" onClick={() => { setAsking(false); for (const entry of stoppable) stopTask(entry.taskId); }}>{t('Stop')}</Button>
         </DialogActions>
       </Dialog>

@@ -23,6 +23,7 @@ import { api, errorText, named, t, tfill, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
 import { TopLayer } from './TopLayer.jsx';
+import { trackSub } from './layer-subs.mjs';
 import { NavMenuButton } from './NavMenuButton.jsx';
 import { SHEET_HEADER_SX } from './top-sheet.jsx';
 import { appById } from './apps-registry.mjs';
@@ -463,6 +464,19 @@ export function EditorPage({ state, ui }) {
   );
   const close = () => ui.actions.closeEditor();
 
+  // The views over the text (quick open, compare, diff) are steps inside the layer: Escape and the system's Back close the top one and the editor stays
+  // (TopLayer `onStep`), and each has its own history entry while it is open (layer-subs.mjs).
+  const quickShown = Boolean(open && quick && ws);
+  const compareShown = Boolean(open && compare && ws && ws.doc(compare));
+  const diffShown = Boolean(open && diff && ws);
+  useEffect(() => (quickShown ? trackSub() : undefined), [quickShown]);
+  useEffect(() => (compareShown ? trackSub() : undefined), [compareShown]);
+  useEffect(() => (diffShown ? trackSub() : undefined), [diffShown]);
+  const closeQuick = () => { setQuick(false); viewOf()?.focus(); };
+  const closeCompare = () => { setCompare(null); viewOf()?.focus(); };
+  const closeDiff = () => { setDiff(null); viewOf()?.focus(); };
+  const stepBack = quickShown ? closeQuick : compareShown ? closeCompare : diffShown ? closeDiff : undefined;
+
   const panels = listPanels();
   const Panel = (panels.find(entry => entry.id === panel) || panels[0]).Component;
   const side = ws ? (
@@ -531,15 +545,15 @@ export function EditorPage({ state, ui }) {
         onBack={ws && ws.history.canBack() ? back : null}
         onDefinition={doc && editorLanguageOf(doc.path) === 'java' && ws.caps.java ? () => void editor.goToDefinition() : null}
       />
-      {quick && ws ? <EditorQuickOpen ws={ws} onClose={() => { setQuick(false); viewOf()?.focus(); }} onPick={(path, line, column) => { setQuick(false); void editor.openFile(path, { line, column }); }} /> : null}
+      {quick && ws ? <EditorQuickOpen ws={ws} onClose={closeQuick} onPick={(path, line, column) => { setQuick(false); void editor.openFile(path, { line, column }); }} /> : null}
       {compare && ws && ws.doc(compare) ? (
         <EditorCompare
-          ws={ws} path={compare} phone={phone} onClose={() => setCompare(null)}
-          onReload={() => { setCompare(null); void ws.reload(compare); }}
-          onOverwrite={() => { setCompare(null); void save(compare, { force: true }); }}
+          ws={ws} path={compare} phone={phone} onClose={closeCompare}
+          onReload={() => { closeCompare(); void ws.reload(compare); }}
+          onOverwrite={() => { closeCompare(); void save(compare, { force: true }); }}
         />
       ) : null}
-      {diff && ws ? <EditorDiff ws={ws} entry={diff} phone={phone} onClose={() => { setDiff(null); viewOf()?.focus(); }} onOpen={() => void editor.openFile(diff.path)} /> : null}
+      {diff && ws ? <EditorDiff ws={ws} entry={diff} phone={phone} onClose={closeDiff} onOpen={() => void editor.openFile(diff.path)} /> : null}
     </Box>
   );
 
@@ -575,7 +589,7 @@ export function EditorPage({ state, ui }) {
   const paperProps = phone && state.softKeyboard ? { style: { height: 'var(--h5-height)', borderRadius: 0 } } : null;
 
   return (
-    <TopLayer id="h5-editor-page" surface="editor" open={open} wide={!phone} onClose={close} bar={false} label={t('Editor')} paperProps={paperProps} rootProps={{ className: 'h5-editor', 'data-app': 'editor' }} paperClassName="h5-editor-paper">
+    <TopLayer id="h5-editor-page" surface="editor" open={open} wide={!phone} onClose={close} onStep={stepBack} bar={false} label={t('Editor')} paperProps={paperProps} rootProps={{ className: 'h5-editor', 'data-app': 'editor' }} paperClassName="h5-editor-paper">
       <Box sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         {header}
         {message ? (

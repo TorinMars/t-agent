@@ -652,6 +652,9 @@ async function computer(browser) {
   await api('POST', `${chatUrl(second)}/switch`, { ui: 'terminal' });
   await view.page.locator(`.h5-xterm[data-terminal-id="${second}"]`).waitFor();
   assert.equal(await view.page.locator('#h5-terminal .h5-chat-root').count(), 0);
+  // A switch can make the page read the task's sessions again, at once or a moment later: the rows stay the same elements (an open "⋯" menu closes with
+  // a row that goes).
+  const kept = await row(view, first).elementHandle();
   const after = streams();
   await sleep(2500);
   assert.equal(streams(), after, 'the chat stream is not opened again');
@@ -659,6 +662,7 @@ async function computer(browser) {
   await view.page.locator('#h5-terminal .h5-chat-root').waitFor();
   assert.equal(await view.page.locator(`.h5-xterm[data-terminal-id="${second}"]`).count(), 0);
   await answered(view, 'hello');
+  assert.ok(await kept.evaluate(node => node.isConnected), 'the session rows stayed in place');
   await showSession(view, first);
   await menu(second);
   await view.page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Delete session' }).click();

@@ -124,8 +124,17 @@ export function PluginsGroup({ state, ui, request, pageRequest = null }) {
     else if (request.section === 'apps-available') { setTab('available'); setKind(''); setQuery(''); }
     else if (request.section === 'plugin-market') { setTab('installed'); setKind(''); setQuery(''); }
   }, [request]);
-  // A page lives on top of the sheet: it cannot stay behind when the sheet closes by itself.
-  useEffect(() => ui.subscribe(() => { if (!ui.get().settingsOpen) setPages(current => (current.length ? [] : current)); }), [ui]);
+  // A page lives on top of the sheet: it cannot stay behind when the sheet closes by itself. On a computer it goes up with the sheet (PanelPage.jsx) and goes
+  // with its content; the stack is emptied if Settings is opened again before that.
+  useEffect(() => {
+    let was = Boolean(ui.get().settingsOpen);
+    return ui.subscribe(() => {
+      const { settingsOpen, wide } = ui.get();
+      const reopened = Boolean(settingsOpen) && !was;
+      was = Boolean(settingsOpen);
+      if (reopened || (!settingsOpen && !wide)) setPages(current => (current.length ? [] : current));
+    });
+  }, [ui]);
   const openPages = useRef(0);
   openPages.current = pages.length;
   // A link from a page into a group of Settings ("Usage recording" on Usage time's page) opens that group under the pages: they close, so it is on top.
@@ -171,7 +180,14 @@ export function PluginsGroup({ state, ui, request, pageRequest = null }) {
   const entries = useMemo(() => catalogEntries({ local: local || null, overview, market, list, engines, learn: state.learnEnabled !== false, t }), [local, overview, market, list, engines, state.learnEnabled]);
   const items = useMemo(() => catalogueItems({ data: apps, entries, t }), [apps, entries]);
   const open = id => setPages(current => [...current, id]);
-  const back = () => { setPages(current => current.slice(0, -1)); void load(); notePagesChanged(); };
+  // On a computer the page that was left stays drawn while it goes back up (PanelPage.jsx).
+  const [leaving, setLeaving] = useState(null); // { id, index }
+  const back = () => {
+    if (state.wide && pages.length) setLeaving({ id: pages[pages.length - 1], index: pages.length - 1 });
+    setPages(current => current.slice(0, -1));
+    void load();
+    notePagesChanged();
+  };
   const leaveTab = value => { setKept(new Set()); setTab(value); };
 
   // ---- Install, update and remove ----
@@ -281,7 +297,7 @@ export function PluginsGroup({ state, ui, request, pageRequest = null }) {
         </Box>
       </InTab>
     </Group>
-      {pages.map((id, index) => <PluginPage key={`${index}:${id}`} id={id} ctx={ctx} onBack={back} onOpen={open} />)}
+      {(leaving && leaving.index === pages.length ? [...pages, leaving.id] : pages).map((id, index) => <PluginPage key={`${index}:${id}`} id={id} ctx={ctx} onBack={back} onOpen={open} open={index < pages.length} onExited={() => setLeaving(null)} />)}
       <ConfirmInstallDialog request={confirming} onClose={() => setConfirming(null)} onInstalled={(result, request) => void installed(result, request)} />
       <RemoveEverywhereDialog entry={removing} onClose={() => setRemoving(null)} onRemoved={entry => { setRemoving(null); setPages(current => current.filter(id => id !== entry.name)); say(`${entry.dev ? t('Unlinked') : t('Removed')}: ${entry.name}`); void load(); }} />
       <GitUrlDialog open={dialog === 'git'} onClose={() => setDialog('')} onContinue={url => { setDialog(''); setConfirming({ mode: 'git', url }); }} />

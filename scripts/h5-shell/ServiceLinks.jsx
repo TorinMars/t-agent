@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import Typography from '@mui/material/Typography';
+import { Icon } from './Icons.jsx';
 import { Pill, Reveal, api, t, keep } from './common.jsx';
 import { copyText } from './copy-text.mjs';
 import { Actions, Feedback, Field, Hint, Section, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
@@ -233,7 +233,7 @@ function JoinDialog({ state, ui, open, onClose, onJoined }) {
                 <Typography variant="body1" component="span">{t('More')}</Typography>
                 <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, color: 'text.secondary' }}>
                   <Typography variant="caption" component="span">{t('Port')}</Typography>
-                  <ExpandMoreIcon aria-hidden="true" sx={{ transition: 'transform 150ms', transform: more ? 'rotate(180deg)' : 'none' }} />
+                  <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', transition: 'transform 150ms', transform: more ? 'rotate(180deg)' : 'none' }}><Icon name="down" size={16} /></Box>
                 </Box>
               </ButtonBase>
               <Reveal in={more} id="h5-link-more-body">
@@ -279,7 +279,7 @@ export function UnlinkDialog({ link, onClose, onDone }) {
         <Feedback id="h5-link-unlink-result" feedback={{ message: error, error: true }} />
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 0.5 }}>
-        <Button id="h5-link-unlink-cancel" disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
+        <Button id="h5-link-unlink-cancel" autoFocus disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
         <Button id="h5-link-unlink-accept" color="error" disabled={busy} onClick={() => void unlink()}>{t(revoked ? 'Remove' : 'Unlink')}</Button>
       </DialogActions>
     </Dialog>

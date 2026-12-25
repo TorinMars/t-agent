@@ -287,7 +287,7 @@ export function UsageMemories({ ui, opened, shown }) {
           <DialogContentText id="h5-memories-clear-text" variant="body2">{t('Every event, note and digest is deleted, here and on the linked machines that keep the same data. This cannot be undone.')}</DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button id="h5-memories-clear-cancel" onClick={() => setConfirming(false)}>{t('Cancel')}</Button>
+          <Button id="h5-memories-clear-cancel" autoFocus onClick={() => setConfirming(false)}>{t('Cancel')}</Button>
           <Button id="h5-memories-clear-confirm" color="error" disabled={busy} onClick={() => void clear()}>{t('Clear')}</Button>
         </DialogActions>
       </Dialog>

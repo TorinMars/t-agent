@@ -170,6 +170,7 @@ async function testCardAndEditor(browser, { wide = false } = {}) {
   assert.equal(await page.locator('#h5-shared-rules-editor-save').isDisabled(), true, 'Save waits for a choice');
   await assertEditorFits(page, wide ? 'conflict wide' : 'conflict 390', wide);
   await shot('conflict', '#h5-shared-rules-conflict');
+  assert.ok((await page.locator('#h5-shared-rules-overwrite').getAttribute('class')).includes('MuiButton-colorError'), 'Overwrite in the error colour');
   await tap('#h5-shared-rules-overwrite');
   assert.deepEqual(await waitPut(page, model, 4), { content: 'Mine again.\n', base_revision: rev(30) });
   await page.locator('#h5-shared-rules-conflict').waitFor({ state: 'detached' });

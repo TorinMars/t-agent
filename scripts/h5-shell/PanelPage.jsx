@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Dialog from '@mui/material/Dialog';
@@ -13,7 +14,8 @@ import { PANEL_CONTENT_WIDTH, TopLayer } from './TopLayer.jsx';
 // has. Its title row has a back arrow at the left that goes back one page (to the Settings group the page was opened from) and the close button at the top
 // right, which closes the whole panel, Settings included (unsaved edits are asked about first); Escape and the system's Back go back one page. On a phone
 // a full-screen dialog with a back arrow.
-export function PanelPage({ wide, page, titleId, title, translate, onBack, bodyClass, children }) {
+// `open` false: the page is going back up (wide only; the owner keeps it drawn until `onExited`). It also goes up with Settings when Settings closes.
+export function PanelPage({ wide, page, titleId, title, translate, onBack, open = true, onExited, bodyClass, children }) {
   const body = (
     <PageScope.Provider value="shared">
       <Box className={bodyClass} sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2, p: 2, ...(wide ? { '& > *': { width: '100%', maxWidth: PANEL_CONTENT_WIDTH, flexShrink: 0 } } : {}) }}>
@@ -23,14 +25,15 @@ export function PanelPage({ wide, page, titleId, title, translate, onBack, bodyC
   );
   const className = `h5-plugin-page${page.startsWith('app:') ? ' h5-app-page' : ''}`;
   // Under Settings (the usual way here) the panel's row has its way back; a page opened alone has only the close button.
-  const inSettings = Boolean(window.H5UI && window.H5UI.get().settingsOpen);
+  const settingsOpen = Boolean(window.H5UI && window.H5UI.get().settingsOpen);
+  const [inSettings] = useState(settingsOpen);
   const back = inSettings ? <IconButton className="h5-plugin-page-back" edge="start" onClick={onBack} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton> : null;
   const closeAll = inSettings ? () => { window.H5UI.actions.closeSettings(); } : null;
   if (wide) {
     return (
       <TopLayer
-        id={`h5-page-${page.replace(/[^a-z0-9-]/g, '-')}`} surface="settings:page" open wide onClose={onBack} title={title} titleId={titleId} titleClass="h5-plugin-page-title" translate={translate}
-        closeClass={inSettings ? 'h5-plugin-page-close' : 'h5-plugin-page-back'} start={back} onCloseButton={closeAll} zIndex={1} restoreFocus={!page.startsWith('app:') || Boolean(window.H5UI && window.H5UI.get().settingsOpen)} rootProps={{ className, 'data-page': page, 'data-name': page }} paperClassName="h5-sheet-panel"
+        id={`h5-page-${page.replace(/[^a-z0-9-]/g, '-')}`} surface="settings:page" open={open && (!inSettings || settingsOpen)} onExited={onExited} wide onClose={onBack} title={title} titleId={titleId} titleClass="h5-plugin-page-title" translate={translate}
+        closeClass={inSettings ? 'h5-plugin-page-close' : 'h5-plugin-page-back'} start={back} onCloseButton={closeAll} zIndex={1} restoreFocus={!page.startsWith('app:') || settingsOpen} rootProps={{ className, 'data-page': page, 'data-name': page }} paperClassName="h5-sheet-panel"
       >
         {body}
       </TopLayer>

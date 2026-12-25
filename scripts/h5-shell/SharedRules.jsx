@@ -104,7 +104,7 @@ function SharedRulesDialog({ open, configured, wide, onClose, onSaved }) {
             <Hint>{t('Load the latest replaces your text. Overwrite saves your text over the other change.')}</Hint>
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
               <Button id="h5-shared-rules-load-latest" disabled={busy} onClick={loadLatest}>{t('Load the latest')}</Button>
-              <Button id="h5-shared-rules-overwrite" color="warning" disabled={busy} onClick={() => void save(conflict.content_revision)}>{t('Overwrite')}</Button>
+              <Button id="h5-shared-rules-overwrite" color="error" disabled={busy} onClick={() => void save(conflict.content_revision)}>{t('Overwrite')}</Button>
             </Box>
           </Paper>
         ) : null}

@@ -4724,6 +4724,8 @@ I18n.add({
   "interrupted": "被打断",
   "crash": "崩溃",
   "continue": "继续",
+  // ---- Settings: the index of a page's parts (SettingsIndex.jsx) ----
+  "On this page": "本页内容",
   // ---- Engine proxy app (EngineProxy.jsx, engine-proxy-model.mjs) ----
   "Engine proxy": "引擎代理",
   "terminal": "终端",

@@ -293,8 +293,23 @@ const OSK = {
 // text, at most `maxWidth` wide) and the width of the Links menu.
 const TASK_LINKS = { bar: 26, barTouch: 44, item: 24, maxWidth: 140, icon: 14, fontSize: 12, gap: 4, menu: 320, dialog: 560 };
 
+// The frame of Settings ("The Settings home" in docs/design/apps-and-navigation.md; the owner's request, 2026-12-25, prototypes pr-dn7f52ia85 and
+// pr-sxcmyw02at). Read as `theme.settingsFrame`. `foot`: the foot of the list with a pointer (`footTouch`: the least height of its buttons in touch
+// input mode and on a phone); `badge`: a group's note as a count; `column`: the widest a group's page is on a computer; `index`: "On this page"
+// (SettingsIndex.jsx: drawn from `paneMin` of the pane's width and `minParts` headings on; `top`: the room above it, `inset`: the room above a
+// heading that was scrolled to, `line`: how far under the top of the pane a heading counts as at the top); `row` and `heading`: a row of the
+// phone's first page and the line of a section's name there.
+const SETTINGS_FRAME = {
+  foot: 40, footTouch: 44,
+  badge: { height: 18, fontSize: 11, background: alpha(base.palette.warning.main, 0.16) },
+  column: 768,
+  index: { width: 200, gap: 24, paneMin: 1040, minParts: 3, fontSize: 13, top: 64, inset: 12, line: 64 },
+  row: 48, heading: 36,
+};
+
 const OPTIONS = {
   palette,
+  settingsFrame: SETTINGS_FRAME,
   taskLinks: TASK_LINKS,
   sessionState: SESSION_STATE,
   inputRow: INPUT_ROW,
@@ -359,6 +374,10 @@ export const MotionSlide = forwardRef(function MotionSlide(props, ref) {
 export const MotionFade = forwardRef(function MotionFade(props, ref) {
   return createElement(useReducedMotion() ? SoftFade : Fade, { ...props, ref });
 });
+// A computer's popup that comes down from the top edge and goes back up (the command bar): MUI's Slide, immediate with reduced motion (the reduced theme).
+export const TopSlide = forwardRef(function TopSlide(props, ref) {
+  return createElement(Slide, { ...props, ref, direction: 'down' });
+});
 // A destination page that is a MUI modal (Settings, Learn and T-Attention on a phone): MD2 fade through ("The page's own motion" in docs/design/page-motion.md).
 // MUI's Fade gives the opacity (in DURATION.pageIn with the decelerate curve, out in DURATION.pageOut with the accelerate curve: a CSS transition, so a
 // change in the middle turns from where it is) and the page grows from 92% as it comes (a Web Animation of its transform).
@@ -402,17 +421,6 @@ export function themeFor(reduce) {
   if (!reduced) reduced = makeReducedTheme();
   return reduced;
 }
-
-// ---- A computer's panel ("The panel" in docs/design/page-navigation.md) ----
-// Its motion (TopLayer.jsx): a fade in and a shorter fade out, never a slide; the numbers of motion.mjs. `timeout: 0` (one panel taking another's
-// place) and reduced motion are immediate. `appear` is forced: MUI's Drawer skips the entrance of a drawer that is mounted already open, which is how
-// every lazy screen mounts, so without it the opening was never seen.
-const PANEL_TIMEOUT = { enter: DURATION.panelIn, exit: DURATION.panelOut };
-export const PANEL_DURATION = PANEL_TIMEOUT;
-export const PanelFade = forwardRef(function PanelFade({ direction, container, easing, timeout, appear, ...props }, ref) {
-  const instant = useReducedMotion() || timeout === 0;
-  return createElement(Fade, { ...props, ref, appear: !instant, timeout: instant ? 0 : PANEL_TIMEOUT, easing: PAGE_EASING, disablePrefersReducedMotion: true });
-});
 
 // ---- A computer's dense layout (the owner's request, 2026-12-23) ----
 // With a pointer on the wide layout the panel's title row is 40px and Settings is dense; touch input mode and a phone keep their sizes.

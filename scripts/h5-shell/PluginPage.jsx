@@ -89,15 +89,15 @@ function EveryDevice({ entry, ctx }) {
 
 const SectionTitle = ({ id, children }) => <Typography id={id} variant="overline" component="h3" color="text.secondary" className="h5-plugin-section" sx={{ display: 'block', lineHeight: 2, mt: 1 }}>{children}</Typography>;
 
-export function PluginPage({ id, ctx, onBack, onOpen }) {
-  if (isAppPage(id)) return <AppPage id={id} ctx={ctx} onBack={onBack} onOpen={onOpen} />;
+export function PluginPage({ id, ctx, onBack, onOpen, open, onExited }) {
+  if (isAppPage(id)) return <AppPage id={id} ctx={ctx} onBack={onBack} onOpen={onOpen} open={open} onExited={onExited} />;
   const rules = id === RULES_PAGE_ID;
   const entry = rules ? null : ctx.entries.find(item => item.id === id) || null;
   const sections = pageSections(entry);
   const title = pageTitle(id, { t });
   const titleId = `h5-plugin-page-title-${id.replace(/[^a-z0-9-]/g, '-')}`;
   return (
-    <PanelPage wide={ctx.wide} page={id} titleId={titleId} title={title.text} translate={title.translate ? undefined : 'no'} onBack={onBack} bodyClass="h5-plugin-page-body">
+    <PanelPage wide={ctx.wide} page={id} titleId={titleId} title={title.text} translate={title.translate ? undefined : 'no'} onBack={onBack} open={open} onExited={onExited} bodyClass="h5-plugin-page-body">
         {rules ? <><ScopeLabel id="notify-rules" scope="shared" sx={{ alignSelf: 'flex-start' }} /><RulesContent onChanged={ctx.reload} /></> : null}
         {!rules && !entry ? <Hint>{ctx.loaded ? t('This plugin was not found on this Client.') : t('Loading…')}</Hint> : null}
         {entry ? (

@@ -205,6 +205,7 @@ async function checkGroup(page, { wide }) {
       await page.locator('#h5-usage-clear-dialog').waitFor({ state: 'hidden' });
       assert.equal(server.requests.filter(request => request.method === 'DELETE').length, 0);
       await page.locator('#h5-usage-clear').click();
+      await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-usage-clear-cancel', null, { timeout: 5000 }); // a destructive question starts on Cancel
       await page.locator('#h5-usage-clear-confirm').click();
       await page.locator('#h5-usage-top-empty').waitFor({ state: 'visible' });
       assert.equal(server.requests.filter(request => request.method === 'DELETE').length, 1);

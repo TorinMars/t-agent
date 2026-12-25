@@ -89,7 +89,17 @@ require('./services/attention-summary').setSharedSummary(attentionSummary);
 // User plugins (the marketplace, lib/plugin-store.js) live in <data folder>/plugins/ next to the built-in ones of the install.
 const attentionPluginStore = require('./lib/plugin-store');
 const attentionDataDir = dataHome.paths().root;
+// The updates of agent sessions (services/attention-updates.js), made on first use: it needs the home of personal data, set up further down.
+const attentionUpdates = () => require('./services/attention-updates').getAttentionUpdates();
 const attentionNotify = require('./services/attention-notify').start({
+  updates: { add: input => attentionUpdates().add(input) },
+  // For the ask of an item: its session can be opened, and takes a reply while its terminal runs here.
+  sessionOf: item => {
+    const { task_id: taskId, terminal_id: terminalId, instance } = item.context.tagent;
+    let live = false;
+    try { live = (!instance || instance === require('./services/engine-identity').getEngineIdentity().engine_id) && terminal.terminalInfo(String(taskId), String(terminalId)).live === true; } catch { live = false; }
+    return { open: Boolean(taskId && terminalId), live };
+  },
   db, sessionSecret: config.sessionSecret, onChange: attentionService.onChange, getItem: id => attentionService.get(id),
   extraFolders: () => attentionPluginStore.userFolders(attentionDataDir, 'notifier'),
   // Nothing is sent for a session that is open on a screen: its terminal (the page reports presence over the terminal WebSocket; a terminal of this
@@ -123,7 +133,7 @@ const attentionPluginsService = require('./services/attention-plugins');
 const attentionPlugins = attentionPluginsService.createPluginOverview({ service: attentionService, notify: attentionNotify, autoTerminal: () => Boolean(attentionLocalUrl), userListeners: () => attentionPluginStore.userFolders(attentionDataDir, 'listener') });
 const attentionInstaller = attentionPluginsService.createListenerInstaller({ service: attentionService, overview: attentionPlugins, localUrl: () => attentionLocalUrl });
 // `instance_id` in the list answer: this Engine's own identity, as the shared task order uses it (services/task-order.js).
-const attentionRoutes = require('./routes/attention').createAttentionRoutes({ service: attentionService, summary: attentionSummary, plugins: attentionPlugins, installer: attentionInstaller, market: attentionMarket, instanceId: () => require('./services/engine-identity').getEngineIdentity().engine_id, copies: () => require('./services/attention-copy').sharedCopy(), main: () => require('./services/attention-main').getAttentionMain() });
+const attentionRoutes = require('./routes/attention').createAttentionRoutes({ service: attentionService, summary: attentionSummary, plugins: attentionPlugins, installer: attentionInstaller, market: attentionMarket, instanceId: () => require('./services/engine-identity').getEngineIdentity().engine_id, copies: () => require('./services/attention-copy').sharedCopy(), main: () => require('./services/attention-main').getAttentionMain(), updates: attentionUpdates });
 // Pairing claims (`t-attention pair`) come from other machines without a session or token: answered here, before the Bearer path and the gates.
 app.use('/api/attention/pairing/claim', attentionRoutes.claim);
 // The T-Attention desktop window (macOS; services/attention-widget.js, routes/attention-widget.js): its API takes only the token of the window this
@@ -134,7 +144,7 @@ const attentionWidgetSettings = attentionWidgetService.createWidgetSettings({ db
 const attentionWidget = attentionWidgetService.createWidgetLauncher({ settings: attentionWidgetSettings, dataDir: attentionDataDir });
 // The widget notifier (plugins/notifiers/widget) shows bubbles only while this Mac's window can show them (services/widget-notices.js).
 require('./services/widget-notices').setWidgetState(() => attentionWidget.state());
-const attentionWidgetRoutes = require('./routes/attention-widget').createAttentionWidgetRoutes({ service: require('./services/attention-main').getAttentionMain().reader(attentionService), launcher: attentionWidget, settings: attentionWidgetSettings, db });
+const attentionWidgetRoutes = require('./routes/attention-widget').createAttentionWidgetRoutes({ service: require('./services/attention-main').getAttentionMain().reader(attentionService), launcher: attentionWidget, settings: attentionWidgetSettings, db, updates: attentionUpdates });
 // The window switch of this Mac for a linked device's page (GET / PUT /v1/device-settings/attention/widget/settings, routes/device-settings.js).
 require('./routes/device-settings').registerWidgetSettings(attentionWidgetRoutes.peerSettings);
 app.use('/api/attention/widget', attentionWidgetRoutes.bearer);
@@ -259,7 +269,12 @@ const accessLog = accessLogService.createAccessLog({
   endSession: sid => app.locals.disconnectClientSession && app.locals.disconnectClientSession(sid),
 });
 accessLogService.setAccessLog(accessLog);
-accessLog.watchAttention(attentionService);
+{
+  const attentionMain = require('./services/attention-main').getAttentionMain();
+  accessLog.watchAttention(attentionMain.reader(attentionService), { idOf: id => (attentionMain.mode() === 'through' ? attentionMain.mapId(id) : id) });
+}
+// A change of the updates list on the main engine reaches the engines that go through it on the task change feed.
+attentionUpdates().onChange(change => require('./services/attention-main').getAttentionMain().publish(change));
 accessLogService.startRetention(accessLog);
 // Every signed-in request: binds the session to its device, touches the device (at most every 10 minutes per address) and takes the login off a
 // session of a device that was signed out from Settings, before the login gate below, so such a request is treated as logged out.
@@ -480,6 +495,7 @@ app.use('/api/public-address', require('./routes/public-address').createPublicAd
     ['/apps', require('./routes/apps').createAppsRouter({ requireAuth: noAuth, clientOrigin: noAuth })],
     // The T-Attention tasks the main engine serves to the other engines' pages, commands and listeners (services/attention-main.js): the item routes of /attention.
     ['/attention-home', require('./routes/attention-home').createAttentionHomeRouter({ items: () => attentionRoutes.router, main: require('./services/attention-main').getAttentionMain() })],
+    ['/attention-updates', require('./routes/attention-updates').createUpdatesHomeRouter(attentionUpdates)],
     // The person's own data the main engine serves to the others' pages (services/personal-home.js): the mind maps, through the same router as /api/mindmaps.
     ['/mindmaps', require('./routes/mindmap').createMindmapRouter({ service: require('./services/mindmap').getMindmapService(), sync: mindmapSyncOf })],
     // The prototypes the main engine serves to the others' pages and tcli (services/prototype-home.js): the same router, the caller's author and session in the body.
@@ -495,6 +511,8 @@ app.use('/api/public-address', require('./routes/public-address').createPublicAd
   require('./services/personal-home').getPersonalHome().register(require('./services/mail-home').FEATURE, { allow: require('./services/mail-home').allowsHomeRequest, timeoutMs: require('./services/mail-home').timeoutMs });
   // The English learning data (services/learn-main.js): the same `/learn` router as the page's, only the page's own routes.
   require('./services/personal-home').getPersonalHome().register(require('./services/learn-main').FEATURE, { allow: require('./services/learn-main').allowsHomeRequest, timeoutMs: require('./services/learn-main').timeoutMs });
+  // The updates of agent sessions (services/attention-updates.js): a new one, the list and the read marks.
+  require('./services/personal-home').getPersonalHome().register(require('./services/attention-updates').FEATURE, { allow: require('./services/attention-updates').allowsHomeRequest });
   // The T-Attention tasks (services/attention-main.js): only the page's own task routes.
   require('./services/personal-home').getPersonalHome().register(require('./services/attention-main').FEATURE, { allow: require('./services/attention-main').allowsHomeRequest });
 }

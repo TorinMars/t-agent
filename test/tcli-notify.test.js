@@ -58,8 +58,10 @@ test.beforeEach(() => {
   clock += 5 * 60 * 1000; // past the 60 s dedupe of the last test
   behaviour.fake = { ready: true, fail: null };
   behaviour.mail = { ready: true, fail: null };
-  service.saveRules('owner', { agentMessages: true, quietHours: { enabled: false }, publicUrl: '', rateLimit: { message: 200 } });
+  service.saveRules('owner', { agentMessages: true, quietHours: { enabled: false }, publicUrl: '', rateLimit: { message: 200 }, updates: 'bubble' });
 });
+const KEPT = { notifier: 'updates', outcome: 'kept' };
+const QUIET_NO = { level: 'update', quiet: false };
 
 async function call(method, route, { headers = hookHeaders(), body, raw } = {}) {
   const response = await fetch(`${base}/api/tcli${route}`, {
@@ -108,8 +110,8 @@ test('the relay takes only terminal requests with a valid token', async () => {
 test('the From line is made on the server from the task and the terminal, and the link is the page under publicUrl', async () => {
   const sent = await call('POST', '/notify', { body: { text: 'Done', title: 'Build', from: 'Spoofed sender', via: ['fake'] } });
   assert.equal(sent.status, 200);
-  assert.deepEqual(sent.body, { results: [{ notifier: 'fake', outcome: 'sent' }] });
-  assert.deepEqual(calls[0].message, { title: 'Build', text: 'Done', from: 'Fix the CI build · Claude 1' });
+  assert.deepEqual(sent.body, { ...QUIET_NO, results: [KEPT, { notifier: 'fake', outcome: 'sent' }] });
+  assert.deepEqual(calls[0].message, { title: 'Build', text: 'Done', from: 'Fix the CI build · Claude 1', level: 'update' });
   assert.equal(calls[0].link, '', 'no publicUrl: no link');
   assert.deepEqual(terminalNames.at(-1), [12, 'term-a']);
   service.saveRules('owner', { publicUrl: 'https://t.example.com' });
@@ -128,9 +130,9 @@ test('the switch off is 403, nothing set up is 409, and bad input is 400 or 413'
   service.saveRules('owner', { agentMessages: true });
   behaviour.fake.ready = false;
   behaviour.mail.ready = false;
-  const none = await call('POST', '/notify', { body: { text: 'x' } });
-  assert.equal(none.status, 409);
-  assert.deepEqual(none.body, { error: 'NOTIFY_NOT_CONFIGURED', message: 'No notifier can send messages. Set up Telegram or email in Settings → T-Attention' });
+  const none = await call('POST', '/notify', { body: { text: 'kept only' } });
+  assert.equal(none.status, 200, 'kept when no notifier can send');
+  assert.deepEqual(none.body.results.map(result => [result.notifier, result.outcome]), [['updates', 'kept'], ['fake', 'skipped'], ['mail', 'skipped']]);
   behaviour.fake.ready = true;
   for (const [body, code] of [[{}, 'TEXT_REQUIRED'], [{ text: 'x'.repeat(3001) }, 'TEXT_TOO_LONG'], [{ text: 'x', via: 'Bad!' }, 'INVALID_VIA'], [{ text: 'x', link: 'file:///etc/passwd' }, 'INVALID_LINK']]) {
     const refused = await call('POST', '/notify', { body });
@@ -152,29 +154,30 @@ test('the status route names each notifier, quiet hours and the switch', async (
   assert.equal(status.status, 200);
   assert.deepEqual(status.body, {
     agentMessages: true,
+    updates: 'bubble',
     quietHours: { enabled: true, start: '00:00', end: '23:59', timeZone: 'UTC', active: true },
     notifiers: [{ name: 'fake', label: 'fake', enabled: true, ready: true }, { name: 'mail', label: 'mail', enabled: true, ready: false }],
   });
   const cli = await run(['notify', 'status']);
   assert.equal(cli.code, 0);
-  assert.equal(cli.out, ['Agent messages  on', 'Quiet hours     00:00-23:59 UTC, now (nothing is sent)', 'fake            ready', 'mail            not set up', ''].join('\n'));
+  assert.equal(cli.out, ['Agent messages  on', 'Quiet hours     00:00-23:59 UTC, now (nothing is sent)', 'Updates         bubble (every message is shown)', 'fake            ready', 'mail            not set up', ''].join('\n'));
   assert.deepEqual(JSON.parse((await run(['notify', 'status', '--json'])).out), status.body);
 });
 
 test('CLI: the text from arguments, stdin and a file; one line per notifier; exit 0', async () => {
   const sent = await run(['notify', 'The', 'long', 'build', 'finished', '--title', 'CI']);
   assert.equal(sent.code, 0, sent.err);
-  assert.equal(sent.out, 'fake  sent\nmail  sent\n');
+  assert.equal(sent.out, 'updates  kept\nfake     sent\nmail     sent\n');
   assert.deepEqual(calls.map(entry => [entry.name, entry.message.title, entry.message.text, entry.message.from]), [['fake', 'CI', 'The long build finished', 'Fix the CI build · Claude 1'], ['mail', 'CI', 'The long build finished', 'Fix the CI build · Claude 1']]);
   const piped = await run(['notify', '-', '--via', 'mail'], { input: 'From stdin\nline two\n' });
   assert.equal(piped.code, 0, piped.err);
-  assert.equal(piped.out, 'mail  sent\n');
+  assert.equal(piped.out, 'updates  kept\nmail     sent\n');
   assert.equal(calls.at(-1).message.text, 'From stdin\nline two');
   const file = path.join(work, 'note.md');
   fs.writeFileSync(file, 'From a file');
   const fromFile = await run(['notify', '--file', 'note.md', '--via', 'fake', '--json']);
   assert.equal(fromFile.code, 0);
-  assert.deepEqual(JSON.parse(fromFile.out), { results: [{ notifier: 'fake', outcome: 'sent' }] });
+  assert.deepEqual(JSON.parse(fromFile.out), { ...QUIET_NO, results: [KEPT, { notifier: 'fake', outcome: 'sent' }] });
   assert.equal(calls.at(-1).message.text, 'From a file');
   // `--` sends a text that starts like an option or is the word status.
   assert.equal((await run(['notify', '--', 'status'])).code, 0);
@@ -204,23 +207,22 @@ test('--keep: sent as keep true, only a boolean is taken, and the help names it'
 test('CLI: skipped by the rules exits 1 and says why; a failure exits 4; mixed with a send exits 0', async () => {
   service.saveRules('owner', { quietHours: { enabled: true, start: '00:00', end: '23:59', timeZone: 'UTC' } });
   const quiet = await run(['notify', 'at night']);
-  assert.equal(quiet.code, 1);
-  assert.equal(quiet.out, 'fake  skipped: quiet hours\nmail  skipped: quiet hours\n');
-  assert.match(quiet.err, /not sent .*do not try again/);
+  assert.equal(quiet.code, 0, 'the message is kept');
+  assert.equal(quiet.out, 'updates  kept\nfake     skipped: quiet hours\nmail     skipped: quiet hours\n');
   service.saveRules('owner', { quietHours: { enabled: false } });
   assert.equal((await run(['notify', 'once'])).code, 0);
   const again = await run(['notify', 'once']);
   assert.equal(again.code, 1);
-  assert.match(again.out, /fake  skipped: the same message was sent less than a minute ago/);
+  assert.match(again.out, /fake +skipped: the same message was sent less than a minute ago/);
   behaviour.fake.fail = 'smtp down';
   behaviour.mail.fail = 'smtp down';
   const failed = await run(['notify', 'broken']);
-  assert.equal(failed.code, 4);
-  assert.equal(failed.out, 'fake  failed: smtp down\nmail  failed: smtp down\n');
+  assert.equal(failed.code, 0, 'the message is kept');
+  assert.equal(failed.out, 'updates  kept\nfake     failed: smtp down\nmail     failed: smtp down\n');
   behaviour.mail.fail = null;
   const mixed = await run(['notify', 'half']);
   assert.equal(mixed.code, 0);
-  assert.equal(mixed.out, 'fake  failed: smtp down\nmail  sent\n');
+  assert.equal(mixed.out, 'updates  kept\nfake     failed: smtp down\nmail     sent\n');
 });
 
 test('CLI: the switch off exits 2, nothing set up exits 1, outside a terminal exits 2, usage errors exit 1', async () => {
@@ -233,9 +235,8 @@ test('CLI: the switch off exits 2, nothing set up exits 1, outside a terminal ex
   service.saveRules('owner', { agentMessages: true });
   behaviour.fake.ready = false;
   behaviour.mail.ready = false;
-  const none = await run(['notify', 'x']);
-  assert.equal(none.code, 1);
-  assert.match(none.err, /No notifier can send messages\. Set up Telegram or email in Settings → T-Attention \(NOTIFY_NOT_CONFIGURED\)/);
+  const none = await run(['notify', 'nothing set up']);
+  assert.equal(none.code, 0, none.err);
   const outside = await run(['notify', 'x'], { env: { PATH: process.env.PATH, HOME: work } });
   assert.equal(outside.code, 2);
   assert.match(outside.err, /tcli works inside a T-Agent terminal/);
@@ -248,6 +249,28 @@ test('CLI: the switch off exits 2, nothing set up exits 1, outside a terminal ex
   assert.equal(help.code, 0);
   assert.match(help.out, /tcli notify <text\.\.\.>/);
   assert.match((await run(['help'])).out, /notify\s+send the user a short message/);
+});
+
+test('quiet by default: kept and shown as such; --urgent is taken only as a boolean and interrupts', async () => {
+  service.saveRules('owner', { updates: 'quiet' });
+  const quiet = await run(['notify', 'Released 1.2.3']);
+  assert.equal(quiet.code, 0, quiet.err);
+  assert.equal(quiet.out, 'updates  kept (quiet: shown in T-Attention -> Updates)\nfake     skipped: quiet update\nmail     skipped: quiet update\n');
+  assert.equal(calls.length, 0);
+  const urgent = await run(['notify', '--urgent', 'Check the server']);
+  assert.equal(urgent.code, 0, urgent.err);
+  assert.equal(urgent.out, 'updates  kept\nfake     sent\nmail     sent\n');
+  assert.equal(calls.at(-1).message.level, 'urgent');
+  for (const value of ['true', 1, null]) {
+    assert.deepEqual(await call('POST', '/notify', { body: { text: 'bad', urgent: value } }), { status: 400, body: { error: 'VALIDATION_FAILED', message: 'urgent must be true or false' } });
+  }
+  behaviour.fake.ready = false;
+  behaviour.mail.ready = false;
+  const nothing = await run(['notify', '--urgent', 'Nobody to tell']);
+  assert.equal(nothing.code, 0);
+  assert.match(nothing.err, /no notifier interrupted the user/);
+  assert.match((await run(['notify', 'status'])).out, /Updates +quiet \(only urgent messages interrupt\)/);
+  assert.match((await run(['notify', 'help'])).out, /--urgent/);
 });
 
 test('the output of relayed and other outcomes', () => {

@@ -187,7 +187,9 @@ test('items: this machine and the connected services in one list, a failing engi
   assert.equal(fake.engines.get('Laptop').calls.length, 2, 'open and finished items are read in parallel');
   const byKey = new Map(items.map(item => [item.key, item]));
   const parent = byKey.get(`remote:${laptopId}:1`);
-  assert.deepEqual(parent, {
+  const { ask, ...fields } = parent;
+  assert.deepEqual([ask.kind, ask.text, ask.actions.map(action => action.id)], ['permission', 'Allow rm?', ['open_link', 'done']]);
+  assert.deepEqual(fields, {
     key: `remote:${laptopId}:1`, engine: `remote:${laptopId}`, id: 1, parent_key: null, title: 'Remote parent', status: 'waiting_user', custom_status: 'Blocked',
     result: null, attention_reason: 'Approve', pending: 'Allow rm?', link_url: 'https://example.test/pr/1', link_label: 'The PR', priority: 'high', due_date: '2026-12-01', sort_order: 50,
     updated_at: '2026-11-02T00:00:00.000Z', created_at: '2026-11-01T00:00:00.000Z', session: null,
@@ -376,7 +378,7 @@ test('notices: the window token is required; after filters by seq; without after
   assert.equal(fresh.headers.get('cache-control'), 'no-store');
   assert.equal(fresh.body.seq, 3);
   assert.deepEqual(fresh.body.notices.map(notice => notice.seq), [2, 3], 'a window that has just started: the last 60 s, oldest first');
-  assert.deepEqual(fresh.body.notices[0], { seq: 2, at: '2026-11-17T10:02:00.000Z', kind: 'item', title: 'Fix login', text: 'Approve the command', from: null, status: 'waiting_user', key: 'local:12', target: 'http://127.0.0.1:3000/', seconds: 8 });
+  assert.deepEqual(fresh.body.notices[0], { seq: 2, at: '2026-11-17T10:02:00.000Z', kind: 'item', title: 'Fix login', text: 'Approve the command', from: null, status: 'waiting_user', key: 'local:12', target: 'http://127.0.0.1:3000/', seconds: 8, level: null, quiet: false, ask: null });
   assert.equal(fresh.body.notices[1].target, null, 'never a javascript: target');
   assert.deepEqual((await call('GET', `${base}/notices?after=0`, undefined, AUTH)).body.notices.map(notice => notice.seq), [1, 2, 3]);
   assert.deepEqual((await call('GET', `${base}/notices?after=2`, undefined, AUTH)).body.notices.map(notice => notice.seq), [3]);

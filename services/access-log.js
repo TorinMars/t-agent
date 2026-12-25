@@ -332,14 +332,17 @@ function createAccessLog({ db, now = Date.now, attention = () => null, mode = ()
     return null;
   }
 
-  // A T-Attention alert marked done is "It was me".
-  function watchAttention(service) {
+  // A T-Attention alert marked done is "It was me". `idOf`: the id a stored alert id has on the service that changed (tasks on the main engine: a
+  // provisional id of this engine is another one there).
+  function watchAttention(service, { idOf = id => id } = {}) {
     if (!service || typeof service.onChange !== 'function') return () => {};
     return service.onChange(change => {
       const item = change && change.item;
       if (!item || item.source !== SOURCE || item.status !== 'done') return;
-      const row = db.prepare('SELECT device_id FROM access_devices WHERE attention_id = ?').get(item.id);
-      if (row) db.prepare('UPDATE access_devices SET confirmed = 1, attention_id = NULL WHERE device_id = ?').run(row.device_id);
+      const rows = db.prepare('SELECT device_id, attention_id FROM access_devices WHERE attention_id IS NOT NULL').all();
+      for (const row of rows.filter(entry => Number(idOf(entry.attention_id)) === item.id)) {
+        db.prepare('UPDATE access_devices SET confirmed = 1, attention_id = NULL WHERE device_id = ?').run(row.device_id);
+      }
     });
   }
 

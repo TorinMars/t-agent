@@ -10,12 +10,15 @@
 // A notifier error never reaches the attention API: the bus handler returns at once and every delivery is caught and logged.
 // Direct messages (sendDirect, `tcli notify` through routes/tcli-notify.js): a free-form message of an agent session, sent through every notifier
 // whose plugin exports `direct: true`, with the switch, readiness, quiet hours, a 60 s dedupe and the hourly message limit, but none of the item rules.
+// Every one is kept in the updates (services/attention-updates.js). One of level `update` interrupts nothing under the rule `updates: quiet`.
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const { encryptToken, decryptToken } = require('../lib/token-crypto');
 const syncStore = require('./settings-sync-store');
+const { createAttentionUpdates } = require('./attention-updates');
+const { askOf, cleanAsk } = require('../lib/attention-ask.mjs');
 
 const STATUSES = ['todo', 'working', 'waiting_user', 'review', 'done', 'failed', 'cancelled'];
 const MODES = ['message', 'call', 'off'];
@@ -27,6 +30,8 @@ const DEFAULT_MESSAGE_DELAY = 3; // minutes a message waits (0 = at once)
 const MESSAGE_DELAY_MAX = 120;
 const CALL_DELAY_MAX = 1440;
 const RECENT_MAX = 50;
+const UPDATE_RULES = ['quiet', 'bubble'];
+const LEVELS = ['update', 'urgent'];
 // Direct messages: the same notifier + title + text is not sent again within a minute; the limits of what an agent may send.
 const DIRECT_DEDUPE_MS = 60 * 1000;
 const DIRECT_LIMITS = { text: 3000, title: 200, from: 200, link: 1000 };
@@ -48,6 +53,7 @@ const defaultRules = () => ({
   rateLimit: { ...DEFAULT_RATE },
   publicUrl: '', // the page address used to make links absolute in messages
   agentMessages: true, // agent sessions may send direct messages (tcli notify)
+  updates: 'quiet', // a direct message that is not urgent: 'quiet' (kept in the updates) or 'bubble' (shown as before)
 });
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -112,6 +118,10 @@ function normalizeRules(body, current, notifierNames, modesOf = () => MODES) {
   if (body.agentMessages !== undefined) {
     if (typeof body.agentMessages !== 'boolean') throw new NotifyError('The agent messages switch must be on or off');
     next.agentMessages = body.agentMessages;
+  }
+  if (body.updates !== undefined) {
+    if (!UPDATE_RULES.includes(body.updates)) throw new NotifyError('The updates rule must be quiet or bubble');
+    next.updates = body.updates;
   }
   return next;
 }
@@ -426,7 +436,9 @@ function defaultLog(level, message) {
 // log(level, message), now(), timers { setTimeout, clearTimeout }, isForeground(taskId, terminalId, since?) (true while a page of this engine shows
 // that T-Agent terminal in the foreground, or with `since` (ms) did at some moment since then: routes/terminal.js isTerminalForeground; default:
 // never), isLocalTerminal(taskId, terminalId) (the terminal is one of this server: routes/terminal.js; default: unknown),
-// host (this machine's name: a string, or a function read at every check; default os.hostname() at every check).
+// host (this machine's name: a string, or a function read at every check; default os.hostname() at every check),
+// updates (services/attention-updates.js, where direct messages are kept; default: a list in `db`), sessionOf(item) -> { open, live } for the ask
+// of an item (default: it can be opened when the item names a T-Agent terminal).
 function createAttentionNotify(options) {
   const { db, sessionSecret } = options;
   const log = options.log || defaultLog;
@@ -441,6 +453,7 @@ function createAttentionNotify(options) {
   // One Telegram sender for linked devices (services/attention-relay.js): { handles(name), target(name), send(peer, payload), sendTest(peer, input),
   // view(name), useThisDevice() }. Without it every notifier sends here, as before. Set after creation with setRelay() (server.js).
   let relay = options.relay || null;
+  const updates = options.updates || createAttentionUpdates({ db, now });
   const RELAY_RETRY_MS = 30 * 1000; // a relay that failed is tried once more after this long, never again
   // The session of an item is open on a screen (now, or with `since` at some moment since then). Then nothing is sent: its context names a T-Agent
   // terminal (context.tagent, written by the Claude listener or tied by a terminal token) and that terminal is in the foreground. A terminal of THIS server counts whatever context.host says (the host name changes with the network; terminal ids are UUIDs, so
@@ -463,6 +476,20 @@ function createAttentionNotify(options) {
     }
     return false;
   }
+  // What an item asks of the person (lib/attention-ask.mjs), from what this engine knows about its session.
+  function askFor(item) {
+    try {
+      let context = item && item.context;
+      if (typeof context === 'string') context = JSON.parse(context);
+      const session = context && context.tagent ? (options.sessionOf ? options.sessionOf({ ...item, context }) : { open: true, live: false }) : undefined;
+      return askOf(item, { session });
+    } catch { return null; }
+  }
+  // The item as it goes to a linked engine: the ask is made here, where the session is known.
+  const cardOf = item => {
+    const ask = askFor(item);
+    return { ...require('./attention-relay').relayItem(item), ...(ask ? { ask } : {}) };
+  };
   // notifiers (injected plugins) skip the folder scan; then `skipped` may list broken ones for the overview. extraFolders() gives the user
   // plugin folders (lib/plugin-store.js), read again on every reload().
   const extraFolders = typeof options.extraFolders === 'function' ? options.extraFolders : () => [];
@@ -540,6 +567,7 @@ function createAttentionNotify(options) {
       messageDelayMinutes: minutes(stored.messageDelayMinutes, MESSAGE_DELAY_MAX, base.messageDelayMinutes),
       callDelayMinutes: minutes(stored.callDelayMinutes, CALL_DELAY_MAX, base.callDelayMinutes),
       agentMessages: typeof stored.agentMessages === 'boolean' ? stored.agentMessages : base.agentMessages,
+      updates: UPDATE_RULES.includes(stored.updates) ? stored.updates : base.updates,
     };
   }
   function saveRules(owner, body) {
@@ -681,7 +709,7 @@ function createAttentionNotify(options) {
   // kept with the delayed calls of the item, so a status change or an edit drops it. Nothing is ever sent from here instead.
   async function relayOut({ plugin, owner, rules, item, previous, mode, reason, target, attempt }) {
     const base = { notifier: plugin.name, item_id: item.id, status: item.status, mode, via: target.name };
-    const payload = { notifier: plugin.name, mode, reason, item: require('./attention-relay').relayItem(item), link: absoluteLink(item, rules.publicUrl) };
+    const payload = { notifier: plugin.name, mode, reason, item: cardOf(item), link: absoluteLink(item, rules.publicUrl) };
     try {
       const answer = await relay.send(target.peer, payload);
       if (answer.outcome === 'error') return remember({ ...base, outcome: 'relay_failed', detail: answer.detail || 'the sender could not send' });
@@ -728,7 +756,7 @@ function createAttentionNotify(options) {
     const here = safeReady(plugin.name);
     if (!targets.length || (!here && !targets.some(target => target.ready))) return deliverHere(input);
     const send = () => {
-      const card = require('./attention-relay').relayItem(item);
+      const card = cardOf(item);
       if (typeof item.result === 'string' && item.result) card.result = item.result.slice(0, 500);
       return relay.broadcast(targets, { notifier: plugin.name, mode: 'message', reason, item: card, link: absoluteLink(item, rules.publicUrl) });
     };
@@ -760,7 +788,7 @@ function createAttentionNotify(options) {
     const values = effectiveValues(schemaOf(plugin.name), readSettings(plugin.name, owner).values);
     // `key` (broadcast notifiers only): the item's key in this device's window, null when it has none.
     const from = origin ? { origin: { name: origin.name, ...(origin.key !== undefined ? { key: origin.key } : {}) } } : {};
-    const send = async (kind, why, extra = {}) => plugin.notify({ item, previous, reason: why, mode: kind, config, values, log: pluginLog, link, owner, ...from, ...extra });
+    const send = async (kind, why, extra = {}) => plugin.notify({ item, previous, reason: why, mode: kind, config, values, log: pluginLog, link, owner, ask: origin ? cleanAsk(item.ask) : askFor(item), ...from, ...extra });
     const message = async (why, extra) => {
       if (!allow(plugin.name, 'message', rules)) return remember({ ...base, mode: 'message', outcome: 'rate_limited' });
       await send('message', why, extra);
@@ -1097,12 +1125,17 @@ function createAttentionNotify(options) {
   }
   // Sends on this device (also for a direct message relayed here: `origin`). The plugin gets { reason: 'direct', mode: 'message', item: null, message }.
   // `message.keep` (only when true, `tcli notify --keep`): the message stays until it is closed; a plugin it means nothing to ignores it.
-  const wireMessage = message => ({ title: message.title, text: message.text, from: message.from, ...(message.keep === true ? { keep: true } : {}) });
+  const wireMessage = message => ({
+    title: message.title, text: message.text, from: message.from, ...(message.keep === true ? { keep: true } : {}),
+    ...(message.level ? { level: message.level } : {}), ...(message.quiet === true ? { quiet: true } : {}),
+  });
+  // A quiet delivery interrupts nothing, so it does not count against the hourly message limit.
+  const counted = (name, rules, message) => message.quiet === true || allow(name, 'message', rules);
   async function directLocal({ plugin, owner, rules, message, origin = null }) {
     const base = directBase(plugin, origin ? { origin: origin.name } : {});
     const config = store(plugin.name).read(owner);
     if (typeof plugin.ready === 'function' && !plugin.ready(config)) return remember({ ...base, outcome: 'skipped', detail: 'not set up' });
-    if (!allow(plugin.name, 'message', rules)) return remember({ ...base, outcome: 'rate_limited' });
+    if (!counted(plugin.name, rules, message)) return remember({ ...base, outcome: 'rate_limited' });
     try {
       await plugin.notify({
         reason: 'direct', mode: 'message', item: null, message: wireMessage(message), link: message.link || '',
@@ -1138,16 +1171,21 @@ function createAttentionNotify(options) {
       return entry;
     }
     const base = directBase(plugin);
-    if (!allow(plugin.name, 'message', rules)) return remember({ ...base, outcome: 'rate_limited' });
+    if (!counted(plugin.name, rules, message)) return remember({ ...base, outcome: 'rate_limited' });
     const names = await send();
     return remember(names.length ? { ...base, outcome: 'relayed', detail: 'sent', via: names.join(', ') } : { ...base, outcome: 'skipped', detail: 'not set up' });
   }
-  async function directOne({ route, owner, rules, message, quiet }) {
+  async function directOne({ route, owner, rules, message: given, quiet, hush, named }) {
     const { plugin } = route;
     const base = directBase(plugin);
     if (!route.enabled) return remember({ ...base, outcome: 'skipped', detail: 'turned off' });
     if (!route.ready) return remember({ ...base, outcome: 'skipped', detail: 'not set up' });
     if (quiet) return remember({ ...base, outcome: 'quiet_hours' });
+    // A quiet update: a notifier that can take it without interrupting (the window, the app) gets it quiet and without `keep`; another one gets
+    // nothing, unless the command named it.
+    let message = given;
+    if (hush && plugin.quiet === true) { const { keep: _keep, ...rest } = given; message = { ...rest, quiet: true }; }
+    else if (hush && !named) return remember({ ...base, outcome: 'skipped', detail: 'quiet update' });
     const key = directKey(plugin.name, message);
     if (directSent.has(key) && now() - directSent.get(key) < DIRECT_DEDUPE_MS) return remember({ ...base, outcome: 'duplicate' });
     directSent.set(key, now()); // before the send, so the same message sent twice at once goes out once
@@ -1159,19 +1197,34 @@ function createAttentionNotify(options) {
     return entry;
   }
   const directAnswer = entry => ({ notifier: entry.notifier, outcome: entry.outcome, ...(entry.detail ? { detail: String(entry.detail).slice(0, 300) } : {}), ...(entry.via ? { via: entry.via } : {}), ...(entry.also_on ? { also_on: entry.also_on } : {}) });
-  // { owner, title, text, from, link, via, keep } -> { results: [{ notifier, outcome, detail?, via?, also_on? }] }. Throws NotifyError with `code`: 400 for bad input,
-  // 403 NOTIFY_AGENT_ACCESS_OFF when the rules switch agent messages off, 409 NOTIFY_NOT_CONFIGURED when no selected notifier can send.
-  async function sendDirect({ owner = getOwner(), title, text, from, link, via, keep } = {}) {
-    const message = { ...normalizeDirect({ title, text, from, link }), ...(keep === true ? { keep: true } : {}) };
+  // Keeps a direct message in the updates; its result line, or null when it could not be kept.
+  async function keepUpdate(message, sender) {
+    try {
+      const { outcome } = await updates.add({ title: message.title, text: message.text, link: message.link, level: message.level, sender: { ...sender, name: message.from } });
+      return { notifier: 'updates', outcome };
+    } catch (error) {
+      log('warn', `the update was not kept: ${safeError(error)}`);
+      return null;
+    }
+  }
+  // { owner, title, text, from, link, via, keep, level, sender } -> { level, quiet, results: [{ notifier, outcome, detail?, via?, also_on? }] }, the
+  // first result being { notifier: 'updates', outcome: 'kept' | 'duplicate' | 'error' }. `level`: 'update' (default) or 'urgent'. `sender`:
+  // { instance_id, engine_name, task_id, terminal_id }, engine-neutral. Throws NotifyError with `code`: 400 for bad input, 403
+  // NOTIFY_AGENT_ACCESS_OFF when the rules switch agent messages off, 409 NOTIFY_NOT_CONFIGURED when it could not be kept and nothing can send.
+  async function sendDirect({ owner = getOwner(), title, text, from, link, via, keep, level = 'update', sender = {} } = {}) {
+    if (!LEVELS.includes(level)) throw directError('VALIDATION_FAILED', 'The level must be update or urgent');
+    const message = { ...normalizeDirect({ title, text, from, link }), level, ...(keep === true ? { keep: true } : {}) };
     const chosen = selectVia(via);
     const rules = getRules(owner);
     if (rules.agentMessages === false) throw directError('NOTIFY_AGENT_ACCESS_OFF', 'Agent messages are turned off in Settings → T-Attention → Rules for all notifiers', 403);
+    const hush = level === 'update' && rules.updates !== 'bubble';
+    const stored = await keepUpdate(message, sender);
     const routes = await Promise.all(directPlugins().filter(plugin => !chosen || chosen.has(plugin.name)).map(plugin => directRoute(plugin, owner)));
-    if (!routes.some(route => route.ready)) throw directError('NOTIFY_NOT_CONFIGURED', 'No notifier can send messages. Set up Telegram or email in Settings → T-Attention', 409);
+    if (!stored && !routes.some(route => route.ready)) throw directError('NOTIFY_NOT_CONFIGURED', 'No notifier can send messages. Set up Telegram or email in Settings → T-Attention', 409);
     for (const [key, at] of directSent) if (now() - at >= DIRECT_DEDUPE_MS) directSent.delete(key);
     const quiet = inQuietHours(rules.quietHours, new Date(now()));
-    const entries = await Promise.all(routes.map(route => directOne({ route, owner, rules, message, quiet })));
-    return { results: entries.map(directAnswer) };
+    const entries = await Promise.all(routes.map(route => directOne({ route, owner, rules, message, quiet, hush, named: Boolean(chosen) })));
+    return { level, quiet: hush, results: [stored || { notifier: 'updates', outcome: 'error', detail: 'the update could not be kept' }, ...entries.map(directAnswer)] };
   }
   // The sender side of a relayed direct message (services/attention-relay.js): its own switch, readiness and rate limit; no quiet hours or dedupe.
   async function acceptRelayDirect({ notifier, message, link, origin }) {
@@ -1189,6 +1242,7 @@ function createAttentionNotify(options) {
     const quiet = rules.quietHours;
     return {
       agentMessages: rules.agentMessages !== false,
+      updates: rules.updates === 'bubble' ? 'bubble' : 'quiet',
       quietHours: { enabled: Boolean(quiet.enabled), start: quiet.start, end: quiet.end, timeZone: quiet.timeZone || '', active: inQuietHours(quiet, new Date(now())) },
       notifiers: routes.map(route => ({ name: route.plugin.name, label: route.plugin.label || route.plugin.name, enabled: route.enabled, ready: route.ready, ...(route.target ? { via: route.target.name } : !route.here && route.ready ? { via: route.others.filter(other => other.ready).map(other => other.name).join(', ') } : {}) })),
     };

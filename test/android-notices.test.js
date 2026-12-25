@@ -27,7 +27,7 @@ const MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, 'plugins', 'notifier
 const SECRET = 'android-notices-test-secret-0123456789';
 const ID = { A: '11111111-1111-4111-8111-111111111111', B: '22222222-2222-4222-8222-222222222222', C: '33333333-3333-4333-8333-333333333333' };
 const APP = { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) T-AgentAndroid/2.216.0', 'X-T-Agent-Device': 'Pixel 8' };
-const KEYS = ['seq', 'at', 'kind', 'title', 'text', 'from', 'status', 'key', 'target', 'scheduled', 'mode'];
+const KEYS = ['seq', 'at', 'kind', 'title', 'text', 'from', 'status', 'key', 'target', 'scheduled', 'mode', 'level', 'quiet', 'ask'];
 const clock = (start = Date.parse('2026-12-07T10:00:00Z')) => { const value = { now: start }; value.fn = () => value.now; return value; };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(check, label, ms = 4000) {
@@ -47,7 +47,7 @@ test('the queue: seq goes up by one, every notice has exactly the contract field
   const queue = queueLib.createAndroidNotices({ now: time.fn });
   assert.deepEqual(queue.list('me', 0), { seq: 0, notices: [] });
   const first = queue.push('me', { kind: 'direct', title: 'Build', text: 'Done', from: 'Fix CI', target: 'https://t.example.com/x' });
-  assert.deepEqual(first, { seq: 1, at: '2026-12-07T10:00:00.000Z', kind: 'direct', title: 'Build', text: 'Done', from: 'Fix CI', status: null, key: null, target: 'https://t.example.com/x', scheduled: false, mode: 'message' });
+  assert.deepEqual(first, { seq: 1, at: '2026-12-07T10:00:00.000Z', kind: 'direct', title: 'Build', text: 'Done', from: 'Fix CI', status: null, key: null, target: 'https://t.example.com/x', scheduled: false, mode: 'message', level: null, quiet: false, ask: null });
   const second = queue.push('me', { kind: 'item', title: 'Fix login', text: 'Approve', status: 'waiting_user', key: 'local:12', target: '/?openAttention=local:12', scheduled: true });
   assert.deepEqual(Object.keys(second), KEYS);
   assert.deepEqual([second.seq, second.status, second.key, second.target, second.scheduled], [2, 'waiting_user', 'local:12', '/?openAttention=local:12', true]);
@@ -469,6 +469,11 @@ const change = (next, previous = null, actor = 'claude') => ({ kind: previous ? 
 // `phone`: an app is connected to this engine. older: a version before the Android relay (it reports no `android` in its status).
 // version: the version of its app; older: an engine of a version before calls (its notifier pushes the notice as a message and answers a call with
 // "fallback"); refuseCalls: its relay endpoint answers 400 INVALID_MODE to the mode call (seen from the engines linked to it).
+// These tests are about the delivery: the line of the updates list (and the level of the answer) is left out of an answer (test/attention-notify.test.js).
+function notifierLinesOnly(service) {
+  const send = service.sendDirect;
+  service.sendDirect = async input => ({ results: (await send(input)).results.filter(result => result.notifier !== 'updates') });
+}
 async function makeDevice(t, name, { phone = false, version = '2.216.0', older = false, clock = { now: Date.parse('2026-12-07T12:00:00Z') } } = {}) {
   const db = new Database(':memory:');
   db.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
@@ -482,7 +487,8 @@ async function makeDevice(t, name, { phone = false, version = '2.216.0', older =
     db, sessionSecret: SECRET, onChange: bus.onChange, getOwner: () => 'owner', notifiers: [notifier], manifests: { android: MANIFEST },
     log: (level, message) => logs.push(`${level} ${message}`), now: () => clock.now, timers: fakeTimers(),
   });
-  device.service.saveRules('owner', { messageDelayMinutes: 0, callDelayMinutes: 0 });
+  device.service.saveRules('owner', { messageDelayMinutes: 0, callDelayMinutes: 0, updates: 'bubble' });
+  notifierLinesOnly(device.service);
   const listeners = new Set();
   device.serviceLinks = {
     peers: () => device.peersOf.map(peer => ({ ...peer })),
@@ -748,7 +754,7 @@ test('no app anywhere: nothing is recorded for a status change; an engine that l
   assert.equal(a.relay.canReach('android'), false);
   assert.equal(a.relay.canReach('widget'), false);
   assert.equal(a.relay.canReach('telegram'), true);
-  assert.equal((await a.service.sendDirect({ text: 'x' }).catch(error => error.code)), 'NOTIFY_NOT_CONFIGURED');
+  assert.deepEqual((await a.service.sendDirect({ text: 'x' })).results, [{ notifier: 'android', outcome: 'skipped', detail: 'not set up' }], 'kept, and no phone to show it');
   // A relayed delivery to an engine whose app is gone is refused, so the origin asks again before the next one.
   const linkA = b.links.find(entry => entry.name === 'A');
   await assert.rejects(b.relay.accept(linkA, { notifier: 'android', mode: 'message', reason: 'status', item: item(2, 'failed'), link: '' }), error => error.statusCode === 409 && error.message === 'NOT_SENDER');

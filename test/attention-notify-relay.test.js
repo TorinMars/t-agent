@@ -56,6 +56,11 @@ const change = (next, previous = null, actor = 'claude') => ({ kind: previous ? 
 
 // One device: its database, notify service with a fake telegram plugin, relay, and an HTTP server with /v1/info and the relay's Engine router.
 // older: a device of a version before the relay (no relay, no routes, no capability).
+// These tests are about the delivery: the line of the updates list (and the level of the answer) is left out of an answer (test/attention-notify.test.js).
+function notifierLinesOnly(service) {
+  const send = service.sendDirect;
+  service.sendDirect = async input => ({ results: (await send(input)).results.filter(result => result.notifier !== 'updates') });
+}
 async function makeDevice(t, name, { ready = false, older = false, capabilities = older ? ['attention:remote'] : [CAPABILITY], clock = { now: Date.parse('2026-11-12T12:00:00Z') }, isForeground, extraNotifiers = [], manifests, mainEngine } = {}) {
   const db = new Database(':memory:');
   db.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
@@ -76,7 +81,8 @@ async function makeDevice(t, name, { ready = false, older = false, capabilities 
     db, sessionSecret: SECRET, onChange: bus.onChange, getOwner: () => 'owner', notifiers: [plugin, ...extraNotifiers], log, now: () => clock.now, timers,
     ...(isForeground ? { isForeground } : {}), ...(manifests ? { manifests } : {}),
   });
-  device.service.saveRules('owner', { messageDelayMinutes: 0 }); // these tests are about the relay: messages go at once
+  device.service.saveRules('owner', { messageDelayMinutes: 0, updates: 'bubble' }); // these tests are about the relay: messages go at once, and are shown
+  notifierLinesOnly(device.service);
   // The service links of this device: peers() as services/service-links.js gives them, linkForToken() for the tokens this device issued.
   const listeners = new Set();
   device.serviceLinks = {
@@ -531,6 +537,17 @@ test('a direct message reaches the window of every linked engine with its sender
   assert.equal(widgetPosts(b).length, 0, 'a received notice is not handed back');
 });
 
+test('a quiet update of a linked engine arrives quiet, with its level', async t => {
+  const a = await makeWindow(t, 'A');
+  const b = await makeWindow(t, 'B');
+  link(a, b);
+  b.service.saveRules('owner', { updates: 'quiet' });
+  await b.service.sendDirect({ text: 'Done', via: ['widget'], keep: true });
+  for (const device of [a, b]) assert.deepEqual(device.bubbles().map(notice => [notice.level, notice.quiet]), [['update', true]]);
+  await b.service.sendDirect({ text: 'Now', via: ['widget'], level: 'urgent' });
+  assert.deepEqual([a.bubbles().at(-1).level, a.bubbles().at(-1).quiet], ['urgent', false]);
+});
+
 test('a task notice reaches every linked engine once, is never handed on again, and names the task as the receiving window lists it', async t => {
   const a = await makeWindow(t, 'A');
   const b = await makeWindow(t, 'B');
@@ -652,7 +669,7 @@ test('a direct message of a device that is not the sender is relayed with reason
   assert.equal(sent.reason, 'direct');
   assert.equal(sent.mode, 'message');
   assert.equal(sent.item, null);
-  assert.deepEqual(sent.message, { title: 'Build', text: 'The long build finished', from: 'Fix CI \u00b7 Claude 1' });
+  assert.deepEqual(sent.message, { title: 'Build', text: 'The long build finished', from: 'Fix CI \u00b7 Claude 1', level: 'update' });
   assert.deepEqual(sent.origin, { name: 'B' });
   assert.equal(sent.link, 'https://b.example.com/');
   const posted = JSON.parse(relayPosts(a).at(-1).raw);
@@ -685,7 +702,7 @@ test('keep travels with a relayed direct message, and a message without it has t
   assert.equal(JSON.parse(relayPosts(a).at(-1).raw).message.keep, true);
   assert.equal(a.calls.at(-1).message.keep, true);
   await b.service.sendDirect({ text: 'plain' });
-  assert.deepEqual(Object.keys(JSON.parse(relayPosts(a).at(-1).raw).message).sort(), ['from', 'text', 'title']);
+  assert.deepEqual(Object.keys(JSON.parse(relayPosts(a).at(-1).raw).message).sort(), ['from', 'level', 'text', 'title']);
   assert.equal('keep' in a.calls.at(-1).message, false);
   // Only true counts on the wire.
   const linkB = a.links.find(entry => entry.name === 'B');

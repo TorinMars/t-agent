@@ -1,8 +1,8 @@
 'use strict';
 // The relay of `tcli notify` (scripts/tcli-notify.js; "tcli (agent command line)" in docs/design/tcli.md and "Direct messages" under "T-Attention notifiers" in docs/design/attention-notifiers.md):
 // an agent session in a T-Agent terminal tells the user something on the configured notifiers (Telegram, email ... every plugin with `direct: true`).
-//  - POST /api/tcli/notify { text, title?, via?: [names] | 'all', link?, keep? } -> 200 { results: [{ notifier, outcome, detail?, via? }] }
-//  - GET  /api/tcli/notify/status -> { agentMessages, quietHours: { enabled, start, end, timeZone, active }, notifiers: [{ name, label, enabled, ready, via? }] }
+//  - POST /api/tcli/notify { text, title?, via?: [names] | 'all', link?, keep?, urgent? } -> 200 { level, quiet, results: [{ notifier, outcome, detail?, via? }] }
+//  - GET  /api/tcli/notify/status -> { agentMessages, updates: 'quiet' | 'bubble', quietHours: { enabled, start, end, timeZone, active }, notifiers: [{ name, label, enabled, ready, via? }] }
 // The credential is the terminal's hook token (lib/terminal-relay-auth.js), taken only from this machine; a request without the X-T-Agent-* headers
 // is passed on untouched. server.js mounts it with the other tcli relays, before the body parsers, the session and the gates.
 // `from` is made here from the terminal (the task title and the terminal's name), never taken from the body. The link is the page under the rules'
@@ -53,6 +53,7 @@ function createNotifyRelayRouter({
   owner = () => require('../services/single-user').ensureSingleUser().login,
   terminalName = defaultTerminalName,
   grants = undefined,
+  identity = () => require('../services/engine-identity').getEngineIdentity(),
 } = {}) {
   const router = express.Router();
   const service = () => {
@@ -84,8 +85,16 @@ function createNotifyRelayRouter({
     try {
       const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
       if (body.keep !== undefined && typeof body.keep !== 'boolean') throw Object.assign(new Error('keep must be true or false'), { statusCode: 400, code: 'VALIDATION_FAILED' });
+      if (body.urgent !== undefined && typeof body.urgent !== 'boolean') throw Object.assign(new Error('urgent must be true or false'), { statusCode: 400, code: 'VALIDATION_FAILED' });
       const notifier = service();
       const who = owner();
+      let engine = null;
+      try { engine = identity(); } catch { engine = null; }
+      // Who sent it, in names every engine understands.
+      const sender = {
+        instance_id: engine ? engine.engine_id : null, engine_name: engine ? engine.name : null,
+        task_id: String(req.tcliTerminal.taskId), terminal_id: req.tcliTerminal.schedule !== undefined ? null : String(req.tcliTerminal.terminalId),
+      };
       const from = req.tcliTerminal.schedule !== undefined
         ? [describeTerminal(db, () => '', req.tcliTerminal.taskId, req.tcliTerminal.terminalId), oneLine(req.tcliTerminal.schedule, 80)].filter(Boolean).join(' \u00b7 ')
         : describeTerminal(db, terminalName, req.tcliTerminal.taskId, req.tcliTerminal.terminalId);
@@ -94,7 +103,7 @@ function createNotifyRelayRouter({
         const base = (notifier.rules(who) || {}).publicUrl;
         link = base ? `${base}/` : '';
       }
-      const answer = await notifier.sendDirect({ owner: who, title: body.title, text: body.text, from, link, via: body.via, keep: body.keep });
+      const answer = await notifier.sendDirect({ owner: who, title: body.title, text: body.text, from, link, via: body.via, keep: body.keep, level: body.urgent === true ? 'urgent' : 'update', sender });
       res.set('Cache-Control', 'no-store').json(answer);
     } catch (error) { sendError(res, error); }
   });

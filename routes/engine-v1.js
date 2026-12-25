@@ -368,6 +368,8 @@ function infoHandler(req, res) {
       // attention:main: the T-Attention tasks live on the main engine (services/attention-main.js): the engine takes part, so it goes through the main one when
       // another engine is marked, and serves the others when it is. Listed with the home of personal data.
       ...(require('../services/settings-sync').syncEnabled() ? [require('../services/attention-main').CAPABILITY] : []),
+      // attention:updates: the updates of agent sessions live on the main engine (services/attention-updates.js); without it each engine keeps its own.
+      ...(require('../services/settings-sync').syncEnabled() ? [require('../services/attention-updates').CAPABILITY] : []),
       // prototypes:home: the UI prototypes live on the main engine (services/prototype-home.js): the engine serves them to the others when it is the main one.
       // Listed with the home of personal data; without it an engine that is marked as main is treated as no main for prototypes.
       ...(require('../services/settings-sync').syncEnabled() ? [require('../services/prototype-home').CAPABILITY] : []),

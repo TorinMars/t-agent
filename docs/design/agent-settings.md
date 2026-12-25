@@ -94,6 +94,7 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `notify.call-delay-minutes` | normal | shared | Delay before a call (minutes) |
 | `notify.rate-limit` | normal | shared | Message and call limits per hour |
 | `notify.agent-messages` | normal or confirm | shared | Agent sessions may send messages (confirm to turn on) |
+| `notify.updates` | normal | shared | Messages that are not urgent (quiet or bubble) |
 | `notify.public-address` | confirm | shared | Page address used in messages |
 | `summary.enabled` | normal | shared | AI summary |
 | `summary.provider` | normal | shared | AI summary provider |

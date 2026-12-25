@@ -1,8 +1,8 @@
-// The two footer rows under a Claude chat's input row ("The footer rows" in docs/design/claude-chat-page.md): what Claude Code's own footer is in a terminal, in
-// the terminal's font and height. The first: the model, the effort and the plan's usage, bold, one button for the menu of the model; at its right end, dim, the
-// working folder, its git branch and the context used. The second: the permission mode in Claude Code's words, the background tasks at work, and what goes on
-// now (the turn, what Claude waits for, an error). Drawn by the chat view into the bottom area (`#h5-chat-footer`, Terminal.jsx `BottomArea`), whose font,
-// colours and row height (`--h5-ib-*`) it takes.
+// The two rows under a Claude chat's input box ("The input box and the rows under it" in docs/design/claude-chat-page.md): what Claude Code's own footer
+// says in a terminal, in the page's font at 12px. The first: the model, the effort and the plan's usage, bold, one button for the menu of the model; at
+// its right end, dim, the working folder, its git branch and the context used. The second: the permission mode in Claude Code's words, the background
+// tasks at work, and what goes on now (the turn, what Claude waits for, an error). Drawn by the chat view into the bottom area (`#h5-chat-footer`,
+// Terminal.jsx `BottomArea`), which gives them their column, their font and their height (`--h5-ib-row`).
 import { useLayoutEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -20,14 +20,15 @@ const CUT = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSp
 const DOT = <Box component="span" className="h5-chat-dot" aria-hidden="true" sx={{ flex: '0 0 auto', whiteSpace: 'pre' }}>{' \u00b7 '}</Box>;
 const Busy = () => <CircularProgress size={10} thickness={6} color="inherit" aria-label={t('Running')} sx={{ flex: '0 0 auto' }} />;
 
-// A control of a footer row looks like its text. A finger gets at least 44px of width and the height there is (`::after`): the controls of the two rows stand
-// over each other 14px apart, so each row has its own band, the first the rule above it too, the second the room under the rows (`footTouch`).
+// A control of a row looks like its text. A finger gets at least 44px of width and the height there is (`::after`): the two rows stand close over each
+// other, so each has its own band, the first from the input box's bottom edge (`--h5-chat-gap`) to its own bottom, the second from its top to the bottom
+// of the page's area (`--h5-chat-foot`).
 const control = up => theme => ({
   position: 'static', minWidth: 0, height: ROW, p: 0, m: 0, borderRadius: 0, font: 'inherit', letterSpacing: 0, color: 'inherit', whiteSpace: 'nowrap', justifyContent: 'flex-start',
-  '@media (hover: hover)': { '&:hover': { color: 'var(--h5-ib-fg)' } }, '&.Mui-focusVisible': { outline: `1px solid ${theme.palette.primary.main}` },
+  '@media (hover: hover)': { '&:hover': { color: theme.palette.text.primary } }, '&.Mui-focusVisible': { outline: `1px solid ${theme.palette.primary.main}` },
   [TOUCH]: {
     position: 'relative', minHeight: 0, minWidth: 0, overflow: 'visible', '& > *': { position: 'relative', zIndex: 1 },
-    '&::after': { content: '""', position: 'absolute', zIndex: 0, left: 0, right: 0, minWidth: 44, ...(up ? { top: `calc(${ROW} * -1)`, bottom: 0 } : { top: 0, bottom: `${-theme.inputRow.footTouch}px` }) },
+    '&::after': { content: '""', position: 'absolute', zIndex: 0, left: 0, right: 0, minWidth: 44, ...(up ? { top: 'calc(var(--h5-chat-gap, 4px) * -1)', bottom: 0 } : { top: 0, bottom: 'calc(var(--h5-chat-foot, 8px) * -1)' }) },
   },
 });
 const LINE = { display: 'flex', alignItems: 'center', minWidth: 0, height: ROW, whiteSpace: 'nowrap' };

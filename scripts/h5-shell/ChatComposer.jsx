@@ -171,7 +171,7 @@ function SlashSuggest({ ui }) {
   });
   if (!open) return null;
   return (
-    <Popper open anchorEl={box().closest('#h5-bottom[data-block] #h5-translate') || box().closest('.h5-composer')} placement="top-start" sx={{ zIndex: theme => theme.zIndex.modal }}>
+    <Popper open anchorEl={box().closest('#h5-bottom[data-block="chat"] .h5-composer') || box().closest('#h5-bottom[data-block] #h5-translate') || box().closest('.h5-composer')} placement="top-start" sx={{ zIndex: theme => theme.zIndex.modal }}>
       <Paper id="h5-chat-slash-suggest" role="listbox" aria-label={t('Commands')} elevation={8} onMouseDown={event => event.preventDefault()} sx={theme => ({ width: 320, maxWidth: 'calc(100vw - 16px)', maxHeight: '40dvh', overflowY: 'auto', mb: 0.5, py: 0.5, borderRadius: `${theme.chat.radius.card}px` })}>
         {found.map((command, index) => (
           <ButtonBase key={command.name} role="option" aria-selected={index === mark} className="h5-chat-suggest" translate="no" onClick={() => take(command)}

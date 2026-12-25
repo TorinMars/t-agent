@@ -135,7 +135,7 @@ export function ChatView({ ui, controller, openFile, openChange, openLink, onSta
       <Queue items={queued} takeBack={id => controller.takeBack(id)} />
       {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />, footer)
         : inRow ? null : <ChatStatusRow ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />}
-      <ChatRequest pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />
+      <ChatRequest row={inRow} pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />
       <ChatPanel open={panelOpen} phone={phone} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
     </Box>
   );

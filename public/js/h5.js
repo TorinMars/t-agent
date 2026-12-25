@@ -3081,9 +3081,9 @@
     path: (status && status.path) || '', saved: (status && status.saved) || '', live: Boolean(status && status.live), everLive: Boolean(status && status.everLive),
     kernel: status ? status.kernel : null, running: Boolean(status && status.running), queued: (status && status.queued) || 0, code: (status && status.code) || 0,
   });
-  // The terminal's look for the notebook: its font and size, and the row height xterm gives that font (measured, `publishChatLook`).
+  // The terminal's look for the notebook: its font and size, and the row height xterm gives that font (measured, `publishTermLook`).
   function notebookTerm() {
-    publishChatLook();
+    publishTermLook();
     return { font: TERMINAL_FONT_FAMILY, size: terminalFontSize(), row: ui.get().terminalCell };
   }
   // The capsule of a cell deleted in the notebook ("Delete with Undo" in docs/design/shell-notebook-page.md): `end` runs once the capsule is gone.
@@ -3352,7 +3352,6 @@
   // What the header and the composer draw of the chat shown.
   function publishChat() {
     const status = chat.status || {};
-    publishChatLook();
     ui.set({ chat: { key: chat.key, state: status.state || 'none', running: Boolean(status.running), info: status.info || null, unsupported: Boolean(status.unsupported), empty: Boolean(status.empty), request: Boolean(status.request), panel: Boolean(status.panel) } });
   }
   function ackChat() {
@@ -3603,9 +3602,9 @@
       ui.set({ terminalLook: { background: theme.background, foreground: theme.foreground, font: fontFamily, size: fontSize } });
     }
   }
-  // A chat's bottom is drawn in the terminal's look too (Terminal.jsx `BottomArea`), also when this page has not drawn a terminal of this font size yet: the
-  // look of a new terminal here, and the row height xterm gives this font (its measured height, up to a whole device pixel).
-  function publishChatLook() {
+  // The notebook is drawn in the terminal's look, also when this page has not drawn a terminal of this font size yet: the look of a new terminal here, and
+  // the row height xterm gives this font (its measured height, up to a whole device pixel).
+  function publishTermLook() {
     const size = terminalFontSize();
     const look = ui.get().terminalLook;
     if (look && look.size === size && ui.get().terminalCell > 0) return;
@@ -6501,7 +6500,6 @@
     if (input === lastInput) return;
     lastInput = input;
     if (session && !session.disposed) { session.term.options.fontSize = terminalFontSize(); refit(session); }
-    if (chat) publishChatLook();
     if (notebook) notebook.view.setTerminal(notebookTerm());
     fitViewport();
     autosize();

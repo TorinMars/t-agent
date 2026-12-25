@@ -67,7 +67,7 @@ function CreateTokenDialog({ open, onClose, create }) {
 
 const smallButton = { whiteSpace: 'nowrap', ...dense({ minHeight: 28, paddingTop: 0, paddingBottom: 0 }) };
 
-// "Command line tokens" of Settings → Account and security: one row per token, "Create a token", then the refused tcli calls (AccessLog.jsx).
+// "CLI tokens" of Settings → Account and security: one row per token, "Create a token", then the refused tcli calls (AccessLog.jsx).
 export function TokenList({ opened }) {
   const { remote } = useDeviceTarget();
   const [tokens, setTokens] = useState(null);
@@ -109,7 +109,7 @@ export function TokenList({ opened }) {
     }
   };
   return (
-    <SettingsPart sec="cli-tokens" title="Command line tokens" aside={<ScopeLabel />}>
+    <SettingsPart sec="cli-tokens" title="CLI tokens" aside={<ScopeLabel />}>
       {/* A new token is shown once: it never crosses a link, so another device's tokens are made on its own page. */}
       {remote ? <NoteRow><OwnPageNote id="h5-attention-tokens-remote" /></NoteRow> : (
         <>

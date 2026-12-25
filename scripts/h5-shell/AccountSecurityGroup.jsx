@@ -134,7 +134,7 @@ function SignInPart({ info, loaded, feedback, say, reload }) {
 
 // "Account and security" ("Lists of things" in docs/design/settings-rows.md). The Shared tab: the alerts about new devices and the answers from linked
 // devices. A device's tab: how it is signed in to, its passkeys (Passkeys.jsx, not in local-access mode), the devices that used it with their sign-ins
-// (AccessLog.jsx) and the command line tokens (AttentionSettings.jsx). Log out is a button in the foot of the home's list (LogoutButton).
+// (AccessLog.jsx) and the CLI tokens (AttentionSettings.jsx). Log out is a button in the foot of the home's list (LogoutButton).
 export function AccountSecurityGroup({ ui, request }) {
   const [opened, setOpened] = useState(0);
   const [info, setInfo] = useState({ local: false, loopbackOnly: false, host: '', bound: false });

@@ -48,7 +48,7 @@ function RowMenu({ passkey, onRename, onRemove }) {
 function PasskeyRow({ passkey, onRename, onRemove }) {
   return (
     <ThingRow
-      className="h5-passkey" data-passkey={passkey.id} role="listitem" icon={<Icon name="key" size={18} />}
+      className="h5-passkey" data-passkey={passkey.id} role="listitem"
       name={passkey.name} nameProps={{ className: 'h5-passkey-name' }} descProps={{ className: 'h5-passkey-line' }}
       desc={<>{passkeyLine(passkey, { t, locale: pageLocale() })}{passkey.backed_up ? <span className="h5-passkey-synced">{` · ${t('Synced passkey')}`}</span> : null}</>}
       menu={<RowMenu passkey={passkey} onRename={onRename} onRemove={onRemove} />}

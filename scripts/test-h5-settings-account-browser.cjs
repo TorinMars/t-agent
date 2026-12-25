@@ -180,13 +180,13 @@ async function check(browser, { touch }) {
   await openAccount(page);
   await deviceTab(page, touch, 'local');
   await loaded(page);
-  assert.deepEqual(await partTitles(page), ['Sign-in', 'Passkeys', 'Devices and sign-ins', 'Command line tokens'], 'the four parts in order');
+  assert.deepEqual(await partTitles(page), ['Sign-in', 'Passkeys', 'Devices and sign-ins', 'CLI tokens'], 'the four parts in order');
   await noContained(page, label);
   await noSideways(page, label);
   if (!touch) {
     await page.locator('#h5-settings-index').first().waitFor({ state: 'visible' }).catch(() => {});
     const index = await page.locator('nav:has-text("On this page") a, nav:has-text("On this page") button').allTextContents();
-    assert.deepEqual(index, ['Sign-in', 'Passkeys', 'Devices and sign-ins', 'Command line tokens'], '"On this page" lists the four parts');
+    assert.deepEqual(index, ['Sign-in', 'Passkeys', 'Devices and sign-ins', 'CLI tokens'], '"On this page" lists the four parts');
   }
 
   // Times: how long ago within a week, then the day, with the year when it is not this one; an event is exact.

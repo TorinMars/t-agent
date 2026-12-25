@@ -461,7 +461,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
 
     // Sign-in (in "Account and security"): external access is on; "Change…" asks first, and a refused code is explained.
     await openGroup('account-security');
-    assert.deepEqual(await page.locator('#h5-set-account-security .h5-setting-subheading').allTextContents(), ['Alerts and requests', 'Sign-in', 'Passkeys', 'Devices and sign-ins', 'Recent events', 'Command line tokens']);
+    assert.deepEqual(await page.locator('#h5-set-account-security .h5-setting-subheading').allTextContents(), ['Alerts and requests', 'Sign-in', 'Passkeys', 'Devices and sign-ins', 'Recent events', 'CLI tokens']);
     await page.waitForFunction(() => !document.getElementById('h5-access-switch').disabled);
     assert.match(await page.locator('#h5-access-hint').textContent(), /^Authenticator and external access: a login is required/);
     assert.match(await page.locator('#h5-access-listen').textContent(), /listens only on 127\.0\.0\.1/);

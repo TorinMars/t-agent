@@ -4664,7 +4664,7 @@ I18n.add({
   "Devices, linking, main engine, file access": "设备、连接、主引擎、文件访问",
   "Keys and storage": "密钥与存储",
   "Tencent COS, Alibaba OSS and Bailian, DeepSeek, GLM": "腾讯云 COS、阿里云 OSS 与百炼、DeepSeek、GLM",
-  "Who can reach this service, how they sign in, which devices did, command line tokens and new-device alerts.": "谁可以访问这个服务、如何登录、哪些设备登录过、命令行令牌，以及新设备提醒。",
+  "Who can reach this service, how they sign in, which devices did, CLI tokens and new-device alerts.": "谁可以访问这个服务、如何登录、哪些设备登录过、CLI 令牌，以及新设备提醒。",
   "Access mode, authenticator, passkeys, tokens, alerts": "访问模式、验证器、通行密钥、令牌、提醒",
   "Phone and Mac apps": "手机与 Mac 应用",
   "Plugins without a screen: listeners, notifiers and the VS Code extension. They are installed on every device.": "没有界面的插件：监听器、通知方式和 VS Code 扩展。它们会安装到每台设备上。",
@@ -4735,7 +4735,10 @@ I18n.add({
   "crash": "崩溃",
   "continue": "继续",
   // ---- Settings: Account and security as rows (AccountSecurityGroup.jsx) ----
-  "CLI": "命令行",
+  "CLI tokens": "CLI 令牌",
+  "1. Create a token under CLI tokens in Settings → Account and security.": "1. 在“设置 → 账号和安全”的“CLI 令牌”里创建一个令牌。",
+  "The code works once. The other machine gets its own token, which you can revoke under CLI tokens.": "配对码只能用一次。另一台机器会得到自己的令牌，可在“CLI 令牌”里撤销。",
+  "The tokens stay; revoke them under CLI tokens.": "令牌会保留；请在“CLI 令牌”中撤销它们。",
   "Authenticator and external access: a login is required; phones, other computers and remote clients can connect.": "身份验证器和外网访问：需要登录；手机、其他电脑和远程客户端可以连接。",
   "Local access only: only this machine is accepted, with no code; other devices and remote clients cannot reach it.": "仅本机访问：只接受本机访问，无需验证码；其他设备和远程客户端无法连接。",
   "Change…": "更改…",
@@ -4756,7 +4759,6 @@ I18n.add({
   "{1} addresses": "{1} 个地址",
   "Show all {1} events": "显示全部 {1} 条事件",
   "Show more events": "显示更多事件",
-  "Command line tokens": "命令行令牌",
   "last used {1}": "上次使用：{1}",
   "Create a token": "创建令牌",
   "Refused tcli calls": "被拒绝的 tcli 调用",
@@ -4764,9 +4766,6 @@ I18n.add({
   "Show all events": "显示全部事件",
   "Show refused calls": "显示被拒绝的调用",
   "Change access mode": "更改访问模式",
-  "1. Create a token under Command line tokens in Settings → Account and security.": "1. 在“设置 → 账号和安全”的“命令行令牌”里创建一个令牌。",
-  "The tokens stay; revoke them under Command line tokens.": "令牌会保留；请在“命令行令牌”中撤销它们。",
-  "The code works once. The other machine gets its own token, which you can revoke under Command line tokens.": "配对码只能用一次。另一台机器会得到自己的令牌，可在“命令行令牌”里撤销。",
   // ---- Settings: the index of a page's parts (SettingsIndex.jsx) ----
   "On this page": "本页内容",
   // ---- Engine proxy app (EngineProxy.jsx, engine-proxy-model.mjs) ----

@@ -193,7 +193,7 @@ const AddLike = ({ children }) => <NoteRow tight><Box sx={{ display: 'flex', ml:
 
 // The refusals of the tcli relays of this machine since it started (`GET /api/access/tcli-failures`, "tcli authorization failures" in docs/design/tcli.md):
 // a program that uses a terminal token whose terminal is gone (or a wrong one), or a scheduled task whose authorization was revoked. Never a token.
-// A row of "Command line tokens"; nothing is drawn when there is nothing to say.
+// A row of "CLI tokens"; nothing is drawn when there is nothing to say.
 const FAILURE_HINT = 'A program is using an old terminal token: restart it in a terminal, or make it a scheduled task';
 const FAILURE_CODES = {
   TCLI_AUTH_INVALID: 'The terminal token is not valid', TCLI_AUTH_REQUIRED: 'No terminal token was sent', TCLI_GRANT_INVALID: 'A scheduled task authorization that is not known',

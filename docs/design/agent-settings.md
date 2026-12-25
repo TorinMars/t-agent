@@ -130,7 +130,7 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 | `security.authenticator` | page | device | Authenticator (Settings, Account and security) |
 | `security.passkeys` | page | device | Passkeys (Settings, Account and security) |
 | `security.devices` | page | device | Devices and sign-ins (Settings, Account and security) |
-| `security.cli-tokens` | page | device | Command line tokens (Settings, Account and security) |
+| `security.cli-tokens` | page | device | CLI tokens (Settings, Account and security) |
 | `apps.mac-app` | page | device | Mac app (Settings, Phone and Mac apps) |
 | `apps.iphone-app` | page | device | iPhone app (Settings, Phone and Mac apps (pairing code)) |
 | `apps.android-app` | page | device | Android app (Settings, Phone and Mac apps (pairing code)) |

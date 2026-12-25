@@ -83,7 +83,7 @@ export function PairingDialog({ open, onClose, onPaired }) {
               <Box component="code" id="h5-pairing-command" translate="no" sx={{ flex: '1 1 auto', minWidth: 0, typography: 'body2', fontFamily: 'monospace', overflowWrap: 'anywhere', userSelect: 'all' }}>{pairing.command}</Box>
               <Button size="small" id="h5-pairing-copy" disabled={expired} onClick={() => void copy()} sx={{ flex: '0 0 auto' }}>{copied ? t('Copied') : t('Copy')}</Button>
             </Box>
-            <Typography variant="caption" color="text.secondary">{t('The code works once. The other machine gets its own token, which you can revoke under Command line tokens.')}</Typography>
+            <Typography variant="caption" color="text.secondary">{t('The code works once. The other machine gets its own token, which you can revoke under CLI tokens.')}</Typography>
           </>
         ) : null}
       </DialogContent>

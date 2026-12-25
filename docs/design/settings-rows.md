@@ -57,12 +57,12 @@ What is quiet about a row (worth knowing, not worth a line) is not a `title`: a 
 
 ## Lists of things
 
-Account and security (`AccountSecurityGroup.jsx`) lists things, not settings: passkeys, devices, sign-ins and command line tokens. A row is one thing.
+Account and security (`AccountSecurityGroup.jsx`) lists things, not settings: passkeys, devices, sign-ins and CLI tokens. A row is one thing.
 
 - `ThingRow({ icon, name, chips, desc, actions, stack, menu, tone })`: the name with its chips, one dim line (beside the name; under it on a phone), text buttons and the "⋯" menu. `stack` puts the buttons on a line of their own on a phone (two answers). `tone: 'warning'` tints a thing that needs a look (a device that is not confirmed) and keeps its answers on the row.
 - `AddRow({ id, title, desc, onClick })`: the last row of a list, a button that makes one more.
 - `SubHead`, `LogRow({ time, what, who })`: a log inside the surface, under an `h4`: three lines at first, then the rest in place (`Reveal`). `NoteRow({ tight })`: a row that only says something, or holds one button.
-- The parts: Shared tab "Alerts and requests"; a device's tab "Sign-in" (access mode with "Change…", which confirms, or from local access only asks for the authenticator's code in a dialog; the authenticator), "Passkeys", "Devices and sign-ins" (with "Recent events") and "Command line tokens" (with "Refused tcli calls").
+- The parts: Shared tab "Alerts and requests"; a device's tab "Sign-in" (access mode with "Change…", which confirms, or from local access only asks for the authenticator's code in a dialog; the authenticator), "Passkeys", "Devices and sign-ins" (with "Recent events") and "CLI tokens" (with "Refused tcli calls").
 - Times (`ago.mjs`): within a week "just now", "5 min ago", "3 h ago", "2 days ago", then "Dec 21", with the year when it is not this one; an event is exact ("10:38" today, else "Dec 24, 23:58").
 - No button on the page is contained; only a dialog with a field has one.
 - Test: `scripts/test-h5-settings-account-browser.cjs` (computer and phone) and `test/h5-account-words.test.js`.

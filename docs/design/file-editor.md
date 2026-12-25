@@ -97,6 +97,10 @@ rename or move (unsaved text kept) and a delete. Pictures, PDF, audio and video 
 Mod+P: files of `GET <files>/names?q=`, recently opened first for an empty query; arrows and Enter (pressed before the answer for the typed text is here, it waits and opens its first result); `name:line:column` goes to the place. An engine without
 `files:names` gets the open files and the folders already listed, with a note.
 
+## Views over the text
+
+Quick open, the compare view and a changed file's diff lie over the text. Opening one moves the focus into it, closing it gives the focus back to the editor. Each is a step inside the Editor's layer: Escape and the system's Back close the view and the Editor stays open (`onStep` of `TopLayer`, one history entry per open view, `layer-subs.mjs`).
+
 ## Search and replace
 
 The Search panel searches the whole folder with `GET <files>/search`: match case, whole word, regular expression, and include and exclude patterns behind

@@ -355,6 +355,7 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       // Remove from every device: removed here (with its settings), then the list says removed, and the page closes.
       await plugin.locator('#h5-plugin-remove-open').tap();
       await page.locator('#h5-plugin-remove-title', { hasText: 'Remove from every device?' }).waitFor();
+      await page.waitForFunction(selector => { const el = document.activeElement; return Boolean(el && el.closest(selector) && el.textContent === 'Cancel'); }, '#h5-plugin-remove', { timeout: 5000 }); // a destructive question starts on Cancel
       await page.locator('#h5-plugin-remove-purge').check();
       await page.locator('#h5-plugin-remove-confirm').tap();
       await page.locator('#h5-plugin-remove').waitFor({ state: 'hidden' });

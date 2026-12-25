@@ -152,6 +152,7 @@ async function assertFits(page, label) {
       // Remove, after the confirmation.
       await page.click('.h5-browser-remove');
       await page.locator('#h5-browser-remove-accept').waitFor();
+      await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-browser-remove-cancel', null, { timeout: 5000 }); // a destructive question starts on Cancel
       await page.click('#h5-browser-remove-cancel');
       await page.waitForFunction(() => !document.querySelector('#h5-browser-remove .MuiDialog-paper'));
       assert.equal((await extCalls()).filter(call => call.method === 'DELETE').length, 0, 'Cancel removes nothing');

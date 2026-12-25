@@ -91,7 +91,8 @@ The owner approved the design on 2026-12-24 (prototypes pr-6nb1hg2ubl for a comp
   link with a handle, the name, the URL (monospace, secondary) and a remove button; name over URL with 44px targets on a phone; "added by Claude /
   Codex / an agent" under a link a program added. One field takes pasted links, one per line: on a paste or Enter every valid line becomes a row and
   other lines stay with "Not a link: …". The handle is dragged with a mouse or a finger (`list-drag.jsx`) or moved with Arrow up and down. Save is
-  off until something changed and sends the merge (`PUT` with `seen`); Cancel and Escape drop the changes. A refusal of the server is shown in the
+  off until something changed and sends the merge (`PUT` with `seen`); Cancel and Escape drop the changes, and a press outside does nothing while
+  something is unsaved (rows added or edited, or text in the paste field). A refusal of the server is shown in the
   dialog and nothing is lost.
 - **Opening**: a link to a page of this T-Agent opens in place ([open-links.md](open-links.md)); any other goes through `OpenLink.open`. A middle
   click and a Cmd or Ctrl click on an outside link stay the browser's.

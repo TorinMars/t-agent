@@ -298,7 +298,7 @@ export function RemoveDialog({ entry, onClose, onRemoved }) {
         <ErrorLine id="h5-market-remove-error" text={error} />
       </DialogContent>
       <DialogActions>
-        <Button disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
+        <Button autoFocus disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
         <Button id="h5-market-remove-confirm" color="error" disabled={busy} onClick={() => void remove()}>{entry && entry.dev ? t('Unlink') : t('Remove')}</Button>
       </DialogActions>
     </Dialog>
@@ -338,7 +338,7 @@ export function RemoveEverywhereDialog({ entry, onClose, onRemoved }) {
         <ErrorLine id="h5-plugin-remove-error" text={error} />
       </DialogContent>
       <DialogActions>
-        <Button disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
+        <Button autoFocus disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
         <Button id="h5-plugin-remove-confirm" color="error" disabled={busy} onClick={() => void remove()}>{t('Remove')}</Button>
       </DialogActions>
     </Dialog>

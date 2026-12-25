@@ -208,6 +208,7 @@ async function checkRemote(page, server, { touch }) {
   // Sign out: a destructive confirmation, then POST revoke.
   await choose(page, touch, 'phone00000001', 'h5-access-revoke');
   await page.locator('#h5-access-revoke-dialog-text').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-access-revoke-dialog-cancel', null, { timeout: 5000 }); // a destructive question starts on Cancel
   assert.equal(await page.locator('#h5-access-revoke-dialog-text').textContent(), 'My phone must log in again with a code. Its open terminals close.');
   assert.equal(await page.locator('#h5-access-revoke-dialog-title').textContent(), 'Sign out My phone?');
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `access-revoke-${touch ? 'phone' : 'computer'}.png`) });
@@ -218,6 +219,7 @@ async function checkRemote(page, server, { touch }) {
   // Forget: DELETE, and the row goes.
   await choose(page, touch, 'old000000001', 'h5-access-forget');
   await page.locator('#h5-access-forget-dialog-text').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-access-forget-dialog-cancel', null, { timeout: 5000 }); // a destructive question starts on Cancel
   assert.equal(await page.locator('#h5-access-forget-dialog-text').textContent(), 'Its events are deleted too. If it visits again it shows up as a new device.');
   await press(page, touch, page.locator('#h5-access-forget-dialog-confirm'));
   await wait(() => server.requests.some(r => r.method === 'DELETE' && r.path === '/api/access/devices/old000000001'), 'forget');

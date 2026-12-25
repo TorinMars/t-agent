@@ -112,7 +112,7 @@ function RemoveDialog({ passkey, busy, error, onClose, onConfirm }) {
         {error ? <DialogError id="h5-passkey-remove-error">{error}</DialogError> : null}
       </DialogContent>
       <DialogActions>
-        <Button id="h5-passkey-remove-cancel" disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
+        <Button id="h5-passkey-remove-cancel" autoFocus disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
         <Button id="h5-passkey-remove-confirm" color="error" disabled={busy} onClick={onConfirm}>{t('Remove')}</Button>
       </DialogActions>
     </Dialog>

@@ -60,13 +60,22 @@ export function EditorCompare({ ws, path, phone, onOverwrite, onReload, onClose 
     const change = textChange(doc.state.doc.toString(), text);
     if (change) { applyTo(doc, { changes: change }); ws.emit(); }
   };
+  // The focus goes into the view, so the keys (Escape first) reach it and not the editor under it. In an effect: the conflict dialog that opened the view
+  // gives the focus back as it closes, before this runs.
+  const closeButton = useRef(null);
+  useEffect(() => { closeButton.current?.focus(); }, []);
+  const onKeyDown = event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    event.stopPropagation();
+    onClose();
+  };
   return (
-    <Box id="h5-editor-compare" sx={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
+    <Box id="h5-editor-compare" onKeyDown={onKeyDown} sx={{ position: 'absolute', inset: 0, zIndex: 3, display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
       <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5, px: 1.5, py: 0.5, borderBottom: 1, borderColor: 'divider' }}>
         <Typography variant="subtitle2" sx={{ flex: '1 1 auto', minWidth: 0 }} noWrap>{phone ? t('Compare') : `${t('On disk')}  /  ${t('Yours')}`}</Typography>
         <Button id="h5-editor-compare-reload" size="small" onClick={onReload}>{t('Reload from disk')}</Button>
         <Button id="h5-editor-compare-overwrite" size="small" onClick={onOverwrite}>{t('Overwrite')}</Button>
-        <IconButton id="h5-editor-compare-close" {...named(t('Close'))} onClick={onClose}><Icon name="close" size={22} /></IconButton>
+        <IconButton id="h5-editor-compare-close" ref={closeButton} {...named(t('Close'))} onClick={onClose}><Icon name="close" size={22} /></IconButton>
       </Box>
       {disk === null || disk === undefined ? null : <MergePane original={disk} modified={mine} path={path} phone={phone} onModified={follow} />}
     </Box>

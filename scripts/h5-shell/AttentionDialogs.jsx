@@ -926,7 +926,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
           ) : <DialogContentText id="h5-attention-delete-text" variant="body2">{t('The task and its history are deleted for good.')}</DialogContentText>}
         </DialogContent>
         <DialogActions>
-          <Button id="h5-attention-delete-cancel" onClick={() => setConfirming(false)}>{t('Cancel')}</Button>
+          <Button id="h5-attention-delete-cancel" autoFocus onClick={() => setConfirming(false)}>{t('Cancel')}</Button>
           <Button id="h5-attention-delete-confirm" color="error" disabled={busy} onClick={() => void remove()}>{t('Delete')}</Button>
         </DialogActions>
       </Dialog>
@@ -942,7 +942,7 @@ export function DiscardDialog({ open, text, onKeep, onDiscard }) {
       <DialogTitle id="h5-attention-discard-title">{t('Discard changes?')}</DialogTitle>
       <DialogContent><DialogContentText id="h5-attention-discard-text" variant="body2">{t(text)}</DialogContentText></DialogContent>
       <DialogActions>
-        <Button id="h5-attention-discard-keep" onClick={onKeep}>{t('Keep editing')}</Button>
+        <Button id="h5-attention-discard-keep" autoFocus onClick={onKeep}>{t('Keep editing')}</Button>
         <Button id="h5-attention-discard-confirm" color="error" onClick={onDiscard}>{t('Discard')}</Button>
       </DialogActions>
     </Dialog>

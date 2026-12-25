@@ -1,6 +1,7 @@
 // The parts of the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md): the button on the prompt mark that hands the row over
 // (`RowPrompt`), the right end with the caption, the mic and the send arrow (`LineEnd`), and the voice input behind the mic
-// (`useLineVoice`). The row itself is the page's own draft box, restyled (Terminal.jsx `BLOCK_SURFACE`). The pure rules are in input-block.mjs; recording is
+// (`useLineVoice`). The row itself is the page's own draft box, restyled (Terminal.jsx `BLOCK_SURFACE`); in a chat it stands in the input box and its
+// controls are round (`chat`; "The input box and the rows under it" in docs/design/claude-chat-page.md). The pure rules are in input-block.mjs; recording is
 // public/js/voice-input.js, followed here through the events on its button (`#h5-voice`, kept in the page and not shown); the held mic and
 // its choice bubbles are voice-hold.mjs and VoiceBubbles.jsx.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -194,7 +195,7 @@ function useHoldLine(ui, on) {
 // (`chinese`), a "Translate and send" button stands left of the arrow (`#h5-line-translate`). The arrow stays in the tree without a size while there is no text,
 // so the voice outcomes can press it. `tools`: what the "+" before the mic does (a computer: the tools' menu, opened at the button; a touch screen whose
 // handle is hidden or has no fan: the floating window of keys and tools), null for no "+". `before`: a control a host puts left of the send arrow (a chat's Stop).
-export function LineEnd({ ui, voice, translating, pointer = true, draft = false, chinese = false, tools = null, before = null }) {
+export function LineEnd({ ui, voice, translating, pointer = true, draft = false, chinese = false, tools = null, before = null, chat = false }) {
   const listening = voice.state === 'listening';
   const [since, setSince] = useState(0);
   const [at, setAt] = useState(0);
@@ -232,10 +233,10 @@ export function LineEnd({ ui, voice, translating, pointer = true, draft = false,
   // mouse) is not enough on Android: its long press moves the focus by itself unless `pointerdown` is cancelled. The click still comes.
   const keepFocus = pointer ? undefined : event => { if (event.target.closest('button')) event.preventDefault(); };
   return (
-    <Box className="h5-ib-end" sx={END} onPointerDown={keepFocus}>
-      {words ? <Box component="span" className="h5-ib-caption" role="status" aria-live={kind === 'listening' && !picked ? 'off' : 'polite'} data-kind={kind} sx={[CAPTION, (kind === 'error' || voice.hold.pick === 'cancel') && { color: 'error.main' }]}>{words}</Box> : null}
+    <Box className="h5-ib-end" sx={chat ? [END, CHAT_END] : END} onPointerDown={keepFocus}>
+      {words ? <Box component="span" className="h5-ib-caption" role="status" aria-live={kind === 'listening' && !picked ? 'off' : 'polite'} data-kind={kind} sx={[CAPTION, chat && { mr: 0.75 }, (kind === 'error' || voice.hold.pick === 'cancel') && { color: 'error.main' }]}>{words}</Box> : null}
       {tools ? (
-        <ButtonBase id="h5-line-tools" className="h5-ib-tools" aria-label={t('Tools')} title={t('Tools')} aria-haspopup="menu" onClick={event => tools(event.currentTarget)} onMouseDown={event => event.preventDefault()} sx={TAP}>
+        <ButtonBase id="h5-line-tools" className="h5-ib-tools" aria-label={t('Tools')} title={t('Tools')} aria-haspopup="menu" onClick={event => tools(event.currentTarget)} onMouseDown={event => event.preventDefault()} sx={chat ? [TAP, CHAT_CONTROL] : TAP}>
           <Icon name="add" size={14} />
         </ButtonBase>
       ) : null}
@@ -245,25 +246,70 @@ export function LineEnd({ ui, voice, translating, pointer = true, draft = false,
         onPointerEnter={event => { if (event.pointerType !== 'touch') recording()?.intent(true); }} onPointerLeave={event => { if (event.pointerType !== 'touch') recording()?.intent(false); }}
         onFocus={event => { if (event.currentTarget.matches(':focus-visible')) recording()?.intent(true); }} onBlur={() => recording()?.intent(false)}
         onPointerDown={voice.press}
-        onClick={event => { if (event.detail === 0) voice.toggle(); }} onMouseDown={event => event.preventDefault()} sx={MIC_SX}
+        onClick={event => { if (event.detail === 0) voice.toggle(); }} onMouseDown={event => event.preventDefault()} sx={chat ? [...MIC_SX, CHAT_CONTROL, CHAT_MIC] : MIC_SX}
       ><Icon name="voice" size={14} /></ButtonBase>
       {before}
       {translateShown ? (
         <ButtonBase id="h5-line-translate" className="h5-ib-translate" type="button" disabled={translating} aria-label={t('Translate and send')} title={t('Translate and send')}
-          onClick={() => { if (ui.actions.translateDraft) ui.actions.translateDraft(); }} onMouseDown={event => event.preventDefault()} sx={TRANSLATE_SX}
+          onClick={() => { if (ui.actions.translateDraft) ui.actions.translateDraft(); }} onMouseDown={event => event.preventDefault()} sx={chat ? [...TRANSLATE_SX, CHAT_CONTROL, CHAT_TRANSLATE] : TRANSLATE_SX}
         >{t('EN')}</ButtonBase>
       ) : null}
       <ButtonBase
         id="h5-translate-send" className="h5-ib-send" type="button" disabled={translating} aria-label={sendName} title={sendName} {...holdLine}
         onClick={() => document.getElementById('h5-translate')?.requestSubmit()}
-        aria-hidden={sendShown ? undefined : true} tabIndex={sendShown ? 0 : -1} data-shown={sendShown ? '' : undefined} onMouseDown={event => event.preventDefault()} sx={SEND_SX}
-      ><Icon name="send" size={14} /></ButtonBase>
+        aria-hidden={sendShown ? undefined : true} tabIndex={sendShown ? 0 : -1} data-shown={sendShown ? '' : undefined} onMouseDown={event => event.preventDefault()} sx={chat ? [...SEND_SX, CHAT_CONTROL, CHAT_SEND] : SEND_SX}
+      ><Icon name={chat ? 'arrowUp' : 'send'} size={14} /></ButtonBase>
     </Box>
   );
 }
-// Stop, a chat's control left of the send arrow while Claude works (`LineEnd` `before`): a small filled square.
-export function RowStop({ onStop }) {
-  return <ButtonBase id="h5-chat-stop" className="h5-ib-stop" type="button" aria-label={t('Stop')} title={t('Stop')} onClick={onStop} onMouseDown={event => event.preventDefault()} sx={STOP_SX}><Icon name="stopSquare" size={12} /></ButtonBase>;
+// The controls in a chat's input box (`theme.chat.box`): round, "+" and the microphone 28px with a pointer, 40px wide and as high as the line to touch,
+// each with a tap area of at least 44 x 44px that draws nothing. Send, Stop and "Translate and send" draw their own round mark (`::before`) inside it.
+const CHAT_END = theme => ({
+  height: theme.chat.box.line, columnGap: `${theme.chat.box.controlGap}px`, pl: '2px', pr: 0,
+  [TOUCH]: { height: theme.chat.box.lineTouch, columnGap: `${theme.chat.box.controlGapTouch}px` },
+});
+const CHAT_CONTROL = theme => {
+  const box = theme.chat.box;
+  return {
+    width: box.control, height: box.control, borderRadius: '50%', '& svg': { width: box.icon, height: box.icon },
+    '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover', color: 'text.primary' } },
+    [TOUCH]: {
+      width: box.controlWidthTouch, height: box.lineTouch, borderRadius: `${box.lineTouch / 2}px`, '& svg': { width: box.iconTouch, height: box.iconTouch },
+      '&::after': { content: '""', position: 'absolute', left: (box.controlWidthTouch - box.tap) / 2, right: (box.controlWidthTouch - box.tap) / 2, top: (box.lineTouch - box.tap) / 2, height: box.tap },
+    },
+  };
+};
+// The microphone's ring while it starts and its red disc while it records fill the 28px button.
+const CHAT_MIC = theme => ({
+  '&[data-state="starting"]::before, &[data-state="on"]::before': { width: theme.chat.box.mark, height: theme.chat.box.mark },
+  '&[data-state="on"]:hover': { color: 'error.contrastText' },
+});
+const roundMark = (theme, look) => ({
+  content: '""', position: 'absolute', left: '50%', top: '50%', width: theme.chat.box.mark, height: theme.chat.box.mark, transform: 'translate(-50%, -50%)', borderRadius: '50%', boxSizing: 'border-box', ...look,
+});
+const marked = theme => ({
+  ml: `${theme.chat.box.markGap}px`, '& > *': { position: 'relative' }, '& svg': { position: 'relative', width: theme.chat.box.markIcon, height: theme.chat.box.markIcon },
+  '@media (hover: hover)': { '&:hover': { bgcolor: 'transparent' } },
+  [TOUCH]: { ml: 0, '& svg': { width: theme.chat.box.markIcon, height: theme.chat.box.markIcon } },
+});
+const CHAT_STOP = theme => ({
+  ...marked(theme), '& svg': { position: 'relative', width: 12, height: 12 }, [TOUCH]: { ml: 0, '& svg': { width: 12, height: 12 } },
+  '&::before': roundMark(theme, { border: `1px solid ${theme.chat.lineFocus}` }),
+});
+const CHAT_SEND = theme => ({
+  ...marked(theme), color: 'primary.contrastText', '&::before': roundMark(theme, { backgroundColor: theme.palette.primary.main }),
+  '@media (hover: hover)': { '&:hover': { bgcolor: 'transparent', color: 'primary.contrastText' } },
+  '&.Mui-disabled': { color: 'text.disabled', '&::before': { backgroundColor: theme.chat.raised } },
+  '&:not([data-shown])': { width: 0, ml: 0, overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none', [TOUCH]: { width: 0 } },
+});
+const CHAT_TRANSLATE = theme => ({
+  width: 'auto', minWidth: theme.chat.box.mark, px: 1, ml: `${theme.chat.box.markGap}px`, color: 'primary.main', fontSize: 12, fontWeight: 600,
+  '&::before': { content: '""', position: 'absolute', left: 2, right: 2, top: `calc(50% - ${theme.chat.box.mark / 2}px)`, height: theme.chat.box.mark, borderRadius: `${theme.chat.box.mark / 2}px`, border: `1px solid ${theme.chat.line}`, boxSizing: 'border-box' },
+  [TOUCH]: { width: 'auto', minWidth: theme.chat.box.controlWidthTouch, px: '10px', ml: 0, fontSize: 13 },
+});
+// Stop, a chat's control left of the send arrow while Claude works (`LineEnd` `before`): a small filled square, in a ring in a chat's input box (`chat`).
+export function RowStop({ onStop, chat = false }) {
+  return <ButtonBase id="h5-chat-stop" className="h5-ib-stop" type="button" aria-label={t('Stop')} title={t('Stop')} onClick={onStop} onMouseDown={event => event.preventDefault()} sx={chat ? [...STOP_SX, CHAT_CONTROL, CHAT_STOP] : STOP_SX}><Icon name="stopSquare" size={12} /></ButtonBase>;
 }
 // A control of the row is drawn 14px in a box one row high; in touch input mode the box is 44px wide and its tap area reaches 44px high around the row
 // (`::after`, which takes the tap and draws nothing). Where that meets the area of a chat's footer words under the row, the row's control wins (`zIndex`).
@@ -298,16 +344,6 @@ const SEND_SX = [TAP, theme => ({
   color: theme.inputRow.send, '&:hover': { color: theme.inputRow.send }, '&.Mui-disabled': { color: 'text.disabled' },
   '&:not([data-shown])': { width: 0, overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none', [TOUCH]: { width: 0 } },
 })];
-
-// The mark of a chat's row (`#h5-chat-prompt`), where no terminal draws one: the glyph of Claude Code's own prompt with its no-break space, in the terminal's
-// text colour and weight. It says nothing about whose input the row is (a chat has one) and is no control: a press on it only puts the focus into the field.
-export function ChatPrompt() {
-  return <Box component="span" id="h5-chat-prompt" className="h5-chat-prompt" aria-hidden="true" onClick={focusBox} onMouseDown={event => event.preventDefault()} sx={CHAT_PROMPT}>{'\u276f\u00a0'}</Box>;
-}
-const CHAT_PROMPT = theme => ({
-  position: 'relative', flex: '0 0 auto', alignSelf: 'flex-start', height: 'var(--h5-ib-row)', lineHeight: 'var(--h5-ib-row)', whiteSpace: 'pre', color: 'var(--h5-ib-fg)', cursor: 'text', userSelect: 'none',
-  [TOUCH]: { '&::after': { content: '""', position: 'absolute', left: -4, right: 0, top: `calc((var(--h5-ib-row) - ${theme.inputRow.tapTouch}px) / 2)`, height: theme.inputRow.tapTouch } },
-});
 
 // The button that hands the row over (`#h5-row-prompt`). Whose input it is, is told by the cursor alone: ours has the green caret on an opaque row, the
 // terminal's own shows with its own cursor and no row. Over the program's input (`zone`) the button draws nothing: it lies on the program's own marker, the two

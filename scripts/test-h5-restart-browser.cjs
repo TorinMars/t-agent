@@ -115,6 +115,7 @@ const SCENARIOS = {
     assert.equal(w.posts.length, 0);
     await button.tap();
     await dialog(page).waitFor();
+    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-restart-cancel', null, { timeout: 5000 }); // a destructive question starts on Cancel
     await page.locator('#h5-restart-confirm').tap();
     await waitFor(() => w.posts.length === 1, 'the POST');
     assert.deepEqual(w.posts[0], { confirm: true });

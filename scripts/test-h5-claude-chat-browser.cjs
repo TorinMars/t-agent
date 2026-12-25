@@ -1,7 +1,7 @@
 // The Claude chat view ("Claude chat" in docs/design/claude-chat-page.md) in real headless Chromium against a stand-in engine (express on a free
 // port) with the `/chat` routes of test-support/claude-chat-fixtures.js; Claude is never started.
 // - the reading column and the message shapes; folded thinking, tool runs and a sub-agent; the to-do card; a streamed answer, the running line,
-//   Stop, a queued message; the input row, its plus menu and commands, the footer rows with their model and mode menus (the row's look beside a terminal's is
+//   Stop, a queued message; the input box, its plus menu and commands, the rows under it with their model and mode menus (the box's geometry is
 //   scripts/test-h5-chat-row-browser.cjs); with the switch "Input line over the prompt" off (`classic`) the one-line composer and its status line; permission, question and plan cards; Copy, Retry, Edit; the empty chat;
 //   the side panel and the phone's sheet with their running and finished tasks; the running step's time, the message actions, the suggested next
 //   message and "View changes"; "Jump to latest" with its count; reset, a dropped stream, 2,000 entries of which the last 400 are drawn;
@@ -463,8 +463,8 @@ async function computer(browser, base, engine) {
   await t.context.close();
 }
 
-// Every control on the screen owns a 44px circle around its centre (what takes the tap there, not only its box). The input row and its footer rows stand as close as
-// a terminal's rows and share the room between them: their reach is checked in scripts/test-h5-chat-row-browser.cjs.
+// Every control on the screen owns a 44px circle around its centre (what takes the tap there, not only its box). The input box's controls and the two rows under it stand
+// close and share the room between them: their reach is checked in scripts/test-h5-chat-row-browser.cjs.
 const ROW_CONTROL = /^(Type in the input line|Message to Claude|Tools|Voice input|Stop|Permission mode|Plan usage|Model and effort|Translate|Working|Starting|Waiting|Reconnecting|Running|Continue|\d+ (background|subagent))/;
 async function fingertips(page, state) {
   await settled(page);
@@ -667,7 +667,7 @@ async function parts(browser, base, engine, wide, width = 390) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     const bar = await page.locator('#h5-translate').boundingBox();
     assert.ok(bar.x >= 0 && bar.x + bar.width <= width, `the row fits (${bar.width})`);
-    for (const id of ['#h5-line-tools', '#h5-chat-tasks', '#h5-chat-selector', '#h5-line-mic', '#h5-chat-prompt']) {
+    for (const id of ['#h5-line-tools', '#h5-chat-tasks', '#h5-chat-selector', '#h5-line-mic', '#h5-bottom .h5-composer']) {
       const box = await page.locator(id).boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= width + 0.5, `${id} is inside`);
     }
@@ -893,7 +893,7 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   const hint = classic ? (zh ? '\u7ed9 Claude \u53d1\u6d88\u606f' : 'Message Claude') : await placeholder();
   const height = async () => (await composer.boundingBox()).height;
   const empty = await height();
-  assert.ok(classic ? Math.abs(empty - 44) <= 1 : empty >= 12 && empty <= 20, `one line (${empty})`);
+  assert.ok(Math.abs(empty - (classic ? 44 : wide ? 28 : 36)) <= 1, `one line (${empty})`);
   assert.equal(await page.locator('#h5-chat-slash').count(), 0);
   await input.fill('one\ntwo\nthree');
   await until(async () => (await height()) > empty + (classic ? 40 : 20), 'it grows');
@@ -1068,6 +1068,7 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   await settled(page);
   assert.equal(await dialog.getByRole('heading').textContent(), zh ? '\u505c\u6b62\u5168\u90e8 3 \u4e2a\u4efb\u52a1\uff1f' : 'Stop all 3 tasks?');
   await shot(page, `row-${name}-stop-all.png`);
+  await page.waitForFunction(() => document.activeElement === document.querySelector('.h5-chat-stop-all-dialog button'), null, WAIT); // a destructive question starts on Cancel
   await press(dialog.locator('button').first()); // Cancel stands first
   await dialog.waitFor({ state: 'detached', ...WAIT });
   assert.equal(stops().length, asked);

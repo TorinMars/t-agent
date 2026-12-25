@@ -47,7 +47,7 @@ test('the wiring: the gesture is drawn, the tip started, the key declared and th
 test('one gesture, a zone per view: the chat and the terminal share the code, and a phone has no Recent button', async () => {
   const { RECENT_ZONES, RECENT_ZONE, KEY_HOLD_MS, COMPOSER_HOLD_MS } = await load('composer-swipe.mjs');
   assert.deepEqual(Object.keys(RECENT_ZONES), ['chat', 'terminal']);
-  assert.deepEqual(RECENT_ZONES.chat, ['#h5-bottom[data-chat] .h5-composer', '#h5-chat-prompt', '#h5-chat-footer', '.h5-chat-statusrow'], 'the row, its mark and the footer rows; the classic composer\'s status line');
+  assert.deepEqual(RECENT_ZONES.chat, ['#h5-bottom[data-chat] .h5-composer', '#h5-chat-footer', '.h5-chat-statusrow'], 'the input box and the rows under it; the classic composer\'s status line');
   for (const id of ['#h5-keys', '#h5-actions', '#h5-translate', '#h5-row-prompt']) assert.ok(RECENT_ZONES.terminal.some(selector => selector.endsWith(id)), id);
   assert.ok(!RECENT_ZONE.includes('#h5-osk'), "the page's own keyboard presses on the touch itself");
   assert.equal(RECENT_ZONE, [...RECENT_ZONES.chat, ...RECENT_ZONES.terminal].join(', '));

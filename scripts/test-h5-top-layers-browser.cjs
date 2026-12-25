@@ -4,6 +4,7 @@
 //   a grip, over a scrim, ending above the bottom navigation (which stays usable); the terminal keeps its size and the draft its text; a sub-page (a Settings group) slides in inside the layer and
 //   Escape and the history's back close it first, then the layer; the close button, a tap beside it, Escape and a swipe up on the grip close it; the bar's Settings and a pinned app open the layer
 //   and a second tap closes it; one layer at a time.
+// - 390x844: the grip takes its touch with a list row ending at its top edge and with the scrim beside it, for a thin and a wide finger.
 // - 390x844 again: an app page (Shared clipboard) and T-Attention come down from the top, 88dvh with the grip, and go back up (Escape, Back, the close button, a tap beside, another
 //   destination), the focus going back to the opener; T-Attention's search and the copy view slide both ways; with reduce motion nothing travels.
 // - 1440x900: every layer is the one panel of the computer (the whole height and width right of the rail, no grip; "The panel" in docs/design/page-navigation.md,
@@ -26,7 +27,7 @@ const TASKS = [{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fi
 const TERMINALS = { 1: [{ terminal_id: 'c1', title: 'Claude: login fix', agent: 'claude' }] };
 const PROTOS = [{ id: 'pr-aaaaaaaaaa', title: 'Checkout', device: 'phone', version: 1, updatedAt: new Date().toISOString(), screens: 2, comments: { open: 0 }, createdBy: null }];
 
-async function openPage(browser, { viewport, touch = false, reduced = false }) {
+async function openPage(browser, { viewport, touch = false, reduced = false, items = [] }) {
   const context = await browser.newContext({ viewport, reducedMotion: reduced ? 'reduce' : 'no-preference', ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS ? { deviceScaleFactor: 2 } : {}) });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -66,7 +67,7 @@ async function openPage(browser, { viewport, touch = false, reduced = false }) {
     const terminals = p.match(/^\/api\/tasks\/(\d+)\/terminals$/);
     if (terminals && method === 'GET') return json(TERMINALS[terminals[1]] || []);
     if (/\/terminal\/(ack|control)$/.test(p)) return json({ success: true });
-    if (p === '/api/attention' && method === 'GET') return json({ items: [], host: 'T01' });
+    if (p === '/api/attention' && method === 'GET') return json({ items, host: 'T01' });
     if (p === '/api/prototypes') return json({ prototypes: PROTOS, where: { local: false } });
     if (p === '/api/prototypes/sessions') return json({ sessions: [] });
     if (p === '/api/mindmaps') return json({ maps: [] });
@@ -92,16 +93,19 @@ async function openPage(browser, { viewport, touch = false, reduced = false }) {
 // Real touches through the DevTools protocol (one finger), as the phone layout test does.
 function fingers(page, context) {
   let cdp = null;
-  const send = async (type, x, y) => {
+  // `radius`: a wide finger (Chrome aims a touch at what answers it in an area around it, a wider one for a wider finger).
+  const send = async (type, x, y, radius) => {
     cdp = cdp || await context.newCDPSession(page);
-    await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, ...(radius ? { radiusX: radius, radiusY: radius } : {}) }] });
   };
   return {
-    async drag(from, to, { steps = 10, gap = 16 } = {}) {
-      await send('touchStart', from.x, from.y);
-      for (let i = 1; i <= steps; i += 1) { await send('touchMove', from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps); await page.waitForTimeout(gap); }
+    async drag(from, to, { steps = 10, gap = 16, radius = 0 } = {}) {
+      await send('touchStart', from.x, from.y, radius);
+      for (let i = 1; i <= steps; i += 1) { await send('touchMove', from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps, radius); await page.waitForTimeout(gap); }
       await send('touchEnd');
     },
+    down: (at, radius = 0) => send('touchStart', at.x, at.y, radius),
+    up: () => send('touchEnd'),
   };
 }
 
@@ -244,6 +248,85 @@ async function phone(browser) {
   await layerGone(page, 'h5-learn');
 
   assert.equal(await terminalBox(page), before, 'the terminal never changed size');
+  await context.close();
+}
+
+const WIDE_FINGER = 12;
+
+// The grip takes a touch whose point is on it, whatever lies beside it: a list row that ends at its top edge (the rows the list clipped away under it
+// included) and the scrim below the sheet. "The layers" in docs/design/page-navigation.md.
+async function gripTouch(browser) {
+  const items = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, title: `Task ${i + 1}`, status: 'todo', parent_id: null, sort_order: 100 - i, custom_status: null, result: null, priority: 'none', source: 'user', updated_at: '2026-11-05T10:00:00Z', created_at: '2026-11-05T10:00:00Z' }));
+  const { context, page } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true, items });
+  const finger = fingers(page, context);
+  const openSettings = async () => {
+    await phoneGo(page, 'settings');
+    await page.locator('#h5-settings .h5-layer').waitFor({ state: 'visible' });
+    await settle(page);
+    return rect(page, '#h5-settings .h5-design-handle');
+  };
+  // Scrolls the list of Settings to its top, or so that the "All apps" row ends at the grip's top edge.
+  const scrollList = async (state, gripTop) => {
+    await page.evaluate(({ state: wanted, gripTop: top }) => {
+      const row = document.getElementById('h5-settings-all-apps');
+      let list = row.parentElement;
+      while (!/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement;
+      list.scrollTop = 0;
+      if (wanted === 'row') list.scrollTop = row.getBoundingClientRect().bottom - top;
+    }, { state, gripTop });
+    await settle(page);
+    if (state !== 'row') return;
+    const bottom = await page.locator('#h5-settings-all-apps').evaluate(el => el.getBoundingClientRect().bottom);
+    assert.ok(bottom <= gripTop + 0.5 && bottom >= gripTop - 1.5, `a row ends at the grip's top edge (${bottom} against ${gripTop})`);
+  };
+
+  for (const state of ['row', 'top']) {
+    for (const radius of [0, WIDE_FINGER]) {
+      for (const [where, offset] of [['under its top', 2], ['in its middle', 8], ['over its bottom', 14]]) {
+        const grip = await openSettings();
+        assert.equal(grip.h, 16, 'the grip is 16px high');
+        await scrollList(state, grip.y);
+        await finger.drag({ x: 150, y: grip.y + offset }, { x: 150, y: 40 }, { radius });
+        await layerGone(page, 'h5-settings').catch(() => assert.fail(`a drag from the grip, ${where}, list ${state}, finger ${radius || 'thin'}, closes Settings`));
+      }
+    }
+  }
+
+  // The pressed state: brighter while the finger is on the grip, gone when it lifts.
+  let grip = await openSettings();
+  const barColor = () => page.locator('#h5-settings .h5-design-handle > *').evaluate(el => getComputedStyle(el).backgroundColor);
+  const idle = await barColor();
+  // A held finger as a gesture (bare touch events never press anything in headless Chrome).
+  const cdp = await context.newCDPSession(page);
+  const held = cdp.send('Input.synthesizeTapGesture', { x: 195, y: grip.y + 8, duration: 800, gestureSourceType: 'touch' });
+  await page.waitForFunction(was => getComputedStyle(document.querySelector('#h5-settings .h5-design-handle > *')).backgroundColor !== was, idle, { timeout: 5000 });
+  await held;
+  await page.waitForFunction(was => getComputedStyle(document.querySelector('#h5-settings .h5-design-handle > *')).backgroundColor === was, idle, { timeout: 5000 });
+  assert.equal(await openId(page), 'settings', 'a tap on the grip leaves the layer');
+
+  // The row next to the grip still takes its own tap, and so does the scrim.
+  for (const radius of [0, WIDE_FINGER]) {
+    await scrollList('row', grip.y);
+    await finger.down({ x: 150, y: grip.y - 4 }, radius);
+    await finger.up();
+    await page.waitForFunction(() => Boolean(window.H5UI.get().allApps), null, { timeout: 4000 });
+    await settle(page);
+    await page.evaluate(() => window.H5UI.actions.closeAllApps());
+    await page.waitForFunction(() => !window.H5UI.get().allApps);
+    await settle(page);
+  }
+  await page.touchscreen.tap(195, grip.bottom + 20);
+  await layerGone(page, 'h5-settings');
+
+  // T-Attention, a task row right above the grip.
+  for (const radius of [0, WIDE_FINGER]) {
+    await page.evaluate(() => window.H5UI.actions.openAttention());
+    await page.locator('#h5-attention-sheet .h5-layer').waitFor({ state: 'visible' });
+    await settle(page);
+    grip = await rect(page, '#h5-attention-sheet .h5-design-handle');
+    await finger.drag({ x: 150, y: grip.y + 8 }, { x: 150, y: 40 }, { radius });
+    await layerGone(page, 'h5-attention-sheet');
+  }
   await context.close();
 }
 
@@ -435,6 +518,7 @@ async function computer(browser) {
   const browser = await chromium.launch();
   try {
     await phone(browser);
+    await gripTouch(browser);
     await phoneEvery(browser);
     await computer(browser);
     await sameFrame(browser);

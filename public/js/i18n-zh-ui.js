@@ -4735,6 +4735,7 @@ I18n.add({
   "crash": "崩溃",
   "continue": "继续",
   // ---- Settings: Account and security as rows (AccountSecurityGroup.jsx) ----
+  "CLI": "命令行",
   "Authenticator and external access: a login is required; phones, other computers and remote clients can connect.": "身份验证器和外网访问：需要登录；手机、其他电脑和远程客户端可以连接。",
   "Local access only: only this machine is accepted, with no code; other devices and remote clients cannot reach it.": "仅本机访问：只接受本机访问，无需验证码；其他设备和远程客户端无法连接。",
   "Change…": "更改…",

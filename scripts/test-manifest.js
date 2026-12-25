@@ -137,7 +137,7 @@ module.exports = {
     'scripts/h5-activity-stream-mock.cjs', 'scripts/h5-input-row-kit.cjs',
     H + 'App.jsx', H + 'Confirm.jsx', H + 'waiting.mjs', H + 'store.mjs', H + 'use-store.mjs', H + 'shared-store.mjs', H + 'shell-core.mjs', H + 'theme.mjs', H + 'Form.jsx',
     H + 'Icons.jsx', H + 'TextField.jsx', H + 'common.jsx', H + 'agent-mark.mjs', H + 'entry.jsx', H + 'lazy-screens.jsx', H + 'local-keys.mjs', H + 'Dialogs.jsx',
-    H + 'Header.jsx', H + 'back.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'motion.mjs', H + 'PageTheme.jsx', H + 'undoable-delete.mjs',
+    H + 'Header.jsx', H + 'back.mjs', H + 'document-key.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'motion.mjs', H + 'PageTheme.jsx', H + 'undoable-delete.mjs',
     H + 'overlay.mjs', H + 'StateDot.jsx', H + 'session-state.mjs', H + 'session-look.mjs', H + 'SessionIndicator.jsx',
   ],
 

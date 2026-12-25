@@ -338,6 +338,15 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await frameOf(page).locator('#fresh').waitFor({ state: 'attached', timeout: 20000 });
       assert.equal(await screenName(page), 'Cart', 'the screen that was shown is still shown');
       assert.match(await text(page, '#h5-proto-subtitle'), /Version 2/);
+      // A new version of the same length adds no entry to the tab's history: a `srcdoc` replaced in place would, and back.mjs's history.go would then travel
+      // through the screen's entries instead of the page's own ("Sandbox" in docs/design/prototypes.md).
+      const entries = await page.evaluate(() => history.length);
+      for (const words of ['Fresh FROM the agent', 'Fresh from THE agent', 'Fresh from the AGENT']) {
+        const sameLength = changed.map(screen => ({ ...screen, html: screen.html.replace('Fresh from the agent', words) }));
+        await call(api, 'PUT', `/${made.id}`, { screens: sameLength, css: sampleCss(), start: 'home', message: 'same length' });
+        await frameOf(page).locator('#fresh', { hasText: new RegExp(words) }).waitFor({ state: 'attached', timeout: 20000 });
+        assert.equal(await page.evaluate(() => history.length), entries, `no history entry for a new version of a screen (${words})`);
+      }
 
       // More: Copy link, then Delete with a confirmation.
       await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN }).catch(() => {});

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState } from 'react';
 import Box from '@mui/material/Box';
+import { useDocumentKey } from './document-key.mjs';
 
 // The parts of the Prototypes page that the viewer (Prototypes.jsx) and the compare view (PrototypeCompare.jsx) draw the same way ("The page" in
 // docs/design/prototypes.md): the size of a box, and the device frame (the bezel of a phone or tablet, the window of a desktop) around a screen, drawn at the
@@ -18,6 +19,12 @@ export function useSize(ref) {
     return () => watch.disconnect();
   });
   return size;
+}
+
+// A screen's iframe: sandboxed (no allow-same-origin, no forms, no popups, no top navigation), the CSP of the srcdoc allows no network, a new element for
+// every document (document-key.mjs). Every iframe of a screen is drawn with this (test/h5-proto-screen-frame.test.js).
+export function ScreenDocument({ srcDoc, ref, ...props }) {
+  return <iframe key={useDocumentKey(srcDoc)} ref={ref} sandbox="allow-scripts" srcDoc={srcDoc} {...props} />;
 }
 
 // `frame`: frameOf() of prototypes-model.mjs; `scale`: fitScale(); `name`: the window title of a desktop frame; `boxSx`: more style for the box of the screen

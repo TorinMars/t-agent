@@ -20,6 +20,7 @@ import './mail-icons.mjs';
 import { DENSE_FIELD, DENSE_ROW, POINTER } from './dense-rows.mjs';
 import { appendPage, fullTime, listQuery, neighbour, personText, senderOf, sizeText, timeLabel, withUnread, withoutMessage } from './mail-model.mjs';
 import { appTarget, clearAppTarget, isApp } from './store.mjs';
+import { useDocumentKey } from './document-key.mjs';
 
 // The inbox page ("The inbox page" in docs/design/mail.md): the mail of every account the person added (Settings, Plugin market, Mail), merged, newest first,
 // with a search box, an account and folder filter, and the reading view. A dialog over the page, opened from the Mail plugin page ("Open inbox") or by the
@@ -106,9 +107,10 @@ function Body({ message, images }) {
   const plain = !message.html;
   const look = useMemo(() => (plain ? { scheme: theme.palette.mode, background: theme.palette.background.default, color: theme.palette.text.primary, link: theme.palette.primary.main, font: theme.typography.fontFamily } : null), [plain, theme]);
   const doc = useMemo(() => mailHtml.frameDocument(message.html || mailHtml.textToHtml(message.text || ''), { images, look }), [message.html, message.text, images, look]);
+  const frameKey = useDocumentKey(doc);
   return (
     <iframe
-      className="h5-mail-frame" title={t('Message')} sandbox={mailHtml.FRAME_SANDBOX} referrerPolicy="no-referrer" srcDoc={doc}
+      key={frameKey} className="h5-mail-frame" title={t('Message')} sandbox={mailHtml.FRAME_SANDBOX} referrerPolicy="no-referrer" srcDoc={doc}
       data-images={images ? 'allowed' : 'blocked'} data-text={plain ? 'true' : undefined}
       style={plain ? { ...FRAME_STYLE, background: theme.palette.background.default, colorScheme: theme.palette.mode } : FRAME_STYLE}
     />

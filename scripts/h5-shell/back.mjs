@@ -6,12 +6,13 @@
 // Layers are found in the page itself, so every sheet and dialog takes part without telling anyone: the open Material UI modals (each one is a
 // `.MuiModal-root` straight under <body>; a kept-mounted closed one has `.MuiModal-hidden`), plus `extra()` for a layer that is not a modal (the mind
 // maps, the session switcher). The top modal is closed the way Escape closes it (a modal that ignores Escape, the upload overlay, stays).
-export function createBackLayers({ win = window, doc = document, extra = () => [], closeTimeoutMs = 600 } = {}) {
+export function createBackLayers({ win = window, doc = document, extra = () => [], closeTimeoutMs = 600, goTimeoutMs = 2000 } = {}) {
   const history = win.history;
   let depth = 0; // the entries this page pushed that are still on the history
   let goes = 0; // history.go calls whose popstate has not arrived yet
   const closing = new Set(); // modals asked to close by a back press; they still exist during their exit animation
   let scheduled = false;
+  let goTimer = null;
 
   const isOpenModal = el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden') && !closing.has(el);
   function layers() {
@@ -42,6 +43,10 @@ export function createBackLayers({ win = window, doc = document, extra = () => [
       depth = open;
       goes += 1;
       history.go(-back);
+      // A frame's own navigation (a script in a prototype screen) is an entry of the same tab history: the step can travel through those and no `popstate`
+      // reaches the page. It stops being waited for, else no later layer would get an entry and Back would leave the page.
+      win.clearTimeout(goTimer);
+      goTimer = win.setTimeout(() => { if (goes) { goes = 0; schedule(); } }, goTimeoutMs);
     }
   }
   function schedule() {
@@ -51,7 +56,7 @@ export function createBackLayers({ win = window, doc = document, extra = () => [
   }
 
   function onPop() {
-    if (goes) { goes -= 1; schedule(); return; } // our own history.go
+    if (goes) { goes -= 1; if (!goes) win.clearTimeout(goTimer); schedule(); return; } // our own history.go
     if (!depth) return; // not one of our entries: the page's normal history
     depth -= 1;
     const top = layers().at(-1);
@@ -82,6 +87,6 @@ export function createBackLayers({ win = window, doc = document, extra = () => [
     },
     sync: schedule,
     get depth() { return depth; },
-    dispose() { win.removeEventListener('popstate', onPop); children.disconnect(); classes.disconnect(); },
+    dispose() { win.clearTimeout(goTimer); win.removeEventListener('popstate', onPop); children.disconnect(); classes.disconnect(); },
   };
 }

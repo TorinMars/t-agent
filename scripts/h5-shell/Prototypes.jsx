@@ -39,7 +39,7 @@ import TextField from './TextField.jsx';
 import { TOUCH, DIALOG_SIDE } from './theme.mjs';
 import { DENSE_ROW, POINTER } from './dense-rows.mjs';
 import { BottomSheet } from './BottomSheet.jsx';
-import { DeviceFrame, useSize } from './PrototypeFrame.jsx';
+import { DeviceFrame, useSize, ScreenDocument } from './PrototypeFrame.jsx';
 import { useScreenSwipe } from './PrototypeSwipe.jsx';
 import { useHeldStage, usePinLift, useRevealOnResize } from './PrototypeHold.jsx';
 import { ZoomChip, useProtoZoom } from './PrototypeZoom.jsx';
@@ -906,8 +906,7 @@ function ScreenFrame({ frame, scale, screen, srcdoc, draw, frameRef, swipeRef, z
       <DeviceFrame frame={frame} scale={scale} name={screen.name}
         boxSx={{ '@keyframes h5ProtoForward': { from: { opacity: 0, transform: `translateX(${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } },
           '@keyframes h5ProtoBack': { from: { opacity: 0, transform: `translateX(-${SHIFT}px)` }, to: { opacity: 1, transform: 'none' } } }}>
-        {/* The screen: sandboxed (no allow-same-origin, no forms, no popups, no top navigation), the CSP of the srcdoc allows no network. */}
-        <iframe key={`${screen.id}:${srcdoc.length}:${draw}`} ref={frameRef} className="h5-proto-screen" translate="no" title={screen.name} sandbox="allow-scripts" srcDoc={srcdoc} onLoad={onLoad}
+        <ScreenDocument key={`${screen.id}:${draw}`} ref={frameRef} className="h5-proto-screen" translate="no" title={screen.name} srcDoc={srcdoc} onLoad={onLoad}
           style={{ width: frame.width, height: frame.height, border: 0, display: 'block', background: '#fff', animation }} />
         <PinLayer store={pinStore} comments={pins} pending={pending} frame={frame} scale={scale} focus={focus} onPin={onPin} />
       </DeviceFrame>
@@ -947,7 +946,7 @@ function Overview({ proto, frame, current, onPick }) {
           <Card key={screen.id} className="h5-proto-card" data-screen={screen.id} variant="outlined" sx={{ width: cardWidth, borderColor: screen.id === current ? 'primary.main' : 'divider', backgroundImage: overlay(1) }}>
             <CardActionArea onClick={() => onPick(screen.id)} translate="no" aria-label={screen.name} sx={{ display: 'block' }}>
               <Box sx={{ width: cardWidth, height, overflow: 'hidden', position: 'relative', bgcolor: '#fff' }}>
-                <iframe title="" tabIndex={-1} aria-hidden="true" sandbox="allow-scripts" srcDoc={srcdocOf({ html: screen.html, css: proto.css })}
+                <ScreenDocument title="" tabIndex={-1} aria-hidden="true" srcDoc={srcdocOf({ html: screen.html, css: proto.css })}
                   style={{ width: frame.width, height: frame.height, border: 0, transform: `scale(${scale})`, transformOrigin: '0 0', pointerEvents: 'none', display: 'block', background: '#fff' }} />
               </Box>
               <Box sx={{ px: 1.5, py: 1 }}>

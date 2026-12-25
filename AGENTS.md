@@ -60,7 +60,7 @@ The goal of the project: the person hardly notices which engine (T01, K01, ...) 
 
 ## Development workflow
 
-0. For a task that needs its own branch, create the worktree with `scripts/new-worktree.sh <name> [branch]`: it starts from the latest `origin/main` and links `node_modules`, so tests run at once.
+0. For a task that needs its own branch, create the worktree with `scripts/new-worktree.sh <name> [branch]`: it starts from the latest `origin/main` and links `node_modules`, so tests run at once. `node scripts/prune-worktrees.js` lists the worktrees and local branches that are merged into `origin/main`, clean and older than a day (a dry run); `--yes` removes them.
 1. Before starting, read this file and the relevant design documents, and check `git status`, the current branch and existing changes. Keep the user's uncommitted work and commit only the files involved in this task.
 2. Confirm the data flow and existing behavior behind the problem first, then make the necessary changes. When the local and remote sides have a similar feature, check whether both need the fix.
 3. Edit forms must echo the existing configuration; when a default path is used, show the path that is actually in effect. A default path that was not modified keeps inheriting the default rule, and clearing a path restores the default. Echoing must never save a default path as a fixed custom path.

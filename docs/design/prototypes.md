@@ -97,7 +97,7 @@ The person edits a prototype in the viewer (Edit: click-to-edit, a design canvas
 
 ## Comments
 
-In comment mode a tap on the screen reports a click; the page drops a numbered pin (`{ screen, x, y }` as fractions, with the device and the version) and opens a text field: a card by the pin on a computer, a bottom sheet on a phone. A side panel (360px) on the wide layout, a bottom sheet on a phone, lists the comments by screen with Open and Resolved tabs, Reply, Resolve and Reopen; a tap on a comment shows its place on the screen ("Show on the screen" below). Pins show only in comment mode, in the primary colour while open and grey when resolved.
+In comment mode a tap on the screen reports a click; the page drops a numbered pin (`{ screen, x, y }` as fractions, with the device and the version) and opens a text field: a card by the pin on a computer, a bottom sheet on a phone. While the field holds text, a press outside the card (or a swipe down of the sheet) does not close it; Cancel, Escape and Back do. A side panel (360px) on the wide layout, a bottom sheet on a phone, lists the comments by screen with Open and Resolved tabs, Reply, Resolve and Reopen; a tap on a comment shows its place on the screen ("Show on the screen" below). Pins show only in comment mode, in the primary colour while open and grey when resolved.
 
 ### A comment's anchor
 

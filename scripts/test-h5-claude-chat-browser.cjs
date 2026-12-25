@@ -1068,6 +1068,7 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   await settled(page);
   assert.equal(await dialog.getByRole('heading').textContent(), zh ? '\u505c\u6b62\u5168\u90e8 3 \u4e2a\u4efb\u52a1\uff1f' : 'Stop all 3 tasks?');
   await shot(page, `row-${name}-stop-all.png`);
+  await page.waitForFunction(() => document.activeElement === document.querySelector('.h5-chat-stop-all-dialog button'), null, WAIT); // a destructive question starts on Cancel
   await press(dialog.locator('button').first()); // Cancel stands first
   await dialog.waitFor({ state: 'detached', ...WAIT });
   assert.equal(stops().length, asked);

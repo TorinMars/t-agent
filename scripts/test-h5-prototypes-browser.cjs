@@ -304,7 +304,14 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await frameOf(page).locator('[data-go="detail"]').first().click();
       await page.locator('#h5-proto-compose-text').waitFor({ state: 'visible' });
       assert.equal(await screenName(page), 'Menu', 'in comment mode a tap comments, it does not navigate');
-      await page.locator('#h5-proto-compose-cancel').click();
+      // A press beside the card keeps the typed text; with an empty field it closes.
+      await page.locator('#h5-proto-compose-text').fill('half a thought');
+      await page.mouse.click(5, 5);
+      await page.waitForTimeout(500);
+      assert.equal(await page.locator('#h5-proto-compose-text').inputValue(), 'half a thought');
+      await page.locator('#h5-proto-compose-text').fill('');
+      await page.mouse.click(5, 5);
+      await page.locator('#h5-proto-compose-text').waitFor({ state: 'detached' });
 
       // Reply and resolve on the panel; an agent's reply (through the API) shows with its author.
       await call(api, 'POST', `/${made.id}/comments/c1/replies`, { text: 'Done, bigger now' }); // as the person here; the agent's author is tested in the service tests
@@ -482,6 +489,10 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
       await page.locator('#h5-proto-compose-sheet').waitFor({ state: 'visible' });
       await shot(page, 'compose-390');
       await page.locator('#h5-proto-compose-text').fill('Another one');
+      await page.waitForTimeout(500); // the sheet has risen
+      await page.touchscreen.tap(195, 40); // the dimmed page above the sheet
+      await page.waitForTimeout(500);
+      assert.equal(await page.locator('#h5-proto-compose-text').inputValue(), 'Another one', 'a tap beside the sheet keeps the text');
       await page.locator('#h5-proto-compose-save').tap();
       await page.waitForFunction(() => document.querySelectorAll('.h5-proto-pin[data-comment]').length === 2);
       await shot(page, 'pins-390');

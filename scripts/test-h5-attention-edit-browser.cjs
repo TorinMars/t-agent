@@ -256,6 +256,7 @@ async function testEdit(browser) {
   assert.equal(await page.locator('#h5-attention-discard').count(), 0, 'and asks nothing');
   await page.keyboard.press('Escape');
   await page.locator('#h5-attention-discard .MuiDialog-paper').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-attention-discard-keep', null, { timeout: 5000 }); // a destructive question starts on Cancel
   assert.equal(await page.locator('#h5-attention-discard-title').textContent(), 'Discard changes?');
   assert.equal(await page.locator('#h5-attention-discard-text').textContent(), 'Your edits to this task are not saved.');
   assert.deepEqual(await page.locator('#h5-attention-discard .MuiDialogActions-root button').allTextContents(), ['Keep editing', 'Discard']);
@@ -365,6 +366,7 @@ async function testEdit(browser) {
   assert.equal(await page.locator('#h5-attention-delete input[value="lift"]').isChecked(), true);
   assert.equal(calls.filter(call => call.method === 'DELETE').length, 0, 'nothing is sent before the confirm');
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-attention-edit-delete.png') });
+  await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-attention-delete-cancel', null, { timeout: 5000 }); // a destructive question starts on Cancel
   await page.locator('#h5-attention-delete-confirm').click();
   await edit.waitFor({ state: 'hidden' });
   assert.equal(calls.filter(call => call.method === 'DELETE').at(-1).path, '/api/attention/4?children=lift');

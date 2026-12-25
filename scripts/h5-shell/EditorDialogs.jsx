@@ -26,7 +26,7 @@ export function ConflictDialog({ path, onCancel, onReload, onCompare, onOverwrit
         <Button id="h5-editor-conflict-cancel" onClick={onCancel}>{t('Cancel')}</Button>
         <Button id="h5-editor-conflict-reload" onClick={onReload}>{t('Reload from disk')}</Button>
         <Button id="h5-editor-conflict-compare" autoFocus onClick={onCompare}>{t('Compare')}</Button>
-        <Button id="h5-editor-conflict-overwrite" onClick={onOverwrite}>{t('Overwrite')}</Button>
+        <Button id="h5-editor-conflict-overwrite" color="error" onClick={onOverwrite}>{t('Overwrite')}</Button>
       </DialogActions>
     </Dialog>
   );

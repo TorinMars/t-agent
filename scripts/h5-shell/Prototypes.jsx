@@ -1058,6 +1058,8 @@ function ComposeComment({ pending, phone, onCancel, onSave }) {
     return () => clearTimeout(timer);
   }, [pending, phone]);
   if (!pending) return null;
+  // Typed text is not lost by a press beside the card (or a swipe down of the sheet); Cancel, Escape and Back close it.
+  const dismiss = (event, reason) => { if (!(text.trim() && (reason === 'backdropClick' || reason === 'swipe'))) onCancel(); };
   const form = (
     <Box id="h5-proto-compose" sx={{ p: 2, width: phone ? 'auto' : 320, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       <TextField id="h5-proto-compose-text" multiline minRows={2} maxRows={6} autoFocus fullWidth label={t('Add a comment')} value={text} onChange={event => setText(event.target.value)}
@@ -1069,10 +1071,10 @@ function ComposeComment({ pending, phone, onCancel, onSave }) {
     </Box>
   );
   if (phone) {
-    return <BottomSheet id="h5-proto-compose-sheet" open onClose={onCancel} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { backgroundImage: overlay(2), pb: 'env(safe-area-inset-bottom)' } } }}>{form}</BottomSheet>;
+    return <BottomSheet id="h5-proto-compose-sheet" open onClose={dismiss} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { backgroundImage: overlay(2), pb: 'env(safe-area-inset-bottom)' } } }}>{form}</BottomSheet>;
   }
   return (
-    <Popover id="h5-proto-compose-popover" open={Boolean(anchor)} anchorEl={anchor} onClose={onCancel} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+    <Popover id="h5-proto-compose-popover" open={Boolean(anchor)} anchorEl={anchor} onClose={dismiss} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'left' }}
       slotProps={{ paper: { sx: { backgroundImage: overlay(8) } } }}>{form}</Popover>
   );
 }

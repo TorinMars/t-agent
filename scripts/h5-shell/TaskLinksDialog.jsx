@@ -102,6 +102,9 @@ function LinksForm({ ui, dialog, wide }) {
   };
   const pending = draft.trim() ? takeLines(rows, draft, rules) : null;
   const changed = ready && (rowsChanged(loaded, rows) || Boolean(pending && pending.rows !== rows));
+  // A press outside does not throw away what was added, changed or half typed; Cancel and Escape still close.
+  const unsaved = ready && (changed || draft.trim() !== '');
+  const requestClose = (event, reason) => { if (!(unsaved && reason === 'backdropClick')) close(); };
   const save = event => {
     event.preventDefault();
     if (!changed || dialog.busy) return;
@@ -159,7 +162,7 @@ function LinksForm({ ui, dialog, wide }) {
   const helper = bad ? tfill('Not a link: {1}', bad) : t('http and https links. Up to 30 for a task.');
   return (
     <Dialog
-      id="h5-tasklinks-dialog" open onClose={dialog.busy ? undefined : close} fullWidth maxWidth="sm" aria-labelledby="h5-tasklinks-dialog-title"
+      id="h5-tasklinks-dialog" open onClose={dialog.busy ? undefined : requestClose} fullWidth maxWidth="sm" aria-labelledby="h5-tasklinks-dialog-title"
       slotProps={{ paper: { sx: theme => ({ [theme.breakpoints.up('sm')]: { maxWidth: theme.taskLinks.dialog } }) } }}
     >
       <Box component="form" autoComplete="off" onSubmit={save} sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>

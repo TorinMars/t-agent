@@ -341,9 +341,20 @@ async function computer(browser) {
   await page.locator('#h5-editor-conflict-cancel').click();
   await page.locator('#h5-editor-conflict').waitFor({ state: 'hidden', ...WAIT });
   await page.keyboard.press(`${mod}+s`);
+  assert.ok((await page.locator('#h5-editor-conflict-overwrite').getAttribute('class')).includes('MuiButton-colorError'), 'Overwrite in the error colour');
   await page.locator('#h5-editor-conflict-compare').click();
   await page.locator('#h5-editor-compare .cm-mergeView').waitFor(WAIT);
   await shot(page, 'editor-compare.png');
+  // The compare view takes the focus, Escape closes it (not the app) and the focus goes back to the editor.
+  const focusOn = expression => page.waitForFunction(expression, null, WAIT);
+  await focusOn(() => document.activeElement && document.activeElement.id === 'h5-editor-compare-close');
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-editor-compare').waitFor({ state: 'detached', ...WAIT });
+  await focusOn(() => Boolean(document.activeElement && document.activeElement.closest('#h5-editor-text .cm-content')));
+  assert.equal(await page.locator('#h5-editor-page .h5-layer').count(), 1, 'Escape closed the compare view, not the app');
+  await page.keyboard.press(`${mod}+s`);
+  await page.locator('#h5-editor-conflict-compare').click();
+  await page.locator('#h5-editor-compare .cm-mergeView').waitFor(WAIT);
   await page.locator('#h5-editor-compare-overwrite').click();
   await until(() => /greet = 1;\nmine/.test(world.tasks['local:1'].get('src/greet.js')), 'Overwrite wrote mine');
   await atEnd(page);
@@ -572,6 +583,61 @@ async function phone(browser) {
   await page.keyboard.press('Escape');
   assert.deepEqual(errors, []);
   await context.close();
+}
+
+// The editor's inner views (quick open, a diff, the compare view) are steps of their own: the system's Back closes the view and the editor stays.
+async function phoneBack(browser) {
+  const open = async () => {
+    const world = panelWorld();
+    const opened = await openPage(browser, world, { phone: true });
+    const { page } = opened;
+    await showSession(page, 'Sample', true);
+    await phoneGo(page, 'apps');
+    await page.locator('.h5-all-apps-tile[data-id="editor"] button').first().tap();
+    await page.locator('#h5-editor-empty').waitFor(WAIT);
+    await page.locator('#h5-editor-drawer-button').tap();
+    await row(page, 'src').tap();
+    await row(page, 'src/app.js').tap();
+    await shown(page, 'src/app.js');
+    await page.locator('#h5-editor-drawer').waitFor({ state: 'detached', ...WAIT });
+    return { ...opened, world };
+  };
+  const menu = async (page, action) => {
+    await page.locator('#h5-editor-more').tap();
+    await page.locator(`#h5-editor-more-menu [data-action="${action}"]`).tap();
+  };
+  const views = {
+    quick: async ({ page }) => { await menu(page, 'quick'); },
+    diff: async ({ page }) => {
+      await menu(page, 'changes');
+      await page.locator('.h5-editor-change[data-path="src/demo/Greeter.java"]').tap();
+    },
+    compare: async ({ page, world }) => {
+      await page.locator('#h5-editor-text .cm-content').tap();
+      await page.keyboard.type('mine');
+      world.write('local:1', 'src/app.js', 'theirs\n');
+      await page.locator('#h5-editor-disk[data-disk="changed"]').waitFor(WAIT);
+      await page.locator('#h5-editor-disk-compare').tap();
+    },
+  };
+  for (const [name, show] of Object.entries(views)) {
+    const run = await open();
+    const { context, page, errors } = run;
+    await show(run);
+    await page.locator(`#h5-editor-${name}`).waitFor(WAIT);
+    await new Promise(resolve => setTimeout(resolve, 500)); // the history entry of the step is pushed
+    await page.goBack();
+    await new Promise(resolve => setTimeout(resolve, 800));
+    assert.equal(await page.locator(`#h5-editor-${name}`).count(), 0, `${name}: Back closes the view`);
+    assert.ok(await page.locator('#h5-editor-page .h5-layer').isVisible(), `${name}: the editor stays`);
+    // The next Back is the editor's.
+    if (name !== 'compare') {
+      await page.goBack();
+      await page.locator('#h5-editor-page .h5-layer').waitFor({ state: 'hidden', ...WAIT });
+    }
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
 }
 
 async function chinese(browser) {
@@ -808,7 +874,7 @@ async function panelsPhone(browser) {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
     const only = process.env.EDITOR_PART;
-    for (const [name, run] of [['computer', computer], ['phone', phone], ['chinese', chinese], ['panels', panels], ['panels-phone', panelsPhone]]) {
+    for (const [name, run] of [['computer', computer], ['phone', phone], ['phone-back', phoneBack], ['chinese', chinese], ['panels', panels], ['panels-phone', panelsPhone]]) {
       if (only && only !== name) continue;
       await run(browser);
       console.log(`ok ${name}`);

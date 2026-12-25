@@ -133,7 +133,7 @@ test('the group list of the Settings page has a title, a description and a phone
   for (const group of GROUPS) {
     for (const key of ['title', 'description', 'summary']) {
       assert.equal(typeof group[key], 'string');
-      assert.ok(group[key].length > 0 && group[key].length <= 120, `${group.id}.${key} is one short line`);
+      assert.ok(group[key].length > 0 && group[key].length <= (key === 'description' ? 140 : 120), `${group.id}.${key} is one short line`); // a description has two lines at most
       assert.ok(zh.includes(`${JSON.stringify(group[key])}:`), `${group.id}.${key} has a Chinese entry`);
     }
     assert.equal(groupInfo(group.id), group);

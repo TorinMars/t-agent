@@ -1,22 +1,23 @@
 import { useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import FormControlLabel from '@mui/material/FormControlLabel';
-import Radio from '@mui/material/Radio';
-import RadioGroup from '@mui/material/RadioGroup';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { api, confirmAsk, t } from './common.jsx';
-import { Actions, Feedback, Field, Hint, Section, failure, useFeedback, useUnsavedGuard } from './Form.jsx';
+import { Feedback, Field, Hint, failure, useFeedback, useUnsavedGuard } from './Form.jsx';
 import { Icon } from './Icons.jsx';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
-import { useSettingsTab } from './DeviceTarget.jsx';
+import { SharedLock, useSettingsTab } from './DeviceTarget.jsx';
+import { FieldGrid, FormActions, FormColumn, RowAnchor, RowNotes, RowState, SettingRow } from './SettingRows.jsx';
 import { cardState, emptyDraft, saveBody } from './agent-backend.mjs';
+import { backendState, backendSummary } from './keys-rows.mjs';
 
-// The cards DeepSeek and GLM in Settings, Shared ("Agent backends" in docs/design/agent-backends.md): where Claude Code sessions send their requests.
-// Official is the person's own login and has nothing to set; DeepSeek (the group DeepSeek) and GLM (the group GLM) each have a card with an own key, the Claude
+// The rows DeepSeek and GLM in Settings (each opens its form) ("Agent backends" in docs/design/agent-backends.md): where Claude Code sessions send their requests.
+// Official is the person's own login and has nothing to set; DeepSeek and GLM each have a row with an own key, the Claude
 // model and the Claude fast model (the server's defaults show as the placeholders). One shared setting: the settings sync copies it to every linked engine, so the
-// cards read and save this machine's copy through /api/agent-backends/settings. A key is a secret: it goes to the server once and is never in an answer,
-// so a key field is never filled back (the dots of a saved key are a placeholder text, not the key). Each card saves by itself: Save is off until
+// rows read and save this machine's copy through /api/agent-backends/settings. A key is a secret: it goes to the server once and is never in an answer,
+// so a key field is never filled back (the dots of a saved key are a placeholder text, not the key). Each form saves by itself: Save is off until
 // something changes; Clear key is off without an own key and in the error colour when on. An older server without the route says so (nothing is hidden).
 const SETTINGS = '/api/agent-backends/settings';
 // The labels stay raised, so a placeholder (the dots of a saved key, a default model) is always readable.
@@ -89,6 +90,7 @@ function BackendCard({ id, label, saved, onAnswer }) {
   const look = LOOKS[state.line];
   const defaults = saved || { claude: {} };
   const regions = (saved && saved.regions) || [];
+  const region = regions.find(item => item.id === draft.region);
   const keyLabel = id === 'deepseek' ? (state.own ? 'Own DeepSeek key' : 'Own DeepSeek key (optional)') : 'API key';
   const keyHelp = id === 'deepseek'
     ? (state.own ? t('Type a new key to replace it. The saved one is never shown.') : t('Stored encrypted on the server. Never shown again after saving.'))
@@ -97,52 +99,75 @@ function BackendCard({ id, label, saved, onAnswer }) {
   const field = (name, text, key, placeholder, help) => (
     <Field id={`h5-backend-${id}-${name}`} label={text} value={draft[key]} onChange={edit(key)} placeholder={placeholder || ''} disabled={busy || !saved} slotProps={RAISED} helperText={help} />
   );
+  const keyField = (
+    <Field
+      className={id === 'deepseek' ? 'h5-field-wide' : undefined} id={`h5-backend-${id}-key`} label={keyLabel} type="password" autoComplete="new-password" value={draft.key} onChange={edit('key')}
+      placeholder={keyHolder} disabled={busy || !saved} slotProps={RAISED} helperText={keyHelp}
+    />
+  );
+  // The whole sentence about the key: DeepSeek always; GLM only without a key (the row says a saved one already).
+  const keyLine = id === 'deepseek' || (saved && state.line === 'none') ? (
+    <Typography id={`h5-backend-${id}-key-line`} className="h5-backend-line" data-source={state.line} variant="body2" component="p" sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75, color: look.color }}>
+      <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', mt: '2px' }}><Icon name={look.icon} size={16} /></Box>
+      <span>{t(LINES[id][state.line])}</span>
+    </Typography>
+  ) : null;
+  const summary = backendSummary(id, saved);
+  const rowState = backendState(id, saved);
   return (
-    <Box id={`h5-backend-${id}`} sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-      {id === 'glm' && regions.length ? (
-        <Box>
-          <Typography id="h5-backend-glm-region-label" variant="caption" component="div" color="text.secondary">{t('Region (a key works in one region only)')}</Typography>
-          <RadioGroup id="h5-backend-glm-region" aria-labelledby="h5-backend-glm-region-label" value={draft.region} onChange={edit('region')} sx={{ gap: 0 }}>
-            {regions.map(item => (
-              <FormControlLabel
-                key={item.id} value={item.id} disabled={busy} control={<Radio size="small" />} data-region={item.id}
-                label={<Box component="span" sx={{ display: 'inline-flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 1 }}>
-                  <Typography variant="body2" component="span">{t(item.label)}</Typography>
-                  <Typography variant="caption" component="span" color="text.secondary" translate="no">{item.host}</Typography>
-                </Box>}
-              />
-            ))}
-          </RadioGroup>
-        </Box>
-      ) : null}
-      <Typography id={`h5-backend-${id}-key-line`} className="h5-backend-line" data-source={state.line} variant="body2" component="p" sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75, color: look.color }}>
-        <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', mt: '2px' }}><Icon name={look.icon} size={16} /></Box>
-        <span>{t(LINES[id][state.line])}</span>
-      </Typography>
-      <Field
-        id={`h5-backend-${id}-key`} label={keyLabel} type="password" autoComplete="new-password" value={draft.key} onChange={edit('key')}
-        placeholder={keyHolder} disabled={busy || !saved} slotProps={RAISED} helperText={keyHelp}
-      />
-      {id === 'glm' ? (
-        <Field
-          id="h5-backend-glm-plan-key" label={t('Coding Plan key')} type="password" autoComplete="new-password" value={draft.planKey} onChange={edit('planKey')}
-          placeholder={state.plan ? DOTS : t('Paste a key')} disabled={busy || !saved} slotProps={RAISED}
-          helperText={[state.plan ? t('Type a new key to replace it. The saved one is never shown.') : '', t('Claude sessions use this key first; other features use the API key.'), t('Stored encrypted, never shown again.')].filter(Boolean).join(' ')}
-        />
-      ) : null}
-      {field('claude-model', 'Claude model', 'claudeModel', defaults.claude.default_model)}
-      {field('claude-small', 'Claude fast model', 'claudeSmall', defaults.claude.default_small_model)}
-      <Hint id={`h5-backend-${id}-note`}>{t(NOTE[id])}</Hint>
-      <Actions>
-        {id === 'glm' ? (
-          <Button id="h5-backend-glm-plan-clear" color={state.canClearPlan ? 'error' : undefined} disabled={busy || !state.canClearPlan} onClick={() => void clearPlanKey()}>{t('Clear Coding Plan key')}</Button>
-        ) : null}
-        <Button id={`h5-backend-${id}-clear`} color={state.canClear ? 'error' : undefined} disabled={busy || !state.canClear} onClick={() => void clearKey()}>{t('Clear key')}</Button>
-        <Button id={`h5-backend-${id}-save`} variant="contained" disabled={busy || !saved || !state.changed} onClick={() => void run(saveBody(id, draft), 'Saved')}>{t('Save')}</Button>
-      </Actions>
-      <Feedback id={`h5-backend-${id}-feedback`} feedback={feedback} />
-      <SyncNote id={`h5-backend-${id}-sync`} note={synced} />
-    </Box>
+    <SettingRow
+      rowKey={id} title={label} titleId={`h5-sec-${id}-title`} side={<ScopeLabel id="agent-backends" scope="shared" />}
+      desc={summary ? [summary.label ? t(summary.label) : '', summary.text].filter(Boolean).join(' · ') : null}
+      state={rowState ? <RowState tone={rowState.tone}>{t(rowState.text)}</RowState> : null} unsaved={guard.unsaved()}
+      more={(
+        <SharedLock part={id}>
+          <FormColumn id={`h5-backend-${id}`} data-source={saved ? state.line : undefined}>
+            {keyLine}
+            {id === 'glm' && regions.length ? (
+              <Box>
+                <Typography id="h5-backend-glm-region-label" variant="caption" component="div" color="text.secondary">{t('Region (a key works in one region only)')}</Typography>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1.5 }}>
+                  <ToggleButtonGroup
+                    id="h5-backend-glm-region" exclusive size="small" color="primary" aria-labelledby="h5-backend-glm-region-label" value={draft.region} disabled={busy}
+                    onChange={(event, value) => { if (value) edit('region')({ target: { value } }); }}
+                  >
+                    {regions.map(item => <ToggleButton key={item.id} value={item.id} data-region={item.id} className="h5-region-button">{t(item.label)}</ToggleButton>)}
+                  </ToggleButtonGroup>
+                  {region ? <Typography id="h5-backend-glm-host" variant="caption" color="text.secondary" translate="no">{region.host}</Typography> : null}
+                </Box>
+              </Box>
+            ) : null}
+            <FieldGrid>
+              {keyField}
+              {id === 'glm' ? (
+                <Field
+                  id="h5-backend-glm-plan-key" label={t('Coding Plan key')} type="password" autoComplete="new-password" value={draft.planKey} onChange={edit('planKey')}
+                  placeholder={state.plan ? DOTS : t('Paste a key')} disabled={busy || !saved} slotProps={RAISED}
+                  helperText={[state.plan ? t('Type a new key to replace it. The saved one is never shown.') : '', t('Claude sessions use this key first; other features use the API key.'), t('Stored encrypted, never shown again.')].filter(Boolean).join(' ')}
+                />
+              ) : null}
+              {field('claude-model', 'Claude model', 'claudeModel', defaults.claude.default_model)}
+              {field('claude-small', 'Claude fast model', 'claudeSmall', defaults.claude.default_small_model)}
+            </FieldGrid>
+            <Hint id={`h5-backend-${id}-note`}>{t(NOTE[id])}</Hint>
+            <FormActions
+              start={(
+                <>
+                  {id === 'glm' ? (
+                    <Button id="h5-backend-glm-plan-clear" color={state.canClearPlan ? 'error' : undefined} disabled={busy || !state.canClearPlan} onClick={() => void clearPlanKey()}>{t('Clear Coding Plan key')}</Button>
+                  ) : null}
+                  <Button id={`h5-backend-${id}-clear`} color={state.canClear ? 'error' : undefined} disabled={busy || !state.canClear} onClick={() => void clearKey()}>{t('Clear key')}</Button>
+                </>
+              )}
+            >
+              <Button id={`h5-backend-${id}-save`} variant="contained" disabled={busy || !saved || !state.changed} onClick={() => void run(saveBody(id, draft), 'Saved')}>{t('Save')}</Button>
+            </FormActions>
+            <Feedback id={`h5-backend-${id}-feedback`} feedback={feedback} />
+            <SyncNote id={`h5-backend-${id}-sync`} note={synced} />
+          </FormColumn>
+        </SharedLock>
+      )}
+    />
   );
 }
 
@@ -166,19 +191,23 @@ function useBackends(opened) {
 function BackendSection({ id, label, opened }) {
   const { backends, setBackends, supported, feedback } = useBackends(opened);
   return (
-    <Section id={id} title={label} aside={<ScopeLabel id="agent-backends" scope="shared" />}>
-      <Hint>{t('Where Claude sessions send their requests. Choose it in New session, or switch a running session from its More menu.')}</Hint>
-      {!supported ? (
-        <Hint id={`h5-backend-${id}-older`} sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5 }}>
-          <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', mt: '2px' }}><Icon name="infoCircle" size={16} /></Box>
-          <span>{t('This engine runs an older version that cannot keep this setting. Update it first.')}</span>
-        </Hint>
-      ) : <BackendCard id={id} label={label} saved={backends && backends[id]} onAnswer={answer => setBackends(answer.backends)} />}
-      <Feedback id={`h5-backend-${id}-load-feedback`} feedback={feedback} />
-    </Section>
+    <RowAnchor sec={id}>
+      {supported ? <BackendCard id={id} label={label} saved={backends && backends[id]} onAnswer={answer => setBackends(answer.backends)} /> : (
+        <SettingRow
+          rowKey={id} title={label} titleId={`h5-sec-${id}-title`} side={<ScopeLabel id="agent-backends" scope="shared" />}
+          more={(
+            <Hint id={`h5-backend-${id}-older`} sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5 }}>
+              <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', mt: '2px' }}><Icon name="infoCircle" size={16} /></Box>
+              <span>{t('This engine runs an older version that cannot keep this setting. Update it first.')}</span>
+            </Hint>
+          )}
+        />
+      )}
+      <RowNotes><Feedback id={`h5-backend-${id}-load-feedback`} feedback={feedback} /></RowNotes>
+    </RowAnchor>
   );
 }
 
-// The card of the group DeepSeek (`#h5-sec-deepseek`) and the one of the group GLM (`#h5-sec-glm`).
+// The row DeepSeek (`#h5-sec-deepseek`) and the row GLM (`#h5-sec-glm`).
 export const DeepSeekSection = ({ opened }) => <BackendSection id="deepseek" label="DeepSeek" opened={opened} />;
 export const GlmSection = ({ opened }) => <BackendSection id="glm" label="GLM" opened={opened} />;

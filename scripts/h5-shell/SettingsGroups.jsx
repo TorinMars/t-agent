@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Group } from './Form.jsx';
-import { SettingsPart } from './SettingRows.jsx';
+import { Group, Hint } from './Form.jsx';
+import { t } from './common.jsx';
+import { FormRows, SettingsPart } from './SettingRows.jsx';
 import { InTab } from './DeviceTarget.jsx';
 import { CosSection, OssSection } from './StorageSettings.jsx';
 import { BailianSection } from './BailianSettings.jsx';
@@ -24,16 +25,23 @@ import { MouseHandleSection } from './MouseHandleSettings.jsx';
 // time its group opens, and a part is drawn in the tabs that hold it (InTab, settings-tabs.mjs).
 
 // "Keys and storage": the keys of Tencent Cloud COS, Alibaba Cloud OSS (with the switch that lets agent sessions use it through tcli) and Bailian (the key of the Learn voice), and
-// of the model providers DeepSeek and GLM. All shared.
+// of the model providers DeepSeek and GLM. All shared. Rows ("Settings rows" in docs/design/settings-rows.md): a service is one row that opens its form.
+const FORM_PARTS = ['cos', 'oss', 'deepseek', 'glm'];
 export function KeysStorageGroup({ request }) {
   const [opened, setOpened] = useState(0);
   return (
     <Group id="keys-storage" title="Keys and storage" onOpen={() => setOpened(count => count + 1)} request={request}>
-      <InTab part="cos"><CosSection opened={opened} /></InTab>
-      <InTab part="oss"><OssSection opened={opened} /></InTab>
-      <InTab part="bailian"><BailianSection opened={opened} /></InTab>
-      <InTab part="deepseek"><DeepSeekSection opened={opened} /></InTab>
-      <InTab part="glm"><GlmSection opened={opened} /></InTab>
+      <FormRows keys={FORM_PARTS} request={request}>
+        <SettingsPart name="file-storage" title="File storage">
+          <InTab part="cos"><CosSection opened={opened} /></InTab>
+          <InTab part="oss"><OssSection opened={opened} /></InTab>
+        </SettingsPart>
+        <SettingsPart name="model-providers" title="Model providers" hint={<Hint>{t('Choose a provider in New session, or switch a running session from its More menu.')}</Hint>}>
+          <InTab part="deepseek"><DeepSeekSection opened={opened} /></InTab>
+          <InTab part="glm"><GlmSection opened={opened} /></InTab>
+          <InTab part="bailian"><BailianSection opened={opened} /></InTab>
+        </SettingsPart>
+      </FormRows>
     </Group>
   );
 }

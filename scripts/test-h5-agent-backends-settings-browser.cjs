@@ -2,7 +2,7 @@
 // services/agent-backends.js answers (never a real provider: the keys below are made up), at computer size (1440x900, a mouse) and phone size (390x844, touch):
 // - Two groups with one section each, DeepSeek (`#h5-sec-deepseek`) and GLM (`#h5-sec-glm`); the old part id `claude-backends` opens the DeepSeek group, and there is no Official box.
 // - Each block: the key line for its state (DeepSeek: own, translator, none; GLM: own, none), the key field (a password field, never filled back), the
-//   Claude model and the Claude fast model with the server's defaults as placeholders; GLM also has the Region radio (China, International).
+//   Claude model and the Claude fast model with the server's defaults as placeholders; GLM also has the Region buttons (China, International).
 // - Save is off until something changes; the PUT body carries the key only when typed, the region, and the three models (empty = default).
 // - Clear key asks first, then sends `clear`; Cancel sends nothing; it is off without an own key.
 // - GLM only: a second masked field, the Coding Plan key (sent as `coding_plan_key`, cleared with `clear_coding_plan_key`, the line names it).
@@ -109,11 +109,13 @@ async function cardChecks(browser, wide) {
   const t = await openPage(browser, wide);
   const { page, server, press } = t;
   const field = id => page.locator(`#${id}`);
-  const source = id => page.locator(`#h5-backend-${id}-key-line`).getAttribute('data-source');
+  const source = id => page.locator(`#h5-backend-${id}`).getAttribute('data-source');
+  const rowState = id => page.locator(`#h5-sec-${id} .h5-row-state`).textContent();
+  const waitSource = (id, value) => page.waitForFunction(([name, wanted]) => document.getElementById(`h5-backend-${name}`)?.dataset.source === wanted, [id, value], SHORT);
   // The old part id still opens the DeepSeek group; GLM has a group of its own.
   await t.open('claude-backends');
   await page.locator('#h5-sec-deepseek').waitFor(SHORT);
-  await page.waitForFunction(() => document.getElementById('h5-backend-deepseek-key-line')?.dataset.source, null, SHORT);
+  await page.waitForFunction(() => document.getElementById('h5-backend-deepseek')?.dataset.source, null, SHORT);
   const card = page.locator('#h5-sec-deepseek');
   await card.scrollIntoViewIfNeeded();
   await settled(page);
@@ -138,14 +140,15 @@ async function cardChecks(browser, wide) {
 
   await t.open('glm');
   await page.locator('#h5-sec-glm').waitFor(SHORT);
-  await page.waitForFunction(() => document.getElementById('h5-backend-glm-key-line')?.dataset.source, null, SHORT);
+  await page.waitForFunction(() => document.getElementById('h5-backend-glm')?.dataset.source, null, SHORT);
   assert.equal(await page.locator('#h5-sec-glm-title').textContent(), 'GLM', `${size}: the GLM section is named`);
   // GLM: no key; the region is a radio inside the form (China is the default); the same two models.
   assert.equal(await source('glm'), 'none', `${size}: GLM has no key`);
   assert.equal((await page.locator('#h5-backend-glm-key-line').textContent()).trim(), 'No key yet. Sessions on GLM cannot start.');
   assert.match(await page.locator('#h5-backend-glm').textContent(), /Region \(a key works in one region only\)/);
-  assert.deepEqual(await page.locator('#h5-backend-glm-region input[type="radio"]').evaluateAll(list => list.map(node => [node.value, node.checked])), [['cn', true], ['intl', false]], `${size}: China is chosen`);
-  assert.match(await page.locator('#h5-backend-glm-region').textContent(), /China\s*open\.bigmodel\.cn.*International\s*api\.z\.ai/);
+  assert.deepEqual(await page.locator('#h5-backend-glm-region button').evaluateAll(list => list.map(node => [node.value, node.getAttribute('aria-pressed')])), [['cn', 'true'], ['intl', 'false']], `${size}: China is chosen`);
+  assert.match(await page.locator('#h5-backend-glm-region').textContent(), /China\s*International/);
+  assert.equal(await page.locator('#h5-backend-glm-host').textContent(), 'open.bigmodel.cn', `${size}: the host of the chosen region`);
   assert.equal(await field('h5-backend-glm-key').getAttribute('placeholder'), 'Paste a key');
   assert.match(await page.locator('#h5-backend-glm').textContent(), /A standard key is billed by use\. Stored encrypted, never shown again\./);
   // The Coding Plan key: a second masked field of GLM only, with its helper line; DeepSeek has none.
@@ -163,13 +166,14 @@ async function cardChecks(browser, wide) {
   await shot(page, `${size}-1-glm-empty.png`);
 
   // GLM: the region alone turns Save on; the body carries the region and the three (empty) models, and no key.
-  await press(page.locator('#h5-backend-glm-region input[value="intl"]'));
+  await press(page.locator('#h5-backend-glm-region button[value="intl"]'));
+  assert.equal(await page.locator('#h5-backend-glm-host').textContent(), 'api.z.ai');
   assert.equal(await field('h5-backend-glm-save').isDisabled(), false, `${size}: another region turns Save on`);
   assert.equal(await field('h5-backend-deepseek-save').isDisabled(), true, `${size}: the other block is not touched`);
   await press(field('h5-backend-glm-save'));
   await page.waitForFunction(() => document.getElementById('h5-backend-glm-save')?.disabled && document.getElementById('h5-backend-glm-feedback')?.textContent === 'Saved', null, SHORT);
   assert.deepEqual(server.puts.at(-1), { backend: 'glm', region: 'intl', claude_model: '', claude_small_model: '' }, `${size}: region alone, no key, empty models`);
-  assert.equal(await page.locator('#h5-backend-glm-region input[value="intl"]').isChecked(), true, `${size}: the region stays as saved`);
+  assert.equal(await page.locator('#h5-backend-glm-region button[value="intl"]').getAttribute('aria-pressed'), 'true', `${size}: the region stays as saved`);
   assert.equal(await source('glm'), 'none', `${size}: still no key`);
   assert.equal(await field('h5-backend-glm-clear').isDisabled(), true, `${size}: nothing to clear yet`);
 
@@ -179,9 +183,10 @@ async function cardChecks(browser, wide) {
   assert.equal(await field('h5-backend-glm-save').isDisabled(), false, `${size}: a typed key turns Save on`);
   await shot(page, `${size}-2-glm-typed.png`);
   await press(field('h5-backend-glm-save'));
-  await page.waitForFunction(() => document.getElementById('h5-backend-glm-key-line')?.dataset.source === 'own', null, SHORT);
+  await waitSource('glm', 'own');
   assert.deepEqual(server.puts.at(-1), { backend: 'glm', api_key: GLM_KEY, region: 'intl', claude_model: 'glm-5.1', claude_small_model: '' }, `${size}: the key, the region and the models are sent`);
-  assert.equal((await page.locator('#h5-backend-glm-key-line').textContent()).trim(), 'Key saved.');
+  assert.equal(await rowState('glm'), 'Key saved');
+  assert.equal(await page.locator('#h5-backend-glm-key-line').count(), 0, `${size}: a saved key needs no sentence`);
   assert.equal(await field('h5-backend-glm-key').inputValue(), '', `${size}: the key is not filled back`);
   assert.match(await field('h5-backend-glm-key').getAttribute('placeholder'), /^•+$/, `${size}: dots stand for a saved key`);
   assert.equal(await field('h5-backend-glm-claude-model').inputValue(), 'glm-5.1', `${size}: the model comes back as saved`);
@@ -200,10 +205,10 @@ async function cardChecks(browser, wide) {
   await field('h5-backend-glm-plan-key').fill(PLAN_KEY);
   assert.equal(await field('h5-backend-glm-save').isDisabled(), false, `${size}: a typed Coding Plan key turns Save on`);
   await press(field('h5-backend-glm-save'));
-  await page.waitForFunction(() => document.getElementById('h5-backend-glm-key-line')?.dataset.source === 'plan', null, SHORT);
+  await waitSource('glm', 'plan');
   assert.equal(server.puts.at(-1).coding_plan_key, PLAN_KEY, `${size}: the Coding Plan key is sent under its own name`);
   assert.equal(server.puts.at(-1).api_key, undefined, `${size}: the API key is not resent`);
-  assert.equal((await page.locator('#h5-backend-glm-key-line').textContent()).trim(), 'Coding Plan key saved. Claude sessions use it first.');
+  assert.equal(await rowState('glm'), 'Coding Plan key saved');
   assert.equal(await field('h5-backend-glm-plan-key').inputValue(), '', `${size}: the Coding Plan key is not filled back`);
   assert.match(await field('h5-backend-glm-plan-key').getAttribute('placeholder'), /^•+$/, `${size}: dots stand for a saved Coding Plan key`);
   assert.equal(await field('h5-backend-glm-plan-clear').isDisabled(), false, `${size}: its Clear is on`);
@@ -214,7 +219,7 @@ async function cardChecks(browser, wide) {
   assert.equal(await page.locator('#h5-confirm-title').textContent(), 'Clear the Coding Plan key?');
   assert.match(await page.locator('#h5-confirm').textContent(), /Claude sessions on GLM use the API key instead\./);
   await press(page.locator('#h5-confirm-accept'));
-  await page.waitForFunction(() => document.getElementById('h5-backend-glm-key-line')?.dataset.source === 'own', null, SHORT);
+  await waitSource('glm', 'own');
   assert.deepEqual(server.puts.at(-1), { backend: 'glm', clear_coding_plan_key: true }, `${size}: its own clear flag`);
 
   // A model alone: the key is not sent again.
@@ -236,7 +241,7 @@ async function cardChecks(browser, wide) {
   await field('h5-backend-deepseek-key').fill(DS_KEY);
   await field('h5-backend-deepseek-claude-small').fill('deepseek-v4-lite');
   await press(field('h5-backend-deepseek-save'));
-  await page.waitForFunction(() => document.getElementById('h5-backend-deepseek-key-line')?.dataset.source === 'own', null, SHORT);
+  await waitSource('deepseek', 'own');
   assert.deepEqual(server.puts.at(-1), { backend: 'deepseek', api_key: DS_KEY, claude_model: '', claude_small_model: 'deepseek-v4-lite' }, `${size}: DeepSeek has no region in its body`);
   assert.equal((await page.locator('#h5-backend-deepseek-key-line').textContent()).trim(), 'Own key saved. It is used before the translator key.');
   assert.match(await page.locator('#h5-backend-deepseek').textContent(), /Type a new key to replace it\. The saved one is never shown\./);
@@ -267,16 +272,17 @@ async function cardChecks(browser, wide) {
   await page.locator('#h5-confirm').waitFor(SHORT);
   assert.equal(await page.locator('#h5-confirm-title').textContent(), 'Clear the GLM key?');
   await press(page.locator('#h5-confirm-accept'));
-  await page.waitForFunction(() => document.getElementById('h5-backend-glm-key-line')?.dataset.source === 'none', null, SHORT);
+  await waitSource('glm', 'none');
+  assert.equal((await page.locator('#h5-backend-glm-key-line').textContent()).trim(), 'No key yet. Sessions on GLM cannot start.');
   assert.deepEqual(server.puts.at(-1), { backend: 'glm', clear: true }, `${size}: GLM clear`);
-  assert.equal(await page.locator('#h5-backend-glm-region input[value="intl"]').isChecked(), true, `${size}: the region survives clearing the key`);
+  assert.equal(await page.locator('#h5-backend-glm-region button[value="intl"]').getAttribute('aria-pressed'), 'true', `${size}: the region survives clearing the key`);
   assert.deepEqual(t.pageErrors, [], `${size}: no browser runtime errors`);
   await t.context.close();
 
   // No DeepSeek key anywhere: the line says so.
   const bare = await openPage(browser, wide, { deepseek: 'none' });
   await bare.open('agent-backends');
-  await bare.page.waitForFunction(() => document.getElementById('h5-backend-deepseek-key-line')?.dataset.source, null, SHORT);
+  await bare.page.waitForFunction(() => document.getElementById('h5-backend-deepseek')?.dataset.source, null, SHORT);
   assert.equal(await bare.page.locator('#h5-backend-deepseek-key-line').getAttribute('data-source'), 'none', `${size}: no DeepSeek key`);
   assert.equal((await bare.page.locator('#h5-backend-deepseek-key-line').textContent()).trim(), 'No key yet. Save one here, or save one for the Chinese-to-English input.');
   assert.equal(await bare.page.locator('#h5-backend-deepseek-key').getAttribute('placeholder'), 'Paste a key to use another one');

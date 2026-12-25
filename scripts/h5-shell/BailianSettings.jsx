@@ -4,16 +4,17 @@ import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import TextField from './TextField.jsx';
 import { api, t } from './common.jsx';
-import { Hint, Section, failure, useFeedback, Feedback } from './Form.jsx';
+import { ChoiceRow, RowAnchor, RowNotes } from './SettingRows.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { emitVoiceStatus, onVoiceStatus } from './bailian-status.mjs';
 import { REGIONS, fetchVoiceStatus, saveBailianKey, voiceState } from './learn-voice.mjs';
 
-// The Bailian key of the Learn voice ("Bailian voice" in docs/design/learn-english-voice.md), in two places: the card "Bailian" of Settings → Alibaba Cloud
+// The Bailian key of the Learn voice ("Bailian voice" in docs/design/learn-english-voice.md), in two places: the row "Bailian" of Settings → Keys and storage
 // (`BailianSection`, the Shared tab) and the voice settings of the Learn page (Learn.jsx), which draw the same `BailianKey`. The key and the workspace are
 // core settings (learn-voice.mjs: `coreFetch`); the region is the learning setting `voice_region`, shared like the rest of Audio.
 const tf = (template, ...values) => t(template).replace(/\{(\d)\}/g, (all, number) => String(values[Number(number) - 1]));
 const VOICE_FAILURE = 'The Bailian voice is not available right now';
+const REGION_OPTIONS = [['beijing', 'Beijing'], ['singapore', 'Singapore']];
 
 // The Bailian key: a workspace id and a write-only key with Save, or "Key saved" with Remove once the server has one (a key without a workspace id asks for it).
 export function BailianKey({ state, busy, onSaved }) {
@@ -84,13 +85,12 @@ export function BailianKey({ state, busy, onSaved }) {
   );
 }
 
-// The card "Bailian" (`#h5-sec-bailian`): the region of the voice, then the key and the workspace. The status is read each time the group opens and follows a save
-// made on the Learn page (bailian-status.mjs).
+// The row "Bailian" (`#h5-sec-bailian`): the region of the voice, saved when it is chosen, and under it the key and the workspace. The status is read
+// each time the group opens and follows a save made on the Learn page (bailian-status.mjs).
 export function BailianSection({ opened }) {
   const [status, setStatus] = useState(null);
   const [region, setRegion] = useState('');
   const [busy, setBusy] = useState(false);
-  const [feedback, say] = useFeedback();
   useEffect(() => onVoiceStatus(setStatus), []);
   useEffect(() => {
     if (!opened) return;
@@ -101,26 +101,22 @@ export function BailianSection({ opened }) {
   }, [opened]);
   const chooseRegion = async value => {
     setBusy(true);
-    say('');
-    try { await api('PUT', '/api/learn/settings', { voice_region: value }); setRegion(value); say('Saved'); }
-    catch (error) { say(failure(error), true); }
+    try { await api('PUT', '/api/learn/settings', { voice_region: value }); setRegion(value); }
     finally { setBusy(false); }
   };
   const state = voiceState(status);
   const missing = state.reason === 'unsupported' || state.reason === 'home_older';
   return (
-    <Section id="bailian" title="Bailian" aside={<ScopeLabel scope="shared" />}>
-      <Hint>{t('Used by the Bailian voice of English learning and by voice input. The key and the workspace must belong to the region chosen here.')}</Hint>
-      {region ? (
-        <TextField id="h5-bailian-region" select size="small" fullWidth label={t('Region')} value={region} disabled={busy} slotProps={{ select: { native: true } }} onChange={event => { if (event.target.value !== region) void chooseRegion(event.target.value); }}>
-          <option value="beijing">{t('Beijing')}</option>
-          <option value="singapore">{t('Singapore')}</option>
-        </TextField>
-      ) : null}
-      {missing ? <Typography id="h5-bailian-unsupported" variant="body2" color="text.secondary">{t("This engine has no Bailian voice yet. This device's voices read until it is updated.")}</Typography> : null}
-      {state.reason === 'offline' ? <Typography id="h5-bailian-offline" variant="body2" color="text.secondary">{t('The Bailian voice is on a normal computer, which cannot be reached right now')}</Typography> : null}
-      {!missing && state.ready !== null ? <BailianKey state={state} busy={busy} onSaved={next => { setStatus(next); emitVoiceStatus(next); }} /> : null}
-      <Feedback id="h5-bailian-feedback" feedback={feedback} />
-    </Section>
+    <RowAnchor sec="bailian">
+      <ChoiceRow
+        id="h5-bailian-region" sec="bailian" title="Bailian" desc={t('The voice of Learn and voice input. The key and the workspace must belong to this region.')}
+        side={<ScopeLabel scope="shared" />} value={region} options={REGION_OPTIONS} save={chooseRegion} disabled={!region || busy} errorId="h5-bailian-feedback"
+      />
+      <RowNotes>
+        {missing ? <Typography id="h5-bailian-unsupported" variant="body2" color="text.secondary">{t("This engine has no Bailian voice yet. This device's voices read until it is updated.")}</Typography> : null}
+        {state.reason === 'offline' ? <Typography id="h5-bailian-offline" variant="body2" color="text.secondary">{t('The Bailian voice is on a normal computer, which cannot be reached right now')}</Typography> : null}
+        {!missing && state.ready !== null ? <BailianKey state={state} busy={busy} onSaved={next => { setStatus(next); emitVoiceStatus(next); }} /> : null}
+      </RowNotes>
+    </RowAnchor>
   );
 }

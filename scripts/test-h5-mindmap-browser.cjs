@@ -351,6 +351,7 @@ const CASES = {
       const nav = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--h5-nav-width')) || 0;
       return { rect, bar, innerWidth: window.innerWidth, innerHeight: window.innerHeight, nav };
     });
+    await page.waitForFunction(() => !document.getAnimations().some(a => /^h5-motion:panel/.test(a.id) && a.playState !== 'finished')); // the panel has arrived
     let g = await read();
     check(g.nav === 48, `the rail is 48px wide: ${g.nav}`);
     check(g.rect.left === g.nav, `the layer starts right of the rail: ${JSON.stringify(g.rect)}`);

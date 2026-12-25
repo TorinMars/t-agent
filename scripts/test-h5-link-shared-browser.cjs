@@ -232,7 +232,7 @@ const openGroup = async (page, part) => {
   const id = GROUP_OF[part] || part;
   await openSettingsGroup(page, id);
   await page.locator(`#h5-sec-${part}`).scrollIntoViewIfNeeded();
-  if (part === 'oss') await openRow(page, part);
+  await openRow(page, part);
 };
 const enabled = (page, id) => page.waitForFunction(button => !document.getElementById(button).disabled, id);
 

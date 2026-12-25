@@ -107,7 +107,8 @@ const APPS = [
 const byKey = key => APPS.find(app => app.key === key);
 const openApp = (page, app) => page.evaluate(([name, arg]) => window.H5UI.actions[name](arg), app.open);
 const panelNow = page => page.evaluate(() => { const s = window.H5UI.get(); return s.settingsOpen ? 'settings' : s.app ? s.app.id : s.attention && s.attention.open ? 'attention' : null; });
-const settle = page => page.waitForTimeout(500);
+// A moment for what follows a change, then until no panel of the page is on its way (a loaded machine takes longer than any fixed time).
+const settle = async page => { await page.waitForTimeout(500); await page.waitForFunction(() => !document.getAnimations().some(a => a.playState === 'running' && String(a.id).startsWith('h5-motion:panel'))); };
 const rect = (page, selector) => page.locator(selector).first().evaluate(el => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), right: Math.round(r.right), bottom: Math.round(r.bottom) }; });
 const terminalSize = page => page.evaluate(() => { const r = document.querySelector('.xterm').getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}`; });
 const inTerminal = page => page.evaluate(() => Boolean(document.activeElement && document.activeElement.classList.contains('xterm-helper-textarea')));
@@ -265,67 +266,93 @@ async function computer(browser, viewport, shots) {
 }
 
 // The panel's motion on a computer: it comes down from the top and goes back up, only its transform changing ("The panel" in
-// docs/design/page-navigation.md). With reduced motion both are immediate.
-// Records each frame: where the plate, the Drawers' papers and the mind map are drawn, and how opaque.
-const watchMotion = page => page.evaluate(() => {
-  window.__frames = [];
-  window.__animated = new Set();
-  window.__watching = true;
-  const tick = () => {
-    if (!window.__watching) return;
-    const frame = {};
-    const parts = [['plate', document.querySelector('#h5-panel-plate')], ['map', document.querySelector('#h5-mindmap:not([hidden])')],
-      ...[...document.querySelectorAll('.h5-layer')].map(el => [el.closest('.MuiModal-root').id, el])];
-    for (const [name, el] of parts) {
-      if (!el || getComputedStyle(el).visibility === 'hidden') continue;
-      let opacity = 1;
-      for (let node = el; node; node = node.parentElement) opacity *= Number(getComputedStyle(node).opacity);
-      const r = el.getBoundingClientRect();
-      frame[name] = { opacity, x: Math.round(r.x), y: Math.round(r.y), h: Math.round(r.height) };
-      for (const animation of el.getAnimations()) for (const key of animation.effect.getKeyframes()) for (const property of Object.keys(key)) {
-        if (!['offset', 'computedOffset', 'easing', 'composite'].includes(property)) window.__animated.add(property);
-      }
-    }
-    window.__frames.push(frame);
-    requestAnimationFrame(tick);
+// docs/design/page-navigation.md). Nothing here samples a moving panel at a moment in time: the page records every animation it starts, every CSS
+// transition and every part taken away, in order; and where a state in the middle is looked at, the animations are held (paused) until it has been.
+const recordMotion = page => page.evaluate(() => {
+  const nameOf = el => {
+    if (el.id === 'h5-panel-plate') return 'plate';
+    if (el.id === 'h5-mindmap') return 'map';
+    if (el.classList && el.classList.contains('h5-layer')) return el.closest('.MuiModal-root').id;
+    if (el.matches && el.matches('#h5-command-bar .MuiDialog-container, .h5-command-paper')) return 'command'; // not the scrim behind it, which fades
+    return null;
   };
-  tick();
+  window.__log = [];
+  window.__held = null;
+  if (window.__recording) return;
+  window.__recording = true;
+  const animate = Element.prototype.animate;
+  Element.prototype.animate = function (frames, options) {
+    const animation = animate.call(this, frames, options);
+    const name = nameOf(this);
+    if (!name) return animation;
+    const entry = { type: 'animate', name, from: frames[0].transform, to: frames.at(-1).transform, properties: [...new Set(frames.flatMap(Object.keys))] };
+    window.__log.push(entry);
+    animation.addEventListener('finish', () => window.__log.push({ type: 'finish', name }));
+    if (window.__held) { animation.pause(); window.__held.push({ name, animation }); }
+    return animation;
+  };
+  for (const type of ['transitionrun', 'transitionend']) document.addEventListener(type, event => {
+    const name = nameOf(event.target);
+    if (name) window.__log.push({ type, name, property: event.propertyName });
+  }, true);
+  // A part is gone when it leaves the page or is hidden (the plate is remembered by its id).
+  const shown = new Map();
+  const look = () => {
+    const now = new Map();
+    for (const el of document.querySelectorAll('#h5-panel-plate, .h5-layer, #h5-mindmap:not([hidden])')) if (el.style.visibility !== 'hidden') now.set(el, nameOf(el));
+    for (const [el, name] of shown) if (!now.has(el)) window.__log.push({ type: 'gone', name });
+    shown.clear();
+    for (const [el, name] of now) shown.set(el, name);
+  };
+  new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'hidden'] });
+  look();
 });
-const seenFrames = page => page.evaluate(() => { window.__watching = false; return { frames: window.__frames, animated: [...window.__animated] }; });
-const ys = (frames, name) => frames.filter(frame => frame[name]).map(frame => frame[name].y);
-const travelling = (list, height) => list.filter(y => y < -2 && y > -height + 2);
-const monotonic = (list, direction) => list.every((y, i) => i === 0 || (y - list[i - 1]) * direction >= -1);
+const clearLog = page => page.evaluate(() => { window.__log = []; });
+const logged = page => page.evaluate(() => window.__log);
+const holdMotion = page => page.evaluate(() => { window.__held = []; });
+const releaseMotion = page => page.evaluate(() => { const held = window.__held || []; window.__held = null; for (const { animation } of held) if (animation.playState === 'paused') animation.play(); });
+const animations = (log, name) => log.filter(entry => entry.type === 'animate' && entry.name === name);
+const indexOf = (log, type, name) => log.findIndex(entry => entry.type === type && entry.name === name);
+const ABOVE = 'translateY(-100%)';
 const paperName = app => (app.key === 'maps' ? 'map' : app.root.slice(1));
+const onlyTransform = (log, label) => {
+  for (const entry of log) {
+    if (entry.type === 'animate' && entry.name !== 'command') assert.deepEqual(entry.properties, ['transform'], `${label}: ${entry.name} animates its transform only`);
+    if (entry.type === 'transitionrun') assert.notEqual(entry.property, 'opacity', `${label}: ${entry.name} does not fade`);
+  }
+};
+const open = (page, name) => page.locator(name === 'map' ? '#h5-mindmap' : `#${name} .h5-layer`);
 
 async function motion(browser, reducedMotion) {
   const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
   if (reducedMotion) await page.emulateMedia({ reducedMotion: 'reduce' });
-  for (const key of ['settings', 'settings', 'mail', 'mail', 'attention', 'maps', 'maps']) {
+  await recordMotion(page);
+  // Every app of the panel (a page over Settings has its own check in `switching`), the first opening with its code still to be read and some again after.
+  for (const key of [...APPS.filter(entry => !entry.back).map(entry => entry.key), 'settings', 'mail', 'maps']) {
     const app = byKey(key);
     const part = paperName(app);
     for (const [step, act] of [['open', () => openApp(page, app)], ['close', () => page.locator(app.close).click()]]) {
       const label = `${reducedMotion ? 'reduced: ' : ''}${key} ${step}`;
-      await watchMotion(page);
+      await clearLog(page);
       await act();
       if (step === 'open') await page.locator(app.title).first().waitFor({ state: 'visible' });
+      else await open(page, part).waitFor({ state: 'hidden' });
       await settle(page);
-      const { frames, animated } = await seenFrames(page);
-      for (const frame of frames) for (const [name, at] of Object.entries(frame)) {
-        assert.equal(at.x, 48, `${label}: ${name} never leaves the right of the rail`);
-        assert.equal(at.opacity, 1, `${label}: ${name} does not fade`);
-      }
-      // An opening is seen on the paper, or on the plate when the screen's code came after the plate had arrived.
-      const moved = [...travelling(ys(frames, part), 900), ...(step === 'open' ? travelling(ys(frames, 'plate'), 900) : [])];
-      if (reducedMotion) {
-        assert.equal(frames.flatMap(Object.values).filter(at => at.y !== 0).length, 0, `${label}: immediate`);
+      const log = await logged(page);
+      onlyTransform(log, label);
+      const moved = [...animations(log, part), ...animations(log, 'plate')];
+      if (reducedMotion) assert.equal(moved.length, 0, `${label}: immediate`);
+      else if (step === 'open') {
+        // Seen once: the plate's slide, and the paper's own only as part of it (or its own slide from the top), never a second one.
+        assert.ok(moved.length > 0, `${label}: it is seen to slide`);
+        for (const name of ['plate', part]) assert.ok(animations(log, name).length <= 1, `${label}: ${name} slides once at most`);
+        for (const entry of moved) assert.deepEqual([entry.from, entry.to], [ABOVE, 'none'], `${label}: ${entry.name} comes from above the window`);
       } else {
-        assert.ok(moved.length > 0, `${label}: it is seen to slide (${JSON.stringify(ys(frames, part).slice(0, 20))})`);
-        assert.deepEqual(animated, ['transform'], `${label}: only the transform is animated`);
-        for (const name of step === 'open' ? [part, 'plate'] : [part]) assert.ok(monotonic(ys(frames, name), step === 'open' ? 1 : -1), `${label}: ${name}: one way, once (${JSON.stringify(ys(frames, name))})`);
+        assert.deepEqual(animations(log, part).map(entry => [entry.from, entry.to]), [['none', ABOVE]], `${label}: the panel goes back up`);
+        assert.equal(animations(log, 'plate').length, 0, `${label}: the plate does not travel`);
+        assert.ok(indexOf(log, 'gone', 'plate') >= 0 && indexOf(log, 'gone', 'plate') < indexOf(log, 'finish', part), `${label}: the plate goes at once`);
       }
-      if (step === 'close') assert.equal(ys(frames, 'plate').filter(y => y !== 0).length, 0, `${label}: the plate goes at once`);
-      assert.equal(Boolean(frames.at(-1)[part]), step === 'open', `${label}: where it ends`);
-      if (step === 'open') assert.equal(frames.at(-1)[part].y, 0, `${label}: at its place`);
+      if (step === 'open') assert.deepEqual(await rect(page, key === 'maps' ? '#h5-mindmap' : `${app.root} .h5-layer`).then(r => [r.x, r.y]), [48, 0], `${label}: at its place`);
     }
   }
   if (!reducedMotion) {
@@ -334,104 +361,175 @@ async function motion(browser, reducedMotion) {
     await settle(page);
     assert.notEqual(await page.locator('#h5-settings .h5-layer').evaluate(el => getComputedStyle(el).boxShadow), 'none', 'the paper has its shadow');
     assert.equal(await page.locator('#h5-settings').evaluate(el => getComputedStyle(el).overflow), 'hidden', 'nothing is drawn outside the rectangle');
-    // Closed while it comes down and opened while it goes up: it turns from where it is.
+    // Closed while it comes down, and opened again while it goes up: it turns from where it is.
     await closeAll(page);
-    await watchMotion(page);
+    await open(page, 'h5-settings').waitFor({ state: 'hidden' });
+    await clearLog(page);
+    await holdMotion(page);
     await openApp(page, byKey('settings'));
-    await page.waitForTimeout(80);
-    await page.evaluate(() => window.H5UI.actions.closeSettings());
-    await page.waitForTimeout(60);
-    await openApp(page, byKey('settings'));
+    await page.waitForFunction(() => window.__held.some(entry => entry.name === 'h5-settings' || entry.name === 'plate'));
+    await page.locator('#h5-settings-title').waitFor({ state: 'attached' });
+    await page.waitForFunction(() => window.__held.some(entry => entry.name === 'h5-settings'));
+    for (const [step, act] of [['closed on its way down', 'closeSettings'], ['opened on its way up', 'openSettings']]) {
+      await page.evaluate(() => { for (const { animation } of window.__held) if (animation.playState === 'paused') animation.currentTime = 80; });
+      const count = animations(await logged(page), 'h5-settings').length;
+      await page.evaluate(name => window.H5UI.actions[name](), act);
+      await page.waitForFunction(n => window.__log.filter(entry => entry.type === 'animate' && entry.name === 'h5-settings').length > n, count);
+      const turn = animations(await logged(page), 'h5-settings').at(-1);
+      assert.match(turn.from, /^matrix/, `${step}: it starts where it is seen (${JSON.stringify(turn)})`);
+    }
+    await releaseMotion(page);
     await settle(page);
-    const turned = ys((await seenFrames(page)).frames, 'h5-settings');
-    assert.ok(turned.every((y, i) => i === 0 || Math.abs(y - turned[i - 1]) < 500), `no jump (${JSON.stringify(turned)})`);
-    assert.equal(turned.at(-1), 0);
   }
   await closeAll(page);
   await context.close();
 }
 
-// One panel taking another's place slides down over it; the old one stays still until it has arrived. A page over Settings slides down and goes back up.
+// One panel taking another's place slides down over it; the old one stays still until it has arrived, and the focus is in the new one as it comes. A page
+// over Settings slides down and goes back up.
 async function switching(browser) {
   const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
   await openApp(page, byKey('settings'));
   await page.locator('#h5-settings-title').waitFor({ state: 'visible' });
   await settle(page);
+  await recordMotion(page);
   for (const [from, to] of [['settings', 'mail'], ['mail', 'maps'], ['maps', 'settings'], ['settings', 'attention'], ['attention', 'learn'], ['learn', 'settings']]) {
     const old = paperName(byKey(from));
     const next = paperName(byKey(to));
-    await watchMotion(page);
-    await openApp(page, byKey(to));
-    await page.locator(byKey(to).title).first().waitFor({ state: 'visible' });
-    await settle(page);
-    const { frames } = await seenFrames(page);
     const label = `${from} to ${to}`;
-    assert.ok(travelling(ys(frames, next), 900).length > 0, `${label}: the new one slides (${JSON.stringify(ys(frames, next).slice(0, 20))})`);
-    assert.equal(ys(frames, old).filter(y => y !== 0).length, 0, `${label}: the old one stays still`);
-    for (const frame of frames) {
-      if (!frame[next] || frame[next].y !== 0) assert.ok(frame[old] || !frame[next], `${label}: the old one is there until the new one has arrived (${JSON.stringify(frame)})`);
-      assert.deepEqual([frame.plate?.y, frame.plate?.opacity], [0, 1], `${label}: the plate stays`);
-    }
-    assert.equal(Boolean(frames.at(-1)[old]), false, `${label}: the old one is gone`);
+    await clearLog(page);
+    await holdMotion(page);
+    await openApp(page, byKey(to));
+    await page.waitForFunction(name => window.__held.some(entry => entry.name === name), next);
+    // In the middle of the change: the old one is still there, unmoved and inert, over the plate.
+    assert.equal(await open(page, old).count(), 1, `${label}: the old one is there while the new one comes`);
+    assert.ok(await open(page, old).evaluate(el => Boolean(el.closest('[inert]'))), `${label}: the old one is inert`);
+    assert.equal(await page.locator('#h5-panel-plate').count(), 1, `${label}: the plate stays`);
+    if (next !== 'map') assert.ok(await open(page, next).evaluate(el => el.closest('.MuiModal-root').contains(document.activeElement)), `${label}: the focus is in the new one as it comes down`);
+    let log = await logged(page);
+    assert.deepEqual(animations(log, next).map(entry => [entry.from, entry.to]), [[ABOVE, 'none']], `${label}: the new one slides down`);
+    await releaseMotion(page);
+    await page.waitForFunction(name => window.__log.some(entry => entry.type === 'gone' && entry.name === name), old);
+    log = await logged(page);
+    onlyTransform(log, label);
+    assert.equal(animations(log, old).length, 0, `${label}: the old one stays still`);
+    assert.equal(animations(log, 'plate').length, 0, `${label}: the plate stays still`);
+    assert.equal(indexOf(log, 'gone', 'plate'), -1, `${label}: the plate stays`);
+    assert.ok(indexOf(log, 'finish', next) >= 0 && indexOf(log, 'finish', next) < indexOf(log, 'gone', old), `${label}: the old one is taken away after the new one has arrived (${JSON.stringify(log)})`);
+    await settle(page);
   }
   // A page over Settings.
   const page2 = byKey('browser');
-  for (const [step, act] of [['open', () => page.evaluate(() => window.H5UI.actions.openSettings('app:browser'))], ['back', () => page.locator(page2.back).click()]]) {
-    await watchMotion(page);
+  const name = page2.root.slice(1);
+  for (const [step, act, ends] of [['open', () => page.evaluate(() => window.H5UI.actions.openSettings('app:browser')), [ABOVE, 'none']], ['back', () => page.locator(page2.back).click(), ['none', ABOVE]]]) {
+    await clearLog(page);
     await act();
+    await page.locator(page2.root).waitFor({ state: step === 'open' ? 'attached' : 'detached' });
     await settle(page);
-    const { frames } = await seenFrames(page);
-    const list = ys(frames, page2.root.slice(1));
-    assert.ok(travelling(list, 900).length > 0, `a page over Settings, ${step}: it slides (${JSON.stringify(list.slice(0, 20))})`);
-    assert.ok(monotonic(list, step === 'open' ? 1 : -1), `a page over Settings, ${step}: one way`);
-    assert.equal(ys(frames, 'h5-settings').filter(y => y !== 0).length, 0, `a page over Settings, ${step}: Settings stays`);
-    assert.equal(await page.locator(page2.root).count(), step === 'open' ? 1 : 0);
+    const log = await logged(page);
+    assert.deepEqual(animations(log, name).map(entry => [entry.from, entry.to]), [ends], `a page over Settings, ${step}: it slides`);
+    assert.equal(animations(log, 'h5-settings').length, 0, `a page over Settings, ${step}: Settings stays`);
   }
   // Closed with the page open: the page goes up with Settings.
   await page.evaluate(() => window.H5UI.actions.openSettings('app:browser'));
+  await page.locator(page2.close).waitFor();
   await settle(page);
-  await watchMotion(page);
+  await clearLog(page);
   await page.locator(page2.close).click();
-  await settle(page);
-  const { frames } = await seenFrames(page);
-  assert.ok(travelling(ys(frames, page2.root.slice(1)), 900).length > 0, 'the page is seen to go up when Settings closes');
+  await page.locator(page2.root).waitFor({ state: 'detached' });
+  assert.deepEqual(animations(await logged(page), name).map(entry => [entry.from, entry.to]), [['none', ABOVE]], 'the page is seen to go up when Settings closes');
   // The command bar comes down from the top edge and goes back up, without fading.
   for (const [step, act] of [['open', 'openCommandBar'], ['close', 'closeCommandBar']]) {
-    const seen = await page.evaluate(name => new Promise(done => {
-      const list = [];
-      const until = performance.now() + 600;
-      const tick = () => {
-        const el = document.querySelector('.h5-command-paper');
-        if (el) list.push({ y: Math.round(el.getBoundingClientRect().y), opacity: Number(getComputedStyle(el.parentElement).opacity) * Number(getComputedStyle(el).opacity) });
-        if (performance.now() < until) requestAnimationFrame(tick);
-        else done(list);
-      };
-      window.H5UI.actions[name]();
-      tick();
-    }), act);
-    assert.ok(seen.some(at => at.y < 0), `command bar ${step}: it comes from above the window (${JSON.stringify(seen.slice(0, 10))})`);
-    assert.ok(seen.every(at => at.opacity === 1), `command bar ${step}: no fade`);
+    await clearLog(page);
+    await page.evaluate(action => window.H5UI.actions[action](), act);
+    // MUI takes the bar away by its own timer, so the start of the transition is what is waited for, then the bar's end state.
+    await page.waitForFunction(() => window.__log.some(entry => entry.type === 'transitionrun' && entry.name === 'command' && entry.property === 'transform'));
+    await page.locator('#h5-command-input').waitFor({ state: step === 'open' ? 'visible' : 'detached' });
+    assert.equal((await logged(page)).some(entry => entry.name === 'command' && entry.property === 'opacity'), false, `command bar ${step}: no fade`);
   }
   await context.close();
 }
 
-// A screen whose code arrives late: the opening is still one slide. Within the plate's slide the paper joins it; after it, the paper is there in place.
-async function lateChunk(browser, delay) {
+// The focus goes back to the page as a panel starts to go up, also after dialogs in it, and what is typed then reaches the terminal.
+async function focusReturn(browser) {
   const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
-  let held = 0;
-  await page.route(`${ORIGIN}/js/chunks/**`, async route => { held += 1; await new Promise(done => setTimeout(done, delay)); await route.fallback(); });
-  await watchMotion(page);
-  await openApp(page, byKey('mesh'));
-  await page.locator('#h5-mesh-page .h5-app-sheet-title').waitFor({ state: 'visible' });
+  await page.locator('.xterm').first().click();
+  await openApp(page, byKey('settings'));
+  await page.evaluate(() => window.H5UI.actions.openSettings('connection-details'));
+  await page.locator('#h5-devices-advanced-toggle').click();
+  await page.locator('#h5-engine-connect-open').click();
+  const dialog = page.locator('.MuiDialog-root .MuiDialog-paper').last();
+  await dialog.waitFor({ state: 'visible' });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.locator('#h5-close-settings').focus();
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-settings .h5-layer').waitFor({ state: 'hidden' });
+  assert.ok(await inTerminal(page), 'after a dialog in Settings, closed with Escape: the focus is on the terminal');
+  await openApp(page, byKey('settings'));
+  await page.locator('#h5-settings-title').waitFor({ state: 'visible' });
   await settle(page);
-  const { frames } = await seenFrames(page);
-  const label = `chunk ${delay}ms late`;
+  await recordMotion(page);
+  await holdMotion(page);
+  await page.locator('#h5-close-settings').click();
+  await page.waitForFunction(() => window.__held.some(entry => entry.name === 'h5-settings'));
+  // The panel is still on its way up (held).
+  await page.waitForFunction(() => document.activeElement && document.activeElement.classList.contains('xterm-helper-textarea'));
+  assert.equal(await page.locator('#h5-settings .h5-layer').evaluate(el => Boolean(el.closest('[inert]'))), true, 'the leaving panel is inert');
+  await page.keyboard.type('q');
+  await page.waitForFunction(() => window.sockets.some(socket => socket.sent.some(data => data === 'q' || data.includes('"q"'))));
+  assert.equal(await page.locator('#h5-settings .h5-layer').count(), 1, 'typed while the panel was still there');
+  await releaseMotion(page);
+  await page.locator('#h5-settings .h5-layer').waitFor({ state: 'hidden' });
+  await context.close();
+}
+
+// All apps gives the focus back by the same rule, as it starts to go up: to the terminal after a mouse press on the rail, to the rail button that was opened by key.
+async function appsFocus(browser) {
+  const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
+  const list = page.locator('#h5-all-apps');
+  for (const how of ['escape', 'button', 'key']) {
+    await page.locator('.xterm').first().click();
+    if (how === 'key') { await page.locator('#h5-nav-apps').focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); }
+    else await page.locator('#h5-nav-apps').click();
+    await page.locator('#h5-all-apps-grid').waitFor({ state: 'visible' });
+    await list.evaluate(node => { window.__inert = false; new MutationObserver(() => { if (node.inert) window.__inert = true; }).observe(node, { attributes: true, attributeFilter: ['inert'] }); });
+    if (how === 'button') await page.locator('#h5-all-apps-close').click(); else await page.keyboard.press('Escape');
+    const expected = how === 'key' ? 'h5-nav-apps' : 'xterm-helper-textarea';
+    await page.waitForFunction(want => document.activeElement.id === want || document.activeElement.classList.contains(want), expected);
+    await list.waitFor({ state: 'detached' });
+    assert.ok(await page.evaluate(want => document.activeElement.id === want || document.activeElement.classList.contains(want), expected), `All apps closed by ${how}: the focus is on ${expected}`);
+    assert.ok(await page.evaluate(() => window.__inert), 'All apps was inert on its way up');
+  }
+  await context.close();
+}
+
+// A screen whose code arrives late: the opening is still one slide. While the plate still moves the paper joins it; after it has arrived, the paper is there
+// in place.
+async function lateChunk(browser, arrived) {
+  const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
+  let release;
+  const gate = new Promise(done => { release = done; });
+  let held = 0;
+  await page.route(`${ORIGIN}/js/chunks/**`, async route => { held += 1; await gate; await route.fallback(); });
+  await recordMotion(page);
+  if (!arrived) await holdMotion(page);
+  await openApp(page, byKey('mesh'));
+  await page.waitForFunction(() => window.__log.some(entry => entry.type === 'animate' && entry.name === 'plate'));
+  if (arrived) await page.waitForFunction(() => window.__log.some(entry => entry.type === 'finish' && entry.name === 'plate'));
+  else await page.evaluate(() => { window.__held[0].animation.currentTime = 100; });
+  release();
+  await page.locator('#h5-mesh-page .h5-app-sheet-title').waitFor({ state: 'visible' });
+  const label = arrived ? 'code after the plate has arrived' : 'code while the plate moves';
   assert.ok(held > 0, `${label}: the screen's code was still to come`);
-  const plate = ys(frames, 'plate');
-  assert.ok(travelling(plate, 900).length > 0 && monotonic(plate, 1), `${label}: the plate slides once (${JSON.stringify(plate)})`);
-  const both = frames.filter(frame => frame.plate && frame['h5-mesh-page']);
-  assert.ok(both.length > 0);
-  for (const frame of both) assert.ok(Math.abs(frame.plate.y - frame['h5-mesh-page'].y) <= 2, `${label}: the paper is where the plate is (${JSON.stringify(frame)})`);
+  const log = await logged(page);
+  assert.equal(animations(log, 'plate').length, 1, `${label}: the plate slides once`);
+  if (arrived) assert.equal(animations(log, 'h5-mesh-page').length, 0, `${label}: no second slide`);
+  else {
+    await page.waitForFunction(() => window.__held.some(entry => entry.name === 'h5-mesh-page'));
+    assert.deepEqual(await page.evaluate(() => window.__held.map(entry => [entry.name, Math.round(entry.animation.currentTime)])), [['plate', 100], ['h5-mesh-page', 100]], `${label}: the paper joins the plate`);
+    await releaseMotion(page);
+  }
   await context.close();
 }
 
@@ -469,7 +567,9 @@ async function phone(browser) {
     await motion(browser, false);
     await motion(browser, true);
     await switching(browser);
-    for (const delay of [60, 700]) await lateChunk(browser, delay);
+    await focusReturn(browser);
+    await appsFocus(browser);
+    for (const arrived of [false, true]) await lateChunk(browser, arrived);
     await phone(browser);
     assert.deepEqual(pageErrors, []);
     console.log('h5 panel: ok');

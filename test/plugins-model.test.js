@@ -145,3 +145,26 @@ test('findPlugin finds the plugin of a page by kind and name', async () => {
   assert.equal(findPlugin(data, RULES_PAGE), null, 'the rules page has no plugin');
   assert.equal(pageKey({ kind: 'listener', name: 'a' }), 'listener-a');
 });
+
+test('a notifier\'s state line is put into the person\'s language, their names kept', async () => {
+  const { notifierSummary } = await load();
+  const I18n = require('../public/js/i18n.js');
+  global.I18n = I18n;
+  for (const name of ['ui', 'server', 'extra']) require(`../public/js/i18n-zh-${name}.js`);
+  const words = { t: I18n.t, keep: I18n.keep };
+  assert.equal(notifierSummary('Pixel 9 is connected', words), 'Pixel 9 is connected', 'English stays as it is');
+  I18n.set('zh');
+  const seen = text => notifierSummary(text, words).replace(/\u2063/g, '');
+  const lines = [
+    'Not set up', 'Not logged in', 'No Android app is connected', '3 phones are connected', 'Pixel 9 is connected', 'Shows bubbles beside the desktop window',
+    ...Object.values(require('../plugins/notifiers/widget').NOT_READY),
+    'Logged in as Ann (+86****12) \u2192 account 2 @bob', 'Logged in as @ann \u2192 account 2', 'Logged in as account 1 \u2192 account 2 not chosen',
+    'Gmail \u00b7 a***@gmail.com \u2192 b***@x.com \u00b7 no password saved', 'host.example \u00b7 a***@x.com \u2192 recipient list is not valid',
+  ];
+  for (const line of lines) assert.notEqual(seen(line), line, line);
+  assert.ok(seen('Pixel 9 is connected').startsWith('Pixel 9 '), 'the phone\'s name is kept');
+  assert.ok(seen('Logged in as Not set up \u2192 account 2 Not logged in').includes('Not set up') && seen('Logged in as Not set up \u2192 account 2 Not logged in').includes('Not logged in'), 'names that read like sentences are not translated');
+  assert.equal(seen('Gmail \u00b7 a***@gmail.com \u2192 b***@x.com'), 'Gmail \u00b7 a***@gmail.com \u2192 b***@x.com', 'nothing to translate');
+  assert.equal(seen('Something new'), 'Something new', 'a line nothing matches stays');
+  I18n.set('en');
+});

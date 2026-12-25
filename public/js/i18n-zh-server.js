@@ -1704,3 +1704,8 @@ I18n.add({
   "action must be confirm, handled or done": "action 必须是 confirm、handled 或 done",
   "the app is older": "应用版本较旧",
 });
+// A notifier's state line on T-Attention's settings and on the notifier's page (notifierSummary in scripts/h5-shell/plugins-model.mjs).
+I18n.add({
+  'account 1': '账号 1',
+  'no password saved': '未保存密码',
+});

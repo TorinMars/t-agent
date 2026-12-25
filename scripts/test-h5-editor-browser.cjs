@@ -575,6 +575,7 @@ async function phone(browser) {
     const box = await page.locator(`#${id}`).boundingBox();
     assert.ok(box.width >= 44 && box.height >= 44, `${id} is a touch target`);
   }
+  assert.equal(await page.locator('#h5-editor-key-tab').getAttribute('aria-label'), 'Tab key', 'named as the key, not as a browser tab');
   await shot(page, 'editor-phone.png');
   await page.locator('#h5-editor-save').tap();
   await until(() => world.tasks['local:1'].get('src/app.js') !== APP_JS, 'saved with the title row button');

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
-import { Pill, api, confirmAsk, errorText, t } from './common.jsx';
+import { Pill, api, confirmAsk, errorText, keep, t } from './common.jsx';
 import { Feedback, useFeedback } from './Form.jsx';
 import { copyText } from './copy-text.mjs';
 import { BASE } from './attention-feed.mjs';
@@ -10,7 +10,7 @@ import PluginConfigForm from './PluginConfigForm.jsx';
 import { TelegramSetup } from './NotifierSettings.jsx';
 import AndroidPhones from './AndroidPhones.jsx';
 import VscodeInstall from './VscodeInstall.jsx';
-import { findPlugin, listenerActivity, listenerChips, loginCommand, modesSummary, normalizePlugins, notifierChips, pageKey, setupSteps } from './plugins-model.mjs';
+import { findPlugin, listenerActivity, listenerChips, loginCommand, modesSummary, normalizePlugins, notifierChips, notifierSummary, pageKey, setupSteps } from './plugins-model.mjs';
 import { canUninstall, installAction, installSummary, showManualSteps } from './plugins-model.mjs';
 import { PairingDialog } from './PairingDialog.jsx';
 import { CoreLock } from './DeviceTarget.jsx';
@@ -124,7 +124,7 @@ function NotifierPage({ notifier, onChanged, onLogin, onRules }) {
     <>
       <Chips chips={notifierChips(notifier)} />
       {notifier.error ? <Typography variant="body2" color="error" className="h5-plugin-error" sx={{ overflowWrap: 'anywhere' }}>{t(notifier.error)}</Typography> : null}
-      {notifier.summary ? <Secondary className="h5-plugin-summary" translate="no">{notifier.summary}</Secondary> : null}
+      {notifier.summary ? <Secondary className="h5-plugin-summary" translate="no">{notifierSummary(notifier.summary, { t, keep })}</Secondary> : null}
       {modes ? <Secondary className="h5-plugin-modes">{modes}</Secondary> : null}
       {/* The section the page draws itself (manifest `customUi`): Telegram's login, the phones of the Android app; the generic form follows it. */}
       {notifier.name === 'telegram' && notifier.loaded !== false ? <TelegramSetup onChanged={onChanged} onLogin={onLogin} /> : null}

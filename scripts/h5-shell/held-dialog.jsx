@@ -6,17 +6,19 @@
 import { Fragment, useRef, useState } from 'react';
 
 export function Held({ value, children }) {
-  const last = useRef({ value: null, turn: 0, open: false });
+  const last = useRef({ value: null, turn: 0, open: false, exited: false });
   const [, redraw] = useState(0);
   const now = last.current;
   if (value) {
     if (!now.open) now.turn += 1;
     now.value = value;
-  }
+    if (!now.open) now.exited = false;
+  } else if (now.exited) now.value = null; // it had gone before its owner dropped the value (a phone's page goes up first)
   now.open = Boolean(value);
   if (!now.value) return null;
   const onExited = () => {
-    if (last.current.open) return; // opened again while it was closing
+    last.current.exited = true;
+    if (last.current.open) return; // opened again while it was closing, or the owner has yet to drop it
     last.current.value = null;
     redraw(count => count + 1);
   };

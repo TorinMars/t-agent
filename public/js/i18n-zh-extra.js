@@ -632,3 +632,12 @@ I18n.add({
   'Allowed on {1}': '在 {1} 上允许',
   'Denied on {1}': '在 {1} 上拒绝',
 });
+// A notifier's state line with a name or a number in it (notifierSummary in scripts/h5-shell/plugins-model.mjs).
+I18n.add({
+  '{1} is connected': '{1} 已连接',
+  '{1} phones are connected': '已连接 {1} 台手机',
+  'Logged in as {1} \u2192 account 2': '已登录 {1} \u2192 账号 2',
+  'Logged in as {1} \u2192 account 2 {2}': '已登录 {1} \u2192 账号 2 {2}',
+  'Logged in as {1} \u2192 account 2 not chosen': '已登录 {1} \u2192 尚未选择账号 2',
+  '{1} \u2192 recipient list is not valid': '{1} \u2192 收件人列表无效',
+});

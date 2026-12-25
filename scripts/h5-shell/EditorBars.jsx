@@ -73,7 +73,7 @@ export function KeyboardBar({ viewOf }) {
   );
   return (
     <Box id="h5-editor-keys" role="toolbar" aria-label={t('Editing keys')} sx={{ flex: '0 0 auto', display: 'flex', overflowX: 'auto', borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper', scrollbarWidth: 'none' }}>
-      {key('h5-editor-key-tab', t('Tab'), <Icon name="keyTab" size={22} />, tab)}
+      {key('h5-editor-key-tab', t('Tab key'), <Icon name="keyTab" size={22} />, tab)}
       {key('h5-editor-key-undo', t('Undo'), <Icon name="undo" size={20} />, undo)}
       {key('h5-editor-key-redo', t('Redo'), <Icon name="redo" size={20} />, redo)}
       {key('h5-editor-key-find', t('Find'), <Icon name="search" size={20} />, openSearchPanel)}

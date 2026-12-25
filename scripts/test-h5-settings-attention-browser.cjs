@@ -6,6 +6,7 @@
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
 const { settled } = require('./browser-test-wait.cjs');
+const { unmarked } = require('./browser-test-text.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -33,7 +34,7 @@ function mockServer(locked) {
     '/api/system/version': { app_version: '2.109.0', boot_id: 'b1', restart: { supported: true } },
     '/api/plugin-market/status': { supported: true, instance_id: 'i-home', name: 'Home Mac', plugins: ['telegram', 'email', 'android'].map(name => ({ name, kind: 'notifier', builtIn: true, installed: true, version: '1.0.0', state: 'builtin' })) },
     '/api/plugin-market/installed': { plugins: {} }, '/api/attention/market': { plugins: [], sources: [] },
-    '/api/attention/plugins': { listeners: [], notifiers: [notifier('telegram', { summary: 'Logged in as Account One', customUi: 'telegram' }), notifier('android', { summary: '2 phones are connected', customUi: 'android' }), notifier('email', { configured: false, summary: 'Not set up', settings: true })] },
+    '/api/attention/plugins': { listeners: [], notifiers: [notifier('telegram', { summary: 'Logged in as Account One \u2192 account 2 not chosen', customUi: 'telegram' }), notifier('android', { summary: '2 phones are connected', customUi: 'android' }), notifier('email', { configured: false, summary: 'Not set up', settings: true })] },
     '/api/attention/plugins/telegram/config': { name: 'telegram', enabled: true, schema: [], test: true, customUi: 'telegram', values: {} },
     '/api/attention/plugins/email/config': { name: 'email', enabled: true, schema: [], test: true, customUi: null, values: {} },
     '/api/attention/settings/summary': { enabled: false, provider: 'deepseek', model: '', providers: [{ id: 'deepseek', label: 'DeepSeek', hasApiKey: true }] },
@@ -133,6 +134,11 @@ async function run(browser, { phone, zh }) {
   // The four parts.
   assert.deepEqual(await page.locator(`${PAGE} .h5-setting-subheading`).allTextContents(), [words.notifiers, words.t, words.calm, words.more]);
   assert.equal(await page.locator(`${PAGE} .h5-plugin-notifier`).count(), 3);
+  // The state line of each notifier (the server's English) is in the person's language, their names kept.
+  const english = ['Logged in as Account One \u2192 account 2 not chosen', '2 phones are connected', 'Not set up'];
+  const state = zh ? await page.evaluate(lines => lines.map(line => window.I18n.t(line)), english) : english;
+  assert.deepEqual((await page.locator(`${PAGE} .h5-plugin-notifier .h5-plugin-summary`).allTextContents()).map(unmarked), state.map(unmarked));
+  if (zh) assert.ok(state.every(line => /[\u4e00-\u9fff]/.test(line)), `Chinese lines: ${state}`);
   assert.equal(await page.locator(`${PAGE} .MuiButton-contained:visible`).count(), 0, 'no contained button on the page');
   if (zh) assert.equal(/Staying calm|When to tell me/.test(await page.locator(PAGE).textContent()), false);
   await whole(page, `${tag}-page`);
@@ -207,6 +213,7 @@ async function run(browser, { phone, zh }) {
   // A notifier's row opens its page, and the back line returns here.
   await page.locator(`${PAGE} .h5-plugin-notifier[data-name="telegram"]`).click();
   await page.locator('.h5-plugin-page[data-page="telegram"] #h5-tg-state').waitFor();
+  assert.equal(unmarked(await page.locator('.h5-plugin-page[data-page="telegram"] .h5-plugin-summary').textContent()), unmarked(state[0]), 'the same line on the notifier\u2019s own page');
   await settled(page);
   await shot(page, `${tag}-notifier`);
   await page.locator('.h5-plugin-page[data-page="telegram"] .h5-plugin-page-back').click();

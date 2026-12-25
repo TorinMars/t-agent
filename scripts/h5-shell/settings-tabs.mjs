@@ -157,8 +157,11 @@ export function tabScope(tab, { shared = true } = {}) {
 const holds = (scope, partScope) => partScope === 'all' || (scope === 'shared' ? partScope === 'shared' || partScope === 'telegram' : partScope === scope);
 
 // Whether a part is drawn in a tab of that scope. Without tabs (null) every part is drawn, as before the tabs. An unknown part is drawn everywhere.
-export function partShown(id, scope) {
+export function partShown(id, scope, unreachable = false) {
   if (!scope || !Object.hasOwn(PARTS, id)) return true;
+  // The tab of a device that cannot be reached: of its parts only the device itself, which this engine knows without asking (the note under the tabs
+  // says why the others are not there).
+  if (unreachable && PARTS[id][1] === 'device' && id !== 'device-info') return false;
   return holds(scope, PARTS[id][1]);
 }
 // Whether a tab of that scope draws any part of a group: the Shared tab the shared parts, a device tab the device ones, both the parts of every tab; no tabs (null) every part.

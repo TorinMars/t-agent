@@ -67,6 +67,15 @@ Account and security (`AccountSecurityGroup.jsx`) lists things, not settings: pa
 - No button on the page is contained; only a dialog with a field has one.
 - Test: `scripts/test-h5-settings-account-browser.cjs` (computer and phone) and `test/h5-account-words.test.js`.
 
+## Engines
+
+A device's tab of Engines starts with two parts (`Engines.jsx`); the others follow and are not rows yet.
+
+- **This device** ("Device details" on a linked device's tab): the device as a `ThingRow` (name, chips, one dim line: the version, and for a linked device also its address and when it was last checked; "Rename"; its error under it), then "Company computer", "Show in task list" (this tab's device; `#h5-sec-task-list-devices` is this row), "Get updates from" (a choice row), "Download updates in the background", "Version" with "Check for updates", and "Restart T-Agent" (this machine only, "Restart…" in the warning colour).
+- **Devices**: one list of this machine, every remote engine and every link, in the one order of devices, each once. The dim line is the address, the version and how it is connected ("linked, the code was made here", "linked, joined with a code", "one-way connection"); errors and "The other service ended this link." are the row's note (`ThingRow note`); every action is in the "⋯" menu, "Sign in on <name> too" is a button on the row. The last two rows add one: "Generate a linking code" and "Join another service" (`LinkAddRows`, ServiceLinks.jsx; not on a server without linking). On a linked device's tab the list is replaced by "Open <name>’s own page to change this".
+- **A device that cannot be reached** (offline, or its login expired; every group with tabs): the line under the tabs is the one note, in the warning colour, with "Try again" (`checkDevice`, DeviceTarget.jsx: tests the connection and reads the lists again). `InTab` draws none of the device's parts except "Device details", which then holds what this engine knows by itself and "Show in task list".
+- Test: `scripts/test-h5-settings-engines-browser.cjs`.
+
 ## Errors
 
 `failure()` of `Form.jsx` (`failure-text.mjs`): a bare code (`REMOTE_OFFLINE`) becomes its sentence; an unknown code shows the server's `message`, else "Something went wrong (<CODE>)."; anything else is "Failed: <text>".

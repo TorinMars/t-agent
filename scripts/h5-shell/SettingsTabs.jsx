@@ -1,12 +1,14 @@
+import { useState } from 'react';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
 import TextField from './TextField.jsx';
 import { t } from './common.jsx';
 import { Icon } from './Icons.jsx';
-import { optionText, tabEntries, tabHint } from './settings-tabs.mjs';
-import { chooseTabChecked, useDeviceTargets, useMainShared } from './DeviceTarget.jsx';
+import { deviceOfTab, optionText, tabEntries, tabHint } from './settings-tabs.mjs';
+import { checkDevice, chooseTabChecked, useDeviceTargets, useMainShared } from './DeviceTarget.jsx';
 
 // The device switch of the Settings page, at the top of its group list (Settings.jsx): Shared, this device (its engine name, "This device" under it), then each linked device
 // in the order of the device list ("Settings of a linked device" in docs/design/linked-device-settings.md). Drawn only while a device is linked (DeviceTarget.jsx); Shared only
@@ -47,10 +49,16 @@ function DeviceSelect({ tab, entries }) {
 export function SettingsTabs({ state }) {
   const { tab, devices, shared } = useDeviceTargets();
   const main = useMainShared();
+  const [checking, setChecking] = useState(false);
   if (tab === null) return null;
   const local = (state.sources || []).find(source => source.key === 'local');
   const entries = tabEntries(devices, { localName: (local && local.name) || '', t, shared });
   const hint = tabHint(tab, devices, { t, shared, main: main.line });
+  // A linked device that cannot be reached: the line says so in the warning colour, with "Try again".
+  const chosen = deviceOfTab(tab, devices);
+  const down = chosen && !chosen.online ? chosen : null;
+  const retry = () => { setChecking(true); void checkDevice(down.id).finally(() => setChecking(false)); };
+  const note = hint ? <Typography id="h5-settings-tab-hint" variant="caption" component="p" color={down || (tab === 'shared' && main.locked) ? 'warning.main' : 'text.secondary'} data-main={tab === 'shared' && main.line ? (main.reason || 'ok') : undefined} role={down || (tab === 'shared' && main.locked) ? 'status' : undefined} sx={{ m: 0, px: 2, pb: 1, pt: 0.5, minWidth: 0, overflowWrap: 'anywhere' }}>{hint}</Typography> : null;
   return (
     <Box id="h5-settings-tabs-row" data-tab={tab} sx={{ minWidth: 0, ...(state.wide ? { borderBottom: 1, borderColor: 'divider' } : {}) }}>
       {state.wide ? <Tabs
@@ -67,7 +75,12 @@ export function SettingsTabs({ state }) {
           />
         ))}
       </Tabs> : <DeviceSelect tab={tab} entries={entries} />}
-      {hint ? <Typography id="h5-settings-tab-hint" variant="caption" component="p" color={tab === 'shared' && main.locked ? 'warning.main' : 'text.secondary'} data-main={tab === 'shared' && main.line ? (main.reason || 'ok') : undefined} role={tab === 'shared' && main.locked ? 'status' : undefined} sx={{ m: 0, px: 2, pb: 1, pt: 0.5, overflowWrap: 'anywhere' }}>{hint}</Typography> : null}
+      {down ? (
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Box sx={{ flex: '1 1 14rem', minWidth: 0 }}>{note}</Box>
+          <Button id="h5-settings-tab-retry" disabled={checking} onClick={retry} sx={{ ml: 1, mr: 1 }}>{t('Try again')}</Button>
+        </Box>
+      ) : note}
     </Box>
   );
 }

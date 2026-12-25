@@ -157,7 +157,7 @@ export function AccountSecurityGroup({ ui, request }) {
           <InTab part="linked-answers"><LinkedAnswersSection opened={opened} /></InTab>
         </SettingsPart>
       ) : null}
-      <SignInPart info={info} loaded={loaded} feedback={feedback} say={say} reload={load} />
+      <InTab part="access"><SignInPart info={info} loaded={loaded} feedback={feedback} say={say} reload={load} /></InTab>
       <InTab part="passkeys"><PasskeysSection opened={opened} local={!loaded || info.local} ui={ui} /></InTab>
       <InTab part="access-devices"><AccessDevicesSection opened={opened} /></InTab>
       <InTab part="cli-tokens"><TokenList opened={opened} /></InTab>

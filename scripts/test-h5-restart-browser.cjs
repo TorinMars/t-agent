@@ -99,7 +99,7 @@ const SCENARIOS = {
     await openEngines(page);
     const button = page.locator('#h5-sec-device-info #h5-restart');
     await button.waitFor();
-    assert.equal(await button.textContent(), 'Restart T-Agent');
+    assert.equal(await button.textContent(), 'Restart…');
     assert.equal(await button.isDisabled(), false);
     const box = await button.boundingBox();
     assert.ok(box.height >= 44, `the button is ${box.height}px high`);

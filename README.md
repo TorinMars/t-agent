@@ -42,7 +42,7 @@ For implementation details see [Component architecture](docs/ARCHITECTURE.md), a
 ### Client
 
 - **One page for computers and phones** (since 2.88.0): `/` and `/h5` serve the same React / Material UI page (dark theme). From 900px wide the task list is a sidebar that can be folded, the terminal or chat fills the rest, and documents and files open in a side panel; below 900px the phone layout is used (task drawer, two-row key bar, bottom sheets). With a mouse and keyboard (pointer mode) the key bar is hidden, the draft box is always shown and typing goes to the terminal. The old desktop page (`/web`) was removed: `/web`, `/index.html` and `/h5.html` lead to `/`. The last release with two pages is tagged `v2.87.11-two-pages`.
-- The tasks of this machine and of every connected service are in **one list**, each service under its own small header (there is nothing to switch). Connect, edit, check, update and remove Engines, and choose which devices are shown ("Show in task list"), in **Settings → Connection**.
+- The tasks of this machine and of every connected service are in **one list**, each service under its own small header (there is nothing to switch). Connect, edit, check, update and remove Engines, and choose which devices are shown ("Show in task list"), in **Settings → Engines**.
 - Create tasks (title and an optional working directory; the effective default path is shown), move a task to another group, edit its working directory and delete it (optionally with its directory) from the task "⋯" menu. Groups themselves (create / rename / delete), drag-sort, priority, due date and document paths are no longer edited in the page (the endpoints stay).
 - **Archive a task** instead of deleting it: its folder, documents, to-dos and sessions stay and it can be restored later. Archiving closes its terminals; until it is restored it starts no shell or agent, and it is out of the task list (a shared link keeps working). Endpoints: `POST {tasks}/:id/archive`, `POST {tasks}/:id/restore`, `GET {tasks}?archived=1`, on this machine and on an Engine that has the `tasks:archive` capability.
 - **Rename a task** from its ⋯ menu. Optionally the working folder is renamed too (same parent folder); its Claude Code sessions move with it and still resume from the new folder. The task's terminals must be closed first (the dialog offers to close them). Endpoint: `POST {tasks}/:id/rename-folder` with `{ name, title? }`, on this machine and on an Engine that has the `tasks:rename-folder` capability.
@@ -87,7 +87,7 @@ If t-agent runs as root on a Linux server, Claude Code in the web terminal refus
 ### Multiple Engines
 
 - One Client can save and switch between several remote Engines.
-- Connect with a pairing code (Settings → Connection → Advanced → Connect a remote engine); the device list in Settings → Connection shows the online, offline and authentication-expired states, with Check, Edit, Update and Remove. When loading the tasks of an Engine fails, its task list shows the error instead of tasks.
+- Connect with a pairing code (Settings → Connection → Advanced → Connect a remote engine); the device list in Settings → Engines shows the online, offline and authentication-expired states, with Test connection, Edit, Check for updates and Remove in each row's menu. When loading the tasks of an Engine fails, its task list shows the error instead of tasks.
 - Create tasks on a specific remote Engine. **A remote task uses the same UI and features as a local task**: the design document, the working directory, moving and deleting, several terminals and agent sessions, image upload, file previews and the terminal run state.
 - Every page feature works the same for local and remote tasks.
 - Every Engine connection has admin rights; view / operate / manage are no longer distinguished. Features are enabled by the capabilities the Engine declares: capabilities an old Engine lacks (ordering, automatic document refresh, relative-path images, path validation, run state and so on) are disabled automatically while the rest works as usual. The Engine must be upgraded to v2.29.0 or later for the full feature set.
@@ -99,7 +99,7 @@ If t-agent runs as root on a Linux server, Claude Code in the web terminal refus
 
 ### Service links
 
-Link two T-Agent services so that each sees and operates all the tasks, terminals and sessions of the other, as remote Engines. In Settings → Connection → Link a device, service A makes a 6-digit linking code; service B enters A's address and the code. B may be behind NAT: only B has to reach A. A must allow external access, and B may be local-only. Linking grants the other side full admin on this service. The other side's own remote Engines are not forwarded. Unlink from either side.
+Link two T-Agent services so that each sees and operates all the tasks, terminals and sessions of the other, as remote Engines. In Settings → Engines → Devices, service A makes a 6-digit linking code ("Generate a linking code"); service B chooses "Join another service" and enters A's address and the code. B may be behind NAT: only B has to reach A. A must allow external access, and B may be local-only. Linking grants the other side full admin on this service. The other side's own remote Engines are not forwarded. Unlink from either side.
 
 A task's "⋯" menu sets which linked services may see it. Every task and every new link starts as allowed; a hidden task looks to that service as if it did not exist, and its open terminals and streams end at once. A linked peer has full admin on this service. Per-task visibility is not a security boundary against it: `/v1/fs/*` reads any path, a shell in another visible task can read the same files, and `/v1/tokens` can mint a token with no link id, which this check does not cover.
 
@@ -246,7 +246,7 @@ Open a task to see its sessions. A new task has no terminal: the terminal area s
 
 ### 2. Connect a remote Engine
 
-Open **Settings → Connection** (the gear at the bottom of the task list), unfold "Advanced" and click "Connect remote service" under "Connect a remote engine" (to see each other both ways, use "Link a device" above it instead):
+Open **Settings → Connection** (the gear at the bottom of the task list), unfold "Advanced" and click "Connect remote service" under "Connect a remote engine" (to see each other both ways, link the two services in Settings → Engines instead):
 
 1. Enter the URL, for example `http://192.168.1.20` or `https://engine.example.com`.
 2. The port may be left empty when the default HTTP/HTTPS port is used; when connecting directly to a custom port enter it, such as `3100`.
@@ -255,7 +255,7 @@ Open **Settings → Connection** (the gear at the bottom of the task list), unfo
 
 The URL may only contain the protocol and the host; do not include `/v1` or any other path. When using an HTTPS reverse proxy you usually enter the domain and leave the port empty.
 
-After connecting, the Engine is listed in Settings → Connection with its version and state, and its tasks appear in the task list, under the name of that server.
+After connecting, the Engine is listed in Settings → Engines with its version and state, and its tasks appear in the task list, under the name of that server.
 
 ### Let another Client connect to this Client
 
@@ -277,7 +277,7 @@ Remote terminals likewise support starting several independent terminals, reopen
 
 ### 4. Manage remote connections and task groups
 
-When the server IP, the port or the HTTPS domain changes, open Settings → Connection, choose "Edit connection" on that Engine, change the name, URL or port, test the connection and save.
+When the server IP, the port or the HTTPS domain changes, open Settings → Engines, choose "Edit connection" in the menu of that Engine, change the name, URL or port, test the connection and save.
 
 The Client keeps using the saved Token. The new address is only saved when it can reach `/v1/info` with the Token, so a failed test never damages the original connection. "Remove connection" deletes only the connection; the data on the remote machine stays.
 
@@ -285,7 +285,7 @@ A task's "⋯" menu moves it to another group. Creating, renaming and deleting g
 
 ### 5. Upgrade a remote Engine from the Client
 
-Settings → Connection offers "Check for updates" on each remote Engine. The Client decrypts the saved Token on the server and proxies the following operations; the Token is never sent to the browser:
+Settings → Engines offers "Check for updates" in the menu of each remote Engine. The Client decrypts the saved Token on the server and proxies the following operations; the Token is never sent to the browser:
 
 1. Ask the remote Engine to check for a new version on its configured branch.
 2. Show the current version, the target version, the install type and any check error.
@@ -992,7 +992,7 @@ When an Agent is interrupted midway with Esc or Ctrl+C, the end hook is not trig
 
 **Hook reports**: the environment of the terminal PTY has `TA_HOOK_URL` and `TA_HOOK_TOKEN` (the token is computed per task and terminal with HMAC and only exists in that PTY), and the hook command only reports with `curl` to `POST /hooks/terminal-activity` when `TA_HOOK_URL` exists; running the same configuration in an ordinary terminal does nothing, and when the service is unreachable it never blocks the Agent. The hook configuration is in `rules/claude/settings.json` and is merged into the machine by the "User-level rules and default configuration sync" below; hooks that already exist locally are kept. Claude terminals also get `TA_CLAUDE_SETTINGS` and start with `--settings "$TA_CLAUDE_SETTINGS"`: a `SessionStart` hook for that process only (`scripts/claude-session-hook.js`, no change to `~/.claude`) reports the session id after `/clear`, `/resume` or a fork (`event=session`). After `/resume` or a fork the terminal follows the conversation Claude now runs; after `/clear` it stays on its original conversation, so reopening or restarting the terminal resumes that one (the sub-agent count follows the cleared session while that shell lives).
 
-**Linked engines in sessions**: while "Sessions can read files on linked devices" (Settings → Connection) is on, Claude started in a T-Agent terminal also gets the read-only MCP server `t-agent-peers` (`scripts/peer-mcp.js`) for that process only, with `--mcp-config "$TA_MCP_CONFIG"`. Its tools `list_engines`, `list_dir`, `read_file` and `search` read the files of linked engines through this engine (home folder only, sensitive files left out); nothing in `~/.claude` is changed, and your own MCP servers keep working. The switch applies to sessions started after the change.
+**Linked engines in sessions**: while "Sessions can read files on linked devices" (Settings → Engines) is on, Claude started in a T-Agent terminal also gets the read-only MCP server `t-agent-peers` (`scripts/peer-mcp.js`) for that process only, with `--mcp-config "$TA_MCP_CONFIG"`. Its tools `list_engines`, `list_dir`, `read_file` and `search` read the files of linked engines through this engine (home folder only, sensitive files left out); nothing in `~/.claude` is changed, and your own MCP servers keep working. The switch applies to sessions started after the change.
 
 - Claude started in a T-Agent terminal gets the activity hooks with `--settings "$TA_CLAUDE_SETTINGS"`, so its state does not depend on `~/.claude/settings.json` and nothing has to be installed on the machine. A session that waits at a question shows "Needs selection" (it asks you to choose or enter something) or "Needs acceptance" (it waits for your approval: a permission, the plan); "Needs you" stays for a finished turn you have not seen.
 - When you ssh into a remote machine and then run an Agent, the environment variables are not carried over, and in that case the state is decided by output.

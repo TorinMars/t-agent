@@ -1,0 +1,386 @@
+// Settings → Engines as rows (scripts/h5-shell/Engines.jsx; "Engines" in docs/design/settings-rows.md) in real Chromium with a stubbed server, on a computer
+// (1440x900, a mouse) and a phone (390x844, touch), in English and Chinese. Checks: "This device" and "Devices" come first and the plugins last; every device
+// and every link is one row of "Devices" with its chips, dim line and note; each item of a row's menu opens what it should; the last two rows open the
+// linking dialogs; "Company computer", "Show in task list" and "Get updates from" save, and a refusal goes back with the reason on the row; the tab of a
+// device that cannot be reached shows one note and "Device details" only, in every group with tabs, and "Try again" brings the parts back; search targets
+// and links to the old parts land on the new ones; 44px touch targets and no sideways scroll. It prints the height of this device's tab.
+// H5_SHOT_DIR=<dir> saves screenshots.
+const { chromium } = require('playwright');
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { settled } = require('./browser-test-wait.cjs');
+const { unmarked } = require('./browser-test-text.cjs');
+
+const root = path.resolve(__dirname, '..');
+const ORIGIN = 'https://h5.test';
+const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
+const SHOTS = process.env.H5_SHOT_DIR || '';
+const NOW = new Date(2026, 11, 25, 12, 0, 0).getTime();
+const stamp = minutes => new Date(NOW - minutes * 60000).toISOString().replace('T', ' ').slice(0, 19); // SQLite's UTC form
+
+const makeWorld = () => ({
+  requests: [], back: false, refuse: {}, tier: { local: false, 2: false }, hidden: [], source: 'auto',
+  servers: [
+    { id: 2, name: 'K01', instance_id: 'inst-k01', base_url: 'tunnel://l2', status: 'online', remote_version: '2.356.1', last_checked_at: stamp(3), last_error: null, can_rename: true, name_source: 'engine' },
+    { id: 3, name: 'Old Mac', instance_id: 'inst-old', base_url: 'http://10.0.0.3:14002', status: 'online', remote_version: '2.80.0', last_checked_at: stamp(5), last_error: null },
+    { id: 4, name: 'Away laptop', instance_id: 'inst-away', base_url: 'tunnel://l4', status: 'offline', remote_version: '2.300.0', last_checked_at: stamp(120), last_error: 'REMOTE_TIMEOUT', can_rename: true, name_source: 'engine' },
+  ],
+  links: [
+    { id: 'l2', remote_server_id: 2, name: 'K01', peer_url: 'http://10.0.0.2:14002', role: 'initiator', online: true, state: 'online' },
+    { id: 'l4', remote_server_id: 4, name: 'Away laptop', peer_url: 'http://10.0.0.4:14002', role: 'joiner', online: false, state: 'offline' },
+    { id: 'l9', remote_server_id: null, name: 'Ended box', peer_url: 'http://10.0.0.9:14002', role: 'initiator', online: false, state: 'revoked' },
+  ],
+});
+const devices = world => ({ devices: [
+  { id: 2, name: 'K01', online: true, supported: true, company_computer: world.tier[2] },
+  { id: 3, name: 'Old Mac', online: true, supported: false, company_computer: null },
+  { id: 4, name: 'Away laptop', online: world.back, supported: true, company_computer: true },
+] });
+
+async function openPage(browser, { touch, zh, world }) {
+  const context = await browser.newContext({
+    viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+    ...(touch ? { isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148' } : {}),
+    ...(SHOTS ? { deviceScaleFactor: touch ? 3 : 1 } : {}),
+    locale: 'en-US',
+  });
+  const page = await context.newPage();
+  await page.clock.setFixedTime(NOW);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(lang => {
+    try { if (lang) localStorage.setItem('ta-lang', lang); localStorage.setItem('t-agent.settings-tab', 'local'); } catch { /* blocked storage */ }
+    window.WebSocket = class { constructor(url) { this.url = url; this.readyState = 0; } send() {} close() { this.readyState = 3; } };
+    window.WebSocket.OPEN = 1;
+    window.WebSocket.CONNECTING = 0;
+  }, zh ? 'zh' : '');
+  await page.route(`${ORIGIN}/**`, async route => {
+    const request = route.request();
+    const p = new URL(request.url()).pathname;
+    const method = request.method();
+    const body = request.postData() ? JSON.parse(request.postData()) : null;
+    const json = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) });
+    if (p === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
+    if (/^\/(js|css|vendor)\//.test(p)) return route.fulfill({ contentType: TYPES[path.extname(p)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', p)) });
+    if (method !== 'GET') world.requests.push({ method, path: p, body });
+    const linked = p.match(/^\/api\/device-settings\/(\d+)\/(.*)$/);
+    if (linked && linked[1] === '4' && !world.back) return json({ error: 'REMOTE_OFFLINE' }, 502);
+    const rest = linked ? `/api/${linked[2]}` : p;
+    const target = linked ? linked[1] : 'local';
+    if (rest === '/api/device-tier') {
+      if (method === 'PUT') {
+        if (world.refuse.tier) return json({ error: 'The flag could not be saved' }, 500);
+        world.tier[target] = body.company_computer;
+      }
+      return json({ company_computer: Boolean(world.tier[target]) });
+    }
+    if (p === '/api/device-settings/devices') return json(devices(world));
+    if (rest === '/api/system/update-source' || rest === '/system/update-source') {
+      if (method === 'PUT') world.source = body.source;
+      return json({ setting: world.source, source: world.source === 'main' ? 'main' : 'github', note: null, error: null, engine_name: 'Home' });
+    }
+    if (rest === '/api/system/update-background') return json({ supported: true, enabled: true });
+    if (p === '/api/system/update-status') return json({ status: 'current', local_version: '2.356.1', remote_version: '2.356.1' });
+    if (p === '/api/system/version') return json({ app_version: '2.356.1', engine_name: 'Home Mac', boot_id: 'b1', restart: { supported: true, reason: null } });
+    if (p === '/api/system/engine-name') return json({ name: 'Home Mac', default_name: 'home', custom: true });
+    if (p === '/api/remote-servers') return json(world.servers);
+    const check = p.match(/^\/api\/remote-servers\/(\d+)\/check$/);
+    if (check) {
+      const server = world.servers.find(item => item.id === Number(check[1]));
+      if (server.id === 4 && !world.back) return json({ error: 'REMOTE_TIMEOUT', server }, 502);
+      Object.assign(server, { status: 'online', last_error: null });
+      return json(server);
+    }
+    if (/^\/api\/remote-servers\/\d+\/update-status$/.test(p)) return json({ status: 'available', local_version: '2.356.1', remote_version: '2.357.0' });
+    if (/^\/api\/remote-servers\/\d+\/check-update$/.test(p)) return json({ status: 'current', local_version: '2.356.1', remote_version: '2.356.1', install_type: 'git' });
+    if (p === '/api/service-links') return json({ supported: true, links: world.links });
+    if (p === '/api/service-links/code') return json({ code: '123456', expires_in_seconds: 600 }, 201);
+    if (p === '/api/sign-in-handover/peers') return json({ instance_id: 'me', name: 'Home Mac', accepting: true, peers: [{ instance_id: 'inst-k01', name: 'K01', online: true, supported: true, accepting: true, addresses: ['http://10.0.0.2:14002'] }] });
+    if (p === '/api/task-list/hidden-devices') {
+      if (method === 'PUT') {
+        if (world.refuse.hidden) return json({ error: 'LAST_DEVICE_VISIBLE' }, 409);
+        world.hidden = body.hidden;
+      }
+      return json({ hidden: world.hidden });
+    }
+    if (rest === '/api/peer-fs/settings') return json({ enabled: true });
+    if (rest === '/api/engine-exec/settings') return json({ enabled: true, main: true });
+    if (rest === '/api/engine-exec/recent') return json({ runs: [] });
+    if (rest === '/api/sign-in-handover/settings') return json({ accept: true });
+    if (rest === '/auth/settings' || p === '/auth/me') return json({ work_dir: '', effective_work_dir: '/home/me/tasks', access_mode: 'remote', authenticator_bound: true, listen_host: '0.0.0.0' });
+    if (rest === '/api/claude-chat-settings') return json({ max_live: 4 });
+    if (rest === '/api/claude-code') return json({ supported: true, installed: null, mode: 'system', version: null, pinned: '2.1.0', busy: false });
+    if (rest === '/api/plugin-market/status') return json({ plugins: [] });
+    if (rest === '/api/public-address/settings') return json({ address: '' });
+    if (p === '/api/settings-sync') return json({ supported: true, scopes: { 'task-list-devices': 'shared' }, keys: [], peers: [{ name: 'K01', online: true, supported: true, last_sync_at: new Date(NOW).toISOString(), last_error: null }] });
+    if (p === '/api/tasks' && method === 'GET') return json([{ id: 1, title: 'Plan', status: 'doing' }]);
+    if (p === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
+    if (/terminal-activity$|terminal-subagents$/.test(p)) return json({});
+    if (/\/terminals$/.test(p)) return json([{ terminal_id: 'default', title: 'Terminal 1' }]);
+    return json({ error: 'not mocked' }, 404);
+  });
+  await page.goto(`${ORIGIN}/h5`);
+  await page.waitForFunction(() => window.H5UI && (window.H5UI.get().taskList.tasks || []).length >= 1, null, { timeout: 15000 });
+  return { context, page, errors };
+}
+
+const press = (touch, locator) => (touch ? locator.tap() : locator.click());
+async function openGroup(page, id) {
+  if (await page.evaluate(() => window.H5UI.get().settingsOpen)) {
+    await page.evaluate(() => window.H5UI.actions.closeSettings());
+    await page.waitForFunction(() => !window.H5UI.get().settingsOpen);
+    await settled(page);
+  }
+  await page.evaluate(group => window.H5UI.actions.openSettings(group), id);
+  await page.waitForFunction(group => { const node = document.getElementById(`h5-set-${group.split(':')[0]}`); return !group.match(/engines|account|connection/) || (node && !node.hidden); }, id);
+  await page.locator('#h5-settings-tabs-row').waitFor({ state: 'visible' });
+  await settled(page);
+}
+async function deviceTab(page, value) {
+  if (await page.locator('#h5-settings-device').count()) await page.locator('#h5-settings-device').selectOption(value);
+  else await page.locator(`#h5-settings-tab-${value}`).click();
+  await page.waitForFunction(wanted => document.getElementById('h5-settings-tabs-row').dataset.tab === wanted, value);
+  await settled(page);
+}
+const loaded = async page => {
+  await page.locator('.h5-engine-row[data-engine="4"]').waitFor();
+  await page.locator('#h5-link-generate').waitFor();
+  await page.locator('#h5-info-company').waitFor();
+  await page.locator('#h5-update-source-choice').waitFor();
+  await page.locator('#h5-info-version-line', { hasText: '·' }).waitFor();
+  await settled(page);
+};
+const shownParts = page => page.evaluate(() => [...document.getElementById('h5-set-engines').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && !el.classList.contains('h5-group-tabs') && el.getBoundingClientRect().height > 0).map(el => el.id).filter(Boolean));
+const contentHeight = (page, id) => page.evaluate(groupId => {
+  const group = document.getElementById(groupId);
+  let node = group;
+  while (node && !(/(auto|scroll)/.test(getComputedStyle(node).overflowY) && node.clientHeight > 0)) node = node.parentElement;
+  if (!node) return Math.round(group.getBoundingClientRect().bottom);
+  return Math.round(node.getBoundingClientRect().top + group.getBoundingClientRect().bottom - node.getBoundingClientRect().top + node.scrollTop);
+}, id);
+async function shoot(page, name, { whole = false } = {}) {
+  if (!SHOTS) return;
+  const size = page.viewportSize();
+  if (whole) { await page.setViewportSize({ width: size.width, height: Math.max(size.height, await contentHeight(page, 'h5-set-engines') + 90) }); await settled(page); }
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
+  if (whole) { await page.setViewportSize(size); await settled(page); }
+}
+async function assertTargets(page, label) {
+  const small = await page.evaluate(() => [...document.querySelectorAll('#h5-sec-device-info button, #h5-sec-link button, #h5-sec-device-info .h5-switch-row, #h5-settings-tab-retry, .h5-engine-menu [role="menuitem"]')]
+    .filter(el => el.checkVisibility() && el.getClientRects().length && !el.closest('.MuiSwitch-root'))
+    .map(el => { const box = el.getBoundingClientRect(); return { id: el.id || el.className.slice(0, 60), w: Math.round(box.width), h: Math.round(box.height) }; })
+    .filter(box => box.h < 44 || box.w < 44));
+  assert.deepEqual(small, [], `touch targets of at least 44px (${label})`);
+}
+const noSideways = async (page, label) => assert.ok(await page.evaluate(() => {
+  const group = document.getElementById('h5-set-engines');
+  const right = document.documentElement.clientWidth + 0.5;
+  return document.documentElement.scrollWidth <= window.innerWidth && [...group.querySelectorAll('*')].every(el => !el.checkVisibility() || el.getBoundingClientRect().right <= right);
+}), `no sideways scroll (${label})`);
+
+const row = (page, engine) => page.locator(`#h5-engine-list .h5-engine-row[data-engine="${engine}"]`);
+const chips = (page, engine) => row(page, engine).locator('.h5-engine-status, .h5-link-status, .h5-engine-company-pill, .h5-engine-older').allTextContents();
+const meta = (page, engine) => row(page, engine).locator('.h5-engine-meta').textContent();
+async function menuItems(page, touch, engine) {
+  await press(touch, row(page, engine).locator('.h5-engine-more'));
+  const menu = page.locator(`#h5-engine-menu-${engine} [role="menuitem"]`);
+  await menu.first().waitFor();
+  await settled(page);
+  const texts = await menu.allTextContents();
+  if (touch) await assertTargets(page, `menu ${engine}`);
+  await page.keyboard.press('Escape');
+  await menu.first().waitFor({ state: 'detached' });
+  return texts;
+}
+async function runMenu(page, touch, engine, action) {
+  await press(touch, row(page, engine).locator('.h5-engine-more'));
+  await press(touch, page.locator(`#h5-engine-menu-${engine} .${action}`));
+}
+async function closeDialog(page, touch, button, dialog) {
+  await settled(page);
+  await press(touch, page.locator(button));
+  await page.locator(`${dialog} [role="dialog"]`).waitFor({ state: 'hidden' });
+}
+
+async function check(browser, { touch }) {
+  const world = makeWorld();
+  const { context, page, errors } = await openPage(browser, { touch, world });
+  const label = touch ? 'phone' : 'computer';
+  await openGroup(page, 'engines');
+  await deviceTab(page, 'local');
+  await loaded(page);
+  assert.deepEqual(await shownParts(page), ['h5-sec-device-info', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-engine-exec', 'h5-sec-sign-in', 'h5-sec-workdir', 'h5-sec-claude-code', 'h5-sec-claude-chat-limit', 'h5-sec-device-plugins'], `the parts in order (${label})`);
+  console.log(`${label}: this device's tab is ${await contentHeight(page, 'h5-set-engines')}px high; "This device" and "Devices" take ${await page.evaluate(() => ['h5-sec-device-info', 'h5-sec-link'].reduce((sum, id) => sum + Math.round(document.getElementById(id).getBoundingClientRect().height), 0))}px`);
+  assert.equal(await page.locator('#h5-sec-device-info-title').textContent(), 'This device');
+  assert.equal(await page.locator('#h5-sec-engine-name-title').textContent(), 'Devices');
+  await noSideways(page, label);
+  if (touch) await assertTargets(page, label);
+  assert.equal(await page.locator('#h5-sec-device-info .MuiButton-contained, #h5-sec-link .MuiButton-contained').count(), 0, 'no contained button');
+
+  const widths = await page.evaluate(() => [...document.querySelectorAll('#h5-sec-link .h5-row, #h5-sec-device-info .h5-row')].filter(el => el.checkVisibility()).map(el => { const card = el.closest('.MuiPaper-root'); return { id: el.dataset.engine || el.id || el.className.slice(0, 40), by: Math.round(card.getBoundingClientRect().right - el.getBoundingClientRect().right), cls: el.parentElement.className.slice(0, 60) }; }).filter(item => item.by > 1));
+  assert.deepEqual(widths, [], `rows fill their surface (${label})`);
+  // Every device and every link exactly once, by name.
+  assert.deepEqual(await page.locator('#h5-engine-list .h5-engine-name').allTextContents(), ['Away laptop', 'Ended box', 'Home Mac', 'K01', 'Old Mac']);
+  assert.deepEqual(await page.locator('#h5-engine-list [data-link]').evaluateAll(nodes => nodes.map(node => node.dataset.link).sort()), ['l2', 'l4', 'l9']);
+  assert.deepEqual(await chips(page, 2), ['Online']);
+  assert.deepEqual(await chips(page, 3), ['Online', 'Older version']);
+  assert.deepEqual(await chips(page, 4), ['Offline', 'Company computer', 'Older version']);
+  assert.deepEqual(await chips(page, 'link-l9'), ['Revoked']);
+  assert.equal(await meta(page, 2), 'http://10.0.0.2:14002 · v2.356.1 · linked, the code was made here');
+  assert.equal(await meta(page, 3), 'http://10.0.0.3:14002 · v2.80.0 · one-way connection');
+  assert.equal(await meta(page, 4), 'http://10.0.0.4:14002 · v2.300.0 · linked, joined with a code');
+  assert.equal(await meta(page, 'link-l9'), 'http://10.0.0.9:14002 · linked, the code was made here');
+  assert.equal(await meta(page, 'local'), 'v2.356.1');
+  assert.equal(await row(page, 4).locator('.h5-engine-error').textContent(), 'Connection timed out');
+  assert.equal(await row(page, 'link-l9').locator('.h5-link-revoked').textContent(), 'The other service ended this link.');
+  assert.equal(await row(page, 2).locator('.h5-engine-sign-in').textContent(), 'Sign in on K01 too');
+
+  // The menus, and what their items open.
+  assert.deepEqual(await menuItems(page, touch, 'local'), ['Rename']);
+  assert.deepEqual(await menuItems(page, touch, 2), ['Rename', 'Test connection', 'Check for updates', 'Unlink']);
+  assert.deepEqual(await menuItems(page, touch, 3), ['Test connection', 'Check for updates', 'Edit connection', 'Remove connection']);
+  assert.deepEqual(await menuItems(page, touch, 'link-l9'), ['Remove']);
+  await press(touch, row(page, 2).locator('.h5-engine-more'));
+  await shoot(page, `${label}-en-menu`);
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-engine-menu-2 [role="menuitem"]').first().waitFor({ state: 'detached' });
+  await runMenu(page, touch, 2, 'h5-engine-rename');
+  await page.locator('#h5-engine-rename [role="dialog"]').waitFor();
+  await closeDialog(page, touch, '#h5-engine-rename-cancel', '#h5-engine-rename');
+  await runMenu(page, touch, 2, 'h5-engine-check');
+  await row(page, 2).locator('.h5-thing-note', { hasText: 'Connected' }).waitFor();
+  await runMenu(page, touch, 2, 'h5-engine-update');
+  await page.locator('#h5-engine-update [role="dialog"]').waitFor();
+  await closeDialog(page, touch, '#h5-engine-update-close', '#h5-engine-update');
+  await runMenu(page, touch, 3, 'h5-engine-edit');
+  await page.locator('#h5-engine-edit [role="dialog"]').waitFor();
+  await closeDialog(page, touch, '#h5-engine-edit-cancel', '#h5-engine-edit');
+  await runMenu(page, touch, 2, 'h5-engine-remove');
+  await page.locator('#h5-link-unlink [role="dialog"]').waitFor();
+  await closeDialog(page, touch, '#h5-link-unlink-cancel', '#h5-link-unlink');
+  await runMenu(page, touch, 'link-l9', 'h5-engine-remove');
+  await page.locator('#h5-link-unlink [role="dialog"]', { hasText: 'already ended this link' }).waitFor();
+  await closeDialog(page, touch, '#h5-link-unlink-cancel', '#h5-link-unlink');
+  await press(touch, page.locator('#h5-link-generate'));
+  await page.locator('#h5-link-code').waitFor();
+  await closeDialog(page, touch, '#h5-link-code-close', '#h5-link-code-dialog');
+  await press(touch, page.locator('#h5-link-join'));
+  await page.locator('#h5-link-url').waitFor();
+  await closeDialog(page, touch, '#h5-link-join-cancel', '#h5-link-join-dialog');
+
+  // "Company computer": saved when chosen; a refusal goes back with the reason on the row.
+  const company = page.locator('#h5-info-company');
+  world.refuse.tier = true;
+  await press(touch, page.locator('#h5-sec-device-info .h5-engine-company'));
+  await page.locator('#h5-info-company-feedback', { hasText: 'The flag could not be saved' }).waitFor();
+  await page.waitForFunction(() => !document.getElementById('h5-info-company').checked);
+  world.refuse.tier = false;
+  await press(touch, page.locator('#h5-sec-device-info .h5-engine-company'));
+  await page.waitForFunction(() => document.querySelector('.h5-info-device .h5-engine-company-pill'));
+  assert.equal(await company.isChecked(), true);
+  assert.equal(world.tier.local, true);
+  // "Show in task list", on the same part.
+  const shown = page.locator('#h5-info-shown');
+  assert.equal(await shown.getAttribute('aria-label'), 'Show Home Mac in task list');
+  assert.equal(await page.locator('#h5-sec-task-list-devices-title').textContent(), 'Show in task list');
+  world.refuse.hidden = true;
+  await press(touch, page.locator('.h5-shown-device'));
+  await page.locator('#h5-info-shown-feedback', { hasText: 'At least one device must stay visible' }).waitFor();
+  await page.waitForFunction(() => document.getElementById('h5-info-shown').checked);
+  world.refuse.hidden = false;
+  await press(touch, page.locator('.h5-shown-device'));
+  await page.waitForFunction(() => !document.getElementById('h5-info-shown').checked);
+  assert.deepEqual(world.hidden, ['local']);
+  // "Get updates from" is saved when it is chosen.
+  await press(touch, page.locator('#h5-update-source-choice'));
+  await press(touch, page.locator('li[data-value="github"]'));
+  await page.locator('#h5-update-source-choice-helper-text', { hasText: 'Updates come from GitHub.' }).waitFor();
+  assert.equal(world.source, 'github');
+  assert.equal(await page.locator('#h5-info-version-line').textContent(), 'v2.356.1 · Up to date');
+  assert.equal(await page.locator('#h5-restart').textContent(), 'Restart…');
+  await shoot(page, `${label}-en-local-whole`, { whole: true });
+
+  // Links and search results into the old parts land on the new ones.
+  for (const [target, anchor] of [['service-links', 'h5-sec-link'], ['engine-name', 'h5-sec-engine-name'], ['info', 'h5-sec-device-info'], ['task-list-devices', 'h5-sec-task-list-devices']]) {
+    await openGroup(page, target);
+    await page.waitForFunction(id => { const node = document.getElementById(id); if (!node) return false; const box = node.getBoundingClientRect(); return box.height > 0 && box.top >= 0 && box.top < window.innerHeight; }, anchor);
+  }
+
+  // The tab of a device that cannot be reached: one note and "Device details", in every group with tabs.
+  await openGroup(page, 'engines');
+  await deviceTab(page, '4');
+  await page.locator('#h5-settings-tab-retry').waitFor();
+  const note = 'Away laptop is offline. Its settings can be read and saved again once it is back online.';
+  const nothingFailed = async group => {
+    await settled(page);
+    const text = await page.locator(`#h5-set-${group}`).innerText();
+    assert.doesNotMatch(text, /Failed|Loading|REMOTE_/, `nothing failed or loads (${group}, ${label})`);
+    assert.equal(text.split(note).length - 1, 1, `one note (${group})`);
+  };
+  assert.deepEqual(await shownParts(page), ['h5-sec-device-info']);
+  assert.equal(await page.locator('#h5-sec-device-info-title').textContent(), 'Device details');
+  assert.equal(await page.locator('.h5-info-device .h5-info-status').textContent(), 'Offline');
+  assert.equal(await page.locator('.h5-info-error').textContent(), 'Connection timed out');
+  assert.match(await page.locator('.h5-info-meta').textContent(), /^http:\/\/10\.0\.0\.4:14002 · v2\.300\.0 · Last checked 2 h ago$/);
+  assert.equal(await page.locator('#h5-info-company, #h5-info-version-line, #h5-update-source-choice').count(), 0);
+  await nothingFailed('engines');
+  if (touch) await assertTargets(page, 'offline');
+  await noSideways(page, 'offline');
+  await shoot(page, `${label}-en-offline`);
+  for (const group of ['account-security', 'connection-details']) {
+    await openGroup(page, group);
+    assert.equal(await page.locator(`#h5-set-${group} :is(.h5-setting-part, .h5-setting-section):visible`).count(), 0, `no part (${group})`);
+    await nothingFailed(group);
+  }
+  await openGroup(page, 'engines');
+  await press(touch, page.locator('#h5-settings-tab-retry')); // still away
+  await page.waitForFunction(() => !document.getElementById('h5-settings-tab-retry').disabled);
+  assert.deepEqual(await shownParts(page), ['h5-sec-device-info']);
+  world.back = true;
+  await press(touch, page.locator('#h5-settings-tab-retry'));
+  await page.locator('#h5-sec-workdir').waitFor();
+  await page.locator('#h5-info-company').waitFor();
+  assert.equal(await page.locator('#h5-settings-tab-retry').count(), 0);
+  await page.locator('.h5-info-device .h5-info-status', { hasText: 'Online' }).waitFor();
+  assert.equal(await page.locator('#h5-link-remote').innerText(), 'Open Away laptop’s own page to change this');
+  assert.equal(await page.locator('#h5-engine-list').count(), 0);
+  assert.equal(await page.locator('#h5-restart').count(), 0, 'restart is for this machine only');
+  await page.locator('#h5-info-version-line', { hasText: 'Update available v2.357.0' }).waitFor();
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+async function chinese(browser, { touch }) {
+  const world = makeWorld();
+  const { context, page, errors } = await openPage(browser, { touch, world, zh: true });
+  const label = touch ? 'phone' : 'computer';
+  await openGroup(page, 'engines');
+  await deviceTab(page, 'local');
+  await loaded(page);
+  assert.equal(await page.locator('#h5-sec-engine-name-title').textContent(), '\u8bbe\u5907');
+  assert.equal(unmarked(await meta(page, 3)), 'http://10.0.0.3:14002 · v2.80.0 · \u5355\u5411\u8fde\u63a5');
+  await noSideways(page, `Chinese ${label}`);
+  if (touch) await assertTargets(page, `Chinese ${label}`);
+  await shoot(page, `${label}-zh-local-whole`, { whole: true });
+  await press(touch, row(page, 2).locator('.h5-engine-more'));
+  await page.locator('#h5-engine-menu-2 [role="menuitem"]').first().waitFor();
+  await shoot(page, `${label}-zh-menu`);
+  await page.keyboard.press('Escape');
+  await page.locator('#h5-engine-menu-2 [role="menuitem"]').first().waitFor({ state: 'detached' });
+  await deviceTab(page, '4');
+  await page.locator('#h5-settings-tab-retry').waitFor();
+  await shoot(page, `${label}-zh-offline`);
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
+(async () => {
+  if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+  const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
+  try {
+    for (const touch of [false, true]) { await check(browser, { touch }); await chinese(browser, { touch }); }
+    console.log('h5 settings engines: ok');
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exit(1); });

@@ -1,45 +1,27 @@
 import { useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Checkbox from '@mui/material/Checkbox';
-import FormControlLabel from '@mui/material/FormControlLabel';
 import Link from '@mui/material/Link';
 import Typography from '@mui/material/Typography';
 import TextField from './TextField.jsx';
 import { api, confirmAsk, t, keep } from './common.jsx';
-import { Actions, Feedback, Field, Hint, MinorHeading, SubHeading, failure, useFeedback } from './Form.jsx';
+import { Actions, Feedback, Field, Hint, SubHeading, failure, useFeedback } from './Form.jsx';
 import { loginInProgress } from './plugins-model.mjs';
 import { SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { TOUCH } from './theme.mjs';
 
 // T-Attention notifier settings, drawn on the pages of the plugin list (PluginSettings.jsx): the Telegram login (account 1) and account 2 on Telegram's
-// page, and the rules of all notifiers (mode per status and notifier, delays before a message and a call, quiet hours, hourly limits, the page address for links, the agent messages switch of tcli notify) on their own. Server side: services/attention-notify.js and
+// page. The rules of all notifiers are on T-Attention's page (NotifyRules.jsx). Server side: services/attention-notify.js and
 // plugins/notifiers/telegram. The session string and the api_hash never come back from the server; secret fields start empty.
 // Linked devices share one Telegram sender (services/attention-relay.js, `relay` in GET /config): on the sender the page lists the devices that send
 // through it; on another device it names the sender, sends its test through it, and offers "Use this device as the sender" and "Log out here".
 const BASE = '/api/attention-notify';
-// "Finished" is the review status: the agent ended its turn and the result is ready to look at.
-const STATUS_LABELS = { waiting_user: 'Needs you', review: 'Finished (ready for review)', failed: 'Failed', working: 'Working', todo: 'To do', done: 'Done', cancelled: 'Cancelled' };
-const STATUS_ORDER = ['waiting_user', 'failed', 'review', 'working', 'todo', 'done', 'cancelled'];
-const MODE_LABELS = { off: 'Off', message: 'Message', call: 'Call' };
-// The modes one notifier allows (`modes` of each notifier in GET /config, from its manifest; email has no call), else every mode.
-const modesFor = (data, notifier) => (Array.isArray(notifier.modes) && notifier.modes.length ? notifier.modes : data.modes || ['message', 'call', 'off']);
 const OUTCOME_LABELS = {
   sent: 'Sent', fallback_sent: 'Sent as a message (the call failed)', call_failed: 'Call failed', call_timeout: 'Rang, no answer', call_answered: 'Answered',
   call_declined: 'Declined', call_sent: 'Call sent to the phone', call_scheduled: 'Call planned', message_scheduled: 'Message planned', cancelled: 'Not sent: it changed before the wait ended', duplicate: 'Skipped: sent less than 10 minutes ago', quiet_hours: 'Skipped: quiet hours',
   rate_limited: 'Skipped: hourly limit reached', skipped: 'Skipped: not set up', error: 'Error', foreground: 'Skipped: the session was open on screen',
   relayed: 'Sent through the sender device', relay_failed: 'Not sent: the sender device could not send it', relay_offline: 'Not sent: the sender device is offline',
 };
-// One line of the recent list for the outcome of an entry. A delivery relayed to the sender device also says what the sender did with it when that is more than
-// a plain send ("Call sent to the phone", "Sent as a message (the call failed)"), and a call that did not happen says why (what the notifier answered).
-const outcomeLabel = entry => {
-  const base = (entry.item_id === null && DIRECT_OUTCOME_LABELS[entry.outcome]) || OUTCOME_LABELS[entry.outcome] || entry.outcome;
-  const sent = entry.outcome === 'relayed' && entry.detail && entry.detail !== 'sent' ? OUTCOME_LABELS[entry.detail] : '';
-  if (sent) return `${t(base)} (${t(sent)})`;
-  return entry.outcome === 'call_failed' && entry.detail ? `${t(base)} (${t(String(entry.detail).slice(0, 120))})` : t(base);
-};
-// A direct message of an agent session (tcli notify; item_id null in the recent list) is deduped for a minute, not 10.
-const DIRECT_OUTCOME_LABELS = { duplicate: 'Skipped: the same message was sent less than a minute ago' };
 const QR_POLL_MS = 2000;
 const API_HELP = [
   'Open my.telegram.org/apps and log in with the phone number of account 1.',
@@ -47,8 +29,6 @@ const API_HELP = [
   'Fill in App title and Short name (any words), choose Desktop as the platform, and click Create application.',
   'Copy App api_id and App api_hash into the fields below.',
 ];
-const timeZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; } };
-
 // The one sender of the linked devices. `relay` is null without linked devices that can relay (or on an older server): then nothing is drawn.
 function RelayPart({ relay, status, busy, run, logout }) {
   const sender = relay && relay.sender;
@@ -236,123 +216,6 @@ function TelegramPart({ telegram, relay, onChanged }) {
   );
 }
 
-function RulesPart({ data, onChanged }) {
-  const notifiers = data.notifiers || [];
-  const [form, setForm] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [feedback, say] = useFeedback();
-  const [synced, track] = useSyncAfterSave('notify-rules');
-  useEffect(() => {
-    const rules = data.rules;
-    if (!rules) return;
-    const modes = {};
-    for (const notifier of notifiers) {
-      modes[notifier.name] = {};
-      const allowed = modesFor(data, notifier);
-      for (const status of STATUS_ORDER) {
-        const mode = rules.statuses.includes(status) ? ((rules.modes[notifier.name] || {})[status] || 'message') : 'off';
-        modes[notifier.name][status] = allowed.includes(mode) ? mode : allowed.includes('message') ? 'message' : 'off';
-      }
-    }
-    setForm({
-      // messageDelay / agentMessages null: a server without the wait delay / without agent messages (the field is hidden and not sent).
-      modes, messageDelay: rules.messageDelayMinutes === undefined ? null : String(rules.messageDelayMinutes),
-      delay: String(rules.callDelayMinutes), quiet: Boolean(rules.quietHours.enabled), start: rules.quietHours.start, end: rules.quietHours.end,
-      messages: String(rules.rateLimit.message), calls: String(rules.rateLimit.call), publicUrl: rules.publicUrl || '',
-      agentMessages: rules.agentMessages === undefined ? null : rules.agentMessages !== false,
-      updates: rules.updates === undefined ? null : rules.updates,
-    });
-  }, [data]);
-  if (!form) return null;
-  const set = key => event => setForm(current => ({ ...current, [key]: event.target.value }));
-  const setMode = (name, status) => event => setForm(current => ({ ...current, modes: { ...current.modes, [name]: { ...current.modes[name], [status]: event.target.value } } }));
-  const save = async () => {
-    // A status notifies when at least one notifier is not off for it.
-    const statuses = STATUS_ORDER.filter(status => notifiers.some(notifier => form.modes[notifier.name][status] !== 'off'));
-    setBusy(true);
-    try {
-      await api('PUT', `${BASE}/config`, {
-        statuses, modes: form.modes, ...(form.messageDelay === null ? {} : { messageDelayMinutes: form.messageDelay.trim() }), callDelayMinutes: form.delay.trim(), publicUrl: form.publicUrl.trim(),
-        quietHours: { enabled: form.quiet, start: form.start, end: form.end, timeZone: timeZone() },
-        rateLimit: { message: form.messages.trim(), call: form.calls.trim() },
-        ...(form.agentMessages === null ? {} : { agentMessages: form.agentMessages }),
-        ...(form.updates === null ? {} : { updates: form.updates }),
-      });
-      await onChanged();
-      say('Saved');
-      void track();
-    } catch (error) { say(failure(error), true); }
-    finally { setBusy(false); }
-  };
-  return (
-    <>
-      <MinorHeading>{t('When to notify')}</MinorHeading>
-      {STATUS_ORDER.map(status => notifiers.map(notifier => (
-        <TextField
-          key={`${notifier.name}-${status}`} id={`h5-notify-mode-${notifier.name}-${status}`} select size="small" fullWidth
-          label={`${t(STATUS_LABELS[status])} · ${notifier.label}`} value={form.modes[notifier.name][status]} onChange={setMode(notifier.name, status)} slotProps={{ select: { native: true } }}
-        >
-          {modesFor(data, notifier).map(mode => <option key={mode} value={mode}>{t(MODE_LABELS[mode] || mode)}</option>)}
-        </TextField>
-      )))}
-      {notifiers.some(notifier => notifier.name === 'android' && modesFor(data, notifier).includes('call')) ? (
-        <Hint id="h5-notify-android-call">{t('Call for the Android app rings like a phone call on the phone and shows over the lock screen. Use it for what you must not miss. The app must be updated and connected; otherwise a message is sent.')}</Hint>
-      ) : null}
-      <Hint id="h5-notify-foreground">{t('No message while the session is open on a screen you used in the last 5 minutes.')}</Hint>
-      {form.messageDelay === null ? null : (
-        <>
-          <Field id="h5-notify-message-delay" label="Send a message only if still in that status after (minutes, 0 = at once)" type="number" value={form.messageDelay} onChange={set('messageDelay')} htmlInput={{ inputMode: 'numeric', min: 0, max: 120 }} />
-          <Hint id="h5-notify-message-delay-hint">{t('Nothing is sent if you looked at the session during the wait. This also delays "Needs you" (a permission prompt or a question waits too); use 0 to get messages at once.')}</Hint>
-        </>
-      )}
-      <Field id="h5-notify-delay" label="Call only if still in that status after (minutes, 0 = at once)" type="number" value={form.delay} onChange={set('delay')} htmlInput={{ inputMode: 'numeric', min: 0, max: 1440 }} />
-      <FormControlLabel control={<Checkbox checked={form.quiet} onChange={event => setForm(current => ({ ...current, quiet: event.target.checked }))} slotProps={{ input: { id: 'h5-notify-quiet' } }} />} label={t('Quiet hours (nothing is sent)')} />
-      {form.quiet ? (
-        <Box sx={{ display: 'flex', gap: 1 }}>
-          <Field id="h5-notify-quiet-start" label="From" type="time" value={form.start} onChange={set('start')} />
-          <Field id="h5-notify-quiet-end" label="To" type="time" value={form.end} onChange={set('end')} />
-        </Box>
-      ) : null}
-      <Box sx={{ display: 'flex', gap: 1 }}>
-        <Field id="h5-notify-limit-messages" label="Messages per hour" type="number" value={form.messages} onChange={set('messages')} htmlInput={{ inputMode: 'numeric', min: 1, max: 200 }} />
-        <Field id="h5-notify-limit-calls" label="Calls per hour" type="number" value={form.calls} onChange={set('calls')} htmlInput={{ inputMode: 'numeric', min: 0, max: 60 }} />
-      </Box>
-      <Field id="h5-notify-public-url" label="Page address for links (optional)" value={form.publicUrl} onChange={set('publicUrl')} placeholder={location.origin} />
-      {form.agentMessages === null ? null : (
-        <>
-          <FormControlLabel control={<Checkbox checked={form.agentMessages} onChange={event => setForm(current => ({ ...current, agentMessages: event.target.checked }))} slotProps={{ input: { id: 'h5-notify-agent-messages' } }} />} label={t('Let agent sessions send messages (tcli notify)')} />
-          <Hint id="h5-notify-agent-messages-hint">{t('An agent in a T-Agent terminal can send you a short message on every notifier that supports it, for example when a long task is done or it needs your decision. Quiet hours and the hourly limit apply.')}</Hint>
-        </>
-      )}
-      {form.updates === null ? null : (
-        <>
-          <TextField id="h5-notify-updates" select size="small" fullWidth label={t('Updates from agents')} value={form.updates} onChange={set('updates')} sx={{ [TOUCH]: { '& .MuiInputBase-root': { minHeight: 44 }, '& select.MuiNativeSelect-select': { pl: 1, pr: 3, textOverflow: 'ellipsis' } } }}>
-            <option value="quiet">{t('Quiet: kept in Updates, no bubble, no sound')}</option>
-            <option value="bubble">{t('Bubble: shown at once, as before')}</option>
-          </TextField>
-          <Hint id="h5-notify-updates-hint">{t('An agent that must reach you at once sends with tcli notify --urgent.')}</Hint>
-        </>
-      )}
-      <Hint>{t('The same item and status is sent at most once in 10 minutes. A call that is not possible is sent as a message. Telegram may limit accounts that send too much automatically, so keep the limits low.')}</Hint>
-      <Actions><Button id="h5-notify-save" variant="contained" disabled={busy} onClick={() => void save()}>{t('Save')}</Button></Actions>
-      <Feedback id="h5-notify-feedback" feedback={feedback} />
-      <SyncNote id="h5-notify-sync" note={synced} />
-      {data.recent && data.recent.length ? (
-        <>
-          <MinorHeading sx={{ mt: 1 }}>{t('Recent notifications')}</MinorHeading>
-          <Box id="h5-notify-recent" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-            {data.recent.slice(0, 10).map((entry, index) => (
-              <Typography key={index} variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-                {`${new Date(entry.at).toLocaleString()} · ${entry.item_id === null ? t('Agent message') : `#${entry.item_id} ${t(STATUS_LABELS[entry.status] || entry.status)}`} · ${outcomeLabel(entry)}${entry.via ? ` · ${t(`Through ${keep(entry.via)}`)}` : ''}${entry.origin ? ` · ${t(`From ${keep(entry.origin)}`)}` : ''}`}
-              </Typography>
-            ))}
-          </Box>
-        </>
-      ) : null}
-    </>
-  );
-}
-
 // GET /api/attention-notify/config, read when a page that needs it opens and again after each change; `changed` also tells the plugin list.
 function useNotifierData(onChanged) {
   const [data, setData] = useState(null);
@@ -377,17 +240,6 @@ export function TelegramSetup({ onChanged, onLogin }) {
       <Hint>{t('Get a Telegram message or call when an item needs you. The Telegram login of account 1 is full access to that account: it is stored encrypted on this client and never sent to the browser.')}</Hint>
       {telegram ? <TelegramPart telegram={telegram} relay={data.relay || null} onChanged={changed} /> : null}
       <Feedback id="h5-notifier-feedback" feedback={feedback} />
-    </Box>
-  );
-}
-
-// The rules of all notifiers, the page of the row under the plugin list.
-export function NotifierRules({ onChanged }) {
-  const { data, feedback, changed } = useNotifierData(onChanged);
-  return (
-    <Box id="h5-notifier-rules" sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      {data ? <RulesPart data={data} onChanged={changed} /> : <Hint>{t('Loading…')}</Hint>}
-      <Feedback id="h5-notifier-rules-feedback" feedback={feedback} />
     </Box>
   );
 }

@@ -31,7 +31,7 @@ Sections (`pageSections`), top to bottom:
 | Page | Settings | This device |
 | --- | --- | --- |
 | Browser extension (`feature:browser`) | skill switch (`browser-skill`), workflows (`browser-workflows`), site library (`browser-sites`), T-Agent Browser (`browser-app`, `browser-app-default`, `browser-app-profile`) | pairing (`browser-ext`) |
-| T-Attention (`feature:attention`) | setup guide (`attention-guide`), notifiers list (`notifier-plugins`, each opens its page), rules row (`notify-rules`, opens the page `rules`), AI summary (`attention-summary`) | — |
+| T-Attention (`feature:attention`) | notifiers list (`notifier-plugins`, each opens its page), "When to tell me" (`notify-rules`), "Staying calm" (`attention-calm`), AI summary (`attention-summary`), setup guide (`attention-guide`); see "T-Attention's page" in [settings-rows.md](settings-rows.md) | — |
 | Mail (`feature:mail`, built in, has a switch) | the mailboxes, the switch and "Open inbox" (`mail-accounts`; see [mail.md](mail.md)) | — |
 | English learning (`feature:learn`, removable) | the switch (`learn-enabled`) and the line that opens the Learn settings (`learn-settings`) | — |
 | Desktop window (`widget`) | its notifier settings (`notifier-config`), language (`widget-language`) | the switch and preferences (`widget-enabled`; "not available" on an engine that is not a Mac) |

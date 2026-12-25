@@ -1,4 +1,3 @@
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import { t } from './common.jsx';
 import { Actions, Hint, Section, SettingsCard } from './Form.jsx';
@@ -9,7 +8,7 @@ import { BrowserWorkflowsSection } from './BrowserWorkflows.jsx';
 import { BrowserSitesSection } from './BrowserSites.jsx';
 import { BrowserExtSection } from './BrowserExtSettings.jsx';
 import { BrowserAppDefaultSection, BrowserAppProfileSection, BrowserAppSection } from './BrowserAppSettings.jsx';
-import { GuideSection, SummarySettings } from './AttentionSettings.jsx';
+import { TaskPage } from './NotifyRules.jsx';
 import { MailSection } from './MailSettings.jsx';
 import { EngineProxySection } from './EngineProxy.jsx';
 import { MeshSection } from './MeshApp.jsx';
@@ -17,8 +16,7 @@ import { ClipboardDevices } from './ClipboardApp.jsx';
 import { EditorSettings } from './EditorSettings.jsx';
 import { LearnEnabledSection } from './LearnEnabledSettings.jsx';
 import { WidgetSettings } from './AttentionWidgetSettings.jsx';
-import { NotifierSettings, PluginRow, RulesRow, VscodeBlock, ListenerPage } from './PluginSettings.jsx';
-import { RULES_PAGE_ID, pageTitle } from './plugin-catalog.mjs';
+import { NotifierSettings, VscodeBlock, ListenerPage } from './PluginSettings.jsx';
 
 // The parts a page that opens over the Settings home draws (PluginPage.jsx for T-Attention and the plugins, AppPage.jsx for the apps): one part by its id (settings-tabs.mjs PARTS;
 // `notifier-config` and `vscode-install` are the forms of the plugin itself). `entry` is the catalogue entry of the page (null for an app: its parts need none), `ctx` the
@@ -39,25 +37,9 @@ export function Part({ part, entry, ctx, onOpen }) {
     case 'browser-app-default': return <InTab part={part}><BrowserAppDefaultSection opened={opened} /></InTab>;
     case 'browser-app-profile': return <InTab part={part}><BrowserAppProfileSection opened={opened} /></InTab>;
     case 'browser-ext': return <InTab part={part}><BrowserExtSection opened={opened} /></InTab>;
-    case 'attention-guide': return <InTab part={part}><GuideSection ui={ui} opened={opened} /></InTab>;
-    case 'notifier-plugins': {
-      const notifiers = (ctx.overview && ctx.overview.notifiers) || [];
-      return (
-        <InTab part={part}>
-          <Section id="notifier-plugins" title="Notifiers" aside={<ScopeLabel id="notifier-plugins" scope="shared" />}>
-            <Hint>{t('Each one sends the reminders its own way. Open one to set it up.')}</Hint>
-            <Box id="h5-plugins-notifiers" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-              {notifiers.map(notifier => (
-                <PluginRow key={notifier.name} kind="notifier" plugin={notifier} title={pageTitle(notifier.name, { t }).translate ? pageTitle(notifier.name, { t }).text : null} loggingIn={notifier.name === 'telegram' && ctx.loggingIn} onOpen={() => onOpen(notifier.name)} />
-              ))}
-              {!notifiers.length ? <Hint>{ctx.loaded ? t('No notifier plugins found') : t('Loading…')}</Hint> : null}
-            </Box>
-          </Section>
-        </InTab>
-      );
-    }
-    case 'notify-rules': return <InTab part={part}><Section id="notify-rules" title="Rules for all notifiers" aside={<ScopeLabel id="notify-rules" scope="shared" />}><RulesRow onOpen={() => onOpen(RULES_PAGE_ID)} /></Section></InTab>;
-    case 'attention-summary': return <InTab part={part}><SummarySettings opened={opened} /></InTab>;
+    // T-Attention's page is one component: it draws the four parts itself (NotifyRules.jsx); the other ids of it are anchors within.
+    case 'notifier-plugins': return <TaskPage ctx={ctx} onOpen={onOpen} />;
+    case 'notify-rules': case 'attention-calm': case 'attention-summary': case 'attention-guide': return null;
     case 'mail-accounts': return <InTab part={part}><MailSection ui={ui} opened={opened} /></InTab>;
     case 'engine-proxy': return <EngineProxySection ui={ui} active={Boolean(opened)} />;
     case 'clipboard': return <ClipboardDevices ui={ui} active={Boolean(opened)} />;
@@ -102,7 +84,7 @@ export function Part({ part, entry, ctx, onOpen }) {
     case 'notifier-config': {
       const notifier = notifierOf(ctx, entry.name);
       const body = notifier
-        ? <NotifierSettings notifier={notifier} onChanged={ctx.reload} onLogin={ctx.setLoggingIn} onRules={() => onOpen(RULES_PAGE_ID)} />
+        ? <NotifierSettings notifier={notifier} onChanged={ctx.reload} onLogin={ctx.setLoggingIn} onRules={() => ui.actions.openSettings('notify-rules')} />
         : <Hint>{!ctx.loaded ? t('Loading…') : entry.installed ? t('Not installed on this device yet.') : t('This plugin was not found on this Client.')}</Hint>;
       if (part === 'telegram') return <InTab part={part}><Section id="telegram" title="Telegram" aside={<ScopeLabel id="telegram" scope="telegram" />}>{body}</Section></InTab>;
       return <Section id={`plugin-config-${entry.name}`} title="Notifications" aside={<ScopeLabel id="notifier-plugins" scope="shared" />}>{body}</Section>;

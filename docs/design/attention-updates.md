@@ -77,6 +77,6 @@ The app tells the two apart on the phone ("Notifications" in [android-app.md](an
 
 **Links**: `?openAttention=updates` and `ui.actions.openAttention({ view: 'updates' })` open T-Attention on Updates. A task's key is `<engine>:<id>`, so it is never that word.
 
-**The rule** is in Settings, Rules for all notifiers: "Updates from agents" (Quiet or Bubble), saved with the form's button; hidden for a server without `rules.updates`.
+**The rule** is in Settings, T-Attention, "Staying calm": "Updates from agents" (Quiet or Bubble), saved when chosen; hidden for a server without `rules.updates`.
 
 Tests: `test/attention-ask-page.test.js`, `test/attention-updates-page.test.js`, `scripts/test-h5-attention-updates-browser.cjs`, the ask rows in `test-h5-needs-sheet-browser.cjs`, `test-h5-attention-browser.cjs` and `test-h5-attention-dense-browser.cjs`.

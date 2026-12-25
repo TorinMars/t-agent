@@ -56,6 +56,8 @@ export const SETTINGS_ROWS = Object.freeze({
   padLeft: 16, padRight: 12, gap: 12, selectWidth: 224, radioRow: 56, dot: 7, savedMs: 1500, headingLine: 28, nameShare: '38%', savedPhoneFont: '0.625rem',
   // The form a row opens: fields side by side from `twoColumns` px of form width (pointer), the gaps between its fields and parts, its bottom padding.
   form: { twoColumns: 600, columnGap: 12, rowGap: 12, gap: 12, padBottom: 12 },
+  // "When to tell me" of T-Attention's page: the width of a choice in a cell, of its saved mark's column, and of a number field of a row.
+  table: { select: 108, saved: 56, number: 80 },
 });
 
 // The Material UI dark theme, with the buttons and inputs made flat and compact: sentence case, no shadow, one corner radius. The colours are as they come,

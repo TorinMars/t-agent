@@ -11,13 +11,14 @@ for (const changed of ['public/js/mobile.js', 'services/engine-tasks.js']) {
   test(`update execution chooses restart correctly for ${changed}`, async () => {
     const commands = [], timers = [];
     let backups = 0;
+    const prunedAfter = [], logged = [];
     const remote = { ...require('../VERSION.json'), app_version: '99.0.0' };
     const mocks = {
       fs: { ...fs, mkdirSync() {} },
       child_process: { execFileSync: () => 'running' },
       '../db': { prepare: () => ({ get() {}, run() {} }), backup: async () => { backups++; } },
       '../config': { gitRemote: 'origin', gitBranch: 'main', updateCheckIntervalMs: 1000 },
-      '../lib/update-command': { logUpdate() {}, recentLog: () => [], clearLog() {}, runUpdateCommand: async (file, args) => {
+      '../lib/update-command': { logUpdate(stage, message) { logged.push(message); }, recentLog: () => [], clearLog() {}, runUpdateCommand: async (file, args) => {
         commands.push([file, ...args]);
         if (file !== 'git') return '';
         if (args[0] === 'show') return JSON.stringify(remote);
@@ -30,6 +31,10 @@ for (const changed of ['public/js/mobile.js', 'services/engine-tasks.js']) {
       runWithProgress: (label, run) => run(() => {}) },
       // The backup folder comes from the data folder; a test must never resolve the real ~/.tagent.
       '../lib/data-home': { prepare: () => ({ backupsDir: path.join(require('node:os').tmpdir(), 'update-no-restart-backups') }) },
+      '../lib/backup-retention': { pruneBackups: () => {
+        prunedAfter.push(backups);
+        return { removed: ['a.sqlite', 'a.sqlite-wal', 'b.sqlite'], kept: ['c.sqlite'] };
+      } },
       '../lib/git-update-workspace': { prepareWorkspace: async () => null, trackedChanges: async () => [], dirtyError: changes => Object.assign(new Error('WORKTREE_DIRTY'), { details: changes.join(',') }) },
     };
     const context = { require: name => mocks[name] || realRequire(name), module: { exports: {} },
@@ -38,6 +43,9 @@ for (const changed of ['public/js/mobile.js', 'services/engine-tasks.js']) {
     vm.runInNewContext(fs.readFileSync(filename, 'utf8'), context);
     const state = await context.module.exports.apply();
     assert.equal(backups, 1);
+    // Old backups are removed once, after the new one is written.
+    assert.deepEqual(prunedAfter, [1]);
+    assert.ok(logged.includes('Removed 2 older backups, kept 1'));
     assert.ok(commands.some(command => command[1] === 'merge'));
     const hot = changed.startsWith('public/');
     assert.equal(state.stage, hot ? 'completed' : 'restarting');

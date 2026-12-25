@@ -3,7 +3,6 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import Chip from '@mui/material/Chip';
-import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
 import ListItemButton from '@mui/material/ListItemButton';
@@ -49,7 +48,7 @@ import { AttentionFab } from './AttentionFab.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
 import { AttentionSearch } from './AttentionSearch.jsx';
 import { normalizeRun, wantLog } from './attention-runs.mjs';
-import { DENSE_SIZES, FadeThrough, TOUCH } from './theme.mjs';
+import { DENSE_SIZES, TOUCH } from './theme.mjs';
 import { REDUCED } from './motion.mjs';
 import { StateSquare } from './SessionIndicator.jsx';
 import { sessionLook } from './session-look.mjs';
@@ -639,7 +638,6 @@ function ListState({ id, icon, title, hint, children }) {
 }
 
 // The scrolling list of the sections. It is drawn inside the sheet, so the drag (and its touchmove guard) is set up when the list is there.
-const PAGE_TRANSITION = { transition: FadeThrough };
 const ATTENTION_MOTION = { rows: '.h5-attention-node[data-key]', key: el => el.dataset.key, quiet: '' };
 function GroupList({ needCount, dense = false, room = false, ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, busy, move, open, requests, onAnswerRequest, busyOf, sessionOf: sessionFor, shownOf, jump, hint }) {
   const listRef = useRef(null);
@@ -993,15 +991,13 @@ export function AttentionPanel({ state, ui }) {
       </TopLayer>
     );
   }
-  // A phone: a full-screen page with the menu button, a destination of the drawer's rail that fades through in and out ("Destinations" in
-  // docs/design/page-motion.md). It is a modal: Escape, the Android back button (back.mjs) close it, the edit view first.
+  // A phone: a top layer of 88dvh with its own title row ("The layers" in docs/design/page-navigation.md). It is a modal: Escape, the Android back
+  // button (back.mjs), a tap beside it and a swipe up on the grip close it, the edit view first.
   return (
-    <Drawer
-      anchor="right" id="h5-attention-sheet" open={open} onClose={close} slots={PAGE_TRANSITION} data-nav-page=""
-      ModalProps={{ disableScrollLock: true }}
-      slotProps={{ paper: { className: 'h5-attention-panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'h5-attention-title', sx: { height: '100dvh', width: '100%', backgroundImage: 'none', display: 'flex', flexDirection: 'column', overflow: 'hidden', pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
+    <TopLayer
+      id="h5-attention-sheet" surface="attention" open={open} onClose={close} bar={false} paperClassName="h5-attention-panel" paperProps={{ 'aria-labelledby': 'h5-attention-title' }}
     >
       {contents}
-    </Drawer>
+    </TopLayer>
   );
 }

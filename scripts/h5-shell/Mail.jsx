@@ -3,7 +3,6 @@ import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
-import Dialog from '@mui/material/Dialog';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
 import ListItemButton from '@mui/material/ListItemButton';
@@ -13,8 +12,7 @@ import { useTheme } from '@mui/material/styles';
 import mailHtml from '../../lib/mail-html.js';
 import TextField from './TextField.jsx';
 import { Pill, api, errorText, named, t, keep } from './common.jsx';
-import { NavMenuButton } from './NavMenuButton.jsx';
-import { TopLayer } from './TopLayer.jsx';
+import { LayerSub, TopLayer } from './TopLayer.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs';
 import { DENSE_FIELD, DENSE_ROW, POINTER } from './dense-rows.mjs';
@@ -108,6 +106,8 @@ function Body({ message, images }) {
   const doc = useMemo(() => mailHtml.frameDocument(message.html || mailHtml.textToHtml(message.text || ''), { images, look }), [message.html, message.text, images, look]);
   return (
     <iframe
+      // A frame of its own for each document: a new `srcdoc` on a frame that has one adds an entry to the history, which the back button (back.mjs) would take.
+      key={doc}
       className="h5-mail-frame" title={t('Message')} sandbox={mailHtml.FRAME_SANDBOX} referrerPolicy="no-referrer" srcDoc={doc}
       data-images={images ? 'allowed' : 'blocked'} data-text={plain ? 'true' : undefined}
       style={plain ? { ...FRAME_STYLE, background: theme.palette.background.default, colorScheme: theme.palette.mode } : FRAME_STYLE}
@@ -361,17 +361,6 @@ export function MailPage({ state, ui }) {
   ) : null;
 
   const refreshButton = <IconButton id="h5-mail-refresh" className="h5-mail-refresh" disabled={list.status === 'loading'} onClick={refresh} {...named(t('Refresh'))}><Icon name="reload" size={22} /></IconButton>;
-  const bar = (
-    <AppBar position="static" color="default" enableColorOnDark elevation={0} className="h5-sheet-header" sx={{ borderBottom: 1, borderColor: 'divider' }}>
-      <Toolbar disableGutters sx={{ minHeight: 56, gap: 0.5, px: 0.5 }}>
-        <NavMenuButton ui={ui} id="h5-mail-menu" />
-        <Typography id="h5-mail-title" variant="h6" component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('Mail')}</Typography>
-        {refreshButton}
-        <IconButton className="h5-mail-close" onClick={() => ui.actions.closeMail()} {...named(t('Close'))}><Icon name="close" size={22} /></IconButton>
-      </Toolbar>
-    </AppBar>
-  );
-
   const columns = (
         <Box sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex' }}>
           <Box className="h5-mail-left" sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, flex: wide ? '0 0 400px' : '1 1 auto', borderRight: wide ? 1 : 0, borderColor: 'divider' }}>
@@ -385,38 +374,33 @@ export function MailPage({ state, ui }) {
           ) : null}
         </Box>
   );
-  // A computer: the panel every app has (TopLayer.jsx, "The panel" in docs/design/page-navigation.md), the list and the message side by side. A phone: a full-screen dialog.
-  if (wide) {
-    return (
-      <TopLayer
-        id="h5-mail-page" surface="mail" open={open} wide onClose={() => ui.actions.closeMail()} title={t('Mail')} titleId="h5-mail-title" closeClass="h5-mail-close" extra={refreshButton}
-        rootProps={{ className: 'h5-mail-page' }} paperClassName="h5-sheet-panel"
-      >
-        {columns}
-      </TopLayer>
-    );
-  }
+  // The panel of a computer, a top layer on a phone ("The panel" and "The layers" in docs/design/page-navigation.md). A computer shows the list and the
+  // message side by side; on a phone the message is a sub-page of the layer, so Escape and the back button go to the inbox first. What it showed stays
+  // drawn while it slides out.
+  const readerOpen = !wide && Boolean(reading);
+  const lastReading = useRef(null);
+  if (reading) lastReading.current = reading;
+  const reader = wide ? null : (
+    <LayerSub
+      id="h5-mail-reader" className="h5-mail-reader" open={readerOpen} label={t('Message')}
+      onEntered={() => { const back = document.querySelector('.h5-mail-reader-back'); if (back) back.focus({ preventScroll: true }); }}
+      onExited={() => { lastReading.current = null; }}
+    >
+      <AppBar position="static" color="default" enableColorOnDark elevation={0} className="h5-sheet-header" sx={{ borderBottom: 1, borderColor: 'divider' }}>
+        <Toolbar disableGutters sx={{ minHeight: 56, gap: 0.5, px: 0.5 }}>
+          <IconButton className="h5-mail-reader-back" onClick={closeReading} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
+          <Typography variant="h6" component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('Message')}</Typography>
+        </Toolbar>
+      </AppBar>
+      {reading || lastReading.current}
+    </LayerSub>
+  );
   return (
-    <>
-      <Dialog
-        open={open} onClose={() => ui.actions.closeMail()} id="h5-mail-page" className="h5-mail-page" aria-labelledby="h5-mail-title" transitionDuration={0}
-        fullScreen fullWidth maxWidth={false}
-        slotProps={{ paper: { className: 'h5-sheet-panel', sx: { backgroundImage: 'none' } } }} data-nav-page=""
-      >
-        {bar}
-        {columns}
-      </Dialog>
-      {!wide ? (
-        <Dialog open={open && Boolean(reading)} onClose={closeReading} fullScreen transitionDuration={0} className="h5-mail-reader" aria-label={t('Message')} slotProps={{ paper: { className: 'h5-sheet-panel', sx: { backgroundImage: 'none' } } }}>
-          <AppBar position="static" color="default" enableColorOnDark elevation={0} className="h5-sheet-header" sx={{ borderBottom: 1, borderColor: 'divider' }}>
-            <Toolbar disableGutters sx={{ minHeight: 56, gap: 0.5, px: 0.5 }}>
-              <IconButton className="h5-mail-reader-back" onClick={closeReading} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
-              <Typography variant="h6" component="h2" noWrap sx={{ flex: '1 1 auto', minWidth: 0 }}>{t('Message')}</Typography>
-            </Toolbar>
-          </AppBar>
-          {reading}
-        </Dialog>
-      ) : null}
-    </>
+    <TopLayer
+      id="h5-mail-page" surface="mail" open={open} wide={wide} onClose={() => ui.actions.closeMail()} title={t('Mail')} titleId="h5-mail-title" closeClass="h5-mail-close" extra={refreshButton}
+      menuId="h5-mail-menu" rootProps={{ className: 'h5-mail-page' }} paperClassName="h5-sheet-panel" onStep={readerOpen ? closeReading : undefined} sub={reader}
+    >
+      {columns}
+    </TopLayer>
   );
 }

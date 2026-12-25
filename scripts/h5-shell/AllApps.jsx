@@ -9,7 +9,7 @@ import Typography from '@mui/material/Typography';
 import { Pill, api, errorText, named, t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs'; // adds the envelope icons of the Mail app to the registry's icons ("UI icons" in docs/design/page-ui-icons.md)
-import { TOUCH } from './theme.mjs';
+import { TOUCH, TopSlide } from './theme.mjs';
 import { AppMenu, useAppActions, usePressMenu } from './AppMenu.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
 import { readRecent, recentIds } from './apps-recent.mjs';
@@ -61,7 +61,7 @@ export function AllApps({ state, ui }) {
   }
   return (
     <Dialog
-      id="h5-all-apps" open={open} onClose={close} maxWidth={false} aria-labelledby="h5-all-apps-title" sx={PANEL_SX}
+      id="h5-all-apps" open={open} onClose={close} maxWidth={false} aria-labelledby="h5-all-apps-title" sx={PANEL_SX} slots={{ transition: TopSlide }}
       slotProps={{ paper: { className: 'h5-all-apps-paper h5-all-apps-panel', sx: PANEL_PAPER } }}
     >
       {body}

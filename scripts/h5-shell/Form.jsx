@@ -14,6 +14,7 @@ import { groupHolds } from './settings-tabs.mjs';
 import { PageScope } from './page-scope.mjs';
 import { registerCard } from './unsaved-cards.mjs';
 import { dense } from './theme.mjs';
+import { screenDialog } from './screen-dialog.mjs';
 
 // The small form parts of the Settings page (Settings.jsx) and its groups (Engines.jsx, AttentionSettings.jsx, ...). One look for every group, in
 // Material Design 2: a group is a page of cards (`Group`, `Section`), an option that takes effect at once is a switch row (`SwitchRow`), a field is an
@@ -110,7 +111,7 @@ export function SwitchRow({ id, inputId, inputClassName, inputLabel, label, seco
 // One dialog for the forms of the Connection group (remote engines and linked services): full screen on a phone, a normal dialog on a wide screen.
 export function EngineDialog({ state, id, title, open, onClose, locked = false, children, actions }) {
   return (
-    <Dialog id={id} open={open} onClose={locked ? undefined : onClose} fullScreen={!state.wide} fullWidth maxWidth="sm" aria-labelledby={`${id}-title`}>
+    <Dialog id={id} open={open} onClose={locked ? undefined : onClose} {...screenDialog(!state.wide)} fullWidth maxWidth="sm" aria-labelledby={`${id}-title`}>
       <DialogTitle id={`${id}-title`} sx={{ overflowWrap: 'anywhere' }}>{title}</DialogTitle>
       <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>{children}</DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 0.5 }}>{actions}</DialogActions>

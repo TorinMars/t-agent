@@ -29,7 +29,7 @@ import {
 } from './calendar-model.mjs';
 import { CAL_VIEWS, CAL_VIEW_KEY, allDayEvents, calViewOf, shiftView, timeOf, endOf, viewRange, viewTitle, weekOf, yearMarks } from './calendar-views.mjs';
 import { ADD_ON_KEY, attentionKeyHandlers } from './Attention.jsx';
-import { DiscardDialog, ScheduleFields, Words, YearlyFields, lunarText } from './AttentionDialogs.jsx';
+import { ScheduleFields, askDiscard, Words, YearlyFields, lunarText } from './AttentionDialogs.jsx';
 import { HUE, KindDot, dayWords, durationWords, wordOr } from './CalendarParts.jsx';
 import { PhoneMonth, TimeGrid, WeekStrip, YearLegend, YearView, dayName } from './CalendarViews.jsx';
 import { usePager } from './CalendarPager.jsx';
@@ -243,7 +243,6 @@ function NewEventDialog({ ui, state, engines, date, slot, wide, onClose }) {
   const [kind, setKind] = useState('once');
   const [form, setForm] = useState(() => newForm(date, slotDefaults(date, slot)));
   const [initial] = useState(form); // the form as it opened: a different one has edits ("Discard changes?")
-  const [discarding, setDiscarding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const on = useShared(ADD_ON_KEY);
@@ -260,7 +259,7 @@ function NewEventDialog({ ui, state, engines, date, slot, wide, onClose }) {
   const close = () => sheet.leave(onClose);
   const requestClose = (event, reason) => {
     if (!dirty) { close(); return; }
-    if (reason !== 'backdropClick') setDiscarding(true);
+    if (reason !== 'backdropClick') void askDiscard('This event is not saved.').then(sure => { if (sure) close(); });
   };
   const choose = value => {
     if (!value) return;
@@ -353,7 +352,6 @@ function NewEventDialog({ ui, state, engines, date, slot, wide, onClose }) {
         <Button id="h5-cal-new-cancel" onClick={() => requestClose()}>{t('Cancel')}</Button>
         <Button id="h5-cal-new-save" type="submit" variant="contained" disabled={busy}>{t('Save')}</Button>
       </DialogActions>
-      <DiscardDialog open={discarding} text="This event is not saved." onKeep={() => setDiscarding(false)} onDiscard={() => { setDiscarding(false); close(); }} />
     </Dialog>
   );
 }

@@ -5,14 +5,11 @@ import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
 import Portal from '@mui/material/Portal';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
-import { named, t, tfill, keep } from '../common.jsx';
+import { confirmAsk, named, t, tfill, keep } from '../common.jsx';
 import { BottomSheet } from '../BottomSheet.jsx';
 import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
@@ -88,10 +85,16 @@ function Body({ chat, cwd, stopTask, output, focus }) {
   const done = chat.todos.filter(todo => todo.status === 'completed').length;
   const [tab, setTab] = useState(() => (focus || running.length || !chat.todos.length ? 1 : 0));
   const [opened, setOpened] = useState(() => new Set(focus ? [focus.key] : []));
-  const [asking, setAsking] = useState(false);
   useEffect(() => { if (focus) { setTab(1); setOpened(was => new Set(was).add(focus.key)); } }, [focus]);
   const stoppable = chat.info && chat.info.stop_task ? running.filter(entry => entry.taskId) : [];
   const stop = stoppable.length ? stopTask : null;
+  const askStopAll = async () => {
+    const sure = await confirmAsk({
+      title: stoppable.length === 1 ? t('Stop the running task?') : tfill('Stop all {1} tasks?', stoppable.length), confirmLabel: t('Stop'), destructive: true,
+      ids: { className: 'h5-chat-stop-all-dialog' },
+    });
+    if (sure) for (const entry of stoppable) stopTask(entry.taskId);
+  };
   const toggle = key => setOpened(was => { const next = new Set(was); if (!next.delete(key)) next.add(key); return next; });
   const row = entry => (
     <TaskRow key={entry.key} entry={entry} cwd={cwd} open={opened.has(entry.key)} onToggle={() => toggle(entry.key)} stop={entry.taskId ? stop : null} output={output} focus={focus && focus.key === entry.key ? focus : null}
@@ -111,7 +114,7 @@ function Body({ chat, cwd, stopTask, output, focus }) {
             {running.length ? (
               <Box className="h5-chat-panel-head" sx={HEAD}>
                 <span>{tfill('Running {1}', running.length)}</span>
-                {stoppable.length ? <Button size="small" className="h5-chat-stop-all" onClick={() => setAsking(true)} sx={{ minWidth: 0, [TOUCH]: { minHeight: 44 } }}>{t('Stop all tasks')}</Button> : null}
+                {stoppable.length ? <Button size="small" className="h5-chat-stop-all" onClick={() => void askStopAll()} sx={{ minWidth: 0, [TOUCH]: { minHeight: 44 } }}>{t('Stop all tasks')}</Button> : null}
               </Box>
             ) : null}
             {running.map(row)}
@@ -125,13 +128,6 @@ function Body({ chat, cwd, stopTask, output, focus }) {
           </>
         ) : null}
       </Box>
-      <Dialog open={asking} onClose={() => setAsking(false)} fullWidth maxWidth="xs" className="h5-chat-stop-all-dialog">
-        <DialogTitle>{stoppable.length === 1 ? t('Stop the running task?') : tfill('Stop all {1} tasks?', stoppable.length)}</DialogTitle>
-        <DialogActions>
-          <Button autoFocus onClick={() => setAsking(false)}>{t('Cancel')}</Button>
-          <Button color="error" onClick={() => { setAsking(false); for (const entry of stoppable) stopTask(entry.taskId); }}>{t('Stop')}</Button>
-        </DialogActions>
-      </Dialog>
     </>
   );
 }

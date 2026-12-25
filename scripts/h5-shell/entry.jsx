@@ -133,14 +133,14 @@ ui.clearNotices = () => ui.set({ notices: [], notice: null });
 // is `{ raw: 'text', lead: 'Task' }`: never translated, with the optional words `lead` before it. A new question answers the open one with false.
 let questions = 0;
 let openQuestion = null;
-ui.confirm = ({ title = '', body = [], confirmLabel = '', cancelLabel = '', extraLabel = '', extraDestructive = false, extraTrack = '', destructive = false } = {}) => new Promise(resolve => {
+ui.confirm = ({ title = '', body = [], confirmLabel = '', cancelLabel = '', extraLabel = '', extraDestructive = false, extraTrack = '', destructive = false, ids = null } = {}) => new Promise(resolve => {
   if (openQuestion) openQuestion.resolve(false);
   const id = ++questions;
   openQuestion = { id, resolve };
   const lines = (Array.isArray(body) ? body : [body]).map(line => (line && typeof line === 'object'
     ? { text: String(line.raw === undefined || line.raw === null ? '' : line.raw), raw: true, lead: String(line.lead || '') }
     : { text: String(line === undefined || line === null ? '' : line), raw: false, lead: '' })).filter(line => line.text);
-  ui.set({ confirm: { id, title: String(title), body: lines, confirmLabel: String(confirmLabel || t('Confirm')), cancelLabel: String(cancelLabel || t('Cancel')), extraLabel: String(extraLabel || ''), extraDestructive: Boolean(extraDestructive), extraTrack: String(extraTrack || ''), destructive: Boolean(destructive) } });
+  ui.set({ confirm: { id, title: String(title), body: lines, confirmLabel: String(confirmLabel || t('Confirm')), cancelLabel: String(cancelLabel || t('Cancel')), extraLabel: String(extraLabel || ''), extraDestructive: Boolean(extraDestructive), extraTrack: String(extraTrack || ''), destructive: Boolean(destructive), ids } });
 });
 ui.answerConfirm = (value, id) => {
   if (!openQuestion || (id !== undefined && id !== null && id !== openQuestion.id)) return;

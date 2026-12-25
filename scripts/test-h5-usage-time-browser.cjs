@@ -312,6 +312,7 @@ async function checkTime(page, server, { touch, wide }) {
   await settled(page);
   assert.deepEqual(await page.locator('#h5-usage-time-clear-dialog .MuiDialogActions-root button').allTextContents(), ['Cancel', 'Clear']);
   await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-usage-time-clear-cancel', null, { timeout: 5000 }); // a destructive question starts on Cancel
+  assert.ok((await page.locator('#h5-usage-time-clear-confirm').getAttribute('class')).includes('MuiButton-colorError'), 'the error colour');
   await press(page, touch, page.locator('#h5-usage-time-clear-confirm'));
   await showPart(page, 'time');
   await page.locator('#h5-usage-tasks-empty').waitFor({ state: 'visible' });

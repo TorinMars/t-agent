@@ -2,9 +2,11 @@ package local.tagent.android.core
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.io.FilterOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.ServerSocket
@@ -14,6 +16,7 @@ import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class WsClientTest {
     /** A one-connection WebSocket server: the handshake, then a frame reader for what the client sends and a frame writer for what it answers. */
@@ -22,6 +25,8 @@ class WsClientTest {
         val port = socket.localPort
         val requests = LinkedBlockingQueue<String>()
         val received = LinkedBlockingQueue<Pair<Int, ByteArray>>()
+        /** Counted down when the client's side of the connection has ended. */
+        val ended = CountDownLatch(1)
         @Volatile var out: OutputStream? = null
         private var peer: Socket? = null
 
@@ -45,6 +50,7 @@ class WsClientTest {
                     if (opcode == 8) break
                 }
             } catch (e: Exception) { /* the client left */ }
+            ended.countDown()
         }.also { it.isDaemon = true; it.start() }
 
         private fun readFrame(input: InputStream): Pair<Int, ByteArray>? {
@@ -174,6 +180,36 @@ class WsClientTest {
             ws.close()
             assertTrue(latch.await(2, TimeUnit.SECONDS))
             assertEquals(1000, heard.closed.poll(1, TimeUnit.SECONDS))
+            val frame = second.received.poll(2, TimeUnit.SECONDS)!!
+            assertEquals(8, frame.first)
+            assertArrayEquals(byteArrayOf(0x03, 0xe8.toByte()), frame.second)
         } finally { second.stop() }
+    }
+
+    @Test
+    fun closeDoesNotThrowWhenTheWriteIsRefused() {
+        // As Android does for a write on the main thread: a RuntimeException, not an IOException.
+        val refuse = AtomicBoolean(false)
+        val server = Server().also { it.start() }
+        try {
+            val ws = WsClient("ws", "127.0.0.1", server.port, "/", emptyMap(), outputOf = { socket ->
+                object : FilterOutputStream(socket.getOutputStream()) {
+                    override fun write(bytes: ByteArray, off: Int, len: Int) {
+                        if (refuse.get()) throw RuntimeException("no network on this thread")
+                        out.write(bytes, off, len)
+                    }
+                }
+            })
+            ws.connect()
+            val heard = Heard()
+            val runner = Thread { ws.run(heard) }.also { it.isDaemon = true; it.start() }
+            refuse.set(true)
+            assertFalse(ws.sendPing())
+            ws.close()
+            assertEquals(1000, heard.closed.poll(2, TimeUnit.SECONDS))
+            runner.join(2000)
+            assertTrue("the socket is closed", server.ended.await(2, TimeUnit.SECONDS))
+            assertTrue("nothing was sent", server.received.isEmpty())
+        } finally { server.stop() }
     }
 }

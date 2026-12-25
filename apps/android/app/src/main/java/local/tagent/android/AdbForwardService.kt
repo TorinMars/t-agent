@@ -138,7 +138,9 @@ class AdbForwardService : Service() {
         main.removeCallbacksAndMessages(null)
         stopDiscovery()
         unwatchNetwork()
-        ws?.close()
+        // The close message is a network write, which Android refuses on the main thread.
+        val socket = ws
+        if (socket != null) Live.background { socket.close() }
         forward?.closeAll()
         worker?.interrupt()
         worker = null

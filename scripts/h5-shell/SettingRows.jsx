@@ -467,6 +467,28 @@ export function ThingRow({ icon = null, name, nameProps = {}, chips = null, desc
   );
 }
 
+// A row that opens a page of its own: the whole row is a button, with the name (`side` beside it), one dim line under it, the state and a chevron at its end.
+export function LinkRow({ title, side = null, desc = null, descProps = {}, state = null, className, ...rest }) {
+  return (
+    <ButtonBase
+      component="button" type="button" className={['h5-row', 'h5-link-row', className].filter(Boolean).join(' ')} {...rest}
+      sx={[theme => ({
+        ...rowSx(theme), width: '100%', textAlign: 'left', fontFamily: 'inherit', display: 'grid', alignItems: 'center', alignContent: 'center', columnGap: `${theme.settings.gap}px`,
+        gridTemplateColumns: 'minmax(0, 1fr) auto auto', '&:hover': { backgroundColor: theme.palette.action.hover }, '&.Mui-focusVisible': { backgroundColor: theme.palette.action.focus },
+        ...(desc ? { minHeight: theme.settings.touch.twoLines } : {}),
+      }), theme => denseRow(theme), desc ? theme => dense({ minHeight: theme.settings.pointer.twoLines }) : false]}
+    >
+      <Box component="span" sx={{ gridColumn: 1, gridRow: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1, minWidth: 0 }}>
+        <Typography component="span" variant="body1" sx={{ overflowWrap: 'anywhere' }}>{title}</Typography>
+        {side}
+      </Box>
+      {desc ? <Typography component="span" variant="body2" color="text.secondary" {...descProps} sx={{ gridColumn: 1, gridRow: 2, display: 'block', overflowWrap: 'anywhere', ...dense({ typography: 'caption', lineHeight: '18px' }) }}>{desc}</Typography> : null}
+      <Box component="span" className="h5-row-state" sx={{ gridColumn: 2, gridRow: desc ? '1 / span 2' : 1, display: 'flex', justifyContent: 'flex-end', minWidth: 0 }}>{state}</Box>
+      <Box component="span" aria-hidden="true" sx={{ gridColumn: 3, gridRow: desc ? '1 / span 2' : 1, display: 'inline-flex', color: 'text.secondary' }}><Icon name="treeChevron" size={16} /></Box>
+    </ButtonBase>
+  );
+}
+
 // The last row of a list: a row that is a button, with a plus, its title in the primary colour and a dim line (`desc`).
 export function AddRow({ id, title, desc = null, disabled = false, onClick }) {
   return (

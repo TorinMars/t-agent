@@ -898,7 +898,7 @@ When a T-Attention item enters a status that needs you (by default **Needs you**
 
 Nothing is sent while the session is open on a screen: when the item belongs to a T-Agent terminal that a page shows, in a visible tab, and you used that page in the last 5 minutes. Skips are listed as "Skipped: the session was open on screen" under Recent notifications.
 
-Setup: open **Settings → Plugin market**, tap the row **telegram** under Plugins; the message and call rules are the row **Message and call rules** under the plugin list.
+Setup: open **Settings → Plugin market**, tap the row **telegram** under Plugins; the rules of when to send a message or call are the table **When to tell me** in **Settings → T-Attention**.
 
 1. Create an app at [my.telegram.org](https://my.telegram.org) → API development tools to get `api_id` and `api_hash`.
 2. Enter them and the phone number of account 1, press **Send code**, enter the code Telegram sends, and the two-step verification password if account 1 has one.
@@ -919,7 +919,7 @@ Third-party licenses: gramjs (`telegram` 2.26.22, MIT) pulls in `@cryptography/a
 
 ### T-Attention notifications (email)
 
-The same notifications can come by email, sent from your own mailbox over SMTP. Gmail and 163 Mail (NetEase) are built in; any other SMTP server works too. Email cannot ring, so its choices in **Message and call rules** are only **Message** and **Off**.
+The same notifications can come by email, sent from your own mailbox over SMTP. Gmail and 163 Mail (NetEase) are built in; any other SMTP server works too. Email cannot ring, so its choices in **When to tell me** are only **Message** and **Off**.
 
 Setup: open **Settings → Plugin market**, tap the row **email** under Plugins, then:
 
@@ -932,7 +932,7 @@ The password is stored encrypted like the other plugin secrets and never shown a
 
 ### T-Attention notifications (desktop window bubble)
 
-On a Mac, the same messages (and `tcli notify` messages) can show as a bubble beside the T-Attention desktop window. Click the bubble to open its link: the task's own link, else the T-Agent page. It needs the desktop window: turn on **Desktop window (macOS)** in **Settings → Plugin market**. Then tap the row **widget** under Plugins, choose **Show for** (5, 8, 15 or 30 seconds, or until you close it), press **Save**, then **Test**. Each Mac shows its own bubbles; they are never sent to another device. Like email it only has **Message** and **Off** in **Message and call rules**. See "Desktop window bubble" under "T-Attention notifiers" in `docs/design/attention-notifiers.md` and "Floating window notices" in `docs/design/attention-desktop-window.md`.
+On a Mac, the same messages (and `tcli notify` messages) can show as a bubble beside the T-Attention desktop window. Click the bubble to open its link: the task's own link, else the T-Agent page. It needs the desktop window: turn on **Desktop window (macOS)** in **Settings → Plugin market**. Then tap the row **widget** under Plugins, choose **Show for** (5, 8, 15 or 30 seconds, or until you close it), press **Save**, then **Test**. Each Mac shows its own bubbles; they are never sent to another device. Like email it only has **Message** and **Off** in **When to tell me**. See "Desktop window bubble" under "T-Attention notifiers" in `docs/design/attention-notifiers.md` and "Floating window notices" in `docs/design/attention-desktop-window.md`.
 
 ### VPN (Android app)
 

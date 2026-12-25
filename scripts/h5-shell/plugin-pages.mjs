@@ -14,6 +14,7 @@ export function setPluginPageOpener(fn) {
 // The page id for any id a caller may hold: `feature:learn` → `app:learn`; `app:learn` and every other id as it is.
 export function pageIdOf(id) {
   if (typeof id !== 'string') return '';
+  if (id === 'rules') return 'feature:attention'; // the rules page of before: the rules are on T-Attention's page
   const feature = id.match(/^feature:([a-z][a-z0-9-]*)$/);
   if (feature) { const entry = findApp(feature[1]); if (entry && entry.kind === 'app') return `app:${entry.id}`; }
   return id;

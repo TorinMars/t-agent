@@ -464,7 +464,7 @@ them with the Bailian voice; the page plays them one after the other like music.
 - **One place in the tree**: Learn draws the player as the first child of each of its layouts, so the full player and the mini bar are one component
   and the sound goes on while the person moves inside Learn. Closing Learn unmounts it (the sound stops). A practice session or series opening pauses
   it (`hush`); its own playing stops the other Learn audio (`stopSpeaking`, the server voice).
-- **Shapes**: phone: a full-screen dialog `#h5-learn-listen` (back arrow `#h5-learn-listen-back`: to the mini bar once something was played, else
+- **Shapes**: phone: a full-screen dialog `#h5-learn-listen` that comes down from the top and goes back up (back arrow `#h5-learn-listen-back`: to the mini bar once something was played, else
   closed); computer: a 400px side panel `#h5-learn-listen` (`data-layout="side"`) right of the Learn page, which narrows (`--h5-learn-side`),
   with Minimize and Close; Escape leaves the panel before Learn takes it. The mini bar `#h5-learn-listen-mini` (MD2 Paper, elevation 8, 64px, a 2px
   progress line, the title and the current line as the expand button, Play / Pause, Next, Close) sits at the bottom edge on a phone (z-index

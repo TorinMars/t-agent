@@ -23,6 +23,7 @@ import {
   REFRESH_MS, anyRunning, changed, countText, foundInputs, formState, lastRunLine, nameProblem, normalizeList, patchBody, recordingRow, runRow, sentenceParts,
   sourceLine, stepLines, suggestedName, warningLines, withValues,
 } from './browser-workflows-model.mjs';
+import { screenDialog, useLeave } from './screen-dialog.mjs';
 
 // "Browser workflows", a part of the Settings group "Plugin market" (`#h5-sec-browser-workflows`), directly above the Site library ("Settings: Browser
 // workflows" in docs/design/browser-workflows.md): the steps an agent session runs again. The list (GET /api/browser-workflows, read each time the group
@@ -87,6 +88,8 @@ const Chip = ({ tone, text }) => <Pill className="h5-workflow-chip" data-tone={t
 
 function WorkflowDialog({ id, engine, onClose, onChanged }) {
   const wide = useWide();
+  const sheet = useLeave(!wide); // on a phone it goes back up before the owner removes it
+  const close = () => sheet.leave(onClose);
   const [data, setData] = useState(null);
   const [form, setForm] = useState({ name: '', values: {} });
   const [busy, setBusy] = useState(false);
@@ -119,7 +122,7 @@ function WorkflowDialog({ id, engine, onClose, onChanged }) {
       await api('PATCH', `${BASE}/${encodeURIComponent(id)}`, patchBody(workflow, form));
       onChanged();
       notify(t('Saved'));
-      onClose();
+      close();
     } catch (failure) { setError(say(failure)); }
     finally { setBusy(false); }
   };
@@ -132,7 +135,7 @@ function WorkflowDialog({ id, engine, onClose, onChanged }) {
       await api('DELETE', `${BASE}/${encodeURIComponent(id)}`);
       onChanged();
       notify(t('Deleted'));
-      onClose();
+      close();
     } catch (failure) { setError(say(failure)); setBusy(false); }
   };
   const copy = async () => {
@@ -149,11 +152,11 @@ function WorkflowDialog({ id, engine, onClose, onChanged }) {
   const source = workflow ? sourceLine(workflow, Date.now(), { lang: lang() }) : '';
   return (
     <Dialog
-      open onClose={busy ? undefined : onClose} fullScreen={!wide} fullWidth maxWidth="sm" id="h5-workflow-dialog" aria-labelledby="h5-workflow-title"
-      slotProps={{ paper: { component: 'form', noValidate: true, onSubmit: save, sx: wide ? null : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
+      open={sheet.open} onClose={busy ? undefined : close} {...screenDialog(!wide)} fullWidth maxWidth="sm" id="h5-workflow-dialog" aria-labelledby="h5-workflow-title"
+      slotProps={{ transition: { onExited: sheet.onExited }, paper: { component: 'form', noValidate: true, onSubmit: save, sx: wide ? null : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
     >
       <DialogTitle component="div" sx={wide ? undefined : { display: 'flex', alignItems: 'center', gap: 1, px: 0.5, py: 1, borderBottom: 1, borderColor: 'divider' }}>
-        {wide ? null : <IconButton id="h5-workflow-close" {...named(t('Close'))} onClick={onClose} disabled={busy}><Icon name="close" size={22} /></IconButton>}
+        {wide ? null : <IconButton id="h5-workflow-close" {...named(t('Close'))} onClick={close} disabled={busy}><Icon name="close" size={22} /></IconButton>}
         <Typography id="h5-workflow-title" variant="h6" component="h2" sx={{ flex: 1, minWidth: 0 }}>{t('Workflow')}</Typography>
         {wide ? null : saveButton}
       </DialogTitle>
@@ -199,7 +202,7 @@ function WorkflowDialog({ id, engine, onClose, onChanged }) {
         <Box sx={{ flex: 1 }} />
         <Button id="h5-workflow-copy" onClick={copy} disabled={!workflow || busy}>{t('Copy run prompt')}</Button>
         <Button id="h5-workflow-dialog-run" variant={wide ? 'text' : 'outlined'} onClick={run} disabled={!workflow || busy}>{t('Run')}</Button>
-        {wide ? <Button id="h5-workflow-cancel" onClick={onClose} disabled={busy}>{t('Cancel')}</Button> : null}
+        {wide ? <Button id="h5-workflow-cancel" onClick={close} disabled={busy}>{t('Cancel')}</Button> : null}
         {wide ? saveButton : null}
       </DialogActions>
     </Dialog>

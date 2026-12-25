@@ -43,6 +43,7 @@ import { hasRuns, runsOn } from './attention-runs.mjs';
 import { TOUCH } from './theme.mjs';
 import { itemText } from './keep.mjs';
 import mapTaskLink from '../../lib/map-task-link.js';
+import { screenDialog, useLeave } from './screen-dialog.mjs';
 
 // The edit view of T-Attention ("Edit view" in docs/design/page-attention.md) and what it is made of: the context card, the history as a
 // timeline, the "When" and "Then" fields of a schedule (also used by New event of the Calendar, AttentionCalendar.jsx) and "Discard changes?". The
@@ -627,10 +628,13 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
   const changed = changedOutside(opened, item, shape);
   const reload = () => { const merged = reloadMerge(opened, item, form, shape); setForm(merged.form); setOpened(merged.opened); };
   // Close asks first when there are edits ("Discard changes?"); a press on the backdrop does nothing then.
+  // On a phone it goes back up before the owner removes it (screen-dialog.mjs).
+  const sheet = useLeave(!wide);
+  const close = () => sheet.leave(onClose);
   const requestClose = (event, reason) => {
-    if (!dirty) { onClose(); return; }
+    if (!dirty) { close(); return; }
     if (reason === 'backdropClick') return;
-    setDiscarding(() => onClose);
+    setDiscarding(() => close);
   };
   const save = async event => {
     if (event) event.preventDefault();
@@ -639,7 +643,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
     if (made && made.error) { setError(t(made.error)); return; }
     const changes = editChanges(opened, form, timed);
     let body = Object.keys(changes).length ? changes : null;
-    if (!body) { onClose(); return; }
+    if (!body) { close(); return; }
     if (body.title !== undefined && !body.title) { setError(t('The title cannot be empty')); return; }
     // A prompt that runs more than 24 times a day asks once before it is saved ("Save anyway" is the acknowledgement); a saved acknowledgement of the same frequency counts.
     const often = timed && (body.schedule !== undefined || body.then_action !== undefined) ? formFrequency(form) : null;
@@ -653,7 +657,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
     }
     setBusy(true);
     setError('');
-    try { await ui.actions.attentionUpdate(key, body); ui.notify(t('Saved'), 'success'); onClose(); }
+    try { await ui.actions.attentionUpdate(key, body); ui.notify(t('Saved'), 'success'); close(); }
     catch (failure) { setError(`${t('Could not save')}: ${errorText(failure)}`); } // the server's message (a link that is not http(s), ...)
     finally { setBusy(false); }
   };
@@ -677,7 +681,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
   const choosing = subCount > 0 && deleteChildrenOn(state.sources, engineOf(item)) === true && !(owner && owner.offline);
   const remove = async () => {
     setBusy(true);
-    try { await ui.actions.attentionDelete(key, choosing ? { children: childMode } : undefined); setConfirming(false); ui.notify(t('Task deleted'), 'success'); onClose(); }
+    try { await ui.actions.attentionDelete(key, choosing ? { children: childMode } : undefined); setConfirming(false); ui.notify(t('Task deleted'), 'success'); close(); }
     catch (failure) {
       // A task with sub-tasks is refused (409 HAS_CHILDREN) by an engine that cannot move or delete them with it.
       const children = failure.status === 409 && failure.data && failure.data.error === 'HAS_CHILDREN';
@@ -700,7 +704,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
         restore: () => ui.actions.attentionUndoDelete(key),
         fallback: { open: () => setConfirming(true) },
       });
-      if (result.removed) onClose();
+      if (result.removed) close();
     } catch (failure) { setError(`${t('Could not delete')}: ${errorText(failure)}`); }
     finally { setBusy(false); }
   };
@@ -731,8 +735,8 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
     // one-line field saves, Escape closes (asks first with edits); the title row has the close button, the actions row Delete (error colour, at the
     // start), Cancel and Save.
     <Dialog
-      open onClose={requestClose} fullScreen={!wide} fullWidth maxWidth="sm" aria-labelledby="h5-attention-edit-title" id="h5-attention-edit"
-      slotProps={{ paper: { component: 'form', noValidate: true, onSubmit: event => void save(event), sx: wide ? null : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
+      open={sheet.open} onClose={requestClose} {...screenDialog(!wide)} fullWidth maxWidth="sm" aria-labelledby="h5-attention-edit-title" id="h5-attention-edit"
+      slotProps={{ transition: { onExited: sheet.onExited }, paper: { component: 'form', noValidate: true, onSubmit: event => void save(event), sx: wide ? null : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
     >
       <DialogTitle component="div" sx={{ display: 'flex', alignItems: 'center', gap: 1, pr: 1, py: 1 }}>
         <Typography id="h5-attention-edit-title" variant="h6" component="h2" sx={{ flex: '0 1 auto' }}>{t('Edit task')}</Typography>

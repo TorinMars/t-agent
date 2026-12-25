@@ -1,9 +1,11 @@
 // The top layers (TopLayer.jsx, AllApps.jsx, MindmapLayer.jsx), in real Chromium with every route mocked. See "The layers" in docs/design/page-navigation.md.
-// Settings, Prototypes, Mind maps and Learn are layers pulled down from the top over the session page; Sessions and Attention stay pages.
+// On a phone every destination's and app's page is a layer pulled down from the top over the session page.
 // - 390x844 (touch): no tab under the header; the header's pull down opens the search bar and the bar's Apps item the list of apps; each layer (from the bar or the sheet of the apps) as an 88dvh sheet from the top with a title row, a close button and
 //   a grip, over a scrim, ending above the bottom navigation (which stays usable); the terminal keeps its size and the draft its text; a sub-page (a Settings group) slides in inside the layer and
 //   Escape and the history's back close it first, then the layer; the close button, a tap beside it, Escape and a swipe up on the grip close it; the bar's Settings and a pinned app open the layer
 //   and a second tap closes it; one layer at a time.
+// - 390x844 again: an app page (Shared clipboard) and T-Attention come down from the top, 88dvh with the grip, and go back up (Escape, Back, the close button, a tap beside, another
+//   destination), the focus going back to the opener; T-Attention's search and the copy view slide both ways; with reduce motion nothing travels.
 // - 1440x900: every layer is the one panel of the computer (the whole height and width right of the rail, no grip; "The panel" in docs/design/page-navigation.md,
 //   measured across all apps by test-h5-panel-browser.cjs); the rail stays usable and opens or replaces a layer; Settings keeps its two panes.
 // H5_SHOT_DIR=<dir> saves screenshots of both sizes.
@@ -13,6 +15,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
 const { phoneGo } = require('./h5-phone-nav.cjs');
+const { travel, opensFromTop, closesToTop } = require('./h5-layer-motion.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -23,8 +26,8 @@ const TASKS = [{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fi
 const TERMINALS = { 1: [{ terminal_id: 'c1', title: 'Claude: login fix', agent: 'claude' }] };
 const PROTOS = [{ id: 'pr-aaaaaaaaaa', title: 'Checkout', device: 'phone', version: 1, updatedAt: new Date().toISOString(), screens: 2, comments: { open: 0 }, createdBy: null }];
 
-async function openPage(browser, { viewport, touch = false }) {
-  const context = await browser.newContext({ viewport, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS ? { deviceScaleFactor: 2 } : {}) });
+async function openPage(browser, { viewport, touch = false, reduced = false }) {
+  const context = await browser.newContext({ viewport, reducedMotion: reduced ? 'reduce' : 'no-preference', ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(SHOTS ? { deviceScaleFactor: 2 } : {}) });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   if (process.env.TL_TRACE) page.on('framenavigated', frame => console.log('navigated', frame.url()));
@@ -242,6 +245,80 @@ async function phone(browser) {
   await context.close();
 }
 
+// The pages that became layers on a phone (an app page, T-Attention) and the dialogs that fill the screen: they come down from the top and go back up.
+async function phoneEvery(browser) {
+  const { context, page } = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
+  const focused = () => page.evaluate(() => document.activeElement && document.activeElement.id);
+  const act = expression => () => page.evaluate(expression);
+  for (const [label, root, open, close] of [
+    ['Shared clipboard', '#h5-clipboard-page', () => window.H5UI.actions.openClipboard(), '#h5-clipboard-page .h5-app-sheet-close'],
+    ['T-Attention', '#h5-attention-sheet', () => window.H5UI.actions.openAttention(), null], // its own title row has no close button on a phone
+  ]) {
+    const paper = `${root} .h5-layer`;
+    await page.locator('#h5-open-tasks').focus();
+    await opensFromTop(page, paper, act(open), label);
+    const box = await rect(page, paper);
+    assert.ok(box.y === 0 && box.w === 390 && Math.abs(box.h - Math.round(844 * 0.88)) <= 2, `${label}: 88dvh (${JSON.stringify(box)})`);
+    assert.equal(await page.locator(`${paper} .h5-design-handle`).isVisible(), true, `${label}: the grip`);
+    assert.equal(await page.locator(`${root} .h5-nav-menu`).isVisible(), true, `${label}: the menu button`);
+    assert.equal(await page.evaluate(query => { const el = document.elementFromPoint(195, 830); return Boolean(el.closest(`${query}.MuiModal-root`)) && el.classList.contains('MuiBackdrop-root') && /^rgba\(0, 0, 0, 0\.\d+\)$/.test(getComputedStyle(el).backgroundColor); }, root), true, `${label}: the page shows under the scrim`);
+    await shot(page, `phone-layer-${label.replace(/\s/g, '-')}`);
+    await closesToTop(page, paper, () => page.keyboard.press('Escape'), `${label}, Escape`);
+    await layerGone(page, root.slice(1));
+    assert.equal(await focused(), 'h5-open-tasks', `${label}: the focus is back on its opener`);
+    await page.evaluate(open);
+    await settle(page);
+    await closesToTop(page, paper, act(() => history.back()), `${label}, Back`);
+    await layerGone(page, root.slice(1));
+    if (close) {
+      await page.evaluate(open);
+      await settle(page);
+      await closesToTop(page, paper, () => page.locator(close).tap(), `${label}, the close button`);
+      await layerGone(page, root.slice(1));
+    }
+    await page.evaluate(open);
+    await settle(page);
+    await closesToTop(page, paper, () => page.touchscreen.tap(195, 830), `${label}, a tap beside it`);
+    await layerGone(page, root.slice(1));
+  }
+  // Another destination takes its place: the old one still goes up.
+  await page.evaluate(() => window.H5UI.actions.openClipboard());
+  await settle(page);
+  await closesToTop(page, '#h5-clipboard-page .h5-layer', () => phoneGo(page, 'attention'), 'replaced by T-Attention', 3000);
+  await settle(page);
+  // T-Attention's search fills the screen: down and up, over the layer; Escape goes one step.
+  const search = '#h5-attention-search-view .MuiDialog-container';
+  await opensFromTop(page, search, () => page.locator('#h5-attention-search').tap(), 'search');
+  await shot(page, 'phone-search');
+  await closesToTop(page, search, () => page.keyboard.press('Escape'), 'search, Escape');
+  await page.waitForFunction(() => !document.getElementById('h5-attention-search-view'));
+  assert.equal(await openId(page), null);
+  assert.equal(await page.evaluate(() => window.H5UI.get().attention.open), true, 'the layer under the search is still open');
+  await page.keyboard.press('Escape');
+  await layerGone(page, 'h5-attention-sheet');
+  // The copy view keeps its text while it goes up.
+  const copy = '#h5-copy .MuiDialog-container';
+  await opensFromTop(page, copy, act(() => window.H5UI.set({ copyText: 'some text of the terminal' })), 'copy view');
+  await shot(page, 'phone-copy');
+  await closesToTop(page, copy, () => page.locator('#h5-copy-close').tap(), 'copy view');
+  await page.waitForFunction(() => !document.getElementById('h5-copy'));
+  await context.close();
+
+  // With reduce motion both kinds are there at once and gone at once.
+  const still = await openPage(browser, { viewport: { width: 390, height: 844 }, touch: true, reduced: true });
+  for (const [label, moving, open] of [
+    ['an app page', '#h5-clipboard-page .h5-layer', () => window.H5UI.actions.openClipboard()],
+    ['the copy view', copy, () => window.H5UI.set({ copyText: 'text' })],
+  ]) {
+    for (const step of [() => still.page.evaluate(open), () => still.page.keyboard.press('Escape')]) {
+      const frames = await travel(still.page, moving, step);
+      // In its place or already gone (a full-screen dialog is put off the screen before it is removed): never on the way.
+      assert.ok(frames.every(frame => frame.top === 0 || frame.top <= -743), `${label} with reduce motion never travels (${frames.map(frame => frame.top).join(' ')})`);
+    }
+  }
+  await still.context.close();
+}
+
 // Prototypes and Mind maps have one frame on a computer: the same rectangle, title row and close button, at two sizes and across a resize, switching from the rail.
 async function sameFrame(browser) {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }]) {
@@ -350,6 +427,7 @@ async function computer(browser) {
   const browser = await chromium.launch();
   try {
     await phone(browser);
+    await phoneEvery(browser);
     await computer(browser);
     await sameFrame(browser);
     assert.deepEqual(pageErrors, [], `no page errors: ${pageErrors.join('; ')}`);

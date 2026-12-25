@@ -432,9 +432,9 @@ async function phone(browser) {
   await settled(page);
   assert.equal(await page.evaluate(() => document.documentElement.dataset.input), 'touch');
 
-  // Full screen, a back arrow, nothing sideways.
-  const dialog = await page.locator('#h5-engine-proxy-page .MuiDialog-paper').boundingBox();
-  assert.deepEqual([Math.round(dialog.width), Math.round(dialog.height)], [390, 844], 'a full-screen dialog on a phone');
+  // A top layer of 88dvh, a close button, nothing sideways.
+  const layer = await page.locator('#h5-engine-proxy-page .h5-layer').boundingBox();
+  assert.deepEqual([Math.round(layer.width), Math.abs(layer.height - 844 * 0.88) <= 2], [390, true], 'a top layer on a phone');
   assert.equal(await page.locator('.h5-app-sheet-close').getAttribute('aria-label'), 'Close');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll at 390px');
   const body = page.locator('.h5-app-sheet-body');

@@ -20,7 +20,7 @@ import { PanelDrop } from './PanelDrop.jsx';
 // terminal: it comes down from the top and goes back up (PanelDrop.jsx), with the Drawer's shadow under its lower edge while it travels. There is no other size: an app's
 // screen uses this frame and draws none of its own (test/app-frame.test.js). Mind maps has the same rectangle with its own frame (MindmapLayer.jsx). One panel taking
 // another's place slides down over it, and the old one stays still under it until the new one has arrived.
-// Phone (Settings, Prototypes and Learn): 88dvh high over the full width, with the title row and the grip at the bottom edge (a swipe up on the header or the grip
+// Phone (every destination's and app's page: Settings, T-Attention, Mail, Prototypes, Learn, the Editor and the other apps): 88dvh high over the full width, with the title row and the grip at the bottom edge (a swipe up on the header or the grip
 // follows the finger and closes it); the root ends above the Listen mini bar. A tap beside it closes it. The title row starts with the phone's menu button, which
 // opens the navigation drawer over the sheet; a sheet with a title row of its own draws it there itself.
 //
@@ -67,7 +67,7 @@ export const useLayer = () => useContext(LayerContext);
 // `bar`: false leaves the title row to the content (a screen with a title row of its own); `title` / `titleId` / `closeId` name the row it draws; `start`: nodes at its left end, before the
 // title; `extra`: nodes before the close button; `onCloseButton`: what the close button does when it is not `onClose` (Escape and the system's Back stay `onClose`);
 // `afterTitle`: nodes right after the title (T-Attention's view toggle), the rest then stands at the end.
-export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = false, title = '', titleId = `${id}-title`, closeId, titleClass, closeClass, translate, label = '', bar = true, start = null, extra = null, afterTitle = null, onCloseButton = null,
+export function TopLayer({ id, menuId, surface, open, onClose, onStep, onExited, wide = false, title = '', titleId = `${id}-title`, closeId, titleClass, closeClass, translate, label = '', bar = true, start = null, extra = null, afterTitle = null, onCloseButton = null,
   sub = null, paperClassName = '', paperProps = null, rootProps = null, zIndex = 0, restoreFocus = false, children }) {
   const swipe = useSwipeUp(() => onClose());
   const context = useMemo(() => ({ wide }), [wide]);
@@ -104,7 +104,8 @@ export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = 
       {...(wide ? { slots: { transition: PanelDrop } } : {})}
       ModalProps={{ disableScrollLock: true, closeAfterTransition: false, ...(wide ? { disableEnforceFocus: true, disableRestoreFocus: !restoreFocus } : {}) }}
       slotProps={{
-        transition: { onExited },
+        // A phone's layer also comes down when it is mounted already open, which is how every lazy screen mounts (MUI's Drawer skips that).
+        transition: { onExited, ...(wide ? {} : { appear: true }) },
         // The panel covers all the scrim would dim: none is drawn, so it slides over the session page itself.
         ...(wide ? { backdrop: { invisible: true, transitionDuration: 0 } } : {}),
         paper: { className: `h5-layer ${paperClassName}`.trim(), role: 'dialog', 'aria-modal': 'true', ...(bar ? { 'aria-labelledby': titleId } : { 'aria-label': label || title }), ...(wide ? { 'data-full': '' } : {}), ...paperProps, ...swipe, sx: [PAPER_SX, wide && PANEL_SX].filter(Boolean) },
@@ -115,7 +116,7 @@ export function TopLayer({ id, surface, open, onClose, onStep, onExited, wide = 
           {bar ? (
             <Box className="h5-layer-bar" data-layer-bar sx={[SHEET_HEADER_SX, wide && PANEL_BAR_SX, !wide && PHONE_BAR_SX]}>
               {/* A phone: the menu button of every destination's page (NavMenuButton.jsx). */}
-              {wide ? null : <NavMenuButton id={`${id}-menu`} />}
+              {wide ? null : <NavMenuButton id={menuId || `${id}-menu`} />}
               {start}
               <Typography id={titleId} className={titleClass} variant="h6" component="h1" noWrap translate={translate} sx={[{ flex: afterTitle ? '0 1 auto' : '1 1 auto', minWidth: 0 }, wide && dense({ typography: 'subtitle1' })]}>{title}</Typography>
               {afterTitle ? <>{afterTitle}<Box sx={{ flex: '1 1 auto' }} /></> : null}

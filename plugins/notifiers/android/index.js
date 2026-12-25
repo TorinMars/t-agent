@@ -1,7 +1,8 @@
 // T-Attention notifier: a notification in the T-Agent Android app (apps/android). It sends nothing itself: each message becomes one notice in the in-memory
 // queue of services/android-notices.js, which the app reads over its live connection (GET /api/android-notices, a long poll) and shows as a notification.
 // Ready only while an Android app is connected to this engine (a poll is open, or one ended less than two minutes ago); otherwise it is skipped like any
-// notifier that is not set up. A phone is paired with ONE engine: a delivery decided on another linked engine is relayed to the engine whose app is
+// notifier that is not set up. A phone that was seen in the last 7 days but is not connected gets its notices kept (outcome `held`, holds()) and shown
+// when it comes back; a call for it becomes a kept message. A phone is paired with ONE engine: a delivery decided on another linked engine is relayed to the engine whose app is
 // connected (services/attention-relay.js), and the notice is made there. A call (mode "call", the strong alert) is a notice of the mode `call`: the app
 // rings like an incoming call and shows a call screen; there is no carrier call. An app older than CALL_MIN_APP cannot ring, so a call for it falls back to
 // a message, as every failed call does. See "Android app" in docs/design/attention-notifiers.md.
@@ -11,6 +12,8 @@ const DIRECT_TITLE = 'Message from an agent';
 const TEST_TITLE = 'Test message';
 const TEST_TEXT = 'This is a test from T-Agent. Messages about tasks that need you show up here as notifications; tap one to open it.';
 const NOT_READY = 'No Android app is connected';
+const NOT_CONNECTED = 'The phone is not connected';
+const KEPT_SUMMARY = 'Not connected; notices are kept';
 const OLDER_APP = 'the app is older';
 const TEST_CALL_TITLE = 'Test call';
 const TEST_CALL_TEXT = 'This is a test call from T-Agent. Strong alerts ring like this; open it to see where a tap leads, or dismiss it.';
@@ -57,6 +60,9 @@ function createAndroidNotifier(options = {}) {
 
   const whyNotReady = () => (notices().connected() ? '' : NOT_READY);
   const ready = () => whyNotReady() === '';
+  // No app is connected, but a phone is known and notices are kept for it; lastSeen(): when one was last seen (ms).
+  const holds = () => notices().holds();
+  const lastSeen = () => notices().seenAt();
   // Some connected phone runs an app that can ring.
   const canRing = () => notices().devices().some(device => device.connected && compareVersions(device.app_version, CALL_MIN_APP) >= 0);
 
@@ -103,9 +109,11 @@ function createAndroidNotifier(options = {}) {
   // ---- The contract interface ----
   async function notify({ item, reason, mode, link, origin, message, owner, ask } = {}) {
     const why = whyNotReady();
-    if (why) throw new AndroidNoticeError(why, 409);
+    const holding = Boolean(why) && holds();
+    if (why && !holding) throw new AndroidNoticeError(why, 409);
     // A direct message is never a call. A call for an app that cannot ring is not made here: the caller sends a message instead.
     if (mode === 'call' && reason !== 'direct') {
+      if (holding) return { fallback: 'message', error: NOT_CONNECTED };
       if (!canRing()) return { fallback: 'message', error: NO_RING };
       notices().push(ownerOf(owner), { ...itemNotice(item || {}, origin, ask), mode: 'call' });
       return { outcome: 'call_sent' };
@@ -114,7 +122,7 @@ function createAndroidNotifier(options = {}) {
     notices().push(ownerOf(owner), notice);
     // A quiet notice is handed only to an app whose poll says it knows one; the message is in the updates list all the same.
     if (notice.quiet && !notices().takesQuiet()) return { outcome: 'skipped', detail: OLDER_APP };
-    return { outcome: 'sent' };
+    return holding ? { outcome: 'held', detail: NOT_CONNECTED } : { outcome: 'sent' };
   }
   // kind 'call': a test call (the page's "Test call"); else the test message.
   async function test(config, { owner, kind } = {}) {
@@ -131,7 +139,7 @@ function createAndroidNotifier(options = {}) {
   // The plugin overview's line: ready, or why not.
   function status() {
     const live = notices().devices().filter(device => device.connected);
-    if (!live.length) return { configured: false, summary: NOT_READY };
+    if (!live.length) return holds() ? { configured: true, summary: KEPT_SUMMARY } : { configured: false, summary: NOT_READY };
     return { configured: true, summary: live.length === 1 ? `${live[0].name} is connected` : `${live.length} phones are connected` };
   }
 
@@ -143,6 +151,8 @@ function createAndroidNotifier(options = {}) {
     quiet: true, // takes a quiet update: the app keeps it without a sound
     ready,
     whyNotReady,
+    holds,
+    lastSeen,
     notify,
     test,
     status,
@@ -153,6 +163,8 @@ module.exports = createAndroidNotifier();
 module.exports.createAndroidNotifier = createAndroidNotifier;
 module.exports.itemText = itemText;
 module.exports.NOT_READY = NOT_READY;
+module.exports.NOT_CONNECTED = NOT_CONNECTED;
+module.exports.KEPT_SUMMARY = KEPT_SUMMARY;
 module.exports.OLDER_APP = OLDER_APP;
 module.exports.NO_RING = NO_RING;
 module.exports.CALL_MIN_APP = CALL_MIN_APP;

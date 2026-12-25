@@ -12,7 +12,7 @@ const express = require('express');
 const Database = require('better-sqlite3');
 const { createAttentionNotify } = require('../services/attention-notify');
 const { createNotifyRelayRouter } = require('../routes/tcli-notify');
-const { formatResults, describe } = require('../scripts/tcli-notify');
+const { formatResults, formatStatus, describe } = require('../scripts/tcli-notify');
 
 const CLI = path.resolve(__dirname, '../scripts/tcli.js');
 const SECRET = 'tcli-notify-test-secret-0123456789abcdef';
@@ -31,7 +31,8 @@ const calls = [];
 const fakePlugin = name => ({
   name, label: name, configFields: [], direct: true,
   ready: () => behaviour[name].ready,
-  async notify(args) { if (behaviour[name].fail) throw new Error(behaviour[name].fail); calls.push({ name, ...args }); return { outcome: 'sent' }; },
+  holds: () => Boolean(behaviour[name].holds),
+  async notify(args) { if (behaviour[name].fail) throw new Error(behaviour[name].fail); calls.push({ name, ...args }); return { outcome: behaviour[name].holds ? 'held' : 'sent' }; },
   async test() { return { ok: true }; },
 });
 let clock = Date.parse('2026-11-16T12:00:00Z');
@@ -225,6 +226,15 @@ test('CLI: skipped by the rules exits 1 and says why; a failure exits 4; mixed w
   assert.equal(mixed.out, 'updates  kept\nfake     failed: smtp down\nmail     sent\n');
 });
 
+test('CLI: a message kept for a phone that is not connected exits 0', async () => {
+  Object.assign(behaviour.fake, { ready: false, holds: true, fail: null });
+  const held = await run(['notify', 'kept for later', '--via', 'fake']);
+  assert.equal(held.code, 0, held.err);
+  assert.equal(held.out, 'updates  kept\nfake     kept until the phone connects\n');
+  assert.match((await run(['notify', 'status'])).out, /fake +not connected \(messages are kept\)/);
+  Object.assign(behaviour.fake, { ready: true, holds: false });
+});
+
 test('CLI: the switch off exits 2, nothing set up exits 1, outside a terminal exits 2, usage errors exit 1', async () => {
   service.saveRules('owner', { agentMessages: false });
   const off = await run(['notify', 'x']);
@@ -280,6 +290,10 @@ test('the output of relayed and other outcomes', () => {
   assert.deepEqual(describe({ notifier: 'telegram', outcome: 'relay_failed', detail: 'The sender device needs a T-Agent update', via: 'T01' }), { text: 'failed through T01: The sender device needs a T-Agent update', sent: false, failed: true });
   assert.equal(describe({ notifier: 'telegram', outcome: 'relay_offline', detail: 'REMOTE_OFFLINE', via: 'T01' }).text, 'failed: the sender device T01 is offline');
   assert.equal(describe({ notifier: 'email', outcome: 'skipped', detail: 'turned off' }).text, 'skipped: turned off');
+  assert.deepEqual(describe({ notifier: 'android', outcome: 'held', detail: 'The phone is not connected' }), { text: 'kept until the phone connects', sent: true, failed: false });
+  assert.deepEqual(describe({ notifier: 'android', outcome: 'held', via: 'K01' }), { text: 'kept until the phone connects', sent: true, failed: false });
+  assert.deepEqual(describe({ notifier: 'android', outcome: 'relayed', detail: 'held', via: 'K01' }), { text: 'relayed through K01 (kept until the phone connects)', sent: true, failed: false });
+  assert.match(formatStatus({ agentMessages: true, notifiers: [{ name: 'android', enabled: true, ready: false, holds: true }] }), /android +not connected \(messages are kept\)/);
   assert.equal(formatResults([{ notifier: 'widget', outcome: 'sent', also_on: ['K01', 'T01'] }]), 'widget  sent (also on K01, T01)');
   assert.deepEqual(describe({ notifier: 'widget', outcome: 'error', detail: 'no window', also_on: ['K01'] }), { text: 'failed here: no window (also on K01)', sent: true, failed: false });
 });

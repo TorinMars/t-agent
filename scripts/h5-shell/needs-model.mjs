@@ -1,4 +1,4 @@
-// The Needs you sheet, as pure decisions (test/needs-sheet-model.test.js): which rows it lists, which buttons each row has and
+// The Needs you sheet, as pure decisions (test/needs-sheet-model.test.js): which rows it lists and
 // the keyboard shortcut of the wide layout. NeedsSheet.jsx draws it; "The Needs you sheet" in docs/design/page-attention-needs.md and "Gestures of the phone" in docs/design/apps-and-navigation.md.
 import { homeGroups, isDueReminder, isWaiting, keyOf } from './attention-model.mjs';
 
@@ -12,10 +12,6 @@ export const NEEDS_STOPS = Object.freeze({
 });
 // The wide layout's side sheet, in px (MD2 side sheet: 400px, from the right edge).
 export const NEEDS_SIDE_WIDTH = 400;
-
-// The words of the buttons of the sheet. The action is the T-Attention one (Attention.jsx `act`); the sheet's word for it is `NEEDS_LABELS` (the prototype's
-// "Send back" is Reject, "Done" is Mark as done on a due reminder).
-export const NEEDS_LABELS = Object.freeze({ Confirm: 'Confirm', Reject: 'Send back', Handled: 'Handled', 'Mark as done': 'Done' });
 
 const KIND_RANK = { question: 0, review: 1, reminder: 2 };
 
@@ -43,13 +39,6 @@ export function needsRows(items, { engines = null } = {}) {
 
 // The number of tasks at work ("2 working"): the line of the header that opens the T-Attention page.
 export const workingCount = items => (Array.isArray(items) ? items : []).filter(item => item && item.status === 'working' && !isWaiting(item)).length;
-
-// The buttons of a row, in order: the T-Attention action names (Attention.jsx `act`), then 'Open session' when the row's session is still there.
-// A question has Handled (the answer is given in the session: Open session), a review Confirm and Reject, a due reminder Mark as done.
-export function rowButtons(row, { session = false } = {}) {
-  const actions = row.kind === 'review' ? ['Confirm', 'Reject'] : row.kind === 'reminder' ? ['Mark as done'] : ['Handled'];
-  return session ? [...actions, 'Open session'] : actions;
-}
 
 // The keyboard shortcut of the wide layout: Cmd+Shift+Y (Apple) or Ctrl+Shift+Y (others) opens and closes the side sheet ("You").
 export function isNeedsShortcut(event, apple) {

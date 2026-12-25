@@ -1,6 +1,15 @@
 // Chinese translations of the UI text (public/h5.html with the Material UI shell in scripts/h5-shell, public/login.html and public/js/*.js). English text is the key.
 // {1}, {2} ... mark the variable parts of a sentence. This file is data: it is the only place (besides i18n-zh-server.js and i18n-zh-extra.js) with Chinese text.
 I18n.add({
+  "Urgent": "紧急",
+  "Open update": "打开消息",
+  "Could not read the updates": "无法读取动态",
+  "Could not mark the updates as read": "无法将动态标为已读",
+  "No updates yet. What agent sessions send with tcli notify is kept here for 7 days.": "还没有动态。agent 会话用 tcli notify 发送的消息会在这里保留 7 天。",
+  "Updates from agents": "来自 agent 的动态",
+  "Quiet: kept in Updates, no bubble, no sound": "安静：只记在动态里，没有气泡和声音",
+  "Bubble: shown at once, as before": "气泡：像以前一样立即显示",
+  "An agent that must reach you at once sends with tcli notify --urgent.": "需要立刻找到你的 agent 用 tcli notify --urgent 发送。",
   "Apps and plugins": "应用与插件",
   "Available": "可添加",
   "Installed ({1})": "已安装（{1}）",

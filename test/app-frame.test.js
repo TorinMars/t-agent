@@ -37,6 +37,6 @@ test('the frames that have a phone dialog of their own draw the panel on the wid
 test('the panel has one size: TopLayer takes no size option', () => {
   const source = read('TopLayer.jsx');
   assert.match(source, /sx: \[PAPER_SX, wide && PANEL_SX\]/);
-  const signature = source.slice(source.indexOf('export function TopLayer('), source.indexOf('const switching'));
+  const signature = source.slice(source.indexOf('export function TopLayer('), source.indexOf('const context'));
   assert.doesNotMatch(signature, /\b(full|width|maxWidth|paperSx)\b/);
 });

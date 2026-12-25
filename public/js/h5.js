@@ -2995,32 +2995,35 @@
       if (mindmapLeaving === finish) mindmapLeaving = null;
       view.destroy();
       if (mindmap) return; // opened again meanwhile: the view is the new one's
+      if (window.TAMotion && window.TAMotion.panelClear) window.TAMotion.panelClear(mindmapView);
       mindmapView.inert = false;
       mindmapView.hidden = true;
       mindmapView.style.height = mindmapView.style.top = mindmapView.style.transform = mindmapView.style.transition = '';
       document.documentElement.style.removeProperty('--h5-map-height');
     };
     const leave = () => {
-      // A computer: the panel's fade; a phone: the layer goes back up.
+      // The view goes back up: a computer's panel or a phone's layer.
       const out = window.TAMotion && (isWide() ? window.TAMotion.panelOut : window.TAMotion.layerOut);
-      const fade = out ? out(mindmapView) : null;
-      if (fade) { mindmapView.inert = true; mindmapLeaving = finish; fade.onfinish = fade.oncancel = () => { if (mindmapLeaving === finish) finish(); }; } else finish();
+      const going = out ? out(mindmapView) : null;
+      if (going) { mindmapView.inert = true; mindmapLeaving = finish; going.onfinish = going.oncancel = () => { if (mindmapLeaving === finish) finish(); }; } else finish();
     };
     mindmapView.inert = true;
     mindmapLeaving = finish;
     ui.set(state => ({ mindmapLayers: [], ...(state.app && state.app.id === 'maps' ? { app: null } : {}) }));
-    // Whether another panel takes its place is known once the whole action has run (a change of app is two steps): then the view goes at once.
+    // Whether another panel takes its place is known once the whole action has run (a change of app is two steps): then the view stays still under the new
+    // one until that has arrived.
     queueMicrotask(() => {
       if (mindmapLeaving !== finish) return;
       const state = ui.get();
-      if (isWide() && (state.settingsOpen || state.app || (state.attention && state.attention.open))) finish(); else leave();
+      const replaced = isWide() && (state.settingsOpen || state.app || (state.attention && state.attention.open));
+      if (replaced && window.TAMotion && window.TAMotion.panelHold) window.TAMotion.panelHold(mindmapView, () => { if (mindmapLeaving === finish) finish(); }); else leave();
     });
   }
   ui.actions.closeMindmaps = () => { if (mindmap) { void mindmap.flush(); closeMindmaps(); } }; // the rail's other destinations (a waiting save is sent)
   function openMindmaps() {
     if (mindmap) return;
     if (!isWide()) closeTasks();
-    if (mindmapLeaving) mindmapLeaving(); // the last view's fade out ends now
+    if (mindmapLeaving) mindmapLeaving(); // the last view's way out ends now
     mindmapView.inert = false;
     mindmapView.hidden = false;
     window.visualViewport?.addEventListener('resize', fitMindmapView);
@@ -3037,10 +3040,9 @@
     ui.set({ mindmapMenuHost: menuHost });
     openApp('maps');
     fitMindmapView();
-    // In the panel that was open already only the content fades in; from the session page a computer's panel fades in and a phone's layer slides down.
-    const switching = isWide() && ui.panelSwitching && ui.panelSwitching();
-    if (switching && window.TAMotion && window.TAMotion.pageIn) window.TAMotion.pageIn(mindmapView, { scale: false });
-    else if (window.TAMotion && window.TAMotion.layerIn) (isWide() ? window.TAMotion.panelIn : window.TAMotion.layerIn)(mindmapView);
+    // It comes down from the top: a computer's panel (over the one that was open, if any) or a phone's layer.
+    if (isWide() && window.TAMotion && window.TAMotion.panelIn) window.TAMotion.panelIn(mindmapView, { switching: Boolean(ui.panelSwitching && ui.panelSwitching()) });
+    else if (window.TAMotion && window.TAMotion.layerIn) window.TAMotion.layerIn(mindmapView);
   }
   ui.actions.openMindmaps = openMindmaps;
   // A map opened at a topic (the way back of a task, and the link ?map=<instance>|<mapId>&topic=<topicId>; "Opening a map at a topic" in

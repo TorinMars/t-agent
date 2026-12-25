@@ -1,6 +1,5 @@
 // The one panel of the wide layout ("The panel" in docs/design/page-navigation.md): Settings, an app (`state.app`) or T-Attention. This part knows which one is
-// open, keeps them one at a time, says whether the open one was reached from another (the frame then stays in place and only its content fades in: TopLayer.jsx,
-// PanelPlate.jsx) and gives the focus back when the panel closes. The phone layout is not touched.
+// open, keeps them one at a time, says whether the open one was reached from another (it then slides down over the other: PanelDrop.jsx, PanelPlate.jsx) and gives the focus back when the panel closes. The phone layout is not touched.
 import { APP_CLOSERS } from './app-doors.mjs';
 
 export const panelOf = state => {

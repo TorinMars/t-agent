@@ -729,18 +729,75 @@ test('history comes from the transcript in pages, without what a rewind left beh
   assert.deepEqual(historyPage(null, {}), { messages: [], next: null });
 });
 
-test('a page with the event stream open counts as connected, also while no process runs, and the feeds are told', () => {
-  let told = 0;
-  const t = setup({ adapter: { changed: () => { told += 1; } } });
+const openOf = (t, id = 'a') => t.host.sessions().find(item => item.terminalId === id)?.open;
+function countedSetup() {
+  const told = { count: 0 };
+  return { told, ...setup({ adapter: { changed: () => { told.count += 1; } } }) };
+}
+
+test('a chat a page opened stays open after the page left, and neither leaving nor coming back is reported', () => {
+  const t = countedSetup();
   const first = t.watch('a');
-  assert.deepEqual(t.host.sessions().map(item => [item.live, item.watched]), [[false, true]]);
-  assert.equal(told, 1);
+  assert.deepEqual(t.host.sessions().map(item => [item.live, item.open]), [[false, true]]);
+  assert.equal(t.told.count, 1);
   const second = t.watch('a');
-  assert.equal(told, 1, 'a second page changes nothing');
+  assert.equal(t.told.count, 1, 'a second page changes nothing');
   first.stop();
-  assert.equal(t.host.sessions()[0].watched, true);
   second.stop();
   second.stop();
-  assert.equal(t.host.sessions()[0].watched, false);
-  assert.equal(told, 2);
+  assert.equal(openOf(t), true);
+  assert.equal(t.told.count, 1, 'the last page left: nothing to report');
+  t.watch('a').stop();
+  t.watch('a').stop();
+  assert.equal(openOf(t), true);
+  assert.equal(t.told.count, 1, 'a reconnect reports nothing');
+});
+
+test('a started chat stays open when its idle process is ended, with or without a page', async () => {
+  const t = setup();
+  await t.say('hi');
+  assert.equal(openOf(t), true);
+  const query = t.sdk.last();
+  query.init();
+  query.result();
+  query.state('idle');
+  await until(() => t.host.snapshot(1, 'a').state === 'idle', 'idle');
+  t.clock.advance(15 * 60 * 1000);
+  assert.deepEqual(t.host.sessions().map(item => [item.live, item.open]), [[false, true]]);
+  t.host.dispose();
+});
+
+test('closing, a failed start and the hand-over to a terminal end an open chat, and a page does not reopen a stopped one', async () => {
+  const t = countedSetup();
+  // Closed while no process runs: no state changes, and it is reported all the same.
+  t.watch('b');
+  const before = t.told.count;
+  t.host.stop(1, 'b');
+  assert.equal(openOf(t, 'b'), false);
+  assert.ok(t.told.count > before);
+  // Closed while the process runs: the session is stopped, and a page on its stream does not make it open.
+  await t.say('hi');
+  t.sdk.last().init();
+  t.host.stop(1, 'a');
+  assert.equal(t.host.snapshot(1, 'a').state, 'stopped');
+  assert.equal(openOf(t), false);
+  const stopped = t.told.count;
+  t.watch('a').stop();
+  assert.equal(openOf(t), false);
+  assert.equal(t.told.count, stopped);
+  // A new message starts it again.
+  await t.say('again');
+  assert.equal(openOf(t), true);
+  // The process ends before it answers: a failed start.
+  t.sdk.last().crash();
+  await until(() => ['error', 'stopped'].includes(t.host.snapshot(1, 'a').state), 'the failure');
+  assert.equal(openOf(t), false);
+  t.watch('a').stop();
+  assert.equal(openOf(t), false);
+  // Handed over to a terminal: the chat is gone.
+  t.watch('c');
+  assert.equal(openOf(t, 'c'), true);
+  await t.host.handOver(1, 'c');
+  assert.equal(openOf(t, 'c'), undefined);
+  t.host.dispose();
 });

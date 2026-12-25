@@ -2582,7 +2582,7 @@ function liveTerminalIds(taskId) {
   return ids;
 }
 
-// The terminals of the given tasks whose process runs now (the ones of liveTerminalIds, and the chats a page has open), ids sorted so an unchanged set reads the same.
+// The terminals of the given tasks whose process runs now (the ones of liveTerminalIds, and the chats that are open), ids sorted so an unchanged set reads the same.
 function liveSnapshot(taskIds) {
   const wanted = new Set();
   for (const taskId of taskIds) wanted.add(Number(taskId));
@@ -2590,8 +2590,8 @@ function liveSnapshot(taskIds) {
   const add = (taskId, id) => { (result[taskId] ||= []).push(id); };
   for (const s of sessions.values()) if (wanted.has(s.taskId) && s.pty && !s.startupError && !s.exiting) add(s.taskId, s.terminalId);
   if (notebookKernels) for (const taskId of wanted) for (const id of notebookKernels.liveIds(taskId)) add(taskId, id);
-  // A chat also counts while a page has it open (its event stream), as a terminal's shell runs whether a turn does or not.
-  if (chatHost) for (const item of chatHost.sessions()) if ((item.live || item.watched) && wanted.has(item.taskId)) add(item.taskId, item.terminalId);
+  // A chat also counts once it was opened and until it ends, as a terminal's shell runs whether a turn does or not.
+  if (chatHost) for (const item of chatHost.sessions()) if ((item.live || item.open) && wanted.has(item.taskId)) add(item.taskId, item.terminalId);
   for (const taskId of Object.keys(result)) result[taskId] = [...new Set(result[taskId])].sort();
   return result;
 }

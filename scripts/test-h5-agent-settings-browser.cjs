@@ -131,11 +131,11 @@ async function startServer(temp) {
     await page.locator('.h5-settings-list').getByText('Changes by agent sessions').click();
     const list = page.locator('.h5-agent-changes');
     await list.waitFor();
-    const goal = list.locator('li', { hasText: 'Daily goal' });
+    const goal = list.locator('.h5-row', { hasText: 'Daily goal' });
     assert.match(await goal.innerText(), /→ 7/);
     if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'tcli-changes.png') });
     await goal.getByRole('button', { name: 'Undo' }).click();
-    await page.locator('.h5-agent-changes li', { hasText: 'Undone' }).waitFor();
+    await page.locator('.h5-agent-changes .h5-row', { hasText: 'Undone' }).waitFor();
     assert.notEqual((await agent('/settings/learn.daily-goal')).value, 7);
     assert.deepEqual(errors, []);
     console.log('agent settings on the page: ok');

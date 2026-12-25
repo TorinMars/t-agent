@@ -4090,6 +4090,8 @@ I18n.add({
   "This app": "当前应用",
   "Phone apps": "手机应用",
   "Not built": "尚未构建",
+  "Show all {1} changes": "显示全部 {1} 条改动",
+  "Show all changes": "显示全部改动",
   // ---- Keys and storage as rows that open their form (SettingRows.jsx, keys-rows.mjs) ----
   "The keys of cloud storage and of model providers for Claude sessions. A key is stored encrypted and never shown again.": "云存储的密钥，以及 Claude 会话可以使用的模型服务商的密钥。密钥加密保存，不会再次显示。",
   "File storage": "文件存储",

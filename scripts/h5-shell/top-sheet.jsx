@@ -17,9 +17,14 @@ export const TOP_SHEET_PAPER = {
 export const SHEET_HEADER_SX = { flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 56, boxSizing: 'border-box', pl: 2, pr: 1, py: 0.5, borderBottom: 1, borderColor: 'divider' };
 
 // The grip at the bottom edge of a top sheet (phone only: a computer has the Close button, Escape and a click beside the sheet).
+// A finger on the grip must stay on it. Chrome does not always give a touch to the element under the finger: it aims it at the best element near the finger
+// that answers one (a button, a list row, the scrim). The grip needs both of these to win ("The layers" in docs/design/page-navigation.md):
+// - an `:active` style (the bar gets brighter while the finger is on it), so that Chrome counts it as answering a touch; without one the scrim wins beside it;
+// - `position: relative`, so that it is painted with the positioned boxes and above what the list above it has clipped away under it (its rows are
+//   positioned); without it a row that ends at the grip's top edge wins.
 export function SheetHandle() {
   return (
-    <Box className="h5-design-handle" aria-hidden="true" sx={{ flex: '0 0 auto', display: 'flex', justifyContent: 'center', pt: 0.5, pb: 1 }}>
+    <Box className="h5-design-handle" aria-hidden="true" sx={{ position: 'relative', flex: '0 0 auto', display: 'flex', justifyContent: 'center', pt: 0.5, pb: 1, '&:active > *': { bgcolor: 'text.secondary' } }}>
       <Box sx={{ width: 36, height: 4, borderRadius: 2, bgcolor: 'text.disabled' }} />
     </Box>
   );

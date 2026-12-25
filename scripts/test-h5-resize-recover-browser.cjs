@@ -1,6 +1,6 @@
 // A size change of the terminal's box must reach the PTY even when the page misses the moment ("Resizing in step with the PTY" in docs/design/terminals.md):
 // the box grows while a history holds the page back (a fresh load, a reconnect, an older server without `resize_sync`, a restart of the service with the page
-// in front or hidden), a `resized` answer is lost, or no answer ever comes. The real server (its own data folder and port), a real shell and the real page in
+// in front or hidden), a `resized` answer is lost or comes after the pause, or no answer ever comes. The real server (its own data folder and port), a real shell and the real page in
 // headless Chromium, on a computer and on a phone. In the end the xterm has the size that fits its box, the PTY has the same (`stty size`) and less than one
 // row stays empty under the last row. The page's WebSocket is wrapped to lose frames; a style shrinks the box and is removed right after the page sent its
 // size for a history, so the change lands inside the pause without any timing.
@@ -53,7 +53,7 @@ async function stopServer(server) {
 
 // What the page gets from the test: its terminals and fit addons, its sockets, the sizes it sends, and the switches that lose frames.
 function instrument() {
-  const test = window.sizeTest = { sockets: [], sent: [], terms: [], fits: [], dropResized: 0, armed: false };
+  const test = window.sizeTest = { sockets: [], sent: [], terms: [], fits: [], dropResized: 0, armed: false, late: 0 };
   const grab = (name, list) => {
     let Real;
     Object.defineProperty(window, name, {
@@ -79,6 +79,8 @@ function instrument() {
   };
   window.addEventListener('DOMContentLoaded', () => {
     if (sessionStorage.getItem('shrunk')) { sessionStorage.removeItem('shrunk'); style(); test.armed = true; }
+    // Small while the socket opens, full again as soon as the history is replayed, and every `resized` frame comes after the pause.
+    if (sessionStorage.getItem('late')) { sessionStorage.removeItem('late'); style(); test.late = 1000; }
   });
   // `Terminal.prototype` is reached through the instance: the class above calls `hook` once it exists.
   Object.defineProperty(Object.prototype, 'hook', {
@@ -90,7 +92,7 @@ function instrument() {
       const reset = this.reset.bind(this);
       const scroll = this.scrollToBottom.bind(this);
       let replaying = false; // the replay of a history resets first; a fit before it scrolls too and must not count
-      this.reset = () => { replaying = true; reset(); };
+      this.reset = () => { replaying = true; if (test.late) document.getElementById('shrunk')?.remove(); reset(); };
       this.scrollToBottom = () => { if (replaying) { replaying = false; afterHistory(); } scroll(); };
     },
   });
@@ -113,6 +115,7 @@ function instrument() {
           if (message.type === 'history') { delete message.resize_sync; handler({ data: new TextEncoder().encode(JSON.stringify(message)).buffer }); return; }
         }
         if (message && message.type === 'resized' && test.dropResized > 0) { test.dropResized -= 1; return; }
+        if (message && message.type === 'resized' && test.late) { test.answered = (test.answered || 0) + 1; setTimeout(() => handler(event), test.late); return; }
         handler(event);
       });
     }
@@ -147,27 +150,21 @@ async function ptySize(page) {
   return found.jsonValue();
 }
 
+// Waits for the state, not for a time: the box, the xterm and the PTY agree in one look, with less than a row under the last row. A size can be on its way
+// (a `resized` frame, or an ask made again after 2 s, at most three times: 6 s and the round trips), so a look that disagrees is taken again until then.
 async function rightSize(page, label) {
-  const right = () => page.evaluate(() => {
-    const test = window.sizeTest;
-    const el = document.querySelector('.h5-xterm:not([hidden])');
-    const screen = el && el.querySelector('.xterm-screen');
-    const index = test.terms.findIndex(term => term.element && el && el.contains(term.element));
-    if (index < 0 || !screen || document.getElementById('shrunk')) return false;
-    const term = test.terms[index];
-    const fit = TerminalViewport.propose(term, test.fits[index], el);
-    return Boolean(fit) && fit.cols === term.cols && fit.rows === term.rows && el.getBoundingClientRect().bottom - screen.getBoundingClientRect().bottom < screen.getBoundingClientRect().height / term.rows;
-  });
-  const end = Date.now() + 15000;
-  while (!(await right())) {
-    if (Date.now() > end) assert.fail(`${label}: the xterm does not fill its box: ${JSON.stringify(await state(page))}`);
-    await page.waitForTimeout(100);
+  const agrees = now => Boolean(now && now.fit) && !now.shrunk && now.fit.cols === now.cols && now.fit.rows === now.rows && now.gap < now.cell;
+  const end = Date.now() + 20000;
+  for (;;) {
+    const before = await state(page);
+    if (agrees(before)) {
+      const pty = await ptySize(page);
+      const after = await state(page); // the box may have changed while the shell answered
+      if (agrees(after) && pty.rows === after.rows && pty.cols === after.cols) return;
+    }
+    if (Date.now() > end) assert.fail(`${label}: the xterm, the PTY and the box do not agree: ${JSON.stringify(await state(page))}, PTY ${JSON.stringify(await ptySize(page))}`);
+    await page.waitForTimeout(200);
   }
-  const now = await state(page);
-  let pty = await ptySize(page);
-  for (let i = 0; i < 30 && (pty.rows !== now.rows || pty.cols !== now.cols); i += 1) { await page.waitForTimeout(200); pty = await ptySize(page); }
-  assert.deepEqual(pty, { rows: now.rows, cols: now.cols }, `${label}: the PTY has the xterm's size`);
-  assert.ok(now.gap < now.cell, `${label}: ${now.gap}px under the last row, a row is ${now.cell}px`);
 }
 
 const connected = (page, count) => page.waitForFunction(n => window.sizeTest.sockets.length >= n && window.sizeTest.sockets.at(-1).readyState === 1 && window.sizeTest.terms.length > 0, count, WAIT);
@@ -239,6 +236,17 @@ async function run(browser, temp, name, options) {
     await page.reload();
     await connected(page, 1);
     await rightSize(page, `${name}: back to resize_sync`);
+
+    // The size sent as the socket opens is answered after the pause: the history still has the size from before it, so it looked right.
+    await page.evaluate(() => sessionStorage.setItem('late', '1'));
+    await page.reload();
+    await connected(page, 1);
+    await page.waitForFunction(() => window.sizeTest.answered > 0 && !document.getElementById('shrunk'), null, WAIT);
+    await page.waitForTimeout(1500); // the held frames are applied
+    await rightSize(page, `${name}: the answer to the size sent at the socket's opening comes after the pause`);
+    await page.reload();
+    await connected(page, 1);
+    await rightSize(page, `${name}: a reload after the late answer`);
 
     const { width, height } = options.viewport;
     // One answer is lost.

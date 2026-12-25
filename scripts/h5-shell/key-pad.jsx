@@ -21,7 +21,7 @@ export const KEYS = [
   { key: 'Enter', icon: 'keyEnter', aria: 'Enter' }, { key: 'Backspace', icon: 'keyBackspace', aria: 'Backspace' },
 ];
 export const MORE_KEYS = [
-  { key: 'Tab', icon: 'keyTab', aria: 'Tab', iconSize: 26 }, { modifier: 'ctrl', label: 'Ctrl' }, { modifier: 'alt', label: 'Alt' }, { modifier: 'shift', icon: 'keyShift', aria: 'Shift', iconSize: 26 },
+  { key: 'Tab', icon: 'keyTab', aria: 'Tab key', iconSize: 26 }, { modifier: 'ctrl', label: 'Ctrl' }, { modifier: 'alt', label: 'Alt' }, { modifier: 'shift', icon: 'keyShift', aria: 'Shift', iconSize: 26 },
   { shortcut: 'ctrl-c', label: '^C', aria: 'Send Ctrl+C' },
   { key: 'Home', label: 'Home', aria: 'Home' }, { key: 'End', label: 'End', aria: 'End' }, { key: 'PageUp', label: 'PgUp', aria: 'Page up' }, { key: 'PageDown', label: 'PgDn', aria: 'Page down' }, { key: 'Insert', label: 'Ins', aria: 'Insert' },
   { key: 'Delete', label: 'Del', aria: 'Delete' },

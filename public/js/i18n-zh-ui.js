@@ -6384,3 +6384,7 @@ I18n.add({
   "Mark all read": "全部标为已读",
   "No updates yet.": "还没有更新。",
 });
+// The accessible name of the keyboard's Tab key (the dictionary's "Tab" is a browser tab).
+I18n.add({
+  'Tab key': 'Tab 键',
+});

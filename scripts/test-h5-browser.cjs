@@ -45,13 +45,14 @@ let checkMode = 'available'; // what the mocked update check answers: available 
 
 // touch: a phone or tablet (a touch screen: input mode 'touch'); without it the context has a mouse only, like a computer (input mode 'pointer').
 // Phone-sized windows are touch screens by default; the wide window is the computer. The computer layout itself is tested in test-h5-pc-browser.cjs.
-async function openPage(browser, { remoteTerminals, viewport, touch = !viewport || viewport.width < 900 } = {}) {
+async function openPage(browser, { remoteTerminals, viewport, touch = !viewport || viewport.width < 900, zh = false } = {}) {
   // H5_SHOT_DIR=<dir> also saves screenshots of the design document sheet there, at 3x like a phone screen.
   const scale = process.env.H5_SHOT_DIR ? { deviceScaleFactor: 3 } : {};
   const context = await browser.newContext({ viewport: viewport || { width: 390, height: 844 }, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...scale });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
   const calls = [];
+  if (zh) await page.addInitScript(() => localStorage.setItem('ta-lang', 'zh'));
   await page.addInitScript(() => {
     localStorage.setItem('h5-input-block', 'off'); // this script tests the classic bottom bar, not the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md)
     window.sockets = [];
@@ -289,7 +290,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     await page.locator('#h5-keys-extra').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#h5-keys-more').getAttribute('aria-expanded'), 'true');
     assert.equal(await page.locator('#h5-keys-more').getAttribute('aria-pressed'), 'true');
-    assert.deepEqual(await page.locator('#h5-keys-extra button').evaluateAll(list => list.map(b => b.textContent.trim() || b.getAttribute('aria-label'))), ['Tab', 'Ctrl', 'Alt', 'Shift', '^C', 'Home', 'End', 'PgUp', 'PgDn', 'Ins', 'Del'], 'the second row: Tab, the modifiers, ^C, then the navigation keys');
+    assert.deepEqual(await page.locator('#h5-keys-extra button').evaluateAll(list => list.map(b => b.textContent.trim() || b.getAttribute('aria-label'))), ['Tab key', 'Ctrl', 'Alt', 'Shift', '^C', 'Home', 'End', 'PgUp', 'PgDn', 'Ins', 'Del'], 'the second row: Tab, the modifiers, ^C, then the navigation keys');
     assert.equal(await page.evaluate(() => [...document.querySelectorAll('#h5-keys-extra button')].every(b => b.getBoundingClientRect().height >= 44 && b.getBoundingClientRect().width >= 44)), true, 'every key of the second row is a 44px target');
     // A row that does not fit scrolls sideways (the second row at phone width): no wrapping, no shrinking keys, no scroll bar; scrollLeft can change; a touch drag scrolls and presses no key; a tap still works.
     {
@@ -1932,6 +1933,20 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
     assert.match(await answerConfirm(remote.page, false, { touch: true }), /Delete this session\?/, 'an engine without terminal:delete-undo asks first');
     assert.deepEqual(remoteControls, [], 'declined: nothing is sent');
     await remote.context.close();
+    // The Chinese interface names the Tab key as a key: its own words, not those of a browser tab ("Tab").
+    {
+      const chinese = await openPage(browser, { zh: true });
+      // Not openTask: in Chinese a label with a name in it carries the marks of I18n.keep, so the list is found by its task id.
+      await chinese.page.locator('.h5-task-item', { hasText: 'Fix login' }).tap();
+      await chinese.page.locator('#h5-tasks .h5-terminal-list[data-task="local|1"] .h5-terminal-main').first().tap();
+      await chinese.page.locator('#h5-keys-more').tap();
+      const tab = chinese.page.locator('#h5-keys-extra [data-key="Tab"]');
+      await tab.waitFor();
+      const [named, key, browserTab] = [await tab.getAttribute('aria-label'), ...await chinese.page.evaluate(() => [window.I18n.t('Tab key'), window.I18n.t('Tab')])];
+      assert.deepEqual([named, await tab.getAttribute('title')], [key, key], 'the key\u2019s name and title');
+      assert.ok(named !== browserTab && /[\u4e00-\u9fff]/.test(named), `not a browser tab: ${named}`);
+      await chinese.context.close();
+    }
     assert.deepEqual(pageErrors, [], 'the phone shell has no browser runtime errors');
     console.log('Phone page layout, phone terminals, keys, paste, image upload, translate-and-send and old-engine guard passed.');
   } finally { await browser.close(); }

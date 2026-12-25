@@ -340,6 +340,7 @@ class NotificationService : Service() {
                 mapOf("X-T-Agent-Device" to device), readTimeoutMs = PollWait.readTimeoutMs(asked),
             )
             call = poll
+            if (stopped) return // a stop between the loop's check and this line found no call to cancel
             val answer = poll.execute()
             call = null
             if (stopped) return
@@ -395,6 +396,7 @@ class NotificationService : Service() {
                 }
                 PollOutcome.NOT_FOUND -> {
                     val infoCall = HttpCall("GET", base.trimEnd('/') + "/api/system/android-app", cookie, agent).also { call = it }
+                    if (stopped) return
                     val info = infoCall.execute()
                     call = null
                     when (PollOutcome.afterNotFound(info?.status)) {

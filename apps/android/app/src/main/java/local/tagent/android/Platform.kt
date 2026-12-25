@@ -158,9 +158,14 @@ class HttpCall(
     @Volatile var reason: UnreachableReason? = null
         private set
 
+    /** Safe on any thread: the call counts as cancelled at once; on the main thread its socket is closed on a background thread, not there. */
     fun cancel() {
         cancelled = true
-        connection?.disconnect()
+        val open = connection ?: return
+        val close = {
+            try { open.disconnect() } catch (e: Exception) { /* closed already, or refused: the read time-out ends the call */ }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) Live.background(close) else close()
     }
 
     fun execute(): HttpAnswer? {

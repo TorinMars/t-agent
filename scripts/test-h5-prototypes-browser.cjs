@@ -387,6 +387,23 @@ async function screenName(page) { return page.locator('iframe.h5-proto-screen').
         await page.goto(`${ORIGIN}/h5`);
       }
 
+      // A prototype no open session made asks which session revises it: Cancel first, Send last, both text buttons (nothing is created or saved).
+      {
+        const orphan = (await call(api, 'POST', '', { title: 'Orphan', device: 'phone' })).body;
+        await call(api, 'PUT', `/${orphan.id}`, { screens: sampleScreens(), css: sampleCss(), start: 'home', message: 'first draft' });
+        await call(api, 'POST', `/${orphan.id}/comments`, { screen: 'home', x: 0.4, y: 0.2, text: 'Larger title please' });
+        await page.goto(`${ORIGIN}/h5?proto=${orphan.id}`);
+        await page.locator('iframe.h5-proto-screen').waitFor({ state: 'visible', timeout: 20000 });
+        await page.locator('#h5-proto-comment').click();
+        await page.locator('#h5-proto-revise').click();
+        await page.locator('#h5-proto-picker').waitFor({ state: 'visible' });
+        assert.deepEqual(await page.locator('#h5-proto-picker .MuiDialogActions-root button').evaluateAll(list => list.map(b => [b.textContent, b.classList.contains('MuiButton-contained')])),
+          [['Cancel', false], ['Send', false]], 'the picker\'s buttons');
+        await page.locator('#h5-proto-picker-cancel').click();
+        await page.locator('#h5-proto-picker').waitFor({ state: 'detached' });
+        await call(api, 'DELETE', `/${orphan.id}`);
+      }
+
       // ── The hostile screen ──
       const hostile = (await call(api, 'POST', '', { title: 'Hostile', device: 'phone' })).body;
       await call(api, 'PUT', `/${hostile.id}`, { screens: [{ id: 'bad', html: HOSTILE }, { id: 'safe', html: '<!doctype html><title>Safe</title><p>safe</p>' }], css: 'body{color:red}', start: 'bad' });

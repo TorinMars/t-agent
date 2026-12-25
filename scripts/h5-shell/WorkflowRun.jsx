@@ -259,7 +259,7 @@ export function WorkflowRunDialog({ ui, options = {}, onExited }) {
       <DialogActions>
         <Button id="h5-workflow-run-cancel" onClick={close}>{t('Cancel')}</Button>
         {list && !list.anyBrowser ? <Button id="h5-workflow-run-again" disabled={checking} onClick={() => { setError(''); void read(); }}>{t('Check again')}</Button> : null}
-        <Button id="h5-workflow-run-go" type="submit" variant="contained" disabled={!canRun}>{t('Run')}</Button>
+        <Button id="h5-workflow-run-go" type="submit" disabled={!canRun}>{t('Run')}</Button>
       </DialogActions>
     </Dialog>
   );

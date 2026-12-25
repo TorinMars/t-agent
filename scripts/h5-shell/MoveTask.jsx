@@ -182,7 +182,7 @@ export function MoveTaskDialog({ dialog, ui, close }) {
       </DialogContent>
       <DialogActions>
         <Button id="h5-task-dialog-cancel" onClick={close} disabled={dialog.busy}>{t('Cancel')}</Button>
-        <Button id="h5-task-dialog-ok" variant="contained" disabled={!ready} onClick={() => void ui.actions.taskMoveStart({ target, tierAck: crossTier && ack })}>{t('Move')}</Button>
+        <Button id="h5-task-dialog-ok" disabled={!ready} onClick={() => void ui.actions.taskMoveStart({ target, tierAck: crossTier && ack })}>{t('Move')}</Button>
       </DialogActions>
     </Dialog>
   );

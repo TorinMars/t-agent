@@ -159,27 +159,27 @@ function VscodeDialog({ open, entry, engine, status, onClose, onRecheck, onFinis
           <>
             <Button onClick={onClose}>{t('Cancel')}</Button>
             {unavailable
-              ? <Button id="h5-vscode-recheck" variant="contained" disabled={checking} onClick={() => void recheck()}>{t('Check again')}</Button>
-              : <Button id="h5-vscode-run" variant="contained" onClick={() => void run()}>{t(vscodeActionLabel(status))}</Button>}
+              ? <Button id="h5-vscode-recheck" disabled={checking} onClick={() => void recheck()}>{t('Check again')}</Button>
+              : <Button id="h5-vscode-run" onClick={() => void run()}>{t(vscodeActionLabel(status))}</Button>}
           </>
         ) : null}
         {phase === 'running' ? (
           <>
             <Button disabled>{t('Cancel')}</Button>
-            <Button id="h5-vscode-run" variant="contained" disabled startIcon={<CircularProgress size={16} thickness={5} color="inherit" aria-hidden="true" />}>{t('Installing…')}</Button>
+            <Button id="h5-vscode-run" disabled startIcon={<CircularProgress size={16} thickness={5} color="inherit" aria-hidden="true" />}>{t('Installing…')}</Button>
           </>
         ) : null}
         {done ? <Button id="h5-vscode-done" onClick={onClose}>{t('Done')}</Button> : null}
         {retry ? (
           <>
             <Button onClick={onClose}>{t('Close')}</Button>
-            <Button id="h5-vscode-retry" variant="contained" onClick={() => void run()}>{t('Try again')}</Button>
+            <Button id="h5-vscode-retry" onClick={() => void run()}>{t('Try again')}</Button>
           </>
         ) : null}
         {phase === 'result' && notFound ? (
           <>
             <Button onClick={onClose}>{t('Close')}</Button>
-            <Button id="h5-vscode-recheck" variant="contained" disabled={checking} onClick={() => void recheck()}>{t('Check again')}</Button>
+            <Button id="h5-vscode-recheck" disabled={checking} onClick={() => void recheck()}>{t('Check again')}</Button>
           </>
         ) : null}
         {phase === 'result' && !done && !retry && !notFound ? <Button onClick={onClose}>{t('Close')}</Button> : null}

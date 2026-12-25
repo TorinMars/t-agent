@@ -16,7 +16,7 @@ const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, '');
 const SHOTS = process.env.SHOT_DIR || '';
 const PHONE = { width: 390, height: 844 };
-const COMPUTER = { width: 1280, height: 900 };
+const COMPUTER = { width: 1440, height: 900 };
 const ENGINE = { instance_id: 'inst-t01', name: 'T01' };
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
@@ -241,18 +241,20 @@ const rowTexts = page => page.locator('.h5-workflow-row').evaluateAll(rows => ro
       assert.match(runLines[1], /T01claude-1 · Weekly report · Step 4 of 7: no button named “Apply filters” is on the pageStopped at step 4$/);
       assert.equal(await page.locator('#h5-workflow-save').isDisabled(), true, 'Save is off until a change');
       await assertFits(page, `${label} dialog`, '#h5-workflow-dialog .MuiDialog-paper, #h5-workflow-dialog .MuiDialog-paper *');
+      // Delete apart at the left; at the right the other actions, then Cancel, then Save: the same on a phone and on a computer.
+      assert.deepEqual(await page.locator('#h5-workflow-dialog .MuiDialogActions-root button').allTextContents(), ['Delete', 'Copy run prompt', 'Run', 'Cancel', 'Save'], `${label}: the one dialog pattern, Save last`);
+      const boxes = {};
+      for (const id of ['delete', 'copy', 'cancel', 'save']) boxes[id] = await page.locator(`#h5-workflow-${id}`).boundingBox();
+      const paper = await page.locator('#h5-workflow-dialog .MuiDialog-paper').boundingBox();
+      assert.ok(boxes.delete.x - paper.x < 24 && paper.x + paper.width - (boxes.save.x + boxes.save.width) < 24, `${label}: Delete at the left, Save at the right`);
+      assert.ok(boxes.cancel.x < boxes.save.x && boxes.cancel.y === boxes.save.y, `${label}: Cancel before Save`);
+      assert.equal(await page.locator('#h5-workflow-dialog-run').evaluate(el => el.classList.contains('MuiButton-text')), true, `${label}: Run is a text button`);
       if (!touch) {
-        assert.deepEqual(await page.locator('#h5-workflow-dialog .MuiDialogActions-root button').allTextContents(), ['Delete', 'Copy run prompt', 'Run', 'Cancel', 'Save'], 'computer: the one dialog pattern, Save last');
-        const paper = await page.locator('#h5-workflow-dialog .MuiDialog-paper').boundingBox();
         assert.ok(paper.width < COMPUTER.width - 200, 'a centred dialog on a computer');
       } else {
-        const paper = await page.locator('#h5-workflow-dialog .MuiDialog-paper').boundingBox();
         assert.ok(Math.abs(paper.width - PHONE.width) < 1 && Math.abs(paper.height - PHONE.height) < 1, 'full screen on a phone');
-        assert.equal(await page.locator('#h5-workflow-close').count(), 1, 'Close at the top left');
         const close = await page.locator('#h5-workflow-close').boundingBox();
-        const save = await page.locator('#h5-workflow-save').boundingBox();
-        assert.ok(close.x < 16 && save.x + save.width > PHONE.width - 24, 'Close at the left, Save at the right of the bar');
-        assert.deepEqual(await page.locator('#h5-workflow-dialog .MuiDialogActions-root button').allTextContents(), ['Delete', 'Copy run prompt', 'Run'], 'phone: the bottom row');
+        assert.ok(close.x < 16, 'Close at the top left');
         await assertTouchTargets(page, 'dialog', '#h5-workflow-dialog button, #h5-workflow-dialog .MuiOutlinedInput-root');
       }
       await shot(page, `${label}-2-workflow`);
@@ -320,6 +322,11 @@ const rowTexts = page => page.locator('.h5-workflow-row').evaluateAll(rows => ro
       await page.click('#h5-browser-workflows-new');
       await page.locator('.h5-workflow-recording').first().waitFor();
       assert.equal(await page.locator('#h5-workflow-new-title').textContent(), 'New workflow from a recording');
+      // A long form, as the edit form: full screen on a phone, a centred dialog on a computer.
+      await page.waitForTimeout(300);
+      const size = await page.locator('#h5-workflow-new .MuiDialog-paper').boundingBox();
+      if (touch) assert.ok(Math.abs(size.width - PHONE.width) < 1 && Math.abs(size.height - PHONE.height) < 1, `${label}: the form from a recording fills the screen: ${JSON.stringify(size)}`);
+      else assert.ok(size.width < COMPUTER.width - 200 && size.height < COMPUTER.height, `${label}: a centred dialog`);
       assert.equal(await page.locator('#h5-workflow-new-engine').textContent(), 'Recordings of the browser paired with T01. They are kept 14 days.', 'the engine is named');
       assert.equal(await page.locator('#h5-workflow-new-engine b').textContent(), 'T01');
       const recordings = await page.locator('.h5-workflow-recording').evaluateAll(rows => rows.map(row => row.textContent));
@@ -472,7 +479,7 @@ const rowTexts = page => page.locator('.h5-workflow-row').evaluateAll(rows => ro
       }
       assert.deepEqual(await page.locator('.h5-workflow-input-mark').allTextContents(), ['{search}', '{period}']);
       assert.match(await page.locator('.h5-workflow-meta').textContent(), /[^\x00-\x7f]/, 'the source line is Chinese');
-      assert.deepEqual(await page.locator('#h5-workflow-dialog .MuiDialogActions-root button').allTextContents(), await zh('Delete', 'Copy run prompt', 'Run'));
+      assert.deepEqual(await page.locator('#h5-workflow-dialog .MuiDialogActions-root button').allTextContents(), await zh('Delete', 'Copy run prompt', 'Run', 'Cancel', 'Save'));
       await page.close();
       const wide = await openPage(browser, { zh: true, viewport: COMPUTER, touch: false });
       const zhw = (...texts) => wide.evaluate(list => list.map(text => I18n.t(text)), texts);

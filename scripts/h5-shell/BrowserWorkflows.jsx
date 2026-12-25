@@ -144,9 +144,6 @@ function WorkflowDialog({ id, engine, onClose, onChanged, held }) {
   };
   const run = () => { if (workflow) openWorkflowRun(window.H5UI, { workflow: withValues(workflow, form), texts: data.texts }); };
 
-  const saveButton = (
-    <Button id="h5-workflow-save" type="submit" variant="contained" disabled={!dirty || busy || Boolean(problem)} sx={wide ? undefined : { flex: '0 0 auto' }}>{busy && dirty ? t('Saving…') : t('Save')}</Button>
-  );
   const runs = data && Array.isArray(data.runs) ? data.runs : [];
   const names = workflow && Array.isArray(workflow.vars) ? workflow.vars : [];
   const source = workflow ? sourceLine(workflow, Date.now(), { lang: lang() }) : '';
@@ -158,7 +155,6 @@ function WorkflowDialog({ id, engine, onClose, onChanged, held }) {
       <DialogTitle component="div" sx={wide ? undefined : { display: 'flex', alignItems: 'center', gap: 1, px: 0.5, py: 1, borderBottom: 1, borderColor: 'divider' }}>
         {wide ? null : <IconButton id="h5-workflow-close" {...named(t('Close'))} onClick={close} disabled={busy}><Icon name="close" size={22} /></IconButton>}
         <Typography id="h5-workflow-title" variant="h6" component="h2" sx={{ flex: 1, minWidth: 0 }}>{t('Workflow')}</Typography>
-        {wide ? null : saveButton}
       </DialogTitle>
       <DialogContent dividers={wide} sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pt: '20px !important' }}>
         {!workflow ? (failed ? <DialogError id="h5-workflow-error">{error}</DialogError> : <Hint id="h5-workflow-loading">{t('Loading…')}</Hint>) : (
@@ -197,13 +193,16 @@ function WorkflowDialog({ id, engine, onClose, onChanged, held }) {
           </>
         )}
       </DialogContent>
-      <DialogActions sx={{ flexWrap: 'wrap', gap: 0.5, ...(wide ? {} : { borderTop: 1, borderColor: 'divider', justifyContent: 'flex-start' }) }}>
-        <Button id="h5-workflow-delete" color="error" onClick={remove} disabled={!workflow || busy}>{t('Delete')}</Button>
-        <Box sx={{ flex: 1 }} />
+      {/* Delete stands apart at the left; at the right the other actions, then Cancel, then Save, on a phone as on a computer. */}
+      <DialogActions sx={{ flexWrap: 'wrap', gap: 0.5, ...(wide ? {} : { borderTop: 1, borderColor: 'divider' }) }}>
+        <Button id="h5-workflow-delete" color="error" onClick={remove} disabled={!workflow || busy} sx={{ mr: 'auto' }}>{t('Delete')}</Button>
         <Button id="h5-workflow-copy" onClick={copy} disabled={!workflow || busy}>{t('Copy run prompt')}</Button>
-        <Button id="h5-workflow-dialog-run" variant={wide ? 'text' : 'outlined'} onClick={run} disabled={!workflow || busy}>{t('Run')}</Button>
-        {wide ? <Button id="h5-workflow-cancel" onClick={close} disabled={busy}>{t('Cancel')}</Button> : null}
-        {wide ? saveButton : null}
+        <Button id="h5-workflow-dialog-run" onClick={run} disabled={!workflow || busy}>{t('Run')}</Button>
+        {/* Cancel and Save wrap together on a narrow screen. */}
+        <Box sx={{ display: 'flex', gap: 1, ml: 1 }}>
+          <Button id="h5-workflow-cancel" onClick={close} disabled={busy}>{t('Cancel')}</Button>
+          <Button id="h5-workflow-save" type="submit" variant="contained" disabled={!dirty || busy || Boolean(problem)}>{busy && dirty ? t('Saving…') : t('Save')}</Button>
+        </Box>
       </DialogActions>
     </Dialog>
   );
@@ -232,6 +231,7 @@ function WithName({ text, name }) {
 }
 
 function NewDialog({ engine, onClose, onCreated, held }) {
+  const wide = useWide();
   const [step, setStep] = useState('pick'); // 'pick' | 'preview'
   const [list, setList] = useState(null); // { engine, recordings } once read
   const [picked, setPicked] = useState('');
@@ -283,13 +283,20 @@ function NewDialog({ engine, onClose, onCreated, held }) {
 
   const wf = preview && preview.workflow;
   const found = wf ? foundInputs(wf) : [];
+  // A long form, so it fills the screen on a phone, as the edit form does.
   return (
     <Dialog
-      {...held} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" id="h5-workflow-new" aria-labelledby="h5-workflow-new-title"
-      slotProps={{ ...held.slotProps, paper: { component: 'form', noValidate: true, onSubmit: event => { event.preventDefault(); if (step === 'pick') void next(); else void create(); } } }}
+      {...held} onClose={busy ? undefined : onClose} {...screenDialog(!wide)} fullWidth maxWidth="sm" id="h5-workflow-new" aria-labelledby="h5-workflow-new-title"
+      slotProps={{ ...held.slotProps, paper: { component: 'form', noValidate: true, onSubmit: event => { event.preventDefault(); if (step === 'pick') void next(); else void create(); }, sx: wide ? null : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
     >
-      <DialogTitle id="h5-workflow-new-title">{t('New workflow from a recording')}</DialogTitle>
-      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pt: '8px !important' }}>
+      {wide ? <DialogTitle id="h5-workflow-new-title">{t('New workflow from a recording')}</DialogTitle> : (
+        // Its own id: MUI would give the row the dialog's `aria-labelledby` id, which the heading inside carries.
+        <DialogTitle id="h5-workflow-new-bar" component="div" sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 0.5, py: 1, borderBottom: 1, borderColor: 'divider' }}>
+          <IconButton id="h5-workflow-new-close" {...named(t('Close'))} onClick={onClose} disabled={busy}><Icon name="close" size={22} /></IconButton>
+          <Typography id="h5-workflow-new-title" variant="h6" component="h2" sx={{ flex: 1, minWidth: 0 }}>{t('New workflow from a recording')}</Typography>
+        </DialogTitle>
+      )}
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pt: wide ? '8px !important' : '20px !important' }}>
         {step === 'pick' ? (
           !list ? <Hint id="h5-workflow-new-loading">{t('Loading…')}</Hint> : (
             <>

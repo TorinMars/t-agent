@@ -147,3 +147,22 @@ test('a history step that never reports back (a frame took its entries) is not w
   assert.equal(back.depth, 1, 'given up: the open layer has an entry');
   back.dispose();
 });
+
+test('a leave that has to ask goes on after a yes only, and of several the last one', async () => {
+  const { leaveFirst } = await import('../scripts/h5-shell/layers-actions.mjs');
+  const answers = [];
+  const ui = { get: () => ({ app: { id: 'protos' } }), appLeave: { protos: () => new Promise(resolve => answers.push(resolve)) } };
+  const gone = [];
+  leaveFirst(ui, () => gone.push('first'));
+  leaveFirst(ui, () => gone.push('second'));
+  answers[0](true);
+  answers[1](true);
+  await settle();
+  assert.deepEqual(gone, ['second']);
+  leaveFirst(ui, () => gone.push('kept'));
+  answers[2](false);
+  await settle();
+  ui.appLeave.protos = () => true;
+  leaveFirst(ui, () => gone.push('at once'));
+  assert.deepEqual(gone, ['second', 'at once']);
+});

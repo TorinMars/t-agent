@@ -19,7 +19,7 @@ export function ConfirmDialog({ state, ui }) {
   const shown = last.current;
   const answer = value => { if (ask) ui.answerConfirm(value, ask.id); }; // a late press while it closes answers nothing
   return (
-    <Dialog id="h5-confirm" open={Boolean(ask)} onClose={() => answer(false)} fullWidth maxWidth="xs" aria-labelledby="h5-confirm-title" aria-describedby="h5-confirm-body">
+    <Dialog id="h5-confirm" sx={{ zIndex: theme => theme.zIndex.tooltip }} open={Boolean(ask)} onClose={() => answer(false)} fullWidth maxWidth="xs" aria-labelledby="h5-confirm-title" aria-describedby="h5-confirm-body">
       <DialogTitle id="h5-confirm-title">{shown ? shown.title : ''}</DialogTitle>
       <DialogContent id="h5-confirm-body">
         {shown ? shown.body.map((line, index) => (

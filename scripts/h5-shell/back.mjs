@@ -24,6 +24,7 @@ export function createBackLayers({ win = window, doc = document, extra = () => [
     closing.add(el);
     const KeyboardEventImpl = win.KeyboardEvent || win.Event;
     const press = new KeyboardEventImpl('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true });
+    press.h5Back = true; // a part that keeps typed text can tell Back from a real Escape (Prototypes.jsx `ComposeComment`)
     el.dispatchEvent(press);
     // A layer that took the key as a step inside itself (a sub-page went back: TopLayer.jsx `onStep` sets `h5Step`) stays open: it is not closing, and the history keeps its entry.
     if (press.h5Step) { closing.delete(el); return; }

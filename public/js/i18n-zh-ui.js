@@ -4393,6 +4393,8 @@ I18n.add({
   "That prototype is not there any more": "这个原型已经不在了",
   "The prototype could not be read": "读不到这个原型",
   "Delete this prototype?": "删除这个原型？",
+  "Discard your comment?": "放弃这条评论吗？",
+  "What you typed is not sent yet.": "你输入的内容还没有发送。",
   "Its screens, versions and comments are removed. This cannot be undone.": "它的页面、版本和评论都会被删除，无法撤销。",
   "Prototype deleted": "原型已删除",
   "Rotate": "旋转",

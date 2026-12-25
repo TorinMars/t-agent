@@ -22,7 +22,7 @@ import { readSelection } from './prototype-properties.mjs';
 import TextField from './TextField.jsx';
 import { TOUCH } from './theme.mjs';
 import { tf } from './prototype-words.mjs';
-import {
+import { coveredBy,
   PREVIEW_DELAY_MS, applyCode, applyOperation, applyStyles, relativeOf, styleText, applyPlacement, applyScreen, changedRange, cleanValue, POSITIONS, describeElement, eidAtOffset, fromEditor, htmlOf, isDirty, markSource, rangeOf, rebase, saveBody, startDraft,
   stepHistory, toEditor, tooLarge, applyLayer, applyMany, copyElements, describeSelection, normalizeSelection, toggleSelection, styleElements,
 } from './prototype-edit-model.mjs';
@@ -31,6 +31,8 @@ import {
 // (prototype-edit-model.mjs); the sandboxed screen is only a picture of it: it reports which element was tapped and what was typed, and is told what to show.
 
 // `frameRef`: the iframe that is shown; `screenId`: its screen; `onScreen(id)` shows another screen (undo can go there); `onSaved(prototype)`.
+const SAVE_WAIT_MS = 30000; // how long a leave waits for a save before it asks (the request has no time limit of its own)
+
 export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) {
   const [draft, setDraft] = useState(null);
   const [eids, setEids] = useState([]); // the selection, in the order it was chosen; the last one is the primary one (`eid`)
@@ -143,12 +145,29 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
     setFreeState(false);
   }, []);
 
-  // Leaving: asks first when there is something unsaved (it cannot be brought back). true when the edit mode is over, else a promise of that.
+  // Leaving: asks first when there is something unsaved (it cannot be brought back). true when the edit mode is over, else a promise of that. A save on its way
+  // that holds every edit is waited for instead ("Leaving while a save is on its way" in docs/design/prototype-editing.md).
+  const flight = useRef(null); // { sent, done }: the save on its way; `done` resolves 'saved', 'conflict' or 'failed'
+  const question = useRef(0); // the id of the open "Discard your changes?"
   const leave = useCallback(() => {
     if (!live.current.draft) return true;
     if (!isDirty(live.current.draft)) { stop(); return true; }
-    return ui.confirm({ title: t('Discard your changes?'), body: [{ text: t('The edits are not saved. This cannot be undone.') }], confirmLabel: t('Discard'), destructive: true })
-      .then(ok => { if (ok) stop(); return Boolean(ok); });
+    const ask = () => {
+      const answer = ui.confirm({ title: t('Discard your changes?'), body: [t('The edits are not saved. This cannot be undone.')], confirmLabel: t('Discard'), destructive: true });
+      question.current = ui.get().confirm.id;
+      return answer.then(ok => { question.current = 0; if (ok) stop(); return Boolean(ok); });
+    };
+    const saving_ = flight.current;
+    if (!saving_ || !coveredBy(saving_.sent, live.current.draft)) return ask();
+    let limit;
+    return Promise.race([saving_.done, new Promise(resolve => { limit = setTimeout(resolve, SAVE_WAIT_MS, 'failed'); })]).then(result => {
+      clearTimeout(limit);
+      if (result === 'conflict') return false; // its own dialog asks what to do with the edits
+      // The draft may be rendered anew from the saved version by now (nothing unsaved), or not yet (still the one that was sent).
+      const now = live.current.draft;
+      if (result === 'saved' && (!now || !isDirty(now) || coveredBy(saving_.sent, now))) { stop(); return true; }
+      return ask();
+    });
   }, [ui, stop]);
   // The page and the viewer close through this while edits are unsaved (store.mjs openApp/closeApp ask it); a reload asks too.
   useEffect(() => {
@@ -459,13 +478,19 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
 
   const saveDraft = useCallback(async current => {
     setSaving(true);
+    let settle;
+    let result = 'failed';
+    flight.current = { sent: current, done: new Promise(resolve => { settle = resolve; }) };
     try {
       const saved = await api('PUT', `/api/prototypes/${encodeURIComponent(id)}`, saveBody(current));
       // The draft goes on from the saved version; undo still goes back past the save. What was typed while the save ran stays, as unsaved.
       const next = startDraft(saved);
+      result = 'saved';
+      // A question that is open is answered by a save that holds every edit: nothing is left to discard.
+      if (question.current && coveredBy(current, live.current.draft)) ui.answerConfirm(true, question.current);
       setDraft(previous => {
         if (!previous) return previous;
-        const typed = previous.screens !== current.screens || previous.css !== current.css || previous.start !== current.start;
+        const typed = !coveredBy(current, previous);
         return { ...next, ...(typed ? { screens: previous.screens, css: previous.css, start: previous.start, coded: previous.coded } : {}), past: previous.past, future: previous.future };
       });
       setConflict(null);
@@ -473,12 +498,13 @@ export function useProtoEdit({ id, ui, frameRef, screenId, onScreen, onSaved }) 
       ui.notify(tf('Saved as version {1}', saved.version), 'success');
     } catch (error) {
       if (error && error.data && error.data.error === 'PROTOTYPE_CONFLICT') {
+        result = 'conflict';
         try {
           const latest = await api('GET', `/api/prototypes/${encodeURIComponent(id)}`);
           setConflict({ latest, result: rebase(current, latest) });
         } catch (failed) { ui.notify(errorText(failed), 'error'); }
       } else ui.notify(errorText(error), 'error');
-    } finally { setSaving(false); }
+    } finally { setSaving(false); flight.current = null; settle(result); }
   }, [id, ui, onSaved]);
   const over = useMemo(() => (draft ? tooLarge(draft) : []), [draft]);
   const save = () => { if (draft && dirty && !saving && !over.length) void saveDraft(draft); };

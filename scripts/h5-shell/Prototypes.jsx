@@ -638,7 +638,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
     ui.notify(ok ? t('Link copied') : t('Could not copy the link'), ok ? 'success' : 'error');
   };
   const remove = async () => {
-    const ok = await ui.confirm({ title: t('Delete this prototype?'), body: [{ text: proto.title, raw: true }, { text: t('Its screens, versions and comments are removed. This cannot be undone.') }], confirmLabel: t('Delete'), destructive: true });
+    const ok = await ui.confirm({ title: t('Delete this prototype?'), body: [{ raw: proto.title }, t('Its screens, versions and comments are removed. This cannot be undone.')], confirmLabel: t('Delete'), destructive: true });
     if (!ok) return;
     try { await api('DELETE', `/api/prototypes/${encodeURIComponent(id)}`); ui.notify(t('Prototype deleted'), 'success'); onClose(); } catch (error) { ui.notify(errorText(error), 'error'); }
   };
@@ -888,7 +888,7 @@ function Viewer({ id, startScreen, ui, state, phone, sessions, reloadSessions, o
           </Box>
         ) : null}
       </Popover>
-      <ComposeComment pending={pending && !overviewShown ? pending : null} phone={phone} onCancel={() => setPending(null)} onSave={saveComment} />
+      <ComposeComment ui={ui} pending={pending && !overviewShown ? pending : null} phone={phone} onCancel={() => setPending(null)} onSave={saveComment} />
       <SessionPicker open={pickerOpen} sessions={sessions} onClose={() => setPickerOpen(false)} onChoose={chosen => { setPickerOpen(false); void askAgent(chosen); }} />
     </>
   );
@@ -1047,7 +1047,7 @@ function CommentRow({ comment, focused, uncertain, onShow, onReply, onStatus }) 
 }
 
 // The small text field that opens where a pin was dropped: a card by the pin on a computer, a bottom sheet on a phone.
-function ComposeComment({ pending, phone, onCancel, onSave }) {
+function ComposeComment({ ui, pending, phone, onCancel, onSave }) {
   const [text, setText] = useState('');
   const [anchor, setAnchor] = useState(null);
   useEffect(() => { setText(''); }, [pending && `${pending.screen}:${pending.x}:${pending.y}`]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1056,12 +1056,40 @@ function ComposeComment({ pending, phone, onCancel, onSave }) {
     const timer = setTimeout(() => setAnchor(document.querySelector('.h5-proto-pin-pending')), 30); // after the pin is drawn
     return () => clearTimeout(timer);
   }, [pending, phone]);
+  // Leaving the layer (a rail item, a link, Back) goes through this while the box is open (store.mjs `appLeave`): an empty box just closes, typed text is asked
+  // about first. "Keep editing" gives the focus back to the field, after the question has handed it to where it came from.
+  const field = useRef(null);
+  const typed = useRef('');
+  typed.current = pending ? text.trim() : '';
+  const cancelRef = useRef(onCancel);
+  cancelRef.current = onCancel;
+  const leave = useCallback(() => {
+    if (!typed.current) { cancelRef.current(); return true; }
+    return ui.confirm({ title: t('Discard your comment?'), body: [t('What you typed is not sent yet.')], confirmLabel: t('Discard'), cancelLabel: t('Keep editing'), destructive: true })
+      .then(ok => {
+        if (ok) { typed.current = ''; setText(''); cancelRef.current(); } else setTimeout(() => { if (field.current) field.current.focus(); }, 0);
+        return Boolean(ok);
+      });
+  }, [ui]);
+  const writing = Boolean(pending);
+  useEffect(() => {
+    if (!writing) return undefined;
+    ui.appLeave = { ...ui.appLeave, protos: leave };
+    return () => { if (ui.appLeave && ui.appLeave.protos === leave) delete ui.appLeave.protos; };
+  }, [writing, leave, ui]);
   if (!pending) return null;
-  // Typed text is not lost by a press beside the card (or a swipe down of the sheet); Cancel, Escape and Back close it.
-  const dismiss = (event, reason) => { if (!(text.trim() && (reason === 'backdropClick' || reason === 'swipe'))) onCancel(); };
+  // Typed text is not lost by a press beside the card or a swipe down of the sheet, and the system's Back (back.mjs `h5Back`) asks; Cancel and Escape close it.
+  const dismiss = (event, reason) => {
+    if (typed.current) {
+      if (reason === 'backdropClick' || reason === 'swipe') return;
+      const press = event && event.nativeEvent ? event.nativeEvent : event;
+      if (press && press.h5Back) { press.h5Step = true; void leave(); return; }
+    }
+    onCancel();
+  };
   const form = (
     <Box id="h5-proto-compose" sx={{ p: 2, width: phone ? 'auto' : 320, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      <TextField id="h5-proto-compose-text" multiline minRows={2} maxRows={6} autoFocus fullWidth label={t('Add a comment')} value={text} onChange={event => setText(event.target.value)}
+      <TextField id="h5-proto-compose-text" inputRef={field} multiline minRows={2} maxRows={6} autoFocus fullWidth label={t('Add a comment')} value={text} onChange={event => setText(event.target.value)}
         onKeyDown={event => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && text.trim()) { event.preventDefault(); void onSave(text.trim()); } }} slotProps={{ htmlInput: { maxLength: 2000 } }} />
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
         <Button id="h5-proto-compose-cancel" onClick={onCancel}>{t('Cancel')}</Button>
@@ -1073,8 +1101,11 @@ function ComposeComment({ pending, phone, onCancel, onSave }) {
     return <BottomSheet id="h5-proto-compose-sheet" open onClose={dismiss} sx={{ zIndex: SHEET_Z }} slotProps={{ paper: { sx: { backgroundImage: overlay(2), pb: 'env(safe-area-inset-bottom)' } } }}>{form}</BottomSheet>;
   }
   return (
-    <Popover id="h5-proto-compose-popover" open={Boolean(anchor)} anchorEl={anchor} onClose={dismiss} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'left' }}
-      slotProps={{ paper: { sx: { backgroundImage: overlay(8) } } }}>{form}</Popover>
+    // The rail stays usable beside the box: the root lets presses through, and only the card and the part of the backdrop right of the rail take them. The focus
+    // is not pulled back from a press on the rail (Tab still stays in the box).
+    <Popover id="h5-proto-compose-popover" open={Boolean(anchor)} anchorEl={anchor} onClose={dismiss} disableEnforceFocus anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+      sx={{ pointerEvents: 'none', '& .MuiBackdrop-root': { pointerEvents: 'auto', left: 'var(--h5-nav-width, 0px)' } }}
+      slotProps={{ paper: { role: 'dialog', 'aria-label': t('Add a comment'), sx: { pointerEvents: 'auto', backgroundImage: overlay(8) } } }}>{form}</Popover>
   );
 }
 

@@ -4660,7 +4660,7 @@ I18n.add({
   "Devices, linking, main engine, file access": "设备、连接、主引擎、文件访问",
   "Keys and storage": "密钥与存储",
   "Tencent COS, Alibaba OSS and Bailian, DeepSeek, GLM": "腾讯云 COS、阿里云 OSS 与百炼、DeepSeek、GLM",
-  "Who can reach this service, how they sign in, which devices did, the command line tokens and the alerts about new devices.": "谁可以访问这个服务、如何登录、哪些设备登录过、命令行令牌，以及新设备提醒。",
+  "Who can reach this service, how they sign in, which devices did, command line tokens and new-device alerts.": "谁可以访问这个服务、如何登录、哪些设备登录过、命令行令牌，以及新设备提醒。",
   "Access mode, authenticator, passkeys, tokens, alerts": "访问模式、验证器、通行密钥、令牌、提醒",
   "Phone and Mac apps": "手机与 Mac 应用",
   "Plugins without a screen: listeners, notifiers and the VS Code extension. They are installed on every device.": "没有界面的插件：监听器、通知方式和 VS Code 扩展。它们会安装到每台设备上。",

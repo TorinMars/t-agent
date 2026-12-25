@@ -572,7 +572,6 @@ I18n.add({
   "Phone": "手机",
   "computer": "电脑",
   "phone": "手机",
-  "Send as typed": "按原文发送",
   "Maximize column": "最大化此栏",
   "Saved command": "常用命令",
   "Key combination": "组合键",
@@ -589,7 +588,6 @@ I18n.add({
   "T-Attention action": "T-Attention 操作",
   "Close T-Attention": "关闭 T-Attention",
   "Go to the session": "前往会话",
-  "Switcher card": "切换器卡片",
   "Create task": "创建任务",
   "Close Settings": "关闭设置",
   "Esc": "Esc",
@@ -1191,8 +1189,6 @@ I18n.add({
   "View image": "查看图片",
   "Open in new tab": "在新标签页打开",
   "Showing the first {1} of {2} rows": "显示前 {1} 行，共 {2} 行",
-  // Next running or pending session (phone, row 2)
-  "Next running or pending session": "下一个运行中或待验收的会话",
   // Session switcher (the switch button, docs/design/session-switcher.md)
   "Recent sessions": "最近的会话",
   "Current": "当前",

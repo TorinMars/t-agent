@@ -201,7 +201,8 @@ async function run(browser, phone) {
   assertFrame(g, `${size}: Delete this task`, { phone });
   assert.deepEqual(actions(g), ['h5-attention-delete-cancel:text:primary', 'h5-attention-delete-confirm:text:error'], `${size}: Delete this task actions`);
   await page.keyboard.press('Escape');
-  await page.locator('#h5-attention-delete .MuiDialog-paper').waitFor({ state: 'hidden' });
+  // The whole dialog, not its paper: until its exit is over it is still the top layer and would take the second Escape.
+  await page.locator('#h5-attention-delete').waitFor({ state: 'detached' });
   await page.keyboard.press('Escape');
   await page.locator('#h5-attention-edit').waitFor({ state: 'detached' });
 

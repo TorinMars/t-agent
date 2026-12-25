@@ -10,7 +10,7 @@ export const storageSummary = (saved, complete) => (complete ? { text: `${saved.
 export const storageState = (complete, used) => (used ? state('Used for uploads', 'success') : complete ? state('Not used') : null);
 
 const SAVED = {
-  deepseek: { own: 'Own key saved', translator: 'Using the key from Chinese-to-English input' },
+  deepseek: { own: 'Own key saved', translator: 'Key from translation' },
   glm: { own: 'Key saved', plan: 'Coding Plan key saved' },
 };
 // A model provider (`saved`: its entry of GET /api/agent-backends/settings, null before it is read).
@@ -30,3 +30,11 @@ export function backendSummary(id, saved) {
   const models = [claudeModel, claudeSmall].filter(Boolean);
   return models.length ? { text: models.join(' · ') } : null;
 }
+
+// Bailian (`voice`: voiceState of learn-voice.mjs). Nothing is said while the answer is not known; `region` is the name of the chosen one.
+const UNKNOWN = ['unsupported', 'home_older', 'offline', 'failed'];
+export function voiceRowState(voice) {
+  if (voice.hasKey) return state('Key saved', 'success');
+  return voice.ready === null || UNKNOWN.includes(voice.reason) ? null : state('No key');
+}
+export const voiceSummary = (voice, region) => (voice.hasKey && region ? { region, workspace: voice.workspace } : null);

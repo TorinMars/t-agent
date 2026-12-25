@@ -50,6 +50,7 @@ async function openPage(browser, wide, zh) {
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (pathname === '/h5') return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8') });
     if (/^\/(js|css|vendor)\//.test(pathname)) return route.fulfill({ contentType: TYPES[path.extname(pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', pathname)) });
+    if (/\/api\/learn\/speech\/bailian-key$/.test(pathname) && method === 'DELETE') { calls.push({ method, pathname }); return json({ bailian: { ready: false, reason: 'no_key', has_key: false, workspace: '' } }); }
     if (method !== 'GET') calls.push({ method, pathname, body: route.request().postDataJSON() });
     if (pathname === '/auth/me') return json({ effective_work_dir: '/home/t/tasks' });
     if (pathname === '/api/oss/upload-provider') uploadProvider = route.request().postDataJSON().uploadProvider;
@@ -75,7 +76,7 @@ async function openPage(browser, wide, zh) {
   return { context, page, calls, pageErrors, open, press };
 }
 
-const FORMS = ['cos', 'oss', 'deepseek', 'glm'];
+const FORMS = ['cos', 'oss', 'deepseek', 'glm', 'bailian'];
 const line = (page, sec) => page.locator(`#h5-sec-${sec} .h5-row-line`);
 const expanded = (page, sec) => line(page, sec).getAttribute('aria-expanded');
 const openRows = page => page.evaluate(ids => ids.filter(id => document.querySelector(`#h5-sec-${id} .h5-row-line`).getAttribute('aria-expanded') === 'true'), FORMS);
@@ -97,12 +98,12 @@ async function check(browser, wide, zh) {
   const t = await openPage(browser, wide, zh);
   const { page, press } = t;
   await t.open('keys-storage');
-  await page.waitForFunction(() => document.querySelector('#h5-sec-glm .h5-row-state')?.textContent && document.querySelector('#h5-sec-oss .h5-row-state')?.textContent && document.getElementById('h5-learn-voice-key-saved'), null, SHORT);
+  await page.waitForFunction(() => document.querySelector('#h5-sec-glm .h5-row-state')?.textContent && document.querySelector('#h5-sec-oss .h5-row-state')?.textContent && document.querySelector('#h5-sec-bailian .h5-row-state')?.textContent && document.getElementById('h5-learn-voice-key-saved'), null, SHORT);
   await settled(page);
   assert.deepEqual(await openRows(page), [], `${size}: every row is closed at first`);
   const height = await contentHeight(page);
   console.log(`${size}: the page with every row closed is ${height}px high`);
-  assert.ok(height < (wide ? 640 : 760), `${size}: ${height}px`);
+  assert.ok(height < (wide ? 640 : 700), `${size}: ${height}px`);
   assert.deepEqual(await sideways(page), [], `${size}: no sideways scroll`);
   await shot(page, `${name}-1-closed`);
 
@@ -156,15 +157,30 @@ async function check(browser, wide, zh) {
   await page.waitForFunction(() => !document.getElementById('h5-oss-enabled').checked, null, SHORT);
   assert.deepEqual(t.calls.filter(call => call.pathname === '/api/oss/upload-provider').map(call => call.body), [{ uploadProvider: '' }], `${size}: the switch sends at once`);
 
-  // Deep links open their row; a row without a form leaves the open one.
-  for (const sec of ['deepseek', 'oss', 'cos', 'glm']) {
+  // Deep links open their row; a part without a form leaves the open one.
+  for (const sec of ['deepseek', 'oss', 'cos', 'bailian', 'glm']) {
     await t.open(sec);
     await page.waitForFunction(id => document.querySelector(`#h5-sec-${id} .h5-row-line`).getAttribute('aria-expanded') === 'true', sec, SHORT);
     assert.deepEqual(await openRows(page), [sec], `${size}: openSettings('${sec}') opens its row`);
   }
-  await t.open('bailian');
+  await t.open('oss-agent-card');
   await settled(page);
-  assert.deepEqual(await openRows(page), ['glm'], `${size}: a link to Bailian only brings it into view`);
+  assert.deepEqual(await openRows(page), ['glm'], `${size}: a link to the tcli switch only brings it into view`);
+  await t.open('bailian');
+  await page.locator('#h5-bailian-region').waitFor({ state: 'visible' });
+  await settled(page);
+  assert.equal(await page.locator('#h5-bailian-region').inputValue(), 'beijing');
+  assert.equal(await page.locator('#h5-learn-voice-key-remove').isVisible(), true, `${size}: the key block is in the form`);
+  assert.match(await page.locator('#h5-sec-bailian .h5-row-line').textContent(), /ws-example/);
+  await shot(page, `${name}-5-bailian`);
+  await page.locator('#h5-bailian-region').selectOption('singapore');
+  await page.waitForFunction(() => document.getElementById('h5-bailian-feedback').textContent, null, SHORT);
+  assert.deepEqual(t.calls.filter(call => call.pathname === '/api/learn/settings').map(call => call.body), [{ voice_region: 'singapore' }], `${size}: the region is saved when chosen`);
+  // Without a key the fields are there, and edits make the closed row say so.
+  await press(page.locator('#h5-learn-voice-key-remove'));
+  await page.locator('#h5-learn-voice-workspace').fill('ws-typed');
+  await press(line(page, 'bailian'));
+  assert.equal(await page.locator('#h5-sec-bailian .h5-row-state').textContent(), notSaved, `${size}: Bailian's edits`);
   assert.deepEqual(await sideways(page), [], `${size}: no sideways scroll with a form open`);
   assert.deepEqual(t.pageErrors, [], `${size}: no browser runtime errors`);
   await t.context.close();

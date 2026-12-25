@@ -22,7 +22,7 @@ test('a model provider says which key is saved, or that there is none', async ()
   assert.deepEqual(backendState('glm', { keySet: true, keySource: 'own', claude: claude() }), { text: 'Key saved', tone: 'success' });
   assert.deepEqual(backendState('glm', { keySet: true, keySource: 'own', codingPlanKeySet: true, claude: claude() }), { text: 'Coding Plan key saved', tone: 'success' });
   assert.deepEqual(backendState('deepseek', { keySet: true, keySource: 'own', claude: claude() }), { text: 'Own key saved', tone: 'success' });
-  assert.deepEqual(backendState('deepseek', { keySet: true, keySource: 'translator', claude: claude() }), { text: 'Using the key from Chinese-to-English input', tone: 'success' });
+  assert.deepEqual(backendState('deepseek', { keySet: true, keySource: 'translator', claude: claude() }), { text: 'Key from translation', tone: 'success' });
 });
 
 test('the dim line is what is set up: GLM its region and host, DeepSeek the models the person set', async () => {
@@ -33,4 +33,16 @@ test('the dim line is what is set up: GLM its region and host, DeepSeek the mode
   assert.equal(backendSummary('deepseek', { claude: claude() }), null);
   assert.deepEqual(backendSummary('deepseek', { claude: claude('mine', 'd-small') }), { text: 'mine' });
   assert.deepEqual(backendSummary('deepseek', { claude: claude('mine', 'quick') }), { text: 'mine · quick' });
+});
+
+test('Bailian says whether a key is saved, with its region and workspace; nothing while that is not known', async () => {
+  const { voiceRowState, voiceSummary } = await load();
+  const saved = { ready: true, reason: null, hasKey: true, workspace: 'ws-1' };
+  assert.deepEqual(voiceRowState(saved), { text: 'Key saved', tone: 'success' });
+  assert.deepEqual(voiceRowState({ ready: false, reason: 'no_key', hasKey: false, workspace: '' }), { text: 'No key', tone: 'default' });
+  for (const reason of ['unsupported', 'home_older', 'offline', 'failed']) assert.equal(voiceRowState({ ready: false, reason, hasKey: false, workspace: '' }), null, reason);
+  assert.equal(voiceRowState({ ready: null, reason: null, hasKey: false, workspace: '' }), null);
+  assert.deepEqual(voiceSummary(saved, 'Beijing'), { region: 'Beijing', workspace: 'ws-1' });
+  assert.equal(voiceSummary(saved, undefined), null);
+  assert.equal(voiceSummary({ ...saved, hasKey: false }, 'Beijing'), null);
 });

@@ -51,7 +51,7 @@ What is quiet about a row (worth knowing, not worth a line) is not a `title`: a 
 - **Sessions**: "Continue interrupted sessions after a restart" and "Claude sessions on this device open in".
 - **Rules and skills on every device**: Shared rules (the line count and the Edit button; how the rules reach CLAUDE.md is said in the editor) and a switch per skill.
 - **Agent skills**: one line per skill and agent: name, "Claude Code · path", state, Install or Update. The row's details hold the description, the shared choice, the version, the last automatic update and the whole path; what needs a look is under the line.
-- **Keys and storage** (`SettingsGroups.jsx`): part "File storage" (Tencent Cloud COS and Alibaba Cloud OSS as form rows, `StorageSettings.jsx`, and the tcli switch) and part "Model providers" (DeepSeek and GLM as form rows, `AgentBackends.jsx`; Bailian as a choice row with its key under it). What a row says is in `keys-rows.mjs` (test/h5-keys-rows.test.js; the page: scripts/test-h5-settings-keys-browser.cjs).
+- **Keys and storage** (`SettingsGroups.jsx`): part "File storage" (Tencent Cloud COS and Alibaba Cloud OSS as form rows, `StorageSettings.jsx`, and the tcli switch) and part "Model providers" (DeepSeek, GLM and Bailian as form rows, `AgentBackends.jsx` and `BailianSettings.jsx`; Bailian's region is saved when chosen, inside its form). What a row says is in `keys-rows.mjs` (test/h5-keys-rows.test.js; the page: scripts/test-h5-settings-keys-browser.cjs).
 - **Touch, sound and vibration**: key vibration (a radio row per strength, or one row with "This device cannot vibrate"), "Play a short sound" and the four mouse handle switches.
 
 ## Errors

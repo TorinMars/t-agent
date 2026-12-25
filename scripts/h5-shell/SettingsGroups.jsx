@@ -26,7 +26,7 @@ import { MouseHandleSection } from './MouseHandleSettings.jsx';
 
 // "Keys and storage": the keys of Tencent Cloud COS, Alibaba Cloud OSS (with the switch that lets agent sessions use it through tcli) and Bailian (the key of the Learn voice), and
 // of the model providers DeepSeek and GLM. All shared. Rows ("Settings rows" in docs/design/settings-rows.md): a service is one row that opens its form.
-const FORM_PARTS = ['cos', 'oss', 'deepseek', 'glm'];
+const FORM_PARTS = ['cos', 'oss', 'deepseek', 'glm', 'bailian'];
 export function KeysStorageGroup({ request }) {
   const [opened, setOpened] = useState(0);
   return (

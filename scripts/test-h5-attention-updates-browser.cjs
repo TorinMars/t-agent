@@ -178,16 +178,16 @@ async function stateChecks(browser) {
 async function ruleChecks(browser, viewport, touch) {
   const { context, page, db } = await open(browser, { viewport, touch, rules: { updates: 'quiet' } });
   const attention = await openPluginPage(page, 'feature:attention');
-  await attention.locator('#h5-plugins-rules-open').click();
-  const select = page.locator('#h5-notify-updates');
-  await select.waitFor();
-  assert.equal(await page.locator('#h5-notify-updates-hint').textContent(), 'An agent that must reach you at once sends with tcli notify --urgent.');
-  if (touch) assert.ok(await select.evaluate(node => (node.closest('.MuiInputBase-root') || node).getBoundingClientRect().height) >= 43.99, 'a finger target');
-  await select.scrollIntoViewIfNeeded();
+  const toggle = page.locator('#h5-notify-updates');
+  await toggle.waitFor();
+  assert.match(await page.locator('#h5-notify-updates-hint').textContent(), /--urgent reaches you at once/);
+  assert.equal(await toggle.locator('[data-value="quiet"]').getAttribute('aria-pressed'), 'true');
+  if (touch) assert.ok(await toggle.locator('[data-value="bubble"]').evaluate(node => node.getBoundingClientRect().height) >= 43.99, 'a finger target');
+  await toggle.scrollIntoViewIfNeeded();
   await shot(page, `rules-updates-${viewport.width}.png`);
-  await page.locator('#h5-notify-save').click();
+  await toggle.locator('[data-value="bubble"]').click();
   for (let i = 0; i < 100 && !db.saved; i += 1) await page.waitForTimeout(20);
-  assert.equal(db.saved.updates, 'quiet');
+  assert.equal(db.saved.updates, 'bubble');
   await context.close();
 }
 

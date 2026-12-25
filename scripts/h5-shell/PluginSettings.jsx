@@ -1,26 +1,23 @@
 import { useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import ButtonBase from '@mui/material/ButtonBase';
 import Typography from '@mui/material/Typography';
 import { Pill, api, confirmAsk, errorText, t } from './common.jsx';
 import { Feedback, useFeedback } from './Form.jsx';
-import { Icon } from './Icons.jsx';
 import { copyText } from './copy-text.mjs';
 import { BASE } from './attention-feed.mjs';
 import PluginConfigForm from './PluginConfigForm.jsx';
-import { NotifierRules, TelegramSetup } from './NotifierSettings.jsx';
+import { TelegramSetup } from './NotifierSettings.jsx';
 import AndroidPhones from './AndroidPhones.jsx';
 import VscodeInstall from './VscodeInstall.jsx';
-import { RULES_PAGE, findPlugin, listenerActivity, listenerChips, loginCommand, modesSummary, normalizePlugins, notifierChips, pageKey, pluginRow, setupSteps } from './plugins-model.mjs';
+import { findPlugin, listenerActivity, listenerChips, loginCommand, modesSummary, normalizePlugins, notifierChips, pageKey, setupSteps } from './plugins-model.mjs';
 import { canUninstall, installAction, installSummary, showManualSteps } from './plugins-model.mjs';
 import { PairingDialog } from './PairingDialog.jsx';
-import { ScopeLabel } from './ScopeLabel.jsx';
 import { CoreLock } from './DeviceTarget.jsx';
 
 // The parts of the plugin pages of the Plugin market (PluginPage.jsx, "The plugin page" in docs/design/plugin-market.md) that come from T-Attention's
 // plugins: a listener's install on the engine that serves the page (with the pairing of another machine), a notifier's settings (Telegram's login, the
-// Android phones, the manifest's form), the rules of all notifiers, the VS Code block, and the rows of the notifiers that T-Attention's page lists.
+// Android phones, the manifest's form), and the VS Code block.
 // Data: GET /api/attention/plugins (services/attention-plugins.js), read by the page. "local" in the answer is about the machine that runs this Client,
 // not this browser. Plugin names, versions, descriptions and summaries are plugin content: not translated.
 
@@ -146,50 +143,8 @@ export function VscodeBlock({ entry, stamp, onChanged }) {
   );
 }
 
-// The rows of the notifiers (T-Attention's page lists them; each opens its own page) and the row of the rules of all notifiers.
-const ROW_LOOK = {
-  width: '100%', minHeight: 56, justifyContent: 'flex-start', textAlign: 'left', gap: 1, p: 1.25, border: 1, borderColor: 'divider', borderRadius: 1,
-  '&:hover': { bgcolor: 'action.hover' }, '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main', outlineOffset: 1 },
-};
-const RowText = ({ children }) => <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.5 }}>{children}</Box>;
-export const Chevron = () => <Box component="span" aria-hidden="true" sx={{ flex: '0 0 auto', display: 'inline-flex', color: 'text.secondary' }}><Icon name="treeChevron" size={16} /></Box>;
-const RowLine = ({ children, color = 'text.secondary', className, translate }) => <Typography variant="body2" component="span" color={color} className={className} translate={translate} sx={{ overflowWrap: 'anywhere' }}>{children}</Typography>;
-
-export function PluginRow({ kind, plugin, title = null, loggingIn, onOpen }) {
-  const row = pluginRow(kind, plugin, { t, loggingIn });
-  return (
-    <ButtonBase className={`h5-plugin h5-plugin-${kind}`} data-name={plugin.name} onClick={onOpen} sx={ROW_LOOK}>
-      <RowText>
-        <Box component="span" sx={{ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, flexWrap: 'wrap' }}>
-          <Box component="strong" translate={title ? undefined : 'no'} sx={{ overflowWrap: 'anywhere' }}>{title || plugin.name}</Box>
-          {kind === 'notifier' && plugin.name === 'telegram' ? <ScopeLabel id="telegram" scope="telegram" /> : null}
-        </Box>
-        <Chips chips={row.chips} />
-        {row.error ? <RowLine color="error" className="h5-plugin-error">{t(row.error)}</RowLine> : null}
-        {!row.error && row.line ? <RowLine className={kind === 'listener' ? 'h5-plugin-activity' : 'h5-plugin-summary'} translate={kind === 'listener' ? undefined : 'no'}>{row.line}</RowLine> : null}
-      </RowText>
-      <Chevron />
-    </ButtonBase>
-  );
-}
-
-// The row "Message and call rules" (T-Attention's page, and a notifier's "Rules for all notifiers" button): it opens the rules page.
-export function RulesRow({ onOpen }) {
-  return (
-    <ButtonBase id="h5-plugins-rules-open" className="h5-plugin-rules" onClick={onOpen} sx={ROW_LOOK}>
-      <RowText>
-        <Box component="strong">{t('Message and call rules')}</Box>
-        <RowLine>{t('When to notify, quiet hours, hourly limits, page address')}</RowLine>
-      </RowText>
-      <Chevron />
-    </ButtonBase>
-  );
-}
-
-// The rules of all notifiers, the content of the rules page.
-export const RulesContent = ({ onChanged }) => <CoreLock part="notify-rules" note><NotifierRules onChanged={onChanged} /></CoreLock>;
 // What a notifier's page shows in its Settings section: its own form (Telegram's login, the Android phones, the manifest settings).
 export function NotifierSettings({ notifier, onChanged, onLogin, onRules }) {
   return <CoreLock part={notifier.name === 'telegram' ? 'telegram' : 'notifier-plugins'} note><NotifierPage notifier={notifier} onChanged={onChanged} onLogin={onLogin} onRules={onRules} /></CoreLock>;
 }
-export { ListenerPage, NotifierPage, Chips, Version, Secondary, findPlugin, normalizePlugins, RULES_PAGE, pageKey };
+export { ListenerPage, NotifierPage, Chips, Version, Secondary, findPlugin, normalizePlugins, pageKey };

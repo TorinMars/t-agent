@@ -642,7 +642,8 @@ const editLayout = page => page.evaluate(() => {
       await openGroup(page, 'account-security');
       await page.locator('#h5-attention-tokens .h5-attention-token').first().waitFor();
       await openNotifierSettings(page);
-      // AI summary: off by default; provider and model; the privacy note.
+      // AI summary: a row that opens its form; off by default; provider and model; the privacy note.
+      await page.locator('#h5-sec-attention-summary .h5-row-line').tap();
       assert.equal(await page.locator('#h5-attention-summary-enabled').isChecked(), false);
       assert.ok((await page.locator('#h5-attention-summary-privacy').textContent()).includes('sent to the chosen provider'));
       assert.deepEqual(await page.locator('#h5-attention-summary-provider option').allTextContents(), ['DeepSeek', 'GLM (no key saved)']);
@@ -661,7 +662,7 @@ const editLayout = page => page.evaluate(() => {
       assert.equal(await page.locator('#h5-attention-summary-enabled').isChecked(), true, 'the saved setting is shown again');
       assert.equal(await page.locator('#h5-attention-tokens .h5-attention-token').count(), 1);
       // Plugins: Apps and plugins lists them (the built-in features are apps now, with their own pages), each row opens its page; T-Attention's page has the
-      // notifiers, one compact row each, with the rules row; no forms, steps or per-plugin reads on the lists.
+      // notifiers, one compact row each, and the rules beside them; no forms or steps on the list, no per-plugin reads.
       await closePluginPages(page);
       await openGroup(page, 'plugins');
       await page.locator('#h5-plugins-installed .h5-catalog-row').first().waitFor();
@@ -669,7 +670,7 @@ const editLayout = page => page.evaluate(() => {
         ['broken', 'claude', 'hookbox', 'telegram'], 'an older server without the status: the overview names what is installed');
       const attention = await openNotifierSettings(page);
       const listRow = name => attention.locator(`#h5-plugins-notifiers .h5-plugin-notifier[data-name="${name}"]`);
-      const chipsOf = name => listRow(name).locator('.h5-plugin-chip').allTextContents();
+      const chipsOf = name => listRow(name).locator('.h5-notifier-state').allTextContents();
       const detail = name => pluginPage(page, name);
       const pageTop = name => detail(name).locator('.h5-plugin-page-body');
       const backToList = async name => { await detail(name).locator('.h5-plugin-page-back').tap(); await detail(name).waitFor({ state: 'detached' }); };
@@ -680,10 +681,10 @@ const editLayout = page => page.evaluate(() => {
       assert.equal(await listRow('telegram').locator('.h5-plugin-summary').textContent(), 'Logged in as Ann → account 2 @bob');
       assert.deepEqual(await chipsOf('broken'), ['Failed to load']);
       assert.equal(await listRow('broken').locator('.h5-plugin-error').textContent(), 'Bad manifest: no send()');
-      assert.equal(await attention.locator('#h5-plugins-rules-open').isVisible(), true, 'the rules of all notifiers are a row under the list');
+      assert.equal(await attention.locator('#h5-sec-notify-rules').isVisible(), true, 'the rules of all notifiers are on the page');
       assert.equal(await listRow('broken').evaluate(node => node.tagName), 'BUTTON', 'a row is a real button');
       assert.equal(await listRow('broken').locator('svg').count(), 1, 'with a chevron');
-      assert.deepEqual(calls.filter(call => /^\/api\/attention\/plugins\/[^/]+\//.test(call.path) || call.path.startsWith('/api/attention-notify')), [], 'no per-plugin reads on the list');
+      assert.deepEqual(calls.filter(call => /^\/api\/attention\/plugins\/[^/]+\//.test(call.path)), [], 'no per-plugin reads on the list');
       assert.deepEqual(await pluginsFit(page), []);
       // The first-run guide (AttentionGuide.jsx, its own test: test-h5-attention-guide-browser.cjs) reads the overview with its flags; not counted here.
       const pluginReads = () => calls.filter(call => call.path === '/api/attention/plugins').length - calls.filter(call => call.method === 'GET' && call.path === '/api/attention/settings/guide').length;
@@ -776,11 +777,6 @@ const editLayout = page => page.evaluate(() => {
       if (SHOTS) { await telegram.locator('.h5-plugin-config').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOTS, 'h5-attention-plugin-config-phone.png') }); }
       await backToList('telegram');
       assert.deepEqual(await chipsOf('telegram'), ['Configured']);
-      // The rules row opens the rules of all notifiers.
-      await attention.locator('#h5-plugins-rules-open').tap();
-      await page.locator('#h5-notifier-rules').waitFor();
-      assert.equal(await detail('rules').locator('.h5-plugin-page-title').textContent(), 'Message and call rules');
-      await backToList('rules');
       if (SHOTS) { await attention.locator('#h5-plugins-notifiers').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOTS, 'h5-attention-plugins-phone.png') }); }
       await closePluginPages(page);
       await openGroup(page, 'plugins'); // T-Attention's page was asked for by its id: under it on a phone is the list, where its row is
@@ -1131,7 +1127,7 @@ const editLayout = page => page.evaluate(() => {
       assert.ok(backBox.width >= 44 && backBox.height >= 44, `the back button is a finger target: ${JSON.stringify(backBox)}`);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-attention-plugin-detail-320.png') });
       await closePluginPage(page);
-      const smallPlugin = await page.evaluate(() => [...document.querySelectorAll('#h5-plugins-notifiers button, #h5-plugins-rules-open')].map(node => node.getBoundingClientRect()).filter(r => r.width && (r.width < 44 || r.height < 44)).length);
+      const smallPlugin = await page.evaluate(() => [...document.querySelectorAll('#h5-plugins-notifiers button')].map(node => node.getBoundingClientRect()).filter(r => r.width && (r.width < 44 || r.height < 44)).length);
       assert.equal(smallPlugin, 0);
       if (SHOTS) { await attention.locator('#h5-plugins-notifiers').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOTS, 'h5-attention-plugins-320.png') }); }
       assert.deepEqual(errors, []);

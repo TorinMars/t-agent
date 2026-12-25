@@ -22,7 +22,7 @@ const str = value => (typeof value === 'string' ? value : '');
 // `settings` and `device` name the parts (settings-tabs.mjs PARTS) drawn in the page's Settings and This device sections, in order.
 export const FEATURES = Object.freeze([
   { id: 'feature:browser', title: 'Browser extension', description: 'Lets agent sessions use your Chrome through tcli browser: the skill, the workflows they run again and the site library.', settings: ['browser-skill', 'browser-workflows', 'browser-sites', 'browser-app', 'browser-app-default', 'browser-app-profile'], device: ['browser-ext'] },
-  { id: 'feature:attention', title: 'T-Attention', description: 'The list of tasks that need you: the setup guide, the notifiers that tell you, their rules and the AI summary.', settings: ['attention-guide', 'notifier-plugins', 'notify-rules', 'attention-summary'], device: [] },
+  { id: 'feature:attention', title: 'T-Attention', description: 'The list of tasks that need you: who tells you, when, and how loudly.', settings: ['notifier-plugins', 'notify-rules', 'attention-calm', 'attention-summary', 'attention-guide'], device: [] },
   { id: 'feature:mail', title: 'Mail', description: 'Read your QQ Mail, 163, Gmail and other mailboxes in T-Agent, and let agent sessions read them with tcli mail. Reading never marks a message read, and nothing is deleted or sent.', settings: ['mail-accounts'], device: [] },
   { id: 'feature:learn', title: 'English learning', description: 'Learn and its reminders, on every device. Your progress is kept when it is uninstalled.', settings: ['learn-enabled', 'learn-settings'], device: [], removable: true },
 ]);
@@ -35,6 +35,7 @@ export const BUILT_IN = Object.freeze({
   widget: { title: 'Desktop window (macOS)', settings: ['notifier-config', 'widget-language'], device: ['widget-enabled'] },
   't-agent-vscode': { title: 'VS Code extension', settings: [], device: ['vscode-install'] },
 });
+// The id of the rules page that is gone (the rules are on T-Attention's page); plugin-pages.mjs sends it there.
 export const RULES_PAGE_ID = 'rules';
 export const KIND_TEXT = { feature: 'Built into T-Agent', listener: 'Listener', notifier: 'Notifier', vscode: 'VS Code extension' };
 
@@ -43,7 +44,6 @@ export const isFeature = id => Boolean(featureOf(id));
 
 // The title of a page: a feature's or a built-in plugin's own words (translated), else the plugin's name (not translated: `translate` false).
 export function pageTitle(id, { t = plain } = {}) {
-  if (id === RULES_PAGE_ID) return { text: t('Message and call rules'), translate: true };
   const app = typeof id === 'string' && id.startsWith('app:') ? appById(id.slice(4)) : null;
   if (app) return { text: t(app.title), translate: true };
   const feature = featureOf(id);

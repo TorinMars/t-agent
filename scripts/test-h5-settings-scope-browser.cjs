@@ -286,7 +286,7 @@ async function testLinkedPhone(browser) {
   await toggleGroup(page, 'connection', press);
   await chooseTab(page, 'shared', press);
 
-  // Plugin market in Shared: its two tabs have no pill. T-Attention's page: the guide, the notifiers, their rules and the summary; Telegram's pill says who sends.
+  // Plugin market in Shared: its two tabs have no pill. T-Attention's page: the notifiers, their rules, the summary and the guide; Telegram's pill says who sends.
   await toggleGroup(page, 'plugins', press);
   await page.locator('#h5-plugins-installed').waitFor();
   assert.deepEqual(await labelsOf(page, 'plugins'), []);
@@ -298,12 +298,6 @@ async function testLinkedPhone(browser) {
   for (const id of ['#h5-attention-widget-enabled', '#h5-attention-token-create', '#h5-plugins-tab-available']) assert.equal(await page.locator(`.h5-plugin-page ${id}`).count(), 0, `${id} is not in T-Attention's page`);
   assert.equal(await page.locator('.h5-plugin-notifier[data-name="telegram"] .h5-scope').getAttribute('data-scope'), 'telegram');
   await assertFits(page, '390 T-Attention page');
-  // The page of the rules, opened from T-Attention's, has no pill that repeats it.
-  await press(page.locator('#h5-plugins-rules-open'));
-  await page.locator('.h5-plugin-page[data-page="rules"] #h5-notify-save').waitFor();
-  assert.equal(await page.locator('.h5-plugin-page[data-page="rules"] .h5-plugin-page-body > .h5-scope').count(), 0);
-  await press(page.locator('.h5-plugin-page[data-page="rules"] .h5-plugin-page-back'));
-  await page.locator('.h5-plugin-page[data-page="rules"]').waitFor({ state: 'detached' });
   await closePluginPage(page);
   // The Desktop window's page: the shared language (no pill: nothing is news) and this device's switch.
   await openPluginPage(page, 'widget');

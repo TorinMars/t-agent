@@ -36,6 +36,8 @@ const ALIASES = {
   // The cards of the Android app's skip rules and VPN subscription left the page (they are edited in the app: Settings › Skip ads, Settings › VPN). An old link
   // lands on the Android app part, which says where they are now (AndroidApp.jsx MOVED_TO_APP).
   'skip-rules': ['phone-mac-apps', 'android-app'], vpn: ['phone-mac-apps', 'android-app'],
+  // The page of the rules of all notifiers is a part of T-Attention's page now.
+  'plugin:rules': ['t-attention', 'notify-rules'],
 };
 export const OLD_IDS = Object.freeze(Object.keys(ALIASES));
 

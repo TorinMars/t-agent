@@ -43,7 +43,8 @@ export const PARTS = {
   // T-Attention (a core feature: its settings are in General, in a page that opens from the home, PluginPage.jsx with the id `feature:attention`).
   'attention-guide': ['t-attention', 'shared', 'feature:attention'], // whether the setup guide is shown or closed is one choice for every linked device (settings sync group attention-guide); its steps act on this machine
   'notifier-plugins': ['t-attention', 'shared', 'feature:attention'], // the notifiers of T-Attention, each a row that opens its own page
-  'notify-rules': ['t-attention', 'shared', 'feature:attention'],
+  'notify-rules': ['t-attention', 'shared', 'feature:attention'], // "When to tell me"
+  'attention-calm': ['t-attention', 'shared', 'feature:attention'], // "Staying calm", the same rules
   'attention-summary': ['t-attention', 'shared', 'feature:attention'],
   // ---- Account and engines ----
   // Engines: the shared parts (the main engine and the status of the sync) and the parts of the device of the tab: the device list, linking, file access, sign-in, the device

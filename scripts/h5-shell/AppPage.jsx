@@ -17,8 +17,8 @@ import { statusOf, useLines } from './settings-home-model.mjs';
 import { duration } from './usage-time-model.mjs';
 import { STALE_HINT, STALE_MARK, isStale } from './apps-usage-model.mjs';
 
-// The page of an app ("The Settings home" and "An app's page" in docs/design/apps-and-navigation.md; `app:<registry id>`), drawn over the Settings home like the page of a plugin
-// (PluginPage.jsx, the same stack: Escape and the phone's back button close it through back.mjs): full screen on a phone, the panel on a computer (PanelPage.jsx). Top to bottom:
+// The page of an app ("The Settings home" and "An app's page" in docs/design/apps-and-navigation.md; `app:<registry id>`), drawn inside Settings like the page of a plugin
+// (PluginPage.jsx, the same stack and the same frame, PanelPage.jsx: in the pane on a computer, a sub-page of the layer on a phone). Top to bottom:
 //   header         the icon, the name, a status line (On, Pinned to the bar or the rail, Off) and the one line of the registry
 //   On             the shared switch (PUT /api/apps/<id> { on }; one choice for every linked engine); not for an app that cannot be turned off. Learn's switch is its
 //                  "English learning" part (the same choice, `learn-enabled`), so it keeps its id
@@ -33,9 +33,9 @@ import { STALE_HINT, STALE_MARK, isStale } from './apps-usage-model.mjs';
 
 const TCLI_NOTE = 'Agent sessions use this app with its tcli command group. It keeps working while the app is off.';
 
-export function AppPage({ id, ctx, onBack, onOpen, open, onExited }) {
+export function AppPage({ id, ctx, onOpen }) {
   const entry = appById(id.slice(4));
-  const { ui, wide, opened } = ctx;
+  const { ui, opened } = ctx;
   const [data, setData] = useState(null); // GET /api/apps; null until read
   const [failed, setFailed] = useState(false);
   const [use, setUse] = useState(null); // { week, month } seconds, or null (no data, or recording is off)
@@ -75,7 +75,7 @@ export function AppPage({ id, ctx, onBack, onOpen, open, onExited }) {
     try { await (on ? actions.pin(row, data) : actions.unpin(row, data)); } finally { if (alive.current) setBusy(false); }
   };
   return (
-    <PanelPage wide={wide} page={id} titleId={titleId} title={entry ? t(entry.title) : ''} onBack={onBack} open={open} onExited={onExited} bodyClass="h5-plugin-page-body">
+    <PanelPage page={id} titleId={titleId} title={entry ? t(entry.title) : ''} bodyClass="h5-plugin-page-body">
           {!entry ? <Hint>{t('This app was not found.')}</Hint> : (
             <>
               <SettingsCard id="h5-sec-app-about" className="h5-app-about" data-app={entry.id} data-on={row && row.on ? 'true' : 'false'}>

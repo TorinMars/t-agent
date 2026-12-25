@@ -222,7 +222,7 @@ async function testLinkedPhone(browser) {
   await toggleGroup(page, 'info', press);
   await page.waitForFunction(() => document.getElementById('h5-workdir') && document.querySelectorAll('#h5-shown-devices .h5-shown-device').length === 1);
   assert.deepEqual(await labelsOf(page, 'info'), INFO); // "Show in task list" is a shared setting drawn in the device tab: its pill says so
-  assert.deepEqual(await page.locator('#h5-set-engines .h5-setting-subheading').allTextContents(), ['This device', 'Devices', 'Working directory', 'Claude Code', 'Chat sessions', 'Plugins on this device'], 'headings keep their text');
+  assert.deepEqual(await page.locator('#h5-set-engines .h5-setting-subheading:visible').allTextContents(), ['This device', 'Devices', 'Access between your devices', 'Sessions', 'Claude Code', 'Plugins on this device'], 'headings keep their text');
   assert.deepEqual(await page.locator('#h5-shown-devices .h5-engine-visible-input').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['Show Home Mac in task list'], 'only this device\'s own switch');
   assert.equal(await page.locator('#h5-set-translation').isVisible(), false, 'Translation is a group of Shared');
   await toggleGroup(page, 'info', press);
@@ -262,15 +262,15 @@ async function testLinkedPhone(browser) {
   await toggleGroup(page, 'main-engine', press);
   await page.waitForFunction(() => document.getElementById('h5-settings-sync-now'));
   const parts = await page.evaluate(() => [...document.getElementById('h5-set-engines').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
-  assert.deepEqual(parts, ['h5-sec-settings-sync'], 'the status line is in Main engine');
-  assert.deepEqual(await page.locator('.h5-settings-sync-peer').allInnerTexts(), ['K01 · Online · Synced 2 min ago', 'K02 · Offline · Synced 2 h ago · Error: REMOTE_TIMEOUT']);
+  assert.deepEqual(parts, ['h5-rows-shared-settings'], 'the state of the copying is in Shared');
+  assert.equal(await page.locator('#h5-settings-sync-state').textContent(), '1 device is behind');
+  assert.deepEqual(await page.locator('.h5-settings-sync-peer').allInnerTexts(), ['K02 · Offline · Synced 2 h ago · That device did not answer in time. Try again.'], 'a failure is a sentence, never a bare code');
   assert.deepEqual(await labelsOf(page, 'main-engine'), []);
   const posts = () => page.evaluate(() => window.calls.filter(call => call.url === '/api/settings-sync/now').length);
   assert.equal(await posts(), 0);
   await press(page.locator('#h5-settings-sync-now'));
   await page.waitForFunction(() => document.getElementById('h5-settings-sync-feedback').textContent === 'Synced');
   assert.equal(await posts(), 1);
-  await page.waitForFunction(() => /K01 · Online · Synced just now/.test(document.getElementById('h5-settings-sync-peers').innerText));
   await assertFits(page, '390 Main engine');
   if (SHOTS) { await page.evaluate(() => document.getElementById('h5-set-engines').scrollIntoView({ block: 'start' })); await settled(page); await page.screenshot({ path: path.join(SHOTS, 'settings-scope-main-engine-390.png') }); }
   await toggleGroup(page, 'main-engine', press);
@@ -279,7 +279,7 @@ async function testLinkedPhone(browser) {
   await toggleGroup(page, 'connection', press);
   await page.waitForFunction(() => document.querySelector('.h5-link-row') && document.getElementById('h5-peer-fs-enabled'));
   const own = await page.evaluate(() => [...document.getElementById('h5-set-engines').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
-  assert.deepEqual(own, ['h5-sec-device-info', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-workdir', 'h5-sec-claude-code', 'h5-sec-claude-chat-limit', 'h5-sec-device-plugins'], 'Environment and Advanced are pages of their own now');
+  assert.deepEqual(own, ['h5-sec-device-info', 'h5-sec-link', 'h5-rows-device-access', 'h5-rows-device-sessions', 'h5-sec-claude-code', 'h5-sec-device-plugins'], 'Environment and Connection details are pages of their own');
   assert.deepEqual(await labelsOf(page, 'connection'), INFO, 'the one pill of Engines in this tab: Show in task list');
   assert.equal(await page.locator('#h5-engine-list .h5-engine-visible').count(), 0, 'the "Show in task list" switches are in Info');
   await assertFits(page, '390 Connection');
@@ -361,7 +361,7 @@ async function testHidden(browser, sync) {
   // The Connection parts in their order.
   await openSettingsGroup(page, 'connection');
   const parts = await page.evaluate(() => [...document.getElementById('h5-set-engines').children].filter(el => !el.hidden && el.tagName !== 'HEADER' && el.getBoundingClientRect().height > 0).map(el => el.id).filter(id => id));
-  assert.deepEqual(parts, ['h5-sec-device-info', 'h5-sec-link', 'h5-sec-peer-fs', 'h5-sec-workdir', 'h5-sec-claude-code', 'h5-sec-claude-chat-limit', 'h5-sec-device-plugins']);
+  assert.deepEqual(parts, ['h5-sec-device-info', 'h5-sec-link', 'h5-rows-device-access', 'h5-rows-device-sessions', 'h5-sec-claude-code', 'h5-sec-device-plugins']);
   // A save says Saved and nothing about copying.
   await openSettingsGroup(page, 'translation');
   await openRow(page, 'translate');
@@ -409,7 +409,7 @@ async function testChinese(browser) {
   const status = await page.locator('#h5-sec-settings-sync').innerText();
   assert.match(status, /\u8bbe\u7f6e\u540c\u6b65/);
   assert.match(status, /\u7acb\u5373\u540c\u6b65/);
-  assert.match(status, /K01 · \u5728\u7ebf · \u4e0a\u6b21\u540c\u6b65\uff1a2 \u5206\u949f\u524d/);
+  assert.match(status, /K02 · \u79bb\u7ebf/);
   assert.ok(!/Settings sync|Sync now|Online|Offline|Synced/.test(status), status);
   await toggleGroup(page, 'main-engine', press);
   await toggleGroup(page, 'plugins', press);

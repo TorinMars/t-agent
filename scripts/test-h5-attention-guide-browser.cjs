@@ -233,7 +233,9 @@ async function openPanel(page, how) {
       await page.locator('#h5-guide .h5-guide-step[data-step="notify"] .h5-guide-step-head')[how]();
       await page.locator('#h5-guide-telegram')[how]();
       await page.locator('#h5-settings').waitFor({ state: 'visible' });
-      await page.waitForFunction(() => !document.getElementById('h5-set-plugins').hidden && document.getElementById('h5-settings-page').hasAttribute('data-open'));
+      // Settings opens on Telegram's page, over T-Attention's (a notifier's page returns there).
+      await page.locator('.h5-plugin-page[data-name="telegram"] .h5-plugin-page-title').waitFor();
+      assert.equal(await page.locator('.h5-plugin-page[data-name="feature:attention"]').count(), 1);
       assert.equal(await page.evaluate(() => window.H5UI.get().attention.open), false, 'the phone sheet closed');
       await page.locator('.h5-plugin-page[data-name="telegram"] #h5-tg-qr-start').waitFor();
       assert.equal(await page.locator('.h5-plugin-page[data-name="telegram"] .h5-plugin-page-title').textContent(), 'Telegram', 'the guide lands on Telegram\'s page');

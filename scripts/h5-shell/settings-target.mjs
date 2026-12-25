@@ -7,7 +7,7 @@
 // claude-backends, attention-skill, and the ids of a part that was a group: rule-sync, remote, workdir, oss, translate, voice, access) is kept as an alias of the page and part that took its
 // place. `rule-sync`, the removed rules and skills sync, opens the shared rules that replaced it; `skip-rules` and `vpn`, the cards that moved into the Android app, open the Android app
 // part that says so. `service` (?settings=service, the app's "Service settings") is no id: the page opens Settings as it is (h5.js openServiceSettings).
-// The pages that open over the home are named by `page`: an app's (`app:<registry id>`, AppPage.jsx), T-Attention's (`feature:attention`) and a plugin's of the
+// The pages that open from the home are named by `page`: an app's (`app:<registry id>`, AppPage.jsx), T-Attention's (`feature:attention`) and a plugin's of the
 // Plugin market (`plugin:<name>` opens it). `plugin:feature:learn` and the other older ids of an app (its registry `aliases.settings`) open the page of the app.
 // `GROUPS` (settings-groups.mjs) is the list of the home, in its order; the second line of its row on a phone is `summary`. English; the page translates them.
 import { PARTS } from './settings-tabs.mjs';
@@ -43,11 +43,8 @@ export const OLD_IDS = Object.freeze(Object.keys(ALIASES));
 // apps; "Add or manage" of All apps shows what can be added.
 const CATALOGUE_VIEWS = { 'apps-manage': 'apps-manage', 'manage-apps': 'apps-manage', 'plugin:apps': 'apps-manage', 'apps-available': 'apps-available' };
 
-// The parts of the Connection details page that sit inside its folded "Advanced" part: opening one of them opens "Advanced" too.
-export const ADVANCED_SECTIONS = new Set(['advanced', 'connect', 'remote']);
-
 // { group, section, page } for an id, or null for an unknown one (the page then opens as it would without one: the first group on a computer, the group
-// list on a phone). `section` is '' for the top of the group; `page` (only when there is one) is the page that opens over the home: the page of an app, T-Attention's, Manage
+// list on a phone). `section` is '' for the top of the group; `page` (only when there is one) is the page that opens from the home: the page of an app, T-Attention's, Manage
 // a plugin's of the Plugin market (`plugin:<id>` opens the plugin's page itself; a part that lives in one has it in PARTS). For a page row (`type: 'page'`) the group is
 // the row's id.
 const PLUGIN_PAGE = /^plugin:([a-z0-9][a-z0-9-]{0,40})$/;

@@ -11,7 +11,7 @@ import Typography from '@mui/material/Typography';
 import { t } from './common.jsx';
 import { groupInfo } from './settings-target.mjs';
 import { groupHolds } from './settings-tabs.mjs';
-import { PageScope } from './page-scope.mjs';
+import { PageId, PageScope } from './page-scope.mjs';
 import { registerCard } from './unsaved-cards.mjs';
 import { dense } from './theme.mjs';
 import { screenDialog } from './screen-dialog.mjs';
@@ -45,8 +45,9 @@ export function useUnsavedGuard(value, card = null) {
   const base = useRef(null);
   const dirty = useRef(false);
   dirty.current = base.current !== null && JSON.stringify(value) !== base.current;
+  const page = useContext(PageId);
   const guard = useRef({ loaded: loadedValue => { base.current = JSON.stringify(loadedValue); dirty.current = false; }, unsaved: () => dirty.current }).current;
-  useEffect(() => (card ? registerCard({ title: card.title, group: card.group, unsaved: guard.unsaved }) : undefined), []); // eslint-disable-line react-hooks/exhaustive-deps -- registered while drawn
+  useEffect(() => (card ? registerCard({ title: card.title, group: card.group, page, unsaved: guard.unsaved }) : undefined), []); // eslint-disable-line react-hooks/exhaustive-deps -- registered while drawn
   return guard;
 }
 
@@ -158,7 +159,7 @@ export function Group({ id, title, onOpen, request = null, children }) {
     if (!request || !selected || revealed.current === request.seq) return undefined;
     revealed.current = request.seq;
     const go = () => reveal(node.current, request.section);
-    // Once now, and again after a part that unfolds with the request (Engines → Advanced) or the phone's page has finished moving.
+    // Once now, and again after a part that unfolds with the request (a row that opens a form) or the phone's page has finished moving.
     const frame = requestAnimationFrame(go);
     const later = setTimeout(go, 400);
     return () => { cancelAnimationFrame(frame); clearTimeout(later); };

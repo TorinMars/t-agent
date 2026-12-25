@@ -250,10 +250,9 @@ async function checkEngines(page, label, touch) {
   assert.equal(await page.locator('.h5-engine-row[data-engine="local"] .h5-engine-older').count(), 0);
   await shot(page, `${label}-engines`);
 
-  // Connect (in the folded "Advanced" part of Devices): the same errors as the desktop page; a wrong pairing code is refused, the right one adds the
+  // Connect (in "One-way connections"): the same errors as the desktop page; a wrong pairing code is refused, the right one adds the
   // Engine to the list and to the selector.
-  await openGroup(page, 'connection-details'); // Advanced is in Connection details since step 8
-  await page.locator('#h5-devices-advanced-toggle').click();
+  await openGroup(page, 'connection-details'); // the one-way connections are in Connection details
   await page.locator('#h5-engine-connect-open').waitFor({ state: 'visible' });
   await page.waitForFunction(() => !document.getAnimations().some(animation => animation.playState === 'running'));
   await page.locator('#h5-engine-connect-open').click();

@@ -304,7 +304,7 @@ export function SwitchSettingRow({ inputId, inputClassName, className, title, ti
   );
 }
 
-const selectSx = theme => ({
+export const selectSx = theme => ({
   width: theme.settings.selectWidth, maxWidth: '100%', fontSize: theme.typography.body2.fontSize,
   height: theme.settings.touch.control, minHeight: theme.settings.touch.control,
   ...dense({ height: theme.settings.pointer.control, minHeight: theme.settings.pointer.control }),
@@ -429,15 +429,19 @@ export function ListRow({ title, detail, detailTitle, detailClassName, state = n
 // One thing: `icon` (optional), its `name` with `chips`, the dim line `desc` (beside the name, under it on a phone), `actions` (text buttons; on a phone
 // they stay beside it, or with `stack`, take a line of their own) and `menu` (the "⋯" button, always at the right of the first line). `tone` 'warning': a thing that needs a look, with
 // a faint tint. `note` is what the thing says after itself (an error, an answer), over the whole width under the line. `nameProps` / `descProps` go to those elements.
-export function ThingRow({ icon = null, name, nameProps = {}, chips = null, desc = null, descProps = {}, actions = null, stack = false, menu = null, tone = null, note = null, className, ...rest }) {
+// `onPress`: the whole row is a button (a thing that opens its own page); it then takes no `actions` or `menu`.
+export function ThingRow({ icon = null, name, nameProps = {}, chips = null, desc = null, descProps = {}, actions = null, stack = false, menu = null, tone = null, note = null, onPress = null, className, ...rest }) {
   // Without an icon there is no column for it, so the name starts where the other rows' titles do.
   const noteLine = note ? ` "${icon ? 'note note note note' : 'note note note'}"` : '';
   const areas = `${icon ? '"icon text actions menu"' : '"text actions menu"'}${noteLine}`;
+  const Root = onPress ? ButtonBase : Box;
   return (
-    <Box
+    <Root
       className={['h5-row', 'h5-thing-row', className].filter(Boolean).join(' ')} {...rest}
+      {...(onPress ? { type: 'button', onClick: onPress } : {})}
       sx={[theme => ({
         ...rowSx(theme), display: 'grid', alignItems: 'center', alignContent: 'center', columnGap: 1,
+        ...(onPress ? { width: '100%', textAlign: 'left', fontFamily: 'inherit', '&.Mui-focusVisible, &:hover': { backgroundColor: theme.palette.action.hover } } : {}),
         gridTemplateColumns: icon ? 'auto minmax(0, 1fr) auto auto' : 'minmax(0, 1fr) auto auto', gridTemplateAreas: areas,
         ...(stack ? { [NARROW]: { gridTemplateAreas: `${icon ? '"icon text text menu" "icon actions actions actions"' : '"text text menu" "actions actions actions"'}${noteLine}` } } : {}),
         ...(tone ? { backgroundColor: alpha(theme.palette[tone].main, theme.settingsLists.warnTint) } : {}),
@@ -459,7 +463,7 @@ export function ThingRow({ icon = null, name, nameProps = {}, chips = null, desc
       {actions ? <Box sx={{ gridArea: 'actions', display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 0.5, minWidth: 0, ...(stack ? { [NARROW]: { justifyContent: 'flex-start', marginLeft: -1 } } : {}) }}>{actions}</Box> : null}
       {menu ? <Box component="span" sx={{ gridArea: 'menu', display: 'flex', justifyContent: 'flex-end', marginRight: -1 }}>{menu}</Box> : null}
       {note ? <Box className="h5-thing-note" sx={{ gridArea: 'note', minWidth: 0, overflowWrap: 'anywhere', '& > p': { m: 0 } }}>{note}</Box> : null}
-    </Box>
+    </Root>
   );
 }
 

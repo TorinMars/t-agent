@@ -206,7 +206,7 @@ async function testNoMain(browser) {
   assert.deepEqual(await page.evaluate(() => window.calls.find(call => call.method === 'PUT').body), { instance_id: 'k01' });
   assert.equal(await page.locator('#h5-main-engine-current .h5-main-engine-state').innerText(), 'Online');
   assert.equal(await lockedCount(page), 0, 'the parts unlock at once');
-  assert.equal(await page.locator('#h5-main-engine-feedback').innerText(), 'Saved');
+  await page.waitForFunction(() => document.getElementById('h5-main-engine-saved').textContent === 'Saved');
   assert.equal(await hint(page), LINE.k01);
   assert.equal(await page.getAttribute('#h5-settings-tab-hint', 'data-main'), 'ok');
   assert.deepEqual(errors, []);

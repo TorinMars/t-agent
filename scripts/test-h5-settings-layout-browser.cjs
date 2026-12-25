@@ -201,23 +201,30 @@ async function testAppPages(browser, width, height) {
   assert.equal(await learn.locator('#h5-sec-app-stale').count(), 0, 'Learn was opened: no mark');
   if (!wide) await assertFits(page, `${width} Learn page`);
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `settings-home-learn-${width}.png`) });
-  // A back arrow at the left of the title row; on a computer the close button at the right closes the whole panel.
-  const backBox = await learn.locator('.h5-plugin-page-back').boundingBox();
-  const titleBox = await learn.locator('.h5-plugin-page-title').boundingBox();
-  assert.ok(backBox.x + backBox.width <= titleBox.x + 1, 'the back arrow is before the title');
-  assert.equal(await learn.locator('.h5-plugin-page-back').getAttribute('aria-label'), 'Back');
-  assert.equal(await learn.locator('.h5-plugin-page-close').count(), wide ? 1 : 0);
+  // A computer: a page with a row of its own is a peer of a group (no back line, its row is the marked one, Escape closes Settings). A phone: a sub-page with its back arrow.
   if (wide) {
-    await learn.locator('.h5-plugin-page-close').click();
+    assert.equal(await learn.locator('.h5-plugin-page-back').count(), 0, 'no back line: the list is there');
+    assert.equal(await page.locator('#h5-settings-app-learn').getAttribute('aria-current'), 'page');
+    await page.keyboard.press('Escape');
     await page.waitForFunction(() => !window.H5UI.get().settingsOpen && !document.querySelector('.h5-app-page'));
     await page.evaluate(() => window.H5UI.actions.openSettings());
     await page.locator('#h5-settings-app-mail').waitFor();
   } else {
+    const backBox = await learn.locator('.h5-plugin-page-back').boundingBox();
+    const titleBox = await learn.locator('.h5-plugin-page-title').boundingBox();
+    assert.ok(backBox.x + backBox.width <= titleBox.x + 1, 'the back arrow is before the title');
+    assert.equal(await learn.locator('.h5-plugin-page-back').getAttribute('aria-label'), 'Back');
     // The phone's Back goes the same step as the arrow: to the Settings home.
     await page.goBack();
     await page.waitForFunction(() => !document.querySelector('.h5-app-page'));
     assert.equal(await page.evaluate(() => window.H5UI.get().settingsOpen), true, 'back is one step: Settings stays');
   }
+  // Away from a row's page: a phone's back arrow; on a computer another row is chosen.
+  const leave = async () => {
+    if (wide) await page.locator('#h5-settings-group-plugins').click();
+    else await page.locator('.h5-plugin-page-back').last().click();
+    await page.waitForFunction(() => !document.querySelector('.h5-plugin-page'));
+  };
   // Mail: the shared On switch of every other app, Pin off, its settings.
   const mail = await appPage(page, '#h5-settings-app-mail');
   assert.equal(await mail.locator('#h5-app-on').isChecked(), true, 'the On switch');
@@ -225,8 +232,7 @@ async function testAppPages(browser, width, height) {
   assert.equal(await mail.locator('#h5-sec-mail-accounts').count(), 1);
   assert.match(await mail.locator('#h5-sec-app-agent').textContent(), /tcli mail/, 'its tcli group');
   assert.equal(await mail.locator('#h5-sec-app-stale').count(), 0, 'Mail has 60 seconds: no mark');
-  await mail.locator('.h5-plugin-page-back').click();
-  await page.waitForFunction(() => !document.querySelector('.h5-app-page'));
+  await leave();
   // Usage time: no seconds in 30 days while recording covered 45 days: the mark "Not opened in 30 days", the hint and a Turn off button (the suggestion; nothing turns off by itself).
   const usage = await appPage(page, '#h5-settings-app-usage-time');
   await usage.locator('#h5-sec-app-stale').waitFor({ state: 'visible' });
@@ -240,22 +246,19 @@ async function testAppPages(browser, width, height) {
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `settings-app-stale-${width}.png`) });
   await usage.locator('#h5-app-stale-off').click();
   await page.waitForFunction(() => window.calls.some(call => call.method === 'PUT' && /\/api\/apps\/usage-time$/.test(call.url)));
-  await usage.locator('.h5-plugin-page-back').click();
-  await page.waitForFunction(() => !document.querySelector('.h5-app-page'));
+  await leave();
   // Browser extension has no screen: its page holds its settings and this device's pairing.
   const browserPage = await appPage(page, '#h5-settings-app-browser');
   assert.equal(await browserPage.getAttribute('data-page'), 'app:browser');
   assert.equal(await browserPage.locator('#h5-sec-app-stale').count(), 0, 'no screen and no surface: never marked');
   assert.equal(await browserPage.locator('#h5-sec-browser-ext').count(), 1, 'the pairing part of this device');
   assert.equal(await browserPage.locator('#h5-sec-browser-skill, #h5-sec-browser-sites, #h5-sec-browser-workflows').count() >= 1, true);
-  await browserPage.locator('.h5-plugin-page-back').click();
-  await page.waitForFunction(() => !document.querySelector('.h5-app-page'));
+  await leave();
   // T-Attention's page opens from its row; Apps and plugins from its.
   await page.locator('#h5-settings-page-t-attention').click();
   await page.locator('.h5-plugin-page[data-page="feature:attention"]').waitFor({ state: 'visible' });
-  await page.locator('.h5-plugin-page-back').last().click();
-  await page.waitForFunction(() => !document.querySelector('.h5-plugin-page'));
-  await page.locator('#h5-settings-group-plugins').click();
+  await leave();
+  if (!wide) await page.locator('#h5-settings-group-plugins').click();
   await page.locator('#h5-plugins-installed').waitFor({ state: 'visible' });
   assert.deepEqual(errors, []);
   await context.close();

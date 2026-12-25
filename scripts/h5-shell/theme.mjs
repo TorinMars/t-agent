@@ -314,6 +314,7 @@ const SETTINGS_FRAME = {
   foot: 40, footTouch: 44,
   badge: { height: 18, fontSize: 11, background: alpha(base.palette.warning.main, 0.16) },
   column: 768,
+  backInset: 8, // a page's back line: its icon stands on the title's left edge
   index: { width: 200, gap: 24, paneMin: 1040, minParts: 3, fontSize: 13, top: 64, inset: 12, line: 64 },
   row: 48, heading: 36,
 };

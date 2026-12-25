@@ -103,16 +103,31 @@ export function outcomeText(outcome) {
   return outcome.offline ? `Will be copied when ${list(outcome.peers)} is online` : `Waiting to reach ${list(outcome.peers)}`;
 }
 
-// The state of one peer on the "Settings sync" status line, after its name: "Online · Synced 5 min ago", "Offline · Not synced yet", "Online · Error: …".
-export function peerStatus(peer, { now = Date.now(), t = plain } = {}) {
+// "Synced just now" or "Synced 5 min ago" for the time of a sync; '' without one.
+export function syncedWords(at, { now = Date.now(), t = plain } = {}) {
+  const when = at ? relativeTime(at, { now }) : '';
+  if (!when) return '';
+  return when === 'Just now' ? t('Synced just now') : t(`Synced ${relativeTime(at, { now, t })}`);
+}
+
+// The state of one peer on a line of the "Settings sync" row, after its name: "Online · Synced 5 min ago", "Offline · Not synced yet", "Online · <why it failed>".
+// `failure(error)` turns the sync's error, sometimes a bare code, into a sentence (failure-text.mjs). `waiting`: a change is still on its way to it.
+export function peerStatus(peer, { now = Date.now(), t = plain, failure = error => `${t('Error')}: ${error.message}` } = {}) {
   const parts = [t(peer.online ? 'Online' : 'Offline')];
   if (!peer.supported) parts.push(t('Needs an update to share settings'));
-  else if (peer.last_sync_at) {
-    const when = relativeTime(peer.last_sync_at, { now });
-    if (when === 'Just now') parts.push(t('Synced just now'));
-    else if (when) parts.push(t(`Synced ${relativeTime(peer.last_sync_at, { now, t })}`));
-  }
+  else if (peer.last_sync_at) parts.push(syncedWords(peer.last_sync_at, { now, t }));
   else parts.push(t('Not synced yet'));
-  if (peer.last_error) parts.push(`${t('Error')}: ${peer.last_error}`);
-  return parts.join(' · ');
+  if (peer.waiting && peer.online) parts.push(t('Changes are waiting'));
+  if (peer.last_error) parts.push(failure(new Error(peer.last_error)));
+  return parts.filter(Boolean).join(' · ');
+}
+
+// How the copying stands: `behind` the linked devices that have not got everything (offline, too old, failed, never synced or with a change waiting), and
+// `last` the newest time one of them was synced.
+export function syncSummary(sync) {
+  const waiting = new Set((sync ? sync.keys : []).flatMap(entry => entry.pending_peers));
+  const peers = sync ? sync.peers : [];
+  const behind = peers.map(peer => ({ ...peer, waiting: waiting.has(peer.name) })).filter(peer => !peer.online || !peer.supported || peer.last_error || !peer.last_sync_at || peer.waiting);
+  const last = peers.reduce((best, peer) => (peer.last_sync_at && (!best || timeOf(peer.last_sync_at) > timeOf(best)) ? peer.last_sync_at : best), null);
+  return { behind, last };
 }

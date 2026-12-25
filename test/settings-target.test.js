@@ -89,9 +89,9 @@ test('the parts of the apps open the page of the app; the parts of T-Attention a
   assert.equal(settingsTarget('plugin:Bad Name'), null);
 });
 
-test('the parts of Connection details that sit in Advanced are known, and unknown ids open nothing', async () => {
-  const { settingsTarget, ADVANCED_SECTIONS } = await load('settings-target.mjs');
-  assert.deepEqual([...ADVANCED_SECTIONS].sort(), ['advanced', 'connect', 'remote']);
+test('the parts of the one-way connections are known, and unknown ids open nothing', async () => {
+  const { settingsTarget } = await load('settings-target.mjs');
+  for (const id of ['advanced', 'connect', 'remote']) assert.equal(settingsTarget(id).group, 'connection-details', id);
   for (const id of ['connect', 'advanced', 'link', 'peer-fs', 'authenticator']) assert.ok(settingsTarget(id), id);
   assert.deepEqual(settingsTarget('agent-skills'), { group: 'new-sessions', section: 'agent-skills' });
   assert.deepEqual(settingsTarget('browser-ext'), { group: 'app:browser', section: 'browser-ext', page: 'app:browser' });

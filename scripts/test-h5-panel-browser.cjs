@@ -1,7 +1,6 @@
-// The one panel of the wide layout (TopLayer.jsx, AppSheet.jsx, PanelPage.jsx, PanelPlate.jsx, panels.mjs), in real Chromium with every route mocked. See "The panel" in
+// The one panel of the wide layout (TopLayer.jsx, AppSheet.jsx, PanelPlate.jsx, panels.mjs), in real Chromium with every route mocked. See "The panel" in
 // docs/design/page-navigation.md.
-// - 1440x900 and 1280x640: every app (Settings, Learn, Mail, Usage time, Memories, Engine proxy, Private network, Shared clipboard, Prototypes, Mind maps, T-Attention, an
-//   app's page) has the same rectangle, the title at the same place and the close button at the same place; the terminal keeps its size.
+// - 1440x900 and 1280x640: every app (Settings, Learn, Mail, Usage time, Memories, Engine proxy, Private network, Shared clipboard, Prototypes, Mind maps, T-Attention) has the same rectangle, the title at the same place and the close button at the same place; the terminal keeps its size.
 // - Changing from one app to another never shows the terminal; Escape, the close button and a second press on the rail's item close the panel and the focus goes back to
 //   the terminal.
 // - T-Attention: the rail opens the full panel; the badge and Ctrl+Shift+Y still open the Needs you sheet, and the two take turns.
@@ -102,7 +101,6 @@ const APPS = [
   { key: 'protos', open: ['openPrototypes'], root: '#h5-protos', title: '#h5-protos-title', close: '#h5-protos-close' },
   { key: 'maps', open: ['openMindmaps'], root: '#h5-mindmap', title: '.mm-list .mm-heading', close: '#mm-close' },
   { key: 'attention', open: ['openAttention'], root: '#h5-attention-sheet', title: '#h5-attention-title', close: '#h5-attention-close' },
-  { key: 'browser', open: ['openSettings', 'app:browser'], root: '#h5-page-app-browser', title: '.h5-plugin-page-title', close: '#h5-page-app-browser .h5-plugin-page-close', back: '#h5-page-app-browser .h5-plugin-page-back' },
 ];
 const byKey = key => APPS.find(app => app.key === key);
 const openApp = (page, app) => page.evaluate(([name, arg]) => window.H5UI.actions[name](arg), app.open);
@@ -199,9 +197,7 @@ async function computer(browser, viewport, shots) {
     if (shots && SHOTS) await page.screenshot({ path: path.join(SHOTS, `panel-${app.key}.png`) });
     assert.deepEqual(got.paper, { x: 48, y: 0, w: viewport.width - 48, h: viewport.height, right: viewport.width, bottom: viewport.height }, `${size} ${app.key}: the whole height and width right of the rail`);
     first = first || got;
-    // A page over Settings has its way back before the title, so its title starts further right.
-    if (app.back) assert.ok((await rect(page, app.back)).x < got.titleX, `${size} ${app.key}: the back arrow is before the title`);
-    for (const key of app.back ? ['titleY', 'closeX', 'closeY'] : ['titleX', 'titleY', 'closeX', 'closeY']) assert.ok(Math.abs(got[key] - first[key]) <= 2, `${size} ${app.key}: ${key} is ${got[key]}, as ${first[key]} of Settings`);
+    for (const key of ['titleX', 'titleY', 'closeX', 'closeY']) assert.ok(Math.abs(got[key] - first[key]) <= 2, `${size} ${app.key}: ${key} is ${got[key]}, as ${first[key]} of Settings`);
     assert.equal(await terminalSize(page), terminal, `${size} ${app.key}: the terminal keeps its size`);
     await closeAll(page);
     assert.ok(await inTerminal(page), `${size} ${app.key}: the focus is back in the terminal`);
@@ -327,8 +323,8 @@ async function motion(browser, reducedMotion) {
   const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
   if (reducedMotion) await page.emulateMedia({ reducedMotion: 'reduce' });
   await recordMotion(page);
-  // Every app of the panel (a page over Settings has its own check in `switching`), the first opening with its code still to be read and some again after.
-  for (const key of [...APPS.filter(entry => !entry.back).map(entry => entry.key), 'settings', 'mail', 'maps']) {
+  // Every app of the panel (a page of Settings has its own check in `switching`), the first opening with its code still to be read and some again after.
+  for (const key of [...APPS.map(entry => entry.key), 'settings', 'mail', 'maps']) {
     const app = byKey(key);
     const part = paperName(app);
     for (const [step, act] of [['open', () => openApp(page, app)], ['close', () => page.locator(app.close).click()]]) {
@@ -386,7 +382,7 @@ async function motion(browser, reducedMotion) {
 }
 
 // One panel taking another's place slides down over it; the old one stays still until it has arrived, and the focus is in the new one as it comes. A page
-// over Settings slides down and goes back up.
+// of Settings is drawn in the panel itself: nothing moves and no second panel comes.
 async function switching(browser) {
   const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
   await openApp(page, byKey('settings'));
@@ -418,26 +414,25 @@ async function switching(browser) {
     assert.ok(indexOf(log, 'finish', next) >= 0 && indexOf(log, 'finish', next) < indexOf(log, 'gone', old), `${label}: the old one is taken away after the new one has arrived (${JSON.stringify(log)})`);
     await settle(page);
   }
-  // A page over Settings.
-  const page2 = byKey('browser');
-  const name = page2.root.slice(1);
-  for (const [step, act, ends] of [['open', () => page.evaluate(() => window.H5UI.actions.openSettings('app:browser')), [ABOVE, 'none']], ['back', () => page.locator(page2.back).click(), ['none', ABOVE]]]) {
+  // A page of Settings: it stands in the panel's pane, in the place of a group. No second panel, nothing moves, the list stays.
+  const shownPage = page.locator('#h5-settings .h5-settings-body .h5-plugin-page[data-page="app:browser"]');
+  for (const [step, act] of [['open', () => page.evaluate(() => window.H5UI.actions.openSettings('app:browser'))], ['back', () => page.locator('#h5-settings-group-plugins').click()]]) {
     await clearLog(page);
     await act();
-    await page.locator(page2.root).waitFor({ state: step === 'open' ? 'attached' : 'detached' });
+    await shownPage.waitFor({ state: step === 'open' ? 'visible' : 'detached' });
     await settle(page);
-    const log = await logged(page);
-    assert.deepEqual(animations(log, name).map(entry => [entry.from, entry.to]), [ends], `a page over Settings, ${step}: it slides`);
-    assert.equal(animations(log, 'h5-settings').length, 0, `a page over Settings, ${step}: Settings stays`);
+    assert.equal((await logged(page)).filter(entry => entry.type === 'animate').length, 0, `a page of Settings, ${step}: nothing moves`);
+    assert.equal(await page.locator('.h5-layer').count(), 1, `a page of Settings, ${step}: one panel`);
+    assert.equal(await page.locator('#h5-settings .h5-settings-list').isVisible(), true, `a page of Settings, ${step}: the list stays`);
   }
-  // Closed with the page open: the page goes up with Settings.
+  // Closed with a page open: it goes up as part of Settings.
   await page.evaluate(() => window.H5UI.actions.openSettings('app:browser'));
-  await page.locator(page2.close).waitFor();
+  await shownPage.waitFor();
   await settle(page);
   await clearLog(page);
-  await page.locator(page2.close).click();
-  await page.locator(page2.root).waitFor({ state: 'detached' });
-  assert.deepEqual(animations(await logged(page), name).map(entry => [entry.from, entry.to]), [['none', ABOVE]], 'the page is seen to go up when Settings closes');
+  await page.locator('#h5-close-settings').click();
+  await shownPage.waitFor({ state: 'detached' });
+  assert.deepEqual(animations(await logged(page), 'h5-settings').map(entry => [entry.from, entry.to]), [['none', ABOVE]], 'the page goes up with Settings');
   // The command bar comes down from the top edge and goes back up, without fading.
   for (const [step, act] of [['open', 'openCommandBar'], ['close', 'closeCommandBar']]) {
     await clearLog(page);
@@ -456,7 +451,6 @@ async function focusReturn(browser) {
   await page.locator('.xterm').first().click();
   await openApp(page, byKey('settings'));
   await page.evaluate(() => window.H5UI.actions.openSettings('connection-details'));
-  await page.locator('#h5-devices-advanced-toggle').click();
   await page.locator('#h5-engine-connect-open').click();
   const dialog = page.locator('.MuiDialog-root .MuiDialog-paper').last();
   await dialog.waitFor({ state: 'visible' });

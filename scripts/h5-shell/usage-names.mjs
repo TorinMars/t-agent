@@ -59,7 +59,7 @@ const LABELS = {
   'h5-commands': 'Saved commands', 'h5-confirm-accept': 'Confirm', 'h5-confirm-cancel': 'Cancel', 'h5-confirm-extra': 'Extra choice', 'h5-copy-all': 'Copy all', 'h5-copy-close': 'Close',
   'h5-copy-next': 'Next match', 'h5-copy-widen': 'Widen terminal', 'h5-cycle': 'Recent sessions', 'h5-design': 'Docs', 'h5-design-back': 'Back to files', 'h5-design-close': 'Close',
   'h5-design-edit': 'Edit', 'h5-design-files': 'Files', 'h5-design-more': 'More', 'h5-design-more-item': 'Menu item', 'h5-design-outline': 'Outline', 'h5-design-outline-close': 'Close outline',
-  'h5-device-plugin': 'Plugin', 'h5-devices-advanced-toggle': 'Advanced', 'h5-draft-use': 'Use the draft', 'h5-editor-autosave': 'Save automatically', 'h5-editor-back': 'Back',
+  'h5-device-plugin': 'Plugin', 'h5-draft-use': 'Use the draft', 'h5-engine-exec-all': 'Show all', 'h5-token-revoke': 'Revoke', 'h5-editor-autosave': 'Save automatically', 'h5-editor-back': 'Back',
   'h5-editor-change': 'Changed file', 'h5-editor-changes-reload': 'Reload', 'h5-editor-close': 'Close', 'h5-editor-compare-close': 'Close', 'h5-editor-compare-overwrite': 'Overwrite',
   'h5-editor-compare-reload': 'Reload from disk', 'h5-editor-conflict-cancel': 'Cancel', 'h5-editor-conflict-compare': 'Compare', 'h5-editor-conflict-overwrite': 'Overwrite',
   'h5-editor-conflict-reload': 'Reload from disk', 'h5-editor-definition': 'Definition', 'h5-editor-diff-close': 'Close', 'h5-editor-diff-open': 'Open file', 'h5-editor-disk-compare': 'Compare',

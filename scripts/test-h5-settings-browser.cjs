@@ -69,7 +69,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(await page.locator('#h5-update-check, #h5-update-log, #h5-update-hint').count(), 0, 'the updater moved to the header Update button');
     // The header Update button reads the update state for its red dot when the page loads; that is not a settings read.
     const openGroup = id => openSettingsGroup(page, id);
-    // T-Attention reads its list (and opens its live stream) when the page loads, for the badge of row 2: not a settings read either. Nor is the
+    // T-Attention reads its list (and opens its live stream) when the page loads, for the badge of row 2, and its Updates once (attention-feed.mjs): not settings reads either. Nor is the
     // plan usage of the session header (GET /api/agent-usage, docs/design/plan-usage-page.md).
     // Linked services is read when the sheet opens: an older server answers 404 and the group is not drawn. So are the linked devices, the main engine and the settings
     // sync, which decide whether the tabs at the top are drawn (here: no linked device, no tabs).

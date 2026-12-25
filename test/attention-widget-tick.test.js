@@ -22,6 +22,7 @@ const { createAttentionRoutes } = require('../routes/attention');
 const { RemoteAttentionError } = require('../services/remote-attention');
 const { createWidgetSettings } = require('../services/attention-widget');
 const { createWidgetNotices } = require('../services/widget-notices');
+const { createAttentionUpdates } = require('../services/attention-updates');
 const { createAttentionWidgetRoutes } = require('../routes/attention-widget');
 
 const OWNER = 'owner';
@@ -238,6 +239,32 @@ test('tick: one answer with the list, notices, activity and prefs; nothing chang
   assert.equal(answer.body.activity, null);
   assert.equal(counts.activity, before);
   assert.equal((await call('GET', `${base}/tick?after=-1`)).status, 400);
+});
+
+test('tick: a waiting item carries its ask, the tick the updates; read marks and Later have their routes', async () => {
+  reset();
+  const store = createAttentionUpdates({ db, now: () => Date.parse('2026-11-18T10:00:00Z') });
+  db.prepare('DELETE FROM attention_updates').run();
+  for (let index = 0; index < 8; index += 1) await store.add({ title: null, text: `update ${index}`, sender: { name: 'Task' }, level: 'update' });
+  const waiting = service.create({ title: 'Needs you', status: 'waiting_user', attention_reason: 'Which one?' }, { actor: 'user' });
+  service.create({ title: 'Busy', status: 'working' }, { actor: 'user' });
+  const { base } = await widgetApp({ updates: store });
+  const headers = { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' };
+  const send = async (method, url, body) => { const response = await fetch(base + url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }); return [response.status, await response.json()]; };
+  const [, tick] = await send('GET', '/tick');
+  const byTitle = Object.fromEntries(tick.list.items.map(item => [item.title, item]));
+  assert.deepEqual([byTitle['Needs you'].ask.kind, byTitle['Needs you'].ask.text], ['question', 'Which one?']);
+  assert.equal('ask' in byTitle.Busy, false);
+  assert.deepEqual([tick.updates.unread, tick.updates.items.length, tick.updates.items[0].text], [8, 6, 'update 7']);
+  assert.deepEqual(await send('POST', '/updates/read', { ids: [tick.updates.items[0].id] }), [200, { unread: 7 }]);
+  assert.equal((await send('POST', '/updates/read', {}))[0], 400);
+  assert.equal((await send('GET', '/tick'))[1].updates.unread, 7);
+  assert.equal((await send('POST', `/items/local:${waiting.id}/later`, {}))[0], 400);
+  const reminder = service.create({ title: 'Water', schedule: { kind: 'once', at: '2030-01-01T09:00', tz: 'UTC' } }, { actor: 'user' });
+  db.prepare("UPDATE attention_items SET schedule_state = 'due' WHERE id = ?").run(reminder.id);
+  const [status, later] = await send('POST', `/items/local:${reminder.id}/later`, { until: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() });
+  assert.equal(status, 200, JSON.stringify(later));
+  assert.equal(later.key, `local:${reminder.id}`);
 });
 
 test('tick: a failing activity read is no activity, not a failed tick', async () => {

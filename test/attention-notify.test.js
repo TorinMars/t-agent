@@ -64,6 +64,7 @@ function setup({ notifiers, clock = { now: Date.parse('2026-11-08T12:00:00Z') },
 }
 const item = (id, status, extra = {}) => ({ id, title: `Item ${id}`, status, source: 'claude', attention_reason: null, link_url: null, ...extra });
 const change = (kind, next, previous, actor = 'claude') => ({ kind, item: next, previous, event: { actor } });
+const { askOf } = require('../lib/attention-ask.mjs');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 test('only the statuses in the rules notify, and only when the status changes', async () => {
@@ -448,7 +449,7 @@ test('with a sender on another device, Telegram is relayed there and never sent 
   assert.equal(telegram.calls.length, 0);
   assert.equal(other.calls.length, 1, 'a notifier that is not relayed sends here as before');
   assert.equal(relay.sent.length, 1);
-  assert.deepEqual(relay.sent[0].payload, { notifier: 'telegram', mode: 'message', reason: 'status', item: { id: 1, title: 'Item 1', status: 'waiting_user', source: 'claude', attention_reason: null, link_url: '/h5', context: { pending: { text: 'Approve' } } }, link: '' });
+  assert.deepEqual(relay.sent[0].payload, { notifier: 'telegram', mode: 'message', reason: 'status', item: { id: 1, title: 'Item 1', status: 'waiting_user', source: 'claude', attention_reason: null, link_url: '/h5', context: { pending: { text: 'Approve' } }, ask: askOf(item(1, 'waiting_user', { link_url: '/h5', context: { pending: { text: 'Approve' } } })) }, link: '' });
   const entry = service.recent().find(row => row.notifier === 'telegram');
   assert.equal(entry.outcome, 'relayed');
   assert.equal(entry.via, 'A');
@@ -706,13 +707,16 @@ function directSetup({ mailReady = true, ...extra } = {}) {
   mail.plugin.direct = true;
   const legacy = fakeNotifier('legacy');
   const ctx = setup({ notifiers: [fake.plugin, mail.plugin, legacy.plugin], ...extra });
+  ctx.service.saveRules('owner', { updates: 'bubble' });
   return { ...ctx, fake, mail, legacy };
 }
+// The result lines of the notifiers (the first line of every answer is the updates list).
+const notified = answer => answer.results.filter(result => result.notifier !== 'updates');
 
 test('sendDirect sends through every notifier with direct: true, with the message and no item, and logs it as an agent message', async () => {
   const { service, fake, mail, legacy, logs } = directSetup();
   const answer = await service.sendDirect({ owner: 'owner', title: ' Build \u0007done ', text: 'Line 1\r\n\r\n\r\n\tLine 2‮ ', from: 'Fix CI · Claude 1', link: 'https://t.example.com/' });
-  assert.deepEqual(answer, { results: [{ notifier: 'fake', outcome: 'sent' }, { notifier: 'mail', outcome: 'sent' }] });
+  assert.deepEqual(answer, { level: 'update', quiet: false, results: [{ notifier: 'updates', outcome: 'kept' }, { notifier: 'fake', outcome: 'sent' }, { notifier: 'mail', outcome: 'sent' }] });
   assert.equal(legacy.calls.length, 0, 'a plugin without direct: true gets nothing');
   for (const calls of [fake.calls, mail.calls]) {
     assert.equal(calls.length, 1);
@@ -720,7 +724,7 @@ test('sendDirect sends through every notifier with direct: true, with the messag
     assert.equal(call.reason, 'direct');
     assert.equal(call.mode, 'message');
     assert.equal(call.item, null);
-    assert.deepEqual(call.message, { title: 'Build done', text: 'Line 1\n\n Line 2', from: 'Fix CI · Claude 1' });
+    assert.deepEqual(call.message, { title: 'Build done', text: 'Line 1\n\n Line 2', from: 'Fix CI · Claude 1', level: 'update' });
     assert.equal(call.link, 'https://t.example.com/');
     assert.equal(call.origin, null);
   }
@@ -733,17 +737,17 @@ test('sendDirect sends through every notifier with direct: true, with the messag
 test('sendDirect: keep reaches each notifier with the message, and does not change the dedupe', async () => {
   const { service, fake, mail } = directSetup();
   await service.sendDirect({ text: 'kept', keep: true });
-  for (const { calls } of [fake, mail]) assert.deepEqual(calls[0].message, { title: '', text: 'kept', from: '', keep: true });
-  assert.deepEqual((await service.sendDirect({ text: 'kept' })).results.map(result => result.outcome), ['duplicate', 'duplicate']);
+  for (const { calls } of [fake, mail]) assert.deepEqual(calls[0].message, { title: '', text: 'kept', from: '', level: 'update', keep: true });
+  assert.deepEqual(notified(await service.sendDirect({ text: 'kept' })).map(result => result.outcome), ['duplicate', 'duplicate']);
   await service.sendDirect({ text: 'plain', keep: false });
-  assert.deepEqual(fake.calls[1].message, { title: '', text: 'plain', from: '' });
+  assert.deepEqual(fake.calls[1].message, { title: '', text: 'plain', from: '', level: 'update' });
 });
 
 test('sendDirect: via selects notifiers, and the input limits are checked', async () => {
   const { service, fake, mail } = directSetup();
-  assert.deepEqual((await service.sendDirect({ text: 'one', via: ['mail'] })).results.map(result => result.notifier), ['mail']);
-  assert.deepEqual((await service.sendDirect({ text: 'two', via: 'fake,mail' })).results.map(result => result.notifier), ['fake', 'mail']);
-  assert.deepEqual((await service.sendDirect({ text: 'three', via: ['all'] })).results.map(result => result.notifier), ['fake', 'mail']);
+  assert.deepEqual(notified(await service.sendDirect({ text: 'one', via: ['mail'] })).map(result => result.notifier), ['mail']);
+  assert.deepEqual(notified(await service.sendDirect({ text: 'two', via: 'fake,mail' })).map(result => result.notifier), ['fake', 'mail']);
+  assert.deepEqual(notified(await service.sendDirect({ text: 'three', via: ['all'] })).map(result => result.notifier), ['fake', 'mail']);
   assert.equal(fake.calls.length, 2);
   assert.equal(mail.calls.length, 3);
   const refused = async (input, code, status = 400) => {
@@ -757,10 +761,9 @@ test('sendDirect: via selects notifiers, and the input limits are checked', asyn
   await refused({ text: 'ok', title: 5 }, 'INVALID_TITLE');
   for (const link of ['javascript:alert(1)', 'ftp://x.example/', 'https://user:pw@x.example/', `https://x.example/${'a'.repeat(1000)}`, 'not a url']) await refused({ text: 'ok', link }, 'INVALID_LINK');
   for (const via of [[], ['Bad Name'], 'tele gram', [1], {}]) await refused({ text: 'ok', via }, 'INVALID_VIA');
-  // Only a notifier that does not exist or takes no direct messages is selected: none can send.
-  await refused({ text: 'ok', via: ['legacy'] }, 'NOTIFY_NOT_CONFIGURED', 409);
-  await refused({ text: 'ok', via: ['email'] }, 'NOTIFY_NOT_CONFIGURED', 409);
-  assert.equal((await service.sendDirect({ text: 'x'.repeat(3000) })).results.length, 2, '3000 characters are allowed');
+  // Only a notifier that does not exist or takes no direct messages is selected: the message is still kept.
+  for (const [index, via] of [['legacy'], ['email']].entries()) assert.deepEqual((await service.sendDirect({ text: `ok ${index}`, via })).results, [{ notifier: 'updates', outcome: 'kept' }]);
+  assert.equal(notified(await service.sendDirect({ text: 'x'.repeat(3000) })).length, 2, '3000 characters are allowed');
   // A long from is cut, never refused (the server makes it).
   await service.sendDirect({ text: 'from', from: 'f'.repeat(500), via: ['fake'] });
   assert.equal(fake.calls.at(-1).message.from.length, 200);
@@ -769,10 +772,10 @@ test('sendDirect: via selects notifiers, and the input limits are checked', asyn
 test('sendDirect respects the switch, the plugin switch and ready, and refuses when nothing can send', async () => {
   const ctx = directSetup({ mailReady: false });
   const { service, fake, mail } = ctx;
-  assert.deepEqual((await service.sendDirect({ text: 'hi' })).results, [{ notifier: 'fake', outcome: 'sent' }, { notifier: 'mail', outcome: 'skipped', detail: 'not set up' }]);
+  assert.deepEqual(notified(await service.sendDirect({ text: 'hi' })), [{ notifier: 'fake', outcome: 'sent' }, { notifier: 'mail', outcome: 'skipped', detail: 'not set up' }]);
   assert.equal(mail.calls.length, 0);
   service.savePluginConfig('fake', 'owner', { enabled: false });
-  await assert.rejects(service.sendDirect({ text: 'hi again' }), error => error.code === 'NOTIFY_NOT_CONFIGURED' && error.statusCode === 409 && /Set up Telegram or email in Settings → T-Attention/.test(error.message));
+  assert.deepEqual((await service.sendDirect({ text: 'hi again' })).results[0], { notifier: 'updates', outcome: 'kept' }, 'kept when nothing can send');
   service.savePluginConfig('fake', 'owner', { enabled: true });
   // The rules switch: off refuses with 403, and a missing field is on.
   assert.equal(service.getRules('owner').agentMessages, true);
@@ -808,33 +811,116 @@ test('sendDirect: quiet hours skip, the same text within a minute is a duplicate
   const clock = { now: Date.parse('2026-11-08T12:00:00Z') };
   const { service, fake, mail, bus } = directSetup({ clock });
   service.saveRules('owner', { quietHours: { enabled: true, start: '11:00', end: '13:00', timeZone: 'UTC' } });
-  assert.deepEqual((await service.sendDirect({ text: 'quiet' })).results.map(result => result.outcome), ['quiet_hours', 'quiet_hours']);
+  assert.deepEqual(notified(await service.sendDirect({ text: 'quiet' })).map(result => result.outcome), ['quiet_hours', 'quiet_hours']);
   assert.equal(fake.calls.length + mail.calls.length, 0);
   assert.equal((await service.directStatus('owner')).quietHours.active, true);
   service.saveRules('owner', { quietHours: { enabled: false } });
   // Dedupe: the same title + text per notifier within 60 s.
-  assert.deepEqual((await service.sendDirect({ title: 'T', text: 'same' })).results.map(result => result.outcome), ['sent', 'sent']);
-  assert.deepEqual((await service.sendDirect({ title: 'T', text: 'same' })).results.map(result => result.outcome), ['duplicate', 'duplicate']);
-  assert.deepEqual((await service.sendDirect({ title: 'Other', text: 'same' })).results.map(result => result.outcome), ['sent', 'sent'], 'another title is another message');
+  assert.deepEqual(notified(await service.sendDirect({ title: 'T', text: 'same' })).map(result => result.outcome), ['sent', 'sent']);
+  assert.deepEqual(notified(await service.sendDirect({ title: 'T', text: 'same' })).map(result => result.outcome), ['duplicate', 'duplicate']);
+  assert.deepEqual(notified(await service.sendDirect({ title: 'Other', text: 'same' })).map(result => result.outcome), ['sent', 'sent'], 'another title is another message');
   clock.now += 61 * 1000;
-  assert.deepEqual((await service.sendDirect({ title: 'T', text: 'same' })).results.map(result => result.outcome), ['sent', 'sent'], 'after a minute it goes again');
+  assert.deepEqual(notified(await service.sendDirect({ title: 'T', text: 'same' })).map(result => result.outcome), ['sent', 'sent'], 'after a minute it goes again');
   // A failed send is not remembered for dedupe.
   fake.plugin.notify = async () => { throw new Error('mail server down'); };
-  assert.deepEqual((await service.sendDirect({ text: 'retry me', via: ['fake'] })).results, [{ notifier: 'fake', outcome: 'error', detail: 'mail server down' }]);
+  assert.deepEqual(notified(await service.sendDirect({ text: 'retry me', via: ['fake'] })), [{ notifier: 'fake', outcome: 'error', detail: 'mail server down' }]);
   fake.plugin.notify = async args => { fake.calls.push(args); return { outcome: 'sent' }; };
-  assert.equal((await service.sendDirect({ text: 'retry me', via: ['fake'] })).results[0].outcome, 'sent');
+  assert.equal(notified(await service.sendDirect({ text: 'retry me', via: ['fake'] }))[0].outcome, 'sent');
   // The limit: item messages and direct messages count against the same hourly limit of a notifier.
   const limited = directSetup();
   limited.service.saveRules('owner', { rateLimit: { message: 2 } });
   limited.bus.emit(change('created', item(1, 'failed'), null));
   await settle();
   assert.equal(limited.fake.calls.length, 1);
-  assert.equal((await limited.service.sendDirect({ text: 'first', via: ['fake'] })).results[0].outcome, 'sent');
-  assert.deepEqual((await limited.service.sendDirect({ text: 'second', via: ['fake'] })).results, [{ notifier: 'fake', outcome: 'rate_limited' }]);
+  assert.equal(notified(await limited.service.sendDirect({ text: 'first', via: ['fake'] }))[0].outcome, 'sent');
+  assert.deepEqual(notified(await limited.service.sendDirect({ text: 'second', via: ['fake'] })), [{ notifier: 'fake', outcome: 'rate_limited' }]);
   limited.bus.emit(change('created', item(2, 'failed'), null));
   await settle();
   assert.equal(limited.fake.calls.length, 2, 'the item message is over the limit too');
   assert.equal(limited.service.recent().find(entry => entry.notifier === 'fake' && entry.item_id === 2).outcome, 'rate_limited');
   assert.equal(limited.service.recent().find(entry => entry.kind === 'direct' && entry.outcome === 'rate_limited').item_id, null);
-  assert.equal((await limited.service.sendDirect({ text: 'second', via: ['fake'] })).results[0].outcome, 'rate_limited', 'a limited message is not a duplicate later');
+  assert.equal(notified(await limited.service.sendDirect({ text: 'second', via: ['fake'] }))[0].outcome, 'rate_limited', 'a limited message is not a duplicate later');
+});
+
+// ---- Quiet updates ----
+function quietSetup(extra = {}) {
+  const window_ = fakeNotifier('widget');
+  Object.assign(window_.plugin, { direct: true, quiet: true });
+  const chat = fakeNotifier('telegram');
+  chat.plugin.direct = true;
+  const stored = [];
+  const updates = { add: async input => { stored.push(input); return { outcome: 'kept' }; } };
+  const ctx = setup({ notifiers: [window_.plugin, chat.plugin], updates, ...extra });
+  return { ...ctx, window_, chat, stored };
+}
+
+test('a message of level update is quiet on a notifier that can take it and not sent by the others, unless named', async () => {
+  const { service, window_, chat, stored } = quietSetup();
+  const sender = { instance_id: 'i', engine_name: 'T1', task_id: '3', terminal_id: 'x' };
+  const answer = await service.sendDirect({ title: 'T', text: 'done', from: 'Task', link: 'https://t.example.com/', keep: true, sender });
+  assert.deepEqual(answer, { level: 'update', quiet: true, results: [{ notifier: 'updates', outcome: 'kept' }, { notifier: 'widget', outcome: 'sent' }, { notifier: 'telegram', outcome: 'skipped', detail: 'quiet update' }] });
+  assert.deepEqual(stored, [{ title: 'T', text: 'done', link: 'https://t.example.com/', level: 'update', sender: { ...sender, name: 'Task' } }]);
+  assert.deepEqual(window_.calls[0].message, { title: 'T', text: 'done', from: 'Task', level: 'update', quiet: true }, 'keep is ignored');
+  assert.equal(chat.calls.length, 0);
+  const named = await service.sendDirect({ text: 'named', via: ['telegram'] });
+  assert.equal(named.results[1].outcome, 'sent');
+  assert.equal(chat.calls[0].message.quiet, undefined);
+});
+
+test('urgent, and every message under the rule bubble, is delivered as before', async () => {
+  const { service, window_, chat } = quietSetup();
+  const urgent = await service.sendDirect({ text: 'now', level: 'urgent', keep: true });
+  assert.deepEqual([urgent.level, urgent.quiet, urgent.results.map(result => result.outcome)], ['urgent', false, ['kept', 'sent', 'sent']]);
+  assert.deepEqual(window_.calls[0].message, { title: '', text: 'now', from: '', level: 'urgent', keep: true });
+  service.saveRules('owner', { updates: 'bubble' });
+  const shown = await service.sendDirect({ text: 'later' });
+  assert.deepEqual(shown.results.map(result => result.outcome), ['kept', 'sent', 'sent']);
+  assert.equal(chat.calls.at(-1).message.level, 'update');
+  await assert.rejects(service.sendDirect({ text: 'x', level: 'loud' }), error => error.statusCode === 400);
+});
+
+test('quiet deliveries do not count against the hourly limit, and quiet hours still keep the message', async () => {
+  const clock = { now: Date.parse('2026-11-08T12:00:00Z') };
+  const { service, window_, stored } = quietSetup({ clock });
+  service.saveRules('owner', { rateLimit: { message: 1 } });
+  for (const text of ['a', 'b', 'c']) assert.equal((await service.sendDirect({ text, via: ['widget'] })).results[1].outcome, 'sent');
+  assert.equal((await service.sendDirect({ text: 'd', level: 'urgent', via: ['widget'] })).results[1].outcome, 'sent', 'the limit is still free');
+  service.saveRules('owner', { quietHours: { enabled: true, start: '11:00', end: '13:00', timeZone: 'UTC' } });
+  assert.deepEqual((await service.sendDirect({ text: 'night', via: ['widget'] })).results.map(result => result.outcome), ['kept', 'quiet_hours']);
+  assert.equal(window_.calls.length, 4);
+  assert.equal(stored.length, 5);
+});
+
+test('the updates rule: quiet by default, an unknown stored value is quiet, a save keeps it and refuses another value', async () => {
+  const { db, service } = quietSetup();
+  assert.equal(service.getRules('owner').updates, 'quiet');
+  service.saveRules('owner', { updates: 'bubble' });
+  service.saveRules('owner', { messageDelayMinutes: 1 });
+  assert.equal(service.getRules('owner').updates, 'bubble');
+  assert.throws(() => service.saveRules('owner', { updates: 'loud' }), /quiet or bubble/);
+  assert.equal((await service.directStatus('owner')).updates, 'bubble');
+  const { encryptToken } = require('../lib/token-crypto');
+  db.prepare("UPDATE system_state SET value = ? WHERE key = 'attention-notify:owner'").run(encryptToken(JSON.stringify({ statuses: ['failed'], modes: {}, updates: 'loud' }), SECRET));
+  assert.equal(service.getRules('owner').updates, 'quiet');
+});
+
+test('a message that could not be kept and can go nowhere is refused', async () => {
+  const fake = fakeNotifier('mail', { ready: () => false });
+  fake.plugin.direct = true;
+  const { service } = setup({ notifiers: [fake.plugin], updates: { add: async () => { throw new Error('disk full'); } } });
+  await assert.rejects(service.sendDirect({ text: 'x' }), error => error.code === 'NOTIFY_NOT_CONFIGURED');
+});
+
+test('an item notice gets the ask made where its session is known, also on the way to a linked engine', async () => {
+  const relayed = [];
+  const relay = { handles: name => name === 'telegram', broadcasts: () => false, canReach: () => true, target: async () => ({ peer: {}, name: 'K01' }), send: async (peer, payload) => { relayed.push(payload); return { outcome: 'sent' }; } };
+  const chat = fakeNotifier('telegram');
+  const local = fakeNotifier('mail');
+  const { bus } = setup({ notifiers: [chat.plugin, local.plugin], relay, sessionOf: () => ({ open: true, live: true }) });
+  bus.emit(change('created', item(9, 'waiting_user', { context: { tagent: { task_id: '1', terminal_id: 't' } } }), null));
+  await settle();
+  await settle();
+  assert.deepEqual(local.calls[0].ask.actions.map(action => action.id), ['open_session', 'reply', 'handled']);
+  assert.deepEqual(relayed[0].item.ask, local.calls[0].ask);
+  assert.equal(relayed[0].item.context.tagent, undefined);
 });

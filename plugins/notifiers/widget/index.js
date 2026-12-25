@@ -92,7 +92,7 @@ function createWidgetNotifier(options = {}) {
     return resolved || directTarget(link);
   }
 
-  function itemNotice({ item, link, origin, seconds }) {
+  function itemNotice({ item, link, origin, seconds, ask }) {
     let key = Number.isSafeInteger(item.id) ? `local:${item.id}` : null;
     if (origin) key = textOf(origin.key) || null;
     return {
@@ -104,6 +104,9 @@ function createWidgetNotifier(options = {}) {
       key,
       target: origin ? receivedTarget(item, link) : itemTarget(item, link),
       seconds,
+      level: 'ask',
+      // A reply is typed into a terminal of the Mac that shows the window, so a notice of a linked engine offers none.
+      ask: origin && ask ? { ...ask, actions: ask.actions.filter(action => action.id !== 'reply') } : ask || null,
     };
   }
   function directNotice({ message, link, origin, seconds }) {
@@ -119,15 +122,17 @@ function createWidgetNotifier(options = {}) {
       key: null,
       target: directTarget(link),
       seconds: message.keep === true ? 0 : seconds,
+      level: message.level || null,
+      quiet: message.quiet === true,
     };
   }
 
   // ---- The contract interface ----
-  async function notify({ item, reason, mode, config, values, link, origin, message } = {}) {
+  async function notify({ item, reason, mode, config, values, link, origin, message, ask } = {}) {
     const why = whyNotReady();
     if (why) throw new WidgetNoticeError(why, 409);
     const seconds = secondsOf(settingsOf(config, values));
-    const notice = reason === 'direct' ? directNotice({ message, link, origin, seconds }) : itemNotice({ item: item || {}, link, origin, seconds });
+    const notice = reason === 'direct' ? directNotice({ message, link, origin, seconds }) : itemNotice({ item: item || {}, link, origin, seconds, ask });
     notices().push(notice);
     return mode === 'call' ? { fallback: 'message', error: 'The desktop window cannot make calls' } : { outcome: 'sent' };
   }
@@ -149,6 +154,7 @@ function createWidgetNotifier(options = {}) {
     label: 'Desktop window (macOS)',
     configFields: [],
     direct: true,
+    quiet: true, // takes a quiet update: a notice without a bubble
     ready,
     whyNotReady,
     notify,

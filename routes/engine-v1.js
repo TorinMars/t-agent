@@ -426,6 +426,8 @@ function infoHandler(req, res) {
       // access:log: this engine keeps an access log of its own (services/access-log.js; its page reads it on /api/access, nothing on /v1), and takes
       // the switch "Alert me about new devices" through the settings sync (group access-alerts).
       'access:log',
+      // access:not-me: "Not me" on a sign-in alert (an item update) signs that device out here (services/access-log.js).
+      require('../lib/attention-ask.mjs').NOT_ME_CAPABILITY,
       // auth:passkey: this engine's login page offers "Sign in with a passkey" beside the code, and its page lists, adds, renames and removes passkeys
       // at /auth/passkeys (services/passkeys.js, docs/design/passkey-login.md). Passkeys stay with each engine's own address: nothing on /v1.
       require('../services/passkeys').CAPABILITY,

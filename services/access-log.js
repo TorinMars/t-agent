@@ -11,6 +11,7 @@
 // kinds below. Nothing of a request body, no token, code, terminal text or raw User-Agent is stored (the name is derived from it once).
 const { clientAddress, isLoopback, networkOf, isLoopbackHost } = require('../lib/client-ip');
 const { readState, writeState, isPlainObject, settingChanged } = require('./settings-sync-store');
+const { NOT_ME_STATUS, NOT_ME_RESULT } = require('../lib/attention-ask.mjs');
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -28,6 +29,8 @@ const ALERTS_KEY = 'access_alerts_v1'; // { enabled } (settings sync group acces
 const ALERTS_GROUP = 'access-alerts';
 const STATE_KEY = 'access_log_v1'; // { started_at }: when this machine's access log started (sessions signed in before it are learned silently)
 const SOURCE = 'access-log';
+const ALERT_ITEMS_KEY = 'access_alert_items_v1'; // the newest device alerts: [{ id, device, title }], so "Not me" finds the device of any of them
+const ALERT_ITEMS_MAX = 50;
 const NAME_MAX = 60;
 
 const fault = (code, message, statusCode) => Object.assign(new Error(message), { code, statusCode });
@@ -99,6 +102,8 @@ function createAccessLog({ db, now = Date.now, attention = () => null, mode = ()
   }
 
   // ---- Alerts (T-Attention items) ----
+  const alertItems = () => { const stored = readState(db, ALERT_ITEMS_KEY); return Array.isArray(stored) ? stored : []; };
+  const keepAlertItems = list => writeState(db, ALERT_ITEMS_KEY, list.slice(-ALERT_ITEMS_MAX));
   function raise(title, notes) {
     const service = attention();
     if (!service) return null;
@@ -111,11 +116,12 @@ function createAccessLog({ db, now = Date.now, attention = () => null, mode = ()
     }
   }
   const NOTES = 'If it was you, mark this task done, or press "It was me" in Settings → Account and security → Devices and sign-ins.\n'
-    + 'If it was not, sign the device out there and replace the authenticator.';
+    + 'If it was not, press "Not me" on this task (or sign the device out there) and replace the authenticator.';
   function alertDevice(row, title) {
     if (mode() !== 'remote' || !alertsEnabled()) return false;
     if (row.alerted_at && now() - row.alerted_at < ALERT_GAP_MS) return false;
     const id = raise(title, NOTES);
+    if (id !== null) keepAlertItems([...alertItems().filter(entry => entry.id !== id), { id, device: row.device_id, title: oneLine(title, 200) }]);
     db.prepare('UPDATE access_devices SET alerted_at = ?, attention_id = COALESCE(?, attention_id) WHERE device_id = ?').run(now(), id, row.device_id);
     return true;
   }
@@ -296,10 +302,7 @@ function createAccessLog({ db, now = Date.now, attention = () => null, mode = ()
     return device(id, options);
   }
   // Sign out a device: its login sessions are deleted (their open websockets closed by `endSession`) and it must log in again with a code.
-  function revoke(id, { current = null } = {}) {
-    if (mode() !== 'remote') throw fault('ACCESS_NO_LOGIN', 'This service has no login in local access mode: devices are only logged, there is nothing to sign out.', 409);
-    const row = device(id, false);
-    if (row.device_id === current) throw fault('ACCESS_CURRENT_DEVICE', 'This is the device you are using. Use Log out instead.', 409);
+  function signOut(row) {
     let sids = [];
     try { sids = db.prepare("SELECT sid FROM sessions WHERE json_extract(sess, '$.access.deviceId') = ?").pluck().all(row.device_id); } catch { sids = []; }
     db.transaction(() => {
@@ -308,7 +311,14 @@ function createAccessLog({ db, now = Date.now, attention = () => null, mode = ()
       event('revoked', { deviceId: row.device_id, ip: row.last_ip, detail: `${sids.length} ${sids.length === 1 ? 'session' : 'sessions'} ended` });
     })();
     for (const sid of sids) { try { endSession(sid); } catch { /* the socket is gone */ } }
-    return { device: device(id, { current }), sessions_ended: sids.length };
+    return sids.length;
+  }
+  function revoke(id, { current = null } = {}) {
+    if (mode() !== 'remote') throw fault('ACCESS_NO_LOGIN', 'This service has no login in local access mode: devices are only logged, there is nothing to sign out.', 409);
+    const row = device(id, false);
+    if (row.device_id === current) throw fault('ACCESS_CURRENT_DEVICE', 'This is the device you are using. Use Log out instead.', 409);
+    const ended = signOut(row);
+    return { device: device(id, { current }), sessions_ended: ended };
   }
   // Forget a device and its events. It is not signed out: if it visits again it is a new device.
   function forget(id, { current = null } = {}) {
@@ -332,17 +342,61 @@ function createAccessLog({ db, now = Date.now, attention = () => null, mode = ()
     return null;
   }
 
-  // A T-Attention alert marked done is "It was me". `idOf`: the id a stored alert id has on the service that changed (tasks on the main engine: a
-  // provisional id of this engine is another one there).
+  // ---- The person's answer on a T-Attention alert ----
+  // Marked done it is "It was me". Cancelled with the result NOT_ME_RESULT it is "Not me": the device is signed out, stays unconfirmed, and the outcome
+  // is written into the item's result. `idOf`: the id a stored alert id has on the service that changed (tasks on the main engine: a provisional id of
+  // this engine is another one there). An alert of another engine's access log matches nothing here.
+  function answered(service, item, idOf) {
+    if (!item || item.source !== SOURCE) return;
+    const notMe = item.status === NOT_ME_STATUS && item.result === NOT_ME_RESULT;
+    if (item.status !== 'done' && !notMe) return;
+    const same = id => Number(idOf(id)) === item.id;
+    const linked = db.prepare('SELECT * FROM access_devices WHERE attention_id IS NOT NULL').all().filter(row => same(row.attention_id));
+    if (!notMe) {
+      for (const row of linked) db.prepare('UPDATE access_devices SET confirmed = 1, attention_id = NULL WHERE device_id = ?').run(row.device_id);
+      const open = alertItems().filter(entry => !(same(entry.id) && entry.title === item.title));
+      if (open.length !== alertItems().length) keepAlertItems(open); // answered: nothing more to hear about it
+      return;
+    }
+    // The title too: an id can name another task after the main engine changed.
+    const known = alertItems().find(entry => same(entry.id) && entry.title === item.title);
+    const storedId = known ? known.id : linked.length ? linked[0].attention_id : null;
+    if (storedId === null) return;
+    // Forgotten first, so a later change of the item (or a second look at it) does nothing.
+    keepAlertItems(alertItems().filter(entry => entry.id !== storedId));
+    const deviceId = known ? known.device : linked[0].device_id;
+    const row = select.get(deviceId);
+    let result;
+    db.prepare('UPDATE access_devices SET attention_id = NULL WHERE attention_id = ?').run(storedId);
+    if (row) db.prepare('UPDATE access_devices SET confirmed = 0 WHERE device_id = ?').run(deviceId);
+    if (mode() !== 'remote') result = `${NOT_ME_RESULT}: this service has no login, nothing to sign out`;
+    else if (!row) result = `${NOT_ME_RESULT}: the device is no longer listed`;
+    else {
+      const ended = signOut(row);
+      result = `${NOT_ME_RESULT}: signed out, ${ended} ${ended === 1 ? 'session' : 'sessions'} ended`;
+    }
+    // Written after every listener has had this change, so none of them gets the outcome before the answer it belongs to.
+    const failed = error => log.warn(`Access log: could not write the outcome on the alert (${error.message})`);
+    setImmediate(() => {
+      try { Promise.resolve(service.update(storedId, { result }, { actor: SOURCE })).catch(failed); } catch (error) { failed(error); }
+    });
+  }
+  // The changes in between were not seen (an engine that goes through the main one connects, or connects again): the alerts that wait are read once.
+  let catchingUp = false;
+  async function catchUp(service, idOf) {
+    if (catchingUp || typeof service.get !== 'function') return;
+    catchingUp = true;
+    try {
+      for (const entry of alertItems()) {
+        try { answered(service, await service.get(entry.id), idOf); } catch { /* offline or deleted: nothing to answer */ }
+      }
+    } finally { catchingUp = false; }
+  }
   function watchAttention(service, { idOf = id => id } = {}) {
     if (!service || typeof service.onChange !== 'function') return () => {};
     return service.onChange(change => {
-      const item = change && change.item;
-      if (!item || item.source !== SOURCE || item.status !== 'done') return;
-      const rows = db.prepare('SELECT device_id, attention_id FROM access_devices WHERE attention_id IS NOT NULL').all();
-      for (const row of rows.filter(entry => Number(idOf(entry.attention_id)) === item.id)) {
-        db.prepare('UPDATE access_devices SET confirmed = 1, attention_id = NULL WHERE device_id = ?').run(row.device_id);
-      }
+      if (change && change.kind === 'owners') { void catchUp(service, idOf); return; }
+      try { answered(service, change && change.item, idOf); } catch (error) { log.warn(`Access log: ${error.message}`); }
     });
   }
 

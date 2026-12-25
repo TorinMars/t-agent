@@ -34,6 +34,12 @@ test('a sign-in check and interrupted sessions', () => {
   const signin = askOf(waiting({ source: 'access-log', attention_reason: 'ignored' }), open);
   assert.equal(signin.text, 'Was it you? If not, sign that device out.');
   assert.deepEqual(signin.actions, [{ id: 'done', label: 'It was me', primary: true }, { id: 'security', label: 'Not me', tone: 'danger' }]);
+  // "Not me" is never `done`: an older engine takes that for "It was me".
+  const { NOT_ME_STATUS, NOT_ME_RESULT, isCodesAlert } = require('../lib/attention-ask.mjs');
+  assert.deepEqual([NOT_ME_STATUS, NOT_ME_RESULT], ['cancelled', 'Not me']);
+  assert.ok(isCodesAlert({ source: 'access-log', title: '5 wrong codes from IP 198.51.100.66 in 10 minutes' }));
+  assert.ok(!isCodesAlert({ source: 'access-log', title: 'New device signed in: Linux, IP 192.0.2.7. Was it you?' }));
+  assert.ok(!isCodesAlert({ source: 'cli', title: '5 wrong codes from IP 1.2.3.4' }));
   const restart = askOf(waiting({ source: 'restart' }));
   assert.equal(restart.text, 'A restart interrupted sessions.');
   assert.deepEqual(ids(restart), ['sessions!', 'done:quiet']);

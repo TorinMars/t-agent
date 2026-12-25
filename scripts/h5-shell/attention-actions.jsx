@@ -6,14 +6,15 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
-import { api, errorText, t } from './common.jsx';
+import { api, confirmAsk, errorText, t, tfill } from './common.jsx';
 import { Field } from './Form.jsx';
-import { applyChange, engineOf, keyOf, rollbackItems, tagItem, thenOf } from './attention-model.mjs';
+import { applyChange, engineHas, engineOf, keyOf, rollbackItems, tagItem, thenOf } from './attention-model.mjs';
 import { baseOf } from './attention-feed.mjs';
 import { normalizeRun } from './attention-runs.mjs';
 import { requestKey, sendAnswer } from './attention-browser-requests.mjs';
 import { reasonBody, rejectBody } from './attention-undo.mjs';
-import { itemText } from './keep.mjs';
+import { itemText, keep } from './keep.mjs';
+import { NOT_ME_CAPABILITY, NOT_ME_RESULT, NOT_ME_STATUS, isCodesAlert } from '../../lib/attention-ask.mjs';
 
 // The row buttons of T-Attention that the T-Attention panel (Attention.jsx) and the Needs you sheet (NeedsSheet.jsx) share, so a button does the same in both
 // places ("The Needs you sheet" in docs/design/page-attention-needs.md): Confirm (Review -> Done, with the notice and Undo), Reject (Review -> Working with the note
@@ -45,12 +46,27 @@ export function RejectDialog({ item, onCancel, onReject, held, sendBack = false 
 // The actions of an ask that change the task's status, by the name `run` takes.
 export const ASK_RUN = Object.freeze({ confirm: 'Confirm', handled: 'Handled', done: 'Mark as done' });
 
+const OUTCOME_WAIT_MS = 3000;
+const outcomeOf = item => (item && String(item.result || '').startsWith(`${NOT_ME_RESULT}: `) ? String(item.result) : '');
+// The outcome the item's engine writes after "Not me", when the answer or a change that follows it soon has it; else ''.
+function waitForOutcome(ui, key, answer) {
+  const find = () => outcomeOf(((ui.get().attention && ui.get().attention.items) || []).find(entry => keyOf(entry) === key));
+  const now = outcomeOf(answer) || find();
+  if (now || (answer && answer.pending && answer.pending.length)) return Promise.resolve(now);
+  return new Promise(resolve => {
+    let stop = () => {};
+    const done = text => { clearTimeout(timer); stop(); resolve(text); };
+    const timer = setTimeout(() => done(''), OUTCOME_WAIT_MS);
+    stop = ui.subscribe(() => { const text = find(); if (text) done(text); });
+  });
+}
+
 // The state and the requests of the row buttons. `onAddReason(key)`: called before the reason dialog is asked for (the panel opens itself when it was closed
 // meanwhile). -> { busy, begin, optimistic, send, run, reasoning, setReasoning, submitReason, answerRequest, answeringOf }
 //   busy / begin(key): the keys with a request on its way (a Set, drawn) and the way to start one (null while one is on its way: one at a time per task;
 //     otherwise the function that ends it);
 //   optimistic(make, run, failure): a change drawn at once; send(key, body, after): one status change of a task;
-//   run(entry, name): the buttons above, true when `name` is one of them;
+//   run(entry, name): the buttons above, true when `name` is one of them; notMe(entry): "Not me" of a sign-in check;
 //   reasoning / setReasoning / submitReason(text): the task whose Reject gets a reason (the key), and the request that adds it;
 //   answerRequest(request, answer) / answeringOf(request): the answer of a browser request on its way, one at a time per request.
 export function useRowActions(ui, { onAddReason = null } = {}) {
@@ -128,6 +144,25 @@ export function useRowActions(ui, { onAddReason = null } = {}) {
   };
   // "Send back…" of an ask: the reason is asked for first.
   const sendBack = entry => { setSendingBack(true); setReason(keyOf(entry)); };
+  // "Not me" of a sign-in check: after a question, the device is signed out by the access log of the engine that made the item (one item update); the
+  // notice says only what that engine said.
+  const notMe = async entry => {
+    const key = keyOf(entry);
+    if (busyRef.current.has(key)) return;
+    if (isCodesAlert(entry)) { ui.notify(t('No device signed in with those codes: there is nothing to sign out.'), 'info'); return; }
+    const engine = engineOf(entry);
+    if (engineHas(ui.get().sources, engine, NOT_ME_CAPABILITY) === false) {
+      const source = ui.get().sources.find(one => one && one.key === engine);
+      ui.notify(tfill('Update T-Agent on {1} to sign that device out from here, or sign it out on that device\u2019s own Settings.', keep(source.label || source.name)), 'info');
+      return;
+    }
+    const ok = await confirmAsk({ title: t('Sign this device out?'), body: [{ raw: itemText(entry, entry.title, t) }, t('It must sign in again with a code.')], confirmLabel: t('Sign out'), destructive: true });
+    if (!ok) return;
+    await send(key, { status: NOT_ME_STATUS, result: NOT_ME_RESULT }, async (before, answer) => {
+      const outcome = await waitForOutcome(ui, key, answer);
+      ui.notify(t(outcome || 'Sign-out requested'), 'info');
+    });
+  };
   const submitReason = async text => {
     const key = reasoning;
     const back = sendingBack;
@@ -146,5 +181,5 @@ export function useRowActions(ui, { onAddReason = null } = {}) {
     finally { answeringRef.current.delete(key); setAnswering(new Set(answeringRef.current)); }
   };
   const answeringOf = request => answering.has(requestKey(request));
-  return { busy, busyRef, begin, optimistic, send, run, reasoning, setReasoning, sendingBack, sendBack, runNow, submitReason, answerRequest, answeringOf };
+  return { busy, busyRef, begin, optimistic, send, run, reasoning, setReasoning, sendingBack, sendBack, runNow, notMe, submitReason, answerRequest, answeringOf };
 }

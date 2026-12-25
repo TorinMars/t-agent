@@ -3,7 +3,7 @@
 // address, writes the partial and final text, sends the end on the second click and waits for the last result; a service error is told.
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
-const { openGroup } = require('./settings-test-helper.cjs');
+const { openGroup, openRow } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -58,6 +58,7 @@ async function run(browser, { label, viewport, touch }) {
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
   await openGroup(page, 'translation');
+  await openRow(page, 'voice');
   const count = id => page.locator(id).count();
   await page.locator('#h5-vi-region').waitFor();
   assert.deepEqual([await count('#h5-vi-url'), await count('#h5-vi-tencent-model')], [1, 0], `${label}: the Alibaba fields`);

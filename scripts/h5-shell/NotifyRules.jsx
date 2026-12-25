@@ -23,7 +23,7 @@ import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { CoreLock, LocalOnly, SharedLock } from './DeviceTarget.jsx';
 import { FormActions, FormColumn, FormRows, LinkRow, NoteRow, RowAnchor, RowNotes, RowState, SavedMark, SettingRow, SettingsPart, SwitchSettingRow, selectSx, useRowSave } from './SettingRows.jsx';
 import { pageTitle } from './plugin-catalog.mjs';
-import { pluginRow } from './plugins-model.mjs';
+import { notifierSummary, pluginRow } from './plugins-model.mjs';
 import { MODE_LABELS, SHORT_NAMES, STATUS_LABELS, STATUS_ORDER, bodyOf, columnsOf, eventSummary, formOf, modesFor, notifierState, withMode, withValue } from './notify-rules-model.mjs';
 import { TOUCH, dense } from './theme.mjs';
 
@@ -96,7 +96,7 @@ function Notifiers({ ctx, onOpen }) {
               key={notifier.name} className="h5-plugin h5-plugin-notifier" data-name={notifier.name} onClick={() => onOpen(notifier.name)}
               title={<span translate={title.translate ? undefined : 'no'}>{title.text}</span>}
               side={notifier.name === 'telegram' ? <ScopeLabel id="telegram" scope="telegram" /> : null}
-              desc={line.error ? t(line.error) : line.line || null}
+              desc={line.error ? t(line.error) : notifierSummary(line.line, { t, keep }) || null}
               descProps={line.error ? { className: 'h5-plugin-error', color: 'error' } : { className: 'h5-plugin-summary', translate: 'no' }}
               state={<RowState tone={state.tone} className="h5-notifier-state">{t(state.label)}</RowState>}
             />

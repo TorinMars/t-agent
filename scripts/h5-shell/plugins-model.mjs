@@ -115,6 +115,21 @@ export function notifierChips(notifier) {
 // The steps of a Telegram login that wait for the person (plugins/notifiers/telegram: `step`).
 export const loginInProgress = step => ['code', 'password', 'qr'].includes(step);
 
+// A notifier's state line: the server's English `summary` (plugins/notifiers/*/index.js status) in the person's language. The device and account names
+// in it are theirs (`keep`); the sentences are in i18n-zh-server.js and, with a name or a number in them, i18n-zh-extra.js. A line nothing matches stays.
+export function notifierSummary(summary, { t = plain, keep = plain } = {}) {
+  const text = String(summary || '');
+  const phone = /^(.+) is connected$/.exec(text);
+  if (phone && phone[1] !== 'No Android app') return t(`${keep(phone[1])} is connected`); // that one is the sentence for no phone
+  const login = /^Logged in as (.+?) \u2192 account 2(?: (not chosen)$| (.+)$|$)/.exec(text);
+  if (login) {
+    const [, who, none, target] = login;
+    const to = none ? ' not chosen' : target ? ` ${keep(target)}` : '';
+    return t(`Logged in as ${keep(who.replace(/^account 1(?=$| \()/, () => t('account 1')))} \u2192 account 2${to}`);
+  }
+  return t(text);
+}
+
 // What a row of the plugin list shows: the chips and one short line (`error` takes its place). `loggingIn`: a login left half way, shown first so it is seen.
 export function pluginRow(kind, plugin, { now = Date.now(), t = plain, loggingIn = false } = {}) {
   const listener = kind === 'listener';

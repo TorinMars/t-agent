@@ -215,7 +215,7 @@ const ERRORS = [
   ['ALREADY_LINKED', /already linked/],
   ['LINK_UNSUPPORTED', /does not support linking/],
   ['LINK_UNREACHABLE', /This service itself must be able to reach the address you entered/],
-  ['SOME_NEW_CODE', /Failed: SOME_NEW_CODE/],
+  ['SOME_NEW_CODE', /Something went wrong \(SOME_NEW_CODE\)\./],
 ];
 
 async function testJoin(browser) {

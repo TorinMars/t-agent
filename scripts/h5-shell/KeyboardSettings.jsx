@@ -7,7 +7,8 @@ import { alpha } from '@mui/material/styles';
 import { t } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { KEY, keyTick } from './Osk.jsx';
-import { Hint, Section, SwitchRow } from './Form.jsx';
+import { Hint } from './Form.jsx';
+import { SettingRow, SettingsPart, SwitchSettingRow } from './SettingRows.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { STRENGTHS, hapticKind, hapticsOn, readStrength, writeStrength } from './key-haptics.mjs';
 import { dense } from './theme.mjs';
@@ -28,55 +29,56 @@ export function KeyHapticsSection() {
   // Kept for this device, then played once inside the tap that chose it. A browser that refuses to keep it (private mode) still shows the choice
   // here; the keys then go on with the default.
   const choose = value => { writeStrength(value); setStrength(value); keyTick(value); };
+  const strengths = kind === 'vibrate' || kind === 'app';
   return (
-    <Section id="key-haptics" title="Vibration on key taps" aside={<ScopeLabel scope="device" follow={false} />}>
-      {kind === 'vibrate' || kind === 'app' ? <Strengths strength={strength} onChoose={choose} />
-        : kind === 'switch' ? (
-          <>
-            <SwitchRow
-              inputId="h5-key-haptics-switch" label={t('Vibrate on key taps')} secondary={t('A light tap, as the system plays it')}
-              checked={hapticsOn(strength)} onChange={on => choose(on ? 'light' : 'off')}
-            />
-            <Hint id="h5-key-haptics-hint">{t('iPhone lets a web page play only one kind of tap, so there is no strength to choose here.')}</Hint>
-          </>
-        ) : (
-          <>
-            <Typography id="h5-key-haptics-none" variant="body1">{t('This device cannot vibrate')}</Typography>
-            <Hint>{t('On a phone or tablet, choose here how the page’s own keys vibrate.')}</Hint>
-          </>
-        )}
-    </Section>
+    <SettingsPart
+      sec="key-haptics" title="Vibration on key taps" aside={<ScopeLabel scope="device" follow={false} />}
+      hint={strengths ? <Hint>{t(USED_BY)}</Hint>
+        : kind === 'switch' ? <Hint id="h5-key-haptics-hint">{t('iPhone lets a web page play only one kind of tap, so there is no strength to choose here.')}</Hint>
+          : <Hint>{t('On a phone or tablet, choose here how the page’s own keys vibrate.')}</Hint>}
+    >
+      {strengths ? (
+        <>
+          <Strengths strength={strength} onChoose={choose} />
+          <SettingRow title={t('Try it')} titleId="h5-key-try-title" extra={<TryIt strength={strength} />} />
+        </>
+      ) : kind === 'switch' ? (
+        <SwitchSettingRow
+          inputId="h5-key-haptics-switch" title={t('Vibrate on key taps')} desc={t('A light tap, as the system plays it')}
+          checked={hapticsOn(strength)} save={on => choose(on ? 'light' : 'off')}
+        />
+      ) : (
+        <SettingRow title={t('Vibrate on key taps')} desc={t('This device cannot vibrate')} descId="h5-key-haptics-none" />
+      )}
+    </SettingsPart>
   );
 }
 
-// The radio list (MD2: a list of options that take effect at once, one 56px row each, the radio at the start, the label and its note). The chosen
-// row carries the selected overlay of the primary colour. The rows reach the edges of the card.
+// The radio list (MD2: a list of options that take effect at once, one row each, the radio at the start, the label and its note). The chosen row
+// carries the selected overlay of the primary colour.
 function Strengths({ strength, onChoose }) {
   return (
-    <>
-      <RadioGroup id="h5-key-haptics" name="h5-key-haptics" value={strength} onChange={event => onChoose(event.target.value)} aria-label={t('Vibration on key taps')} sx={{ mx: -2 }}>
-        {STRENGTHS.map(item => {
-          const selected = item.id === strength;
-          return (
-            <Box
-              component="label" key={item.id} className="h5-radio-row" data-strength={item.id} data-selected={selected ? '' : undefined}
-              sx={{
-                display: 'flex', alignItems: 'center', gap: 2, minHeight: 56, ...dense({ minHeight: 36 }), px: 2, cursor: 'pointer',
-                bgcolor: theme => (selected ? alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) : 'transparent'),
-              }}
-            >
-              <Radio edge="start" value={item.id} slotProps={{ input: { id: `h5-key-haptics-${item.id}`, 'aria-describedby': `h5-key-haptics-${item.id}-note` } }} />
-              <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', py: 0.5 }}>
-                <Typography component="span" variant="body1">{t(item.label)}</Typography>
-                <Typography component="span" id={`h5-key-haptics-${item.id}-note`} variant="body2" color="text.secondary">{t(item.note)}</Typography>
-              </Box>
+    <RadioGroup id="h5-key-haptics" name="h5-key-haptics" value={strength} onChange={event => onChoose(event.target.value)} aria-label={t('Vibration on key taps')}>
+      {STRENGTHS.map(item => {
+        const selected = item.id === strength;
+        return (
+          <Box
+            component="label" key={item.id} className="h5-row h5-radio-row" data-strength={item.id} data-selected={selected ? '' : undefined}
+            sx={theme => ({
+              display: 'flex', alignItems: 'center', gap: 2, boxSizing: 'border-box', borderTop: `1px solid ${theme.palette.divider}`, minHeight: theme.settings.radioRow,
+              ...dense({ minHeight: theme.settings.pointer.twoLines }), paddingLeft: `${theme.settings.padLeft}px`, paddingRight: `${theme.settings.padRight}px`, cursor: 'pointer',
+              backgroundColor: selected ? alpha(theme.palette.primary.main, theme.palette.action.selectedOpacity) : 'transparent',
+            })}
+          >
+            <Radio edge="start" value={item.id} sx={dense({ paddingTop: 0, paddingBottom: 0 })} slotProps={{ input: { id: `h5-key-haptics-${item.id}`, 'aria-describedby': `h5-key-haptics-${item.id}-note` } }} />
+            <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', py: 0.5, ...dense({ paddingTop: '3px', paddingBottom: '3px' }) }}>
+              <Typography component="span" variant="body1">{t(item.label)}</Typography>
+              <Typography component="span" id={`h5-key-haptics-${item.id}-note`} variant="body2" color="text.secondary" sx={dense({ typography: 'caption' })}>{t(item.note)}</Typography>
             </Box>
-          );
-        })}
-      </RadioGroup>
-      <Hint>{t(USED_BY)}</Hint>
-      <TryIt strength={strength} />
-    </>
+          </Box>
+        );
+      })}
+    </RadioGroup>
   );
 }
 
@@ -88,9 +90,8 @@ const TRY_KEYS = [
 ];
 function TryIt({ strength }) {
   return (
-    <Box id="h5-key-try" sx={{ p: 1.5, borderRadius: 2, bgcolor: 'action.hover' }}>
-      <Typography id="h5-key-try-title" component="p" variant="caption" color="text.secondary" sx={{ m: 0, mb: 1 }}>{t('Try it')}</Typography>
-      <Box role="group" aria-labelledby="h5-key-try-title" sx={{ display: 'flex', gap: 0.75, justifyContent: 'center', flexWrap: 'wrap' }}>
+    <Box id="h5-key-try" sx={{ py: 0.5 }}>
+      <Box role="group" aria-labelledby="h5-key-try-title" sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
         {TRY_KEYS.map(item => {
           const name = item.aria ? t(item.aria) : item.label;
           return (
@@ -98,7 +99,7 @@ function TryIt({ strength }) {
               component="button" type="button" key={item.id} className="h5-key-try-key" data-key={item.id} data-fn={item.aria ? '' : undefined}
               aria-label={name} title={item.icon ? name : undefined}
               onPointerDown={event => { if (event.button <= 0) keyTick(strength); }} onClick={event => { if (event.detail === 0) keyTick(strength); }}
-              sx={[KEY, { minWidth: 44, px: 1.5 }]}
+              sx={[KEY, { minWidth: 44, minHeight: 44, px: 1.5 }]}
             >{item.icon ? <Icon name={item.icon} size={20} /> : item.label}</Box>
           );
         })}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { t } from './common.jsx';
-import { Section, SwitchRow } from './Form.jsx';
+import { SettingsPart, SwitchSettingRow } from './SettingRows.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { OPTIONS_EVENT, fadeIdle, fanOn, handleShown, programOn, setFadeIdle, setFanOn, setHandleShown, setProgramOn } from './handle-options.mjs';
 
@@ -23,10 +23,10 @@ export function MouseHandleSection() {
     return () => window.removeEventListener(OPTIONS_EVENT, again);
   }, []);
   return (
-    <Section id="mouse-handle" title="Mouse handle" aside={<ScopeLabel scope="device" follow={false} />}>
+    <SettingsPart sec="mouse-handle" title="Mouse handle" aside={<ScopeLabel scope="device" follow={false} />}>
       {ROWS.map(([id, label, hint, , write], index) => (
-        <SwitchRow key={id} id={id} inputId={`${id}-input`} label={t(label)} secondary={t(hint)} checked={values[index]} onChange={on => { write(on); setValues(read()); }} />
+        <SwitchSettingRow key={id} id={id} inputId={`${id}-input`} title={t(label)} desc={t(hint)} checked={values[index]} save={on => { write(on); setValues(read()); }} />
       ))}
-    </Section>
+    </SettingsPart>
   );
 }

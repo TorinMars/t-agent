@@ -127,8 +127,8 @@ async function testCardAndEditor(browser, { wide = false } = {}) {
   await open('rule-sync');
   await page.locator('#h5-shared-rules-state').waitFor();
   assert.equal(await page.locator('#h5-sec-shared-rules-title').innerText(), 'Shared rules');
-  assert.match(await page.locator('#h5-shared-rules-state').innerText(), /^Not shared yet\. The editor starts from this device's shared rules file/);
-  assert.match(await page.locator('#h5-shared-rules-help').innerText(), /Claude rules for every linked device\./);
+  assert.equal(await page.locator('#h5-shared-rules-state').innerText(), 'Not shared yet');
+  assert.match(await page.locator('#h5-sec-shared-rules').innerText(), /Saving shares it with every linked device/);
   assert.equal(await page.locator('#h5-sec-rule-sync').count(), 0, 'the removed sync has no card');
   await assertFits(page, wide ? 'card wide' : 'card 390', !wide);
   await shot('card-unshared', '#h5-sec-shared-rules');
@@ -137,6 +137,8 @@ async function testCardAndEditor(browser, { wide = false } = {}) {
   const text = page.locator('#h5-shared-rules-editor-text');
   await text.waitFor();
   await settled();
+  assert.match(await page.locator('#h5-shared-rules-help').innerText(), /Claude rules for every linked device\./, 'the editor says how the rules reach CLAUDE.md');
+  assert.match(await page.locator('#h5-shared-rules-editor-new').innerText(), /^Not shared yet\. The editor starts from this device's shared rules file/);
   assert.equal(await text.inputValue(), '# Mine\n', 'the editor starts from this device\'s file');
   assert.equal(await page.locator('#h5-shared-rules-editor-target').innerText(), 'Saved for every linked device');
   assert.equal(await page.locator('#h5-shared-rules-editor-save').isDisabled(), true, 'nothing to save yet');
@@ -185,7 +187,7 @@ async function testCardAndEditor(browser, { wide = false } = {}) {
   await tap('#h5-shared-rules-editor-save');
   await feedbackMatches(page, /^Not saved: The text is over 256 KiB$/);
   await tap('#h5-shared-rules-editor-save');
-  await feedbackMatches(page, /^Not saved: Failed: /);
+  await feedbackMatches(page, /^Not saved: The shared rules could not be saved\. Try again\.$/);
   assert.equal(await text.inputValue(), 'Too long.\n');
 
   // Unsaved changes: closing asks first (the one confirm dialog of the settings cards).
@@ -244,12 +246,13 @@ async function testChinese(browser) {
   await page.locator('#h5-shared-rules-state').waitFor();
   const card = await page.locator('#h5-sec-shared-rules').innerText();
   assert.match(card, /\u5171\u4eab\u89c4\u5219/);
-  assert.match(card, /\u6bcf\u53f0\u5173\u8054\u8bbe\u5907\u5171\u7528\u7684 Claude \u89c4\u5219/);
+  assert.match(card, /\u7528\u4e8e\u6bcf\u53f0\u5173\u8054\u8bbe\u5907/);
   assert.match(card, /3 \u884c/);
   assert.doesNotMatch(card, /Claude rules for every|lines|Edit shared rules|Running Claude/, 'no English left');
   await assertFits(page, 'Chinese 390', true);
   await tap('#h5-shared-rules-edit');
   await page.locator('#h5-shared-rules-editor-text').waitFor();
+  assert.match(await page.locator('#h5-shared-rules-help').innerText(), /\u6bcf\u53f0\u5173\u8054\u8bbe\u5907\u5171\u7528\u7684 Claude \u89c4\u5219/);
   assert.equal(await page.locator('#h5-shared-rules-editor-title').innerText(), '\u7f16\u8f91\u5171\u4eab\u89c4\u5219');
   assert.equal(await page.locator('#h5-shared-rules-editor-target').innerText(), '\u4fdd\u5b58\u540e\u7528\u4e8e\u6bcf\u53f0\u5173\u8054\u8bbe\u5907');
   await assertEditorFits(page, 'Chinese editor 390', false);

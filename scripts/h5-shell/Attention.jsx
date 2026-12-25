@@ -18,7 +18,9 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import { Pill, api, deviceParts, deviceText, errorText, named, t, useShared, keep } from './common.jsx';
-import { baseOf } from './attention-feed.mjs';
+import { VIEW_KEY } from './attention-feed.mjs';
+import { emptyUpdates } from './attention-updates-model.mjs';
+import { AttentionUpdates } from './AttentionUpdates.jsx';
 import { needsTotal, requestKey } from './attention-browser-requests.mjs';
 import { BrowserRequestCard } from './AttentionBrowserRequests.jsx';
 import { readShared, writeShared } from './shared-store.mjs';
@@ -34,10 +36,10 @@ import mapTaskLink from '../../lib/map-task-link.js';
 import {
   MAX_INDENT, PRIORITY_LABELS, STATUS_LABELS, buildTree, collapseId, contextOf, engineOf, groupItems, groupOf, hasTree, homeDetail, homeGroups,
   isShownSession, keyOf, moveLocal, overdue, parseKey, readCollapsed, safeLink, sessionOf, shortTime, statusOfGroup, statusesOfGroup,
-  SCHEDULE_CAPABILITY, SNOOZE_CAPABILITY, applyChange, engineHas, isDueReminder, localInstanceOf, localStamp, needsCount, tagItem, thenOf,
+  SCHEDULE_CAPABILITY, SNOOZE_CAPABILITY, engineHas, isDueReminder, localInstanceOf, localStamp, needsCount,
   timedSections, whenChoices, whenText,
 } from './attention-model.mjs';
-import { RejectDialog, useRowActions } from './attention-actions.jsx';
+import { ASK_RUN, RejectDialog, useRowActions } from './attention-actions.jsx';
 import { PickTimeDialog } from './AttentionLater.jsx';
 import {
   retryActions, scriptTerminal, targetName, rowLine, itemFrequency, pauseOn, scheduleActions,
@@ -48,11 +50,12 @@ import { AttentionCalendar } from './AttentionCalendar.jsx';
 import { AttentionFab } from './AttentionFab.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
 import { AttentionSearch } from './AttentionSearch.jsx';
-import { normalizeRun, wantLog } from './attention-runs.mjs';
+import { wantLog } from './attention-runs.mjs';
 import { DENSE_SIZES, FadeThrough, TOUCH } from './theme.mjs';
 import { REDUCED } from './motion.mjs';
-import { StateSquare } from './SessionIndicator.jsx';
-import { sessionLook } from './session-look.mjs';
+import { SessionChip, sessionName } from './AttentionSessionChip.jsx';
+import { AskCard } from './AskCard.jsx';
+import { pageAsk, retryOf } from './attention-ask-model.mjs';
 import { REASON_COLOR, SCHEDULE_DONE, SCHEDULE_FAILED, SCHEDULE_ROUTES, EditDialog, Words, hhmm, readsOf, scheduleCall, when } from './AttentionDialogs.jsx';
 import { itemText, itemWords } from './keep.mjs';
 
@@ -122,29 +125,6 @@ function RowMap({ ui, target }) {
   );
 }
 
-// The session chip of a row from a T-Agent session (`sessionOf`): the terminal glyph, the device tag of the task list (when it shows one), the
-// session's name and its live state (the task list's border on a small square). Drawn inside the row's button, so the row's own accessible name tells what a tap does.
-const STATE_LABEL = { running: 'Running', waiting: 'Needs you', idle: 'Idle' };
-const WAIT_LABEL = { select: 'Needs selection', accept: 'Needs acceptance' }; // a session at a question (session-state.mjs WAITING_WORDS)
-const AGENT_NAME = { claude: 'Claude', notebook: 'Notebook' };
-const sessionName = session => session.title || AGENT_NAME[session.agent] || t('Session');
-function SessionChip({ session, shown, dense = false }) {
-  return (
-    <Box
-      component="span" className="h5-attention-session" data-terminal={session.terminalId} data-state={session.status || undefined} translate="no"
-      sx={theme => ({
-        flex: '0 1 auto', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', display: 'inline-flex', alignItems: 'center', gap: 0.75, height: dense ? 20 : 24, pl: 0.75, pr: 1,
-        borderRadius: '12px', bgcolor: alpha(theme.palette.primary.main, shown ? 0.24 : 0.12), color: shown ? 'primary.light' : 'primary.main', typography: 'caption', fontWeight: 500,
-      })}
-    >
-      <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto' }}><Icon name="terminalKeyboard" size={14} /></Box>
-      {session.device ? <DeviceTag device={session.device} /> : null}
-      <Box component="span" className="h5-attention-session-name" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sessionName(session)}</Box>
-      {session.status ? <StateSquare className="h5-attention-session-state" size={10} look={sessionLook(session)} data-state={session.status} data-waiting={session.waiting || undefined} title={t((session.status === 'waiting' && WAIT_LABEL[session.waiting]) || STATE_LABEL[session.status])} /> : null}
-    </Box>
-  );
-}
-
 // The Details button at the end of a row from a session (a tap on that row opens the session): it opens the edit view, as a tap on any other row
 // does. With a mouse it shows while the pointer is over the row or the keyboard focus is in it (its place is kept, so nothing moves); on a touch
 // screen it is always there, 44px (the theme's MuiIconButton rule). Its own Tab stop.
@@ -192,7 +172,7 @@ function ScheduleLine({ line }) {
 // there; `dismiss` reads the note of a dropped one. `line`: the schedule line of a task with a schedule (`scheduleLine`). In Scheduled and Recurring
 // the status pill is left out (every task there is To do until its time). `later`: the row's reminder is due and can be moved to later ("Later and
 // Undo" in docs/design/page-attention.md): the row has a "Due now" label and a Later button at its right, which opens the menu of times.
-function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, section, session, shown, onJump, ownerName, dismiss, line, later, dense }) {
+function Row({ item, node, ui, onOpen, fields, fold, act, onAsk, busy, hold, tag, section, session, shown, onJump, ownerName, dismiss, line, later, dense }) {
   const done = item.status === 'done';
   const detail = homeDetail(item, section);
   const second = fields && ['review', 'done'].includes(item.status) && item.result ? { kind: 'result', text: String(item.result) } : null;
@@ -245,6 +225,58 @@ function Row({ item, node, ui, onOpen, fields, fold, act, busy, hold, tag, secti
       {fold}
     </>
   );
+  // In "Needs you" a row that waits for the person is an ask (AskCard.jsx, "The page" in docs/design/attention-updates.md).
+  const ask = section === 'needs_you' ? pageAsk(item, { session, later: Boolean(later) }) : null;
+  if (ask) {
+    // What the row's own buttons had beside the ask's: a scheduled task's retry, pause and stop, and the note of a dropped change.
+    const retry = act ? retryOf(actions) : null;
+    const extra = actions.filter(name => !['Confirm', 'Reject', 'Handled', retry].includes(name));
+    const note = (className, color, text, props) => <Box component="span" className={className} {...props} sx={{ display: 'block', mt: 0.25, typography: 'caption', color, overflowWrap: 'anywhere' }}>{text}</Box>;
+    const source = !session && item.source && !['user', 'access-log', 'restart'].includes(item.source) ? item.source : null;
+    const priority = item.priority && item.priority !== 'none' ? item.priority : null;
+    return (
+      <Box
+        {...rowProps}
+        sx={theme => ({ display: 'flex', alignItems: 'flex-start', borderBottom: 1, borderColor: 'divider', py: 0.25, pl: `${indent * INDENT_PX}px`, ...(hold ? ROW_SX : {}), ...(session ? DETAILS_SX(theme) : {}), ...(shown ? SHOWN_SX(theme) : {}) })}
+      >
+        <IconButton className="h5-attention-check" {...named(t(mark))} aria-pressed={done} onClick={toggle} sx={{ flex: '0 0 auto', mt: dense ? '3px' : 0.25, ml: 0.5, color: 'text.secondary', ...(dense ? { width: DENSE.button, height: DENSE.button, p: 0 } : null) }}>
+          <Icon name="attentionOpen" size={dense ? 18 : 22} />
+        </IconButton>
+        <Box sx={{ flex: '1 1 auto', minWidth: 0, pb: 0.5, pr: fold || linked || session || mapTarget ? 0 : 1.5 }}>
+          <AskCard
+            item={item} ask={ask} tag={tag} busy={busy} retry={retry} openProps={{ ...openProps, title: [itemWords(item, item.title, t), ask.text, ask.detail].filter(Boolean).join('\n') }} onAction={(id, event) => onAsk(item, id, { session, later, event })}
+            notes={(
+              <>
+                {node && node.parent ? <Box component="span" className="h5-attention-parent-hint" translate="no" sx={{ minWidth: 0, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis' }}>{'↳ '}{itemText(node.parent, node.parent.title, t)}</Box> : null}
+                <FrequencyMark item={item} />
+                {priority ? <Box component="span" className="h5-attention-priority" sx={{ color: PRIORITY_COLOR[priority] }}>{t(PRIORITY_LABELS[priority])}</Box> : null}
+                {item.due_date ? <Box component="span" className="h5-attention-due" data-late={late || undefined} sx={{ color: late ? 'error.light' : 'text.secondary' }}>{`${t('Due')} ${item.due_date}`}</Box> : null}
+                {source ? <Box component="span" className="h5-attention-source" translate="no" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{source}</Box> : null}
+              </>
+            )}
+            chip={session ? <SessionChip session={session} shown={shown} dense /> : null}
+            lines={(
+              <>
+                {line ? <ScheduleLine line={line} /> : null}
+                {item.wait_until ? note('h5-attention-waiting', 'info.light', waiting, { role: 'status' }) : null}
+                {pending ? note('h5-attention-pending', 'info.light', t(`Will be sent to ${keep(ownerName)}`)) : null}
+                {dropped ? note('h5-attention-dropped', 'warning.light', t(`Not sent: it was changed on ${keep(ownerName)} first`)) : null}
+              </>
+            )}
+            extra={(
+              <>
+                {act ? extra.map(name => <Button key={name} className="h5-attention-action" data-action={name.toLowerCase().replace(/ /g, '-')} size="small" variant="text" disabled={busy} onClick={() => act(item, name)} sx={actionSx}>{t(name)}</Button>) : null}
+                {dropped && dismiss ? <Button className="h5-attention-action" data-action="dismiss" size="small" variant="text" color="inherit" onClick={() => dismiss(item)} sx={actionSx}>{t('Dismiss')}</Button> : null}
+              </>
+            )}
+            actionClass="h5-attention-action" actionsClass="h5-attention-actions"
+            classes={{ engine: 'h5-attention-engine', title: 'h5-attention-title', time: 'h5-attention-updated', text: 'h5-attention-reason', result: 'h5-attention-result' }}
+          />
+        </Box>
+        {icons}
+      </Box>
+    );
+  }
   if (dense) {
     const priority = item.priority && item.priority !== 'none' ? t(PRIORITY_LABELS[item.priority]) : null;
     return (
@@ -344,7 +376,7 @@ function Node({ node, group, ctx }) {
   return (
     <Box className="h5-attention-node" data-id={item.id} data-key={keyOf(item)} data-engine={engine} data-group={group} data-status={item.status} data-sgroup={groupOf(item)} data-movable={movable ? 'true' : undefined} role="listitem" sx={{ position: 'relative' }}>
       <Row
-        item={item} node={node} ui={ctx.ui} onOpen={ctx.onOpen} fields={ctx.fields(engine)} fold={fold} act={ctx.act} busy={ctx.busy.has(keyOf(item))} hold={movable ? ctx.hold() : null}
+        item={item} node={node} ui={ctx.ui} onOpen={ctx.onOpen} fields={ctx.fields(engine)} fold={fold} act={ctx.act} onAsk={ctx.ask} busy={ctx.busy.has(keyOf(item))} hold={movable ? ctx.hold() : null}
         tag={ctx.tagOf(engine)} section={group} session={session} shown={Boolean(session) && ctx.shownOf(item)} onJump={ctx.jump}
         ownerName={ctx.nameOf(engine)} dismiss={ctx.dismiss} line={ctx.lineOf(item)} later={ctx.laterOf(item)} dense={ctx.dense}
       />
@@ -379,7 +411,7 @@ export function attentionKey(event, { view = 'list', handlers = {} } = {}) {
   if (target && typeof target.closest === 'function' && target.closest(EDITABLE)) return false;
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
   const calendar = handlers.calendar || {};
-  const table = view === 'calendar' ? { '/': handlers.search, n: calendar.n, t: calendar.t, 1: calendar[1], 2: calendar[2], 3: calendar[3], 4: calendar[4] } : { '/': handlers.search, n: handlers.add };
+  const table = view === 'updates' ? { '/': handlers.search } : view === 'calendar' ? { '/': handlers.search, n: calendar.n, t: calendar.t, 1: calendar[1], 2: calendar[2], 3: calendar[3], 4: calendar[4] } : { '/': handlers.search, n: handlers.add };
   const run = table[key];
   if (typeof run !== 'function') return false;
   event.preventDefault();
@@ -508,9 +540,6 @@ function FrequencyMark({ item }) {
 // The ids of the parents whose sub-tasks are hidden (JSON list); default: shown. The same on every device and engine (the shared page state keeps
 // them by instance id, shared-store.mjs).
 const COLLAPSED_KEY = 'h5-attention-collapsed';
-// The view of the panel: 'list' (the default) or 'calendar' ("Calendar view" in docs/design/page-attention-calendar.md). The person's choice on every
-// device and engine (the shared page state).
-const VIEW_KEY = 'h5-attention-view';
 
 // The drag of a T-Attention row (useListDrag, list-drag.jsx): a row is held (a finger 400 ms; a mouse held, or moved 4px) and moves among the rows drawn
 // at its own level of its group (its siblings) of its own engine and status group (the server keeps one order per status; on the phone a level can
@@ -641,7 +670,7 @@ function ListState({ id, icon, title, hint, children }) {
 // The scrolling list of the sections. It is drawn inside the sheet, so the drag (and its touchmove guard) is set up when the list is there.
 const PAGE_TRANSITION = { transition: FadeThrough };
 const ATTENTION_MOTION = { rows: '.h5-attention-node[data-key]', key: el => el.dataset.key, quiet: '' };
-function GroupList({ needCount, dense = false, room = false, ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, busy, move, open, requests, onAnswerRequest, busyOf, sessionOf: sessionFor, shownOf, jump, hint }) {
+function GroupList({ needCount, dense = false, room = false, ui, attention, groups, home, timed, lineOf, laterOf, items, fieldsOf, movable, movableOf, tagOf, nameOf, dismiss, showClosed, setShowClosed, collapsed, toggleCollapsed, onOpen, act, ask, busy, move, open, requests, onAnswerRequest, busyOf, sessionOf: sessionFor, shownOf, jump, hint }) {
   const listRef = useRef(null);
   const hostRef = useRef(null);
   const liveRef = useRef(null);
@@ -650,7 +679,7 @@ function GroupList({ needCount, dense = false, room = false, ui, attention, grou
   const spec = useMemo(() => attentionDrag(moveRef), []);
   const drag = useListDrag(listRef, hostRef, liveRef, ui, spec);
   useListMotion(listRef, ATTENTION_MOTION); // rows that come, go, move and fold ("List motion" in docs/design/page-motion.md), after the drag's own slide
-  const ctx = { ui, onOpen, fields: fieldsOf, movable: movableOf, tagOf, nameOf, dismiss, act, busy, collapsed, toggleCollapsed, hold: movable ? drag.hold : null, sessionOf: sessionFor, shownOf, jump, lineOf, laterOf, dense };
+  const ctx = { ui, onOpen, fields: fieldsOf, movable: movableOf, tagOf, nameOf, dismiss, act, ask, busy, collapsed, toggleCollapsed, hold: movable ? drag.hold : null, sessionOf: sessionFor, shownOf, jump, lineOf, laterOf, dense };
   const failed = attention.status === 'ready' && Array.isArray(attention.failed) ? attention.failed : [];
   const offline = attention.status === 'ready' && Array.isArray(attention.offline) ? attention.offline : [];
   return (
@@ -732,7 +761,11 @@ export function AttentionPanel({ state, ui }) {
   const rows = useRowActions(ui, { onAddReason: () => { if (!(ui.get().attention && ui.get().attention.open)) ui.actions.openAttention(); } });
   const { busy, busyRef, begin, optimistic, reasoning, setReasoning, answerRequest, answeringOf } = rows;
   const collapsedText = useShared(COLLAPSED_KEY);
-  const calendar = useShared(VIEW_KEY) === 'calendar';
+  // The view ('list' the default, 'calendar', 'updates'): the person's choice on every device and engine. An engine without updates shows the list.
+  const chosen = useShared(VIEW_KEY);
+  const updates = attention.updates || emptyUpdates();
+  const view = chosen === 'calendar' ? 'calendar' : chosen === 'updates' && updates.supported !== false ? 'updates' : 'list';
+  const calendar = view === 'calendar';
   const collapsed = useMemo(() => readCollapsed(collapsedText), [collapsedText]);
   const items = attention.items || [];
   // The engines of the list, by name (attention-feed.mjs); with more than one every row has its engine tag.
@@ -820,13 +853,13 @@ export function AttentionPanel({ state, ui }) {
   useEffect(() => { if (!open) { setEditing(null); setReasoning(null); setSearching(false); setAdding(false); } }, [open]);
   // N and / while the panel is open and nothing else (the edit view, the search, a dialog, a menu) is in front of it.
   const keyState = useRef({});
-  keyState.current = { open, covered: editing != null || searching || reasoning != null, calendar };
+  keyState.current = { open, covered: editing != null || searching || reasoning != null, view };
   useEffect(() => {
     const onKey = event => {
       const current = keyState.current;
       if (!current.open || current.covered || ui.get().attentionLater || document.querySelector('.MuiModal-root:not(.MuiModal-hidden):not(#h5-attention-sheet)')) return;
       attentionKey(event, {
-        view: current.calendar ? 'calendar' : 'list',
+        view: current.view,
         handlers: {
           search: () => setSearching(true),
           add: () => { const field = document.getElementById('h5-attention-add-input'); if (field) field.focus(); else setAdding(true); }, // a phone has the add sheet instead of the field
@@ -858,10 +891,22 @@ export function AttentionPanel({ state, ui }) {
     const key = keyOf(entry);
     if (busyRef.current.has(key)) return;
     if (rows.run(entry, name)) return; // Confirm, Reject, Handled, Mark as done, Mark as not done
-    if (name === 'Send now' || name === 'Run again') void runNow(entry);
+    if (name === 'Send now' || name === 'Run again') void rows.runNow(entry);
     else if (SCHEDULE_ROUTES[name]) void changeSchedule(entry, name);
     else if (name === 'Open terminal') openScriptTerminal(entry);
     else if (name === 'View log') viewScriptLog(entry);
+  };
+  // The buttons of an ask (AskCard.jsx).
+  const ask = (entry, id, { session, later, event }) => {
+    const leave = () => { setEditing(null); ui.actions.closeAttention(); };
+    if (id === 'open_session') { if (session) jump(entry, session); }
+    else if (id === 'later') { if (later) later(event); }
+    else if (id === 'retry') void rows.runNow(entry);
+    else if (id === 'send_back') rows.sendBack(entry);
+    else if (id === 'security') { leave(); ui.actions.openSettings('access-devices'); }
+    else if (id === 'sessions') {
+      if (ui.actions.openRestartList) { if (!side) leave(); ui.actions.openRestartList(); } else setEditing(keyOf(entry));
+    } else if (ASK_RUN[id]) act(entry, ASK_RUN[id]);
   };
   // Pause, Resume and Stop waiting of a row: one request at a time, the answer's item replaces the row.
   const changeSchedule = async (entry, name) => {
@@ -880,27 +925,6 @@ export function AttentionPanel({ state, ui }) {
     if (!where) { ui.notify(t('The terminal of this run is not in the task list'), 'error'); return; }
     if (!side) { setEditing(null); ui.actions.closeAttention(); }
     ui.actions.openRow(where.taskId, { kind: 'terminal', id: where.terminalId });
-  };
-  // "Send now" of a prompt task whose session was busy at its time, "Run again" of a failed script: POST <engine>/:id/run-now on the item's own
-  // engine (409 SESSION_BUSY when the session is still busy; the server's message says so). The answer's item, when there is one, replaces the row;
-  // the stream brings it too.
-  const runNow = async entry => {
-    const key = keyOf(entry);
-    const end = begin(key);
-    if (!end) return;
-    const engine = engineOf(entry);
-    try {
-      const data = await api('POST', `${baseOf(engine)}/${encodeURIComponent(entry.id)}/run-now`, {});
-      const raw = data && data.item ? data.item : data && data.id != null ? data : null;
-      if (raw) ui.actions.attentionShow(applyChange(now(), { kind: 'updated', item: tagItem(raw, engine) }));
-      // The Runs section of an open edit view of this task reads its records again (`run`: the record of this run, when the engine sent one).
-      window.dispatchEvent(new CustomEvent('h5-attention-run-now', { detail: { key, run: data && data.run ? normalizeRun(data.run) : null } }));
-      const script = thenOf(entry).kind === 'script';
-      ui.notify(t(script ? 'The script runs again' : 'Prompt sent'), 'success');
-    } catch (error) {
-      window.dispatchEvent(new CustomEvent('h5-attention-run-now', { detail: { key, run: null } })); // a refused run may still be recorded (busy)
-      ui.notify(`${t(thenOf(entry).kind === 'script' ? 'Could not run the script' : 'Could not send the prompt')}: ${errorText(error)}`, 'error');
-    } finally { end(); }
   };
   // The task whose Reject gets a reason ("Add a reason" of the Reject notice, attention-actions.jsx).
   const reasonItem = reasoning == null ? null : items.find(entry => keyOf(entry) === reasoning);
@@ -922,12 +946,20 @@ export function AttentionPanel({ state, ui }) {
   const inTitle = side && dense;
   const viewToggle = (
     <ToggleButtonGroup
-      id="h5-attention-view" exclusive size="small" fullWidth={!side} value={calendar ? 'calendar' : 'list'} aria-label={t('View')}
+      id="h5-attention-view" exclusive size="small" fullWidth={!side} value={view} aria-label={t('View')}
       onChange={(event, value) => { if (value) writeShared(VIEW_KEY, value); }}
-      sx={inTitle ? { flex: '0 0 auto', width: 180, ml: 1, '& .MuiToggleButton-root': { height: DENSE_SIZES.button, py: 0 } } : side ? { width: 220 } : null}
+      sx={inTitle ? { flex: '0 0 auto', width: updates.supported ? 270 : 180, ml: 1, '& .MuiToggleButton-root': { height: DENSE_SIZES.button, py: 0 } } : side ? { width: updates.supported ? 330 : 220 } : null}
     >
       <ToggleButton value="list" data-value="list" sx={{ flex: '1 1 0' }}>{t('List')}</ToggleButton>
       <ToggleButton value="calendar" data-value="calendar" sx={{ flex: '1 1 0' }}>{t('Calendar')}</ToggleButton>
+      {updates.supported || view === 'updates' ? (
+        <ToggleButton value="updates" data-value="updates" sx={{ flex: '1 1 0', gap: 0.75 }}>
+          {t('Updates')}
+          {updates.unread > 0 ? (
+            <Box component="span" id="h5-attention-updates-count" sx={{ minWidth: 18, height: 18, px: 0.5, boxSizing: 'border-box', borderRadius: '9px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', bgcolor: 'action.selected', typography: 'caption', fontWeight: 600, fontVariantNumeric: 'tabular-nums', lineHeight: 1 }}>{updates.unread > 99 ? '99+' : updates.unread}</Box>
+          ) : null}
+        </ToggleButton>
+      ) : null}
     </ToggleButtonGroup>
   );
   const contents = (
@@ -944,24 +976,25 @@ export function AttentionPanel({ state, ui }) {
       )}
       {inTitle ? null : <Box sx={{ flex: '0 0 auto', px: 2, py: 1, borderBottom: 1, borderColor: 'divider' }}>{viewToggle}</Box>}
       {/* A new task can go to this machine and to every engine whose list was read. */}
-      {calendar || !side ? null : <Box sx={{ flex: '0 0 auto', width: '100%', maxWidth: PANEL_CONTENT_WIDTH }}><QuickAdd ui={ui} line={dense} sources={state.sources} engines={engines.filter(engine => engine.key === 'local' || engine.ready)} /></Box>}
-      {attention.status === 'loading' ? <LinearProgress id="h5-attention-loading" aria-label={t('Loading…')} sx={{ flex: '0 0 auto' }} /> : null}
+      {view !== 'list' || !side ? null : <Box sx={{ flex: '0 0 auto', width: '100%', maxWidth: PANEL_CONTENT_WIDTH }}><QuickAdd ui={ui} line={dense} sources={state.sources} engines={engines.filter(engine => engine.key === 'local' || engine.ready)} /></Box>}
+      {attention.status === 'loading' && view !== 'updates' ? <LinearProgress id="h5-attention-loading" aria-label={t('Loading…')} sx={{ flex: '0 0 auto' }} /> : null}
       {calendar ? (
         <AttentionCalendar
           ui={ui} state={state} items={items} wide={side} open={open} tagOf={tagOf} onOpen={setEditing} act={act}
           engines={engines.filter(engine => engine.key === 'local' || engine.ready)}
         />
       ) : null}
-      {calendar ? null : <GroupList
+      {view === 'updates' ? <AttentionUpdates updates={updates} actions={ui.actions} dense={dense} /> : null}
+      {view !== 'list' ? null : <GroupList
         needCount={needCount} dense={dense} room={!side} ui={ui} attention={attention} groups={groups} home={home} timed={timed} lineOf={lineOf} laterOf={laterOf} items={items} fieldsOf={fieldsOf} movable={movable} movableOf={movableOf} tagOf={tagOf} nameOf={nameOf} dismiss={dismiss} showClosed={showClosed} setShowClosed={setShowClosed}
-        collapsed={collapsed} toggleCollapsed={toggleCollapsed} onOpen={setEditing} act={act} busy={busy} move={move} open={open} requests={requests} onAnswerRequest={answerRequest} busyOf={answeringOf}
+        collapsed={collapsed} toggleCollapsed={toggleCollapsed} onOpen={setEditing} act={act} ask={ask} busy={busy} move={move} open={open} requests={requests} onAnswerRequest={answerRequest} busyOf={answeringOf}
         sessionOf={sessionFor} shownOf={shownOf} jump={jump} hint={side && items.some(entry => !['done', 'failed', 'cancelled'].includes(entry.status) && sessionFor(entry))}
       />}
       {/* A phone: the round + at the bottom right of the list opens the add sheet, the same form as the row of the wide layout ("Adding on a phone" in docs/design/page-attention.md). */}
-      {!side && !calendar ? <AttentionFab onClick={() => setAdding(true)} /> : null}
+      {!side && view === 'list' ? <AttentionFab onClick={() => setAdding(true)} /> : null}
       {!side ? (
         <BottomSheet
-          id="h5-attention-add-sheet" open={adding && !calendar} onClose={() => setAdding(false)} ModalProps={{ disableScrollLock: true }} aria-labelledby="h5-attention-add-title"
+          id="h5-attention-add-sheet" open={adding && view === 'list'} onClose={() => setAdding(false)} ModalProps={{ disableScrollLock: true }} aria-labelledby="h5-attention-add-title"
           slotProps={{ paper: { sx: { bgcolor: 'background.paper', backgroundImage: 'none', bottom: 'calc(100dvh - var(--h5-height, 100dvh))' } } }} // with the system keyboard up, at its top (--h5-height: the visible height)
         >
           <QuickAdd
@@ -971,7 +1004,7 @@ export function AttentionPanel({ state, ui }) {
         </BottomSheet>
       ) : null}
       {searching ? <AttentionSearch items={items} dense={dense} wide={side} tagOf={tagOf} onOpen={key => { setSearching(false); setEditing(key); }} onClose={() => setSearching(false)} /> : null}
-      {reasonItem ? <RejectDialog key={keyOf(reasonItem)} item={reasonItem} onCancel={() => setReasoning(null)} onReject={rows.submitReason} /> : null}
+      {reasonItem ? <RejectDialog key={keyOf(reasonItem)} item={reasonItem} sendBack={rows.sendingBack} onCancel={() => setReasoning(null)} onReject={rows.submitReason} /> : null}
       {/* onLeave: the user goes to a terminal or a file from the context card; the edit view closes, and on a phone the sheet too. */}
       {item ? (
         <EditDialog
@@ -987,7 +1020,7 @@ export function AttentionPanel({ state, ui }) {
     return (
       <TopLayer
         id="h5-attention-sheet" surface="attention" open={open} wide onClose={close} title={<span translate="no">T-Attention</span>} titleId="h5-attention-title" closeId="h5-attention-close"
-        afterTitle={inTitle ? viewToggle : null} extra={<>{countsLine}{searchButton}</>} paperClassName="h5-attention-panel" paperProps={{ 'data-view': calendar ? 'calendar' : 'list' }}
+        afterTitle={inTitle ? viewToggle : null} extra={<>{countsLine}{searchButton}</>} paperClassName="h5-attention-panel" paperProps={{ 'data-view': view }}
       >
         {contents}
       </TopLayer>

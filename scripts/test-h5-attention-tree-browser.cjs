@@ -28,7 +28,7 @@ const node = (id, title, status, parent, order, extra = {}) => ({
   id, title, status, parent_id: parent, sort_order: order, custom_status: null, result: null, priority: 'none', source: 'claude', updated_at: AT, created_at: AT, ...extra,
 });
 const ITEMS = () => [
-  node(1, 'Allow Bash in the repo', 'waiting_user', null, 10, { attention_reason: 'Claude needs your permission to use Bash' }),
+  node(1, 'Allow Bash in the repo', 'waiting_user', null, 10, { attention_reason: 'Claude needs your permission to use Bash', context: { tagent: { task_id: 99, terminal_id: 'gone' } } }),
   node(2, 'Check the PR', 'review', null, 20, { custom_status: 'Ready', result: 'Opened PR #1 with the login page', attention_reason: 'Claude finished. Review the result.' }),
   node(3, 'Write the docs', 'review', 2, 15, { result: 'Docs drafted' }),
   node(4, 'Review the plan', 'review', null, 12, { result: 'Plan in PLAN.md' }),
@@ -227,21 +227,22 @@ async function testPhone(browser) {
   assert.equal(guide, '1px', 'a thin guide line under the parent');
   // Every row: its own status pill and its time (MM-DD HH:MM, local); the detail line of its section.
   const pill = id => row(page, id).locator('.h5-attention-status').textContent();
-  assert.deepEqual([await pill(10), await pill(16), await pill(1), await pill(2)], ['To do', 'Working', 'Needs you', 'Review']);
+  assert.deepEqual([await pill(10), await pill(16)], ['To do', 'Working']);
+  assert.deepEqual([await row(page, 1).locator('.h5-ask-label').textContent(), await row(page, 2).locator('.h5-ask-label').textContent()], ['Question', 'Check and confirm'], 'a row that needs you says what it asks instead');
   const local = await page.evaluate(at => { const d = new Date(at); const p = n => String(n).padStart(2, '0'); return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; }, AT);
   assert.equal(await row(page, 1).locator('.h5-attention-updated').textContent(), local);
   assert.equal(await row(page, 1).locator('.h5-attention-reason').textContent(), 'Claude needs your permission to use Bash', 'Needs you: what you need to do');
   assert.equal(await row(page, 2).locator('.h5-attention-reason').textContent(), 'Claude finished. Review the result.');
   assert.equal(await row(page, 2).locator('.h5-attention-result').textContent(), 'Opened PR #1 with the login page', 'Review shows the result too');
-  assert.equal(await row(page, 3).locator('.h5-attention-reason').textContent(), 'Waits for your confirmation', 'a review without a reason');
+  assert.equal(await row(page, 3).locator('.h5-attention-reason').textContent(), 'Finished. Check it and confirm.', 'a review without a reason');
   assert.equal(await row(page, 11).locator('.h5-attention-progress').textContent(), 'Blocked', 'Working: the custom status');
   assert.equal(await row(page, 10).locator('.h5-attention-progress, .h5-attention-reason, .h5-attention-result').count(), 0);
   assert.equal(await row(page, 14).locator('.h5-attention-progress, .h5-attention-reason').count(), 0, 'To do: nothing extra');
   assert.equal(await page.locator(`${SHEET} .h5-attention-custom`).count(), 0, 'the custom status is in the Working line, not a pill');
   // The row buttons.
   const actions = id => row(page, id).locator('.h5-attention-action').allTextContents();
-  assert.deepEqual(await actions(2), ['Confirm', 'Reject']);
-  assert.deepEqual(await actions(3), ['Confirm', 'Reject']);
+  assert.deepEqual(await actions(2), ['Confirm', 'Send back…']);
+  assert.deepEqual(await actions(3), ['Confirm', 'Send back…']);
   assert.deepEqual(await actions(1), ['Handled']);
   assert.deepEqual(await actions(10), []);
   // Every control is 44px.
@@ -284,18 +285,15 @@ async function testPhone(browser) {
   await row(page, 1).locator('.h5-attention-action[data-action="handled"]').tap();
   await page.waitForFunction(sheet => document.querySelector(`${sheet} .h5-attention-group[data-group="working"] .h5-attention-row[data-id="1"]`), SHEET);
   assert.deepEqual(patches(calls).at(-1), [1, { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Handled' } }]);
-  // Reject at once: the sub-task goes to Working, and its finished parent with it; "Add a reason" of the notice adds the reason as one more note.
+  // Send back: the reason first; the sub-task goes to Working, and its finished parent with it.
   await row(page, 3).locator('.h5-attention-action[data-action="reject"]').tap();
-  await page.waitForFunction(sheet => document.querySelector(`${sheet} .h5-attention-group[data-group="working"] .h5-attention-row[data-id="3"]`), SHEET);
-  assert.equal(await page.locator('#h5-attention-reject').count(), 0, 'no dialog asks first');
-  assert.deepEqual(patches(calls).at(-1), [3, { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Rejected' } }]);
-  await page.locator('.h5-notice-action-button[data-action="Add a reason"]').tap();
   await page.locator('#h5-attention-reject .MuiDialog-paper').waitFor({ state: 'visible' });
   await page.locator('#h5-attention-reject-reason').fill('  Missing tests ');
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-attention-tree-reject.png') });
   await page.locator('#h5-attention-reject-confirm').tap();
   await page.locator('#h5-attention-reject').waitFor({ state: 'detached' });
-  assert.deepEqual(patches(calls).at(-1), [3, { activity: { kind: 'note', text: 'Rejected: Missing tests' } }]);
+  await page.waitForFunction(sheet => document.querySelector(`${sheet} .h5-attention-group[data-group="working"] .h5-attention-row[data-id="3"]`), SHEET);
+  assert.deepEqual(patches(calls).at(-1), [3, { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Rejected: Missing tests' } }]);
   assert.deepEqual(await idsIn(page, 'working'), [1, 10, 16, 11, 13, 12, 2, 3]);
   assert.deepEqual(await idsIn(page, 'needs_you'), [4]);
   // A failed button: drawn at once, then put back with a notice.
@@ -563,13 +561,13 @@ async function testChinese(browser) {
   const { context, page, errors } = await openPage(browser, { viewport: { width: 390, height: 844 }, zh: true });
   await openSheet(page, 'tap');
   await page.waitForFunction(sheet => document.querySelector(`${sheet} .h5-attention-action[data-action="confirm"]`).textContent === '\u786e\u8ba4', SHEET);
-  assert.deepEqual(await row(page, 2).locator('.h5-attention-action').allTextContents(), ['\u786e\u8ba4', '\u6253\u56de']);
+  assert.deepEqual(await row(page, 2).locator('.h5-attention-action').allTextContents(), ['\u786e\u8ba4', '\u9000\u56de\u2026']);
   assert.deepEqual(await row(page, 1).locator('.h5-attention-action').allTextContents(), ['\u5df2\u5904\u7406']);
   assert.equal(await row(page, 10).locator('.h5-attention-fold').getAttribute('aria-label'), '\u6298\u53e0\u5b50\u4efb\u52a1');
   // The phone's sections, the Done line and the review line without a reason.
   assert.deepEqual(await page.locator(`${SHEET} .h5-attention-group-label`).allTextContents(), ['\u9700\u8981\u4f60', '\u8fdb\u884c\u4e2d', '\u5f85\u529e']);
   assert.equal(await page.locator('#h5-attention-closed-toggle .h5-attention-group-title').textContent(), '\u5df2\u5b8c\u6210\uff1a1');
-  assert.equal(await row(page, 3).locator('.h5-attention-reason').textContent(), '\u7b49\u4f60\u786e\u8ba4');
+  assert.equal(await row(page, 3).locator('.h5-attention-reason').textContent(), '\u5df2\u5b8c\u6210\uff0c\u8bf7\u68c0\u67e5\u5e76\u786e\u8ba4\u3002');
   await row(page, 11).locator('.h5-attention-open').tap();
   await page.locator('#h5-attention-edit .MuiDialog-paper').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#h5-attention-edit-more-toggle').textContent(), '\u66f4\u591a\u94fe\u63a5\u3001\u81ea\u5b9a\u4e49\u72b6\u6001\u3001\u7ed3\u679c\u3001\u4e0a\u7ea7\u4efb\u52a1');

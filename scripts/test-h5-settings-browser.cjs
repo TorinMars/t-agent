@@ -3,7 +3,7 @@
 // computer layout, the order, the aliases of the old group ids, 320 / 390 px and Chinese are in scripts/test-h5-settings-layout-browser.cjs.
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
-const { openGroup: openSettingsGroup, listedTitles } = require('./settings-test-helper.cjs');
+const { openRow, openGroup: openSettingsGroup, listedTitles } = require('./settings-test-helper.cjs');
 const { answerConfirm } = require('./h5-confirm-helper.cjs');
 const { backToList } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
@@ -69,11 +69,11 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(await page.locator('#h5-update-check, #h5-update-log, #h5-update-hint').count(), 0, 'the updater moved to the header Update button');
     // The header Update button reads the update state for its red dot when the page loads; that is not a settings read.
     const openGroup = id => openSettingsGroup(page, id);
-    // T-Attention reads its list (and opens its live stream) when the page loads, for the badge of row 2: not a settings read either. Nor is the
+    // T-Attention reads its list (and opens its live stream) when the page loads, for the badge of row 2, and its Updates once (attention-feed.mjs): not settings reads either. Nor is the
     // plan usage of the session header (GET /api/agent-usage, docs/design/plan-usage-page.md).
     // Linked services is read when the sheet opens: an older server answers 404 and the group is not drawn. So are the linked devices, the main engine and the settings
     // sync, which decide whether the tabs at the top are drawn (here: no linked device, no tabs).
-    const calls = () => page.evaluate(() => window.calls.filter(call => !call.url.startsWith('/api/system/') && !call.url.startsWith('/api/service-links') && call.url !== '/api/device-settings/devices' && call.url !== '/api/settings-sync' && call.url !== '/api/main-engine' && !/^\/api\/attention(\?|$)/.test(call.url) && !call.url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(call.url) && call.url !== '/api/apps' && !call.url.startsWith('/api/usage-time/summary') && !/^\/api\/(plugin-market\/(status|installed)|attention\/(plugins|market))$/.test(call.url))); // the rows of the home's Apps section read the apps and their use, and the counts of "Apps and plugins" (catalogue-read.mjs); the first screen reads the two usage switches (usage-track.mjs, usage-time.mjs)
+    const calls = () => page.evaluate(() => window.calls.filter(call => !call.url.startsWith('/api/system/') && !call.url.startsWith('/api/service-links') && call.url !== '/api/device-settings/devices' && call.url !== '/api/settings-sync' && call.url !== '/api/main-engine' && !/^\/api\/attention(\/updates)?(\?|$)/.test(call.url) && !call.url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(call.url) && call.url !== '/api/apps' && !call.url.startsWith('/api/usage-time/summary') && !/^\/api\/(plugin-market\/(status|installed)|attention\/(plugins|market))$/.test(call.url))); // the rows of the home's Apps section read the apps and their use, and the counts of "Apps and plugins" (catalogue-read.mjs); the first screen reads the two usage switches (usage-track.mjs, usage-time.mjs)
     assert.equal(await page.locator('#h5-settings-tabs').count(), 0, 'no tabs without a linked device');
     const GROUPS = ['New sessions', 'Translation and voice input', 'Touch, sound and vibration', 'Engines', 'Keys and storage', 'Account and security', 'Phone and Mac apps', 'Apps and plugins', 'Connection details', 'Environment', 'Usage recording', 'Changes by agent sessions', 'Version and updates']; // the group rows of the home, in the order of its sections (the page rows and the app rows are not groups)
     assert.equal((await calls()).length, 0, 'nothing is read until a group is opened');
@@ -111,9 +111,11 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
 
     // Image and file upload (Alibaba Cloud OSS, then Tencent Cloud COS: one group each): values are echoed, the secret is never shown, and an empty secret is sent so the server keeps the saved one.
     await openGroup('alibaba-cloud');
+    await openRow(page, 'oss');
     await page.waitForFunction(() => document.getElementById('h5-oss-bucket').value === 'b1');
     assert.equal(await page.inputValue('#h5-oss-accessKeySecret'), '');
-    assert.equal(await page.locator('#h5-oss-secret-hint').textContent(), 'Secret saved; leave empty to keep it.');
+    assert.equal(await page.getAttribute('#h5-oss-accessKeySecret', 'placeholder'), 'Saved. Leave empty to keep it.');
+    assert.equal(await page.locator('#h5-oss-secret-hint').count(), 0, 'a saved secret needs no line');
     // Two cards, one per storage service, each with a switch "Use for image and file upload" that takes effect at once (turning one on turns the other off).
     assert.deepEqual(await page.locator('#h5-sec-oss-title, #h5-sec-cos-title').allTextContents(), ['Tencent Cloud COS', 'Alibaba Cloud OSS']);
     assert.equal(await page.locator('#h5-oss-enabled-desc').textContent(), 'Only one storage service is used for uploads.');
@@ -163,6 +165,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.match(refused, /refused the test file sent from this page · OSS rejected the upload \(AccessDenied\) · The bucket's hotlink protection does not allow uploads from http:\/\/app\.test\. In the OSS console, add http:\/\/app\.test to the Referer whitelist of the bucket, or allow an empty Referer · OSS said: “You are denied by bucket referer policy\.”$/, 'the test says why the bucket refused it');
     // Tencent Cloud COS has its own group and card (h5-cos-*): its own labels and hint, its own fields, and nothing of the OSS card is carried into it.
     await openGroup('tencent-cloud');
+    await openRow(page, 'cos');
     assert.equal(await page.inputValue('#h5-cos-bucket'), '', 'the OSS bucket is not carried to COS');
     assert.equal(await page.inputValue('#h5-cos-prefix'), '');
     assert.equal(await page.locator('label[for="h5-cos-accessKeyId"]').textContent(), 'SecretId');
@@ -187,13 +190,14 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.click('#h5-cos-save');
     await page.waitForFunction(() => state.oss.providers.cos.bucket === 'images-1250000000');
     // The server state changes before the page re-renders the card, so wait for the hint itself.
-    await page.waitForFunction(() => document.getElementById('h5-cos-secret-hint')?.textContent === 'Secret saved; leave empty to keep it.');
+    await page.waitForFunction(() => document.getElementById('h5-cos-accessKeySecret')?.getAttribute('placeholder') === 'Saved. Leave empty to keep it.');
     assert.equal(await page.inputValue('#h5-oss-bucket'), 'b2', 'the OSS card keeps its fields');
-    assert.equal(await page.locator('#h5-cos-secret-hint').textContent(), 'Secret saved; leave empty to keep it.');
+    assert.equal(await page.locator('#h5-cos-secret-hint').count(), 0);
     assert.equal(await page.isChecked('#h5-oss-enabled'), true, 'saving COS does not change which service uploads');
     await page.click('#h5-cos-enabled');
     await page.waitForFunction(() => state.oss.uploadProvider === 'cos' && document.getElementById('h5-cos-enabled').checked && !document.getElementById('h5-oss-enabled').checked);
     await openGroup('alibaba-cloud');
+    await openRow(page, 'oss');
     await page.click('#h5-oss-enabled');
     await page.waitForFunction(() => state.oss.uploadProvider === 'oss' && !document.getElementById('h5-cos-enabled').checked, null, { timeout: 5000 });
     // An older server has no route: the button goes away.
@@ -335,11 +339,13 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await openGroup('info');
     await page.fill('#h5-workdir', '/tmp/draft-dir');
     await openGroup('alibaba-cloud');
+    await openRow(page, 'oss');
     await page.fill('#h5-oss-bucket', 'draft-bucket');
     await openGroup('connection-details');
     await openGroup('info');
     assert.equal(await page.inputValue('#h5-workdir'), '/tmp/draft-dir', 'working directory edit kept');
     await openGroup('alibaba-cloud');
+    await openRow(page, 'oss');
     assert.equal(await page.inputValue('#h5-oss-bucket'), 'draft-bucket', 'upload edit kept');
     await openGroup('info');
     await page.fill('#h5-workdir', '/home/t/tasks');
@@ -353,6 +359,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(await page.locator('#h5-workdir-feedback').isHidden(), true, 'Saved goes at the next edit (working directory)');
     await page.fill('#h5-workdir', '');
     await openGroup('alibaba-cloud');
+    await openRow(page, 'oss');
     await page.fill('#h5-oss-bucket', 'b1');
 
     // Leaving with edits asks first: closing the page with several cards edited, then with one; Keep editing stays, Discard closes and drops the edits.
@@ -379,6 +386,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
     await page.locator('#h5-settings').waitFor({ state: 'visible' });
     await openGroup('alibaba-cloud');
+    await openRow(page, 'oss');
     await page.waitForFunction(before => window.calls.filter(call => call.url === '/api/oss/config' && call.method === 'GET').length > before, readsBefore); // read again: the discarded edit is gone
     await page.waitForTimeout(150);
     await page.fill('#h5-oss-bucket', 'edited-bucket');

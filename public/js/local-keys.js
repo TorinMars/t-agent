@@ -42,7 +42,7 @@
     ['h5-attention-collapsed', 'local', 'cache-of-shared-state', 'the collapsed T-Attention parents', false],
     ['h5-attention-add-on', 'local', 'cache-of-shared-state', 'the engine a new T-Attention task goes to', false],
     ['h5-attention-guide-open', 'local', 'cache-of-shared-state', 'the T-Attention setup guide in the panel is opened in place', false],
-    ['h5-attention-view', 'local', 'cache-of-shared-state', 'the T-Attention view: the list or the calendar', false],
+    ['h5-attention-view', 'local', 'cache-of-shared-state', 'the T-Attention view: the list, the calendar or the updates', false],
     ['h5-needs-tip', 'local', 'cache-of-shared-state', 'written by older pages only (the tip about the old phone bar); declared so that a value in the shared page state is still accepted', false],
     ['h5-chat-swipe-tip', 'local', 'cache-of-shared-state', 'the one-time tip "Swipe up for recent sessions" (a chat or a terminal, whichever came first) was shown, or the swipe was used: set to 1 once and never cleared, so the person sees it once, not once per device', false],
     ['h5-listen-position', 'local', 'cache-of-shared-state', 'where Listen was left: the mix, track, time, speed and repeat mode (a JSON text; the newest write wins), so Continue is the same on every device', false],

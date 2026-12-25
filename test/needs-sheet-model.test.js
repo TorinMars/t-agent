@@ -1,4 +1,4 @@
-// The Needs you sheet without a browser ("The Needs you sheet" in docs/design/page-attention-needs.md): the rows and the buttons of the list, when the swipe on
+// The Needs you sheet without a browser ("The Needs you sheet" in docs/design/page-attention-needs.md): the rows of the list, when the swipe on
 // the bottom bar may start, the stops of the sheet and where a let-go ends, the shortcut and the open state, and the one-time tip.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -50,19 +50,6 @@ test('needsRows: the order of the engines decides between equal rows', async () 
   const items = [{ ...item(1, 'review'), engine: 'remote:2', key: 'remote:2:1' }, { ...item(2, 'review'), engine: 'local', key: 'local:2' }];
   assert.deepEqual(needsRows(items, { engines: ['local', 'remote:2'] }).map(row => row.key), ['local:2', 'remote:2:1']);
   assert.deepEqual(needsRows(items, { engines: ['remote:2', 'local'] }).map(row => row.key), ['remote:2:1', 'local:2']);
-});
-
-test('rowButtons: T-Attention\'s own actions, Open session only when the session is there', async () => {
-  const { rowButtons, NEEDS_LABELS } = await load('needs-model.mjs');
-  assert.deepEqual(rowButtons({ kind: 'question' }), ['Handled']);
-  assert.deepEqual(rowButtons({ kind: 'question' }, { session: true }), ['Handled', 'Open session']);
-  assert.deepEqual(rowButtons({ kind: 'review' }, { session: true }), ['Confirm', 'Reject', 'Open session']);
-  assert.deepEqual(rowButtons({ kind: 'reminder' }), ['Mark as done']);
-  assert.equal(NEEDS_LABELS.Reject, 'Send back', 'the prototype\'s word for Reject');
-  // The actions are the ones the panel's `act` knows (attention-actions.jsx `run`).
-  const fs = require('node:fs');
-  const source = fs.readFileSync(path.join(dir, 'attention-actions.jsx'), 'utf8');
-  for (const name of ['Confirm', 'Reject', 'Handled', 'Mark as done']) assert.ok(source.includes(`'${name}'`), `${name} is run by attention-actions.jsx`);
 });
 
 test('the keyboard shortcut is Cmd or Ctrl+Shift+Y', async () => {

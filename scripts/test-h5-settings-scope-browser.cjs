@@ -138,7 +138,7 @@ async function openSheet(page) {
   await settled(page);
   // The sheet reads only the settings sync (for the tabs), the linked devices and the main engine (for the lock of the Shared tab) when it opens; the groups read nothing until opened.
   await page.waitForFunction(() => window.calls.some(call => call.url === '/api/settings-sync'));
-  const early = await page.evaluate(home => window.calls.map(call => call.url).filter(url => !['/api/settings-sync', '/api/device-settings/devices', '/api/main-engine'].includes(url) && !url.startsWith('/api/system/') && !url.startsWith('/api/service-links') && !/^\/api\/attention(\?|$)/.test(url) && !url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(url) && url !== '/api/apps' && !url.startsWith('/api/usage-time/summary') && !home.includes(url)), HOME_PLUGIN_READS); // the header's plan usage, the first screen's usage switches and the rows of the home's Apps section (settings-home-model.mjs, the counts of "Apps and plugins" included) are not settings reads
+  const early = await page.evaluate(home => window.calls.map(call => call.url).filter(url => !['/api/settings-sync', '/api/device-settings/devices', '/api/main-engine'].includes(url) && !url.startsWith('/api/system/') && !url.startsWith('/api/service-links') && !/^\/api\/attention(\/updates)?(\?|$)/.test(url) && !url.startsWith('/api/agent-usage') && !['/api/ui-events/settings', '/api/usage-time/settings'].includes(url) && url !== '/api/apps' && !url.startsWith('/api/usage-time/summary') && !home.includes(url)), HOME_PLUGIN_READS); // the header's plan usage, T-Attention's list and its Updates (read once when the page loads, attention-feed.mjs), the first screen's usage switches and the rows of the home's Apps section (settings-home-model.mjs, the counts of "Apps and plugins" included) are not settings reads
   // A computer shows the first group at once: until the tabs are known it is Info (the first group of this device), then Main engine of the Shared tab, which reads only the main engine; a phone shows the list and nothing reads.
   // '/api/restart-continue' is the switch "Continue interrupted sessions after a restart": a part of the New sessions group, the first group a computer shows, so it reads when its group opens.
   const shown = (await wideLayout(page)) ? ['/api/agent-skills', '/api/agent-skills/wanted', '/api/agent-config', '/api/restart-continue', '/api/shared-rules', '/api/remote-servers', '/api/device-tier', '/api/sign-in-handover/peers', '/auth/me', '/api/public-address/settings', '/api/claude-code', '/api/plugin-market/status'] : [];
@@ -207,16 +207,16 @@ async function testLinkedPhone(browser) {
   await toggleGroup(page, 'alibaba-cloud', press);
   await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled'));
   assert.deepEqual(await labelsOf(page, 'alibaba-cloud'), UPLOAD);
-  assert.equal(await page.locator('#h5-sec-oss .h5-scoped-heading [data-setting="oss"]').count(), 1, 'the details line sits on the heading line of the card');
+  assert.equal(await page.locator('#h5-sec-oss .h5-row-line [data-setting="oss"]').count(), 1, 'the details line sits on the row’s line');
   assert.equal(await page.locator('#h5-sec-oss [data-setting="oss"] .h5-scope-detail').textContent(), 'Waiting to reach K02');
-  assert.deepEqual(await page.locator('#h5-set-keys-storage .h5-setting-subheading').allTextContents(), ['Tencent Cloud COS', 'Alibaba Cloud OSS', 'Bailian', 'DeepSeek', 'GLM']);
+  assert.deepEqual(await page.locator('#h5-set-keys-storage .h5-setting-subheading').allTextContents(), ['File storage', 'Model providers']);
   await assertFits(page, '390 Alibaba Cloud');
   if (SHOTS) { await page.evaluate(() => document.getElementById('h5-set-keys-storage').scrollIntoView({ block: 'start' })); await settled(page); await page.screenshot({ path: path.join(SHOTS, 'settings-scope-alibaba-cloud-390.png') }); }
   await toggleGroup(page, 'alibaba-cloud', press);
   await toggleGroup(page, 'tencent-cloud', press);
   await page.waitForFunction(() => document.getElementById('h5-sec-cos'));
   assert.deepEqual(await labelsOf(page, 'tencent-cloud'), UPLOAD);
-  assert.equal(await page.locator('#h5-sec-cos .h5-scoped-heading [data-setting="oss"]').count(), 1, 'the details line sits on the heading line of the card');
+  assert.equal(await page.locator('#h5-sec-cos .h5-row-line [data-setting="oss"]').count(), 1, 'the details line sits on the row’s line');
   await toggleGroup(page, 'tencent-cloud', press);
   // The device groups of This device: no pill at all.
   await chooseTab(page, 'local', press);
@@ -379,13 +379,13 @@ async function testDesktop(browser) {
   await toggleGroup(page, 'alibaba-cloud', press);
   await page.waitForFunction(() => document.getElementById('h5-oss-agent-enabled'));
   assert.deepEqual(await labelsOf(page, 'alibaba-cloud'), UPLOAD);
-  // On a wide sheet the details line is on the same line as its heading.
-  const same = await page.evaluate(() => [...document.querySelectorAll('#h5-set-keys-storage .h5-scoped-heading')].filter(row => row.querySelector('.h5-scope')).every(row => {
-    const heading = row.querySelector('.h5-setting-subheading').getBoundingClientRect();
-    const label = row.querySelector('.h5-scope').getBoundingClientRect();
-    return label.left > heading.right - 1 && Math.abs((label.top + label.bottom) / 2 - (heading.top + heading.bottom) / 2) < 6;
+  // On a wide sheet the details line is on the same line as the name of its row.
+  const same = await page.evaluate(() => ['oss', 'cos'].every(sec => {
+    const name = document.getElementById(`h5-sec-${sec}-title`).getBoundingClientRect();
+    const label = document.querySelector(`#h5-sec-${sec} .h5-row-line .h5-scope`).getBoundingClientRect();
+    return label.left > name.right - 1 && Math.abs((label.top + label.bottom) / 2 - (name.top + name.bottom) / 2) < 6;
   }));
-  assert.ok(same, 'labels sit beside their headings');
+  assert.ok(same, 'labels sit beside their names');
   assert.deepEqual(errors, []);
   await context.close();
 }

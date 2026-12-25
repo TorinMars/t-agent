@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import ButtonBase from '@mui/material/ButtonBase';
 import Card from '@mui/material/Card';
 import IconButton from '@mui/material/IconButton';
 import MenuItem from '@mui/material/MenuItem';
@@ -15,7 +16,8 @@ import { TOUCH, dense } from './theme.mjs';
 
 // Settings as rows ("Settings rows" in docs/design/settings-rows.md): a part is a small heading over one surface of rows (`SettingsPart`), a setting is
 // one row (`SettingRow`) with its name, at most one dim line and one control; a choice is saved when it is made (`SwitchSettingRow`, `ChoiceRow`,
-// with `useRowSave`), and `ListRow` is one line of a list. Every number comes from `theme.settings`. Test hooks: `.h5-setting-part`, `.h5-row`.
+// with `useRowSave`), and `ListRow` is one line of a list. A service that is saved with a button is a row that opens its form in place (`more` of
+// `SettingRow`, with `FormRows`, `FieldGrid`, `HowItWorks` and `FormActions`). Every number comes from `theme.settings`. Test hooks: `.h5-setting-part`, `.h5-row`.
 
 // A phone: the name and the control share the first line, the dim line goes under them over the whole width.
 const NARROW = '@media (max-width: 599.95px)';
@@ -61,9 +63,129 @@ const rowSx = theme => ({
 });
 const denseRow = theme => dense({ paddingTop: `${theme.settings.pointer.padY}px`, paddingBottom: `${theme.settings.pointer.padY}px`, minHeight: theme.settings.pointer.row });
 
+// The opening and closing of a row's block (the details of a list row, the form of a form row): closed at first. `rowKey`: inside `FormRows` the
+// rows share one open row, so opening one closes the other; else the state is the row's own and stored nowhere.
+const OpenRow = createContext(null);
+function useDisclosure(rowKey, id) {
+  const group = useContext(OpenRow);
+  const [own, setOwn] = useState(false);
+  const ownId = useId();
+  const shared = group && rowKey ? group : null;
+  const open = shared ? shared.open === rowKey : own;
+  const toggle = () => (shared ? shared.choose(open ? null : rowKey) : setOwn(value => !value));
+  return { open, toggle, blockId: id || ownId };
+}
+
+// The form rows of one page: at most one is open. `request` ({ section, seq }, from `ui.actions.openSettings(id)`) opens the row named by the section
+// when it is one of `keys`; another section leaves the rows as they are (the group brings it into view, Form.jsx).
+export function FormRows({ keys, request = null, children }) {
+  const [open, choose] = useState(null);
+  const seen = useRef(null);
+  useEffect(() => {
+    if (!request || seen.current === request.seq) return;
+    seen.current = request.seq;
+    if (keys.includes(request.section)) choose(request.section);
+  }, [request]); // eslint-disable-line react-hooks/exhaustive-deps -- `keys` is fixed
+  return <OpenRow.Provider value={{ open, choose }}>{children}</OpenRow.Provider>;
+}
+
+// The chevron at the end of a row that opens: down when closed, up when open.
+const Chevron = ({ open }) => <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', transform: open ? 'rotate(180deg)' : 'none' }}><Icon name="down" size={16} /></Box>;
+
+// A row whose whole first line is the button that opens its form under it ("A row that opens a form" in docs/design/settings-rows.md). The form stays
+// mounted while closed, so what was typed is kept; a closed row whose form has edits that are not saved (`unsaved`) says so instead of `state`.
+function FormRow({ className, rowKey, title, titleId, side, desc, descId, state, unsaved, more, moreId, ...rowProps }) {
+  const { open, toggle, blockId } = useDisclosure(rowKey, moreId);
+  const stateId = `${titleId}-state`;
+  const shownState = !open && unsaved ? <RowState tone="warning">{t('Not saved')}</RowState> : state;
+  return (
+    <Box className={['h5-row h5-form-row', className].filter(Boolean).join(' ')} {...rowProps} sx={theme => ({ borderTop: `1px solid ${theme.palette.divider}`, minWidth: 0 })}>
+      <ButtonBase
+        component="button" type="button" className="h5-row-line" aria-expanded={open} aria-controls={blockId}
+        aria-labelledby={shownState ? `${titleId} ${stateId}` : titleId} aria-describedby={desc ? descId || `${titleId}-desc` : undefined} onClick={toggle}
+        sx={[
+          theme => ({
+            ...rowSx(theme), borderTop: 0, width: '100%', textAlign: 'left', display: 'grid', columnGap: `${theme.settings.gap}px`, alignItems: 'center', alignContent: 'center',
+            gridTemplateColumns: 'minmax(0, 1fr) auto auto', [NARROW]: { gridTemplateColumns: `minmax(${theme.settings.nameShare}, 1fr) minmax(0, auto) auto` },
+            '&:hover': { backgroundColor: theme.palette.action.hover }, '&.Mui-focusVisible': { backgroundColor: theme.palette.action.focus },
+            ...(desc ? { minHeight: theme.settings.touch.twoLines } : {}),
+          }),
+          theme => denseRow(theme), desc ? theme => dense({ minHeight: theme.settings.pointer.twoLines }) : false,
+        ]}
+      >
+        <Box component="span" sx={{ gridColumn: 1, gridRow: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1, minWidth: 0, minHeight: 24, ...dense({ minHeight: 20 }) }}>
+          <Typography component="span" id={titleId} variant="body1" sx={{ overflowWrap: 'anywhere' }}>{title}</Typography>
+          {side}
+        </Box>
+        {desc ? (
+          <Typography
+            component="span" id={descId || `${titleId}-desc`} variant="body2" color="text.secondary" className="h5-setting-hint"
+            sx={{ gridColumn: 1, gridRow: 2, display: 'block', overflowWrap: 'anywhere', ...dense({ typography: 'caption', lineHeight: '18px' }), [NARROW]: { gridColumn: '1 / -1', mt: 0.25 } }}
+          >{desc}</Typography>
+        ) : null}
+        <Box component="span" id={stateId} className="h5-row-state" sx={{ gridColumn: 2, gridRow: desc ? '1 / span 2' : 1, display: 'flex', justifyContent: 'flex-end', textAlign: 'right', minWidth: 0, [NARROW]: { gridRow: 1 } }}>{shownState}</Box>
+        <Box component="span" sx={{ gridColumn: 3, gridRow: desc ? '1 / span 2' : 1, display: 'inline-flex', color: 'text.secondary', [NARROW]: { gridRow: 1 } }}><Chevron open={open} /></Box>
+      </ButtonBase>
+      <Reveal
+        in={open} id={blockId} role="region" aria-labelledby={titleId} className="h5-row-form"
+        sx={theme => ({ minWidth: 0, padding: `${theme.settings.form.gap}px ${theme.settings.padRight}px ${theme.settings.form.padBottom}px ${theme.settings.padLeft}px`, '&[hidden]': { display: 'none' } })}
+      >{more}</Reveal>
+    </Box>
+  );
+}
+
+// Fields two beside each other with a pointer when the form is wide enough (`settings.form.twoColumns`), one a row otherwise. A field that takes the
+// whole row has the class `h5-field-wide`.
+export function FieldGrid({ children }) {
+  return (
+    <Box sx={{ containerType: 'inline-size', minWidth: 0 }}>
+      <Box
+        className="h5-field-grid"
+        sx={theme => ({
+          display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', alignItems: 'start', columnGap: `${theme.settings.form.columnGap}px`, rowGap: `${theme.settings.form.rowGap}px`,
+          '& > *': { minWidth: 0 }, '& > .h5-field-wide': { gridColumn: '1 / -1' },
+          ...dense({ [`@container (min-width: ${theme.settings.form.twoColumns}px)`]: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } }),
+        })}
+      >{children}</Box>
+    </Box>
+  );
+}
+
+// The column of a form's parts. Locked by the main engine (SharedLock), it is dimmed as the cards are.
+export function FormColumn({ children, ...rest }) {
+  return <Box {...rest} sx={theme => ({ display: 'flex', flexDirection: 'column', minWidth: 0, gap: `${theme.settings.form.gap}px`, '& > p': { m: 0 }, 'fieldset.h5-main-locked &': { opacity: 0.72 } })}>{children}</Box>;
+}
+
+// "How it works": a text button that opens a dim block of explanation under it.
+export function HowItWorks({ textId, children }) {
+  const { open, toggle, blockId } = useDisclosure(null, textId);
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0 }}>
+      <Button className="h5-how-button" aria-expanded={open} aria-controls={blockId} onClick={toggle} startIcon={<Chevron open={open} />} sx={{ ml: -1 }}>{t('How it works')}</Button>
+      <Reveal in={open} id={blockId} sx={{ typography: 'body2', color: 'text.secondary', overflowWrap: 'anywhere', ...dense({ typography: 'caption' }) }}>{children}</Reveal>
+    </Box>
+  );
+}
+
+// The actions of a form: destructive text buttons (`start`) at the left end, the others at the right end; both wrap.
+export function FormActions({ start = null, children }) {
+  return (
+    <Box className="h5-setting-actions" sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, ml: -1 }}>{start}</Box>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 1, ml: 'auto' }}>{children}</Box>
+    </Box>
+  );
+}
+
 // The name, the dim line, the control and what goes under them, as a grid. `side` is drawn beside the name (a scope label). `error` is one sentence in
 // the error colour under the dim line; `extra` is a full-width block under the row (a warning, a sync note). `rowProps` go to the row's element.
-export function SettingRow({ component = 'div', className, title, titleId, titleClassName, desc = null, descId, side = null, control = null, error = '', errorId, extra = null, disabled = false, sx, ...rowProps }) {
+// With `more` (a form; `moreId` names its block) the row is a form row instead: its line is one button with a `state` at its end, and `rowKey` names it
+// among the rows of `FormRows`; `control`, `error` and `extra` are not drawn there.
+export function SettingRow(props) {
+  return props.more ? <FormRow {...props} /> : <PlainRow {...props} />;
+}
+
+function PlainRow({ component = 'div', className, title, titleId, titleClassName, desc = null, descId, side = null, control = null, error = '', errorId, extra = null, disabled = false, sx, ...rowProps }) {
   return (
     <Box
       component={component} className={['h5-row', className].filter(Boolean).join(' ')} {...rowProps}
@@ -268,11 +390,9 @@ export function RowState({ tone = 'default', className, children, ...rest }) {
 // the row's quiet details ("A list row's details" in docs/design/settings-rows.md), closed at first, opened by the chevron button or by a press on
 // the line; `moreId` is the id of the block.
 export function ListRow({ title, detail, detailTitle, detailClassName, state = null, action = null, children = null, more = null, moreId, className, ...rest }) {
-  const [open, setOpen] = useState(false);
-  const ownId = useId();
-  const blockId = moreId || ownId;
+  const { open, toggle, blockId } = useDisclosure(null, moreId);
   // A press on the line itself; its controls and the blocks under it keep their own presses (their text can be selected).
-  const press = event => { if (!event.target.closest('button, a, input, label, .h5-list-under')) setOpen(value => !value); };
+  const press = event => { if (!event.target.closest('button, a, input, label, .h5-list-under')) toggle(); };
   return (
     <Box
       className={['h5-row', className].filter(Boolean).join(' ')} {...rest} onClick={more ? press : undefined}
@@ -289,12 +409,12 @@ export function ListRow({ title, detail, detailTitle, detailClassName, state = n
       <Box component="span" sx={{ gridArea: 'action', display: 'flex', justifyContent: 'flex-end', minWidth: 0 }}>{action}</Box>
       {more ? (
         <IconButton
-          className="h5-list-more" aria-expanded={open} aria-controls={blockId} aria-label={t('Details')} title={t('Details')} onClick={() => setOpen(value => !value)}
+          className="h5-list-more" aria-expanded={open} aria-controls={blockId} aria-label={t('Details')} title={t('Details')} onClick={toggle}
           sx={theme => ({
             gridArea: 'more', padding: 0, width: theme.settings.touch.control, height: theme.settings.touch.control, marginRight: -1,
             ...dense({ width: theme.settings.pointer.control, height: theme.settings.pointer.control }),
           })}
-        ><Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', transform: open ? 'rotate(180deg)' : 'none' }}><Icon name="down" size={16} /></Box></IconButton>
+        ><Chevron open={open} /></IconButton>
       ) : null}
       {children ? <Box className="h5-list-under" sx={{ gridColumn: '1 / -1', minWidth: 0 }}>{children}</Box> : null}
       {more ? (

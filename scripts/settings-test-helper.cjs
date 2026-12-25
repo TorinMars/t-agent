@@ -57,6 +57,15 @@ async function openGroup(target, id, tab = null) {
   }
 }
 
+// A row of "Keys and storage" that opens its form (`cos`, `oss`, `deepseek`, `glm`): opened, unless it is open already. `force`: a phone's test may
+// have the row under a sticky bar.
+async function openRow(target, sec) {
+  const line = target.locator(`#h5-sec-${sec} .h5-row-line`);
+  await line.waitFor({ state: 'visible' });
+  if ((await line.getAttribute('aria-expanded')) !== 'true') await line.click();
+  await target.locator(`#h5-sec-${sec} .h5-row-form`).waitFor({ state: 'visible' });
+}
+
 // On a phone: back from a group's page to the group list (nothing to do when the list is shown, or on a computer).
 async function backToList(target) {
   if (await wideLayout(target)) return;
@@ -147,4 +156,4 @@ async function closeMouseHandle(page) {
 // The ids the header's More menu no longer holds.
 const GONE_FROM_MORE = ['h5-mouse-ball-program', 'h5-mouse-handle-shown', 'h5-handle-fan-switch', 'h5-handle-fade-switch', 'h5-header-vscode', 'h5-header-workflow'];
 
-module.exports = { openMouseHandle, closeMouseHandle, GONE_FROM_MORE, openGroup, backToList, groupShown, listedGroups, listedTitles, engineAction, engineActions, wideLayout, openPluginPage, closePluginPage, pluginPage };
+module.exports = { openRow, openMouseHandle, closeMouseHandle, GONE_FROM_MORE, openGroup, backToList, groupShown, listedGroups, listedTitles, engineAction, engineActions, wideLayout, openPluginPage, closePluginPage, pluginPage };

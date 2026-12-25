@@ -2,13 +2,13 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-The owner's request (2026-12-25, prototypes pr-dn7f52ia85 and pr-sxcmyw02at): Settings was long (New sessions was about 1700px on a computer and 2700px on a phone) because a setting was a full-width field in a card with paragraphs around it and often a Save button. It is now rows. Built so far: New sessions and Touch, sound and vibration; the other groups still use `Section`, `SettingsCard` and `SwitchRow` of `Form.jsx` and move to these components later.
+The owner's request (2026-12-25, prototypes pr-dn7f52ia85 and pr-sxcmyw02at): Settings was long (New sessions was about 1700px on a computer and 2700px on a phone) because a setting was a full-width field in a card with paragraphs around it and often a Save button. It is now rows. Built so far: New sessions, Touch, sound and vibration and Keys and storage; the other groups still use `Section`, `SettingsCard` and `SwitchRow` of `Form.jsx` and move to these components later.
 
 ## The rules
 
 1. **A part is a small heading over one surface of rows.** The heading is an `h3` with an id (the MD2 overline in the secondary text colour), its scope label beside it, one surface (a `Card`, 8px corners, no padding) with a 1px divider between rows, and one hint under the surface for what explains the whole part. A part that keeps its own section has the title id `h5-sec-<id>-title`; a surface that groups several parts has `h5-rows-<slug>-title` (`sessions`, `rules-skills`) and its section is `aria-labelledby` it. A row's name is not a heading (no `h3` or `h4`): an index of the page lists every visible `h3` with an id.
 2. **One setting is one row**: its name (body), at most one dim line under it, and one control (switch, select, small field, text button or state). A scope label of one row sits after the name.
-3. **A choice is saved when it is made.** No Save button. "Saved" shows beside the control for 1.5s (announced politely); a failed save puts the stored value back and shows one sentence in the error colour under the dim line; the control is disabled while a save is on its way.
+3. **A choice is saved when it is made**, a form that is saved with a button is a row that opens in place ("A row that opens a form"). No Save button for a choice. "Saved" shows beside the control for 1.5s (announced politely); a failed save puts the stored value back and shows one sentence in the error colour under the dim line; the control is disabled while a save is on its way.
 4. **Sizes** (all in `theme.settings`, `theme.mjs`): with a pointer a one-line row is 36px and a two-line row at least 44px, 16px left and 12px right, the select 224px; in touch input mode a row is at least 48px and every control has a touch area of at least 44 x 44px.
 5. **A phone** (under 600px): the name and the control share the first line, the dim line goes under them over the whole width, a select is a plain value in the primary colour whose long text wraps inside its own part, and "Saved" lies over the row's top padding so nothing moves.
 6. Nothing moves. A part that opens in place (the custom model name) uses `Reveal`.
@@ -21,7 +21,20 @@ The owner's request (2026-12-25, prototypes pr-dn7f52ia85 and pr-sxcmyw02at): Se
 - `ChoiceRow({ id, sec, title, value, options, save(value), errorValue, extra(shown) })`: a select that saves at once.
 - `ButtonRow({ buttonId, buttonLabel, onClick })`, `ListRow({ title, detail, state, action, more, moreId })`, `RowState({ tone })`.
 - `RowAnchor({ sec })`: the `#h5-sec-<sec>` around one row, so a link or a search hit scrolls to it. `RowNotes`: what a row says after itself.
+- `SettingRow({ more, moreId, rowKey, state, unsaved })`, `FormRows`, `FormColumn`, `FieldGrid`, `HowItWorks`, `FormActions`: a row that opens a form.
 - `useRowSave()` / `SavedMark`: the saving of a row. `save` returning `false` means nothing was saved; a throw is a failure.
+
+## A row that opens a form
+
+A service that is set up with fields and saved with a button is one row with its state; its form opens only when the person presses the row. `SettingRow` with `more` (the form; `moreId` names the block) shares the opening and closing with `ListRow` (`useDisclosure`), with one difference:
+
+- The whole first line is one button (`.h5-row-line`; Enter and Space work): `aria-expanded`, `aria-controls`, named by the row's name and `state`, the chevron at its end (decorative). The dim line says what is set up, never a description, and `side` is the scope label beside the name.
+- The form opens under the line (`Reveal`, `role="region"` labelled by the name) and stays mounted while closed, so typed text is kept. A closed row whose form has edits that are not saved (`unsaved`) shows "Not saved" in the warning tone instead of its state.
+- Inside `FormRows({ keys, request })` at most one row is open (`rowKey`); a request from `openSettings(id)` whose section is one of `keys` opens that row, and the group brings it into view (another section only scrolls).
+- A locked part (the main engine) still opens: the form is locked inside (`SharedLock`), not the row.
+- Touch input mode: the line is at least 48px and every control at least 44px.
+
+Inside the form: `FormColumn` (the parts, 12px apart), `FieldGrid` (two equal columns with a pointer once the form is 600px wide, else one; `.h5-field-wide` takes a whole row), `HowItWorks` (a text button with a chevron that opens a dim explanation), and `FormActions` (destructive text buttons at the left end in the error colour, the others at the right, wrapping). The numbers are `theme.settings.form`.
 
 ## A list row's details
 
@@ -38,6 +51,7 @@ What is quiet about a row (worth knowing, not worth a line) is not a `title`: a 
 - **Sessions**: "Continue interrupted sessions after a restart" and "Claude sessions on this device open in".
 - **Rules and skills on every device**: Shared rules (the line count and the Edit button; how the rules reach CLAUDE.md is said in the editor) and a switch per skill.
 - **Agent skills**: one line per skill and agent: name, "Claude Code · path", state, Install or Update. The row's details hold the description, the shared choice, the version, the last automatic update and the whole path; what needs a look is under the line.
+- **Keys and storage** (`SettingsGroups.jsx`): part "File storage" (Tencent Cloud COS and Alibaba Cloud OSS as form rows, `StorageSettings.jsx`, and the tcli switch) and part "Model providers" (DeepSeek, GLM and Bailian as form rows, `AgentBackends.jsx` and `BailianSettings.jsx`; Bailian's region is saved when chosen, inside its form). What a row says is in `keys-rows.mjs` (test/h5-keys-rows.test.js; the page: scripts/test-h5-settings-keys-browser.cjs).
 - **Touch, sound and vibration**: key vibration (a radio row per strength, or one row with "This device cannot vibrate"), "Play a short sound" and the four mouse handle switches.
 
 ## Errors

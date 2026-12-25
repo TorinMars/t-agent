@@ -21,7 +21,7 @@ A shell notebook is a session of a task after Claude and New Terminal: cells of 
 
 `Notebook.mount(host, options)` (and `NotebookUI.mount`) returns `{ destroy(), flush(), setActive(on), setTerminal(term), action(name) }`. The contract's options: `api` (`{ get, post }`, errors with `.status` and the code as `.message`), `base` (`{tasksBase}/:id/notebooks/:tid`), `notebookId`, `title`, `notify(message, kind)`, `onTitle(title)`. The page adds:
 
-- `term: { font, size, row }`: the terminals' font family, size and measured row height (`publishChatLook`); `setTerminal` hands over new ones when the input mode changes. The view is drawn on that grid.
+- `term: { font, size, row }`: the terminals' font family, size and measured row height (`publishTermLook`); `setTerminal` hands over new ones when the input mode changes. The view is drawn on that grid.
 - `undoable(text, undo, end, ms)`: a capsule with Undo (`ui.notify`); `end` runs once the capsule is gone and Undo was not pressed; it answers a function that takes the capsule down.
 - `reducedMotion()`: the Motion setting.
 - `onStatus({ path, saved, live, everLive, kernel: { text, tone }, line, running, queued, code })`: the header and the task list follow it.

@@ -1,14 +1,14 @@
-// The bottom of a Claude chat: the input row and the two footer rows that look and work like the bottom of a Claude session in a terminal ("The input row and
-// the footer rows" in docs/design/claude-chat-page.md), in real headless Chromium. The chat runs against a stand-in engine with the `/chat` routes of
-// test-support/claude-chat-fixtures.js; the terminal it is measured against is the row's own kit (scripts/h5-input-row-kit.cjs). Claude is never started.
-// - the look at 390 and 320px and on a computer, in English and Chinese, beside the terminal's row in the same window: the font, the height of one terminal
-//   row, the mark, its place, the background; no box, no radius; a rule above and below; the footer rows in the same font and height;
-// - typing and sending (translated; the arrow held for half a second: translated), a long draft that grows upward, Stop while Claude works, a request card and
-//   thumbnails above the row, the model, mode and limit of the footer, the mark that only gives the focus;
+// The bottom of a Claude chat: the input box and the two rows under it ("The input box and the rows under it" in docs/design/claude-chat-page.md), in
+// real headless Chromium against a stand-in engine with the `/chat` routes of test-support/claude-chat-fixtures.js. Claude is never started.
+// - the geometry at 390 and 320px (touch), on a computer and on a narrow one, in English and Chinese: the box as wide as the reading column, the draft's
+//   first letter and the rows' first words on the answer's text, the folder under the end of the person's message, the rows outside the box, the box's
+//   height and growth, the fonts, the tap areas;
+// - typing and sending (translated; the arrow held for half a second: a new line), a long draft that grows upward, Stop while Claude works, a request card
+//   on the box, images in the box, the model, mode and limit of the rows;
 // - the tools: a phone's plus opens the floating window (the commands, an image, Docs), a computer's plus and a right click the dense menu;
-// - Recent sessions by a pull up on the row and on the footer; the microphone held and released sends as spoken;
-// - the switch "Input line over the prompt" off brings the classic composer and its status line back, and on again the row.
-// SCREENSHOTS=<dir> saves the pictures, with the chat and the terminal side by side (`side-<phone|computer>.png`).
+// - Recent sessions by a pull up on the box and on the rows; the microphone held and released sends as spoken;
+// - the switch "Input line over the prompt" off brings the classic composer and its status line back, and on again the box.
+// SCREENSHOTS=<dir> saves the pictures.
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -17,7 +17,6 @@ const path = require('node:path');
 const express = require('express');
 const { settled } = require('./browser-test-wait.cjs');
 const fx = require('../test-support/claude-chat-fixtures');
-if (process.env.SCREENSHOTS) process.env.H5_SHOT_DIR = process.env.SCREENSHOTS; // the terminal's picture at the same scale
 const kit = require('./h5-input-row-kit.cjs');
 
 process.env.T_AGENT_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ta-chat-row-'));
@@ -26,8 +25,7 @@ const root = path.resolve(__dirname, '..');
 const SHOTS = process.env.SCREENSHOTS || '';
 const WAIT = { timeout: 10000 };
 const CWD = '/work/fix-login';
-const GREEN = 'rgb(102, 187, 106)';
-// The theme's `inputRow`: the model and the plan's usage, the effort, the rows' text, a warning (and the auto mode), the background tasks.
+// The theme's `inputRow`: the model and the plan's usage, the effort, the rows' text, a warning (and the auto mode), the background tasks. PAGE_FONT: the theme's.
 const [YELLOW, LIGHT, DIM, WARNING, CYAN] = ['rgb(255, 183, 77)', 'rgb(238, 238, 238)', 'rgb(153, 153, 153)', 'rgb(255, 167, 38)', 'rgb(41, 182, 246)'];
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const { near } = kit;
@@ -108,123 +106,115 @@ async function openPage(browser, base, { width, height, touch = false, zh = fals
   return { context, page, errors, touch, press: locator => (touch ? locator.tap() : locator.click()) };
 }
 const rowOn = page => page.waitForFunction(() => document.getElementById('h5-bottom')?.getAttribute('data-block') === 'chat' && document.querySelector('#h5-chat-footer .h5-chat-footer-info'), null, WAIT);
+// The history is drawn too: the geometry is measured against its answer and the person's message.
+const said = page => page.waitForFunction(() => document.querySelector('.h5-chat-md') && document.querySelector('.h5-chat-bubble') && document.querySelector('.h5-chat-model-name'), null, WAIT);
 const rect = kit.rect;
 
-// How the row looks: the same reading over a chat and over a terminal.
-const lookOf = page => page.evaluate(() => {
-  const input = document.getElementById('h5-translate-input');
-  const i = getComputedStyle(input);
-  const [f, a] = [document.getElementById('h5-translate').getBoundingClientRect(), document.getElementById('h5-terminal').getBoundingClientRect()];
-  const surface = node => { for (let at = node; at; at = at.parentElement) { const c = getComputedStyle(at).backgroundColor; if (c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent') return c; } return ''; };
-  return { font: i.fontFamily, size: i.fontSize, color: i.color, hint: `${getComputedStyle(input, '::placeholder').color} ${getComputedStyle(input, '::placeholder').opacity} ${i.opacity}`, radius: getComputedStyle(document.getElementById('h5-translate')).borderRadius,
-    border: getComputedStyle(document.getElementById('h5-translate')).borderTopWidth, caret: i.caretColor,
-    height: f.height, end: a.right - f.right, surface: surface(input), text: input.getBoundingClientRect().left + parseFloat(i.paddingLeft) - a.left, words: input.placeholder, fits: input.scrollWidth <= input.clientWidth + 1 };
-});
-// The rows under and around it: the rules, the footer rows.
-const frameOf = page => page.evaluate(() => {
-  const bar = document.getElementById('h5-bottom');
-  const b = bar.getBoundingClientRect();
-  const f = document.getElementById('h5-translate').getBoundingClientRect();
-  const rows = ['.h5-chat-footer-info', '.h5-chat-footer-mode'].map(name => { const node = document.querySelector(name); const r = node.getBoundingClientRect(); const s = getComputedStyle(node); return { top: r.top, height: r.height, left: r.left, right: r.right, font: s.fontFamily, size: s.fontSize, color: s.color, over: node.scrollWidth - node.clientWidth, drop: node.dataset.drop || '' }; });
-  const parts = [...document.querySelectorAll('.h5-chat-footer-info > [data-part]')].map(node => { const r = node.getBoundingClientRect(); return { name: node.dataset.part, left: r.left, right: r.right }; }).filter(part => part.right > part.left);
-  return { top: f.top - b.top, bar: { left: b.left, right: b.right, top: b.top, bottom: b.bottom }, formBottom: f.bottom, rows, parts, window: { width: innerWidth, height: innerHeight }, terminal: document.getElementById('h5-terminal').getBoundingClientRect().bottom };
+// Where the box, the conversation and the rows are.
+const geometryOf = page => page.evaluate(() => {
+  const r = node => { const b = node.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height }; };
+  const one = selector => document.querySelector(selector);
+  const all = selector => [...document.querySelectorAll(selector)];
+  const input = one('#h5-translate-input');
+  const is = getComputedStyle(input);
+  const rows = all('.h5-chat-footer-info, .h5-chat-footer-mode').map(node => { const s = getComputedStyle(node); return { ...r(node), font: s.fontFamily, size: s.fontSize, color: s.color, over: node.scrollWidth - node.clientWidth }; });
+  const parts = all('.h5-chat-footer-info > [data-part]').map(node => ({ name: node.dataset.part, ...r(node) })).filter(part => part.width > 0);
+  const card = one('#h5-bottom .h5-composer');
+  return {
+    window: { width: innerWidth, height: innerHeight }, bar: r(one('#h5-bottom')), area: r(one('#h5-terminal')), box: r(card),
+    column: r(one('.h5-chat-scroll [data-rows]')), answer: r(all('.h5-chat-md').at(-1)).left, message: r(all('.h5-chat-bubble').at(-1)).right,
+    text: r(input).left + parseFloat(is.paddingLeft), field: r(input), font: is.fontFamily, size: is.fontSize, color: is.color, caret: is.caretColor, hint: getComputedStyle(input, '::placeholder').color,
+    words: input.placeholder, fits: input.scrollWidth <= input.clientWidth + 1, page: getComputedStyle(document.body).fontFamily,
+    rows, parts, model: r(one('.h5-chat-model-name')).left, mode: r(one('.h5-chat-mode-words')).left,
+    prompts: all('#h5-chat-prompt').length, inBox: card.querySelectorAll('#h5-chat-selector, #h5-chat-mode, #h5-chat-footer').length,
+  };
 });
 
-async function terminalTwin(browser, view, name) {
-  const { context, page } = await kit.openPage(browser, { translations: [], question: null }, { viewport: { width: view.width, height: view.height }, touch: Boolean(view.touch), storage: { ...kit.CLEAR, ...(view.zh ? { 'ta-lang': 'zh' } : {}) }, ...(view.zh ? { locale: 'zh-CN' } : {}) });
-  await kit.ontoPrompt(page);
-  await page.waitForTimeout(400); // the hint has faded in
-  const found = { look: await lookOf(page), cell: await kit.cellOf(page) };
-  if (SHOTS) { await settled(page); found.picture = path.join(SHOTS, `${name}-terminal.png`); await page.screenshot({ path: found.picture }); }
-  await context.close();
-  return found;
+async function geometry(page, view, name) {
+  const g = await geometryOf(page);
+  const what = `${name}: ${JSON.stringify(g)}`;
+  const touch = Boolean(view.touch);
+  assert.equal(g.prompts, 0, `no mark in a chat's box, ${what}`);
+  assert.equal(g.inBox, 0, `the model and the mode are not in the box, ${what}`);
+  near(g.box.height, touch ? 38 : 44, 1, `one line, ${what}`);
+  // The box is the reading column, with a small margin on a narrow session area.
+  const side = touch ? 4 : 8;
+  near(g.box.width, Math.min(g.column.width, g.bar.width - 2 * side), 1, `as wide as the column, ${what}`);
+  if (g.bar.width >= 760 + 2 * side) { near(g.box.left, g.column.left, 1, `left edge, ${what}`); near(g.box.right, g.column.right, 1, `right edge, ${what}`); }
+  near(g.text, g.answer, 1, `the draft on the answer's text, ${what}`);
+  near(g.model, g.answer, 1, `the model's line on the answer's text, ${what}`);
+  near(g.mode, g.answer, 1, `the mode's line on the answer's text, ${what}`);
+  near(g.parts.at(-1).right, g.message, 1, `the folder ends with the message block, ${what}`);
+  for (const row of g.rows) {
+    assert.ok(row.top >= g.box.bottom - 0.5, `the rows are under the box, ${what}`);
+    near(row.height, touch ? 20 : 18, 0.6, `the row's height, ${what}`);
+    assert.deepEqual([row.font, row.size], [g.page, '12px'], `the page's font at 12px, ${what}`);
+    assert.ok(row.over <= 1, `it fits, ${what}`);
+  }
+  near(g.rows[1].top - g.rows[0].top, touch ? 20 : 18, 1, `two rows, ${what}`);
+  near(g.rows[0].top - g.box.bottom, touch ? 4 : 6, 1, `the gap under the box, ${what}`);
+  assert.deepEqual([g.font, g.size, g.caret], [g.page, '14px', g.color], `the chat's typography and caret, ${what}`);
+  assert.ok(g.fits, `the hint fits, ${what}`);
+  g.parts.forEach((part, i) => assert.ok(part.left >= -0.5 && part.right <= view.width + 0.5 && (!i || part.left >= g.parts[i - 1].right - 0.5), `in a row, ${what}`));
+  assert.ok(g.parts[0].name === 'model' && g.parts.some(part => part.name === 'folder'), `the model first, ${what}`);
+  assert.ok(g.bar.bottom <= g.window.height + 0.5 && Math.abs(g.area.bottom - g.bar.top) < 1.5, `the conversation ends at the bottom area, ${what}`);
+  return g;
 }
-// Two pictures next to each other, at their own size.
-async function sideBySide(browser, name, files, view) {
-  if (!SHOTS) return;
-  const scale = view.touch ? 3 : 2;
-  const page = await browser.newPage({ viewport: { width: view.width * 2 + 24, height: view.height + 32 }, deviceScaleFactor: scale });
-  const image = file => `data:image/png;base64,${fs.readFileSync(file).toString('base64')}`;
-  await page.setContent(`<body style="margin:0;background:#444;color:#fff;font:14px sans-serif;display:flex;gap:24px">${files.map(([title, file]) => `<div><div style="height:32px;line-height:32px">${title}</div><img src="${image(file)}" style="width:${view.width}px;display:block"></div>`).join('')}</body>`);
-  await page.screenshot({ path: path.join(SHOTS, `side-${name}.png`) });
-  await page.close();
-}
+
+// How far a control is reached from its middle, by hit testing.
+const reach = (page, selector) => page.locator(selector).evaluate(node => {
+  const b = node.getBoundingClientRect();
+  const [x, y] = [b.left + b.width / 2, b.top + b.height / 2];
+  const own = (px, py) => { const at = document.elementFromPoint(px, py); return Boolean(at) && node.contains(at); };
+  const run = (dx, dy) => { let n = 0; while (n < 60 && own(x + dx * n, y + dy * n)) n += 1; return n; };
+  return { middle: own(x, y), width: run(-1, 0) + run(1, 0) - 1, height: run(0, -1) + run(0, 1) - 1 };
+});
 
 async function look(browser, base, engine, view) {
   const { width, touch, zh } = view;
-  const name = `${touch ? `phone-${width}` : 'computer'}${zh ? '-zh' : ''}`;
+  const name = `${touch ? `phone-${width}` : width < 1200 ? 'computer-narrow' : 'computer'}${zh ? '-zh' : ''}`;
   engine.reset();
-  const twin = await terminalTwin(browser, view, name);
   const t = await openPage(browser, base, view);
   const { page } = t;
   await rowOn(page);
+  await said(page);
   await page.mouse.move(2, 200);
   await page.evaluate(() => document.activeElement.blur());
-  const seen = await lookOf(page);
-  const what = `${name}: ${JSON.stringify({ chat: seen, terminal: twin.look, cell: twin.cell })}`;
-  for (const key of ['font', 'size', 'color', 'hint', 'surface', 'radius', 'border', 'caret']) assert.equal(seen[key], twin.look[key], `the same ${key}, ${what}`);
-  for (const key of ['height', 'text', 'end']) near(seen[key], twin.look[key], 1, `the same ${key}, ${what}`);
-  near(seen.height, twin.cell, 0.6, `one terminal row high, ${what}`);
-  // The mark is the chat's own: the glyph of Claude Code's prompt on two cells before the text, in the terminal's text colour; the caret is green.
-  const mark = await page.evaluate(() => { const m = document.getElementById('h5-chat-prompt'); const [b, s] = [m.getBoundingClientRect(), getComputedStyle(m)]; return { text: m.textContent, color: s.color, weight: s.fontWeight, tag: m.tagName, hidden: m.getAttribute('aria-hidden'), left: b.left, right: b.right, area: document.getElementById('h5-terminal').getBoundingClientRect().left }; });
-  assert.deepEqual([mark.text, mark.color, mark.weight, mark.tag, mark.hidden, seen.caret], ['\u276f\u00a0', seen.color, '400', 'SPAN', 'true', GREEN], name);
-  near(mark.left - mark.area, 4, 1, `the mark at the terminal's edge, ${name}`);
-  near(mark.right - mark.area, seen.text, 1, `the text follows the mark, ${name}`);
-  assert.equal(seen.radius, '0px', `no rounded box, ${what}`);
-  assert.equal(seen.border, '0px', `no border, ${what}`);
-  assert.ok(seen.fits, `the hint fits, ${what}`);
-  if (zh) assert.match(seen.words, /[\u4e00-\u9fff]/, name); else assert.match(seen.words, /^(Hold Send: new line|Enter sends, (Option|Alt)\+Enter translates)$/, name);
-  const frame = await frameOf(page);
-  const box = `${name}: ${JSON.stringify(frame)}`;
-  near(frame.top, twin.cell, 1, `a rule of one row above, ${box}`);
-  near(frame.rows[0].top - frame.formBottom, twin.cell, 1, `a rule of one row below, ${box}`);
-  near(frame.rows[1].top - frame.rows[0].top, twin.cell, 1, `then two rows, ${box}`);
-  for (const row of frame.rows) {
-    near(row.height, twin.cell, 0.6, `a terminal row, ${box}`);
-    assert.deepEqual([row.font, row.size], [seen.font, seen.size], `the terminal's font, ${box}`);
-    assert.ok(row.over <= 1, `it fits, ${box}`);
-  }
-  frame.parts.forEach((part, i) => assert.ok(part.left >= -0.5 && part.right <= width + 0.5 && (!i || part.left >= frame.parts[i - 1].right - 0.5), `in a row, ${box}`));
-  assert.ok(frame.parts[0].name === 'model' && frame.parts.some(part => part.name === 'folder'), `the model first, ${box}`);
-  // The words of both rows begin under the first letter of the draft; the folder's group ends at the right end of the first row.
-  const place = await page.evaluate(() => { const left = node => node.getBoundingClientRect().left; const a = left(document.getElementById('h5-terminal')); return [left(document.querySelector('.h5-chat-model-name')) - a, left(document.querySelector('.h5-chat-mode-words')) - a]; });
-  for (const at of place) near(at, seen.text, 1, `under the draft's first letter, ${box}`);
-  near(frame.parts.at(-1).right, frame.rows[0].right, 1, `the folder's group at the right end, ${box}`);
+  await settled(page);
+  const g = await geometry(page, view, name);
+  if (zh) assert.match(g.words, /[\u4e00-\u9fff]/, name); else assert.match(g.words, /^(Hold Send: new line|Enter sends, (Option|Alt)\+Enter translates)$/, name);
   // The model's line: bold, in the warm yellow of the theme, the effort lighter; the mode in Claude Code's words, dim.
   const words = await page.evaluate(() => { const of = selector => { const node = document.querySelector(selector); const s = getComputedStyle(node); return [node.textContent, s.color, s.fontWeight]; }; return { name: of('.h5-chat-model-name'), effort: of('.h5-chat-model-effort'), mode: of('#h5-chat-mode') }; });
   assert.deepEqual(words, { name: ['Sonnet 5.6', YELLOW, '700'], effort: [zh ? ' \u4e2d' : ' Medium', LIGHT, '700'], mode: [zh ? '\u2016 \u624b\u52a8\u6a21\u5f0f' : '\u2016 manual mode on', DIM, '400'] }, name);
-  assert.ok(frame.bar.bottom <= frame.window.height + 0.5 && Math.abs(frame.terminal - frame.bar.top) < 1.5, `the conversation ends at the rule, ${box}`);
   assert.equal(await page.locator('.h5-chat-statusrow, #h5-chat-plus').count(), 0, `${name}: the classic composer's line and plus are gone`);
   await shot(page, `${name}-idle`);
-  if (SHOTS && !zh && width !== 320) await sideBySide(browser, touch ? 'phone' : 'computer', [['Chat', path.join(SHOTS, `${name}-idle.png`)], ['Terminal', twin.picture]], view);
 
-  // The mark gives the focus and nothing else.
-  await t.press(page.locator('#h5-chat-prompt'));
-  await until(() => page.evaluate(() => document.activeElement.id === 'h5-translate-input'), 'the focus in the row');
-  await t.press(page.locator('#h5-chat-prompt'));
-  await page.waitForTimeout(200);
-  assert.deepEqual(await page.evaluate(() => [document.getElementById('h5-bottom').dataset.block, document.querySelectorAll('#h5-row-prompt').length, document.activeElement.id]), ['chat', 0, 'h5-translate-input'], `${name}: no fold`);
+  // An empty part of the box gives the focus and nothing else.
+  const card = await rect(page, '#h5-bottom .h5-composer');
+  const empty = { x: card.left + 4, y: (card.top + card.bottom) / 2 };
+  if (touch) await page.touchscreen.tap(empty.x, empty.y); else await page.mouse.click(empty.x, empty.y);
+  await until(() => page.evaluate(() => document.activeElement.id === 'h5-translate-input'), 'the focus in the field');
 
-  // A long draft grows upward; the mark stays on its first line and the rows under it stay.
+  // A long draft grows upward, 21px a line; the rows under it stay.
   const input = page.locator('#h5-translate-input');
   const under = async () => (await rect(page, '.h5-chat-footer-info')).top;
-  const before = { under: await under(), form: await rect(page, '#h5-translate') };
-  await input.fill('Look once more.\nToo tall still.\nMake it one line.');
-  await until(async () => (await rect(page, '#h5-translate')).height > twin.cell * 2.5, `${name}: it grows`);
+  const before = { under: await under(), box: await rect(page, '#h5-bottom .h5-composer') };
+  await input.fill(zh ? '\u518d\u770b\u4e00\u4e0b\u3002\n\u8fd8\u662f\u592a\u9ad8\u3002\n\u6539\u6210\u4e00\u884c\u3002' : 'Look once more.\nToo tall still.\nMake it one line.');
+  await until(async () => (await rect(page, '#h5-bottom .h5-composer')).height > before.box.height + 30, `${name}: it grows`);
   await settled(page);
-  const grown = { form: await rect(page, '#h5-translate'), mark: await rect(page, '#h5-chat-prompt'), area: await rect(page, '#h5-terminal'), bar: await rect(page, '#h5-bottom') };
-  near(grown.form.height, twin.cell * 3, 1.5, `${name}: three rows`);
-  near(grown.form.bottom, before.form.bottom, 1, `${name}: upward`);
-  near(await under(), before.under, 1, `${name}: the footer stays`);
-  near(grown.mark.top, grown.form.top, 1, `${name}: the mark on the first line`);
+  const grown = { box: await rect(page, '#h5-bottom .h5-composer'), area: await rect(page, '#h5-terminal'), bar: await rect(page, '#h5-bottom'), end: await rect(page, '#h5-line-mic') };
+  near(grown.box.height, before.box.height + 42, 1.5, `${name}: three lines`);
+  near(grown.box.bottom, before.box.bottom, 1, `${name}: upward`);
+  near(await under(), before.under, 1, `${name}: the rows stay`);
+  near(grown.box.bottom - grown.end.bottom, touch ? 1 : 8, 1.5, `${name}: the controls on the last line`);
   assert.ok(grown.area.bottom <= grown.bar.top + 1, `${name}: the conversation stays above`);
   await shot(page, `${name}-draft`);
   await input.fill(Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n'));
   await settled(page);
-  const most = await rect(page, '#h5-translate');
-  assert.ok(most.height <= (view.height / 2) && (await rect(page, '#h5-bottom')).bottom <= view.height + 0.5, `${name}: at most a part of the page (${most.height})`);
+  const most = await rect(page, '#h5-bottom .h5-composer');
+  assert.ok(most.height <= (view.height / 2) + 24 && (await rect(page, '#h5-bottom')).bottom <= view.height + 0.5, `${name}: at most a part of the page (${most.height})`);
   await input.fill('');
-  await until(async () => Math.abs((await rect(page, '#h5-translate')).height - twin.cell) < 1, `${name}: one row again`);
+  await until(async () => Math.abs((await rect(page, '#h5-bottom .h5-composer')).height - before.box.height) < 1, `${name}: one line again`);
 
   // Claude works: Stop at the row's end, what goes on in the second footer row, the limit in its colour in the model's line.
   engine.chat.setState('running');
@@ -255,15 +245,15 @@ async function look(browser, base, engine, view) {
   if (touch) await page.touchscreen.tap(width / 2, 60); else await page.locator('#h5-chat-panel-close').click();
   await page.locator('#h5-chat-panel').waitFor({ state: 'detached', ...WAIT });
   await settled(page);
-  const working = await frameOf(page);
-  assert.ok(working.rows.every(row => row.over <= 1 && Math.abs(row.height - twin.cell) < 0.6 && row.right <= width + 0.5), `${name}: working near the limit fits ${JSON.stringify(working)}`);
+  const working = await geometryOf(page);
+  assert.ok(working.rows.every(row => row.over <= 1 && Math.abs(row.height - (touch ? 20 : 18)) < 0.6 && row.right <= width + 0.5), `${name}: working near the limit fits ${JSON.stringify(working)}`);
   // The longest mode while working: both rows still fit, nothing wraps or runs over the edge.
   setInfo(engine, { permission_mode: 'bypassPermissions', allow_bypass: true });
   await page.locator('#h5-chat-mode[data-mode="bypassPermissions"]').waitFor(WAIT);
   await settled(page);
-  const full = await frameOf(page);
+  const full = await geometryOf(page);
   assert.ok(await tasks.evaluate(node => node.getBoundingClientRect().right <= innerWidth && node.scrollWidth <= node.clientWidth + 1), `${name}: the count of the tasks stays whole`);
-  assert.ok(full.rows.every(row => row.over <= 1 && Math.abs(row.height - twin.cell) < 0.6 && row.right <= width + 0.5), `${name}: the longest mode fits ${JSON.stringify(full)}`);
+  assert.ok(full.rows.every(row => row.over <= 1 && Math.abs(row.height - (touch ? 20 : 18)) < 0.6 && row.right <= width + 0.5), `${name}: the longest mode fits ${JSON.stringify(full)}`);
   await shot(page, `${name}-bypass`);
   setInfo(engine, { permission_mode: 'default' });
   engine.chat.tasks = [];
@@ -276,35 +266,31 @@ async function look(browser, base, engine, view) {
   await until(() => calls(engine, '/interrupt').length === 1, 'interrupt');
   assert.equal(await page.locator('#h5-chat-stop').getAttribute('aria-label'), await page.locator('#h5-chat-stop').getAttribute('title'));
 
-  // A request card stands on the row's rule.
+  // A request card stands on the box.
   engine.chat.setState('waiting');
   engine.chat.ask(fx.PERMISSION);
   await page.locator('.h5-chat-request').waitFor(WAIT);
   await settled(page);
-  const [card, bar] = [await rect(page, '.h5-chat-request'), await rect(page, '#h5-bottom')];
-  near(card.bottom, bar.top, 2, `${name}: the card sits on the bottom`);
+  const [request, on] = [await rect(page, '.h5-chat-request'), await rect(page, '#h5-bottom .h5-composer')];
+  near(request.bottom, on.top, 1, `${name}: the card stands on the box`);
   await shot(page, `${name}-request`);
   await t.press(page.locator('.h5-chat-allow'));
   await page.locator('.h5-chat-request').waitFor({ state: 'detached', ...WAIT });
   engine.chat.setState('idle');
 
-  // A finger: the row's own controls have 44 x 44px. The words of the footer rows stand 14px apart, as in a terminal, so each row has its own band: a control
-  // is reached at its middle, on at least 44px of width and 26px of height.
+  // A finger: "+", the microphone and the send mark have 44 x 44px; the rows' controls at least 44px of width, their rows being close over each other.
   if (touch) {
+    await input.fill('look');
+    await page.locator('#h5-translate-send[data-shown]').waitFor(WAIT);
     await settled(page);
-    const reach = selector => page.locator(selector).evaluate(node => {
-      const b = node.getBoundingClientRect();
-      const [x, y] = [b.left + b.width / 2, b.top + b.height / 2];
-      const own = (px, py) => { const at = document.elementFromPoint(px, py); return Boolean(at) && node.contains(at); };
-      const run = (dx, dy) => { let n = 0; while (n < 60 && own(x + dx * n, y + dy * n)) n += 1; return n; };
-      return { middle: own(x, y), up: run(0, -1), down: run(0, 1), left: run(-1, 0), right: run(1, 0) };
-    });
     const reached = {};
-    for (const selector of ['#h5-line-tools', '#h5-line-mic', '#h5-chat-mode', '#h5-chat-selector']) reached[selector] = await reach(selector);
+    for (const selector of ['#h5-line-tools', '#h5-line-mic', '#h5-translate-send', '#h5-chat-mode', '#h5-chat-selector']) reached[selector] = await reach(page, selector);
     if (view.report) console.log(`# ${name}: reach of the bottom's controls ${JSON.stringify(reached)}`);
-    for (const [selector, r] of Object.entries(reached)) assert.ok(r.middle && r.left + r.right >= 42 && r.up + r.down >= (selector.startsWith('#h5-line') ? 40 : 26), `${name}: ${selector} ${JSON.stringify(r)}`);
-    // Near the row's line is on it: 12px above focuses the field. Below, the footer words keep their taps.
-    await kit.tapBandChecks(page, { below: false, label: name });
+    for (const [selector, r] of Object.entries(reached)) {
+      const own = !selector.startsWith('#h5-chat');
+      assert.ok(r.middle && r.width >= 43 && r.height >= (own ? 43 : 20), `${name}: ${selector} ${JSON.stringify(r)}`);
+    }
+    await input.fill('');
   }
   // The model's menu and the mode's from the footer.
   await t.press(page.locator('#h5-chat-selector'));
@@ -365,11 +351,11 @@ async function look(browser, base, engine, view) {
   await offered.waitFor(WAIT);
   await settled(page);
   const list = await offered.boundingBox();
-  assert.ok(list.y + list.height <= (await rect(page, '#h5-translate')).top + 1, `${name}: the list is above the row`);
+  assert.ok(list.y + list.height <= (await rect(page, '#h5-bottom .h5-composer')).top + 1, `${name}: the list is above the box`);
   await shot(page, `${name}-slash`);
   await input.fill('');
 
-  // Thumbnails above the row.
+  // Thumbnails in the box, over the text.
   await tools.click();
   const upload = page.locator(touch ? '#h5-float-tools [data-tool="image"]' : '#h5-chat-add-image');
   await upload.waitFor(WAIT);
@@ -380,10 +366,10 @@ async function look(browser, base, engine, view) {
   await until(async () => (await page.locator('#h5-chat-images .h5-chat-image').count()) === 2, `${name}: thumbnails`);
   if (touch) await page.locator('#h5-float-hide').tap();
   await settled(page);
-  const [pictures, form] = [await rect(page, '#h5-chat-images'), await rect(page, '#h5-translate')];
-  assert.ok(pictures.bottom <= form.top + 0.5 && pictures.left >= 0, `${name}: the pictures are above the row`);
-  near(form.height, twin.cell, 1, `${name}: the row keeps its height`);
-  near(form.left, before.form.left, 0.5, `${name}: and its place`);
+  const [pictures, form, holder] = [await rect(page, '#h5-chat-images'), await rect(page, '#h5-translate'), await rect(page, '#h5-bottom .h5-composer')];
+  assert.ok(pictures.top >= holder.top && pictures.bottom <= form.top + 0.5 && pictures.left >= holder.left && pictures.right <= holder.right, `${name}: the pictures are in the box, over the text`);
+  near(form.height, touch ? 36 : 28, 1, `${name}: the line keeps its height`);
+  near((await rect(page, '#h5-chat-images .h5-chat-image')).left, (await geometryOf(page)).answer, 1.5, `${name}: the pictures start at the text`);
   await shot(page, `${name}-images`);
 
   // Sending: the text is translated, the pictures go with it.
@@ -443,7 +429,7 @@ async function fingers(browser, base, engine) {
   };
   const middle = async selector => kit.centre(await rect(page, selector));
   const switcher = () => page.evaluate(() => Boolean(window.H5UI.get().switcher));
-  for (const selector of ['#h5-translate-input', '#h5-chat-prompt', '.h5-chat-footer-mode', '#h5-chat-selector', '#h5-chat-folder']) {
+  for (const selector of ['#h5-translate-input', '.h5-chat-footer-mode', '#h5-chat-selector', '#h5-chat-folder']) {
     await drag(await middle(selector), 0, -420);
     await page.waitForFunction(() => window.H5UI.get().switcher && document.querySelector('.h5-switcher-sheet'), null, { timeout: 4000 }).catch(() => assert.fail(`a pull up on ${selector} opens Recent sessions`));
     await page.waitForTimeout(450);
@@ -541,7 +527,7 @@ async function others(browser, base, engine, view) {
   await page.locator('.h5-chat-statusrow').waitFor(WAIT);
   await page.locator('#h5-chat-plus').waitFor(WAIT);
   await settled(page);
-  assert.deepEqual(await page.evaluate(() => [document.getElementById('h5-bottom').hasAttribute('data-block'), document.querySelectorAll('#h5-row-prompt, #h5-chat-prompt, #h5-chat-footer .h5-chat-footer, #h5-line-mic').length, Math.round(document.querySelector('.h5-composer').getBoundingClientRect().height)]), [false, 0, 44], 'the classic composer');
+  assert.deepEqual(await page.evaluate(() => [document.getElementById('h5-bottom').hasAttribute('data-block'), document.querySelectorAll('#h5-row-prompt, #h5-chat-footer .h5-chat-footer, #h5-line-mic').length, Math.round(document.querySelector('.h5-composer').getBoundingClientRect().height)]), [false, 0, 44], 'the classic composer');
   assert.equal(await input.inputValue(), 'a draft of the first', 'the draft stays');
   await shot(page, `${name}-classic`);
   await flip();
@@ -560,6 +546,7 @@ async function others(browser, base, engine, view) {
   try {
     await look(browser, base, engine, { width: 390, height: 844, touch: true, report: true });
     await look(browser, base, engine, { width: 1440, height: 900 });
+    await look(browser, base, engine, { width: 960, height: 720 }); // a session area narrower than the reading column
     await look(browser, base, engine, { width: 320, height: 640, touch: true });
     await look(browser, base, engine, { width: 390, height: 844, touch: true, zh: true });
     await look(browser, base, engine, { width: 320, height: 640, touch: true, zh: true });

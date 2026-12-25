@@ -192,15 +192,29 @@ const HANDLE_FAN = {
 // session area, the person's message in a small block on the right, answers as plain text. `chat` is the prose (14px on 1.5), `chatMono` code, tool
 // lines and paths. `theme.chat`: the column, the room at its sides (`gutterTouch` in touch input mode), the dark surfaces of the chat (page, code,
 // cards, the person's message), the hairline of the request card, the radii, the height of a step row, and the `accent` dot of a request that waits (its halo is
-// `notice.main`). The chat's bottom is the input row (`INPUT_ROW` below). Only the classic composer (the switch "Input line over the prompt" off) uses `lineFocus`,
-// `shadow`, `radius.composer`, `radius.composerTouch` and `status`.
+// `notice.main`). The chat's bottom is its input box and the two rows under it (`box`; "The input box and the rows under it" there). The box takes
+// `code`, `line`, `lineFocus`, `shadow` and `radius.composer` (`radius.card` in touch input mode); only the classic composer (the switch "Input line over
+// the prompt" off) uses `radius.composerTouch` and `status`.
 // The family the terminal draws with (h5.js `TERMINAL_FONT_FAMILY`, the same literal).
 const TERMINAL_FONT = 'Menlo, Monaco, "Courier New", monospace';
 const CHAT_TYPE = {
   chat: { fontSize: '14px', lineHeight: 1.5, letterSpacing: 0, fontWeight: 400 },
   chatMono: { fontFamily: TERMINAL_FONT, fontSize: '12px', lineHeight: '20px', letterSpacing: 0, fontWeight: 400 },
 };
+// The chat's input box and the two rows under it ("The input box and the rows under it" in docs/design/claude-chat-page.md). The `Touch` values are for
+// touch input mode. `side`: the room beside the box on a session area narrower than the column; `padY` / `padRight`: inside the box (its left side is
+// computed, so the draft stands on the conversation's text); `textLine`: a line of the draft; `line`: the height of one line of the field; `control` /
+// `icon`: "+" and the microphone (`controlWidth`: their width to touch); `mark` / `markIcon`: the round send and Stop, `markGap` the room left of them;
+// `tap`: the least tap area; `thumb`: a waiting image, `thumbGap` under them; `rowFont` / `row`: the two rows' text and height; `rowGap` between the
+// box and the rows, `above` the box, `below` the rows (`belowKeyboard` while the soft keyboard is up); `requestSide`: the room beside a request card
+// on a narrow touch screen.
+const CHAT_BOX = {
+  side: 8, sideTouch: 4, padY: 7, padYTouch: 0, padRight: 9, padRightTouch: 2, textLine: 21, line: 28, lineTouch: 36,
+  control: 28, controlWidthTouch: 40, controlGap: 2, controlGapTouch: 4, icon: 18, iconTouch: 20, mark: 28, markIcon: 16, markGap: 2, tap: 44,
+  thumb: 56, thumbGap: 8, rowFont: 12, row: 18, rowTouch: 20, rowGap: 6, rowGapTouch: 4, above: 4, aboveTouch: 2, below: 8, belowKeyboard: 4, requestSide: 12,
+};
 const CHAT = {
+  box: CHAT_BOX,
   column: 760, side: 320, gutter: 16, gutterTouch: 12,
   code: '#1e1e1e', card: '#232323', bubble: '#2c2c2c', raised: '#333333', line: 'rgba(255, 255, 255, 0.16)', lineFocus: 'rgba(255, 255, 255, 0.32)',
   body: 'rgba(255, 255, 255, 0.9)', codeInline: '#c5ddf5', accent: blue[400], shadow: '0 2px 10px rgba(0, 0, 0, 0.35)',
@@ -221,7 +235,9 @@ const SESSION_STATE = {
 // the caret says whose input it is: ours is a thin caret of the open session's green (`ours`, also the mark of a docked row with the focus; without it the mark
 // is dim, `idle`). `hint`: the row's placeholder. `send`: the send arrow. `icon`: the size of the row's controls, drawn in a `tap` wide box (`tapTouch` in touch
 // input mode, where the box is also that high around the row). `noteMs`: how long the caption "Terminal's input" stays after a fold on a touch screen.
-// `dockPad`: the room above and below a docked row. The chat's bottom, where the page draws what Claude Code draws in a terminal: `rule`: the two lines around the row (also the rule a grown draft draws over the prompt); `footer`: the footer rows' text; `model` (and the plan's usage), `effort`, `tasks` and `mode`: the parts Claude Code colours there (a mode that is not named is in the colour of the row); `edge`: the room at the sides (the terminal's own, h5.css `.h5-xterm`); `foot`: the room under the footer rows (`footTouch` in touch input mode, where the taps of the last row need it).
+// `dockPad`: the room above and below a docked row. `rule`: the rule a grown draft draws over the prompt. Also read by a chat's rows under its input box
+// ("The input box and the rows under it" in docs/design/claude-chat-page.md): `footer`: their text; `model` (and the plan's usage), `effort`, `tasks` and
+// `mode`: the parts Claude Code colours there (a mode that is not named is in the colour of the row).
 // The layers of the page's own parts that lie over the terminal, in the stacking context of `#h5-app` ("Layers" in docs/design/page-terminal-mouse-ball.md; the
 // owner's decision, 2026-12-25): the input row over the prompt, the mouse handle one above it, and what covers the handle one above that (a saved commands
 // list of the bottom bar, a request card, the terminal's banners and covers; also written in public/css/h5.css). Among those, from `overHandle` up, the order
@@ -233,7 +249,6 @@ const INPUT_ROW = {
   icon: 14, tap: 24, tapTouch: 44, noteMs: 1600, dockPad: 4,
   rule: '#888888', footer: '#999999', model: base.palette.warning.light, effort: grey[200], tasks: base.palette.info.main,
   mode: { auto: base.palette.warning.main, bypassPermissions: base.palette.error.main },
-  edge: 4, foot: 4, footTouch: 12,
 };
 
 // The shell notebook ("The look" in docs/design/shell-notebook-page.md; the owner's decision, 2026-12-25, prototypes pr-4zsxv8rfwz and

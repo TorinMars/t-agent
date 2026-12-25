@@ -192,13 +192,14 @@ function Plan({ request, count, respond, viewHeight }) {
 }
 
 const KINDS = { permission: Permission, question: Question, plan: Plan };
-export function ChatRequest({ pending, respond, cwd, viewHeight }) {
+// `row`: the chat has its input box (Terminal.jsx `BottomArea`), which the card stands on.
+export function ChatRequest({ pending, respond, cwd, viewHeight, row = false }) {
   const request = pending[0];
   if (!request) return null;
   const Kind = KINDS[request.kind] || Permission;
   const count = pending.length > 1 ? tfill('{1} of {2}', 1, pending.length) : '';
   return (
-    <Box sx={theme => ({ ...column(theme), px: 0.75, [theme.breakpoints.up('sm')]: { px: '28px' }, display: 'flex', flexDirection: 'column', flex: '0 1 auto', minHeight: 0, maxHeight: request.kind === 'question' ? 'min(75%, 45dvh)' : '75%', ...(request.kind === 'question' ? { 'html[data-input="pointer"] &': { maxHeight: 'min(75%, 60dvh)' } } : {}) })}>
+    <Box sx={theme => ({ ...column(theme), px: row ? `${theme.chat.box.requestSide}px` : 0.75, [TOUCH]: { px: row ? `${theme.chat.box.requestSide}px` : 0.75 }, [theme.breakpoints.up('sm')]: { px: '28px' }, display: 'flex', flexDirection: 'column', flex: '0 1 auto', minHeight: 0, maxHeight: request.kind === 'question' ? 'min(75%, 45dvh)' : '75%', ...(request.kind === 'question' ? { 'html[data-input="pointer"] &': { maxHeight: 'min(75%, 60dvh)' } } : {}) })}>
       <Box className="h5-chat-request" data-kind={request.kind} role="group" aria-label={t('Claude is waiting for you')}
         sx={theme => ({ flex: '0 1 auto', minHeight: 0, overflow: 'auto', overscrollBehavior: 'contain', ...(request.kind === 'question' ? { display: 'flex', flexDirection: 'column', overflow: 'hidden' } : {}), bgcolor: theme.chat.card, border: 1, borderBottom: 0, borderColor: theme.chat.line, borderRadius: `${theme.chat.radius.request}px ${theme.chat.radius.request}px 0 0`, px: { xs: 1.5, sm: 2 }, pb: 1.5 })}>
         <Kind key={request.id} request={request} count={count} cwd={cwd} viewHeight={viewHeight} respond={body => respond(request.id, body)} />

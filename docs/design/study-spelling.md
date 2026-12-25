@@ -361,4 +361,4 @@ switch tick for patterns are not tried), the voice of the speaker button and the
 prototype). Step 2, on a real phone with a real agent: that the activity state (`running`, a question, `done`) behaves as the headless script's feed does (the script drives the
 page's activity feed, not a real Claude session): a flicker of `running` between two steps (covered by the 1 s grace), the moment of a finish (`done`, then seen and `idle`),
 a long question screen against the chip's place (the chip sits 120 px above the handle's default place; a taller question box could reach it), the blue disc and the ring against
-the real ball, and the feel of the tap on the handle. The same list is in `docs/HANDOFF.md`.
+the real ball, and the feel of the tap on the handle. The same list is in `docs/HANDOFF-archive.md`.

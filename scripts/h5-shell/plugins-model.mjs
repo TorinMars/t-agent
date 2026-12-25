@@ -126,8 +126,7 @@ export function pluginRow(kind, plugin, { now = Date.now(), t = plain, loggingIn
   };
 }
 
-// The second level of the list (PluginSettings.jsx). A page is { kind: 'listener' | 'notifier', name }, or RULES_PAGE for the rules of all notifiers.
-export const RULES_PAGE = { kind: 'rules', name: 'rules' };
+// The second level of the list (PluginSettings.jsx). A page is { kind: 'listener' | 'notifier', name }.
 export const pageKey = page => `${page.kind}-${page.name}`;
 
 // The plugin a page shows, from the last overview: null while there is none, or when the plugin is gone.

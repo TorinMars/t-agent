@@ -1,28 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Checkbox from '@mui/material/Checkbox';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
-import FormControlLabel from '@mui/material/FormControlLabel';
 import Typography from '@mui/material/Typography';
-import { DialogError, Pill, api, confirmAsk, errorText, t } from './common.jsx';
-import { Actions, Feedback, Field, Hint, Section, SubHeading, failure, useFeedback } from './Form.jsx';
-import TextField from './TextField.jsx';
+import { DialogError, Pill, api, confirmAsk, t } from './common.jsx';
+import { Feedback, Field, Hint, failure, useFeedback } from './Form.jsx';
 import { BASE } from './attention-feed.mjs';
-import { AttentionGuide } from './AttentionGuide.jsx';
-import { ScopeLabel, ScopedHeading, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
-import { LocalOnly, OwnPageNote, useDeviceTarget } from './DeviceTarget.jsx';
+import { ScopeLabel } from './ScopeLabel.jsx';
+import { OwnPageNote, useDeviceTarget } from './DeviceTarget.jsx';
 import { AddRow, NoteRow, RowNotes, SettingsPart, SwitchSettingRow, ThingRow } from './SettingRows.jsx';
 import { TcliFailures } from './AccessLog.jsx';
 import { pageLocale } from './ago.mjs';
 import { tokenLine } from './account-words.mjs';
 import { dense } from './theme.mjs';
 
-// The parts that came from the old "T-Attention" group of the settings sheet: the setup guide and the AI summary (the T-Attention page of the Plugin market,
-// PluginPage.jsx), the reminders of this page (the in-page notice and the sound; remembered in this browser: Touch, sound and vibration) and the CLI tokens
+// The parts that came from the old "T-Attention" group of the settings sheet: the reminders of this page (the in-page notice and the sound; remembered in this browser: Touch, sound and vibration) and the CLI tokens
 // (`Authorization: Bearer tatt_...` for the `t-attention` CLI and the listener plugins; only /api/attention* accepts them: Account and security).
 // The token endpoints take the browser session only. A new token is shown once, here, and never again.
 
@@ -144,59 +139,6 @@ export function TokenList({ opened }) {
   );
 }
 
-// The AI summary (off by default): GET / PUT /api/attention/settings/summary { enabled, provider, model, providers }. The providers are the translation
-// providers and their saved keys (Settings → Translation → Translation): the server sends `providers` as a list [{ id, label, hasApiKey, model }] (never a key);
-// a map { id: { label, hasApiKey } } and GET /api/translate/config (when `providers` is missing) are read too. A refused save shows the server's
-// message (409 SUMMARY_PROVIDER_NOT_CONFIGURED: no key saved for that provider).
-const providerMap = list => {
-  if (Array.isArray(list)) return Object.fromEntries(list.filter(entry => entry && typeof entry.id === 'string').map(entry => [entry.id, entry]));
-  return list && typeof list === 'object' ? list : null;
-};
-export function SummarySettings({ opened }) {
-  const [form, setForm] = useState({ enabled: false, provider: '', model: '' });
-  const [providers, setProviders] = useState({});
-  const [loaded, setLoaded] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [feedback, say] = useFeedback();
-  const [synced, track] = useSyncAfterSave('attention-summary');
-  const load = async () => {
-    try {
-      const data = (await api('GET', `${BASE}/settings/summary`)) || {};
-      let list = providerMap(data.providers);
-      if (!list) { try { list = providerMap(((await api('GET', '/api/translate/config')) || {}).providers) || {}; } catch { list = {}; } }
-      setProviders(list);
-      setForm({ enabled: Boolean(data.enabled), provider: data.provider || Object.keys(list)[0] || '', model: data.model || '' });
-      setLoaded(true);
-      say('');
-    } catch (error) { say(`${t('Failed')}: ${errorText(error)}`, true); }
-  };
-  useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- read each time the group is opened
-  const save = async () => {
-    setBusy(true);
-    try { await api('PUT', `${BASE}/settings/summary`, { enabled: form.enabled, provider: form.provider, model: form.model.trim() }); await load(); say('Saved'); void track(); }
-    catch (error) { say(`${t('Failed')}: ${errorText(error)}`, true); }
-    finally { setBusy(false); }
-  };
-  const ids = Object.keys(providers);
-  return (
-    <Section id="attention-summary">
-      <ScopedHeading label={<ScopeLabel id="attention-summary" scope="shared" />}><SubHeading>{t('AI summary')}</SubHeading></ScopedHeading>
-      <FormControlLabel
-        control={<Checkbox checked={form.enabled} disabled={!loaded} onChange={event => setForm(current => ({ ...current, enabled: event.target.checked }))} slotProps={{ input: { id: 'h5-attention-summary-enabled' } }} />}
-        label={t('Write a 3-line summary when a task needs you or is ready for review')}
-      />
-      <TextField id="h5-attention-summary-provider" select label={t('Provider')} size="small" fullWidth value={form.provider} disabled={!loaded} onChange={event => setForm(current => ({ ...current, provider: event.target.value }))} slotProps={{ select: { native: true } }}>
-        {ids.map(id => <option key={id} value={id}>{`${(providers[id] && providers[id].label) || id}${providers[id] && providers[id].hasApiKey === false ? ` (${t('no key saved')})` : ''}`}</option>)}
-      </TextField>
-      <Field id="h5-attention-summary-model" label="Model (optional)" value={form.model} disabled={!loaded} onChange={event => setForm(current => ({ ...current, model: event.target.value }))} placeholder={t('The provider’s default model')} />
-      <Hint id="h5-attention-summary-privacy">{t('When on, the task’s goal, latest prompt and reply, pending question, changed file names and recent session messages are sent to the chosen provider, with the translation key from Translation. Nothing is sent while off.')}</Hint>
-      <Actions><Button id="h5-attention-summary-save" variant="contained" disabled={busy || !loaded} onClick={() => void save()}>{t('Save')}</Button></Actions>
-      <Feedback id="h5-attention-summary-feedback" feedback={feedback} />
-      <SyncNote id="h5-attention-summary-sync" note={synced} />
-    </Section>
-  );
-}
-
 // The reminders of this page: the in-page notice and the sound. There are no system notifications; reminders away from the page come from the
 // notifiers set up under Plugins (Telegram).
 export function Reminders({ ui, prefs, setPrefs }) {
@@ -211,17 +153,5 @@ export function Reminders({ ui, prefs, setPrefs }) {
         checked={Boolean(prefs.sound)} save={on => { ui.actions.attentionSetSound(on); setPrefs(ui.actions.attentionPrefs()); }}
       />
     </SettingsPart>
-  );
-}
-
-// The setup guide, or its "Show setup guide" button once it is closed or done (AttentionGuide.jsx), at the top of the T-Attention part of the Plugin market group. Its
-// steps act on this machine, but whether it is shown or closed is one choice for every linked device (settings sync group attention-guide): the label says so.
-export function GuideSection({ ui, opened }) {
-  return (
-    // The guide draws its own outlined box (AttentionGuide.jsx), so it is not put in a card.
-    <Box id="h5-sec-attention-guide" sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 1, '& > #h5-guide-show': { alignSelf: 'flex-start' }, '&:not(:has(> :not([hidden])))': { display: 'none' } }}>
-      <ScopeLabel id="attention-guide" subject="Setup guide shown or hidden" sx={{ alignSelf: 'flex-start' }} />
-      <LocalOnly id="h5-guide-settings-remote"><AttentionGuide ui={ui} place="settings" active={opened} /></LocalOnly>
-    </Box>
   );
 }

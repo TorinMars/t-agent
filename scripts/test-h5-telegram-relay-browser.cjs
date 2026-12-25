@@ -65,6 +65,8 @@ async function openPage(browser, { wide = false, zh = false, state }) {
     };
   }, state);
   await addShell(page);
+  // h5.js (not loaded here) registers this: a notifier's page leads to "When to tell me" with it.
+  await page.evaluate(() => { window.H5UI.actions.openSettings = id => window.H5UI.set({ settingsOpen: true, settingsTarget: id ? { id, seq: Date.now() } : null }); });
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
   const press = locator => (wide ? locator.click() : locator.tap());
@@ -96,9 +98,9 @@ async function senderCase(browser, wide) {
   assert.equal(await page.locator('#h5-tg-relay-test').count(), 0);
   await fits('sender');
   await shot('sender');
-  // The rules page lists a relayed delivery with the device it came from.
+  // "When to tell me" (T-Attention's page) lists a relayed delivery with the device it came from.
   await page.locator('.h5-plugin-page[data-name="telegram"] .h5-plugin-config-rules').click();
-  await page.locator('#h5-notify-recent').waitFor();
+  await page.locator('#h5-notify-recent').waitFor({ state: 'attached' });
   assert.match(await page.locator('#h5-notify-recent').textContent(), /#4 Needs you \u00b7 Sent \u00b7 From K01/);
   assert.deepEqual(errors, []);
   await context.close();
@@ -122,7 +124,7 @@ async function relayingCase(browser, wide) {
   await page.locator('#h5-tg-qr-start').waitFor({ state: 'visible' });
   assert.ok(await page.locator('#h5-tg-apiid').isVisible());
   await page.locator('.h5-plugin-page[data-name="telegram"] .h5-plugin-config-rules').click();
-  await page.locator('#h5-notify-recent').waitFor();
+  await page.locator('#h5-notify-recent').waitFor({ state: 'attached' });
   const recent = await page.locator('#h5-notify-recent').textContent();
   assert.match(recent, /#7 Failed \u00b7 Sent through the sender device \u00b7 Through T01/);
   assert.match(recent, /#8 Failed \u00b7 Not sent: the sender device is offline \u00b7 Through T01/);

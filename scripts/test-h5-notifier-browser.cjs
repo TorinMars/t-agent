@@ -49,7 +49,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
         if (url.startsWith('/api/system/')) return reply({});
         // The rest of the Settings group "T-Attention" (the notifier settings are drawn in its slot) and the list for the row 2 badge.
         if (url === '/api/attention/tokens') return reply({ tokens: [] });
-        if (url === '/api/attention/plugins') return reply({ listeners: [], notifiers: [{ name: 'telegram', version: '1.0.0', description: 'Telegram', loaded: true, error: null, enabled: true, configured: server.tg.loggedIn, summary: server.tg.loggedIn ? 'Logged in as Account One' : 'Not logged in', statuses: {}, settings: true, test: true, customUi: 'telegram' }, { name: 'email', version: '1.0.0', description: 'Email', loaded: true, error: null, enabled: true, configured: false, summary: 'Not set up', statuses: {}, settings: true, test: true, customUi: null }, { name: 'widget', version: '1.0.0', description: 'Shows T-Attention messages as a bubble beside the T-Attention desktop window on this Mac.', loaded: true, error: null, enabled: true, configured: false, summary: widgetOff, statuses: {}, settings: true, test: true, customUi: null }, { name: 'android', version: '1.0.0', description: 'Shows T-Attention messages as notifications in the T-Agent Android app.', loaded: true, error: null, enabled: true, configured: true, summary: 'Pixel 8 is connected', statuses: {}, settings: false, test: true, customUi: 'android' }] });
+        if (url === '/api/attention/plugins') return reply({ listeners: [], notifiers: [{ name: 'telegram', version: '1.0.0', description: 'Telegram', loaded: true, error: null, enabled: true, configured: server.tg.loggedIn, summary: server.tg.loggedIn ? 'Logged in as Account One' : 'Not logged in', statuses: {}, settings: true, test: true, customUi: 'telegram' }, { name: 'email', version: '1.0.0', description: 'Email', loaded: true, error: null, enabled: true, configured: true, summary: 'Sends to me@example.com', statuses: {}, settings: true, test: true, customUi: null }, { name: 'widget', version: '1.0.0', description: 'Shows T-Attention messages as a bubble beside the T-Attention desktop window on this Mac.', loaded: true, error: null, enabled: true, configured: false, summary: widgetOff, statuses: {}, settings: true, test: true, customUi: null }, { name: 'android', version: '1.0.0', description: 'Shows T-Attention messages as notifications in the T-Agent Android app.', loaded: true, error: null, enabled: true, configured: true, summary: 'Pixel 8 is connected', statuses: {}, settings: false, test: true, customUi: 'android' }] });
         if (url === '/api/attention/plugins/widget/config' && method === 'GET') return reply(widgetConfig);
         if (url === '/api/attention/plugins/widget/config' && method === 'PUT') { widgetConfig.values = { ...widgetConfig.values, ...(body.values || {}) }; return reply(widgetConfig); }
         if (url === '/api/attention/plugins/widget/test') return reply({ ok: false, message: widgetOff });
@@ -78,23 +78,48 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
       };
     }, [EMAIL_SCHEMA, WIDGET_SCHEMA, WIDGET_OFF]);
     await addShell(page);
+    // h5.js (not loaded here) registers this: a notifier's page leads to "When to tell me" with it.
+    await page.evaluate(() => { window.H5UI.actions.openSettings = id => window.H5UI.set({ settingsOpen: true, settingsTarget: id ? { id, seq: Date.now() } : null }); });
     await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
     await page.locator('#h5-settings').waitFor({ state: 'visible' });
-    // A save is over when its request was sent, the page read the rules again and put them in the form, and the Save button is free again (that is the end of `save()`):
-    // the "Saved" line of an earlier save stays until the form is edited, so the line alone does not tell, and an edit made before the form is refilled is lost.
-    const savedTimes = n => page.waitForFunction(count => window.calls.filter(call => call.url === '/api/attention-notify/config' && call.method === 'PUT').length === count
-      && /Saved/.test(document.querySelector('#h5-notify-feedback').textContent) && !document.querySelector('#h5-notify-save').disabled, n);
+    const puts = () => page.evaluate(() => window.calls.filter(call => call.url === '/api/attention-notify/config' && call.method === 'PUT').map(call => call.body));
+    // A choice is saved when it is made: the next one is made once the request of this one was sent and its answer read (the controls are free again).
+    const sent = async count => {
+      await page.waitForFunction(n => window.calls.filter(call => call.url === '/api/attention-notify/config' && call.method === 'PUT').length === n, count);
+      await page.waitForFunction(() => !document.querySelector('#h5-sec-notify-rules .Mui-disabled, #h5-sec-attention-calm .Mui-disabled'));
+      return (await puts()).at(-1);
+    };
+    // A phone's event row opens its choices in place; the table of a wider page shows them at once.
+    const cell = async (notifier, status) => {
+      const box = page.locator(`#h5-notify-mode-${notifier}-${status}`);
+      if (!await box.isVisible()) await page.locator(`.h5-rule-event[data-status="${status}"] .h5-row-line`).click();
+      await box.waitFor({ state: 'visible' });
+      return box;
+    };
+    const choose = async (notifier, status, mode) => {
+      await (await cell(notifier, status)).click();
+      await page.locator(`[role="listbox"] li[data-value="${mode}"]`).click();
+      await page.locator('[role="listbox"]').waitFor({ state: 'detached' });
+    };
+    const choices = async (notifier, status) => {
+      await (await cell(notifier, status)).click();
+      const list = await page.locator('[role="listbox"] li').evaluateAll(nodes => nodes.map(node => [node.dataset.value, node.textContent]));
+      await page.keyboard.press('Escape');
+      await page.locator('[role="listbox"]').waitFor({ state: 'detached' });
+      return list;
+    };
     const notifyCalls = () => page.evaluate(() => window.calls.filter(call => call.url.startsWith('/api/attention-notify')));
     assert.equal((await notifyCalls()).length, 0, 'nothing is read before the group opens');
     // The notifiers are listed in T-Attention's page of the Plugin market; each opens its own page on top of it.
     await openPluginPage(page, 'feature:attention');
-    // The list: a row for Telegram and for the rules, no form, and nothing of the notifier settings is read yet.
+    // The list: a row for Telegram, no form; the rules of the table are read with the page.
     const telegramRow = page.locator('#h5-plugins-notifiers .h5-plugin-notifier[data-name="telegram"]');
     await telegramRow.waitFor({ state: 'visible' });
     assert.equal(await page.locator('#h5-plugins-notifiers input, #h5-plugins-notifiers select, #h5-plugins-notifiers textarea, #h5-tg-qr').count(), 0, 'no config fields on the list');
     assert.equal(await telegramRow.locator('.h5-plugin-summary').textContent(), 'Not logged in');
     assert.equal(await page.locator('#h5-notifier-settings').count(), 0);
-    assert.equal((await notifyCalls()).length, 0, 'the list reads no notifier settings');
+    await page.locator('#h5-sec-notify-rules .h5-row').first().waitFor();
+    assert.deepEqual((await notifyCalls()).map(call => `${call.method} ${call.url}`), ['GET /api/attention-notify/config'], 'the page reads the rules, no notifier page is read');
     // Telegram's page: the login is here; it is read now.
     const back = () => page.locator('.h5-plugin-page-back').last();
     await telegramRow.tap();
@@ -142,17 +167,17 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.waitForFunction(() => /Test message sent/.test(document.querySelector('#h5-tg-feedback').textContent));
     await page.locator('#h5-tg-test-call').click();
     await page.waitForFunction(() => /Rang, no answer/.test(document.querySelector('#h5-tg-feedback').textContent));
-    // Rules: a page of their own, opened from the plugin's page ("Message and call rules"); Back returns to the plugin. They are also a row of the list.
+    // The rules are on T-Attention's page: the button of the plugin's page goes back there, to "When to tell me".
     await page.locator('.h5-plugin-page[data-name="telegram"] .h5-plugin-config-rules').click();
-    await page.locator('#h5-notify-mode-telegram-waiting_user').waitFor({ state: 'visible' });
-    assert.equal(await page.locator('.h5-plugin-page').count(), 3, 'T-Attention, Telegram and the rules');
-    assert.equal(await page.locator('.h5-plugin-page[data-name="rules"] .h5-plugin-page-title').textContent(), 'Message and call rules');
-    // The status choices read as what happened: finished (review), needs you, failed; and the foreground rule is said under them.
-    const rulesText = await page.locator('.h5-plugin-page[data-name="rules"]').textContent();
-    for (const label of ['Finished (ready for review) · Telegram', 'Needs you · Telegram', 'Failed · Telegram']) assert.ok(rulesText.includes(label), `the choice "${label}" is shown`);
-    assert.ok(!rulesText.includes('Review · Telegram'), 'the old label is gone');
+    await page.locator('.h5-plugin-page[data-name="telegram"]').waitFor({ state: 'detached' });
+    await page.locator('#h5-sec-notify-rules').waitFor();
+    assert.equal(await page.locator('.h5-plugin-page').count(), 1, 'only T-Attention\'s page');
     assert.equal(await page.locator('#h5-notify-foreground').textContent(), 'No message while the session is open on a screen you used in the last 5 minutes.');
-    // A skip because the session was on screen is named in the recent list.
+    // The statuses read as what happened: finished (review), needs you, failed; each choice is named by its event and notifier.
+    for (const [status, label] of [['review', 'Finished (ready for review)'], ['waiting_user', 'Needs you'], ['failed', 'Failed']]) {
+      assert.equal(await (await cell('telegram', status)).getAttribute('aria-label'), `${label}: Telegram`);
+    }
+    // What was sent lately is a row that opens. A skip because the session was on screen is named.
     assert.equal(await page.locator('#h5-notify-recent').textContent().then(text => text.includes('#4 Finished (ready for review) · Skipped: the session was open on screen')), true);
     // A message that waited and was dropped is named too.
     const recentText = await page.locator('#h5-notify-recent').textContent();
@@ -166,32 +191,42 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.ok(recentText.includes('#6 Needs you · Sent through the sender device (Call sent to the phone) · Through T01'), recentText);
     assert.ok(recentText.includes('#6 Needs you · Sent through the sender device (Sent as a message (the call failed)) · Through K01'), recentText);
     assert.ok(recentText.includes('#7 Needs you · Call failed (The Android app needs an update before it can ring)'), recentText);
-    // The agent messages switch: echoed (on), with its hint.
+    // The agent messages switch and the wait before a message: echoed from the rules, with their dim lines.
     assert.equal(await page.locator('#h5-notify-agent-messages').isChecked(), true);
-    assert.equal(await page.locator('label:has(#h5-notify-agent-messages)').textContent(), 'Let agent sessions send messages (tcli notify)');
-    assert.match(await page.locator('#h5-notify-agent-messages-hint').textContent(), /^An agent in a T-Agent terminal can send you a short message/);
-    // The wait before a message: echoed from the rules, with the hint that "Needs you" waits too.
     assert.equal(await page.inputValue('#h5-notify-message-delay'), '3');
-    assert.equal(await page.locator('label[for="h5-notify-message-delay"]').textContent().then(text => text.replace(/\s*\*$/, '')), 'Send a message only if still in that status after (minutes, 0 = at once)');
-    assert.equal(await page.locator('#h5-notify-message-delay-hint').textContent(), 'Nothing is sent if you looked at the session during the wait. This also delays "Needs you" (a permission prompt or a question waits too); use 0 to get messages at once.');
-    // Rules: the defaults are echoed (three statuses send a message, the others are off), then saved changed.
-    assert.equal(await page.inputValue('#h5-notify-mode-telegram-waiting_user'), 'message');
-    assert.equal(await page.inputValue('#h5-notify-mode-telegram-done'), 'off');
-    await page.selectOption('#h5-notify-mode-telegram-waiting_user', 'call');
-    await page.selectOption('#h5-notify-mode-telegram-review', 'off');
-    await page.selectOption('#h5-notify-mode-email-review', 'off');
-    await page.selectOption('#h5-notify-mode-android-review', 'off');
+    assert.match(await page.locator('#h5-notify-message-delay-desc').textContent(), /also for "Needs you"/);
+    // Rules: the defaults are echoed (three statuses send a message, the others are off), then each change is saved at once with the whole set.
+    assert.equal(await (await cell('telegram', 'waiting_user')).textContent(), 'Message');
+    assert.equal(await (await cell('telegram', 'done')).textContent(), 'Off');
+    await choose('telegram', 'waiting_user', 'call');
+    assert.equal((await sent(1)).modes.telegram.waiting_user, 'call');
+    await choose('telegram', 'review', 'off');
+    await sent(2);
+    await choose('email', 'review', 'off');
+    await sent(3);
+    await choose('android', 'review', 'off');
+    let saved = await sent(4);
+    assert.deepEqual(saved.statuses, ['waiting_user', 'failed'], 'a status that is off for every notifier is left out');
     await page.fill('#h5-notify-delay', '5');
+    await page.locator('#h5-notify-delay').press('Enter');
+    assert.equal((await sent(5)).callDelayMinutes, '5');
     await page.fill('#h5-notify-message-delay', '10');
+    await page.locator('#h5-notify-message-delay').press('Enter');
+    await sent(6);
     await page.locator('#h5-notify-quiet').check();
+    await sent(7);
     await page.fill('#h5-notify-quiet-start', '23:00');
+    await page.locator('#h5-notify-quiet-start').press('Enter');
+    await sent(8);
     await page.fill('#h5-notify-limit-calls', '3');
+    await page.locator('#h5-notify-limit-calls').press('Enter');
+    await sent(9);
+    await page.locator('#h5-notify-public-url-title').click();
     await page.fill('#h5-notify-public-url', 'https://t.example.com');
+    await page.locator('#h5-notify-public-url-save').click();
+    await sent(10);
     await page.locator('#h5-notify-agent-messages').uncheck();
-    await page.locator('#h5-notify-save').click();
-    await savedTimes(1);
-    const saved = (await notifyCalls()).filter(call => call.url === '/api/attention-notify/config' && call.method === 'PUT').at(-1).body;
-    assert.deepEqual(saved.statuses, ['waiting_user', 'failed']);
+    saved = await sent(11);
     assert.equal(saved.modes.telegram.waiting_user, 'call');
     assert.equal(saved.modes.telegram.review, 'off');
     assert.equal(saved.callDelayMinutes, '5');
@@ -205,33 +240,28 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(saved.quietHours.end, '08:00', 'the fields the page did not change are echoed and sent as they were');
     assert.equal(await page.locator('#h5-notify-agent-messages').isChecked(), false, 'the saved value is echoed');
     // Email cannot ring: its choices are only Message and Off, and its modes are saved with the others.
-    assert.deepEqual(await page.locator('#h5-notify-mode-email-waiting_user option').evaluateAll(options => options.map(option => option.value)), ['message', 'off']);
-    assert.deepEqual(await page.locator('#h5-notify-mode-telegram-waiting_user option').evaluateAll(options => options.map(option => option.value)), ['message', 'call', 'off']);
+    assert.deepEqual((await choices('email', 'waiting_user')).map(option => option[0]), ['message', 'off']);
+    assert.deepEqual((await choices('telegram', 'waiting_user')).map(option => option[0]), ['message', 'call', 'off']);
     assert.equal(saved.modes.email.waiting_user, 'message');
     assert.equal(saved.modes.email.done, 'off');
     // The Android app can ring: its choices are Message, Call and Off (what its manifest allows), with the hint that says what Call does there.
-    assert.deepEqual(await page.locator('#h5-notify-mode-android-waiting_user option').evaluateAll(options => options.map(option => [option.value, option.textContent])), [['message', 'Message'], ['call', 'Call'], ['off', 'Off']]);
+    assert.deepEqual(await choices('android', 'waiting_user'), [['message', 'Message'], ['call', 'Call'], ['off', 'Off']]);
     assert.match(await page.locator('#h5-notify-android-call').textContent(), /^Call for the Android app rings like a phone call on the phone and shows over the lock screen/);
     assert.equal(saved.modes.android.waiting_user, 'message');
-    await page.selectOption('#h5-notify-mode-android-waiting_user', 'call');
-    await page.locator('#h5-notify-save').click();
-    await savedTimes(2);
-    const androidCall = (await notifyCalls()).filter(call => call.url === '/api/attention-notify/config' && call.method === 'PUT').at(-1).body;
-    assert.equal(androidCall.modes.android.waiting_user, 'call');
-    await page.selectOption('#h5-notify-mode-android-waiting_user', 'message');
-    // Saving again without touching anything keeps the delay and the quiet hours echoed from the rules.
-    await page.selectOption('#h5-notify-mode-email-failed', 'off');
-    await page.locator('#h5-notify-save').click();
-    await savedTimes(3);
-    const again = (await notifyCalls()).filter(call => call.url === '/api/attention-notify/config' && call.method === 'PUT').at(-1).body;
+    await choose('android', 'waiting_user', 'call');
+    assert.equal((await sent(12)).modes.android.waiting_user, 'call');
+    await choose('android', 'waiting_user', 'message');
+    await sent(13);
+    // A later change keeps the delay and the quiet hours echoed from the rules.
+    await choose('email', 'failed', 'off');
+    const again = await sent(14);
     assert.equal(again.callDelayMinutes, '5');
     assert.deepEqual([again.quietHours.enabled, again.quietHours.start, again.quietHours.end], [true, '23:00', '08:00']);
     assert.equal(again.modes.email.failed, 'off');
     assert.equal(again.modes.telegram.failed, 'message');
     assert.equal(again.agentMessages, false, 'the agent switch is echoed too');
-    await back().click();
-    await page.locator('.h5-plugin-page[data-name="rules"]').waitFor({ state: 'detached' });
-    assert.ok(await page.locator('#h5-tg-logout').isVisible(), 'back on the plugin page');
+    await telegramRow.tap();
+    await page.locator('#h5-tg-logout').waitFor();
     // Log out.
     await page.locator('#h5-tg-logout').click();
     await page.locator('#h5-tg-apiid').waitFor({ state: 'visible' });
@@ -240,7 +270,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     const qrCalls = async () => (await notifyCalls()).filter(call => call.url.endsWith('/qr/status')).length;
     await page.fill('#h5-tg-apiid', '12345');
     await page.fill('#h5-tg-apihash', '0123456789abcdef0123456789abcdef');
-    await page.locator('#h5-tg-use-qr').click();
+    // The page was opened again, so it offers the QR code first.
     await page.locator('#h5-tg-qr-start').click();
     await page.locator('#h5-tg-qr img').waitFor({ state: 'visible' });
     assert.deepEqual((await notifyCalls()).find(call => call.url.endsWith('/qr/start')).body, { api_id: '12345', api_hash: '0123456789abcdef0123456789abcdef' });
@@ -259,7 +289,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     const left = await qrCalls();
     await page.waitForTimeout(4500);
     assert.equal(await qrCalls(), left, 'no polling while the page is closed');
-    assert.deepEqual(await telegramRow.locator('.h5-plugin-chip', { hasText: 'Login in progress' }).allTextContents(), ['Login in progress'], 'the row shows the login left half way');
+    assert.deepEqual(await telegramRow.locator('.h5-notifier-state', { hasText: 'Login in progress' }).allTextContents(), ['Login in progress'], 'the row shows the login left half way');
     await telegramRow.tap();
     await page.locator('#h5-tg-qr img').waitFor({ state: 'visible' });
     await page.waitForFunction(n => window.calls.filter(call => call.url.endsWith('/qr/status')).length > n, left);

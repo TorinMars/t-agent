@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-The owner's request (2026-12-25, prototypes pr-dn7f52ia85 and pr-sxcmyw02at): Settings was long (New sessions was about 1700px on a computer and 2700px on a phone) because a setting was a full-width field in a card with paragraphs around it and often a Save button. It is now rows. Built so far: New sessions, Touch, sound and vibration, Keys and storage, Translation and voice input, Account and security, Engines and Connection details; the other groups still use `Section`, `SettingsCard` and `SwitchRow` of `Form.jsx` and move to these components later.
+The owner's request (2026-12-25, prototypes pr-dn7f52ia85 and pr-sxcmyw02at): Settings was long (New sessions was about 1700px on a computer and 2700px on a phone) because a setting was a full-width field in a card with paragraphs around it and often a Save button. It is now rows. Built so far: New sessions, Touch, sound and vibration, Keys and storage, Translation and voice input, Account and security, Engines, Connection details and T-Attention's page; the other groups still use `Section`, `SettingsCard` and `SwitchRow` of `Form.jsx` and move to these components later.
 
 ## The rules
 
@@ -81,6 +81,19 @@ A device's tab of Engines is rows (`Engines.jsx`), and so are its Shared tab and
 - **The Shared tab**: "Shared settings" with the row "Main engine" (its name and chips, and the select; `MainEngine.jsx`) and the row "Settings sync" (`ScopeLabel.jsx`): "Up to date" and when it last ran, or how many devices are behind with a line each (a failure is a sentence, never a bare code), and "Sync now".
 - **Connection details**: "Web address" with the form row "Public address" (the address in effect or "Not set"), then "One-way connections" (the hint says linking is the recommended way): an add row "Connect a remote engine" that opens the dialog, and "Let other clients connect to this one" (`RemoteAccess.jsx`): the connect address, a row per token with Revoke, the add row "Generate pairing code" and the code with Copy. A linked device's tab has one note instead.
 - Test: `scripts/test-h5-settings-engines-browser.cjs`.
+
+## T-Attention's page
+
+The owner's request (2026-12-25, the same prototypes). The page (`NotifyRules.jsx`; pure part `notify-rules-model.mjs`) says what it is in one line under its title ("Built in" and the description) and has four parts. The page of the rules is gone; it is a part here.
+
+- **Notifiers**: a `LinkRow` for each (`GET /api/attention/plugins`): name, what it is set up with (the server drops a summary that holds a secret), its state ("Configured", "Running" for the desktop window, "Connected" for the Android app, "Not configured", "Disabled", "Failed to load", "Login in progress") and a chevron. The row opens the notifier's page over this one.
+- **When to tell me** (`#h5-sec-notify-rules`): a table on a computer, a row for each status (Needs you, Failed, Finished (ready for review), Working, To do, Done, Cancelled) and a column for each notifier that is set up (`configured` is not false and it loaded); each cell is a select of the modes the notifier allows (Message, Call, Off), named "<event>: <notifier>". A line under it names the notifiers without a column, each a link to its page. On a phone there is no table: an event is a row whose dim line says what each notifier does ("Call: Android · Message: Window, Telegram", or "Off") and which opens its selects in place.
+- **Staying calm** (`#h5-sec-attention-calm`): "Updates from agents" (Quiet or Bubble, side by side), the switch for agent messages, the waits before a message and before a call (minutes), quiet hours (a switch; on, a row with From and To), messages and calls per hour.
+- **More**: the AI summary (a row that opens its form, saved with Save), the page address for links (a row that opens its form), the setup guide (a row with "Show setup guide"; shown, the guide is under it), and "Recent notifications" (opens the last 10).
+- Every choice and number is saved when it is made or left, with `PUT /api/attention-notify/config` and the **whole** set of rules built from the last answer (`bodyOf`), one after the other. A notifier without a column keeps its modes. A refusal puts the value back with the reason on the row.
+- The rules and "Staying calm" are locked together while shared settings cannot be changed (`CoreLock part="notify-rules"`).
+- A link to `notify-rules`, `attention-calm` or the old `plugin:rules` (and a search result) lands on its part.
+- Test: `scripts/test-h5-settings-attention-browser.cjs`, `test/h5-notify-rules.test.js`.
 
 ## Errors
 

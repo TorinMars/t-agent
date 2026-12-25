@@ -456,7 +456,6 @@ async function focusReturn(browser) {
   await page.locator('.xterm').first().click();
   await openApp(page, byKey('settings'));
   await page.evaluate(() => window.H5UI.actions.openSettings('connection-details'));
-  await page.locator('#h5-devices-advanced-toggle').click();
   await page.locator('#h5-engine-connect-open').click();
   const dialog = page.locator('.MuiDialog-root .MuiDialog-paper').last();
   await dialog.waitFor({ state: 'visible' });

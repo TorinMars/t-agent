@@ -2,19 +2,22 @@ import { useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import { t, keep } from './common.jsx';
-import { Actions, Feedback, Field, Hint, Section, failure, useFeedback } from './Form.jsx';
+import { Feedback, Field, Hint, failure, useFeedback } from './Form.jsx';
+import { FormActions, FormColumn, RowAnchor, SettingRow } from './SettingRows.jsx';
 import { Icon } from './Icons.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
 import { addressState, linkExample } from './public-address.mjs';
 
-// "Public address" in Settings → Info (`#h5-sec-public-address`; docs/design/public-address.md): the web address people reach this engine
+// "Public address" in Settings → Connection details (`#h5-sec-public-address`; docs/design/public-address.md): a row that shows the address in effect and opens
+// its form in place. It is the web address people reach this engine
 // at behind a reverse proxy. The links T-Agent hands out (prototype links, app-first links) use it instead of the address of the request.
 // Empty means the page's own origin, as before. Per engine (device scope): a linked device's address is read and saved through
 // /api/device-settings/<id>/public-address/settings, like the other parts of its tab, and is used when that engine serves the page.
 // Four states: nothing set (helper shows the page's own address), a valid address (the helper switches as the person types, Save turns on after a change),
 // an invalid one (red field, the reason, Save off, the helper keeps saying what links use now) and an engine too old to keep it (the field and Save are
 // disabled with the reason; nothing is hidden). Read each time the group opens (`opened`), saved with Save.
+// A closed row whose field was changed says "Not saved".
 const EXAMPLE = 'https://t01.example.com'; // an example, never translated
 export const INVALID_TEXT = 'Use http:// or https:// and the address only: no path, no user name or password.';
 
@@ -68,9 +71,9 @@ function PublicAddressPart({ opened, call, remote, deviceName }) {
   else if (state.normalized) helper = <>{t('Links open as')} {bold(state.links)} {t('in the browser, also from the Mac app.')}</>;
   else if (!remote) helper = <>{t('Links open as')} {bold(state.links)} {t('(this page’s own address). Set an address when you reach T-Agent through a proxy.')}</>;
   else helper = t('Not set: links use the address of the page they are opened from.');
-  return (
-    <Section id="public-address" title="Public address" aside={<ScopeLabel id="public-address" />}>
-      <Box id="h5-public-address" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+  const desc = !loaded ? t('Loading…') : !supported ? t('Needs an update') : saved ? <span id="h5-public-address-current" translate="no">{saved}</span> : <span id="h5-public-address-current">{t('Not set')}</span>;
+  const form = (
+      <FormColumn id="h5-public-address">
         <Field
           id="h5-public-address-input" label="Public address (optional)" value={text} placeholder={EXAMPLE} inputMode="url" type="url"
           disabled={!loaded || !supported || busy} error={invalid && supported}
@@ -87,11 +90,19 @@ function PublicAddressPart({ opened, call, remote, deviceName }) {
             <span>{t(`${keep(deviceName)} runs an older version that cannot keep this setting. Update ${keep(deviceName)}, then set its address here.`)}</span>
           </Hint>
         ) : <Hint id="h5-public-address-helper">{helper}</Hint>}
-        <Actions>
-          <Button id="h5-public-address-save" variant="contained" disabled={busy || !supported || invalid || !state.changed} onClick={() => void save()}>{t('Save')}</Button>
-        </Actions>
+        <FormActions>
+          <Button id="h5-public-address-save" disabled={busy || !supported || invalid || !state.changed} onClick={() => void save()}>{t('Save')}</Button>
+        </FormActions>
         <Feedback id="h5-public-address-feedback" feedback={feedback} />
-      </Box>
-    </Section>
+      </FormColumn>
+  );
+  return (
+    <RowAnchor sec="public-address">
+      <SettingRow
+        rowKey="public-address" title={t('Public address')} titleId="h5-sec-public-address-title" side={<ScopeLabel id="public-address" />}
+        desc={feedback.error && !loaded ? <Box component="span" sx={{ color: 'error.main' }}>{feedback.message}</Box> : desc}
+        unsaved={loaded && supported && text !== saved} moreId="h5-public-address-form" more={form}
+      />
+    </RowAnchor>
   );
 }

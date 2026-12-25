@@ -5,8 +5,9 @@ import Typography from '@mui/material/Typography';
 import { dense } from './theme.mjs';
 import { alpha } from '@mui/material/styles';
 import { api, t } from './common.jsx';
-import { Actions, Feedback, Hint, Section, failure, onAnyGroupOpen, useFeedback } from './Form.jsx';
-import { detailLine, keyEntry, labelsShown, normalizeSync, outcomeText, peerStatus, saveOutcome, scopeOf, scopeText, scopeTitle } from './settings-sync.mjs';
+import { failure, onAnyGroupOpen } from './Form.jsx';
+import { RowAnchor, SettingRow } from './SettingRows.jsx';
+import { detailLine, keyEntry, labelsShown, normalizeSync, outcomeText, peerStatus, saveOutcome, scopeOf, scopeText, scopeTitle, syncSummary, syncedWords } from './settings-sync.mjs';
 import { deviceScopeText, deviceScopeTitle } from './device-target.mjs';
 import { labelRedundant } from './settings-tabs.mjs';
 import { noteLinked, useDeviceTarget, useSettingsTab } from './DeviceTarget.jsx';
@@ -117,36 +118,52 @@ export function SyncNote({ id, note }) {
   return <Typography id={id} className="h5-sync-note" data-state={note.state} role="status" variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere', ...dense({ typography: 'caption' }) }}>{t(outcomeText(note))}</Typography>;
 }
 
-// "Settings sync" in the Main engine group: each linked device with online / last sync / error, and "Sync now" (POST /api/settings-sync/now).
-// Hidden on an older server and with no linked device, like the labels.
+// "Settings sync", the second row of "Shared settings" in the Shared tab: how the copying of the shared settings stands ("Up to date" and when it last ran, or
+// how many devices are behind, with a line each) and "Sync now" (POST /api/settings-sync/now). No row on an older server and with no linked device, like the
+// labels.
 export function SettingsSyncStatus({ opened }) {
   const { sync } = useSettingsSync();
   const [busy, setBusy] = useState(false);
-  const [feedback, say] = useFeedback();
-  useEffect(() => { if (opened) say(''); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- the route is read when the group opens (Form.jsx)
+  const [problem, setProblem] = useState('');
+  const [done, setDone] = useState(false);
+  useEffect(() => { if (opened) { setProblem(''); setDone(false); } }, [opened]); // the route is read when the group opens (Form.jsx)
   if (!labelsShown(sync)) return <span id="h5-settings-sync" hidden />;
   const now = async () => {
     setBusy(true);
-    say('');
-    try { await api('POST', `${SYNC_URL}/now`, {}); await refreshSettingsSync(); say('Synced'); }
-    catch (error) { say(failure(error), true); await refreshSettingsSync(); }
+    setProblem('');
+    setDone(false);
+    try { await api('POST', `${SYNC_URL}/now`, {}); await refreshSettingsSync(); setDone(true); }
+    catch (error) { setProblem(failure(error)); await refreshSettingsSync(); }
     finally { setBusy(false); }
   };
+  const { behind, last } = syncSummary(sync);
+  const summary = behind.length
+    ? (behind.length === 1 ? t('1 device is behind') : t('{1} devices are behind').replace('{1}', String(behind.length)))
+    : [t('Up to date'), syncedWords(last, { t })].filter(Boolean).join(' · ');
   return (
-    <Section id="settings-sync" title="Settings sync">
-      <Box id="h5-settings-sync" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-        <Hint>{t('Linked devices use one set of settings. Each part below says whether a change is copied to the other devices or stays on this one.')}</Hint>
-        <Box component="ul" id="h5-settings-sync-peers" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-          {sync.peers.map(peer => (
-            <Typography component="li" key={peer.name} variant="body2" className="h5-settings-sync-peer" data-peer={peer.name} data-online={peer.online ? 'true' : 'false'} color={peer.last_error ? 'error' : 'text.secondary'} sx={{ overflowWrap: 'anywhere' }}>
-              <Box component="strong" translate="no" sx={{ color: 'text.primary', fontWeight: 500 }}>{peer.name}</Box>
-              {` · ${peerStatus(peer, { t })}`}
-            </Typography>
-          ))}
-        </Box>
-        <Actions><Button id="h5-settings-sync-now" disabled={busy} onClick={() => void now()}>{t('Sync now')}</Button></Actions>
-        <Feedback id="h5-settings-sync-feedback" feedback={feedback} />
+    <RowAnchor sec="settings-sync">
+      <Box id="h5-settings-sync">
+        <SettingRow
+          title={t('Settings sync')} titleId="h5-sec-settings-sync-title" desc={<span id="h5-settings-sync-state">{summary}</span>}
+          error={problem} errorId="h5-settings-sync-error"
+          extra={behind.length ? (
+            <Box component="ul" id="h5-settings-sync-peers" sx={{ listStyle: 'none', m: 0, mt: 0.5, p: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+              {behind.map(peer => (
+                <Typography component="li" key={peer.name} variant="caption" className="h5-settings-sync-peer" data-peer={peer.name} data-online={peer.online ? 'true' : 'false'} color={peer.last_error ? 'error' : 'text.secondary'} sx={{ overflowWrap: 'anywhere' }}>
+                  <Box component="strong" translate="no" sx={{ color: 'text.primary', fontWeight: 500 }}>{peer.name}</Box>
+                  {` · ${peerStatus(peer, { t, failure })}`}
+                </Typography>
+              ))}
+            </Box>
+          ) : null}
+          control={(
+            <>
+              <Typography component="span" id="h5-settings-sync-feedback" role="status" variant="caption" color="success.main" sx={{ whiteSpace: 'nowrap', '&:empty': { display: 'none' } }}>{done ? t('Synced') : ''}</Typography>
+              <Button id="h5-settings-sync-now" disabled={busy} onClick={() => void now()} sx={{ whiteSpace: 'nowrap', ...dense({ minHeight: 28, paddingTop: 0, paddingBottom: 0 }) }}>{t('Sync now')}</Button>
+            </>
+          )}
+        />
       </Box>
-    </Section>
+    </RowAnchor>
   );
 }

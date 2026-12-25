@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-The owner's request (2026-12-25, prototypes pr-dn7f52ia85 and pr-sxcmyw02at): Settings was long (New sessions was about 1700px on a computer and 2700px on a phone) because a setting was a full-width field in a card with paragraphs around it and often a Save button. It is now rows. Built so far: New sessions, Touch, sound and vibration, Keys and storage, Translation and voice input, and Account and security; the other groups still use `Section`, `SettingsCard` and `SwitchRow` of `Form.jsx` and move to these components later.
+The owner's request (2026-12-25, prototypes pr-dn7f52ia85 and pr-sxcmyw02at): Settings was long (New sessions was about 1700px on a computer and 2700px on a phone) because a setting was a full-width field in a card with paragraphs around it and often a Save button. It is now rows. Built so far: New sessions, Touch, sound and vibration, Keys and storage, Translation and voice input, Account and security, Engines and Connection details; the other groups still use `Section`, `SettingsCard` and `SwitchRow` of `Form.jsx` and move to these components later.
 
 ## The rules
 
@@ -69,11 +69,17 @@ Account and security (`AccountSecurityGroup.jsx`) lists things, not settings: pa
 
 ## Engines
 
-A device's tab of Engines starts with two parts (`Engines.jsx`); the others follow and are not rows yet.
+A device's tab of Engines is rows (`Engines.jsx`), and so are its Shared tab and Connection details. A device's tab starts with two parts:
 
 - **This device** ("Device details" on a linked device's tab): the device as a `ThingRow` (name, chips, one dim line: the version, and for a linked device also its address and when it was last checked; "Rename"; its error under it), then "Company computer", "Show in task list" (this tab's device; `#h5-sec-task-list-devices` is this row), "Get updates from" (a choice row), "Download updates in the background", "Version" with "Check for updates", and "Restart T-Agent" (this machine only, "Restart…" in the warning colour).
 - **Devices**: one list of this machine, every remote engine and every link, in the one order of devices, each once. The dim line is the address, the version and how it is connected ("linked, the code was made here", "linked, joined with a code", "one-way connection"); errors and "The other service ended this link." are the row's note (`ThingRow note`); every action is in the "⋯" menu, "Sign in on <name> too" is a button on the row. The last two rows add one: "Generate a linking code" and "Join another service" (`LinkAddRows`, ServiceLinks.jsx; not on a server without linking). On a linked device's tab the list is replaced by "Open <name>’s own page to change this".
 - **A device that cannot be reached** (offline, or its login expired; every group with tabs): the line under the tabs is the one note, in the warning colour, with "Try again" (`checkDevice`, DeviceTarget.jsx: tests the connection and reads the lists again). `InTab` draws none of the device's parts except "Device details", which then holds what this engine knows by itself and "Show in task list".
+- **Access between your devices** (`PeerFs.jsx`, `EngineExec.jsx`, `SignInHandover.jsx`): three switch rows, each with one dim line that says what is allowed and its limit: "Sessions can read files on linked devices", "Let the main engine run commands here" and "Accept sign-in from linked devices". Under the second switch is the log "Recent runs" (an `h4`): the first three runs and every running one, then "Show all n runs" opens the rest in place; a running one has Stop.
+- **Sessions** (`WorkdirSettings.jsx`, `ClaudeChatLimit.jsx`): "Working directory" is a form row that shows the folder in effect; "Claude chat processes at once" is a small number field saved when it is left or on Enter (a value outside 1 to 32, or one the server refuses, goes back with the reason on the row).
+- **Claude Code** (`ClaudeCodeSettings.jsx`): a row with the state (its name), the installed and pinned versions and the computer's own `claude`, and Install / Update; then the two switches as switch rows. The explanation is the part's hint; a failed install, the operator override and the pending update are lines of the first row.
+- **Plugins on this device** (`DevicePlugins.jsx`): one row per plugin (name, version or why it failed, a chip with its state) that opens its page; the counts are the hint. Without a plugin, one note row.
+- **The Shared tab**: "Shared settings" with the row "Main engine" (its name and chips, and the select; `MainEngine.jsx`) and the row "Settings sync" (`ScopeLabel.jsx`): "Up to date" and when it last ran, or how many devices are behind with a line each (a failure is a sentence, never a bare code), and "Sync now".
+- **Connection details**: "Web address" with the form row "Public address" (the address in effect or "Not set"), then "One-way connections" (the hint says linking is the recommended way): an add row "Connect a remote engine" that opens the dialog, and "Let other clients connect to this one" (`RemoteAccess.jsx`): the connect address, a row per token with Revoke, the add row "Generate pairing code" and the code with Copy. A linked device's tab has one note instead.
 - Test: `scripts/test-h5-settings-engines-browser.cjs`.
 
 ## Errors

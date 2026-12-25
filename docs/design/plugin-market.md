@@ -53,7 +53,7 @@ Server: `services/plugins-everywhere.js`, routes `routes/plugin-market.js` at `/
 
 ## The device tab
 
-The group "Plugin management" of the device tab is gone. Info has **Plugins on this device** (`DevicePlugins.jsx`, part `device-plugins`): one line ("2 plugins installed · 1 still installing · 1 failed to install", `deviceSummary`) and a row per plugin of the market on that engine that opens its page in the Shared tab. An engine without `/plugin-market/status` shows "<name> needs an update to install plugins from here". The **Agent skills** status (part `agent-skills`) moved to the Claude group, under "Skills on every device".
+The group "Plugin management" of the device tab is gone. Info has **Plugins on this device** (`DevicePlugins.jsx`, part `device-plugins`): a row per plugin of the market on that engine that opens its page in the Shared tab, with the counts under them ("2 plugins installed · 1 still installing · 1 failed to install", `deviceSummary`). An engine without `/plugin-market/status` shows "<name> needs an update to install plugins from here". The **Agent skills** status (part `agent-skills`) moved to the Claude group, under "Skills on every device".
 
 ## Old ids and search
 

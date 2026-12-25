@@ -110,7 +110,7 @@ const chipText = page => page.locator('#h5-claude-code-chip').innerText();
       const { context, page, errors, tap, shot, openGroup } = await openPage(browser, { model });
       await openGroup('info');
       await page.locator('#h5-claude-code-chip').waitFor();
-      assert.equal(await page.locator('#h5-sec-claude-code-title').innerText(), 'Claude Code');
+      assert.equal(await page.locator('#h5-sec-claude-code-title').textContent(), 'Claude Code');
       assert.equal(await chipText(page), 'Using the claude of this computer');
       assert.equal(await page.locator('#h5-claude-code-versions').innerText(), `Installed: \u2013 \u00b7 Pinned: ${PINNED}`);
       assert.equal(await page.locator('#h5-claude-code-system').innerText(), 'On this computer: /Users/me/.local/bin/claude');

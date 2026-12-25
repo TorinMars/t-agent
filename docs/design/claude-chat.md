@@ -83,7 +83,7 @@ the child it spawns itself.
 
 The first message starts a process. It is closed after 15 minutes without a turn, an open request, background tasks or queued messages (the row and the
 log stay; the next message resumes). At most `claude_chat_max_live_v1` processes run (default 8, 1 to 32, `tcli settings`
-`sessions.claude-chat-limit`, or Settings > Account and engines > Engines > Chat sessions, also for a linked device): a further start ends the idle one used longest ago, and answers 429 `CHAT_LIMIT`
+`sessions.claude-chat-limit`, or Settings > Account and engines > Engines > Claude chat processes at once, also for a linked device): a further start ends the idle one used longest ago, and answers 429 `CHAT_LIMIT`
 when none is idle. A process that ends by itself leaves the state `stopped`, cancels the open requests, and the next message resumes. The server's
 shutdown closes all.
 

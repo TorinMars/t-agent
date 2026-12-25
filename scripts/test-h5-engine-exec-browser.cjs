@@ -69,7 +69,7 @@ async function openPage(browser, { supported = true, enabled = true, zh = false 
       await page.waitForFunction(() => { const input = document.getElementById('h5-engine-exec-enabled'); return input && !input.disabled; });
       assert.equal(await page.isChecked('#h5-engine-exec-enabled'), true, 'the saved value (on) is echoed');
       assert.equal(await page.getAttribute('#h5-engine-exec-enabled', 'aria-label'), 'Let the main engine run commands here');
-      assert.match(await page.locator('#h5-engine-exec').textContent(), /Every run is recorded here and on the main engine/);
+      assert.match(await page.locator('#h5-engine-exec').textContent(), /every run is recorded on both/);
 
       // The recent runs.
       await page.waitForFunction(() => document.querySelectorAll('.h5-engine-exec-run').length === 3);
@@ -93,18 +93,39 @@ async function openPage(browser, { supported = true, enabled = true, zh = false 
 
       // Turn it off: saved at once.
       await page.click('#h5-engine-exec-enabled');
-      await page.waitForFunction(() => window.exec.enabled === false && document.getElementById('h5-engine-exec-feedback').textContent === 'Saved');
+      await page.waitForFunction(() => window.exec.enabled === false && document.getElementById('h5-engine-exec-enabled-saved').textContent === 'Saved');
       assert.deepEqual((await execCalls()).filter(call => call.method === 'PUT').map(call => call.body), [{ enabled: false }]);
 
       // A refused save: the error is shown and the value in effect comes back.
       await page.evaluate(() => { window.exec.failNext = { status: 500, body: { error: 'INTERNAL_ERROR' } }; });
       await page.click('#h5-engine-exec-enabled');
-      await page.waitForFunction(() => /INTERNAL_ERROR/.test(document.getElementById('h5-engine-exec-feedback').textContent) && !document.getElementById('h5-engine-exec-enabled').disabled);
+      await page.waitForFunction(() => /INTERNAL_ERROR/.test((document.getElementById('h5-engine-exec-feedback') || {}).textContent) && !document.getElementById('h5-engine-exec-enabled').disabled);
       assert.match(await page.locator('#h5-engine-exec-feedback').textContent(), /^Something went wrong \(INTERNAL_ERROR\)\.$/);
       assert.equal(await page.isChecked('#h5-engine-exec-enabled'), false, 'still off, as on the server');
 
       const outside = await page.evaluate(() => [...document.querySelectorAll('#h5-engine-exec, #h5-engine-exec *')].filter(el => { const box = el.getBoundingClientRect(); return box.width > 0 && (box.right > document.documentElement.clientWidth + 0.5 || box.left < -0.5); }).map(el => el.id || el.className));
       assert.deepEqual(outside, [], 'nothing of the part is outside the screen');
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+
+    // Three runs at first and every running one, then the rest in place.
+    {
+      const { page, errors, openGroup } = await openPage(browser, { enabled: true });
+      await page.evaluate(() => {
+        const done = window.exec.runs[1];
+        window.exec.runs = [done, { ...done, id: 'r-2' }, { ...done, id: 'r-3' }, { ...done, id: 'r-4' }, window.exec.runs[0], { ...done, id: 'r-6' }];
+      });
+      await openGroup();
+      await page.locator('#h5-engine-exec-all').waitFor();
+      const visible = () => page.locator('.h5-engine-exec-run:visible').evaluateAll(nodes => nodes.map(node => node.dataset.run));
+      assert.deepEqual(await visible(), ['r-done', 'r-2', 'r-3', 'r-live'], 'the first three and the running one');
+      assert.equal(await page.locator('#h5-engine-exec-all').textContent(), 'Show all 6 runs');
+      assert.equal(await page.getAttribute('#h5-engine-exec-all', 'aria-expanded'), 'false');
+      await page.click('#h5-engine-exec-all');
+      await page.locator('.h5-engine-exec-run[data-run="r-6"]').waitFor({ state: 'visible' });
+      assert.equal((await visible()).length, 6);
+      assert.equal(await page.locator('#h5-engine-exec-all').count(), 0);
       assert.deepEqual(errors, []);
       await page.close();
     }

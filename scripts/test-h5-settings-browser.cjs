@@ -89,8 +89,10 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     // Working directory: the effective default is shown; an unchanged default stays inherited, a new path is saved, clearing restores the default.
     // Its group "Info" reads its parts when it opens.
     await openGroup('info');
-    assert.equal(await page.locator('#h5-sec-workdir .h5-setting-subheading').first().textContent(), 'Working directory');
+    assert.equal(await page.locator('#h5-sec-workdir-title').textContent(), 'Working directory');
     await page.waitForFunction(() => document.getElementById('h5-workdir').value === '/home/t/tasks');
+    assert.equal(await page.locator('#h5-workdir-current').textContent(), '/home/t/tasks', 'the row shows the folder in effect');
+    await openRow(page, 'workdir');
     // Save is disabled until something in its card changed; typing the default back disables it again, so the default is never saved as a fixed path.
     assert.equal(await page.locator('#h5-workdir-save').isDisabled(), true, 'Save is disabled while nothing changed');
     await page.fill('#h5-workdir', '/data/tasks');
@@ -343,6 +345,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.fill('#h5-vi-model', 'asr-10');
     assert.equal(await page.locator('#h5-vi-feedback').isHidden(), true, 'the Saved line goes at the next edit');
     await openGroup('info');
+    await openRow(page, 'workdir');
     await page.fill('#h5-workdir', '/tmp/draft-dir');
     await openGroup('alibaba-cloud');
     await openRow(page, 'oss');
@@ -440,21 +443,18 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.locator('#h5-settings-search-clear').tap();
     assert.equal(await search.inputValue(), '', 'the clear button empties the field');
 
-    // Let other clients connect to this one (Connection → Advanced, folded at first; until the sheet was tidied up the group "Remote service"): tokens are
-    // drawn as text, a pairing code can be made, a token can be revoked. The list is read only when "Advanced" unfolds.
+    // Let other clients connect to this one (Connection details, "One-way connections"): tokens are drawn as text, a pairing code can be made, a token can
+    // be revoked. The list is read when the group opens.
     await openGroup('connection-details');
-    assert.equal(await page.getAttribute('#h5-devices-advanced-toggle', 'aria-expanded'), 'false');
-    assert.equal(await page.locator('#h5-token-create').isVisible(), false, 'the one-way options are folded away');
-    assert.equal((await calls()).filter(call => call.url === '/api/remote-tokens').length, 0, 'nothing of Advanced is read while it is folded');
-    await page.locator('#h5-devices-advanced-toggle').tap();
     await page.waitForSelector('.h5-token-row');
+    assert.equal(await page.locator('#h5-sec-advanced-title').textContent(), 'One-way connections');
     assert.equal(await page.locator('#h5-remote-origin').textContent(), 'http://app.test');
     assert.equal(await page.locator('.h5-token-row img').count(), 0);
     assert.equal(await page.evaluate(() => window.pwned), undefined);
     await page.click('#h5-token-create');
     await page.waitForSelector('#h5-token-created:not([hidden])');
     assert.equal(await page.locator('#h5-token-code').textContent(), 'ABCD-1234');
-    await page.locator('.h5-token-row button').tap();
+    await page.locator('.h5-token-row .h5-token-revoke').tap();
     assert.match(await answerConfirm(page, true, { touch: true }), /Revoke this pairing\?/);
     await page.waitForFunction(() => !document.querySelector('.h5-token-row'));
     assert.equal(await page.locator('#h5-token-list').textContent(), 'No tokens created yet');

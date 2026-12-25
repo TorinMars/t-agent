@@ -19,7 +19,7 @@
 // H5_SHOT_DIR=<dir> saves 390px (3x) screenshots of the sheet with K01 chosen.
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
-const { openGroup: openSettingsGroup, backToList, groupShown, openPluginPage, closePluginPage } = require('./settings-test-helper.cjs');
+const { openRow, openGroup: openSettingsGroup, backToList, groupShown, openPluginPage, closePluginPage } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -204,6 +204,7 @@ async function testChooseK01(browser) {
   await page.waitForFunction(() => document.getElementById('h5-workdir').value === '/k01/work');
   assert.equal(await page.locator('#h5-sec-workdir .h5-scope').count(), 0, 'no pill repeats "K01 only"');
   assert.equal(await page.locator('#h5-set-engines #h5-sec-oss').count(), 0, 'the upload settings are in Keys and storage, not in Engines');
+  await openRow(page, 'workdir');
   await page.locator('#h5-workdir').fill('/k01/new');
   await page.locator('#h5-workdir-save').tap();
   await page.waitForFunction(() => window.calls.some(call => call.method === 'PUT' && call.url === '/api/device-settings/2/auth/settings'));
@@ -233,8 +234,7 @@ async function testChooseK01(browser) {
   await page.waitForFunction(() => document.getElementById('h5-peer-fs-enabled').checked === false);
   assert.deepEqual((await callsTo(page, '/api/peer-fs/settings')), [], 'this device\'s switch is never read or written');
   await toggleGroup(page, 'connection');
-  await openSettingsGroup(page, 'connection-details'); // Advanced is in Connection details since step 8
-  await page.locator('#h5-devices-advanced-toggle').tap();
+  await openSettingsGroup(page, 'connection-details'); // the one-way connections are in Connection details
   await page.locator('#h5-devices-advanced-remote').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#h5-engine-connect-open').count(), 0);
   await assertFits(page, 'Devices on K01');
@@ -440,9 +440,10 @@ async function testPublicAddress(browser) {
   const input = page.locator('#h5-public-address-input');
   const save = page.locator('#h5-public-address-save');
   const helper = page.locator('#h5-public-address-helper');
-  await input.waitFor();
   await page.waitForFunction(() => window.calls.some(call => call.method === 'GET' && call.url === '/api/public-address/settings'));
-  assert.equal(await page.locator('#h5-sec-public-address-title').innerText(), 'Public address');
+  assert.equal(await page.locator('#h5-sec-public-address-title').textContent(), 'Public address');
+  await page.waitForFunction(() => document.getElementById('h5-public-address-current') && document.getElementById('h5-public-address-current').textContent === 'Not set');
+  await openRow(page, 'public-address');
   assert.equal(await page.locator('#h5-public-address-input-label').innerText(), 'Public address (optional)');
   assert.equal(await input.getAttribute('placeholder'), 'https://t01.example.com');
 
@@ -490,6 +491,7 @@ async function testPublicAddress(browser) {
   await page.evaluate(() => { window.k01Old = true; });
   await chooseTab(page, '2');
   await openSettingsGroup(page, 'connection-details');
+  await openRow(page, 'public-address');
   const older = page.locator('#h5-public-address-older');
   await older.waitFor();
   assert.equal((await older.innerText()).trim(), 'K01 runs an older version that cannot keep this setting. Update K01, then set its address here.');
@@ -519,8 +521,8 @@ async function testPublicAddress(browser) {
   const zh = await openPage(browser, { stored: 'local', zh: true });
   await openSheet(zh.page);
   await openSettingsGroup(zh.page, 'connection-details');
-  await zh.page.locator('#h5-public-address-input').waitFor();
-  assert.equal(await zh.page.locator('#h5-sec-public-address-title').innerText(), '\u516c\u5f00\u5730\u5740');
+  await openRow(zh.page, 'public-address');
+  assert.equal(await zh.page.locator('#h5-sec-public-address-title').textContent(), '\u516c\u5f00\u5730\u5740');
   assert.match(await zh.page.locator('#h5-public-address-helper').innerText(), /^\u94fe\u63a5\u5c06\u6253\u5f00\u4e3a http:\/\/app\.test\/h5\?proto=/);
   await zh.page.locator('#h5-public-address-input').fill('t01.example.com/app');
   assert.equal(await zh.page.locator('.h5-public-address-error').innerText(), '\u8bf7\u4f7f\u7528 http:// \u6216 https://\uff0c\u5e76\u4e14\u53ea\u5199\u5730\u5740\uff1a\u4e0d\u8981\u8def\u5f84\u3001\u7528\u6237\u540d\u6216\u5bc6\u7801\u3002');

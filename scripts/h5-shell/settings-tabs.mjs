@@ -116,7 +116,7 @@ export const PARTS = {
   'widget-enabled': ['plugins', 'shared', 'widget'], // This device: the desktop window's switch and preferences (on a Mac)
   listeners: ['plugins', 'shared', 'claude'], // This device: the Claude listener's hooks on the engine that serves the page
   // ---- Advanced ----
-  // Connection details: the parts of one device (its public address, and the one-way connections folded in "Advanced"); the tab row is drawn inside this page.
+  // Connection details: the parts of one device (its public address, and its one-way connections); the tab row is drawn inside this page.
   'public-address': ['connection-details', 'device'], // the web address of this device behind a reverse proxy (PublicAddress.jsx)
   advanced: ['connection-details', 'device'],
   connect: ['connection-details', 'device'],

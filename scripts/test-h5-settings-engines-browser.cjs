@@ -359,8 +359,8 @@ async function chinese(browser, { touch }) {
   await openGroup(page, 'engines');
   await deviceTab(page, 'local');
   await loaded(page);
-  assert.equal(await page.locator('#h5-sec-engine-name-title').textContent(), '设备');
-  assert.equal(unmarked(await meta(page, 3)), 'http://10.0.0.3:14002 · v2.80.0 · 单向连接');
+  assert.equal(await page.locator('#h5-sec-engine-name-title').textContent(), '\u8bbe\u5907');
+  assert.equal(unmarked(await meta(page, 3)), 'http://10.0.0.3:14002 · v2.80.0 · \u5355\u5411\u8fde\u63a5');
   await noSideways(page, `Chinese ${label}`);
   if (touch) await assertTargets(page, `Chinese ${label}`);
   await shoot(page, `${label}-zh-local-whole`, { whole: true });

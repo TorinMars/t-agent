@@ -218,7 +218,7 @@ test('the Chinese texts exist for every text the tabs show', () => {
   const { I18n } = sandbox;
   for (const text of ['Shared', 'This device', 'Settings for', 'Offline', 'Update K01 first', 'Changes here are copied to every linked device', 'Only this device uses these settings',
     'These settings are read and saved on K01', 'K01 is offline. Its settings can be read and saved again once it is back online.',
-    'K01 is too old to be changed from here. Update K01 first.', 'Changes here are saved on this device', 'Show K01 in task list', 'Which devices the task list shows. One choice for all linked devices.']) {
+    'K01 is too old to be changed from here. Update K01 first.', 'Changes here are saved on this device', 'Show K01 in task list', 'One choice for all linked devices.']) {
     assert.notEqual(I18n.t(text), text, `no translation for: ${text}`);
     assert.ok(I18n.t(text).includes('K01') || !text.includes('K01'), `the name stays: ${text}`);
   }

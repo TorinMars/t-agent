@@ -198,6 +198,9 @@ async function settingsView(page, name) {
   await shot(page, `entry-${name}-devices.png`);
   await openGroup(page, 'environment');
   await page.waitForFunction(() => document.querySelectorAll('#h5-env-table thead th').length > 1 && !document.querySelector('#h5-env-check[disabled]'), null, { timeout: 10000 });
+  const all = page.locator('#h5-sec-environment .h5-form-row .h5-row-line'); // the whole table is behind "All tools"
+  if ((await all.getAttribute('aria-expanded')) !== 'true') await all.click();
+  await page.locator('#h5-env-table').waitFor({ state: 'visible' });
   const environment = await page.locator('#h5-env-table thead th').allInnerTexts();
   await page.evaluate(() => window.H5UI.set({ settingsOpen: false }));
   await page.locator('#h5-settings').waitFor({ state: 'hidden' });

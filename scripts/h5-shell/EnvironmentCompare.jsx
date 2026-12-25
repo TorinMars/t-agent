@@ -8,15 +8,18 @@ import TableContainer from '@mui/material/TableContainer';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
-import { api, t } from './common.jsx';
-import { Hint, Section } from './Form.jsx';
+import { Pill, api, t } from './common.jsx';
+import { Hint } from './Form.jsx';
+import { NoteRow, SettingRow, SettingsPart, ThingRow } from './SettingRows.jsx';
+import { SETTINGS_LISTS, dense } from './theme.mjs';
 import { deviceTargets } from './DeviceTarget.jsx';
 import { columnNote, compareTools, deviceState, missingHints, orderColumns, summaryCount, summaryText } from './environment-compare.mjs';
 
-// Settings → Connection → Environment ("Environment" in docs/design/environment-compare.md): the tools agent sessions rely on, a row per tool and a
-// column per machine (this one and every linked device, by name), from each machine's own environment check: GET /api/environment/tools here and
-// /api/device-settings/<id>/environment/tools for a linked device (POST to probe again, "Check again"). A version that is not the newest is orange, a
-// missing tool red with the install hint of the check under the table. A linked device that is offline or too old says so in its column's header.
+// Settings → Advanced → Environment ("Environment" in docs/design/environment-compare.md): the tools agent sessions rely on, from each machine's own
+// environment check: GET /api/environment/tools here and /api/device-settings/<id>/environment/tools for a linked device (POST to probe again,
+// "Check again"). Rows: "Differences" with its summary; a row for each tool that differs or is missing ("Differs" / "Missing", with every machine's
+// value and the install hint of the check); a row for each machine that could not be read (offline, too old); and "All tools", which opens the
+// whole table (a row per tool, a column per machine) in place.
 // The Environment row of the group list shows the same summary as a count badge, with the words ("2 differences · 1 missing", `useEnvironmentSummary`) as its title: the lists are read when the
 // sheet opens while a device is linked (each machine keeps its answer for ten minutes, so this is cheap) and again when the group opens after a minute.
 const FRESH_MS = 60_000;
@@ -76,6 +79,38 @@ export function useEnvironmentSummary() {
 const TONE = { diff: 'warning.main', missing: 'error.main', na: 'text.disabled', unknown: 'text.secondary', none: 'text.disabled', same: 'text.primary' };
 // The first column stays in place while a narrow screen scrolls the table sideways; it takes the card's colour (its elevation overlay too).
 const STICKY = { position: 'sticky', left: 0, zIndex: 1, bgcolor: 'background.paper', backgroundImage: 'var(--Paper-overlay)' };
+const CHIP = { flexShrink: 0, height: SETTINGS_LISTS.chip.height, fontSize: SETTINGS_LISTS.chip.fontSize };
+
+const known = cell => cell.tone === 'same' || cell.tone === 'diff';
+const cellText = cell => <span translate={known(cell) ? 'no' : undefined}>{known(cell) ? cell.text : t(cell.text)}</span>;
+
+// A tool that needs a look: its name, a chip for each thing wrong, every machine's value, and the hints for the machines that lack it.
+function ToolRow({ row, columns, hints }) {
+  const tones = new Set(row.cells.map(cell => cell.tone));
+  const found = row.cells.map((cell, index) => ({ cell, column: columns[index] })).filter(item => item.cell.tone !== 'none');
+  return (
+    <ThingRow
+      className="h5-env-tool" data-tool={row.id} name={t(row.name)} nameProps={{ translate: undefined }}
+      chips={(
+        <>
+          {tones.has('missing') ? <Pill className="h5-env-chip" data-kind="missing" tone="error" label={t('Missing')} sx={CHIP} /> : null}
+          {tones.has('diff') ? <Pill className="h5-env-chip" data-kind="differs" tone="warning" label={t('Differs')} sx={CHIP} /> : null}
+        </>
+      )}
+      desc={found.map(({ cell, column }, index) => (
+        <span key={column.key}>
+          {index ? ' · ' : ''}<span translate="no">{column.name}</span>{' '}
+          <Box component="span" className="h5-env-value" data-tone={cell.tone} sx={{ color: TONE[cell.tone] }}>{cellText(cell)}</Box>
+        </span>
+      ))}
+      note={hints.length ? hints.map(hint => (
+        <Typography variant="body2" color="text.secondary" key={hint.key} className="h5-env-hint" sx={{ overflowWrap: 'anywhere', ...dense({ typography: 'caption' }) }}>
+          <span translate="no">{hint.machine}</span>{' · '}{t(hint.tool)}{': '}{t(hint.fix)}
+        </Typography>
+      )) : null}
+    />
+  );
+}
 
 export function EnvironmentSection({ opened, localName }) {
   const { columns, busy } = useEnvironment();
@@ -83,55 +118,57 @@ export function EnvironmentSection({ opened, localName }) {
   const { rows, differences, missing, ready } = compareTools(columns);
   const summary = summaryText({ differences, missing }, t);
   const hints = missingHints(columns, rows);
+  const attention = rows.filter(row => row.cells.some(cell => cell.tone === 'diff' || cell.tone === 'missing'));
+  const unread = columns.filter(column => columnNote(column));
   return (
-    <Section id="environment" title="Environment">
-      <Hint>{t('What agent sessions find on each machine. Differences are marked.')}</Hint>
+    <SettingsPart sec="environment" title="Environment" hint={<Hint>{t('What agent sessions find on each machine. Differences are marked.')}</Hint>}>
+      <SettingRow
+        title={t('Differences')}
+        desc={<span id="h5-env-summary" role="status">{summary || (ready > 1 && !busy ? t('The same on every machine') : '')}</span>}
+        control={<Button id="h5-env-check" disabled={busy} onClick={() => void refreshEnvironment({ localName, fresh: true })} sx={{ whiteSpace: 'nowrap', ...dense({ minHeight: 28, paddingTop: 0, paddingBottom: 0 }) }}>{busy ? t('Checking…') : t('Check again')}</Button>}
+      />
+      {rows.length ? null : <NoteRow><Hint id="h5-env-empty">{busy ? t('Checking…') : t('The tools could not be read.')}</Hint></NoteRow>}
+      {attention.map(row => <ToolRow key={row.id} row={row} columns={columns} hints={hints.filter(hint => hint.key.startsWith(`${row.id}:`))} />)}
+      {rows.length ? unread.map(column => (
+        <ThingRow
+          key={column.key} className="h5-env-unread" data-machine={column.key} name={column.name}
+          chips={<Pill tone={column.state === 'update' || column.state === 'failed' ? 'warning' : 'default'} label={t(columnNote(column))} sx={CHIP} />}
+        />
+      )) : null}
       {rows.length ? (
-        <TableContainer id="h5-env-table-wrap" sx={{ overflowX: 'auto', mx: -2, px: 2, width: 'auto' }}>
-          <Table id="h5-env-table" size="small" aria-labelledby="h5-sec-environment-title" sx={{ minWidth: 100 + columns.length * 100, '& td, & th': { borderColor: 'divider', px: 1.5 } }}>
-            <TableHead>
-              <TableRow>
-                <TableCell component="th" scope="col" sx={{ ...STICKY, zIndex: 2, color: 'text.secondary', fontWeight: 500, width: 132 }}>{t('Tool')}</TableCell>
-                {columns.map(column => (
-                  <TableCell key={column.key} component="th" scope="col" className="h5-env-machine" data-machine={column.key} sx={{ color: 'text.secondary', fontWeight: 500, verticalAlign: 'bottom' }}>
-                    <Box component="span" translate="no" sx={{ display: 'block', overflowWrap: 'anywhere' }}>{column.name}</Box>
-                    {columnNote(column) ? <Typography component="span" variant="caption" className="h5-env-note" color={column.state === 'update' || column.state === 'failed' ? 'warning.main' : 'text.secondary'} sx={{ display: 'block' }}>{t(columnNote(column))}</Typography> : null}
-                  </TableCell>
-                ))}
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {rows.map(row => (
-                <TableRow key={row.id} className="h5-env-row" data-tool={row.id}>
-                  <TableCell component="th" scope="row" sx={{ ...STICKY, color: 'text.primary' }}>{t(row.name)}</TableCell>
-                  {row.cells.map((cell, index) => (
-                    <TableCell key={columns[index].key} className="h5-env-cell" data-tone={cell.tone} sx={{ color: TONE[cell.tone], fontWeight: cell.tone === 'diff' || cell.tone === 'missing' ? 500 : 400, whiteSpace: 'nowrap' }}>
-                      <span translate={cell.tone === 'same' || cell.tone === 'diff' ? 'no' : undefined}>{cell.tone === 'same' || cell.tone === 'diff' ? cell.text : t(cell.text)}</span>
-                    </TableCell>
+        <SettingRow
+          title={t('All tools')} titleId="h5-env-all-title" moreId="h5-env-all"
+          more={(
+            <Box id="h5-env-table-wrap" tabIndex={0} sx={{ overflowX: 'auto' }}>
+              <Table id="h5-env-table" size="small" aria-labelledby="h5-env-all-title" sx={{ minWidth: 100 + columns.length * 100, '& td, & th': { borderColor: 'divider', px: 1.5 } }}>
+                <TableHead>
+                  <TableRow>
+                    <TableCell component="th" scope="col" sx={{ ...STICKY, zIndex: 2, color: 'text.secondary', fontWeight: 500, width: 132 }}>{t('Tool')}</TableCell>
+                    {columns.map(column => (
+                      <TableCell key={column.key} component="th" scope="col" className="h5-env-machine" data-machine={column.key} sx={{ color: 'text.secondary', fontWeight: 500, verticalAlign: 'bottom' }}>
+                        <Box component="span" translate="no" sx={{ display: 'block', overflowWrap: 'anywhere' }}>{column.name}</Box>
+                        {columnNote(column) ? <Typography component="span" variant="caption" className="h5-env-note" color={column.state === 'update' || column.state === 'failed' ? 'warning.main' : 'text.secondary'} sx={{ display: 'block' }}>{t(columnNote(column))}</Typography> : null}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {rows.map(row => (
+                    <TableRow key={row.id} className="h5-env-row" data-tool={row.id}>
+                      <TableCell component="th" scope="row" sx={{ ...STICKY, color: 'text.primary' }}>{t(row.name)}</TableCell>
+                      {row.cells.map((cell, index) => (
+                        <TableCell key={columns[index].key} className="h5-env-cell" data-tone={cell.tone} sx={{ color: TONE[cell.tone], fontWeight: cell.tone === 'diff' || cell.tone === 'missing' ? 500 : 400, whiteSpace: 'nowrap' }}>
+                          {cellText(cell)}
+                        </TableCell>
+                      ))}
+                    </TableRow>
                   ))}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      ) : (
-        <Hint id="h5-env-empty">{busy ? t('Checking…') : t('The tools could not be read.')}</Hint>
-      )}
-      {hints.length ? (
-        <Box component="ul" id="h5-env-hints" sx={{ m: 0, pl: 2.5, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-          {hints.map(hint => (
-            <Typography component="li" variant="body2" color="text.secondary" key={hint.key} className="h5-env-hint" sx={{ overflowWrap: 'anywhere' }}>
-              <Box component="span" translate="no">{hint.machine}</Box>{' · '}{t(hint.tool)}{': '}{t(hint.fix)}
-            </Typography>
-          ))}
-        </Box>
+                </TableBody>
+              </Table>
+            </Box>
+          )}
+        />
       ) : null}
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 3, rowGap: 0.5 }}>
-        <Typography id="h5-env-summary" variant="body2" color="text.secondary" role="status">
-          {summary || (ready > 1 && !busy ? t('The same on every machine') : '')}
-        </Typography>
-        <Button id="h5-env-check" disabled={busy} onClick={() => void refreshEnvironment({ localName, fresh: true })}>{busy ? t('Checking…') : t('Check again')}</Button>
-      </Box>
-    </Section>
+    </SettingsPart>
   );
 }

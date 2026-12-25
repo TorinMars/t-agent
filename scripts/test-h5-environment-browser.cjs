@@ -6,7 +6,8 @@
 //   summary and the Devices row follow.
 // - linked devices that cannot tell: an offline one, one without `environment:tools` and one whose read is refused say so in their column's header
 //   and count as nothing.
-// - 390: the table scrolls sideways inside its card with the first column fixed, nothing else is wider than the screen; the phone's group list shows
+// - the rows: the tools that differ or are missing with their chips, the machines that cannot tell, and "All tools" that opens the whole table;
+// - 390: the table scrolls sideways inside its row with the first column fixed, nothing else is wider than the screen; the phone's group list shows
 //   the summary on the Devices row.
 // - Chinese: the table, the hint and the summary are translated; versions and machine names are not.
 // H5_SHOT_DIR=<dir> saves 1440 and 390 (3x) screenshots of the table.
@@ -104,7 +105,13 @@ const table = page => page.evaluate(() => {
 });
 const colorOf = (page, tool, index) => page.evaluate(([id, at]) => getComputedStyle(document.querySelectorAll(`#h5-env-table tr[data-tool="${id}"] td`)[at]).color, [tool, index]);
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); };
-const waitTable = page => page.waitForFunction(() => document.querySelectorAll('#h5-env-table tbody tr').length > 0 && !document.querySelector('#h5-env-check[disabled]'));
+// The whole table is behind the row "All tools": once every machine answered, it is opened.
+const waitTable = async page => {
+  await page.waitForFunction(() => document.querySelectorAll('#h5-env-table tbody tr').length > 0 && !document.querySelector('#h5-env-check[disabled]'));
+  const line = page.locator('#h5-sec-environment .h5-form-row .h5-row-line');
+  if ((await line.getAttribute('aria-expanded')) !== 'true') await line.click();
+  await page.locator('#h5-env-table').waitFor({ state: 'visible' });
+};
 
 async function testMockup(browser) {
   const { context, page, errors } = await openPage(browser);
@@ -131,6 +138,10 @@ async function testMockup(browser) {
   assert.deepEqual(await page.locator('.h5-env-hint').allInnerTexts(), [`K01 · Swift (Mac app): ${SWIFT_FIX}`]);
   assert.equal(await page.locator('#h5-env-summary').innerText(), '2 differences · 1 missing');
   assert.equal(await page.locator('.h5-env-machine[data-machine="remote:2"] [translate="no"]').count(), 1, 'machine names are never translated');
+  // Above the table, a row for each tool that needs a look.
+  const tools = await page.locator('#h5-sec-environment .h5-env-tool').evaluateAll(nodes => nodes.map(node => [node.dataset.tool, ...[...node.querySelectorAll('.h5-env-chip')].map(chip => chip.textContent)]));
+  assert.deepEqual(tools, [['git', 'Differs'], ['claude', 'Differs'], ['swift', 'Missing']]);
+  assert.match(await page.locator('.h5-env-tool[data-tool="git"]').innerText(), /K01\s+2\.39\.5 · T01\s+2\.50\.1/);
   await shot(page, 'env-compare-1440');
 
   // The same table in this device's tab and in K01's tab.
@@ -173,6 +184,8 @@ async function testCannotTell(browser) {
   assert.deepEqual(head, ['Tool', 'Away Offline', 'Gone Offline', 'K01', 'Old Mac Update Old Mac first', 'Refuses Update Refuses first', 'T01']);
   assert.deepEqual(rows[0], ['Node.js', ':none', ':none', 'v24.22.0:same', ':none', ':none', 'v24.22.0:same']);
   assert.equal(await page.locator('#h5-env-summary').innerText(), 'The same on every machine');
+  assert.equal(await page.locator('.h5-env-tool').count(), 0, 'no row for a tool that is the same');
+  assert.deepEqual(await page.locator('.h5-env-unread').evaluateAll(nodes => nodes.map(node => node.innerText.replace(/\s+/g, ' ').trim())), ['Away Offline', 'Gone Offline', 'Old Mac Update Old Mac first', 'Refuses Update Refuses first']);
   assert.equal(await rowNote(page).count(), 0, 'nothing on the Devices row');
   const asked = await page.evaluate(() => window.calls.filter(call => call.url.endsWith('/environment/tools')).map(call => call.url));
   assert.ok(!asked.some(url => /\/(3|4)\/environment/.test(url)), 'an offline or older device is not asked');
@@ -187,7 +200,7 @@ async function testPhone(browser) {
   assert.equal(await rowWords(page), '2 differences · 1 missing', 'the phone\'s group list says it too');
   await openGroup(page, 'environment');
   await waitTable(page);
-  await page.locator('#h5-sec-environment').scrollIntoViewIfNeeded();
+  await page.locator('#h5-env-table-wrap').scrollIntoViewIfNeeded();
   await settled(page);
   const fit = await page.evaluate(() => {
     const inner = document.documentElement.clientWidth;

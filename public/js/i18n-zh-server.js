@@ -1701,4 +1701,6 @@ I18n.add({
   "Messages that are not urgent": "非紧急消息",
   "the update could not be kept": "更新未能保存",
   "quiet update": "静默更新",
+  "action must be confirm, handled or done": "action 必须是 confirm、handled 或 done",
+  "the app is older": "应用版本较旧",
 });

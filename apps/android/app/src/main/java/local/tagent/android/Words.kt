@@ -1,6 +1,8 @@
 package local.tagent.android
 
 import android.content.Context
+import local.tagent.android.core.AskKind
+import local.tagent.android.core.AskWord
 import local.tagent.android.core.BluetoothDevices
 import local.tagent.android.core.ClipSend
 import local.tagent.android.core.Capture
@@ -30,6 +32,31 @@ import local.tagent.android.core.VpnEngine
  * English sentences, and this maps each one to its string resource, so every text of the app is in res/values and its translations.
  */
 object Words {
+    /** What kind of thing an item asks: the start of the notification's title. */
+    fun askKind(kind: AskKind): Int = when (kind) {
+        AskKind.REMINDER -> R.string.ask_kind_reminder
+        AskKind.REVIEW -> R.string.ask_kind_review
+        AskKind.SIGNIN -> R.string.ask_kind_signin
+        AskKind.RESTART -> R.string.ask_kind_restart
+        AskKind.ERROR -> R.string.ask_kind_error
+        AskKind.PERMISSION -> R.string.ask_kind_permission
+        AskKind.QUESTION -> R.string.ask_kind_question
+    }
+
+    fun askAction(word: AskWord): Int = when (word) {
+        AskWord.MARK_DONE -> R.string.ask_action_done
+        AskWord.IT_WAS_ME -> R.string.ask_action_it_was_me
+        AskWord.LATER -> R.string.ask_action_later
+        AskWord.CONFIRM -> R.string.ask_action_confirm
+        AskWord.SEND_BACK -> R.string.ask_action_send_back
+        AskWord.OPEN_SESSION -> R.string.ask_action_open_session
+        AskWord.OPEN_LINK -> R.string.ask_action_open_link
+        AskWord.REPLY -> R.string.ask_action_reply
+        AskWord.HANDLED -> R.string.ask_action_handled
+        AskWord.NOT_ME -> R.string.ask_action_not_me
+        AskWord.SHOW_SESSIONS -> R.string.ask_action_show_sessions
+    }
+
     /** The caption over the paired devices that are not listed as connected. */
     fun pairedHeading(heading: BluetoothDevices.PairedHeading): Int = when (heading) {
         BluetoothDevices.PairedHeading.NOT_CONNECTED -> R.string.bt_battery_section_paired

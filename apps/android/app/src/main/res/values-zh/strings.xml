@@ -1058,4 +1058,32 @@
     <string name="bt_battery_line_off">已关闭</string>
     <string name="bt_battery_line_not_allowed">需要“附近设备”权限</string>
     <string name="bt_battery_line_on">电量到 %1$d%% 时提醒</string>
+
+    <string name="notify_channel_agent_updates">代理动态</string>
+    <string name="notify_channel_agent_updates_detail">代理会话的汇报。静默；列表在 T-Attention 的“动态”里。</string>
+    <string name="notify_updates_group">动态</string>
+    <string name="notify_updates_line">%1$s：%2$s</string>
+    <string name="ask_title">%1$s · %2$s</string>
+    <string name="ask_kind_reminder">提醒</string>
+    <string name="ask_kind_review">检查并确认</string>
+    <string name="ask_kind_signin">登录核对</string>
+    <string name="ask_kind_restart">中断的会话</string>
+    <string name="ask_kind_error">出错停止</string>
+    <string name="ask_kind_permission">权限请求</string>
+    <string name="ask_kind_question">问题</string>
+    <string name="ask_action_done">标记为完成</string>
+    <string name="ask_action_it_was_me">是我本人</string>
+    <string name="ask_action_later">稍后</string>
+    <string name="ask_action_confirm">确认</string>
+    <string name="ask_action_send_back">退回</string>
+    <string name="ask_action_open_session">打开会话</string>
+    <string name="ask_action_open_link">打开链接</string>
+    <string name="ask_action_reply">回复</string>
+    <string name="ask_action_handled">已处理</string>
+    <string name="ask_action_not_me">不是我</string>
+    <string name="ask_action_show_sessions">查看会话</string>
+    <string name="ask_action_failed">无法完成。请打开 T-Attention。</string>
+    <plurals name="notify_updates_count">
+        <item quantity="other">%d 条动态</item>
+    </plurals>
 </resources>

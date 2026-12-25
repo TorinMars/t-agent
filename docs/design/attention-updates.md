@@ -40,3 +40,13 @@ The first kind that fits:
 An item with no agent session behind it (no `context.tagent` and no session) has done "Mark as done" where the table says handled.
 
 Actions: `open_session`, `open_link`, `reply`; `handled` (waiting_user -> working); `confirm` (review -> done); `send_back` (review sent back, the client asks for the reason); `done`; `later` (snooze); `security` (the client opens the sign-in settings); `sessions` (the client opens the list of interrupted sessions). Marking a sign-in item done confirms that device ("It was me" in Settings), also for a task on a main engine.
+
+## The Android app
+
+The app tells the two apart on the phone ("Notifications" in [android-app.md](android-app.md)).
+
+- **A quiet notice** (`quiet: true`) goes to the channel "Agent updates" (low importance: no sound, no pop-up, no vibration), in one group with a summary "Updates" (the count and the newest titles). A tap opens `/?openAttention=updates`.
+- **A notice with an ask** says the kind, the ask's text and a command, and has up to three buttons, the primary one first. The words are the app's resources, by kind and action id.
+- **The long poll** of an app that knows this carries `quiet=1`. A poll without it (an older app) is never handed a quiet notice and is not woken by one; its `seq` moves past it. The message is in the updates list all the same. The notifier answers `skipped`, `the app is older`, when no connected app takes quiet notices.
+- **The action route** (the plugin's own, behind the login and same-origin rule of the poll, `routes/android-notices.js`): `POST /api/attention/plugins/android/items/:key/act` `{ action: 'confirm' | 'handled' | 'done' }` -> the item. `key` is `local:<id>` or `remote:<row>:<id>`. The changes are the window's: `confirm` review -> done; `handled` waiting_user -> working, noted "Handled"; `done` waiting_user or a due reminder -> done. Errors `{ error, message }`: 400 another action, 404 an unknown item or device, 409 `WRONG_STATUS`.
+- **A notice relayed from a linked engine** has the key `<device name>:<id>`, which names no item here: all its buttons open the app.

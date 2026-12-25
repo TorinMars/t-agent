@@ -23,6 +23,12 @@ data class Notice(
     val scheduled: Boolean,
     /** `message` (a notification) or `call` (a strong alert that rings like an incoming call: [Calls]). A notice of an older engine has none: a message. */
     val mode: String = Notices.MODE_MESSAGE,
+    /** `ask` (an item), `update` or `urgent` (a message of an agent), else null. A notice of an older engine has none of this and the next two. */
+    val level: String? = null,
+    /** No sound and no pop-up: the message is in T-Attention's Updates. */
+    val quiet: Boolean = false,
+    /** What an item asks of the person. */
+    val ask: Ask? = null,
 )
 
 /** What one poll answered. */
@@ -69,6 +75,9 @@ enum class NoticeChannel(val id: String) {
      * ([Calls.RETIRED_CHANNEL_ID]).
      */
     CALLS("calls_v2"),
+
+    /** Low importance, so silent and without a pop-up: the quiet updates of agent sessions. */
+    AGENT_UPDATES("agent_updates"),
 }
 
 /** The channel of the Bluetooth battery reminder: made when the reminder is turned on, so a phone that never uses it does not list it. */
@@ -85,14 +94,16 @@ object Notices {
     private val KINDS = setOf("item", "direct", "test")
     const val MODE_MESSAGE = "message"
     const val MODE_CALL = "call"
+    private val LEVELS = setOf("ask", "update", "urgent")
 
     /**
-     * The long poll's address: `<base>/api/android-notices?wait=<s>&events=1` with `after` once a seq is known; the service asks the wait of [PollWait].
-     * `events=1` asks for the engine's events too ("Events" in docs/design/android-app.md); an older engine ignores it. `vpn=1` while the VPN is on: the
+     * The long poll's address: `<base>/api/android-notices?wait=<s>&events=1&quiet=1` with `after` once a seq is known; the service asks the wait of [PollWait].
+     * `events=1` asks for the engine's events too ("Events" in docs/design/android-app.md); an older engine ignores it. `quiet=1` says the app knows
+     * quiet notices: the engine hands them only to a poll that says so. `vpn=1` while the VPN is on: the
      * engine runs its twin core and tests the nodes for this phone ("Lifecycle" in docs/design/vpn-engine-core.md); an older engine ignores it.
      */
     fun pollUrl(base: String, after: Long?, waitSeconds: Int = 25, vpn: Boolean = false): String =
-        base.trimEnd('/') + "/api/android-notices?" + (if (after != null) "after=$after&" else "") + "wait=$waitSeconds&events=1" + (if (vpn) "&vpn=1" else "")
+        base.trimEnd('/') + "/api/android-notices?" + (if (after != null) "after=$after&" else "") + "wait=$waitSeconds&events=1&quiet=1" + (if (vpn) "&vpn=1" else "")
 
     /** The address of the engine's own test of the Android notifier (the Settings button of the page does the same). */
     fun testUrl(base: String): String = base.trimEnd('/') + "/api/attention/plugins/android/test"
@@ -146,6 +157,9 @@ object Notices {
             scheduled = kind == "item" && map["scheduled"] == true,
             // A direct message is never a call; anything but the exact word is a message (an older engine sends no mode).
             mode = if (kind != "direct" && map["mode"] == MODE_CALL) MODE_CALL else MODE_MESSAGE,
+            level = (map["level"] as? String)?.takeIf { it in LEVELS },
+            quiet = map["quiet"] == true,
+            ask = if (kind == "item") Asks.parse(map["ask"], ::lines) else null,
         )
     }
 
@@ -179,11 +193,12 @@ object Notices {
     }
 
     /**
-     * The channel of a notice: a call is "Calls"; an item that needs the person (`waiting_user`) or a scheduled reminder is "Needs you"; any other item is
+     * The channel of a notice: a call is "Calls"; a quiet notice of any kind is "Agent updates"; an item that needs the person (`waiting_user`) or a scheduled reminder is "Needs you"; any other item is
      * "Updates"; a message of an agent and the test are "Messages".
      */
     fun channelFor(notice: Notice): NoticeChannel = when {
         notice.mode == MODE_CALL -> NoticeChannel.CALLS
+        notice.quiet -> NoticeChannel.AGENT_UPDATES
         notice.kind != "item" -> NoticeChannel.MESSAGES
         notice.scheduled || notice.status == "waiting_user" -> NoticeChannel.NEEDS_YOU
         else -> NoticeChannel.UPDATES
@@ -197,12 +212,14 @@ object Notices {
         NoticeChannel.UPDATES -> PublicText.UPDATE
         NoticeChannel.MESSAGES -> PublicText.MESSAGE
         NoticeChannel.CALLS -> PublicText.NEEDS_YOU
+        NoticeChannel.AGENT_UPDATES -> PublicText.MESSAGE
     }
 
     /** The first id of a notification of a notice; 1 to 99 are the app's own (the ongoing row, the group, sign in again). */
     private const val ID_BASE = 100
     private const val ID_RANGE = 1_000_000
     private const val ID_MESSAGES = 2_000_000
+    private const val ID_QUIET = 3_000_000
 
     /**
      * The Android channel of the app's one ongoing notification, the row of the live connection and the VPN ([OngoingRows]); the channels of
@@ -243,12 +260,19 @@ object Notices {
     /** A Bluetooth device that runs low (`Notifier.showBattery`): one per device, told apart by the notification's tag. */
     const val ID_BLUETOOTH_BATTERY = 12
 
+    /** The summary of the quiet updates ([QuietUpdates]). */
+    const val ID_UPDATES_SUMMARY = 13
+
+    /** The address that does a button's action of an item ([AskActionId.inBackground]). */
+    fun actUrl(base: String, key: String): String = base.trimEnd('/') + "/api/attention/plugins/android/items/$key/act"
+
     /** T-Music's media notification (MusicService: the cover, the title and the controls; "Playback" in docs/design/android-music.md). */
     const val ID_MUSIC = 9
 
     /**
      * One notification per item: the same key gives the same id, so a new status of the item updates the notification instead of stacking another.
-     * A notice without a key (a message, the test) gets an id of its own from its seq. Never one of the app's own ids.
+     * A notice without a key (a message, the test) gets an id of its own from its seq; a quiet one from what it says, so a message delivered twice
+     * (also after the engine started its seq again) is one notification. Never one of the app's own ids.
      */
     fun idFor(notice: Notice): Int {
         val key = notice.key
@@ -256,6 +280,9 @@ object Notices {
             var hash = 17
             for (ch in key) hash = hash * 31 + ch.code
             return ID_BASE + Math.floorMod(hash, ID_RANGE)
+        }
+        if (notice.quiet) {
+            return ID_QUIET + Math.floorMod(listOf(notice.at, notice.from, notice.title, notice.text).hashCode(), ID_RANGE)
         }
         return ID_MESSAGES + Math.floorMod(notice.seq, 1_000_000L).toInt()
     }
@@ -471,5 +498,10 @@ object OemHint {
 /** How many notices of one answer are shown: the newest, so a phone that was off for a day does not get a flood. */
 object NoticeLimits {
     const val SHOW_AT_ONCE = 20
-    fun toShow(fresh: List<Notice>): List<Notice> = if (fresh.size > SHOW_AT_ONCE) fresh.takeLast(SHOW_AT_ONCE) else fresh
+
+    /** Counted apart for the quiet ones and the others, so many quiet updates never push out what needs the person. The order stays. */
+    fun toShow(fresh: List<Notice>): List<Notice> {
+        val kept = (fresh.filter { it.quiet }.takeLast(SHOW_AT_ONCE) + fresh.filter { !it.quiet }.takeLast(SHOW_AT_ONCE)).map { it.seq }.toSet()
+        return fresh.filter { it.seq in kept }
+    }
 }

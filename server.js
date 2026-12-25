@@ -349,6 +349,8 @@ app.use('/api/apps', require('./routes/apps').createAppsRouter());
 // The record of changes by agent sessions, its Undo and the person's answer to a waiting request (routes/tcli-settings.js).
 app.use('/api/agent-changes', require('./routes/tcli-settings').createAgentChangesPageRouter());
 app.use('/api/attention/widget/settings', attentionWidgetRoutes.settings);
+// The buttons of the Android app's notifications (routes/android-notices.js): before the T-Attention routes.
+app.use('/api/attention/plugins/android', require('./routes/android-notices').createAndroidItemsRouter({ db, service: require('./services/attention-main').getAttentionMain().reader(attentionService) }));
 app.use('/api/attention', attentionRoutes.router);
 // The same service instance as /v1/mindmaps (routes/engine-v1.js), so writes of one map run one at a time whichever path they come in by.
 // The page's list, reads and writes go through the sync (services/mindmap-sync.js): a company computer reads through its home; off, the service alone.

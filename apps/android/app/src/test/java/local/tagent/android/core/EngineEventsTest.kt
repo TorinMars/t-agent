@@ -54,8 +54,8 @@ class EngineEventsTest {
 
     @Test
     fun thePollAsksForEvents() {
-        assertEquals("https://t01.example.com/api/android-notices?wait=25&events=1", Notices.pollUrl("https://t01.example.com/", null))
-        assertEquals("http://10.0.0.2:3000/api/android-notices?after=0&wait=300&events=1", Notices.pollUrl("http://10.0.0.2:3000", 0, 300))
+        assertEquals("https://t01.example.com/api/android-notices?wait=25&events=1&quiet=1", Notices.pollUrl("https://t01.example.com/", null))
+        assertEquals("http://10.0.0.2:3000/api/android-notices?after=0&wait=300&events=1&quiet=1", Notices.pollUrl("http://10.0.0.2:3000", 0, 300))
     }
 
     // ---- Which events are new ----

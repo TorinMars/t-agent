@@ -81,7 +81,7 @@ export function RestartButton({ restart, bootId }) {
         </DialogContent>
         <DialogActions>
           {/* A destructive confirmation (every terminal is closed): a text button in the error colour, after Cancel. */}
-          <Button id="h5-restart-cancel" disabled={locked} onClick={close}>{t(view.phase === 'error' ? 'Close' : 'Cancel')}</Button>
+          <Button id="h5-restart-cancel" autoFocus disabled={locked} onClick={close}>{t(view.phase === 'error' ? 'Close' : 'Cancel')}</Button>
           {view.phase === 'confirm' || view.phase === 'error' ? <Button id="h5-restart-confirm" color="error" onClick={() => void send()}>{t('Restart')}</Button> : null}
         </DialogActions>
       </Dialog>

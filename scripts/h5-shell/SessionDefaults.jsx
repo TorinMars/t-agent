@@ -1,51 +1,65 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import MenuItem from '@mui/material/MenuItem';
-import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { api, confirmAsk, t } from './common.jsx';
-import { Actions, Feedback, Field, Hint, Section, failure, useFeedback, useUnsavedGuard } from './Form.jsx';
+import { Reveal, api, confirmAsk, t } from './common.jsx';
+import TextField from './TextField.jsx';
+import { Feedback, Hint, failure, useFeedback } from './Form.jsx';
+import { ChoiceRow, SavedMark, SettingRow, SettingsPart, useRowSave } from './SettingRows.jsx';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
-import { DANGEROUS, EFFORTS, MODELS, MODEL_EXAMPLE, PERMISSIONS, WARNING, changed, chooseModel, draftOf, modelChoice, modelProblem, needsConfirm, saveValues } from './session-defaults.mjs';
+import { DANGEROUS, EFFORTS, MODELS, MODEL_EXAMPLE, OTHER, PERMISSIONS, WARNING, draftOf, modelChoice, modelProblem, needsConfirm, saveValues } from './session-defaults.mjs';
 
-// "Defaults for new sessions", a part of the Settings group "Claude" (`#h5-sec-agent-config`; "Defaults for new Claude sessions" in docs/design/agent-backends.md):
-// the model, the thinking effort and the approval level T-Agent gives a NEW Claude session. One shared setting (the settings sync group `agent-config`): the
-// choices are the `defaults.claude` of GET and PUT /api/agent-config, so the other keys saved there stay as they are. "Claude Code's default" is no value.
-// The dangerous approval level is in the error colour, has a warning line under it, and asks once more before it is saved. Save is off until something changes.
+// "Defaults for new sessions", a part of the Settings group "New sessions" (`#h5-sec-agent-config`; "Defaults for new Claude sessions" in
+// docs/design/agent-backends.md): the model, the thinking effort and the approval level T-Agent gives a NEW Claude session. One shared setting (the
+// settings sync group `agent-config`): the choices are the `defaults.claude` of GET and PUT /api/agent-config, so the other keys saved there stay as
+// they are. "Claude Code's default" is no value. Each choice is saved when it is made (the request sends all three). The dangerous approval level is in
+// the error colour, has a warning line under its row, and asks once more before it is saved.
 const URL = '/api/agent-config';
-// "Claude Code's default" is the empty value: displayEmpty shows its text, and the label stays raised above it.
-const RAISED = { inputLabel: { shrink: true } };
-const WIDE = { width: '100%' };
 
-function Choice({ id, label, value, options, onChange, disabled, helperText, error }) {
+// The full model name under "Other model ID…": saved when the person leaves the field or presses Enter.
+function ModelName({ base, save }) {
+  const row = useRowSave();
+  const [typed, setTyped] = useState(null);
+  const value = typed === null ? (base.custom ? base.model : '') : typed;
+  const problem = modelProblem({ model: value });
+  const commit = () => {
+    if (typed === null || problem) return;
+    const model = typed.trim();
+    if (model === (base.custom ? base.model : '')) { setTyped(null); return; }
+    void row.run(() => save({ custom: true, model })).then(() => setTyped(null));
+  };
   return (
-    <TextField
-      id={id} select size="small" label={t(label)} value={value} onChange={event => onChange(event.target.value)} disabled={disabled} helperText={helperText} error={error}
-      slotProps={{ ...RAISED, select: { displayEmpty: true } }} sx={WIDE}
-    >
-      {options.map(([option, text]) => (
-        <MenuItem key={option || 'none'} value={option} data-value={option} sx={option === DANGEROUS ? { color: 'error.main' } : undefined}>{t(text)}</MenuItem>
-      ))}
-    </TextField>
+    <SettingRow
+      ref={row.ref} titleId="h5-session-defaults-model-name-title" title={t('Model ID')} error={problem ? t(problem) : row.error} errorId="h5-session-defaults-model-name-error"
+      control={(
+        <>
+          <SavedMark id="h5-session-defaults-model-name-saved" shown={row.saved} />
+          <TextField
+            id="h5-session-defaults-model-name" size="small" value={value} placeholder={MODEL_EXAMPLE} disabled={row.busy} error={Boolean(problem)}
+            onChange={event => setTyped(event.target.value)} onBlur={commit} onKeyDown={event => { if (event.key === 'Enter') commit(); }}
+            slotProps={{ htmlInput: { autoCapitalize: 'off', spellCheck: false, autoComplete: 'off', 'aria-labelledby': 'h5-session-defaults-model-name-title' } }}
+            sx={theme => ({ width: theme.settings.selectWidth, maxWidth: '55vw' })}
+          />
+        </>
+      )}
+    />
   );
 }
 
 export function SessionDefaultsSection({ opened }) {
   const [saved, setSaved] = useState(null); // the saved `claude` defaults, or null until they are read
-  const [draft, setDraft] = useState(() => draftOf(null));
+  const [other, setOther] = useState(false); // "Other model ID…" chosen and not named yet
   const [supported, setSupported] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [feedback, say, clearSaved] = useFeedback();
+  const [feedback, say] = useFeedback();
   const [synced, track] = useSyncAfterSave('agent-config');
-  const guard = useUnsavedGuard(draft, { title: 'Defaults for new sessions', group: 'claude' });
-  const reset = claude => { const base = draftOf(claude); setSaved(claude); setDraft(base); guard.loaded(base); };
+  const latest = useRef(null); // what the server holds: the base of the next save
+  const queue = useRef(Promise.resolve()); // one save after the other, so none sends an older value of another row
+  const keep = claude => { latest.current = claude; setSaved(claude); };
   const load = async () => {
     try {
       const answer = await api('GET', URL);
       const claude = answer && answer.defaults && answer.defaults.claude && typeof answer.defaults.claude === 'object' ? answer.defaults.claude : {};
       setSupported(true);
-      if (!guard.unsaved()) reset(claude); // a form with typed edits keeps them when the group is opened again
+      keep(claude);
       say('');
     } catch (error) {
       if (error.status === 404 || error.status === 501) { setSupported(false); say(''); return; }
@@ -53,54 +67,62 @@ export function SessionDefaultsSection({ opened }) {
     }
   };
   useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
-  const edit = patch => { setDraft(current => ({ ...current, ...patch })); clearSaved(); };
-  const problem = modelProblem(draft);
-  const dirty = saved !== null && changed(saved, draft);
-  const save = async () => {
-    if (needsConfirm(saved, draft)) {
+  const put = patch => {
+    const job = queue.current.then(async () => {
+      const values = saveValues(latest.current, { ...draftOf(latest.current), ...patch });
+      await api('PUT', `${URL}/defaults`, { tool: 'claude', values });
+      keep(values);
+      setOther(false);
+      void track();
+    });
+    queue.current = job.catch(() => {});
+    return job;
+  };
+  const base = draftOf(saved);
+  const off = saved === null;
+  const chooseModel = choice => {
+    if (choice === OTHER) { setOther(true); return false; }
+    setOther(false);
+    return put({ custom: false, model: choice });
+  };
+  const choosePermission = async permission => {
+    if (needsConfirm(latest.current, { permission })) {
       const ok = await confirmAsk({
         title: t('Skip all permission checks?'),
         body: [t(WARNING), t('You can change this back at any time. Running sessions are not changed.')],
         confirmLabel: t('Use it'), destructive: true,
       });
-      if (!ok) return;
+      if (!ok) return false;
     }
-    setBusy(true);
-    try {
-      const values = saveValues(saved, draft);
-      await api('PUT', `${URL}/defaults`, { tool: 'claude', values });
-      reset(values);
-      say('Saved');
-      void track();
-    } catch (error) { say(failure(error), true); }
-    finally { setBusy(false); }
+    await put({ permission });
+    return true;
   };
-  const off = busy || saved === null;
+  const custom = other || base.custom;
   return (
-    <Section id="agent-config" title="Defaults for new sessions" aside={<ScopeLabel id="agent-config" scope="shared" />}>
-      <Hint>{t('What a new Claude session starts with. A session you resume keeps what it had. “Claude Code’s default” passes nothing, so Claude Code decides.')}</Hint>
-      {!supported ? (
-        <Hint id="h5-session-defaults-older">{t('This engine runs an older version that cannot keep this setting. Update it first.')}</Hint>
-      ) : (
-        <Box id="h5-session-defaults" sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-          <Choice id="h5-session-defaults-model" label="Default model" value={modelChoice(draft)} options={MODELS} disabled={off} onChange={choice => edit(chooseModel(draft, choice))} />
-          {draft.custom ? (
-            <Field
-              id="h5-session-defaults-model-name" label="Model ID" value={draft.model} onChange={event => edit({ model: event.target.value })} placeholder={MODEL_EXAMPLE}
-              disabled={off} error={Boolean(problem)} helperText={problem ? t(problem) : undefined} slotProps={{ htmlInput: { autoCapitalize: 'off', spellCheck: false }, inputLabel: { shrink: true } }}
-            />
-          ) : null}
-          <Choice id="h5-session-defaults-effort" label="Default thinking effort" value={draft.effort} options={EFFORTS} disabled={off} onChange={effort => edit({ effort })} />
-          <Choice id="h5-session-defaults-permission" label="Default approval level" value={draft.permission} options={PERMISSIONS} disabled={off} error={draft.permission === DANGEROUS} onChange={permission => edit({ permission })} />
-          {draft.permission === DANGEROUS ? <Typography id="h5-session-defaults-warning" role="alert" variant="body2" color="error" sx={{ overflowWrap: 'anywhere' }}>{t(WARNING)}</Typography> : null}
+    <SettingsPart
+      sec="agent-config" title="Defaults for new sessions" aside={<ScopeLabel id="agent-config" scope="shared" />}
+      hint={supported ? (
+        <>
+          <Hint>{t('What a new Claude session starts with. A session you resume keeps what it had. “Claude Code’s default” passes nothing, so Claude Code decides.')}</Hint>
           <Hint id="h5-session-defaults-note">{t('On DeepSeek and GLM the provider chooses the model and the thinking; only the approval level applies there.')}</Hint>
-          <Actions>
-            <Button id="h5-session-defaults-save" variant="contained" disabled={off || !dirty || Boolean(problem)} onClick={() => void save()}>{t('Save')}</Button>
-          </Actions>
           <Feedback id="h5-session-defaults-feedback" feedback={feedback} />
           <SyncNote id="h5-session-defaults-sync" note={synced} />
+        </>
+      ) : null}
+    >
+      {!supported ? (
+        <SettingRow title={t('This engine runs an older version that cannot keep this setting. Update it first.')} id="h5-session-defaults-older" />
+      ) : (
+        <Box id="h5-session-defaults" sx={{ minWidth: 0 }}>
+          <ChoiceRow id="h5-session-defaults-model" title={t('Default model')} value={custom ? OTHER : modelChoice(base)} options={MODELS} disabled={off} save={chooseModel} />
+          <Reveal in={custom} unmountOnExit><ModelName base={base} save={put} /></Reveal>
+          <ChoiceRow id="h5-session-defaults-effort" title={t('Default thinking effort')} value={base.effort} options={EFFORTS} disabled={off} save={effort => put({ effort })} />
+          <ChoiceRow
+            id="h5-session-defaults-permission" title={t('Default approval level')} value={base.permission} options={PERMISSIONS} disabled={off} errorValue={DANGEROUS} save={choosePermission}
+            extra={shown => (shown === DANGEROUS ? <Typography id="h5-session-defaults-warning" role="alert" variant="body2" color="error" sx={{ overflowWrap: 'anywhere' }}>{t(WARNING)}</Typography> : null)}
+          />
         </Box>
       )}
-    </Section>
+    </SettingsPart>
   );
 }

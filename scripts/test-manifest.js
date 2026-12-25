@@ -137,7 +137,7 @@ module.exports = {
     'scripts/h5-activity-stream-mock.cjs', 'scripts/h5-input-row-kit.cjs',
     H + 'App.jsx', H + 'Confirm.jsx', H + 'waiting.mjs', H + 'store.mjs', H + 'use-store.mjs', H + 'shared-store.mjs', H + 'shell-core.mjs', H + 'theme.mjs', H + 'Form.jsx',
     H + 'Icons.jsx', H + 'TextField.jsx', H + 'common.jsx', H + 'agent-mark.mjs', H + 'entry.jsx', H + 'lazy-screens.jsx', H + 'local-keys.mjs', H + 'Dialogs.jsx',
-    H + 'Header.jsx', H + 'back.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'motion.mjs', H + 'PageTheme.jsx', H + 'undoable-delete.mjs',
+    H + 'Header.jsx', H + 'back.mjs', H + 'document-key.mjs', H + 'zoom.mjs', H + 'list-drag.jsx', H + 'motion.mjs', H + 'PageTheme.jsx', H + 'undoable-delete.mjs',
     H + 'overlay.mjs', H + 'StateDot.jsx', H + 'session-state.mjs', H + 'session-look.mjs', H + 'SessionIndicator.jsx',
   ],
 
@@ -174,7 +174,7 @@ module.exports = {
     },
     {
       name: 'settings',
-      sources: [H + 'Settings*.jsx', 'services/claude-backends.js', 'routes/claude-backends.js', 'lib/claude-backends.js', H + 'screen-settings.jsx', H + 'settings-*.mjs', H + 'ScopeLabel.jsx', H + 'DeviceTarget.jsx', H + 'device-*.mjs', H + 'MainEngine.jsx', H + 'main-engine*.mjs', H + 'core-fetch.mjs', H + 'page-scope.mjs', H + 'VersionUpdates.jsx', H + 'AgentChanges.jsx',
+      sources: [H + 'Settings*.jsx', 'services/claude-backends.js', 'routes/claude-backends.js', 'lib/claude-backends.js', H + 'screen-settings.jsx', H + 'settings-*.mjs', H + 'SettingRows.jsx', H + 'failure-text.mjs', H + 'ScopeLabel.jsx', H + 'DeviceTarget.jsx', H + 'device-*.mjs', H + 'MainEngine.jsx', H + 'main-engine*.mjs', H + 'core-fetch.mjs', H + 'page-scope.mjs', H + 'VersionUpdates.jsx', H + 'AgentChanges.jsx',
         H + 'KeyboardSettings.jsx', H + 'MouseHandleSettings.jsx', H + 'StorageSettings.jsx', H + 'TranslateSettings.jsx', H + 'VoiceSettings.jsx', H + 'WorkdirSettings.jsx', H + 'BailianSettings.jsx', H + 'bailian-status.mjs', H + 'KeyFrom.jsx', H + 'screen-dialogs.jsx', H + 'oss-test.mjs', H + 'passkey-hint.mjs', H + 'unsaved-cards.mjs', 'routes/device-settings.js', 'routes/settings-sync.js', 'services/settings-sync*.js', 'lib/settings-registry.js', 'services/agent-settings.js', 'routes/tcli-settings.js', 'lib/internal-request.js', 'scripts/tcli-settings.js', 'routes/setting-requests.js', 'services/linked-answers.js', H + 'LinkedAnswersSettings.jsx'],
       tests: ['scripts/test-h5-settings*-browser.cjs', 'scripts/test-h5-device-settings-browser.cjs', 'scripts/test-h5-agent-settings-browser.cjs'],
     },

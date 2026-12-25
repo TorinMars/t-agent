@@ -132,14 +132,14 @@ async function android(browser) {
   await page.locator('#h5-osk').waitFor();
   assert.deepEqual(await added(page, () => press(page, '#h5-osk [data-char="q"]')), [8], 'a key of the keyboard ticks 8 ms by default');
 
-  // The Touch, sound and vibration group: in General after Translation and voice input (before Engines), its summary, four choices with Light chosen, Try it.
+  // The Touch, sound and vibration group: in General after Translation and voice input (before Engines), a one-line row, four choices with Light chosen, Try it.
   await page.evaluate(() => window.H5UI.actions.openSettings());
   await page.locator('#h5-settings-groups').waitFor({ state: 'visible' });
   const groups = await listedGroups(page);
   assert.deepEqual(groups.slice(groups.indexOf('translation'), groups.indexOf('translation') + 3), ['translation', 'sound-vibration', 'engines']);
-  assert.match(await page.locator('#h5-settings-group-sound-vibration').innerText(), /Touch, sound and vibration\s+Key vibration, reminder sound, mouse handle/);
+  assert.match(await page.locator('#h5-settings-group-sound-vibration').innerText(), /^Touch, sound and vibration$/);
   await openGroup(page, 'sound-vibration');
-  assert.equal(await page.locator('#h5-sec-key-haptics-title').innerText(), 'Vibration on key taps');
+  assert.equal(await page.locator('h3#h5-sec-key-haptics-title').textContent(), 'Vibration on key taps');
   assert.deepEqual(await choices(page), [{ value: 'off', checked: false }, { value: 'light', checked: true }, { value: 'medium', checked: false }, { value: 'strong', checked: false }]);
   assert.deepEqual(await page.locator('#h5-key-haptics .h5-radio-row').evaluateAll(rows => rows.map(row => row.innerText.replace(/\s+/g, ' ').trim())),
     ['Off No vibration', 'Light A short tap (as today)', 'Medium A firmer tap', 'Strong A clear buzz']);
@@ -147,6 +147,11 @@ async function android(browser) {
   assert.ok(rows.every(height => height >= 56), `56px rows: ${rows}`);
   assert.equal(await page.locator('#h5-key-haptics-switch').count(), 0, 'no switch where the strength can vary');
   assert.equal(await page.locator('#h5-key-try .h5-key-try-key').count(), 6, 'Try it: q w e Esc Enter Backspace');
+  // Every control of the page has a touch area of at least 44 x 44px: the switch rows, the radio rows and the keys.
+  const small = await page.evaluate(() => [...document.querySelectorAll('#h5-set-sound-vibration label.h5-switch-row, #h5-set-sound-vibration .h5-radio-row, #h5-set-sound-vibration button')]
+    .filter(node => node.getBoundingClientRect().height > 0).map(node => node.getBoundingClientRect()).filter(box => box.width < 43.5 || box.height < 43.5).map(box => `${Math.round(box.width)}x${Math.round(box.height)}`));
+  assert.deepEqual(small, [], 'touch targets');
+  assert.equal(await page.locator('#h5-set-sound-vibration h3#h5-sec-key-haptics-title, #h5-set-sound-vibration h3#h5-sec-reminders-title, #h5-set-sound-vibration h3#h5-sec-mouse-handle-title').count(), 3, 'three parts, each with an h3');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= 390), true, 'nothing wider than the phone');
   await shot(page, 'android');
 

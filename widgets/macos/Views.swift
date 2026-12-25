@@ -222,7 +222,7 @@ class PanelButton: NSButton {
 
 /// A button in a task row: an icon at the right end of the row's title line (`icon` true), or a text button (the
 /// bubble's buttons, and the rows when the system has no symbols).
-final class ActionButton: PanelButton {
+class ActionButton: PanelButton {
     let rowAction: RowAction
     var onPress: () -> Void = {}
     var onRelease: () -> Void = {}

@@ -212,6 +212,20 @@ async function computer(browser) {
   assert.deepEqual(await names(task.id), all, 'back at its place');
   assert.equal((await linksOf(task.id)).find(link => link.name === 'CI run 9931').added_by, 'claude');
 
+  // A press outside: with nothing unsaved it closes; with text in the paste field the dialog stays.
+  await page.locator('#h5-tasklink-edit').click();
+  await dialog(page).locator('.h5-tasklink-row').nth(2).waitFor();
+  await page.waitForTimeout(400);
+  await page.mouse.click(20, 20);
+  await closed(dialog(page));
+  await page.locator('#h5-tasklink-edit').click();
+  await dialog(page).locator('.h5-tasklink-row').nth(2).waitFor();
+  await page.locator('#h5-tasklinks-paste').fill('https://half.typed');
+  await page.mouse.click(20, 20);
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('#h5-tasklinks-paste').inputValue(), 'https://half.typed');
+  await page.locator('#h5-tasklinks-cancel').click();
+  await closed(dialog(page));
   // The dialog: rename, reorder by keys and by drag, remove; Cancel changes nothing, Save shows the new bar.
   const openEdit = async () => { await page.locator('#h5-tasklink-edit').click(); await dialog(page).locator('.h5-tasklink-row').nth(2).waitFor(); await page.waitForFunction(() => document.activeElement && document.activeElement.closest('.h5-tasklink-name')); };
   await openEdit();
@@ -231,6 +245,10 @@ async function computer(browser) {
   await page.mouse.up();
   await page.waitForFunction(() => !document.querySelector('.h5-tasklink-float'), null, WAIT);
   assert.deepEqual((await rowNames(page)).slice(0, 3), ['Pull request', 'staging.web-console.acme.dev', 'Design doc'], 'dragged below the third row');
+  // A press outside keeps what was edited and not saved.
+  await page.mouse.click(20, 20);
+  await page.waitForTimeout(500);
+  assert.equal(await dialog(page).locator('.h5-tasklink-name input').first().inputValue(), 'Pull request', 'the unsaved rows stay');
   await dialog(page).locator('.h5-tasklink-remove').nth(1).click();
   await page.locator('#h5-tasklinks-cancel').click();
   await closed(dialog(page));

@@ -338,3 +338,11 @@ test('screens: a newer version and added, renamed, removed and reordered screens
   const both = model.rebase(shifted, { ...push([THREE.screens[1], THREE.screens[0], THREE.screens[2]]), start: 'menu' });
   assert.deepEqual([both.draft, both.orderConflict, both.startConflict], [null, true, true]);
 });
+
+test('a save covers a leave only while nothing was edited after it', async () => {
+  const { coveredBy } = await import('../scripts/h5-shell/prototype-edit-model.mjs');
+  const sent = { screens: [], css: 'a', start: 'home' };
+  assert.equal(coveredBy(sent, { ...sent, past: [1] }), true);
+  for (const change of [{ screens: [] }, { css: 'b' }, { start: 'other' }]) assert.equal(coveredBy(sent, { ...sent, ...change }), false);
+  assert.equal(coveredBy(sent, null), false);
+});

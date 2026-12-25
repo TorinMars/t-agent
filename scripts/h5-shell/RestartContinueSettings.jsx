@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { api, errorText, t } from './common.jsx';
-import { Feedback, Section, SwitchRow, useFeedback } from './Form.jsx';
+import { api, t } from './common.jsx';
+import { Feedback, failure, useFeedback } from './Form.jsx';
+import { RowAnchor, RowNotes, SwitchSettingRow } from './SettingRows.jsx';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 
 // The switch "Continue interrupted sessions after a restart" (`#h5-sec-restart-continue`), in Settings → New sessions: after the service restarts, a Claude session whose turn was
@@ -8,32 +9,26 @@ import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 // GET / PUT /api/restart-continue. See "Continuing an interrupted turn" in docs/design/terminals.md.
 export function RestartContinueSection({ opened }) {
   const [enabled, setEnabled] = useState(null);
-  const [busy, setBusy] = useState(false);
   const [feedback, say] = useFeedback();
   const [synced, track, clearSync] = useSyncAfterSave('restart-continue');
   useEffect(() => {
     if (!opened) return;
-    api('GET', '/api/restart-continue').then(data => setEnabled(!(data && data.enabled === false)), error => say(errorText(error), true));
+    api('GET', '/api/restart-continue').then(data => { setEnabled(!(data && data.enabled === false)); say(''); }, error => say(failure(error), true));
   }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- reads only
-  const change = async on => {
-    setBusy(true);
-    say('');
+  const save = async on => {
     clearSync();
-    try {
-      const data = await api('PUT', '/api/restart-continue', { enabled: on });
-      setEnabled(!(data && data.enabled === false));
-      void track();
-    } catch (error) { say(errorText(error), true); } finally { setBusy(false); }
+    const data = await api('PUT', '/api/restart-continue', { enabled: on });
+    setEnabled(!(data && data.enabled === false));
+    void track();
   };
   return (
-    <Section id="restart-continue">
-      <SwitchRow
-        inputId="h5-restart-continue" label={t('Continue interrupted sessions after a restart')} checked={enabled !== false} disabled={enabled === null || busy} onChange={on => void change(on)}
-        secondary={t('When the service restarts in the middle of a Claude turn, the session is resumed and told to continue. Sessions that wait for your answer are not continued.')}
-        aside={<ScopeLabel id="restart-continue" scope="shared" />}
+    <RowAnchor sec="restart-continue">
+      <SwitchSettingRow
+        inputId="h5-restart-continue" title={t('Continue interrupted sessions after a restart')} titleId="h5-sec-restart-continue-title" checked={enabled !== false} disabled={enabled === null} save={save}
+        desc={t('A turn cut off by a restart is continued. Sessions waiting for your answer are not.')}
+        side={<ScopeLabel id="restart-continue" scope="shared" />} errorId="h5-restart-continue-error"
       />
-      <Feedback id="h5-restart-continue-feedback" feedback={feedback} />
-      <SyncNote id="h5-restart-continue-sync" note={synced} />
-    </Section>
+      <RowNotes><Feedback id="h5-restart-continue-feedback" feedback={feedback} /><SyncNote id="h5-restart-continue-sync" note={synced} /></RowNotes>
+    </RowAnchor>
   );
 }

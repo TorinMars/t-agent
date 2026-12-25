@@ -734,6 +734,20 @@ test('sendDirect sends through every notifier with direct: true, with the messag
   assert.ok(!logs.join('\n').includes('Line 1'), 'the text is never logged');
 });
 
+test('sendDirect records what a plugin says happened; one that says nothing has sent it', async () => {
+  const older = fakeNotifier('android', { notify: () => ({ outcome: 'skipped', detail: 'the app is older' }) });
+  const silent = fakeNotifier('quietone', { notify: () => undefined });
+  const odd = fakeNotifier('odd', { notify: () => ({ fallback: 'message' }) });
+  for (const fake of [older, silent, odd]) fake.plugin.direct = true;
+  const { service } = setup({ notifiers: [older.plugin, silent.plugin, odd.plugin] });
+  service.saveRules('owner', { updates: 'bubble' });
+  const answer = await service.sendDirect({ text: 'one' });
+  assert.deepEqual(notified(answer), [{ notifier: 'android', outcome: 'skipped', detail: 'the app is older' }, { notifier: 'quietone', outcome: 'sent' }, { notifier: 'odd', outcome: 'sent' }]);
+  assert.equal(service.recent().find(entry => entry.notifier === 'android').detail, 'the app is older');
+  // What was not sent may be sent again at once; what was sent is a duplicate.
+  assert.deepEqual(notified(await service.sendDirect({ text: 'one' })).map(result => result.outcome), ['skipped', 'duplicate', 'duplicate']);
+});
+
 test('sendDirect: keep reaches each notifier with the message, and does not change the dedupe', async () => {
   const { service, fake, mail } = directSetup();
   await service.sendDirect({ text: 'kept', keep: true });

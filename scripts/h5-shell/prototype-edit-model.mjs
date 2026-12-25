@@ -35,6 +35,8 @@ const orderOf = (screens, other) => { const ids = new Set(other.map(screen => sc
 export const orderChanged = draft => orderOf(draft.screens, draft.base.screens) !== orderOf(draft.base.screens, draft.screens);
 export const startChanged = draft => (draft.start || null) !== (draft.base.start || null);
 export const cssChanged = draft => draft.css !== draft.base.css;
+// Whether the draft `sent` to a save holds everything the draft `now` does: nothing was edited after it.
+export const coveredBy = (sent, now) => Boolean(sent && now) && sent.screens === now.screens && sent.css === now.css && sent.start === now.start;
 export const isDirty = draft => Boolean(draft) && (changedScreens(draft).length > 0 || removedScreens(draft).length > 0 || orderChanged(draft) || startChanged(draft) || cssChanged(draft));
 
 // A textarea turns \r\n into \n. The editor shows that form, and what is typed gets the line ends the source had, so the file does not change all over.

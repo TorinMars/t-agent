@@ -215,7 +215,7 @@ const ERRORS = [
   ['ALREADY_LINKED', /already linked/],
   ['LINK_UNSUPPORTED', /does not support linking/],
   ['LINK_UNREACHABLE', /This service itself must be able to reach the address you entered/],
-  ['SOME_NEW_CODE', /Failed: SOME_NEW_CODE/],
+  ['SOME_NEW_CODE', /Something went wrong \(SOME_NEW_CODE\)\./],
 ];
 
 async function testJoin(browser) {
@@ -394,6 +394,7 @@ async function testListAndEngines(browser, { width = 390, wide = false, shots = 
   // Unlink from the Engines list.
   await engineAction(page, 5, 'h5-engine-remove');
   await page.locator('#h5-link-unlink-accept').waitFor();
+  await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-link-unlink-cancel', null, { timeout: 5000 }); // a destructive question starts on Cancel
   await settled();
   const text = await page.locator('#h5-link-unlink').innerText();
   assert.ok(text.includes('The two services will stop seeing each other.') && text.includes('Tasks and files on both stay where they are.'), `${label}: the confirmation says what happens: ${text}`);

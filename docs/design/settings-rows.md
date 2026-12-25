@@ -1,0 +1,45 @@
+# Settings as rows
+
+> Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
+
+The owner's request (2026-12-25, prototypes pr-dn7f52ia85 and pr-sxcmyw02at): Settings was long (New sessions was about 1700px on a computer and 2700px on a phone) because a setting was a full-width field in a card with paragraphs around it and often a Save button. It is now rows. Built so far: New sessions and Touch, sound and vibration; the other groups still use `Section`, `SettingsCard` and `SwitchRow` of `Form.jsx` and move to these components later.
+
+## The rules
+
+1. **A part is a small heading over one surface of rows.** The heading is an `h3` with an id (the MD2 overline in the secondary text colour), its scope label beside it, one surface (a `Card`, 8px corners, no padding) with a 1px divider between rows, and one hint under the surface for what explains the whole part. A part that keeps its own section has the title id `h5-sec-<id>-title`; a surface that groups several parts has `h5-rows-<slug>-title` (`sessions`, `rules-skills`) and its section is `aria-labelledby` it. A row's name is not a heading (no `h3` or `h4`): an index of the page lists every visible `h3` with an id.
+2. **One setting is one row**: its name (body), at most one dim line under it, and one control (switch, select, small field, text button or state). A scope label of one row sits after the name.
+3. **A choice is saved when it is made.** No Save button. "Saved" shows beside the control for 1.5s (announced politely); a failed save puts the stored value back and shows one sentence in the error colour under the dim line; the control is disabled while a save is on its way.
+4. **Sizes** (all in `theme.settings`, `theme.mjs`): with a pointer a one-line row is 36px and a two-line row at least 44px, 16px left and 12px right, the select 224px; in touch input mode a row is at least 48px and every control has a touch area of at least 44 x 44px.
+5. **A phone** (under 600px): the name and the control share the first line, the dim line goes under them over the whole width, a select is a plain value in the primary colour whose long text wraps inside its own part, and "Saved" lies over the row's top padding so nothing moves.
+6. Nothing moves. A part that opens in place (the custom model name) uses `Reveal`.
+
+## Components (`scripts/h5-shell/SettingRows.jsx`)
+
+- `SettingsPart({ sec | name, title, aside, hint })`: heading, surface and hint; a part with no row in the chosen tab is not drawn.
+- `SettingRow({ title, titleId, desc, descId, side, control, error, extra })`: the generic row.
+- `SwitchSettingRow({ inputId, title, desc, checked, save(on) })`: the whole row is the switch's label.
+- `ChoiceRow({ id, sec, title, value, options, save(value), errorValue, extra(shown) })`: a select that saves at once.
+- `ButtonRow({ buttonId, buttonLabel, onClick })`, `ListRow({ title, detail, state, action, more, moreId })`, `RowState({ tone })`.
+- `RowAnchor({ sec })`: the `#h5-sec-<sec>` around one row, so a link or a search hit scrolls to it. `RowNotes`: what a row says after itself.
+- `useRowSave()` / `SavedMark`: the saving of a row. `save` returning `false` means nothing was saved; a throw is a failure.
+
+## A list row's details
+
+What is quiet about a row (worth knowing, not worth a line) is not a `title`: a phone has no hover and a keyboard cannot reach one. `ListRow` takes it as `more` (a node; `moreId` names the block):
+
+- The row ends with a chevron button (`aria-label` "Details", `aria-expanded`, `aria-controls`; 28px with a pointer, 44 x 44px in touch input mode), down when closed and up when open. A press on the row's line outside its controls toggles too.
+- The block is inside the row, under the line, over the whole width: caption lines whose text wraps anywhere and can be selected. It opens in place (`Reveal`).
+- Closed at first; the state lives in the row and is stored nowhere. A row without `more` has no button.
+- What needs a look is not a detail: it goes in the row's `children`, which always shows.
+
+## The rebuilt parts
+
+- **Defaults for new sessions** (`SessionDefaults.jsx`): three choice rows; each save sends all three values, one after the other. The dangerous approval level is in the error colour, has its warning under the row and asks first (Cancel puts the stored value back). "Other model ID…" adds a field row, saved on Enter or on leaving it.
+- **Sessions**: "Continue interrupted sessions after a restart" and "Claude sessions on this device open in".
+- **Rules and skills on every device**: Shared rules (the line count and the Edit button; how the rules reach CLAUDE.md is said in the editor) and a switch per skill.
+- **Agent skills**: one line per skill and agent: name, "Claude Code · path", state, Install or Update. The row's details hold the description, the shared choice, the version, the last automatic update and the whole path; what needs a look is under the line.
+- **Touch, sound and vibration**: key vibration (a radio row per strength, or one row with "This device cannot vibrate"), "Play a short sound" and the four mouse handle switches.
+
+## Errors
+
+`failure()` of `Form.jsx` (`failure-text.mjs`): a bare code (`REMOTE_OFFLINE`) becomes its sentence; an unknown code shows the server's `message`, else "Something went wrong (<CODE>)."; anything else is "Failed: <text>".

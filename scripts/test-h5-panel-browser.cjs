@@ -264,48 +264,174 @@ async function computer(browser, viewport, shots) {
   await context.close();
 }
 
-// The panel's motion on a computer: it fades in and out and never moves ("The panel" in docs/design/page-navigation.md), also the first time, while its
-// chunk is on the way, and every time after. With reduced motion both are immediate.
+// The panel's motion on a computer: it comes down from the top and goes back up, only its transform changing ("The panel" in
+// docs/design/page-navigation.md). With reduced motion both are immediate.
+// Records each frame: where the plate, the Drawers' papers and the mind map are drawn, and how opaque.
+const watchMotion = page => page.evaluate(() => {
+  window.__frames = [];
+  window.__animated = new Set();
+  window.__watching = true;
+  const tick = () => {
+    if (!window.__watching) return;
+    const frame = {};
+    const parts = [['plate', document.querySelector('#h5-panel-plate')], ['map', document.querySelector('#h5-mindmap:not([hidden])')],
+      ...[...document.querySelectorAll('.h5-layer')].map(el => [el.closest('.MuiModal-root').id, el])];
+    for (const [name, el] of parts) {
+      if (!el || getComputedStyle(el).visibility === 'hidden') continue;
+      let opacity = 1;
+      for (let node = el; node; node = node.parentElement) opacity *= Number(getComputedStyle(node).opacity);
+      const r = el.getBoundingClientRect();
+      frame[name] = { opacity, x: Math.round(r.x), y: Math.round(r.y), h: Math.round(r.height) };
+      for (const animation of el.getAnimations()) for (const key of animation.effect.getKeyframes()) for (const property of Object.keys(key)) {
+        if (!['offset', 'computedOffset', 'easing', 'composite'].includes(property)) window.__animated.add(property);
+      }
+    }
+    window.__frames.push(frame);
+    requestAnimationFrame(tick);
+  };
+  tick();
+});
+const seenFrames = page => page.evaluate(() => { window.__watching = false; return { frames: window.__frames, animated: [...window.__animated] }; });
+const ys = (frames, name) => frames.filter(frame => frame[name]).map(frame => frame[name].y);
+const travelling = (list, height) => list.filter(y => y < -2 && y > -height + 2);
+const monotonic = (list, direction) => list.every((y, i) => i === 0 || (y - list[i - 1]) * direction >= -1);
+const paperName = app => (app.key === 'maps' ? 'map' : app.root.slice(1));
+
 async function motion(browser, reducedMotion) {
   const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
   if (reducedMotion) await page.emulateMedia({ reducedMotion: 'reduce' });
-  // Each frame: the opacity and place of the panel's parts.
-  const watch = () => page.evaluate(() => {
-    window.__frames = [];
-    window.__watching = true;
-    const tick = () => {
-      if (!window.__watching) return;
-      const frame = {};
-      for (const [name, selector] of [['plate', '#h5-panel-plate'], ['paper', '.h5-layer'], ['map', '#h5-mindmap:not([hidden])']]) {
-        const el = document.querySelector(selector);
-        if (!el) continue;
-        const style = getComputedStyle(el);
-        const r = el.getBoundingClientRect();
-        if (style.visibility !== 'hidden') frame[name] = { opacity: Number(style.opacity), x: Math.round(r.x), y: Math.round(r.y) };
-      }
-      window.__frames.push(frame);
-      requestAnimationFrame(tick);
-    };
-    tick();
-  });
-  const frames = () => page.evaluate(() => { window.__watching = false; return window.__frames; });
-  for (const [key, part] of [['settings', 'paper'], ['settings', 'paper'], ['mail', 'paper'], ['mail', 'paper'], ['maps', 'map'], ['maps', 'map']]) {
+  for (const key of ['settings', 'settings', 'mail', 'mail', 'attention', 'maps', 'maps']) {
     const app = byKey(key);
+    const part = paperName(app);
     for (const [step, act] of [['open', () => openApp(page, app)], ['close', () => page.locator(app.close).click()]]) {
       const label = `${reducedMotion ? 'reduced: ' : ''}${key} ${step}`;
-      await watch();
+      await watchMotion(page);
       await act();
       if (step === 'open') await page.locator(app.title).first().waitFor({ state: 'visible' });
       await settle(page);
-      const seen = await frames();
-      const parts = seen.flatMap(frame => Object.entries(frame));
-      for (const [name, at] of parts) assert.deepEqual([at.x, at.y], [48, 0], `${label}: ${name} does not move`);
-      const partly = seen.filter(frame => frame[part] && frame[part].opacity > 0 && frame[part].opacity < 1).length;
-      if (reducedMotion) assert.equal(parts.filter(([, at]) => at.opacity > 0.01 && at.opacity < 0.99).length, 0, `${label}: immediate`);
-      else assert.ok(partly > 0, `${label}: it is seen to fade (${JSON.stringify(seen.slice(0, 12))})`);
-      assert.equal(Boolean(seen.at(-1)[part]), step === 'open', `${label}: where it ends`);
+      const { frames, animated } = await seenFrames(page);
+      for (const frame of frames) for (const [name, at] of Object.entries(frame)) {
+        assert.equal(at.x, 48, `${label}: ${name} never leaves the right of the rail`);
+        assert.equal(at.opacity, 1, `${label}: ${name} does not fade`);
+      }
+      // An opening is seen on the paper, or on the plate when the screen's code came after the plate had arrived.
+      const moved = [...travelling(ys(frames, part), 900), ...(step === 'open' ? travelling(ys(frames, 'plate'), 900) : [])];
+      if (reducedMotion) {
+        assert.equal(frames.flatMap(Object.values).filter(at => at.y !== 0).length, 0, `${label}: immediate`);
+      } else {
+        assert.ok(moved.length > 0, `${label}: it is seen to slide (${JSON.stringify(ys(frames, part).slice(0, 20))})`);
+        assert.deepEqual(animated, ['transform'], `${label}: only the transform is animated`);
+        for (const name of step === 'open' ? [part, 'plate'] : [part]) assert.ok(monotonic(ys(frames, name), step === 'open' ? 1 : -1), `${label}: ${name}: one way, once (${JSON.stringify(ys(frames, name))})`);
+      }
+      if (step === 'close') assert.equal(ys(frames, 'plate').filter(y => y !== 0).length, 0, `${label}: the plate goes at once`);
+      assert.equal(Boolean(frames.at(-1)[part]), step === 'open', `${label}: where it ends`);
+      if (step === 'open') assert.equal(frames.at(-1)[part].y, 0, `${label}: at its place`);
     }
   }
+  if (!reducedMotion) {
+    // The shadow under the lower edge, clipped to the panel's rectangle.
+    await openApp(page, byKey('settings'));
+    await settle(page);
+    assert.notEqual(await page.locator('#h5-settings .h5-layer').evaluate(el => getComputedStyle(el).boxShadow), 'none', 'the paper has its shadow');
+    assert.equal(await page.locator('#h5-settings').evaluate(el => getComputedStyle(el).overflow), 'hidden', 'nothing is drawn outside the rectangle');
+    // Closed while it comes down and opened while it goes up: it turns from where it is.
+    await closeAll(page);
+    await watchMotion(page);
+    await openApp(page, byKey('settings'));
+    await page.waitForTimeout(80);
+    await page.evaluate(() => window.H5UI.actions.closeSettings());
+    await page.waitForTimeout(60);
+    await openApp(page, byKey('settings'));
+    await settle(page);
+    const turned = ys((await seenFrames(page)).frames, 'h5-settings');
+    assert.ok(turned.every((y, i) => i === 0 || Math.abs(y - turned[i - 1]) < 500), `no jump (${JSON.stringify(turned)})`);
+    assert.equal(turned.at(-1), 0);
+  }
+  await closeAll(page);
+  await context.close();
+}
+
+// One panel taking another's place slides down over it; the old one stays still until it has arrived. A page over Settings slides down and goes back up.
+async function switching(browser) {
+  const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
+  await openApp(page, byKey('settings'));
+  await page.locator('#h5-settings-title').waitFor({ state: 'visible' });
+  await settle(page);
+  for (const [from, to] of [['settings', 'mail'], ['mail', 'maps'], ['maps', 'settings'], ['settings', 'attention'], ['attention', 'learn'], ['learn', 'settings']]) {
+    const old = paperName(byKey(from));
+    const next = paperName(byKey(to));
+    await watchMotion(page);
+    await openApp(page, byKey(to));
+    await page.locator(byKey(to).title).first().waitFor({ state: 'visible' });
+    await settle(page);
+    const { frames } = await seenFrames(page);
+    const label = `${from} to ${to}`;
+    assert.ok(travelling(ys(frames, next), 900).length > 0, `${label}: the new one slides (${JSON.stringify(ys(frames, next).slice(0, 20))})`);
+    assert.equal(ys(frames, old).filter(y => y !== 0).length, 0, `${label}: the old one stays still`);
+    for (const frame of frames) {
+      if (!frame[next] || frame[next].y !== 0) assert.ok(frame[old] || !frame[next], `${label}: the old one is there until the new one has arrived (${JSON.stringify(frame)})`);
+      assert.deepEqual([frame.plate?.y, frame.plate?.opacity], [0, 1], `${label}: the plate stays`);
+    }
+    assert.equal(Boolean(frames.at(-1)[old]), false, `${label}: the old one is gone`);
+  }
+  // A page over Settings.
+  const page2 = byKey('browser');
+  for (const [step, act] of [['open', () => page.evaluate(() => window.H5UI.actions.openSettings('app:browser'))], ['back', () => page.locator(page2.back).click()]]) {
+    await watchMotion(page);
+    await act();
+    await settle(page);
+    const { frames } = await seenFrames(page);
+    const list = ys(frames, page2.root.slice(1));
+    assert.ok(travelling(list, 900).length > 0, `a page over Settings, ${step}: it slides (${JSON.stringify(list.slice(0, 20))})`);
+    assert.ok(monotonic(list, step === 'open' ? 1 : -1), `a page over Settings, ${step}: one way`);
+    assert.equal(ys(frames, 'h5-settings').filter(y => y !== 0).length, 0, `a page over Settings, ${step}: Settings stays`);
+    assert.equal(await page.locator(page2.root).count(), step === 'open' ? 1 : 0);
+  }
+  // Closed with the page open: the page goes up with Settings.
+  await page.evaluate(() => window.H5UI.actions.openSettings('app:browser'));
+  await settle(page);
+  await watchMotion(page);
+  await page.locator(page2.close).click();
+  await settle(page);
+  const { frames } = await seenFrames(page);
+  assert.ok(travelling(ys(frames, page2.root.slice(1)), 900).length > 0, 'the page is seen to go up when Settings closes');
+  // The command bar comes down from the top edge and goes back up, without fading.
+  for (const [step, act] of [['open', 'openCommandBar'], ['close', 'closeCommandBar']]) {
+    const seen = await page.evaluate(name => new Promise(done => {
+      const list = [];
+      const until = performance.now() + 600;
+      const tick = () => {
+        const el = document.querySelector('.h5-command-paper');
+        if (el) list.push({ y: Math.round(el.getBoundingClientRect().y), opacity: Number(getComputedStyle(el.parentElement).opacity) * Number(getComputedStyle(el).opacity) });
+        if (performance.now() < until) requestAnimationFrame(tick);
+        else done(list);
+      };
+      window.H5UI.actions[name]();
+      tick();
+    }), act);
+    assert.ok(seen.some(at => at.y < 0), `command bar ${step}: it comes from above the window (${JSON.stringify(seen.slice(0, 10))})`);
+    assert.ok(seen.every(at => at.opacity === 1), `command bar ${step}: no fade`);
+  }
+  await context.close();
+}
+
+// A screen whose code arrives late: the opening is still one slide. Within the plate's slide the paper joins it; after it, the paper is there in place.
+async function lateChunk(browser, delay) {
+  const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
+  let held = 0;
+  await page.route(`${ORIGIN}/js/chunks/**`, async route => { held += 1; await new Promise(done => setTimeout(done, delay)); await route.fallback(); });
+  await watchMotion(page);
+  await openApp(page, byKey('mesh'));
+  await page.locator('#h5-mesh-page .h5-app-sheet-title').waitFor({ state: 'visible' });
+  await settle(page);
+  const { frames } = await seenFrames(page);
+  const label = `chunk ${delay}ms late`;
+  assert.ok(held > 0, `${label}: the screen's code was still to come`);
+  const plate = ys(frames, 'plate');
+  assert.ok(travelling(plate, 900).length > 0 && monotonic(plate, 1), `${label}: the plate slides once (${JSON.stringify(plate)})`);
+  const both = frames.filter(frame => frame.plate && frame['h5-mesh-page']);
+  assert.ok(both.length > 0);
+  for (const frame of both) assert.ok(Math.abs(frame.plate.y - frame['h5-mesh-page'].y) <= 2, `${label}: the paper is where the plate is (${JSON.stringify(frame)})`);
   await context.close();
 }
 
@@ -339,6 +465,8 @@ async function phone(browser) {
     await computer(browser, { width: 1280, height: 640 }, false);
     await motion(browser, false);
     await motion(browser, true);
+    await switching(browser);
+    for (const delay of [60, 700]) await lateChunk(browser, delay);
     await phone(browser);
     assert.deepEqual(pageErrors, []);
     console.log('h5 panel: ok');

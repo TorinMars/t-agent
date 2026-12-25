@@ -161,6 +161,7 @@ extension WidgetController {
             guard let frame = frameInDocument(over.key) else { return nil }
             return (over, y > frame.midY)
         }
+        if let header = calm.header, y >= header.convert(header.bounds, to: documentView).minY { return .noChange }  // Part H
         if target.timed { return .noChange }  // Part G: nothing is dropped into Scheduled or Recurring
         if target != sectionOf(item.status) {  // another section: a status change, placed where the pointer is
             let shown = rows(in: target)
@@ -281,9 +282,10 @@ extension WidgetController {
         let sessionTitle = items.first { $0.key == key }?.timing.then.kind == "script" ? L("Open terminal") : L("Open session")
         // The row's own actions (Confirm and Reject, or Handled and Reply), so they never need the icons: the icons of
         // a row outside Needs you show only under the pointer.
-        let actions = (summaryRow(key).map(rowButtons) ?? []).filter { !$0.opensOnly }.map { action -> NSMenuItem in
+        let listed: [RowAction] = [.link, .session, .terminal]  // already above
+        let actions = (summaryRow(key).map(rowAllActions) ?? []).filter { !listed.contains($0.action) }.map { action -> NSMenuItem in
             let entry = item(action.label, #selector(rowActionItemClicked(_:)))
-            entry.identifier = NSUserInterfaceItemIdentifier(action.rawValue)
+            entry.identifier = NSUserInterfaceItemIdentifier(action.action.rawValue)
             return entry
         }
         // Details first: what a click on the row does. Open session stays the only way to the conversation.
@@ -312,6 +314,8 @@ extension WidgetController {
         case .link: openLink(key)
         case .session, .terminal: openSession(key)
         case .reply: openReplyForm(key)
+        case .security, .sessions: openItemPage(key)  // the window has no such place of its own
+        case .later: showLaterMenu(key, under: rowViews[key] ?? documentView)
         default: runAction(key, action)
         }
     }
@@ -502,7 +506,7 @@ extension WidgetController {
 
     /// Opens the link of a task as the list has it now, in the browser (a page of this T-Agent in T-Agent.app when it is
     /// installed); nothing is sent to T-Agent.
-    private func openLink(_ key: String) {
+    func openLink(_ key: String) {
         guard let item = items.first(where: { $0.key == key }), let url = linkTarget(item.link, base: api.base) else { return }
         openPage(url)
     }
@@ -517,7 +521,7 @@ extension WidgetController {
     /// action until the answer; the same action is not taken again on any row within actionDebounce. On success the row moves at once (the
     /// owner's answer, else the status the action gives) and the refresh afterwards reconciles; a refusal or a timeout gives the row back.
     /// See "Fast actions on a connected service" in docs/design/attention-desktop-window.md.
-    func runAction(_ key: String, _ action: RowAction) {
+    func runAction(_ key: String, _ action: RowAction, request given: URLRequest? = nil) {
         // The last check is for a button pressed just as a refresh changed the task under it.
         guard !actionRows.contains(key), !moveInFlight, pressedRow == nil,
               let item = items.first(where: { $0.key == key }), actionAllowed(action, item) else { return }
@@ -529,7 +533,7 @@ extension WidgetController {
         actionsRunning += 1
         refreshGeneration += 1  // drop a list that was fetched before this action
         syncActionButtons()
-        var request = scheduleActionRequest(key: key, action: action) ?? api.actionRequest(key: key, action: action)
+        var request = given ?? scheduleActionRequest(key: key, action: action) ?? api.actionRequest(key: key, action: action)
         request.timeoutInterval = actionTimeout
         perform(request) { [weak self] data, code, error in
             let timedOut = (error as? URLError)?.code == .timedOut
@@ -584,6 +588,7 @@ extension WidgetController {
             if next.session == nil { next.session = old.session }
         } else if let status = actionStatus(action) {
             next.status = status
+            next.ask = nil  // answered: the next list says whether it asks again
             if status == "working" { next.attentionReason = ""; next.pending = "" }
         } else {
             return false

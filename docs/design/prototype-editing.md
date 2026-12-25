@@ -40,6 +40,8 @@ In edit mode a tap selects (links, `data-go` and `data-back` do nothing), a seco
 
 **Leaving** with unsaved edits asks "Discard your changes?" (the one confirmation: unsaved work cannot be restored): the Stop button, Back, closing the layer, another app or prototype (`store.appLeave` in `store.mjs`), and `beforeunload`.
 
+**Leaving while a save is on its way**: when the save holds every edit, the leave waits for it without a question (the bar shows its saving state) and goes on when it succeeds. It asks as above when the save fails, when there are edits made after it was sent, or after 30 s (the request has no time limit of its own). A question that is already open closes, and the leave goes on, when a save that holds every edit succeeds. A save that meets a newer version keeps the person in the editor, with the conflict dialog.
+
 ## Saving and conflicts
 
 Save is the push of `tcli proto` and restore: `PUT /api/prototypes/:id` with every screen, the draft's css, the base's start, `baseVersion` and the message "Edited in the page" ("Edited the code in the page" once the code editor was used). So the limits, the 30 snapshots, the queue and the way through the main engine hold, and no route is new. A push in between gives 409 `PROTOTYPE_CONFLICT`. The page reads the latest and:

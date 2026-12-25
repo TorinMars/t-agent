@@ -166,6 +166,7 @@ class NotificationsActivity : SettingsScreen() {
                         NoticeChannel.UPDATES -> R.string.notify_channel_updates
                         NoticeChannel.MESSAGES -> R.string.notify_channel_messages
                         NoticeChannel.CALLS -> R.string.notify_channel_calls
+                        NoticeChannel.AGENT_UPDATES -> R.string.notify_channel_agent_updates
                     },
                 ),
             )

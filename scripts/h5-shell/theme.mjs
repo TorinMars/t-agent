@@ -49,6 +49,13 @@ const FINGER = { [TOUCH]: { minWidth: 44, minHeight: 44 } };
 // Measured on the page by scripts/test-h5-phone-targets-browser.cjs ("Phone touch targets" in docs/design/page-bundles-and-tests.md).
 export const HIT_44 = { position: 'relative', '&::after': { content: '""', position: 'absolute', left: 0, right: 0, top: 'calc(50% - 22px)', bottom: 'calc(50% - 22px)' } };
 
+// Settings as rows (SettingRows.jsx; "Settings rows" in docs/design/settings-rows.md): the numbers of a row, in one place, read as `theme.settings`.
+// `row` / `twoLines`: the smallest height of a row of one line and of two, with a pointer on a computer (`pointer`) and otherwise (`touch`).
+export const SETTINGS_ROWS = Object.freeze({
+  pointer: { row: 36, twoLines: 44, control: 28, padY: 3 }, touch: { row: 48, twoLines: 48, control: 44, padY: 8 },
+  padLeft: 16, padRight: 12, gap: 12, selectWidth: 224, radioRow: 56, dot: 7, savedMs: 1500, headingLine: 28, nameShare: '38%', savedPhoneFont: '0.625rem',
+});
+
 // The Material UI dark theme, with the buttons and inputs made flat and compact: sentence case, no shadow, one corner radius. The colours are as they come,
 // plus `notice`: a filled blue for a request that waits for the user on top of the dark terminal (the copy bar, Terminal.jsx). It is the primary
 // hue (MUI blue) at 800: the dark theme's own blues (primary #90caf9, info #29b6f6) are too light for white text, while white on blue 800 is 5.7:1
@@ -290,9 +297,23 @@ const TASK_LINKS = { bar: 26, barTouch: 44, item: 24, maxWidth: 140, icon: 14, f
 // pr-57nhjdp89g and pr-hugpo0xkgd). Read as `theme.ask`: the lines of its text and detail, the kind label's height and font size, the buttons with a
 // pointer and their least tap height, the command block, and the width under which the title takes a line of its own.
 const ASK = { textLines: 4, detailLines: 2, label: 18, labelSize: 11, button: DENSE_SIZES.button, tap: 44, code: 'rgba(0, 0, 0, 0.32)', mono: TERMINAL_FONT, narrow: 520 };
+// The frame of Settings ("The Settings home" in docs/design/apps-and-navigation.md; the owner's request, 2026-12-25, prototypes pr-dn7f52ia85 and
+// pr-sxcmyw02at). Read as `theme.settingsFrame`. `foot`: the foot of the list with a pointer (`footTouch`: the least height of its buttons in touch
+// input mode and on a phone); `badge`: a group's note as a count; `column`: the widest a group's page is on a computer; `index`: "On this page"
+// (SettingsIndex.jsx: drawn from `paneMin` of the pane's width and `minParts` headings on; `top`: the room above it, `inset`: the room above a
+// heading that was scrolled to, `line`: how far under the top of the pane a heading counts as at the top); `row` and `heading`: a row of the
+// phone's first page and the line of a section's name there.
+const SETTINGS_FRAME = {
+  foot: 40, footTouch: 44,
+  badge: { height: 18, fontSize: 11, background: alpha(base.palette.warning.main, 0.16) },
+  column: 768,
+  index: { width: 200, gap: 24, paneMin: 1040, minParts: 3, fontSize: 13, top: 64, inset: 12, line: 64 },
+  row: 48, heading: 36,
+};
 
 const OPTIONS = {
   palette,
+  settingsFrame: SETTINGS_FRAME,
   taskLinks: TASK_LINKS,
   ask: ASK,
   sessionState: SESSION_STATE,
@@ -305,6 +326,7 @@ const OPTIONS = {
   chat: CHAT,
   mouseHandle: MOUSE_HANDLE,
   handleFan: HANDLE_FAN,
+  settings: SETTINGS_ROWS,
   components: {
     ...DIALOGS,
     ...MENUS,
@@ -357,6 +379,10 @@ export const MotionSlide = forwardRef(function MotionSlide(props, ref) {
 export const MotionFade = forwardRef(function MotionFade(props, ref) {
   return createElement(useReducedMotion() ? SoftFade : Fade, { ...props, ref });
 });
+// A computer's popup that comes down from the top edge and goes back up (the command bar): MUI's Slide, immediate with reduced motion (the reduced theme).
+export const TopSlide = forwardRef(function TopSlide(props, ref) {
+  return createElement(Slide, { ...props, ref, direction: 'down' });
+});
 // A destination page that is a MUI modal (Settings, Learn and T-Attention on a phone): MD2 fade through ("The page's own motion" in docs/design/page-motion.md).
 // MUI's Fade gives the opacity (in DURATION.pageIn with the decelerate curve, out in DURATION.pageOut with the accelerate curve: a CSS transition, so a
 // change in the middle turns from where it is) and the page grows from 92% as it comes (a Web Animation of its transform).
@@ -400,17 +426,6 @@ export function themeFor(reduce) {
   if (!reduced) reduced = makeReducedTheme();
   return reduced;
 }
-
-// ---- A computer's panel ("The panel" in docs/design/page-navigation.md) ----
-// Its motion (TopLayer.jsx): a fade in and a shorter fade out, never a slide; the numbers of motion.mjs. `timeout: 0` (one panel taking another's
-// place) and reduced motion are immediate. `appear` is forced: MUI's Drawer skips the entrance of a drawer that is mounted already open, which is how
-// every lazy screen mounts, so without it the opening was never seen.
-const PANEL_TIMEOUT = { enter: DURATION.panelIn, exit: DURATION.panelOut };
-export const PANEL_DURATION = PANEL_TIMEOUT;
-export const PanelFade = forwardRef(function PanelFade({ direction, container, easing, timeout, appear, ...props }, ref) {
-  const instant = useReducedMotion() || timeout === 0;
-  return createElement(Fade, { ...props, ref, appear: !instant, timeout: instant ? 0 : PANEL_TIMEOUT, easing: PAGE_EASING, disablePrefersReducedMotion: true });
-});
 
 // ---- A computer's dense layout (the owner's request, 2026-12-23) ----
 // With a pointer on the wide layout the panel's title row is 40px and Settings is dense; touch input mode and a phone keep their sizes.

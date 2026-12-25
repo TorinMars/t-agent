@@ -539,7 +539,7 @@ export function ChatView({ view, phone, keys, ui, open, back, openTranslator, re
           {deleting && deleting.error ? <Alert severity="error" role="alert" id="h5-learn-chat-delete-error" sx={{ mt: 2 }}>{deleting.error}</Alert> : null}
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDeleting(null)}>{t('Cancel')}</Button>
+          <Button autoFocus onClick={() => setDeleting(null)}>{t('Cancel')}</Button>
           <Button color="error" id="h5-learn-chat-delete-confirm" disabled={Boolean(deleting && deleting.busy)} onClick={remove}>{t('Delete')}</Button>
         </DialogActions>
       </Dialog>

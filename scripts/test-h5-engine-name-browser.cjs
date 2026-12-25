@@ -207,11 +207,11 @@ async function testNamesShown(browser) {
   // Info: the switch of the device of the tab only (this machine), under its own name.
   await t.group('info');
   assert.equal(await page.locator('#h5-set-engines .h5-engine-visible').count(), 1, 'Info: "Show in task list" for the device of the tab');
-  assert.equal(await page.locator('#h5-set-engines .h5-engine-visible .h5-engine-name').textContent(), 'MacBook', 'Info: the switch of this machine, by its name');
+  assert.equal(await page.locator('#h5-set-engines .h5-engine-visible-input').getAttribute('aria-label'), 'Show MacBook in task list', 'Info: the switch of this machine, by its name');
 
   await t.group('service-links');
-  await page.locator('.h5-link-row .h5-link-name').waitFor();
-  assert.equal(await page.locator('.h5-link-row .h5-link-name').textContent(), 'Peer', 'Link a device: the name');
+  await page.locator('.h5-link-row .h5-engine-name').waitFor();
+  assert.equal(await page.locator('.h5-link-row .h5-engine-name').textContent(), 'Peer', 'Link a device: the name');
   assert.deepEqual(world.pageErrors, []);
   await context.close();
 }
@@ -302,7 +302,7 @@ async function testRenameRemote(browser) {
   assert.deepEqual(writesTo(world, '/api/remote-servers/9/name').at(-1)[2], { name: 'Peer two' });
   await page.waitForFunction(() => document.querySelector('.h5-engine-row[data-engine="9"] .h5-engine-name').textContent === 'Peer two');
   await t.group('service-links');
-  await page.waitForFunction(() => (document.querySelector('.h5-link-row .h5-link-name') || {}).textContent === 'Peer two');
+  await page.waitForFunction(() => (document.querySelector('.h5-link-row .h5-engine-name') || {}).textContent === 'Peer two');
   await t.closeSettings();
 
   await page.waitForFunction(() => document.getElementById('h5-task-service').textContent === '\u4E1C\u4EAC VPS');

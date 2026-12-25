@@ -3,6 +3,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { api, t, keep } from './common.jsx';
+import { dense } from './theme.mjs';
 import { Feedback, Section, SwitchRow, failure, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
@@ -61,8 +62,9 @@ function SignInPart({ opened, call }) {
 }
 
 // `peer`: { instance_id, name, online, supported, accepting, addresses } of GET /api/sign-in-handover/peers. `onDone(message, error)`: the row's line.
-// `short`: only the text button "Sign in", for a row that says the rest (the list after linking, ServiceLinks.jsx).
-export function SignInOnButton({ peer, name, pagePath, onDone, short = false }) {
+// `short`: only the text button "Sign in", for a row that says the rest (the list after linking, ServiceLinks.jsx). `inline`: the button alone, for the
+// actions of a device's row (Engines.jsx).
+export function SignInOnButton({ peer, name, pagePath, onDone, short = false, inline = false }) {
   const [busy, setBusy] = useState(false);
   if (!peer || peer.supported !== true) return null;
   if (peer.accepting === false) {
@@ -81,11 +83,10 @@ export function SignInOnButton({ peer, name, pagePath, onDone, short = false }) 
       onDone(t(handoverError(code, name) || `${t('Failed')}: ${code}`), true);
     } finally { setBusy(false); }
   };
-  return (
-    <Box sx={short ? { display: 'flex' } : { display: 'flex', mt: 0.5, ml: -1 }}>
-      <Button className="h5-engine-sign-in" data-engine={peer.instance_id} size={short ? 'medium' : 'small'} disabled={busy || !peer.online || !peer.addresses.length} onClick={() => void run()}>
-        {short ? t('Sign in') : t(`Sign in on ${keep(name)} too`)}
-      </Button>
-    </Box>
+  const button = (
+    <Button className="h5-engine-sign-in" data-engine={peer.instance_id} size={short ? 'medium' : 'small'} disabled={busy || !peer.online || !peer.addresses.length} onClick={() => void run()} sx={inline ? dense({ minHeight: 28, paddingTop: 0, paddingBottom: 0 }) : undefined}>
+      {short ? t('Sign in') : t(`Sign in on ${keep(name)} too`)}
+    </Button>
   );
+  return inline ? button : <Box sx={{ display: 'flex' }}>{button}</Box>;
 }

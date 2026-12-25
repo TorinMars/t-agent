@@ -343,7 +343,7 @@ async function testWithoutSyncPeers(browser) {
 }
 
 // "Company computer" in the Info group of each device's tab (Engines.jsx): the switch of the device of the tab only (this machine in "This device", K01 in K01's tab), with the
-// pill in the device list of Connection. Old Mac (too old) and Away (offline) have no tab to change it in; their pills are still listed. Home Mac is this machine.
+// pill in the device list of this device's tab. Old Mac (too old) and Away (offline) have no tab to change it in; their pills are still listed. Home Mac is this machine.
 async function testCompanyComputer(browser) {
   const servers = [
     { id: 2, name: 'K01', base_url: 'tunnel://l1', status: 'online', remote_version: '2.142.0', can_rename: true, name_source: 'engine' },
@@ -367,7 +367,7 @@ async function testCompanyComputer(browser) {
   const input = page.locator('#h5-info-company');
   const caption = () => page.locator('#h5-info-company-desc').innerText();
   const infoPill = () => page.locator('.h5-info-device .h5-engine-company-pill').count();
-  const listPill = async engine => { await openSettingsGroup(page, 'connection'); return page.locator(`.h5-engine-row[data-engine="${engine}"] .h5-engine-company-pill`).count(); };
+  const listPill = async engine => { await chooseTab(page, 'local'); await openSettingsGroup(page, 'connection'); return page.locator(`.h5-engine-row[data-engine="${engine}"] .h5-engine-company-pill`).count(); };
   const KEEPS = 'Keeps your personal data, such as learning progress.';
   await infoOf('local');
   // The two cards that name this machine say what each is.
@@ -407,8 +407,8 @@ async function testCompanyComputer(browser) {
   await infoOf('local');
   await page.locator('#h5-sec-device-info .h5-engine-company').tap();
   await page.waitForFunction(() => window.calls.some(call => call.method === 'PUT' && call.url === '/api/device-tier'));
-  await page.locator('#h5-sec-device-info [role="status"]').waitFor();
-  assert.equal(await page.locator('#h5-sec-device-info [role="status"]').innerText(), 'The flag could not be saved');
+  await page.locator('#h5-info-company-feedback').waitFor();
+  assert.equal(await page.locator('#h5-info-company-feedback').innerText(), 'The flag could not be saved');
   await page.waitForFunction(() => document.getElementById('h5-info-company').checked === false);
   assert.equal(await infoPill(), 0);
   await infoOf('2');
@@ -416,7 +416,7 @@ async function testCompanyComputer(browser) {
   await page.waitForFunction(() => window.calls.filter(call => call.method === 'PUT' && call.url === '/api/device-settings/2/device-tier').length === 2);
   await page.waitForFunction(() => document.getElementById('h5-info-company').checked === true);
   assert.equal(await infoPill(), 1, 'K01 stays marked');
-  assert.ok(await page.locator('#h5-sec-device-info [role="status"]').innerText(), 'the reason is on K01\'s card');
+  assert.ok(await page.locator('#h5-info-company-feedback').innerText(), 'the reason is on K01\'s card');
 
   // This machine is marked too: no normal machine is known, so the line names none.
   await page.evaluate(() => { window.failTier = false; });

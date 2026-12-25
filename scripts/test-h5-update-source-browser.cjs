@@ -89,6 +89,12 @@ const openSettings = async page => {
   await page.locator('#h5-sec-device-info, #h5-set-engines').first().waitFor({ state: 'attached' });
 };
 const select = page => page.locator('#h5-update-source-choice');
+const chosen = page => page.locator('#h5-update-source-choice ~ input').inputValue();
+const choose = async (page, value) => {
+  await select(page).click();
+  await page.locator(`li[data-value="${value}"]`).click();
+  await page.locator('li[data-value]').first().waitFor({ state: 'detached' });
+};
 const helper = page => page.locator('#h5-update-source-choice-helper-text').textContent();
 const dialogText = async (page, width) => {
   await page.evaluate(() => window.H5UI.actions.closeSettings());
@@ -106,16 +112,19 @@ async function choosing(browser, width) {
   const { context, page } = await open(browser, w, width);
   await openSettings(page);
   await select(page).waitFor();
-  assert.deepEqual(await select(page).locator('option').allTextContents(), ['Automatic', 'The main engine', 'GitHub']);
-  assert.equal(await select(page).inputValue(), 'auto');
+  await select(page).click();
+  assert.deepEqual(await page.locator('li[data-value]').allTextContents(), ['Automatic', 'The main engine', 'GitHub']);
+  await page.keyboard.press('Escape');
+  await page.locator('li[data-value]').first().waitFor({ state: 'detached' });
+  assert.equal(await chosen(page), 'auto');
   assert.equal(await helper(page), AUTO);
   await select(page).scrollIntoViewIfNeeded();
   if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `update-source-setting-${width}.png`) }); }
-  await select(page).selectOption('github');
+  await choose(page, 'github');
   await page.waitForFunction(() => document.getElementById('h5-update-source-choice-helper-text').textContent === 'Updates come from GitHub.');
-  await select(page).selectOption('main');
+  await choose(page, 'main');
   await page.waitForFunction(() => document.getElementById('h5-update-source-choice-helper-text').textContent === 'Updates come from Home.');
-  await select(page).selectOption('github');
+  await choose(page, 'github');
   await page.waitForFunction(() => document.getElementById('h5-update-source-choice-helper-text').textContent === 'Updates come from GitHub.');
   assert.deepEqual(w.saved, ['github', 'main', 'github']);
 
@@ -123,7 +132,7 @@ async function choosing(browser, width) {
   await page.locator('#h5-update').waitFor({ state: 'attached' });
   await openSettings(page);
   await select(page).waitFor();
-  assert.equal(await select(page).inputValue(), 'github', 'the saved choice is echoed after a reload');
+  assert.equal(await chosen(page), 'github', 'the saved choice is echoed after a reload');
   const github = await dialogText(page, width);
   assert.match(github, /Updates come from\s+GitHub/);
   assert.match(github, /origin\/main:VERSION\.json/);
@@ -131,9 +140,9 @@ async function choosing(browser, width) {
   await page.locator('#h5-update-dialog [role="dialog"]').waitFor({ state: 'hidden' });
 
   await openSettings(page);
-  await select(page).selectOption('auto');
+  await choose(page, 'auto');
   await page.waitForFunction(want => document.getElementById('h5-update-source-choice-helper-text').textContent === want, AUTO);
-  await select(page).selectOption('main');
+  await choose(page, 'main');
   await page.waitForFunction(() => document.getElementById('h5-update-source-choice-helper-text').textContent === 'Updates come from Home.');
   await page.reload();
   await page.locator('#h5-update').waitFor({ state: 'attached' });

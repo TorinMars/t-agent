@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // The last step of a release, after the release commit is pushed (see "Releases and pushing" in AGENTS.md): an annotated tag vX.Y.Z on the
-// release commit and a GitHub Release with the note of that version from "Recent versions" in DESIGN.md.
+// release commit and a GitHub Release with the note of that version from "Recent versions" in DESIGN.md (--backfill also reads the older notes in
+// docs/versions-archive.md).
 //
 //   node scripts/release-publish.js                 tag the release commit of the current version, push the tag, create the GitHub Release
 //   node scripts/release-publish.js --dry-run       print what it would do (also whether the Android app and the network helper would be built) and change nothing
@@ -25,6 +26,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { PRODUCTS, differsFrom, staleReason } = require('./build-record');
+const { readNoteLines } = require('../lib/version-notes');
 
 const root = process.env.RELEASE_ROOT || path.resolve(__dirname, '..'); // the override is for the test
 const VERSION = /^\d+\.\d+\.\d+$/;
@@ -37,7 +39,7 @@ function git(args, options = {}) {
 }
 const tryGit = args => { try { return git(args); } catch { return null; } };
 
-// The note of one version: its "> vX.Y.Z note" line in DESIGN.md, without the prefix. Empty when the version has no line.
+// The note of one version: its "> vX.Y.Z note" line in the given text (DESIGN.md, or all the notes), without the prefix. Empty when the version has no line.
 function noteFor(version, designText) {
   const prefix = `> v${version} `;
   const line = String(designText || '').split('\n').find(row => row.startsWith(prefix));
@@ -78,14 +80,14 @@ function createTag({ version, commit, date }, note) {
 }
 
 function backfill({ dryRun, push, branch, remote }) {
-  const design = fs.existsSync(path.join(root, 'DESIGN.md')) ? fs.readFileSync(path.join(root, 'DESIGN.md'), 'utf8') : '';
+  const notes = readNoteLines(root).join('\n');
   const missing = releaseCommits(branch).filter(entry => !tagExists(`v${entry.version}`));
   if (!missing.length) { console.log('Every version has a tag already'); return; }
   if (dryRun) {
     console.log(`${missing.length} tags to create (dry run, nothing changed): v${missing[0].version} ... v${missing[missing.length - 1].version}`);
     return;
   }
-  for (const entry of missing) createTag(entry, noteFor(entry.version, design));
+  for (const entry of missing) createTag(entry, noteFor(entry.version, notes));
   console.log(`Created ${missing.length} tags: v${missing[0].version} ... v${missing[missing.length - 1].version}`);
   if (!push) return;
   // In portions: one push with hundreds of refs is slow to report and hard to retry.

@@ -3569,6 +3569,37 @@
   // every `resize` with a `resized` frame in the output stream, right where its own snapshot changes size; the page then keeps drawing at the PTY's
   // size (`s.ptySize`) until that frame, because the output before it was written for the old size. `s.asked` is the last size sent. An older server
   // (no `resize_sync`) is not waited for: the page resizes its xterm at once, as it always did.
+  // An answer can get lost (a refused size, a dropped frame): after ASK_WAIT_MS the ask is forgotten and made again, at most ASK_RETRIES times for one size;
+  // then the page waits for the next change of the box, or for being shown again (`checkSize`).
+  const ASK_WAIT_MS = 2000;
+  const ASK_RETRIES = 3;
+  function forgetAsk(s) {
+    clearTimeout(s.askTimer);
+    s.askTimer = 0;
+    s.asked = null;
+    s.askedFor = null;
+  }
+  function awaitAnswer(s, size) {
+    clearTimeout(s.askTimer);
+    const again = s.askedFor && s.askedFor.cols === size.cols && s.askedFor.rows === size.rows;
+    s.askedFor = size;
+    s.retries = again ? s.retries : 0;
+    s.askTimer = setTimeout(() => {
+      s.askTimer = 0;
+      if (s.disposed || !s.asked || s.retries >= ASK_RETRIES) return; // given up: `asked` stays, so the same box says nothing
+      s.retries += 1;
+      s.asked = null;
+      sendResize(s); // a hidden or disconnected one sends nothing and asks when it is shown or connected again
+    }, ASK_WAIT_MS);
+  }
+  // Is the PTY's size still the box's? For the moments at which a change may have been missed: the end of a history's pause and the page shown again.
+  function checkSize(s) {
+    if (!s || s.disposed || s !== session || s.paused) return;
+    if (s.asked && !s.askTimer) forgetAsk(s); // given up earlier: this is a new occasion
+    refit(s);
+    // An older server: a fit during the pause already changed the xterm, so only the size sent last says whether the PTY has it.
+    if (!s.sync && s.sentSize && (s.sentSize.cols !== s.term.cols || s.sentSize.rows !== s.term.rows)) sendResize(s);
+  }
   function sendResize(s) {
     if (s !== session) return; // a hidden warm terminal leaves the PTY size alone
     if (!usableBox(s)) { s.sizeUnsent = true; return; }
@@ -3580,9 +3611,11 @@
       const known = s.asked || s.ptySize;
       if (known && known.cols === size.cols && known.rows === size.rows) { s.sizeUnsent = false; return; } // nothing to say
       s.asked = size;
+      awaitAnswer(s, size);
     }
     if (size.cols && size.rows) {
       s.sizeUnsent = false;
+      s.sentSize = size;
       TerminalProtocol.send(s.ws, { type: 'resize', cols: size.cols, rows: size.rows });
     }
   }
@@ -3590,7 +3623,7 @@
   function resized(s, message) {
     if (!s.sync || !Number.isInteger(message.cols) || !Number.isInteger(message.rows) || message.cols < 2 || message.rows < 1) return;
     s.ptySize = { cols: message.cols, rows: message.rows };
-    if (s.asked && s.asked.cols === message.cols && s.asked.rows === message.rows) s.asked = null;
+    if (s.asked && s.asked.cols === message.cols && s.asked.rows === message.rows) forgetAsk(s);
     // xterm parses what it was given a little later: the resize waits in its write queue behind the output that came before the frame.
     s.term.write('', () => {
       if (s.disposed) return;
@@ -3995,7 +4028,8 @@
     ws.binaryType = 'arraybuffer';
     s.ws = ws;
     s.sync = false; // decided again by the history of this connection
-    s.asked = null;
+    forgetAsk(s);
+    s.sentSize = null;
     if (s.heartbeat) s.heartbeat.stop();
     // A half-open connection never fires onclose (phone slept): close it ourselves and go through the normal reconnect.
     const heartbeat = s.heartbeat = TerminalProtocol.heartbeat(ws, () => {
@@ -4087,7 +4121,7 @@
     }
     s.sync = message.resize_sync === true && Number.isInteger(message.cols) && Number.isInteger(message.rows);
     s.ptySize = s.sync ? { cols: message.cols, rows: message.rows } : null;
-    s.asked = null;
+    forgetAsk(s);
     const history = typeof message.data === 'string' ? message.data : '';
     const write = s.clipboard ? (data, done) => s.clipboard.writeHistory(data, done) : (data, done) => s.term.write(data, done); // a replayed OSC 52 never asks again
     write(history, () => {
@@ -4096,7 +4130,8 @@
       s.term.scrollToBottom();
       sendResize(s);
       // Animation frames do not run in a hidden tab, so a timer clears the flag there (and as a fallback when frames stall).
-      const unpause = () => { if (s.ws === ws && s.paused) { s.paused = false; flushQueued(s); } };
+      // The box may have changed during the pause (the page still lays itself out), when `refit` and `term.onResize` send nothing.
+      const unpause = () => { if (s.ws === ws && s.paused) { s.paused = false; flushQueued(s); checkSize(s); } };
       if (document.visibilityState === 'hidden') unpause();
       else { requestAnimationFrame(() => requestAnimationFrame(unpause)); setTimeout(unpause, 300); }
     });
@@ -4117,6 +4152,7 @@
     warm = warm.filter(item => item !== s);
     clearOwnerPrompt(s);
     s.disposed = true;
+    forgetAsk(s);
     s.gestures?.dispose();
     clearTimeout(s.timer);
     s.imePairs?.dispose();
@@ -4148,6 +4184,7 @@
       if (s.ws) { const ws = s.ws; s.ws = null; try { ws.close(); } catch { /* already closed */ } }
     }
   }
+  window.addEventListener('pageshow', () => checkSize(session));
   document.addEventListener('visibilitychange', () => {
     void syncWakeLock();
     clearTimeout(warmIdle);
@@ -4156,6 +4193,7 @@
     fitViewport();
     settleViewport(); // iOS can report the real height late and send no event
     ackShown(); // the person is looking again: a terminal that finished meanwhile is seen now
+    checkSize(session); // nothing is sent when the sizes agree
     if (session && !session.ws && !session.timer) open(session);
     else if (session && !session.ws && session.timer) { clearTimeout(session.timer); session.timer = null; open(session); } // do not wait out the backoff
   });

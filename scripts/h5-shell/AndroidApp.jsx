@@ -99,7 +99,7 @@ export function AndroidAppSection({ opened }) {
   ) : null;
   // What the app's row says: [tone of the chip, its word, id of the dim line, the dim line].
   const [tone, state, lineId, line] = !apk ? [] : available
-    ? ['success', 'Available', 'h5-android-app-version', t(`Version ${apk.version} · ${megabytes(apk.size)}`)]
+    ? ['success', 'Ready to download', 'h5-android-app-version', t(`Version ${apk.version} · ${megabytes(apk.size)}`)]
     : apk.fetching ? ['default', 'Downloading', 'h5-android-app-fetching', fetchingText(apk)]
       : apk.fetch_error ? ['error', 'Failed', 'h5-android-app-none', t(`The app of this version could not be downloaded (${apk.fetch_error}). It is tried again in a minute, from where it stopped. Or, on the computer that runs this engine, in the install folder: npm run build:android`)]
         : ['warning', 'Not built', 'h5-android-app-none', t('No app is built on this engine yet. On the computer that runs it, in the install folder: npm run build:android')];

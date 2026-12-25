@@ -4095,6 +4095,7 @@ I18n.add({
   "Differs": "不一致",
   "All tools": "全部工具",
   "Differences": "差异",
+  "Ready to download": "可下载",
   // ---- Keys and storage as rows that open their form (SettingRows.jsx, keys-rows.mjs) ----
   "The keys of cloud storage and of model providers for Claude sessions. A key is stored encrypted and never shown again.": "云存储的密钥，以及 Claude 会话可以使用的模型服务商的密钥。密钥加密保存，不会再次显示。",
   "File storage": "文件存储",

@@ -203,7 +203,7 @@ async function apps(page, touch) {
   await page.locator('#h5-sec-mac-app').waitFor();
   assert.deepEqual(await parts(page, 'phone-mac-apps'), ['Mac app', 'iPhone app', 'Android app']);
   assert.equal(await page.locator('#h5-mac-app-state').textContent(), 'Older than the server: rebuild it');
-  assert.equal(await page.locator('#h5-sec-android-app .h5-app-state').textContent(), 'Available');
+  assert.equal(await page.locator('#h5-sec-android-app .h5-app-state').textContent(), 'Ready to download');
   assert.equal(await page.locator('#h5-sec-android-app .MuiButton-contained').count(), 0, 'no contained button');
   assert.equal(await page.locator('#h5-android-app-download').getAttribute('href'), '/api/system/android-app/apk');
   await press(touch, page.locator('#h5-mac-app-command-copy'));

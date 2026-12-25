@@ -1,5 +1,5 @@
 // "Android app" in Settings → Apps (scripts/h5-shell/AndroidApp.jsx; "Getting the app" in docs/design/android-app.md) in real Chromium at 412px,
-// with GET /api/system/android-app and POST /api/system/app-pairing mocked: "Get the app" offers the APK this engine built (or says how to build
+// with GET /api/system/android-app and POST /api/system/app-pairing mocked: the app's row offers the APK this engine built (or says how to build
 // it), "Sign in the app" shows the one-time code, with "Open in the app" (the t-agent:// link) on an Android phone only; a refused request says
 // why in the Android app's words; inside the Android app (its web message listeners on the window) the part offers "App settings" instead, the
 // iPhone part is gone, links go through the app and Touch, sound and vibration offers the four strengths played through it; there the page's Settings button (the

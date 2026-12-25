@@ -43,7 +43,7 @@ The person may work on engine K01 with a session that runs on engine TM1 (the ow
 
 ## Record and Undo
 
-`system_state` `agent_changes_v1` (at most 200, this engine): time, session, engine, setting or operation, old and new value in words, result. No secret is ever read, so none is kept. `tcli settings history` and `undo`, and on the page Settings, Advanced, "Changes by agent sessions". Only an applied normal setting can be undone, and not when the value changed since. Undo that would widen access asks the person again.
+`system_state` `agent_changes_v1` (at most 200, this engine): time, session, engine, setting or operation, old and new value in words, result. No secret is ever read, so none is kept. `tcli settings history` and `undo`, and on the page Settings, Advanced, "Changes by agent sessions" (rows, the first 10 and then "Show all"; [settings-rows.md](settings-rows.md)). Only an applied normal setting can be undone, and not when the value changed since. Undo that would widen access asks the person again.
 
 ## Not in this version
 

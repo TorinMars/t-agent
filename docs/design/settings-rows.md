@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-The owner's request (2026-12-25, prototypes pr-dn7f52ia85 and pr-sxcmyw02at): Settings was long (New sessions was about 1700px on a computer and 2700px on a phone) because a setting was a full-width field in a card with paragraphs around it and often a Save button. It is now rows. Built so far: New sessions, Touch, sound and vibration, Keys and storage, Translation and voice input, Account and security, Engines, Connection details and T-Attention's page; the other groups still use `Section`, `SettingsCard` and `SwitchRow` of `Form.jsx` and move to these components later.
+The owner's request (2026-12-25, prototypes pr-dn7f52ia85 and pr-sxcmyw02at): Settings was long (New sessions was about 1700px on a computer and 2700px on a phone) because a setting was a full-width field in a card with paragraphs around it and often a Save button. It is now rows. Built so far: New sessions, Touch, sound and vibration, Keys and storage, Translation and voice input, Account and security, Engines, Connection details, Usage recording, Phone and Mac apps, Changes by agent sessions, Version and updates, Environment and T-Attention's page; the other groups still use `Section`, `SettingsCard` and `SwitchRow` of `Form.jsx` and move to these components later.
 
 ## The rules
 
@@ -81,6 +81,15 @@ A device's tab of Engines is rows (`Engines.jsx`), and so are its Shared tab and
 - **The Shared tab**: "Shared settings" with the row "Main engine" (its name and chips, and the select; `MainEngine.jsx`) and the row "Settings sync" (`ScopeLabel.jsx`): "Up to date" and when it last ran, or how many devices are behind with a line each (a failure is a sentence, never a bare code), and "Sync now".
 - **Connection details**: "Web address" with the form row "Public address" (the address in effect or "Not set"), then "One-way connections" (the hint says linking is the recommended way): an add row "Connect a remote engine" that opens the dialog, and "Let other clients connect to this one" (`RemoteAccess.jsx`): the connect address, a row per token with Revoke, the add row "Generate pairing code" and the code with Copy. A linked device's tab has one note instead.
 - Test: `scripts/test-h5-settings-engines-browser.cjs`.
+
+## Usage recording, Phone and Mac apps, Changes by agent sessions, Version and updates, Environment
+
+- **Usage recording** (`UsageData.jsx`, `UsageTime.jsx`): parts "Button use" (the switch "Record button use" with one dim line, "How it works" under it for the whole text, and the row "Data" with where it is kept and Clear and Export JSON), "Most used · last 30 days" (the layout choice beside the heading, the bars in one row), "Not used in 30 days" (the chips, "Show all") and "Time" (the switch "Record time", "How it works", and its "Data" row with Clear, Export CSV and Export JSON). A data row is a `ThingRow` with `stack`: on a phone its buttons have a line of their own.
+- **Phone and Mac apps** (`MacApp.jsx`, `IphoneApp.jsx`, `AndroidApp.jsx`, `AppPairing.jsx`): a part for each app, its description as the part's hint. The Mac app is a thing with its state as a chip (the automatic rebuild and Reopen under it), then a row for the install path, the build command and, under "Web addresses", each address, with Copy. The Android app is a thing with its version (or why there is none) and the chip Ready to download, Downloading, Failed or Not built, with Download the app and Release page. "Sign in the app" is a row with "Show a pairing code"; the code opens in the row.
+- **Changes by agent sessions** (`AgentChanges.jsx`): part "Changes", one thing a change (what, then how long ago with the exact time as its title, the session, the engine and how it ended) with Undo; the first 10, then "Show all n changes".
+- **Version and updates** (`VersionUpdates.jsx`): one row with the version, what the engine knows about an update and "Check for updates". The update settings stay in Engines, "This device".
+- **Environment** (`EnvironmentCompare.jsx`): the row "Differences" with the summary and "Check again", a thing for each tool that differs or is missing (chips, every machine's value, the install hint), a thing for each machine that cannot tell, and the row "All tools" that opens the whole table in place.
+- Test: `scripts/test-h5-settings-small-browser.cjs`.
 
 ## T-Attention's page
 

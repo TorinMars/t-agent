@@ -15,7 +15,8 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { api, t, keep, confirmAsk } from './common.jsx';
-import { Feedback, Hint, MinorHeading, Section, SwitchRow, failure, useFeedback } from './Form.jsx';
+import { Feedback, Hint, MinorHeading, Section, failure, useFeedback } from './Form.jsx';
+import { HowItWorks, RowNotes, SettingsPart, SwitchSettingRow, ThingRow } from './SettingRows.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
@@ -123,16 +124,12 @@ export function UsageTime({ ui, opened, shown, only = 'both' }) {
   useEffect(() => { if (opened && shown) void load(); }, [opened, shown]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
   const pickRange = next => { if (next === range) return; setRange(next); setOpenTask(null); setOpenDay(null); void load(next, device); };
   const pickDevice = next => { setDeviceMenu(null); if (next === device) return; setDevice(next); setOpenTask(null); setOpenDay(null); void load(range, next); };
+  // A refusal throws: the switch row puts the stored value back and says why on the row.
   const change = async on => {
-    setBusy(true);
-    setRecord(on);
-    try {
-      const saved = await api('PUT', '/api/usage-time/settings', { usage_time_record: on });
-      const now = Boolean(saved && saved.usage_time_record);
-      setRecord(now);
-      ui.set({ usageTimeRecording: now });
-    } catch (error) { say(failure(error), true); setRecord(!on); }
-    finally { setBusy(false); }
+    const saved = await api('PUT', '/api/usage-time/settings', { usage_time_record: on });
+    const now = Boolean(saved && saved.usage_time_record);
+    setRecord(now);
+    ui.set({ usageTimeRecording: now });
   };
   const showTask = async task => {
     if (openTask && openTask.task === task) { setOpenTask(null); return; }
@@ -293,22 +290,28 @@ export function UsageTime({ ui, opened, shown, only = 'both' }) {
       ) : null}
       {only !== 'view' ? (
         <>
-      <Section id="usage-time-record">
-        <SwitchRow
-          inputId="h5-usage-time-enabled" label={t('Record time')} checked={Boolean(record)} disabled={record === null || busy} onChange={on => void change(on)}
-          secondary={t('Records how long the page is in use (visible, and a key, tap or mouse move in the last 2 minutes), and how long sessions run or wait for you. Only time per day, hour, task and kind of session; no text, no commands.')}
-          aside={<ScopeLabel id="usage-time-record" scope="shared" />}
+      <SettingsPart sec="usage-time-record" title="Time">
+        <SwitchSettingRow
+          inputId="h5-usage-time-enabled" title={t('Record time')} titleId="h5-usage-time-enabled-title" checked={Boolean(record)} disabled={record === null} save={change}
+          desc={t('How long the page and sessions are in use; no text or commands. It stays on your machines.')}
+          side={<ScopeLabel id="usage-time-record" scope="shared" />}
         />
-        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-          <Typography variant="body2" color="text.secondary" sx={{ flex: '1 1 16rem', minWidth: 0 }}>{t('Kept per day for 2 years, on your own machines.')}</Typography>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, ml: 'auto' }}>
-            <Button id="h5-usage-time-clear" color="error" disabled={busy} onClick={() => void askClear()}>{t('Clear')}</Button>
-            <Button id="h5-usage-time-export-csv" component="a" href="/api/usage-time/export?table=time&format=csv" download={`t-agent-time-${today()}.csv`}>{t('Export CSV')}</Button>
-            <Button id="h5-usage-time-export" component="a" href="/api/usage-time/export?table=time&format=json" download={`t-agent-time-${today()}.json`}>{t('Export JSON')}</Button>
-          </Box>
-        </Box>
-        <Feedback id="h5-usage-time-feedback" feedback={feedback} />
-      </Section>
+        <RowNotes>
+          <HowItWorks textId="h5-usage-time-how">{t('Records how long the page is in use (visible, and a key, tap or mouse move in the last 2 minutes), and how long sessions run or wait for you. Only time per day, hour, task and kind of session; no text, no commands.')}</HowItWorks>
+        </RowNotes>
+        <ThingRow
+          stack name={t('Data')} nameProps={{ translate: undefined }}
+          desc={t('Kept per day for 2 years, on your own machines.')}
+          actions={(
+            <>
+              <Button id="h5-usage-time-clear" color="error" disabled={busy} onClick={() => void askClear()}>{t('Clear')}</Button>
+              <Button id="h5-usage-time-export-csv" component="a" href="/api/usage-time/export?table=time&format=csv" download={`t-agent-time-${today()}.csv`}>{t('Export CSV')}</Button>
+              <Button id="h5-usage-time-export" component="a" href="/api/usage-time/export?table=time&format=json" download={`t-agent-time-${today()}.json`}>{t('Export JSON')}</Button>
+            </>
+          )}
+          note={<Feedback id="h5-usage-time-feedback" feedback={feedback} />}
+        />
+      </SettingsPart>
         </>
       ) : null}
     </>

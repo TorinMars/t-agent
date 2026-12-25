@@ -1,24 +1,23 @@
 import { useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import List from '@mui/material/List';
-import ListItem from '@mui/material/ListItem';
-import ListItemText from '@mui/material/ListItemText';
 import Typography from '@mui/material/Typography';
-import { api, t } from './common.jsx';
-import { Hint, MinorHeading, Section } from './Form.jsx';
+import { Pill, api, t } from './common.jsx';
+import { Hint } from './Form.jsx';
+import { SettingRow, SettingsPart, SubHead, ThingRow } from './SettingRows.jsx';
+import { SETTINGS_LISTS, dense } from './theme.mjs';
 import { useDeviceTarget } from './DeviceTarget.jsx';
 import { copyText } from './copy-text.mjs';
 import { compareVersions, isOwnServer, reopenHandler, reopenState, runningApp } from './mac-app-reopen.mjs';
 
-// "Mac app", a part of Settings → Info (`#h5-sec-mac-app`; "Server and floating window integration" in
+// "Mac app", a part of Settings → Phone and Mac apps (`#h5-sec-mac-app`; "Server and floating window integration" in
 // docs/design/mac-app.md): read only. GET /api/system/app-info, read each time the group opens: whether T-Agent.app is installed on
 // this Mac (~/Applications, then /Applications) and its version against the server's, the command that builds and installs it in the
 // install folder, and the web addresses of this service (the same list the app's menu bar item shows), each with a Copy button. One status
 // line tells what the automatic rebuild after an update did (`autobuild`; "Automatic rebuild after an update" in docs/design/mac-app.md).
 // Drawn only when the server runs on macOS (`app` is not null), in this device's tab, and not on an older server (404).
-// Material Design 2 with the project theme (theme.mjs): MUI lists of one- and two-line items, Typography variants and palette paths, the theme's
-// flat outlined buttons (44px targets on touch); no colours, radii or font sizes of its own.
+// Rows (SettingRows.jsx; "Settings rows" in docs/design/settings-rows.md): the app is a thing with its state as a chip, then a row for the path, the
+// build command and each web address, each with its Copy text button.
 
 // The server's English labels ("Local network (en0)" keeps the interface name).
 export function addressLabel(label) {
@@ -39,37 +38,33 @@ export { compareVersions };
 const shellWord = value => (/^[A-Za-z0-9_./~+-]+$/.test(value) ? value : `'${String(value).replace(/'/g, "'\\''")}'`);
 export const buildCommand = installDir => `${installDir ? `cd ${shellWord(installDir)} && ` : ''}npm run build:mac-app -- --install`;
 
-// One row of a list: a label (secondary text) and a value that can be copied (body2, monospace), with a Copy button. MD2 two-line list item.
-function CopyItem({ id, label, value }) {
+// One row: a label and a value that can be copied (monospace, selected whole on a press), with a Copy button.
+function CopyRow({ id, label, value }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => { setCopied(false); }, [value]);
   return (
-    <ListItem disableGutters className="h5-mac-app-line" sx={{ gap: 1, alignItems: 'center' }}>
-      <ListItemText
-        sx={{ minWidth: 0 }}
-        primary={label}
-        secondary={value}
-        slotProps={{
-          primary: { variant: 'body2', color: 'text.secondary', className: 'h5-mac-app-label' },
-          secondary: { id, component: 'code', variant: 'body2', color: 'text.primary', translate: 'no', sx: { display: 'block', fontFamily: 'monospace', overflowWrap: 'anywhere', userSelect: 'all' } },
-        }}
-      />
-      <Button id={`${id}-copy`} size="small" sx={{ flexShrink: 0 }} onClick={async () => setCopied(await copyText(value))}>{copied ? t('Copied') : t('Copy')}</Button>
-    </ListItem>
+    <SettingRow
+      className="h5-mac-app-line" title={label} titleClassName="h5-mac-app-label"
+      desc={<Box component="code" id={id} translate="no" sx={{ display: 'block', fontFamily: 'monospace', color: 'text.primary', userSelect: 'all', overflowWrap: 'anywhere' }}>{value}</Box>}
+      control={<Button id={`${id}-copy`} onClick={async () => setCopied(await copyText(value))} sx={smallButton}>{copied ? t('Copied') : t('Copy')}</Button>}
+    />
   );
 }
+
+const smallButton = { whiteSpace: 'nowrap', ...dense({ minHeight: 28, paddingTop: 0, paddingBottom: 0 }) };
+const CHIP = { flexShrink: 0, height: SETTINGS_LISTS.chip.height, fontSize: SETTINGS_LISTS.chip.fontSize };
 
 // Whether the installed app needs no rebuild: the server's version, or built from the same shell code (`shell_current`: the web page inside it
 // is always the server's, so an app whose Swift code did not change since is current).
 const appCurrent = (app, serverVersion) => Boolean(app.installed && (app.matches_server || app.shell_current === true || compareVersions(app.version, serverVersion) === 0));
 
-// The state of the installed app as [palette path, text].
+// The state of the installed app as [chip tone, text].
 function appState(app, serverVersion) {
-  if (!app.installed) return ['text.secondary', t('Not installed')];
+  if (!app.installed) return ['default', t('Not installed')];
   const order = compareVersions(app.version, serverVersion);
-  if (appCurrent(app, serverVersion)) return ['success.main', t('Up to date')];
-  if (order === -1) return ['warning.main', t('Older than the server: rebuild it')];
-  return ['warning.main', app.version ? t('Not the server’s version: rebuild it') : t('Version unknown: rebuild it')];
+  if (appCurrent(app, serverVersion)) return ['success', t('Up to date')];
+  if (order === -1) return ['warning', t('Older than the server: rebuild it')];
+  return ['warning', app.version ? t('Not the server’s version: rebuild it') : t('Version unknown: rebuild it')];
 }
 
 // The line of the automatic rebuild as [palette path, text], or null (idle, skipped, nothing known). `needed`: in the Mac app on this Mac, whether
@@ -103,50 +98,48 @@ export function MacAppSection({ opened }) {
   if (remote || !info || !info.app) return null;
   const { app } = info;
   const server = info.server || {};
-  const [stateColor, state] = appState(app, server.version);
+  const [tone, state] = appState(app, server.version);
   const inApp = Boolean(runningApp(navigator.userAgent)) && isOwnServer(window.location.hostname);
   const needed = inApp ? reopenState({ userAgent: navigator.userAgent, hostname: window.location.hostname, info }).needed : null;
   const handler = needed ? reopenHandler(window) : null;
   const rebuildLine = app.installed ? autobuildLine(info.autobuild, needed, app.version || server.version) : null;
   const addresses = Array.isArray(info.addresses) ? info.addresses.filter(entry => entry && typeof entry.url === 'string') : [];
   return (
-    <Section id="mac-app" title="Mac app">
-      <Hint>{t('T-Agent.app shows this page in a window of its own and adds a menu bar item. It uses this same service: browsers and phones keep working as before.')}</Hint>
-      <List dense disablePadding id="h5-mac-app-list">
-        <ListItem disableGutters id="h5-mac-app-status">
-          <ListItemText
-            primary={state}
-            secondary={app.installed ? `${t('App')} ${app.version ? `v${app.version}` : t('Unknown')} · ${t('Server')} ${server.version ? `v${server.version}` : t('Unknown')}` : null}
-            slotProps={{
-              primary: { id: 'h5-mac-app-state', variant: 'body1', color: stateColor },
-              secondary: { id: 'h5-mac-app-version', variant: 'body2', color: 'text.secondary', sx: { overflowWrap: 'anywhere' } },
-            }}
-          />
-        </ListItem>
-        {rebuildLine ? (
-          <ListItem disableGutters id="h5-mac-app-autobuild" data-state={info.autobuild?.state || 'idle'} sx={{ gap: 1 }}>
-            <ListItemText sx={{ minWidth: 0 }} primary={rebuildLine[1]} slotProps={{ primary: { id: 'h5-mac-app-autobuild-text', variant: 'body2', color: rebuildLine[0], sx: { overflowWrap: 'anywhere' } } }} />
-            {handler ? <Button id="h5-mac-app-reopen" variant="outlined" size="small" sx={{ flexShrink: 0 }} onClick={() => handler.postMessage('reopen')}>{t('Reopen')}</Button> : null}
-          </ListItem>
+    <SettingsPart
+      sec="mac-app" title="Mac app"
+      hint={(
+        <>
+          <Hint>{t('T-Agent.app shows this page in a window of its own and adds a menu bar item. It uses this same service: browsers and phones keep working as before.')}</Hint>
+          {addresses.length ? <Hint>{t('The addresses of this service. The app, browsers and phones all use them.')}</Hint> : null}
+        </>
+      )}
+    >
+      <ThingRow
+        className="h5-mac-app-status" id="h5-mac-app-status" name="T-Agent.app" nameProps={{ translate: 'no' }}
+        chips={<Pill id="h5-mac-app-state" tone={tone} label={state} sx={{ ...CHIP, height: 'auto', minHeight: CHIP.height, whiteSpace: 'normal' }} />}
+        desc={app.installed ? `${t('App')} ${app.version ? `v${app.version}` : t('Unknown')} · ${t('Server')} ${server.version ? `v${server.version}` : t('Unknown')}` : null}
+        descProps={{ id: 'h5-mac-app-version' }}
+        note={rebuildLine ? (
+          <Box id="h5-mac-app-autobuild" data-state={info.autobuild?.state || 'idle'} sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+            <Typography id="h5-mac-app-autobuild-text" component="span" variant="body2" color={rebuildLine[0]} sx={{ flex: '0 1 auto', minWidth: 0, overflowWrap: 'anywhere', ...dense({ typography: 'caption' }) }}>{rebuildLine[1]}</Typography>
+            {handler ? <Button id="h5-mac-app-reopen" onClick={() => handler.postMessage('reopen')} sx={smallButton}>{t('Reopen')}</Button> : null}
+          </Box>
         ) : null}
-        {app.installed && app.path ? (
-          <ListItem disableGutters>
-            <ListItemText primary={t('Installed at')} secondary={app.path} slotProps={{ primary: { variant: 'body2', color: 'text.secondary' }, secondary: { id: 'h5-mac-app-path', translate: 'no', variant: 'body2', color: 'text.primary', sx: { overflowWrap: 'anywhere' } } }} />
-          </ListItem>
-        ) : null}
-        <CopyItem id="h5-mac-app-command" label={app.installed && !appCurrent(app, server.version) ? t('Rebuild and install it in a terminal on this Mac:') : t('Build and install it in a terminal on this Mac:')} value={buildCommand(server.install_dir)} />
-      </List>
-      {addresses.length ? (
-        <Box id="h5-mac-app-addresses" sx={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-          <MinorHeading id="h5-mac-app-addresses-title">{t('Web addresses')}</MinorHeading>
-          <Hint>{t('The addresses of this service. The app, browsers and phones all use them.')}</Hint>
-          <List dense disablePadding aria-labelledby="h5-mac-app-addresses-title">
-            {addresses.map((entry, index) => (
-              <CopyItem key={entry.url} id={`h5-mac-app-address-${index}`} label={addressLabel(entry.label)} value={entry.url} />
-            ))}
-          </List>
-        </Box>
+      />
+      {app.installed && app.path ? (
+        <SettingRow title={t('Installed at')} desc={<span id="h5-mac-app-path" translate="no">{app.path}</span>} />
       ) : null}
-    </Section>
+      <CopyRow id="h5-mac-app-command" label={app.installed && !appCurrent(app, server.version) ? t('Rebuild and install it in a terminal on this Mac:') : t('Build and install it in a terminal on this Mac:')} value={buildCommand(server.install_dir)} />
+      {addresses.length ? (
+        <>
+          <SubHead id="h5-mac-app-addresses-title">{t('Web addresses')}</SubHead>
+          <Box id="h5-mac-app-addresses" role="group" aria-labelledby="h5-mac-app-addresses-title">
+            {addresses.map((entry, index) => (
+              <CopyRow key={entry.url} id={`h5-mac-app-address-${index}`} label={addressLabel(entry.label)} value={entry.url} />
+            ))}
+          </Box>
+        </>
+      ) : null}
+    </SettingsPart>
   );
 }

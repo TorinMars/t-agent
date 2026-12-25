@@ -2,7 +2,6 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { DevicePluginsSection } from './DevicePlugins.jsx';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import ButtonBase from '@mui/material/ButtonBase';
 import CircularProgress from '@mui/material/CircularProgress';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
@@ -13,9 +12,9 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
-import { DeviceName, Pill, Reveal, api, confirmAsk, deviceText, errorText, named, t, tfill, keep } from './common.jsx';
-import { Actions, EngineDialog, Feedback, Field, Group, Hint, Section, SubHeading, digitsOnly, failure, useFeedback } from './Form.jsx';
-import { NoteRow, RowAnchor, RowNotes, SettingRow, SettingsPart, SwitchSettingRow, ThingRow } from './SettingRows.jsx';
+import { DeviceName, Pill, api, confirmAsk, deviceText, errorText, named, t, tfill, keep } from './common.jsx';
+import { EngineDialog, Feedback, Field, Group, Hint, digitsOnly, failure, useFeedback } from './Form.jsx';
+import { AddRow, FormRows, NoteRow, RowAnchor, RowNotes, SettingRow, SettingsPart, SwitchSettingRow, ThingRow } from './SettingRows.jsx';
 import { SETTINGS_LISTS, dense } from './theme.mjs';
 import { sinceWords, timeOf } from './ago.mjs';
 import { Icon } from './Icons.jsx';
@@ -33,10 +32,9 @@ import { ClaudeCodeSection } from './ClaudeCodeSettings.jsx';
 import { EnvironmentSection } from './EnvironmentCompare.jsx';
 import { MainEngineSection } from './MainEngine.jsx';
 import { UpdateBackgroundSetting, UpdateSourceSetting } from './UpdateSourceSetting.jsx';
-import { ADVANCED_SECTIONS } from './settings-target.mjs';
 import { ScopeLabel, SettingsSyncStatus, SyncNote, refreshSettingsSync, useSyncAfterSave } from './ScopeLabel.jsx';
 import { orderDevices } from './device-order.mjs';
-import { InTab, LocalOnly, OwnPageNote, refreshDeviceTargets, useDeviceTarget, useDeviceTargets, useUnreachable } from './DeviceTarget.jsx';
+import { InTab, OwnPageNote, refreshDeviceTargets, useDeviceTarget, useDeviceTargets, useUnreachable } from './DeviceTarget.jsx';
 import { tierBlock, tierCaption, tierHome } from './device-target.mjs';
 import { errorLabel } from './engine-errors.mjs';
 import { checkFailureKind, checkFailureText, lastCheckedText, withinLimit } from './update-check-failure.mjs';
@@ -45,8 +43,8 @@ import { checkFailureKind, checkFailureText, lastCheckedText, withinLimit } from
 // status of the sync (the Shared tab), then for the device of the tab "This device" (or "Device details": the device, "Company computer", "Show in task
 // list", updates, version, Restart), "Devices" (one list of this machine, every remote Engine and every link, with the two rows that add one,
 // ServiceLinks.jsx), the peer file access switch (PeerFs.jsx), engine commands, sign-in hand-over, working directory, Claude Code, chat sessions and the
-// plugins of the device. Both parts are rows ("Engines" in docs/design/settings-rows.md). Connection details: the public address and the folded "Advanced"
-// part with the one-way options: "Connect a remote engine" (the connect form below) and "Let other clients connect to this one" (RemoteAccess.jsx).
+// plugins of the device. Every part is rows ("Engines" in docs/design/settings-rows.md). Connection details: the public address (a row that opens its form) and
+// "One-way connections": "Connect a remote engine" (the connect form below) and "Let other clients connect to this one" (RemoteAccess.jsx).
 // The /api/remote-servers endpoints, their validation and their error texts: connect with an address and a pairing code or token (POST /api/remote-servers), edit
 // the name and address (PUT, the saved token is reused and never sent to the browser), remove (DELETE), check (POST /:id/check), and update a remote
 // Engine (/:id/check-update, /:id/apply-update, then /:id/update-status until it is back). After every change the task list is
@@ -491,42 +489,16 @@ function VersionRow({ path, version, opened, onCheck }) {
   );
 }
 
-// The folded "Advanced" card of the Connection group. Its content stays mounted while it is folded; `onToggle` reports a new state.
-// The toggle is the card's 48px title row; the unfolded content holds parts inside the card (level 4).
-function Advanced({ open, onToggle, children }) {
-  return (
-    <Section id="advanced" sx={{ py: 0.5, gap: 0 }}>
-      <SubHeading>
-        <ButtonBase
-          id="h5-devices-advanced-toggle" aria-expanded={open ? 'true' : 'false'} aria-controls="h5-devices-advanced" onClick={() => onToggle(!open)}
-          sx={{ width: '100%', minHeight: 48, justifyContent: 'space-between', gap: 1, font: 'inherit', textAlign: 'left' }}
-        >
-          <Box component="span" sx={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 1, rowGap: 0.5, minWidth: 0 }}><span>{t('Advanced')}</span><ScopeLabel /></Box>
-          <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', transition: 'transform 150ms', transform: open ? 'rotate(180deg)' : 'none' }}><Icon name="down" size={16} /></Box>
-        </ButtonBase>
-      </SubHeading>
-      <Reveal in={open} id="h5-devices-advanced" unmountOnExit={false}>
-        <Box className="h5-devices-advanced-body" sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1, pb: 1.5 }}>{children}</Box>
-      </Reveal>
-    </Section>
-  );
-}
-
 // The two device groups of a device tab, from one set of data and dialogs: Info (this device or the linked device of the tab: its name, "Company computer", version,
 // check for updates, Restart, "Show in task list", working directory, public address, Claude Code, the Mac app) and Connection (the device list, "Link a device", file
-// access, sign-in hand-over, rules and skills sync, the environment table and the folded Advanced part). `infoRequest` and `request`: { section, seq } from
-// `ui.actions.openSettings(id)` (settings-target.mjs); a part inside "Advanced" unfolds it too.
+// access, sign-in hand-over, the environment table and the one-way connections). `request` (Engines), `detailsRequest` (Connection details) and `envRequest`:
+// { section, seq } from `ui.actions.openSettings(id)` (settings-target.mjs).
 export function DeviceGroups({ state, ui, request = null, detailsRequest = null, envRequest = null }) {
   // The device list and "Link a device" show the same links: a change in one makes both read again.
   const [linksVersion, setLinksVersion] = useState(0);
   // A link that comes or goes also changes the tabs of the sheet (DeviceTarget.jsx) and the devices of the settings sync.
   const onLinksChanged = () => { setLinksVersion(version => version + 1); void refreshDeviceTargets(); void refreshSettingsSync(); };
   const tabDevice = useDeviceTarget().device; // the device of the tab: null for this device (or without tabs)
-  const wantsAdvanced = target => Boolean(target) && ADVANCED_SECTIONS.has(target.section);
-  const [advanced, setAdvanced] = useState(() => wantsAdvanced(detailsRequest));
-  const [advancedOpened, setAdvancedOpened] = useState(0);
-  const toggleAdvanced = next => { setAdvanced(next); if (next) setAdvancedOpened(count => count + 1); };
-  useEffect(() => { if (wantsAdvanced(detailsRequest) && !advanced) toggleAdvanced(true); }, [detailsRequest]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new request unfolds it
   const [servers, setServers] = useState([]);
   const [links, setLinks] = useState(null); // null: not read yet, or a server without linking (no rows that add a link)
   const [unlinking, setUnlinking] = useState(null);
@@ -682,8 +654,6 @@ export function DeviceGroups({ state, ui, request = null, detailsRequest = null,
     try { await api('DELETE', `/api/remote-servers/${server.id}`); await changed(`remote:${server.id}`); ui.notify(t('Removed'), 'success'); }
     catch (error) { say(failure(error), true); }
   };
-  // The remote access list is read when "Advanced" unfolds, and again each time the group opens while it is unfolded.
-  const remoteOpened = advanced ? detailsOpened + advancedOpened : 0;
   const localSource = (state.sources || []).find(source => source.key === 'local') || {};
   const sourceName = localSource.name || (localName ? localName.name : '');
   // The rows in the one order of devices, by name (device-order.mjs; "Devices in one order" in docs/design/entry-symmetry.md): this machine has no
@@ -818,32 +788,54 @@ export function DeviceGroups({ state, ui, request = null, detailsRequest = null,
     <>
       <Group id="engines" title="Engines" request={request} onOpen={() => { void load(); setTierShown({}); setInfoOpened(count => count + 1); setOpened(count => count + 1); }}>
         {/* The shared parts: the engine that holds the shared settings, and the status of their copying (only while there is a Shared tab). */}
-        <InTab part="main-engine"><MainEngineSection opened={opened} /></InTab>
-        <InTab part="settings-sync"><SettingsSyncStatus opened={opened} /></InTab>
+        <SettingsPart
+          name="shared-settings" title="Shared settings"
+          hint={<Hint>{t('Linked devices use one set of settings: the main engine holds them and sends every change to the others.')}</Hint>}
+        >
+          <InTab part="main-engine"><MainEngineSection opened={opened} /></InTab>
+          <InTab part="settings-sync"><SettingsSyncStatus opened={opened} /></InTab>
+        </SettingsPart>
         {/* The device of the tab, the devices, then the parts of the device of the tab. */}
         <InTab part="device-info">{info}</InTab>
         <InTab part="engine-name">{devicesPart}</InTab>
-        <InTab part="peer-fs"><PeerFsSwitch opened={opened} /></InTab>
-        <InTab part="engine-exec"><EngineExecSwitch opened={opened} /></InTab>
-        <InTab part="sign-in"><SignInSwitch opened={opened} /></InTab>
-        <InTab part="workdir"><WorkdirSection opened={infoOpened} /></InTab>
+        {/* What the person's own devices may do with each other (each a permission of this device). */}
+        <SettingsPart name="device-access" title="Access between your devices">
+          <InTab part="peer-fs"><PeerFsSwitch opened={opened} /></InTab>
+          <InTab part="engine-exec"><EngineExecSwitch opened={opened} /></InTab>
+          <InTab part="sign-in"><SignInSwitch opened={opened} /></InTab>
+        </SettingsPart>
+        <FormRows keys={['workdir']} request={request}>
+          <SettingsPart name="device-sessions" title="Sessions">
+            <InTab part="workdir"><WorkdirSection opened={infoOpened} /></InTab>
+            <InTab part="claude-chat-limit"><ClaudeChatLimitSection opened={infoOpened} /></InTab>
+          </SettingsPart>
+        </FormRows>
         <InTab part="claude-code"><ClaudeCodeSection opened={infoOpened} /></InTab>
-        <InTab part="claude-chat-limit"><ClaudeChatLimitSection opened={infoOpened} /></InTab>
         <InTab part="device-plugins"><DevicePluginsSection ui={ui} opened={opened} /></InTab>
       </Group>
       <Group id="connection-details" title="Connection details" request={detailsRequest} onOpen={() => { void load(); setDetailsOpened(count => count + 1); }}>
-        <InTab part="public-address"><PublicAddress opened={detailsOpened} name={sourceName} /></InTab>
+        <FormRows keys={['public-address']} request={detailsRequest}>
+          <SettingsPart name="web-address" title="Web address">
+            <InTab part="public-address"><PublicAddress opened={detailsOpened} name={sourceName} /></InTab>
+          </SettingsPart>
+        </FormRows>
         <InTab part="advanced">
-          <Advanced open={advanced} onToggle={toggleAdvanced}>
-            <LocalOnly id="h5-devices-advanced-remote">
-              <Hint id="h5-devices-advanced-hint">{t('One-way connections, for a device that should not see this one or runs an older version. Linking above is the recommended way.')}</Hint>
-              <Section id="connect" title="Connect a remote engine" level={4}>
-                <Hint>{t('Enter the other client’s address and a pairing code made there under “Let other clients connect to this one”. Only this side sees the other.')}</Hint>
-                <Actions><Button id="h5-engine-connect-open" onClick={() => setConnecting(true)}>{t('Connect remote service')}</Button></Actions>
-              </Section>
-              <RemoteAccessSection opened={remoteOpened} />
-            </LocalOnly>
-          </Advanced>
+          <SettingsPart
+            sec="advanced" title="One-way connections" aside={<ScopeLabel />}
+            hint={tabDevice ? null : <Hint id="h5-devices-advanced-hint">{t('For a device that should not see this one or runs an older version. Linking in Engines is the recommended way.')}</Hint>}
+          >
+            {tabDevice ? <NoteRow><OwnPageNote id="h5-devices-advanced-remote" /></NoteRow> : (
+              <>
+                <RowAnchor sec="connect">
+                  <AddRow
+                    id="h5-engine-connect-open" title={<span id="h5-sec-connect-title">{t('Connect a remote engine')}</span>}
+                    desc={t('With its address and a pairing code made there; only this side sees the other.')} onClick={() => setConnecting(true)}
+                  />
+                </RowAnchor>
+                <RemoteAccessSection opened={detailsOpened} />
+              </>
+            )}
+          </SettingsPart>
         </InTab>
       </Group>
       <Group id="environment" title="Environment" request={envRequest} onOpen={() => setEnvOpened(count => count + 1)}>

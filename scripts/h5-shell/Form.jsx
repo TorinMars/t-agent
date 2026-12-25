@@ -159,7 +159,7 @@ export function Group({ id, title, onOpen, request = null, children }) {
     if (!request || !selected || revealed.current === request.seq) return undefined;
     revealed.current = request.seq;
     const go = () => reveal(node.current, request.section);
-    // Once now, and again after a part that unfolds with the request (Engines → Advanced) or the phone's page has finished moving.
+    // Once now, and again after a part that unfolds with the request (a row that opens a form) or the phone's page has finished moving.
     const frame = requestAnimationFrame(go);
     const later = setTimeout(go, 400);
     return () => { cancelAnimationFrame(frame); clearTimeout(later); };

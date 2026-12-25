@@ -43,9 +43,6 @@ export const OLD_IDS = Object.freeze(Object.keys(ALIASES));
 // apps; "Add or manage" of All apps shows what can be added.
 const CATALOGUE_VIEWS = { 'apps-manage': 'apps-manage', 'manage-apps': 'apps-manage', 'plugin:apps': 'apps-manage', 'apps-available': 'apps-available' };
 
-// The parts of the Connection details page that sit inside its folded "Advanced" part: opening one of them opens "Advanced" too.
-export const ADVANCED_SECTIONS = new Set(['advanced', 'connect', 'remote']);
-
 // { group, section, page } for an id, or null for an unknown one (the page then opens as it would without one: the first group on a computer, the group
 // list on a phone). `section` is '' for the top of the group; `page` (only when there is one) is the page that opens from the home: the page of an app, T-Attention's, Manage
 // a plugin's of the Plugin market (`plugin:<id>` opens the plugin's page itself; a part that lives in one has it in PARTS). For a page row (`type: 'page'`) the group is

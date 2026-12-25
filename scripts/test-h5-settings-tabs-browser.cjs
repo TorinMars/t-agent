@@ -18,7 +18,7 @@
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
 const { answerConfirm } = require('./h5-confirm-helper.cjs');
-const { openGroup: openSettingsGroup, backToList, listedGroups, closePluginPage } = require('./settings-test-helper.cjs');
+const { openRow, openGroup: openSettingsGroup, backToList, listedGroups, closePluginPage } = require('./settings-test-helper.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
@@ -330,6 +330,7 @@ async function testSearchAndPointer(browser) {
   await openSettingsGroup(page, 'engines');
   await chooseTab(page, 'local');
   await workdirShows(page, WORKDIR.local); // typing before the read answers would be replaced by it
+  await openRow(page, 'workdir');
   await page.fill('#h5-workdir', '/edited/dir');
   await pressDeviceTab(page, 'shared', tap);
   await page.locator('#h5-confirm').waitFor({ state: 'visible' });

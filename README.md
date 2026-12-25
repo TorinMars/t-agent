@@ -87,7 +87,7 @@ If t-agent runs as root on a Linux server, Claude Code in the web terminal refus
 ### Multiple Engines
 
 - One Client can save and switch between several remote Engines.
-- Connect with a pairing code (Settings → Connection → Advanced → Connect a remote engine); the device list in Settings → Engines shows the online, offline and authentication-expired states, with Test connection, Edit, Check for updates and Remove in each row's menu. When loading the tasks of an Engine fails, its task list shows the error instead of tasks.
+- Connect with a pairing code (Settings → Connection details → Connect a remote engine); the device list in Settings → Engines shows the online, offline and authentication-expired states, with Test connection, Edit, Check for updates and Remove in each row's menu. When loading the tasks of an Engine fails, its task list shows the error instead of tasks.
 - Create tasks on a specific remote Engine. **A remote task uses the same UI and features as a local task**: the design document, the working directory, moving and deleting, several terminals and agent sessions, image upload, file previews and the terminal run state.
 - Every page feature works the same for local and remote tasks.
 - Every Engine connection has admin rights; view / operate / manage are no longer distinguished. Features are enabled by the capabilities the Engine declares: capabilities an old Engine lacks (ordering, automatic document refresh, relative-path images, path validation, run state and so on) are disabled automatically while the rest works as usual. The Engine must be upgraded to v2.29.0 or later for the full feature set.
@@ -246,7 +246,7 @@ Open a task to see its sessions. A new task has no terminal: the terminal area s
 
 ### 2. Connect a remote Engine
 
-Open **Settings → Connection** (the gear at the bottom of the task list), unfold "Advanced" and click "Connect remote service" under "Connect a remote engine" (to see each other both ways, link the two services in Settings → Engines instead):
+Open **Settings → Connection details** (the gear at the bottom of the task list) and click "Connect a remote engine" (to see each other both ways, link the two services in Settings → Engines instead):
 
 1. Enter the URL, for example `http://192.168.1.20` or `https://engine.example.com`.
 2. The port may be left empty when the default HTTP/HTTPS port is used; when connecting directly to a custom port enter it, such as `3100`.
@@ -261,8 +261,8 @@ After connecting, the Engine is listed in Settings → Engines with its version 
 
 The Client already includes a standard Engine service on the same port, so no separate Engine install is needed:
 
-1. In the Client to be connected, open "Settings → Connection → Advanced → Let other clients connect to this one" and generate a pairing code.
-2. In the other Client open Settings → Connection → Advanced → "Connect remote service" and enter a reachable IP/domain of the Client being connected, the actual port and the pairing code; the URL does not include `/v1` or a page path.
+1. In the Client to be connected, open "Settings → Connection details", and under "Let other clients connect to this one" generate a pairing code.
+2. In the other Client open Settings → Connection details → "Connect a remote engine" and enter a reachable IP/domain of the Client being connected, the actual port and the pairing code; the URL does not include `/v1` or a page path.
 3. After connecting you can manage that Client's local tasks, files and terminals; the other remote Engines it has connected are not forwarded. A connection obtained by pairing has admin rights and can be revoked from the same settings entry of the connected Client.
 
 The connected Client must allow remote access. Set `HOST=0.0.0.0` in `.env` to open listening, and for plain HTTP on a trusted intranet also set `CLIENT_ALLOW_HTTP=true`. A visitor exchanges the one-time pairing code for an independent Token, and no browser login session or authenticator needs to be shared.

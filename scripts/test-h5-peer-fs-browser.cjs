@@ -68,22 +68,22 @@ async function openPage(browser, { supported = true, enabled = false, zh = false
       const label = await page.getAttribute('#h5-peer-fs-enabled', 'aria-label');
       assert.equal(label, 'Sessions can read files on linked devices');
       const text = await page.locator('#h5-peer-fs').textContent();
-      assert.match(text, /home folder/);
+      assert.match(text, /home folder only/);
       assert.match(text, /~\/\.ssh and \.env/);
-      assert.match(text, /Read only/);
-      assert.match(text, /those devices can read this one’s the same way/);
+      assert.match(text, /read only/);
+      assert.match(text, /Both ways/);
       assert.match(text, /sessions started after the change/);
 
       // Turn it on: saved at once.
       await page.click('#h5-peer-fs-enabled');
-      await page.waitForFunction(() => window.peer.enabled === true && document.getElementById('h5-peer-fs-feedback').textContent === 'Saved');
+      await page.waitForFunction(() => window.peer.enabled === true && document.getElementById('h5-peer-fs-enabled-saved').textContent === 'Saved');
       assert.deepEqual((await peerCalls()).filter(call => call.method === 'PUT').map(call => call.body), [{ enabled: true }]);
       assert.equal(await page.isChecked('#h5-peer-fs-enabled'), true);
 
       // A refused save: the error is shown and the value in effect comes back.
       await page.evaluate(() => { window.peer.failNext = { status: 500, body: { error: 'INTERNAL_ERROR' } }; });
       await page.click('#h5-peer-fs-enabled');
-      await page.waitForFunction(() => /INTERNAL_ERROR/.test(document.getElementById('h5-peer-fs-feedback').textContent) && !document.getElementById('h5-peer-fs-enabled').disabled);
+      await page.waitForFunction(() => /INTERNAL_ERROR/.test((document.getElementById('h5-peer-fs-feedback') || {}).textContent) && !document.getElementById('h5-peer-fs-enabled').disabled);
       assert.match(await page.locator('#h5-peer-fs-feedback').textContent(), /^Something went wrong \(INTERNAL_ERROR\)\.$/);
       assert.equal(await page.isChecked('#h5-peer-fs-enabled'), true, 'still on, as on the server');
       assert.equal(await page.evaluate(() => window.peer.enabled), true);
@@ -133,7 +133,7 @@ async function openPage(browser, { supported = true, enabled = false, zh = false
       await page.waitForFunction(() => { const input = document.getElementById('h5-peer-fs-enabled'); return input && !input.disabled; });
       const label = await page.getAttribute('#h5-peer-fs-enabled', 'aria-label');
       assert.equal(label, I18nZh('Sessions can read files on linked devices'));
-      assert.ok(!/[A-Za-z]{4,}/.test((await page.locator('#h5-peer-fs .MuiTypography-root').first().textContent()).replace(/Claude|ssh|env/g, '')), 'the hint is translated');
+      assert.ok(!/[A-Za-z]{4,}/.test((await page.locator('#h5-peer-fs .h5-setting-hint').textContent()).replace(/Claude|ssh|env/g, '')), 'the hint is translated');
       assert.deepEqual(errors, []);
       await page.close();
     }

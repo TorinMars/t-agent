@@ -1,19 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import List from '@mui/material/List';
-import ListItem from '@mui/material/ListItem';
 import Typography from '@mui/material/Typography';
-import { t } from './common.jsx';
-import { Feedback, Hint, Section, SubHeading, SwitchRow, failure, useFeedback } from './Form.jsx';
+import { Reveal, t } from './common.jsx';
+import { Feedback, Hint, failure, useFeedback } from './Form.jsx';
+import { NoteRow, RowAnchor, SubHead, SwitchSettingRow } from './SettingRows.jsx';
+import { dense } from './theme.mjs';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { useDeviceTarget } from './DeviceTarget.jsx';
 
-// "Let the main engine run commands here" ("Running commands on linked engines" in docs/design/engine-exec.md), a part of the Connection group (`#h5-sec-engine-exec`):
+// "Let the main engine run commands here" ("Running commands on linked engines" in docs/design/engine-exec.md), a row of "Access between your devices" in Settings,
+// Engines (`#h5-sec-engine-exec`), with "Recent runs" under it, a log in the same surface (three lines at first, the running ones too, then the rest in place):
 // the switch of this device (on by default; off, and every command and file copy of the main engine is refused here) and the recent runs of this device: what ran
 // here for the main engine, and what this device sent to others, with Stop for a running one. Read each time the group opens (`opened` goes up), the switch is
-// saved at once, without Save, and the list is read again every few seconds only while something is running. An older server answers 404: nothing is drawn.
+// saved when it is switched, and the list is read again every few seconds only while something is running. An older server answers 404: no row.
 const POLL_MS = 3000;
+const FIRST_RUNS = 3;
 
 // "Running", "Exit 0", "Signal TERM", "Stopped", "Time limit", ... for one run of GET /api/engine-exec/recent.
 export function outcomeOf(run) {
@@ -44,21 +46,56 @@ export function whatOf(run) {
   return `${sent ? t('Copy to this device') : t('Copy from this device')}: ${run.path || ''}`;
 }
 // The second line: when, where, who, how it ended.
-export function metaOf(run) {
+function metaParts(run) {
   const where = run.engine ? `${run.direction === 'out' ? t('To') : t('From')} ${run.engine}` : '';
   const size = run.kind === 'exec' ? '' : sizeText(run.bytes);
-  return [timeText(run.started_at), where, run.by, outcomeOf(run), seconds(run.ms), size, run.cwd && run.kind === 'exec' ? run.cwd : ''].filter(Boolean).join(' · ');
+  return [timeText(run.started_at), where, run.by, outcomeOf(run), seconds(run.ms), size, run.cwd && run.kind === 'exec' ? run.cwd : ''].filter(Boolean);
 }
 
+// A run: its command (or copy) over the line that says when, who and how it ended, and Stop while it runs.
 function RunRow({ run, onStop, busy }) {
   return (
-    <ListItem className="h5-engine-exec-run" data-run={run.id} data-status={run.status} disableGutters divider sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.75 }}>
-      <Box sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
-        <Typography variant="body2" className="h5-engine-exec-what" translate="no" sx={{ overflowWrap: 'anywhere', fontFamily: run.kind === 'exec' ? 'monospace' : undefined }}>{whatOf(run)}</Typography>
-        <Typography variant="caption" color="text.secondary" className="h5-engine-exec-meta" sx={{ overflowWrap: 'anywhere' }}>{metaOf(run)}</Typography>
+    <NoteRow>
+      <Box className="h5-engine-exec-run" role="listitem" data-run={run.id} data-status={run.status} sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+        <Box sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+          <Typography variant="body2" className="h5-engine-exec-what" translate="no" sx={{ overflowWrap: 'anywhere', fontFamily: run.kind === 'exec' ? 'monospace' : undefined }}>{whatOf(run)}</Typography>
+          <Typography variant="caption" color="text.secondary" className="h5-engine-exec-meta" sx={{ overflowWrap: 'anywhere' }}>
+            {/* Each part is a text of its own: the Chinese layer translates one at a time (joined, a date took the path with it). The time is the browser's own format already, and a path is the person's: neither is translated. */}
+            {metaParts(run).map((part, index) => <span key={index}>{index ? ' · ' : ''}<span translate={!index || part === run.cwd ? 'no' : undefined}>{part}</span></span>)}
+          </Typography>
+        </Box>
+        {run.status === 'running' ? <Button className="h5-engine-exec-stop" color="error" disabled={busy} onClick={() => onStop(run)} aria-label={`${t('Stop')}: ${whatOf(run)}`} sx={{ flexShrink: 0, ...dense({ minHeight: 28, paddingTop: 0, paddingBottom: 0 }) }}>{t('Stop')}</Button> : null}
       </Box>
-      {run.status === 'running' ? <Button className="h5-engine-exec-stop" size="small" color="error" disabled={busy} onClick={() => onStop(run)} aria-label={`${t('Stop')}: ${whatOf(run)}`}>{t('Stop')}</Button> : null}
-    </ListItem>
+    </NoteRow>
+  );
+}
+
+// The log under the switch: the first runs and every running one, then the rest in place.
+function Runs({ runs, busy, onStop }) {
+  const [open, setOpen] = useState(false);
+  const rest = useRef(null);
+  const shown = runs ? runs.filter((run, index) => index < FIRST_RUNS || run.status === 'running') : [];
+  const more = runs ? runs.filter((run, index) => index >= FIRST_RUNS && run.status !== 'running') : [];
+  const show = () => { setOpen(true); requestAnimationFrame(() => { if (rest.current) rest.current.focus({ preventScroll: true }); }); };
+  return (
+    <>
+      <SubHead id="h5-engine-exec-runs-title">{t('Recent runs')}</SubHead>
+      {runs && runs.length ? (
+        <Box id="h5-engine-exec-runs" role="list" aria-labelledby="h5-engine-exec-runs-title">
+          {shown.map(run => <RunRow key={run.id} run={run} busy={busy} onStop={onStop} />)}
+          <Reveal in={open} id="h5-engine-exec-rest">
+            <Box ref={rest} tabIndex={-1} sx={{ outline: 'none' }}>{more.map(run => <RunRow key={run.id} run={run} busy={busy} onStop={onStop} />)}</Box>
+          </Reveal>
+        </Box>
+      ) : <NoteRow><Hint id="h5-engine-exec-empty">{runs ? t('No commands or copies yet.') : t('Loading…')}</Hint></NoteRow>}
+      {more.length && !open ? (
+        <NoteRow tight>
+          <Box sx={{ display: 'flex', ml: -1 }}>
+            <Button id="h5-engine-exec-all" aria-expanded="false" aria-controls="h5-engine-exec-rest" onClick={show} sx={dense({ minHeight: 28, paddingTop: 0, paddingBottom: 0 })}>{t('Show all {1} runs').replace('{1}', String(runs.length))}</Button>
+          </Box>
+        </NoteRow>
+      ) : null}
+    </>
   );
 }
 
@@ -70,9 +107,9 @@ export function EngineExecSwitch(props) {
 function EngineExecPart({ opened, call }) {
   const [setting, setSetting] = useState({ loaded: false, supported: true, enabled: false });
   const [runs, setRuns] = useState(null);
-  const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const [feedback, say] = useFeedback();
+  const [problem, setProblem] = useState('');
+  const [stopped, say] = useFeedback(); // why Stop did not work
   const timer = useRef(null);
   const readRuns = async () => {
     try {
@@ -84,11 +121,12 @@ function EngineExecPart({ opened, call }) {
     try {
       const data = await call('GET', '/api/engine-exec/settings');
       setSetting({ loaded: true, supported: true, enabled: Boolean(data && data.enabled) });
+      setProblem('');
       say('');
       await readRuns();
     } catch (error) {
-      if (error.status === 404) { setSetting({ loaded: true, supported: false, enabled: false }); say(''); return; }
-      say(failure(error), true);
+      if (error.status === 404) { setSetting({ loaded: true, supported: false, enabled: false }); setProblem(''); return; }
+      setProblem(failure(error));
     }
   };
   useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
@@ -100,19 +138,17 @@ function EngineExecPart({ opened, call }) {
     return () => clearInterval(timer.current);
   }, [opened, running]); // eslint-disable-line react-hooks/exhaustive-deps -- readRuns only reads
   const change = async enabled => {
-    setBusy(true);
-    setSetting(current => ({ ...current, enabled }));
+    setProblem('');
     try {
       const saved = await call('PUT', '/api/engine-exec/settings', { enabled });
       setSetting(current => ({ ...current, enabled: Boolean(saved && saved.enabled) }));
-      say('Saved');
     } catch (error) {
-      say(failure(error), true);
       try { // show what is really in effect
         const data = await call('GET', '/api/engine-exec/settings');
         setSetting(current => ({ ...current, enabled: Boolean(data && data.enabled) }));
-      } catch { setSetting(current => ({ ...current, enabled: !enabled })); }
-    } finally { setBusy(false); }
+      } catch { /* the value before the change stays */ }
+      throw error;
+    }
   };
   const stop = async run => {
     setStopping(true);
@@ -122,21 +158,17 @@ function EngineExecPart({ opened, call }) {
   };
   if (!setting.supported) return <span id="h5-engine-exec" hidden />;
   return (
-    <Section id="engine-exec">
-      <Box id="h5-engine-exec" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-        <SwitchRow
-          inputId="h5-engine-exec-enabled" label={t('Let the main engine run commands here')} checked={setting.enabled} disabled={!setting.loaded || busy} onChange={on => void change(on)}
-          secondary={t('The main engine can run commands and copy files on this device, as the user its terminals run as, for its agent sessions and tcli. Every run is recorded here and on the main engine. Turn this off to refuse them all.')}
-          aside={<ScopeLabel id="engine-exec" />}
+    <RowAnchor sec="engine-exec">
+      <Box id="h5-engine-exec">
+        <SwitchSettingRow
+          key={opened} inputId="h5-engine-exec-enabled" titleId="h5-sec-engine-exec-title" title={t('Let the main engine run commands here')} side={<ScopeLabel id="engine-exec" />}
+          desc={t('Commands and file copies run as the user of the terminals here; every run is recorded on both.')}
+          checked={setting.enabled} disabled={!setting.loaded} save={change} errorId="h5-engine-exec-feedback"
+          extra={problem ? <Feedback id="h5-engine-exec-load" feedback={{ message: problem, error: true }} /> : null}
         />
-        <Feedback id="h5-engine-exec-feedback" feedback={feedback} />
-        <SubHeading id="h5-engine-exec-runs-title" level={4}>{t('Recent runs')}</SubHeading>
-        {runs && runs.length ? (
-          <List id="h5-engine-exec-runs" aria-labelledby="h5-engine-exec-runs-title" disablePadding>
-            {runs.map(run => <RunRow key={run.id} run={run} busy={stopping} onStop={stop} />)}
-          </List>
-        ) : <Hint id="h5-engine-exec-empty">{runs ? t('No commands or copies yet.') : t('Loading…')}</Hint>}
+        <Runs runs={runs} busy={stopping} onStop={stop} />
+        {stopped.message ? <NoteRow><Feedback id="h5-engine-exec-stopped" feedback={stopped} /></NoteRow> : null}
       </Box>
-    </Section>
+    </RowAnchor>
   );
 }

@@ -3,7 +3,7 @@
 //           it before the session and the gates. This machine only (anything else gets the 404 of an unknown route), and from an extension
 //           page or a program without an Origin (a web page's Origin gets 403). CORS answers for chrome-extension:// origins.
 //  - bookmarks: POST /api/browser-ext/bookmarks, the app's bookmark sync (its pairing token; this machine only; before the session like pair).
-//  - page:  /api/browser-ext (behind the login): GET (paired browsers with their kind, online state, the extension folder, default_kind, app_installed, app_profile_dir, app_update), POST /pair-code,
+//  - page:  /api/browser-ext (behind the login): GET (paired browsers with their kind, online state, the extension folder, default_kind, app_installed, app_profile_dir), POST /pair-code,
 //           POST /app-pairing-file (2.6, this machine only), PUT /default { default },
 //           PATCH /:browser_id { name }, DELETE /:browser_id (revokes; the open socket is closed with 4401).
 //  - relay: /api/tcli/browser/* for `tcli browser` (scripts/tcli-browser.js): the terminal hook token in X-T-Agent-Task, X-T-Agent-Terminal and
@@ -29,17 +29,11 @@ const EXTENSION_DIR = path.resolve(__dirname, '..', 'extensions', 'chrome');
 const CMD_BODY_LIMIT = '8mb';
 const APP_BUNDLE = 'T-Agent Browser.app';
 
-// 2.7: where the app is on this computer (the folders the build script installs to), and its profile folder as the app itself makes it.
+// 2.7: where the app is on this computer (the folders t-browser's build script installs to), and its profile folder as the app itself makes it.
 function appFacts({ home = os.homedir(), platform = process.platform, exists = fs.existsSync } = {}) {
   const dirs = [path.join(home, 'Applications'), '/Applications'];
   const installed = platform === 'darwin' && dirs.some(dir => exists(path.join(dir, APP_BUNDLE)));
   return { app_installed: installed, app_profile_dir: installed ? path.join(home, 'Library', 'Application Support', 'T-Agent Browser', 'Default') : '' };
-}
-
-// The state of the app's automatic rebuild after an update (services/browser-app-autobuild.js); null off macOS or before the server made it.
-function appUpdateState() {
-  const rebuild = require('../services/browser-app-autobuild').sharedAutobuild();
-  return rebuild ? rebuild.state() : null;
 }
 
 // The title of the task a script runs in (the label of its session in the extension).
@@ -113,7 +107,7 @@ function createBrowserBookmarksRouter({ bridge, bookmarks, isLocal = fromThisMac
 }
 
 // ── The page (behind the login) ──
-function createBrowserPageRouter({ bridge, extensionDir = EXTENSION_DIR, localUrl = () => null, isLocal = fromThisMachine, appInfo = appFacts, appUpdate = appUpdateState } = {}) {
+function createBrowserPageRouter({ bridge, extensionDir = EXTENSION_DIR, localUrl = () => null, isLocal = fromThisMachine, appInfo = appFacts } = {}) {
   const router = express.Router();
   router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   router.get('/', (req, res) => {
@@ -124,7 +118,6 @@ function createBrowserPageRouter({ bridge, extensionDir = EXTENSION_DIR, localUr
       extension_present: fs.existsSync(path.join(extensionDir, 'manifest.json')),
       server_url: localUrl(),
       ...appInfo(),
-      app_update: appUpdate(),
     });
   });
   // 2.6: writes the one-time pairing file of the app into the data home (mode 0600, 5 minutes, single use). The code is never in the answer:

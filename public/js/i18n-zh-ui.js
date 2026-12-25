@@ -3028,11 +3028,8 @@ I18n.add({
   "The newest one that connected": "最近连接的那个",
   "The default: the browser that connected last.": "默认：最后连接的浏览器。",
   "T-Agent Browser data": "T-Agent Browser 数据",
-  "Getting the build tools…": "正在获取构建工具…",
-  "Building the new version…": "正在构建新版本…",
-  "The new version is ready. It is installed when T-Agent Browser is closed.": "新版本已就绪，关闭 T-Agent Browser 后安装。",
-  "Updated to the new version": "已更新到新版本",
   "Cookies, history, bookmarks and saved logins of T-Agent Browser stay on this computer. They are not synced and not sent to other devices.": "T-Agent Browser 的 Cookie、历史记录、书签和已保存的登录信息只留在这台电脑上，不会同步，也不会发到其他设备。",
+  "T-Agent Browser is installed and updated from its own repository:": "T-Agent Browser 在它自己的仓库里安装和更新：",
   "Profile folder": "配置文件夹",
   "Update the browser extension for the side panel and permissions": "请更新浏览器扩展，以使用侧边栏和权限功能",
   "Lets agent sessions use Chrome on this computer with tcli browser: open pages, click, type and read pages and their network traffic. Only tabs T-Agent opened (its “T-Agent” tab group) and tabs you hand over can be used. Cookies, tokens and passwords are hidden.": "让智能体会话通过 tcli browser 使用这台电脑上的 Chrome：打开网页、点击、输入，读取页面及其网络请求。只能使用 T-Agent 自己打开的标签页（“T-Agent”标签组）和你交给它的标签页。Cookie、令牌和密码会被隐藏。",
@@ -4936,7 +4933,7 @@ I18n.add({
   "It leaves the network at once. A phone joins again from its app.": "它会立刻退出网络。手机可以在它的应用里重新加入。",
   "Could not remove the member": "无法移除成员",
   "never": "从未",
-  // The permission gate of T-Agent Browser (item 2.5; apps/browser/ui/).
+  // The permission gate of T-Agent Browser (item 2.5; t-browser ui/).
   "You have control. {1} is paused.": "你已接管。{1} 已暂停。",
   "{1} is paused in this tab": "{1} 在此标签页中已暂停",
   "{1} is waiting for your answer": "{1} 正在等你回答",
@@ -5195,7 +5192,7 @@ I18n.add({
   "pasteboard": "剪贴板",
   "universal clipboard": "通用剪贴板",
   "share": "分享",
-  // T-Agent Browser's Settings page (apps/browser/ui/Settings.jsx, main/search-engines.js).
+  // T-Agent Browser's Settings page (t-browser ui/Settings.jsx, main/search-engines.js).
   "Search engine": "搜索引擎",
   "Search address": "搜索网址",
   "Write %s where the search words go": "用 %s 表示搜索词的位置",
@@ -5210,7 +5207,7 @@ I18n.add({
   "The address must not contain a user name or password": "网址不能包含用户名或密码",
   "%s cannot be part of the site name": "%s 不能出现在网站名称中",
   "The address must contain %s where the search words go": "网址中必须用 %s 标出搜索词的位置",
-  // T-Agent Browser's extensions: the Chrome Web Store, the confirmations and the Extensions page (apps/browser/ui, main/extensions.js).
+  // T-Agent Browser's extensions: the Chrome Web Store, the confirmations and the Extensions page (t-browser ui/, main/extensions.js).
   "Add to browser": "添加到浏览器",
   "Adding": "正在添加",
   "Turn on extensions to add": "开启扩展后添加",
@@ -5920,7 +5917,7 @@ I18n.add({
   "In a note: end the block": "备注中：结束编辑当前块",
 });
 
-// T-Agent Browser: its menu bar, the toolbar, the Settings and New Tab pages (apps/browser).
+// T-Agent Browser: its menu bar, the toolbar, the Settings and New Tab pages (t-browser).
 I18n.add({
   "About T-Agent Browser": "关于 T-Agent Browser",
   "Settings…": "设置…",

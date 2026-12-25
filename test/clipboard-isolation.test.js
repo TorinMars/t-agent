@@ -11,14 +11,9 @@ const ROOT = path.join(__dirname, '..');
 const REACH = /\b(pbcopy|pbpaste|osascript)\b|\bclipboard\.(write\w*|read\w*|clear)\b|NSPasteboard/;
 // Files that may name them, each with the reason why the system pasteboard is not reached.
 const ALLOWED = {
-  'test/browser-app-electron.test.js': 'the Chromium copy case runs only with TA_TEST_SYSTEM_CLIPBOARD=1',
-  'test/browser-app-sites-electron.test.js': 'the Chromium copy case runs only with TA_TEST_SYSTEM_CLIPBOARD=1',
-  'test/browser-app-menus-electron.test.js': "the app's main-process clipboard is replaced (uiWindow, and again here to read what was copied)",
   'test/clipboard-isolation.test.js': 'this scan',
   'test/clipboard-shims.test.js': 'fake commands; PATH holds them and test-support/shim-tools.js, never the system folders',
   'test/terminal-clipboard.test.js': 'names pbcopy only in the words of cases that use a fake terminal',
-  'test/fixtures/browser-extensions/ta-test-extension/offscreen.js': 'runs only in the Chromium copy case above',
-  'test/fixtures/browser-extensions/ta-test-extension/popup.js': 'runs only in the Chromium copy case above and on a click of its button, which no test makes',
 };
 // Browser scripts may use a page's navigator.clipboard only in a headless browser.
 const PAGE_API = /navigator\.clipboard/;
@@ -48,12 +43,8 @@ test('a test names a clipboard command or API only where the list says why the s
   assert.deepEqual(Object.keys(ALLOWED).filter(file => !found.includes(file)), [], 'entries that are not needed any more');
 });
 
-test('every test that starts the browser app replaces its clipboard (uiWindow), and no browser script is headed', () => {
-  for (const file of testSources()) {
-    const text = code(file);
-    if (file.startsWith('test/') && /_electron\.launch/.test(text) && file !== 'test/clipboard-isolation.test.js') assert.match(text, /uiWindow\(app\)/, file);
-    if (isBrowserScript(file)) assert.doesNotMatch(text, /headless:\s*false/, `${file}: a headed browser uses the system clipboard`);
-  }
+test('no browser script is headed', () => {
+  for (const file of testSources().filter(isBrowserScript)) assert.doesNotMatch(code(file), /headless:\s*false/, `${file}: a headed browser uses the system clipboard`);
 });
 
 test("the self-tests of the Mac apps leave the system pasteboard alone (they hand in their own list)", () => {

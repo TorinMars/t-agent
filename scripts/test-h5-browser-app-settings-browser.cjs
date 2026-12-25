@@ -1,8 +1,8 @@
-// Browser test of the T-Agent Browser parts of the Browser extension's page (scripts/h5-shell/BrowserAppSettings.jsx, item 2.7 of docs/design/browser-app.md), headless, routes mocked:
+// Browser test of the T-Agent Browser parts of the Browser extension's page (scripts/h5-shell/BrowserAppSettings.jsx, item 2.7 of t-browser's docs/design/browser-app.md), headless, routes mocked:
 // the app not installed (plain text, no default choice, no profile card); installed but not paired ("Pair T-Agent Browser" writes the pairing file, the page notices the new app row;
 // the typed code as the fallback); the paired rows with their kind and online state next to the Chrome extension's; the default choice as radios saved at once (PUT /default,
 // "Newest" sends null) and rolled back on a failure; the profile card; an older server (404) shows nothing; the Chinese page; nothing wider than the screen.
-// The line of the automatic rebuild after an update (`app_update`) on the profile card: each state, the command after a failure, English and Chinese.
+// The profile card says where the app is installed and updated from, with the link, in English and Chinese; nothing about updates comes from the server.
 // With SHOT_DIR set it also writes real-size screenshots (computer 1280x800, phone 390x844, dark).
 const { chromium } = require('playwright');
 const { addShell } = require('./h5-shell-test-script.cjs');
@@ -16,7 +16,7 @@ const PROFILE = '/Users/t/Library/Application Support/T-Agent Browser/Default';
 const CHROME = { browser_id: 'br_ext', kind: 'extension', name: 'Chrome on macOS', version: '1.0.0', online: true, active: false, browser: { name: 'Chrome' }, last_seen_at: '2026-12-20T10:00:00.000Z' };
 const APP = { browser_id: 'br_app', kind: 'app', name: 'T-Agent Browser', version: '0.1.0', online: true, active: true, last_seen_at: '2026-12-21T09:00:00.000Z' };
 
-async function openPage(browser, { update = null, supported = true, installed = true, browsers = [], defaultKind = null, zh = false, viewport = { width: 390, height: 844 }, failDefault = false } = {}) {
+async function openPage(browser, { supported = true, installed = true, browsers = [], defaultKind = null, zh = false, viewport = { width: 390, height: 844 }, failDefault = false } = {}) {
   const page = await browser.newPage({ viewport, hasTouch: viewport.width < 600 });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -27,9 +27,9 @@ async function openPage(browser, { update = null, supported = true, installed = 
     await page.evaluate(() => localStorage.setItem('ta-lang', 'zh'));
     for (const file of ['local-keys.js', 'i18n.js', 'i18n-zh-ui.js', 'i18n-zh-server.js']) await page.addScriptTag({ content: fs.readFileSync(path.join(root, 'public/js', file), 'utf8') });
   }
-  await page.evaluate(({ supported, installed, browsers, defaultKind, PROFILE, failDefault, update }) => {
+  await page.evaluate(({ supported, installed, browsers, defaultKind, PROFILE, failDefault }) => {
     window.calls = [];
-    window.ext = { supported, installed, browsers, defaultKind, update, files: 0, codes: 0 };
+    window.ext = { supported, installed, browsers, defaultKind, files: 0, codes: 0 };
     window.fetch = async (url, options = {}) => {
       const method = options.method || 'GET';
       const body = options.body ? JSON.parse(options.body) : undefined;
@@ -38,7 +38,7 @@ async function openPage(browser, { update = null, supported = true, installed = 
       if (url.startsWith('/api/browser-ext')) {
         if (!ext.supported) return new Response('Not found', { status: 404 });
         if (url === '/api/browser-ext' && method === 'GET') {
-          return reply({ protocol: 1, connected: ext.browsers.some(item => item.online), browsers: ext.browsers, default_kind: ext.defaultKind, extension_dir: '/x/extensions/chrome', extension_present: true, server_url: 'http://127.0.0.1:3000', app_installed: ext.installed, app_profile_dir: ext.installed ? PROFILE : '', app_update: ext.update });
+          return reply({ protocol: 1, connected: ext.browsers.some(item => item.online), browsers: ext.browsers, default_kind: ext.defaultKind, extension_dir: '/x/extensions/chrome', extension_present: true, server_url: 'http://127.0.0.1:3000', app_installed: ext.installed, app_profile_dir: ext.installed ? PROFILE : '' });
         }
         if (url === '/api/browser-ext/app-pairing-file' && method === 'POST') { ext.files += 1; return reply({ written: true, expires_at: new Date(Date.now() + 300000).toISOString(), expires_in_seconds: 300 }); }
         if (url === '/api/browser-ext/pair-code' && method === 'POST') { ext.codes += 1; return reply({ code: 'WXYZ2345', expires_at: new Date(Date.now() + 300000).toISOString(), expires_in_seconds: 300 }); }
@@ -51,7 +51,7 @@ async function openPage(browser, { update = null, supported = true, installed = 
       if (url === '/api/remote-servers') return reply([]);
       return new Response('Not found', { status: 404 });
     };
-  }, { supported, installed, browsers, defaultKind, PROFILE, failDefault, update });
+  }, { supported, installed, browsers, defaultKind, PROFILE, failDefault });
   await addShell(page);
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true }));
   await page.locator('#h5-settings').waitFor({ state: 'visible' });
@@ -141,6 +141,8 @@ const shot = async (page, name) => {
       // The card of the app: the profile folder as it is, that it stays here.
       assert.equal(await page.locator('#h5-browser-app-profile-dir').textContent(), PROFILE);
       assert.match(await page.locator('#h5-sec-browser-app-profile').textContent(), /stay on this computer/);
+      assert.equal(await page.locator('#h5-browser-app-source').textContent(), 'T-Agent Browser is installed and updated from its own repository: https://github.com/TorinMars/t-browser');
+      assert.equal(await page.locator('#h5-browser-app-source a').getAttribute('href'), 'https://github.com/TorinMars/t-browser');
       await assertFits(page, 'default');
       await shot(page, 'browser-settings-2-7-phone.png');
       assert.deepEqual(errors, []);
@@ -184,83 +186,10 @@ const shot = async (page, name) => {
       assert.equal(await zh.page.locator('#h5-browser-app-pair-button').textContent(), await zhText('Pair T-Agent Browser'));
       assert.equal(await zh.page.locator('#h5-browser-app-list .h5-browser-kind').textContent(), await zhText('T-Agent Browser'));
       assert.equal(await zh.page.locator('#h5-browser-list .h5-browser-kind').textContent(), 'Chrome \u6269\u5c55');
+      assert.match(await zh.page.locator('#h5-browser-app-source').textContent(), /[\u4e00-\u9fff].*https:\/\/github\.com\/TorinMars\/t-browser$/);
       await assertFits(zh.page, 'zh');
       assert.deepEqual([...errors, ...zh.errors], []);
       await zh.page.close();
-    }
-    // The automatic rebuild after an update: one line on the app card, per state.
-    {
-      const at = '2026-12-23T08:30:00.000Z';
-      const failed = { state: 'failed', at, reason: 'The build took longer than 20 minutes', install_dir: '/Users/t/.t-agent/app' };
-      const states = [
-        ['installing_tools', { state: 'installing_tools', at }, 'Getting the build tools\u2026'],
-        ['building', { state: 'building', at }, 'Building the new version\u2026'],
-        ['ready', { state: 'ready', at }, 'The new version is ready. It is installed when T-Agent Browser is closed.'],
-        ['installing', { state: 'installing', at, step: 'copying', percent: 40 }, 'Installing the new version: Copying (40%)'],
-        ['installing', { state: 'installing', at, step: 'restarting', percent: 100 }, 'Installing the new version: Restarting'],
-        ['updated', { state: 'updated', at }, 'Updated to the new version'],
-        ['failed', failed, 'Could not update the app: The build took longer than 20 minutes'],
-      ];
-      for (const zh of [false, true]) {
-        for (const [name, update, text] of states) {
-          for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
-            const { page, errors, open } = await openPage(browser, { browsers: [APP], update, zh, viewport });
-            await open();
-            await page.locator('#h5-browser-app-update').waitFor();
-            const shown = await page.locator('#h5-browser-app-update-text').textContent();
-            if (zh) assert.match(shown, /[\u4e00-\u9fff]/, `${name}: Chinese`);
-            else assert.ok(shown.startsWith(text), `${name}: ${shown}`);
-            assert.equal(await page.locator('#h5-browser-app-update-command').count(), name === 'failed' ? 1 : 0);
-            if (name === 'failed') assert.equal(await page.locator('#h5-browser-app-update-command').textContent(), 'cd /Users/t/.t-agent/app && npm run build:browser-app -- --install');
-            await assertFits(page, `${name} ${viewport.width}`);
-            if (process.env.SHOT_DIR) {
-              await page.locator('#h5-sec-browser-app-profile').scrollIntoViewIfNeeded();
-              await page.waitForTimeout(250);
-              await page.screenshot({ path: path.join(process.env.SHOT_DIR, `browser-update-${name}-${zh ? 'zh' : 'en'}-${viewport.width}.png`) });
-            }
-            assert.deepEqual(errors, []);
-            await page.close();
-          }
-        }
-      }
-      // The longest reason at 360px: it wraps inside the card, and the command box and its Copy button stay on it, below the line.
-      for (const zh of [false, true]) {
-        const long = { state: 'failed', at, install_dir: '/Users/a-rather-long-account-name/.t-agent/installations/t-agent-application', reason: 'The new build is not signed like the installed app (the local signing key could not be used by the service), so it was not installed. Run npm run build:browser-app -- --install in a terminal once' };
-        const { page, errors, open } = await openPage(browser, { browsers: [APP], update: long, zh, viewport: { width: 360, height: 780 } });
-        await open();
-        await page.locator('#h5-browser-app-update-command').waitFor();
-        const boxes = await page.evaluate(() => {
-          const rect = id => document.getElementById(id).getBoundingClientRect().toJSON();
-          return { card: rect('h5-sec-browser-app-profile'), text: rect('h5-browser-app-update-text'), command: rect('h5-browser-app-update-command'), copy: rect('h5-browser-app-update-copy') };
-        });
-        for (const name of ['text', 'command', 'copy']) {
-          assert.ok(boxes[name].left >= boxes.card.left && boxes[name].right <= boxes.card.right && boxes[name].bottom <= boxes.card.bottom, `${name} is on the card: ${JSON.stringify(boxes)}`);
-        }
-        assert.ok(boxes.command.top >= boxes.text.bottom, 'the command is below the reason');
-        assert.ok(boxes.command.width >= 180, `the command box keeps a readable width: ${boxes.command.width}`);
-        await assertFits(page, `long reason 360 ${zh ? 'zh' : 'en'}`);
-        if (process.env.SHOT_DIR) {
-          await page.locator('#h5-browser-app-update').scrollIntoViewIfNeeded();
-          await page.waitForTimeout(250);
-          await page.screenshot({ path: path.join(process.env.SHOT_DIR, `browser-update-failed-long-${zh ? 'zh' : 'en'}-360.png`) });
-        }
-        assert.deepEqual(errors, []);
-        await page.close();
-      }
-      // No line when there is nothing to say, when the app is not installed, or from an older server; a state that changes is read again.
-      for (const options of [{ update: { state: 'idle' } }, { update: null }, { update: { state: 'ready' }, installed: false }]) {
-        const { page, open } = await openPage(browser, { browsers: [APP], ...options });
-        await open();
-        await page.locator('#h5-browser-app-default-group').waitFor();
-        assert.equal(await page.locator('#h5-browser-app-update').count(), 0);
-        await page.close();
-      }
-      const { page, open } = await openPage(browser, { browsers: [APP], update: { state: 'building' } });
-      await open();
-      await page.locator('#h5-browser-app-update[data-state="building"]').waitFor();
-      await page.evaluate(() => { window.ext.update = { state: 'updated', at: new Date().toISOString() }; });
-      await page.locator('#h5-browser-app-update[data-state="updated"]').waitFor({ timeout: 9000 });
-      await page.close();
     }
     console.log('h5 browser app settings: ok');
   } finally {

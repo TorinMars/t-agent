@@ -21,8 +21,6 @@ function collectCodes() {
     for (const group of all(text, /e\.message\.match\(\/\(([A-Z_|]+)\)/g)) for (const code of group.split('|')) codes.add(code);
   }
   // The server: BridgeError / RecordingError codes, `error: 'CODE'` answers, the relay's TCLI_ codes, the filter errors, tcli's own.
-  // T-Agent Browser (item 2.2): the app's commands fail('CODE', ...) like the extension's.
-  for (const code of all(read('apps/browser/main/bridge-commands.js'), /\bfail\('([A-Z][A-Z0-9_]+)'/g)) codes.add(code);
   for (const file of ['services/browser-bridge.js', 'services/browser-recordings.js', 'routes/browser-ext.js', 'lib/browser-recording-query.js', 'scripts/tcli.js', 'scripts/tcli-browser.js', 'scripts/tcli-browser-records.js',
     'routes/browser-workflows.js', 'scripts/tcli-browser-workflows.js', 'lib/browser-workflow-schema.js', 'lib/browser-workflow-run.js', 'lib/browser-workflow-locate.js', 'services/browser-workflows.js']) {
     const text = read(file);
@@ -48,6 +46,14 @@ test('every error code tcli browser can meet has a hint', () => {
   }
   const missing = [...codes].filter(code => !hintFor(code));
   assert.deepEqual(missing, [], `add a hint to lib/browser-error-hints.js for: ${missing.join(', ')}`);
+});
+
+// T-Agent Browser lives in t-browser: its commands fail('CODE', ...) like the extension's.
+const BROWSER = process.env.T_BROWSER_DIR;
+test('every error code of the commands of T-Agent Browser has a hint', { skip: !BROWSER && 'set T_BROWSER_DIR to a t-browser checkout' }, () => {
+  const codes = all(fs.readFileSync(path.join(BROWSER, 'main', 'bridge-commands.js'), 'utf8'), /\bfail\('([A-Z][A-Z0-9_]+)'/g);
+  assert.ok(codes.length > 0);
+  assert.deepEqual([...new Set(codes)].filter(code => !hintFor(code)), []);
 });
 
 test('the hints: short single lines; unknown codes have none', () => {

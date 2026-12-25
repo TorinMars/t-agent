@@ -17,10 +17,10 @@ For the Claude / developer taking over: read `AGENTS.md` (development and releas
 - Checked: JVM and Go tests; on the emulator only with stand-ins.
 - NOT verified: the real hub, a real phone and its maker's battery rules, another VPN app, a restart of a phone, the home network overlap on real Wi-Fi, battery use.
 
-## T-Agent Browser moved to t-browser (2026-12-24, branch `feat/browser-app-contract`)
+## T-Agent Browser is built by t-browser only (2026-12-25, branch `feat/remove-browser-app`)
 
-- `apps/browser/` is frozen (except rebuilding the built `ui/dist/`); the server loads `lib/browser-app-contract/` ("T-Agent Browser lives in t-browser" in `AGENTS.md`; status in `docs/design/browser-app.md`).
-- `tab-model.js` differs from t-browser in one comment (a path), so `--check` against a t-browser checkout names it while `apps/browser/` exists; the code is the same.
+- The app's source, build and automatic rebuild are removed here; the server keeps what it needs to use a paired app ("T-Agent Browser lives in t-browser" in `AGENTS.md`, `docs/design/browser-app-updates.md`).
+- Engines keep an installed app at its version; leftovers of the old rebuild are not removed.
 
 ## The choice bubbles of the microphone (2026-12-24, branch `feat/voice-bubbles`, not merged or released)
 

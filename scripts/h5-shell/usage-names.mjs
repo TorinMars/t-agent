@@ -28,7 +28,7 @@ const LABELS = {
   'h5-attention-token-create': 'Create token', 'h5-attention-token-revoke': 'Revoke', 'h5-attention-when': 'Later', 'h5-attention-when-choice': 'None',
   'h5-attention-widget-enabled': 'Show the desktop window', 'h5-authenticator-replace': 'Replace authenticator', 'h5-backend-add-key': 'Add key',
   'h5-backend-glm-plan-clear': 'Clear Coding Plan key', 'h5-backend-switch-cancel': 'Cancel', 'h5-bnav-needs': 'Needs you', 'h5-browser-app-code-button': 'Use a typed code instead',
-  'h5-browser-app-pair-button': 'Pair T-Agent Browser', 'h5-browser-app-profile-copy': 'Copied', 'h5-browser-app-update-copy': 'Copied', 'h5-browser-pair': 'Pair a browser',
+  'h5-browser-app-pair-button': 'Pair T-Agent Browser', 'h5-browser-app-profile-copy': 'Copied', 'h5-browser-pair': 'Pair a browser',
   'h5-browser-pair-close': 'Done', 'h5-browser-pair-copy': 'Copy the code', 'h5-browser-pair-new': 'New code', 'h5-browser-remove': 'Remove', 'h5-browser-remove-accept': 'Remove',
   'h5-browser-remove-cancel': 'Cancel', 'h5-browser-rename': 'Rename', 'h5-browser-rename-cancel': 'Cancel', 'h5-browser-rename-save': 'Save',
   'h5-browser-request-button': 'Answer a browser request', 'h5-browser-skill': 'Browser skill', 'h5-browser-skill-row': 'Browser skill', 'h5-browser-workflows-new': 'New from a recording',

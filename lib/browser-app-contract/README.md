@@ -6,7 +6,7 @@ These are copies. Never edit them here: change the file in t-browser, then repla
 
 ```
 node scripts/sync-browser-app-contract.js --from <t-browser checkout or unpacked release archive>
-node scripts/sync-browser-app-contract.js --check [--from <dir>]
+node scripts/sync-browser-app-contract.js --check --from <dir>
 ```
 
-The environment variable `T_BROWSER_DIR` can stand for `--from`. With neither, the script uses `apps/browser/main/`, as long as that frozen folder exists.
+The environment variable `T_BROWSER_DIR` can stand for `--from`; one of the two is needed.

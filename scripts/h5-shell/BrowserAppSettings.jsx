@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import FormControlLabel from '@mui/material/FormControlLabel';
+import Link from '@mui/material/Link';
 import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
 import Typography from '@mui/material/Typography';
@@ -10,22 +11,20 @@ import { Feedback, Hint, Section, useFeedback } from './Form.jsx';
 import { LocalOnly } from './DeviceTarget.jsx';
 import { copyText } from './copy-text.mjs';
 import { countdownText, secondsLeft } from './plugins-model.mjs';
-import { defaultBody, defaultChoice, newlyPaired, normalizeStatus, pairCodeText, updateCommand, updateLine, updatePending } from './browser-ext-model.mjs';
+import { defaultBody, defaultChoice, newlyPaired, normalizeStatus, pairCodeText } from './browser-ext-model.mjs';
 import { BrowserRow, RemoveDialog, RenameDialog, readStatus, say } from './BrowserExtSettings.jsx';
 
-// "T-Agent Browser" in the page of the Browser app (item 2.7 of docs/design/browser-app.md; "The settings of the app" in docs/design/browser-app-engine-connection.md): the app as a second kind
+// "T-Agent Browser" in the page of the Browser app (item 2.7 of t-browser's docs/design/browser-app.md; "The settings of the app" in docs/design/browser-app-engine-connection.md): the app as a second kind
 // of paired browser next to the Chrome extension. Three parts of the app's page, all about this computer (the app is a program on the computer that runs this T-Agent, so a linked device's
 // own page has its own):
 //   browser-app          the app's pairing state: its paired rows (Rename, Remove), "Pair T-Agent Browser" (POST /app-pairing-file: the app reads the one-time file in the data folder), a typed
 //                        code as the fallback (POST /pair-code, the code the extension's options page takes too), and plain text when the app is not installed
 //   browser-app-default  "Agent sessions use": Chrome extension, T-Agent Browser or the newest that connected, saved at once (PUT /default, browser_default_v1)
-//   browser-app-profile  the app card: where its profile folder is and that it stays on this computer, and one line on the automatic rebuild after
-//                        an update (`app_update`; "Automatic rebuild after an update" in docs/design/browser-app-updates.md)
+//   browser-app-profile  the app card: where its profile folder is, that it stays on this computer, and that the app is installed and updated from
+//                        its own repository (docs/design/browser-app-updates.md)
 // Each part reads GET /api/browser-ext when the page opens; an older server (404) shows nothing.
 const BASE = '/api/browser-ext';
-const POLL_EVERY = 3000;
-const UPDATE_POLL_EVERY = 5000;
-const INSTALL_POLL_EVERY = 1000; // while it copies: the percentage moves
+const REPOSITORY = 'https://github.com/TorinMars/t-browser';
 
 function useStatus(opened) {
   const [status, setStatus] = useState(null);
@@ -176,44 +175,17 @@ function BrowserAppDefaultPart({ opened }) {
   );
 }
 
-const localTime = value => (Number.isNaN(Date.parse(value)) ? '' : new Date(value).toLocaleString());
-
-// One quiet line on the automatic rebuild after an update; after a failure also the command to run by hand, with a Copy button.
-function AppUpdate({ update }) {
-  const [copied, setCopied] = useState(false);
-  const line = updateLine(update, { t, time: localTime });
-  if (!line) return null;
-  const command = update.state === 'failed' ? updateCommand(update.install_dir) : '';
-  return (
-    <Box id="h5-browser-app-update" data-state={update.state} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }}>
-      <Typography id="h5-browser-app-update-text" role="status" variant="body2" color={line[0]} sx={{ overflowWrap: 'anywhere' }}>{line[1]}</Typography>
-      {command ? (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-          <Box component="code" id="h5-browser-app-update-command" translate="no" sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', userSelect: 'all', typography: 'body2', fontFamily: 'monospace', px: 1, py: 0.75, borderRadius: 1, bgcolor: 'action.hover' }}>{command}</Box>
-          <Button id="h5-browser-app-update-copy" size="small" sx={{ flexShrink: 0 }} onClick={async () => setCopied(await copyText(command))}>{copied ? t('Copied') : t('Copy')}</Button>
-        </Box>
-      ) : null}
-    </Box>
-  );
-}
-
 function BrowserAppProfilePart({ opened }) {
-  const { status, supported, load } = useStatus(opened);
-  const pending = Boolean(status) && updatePending(status.appUpdate);
-  const installing = Boolean(status) && status.appUpdate?.state === 'installing';
-  // The state is read again while it can still change.
-  useEffect(() => {
-    if (!opened || !pending) return undefined;
-    const timer = setInterval(() => { void load(); }, installing ? INSTALL_POLL_EVERY : UPDATE_POLL_EVERY);
-    return () => clearInterval(timer);
-  }, [opened, pending, installing]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
+  const { status, supported } = useStatus(opened);
   const [copied, setCopied] = useState(false);
   if (!supported || !status || !status.appInstalled) return <span id="h5-browser-app-profile" hidden />;
   return (
     <Section id="browser-app-profile" title="T-Agent Browser data">
       <LocalOnly id="h5-browser-app-profile-remote">
         <Hint>{t('Cookies, history, bookmarks and saved logins of T-Agent Browser stay on this computer. They are not synced and not sent to other devices.')}</Hint>
-        <AppUpdate update={status.appUpdate} />
+        <Typography id="h5-browser-app-source" variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+          {t('T-Agent Browser is installed and updated from its own repository:')} <Link href={REPOSITORY} target="_blank" rel="noopener noreferrer" translate="no">{REPOSITORY}</Link>
+        </Typography>
         {status.appProfileDir ? (
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }}>
             <Typography variant="body2" color="text.secondary">{t('Profile folder')}</Typography>

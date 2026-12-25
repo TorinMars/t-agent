@@ -237,9 +237,9 @@ export const DRAWN = {
   noteCodeBlock: 'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z M10 9l-3 3 3 3 M14 9l3 3-3 3',
   // The drag strip of the floating window "Keys and tools" (FloatKeys.jsx): six dots in two columns. The library has no grip.
   grip: 'M9 6.5h.01 M15 6.5h.01 M9 12h.01 M15 12h.01 M9 17.5h.01 M15 17.5h.01',
-  // The bookmark star of a page that is bookmarked (T-Agent Browser, apps/browser/ui): the star shape drawn filled (`FILLED` below). The library's star is the outline.
+  // The bookmark star of a page that is bookmarked (T-Agent Browser, t-browser ui/): the star shape drawn filled (`FILLED` below). The library's star is the outline.
   starFilled: 'M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7L12 16.8 6.9 19.5l1-5.7-4.1-4 5.7-.8z',
-  // The address field's lock (T-Agent Browser, apps/browser/ui): a padlock. The library has no padlock in this weight.
+  // The address field's lock (T-Agent Browser, t-browser ui/): a padlock. The library has no padlock in this weight.
   lock: 'M6.5 10.5h11a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1z M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5 M12 14v2.5',
 };
 

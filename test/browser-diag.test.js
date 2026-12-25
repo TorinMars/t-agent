@@ -1,15 +1,13 @@
-// The diagnostics of T-Agent Browser without Electron ("Diagnostics" in docs/design/browser-app-diagnostics.md): what is scrubbed, the count of a
-// repeated event, the waiting file and its limit, delivery once, the switch, the store's checks and its 14 days, who may send and read, the way
-// to the main engine, and the tcli output. All values are made up.
+// The server side of the diagnostics of T-Agent Browser ("Diagnostics" in docs/design/browser-app-diagnostics.md): what is scrubbed
+// (lib/browser-app-contract/diag-scrub.js, a copy of t-browser's), the store's checks and its 14 days, who may send and read, the way to the
+// main engine, and the tcli output. All values are made up.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const express = require('express');
-const { cleanEvent, scrubText } = require('../apps/browser/main/diag-scrub');
-const { createRecorder, createUploader } = require('../apps/browser/main/diag-recorder');
-const { sourceOfUrl, shapeOfCall, lifeEvents, createDiagnostics } = require('../apps/browser/main/diag-host');
+const { cleanEvent, scrubText } = require('../lib/browser-app-contract/diag-scrub');
 const { createBrowserDiagStore, createBrowserDiagService, register, allowsHomeRequest, LIMITS } = require('../services/browser-diag');
 const { createBrowserDiagHomeRouter, createBrowserDiagRelayRouter } = require('../routes/browser-diag');
 const { dispatch } = require('../routes/main-settings');
@@ -65,145 +63,6 @@ test('an event keeps only the listed fields, each scrubbed and cut; anything els
   assert.equal(cleanEvent(event({ kind: 'form' })), null);
   assert.equal(cleanEvent(event({ source: 'https://example.com' })), null);
   assert.equal(cleanEvent(event({ id: 'x' })), null);
-});
-
-test('where a line comes from, the facts of a call, and what changed about the extensions', () => {
-  const ui = path.join(os.tmpdir(), 'app', 'ui');
-  assert.equal(sourceOfUrl('https://example.com/', ui), null, 'the lines of web pages are not collected');
-  assert.equal(sourceOfUrl('tagent-browser://settings/', ui), 'ui');
-  assert.equal(sourceOfUrl(require('node:url').pathToFileURL(path.join(ui, 'dist', 'index.html')).href, ui), 'ui');
-  assert.equal(sourceOfUrl('file:///etc/hosts', ui), null);
-  assert.equal(sourceOfUrl(`chrome-extension://${EXT}/popup.html`, ui), `extension:${EXT}`);
-  assert.deepEqual(shapeOfCall(EXT, { type: 'popup', url: `chrome-extension://${EXT}/a.html?x=1`, width: 400 }), { type: 'popup', url: 'own page' });
-  assert.deepEqual(shapeOfCall(EXT, { url: 'https://example.com/p?q=1' }), { url: 'web' });
-  assert.deepEqual(shapeOfCall(EXT, { url: [], focused: true }), { focused: true, url: 'none' });
-  const entry = { key: 'k', id: EXT, name: 'A', version: '1', enabled: true, error: null };
-  const first = lifeEvents(null, [entry]);
-  assert.deepEqual(first.events, []);
-  assert.deepEqual(lifeEvents(first.next, [{ ...entry, version: '2' }]).events.map(item => item.message), ['updated from 1']);
-  assert.deepEqual(lifeEvents(first.next, [{ ...entry, enabled: false }]).events.map(item => item.message), ['disabled']);
-  assert.deepEqual(lifeEvents(first.next, [{ ...entry, error: 'bad manifest' }]).events.map(item => item.message), ['failed to load: bad manifest']);
-  assert.deepEqual(lifeEvents(first.next, []).events.map(item => item.message), ['removed']);
-  assert.deepEqual(lifeEvents({}, [entry]).events.map(item => item.message), ['installed']);
-});
-
-test('the same event is counted, the waiting file has a limit, and an event leaves it only when it was taken', t => {
-  const dir = temp(t);
-  let now = T0;
-  const make = limits => createRecorder({ fs, dir, now: () => now, versions: { app: '0.1.0' }, limits });
-  const recorder = make({ maxEvents: 3 });
-  const raw = message => ({ kind: 'console', source: 'ui', level: 'error', message });
-  recorder.record(raw('loop at line 1'));
-  recorder.record(raw('loop at line 2'));
-  assert.equal(recorder.waiting().length, 1);
-  assert.equal(recorder.waiting()[0].count, 2);
-  for (const name of ['second', 'third', 'fourth']) recorder.record(raw(name));
-  assert.deepEqual(recorder.waiting().map(item => item.message), ['second', 'third', 'fourth'], 'the oldest goes first');
-  const batch = recorder.take();
-  assert.equal(batch.length, 3);
-  recorder.record(raw('second'));
-  assert.equal(recorder.waiting().length, 3, 'still at the limit');
-  assert.equal(recorder.waiting().find(item => item.message === 'second' && !item.sent).count, 1, 'a sent event is not counted on');
-
-  // A restart before the answer sends the same ids again.
-  const again = make({});
-  const resent = again.take();
-  for (const id of batch.map(item => item.id).filter(id => again.waiting().some(item => item.id === id))) assert.ok(resent.some(item => item.id === id));
-  again.done(resent.map(item => item.id));
-  assert.equal(again.waiting().length, 0);
-  assert.equal(make({}).waiting().length, 0);
-
-  // After a delivery the same event waits five minutes before the next send.
-  again.record(raw('third'));
-  assert.equal(again.take().length, 0);
-  now += 5 * 60_000 + 1;
-  assert.equal(again.take().length, 1);
-
-  const small = createRecorder({ fs, dir: temp(t), limits: { maxBytes: 1000 } });
-  for (let n = 0; n < 20; n += 1) small.record(raw(`different ${'abcdefghijklmnopqrst'[n]}`));
-  assert.ok(Buffer.byteLength(JSON.stringify(small.waiting())) < 1400 && small.waiting().length >= 1);
-});
-
-test('the switch off records nothing, removes the waiting file and sends nothing', async t => {
-  const dir = temp(t);
-  const recorder = createRecorder({ fs, dir });
-  recorder.record({ kind: 'console', source: 'ui', message: 'one' });
-  recorder.save();
-  assert.ok(fs.existsSync(recorder.file));
-  recorder.setEnabled(false);
-  assert.equal(fs.existsSync(recorder.file), false);
-  assert.equal(recorder.record({ kind: 'console', source: 'ui', message: 'two' }), null);
-  let sent = 0;
-  const uploader = createUploader({ recorder, send: async () => { sent += 1; return {}; } });
-  assert.equal(await uploader.tick(), false);
-  assert.equal(sent, 0);
-  assert.equal(fs.existsSync(recorder.file), false);
-  const off = createRecorder({ fs, dir, enabled: false });
-  assert.equal(off.record({ kind: 'console', source: 'ui', message: 'x' }), null);
-  recorder.setEnabled(true);
-  assert.ok(recorder.record({ kind: 'console', source: 'ui', message: 'three' }));
-});
-
-test('a failed send keeps the events and waits; the next one delivers each once', async t => {
-  let now = T0;
-  const recorder = createRecorder({ fs, dir: temp(t), now: () => now });
-  recorder.record({ kind: 'console', source: 'ui', message: 'kept' });
-  const stored = new Set();
-  let down = true;
-  const uploader = createUploader({
-    recorder, now: () => now, tickMs: 1000,
-    send: async events => {
-      for (const item of events) stored.add(item.id);
-      if (down) throw new Error('the answer was lost');
-      return { accepted: events.map(item => item.id), rejected: [] };
-    },
-  });
-  assert.equal(await uploader.tick(), false);
-  down = false;
-  assert.equal(await uploader.tick(), false, 'it waits after a failure');
-  now += 10_000;
-  assert.equal(await uploader.tick(), true);
-  assert.equal(stored.size, 1);
-  assert.equal(recorder.waiting().length, 0);
-});
-
-test('the main process errors are recorded without changing what the process does', t => {
-  const { EventEmitter } = require('node:events');
-  const app = new EventEmitter();
-  app.getVersion = () => '0.1.0';
-  const processRef = Object.assign(new EventEmitter(), { versions: { electron: '45.0.0', chrome: '150.0.0.0' } });
-  const diagnostics = createDiagnostics({ app, userData: temp(t), processRef, log: { warn() {} } });
-  processRef.emit('uncaughtExceptionMonitor', new TypeError('bad at https://example.com/a?b=1'), 'uncaughtException');
-  processRef.emit('unhandledRejection', new Error('nobody waited'));
-  assert.equal(processRef.listenerCount('uncaughtException'), 0, 'the handler of Electron stays the only one');
-  const contents = Object.assign(new EventEmitter(), { getURL: () => 'https://example.com/' });
-  app.emit('web-contents-created', {}, contents);
-  contents.emit('console-message', { level: 'error', message: 'a web page line with a password' });
-  contents.emit('preload-error', {}, '/x/offscreen-preload.js', new Error('cannot load'));
-  app.emit('render-process-gone', {}, contents, { reason: 'crashed', exitCode: 5 });
-  app.emit('render-process-gone', {}, contents, { reason: 'clean-exit', exitCode: 0 });
-  assert.deepEqual(diagnostics.recorder.waiting().map(item => [item.kind, item.source, item.message]), [
-    ['main-error', 'main', 'TypeError: bad at https://example.com'],
-    ['main-error', 'main', 'Error: nobody waited'],
-    ['preload-error', 'main', 'Unable to load preload script offscreen-preload.js: cannot load'],
-    ['render-gone', 'main', 'The process of a web page ended: crashed (exit code 5)'],
-  ]);
-  assert.equal(diagnostics.recorder.waiting()[0].versions.electron, '45.0.0');
-});
-
-test('a call the extension library refuses is recorded with its name and fixed facts, and the error reaches the extension', async t => {
-  const { EventEmitter } = require('node:events');
-  const app = Object.assign(new EventEmitter(), { getVersion: () => '0.1.0' });
-  const diagnostics = createDiagnostics({ app, userData: temp(t), processRef: Object.assign(new EventEmitter(), { versions: {} }) });
-  const router = { onExtensionMessage: async (_event, _id, name) => { if (name === 'windows.create') throw new Error('windows.create is not a registered handler'); return 7; } };
-  diagnostics.watchRouter(router);
-  assert.equal(await router.onExtensionMessage({}, EXT, 'tabs.query'), 7);
-  await assert.rejects(router.onExtensionMessage({}, EXT, 'windows.create', { type: 'popup', url: 'popup.html?token=abc' }), /not a registered handler/);
-  const [recorded] = diagnostics.recorder.waiting();
-  assert.equal(recorded.api, 'chrome.windows.create');
-  assert.deepEqual(recorded.shape, { type: 'popup', url: 'own page' });
-  assert.equal(recorded.source, `extension:${EXT}`);
-  assert.doesNotMatch(JSON.stringify(recorded), /abc&|token=/);
 });
 
 test('the store scrubs again, stores an id once, keeps 14 days, holds a day limit and filters', t => {

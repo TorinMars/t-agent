@@ -124,8 +124,8 @@ const expectedCurrent = page => page.evaluate(() => {
 const marked = page => page.evaluate(() => [...document.querySelectorAll('#h5-design-outline-list [aria-current="location"]')].map(node => node.dataset.target));
 const listed = page => page.evaluate(() => [...document.querySelectorAll('#h5-design-outline-list [data-target]')].map(node => [node.textContent, Number(node.dataset.level), node.dataset.target]));
 
-// The viewer has faded in (the screenshots show it fully opaque).
-const faded = page => page.waitForFunction(() => { const c = document.querySelector('#h5-viewer')?.closest('.MuiDialog-container'); return c && getComputedStyle(c).opacity === '1'; }, null, { timeout: 3000 });
+// The viewer has come down (the screenshots show it in its place).
+const faded = page => page.waitForFunction(() => { const c = document.querySelector('#h5-viewer')?.closest('.MuiDialog-container'); return c && getComputedStyle(c).transform === 'none'; }, null, { timeout: 3000 });
 const waitScale = (page, test) => page.waitForFunction(body => { const node = document.getElementById('h5-viewer-content'); return node && new Function('s', `return ${body}`)(Number(node.dataset.scale)); }, test, { timeout: 3000 });
 // In-page pointers on the viewer stage: a pinch from `from` px apart to `to` px apart around the centre, and a double tap at the centre.
 const pinchOn = (page, from, to) => page.evaluate(([a, b]) => {
@@ -259,6 +259,7 @@ async function checkIds(page) {
       assert.ok(shown.src.includes('/api/tasks/1/files/image?path=img%2Fbig.png'), shown.src);
       assert.equal(shown.natural, 1200);
       assert.ok(Math.abs(shown.width - 390) <= 1, `fit to the screen width (${shown.width})`);
+      await faded(page);
       const closeBox = await page.locator('#h5-viewer-close').boundingBox();
       assert.ok(closeBox.width >= 44 && closeBox.x + closeBox.width <= 390 && closeBox.y >= 0 && closeBox.y < 70, `the close button at the top right (${JSON.stringify(closeBox)})`);
       assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.h5-viewer-stage')).touchAction), 'none', 'the browser does not pan or zoom the page');
@@ -541,6 +542,7 @@ async function checkIds(page) {
       await page.locator('#h5-design-body img').scrollIntoViewIfNeeded();
       await page.locator('#h5-design-body img').click();
       await page.locator('#h5-viewer').waitFor();
+      await faded(page);
       assert.equal(await page.evaluate(() => document.getElementById('h5-viewer-content').getAttribute('src') === document.querySelector('#h5-design-body img').getAttribute('src')), true);
       await page.mouse.move(720, 450);
       await page.mouse.wheel(0, -600);

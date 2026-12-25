@@ -6,6 +6,7 @@ import Typography from '@mui/material/Typography';
 import { t } from './common.jsx';
 import { mainState, refreshMainEngine, subscribe as subscribeMain } from './main-engine-store.mjs';
 import { GATE_SETTINGS, GATE_TITLE, OPEN_MAIN, gateSteps, gateText, phoneAppHandler, phoneAppsMain } from './phone-apps.mjs';
+import { screenDialog } from './screen-dialog.mjs';
 
 // How old the page's view of the main engine may be when the app comes back to the front before it is read again.
 const RECHECK_MS = 60_000;
@@ -33,7 +34,7 @@ export function PhoneAppGate() {
   const main = app ? phoneAppsMain(known.view) : null;
   if (!main) return null;
   return (
-    <Dialog id="h5-app-gate" open fullScreen aria-labelledby="h5-app-gate-title" aria-describedby="h5-app-gate-text" onClose={() => {}} disableEscapeKeyDown>
+    <Dialog id="h5-app-gate" open {...screenDialog(true)} aria-labelledby="h5-app-gate-title" aria-describedby="h5-app-gate-text" onClose={() => {}} disableEscapeKeyDown>
       <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2, minHeight: '100%', maxWidth: 480, mx: 'auto', px: 3, py: 6, boxSizing: 'border-box' }}>
         <Typography id="h5-app-gate-title" component="h2" variant="h6">{t(GATE_TITLE)}</Typography>
         <Typography id="h5-app-gate-text" variant="body1">{t(gateText(main.name))}</Typography>

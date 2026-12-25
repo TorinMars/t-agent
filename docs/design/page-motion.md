@@ -12,8 +12,8 @@ The page follows the system's "reduce motion" setting (`prefers-reduced-motion: 
 
 | Kind | With reduce motion |
 | --- | --- |
-| Dialogs, menus, popovers, drawers and bottom sheets, their scrims, snackbars, tooltips | A short opacity fade in place (`SoftFade`: MUI's Fade at `SOFT_FADE`, `disablePrefersReducedMotion`, its element marked `data-motion="keep"`); no slide, no grow, no zoom. A dialog or sheet never pops. |
-| Components that name their transition (Settings' pages, Learn's pages, the Listen page, the session row's popup, the switcher) | `MotionSlide` / `MotionFade` of the theme: MUI's Slide or Fade normally, `SoftFade` with the setting. |
+| Dialogs, menus, popovers, drawers and bottom sheets, their scrims, snackbars, tooltips | A short opacity fade in place (`SoftFade`: MUI's Fade at `SOFT_FADE`, `disablePrefersReducedMotion`, its element marked `data-motion="keep"`); no slide, no grow, no zoom. A centred dialog or a sheet never pops. A dialog that fills the screen (`screenDialog`) is the exception: it is there at once and gone at once. |
+| Components that name their transition (Settings' pages, Learn's pages, the session row's popup, the switcher) | `MotionSlide` / `MotionFade` of the theme: MUI's Slide or Fade normally, `SoftFade` with the setting. |
 | Collapses (accordions, folding sections), the tabs' indicator | Change at once (MUI's own `motion.reducedMotion: 'always'`). |
 | Ripples, skeleton pulses, an indeterminate progress bar | Off; the bar stands still (MUI). |
 | A circular progress spinner | Keeps turning (its rotation; the growing arc stands still): it is what says "working". The notebook's spinner turns slower (3 s). |
@@ -44,13 +44,17 @@ A small set of animations that say what changed, smooth and cheap (the user's re
 7. Reduce motion: nothing moves or scales; what comes fades in shortly (`SOFT_FADE.enter`), what goes is gone at once (`play` drops the transform keyframes and the exits).
 8. Every animation of ours carries the id `h5-motion:<kind>` (`play`), so a test or DevTools tells ours from MUI's.
 
+**Dialogs that fill the screen** (the owner's request, 2026-12-25). Every MUI `Dialog` that is drawn full screen comes down from the top and goes back up: the copy view, the image viewer, and on a phone T-Attention's search and edit view, New event, New task, the shared rules editor, a browser workflow, the engine forms, Learn's Listen page, the command bar and the phone app's gate. There is one shared piece, `screenDialog(full)` of `screen-dialog.mjs` (MUI's Slide from the top, `TopSlide`); no other file names `fullScreen` on a Dialog (`test/screen-dialog.test.js`; `PanelPage.jsx` is the one exception, a page over Settings that appears at once). A dialog that its owner draws only while it is open uses `useLeave()`: it closes itself, and the owner removes it once it has gone up. Where the same dialog is centred (a computer), it keeps its fade.
+
 **The animations**:
 
 | What | Where | Duration | Easing | Properties |
 | --- | --- | --- | --- | --- |
-| A destination comes (fade through) | Settings, Learn and T-Attention on a phone (`FadeThrough`, MUI's Fade with a Web Animation of the scale); Settings and Learn on the wide layout (`usePageMotion`); Prototypes on both (`FadeThrough` on a phone, `usePageMotion` on the wide layout; its viewer on a computer fades in without the scale) | 210 ms | decelerate | opacity 0→1, scale 0.92→1 |
+| A destination comes (fade through) | Prototypes' viewer on a computer (without the scale); `FadeThrough`, MUI's Fade with a Web Animation of the scale, for a destination that is a MUI modal | 210 ms | decelerate | opacity 0→1, scale 0.92→1 |
 | A computer's panel comes down / goes back up | every app and Settings on the wide layout (`PanelDrop.jsx` and the plate under it; `panelIn` / `panelOut` of motion.mjs, also for the mind maps) | 225 ms / 195 ms | decelerate / accelerate | translateY −100%→0 and back, no opacity; immediate with reduce motion |
-| A destination goes | the same pages: they stay drawn, inert, for the fade (`usePresence`), then go; a page over it (a Settings group, a Learn mode) fades with it (`useLeaveWith`) | 90 ms | accelerate | opacity 1→0 |
+| A destination goes | a page that is drawn while it is open stays drawn for its exit (`usePresence`), then goes | 90 ms | accelerate | opacity 1→0 |
+| A phone's layer comes down / goes back up | every destination's and app's page on a phone (`TopLayer.jsx`, MUI's Slide) | 225 ms / 195 ms | decelerate / accelerate | translateY, immediate with reduce motion |
+| A dialog that fills the screen comes down / goes back up | see "Dialogs that fill the screen" below | 225 ms / 195 ms | decelerate / accelerate | translateY, immediate with reduce motion |
 | A row comes | the task list (tasks and a task's sessions), the Recent tab, T-Attention's lists, the Prototypes list (a prototype an agent made while the list is shown) and the comments of a prototype (a comment that comes, is resolved or reopened) (`useListMotion`) | 200 ms | decelerate | opacity 0→1, translateY −4px→0 |
 | A row goes | the same lists: its element is drawn again where it was, under the rows, inert, without ids and data attributes, and fades out | 150 ms | accelerate | opacity 1→0 |
 | The rows around move | the same lists: rows below a row that came or went, rows that changed places (a reorder from another device), tasks below sessions that opened or closed | 200 ms | standard | translateY |

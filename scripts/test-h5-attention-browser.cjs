@@ -346,8 +346,9 @@ const editLayout = page => page.evaluate(() => {
       await sheet.waitFor({ state: 'visible' });
       await settled(page, '#h5-attention-sheet .h5-attention-panel');
       const box = await sheet.boundingBox();
-      // A page of its own over the terminal page, the whole height of the screen.
-      assert.ok(box.width === 390 && Math.abs(box.height - 844) <= 1 && box.y === 0, `full-screen sheet (${JSON.stringify(box)})`);
+      // A top layer over the terminal page: 88dvh from the top, with the grip.
+      assert.ok(box.width === 390 && Math.abs(box.height - Math.round(844 * 0.88)) <= 2 && box.y === 0, `a top layer (${JSON.stringify(box)})`);
+      assert.equal(await page.locator('#h5-attention-sheet .h5-design-handle').isVisible(), true, 'the grip');
       assert.equal(await sheet.getAttribute('role'), 'dialog', 'the phone keeps its modal page (not the floating side sheet of a computer)');
       assert.equal(await page.locator('.h5-attention-outside').count(), 0, 'no outside layer on a phone');
       assert.deepEqual(await groupKeys(page), ['needs_you', 'working', 'todo', 'closed']);

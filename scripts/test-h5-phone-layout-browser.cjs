@@ -446,7 +446,8 @@ async function attentionChecks(browser, reduced) {
   await shot(page, `attention-fab${reduced ? '-reduced' : ''}`);
   const box = await fab.boundingBox();
   assert.deepEqual([box.width, box.height], [56, 56], 'an MD2 FAB');
-  assert.ok(Math.abs(box.x + box.width - (WIDTH - 16)) <= 1 && Math.abs(box.y + box.height - (844 - 16)) <= 1, `at the bottom right: ${JSON.stringify(box)}`);
+  const body = await page.locator('#h5-attention-sheet .h5-layer-body').boundingBox(); // T-Attention is a layer of 88dvh: its bottom edge is over the grip
+  assert.ok(Math.abs(box.x + box.width - (WIDTH - 16)) <= 1 && Math.abs(box.y + box.height - (body.y + body.height - 16)) <= 1, `at the bottom right: ${JSON.stringify(box)}`);
   assert.equal(await fab.getAttribute('aria-label'), 'Add a task');
   assert.equal(await fab.getAttribute('title'), 'Add a task');
   assert.equal(await page.locator('#h5-attention-add-box').count(), 0, 'no row at the top of the list on a phone');
@@ -471,7 +472,7 @@ async function attentionChecks(browser, reduced) {
   // The last row can be scrolled clear of it.
   await scrollTo(100000);
   const last = await page.evaluate(() => { const rows = [...document.querySelectorAll('#h5-attention-body .h5-attention-row')]; return rows[rows.length - 1].getBoundingClientRect().bottom; });
-  assert.ok(last <= 844 - 56 - 16 - 56 + 1, `the list ends above the round +: ${last}`);
+  assert.ok(last <= body.y + body.height - 56 - 16 + 1, `the list ends above the round +: ${last}`);
   await scrollTo(0);
   await page.waitForFunction(() => document.getElementById('h5-attention-fab').dataset.shown === 'true');
 
@@ -619,7 +620,7 @@ async function viewerChecks(browser, reduced) {
   await img.tap();
   await page.locator('#h5-viewer').waitFor({ state: 'visible' });
   await page.waitForFunction(() => document.getElementById('h5-viewer-content').complete && document.getElementById('h5-viewer-content').naturalWidth > 0);
-  await page.waitForFunction(() => { const c = document.querySelector('#h5-viewer')?.closest('.MuiDialog-container'); return c && getComputedStyle(c).opacity === '1'; });
+  await page.waitForFunction(() => { const c = document.querySelector('#h5-viewer')?.closest('.MuiDialog-container'); return c && getComputedStyle(c).transform === 'none'; }); // it has come down
   await page.waitForTimeout(300);
   const view = () => page.evaluate(() => {
     const m = /matrix\(([^)]+)\)/.exec(getComputedStyle(document.getElementById('h5-viewer-content')).transform);

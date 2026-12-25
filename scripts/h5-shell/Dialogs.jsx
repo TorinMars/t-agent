@@ -18,10 +18,13 @@ import Typography from '@mui/material/Typography';
 import { Pill, t } from './common.jsx';
 import { copyText } from './copy-text.mjs';
 import { TOUCH } from './theme.mjs';
+import { screenDialog } from './screen-dialog.mjs';
 
 // The terminal text as plain text, so the browser's own selection handles work on it.
 export function CopyDialog({ state, ui }) {
   const text = state.copyText;
+  const last = useRef(''); // what is shown while the view goes up
+  if (text !== null) last.current = text;
   const stick = useRef(true); // the view was at the bottom: follow new output
   const box = useRef(null);
   const [query, setQuery] = useState('');
@@ -37,7 +40,7 @@ export function CopyDialog({ state, ui }) {
   const onScroll = event => { const node = event.currentTarget; stick.current = node.scrollHeight - node.scrollTop - node.clientHeight < 24; };
   const search = event => { event.preventDefault(); ui.actions.copySearch(query); };
   return (
-    <Dialog id="h5-copy" fullScreen open={text !== null} onClose={() => ui.actions.copyClose()} aria-labelledby="h5-copy-title">
+    <Dialog id="h5-copy" {...screenDialog(true)} open={text !== null} onClose={() => ui.actions.copyClose()} aria-labelledby="h5-copy-title">
       <AppBar position="static" color="default" enableColorOnDark elevation={0} sx={{ borderBottom: 1, borderColor: 'divider' }}>
         <Toolbar variant="dense" sx={{ gap: 1 }}>
           <Typography id="h5-copy-title" variant="h6" component="h2" sx={{ flex: '1 1 auto' }}>{t('Copy text')}</Typography>
@@ -64,7 +67,7 @@ export function CopyDialog({ state, ui }) {
           </Box>
         ) : null}
       </AppBar>
-      <div className="h5-copy-text" id="h5-copy-text" translate="no" ref={attach} onScroll={onScroll} tabIndex={0}>{text}</div>
+      <div className="h5-copy-text" id="h5-copy-text" translate="no" ref={attach} onScroll={onScroll} tabIndex={0}>{last.current}</div>
     </Dialog>
   );
 }

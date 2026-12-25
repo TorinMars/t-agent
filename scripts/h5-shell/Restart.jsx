@@ -9,9 +9,11 @@ import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import Typography from '@mui/material/Typography';
 import { DialogError, api, errorText, t } from './common.jsx';
+import { SettingRow } from './SettingRows.jsx';
+import { dense } from './theme.mjs';
 import { watchRestart } from './restart-wait.mjs';
 
-// "Restart T-Agent" on the "This machine" row of Settings → Info (Engines.jsx). `restart` is the `restart` field of `GET /api/system/version`
+// "Restart T-Agent", a row of "This device" in Settings → Engines (Engines.jsx). `restart` is the `restart` field of `GET /api/system/version`
 // ({ supported, reason }): without it (an older server) there is no button; with `supported: false` the button is disabled and says why. A confirmation,
 // then `POST /api/system/restart { confirm: true }` (202 { accepted, boot_id }), then `/api/system/version` every second until another `boot_id` answers,
 // and the page reloads (restart-wait.mjs, the same rule as the manual update in Update.jsx; "Refresh now" after 20 s).
@@ -27,7 +29,7 @@ const restartError = error => (ERRORS[error && error.message] ? t(ERRORS[error.m
 // The `restart` field of a version answer, or null when the server does not have it.
 export const restartInfo = version => (version && version.restart && typeof version.restart.supported === 'boolean' ? version.restart : null);
 
-export function RestartButton({ restart, bootId }) {
+export function RestartRow({ restart, bootId }) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState({ phase: 'confirm' }); // confirm | sending | restarting | back | error
   const [slow, setSlow] = useState(false);
@@ -57,8 +59,10 @@ export function RestartButton({ restart, bootId }) {
   const why = supported ? null : UNSUPPORTED[restart.reason] || 'Needs a process manager such as PM2';
   return (
     <>
-      <Button size="small" variant="outlined" id="h5-restart" className="h5-engine-restart" disabled={!supported} aria-haspopup="dialog" onClick={show}>{t('Restart T-Agent')}</Button>
-      {why ? <Typography id="h5-restart-why" variant="caption" color="text.secondary" sx={{ flexBasis: '100%' }}>{t(why)}</Typography> : null}
+      <SettingRow
+        title={t('Restart T-Agent')} desc={why ? t(why) : null} descId="h5-restart-why"
+        control={<Button id="h5-restart" className="h5-engine-restart" color="warning" disabled={!supported} aria-haspopup="dialog" onClick={show} sx={{ whiteSpace: 'nowrap', ...dense({ minHeight: 28, paddingTop: 0, paddingBottom: 0 }) }}>{t('Restart…')}</Button>}
+      />
       <Dialog id="h5-restart-dialog" open={open} onClose={locked ? undefined : close} fullWidth maxWidth="xs" aria-labelledby="h5-restart-title" aria-describedby="h5-restart-body">
         <DialogTitle id="h5-restart-title">{t('Restart T-Agent')}</DialogTitle>
         <DialogContent id="h5-restart-body" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>

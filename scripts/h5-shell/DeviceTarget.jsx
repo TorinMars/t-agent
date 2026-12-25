@@ -35,7 +35,7 @@ function targetOf(device) {
 
 // `loaded`: the device list was read; `linked`: true / false once the settings sync was read (null before), true while it shares with a linked device;
 // `shared`: there is a Shared tab; `tab`: null while there are no tabs; `scope`: the scope of the parts the tab holds (settings-tabs.mjs tabScope).
-let snapshot = { loaded: false, linked: null, shared: false, devices: [], tab: null, scope: null, target: targetOf(null) };
+let snapshot = { loaded: false, linked: null, shared: false, devices: [], tab: null, scope: null, target: targetOf(null), checks: 0 };
 let chosen = null; // the tab chosen on this page; null: not chosen yet, the remembered one is used
 const listeners = new Set();
 const emit = next => { snapshot = next; for (const listener of listeners) listener(); };
@@ -55,7 +55,7 @@ function settle(devices, linked, loaded) {
   const device = deviceOfTab(tab, devices);
   const current = snapshot.target.device;
   const same = current && device && current.id === device.id && current.name === device.name && current.online === device.online;
-  return { loaded, linked, shared, devices, tab, scope: tabScope(tab, { shared }), target: same || (!current && !device) ? snapshot.target : targetOf(device) };
+  return { loaded, linked, shared, devices, tab, scope: tabScope(tab, { shared }), target: same || (!current && !device) ? snapshot.target : targetOf(device), checks: snapshot.checks };
 }
 
 let reading = null;
@@ -68,6 +68,14 @@ export function refreshDeviceTargets() {
     emit(settle(devices, snapshot.linked, true));
   })().finally(() => { reading = null; });
   return reading;
+}
+
+// "Try again" on the note of a device that cannot be reached (SettingsTabs.jsx): tests the connection, then reads the device list again. `checks` goes up, so
+// the group reads its own list of the engines again too (Engines.jsx).
+export async function checkDevice(id) {
+  try { await api('POST', `/api/remote-servers/${id}/check`, {}); } catch { /* the row keeps the reason */ }
+  await refreshDeviceTargets();
+  emit({ ...snapshot, checks: snapshot.checks + 1 });
 }
 
 // From the settings sync (ScopeLabel.jsx): whether it shares with a linked device, so there is a Shared tab.
@@ -147,11 +155,18 @@ export function CoreLock({ part, note = false, children }) {
   );
 }
 
+// Whether the chosen tab is a linked device that cannot be reached (offline, or its login has expired): the parts that would ask it are then not drawn.
+export function useUnreachable() {
+  const { device } = useDeviceTarget();
+  return Boolean(device && !device.online);
+}
+
 // A part of the sheet (an id of settings-tabs.mjs PARTS), drawn only in the tabs that hold it, and always without tabs. A core part of the Shared tab is
 // locked while shared settings cannot be changed (CoreLock).
 export function InTab({ part, children }) {
   const { scope } = useSettingsTab();
-  if (!partShown(part, scope)) return null;
+  const unreachable = useUnreachable();
+  if (!partShown(part, scope, unreachable)) return null;
   return scope === 'shared' && !SELF_LOCKING.has(part) ? <CoreLock part={part}>{children}</CoreLock> : children;
 }
 

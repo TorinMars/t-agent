@@ -189,8 +189,8 @@ async function settingsView(page, name) {
   // This device's tab: "Show in task list" (this device's own switch) and the device list (Engines), then the Environment table (Environment).
   await chooseDeviceTab(page, 'local', locator => locator.tap());
   await openGroup(page, 'info');
-  await page.locator('#h5-shown-devices .h5-engine-name').first().waitFor();
-  const shown = await page.locator('#h5-shown-devices .h5-engine-name').allTextContents();
+  await page.locator('#h5-shown-devices .h5-engine-visible-input').first().waitFor({ state: 'attached' });
+  const shown = await page.locator('#h5-shown-devices .h5-engine-visible-input').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label').replace(/^Show (.*) in task list$/, '$1')));
   await page.locator('#h5-engine-list .h5-engine-name').nth(2).waitFor();
   const devices = await page.locator('#h5-engine-list .h5-engine-name').allTextContents();
   const hints = await page.locator('#h5-engine-list .h5-engine-hint').allTextContents();

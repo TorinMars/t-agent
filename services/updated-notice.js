@@ -7,7 +7,8 @@
 //   (nothing recorded, and no version left in the update state of an older release) records the version and tells nothing; a downgrade drops
 //   the notice.
 // - `view(owner)` is what the page reads: whether to show, the versions, the time, this engine's name, the release notes of the versions in the
-//   range (the "Recent versions" lines of DESIGN.md, `> vX.Y.Z note`, which scripts/release.js appends) and one line per linked engine that has a
+//   range (the `> vX.Y.Z note` lines that scripts/release.js appends: "Recent versions" of DESIGN.md and, for older versions,
+//   docs/versions-archive.md) and one line per linked engine that has a
 //   notice of its own. `acknowledge(owner, version, linked)` removes the notice (only the version that was shown, so an update that came in
 //   meanwhile still shows) and acknowledges the linked engines' notices on them.
 // - Linked engines: GET /v1/info must list `updated-notice`; then GET /v1/updated-notice and POST /v1/updated-notice/ack (routes/updated-notice.js,
@@ -15,6 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const { compareSemver, parseSemver } = require('../lib/version-utils');
+const { noteFiles, readNoteLines } = require('../lib/version-notes');
 const { readState, writeState, isPlainObject } = require('./settings-sync-store');
 
 const CAPABILITY = 'updated-notice';
@@ -29,7 +31,7 @@ const INFO_TTL_MS = 10 * 60 * 1000;
 const valid = version => typeof version === 'string' && Boolean(parseSemver(version));
 const newer = (left, right) => compareSemver(left, right) > 0;
 
-// The "Recent versions" lines of a DESIGN.md text: [{ version, note }] in file order.
+// The version note lines of a text: [{ version, note }] in file order.
 function parseNotes(text) {
   const notes = [];
   for (const line of String(text || '').split(/\r?\n/)) {
@@ -96,16 +98,17 @@ function createUpdatedNotice(options) {
   }
   const shouldShow = name => Boolean(pending(name)) && !updating();
 
-  // ---- Release notes (cached by the file's time and size) ----
+  // ---- Release notes (cached by the time and size of the two files: the archive beside DESIGN.md, and DESIGN.md) ----
   let cache = null;
+  const notesRoot = path.dirname(notesFile);
   function allNotes() {
-    let stat;
-    try { stat = fs.statSync(notesFile); } catch { cache = null; return []; }
-    const stamp = `${stat.mtimeMs}:${stat.size}`;
+    const stamp = noteFiles(notesRoot, notesFile).map(file => {
+      try { const stat = fs.statSync(file); return `${stat.mtimeMs}:${stat.size}`; } catch { return '-'; }
+    }).join(' ');
     if (!cache || cache.stamp !== stamp) {
-      let text = '';
-      try { text = fs.readFileSync(notesFile, 'utf8'); } catch { text = ''; }
-      cache = { stamp, notes: parseNotes(text) };
+      let lines = [];
+      try { lines = readNoteLines(notesRoot, notesFile); } catch { lines = []; }
+      cache = { stamp, notes: parseNotes(lines.join('\n')) };
     }
     return cache.notes;
   }

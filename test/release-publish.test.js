@@ -89,6 +89,18 @@ test('backfill tags every earlier version at the first commit that carries it an
   assert.match(run('--backfill', '--no-push').stdout, /Every version has a tag already/);
 });
 
+test('backfill finds the note of a version that has moved to the archive', t => {
+  const { dir, git, release, run } = repository(t);
+  fs.mkdirSync(path.join(dir, 'docs'));
+  fs.writeFileSync(path.join(dir, 'docs', 'versions-archive.md'), '# Version notes: archive\n\n> v1.0.0 Moved long ago\n');
+  release('1.0.0', '');
+  release('1.1.0', 'Still in DESIGN.md');
+  const real = run('--backfill', '--no-push');
+  assert.equal(real.status, 0, real.stderr);
+  assert.match(git('tag', '-l', '--format=%(contents)', 'v1.0.0'), /^v1\.0\.0 Moved long ago/);
+  assert.match(git('tag', '-l', '--format=%(contents)', 'v1.1.0'), /^v1\.1\.0 Still in DESIGN\.md/);
+});
+
 test('with a remote: the tag is pushed and the GitHub Release is asked for once, with the note', t => {
   const { dir, git, release, run } = repository(t);
   const bare = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-release-remote-'));

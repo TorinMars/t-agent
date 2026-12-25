@@ -60,3 +60,24 @@ test('--dry-run changes nothing, and fields that disagree stop the release', () 
   assert.match(result.stderr, /disagree/);
   assert.equal(read(mixed, 'package.json').version, '1.2.3', 'nothing was written');
 });
+
+const notes = (dir, name) => (fs.existsSync(path.join(dir, name)) ? fs.readFileSync(path.join(dir, name), 'utf8').split('\n').filter(row => row.startsWith('> v')) : []);
+const twenty = Array.from({ length: 20 }, (_, i) => `> v1.0.${i + 1} note ${i + 1}`);
+
+test('the 21st note moves the oldest one to an archive that is created; a dry run moves nothing', () => {
+  const dir = project();
+  const design = `# Design\n\n## Recent versions\n\n${twenty.join('\n')}\n`;
+  fs.writeFileSync(path.join(dir, 'DESIGN.md'), design);
+  const archive = 'docs/versions-archive.md';
+
+  const dry = run(dir, 'patch', 'Newest.', '--dry-run');
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.equal(fs.readFileSync(path.join(dir, 'DESIGN.md'), 'utf8'), design);
+  assert.equal(fs.existsSync(path.join(dir, archive)), false);
+
+  const result = run(dir, 'patch', 'Newest.');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /1\.2\.3 -> 1\.2\.4\nMoved 1 older version note to docs\/versions-archive\.md/);
+  assert.deepEqual(notes(dir, 'DESIGN.md'), [...twenty.slice(1), '> v1.2.4 Newest.']);
+  assert.deepEqual(notes(dir, archive), [twenty[0]]);
+});

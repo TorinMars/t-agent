@@ -1,6 +1,6 @@
 // "Updated to v…" (services/updated-notice.js, routes/updated-notice.js; "Notice after an update" in docs/design/update-check-and-versions.md): the
 // version change recorded at start, several updates shown as one notice from the oldest version not acknowledged, nothing on a fresh install or a
-// downgrade, the acknowledgement, the release notes of the range from DESIGN.md (and a missing file), and the linked engines over real HTTP: the line
+// downgrade, the acknowledgement, the release notes of the range from DESIGN.md and its archive (and a missing file), and the linked engines over real HTTP: the line
 // of a peer with a notice, an older peer skipped, the acknowledgement travelling to the peer, link tokens only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -160,6 +160,18 @@ test('the release notes are the DESIGN.md lines of the range, newest first; a ve
   // A line repeated keeps its last text; a note in Chinese stays as written.
   const zh = '\u66f4\u65b0\u8bf4\u660e';
   assert.deepEqual(notesInRange(parseNotes(`> v1.0.1 first\n> v1.0.1 ${zh}\n`), '1.0.0', '1.0.1'), [{ version: '1.0.1', note: zh }]);
+});
+
+test('a range that reaches behind the newest notes reads the archive beside DESIGN.md, and sees it change', async () => {
+  const file = notesFile('## Recent versions\n\n> v2.144.0 Updated notice\n');
+  const archive = path.join(path.dirname(file), 'docs', 'versions-archive.md');
+  const side = engine({ notesFile: file });
+  side.service.record();
+  side.restartInto('2.144.0');
+  assert.deepEqual((await side.service.view('me')).notes, [{ version: '2.144.0', note: 'Updated notice' }]);
+  fs.mkdirSync(path.dirname(archive));
+  fs.writeFileSync(archive, '# Version notes: archive\n\n> v2.143.1 Shown before\n> v2.143.2 From the archive\n');
+  assert.deepEqual((await side.service.view('me')).notes, [{ version: '2.144.0', note: 'Updated notice' }, { version: '2.143.2', note: 'From the archive' }]);
 });
 
 test('a missing DESIGN.md is harmless: the notice comes without notes', async () => {

@@ -7,9 +7,13 @@
 //   node scripts/release.js 2.90.0 "Short note"         an exact version; the note is added to DESIGN.md as "> vX.Y.Z note"
 //   node scripts/release.js patch --dry-run             prints the new version and changes nothing
 //
+// DESIGN.md keeps the newest 20 notes; a new one moves the oldest to docs/versions-archive.md (lib/version-notes.js). The script then says so:
+// the release commit includes that file too.
+//
 // It does not commit or push. The API, schema and remote-compatibility fields of VERSION.json are left alone.
 const fs = require('node:fs');
 const path = require('node:path');
+const { ARCHIVE_FILE, appendVersionNote } = require('../lib/version-notes');
 
 const root = process.env.RELEASE_ROOT || path.resolve(__dirname, '..'); // the override is for the test
 const read = name => JSON.parse(fs.readFileSync(path.join(root, name), 'utf8'));
@@ -46,13 +50,10 @@ function main(argv) {
   write('VERSION.json', info);
   write('package.json', pkg);
   write('package-lock.json', lock);
-  if (note) {
-    // "Recent versions" is the last section of the DESIGN.md index (the topic files are in docs/design/), so a note is appended at the end.
-    const file = path.join(root, 'DESIGN.md');
-    const text = fs.readFileSync(file, 'utf8');
-    fs.writeFileSync(file, `${text}${text.endsWith('\n') ? '' : '\n'}> v${next} ${note}\n`);
-  }
+  // "Recent versions" is the last section of the DESIGN.md index (the topic files are in docs/design/), so a note is appended at the end.
+  const moved = note ? appendVersionNote(root, next, note) : 0;
   console.log(`${current} -> ${next}`);
+  if (moved) console.log(`Moved ${moved} older version note${moved === 1 ? '' : 's'} to ${ARCHIVE_FILE}: commit that file with the release`);
 }
 
 try { main(process.argv.slice(2)); } catch (error) { console.error(error.message); process.exit(1); }

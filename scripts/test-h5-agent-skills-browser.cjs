@@ -123,9 +123,65 @@ async function assertFits(page, label) {
   assert.deepEqual(result.small, [], `${label}: every button is at least 44px high`);
 }
 
+// The quiet details of a row: a button of its own (and a press on the line) opens them, the row's other buttons do not, and nothing overlaps.
+async function testDetails(browser, { wide, chinese }) {
+  const behind = { installed: true, current: false, version: '2.207.1' };
+  const skills = view([skill('t-attention', behind, { wanted: true }), skill('tcli', behind, { wanted: true })]);
+  const model = { calls: [], wanted: wanted({ 't-attention': true, tcli: true }), access: { enabled: true }, view: skills, install: name => ({ ok: true, name, results: { claude: { action: 'updated', path: where('claude', name) } }, status: skills }) };
+  const label = wide ? 'computer' : `phone${chinese ? ' Chinese' : ''}`;
+  const { context, page, errors, tap, openGroup, settled } = await openPage(browser, { wide, chinese, model });
+  await openGroup('claude');
+  const row = page.locator('.h5-agent-skill[data-skill="t-attention"] .h5-row');
+  await row.waitFor();
+  const more = row.locator('.h5-list-more');
+  const block = page.locator('#h5-skill-more-t-attention-claude');
+  const open = () => more.getAttribute('aria-expanded');
+  assert.equal(await more.getAttribute('aria-label'), chinese ? '\u8be6\u60c5' : 'Details');
+  assert.equal(await more.getAttribute('aria-controls'), 'h5-skill-more-t-attention-claude');
+  assert.equal(await open(), 'false', `${label}: closed at first`);
+  assert.equal(await block.isVisible(), false);
+  await more.scrollIntoViewIfNeeded();
+  await settled();
+  // The name is whole, and the state, Update and the chevron are side by side.
+  const layout = await row.evaluate(node => {
+    const box = selector => node.querySelector(selector).getBoundingClientRect();
+    const boxes = ['.h5-list-name', '.h5-skill-chip', '.h5-agent-skill-install', '.h5-list-more'].map(box);
+    const name = node.querySelector('.h5-list-name');
+    return { cut: name.scrollWidth > name.clientWidth, overlap: boxes.some((a, i) => boxes.slice(i + 1).some(b => a.right > b.left + 0.5)), inside: boxes.at(-1).right <= node.getBoundingClientRect().right + 0.5 };
+  });
+  assert.deepEqual(layout, { cut: false, overlap: false, inside: true }, label);
+  const size = await more.evaluate(node => [Math.round(node.getBoundingClientRect().width), Math.round(node.getBoundingClientRect().height)]);
+  assert.deepEqual(size, wide ? [28, 28] : [44, 44], `${label}: the button's area`);
+  await tap('.h5-agent-skill[data-skill="t-attention"] .h5-list-more');
+  assert.equal(await open(), 'true');
+  assert.equal(await block.isVisible(), true);
+  assert.equal(await block.locator('.h5-skill-detail-version').textContent(), chinese ? '\u5b89\u88c5\u65f6\u7684 T-Agent \u7248\u672c 2.207.1' : 'Installed with T-Agent 2.207.1');
+  const description = await block.locator('.h5-skill-detail-description').textContent();
+  if (chinese) assert.ok(description && description !== DESCRIPTIONS['t-attention'], 'the description is translated'); else assert.equal(description, DESCRIPTIONS['t-attention']);
+  assert.equal(await block.locator('.h5-skill-detail-path').textContent(), where('claude', 't-attention'));
+  await settled();
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${wide ? 'pc' : 'phone'}${chinese ? '-zh' : ''}-skill-details.png`) });
+  await tap('.h5-agent-skill[data-skill="t-attention"] .h5-list-more');
+  assert.equal(await open(), 'false');
+  assert.equal(await block.isVisible(), false);
+  await tap('.h5-agent-skill[data-skill="t-attention"] .h5-list-name');
+  assert.equal(await open(), 'true', `${label}: a press on the line opens too`);
+  await tap('.h5-agent-skill[data-skill="t-attention"] .h5-skill-detail-path');
+  assert.equal(await open(), 'true', `${label}: a press in the details leaves them open`);
+  await tap(button('tcli'));
+  await page.locator('#h5-agent-skills-feedback', { hasText: 'tcli' }).waitFor();
+  assert.equal(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-list-more').getAttribute('aria-expanded'), 'false', `${label}: Update does not toggle`);
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
+    await testDetails(browser, { wide: true });
+    await testDetails(browser, { wide: false });
+    await testDetails(browser, { wide: false, chinese: true });
+
     // ── Phone 390x844: nothing installed; install t-attention, install tcli, the OSS switch ──
     {
       let skills = [
@@ -147,14 +203,14 @@ async function assertFits(page, label) {
       await page.locator('#h5-agent-skills .h5-agent-skill').first().waitFor();
       assert.deepEqual(await page.locator('#h5-agent-skills .h5-agent-skill').evaluateAll(nodes => nodes.map(node => node.dataset.skill)), ['t-attention', 'tcli']);
       assert.equal(await page.locator('h3#h5-sec-agent-skills-title').textContent(), 'Agent skills');
-      assert.equal(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-list-name').getAttribute('title'), DESCRIPTIONS.tcli, 'the description is the tooltip of the name');
+      assert.equal(await page.locator('#h5-skill-more-tcli-claude .h5-skill-detail-description').textContent(), DESCRIPTIONS.tcli, 'the description is in the details');
       assert.equal(await chip(page, 't-attention', 'claude'), 'Not installed');
       assert.equal(await chip(page, 'tcli', 'claude'), 'Not installed');
       // The status of this device: the shared choice, and why the last automatic change did not work.
       assert.deepEqual(await page.locator('.h5-agent-skill[data-skill="t-attention"] .h5-skill-wanted').allInnerTexts(), ['The last automatic change failed: EACCES: permission denied']);
-      assert.equal(await page.locator('.h5-agent-skill[data-skill="t-attention"] .h5-skill-chip').getAttribute('title'), 'Turned on for every device');
+      assert.equal(await page.locator('#h5-skill-more-t-attention-claude .h5-skill-detail-shared').textContent(), 'Turned on for every device');
       assert.equal(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-wanted').count(), 0);
-      assert.equal(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-chip').getAttribute('title'), 'Turned off for every device');
+      assert.equal(await page.locator('#h5-skill-more-tcli-claude .h5-skill-detail-shared').textContent(), 'Turned off for every device');
       assert.equal(await page.locator('.h5-agent-skill[data-skill="t-attention"] .h5-skill-wanted-failed').evaluate(node => getComputedStyle(node).color !== getComputedStyle(document.querySelector('.h5-skill-path')).color), true, 'a failure is shown as an error');
       // "Skills on every device", the shared part: one switch per skill, a helper line, nothing is saved by opening it.
       await openGroup('claude'); // the shared choice of skills is in the Claude group
@@ -269,10 +325,10 @@ async function assertFits(page, label) {
       assert.equal(await chip(page, 'tcli', 'claude'), 'Changed by hand');
       assert.equal(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-agent[data-agent="claude"] .h5-skill-modified').innerText(), 'This copy was changed by hand, so it is not updated automatically. Update replaces it with the version that comes with T-Agent.');
       assert.equal(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-modified').count(), 1, 'only the hand-edited copy says so');
-      // What is quiet is in the tooltip of the state.
-      const quiet = name => page.locator(`.h5-agent-skill[data-skill="${name}"] .h5-skill-chip`).getAttribute('title');
-      assert.deepEqual((await quiet('t-attention')).split('\n'), ['Turned on for every device', 'Installed with T-Agent 2.207.1', `Updated automatically ${await page.evaluate(at => new Date(at).toLocaleString(), AUTO_AT)}`]);
-      assert.equal(await quiet('tcli'), 'Turned off for every device', 'a copy changed by hand has no known version');
+      // What is quiet is in the row's details.
+      const quiet = name => page.locator(`#h5-skill-more-${name}-claude p:not(.h5-skill-detail-description):not(.h5-skill-detail-path)`).allTextContents();
+      assert.deepEqual(await quiet('t-attention'), ['Turned on for every device', 'Installed with T-Agent 2.207.1', `Updated automatically ${await page.evaluate(at => new Date(at).toLocaleString(), AUTO_AT)}`]);
+      assert.deepEqual(await quiet('tcli'), ['Turned off for every device'], 'a copy changed by hand has no known version');
       assert.deepEqual(await page.locator('.h5-agent-skill[data-skill="tcli"] .h5-skill-wanted').allInnerTexts(), ['Kept: this copy was changed by hand']);
       assert.equal(await page.locator('.h5-agent-skill[data-skill="t-attention"] .h5-skill-wanted').count(), 0, 'a quiet apply says nothing more');
       // An older engine without the shared choice: no card of it, and the per-device part works as it did.
@@ -309,7 +365,7 @@ async function assertFits(page, label) {
       await page.locator('#h5-agent-skills .h5-agent-skill').first().waitFor();
       const part = await page.locator('#h5-sec-agent-skills').innerText();
       assert.ok(part.includes('\u667a\u80fd\u4f53\u6280\u80fd'), 'the heading is translated');
-      const tips = (await page.locator('#h5-sec-agent-skills .h5-skill-chip').evaluateAll(nodes => nodes.map(node => node.title))).join('\n');
+      const tips = (await page.locator('#h5-sec-agent-skills .h5-list-details').allTextContents()).join('\n');
       assert.equal(await chip(page, 't-attention', 'claude'), '\u5df2\u5b89\u88c5');
       assert.equal(await chip(page, 'tcli', 'claude'), '\u5df2\u624b\u52a8\u4fee\u6539');
       assert.ok(tips.includes('\u5df2\u81ea\u52a8\u66f4\u65b0') && part.includes('\u8fd9\u4efd\u6280\u80fd\u88ab\u624b\u52a8\u6539\u8fc7'), 'the two new texts are translated');

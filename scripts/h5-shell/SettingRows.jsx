@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
+import IconButton from '@mui/material/IconButton';
 import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
 import Switch from '@mui/material/Switch';
 import Typography from '@mui/material/Typography';
 import { useTheme } from '@mui/material/styles';
-import { t } from './common.jsx';
+import { Reveal, t } from './common.jsx';
+import { Icon } from './Icons.jsx';
 import { INPUT_INSIDE, failure } from './Form.jsx';
 import { TOUCH, dense } from './theme.mjs';
 
@@ -252,9 +254,9 @@ export function ButtonRow({ buttonId, buttonLabel, onClick, disabled = false, co
 }
 
 // A state with a small dot, in the success, warning or disabled colour.
-export function RowState({ tone = 'default', title, className, children, ...rest }) {
+export function RowState({ tone = 'default', className, children, ...rest }) {
   return (
-    <Box component="span" className={className} title={title} {...rest} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, minWidth: 0, typography: 'caption', color: tone === 'default' ? 'text.secondary' : 'text.primary' }}>
+    <Box component="span" className={className} {...rest} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, minWidth: 0, typography: 'caption', color: tone === 'default' ? 'text.secondary' : 'text.primary' }}>
       <Box component="span" aria-hidden="true" sx={theme => ({ flex: 'none', width: theme.settings.dot, height: theme.settings.dot, borderRadius: '50%', bgcolor: tone === 'default' ? 'text.disabled' : `${tone}.main` })} />
       {children}
     </Box>
@@ -262,22 +264,42 @@ export function RowState({ tone = 'default', title, className, children, ...rest
 }
 
 // One line of a list: the name (in the terminal's font), a dim text cut with an ellipsis (the whole text as its `title`), the state and an action
-// button. On a phone the dim text is the second line. `children` is a block under the line (why something did not work).
-export function ListRow({ title, titleHint, detail, detailTitle, detailClassName, state = null, action = null, children = null, className, ...rest }) {
+// button. On a phone the dim text is the second line. `children` is a block under the line that always shows (why something did not work). `more`:
+// the row's quiet details ("A list row's details" in docs/design/settings-rows.md), closed at first, opened by the chevron button or by a press on
+// the line; `moreId` is the id of the block.
+export function ListRow({ title, detail, detailTitle, detailClassName, state = null, action = null, children = null, more = null, moreId, className, ...rest }) {
+  const [open, setOpen] = useState(false);
+  const ownId = useId();
+  const blockId = moreId || ownId;
+  // A press on the line itself; its controls and the blocks under it keep their own presses (their text can be selected).
+  const press = event => { if (!event.target.closest('button, a, input, label, .h5-list-under')) setOpen(value => !value); };
   return (
     <Box
-      className={['h5-row', className].filter(Boolean).join(' ')} {...rest}
+      className={['h5-row', className].filter(Boolean).join(' ')} {...rest} onClick={more ? press : undefined}
       sx={[theme => ({
-        ...rowSx(theme), display: 'grid', alignItems: 'center', alignContent: 'center', columnGap: 1,
-        gridTemplateColumns: 'auto minmax(0, 1fr) auto auto', gridTemplateAreas: '"name detail state action"',
-        [NARROW]: { gridTemplateColumns: 'minmax(0, 1fr) auto auto', gridTemplateAreas: '"name state action" "detail detail action"' },
+        ...rowSx(theme), display: 'grid', alignItems: 'center', alignContent: 'center', columnGap: 1, cursor: more ? 'pointer' : 'auto',
+        gridTemplateColumns: 'auto minmax(0, 1fr) auto auto auto', gridTemplateAreas: '"name detail state action more"',
+        // The name keeps room for a short word; a long state wraps.
+        [NARROW]: { columnGap: 0.5, gridTemplateColumns: 'minmax(min(12ch, 40%), 1fr) minmax(0, auto) auto auto', gridTemplateAreas: '"name state action more" "detail detail action more"' },
       }), theme => denseRow(theme)]}
     >
-      <Typography component="span" variant="body2" translate="no" title={titleHint} className="h5-list-name" sx={{ gridArea: 'name', fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{title}</Typography>
+      <Typography component="span" variant="body2" translate="no" className="h5-list-name" sx={{ gridArea: 'name', fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{title}</Typography>
       <Typography component="span" variant="caption" color="text.secondary" translate="no" title={detailTitle} className={detailClassName} sx={{ gridArea: 'detail', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{detail}</Typography>
       <Box component="span" sx={{ gridArea: 'state', display: 'flex', minWidth: 0 }}>{state}</Box>
       <Box component="span" sx={{ gridArea: 'action', display: 'flex', justifyContent: 'flex-end', minWidth: 0 }}>{action}</Box>
-      {children ? <Box sx={{ gridColumn: '1 / -1', minWidth: 0 }}>{children}</Box> : null}
+      {more ? (
+        <IconButton
+          className="h5-list-more" aria-expanded={open} aria-controls={blockId} aria-label={t('Details')} title={t('Details')} onClick={() => setOpen(value => !value)}
+          sx={theme => ({
+            gridArea: 'more', padding: 0, width: theme.settings.touch.control, height: theme.settings.touch.control, marginRight: -1,
+            ...dense({ width: theme.settings.pointer.control, height: theme.settings.pointer.control }),
+          })}
+        ><Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', transform: open ? 'rotate(180deg)' : 'none' }}><Icon name="down" size={16} /></Box></IconButton>
+      ) : null}
+      {children ? <Box className="h5-list-under" sx={{ gridColumn: '1 / -1', minWidth: 0 }}>{children}</Box> : null}
+      {more ? (
+        <Reveal in={open} id={blockId} className="h5-list-under h5-list-details" sx={{ gridColumn: '1 / -1', minWidth: 0, typography: 'caption', color: 'text.secondary', overflowWrap: 'anywhere', userSelect: 'text', cursor: 'auto', '& > p': { margin: 0 } }}>{more}</Reveal>
+      ) : null}
     </Box>
   );
 }

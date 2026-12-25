@@ -19,16 +19,25 @@ The owner's request (2026-12-25, prototypes pr-dn7f52ia85 and pr-sxcmyw02at): Se
 - `SettingRow({ title, titleId, desc, descId, side, control, error, extra })`: the generic row.
 - `SwitchSettingRow({ inputId, title, desc, checked, save(on) })`: the whole row is the switch's label.
 - `ChoiceRow({ id, sec, title, value, options, save(value), errorValue, extra(shown) })`: a select that saves at once.
-- `ButtonRow({ buttonId, buttonLabel, onClick })`, `ListRow({ title, detail, state, action })`, `RowState({ tone })`.
+- `ButtonRow({ buttonId, buttonLabel, onClick })`, `ListRow({ title, detail, state, action, more, moreId })`, `RowState({ tone })`.
 - `RowAnchor({ sec })`: the `#h5-sec-<sec>` around one row, so a link or a search hit scrolls to it. `RowNotes`: what a row says after itself.
 - `useRowSave()` / `SavedMark`: the saving of a row. `save` returning `false` means nothing was saved; a throw is a failure.
+
+## A list row's details
+
+What is quiet about a row (worth knowing, not worth a line) is not a `title`: a phone has no hover and a keyboard cannot reach one. `ListRow` takes it as `more` (a node; `moreId` names the block):
+
+- The row ends with a chevron button (`aria-label` "Details", `aria-expanded`, `aria-controls`; 28px with a pointer, 44 x 44px in touch input mode), down when closed and up when open. A press on the row's line outside its controls toggles too.
+- The block is inside the row, under the line, over the whole width: caption lines whose text wraps anywhere and can be selected. It opens in place (`Reveal`).
+- Closed at first; the state lives in the row and is stored nowhere. A row without `more` has no button.
+- What needs a look is not a detail: it goes in the row's `children`, which always shows.
 
 ## The rebuilt parts
 
 - **Defaults for new sessions** (`SessionDefaults.jsx`): three choice rows; each save sends all three values, one after the other. The dangerous approval level is in the error colour, has its warning under the row and asks first (Cancel puts the stored value back). "Other model ID…" adds a field row, saved on Enter or on leaving it.
 - **Sessions**: "Continue interrupted sessions after a restart" and "Claude sessions on this device open in".
 - **Rules and skills on every device**: Shared rules (the line count and the Edit button; how the rules reach CLAUDE.md is said in the editor) and a switch per skill.
-- **Agent skills**: one line per skill and agent: name, "Claude Code · path", state, Install or Update. The description is the tooltip of the name; the version, the last automatic update and the shared choice are the tooltip of the state; what needs a look is under the line.
+- **Agent skills**: one line per skill and agent: name, "Claude Code · path", state, Install or Update. The row's details hold the description, the shared choice, the version, the last automatic update and the whole path; what needs a look is under the line.
 - **Touch, sound and vibration**: key vibration (a radio row per strength, or one row with "This device cannot vibrate"), "Play a short sound" and the four mouse handle switches.
 
 ## Errors

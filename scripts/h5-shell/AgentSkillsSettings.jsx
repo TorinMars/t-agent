@@ -55,29 +55,36 @@ export function skillButton(skill) {
 const TONES = { success: 'success', warning: 'warning' };
 
 // One skill and one agent, one line: the name, the agent and the path, the state, Install / Update when there is something to do. What is quiet (the
-// description, the shared choice, the version, the last automatic update) is in the tooltips; what needs a look is under the line.
+// description, the shared choice, the version, the last automatic update, the whole path) is in the row's details; what needs a look is under the line.
 function SkillRow({ skill, agent, first, busy, onInstall }) {
   const state = skill[agent.key];
   const chip = skillChip(state);
   const button = skillButton(skill);
   const where = (state && state.path) || '';
-  const quiet = [];
   const problems = [];
-  if (state && state.installed && !state.conflict && state.version) quiet.push(`${t('Installed with T-Agent')} ${state.version}`);
-  if (state && state.auto_updated_at && state.current && !state.conflict && Number.isFinite(Date.parse(state.auto_updated_at))) quiet.push(`${t('Updated automatically')} ${new Date(state.auto_updated_at).toLocaleString()}`);
+  let shared = '';
   if (state && state.modified && !state.conflict && !state.current) problems.push({ key: 'modified', className: 'h5-skill-modified', text: t('This copy was changed by hand, so it is not updated automatically. Update replaces it with the version that comes with T-Agent.') });
   for (const line of first ? deviceLines(skill) : []) {
     const text = line.detail ? `${t(line.text)}: ${t(line.detail)}` : t(line.text);
-    if (line.key === 'on' || line.key === 'off') quiet.unshift(text);
+    if (line.key === 'on' || line.key === 'off') shared = text;
     else problems.push({ key: line.key, className: `h5-skill-wanted h5-skill-wanted-${line.key}`, text, error: line.tone === 'error' });
   }
+  const updated = state && state.auto_updated_at && state.current && !state.conflict && Number.isFinite(Date.parse(state.auto_updated_at));
+  const details = [
+    { key: 'description', text: skill.description ? t(skill.description) : '' },
+    { key: 'shared', text: shared },
+    { key: 'version', text: state && state.installed && !state.conflict && state.version ? `${t('Installed with T-Agent')} ${state.version}` : '' },
+    { key: 'updated', text: updated ? `${t('Updated automatically')} ${new Date(state.auto_updated_at).toLocaleString()}` : '' },
+    { key: 'path', text: where },
+  ].filter(line => line.text);
   if (first && skill.error) problems.push({ key: 'error', className: 'h5-agent-skill-error', text: t(skill.error), error: true });
   return (
     <Box className="h5-skill-agent" data-agent={agent.key}>
       <ListRow
-        title={skill.name} titleHint={t(skill.description || '')}
+        title={skill.name} moreId={`h5-skill-more-${skill.name}-${agent.key}`}
+        more={details.length ? details.map(line => <p key={line.key} className={`h5-skill-detail-${line.key}`}>{line.text}</p>) : null}
         detail={where ? `${agent.name} · ${where}` : agent.name} detailTitle={where || agent.name} detailClassName="h5-skill-path"
-        state={<RowState tone={TONES[chip.tone]} className="h5-skill-chip" data-state={chip.label} title={quiet.join('\n') || undefined}>{t(chip.label)}</RowState>}
+        state={<RowState tone={TONES[chip.tone]} className="h5-skill-chip" data-state={chip.label}>{t(chip.label)}</RowState>}
         action={first && !button.disabled ? (
           <Button id={`h5-agent-skill-install-${skill.name}`} className="h5-agent-skill-install" disabled={busy} onClick={onInstall} sx={{ whiteSpace: 'nowrap', ...dense({ minHeight: 28, paddingTop: 0, paddingBottom: 0 }) }}>{t(button.label)}</Button>
         ) : null}

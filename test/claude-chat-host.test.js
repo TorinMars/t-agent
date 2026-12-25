@@ -313,7 +313,13 @@ test('interrupt cancels what waits and asks the query to stop', async () => {
   assert.deepEqual(await t.host.interrupt(1, 'a'), { ok: true });
   assert.equal((await promise).behavior, 'deny');
   assert.deepEqual(query.calls.at(-1), ['interrupt']);
+  assert.equal(t.host.get(1, 'a').activity.awaitingAnswer(), false, 'a stopped turn waits for no answer');
   assert.deepEqual(await t.host.interrupt(1, 'b'), { ok: true });
+  query.result({ subtype: 'error_during_execution', result: undefined });
+  query.state('idle');
+  await until(() => t.host.snapshot(1, 'a').state === 'idle', 'the turn ended');
+  assert.equal(t.host.get(1, 'a').activity.awaitingAnswer(), false);
+  assert.equal(t.host.get(1, 'a').activity.waitingKind(), null);
   t.host.dispose();
 });
 

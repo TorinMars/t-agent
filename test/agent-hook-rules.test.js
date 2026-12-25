@@ -18,16 +18,18 @@ const isListener = group => group.hooks.some(hook => hook.command.includes('list
 const queries = hooks => Object.fromEntries(Object.entries(hooks).flatMap(([event, groups]) => groups.filter(isActivity)
   .map(group => [`${event} ${group.matcher || '*'}`, group.hooks[0].command.match(/\$TA_HOOK_URL&([^"]+)"/)[1]])));
 
-test('Claude: start, stop, end and both kinds of question, from the Notifications and from the question tools, which end with their PostToolUse', () => {
+test('Claude: start, stop (a finished or an interrupted turn), end and both kinds of question, from the Notifications and from the question tools, which end with their PostToolUse or a refusal', () => {
   assert.deepEqual(queries(claude), {
     'UserPromptSubmit *': 'event=start',
     'Stop *': 'event=stop',
+    'Interrupt *': 'event=stop',
     'Notification permission_prompt|worker_permission_prompt': 'event=attention&kind=accept',
     'Notification elicitation_dialog|elicitation_url_dialog|agent_needs_input': 'event=attention&kind=select',
     'PreToolUse AskUserQuestion': 'event=attention&kind=select&via=tool',
     'PreToolUse ExitPlanMode': 'event=attention&kind=accept&via=tool',
     'PostToolUse AskUserQuestion|ExitPlanMode': 'event=start',
     'PostToolUseFailure AskUserQuestion|ExitPlanMode': 'event=start',
+    'PermissionDenied AskUserQuestion|ExitPlanMode': 'event=start',
     'SessionEnd *': 'event=end',
   });
   // Every command is quiet, short and never fails the agent (a PreToolUse hook that printed or failed could change the tool call).
@@ -44,6 +46,7 @@ test('Claude: the T-Attention listener hears the same events, the question tools
     UserPromptSubmit: ['*'], Stop: ['*'], SessionEnd: ['*'], StopFailure: ['*'], PostToolUse: ['*'], PostToolUseFailure: ['*'], PermissionRequest: ['*'],
     Notification: ['permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input|worker_permission_prompt'],
     PreToolUse: ['AskUserQuestion|ExitPlanMode'],
+    Interrupt: [], PermissionDenied: [],
   });
 });
 

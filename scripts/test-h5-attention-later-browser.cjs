@@ -296,23 +296,22 @@ async function testPhone(browser) {
   assert.equal(calls(world, 'POST', call => /restore/.test(call.path)).at(-1).body.schedule_state, 'due');
   assert.equal(await badge(page), 'Attention (5)');
 
-  // Reject at once: no dialog, the note Rejected; the notice offers Add a reason and Undo.
+  // "Send back…" asks for the reason first; the notice offers Undo.
   await row(page, 'local:2').locator('.h5-attention-action[data-action="reject"]').tap();
-  await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-message')?.textContent.startsWith('Rejected'));
-  assert.equal(await page.locator('#h5-attention-reject').count(), 0, 'no dialog asks first');
-  assert.deepEqual(patches().at(-1).body, { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Rejected' } });
-  assert.equal(await noticeText(page).textContent(), 'Rejected: Review the release notes');
-  assert.deepEqual(await noticeButtons(page), ['Add a reason', 'Undo']);
-  await shot(page, 'reject-390');
-  await press(page, 'Add a reason', how);
   await page.locator('#h5-attention-reject').waitFor();
   assert.equal(await page.locator('#h5-attention-reject-confirm').isDisabled(), true, 'a reason is needed');
   await page.locator('#h5-attention-reject-reason').fill('Too long');
   await page.locator('#h5-attention-reject-confirm').tap();
   await page.locator('#h5-attention-reject').waitFor({ state: 'detached' });
-  assert.deepEqual(patches().at(-1).body, { activity: { kind: 'note', text: 'Rejected: Too long' } });
+  await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-message')?.textContent.startsWith('Rejected'));
+  assert.deepEqual(patches().at(-1).body, { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Rejected: Too long' } });
+  assert.equal(await noticeText(page).textContent(), 'Rejected: Review the release notes');
+  assert.deepEqual(await noticeButtons(page), ['Undo']);
+  await shot(page, 'reject-390');
   // Undo of another one: back in Review, with a note.
   await row(page, 'local:8').locator('.h5-attention-action[data-action="reject"]').tap();
+  await page.locator('#h5-attention-reject-reason').fill('Not yet');
+  await page.locator('#h5-attention-reject-confirm').tap();
   await page.waitForFunction(() => document.querySelector('.h5-notice-action .h5-notice-message')?.textContent === 'Rejected: Check the release');
   await press(page, 'Undo', how);
   await page.waitForFunction(() => document.querySelector('#h5-attention-body .h5-attention-row[data-key="local:8"]')?.dataset.status === 'review');

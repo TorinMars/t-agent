@@ -5406,7 +5406,7 @@
   function openOwnLink({ kind, value }) {
     if (kind === 'proto') ui.actions.openPrototypes({ ...value, link: true });
     else if (kind === 'map') void ui.actions.openMindmap(value);
-    else if (kind === 'attention') ui.actions.openAttention({ item: value });
+    else if (kind === 'attention') ui.actions.openAttention(value === 'updates' ? { view: 'updates' } : { item: value });
     else if (kind === 'terminal') void ui.actions.openTerminalLink(value);
     else if (kind === 'learn') ui.actions.openLearn(value === 'coach' ? 'chat' : value);
     else if (kind === 'mail') ui.actions.openMail(value);
@@ -6650,7 +6650,7 @@
     for (const from of listedSources()) if (!reads.has(from)) reads.set(from, loadSource(from));
     renderTasks();
     syncFeeds();
-    if (attentionAsked && ui.actions.openAttention) ui.actions.openAttention({ item: asked.attention });
+    if (attentionAsked && ui.actions.openAttention) ui.actions.openAttention(asked.attention === 'updates' ? { view: 'updates' } : { item: asked.attention });
     if (asked.map) void ui.actions.openMindmap(asked.map);
     // A terminal link that cannot be followed says so, and the page goes on as without it (the remembered task below).
     let linked = false;

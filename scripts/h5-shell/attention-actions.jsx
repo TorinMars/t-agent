@@ -21,24 +21,27 @@ import { itemText } from './keep.mjs';
 // The reason of a Reject ("Reject in one tap" in docs/design/page-attention.md): Reject sends at once with no reason, and the notice's "Add a reason" opens
 // this form, which adds the reason as one more note of the task ("Rejected: <reason>"). A small form in the one dialog pattern: Enter saves, Escape and
 // Cancel leave the task as it is.
-export function RejectDialog({ item, onCancel, onReject }) {
+export function RejectDialog({ item, onCancel, onReject, sendBack = false }) {
   const [reason, setReason] = useState('');
   return (
     <Dialog open onClose={onCancel} fullWidth maxWidth="xs" aria-labelledby="h5-attention-reject-title" id="h5-attention-reject">
       <Box component="form" onSubmit={event => { event.preventDefault(); if (reason.trim()) onReject(reason.trim()); }}>
-        <DialogTitle id="h5-attention-reject-title">{t('Add a reason')}</DialogTitle>
+        <DialogTitle id="h5-attention-reject-title">{t(sendBack ? 'Send back' : 'Add a reason')}</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
           <DialogContentText variant="body2" translate="no" sx={{ color: 'text.primary' }}>{itemText(item, item.title, t)}</DialogContentText>
           <Box sx={{ mt: 1 }}><Field id="h5-attention-reject-reason" label="Reason" value={reason} onChange={event => setReason(event.target.value)} autoFocus htmlInput={{ maxLength: 400 }} /></Box>
         </DialogContent>
         <DialogActions>
           <Button id="h5-attention-reject-cancel" onClick={onCancel}>{t('Cancel')}</Button>
-          <Button id="h5-attention-reject-confirm" type="submit" disabled={!reason.trim()}>{t('Save')}</Button>
+          <Button id="h5-attention-reject-confirm" type="submit" disabled={!reason.trim()}>{t(sendBack ? 'Send back' : 'Save')}</Button>
         </DialogActions>
       </Box>
     </Dialog>
   );
 }
+
+// The actions of an ask that change the task's status, by the name `run` takes.
+export const ASK_RUN = Object.freeze({ confirm: 'Confirm', handled: 'Handled', done: 'Mark as done' });
 
 // The state and the requests of the row buttons. `onAddReason(key)`: called before the reason dialog is asked for (the panel opens itself when it was closed
 // meanwhile). -> { busy, begin, optimistic, send, run, reasoning, setReasoning, submitReason, answerRequest, answeringOf }
@@ -51,7 +54,9 @@ export function RejectDialog({ item, onCancel, onReject }) {
 export function useRowActions(ui, { onAddReason = null } = {}) {
   const [busy, setBusy] = useState(() => new Set());
   const busyRef = useRef(new Set());
-  const [reasoning, setReasoning] = useState(null);
+  const [reasoning, setReason] = useState(null);
+  const [sendingBack, setSendingBack] = useState(false); // the dialog sends the task back with its reason, else it adds a reason to one sent back
+  const setReasoning = key => { setSendingBack(false); setReason(key); };
   const [answering, setAnswering] = useState(() => new Set());
   const answeringRef = useRef(new Set());
   const now = () => (ui.get().attention && ui.get().attention.items) || [];
@@ -98,10 +103,14 @@ export function useRowActions(ui, { onAddReason = null } = {}) {
     else return false;
     return true;
   };
+  // "Send back…" of an ask: the reason is asked for first.
+  const sendBack = entry => { setSendingBack(true); setReason(keyOf(entry)); };
   const submitReason = async text => {
     const key = reasoning;
+    const back = sendingBack;
     setReasoning(null);
     if (key == null) return;
+    if (back) { void send(key, rejectBody(text), before => ui.actions.attentionAnnounceReject(before)); return; }
     try { await ui.actions.attentionUpdate(key, reasonBody(text)); ui.notify(t('Reason added'), 'success'); }
     catch (error) { ui.notify(`${t('Could not update the task')}: ${errorText(error)}`, 'error'); }
   };
@@ -114,5 +123,5 @@ export function useRowActions(ui, { onAddReason = null } = {}) {
     finally { answeringRef.current.delete(key); setAnswering(new Set(answeringRef.current)); }
   };
   const answeringOf = request => answering.has(requestKey(request));
-  return { busy, busyRef, begin, optimistic, send, run, reasoning, setReasoning, submitReason, answerRequest, answeringOf };
+  return { busy, busyRef, begin, optimistic, send, run, reasoning, setReasoning, sendingBack, sendBack, submitReason, answerRequest, answeringOf };
 }

@@ -286,9 +286,15 @@ const OSK = {
 // text, at most `maxWidth` wide) and the width of the Links menu.
 const TASK_LINKS = { bar: 26, barTouch: 44, item: 24, maxWidth: 140, icon: 14, fontSize: 12, gap: 4, menu: 320, dialog: 560 };
 
+// A T-Attention item that needs the person, as an ask ("The page" in docs/design/attention-updates.md; the owner's request, 2026-12-25, prototypes
+// pr-57nhjdp89g and pr-hugpo0xkgd). Read as `theme.ask`: the lines of its text and detail, the kind label's height and font size, the buttons with a
+// pointer and their least tap height, the command block, and the width under which the title takes a line of its own.
+const ASK = { textLines: 4, detailLines: 2, label: 18, labelSize: 11, button: DENSE_SIZES.button, tap: 44, code: 'rgba(0, 0, 0, 0.32)', mono: TERMINAL_FONT, narrow: 520 };
+
 const OPTIONS = {
   palette,
   taskLinks: TASK_LINKS,
+  ask: ASK,
   sessionState: SESSION_STATE,
   inputRow: INPUT_ROW,
   osk: OSK,

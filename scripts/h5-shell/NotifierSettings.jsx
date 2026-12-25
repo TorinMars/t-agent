@@ -10,6 +10,7 @@ import { api, confirmAsk, t, keep } from './common.jsx';
 import { Actions, Feedback, Field, Hint, MinorHeading, SubHeading, failure, useFeedback } from './Form.jsx';
 import { loginInProgress } from './plugins-model.mjs';
 import { SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
+import { TOUCH } from './theme.mjs';
 
 // T-Attention notifier settings, drawn on the pages of the plugin list (PluginSettings.jsx): the Telegram login (account 1) and account 2 on Telegram's
 // page, and the rules of all notifiers (mode per status and notifier, delays before a message and a call, quiet hours, hourly limits, the page address for links, the agent messages switch of tcli notify) on their own. Server side: services/attention-notify.js and
@@ -259,6 +260,7 @@ function RulesPart({ data, onChanged }) {
       delay: String(rules.callDelayMinutes), quiet: Boolean(rules.quietHours.enabled), start: rules.quietHours.start, end: rules.quietHours.end,
       messages: String(rules.rateLimit.message), calls: String(rules.rateLimit.call), publicUrl: rules.publicUrl || '',
       agentMessages: rules.agentMessages === undefined ? null : rules.agentMessages !== false,
+      updates: rules.updates === undefined ? null : rules.updates,
     });
   }, [data]);
   if (!form) return null;
@@ -274,6 +276,7 @@ function RulesPart({ data, onChanged }) {
         quietHours: { enabled: form.quiet, start: form.start, end: form.end, timeZone: timeZone() },
         rateLimit: { message: form.messages.trim(), call: form.calls.trim() },
         ...(form.agentMessages === null ? {} : { agentMessages: form.agentMessages }),
+        ...(form.updates === null ? {} : { updates: form.updates }),
       });
       await onChanged();
       say('Saved');
@@ -319,6 +322,15 @@ function RulesPart({ data, onChanged }) {
         <>
           <FormControlLabel control={<Checkbox checked={form.agentMessages} onChange={event => setForm(current => ({ ...current, agentMessages: event.target.checked }))} slotProps={{ input: { id: 'h5-notify-agent-messages' } }} />} label={t('Let agent sessions send messages (tcli notify)')} />
           <Hint id="h5-notify-agent-messages-hint">{t('An agent in a T-Agent terminal can send you a short message on every notifier that supports it, for example when a long task is done or it needs your decision. Quiet hours and the hourly limit apply.')}</Hint>
+        </>
+      )}
+      {form.updates === null ? null : (
+        <>
+          <TextField id="h5-notify-updates" select size="small" fullWidth label={t('Updates from agents')} value={form.updates} onChange={set('updates')} sx={{ [TOUCH]: { '& .MuiInputBase-root': { minHeight: 44 }, '& select.MuiNativeSelect-select': { pl: 1, pr: 3, textOverflow: 'ellipsis' } } }}>
+            <option value="quiet">{t('Quiet: kept in Updates, no bubble, no sound')}</option>
+            <option value="bubble">{t('Bubble: shown at once, as before')}</option>
+          </TextField>
+          <Hint id="h5-notify-updates-hint">{t('An agent that must reach you at once sends with tcli notify --urgent.')}</Hint>
         </>
       )}
       <Hint>{t('The same item and status is sent at most once in 10 minutes. A call that is not possible is sent as a message. Telegram may limit accounts that send too much automatically, so keep the limits low.')}</Hint>

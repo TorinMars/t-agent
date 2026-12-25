@@ -167,18 +167,18 @@ async function phoneChecks(browser) {
   const footer = await rectOf(page, '#h5-needs-new-task');
   assert.ok(footer.bottom <= 844 && footer.bottom >= 844 - 24 && footer.h >= 44, `New task sits at the bottom of the screen at the half stop (${JSON.stringify(footer)})`);
   assert.deepEqual(await rowIds(page), [1, 2, 3, 6, 7], 'the question first, then the reviews, in the order of the page\'s Needs you section');
-  assert.deepEqual(await buttonsOf(page, 1), ['handled', 'open-session']);
+  assert.deepEqual(await buttonsOf(page, 1), ['open-session', 'handled']);
   assert.deepEqual(await buttonsOf(page, 2), ['confirm', 'reject']);
-  // Text buttons at the right end of the meta line, 44px high for a finger.
+  // One contained button a row, the others text; 44px for a finger; the buttons under the ask.
   const meta = await page.locator('#h5-needs-sheet .h5-needs-row[data-key="local:2"]').evaluate(row => {
     const rect = selector => row.querySelector(selector).getBoundingClientRect();
     const buttons = [...row.querySelectorAll('.h5-needs-action')];
-    return { right: rect('.h5-needs-actions').right, row: row.getBoundingClientRect().right, caption: rect('.h5-needs-caption'), actions: rect('.h5-needs-actions'), heights: buttons.map(el => el.getBoundingClientRect().height), text: buttons.every(el => el.classList.contains('MuiButton-text')) };
+    return { text: rect('.h5-needs-detail'), actions: rect('.h5-needs-actions'), heights: buttons.map(el => el.getBoundingClientRect().height), contained: buttons.map(el => el.classList.contains('MuiButton-contained')) };
   });
-  assert.ok(meta.text, 'text buttons, as on the page');
+  assert.deepEqual(meta.contained, [true, false], 'the primary action alone is contained');
   assert.ok(meta.heights.every(height => height >= 43.99), `44px: ${meta.heights}`);
-  assert.ok(meta.row - meta.right <= 9 && meta.actions.left >= meta.caption.right - 1, 'at the right end of the meta line');
-  assert.equal(await page.locator('#h5-needs-sheet .h5-needs-row[data-key="local:2"] [data-action="reject"]').textContent(), 'Send back');
+  assert.ok(meta.actions.top >= meta.text.bottom - 1, 'under the text');
+  assert.equal(await page.locator('#h5-needs-sheet .h5-needs-row[data-key="local:2"] [data-action="reject"]').textContent(), 'Send back\u2026');
   assert.equal(await page.locator('#h5-needs-sheet .h5-needs-row[data-key="local:1"] .h5-needs-detail').textContent(), 'Run npm test?');
   const bodyBox = await rectOf(page, '#h5-needs-body');
   assert.ok(bodyBox.bottom <= footer.y + 1, `the list ends above the footer at the half stop (${bodyBox.bottom} <= ${footer.y})`);
@@ -222,6 +222,8 @@ async function phoneChecks(browser) {
   await page.locator('#h5-needs-sheet .h5-needs-row[data-key="local:2"] [data-action="confirm"]').click();
   await page.waitForFunction(() => document.querySelector('#h5-needs-count').textContent === '4');
   await page.locator('#h5-needs-sheet .h5-needs-row[data-key="local:3"] [data-action="reject"]').click();
+  await page.locator('#h5-attention-reject-reason').fill('Too long');
+  await page.locator('#h5-attention-reject-confirm').click();
   await page.waitForFunction(() => document.querySelector('#h5-needs-count').textContent === '3');
   await page.locator('#h5-needs-sheet .h5-needs-row[data-key="local:1"] [data-action="handled"]').click();
   await page.waitForFunction(() => document.querySelector('#h5-needs-count').textContent === '2');
@@ -232,14 +234,6 @@ async function phoneChecks(browser) {
   assert.deepEqual(fromSheet[2][1], { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Handled' } }, 'Handled');
   assert.deepEqual(await rowIds(page), [6, 7], 'the rows that were dealt with are gone');
   assert.match(await page.locator('.h5-notice .h5-notice-message').allTextContents().then(list => list.join('|')), /Rejected: Android notices fix/, 'the notice of a Reject, as on the page');
-  assert.ok(await page.locator('.h5-notice', { hasText: 'Add a reason' }).count() >= 1 || (await page.locator('text=Add a reason').count()) >= 1, 'the notice offers a reason and Undo');
-  // "Add a reason" of that notice opens the reason dialog here, over the sheet, and adds the note.
-  await page.locator('.h5-notice button, .h5-notice [role="button"]', { hasText: 'Add a reason' }).first().click();
-  await page.locator('#h5-attention-reject-reason').waitFor({ state: 'visible' });
-  await page.locator('#h5-attention-reject-reason').fill('Too long');
-  await page.locator('#h5-attention-reject-confirm').click();
-  await page.waitForFunction(() => !document.getElementById('h5-attention-reject'));
-  assert.deepEqual(patches(calls).at(-1)[0], '/api/attention/3');
   assert.equal(await ui(page, 'attention').then(value => value.open), false, 'the page of T-Attention did not open for it');
   await closeSheet(page);
 
@@ -250,6 +244,8 @@ async function phoneChecks(browser) {
   await page.waitForTimeout(400);
   await page.locator('#h5-attention-sheet .h5-attention-row[data-id="6"] .h5-attention-action[data-action="confirm"]').tap();
   await page.locator('#h5-attention-sheet .h5-attention-row[data-id="7"] .h5-attention-action[data-action="reject"]').tap();
+  await page.locator('#h5-attention-reject-reason').fill('Too long');
+  await page.locator('#h5-attention-reject-confirm').tap();
   await page.waitForFunction(count => window.H5UI.get().attention.needs === 0 || count >= 0, before);
   await page.waitForTimeout(300);
   const fromPage = patches(calls).slice(before);
@@ -392,6 +388,80 @@ async function wideChecks(browser) {
   await context.close();
 }
 
+const ASK_ITEMS = () => [
+  item(11, 'waiting_user', { title: 'Which region should the app run in', context: { tagent: { task_id: '2', terminal_id: 'd1' }, pending: { kind: 'question', text: 'Which region: eu or us? The database stays where it is, only the app moves, and the move takes about ten minutes.' } } }),
+  item(12, 'waiting_user', { title: 'Allow a command', context: { tagent: { task_id: '2', terminal_id: 'd1' }, pending: { kind: 'permission', text: 'Allow Bash: run the tests', command: 'npm test -- --watch=false --reporter=spec --test-concurrency=2 --test-name-pattern="attention"' } } }),
+  item(13, 'review', { title: 'Release notes', attention_reason: 'Finished. Review the notes.', result: 'NOTES.md holds the draft for 2.0', link_url: 'https://example.test/pr/1', link_label: 'PR #1' }),
+  item(14, 'waiting_user', { title: 'New sign-in from Linux', source: 'access-log' }),
+  item(15, 'waiting_user', { title: 'Build the app', context: { tagent: { task_id: '2', terminal_id: 'd1' }, pending: { kind: 'error', text: 'The build stopped: no space left on the device.' } } }),
+  item(16, 'todo', { title: 'Pay the invoice', source: 'user', schedule_state: 'due', next_at: AT, notes: 'Invoice 42, due today' }),
+];
+const KINDS = { 11: 'question', 12: 'permission', 13: 'review', 14: 'signin', 15: 'error', 16: 'reminder' };
+const ASK_ACTIONS = { 11: ['open-session', 'handled'], 12: ['open-session', 'handled'], 13: ['confirm', 'reject', 'open-link'], 14: ['mark-as-done', 'security'], 15: ['open-session', 'handled'], 16: ['mark-as-done', 'later'] };
+
+async function askChecks(browser, { viewport, touch = false, zh = false }) {
+  const size = touch ? 390 : 1440;
+  const { context, page, calls } = await openPage(browser, { viewport, touch, items: ASK_ITEMS() });
+  await page.waitForFunction(() => window.H5UI && window.H5UI.get().attention.status === 'ready');
+  if (zh) {
+    await page.evaluate(() => localStorage.setItem('ta-lang', 'zh'));
+    await page.reload();
+    await page.waitForFunction(() => window.H5UI && window.H5UI.get().attention.status === 'ready');
+  }
+  const suffix = `${size}${zh ? '-zh' : ''}`;
+  const look = selector => page.locator(selector).evaluate(row => ({
+    kind: row.querySelector('.h5-ask').dataset.ask,
+    actions: [...row.querySelectorAll('.h5-ask-actions [data-action]')].map(node => node.dataset.action),
+    contained: row.querySelectorAll('.h5-ask-actions .MuiButton-contained').length,
+    heights: [...row.querySelectorAll('.h5-ask-actions [data-action]')].map(node => node.getBoundingClientRect().height),
+    overflow: row.scrollWidth > row.clientWidth + 1,
+  }));
+  const check = async (selector, id) => {
+    const found = await look(selector);
+    assert.equal(found.kind, KINDS[id], `${selector}: kind`);
+    assert.deepEqual(found.actions, ASK_ACTIONS[id], `${selector}: actions`);
+    assert.equal(found.contained, 1, `${selector}: one contained button`);
+    assert.ok(found.heights.every(height => (touch ? height >= 43.99 : height <= 32)), `${selector}: ${found.heights}`);
+    assert.ok(!found.overflow, `${selector}: fits`);
+  };
+  if (touch) { await openNeeds(page); await still(page); } else await page.evaluate(() => window.H5UI.actions.openNeeds());
+  await page.locator('#h5-needs-sheet .h5-needs-row[data-key="local:12"] .h5-ask-detail').waitFor();
+  assert.deepEqual((await rowIds(page)).sort((a, b) => a - b), [11, 12, 13, 14, 15, 16]);
+  for (const id of [11, 12, 13, 14, 15, 16]) await check(`#h5-needs-sheet .h5-needs-row[data-key="local:${id}"]`, id);
+  const command = page.locator('#h5-needs-sheet .h5-needs-row[data-key="local:12"] .h5-ask-detail');
+  assert.equal(await command.getAttribute('data-detail'), 'command');
+  assert.match(await command.getAttribute('title'), /test-name-pattern/);
+  await shot(page, `needs-sheet-asks-${suffix}.png`);
+  if (touch) { await page.evaluate(() => { const body = document.querySelector('#h5-needs-body'); body.scrollTop = body.scrollHeight; }); await shot(page, `needs-sheet-asks-end-${suffix}.png`); }
+  if (!zh) {
+    // Send back asks for the reason first; "It was me" closes the sign-in; "Not me" opens the devices of Settings.
+    await page.locator('#h5-needs-sheet .h5-needs-row[data-key="local:14"] [data-action="mark-as-done"]').click();
+    await page.waitForFunction(() => !document.querySelector('#h5-needs-sheet .h5-needs-row[data-key="local:14"]'));
+    assert.deepEqual(patches(calls).at(-1), ['/api/attention/14', { status: 'done' }]);
+  }
+  await page.evaluate(() => window.H5UI.actions.closeNeeds());
+  await page.waitForFunction(() => !window.H5UI.get().needsOpen && !document.querySelector('#h5-needs-sheet .h5-needs-row'));
+  await page.evaluate(() => window.H5UI.actions.openAttention());
+  const listRow = id => `#h5-attention-sheet .h5-attention-row[data-id="${id}"]`;
+  await page.locator(listRow(11)).waitFor();
+  await page.waitForTimeout(500);
+  for (const id of zh ? [11, 12, 13, 14, 15] : [11, 12, 13, 15]) await check(listRow(id), id);
+  assert.equal(await page.locator(`${listRow(16)} .h5-ask`).count(), 0, 'a due reminder stays in To do as before');
+  await shot(page, `needs-group-asks-${suffix}.png`);
+  await page.evaluate(() => { const body = document.querySelector('#h5-attention-body'); body.scrollTop = body.scrollHeight; });
+  await shot(page, `needs-group-asks-end-${suffix}.png`);
+  if (!zh && !touch) {
+    await page.locator(`${listRow(13)} [data-action="reject"]`).click();
+    await page.locator('#h5-attention-reject').waitFor();
+    assert.equal(patches(calls).length, 1, 'nothing is sent before the reason');
+    await page.keyboard.press('Escape');
+    await page.locator('#h5-attention-reject').waitFor({ state: 'detached' });
+    await page.locator(`${listRow(11)} [data-action="open-session"]`).click();
+    await page.waitForFunction(() => window.sockets.some(socket => socket.url.includes('d1')));
+  }
+  await context.close();
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -401,6 +471,10 @@ async function wideChecks(browser) {
     console.log('needs sheet, reduced motion: ok');
     await wideChecks(browser);
     console.log('needs sheet, wide: ok');
+    for (const [viewport, touch] of [[{ width: 1440, height: 900 }, false], [{ width: 390, height: 844 }, true]]) {
+      for (const zh of [false, true]) await askChecks(browser, { viewport, touch, zh });
+    }
+    console.log('needs sheet, one ask of each kind: ok');
   } finally {
     await browser.close();
   }

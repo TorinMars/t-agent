@@ -4082,6 +4082,10 @@ I18n.add({
   "This skill is not known on this device. Update T-Agent first.": "这台设备不认识这个 skill。请先更新 T-Agent。",
   "The session could not be continued. Try again.": "会话没能继续。请重试。",
   "The shared rules could not be saved. Try again.": "共享规则没有保存成功。请重试。",
+  // ---- The small Settings groups as rows: usage recording, apps, agent changes, version, environment (feat/settings-small) ----
+  "Button use": "按钮使用情况",
+  "Which button, where and when; never what you type. It stays on your machines.": "哪个按钮、在哪里、什么时候；不记录你输入的内容。只保存在你自己的机器上。",
+  "How long the page and sessions are in use; no text or commands. It stays on your machines.": "页面和会话使用了多久；不含任何文字或命令。只保存在你自己的机器上。",
   // ---- Keys and storage as rows that open their form (SettingRows.jsx, keys-rows.mjs) ----
   "The keys of cloud storage and of model providers for Claude sessions. A key is stored encrypted and never shown again.": "云存储的密钥，以及 Claude 会话可以使用的模型服务商的密钥。密钥加密保存，不会再次显示。",
   "File storage": "文件存储",

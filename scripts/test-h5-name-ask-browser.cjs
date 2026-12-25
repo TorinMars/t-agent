@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { closesWithExit } = require('./h5-exit-helper.cjs');
 const { settled } = require('./browser-test-wait.cjs');
 
 // A temporary data folder, so nothing here can reach the person's own data (the page itself only talks to the mocked routes).
@@ -138,8 +139,7 @@ async function checks(t) {
   server.naming.cl1 = request('aaaaaaaa-1111-4222-8333-444455556662');
   await dialog(page).waitFor(SHORT);
   await settled(page);
-  await press(page.locator('#h5-name-ask-skip'));
-  await dialog(page).waitFor({ state: 'detached', ...SHORT });
+  await closesWithExit(page, '#h5-name-ask-skip', '#h5-name-ask');
   assert.deepEqual(server.patches, [['cl1', { dismiss_naming: true }]], `${size}: Skip ends the request without a name`);
   server.patches.length = 0;
   server.naming.cl1 = request('aaaaaaaa-1111-4222-8333-444455556663');

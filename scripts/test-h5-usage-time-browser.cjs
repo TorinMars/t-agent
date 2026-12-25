@@ -11,6 +11,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { closesWithExit } = require('./h5-exit-helper.cjs');
 const { settled } = require('./browser-test-wait.cjs');
 
 const root = path.resolve(__dirname, '..');
@@ -498,8 +499,7 @@ async function checkRemember(page, server, { touch }) {
   await press(page, touch, page.locator('#h5-session-menu [role="menuitem"]', { hasText: 'Remember this' }));
   await page.locator('#h5-task-dialog.h5-remember-dialog').waitFor({ state: 'visible' });
   await page.locator('#h5-remember-text').fill('not this one');
-  await press(page, touch, page.locator('#h5-task-dialog-cancel'));
-  await page.locator('#h5-task-dialog').waitFor({ state: 'detached' });
+  await closesWithExit(page, '#h5-task-dialog-cancel', '#h5-task-dialog');
   assert.equal(server.notes.length, count);
 }
 

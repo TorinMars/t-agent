@@ -14,6 +14,7 @@ import RadioGroup from '@mui/material/RadioGroup';
 import TextField from './TextField.jsx';
 import Typography from '@mui/material/Typography';
 import { DialogError, api, confirmAsk, errorText, named, t, tfill, keep } from './common.jsx';
+import { Held } from './held-dialog.jsx';
 import { Icon } from './Icons.jsx';
 import { Hint, Section, SwitchRow } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
@@ -128,7 +129,7 @@ function useSubscriptions(active, proxy) {
 }
 
 // The form of one subscription: the name and the address. The address is never shown again (the page only has a hint of it), so an edit leaves it empty to keep it.
-function SubscriptionForm({ entry, onClose, onSaved }) {
+function SubscriptionForm({ entry, onClose, onSaved, held }) {
   const adding = !entry;
   const [name, setName] = useState(entry ? entry.name : '');
   const [url, setUrl] = useState('');
@@ -153,7 +154,7 @@ function SubscriptionForm({ entry, onClose, onSaved }) {
   };
   const missing = adding ? !name.trim() || !url.trim() : isDefault && !url.trim();
   return (
-    <Dialog id="h5-subscription-form-dialog" open onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="h5-subscription-form-title">
+    <Dialog id="h5-subscription-form-dialog" {...held} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="h5-subscription-form-title">
       <Box component="form" id="h5-subscription-form" autoComplete="off" onSubmit={submit}>
         <DialogTitle id="h5-subscription-form-title">{adding ? t('Add subscription') : t('Edit subscription')}</DialogTitle>
         <DialogContent>
@@ -179,7 +180,7 @@ function SubscriptionForm({ entry, onClose, onSaved }) {
 
 // The dialog "Manage subscriptions": the list (name, a hint of the address, the count of nodes or the last error), add, edit, update now and delete. A deletion asks first:
 // the address of a subscription cannot be put back ("Deleting and undo" in docs/design/deleting-and-undo.md). The default cannot be deleted here.
-function SubscriptionsDialog({ list, max, reload, onClose, ui }) {
+function SubscriptionsDialog({ list, max, reload, onClose, ui, held }) {
   const [form, setForm] = useState(null); // null, 'add' or the entry being edited
   const [working, setWorking] = useState('');
   const entries = list || [];
@@ -193,7 +194,7 @@ function SubscriptionsDialog({ list, max, reload, onClose, ui }) {
   };
   return (
     <>
-      <Dialog id="h5-subscriptions-dialog" open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="h5-subscriptions-title">
+      <Dialog id="h5-subscriptions-dialog" {...held} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="h5-subscriptions-title">
         <DialogTitle id="h5-subscriptions-title">{t(SUBSCRIPTIONS_MANAGE)}</DialogTitle>
         <DialogContent dividers sx={{ px: 0, py: 0 }}>
           <DialogContentText variant="body2" sx={{ ...DIALOG_SIDE, py: 1.5 }}>{t('The list is shared by all your engines. Each engine chooses its own subscription for its proxy; your phones use the one chosen in the Android app.')}</DialogContentText>
@@ -222,7 +223,7 @@ function SubscriptionsDialog({ list, max, reload, onClose, ui }) {
           <Button id="h5-subscriptions-close" onClick={onClose}>{t('Close')}</Button>
         </DialogActions>
       </Dialog>
-      {form ? <SubscriptionForm entry={form === 'add' ? null : form} onClose={() => setForm(null)} onSaved={() => { setForm(null); void reload(); }} /> : null}
+      <Held value={form}>{(shown, formHeld) => <SubscriptionForm entry={shown === 'add' ? null : shown} onClose={() => setForm(null)} onSaved={() => { setForm(null); void reload(); }} held={formHeld} />}</Held>
     </>
   );
 }
@@ -245,7 +246,7 @@ function SubscriptionChoice({ proxy, busy, change, ui, active }) {
       <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
         <Button id="h5-engine-proxy-subscriptions-manage" size="small" onClick={() => setOpen(true)}>{t(SUBSCRIPTIONS_MANAGE)}</Button>
       </Box>
-      {open ? <SubscriptionsDialog list={list} max={max} reload={reload} ui={ui} onClose={() => { setOpen(false); void reload(); }} /> : null}
+      <Held value={open}>{(shown, held) => <SubscriptionsDialog list={list} max={max} reload={reload} ui={ui} onClose={() => { setOpen(false); void reload(); }} held={held} />}</Held>
     </Box>
   );
 }

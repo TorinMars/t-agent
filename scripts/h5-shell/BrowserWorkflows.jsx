@@ -13,6 +13,7 @@ import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
 import Typography from '@mui/material/Typography';
 import { Pill, DialogError, api, confirmAsk, errorText, named, t, keep } from './common.jsx';
+import { Held } from './held-dialog.jsx';
 import { Feedback, Field, Hint, Section, SettingsNav, useFeedback } from './Form.jsx';
 import TextField from './TextField.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
@@ -23,7 +24,7 @@ import {
   REFRESH_MS, anyRunning, changed, countText, foundInputs, formState, lastRunLine, nameProblem, normalizeList, patchBody, recordingRow, runRow, sentenceParts,
   sourceLine, stepLines, suggestedName, warningLines, withValues,
 } from './browser-workflows-model.mjs';
-import { screenDialog, useLeave } from './screen-dialog.mjs';
+import { screenDialog } from './screen-dialog.mjs';
 
 // "Browser workflows", a part of the Settings group "Plugin market" (`#h5-sec-browser-workflows`), directly above the Site library ("Settings: Browser
 // workflows" in docs/design/browser-workflows.md): the steps an agent session runs again. The list (GET /api/browser-workflows, read each time the group
@@ -86,10 +87,9 @@ const Chip = ({ tone, text }) => <Pill className="h5-workflow-chip" data-tone={t
 
 // ---- The workflow dialog ----
 
-function WorkflowDialog({ id, engine, onClose, onChanged }) {
+function WorkflowDialog({ id, engine, onClose, onChanged, held }) {
   const wide = useWide();
-  const sheet = useLeave(!wide); // on a phone it goes back up before the owner removes it
-  const close = () => sheet.leave(onClose);
+  const close = onClose; // <Held> keeps the dialog until it has gone
   const [data, setData] = useState(null);
   const [form, setForm] = useState({ name: '', values: {} });
   const [busy, setBusy] = useState(false);
@@ -152,8 +152,8 @@ function WorkflowDialog({ id, engine, onClose, onChanged }) {
   const source = workflow ? sourceLine(workflow, Date.now(), { lang: lang() }) : '';
   return (
     <Dialog
-      open={sheet.open} onClose={busy ? undefined : close} {...screenDialog(!wide)} fullWidth maxWidth="sm" id="h5-workflow-dialog" aria-labelledby="h5-workflow-title"
-      slotProps={{ transition: { onExited: sheet.onExited }, paper: { component: 'form', noValidate: true, onSubmit: save, sx: wide ? null : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
+      {...held} onClose={busy ? undefined : close} {...screenDialog(!wide)} fullWidth maxWidth="sm" id="h5-workflow-dialog" aria-labelledby="h5-workflow-title"
+      slotProps={{ ...held.slotProps, paper: { component: 'form', noValidate: true, onSubmit: save, sx: wide ? null : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
     >
       <DialogTitle component="div" sx={wide ? undefined : { display: 'flex', alignItems: 'center', gap: 1, px: 0.5, py: 1, borderBottom: 1, borderColor: 'divider' }}>
         {wide ? null : <IconButton id="h5-workflow-close" {...named(t('Close'))} onClick={close} disabled={busy}><Icon name="close" size={22} /></IconButton>}
@@ -231,7 +231,7 @@ function WithName({ text, name }) {
   return <>{text.slice(0, at)}<Box component="b" translate="no" sx={{ fontWeight: 500, color: 'text.primary' }}>{name}</Box>{text.slice(at + name.length)}</>;
 }
 
-function NewDialog({ engine, onClose, onCreated }) {
+function NewDialog({ engine, onClose, onCreated, held }) {
   const [step, setStep] = useState('pick'); // 'pick' | 'preview'
   const [list, setList] = useState(null); // { engine, recordings } once read
   const [picked, setPicked] = useState('');
@@ -285,8 +285,8 @@ function NewDialog({ engine, onClose, onCreated }) {
   const found = wf ? foundInputs(wf) : [];
   return (
     <Dialog
-      open onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" id="h5-workflow-new" aria-labelledby="h5-workflow-new-title"
-      slotProps={{ paper: { component: 'form', noValidate: true, onSubmit: event => { event.preventDefault(); if (step === 'pick') void next(); else void create(); } } }}
+      {...held} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" id="h5-workflow-new" aria-labelledby="h5-workflow-new-title"
+      slotProps={{ ...held.slotProps, paper: { component: 'form', noValidate: true, onSubmit: event => { event.preventDefault(); if (step === 'pick') void next(); else void create(); } } }}
     >
       <DialogTitle id="h5-workflow-new-title">{t('New workflow from a recording')}</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pt: '8px !important' }}>
@@ -436,8 +436,8 @@ export function BrowserWorkflowsSection({ opened }) {
         ) : null}
       </Box>
       <Feedback id="h5-browser-workflows-feedback" feedback={feedback} />
-      {openId ? <WorkflowDialog id={openId} engine={data && data.engine} onClose={() => setOpenId(null)} onChanged={() => void load()} /> : null}
-      {creating ? <NewDialog engine={data && data.engine} onClose={() => setCreating(false)} onCreated={id => { setCreating(false); void load(); if (id) setOpenId(id); }} /> : null}
+      <Held value={openId}>{(id, held) => <WorkflowDialog id={id} engine={data && data.engine} onClose={() => setOpenId(null)} onChanged={() => void load()} held={held} />}</Held>
+      <Held value={creating}>{(shown, held) => <NewDialog engine={data && data.engine} onClose={() => setCreating(false)} onCreated={id => { setCreating(false); void load(); if (id) setOpenId(id); }} held={held} />}</Held>
     </Section>
   );
 }

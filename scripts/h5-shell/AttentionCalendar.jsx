@@ -16,6 +16,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import { DialogError, deviceParts, deviceText, errorText, named, t, useShared, keep } from './common.jsx';
+import { Held } from './held-dialog.jsx';
 import { writeShared } from './shared-store.mjs';
 import { DeviceTag } from './TaskDrawer.jsx';
 import { shortName } from './task-order.mjs';
@@ -205,9 +206,9 @@ function Legend() {
 }
 
 // "N to do without a date": the open items with neither a schedule nor a due date, in a dialog of the one pattern; a tap opens the item.
-function UndatedDialog({ items, tagOf, onOpen, onClose }) {
+function UndatedDialog({ items, tagOf, onOpen, onClose, held }) {
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="h5-cal-undated-title" id="h5-cal-undated-dialog">
+    <Dialog {...held} onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="h5-cal-undated-title" id="h5-cal-undated-dialog">
       <DialogTitle id="h5-cal-undated-title">{t('To do without a date')}</DialogTitle>
       <DialogContent dividers sx={{ px: 1 }}>
         <Box role="list">
@@ -569,7 +570,7 @@ export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen,
         </Fab>
       )}
       {adding ? <NewEventDialog ui={ui} state={state} engines={engines} date={adding.date} slot={adding.minutes} wide={wide} onClose={() => setAdding(null)} /> : null}
-      {undated ? <UndatedDialog items={noDate} tagOf={tagOf} onOpen={key => { setUndated(false); onOpen(key); }} onClose={() => setUndated(false)} /> : null}
+      <Held value={undated}>{(shown, held) => <UndatedDialog items={noDate} tagOf={tagOf} onOpen={key => { setUndated(false); onOpen(key); }} onClose={() => setUndated(false)} held={held} />}</Held>
     </Box>
   );
 }

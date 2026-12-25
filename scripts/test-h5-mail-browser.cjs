@@ -16,6 +16,7 @@ const { opensFromTop, closesToTop } = require('./h5-layer-motion.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { closesWithExit } = require('./h5-exit-helper.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -383,6 +384,10 @@ const calls = (model, prefix) => model.calls.filter(call => call.startsWith(pref
       await press(page.locator('#h5-mail-edit-save'));
       await page.waitForFunction(() => document.querySelectorAll('.h5-mail-account')[1].textContent.includes('Spare'));
       assert.match(calls(model, 'PATCH /api/mail/accounts/')[0], /\{"label":"Spare"\}$/, 'an empty code is not sent');
+      await page.locator('#h5-mail-edit').waitFor({ state: 'detached' });
+      await press(page.locator('.h5-mail-account').nth(1).locator('.h5-mail-account-edit'));
+      await page.locator('#h5-mail-edit-label').waitFor();
+      await closesWithExit(page, '#h5-mail-edit .MuiDialogActions-root button:first-child', '#h5-mail-edit');
 
       await press(page.locator('.h5-mail-account').nth(1).locator('.h5-mail-account-remove'));
       await page.locator('.MuiDialog-paper:has-text("Remove this mailbox?")').waitFor();

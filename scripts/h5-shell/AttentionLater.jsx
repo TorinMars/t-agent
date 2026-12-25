@@ -9,6 +9,7 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Box from '@mui/material/Box';
 import { t } from './common.jsx';
+import { Held } from './held-dialog.jsx';
 import TextField from './TextField.jsx';
 import { clockOf, laterChoices, localStamp } from './attention-model.mjs';
 
@@ -20,13 +21,13 @@ import { clockOf, laterChoices, localStamp } from './attention-model.mjs';
 
 // The date and time dialog: the date and the time as the edit view's fields, in the one dialog pattern (Cancel first, a contained button for the form that
 // saves). `initial`: the Date it opens at. `onPick(date)`: a time that lies ahead.
-export function PickTimeDialog({ title, confirm, initial, onCancel, onPick, id = 'h5-attention-pick' }) {
+export function PickTimeDialog({ title, confirm, initial, onCancel, onPick, held, id = 'h5-attention-pick' }) {
   const [date, setDate] = useState(() => localStamp(initial).slice(0, 10));
   const [time, setTime] = useState(() => clockOf(initial));
   const picked = /^\d{4}-\d{2}-\d{2}$/.test(date) && /^\d{2}:\d{2}$/.test(time) ? new Date(`${date}T${time}`) : null;
   const ahead = Boolean(picked) && Number.isFinite(picked.getTime()) && picked.getTime() > Date.now();
   return (
-    <Dialog open onClose={onCancel} fullWidth maxWidth="xs" id={id} aria-labelledby={`${id}-title`}>
+    <Dialog {...held} onClose={onCancel} fullWidth maxWidth="xs" id={id} aria-labelledby={`${id}-title`}>
       <Box component="form" onSubmit={event => { event.preventDefault(); if (ahead) onPick(picked); }}>
         <DialogTitle id={`${id}-title`}>{t(title)}</DialogTitle>
         <DialogContent sx={{ display: 'flex', gap: 2, pt: 1 }}>
@@ -53,23 +54,24 @@ export function AttentionLater({ state, ui }) {
   const [picking, setPicking] = useState(false);
   useEffect(() => { setPicking(false); }, [nonce]);
   const choices = useMemo(() => laterChoices(new Date()), [nonce]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!later) return null;
   const close = () => ui.actions.closeAttentionLater();
-  const move = at => { close(); void ui.actions.attentionLaterTo(later.key, at); };
+  const move = (key, at) => { close(); void ui.actions.attentionLaterTo(key, at); };
   return (
     <>
-      <Menu
+      {later ? <Menu
         id="h5-attention-later" open={!picking} onClose={close} anchorReference="anchorPosition" anchorPosition={{ top: later.y, left: later.x }}
         transformOrigin={{ vertical: 'top', horizontal: later.align === 'center' ? 'center' : 'right' }}
         slotProps={{ list: { 'aria-label': t('Later') } }}
       >
         {choices.map(choice => (
-          <MenuItem key={choice.id} className="h5-attention-later-choice" data-choice={choice.id} onClick={() => move(choice.at)}>{`${t(choice.label)} · ${choice.time}`}</MenuItem>
+          <MenuItem key={choice.id} className="h5-attention-later-choice" data-choice={choice.id} onClick={() => move(later.key, choice.at)}>{`${t(choice.label)} · ${choice.time}`}</MenuItem>
         ))}
         <Divider />
         <MenuItem className="h5-attention-later-choice" data-choice="pick" onClick={() => setPicking(true)}>{t('Pick a time…')}</MenuItem>
-      </Menu>
-      {picking ? <PickTimeDialog title="Pick a time" confirm="Move" initial={tomorrowAt(9)} onCancel={close} onPick={move} id="h5-attention-later-pick" /> : null}
+      </Menu> : null}
+      <Held value={picking ? later : null}>
+        {(shown, held) => <PickTimeDialog title="Pick a time" confirm="Move" initial={tomorrowAt(9)} onCancel={close} onPick={at => move(shown.key, at)} held={held} id="h5-attention-later-pick" />}
+      </Held>
     </>
   );
 }

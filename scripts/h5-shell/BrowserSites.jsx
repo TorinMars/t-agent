@@ -9,6 +9,7 @@ import Typography from '@mui/material/Typography';
 import IconButton from '@mui/material/IconButton';
 import { Icon } from './Icons.jsx';
 import { api, errorText, named, t, keep } from './common.jsx';
+import { Held } from './held-dialog.jsx';
 import { Feedback, Hint, Section, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 
@@ -19,7 +20,7 @@ import { ScopeLabel } from './ScopeLabel.jsx';
 // translated; the headings are. The summary is shown as its Markdown source (kept readable, never rendered as HTML, so nothing a site stored can run).
 const BASE = '/api/browser-sites';
 
-function EntryDialog({ site, onClose, onDeleted, say }) {
+function EntryDialog({ site, onClose, onDeleted, say, held }) {
   const [entry, setEntry] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -37,7 +38,7 @@ function EntryDialog({ site, onClose, onDeleted, say }) {
     finally { setBusy(false); }
   };
   return (
-    <Dialog open fullWidth maxWidth="sm" onClose={busy ? undefined : onClose} aria-labelledby="h5-site-entry-title" slotProps={{ paper: { className: 'h5-site-entry' } }}>
+    <Dialog {...held} fullWidth maxWidth="sm" onClose={busy ? undefined : onClose} aria-labelledby="h5-site-entry-title" slotProps={{ ...held.slotProps, paper: { className: 'h5-site-entry' } }}>
       <DialogTitle id="h5-site-entry-title" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, pr: 1 }}>
         <Box component="span" translate="no" sx={{ overflowWrap: 'anywhere', fontFamily: 'monospace' }}>{entry && entry.title ? entry.title : site}</Box>
         <IconButton {...named(t('Close'))} edge="end" onClick={onClose} disabled={busy}><Icon name="close" size={22} /></IconButton>
@@ -111,7 +112,7 @@ export function BrowserSitesSection({ opened }) {
         )) : <Hint id="h5-browser-sites-empty">{t('No sites yet. Agent sessions add entries as they explore the web with the browser extension.')}</Hint>}
       </Box>
       <Feedback id="h5-browser-sites-feedback" feedback={feedback} />
-      {open ? <EntryDialog site={open} onClose={() => setOpen(null)} onDeleted={() => void load()} say={say} /> : null}
+      <Held value={open}>{(site, held) => <EntryDialog site={site} onClose={() => setOpen(null)} onDeleted={() => void load()} say={say} held={held} />}</Held>
     </Section>
   );
 }

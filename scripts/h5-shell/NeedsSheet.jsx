@@ -5,6 +5,7 @@ import Drawer from '@mui/material/Drawer';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import { t } from './common.jsx';
+import { Held } from './held-dialog.jsx';
 import { Icon } from './Icons.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
 import { ASK_RUN, RejectDialog, useRowActions } from './attention-actions.jsx';
@@ -80,7 +81,7 @@ export function NeedsSheet({ state, ui }) {
       <Button id="h5-needs-new-task" variant="outlined" color="primary" fullWidth startIcon={<Icon name="add" size={18} />} onClick={newTask} sx={{ minHeight: 40, [TOUCH]: { minHeight: 44 } }}>{t('New task')}</Button>
     </Box>
   );
-  const dialog = reasonItem ? <RejectDialog key={keyOf(reasonItem)} item={reasonItem} sendBack={actions.sendingBack} onCancel={() => actions.setReasoning(null)} onReject={actions.submitReason} /> : null;
+  const dialog = <Held value={reasonItem}>{(item, held) => <RejectDialog key={keyOf(item)} item={item} sendBack={actions.sendingBack} onCancel={() => actions.setReasoning(null)} onReject={actions.submitReason} held={held} />}</Held>;
 
   if (wide) {
     return (

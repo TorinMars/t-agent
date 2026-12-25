@@ -229,7 +229,7 @@ export function panelIn(el, { switching = false, inPlace = false } = {}) {
   let at = 0;
   let slide = !inPlace || Boolean(from);
   if (slide && !from && !switching && opening) {
-    const plate = running(opening.plate, 'panel-in');
+    const plate = panelAnimations(opening.plate).find(animation => animation.playState !== 'finished'); // its slide has not ended
     if (plate) at = plate.currentTime || 0;
     else if (!opening.covered) slide = false;
   }

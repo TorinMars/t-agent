@@ -64,7 +64,9 @@ export function startPanels(ui, { doc = document, later = run => setTimeout(run,
         switching = false;
         left = shown;
         const held = doc.activeElement;
-        soon(() => { left = null; release(held); });
+        // The focus goes back as the close starts (the panel is still on its way up, inert: PanelDrop.jsx), so what is typed then reaches the page. The late
+        // half is for what is not there yet. A phone's page is a modal that still holds the focus here: only the late half.
+        soon(() => { left = null; release(held); if (ui.get().wide) restore(); });
         later(restore);
       } else {
         switching = shown !== null || left !== null;

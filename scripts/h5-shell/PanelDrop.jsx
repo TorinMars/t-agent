@@ -27,7 +27,9 @@ export const PanelDrop = forwardRef(function PanelDrop({ in: open, children, onE
       el.style.visibility = '';
       if (onEnter) onEnter(el, true);
       // A replaced panel is held by its modal (below); one on its way up is turned round by `panelIn`.
-      const inPlace = panelUnhold(el.closest('.MuiModal-root') || el);
+      const root = el.closest('.MuiModal-root');
+      const inPlace = panelUnhold(root || el);
+      if (root) root.inert = false;
       panelIn(el, { switching: isSwitching(), inPlace });
       return;
     }
@@ -35,7 +37,10 @@ export const PanelDrop = forwardRef(function PanelDrop({ in: open, children, onE
     shown.current = false;
     const done = () => { gone.current = true; el.style.visibility = 'hidden'; if (exited.current) exited.current(el); };
     const now = currentPanel();
-    if (now && now !== panel.current) { panelHold(el.closest('.MuiModal-root') || el, done); return; }
+    const root = el.closest('.MuiModal-root');
+    if (now && now !== panel.current) { panelHold(root || el, done); return; }
+    // On its way up it takes no press and no key; the session page under it does.
+    if (root) root.inert = true;
     const animation = panelOut(el);
     if (animation) animation.onfinish = done;
     else done();

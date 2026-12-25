@@ -329,11 +329,14 @@ function Learn({ state, ui }) {
 
   if (coachSupport === null) {
     // One request decides between the coach and the home: a quiet "Loading…" until it answers (no home that turns into the coach).
-    return (
+    // On a computer it has the shape of the returns below (the Listen node, then the frame), so the frame stays the same element when the answer comes:
+    // a new one would come down from the top a second time.
+    const loading = (
       <TopLayer id="h5-learn" surface="learn" open={page.open} wide={!phone} onClose={close} onExited={page.done} bar={!phone} title={t('Learn English')} titleId="h5-learn-title" closeId="h5-learn-close" label={t('Learn English')}>
         <Typography id="h5-learn-loading" variant="body2" color="text.secondary" sx={{ p: 3 }}>{t('Loading…')}</Typography>
       </TopLayer>
     );
+    return phone ? loading : <LearnInput.Provider value={input}>{listenNode}{loading}</LearnInput.Provider>;
   }
   if (coachOnly) {
     if (phone) return <LearnInput.Provider value={input}>{listenNode}<CoachLearnPhone {...common} view={shown} leave={leaveView} close={close} /></LearnInput.Provider>;

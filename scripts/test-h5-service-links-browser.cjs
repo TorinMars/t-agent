@@ -111,10 +111,14 @@ async function testOldServer(browser) {
   const { context, page } = await openPage(browser, { model });
   const { openSettings, openGroup } = helpers(page, false);
   await openSettings();
-  await page.waitForFunction(() => document.querySelector('#h5-set-engines'));
+  await openGroup('engines');
   await page.waitForFunction(() => performance.getEntriesByType('resource').some(entry => entry.name.endsWith('/api/service-links') && entry.responseEnd > 0));
-  assert.equal(await page.locator('#h5-sec-link').count(), 0, 'an older server shows no Link a device part');
+  await page.locator('#h5-engine-empty').waitFor();
+  assert.equal(await page.locator('#h5-link-generate, #h5-link-join').count(), 0, 'an older server has no rows that add a link');
   model.servers.push(server(7, 'Plain'));
+  await page.evaluate(() => window.H5UI.actions.closeSettings()); // the list is read when the group opens
+  await page.locator('#h5-settings').waitFor({ state: 'hidden' });
+  await openSettings();
   await openGroup('engines');
   await page.locator('.h5-engine-row[data-engine="7"]').waitFor();
   assert.ok((await engineActions(page, 7)).includes('h5-engine-edit'), 'a normal Engine keeps Edit connection');
@@ -135,7 +139,7 @@ async function testCode(browser) {
   assert.equal(await page.locator('#h5-link-code').innerText(), '123 456', 'the six digits are grouped for reading');
   assert.equal(await page.locator('#h5-link-address').innerText(), ORIGIN);
   assert.equal(await page.locator('#h5-link-address-warning').count(), 0, 'a real address has no warning');
-  assert.match(await page.locator('#h5-link-code-dialog').innerText(), /On the other service, open Settings → Connection → Link a device \(Settings → Linked services on older versions\) and enter this address and code\./);
+  assert.match(await page.locator('#h5-link-code-dialog').innerText(), /On the other service, open Settings → Engines → Join another service \(Settings → Connection → Link a device on older versions\) and enter this address and code\./);
   await tap('#h5-link-copy');
   await page.waitForFunction(() => window.copied.length === 1);
   assert.deepEqual(await page.evaluate(() => window.copied), [`${ORIGIN} 123456`], 'Copy gives the address and the code in one line, the code without a space');
@@ -224,7 +228,7 @@ async function testJoin(browser) {
   const { press, tap, openSettings, openGroup, shot, settled } = helpers(page, false);
   await openSettings();
   await openGroup('service-links');
-  await page.locator('#h5-link-empty').waitFor();
+  await page.locator('#h5-engine-empty').waitFor();
   await tap('#h5-link-join');
   await page.locator('#h5-link-url').waitFor();
   await settled();
@@ -322,7 +326,7 @@ async function testJoin(browser) {
   // The switch is the shared "Show in task list" setting (hidden devices); the old line at the bottom of the card is gone.
   assert.equal(await page.locator('#h5-link-feedback').innerText().catch(() => ''), '');
   await page.locator('.h5-link-row[data-link="new-join"]').waitFor({ state: 'attached' });
-  assert.match(await page.locator('.h5-link-row[data-link="new-join"] .h5-link-direction').innerText(), /Joined using a code/);
+  assert.match(await page.locator('.h5-link-row[data-link="new-join"] .h5-engine-linked').innerText(), /linked, joined with a code/);
   assert.deepEqual(model.calls.filter(call => call.pathname.endsWith('/join')).at(-1).body, { url: 'http://10.0.0.9', code: '123456', confirm: true }, 'without a port, no port is sent');
   // Done closes the dialog.
   await tap('#h5-link-join-done');
@@ -370,18 +374,25 @@ async function testListAndEngines(browser, { width = 390, wide = false, shots = 
   await openGroup('service-links');
   await page.locator('.h5-link-row[data-link="gone"]').waitFor();
   const row = id => page.locator(`.h5-link-row[data-link="${id}"]`);
-  assert.deepEqual(await page.locator('.h5-link-status').allInnerTexts(), ['Online', 'Offline', 'Revoked'], label);
-  assert.match(await row('on').locator('.h5-link-direction').innerText(), /This service generated the code/);
-  assert.match(await row('off').locator('.h5-link-direction').innerText(), /Joined using a code.*10\.0\.0\.8/);
+  assert.deepEqual(await row('on').locator('.h5-engine-status, .h5-link-status').allInnerTexts(), ['Online'], label);
+  assert.deepEqual(await row('off').locator('.h5-engine-status, .h5-link-status').allInnerTexts(), ['Offline'], label);
+  assert.deepEqual(await row('gone').locator('.h5-link-status').allInnerTexts(), ['Revoked'], label);
+  assert.match(await row('on').locator('.h5-engine-meta').innerText(), /linked, the code was made here/);
+  assert.match(await row('off').locator('.h5-engine-meta').innerText(), /10\.0\.0\.8.*linked, joined with a code/);
   assert.match(await row('gone').locator('.h5-link-revoked').innerText(), /other service ended this link/);
-  assert.equal(await row('gone').locator('.h5-link-unlink').innerText().then(text => text.toLowerCase()), 'remove', 'a revoked row offers Remove');
-  assert.equal(await row('on').locator('.h5-link-unlink').innerText().then(text => text.toLowerCase()), 'unlink');
+  for (const [id, words] of [[8, 'Remove'], [5, 'Unlink']]) {
+    await page.locator(`.h5-engine-row[data-engine="${id}"] .h5-engine-more`).click();
+    const item = page.locator(`#h5-engine-menu-${id} .h5-engine-remove`);
+    assert.equal(await item.innerText(), words, `the menu of row ${id}`);
+    await page.keyboard.press('Escape');
+    await item.waitFor({ state: 'detached' });
+  }
   await assertFits(page, `list ${label}`, !wide);
   // The Engines list: linked rows have no edit, and their Remove leads to the Unlink confirmation.
   await openGroup('engines');
   const engine = id => page.locator(`.h5-engine-row[data-engine="${id}"]`);
   await engine(5).locator('.h5-engine-linked').waitFor();
-  assert.equal(await engine(5).locator('.h5-engine-linked').innerText(), 'Linked');
+  assert.equal(await engine(5).locator('.h5-engine-linked').innerText(), 'linked, the code was made here');
   assert.equal((await engineActions(page, 5)).includes('h5-engine-edit'), false, 'a linked row cannot be edited');
   assert.ok((await engineActions(page, 7)).includes('h5-engine-edit'), 'a normal row can');
   assert.equal(await engine(7).locator('.h5-engine-linked').count(), 0);
@@ -415,13 +426,13 @@ async function testListAndEngines(browser, { width = 390, wide = false, shots = 
   await page.waitForFunction(() => !window.H5UI.get().sources.some(item => item.key === 'remote:5'));
   assert.match(await page.locator('#h5-engines-feedback').innerText(), /Unlinked/);
   // Unlink from the list, and Remove on a revoked row; both read the Engines list again.
-  await tap('.h5-link-row[data-link="off"] .h5-link-unlink');
+  await engineAction(page, 6, 'h5-engine-remove');
   await page.locator('#h5-link-unlink-accept').waitFor();
   await settled();
   await press(page.locator('#h5-link-unlink-accept'));
   await row('off').waitFor({ state: 'detached' });
   await engine(6).waitFor({ state: 'detached' });
-  await tap('.h5-link-row[data-link="gone"] .h5-link-unlink');
+  await engineAction(page, 8, 'h5-engine-remove');
   await page.locator('#h5-link-unlink-accept').waitFor();
   await settled();
   assert.match(await page.locator('#h5-link-unlink').innerText(), /already ended this link/);
@@ -429,7 +440,7 @@ async function testListAndEngines(browser, { width = 390, wide = false, shots = 
   await row('gone').waitFor({ state: 'detached' });
   await engine(8).waitFor({ state: 'detached' });
   assert.deepEqual(model.calls.filter(call => call.method === 'DELETE').map(call => call.pathname), ['/api/service-links/on', '/api/service-links/off', '/api/service-links/gone']);
-  await page.locator('#h5-link-empty').waitFor();
+  assert.equal(await page.locator('.h5-link-row').count(), 0, 'no link is left');
   await context.close();
 }
 

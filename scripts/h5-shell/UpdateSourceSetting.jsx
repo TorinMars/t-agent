@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
-import TextField from './TextField.jsx';
-import { SwitchRow } from './Form.jsx';
+import { ChoiceRow, SwitchSettingRow } from './SettingRows.jsx';
 import { api, t, tfill, keep } from './common.jsx';
 import { mainErrorText } from './update-source-text.mjs';
 
@@ -12,7 +11,6 @@ const OPTIONS = [['auto', 'Automatic'], ['main', 'The main engine'], ['github', 
 
 export function UpdateSourceSetting({ path, opened }) {
   const [view, setView] = useState(null);
-  const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
@@ -22,9 +20,8 @@ export function UpdateSourceSetting({ path, opened }) {
   }, [path, opened]);
   if (!view || (view.setting === 'auto' && (view.note === 'NO_MAIN' || view.note === 'SELF'))) return null;
   const save = async source => {
-    setBusy(true);
     setFailed(false);
-    try { setView(await api('PUT', path, { source })); } catch { setFailed(true); } finally { setBusy(false); }
+    try { setView(await api('PUT', path, { source })); return true; } catch { setFailed(true); return false; }
   };
   const name = view.engine_name || t('The main engine');
   const now = failed ? t('Could not save')
@@ -34,13 +31,11 @@ export function UpdateSourceSetting({ path, opened }) {
           : view.setting === 'auto' ? t('Automatic: from GitHub; from the main engine when GitHub cannot be read.')
             : t('Updates come from GitHub.');
   return (
-    <Box className="h5-update-source" sx={{ mt: 1 }}>
-      <TextField
-        id="h5-update-source-choice" select size="small" fullWidth label={t('Get updates from')} value={view.setting} disabled={busy} error={failed || Boolean(view.error)}
-        helperText={now} onChange={event => void save(event.target.value)}
-      >
-        {OPTIONS.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
-      </TextField>
+    <Box className="h5-update-source">
+      <ChoiceRow
+        id="h5-update-source-choice" title={t('Get updates from')} value={view.setting} options={OPTIONS} save={save} descId="h5-update-source-choice-helper-text"
+        desc={failed || view.error ? <Box component="span" sx={{ color: 'error.main' }}>{now}</Box> : now}
+      />
     </Box>
   );
 }
@@ -49,21 +44,16 @@ export function UpdateSourceSetting({ path, opened }) {
 // drawn on an engine without the route (an older one) or one that cannot download ahead (not a Git install).
 export function UpdateBackgroundSetting({ path, opened }) {
   const [view, setView] = useState(null);
-  const [busy, setBusy] = useState(false);
   useEffect(() => {
     let live = true;
     api('GET', path).then(next => { if (live) setView(next); }, () => { if (live) setView(null); });
     return () => { live = false; };
   }, [path, opened]);
   if (!view || !view.supported) return null;
-  const save = async enabled => {
-    setBusy(true);
-    try { setView(await api('PUT', path, { enabled })); } catch { /* the switch stays as it was */ } finally { setBusy(false); }
-  };
   return (
-    <SwitchRow
-      className="h5-update-background" inputId="h5-update-background-setting" label={t('Download updates in the background')}
-      secondary={t('A restart to use one stays your decision.')} checked={view.enabled} disabled={busy} onChange={checked => void save(checked)}
+    <SwitchSettingRow
+      className="h5-update-background" inputId="h5-update-background-setting" title={t('Download updates in the background')}
+      desc={t('A restart to use one stays your decision.')} checked={view.enabled} save={async enabled => setView(await api('PUT', path, { enabled }))}
     />
   );
 }

@@ -277,7 +277,7 @@ export function SavedMark({ id, shown }) {
 }
 
 // An option that takes effect at once: the whole row is the switch's <label>. `save(on)` stores it (see useRowSave); without it, `onChange(on)`.
-export function SwitchSettingRow({ inputId, className, title, titleId, desc = null, side = null, checked, disabled = false, save, inputLabel, extra = null, errorId, ...rest }) {
+export function SwitchSettingRow({ inputId, inputClassName, className, title, titleId, desc = null, side = null, checked, disabled = false, save, inputLabel, extra = null, errorId, ...rest }) {
   const row = useRowSave();
   const [pending, setPending] = useState(null);
   const descId = desc ? `${inputId}-desc` : undefined;
@@ -296,7 +296,7 @@ export function SwitchSettingRow({ inputId, className, title, titleId, desc = nu
           <SavedMark id={`${inputId}-saved`} shown={row.saved} />
           <Switch
             checked={pending === null ? checked : pending} disabled={off} onChange={change}
-            slotProps={{ input: { id: inputId, 'aria-label': inputLabel || (typeof title === 'string' ? title : undefined), 'aria-describedby': descId, style: INPUT_INSIDE } }}
+            slotProps={{ input: { id: inputId, className: inputClassName, 'aria-label': inputLabel || (typeof title === 'string' ? title : undefined), 'aria-describedby': descId, style: INPUT_INSIDE } }}
           />
         </>
       )}
@@ -428,17 +428,18 @@ export function ListRow({ title, detail, detailTitle, detailClassName, state = n
 
 // One thing: `icon` (optional), its `name` with `chips`, the dim line `desc` (beside the name, under it on a phone), `actions` (text buttons; on a phone
 // they stay beside it, or with `stack`, take a line of their own) and `menu` (the "⋯" button, always at the right of the first line). `tone` 'warning': a thing that needs a look, with
-// a faint tint. `nameProps` / `descProps` go to those elements.
-export function ThingRow({ icon = null, name, nameProps = {}, chips = null, desc = null, descProps = {}, actions = null, stack = false, menu = null, tone = null, className, ...rest }) {
+// a faint tint. `note` is what the thing says after itself (an error, an answer), over the whole width under the line. `nameProps` / `descProps` go to those elements.
+export function ThingRow({ icon = null, name, nameProps = {}, chips = null, desc = null, descProps = {}, actions = null, stack = false, menu = null, tone = null, note = null, className, ...rest }) {
   // Without an icon there is no column for it, so the name starts where the other rows' titles do.
-  const areas = icon ? '"icon text actions menu"' : '"text actions menu"';
+  const noteLine = note ? ` "${icon ? 'note note note note' : 'note note note'}"` : '';
+  const areas = `${icon ? '"icon text actions menu"' : '"text actions menu"'}${noteLine}`;
   return (
     <Box
       className={['h5-row', 'h5-thing-row', className].filter(Boolean).join(' ')} {...rest}
       sx={[theme => ({
         ...rowSx(theme), display: 'grid', alignItems: 'center', alignContent: 'center', columnGap: 1,
         gridTemplateColumns: icon ? 'auto minmax(0, 1fr) auto auto' : 'minmax(0, 1fr) auto auto', gridTemplateAreas: areas,
-        ...(stack ? { [NARROW]: { gridTemplateAreas: icon ? '"icon text text menu" "icon actions actions actions"' : '"text text menu" "actions actions actions"' } } : {}),
+        ...(stack ? { [NARROW]: { gridTemplateAreas: `${icon ? '"icon text text menu" "icon actions actions actions"' : '"text text menu" "actions actions actions"'}${noteLine}` } } : {}),
         ...(tone ? { backgroundColor: alpha(theme.palette[tone].main, theme.settingsLists.warnTint) } : {}),
       }), theme => denseRow(theme)]}
     >
@@ -457,6 +458,7 @@ export function ThingRow({ icon = null, name, nameProps = {}, chips = null, desc
       </Box>
       {actions ? <Box sx={{ gridArea: 'actions', display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 0.5, minWidth: 0, ...(stack ? { [NARROW]: { justifyContent: 'flex-start', marginLeft: -1 } } : {}) }}>{actions}</Box> : null}
       {menu ? <Box component="span" sx={{ gridArea: 'menu', display: 'flex', justifyContent: 'flex-end', marginRight: -1 }}>{menu}</Box> : null}
+      {note ? <Box className="h5-thing-note" sx={{ gridArea: 'note', minWidth: 0, overflowWrap: 'anywhere', '& > p': { m: 0 } }}>{note}</Box> : null}
     </Box>
   );
 }

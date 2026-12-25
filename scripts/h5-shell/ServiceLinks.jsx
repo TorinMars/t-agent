@@ -8,17 +8,16 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import Typography from '@mui/material/Typography';
 import { Icon } from './Icons.jsx';
-import { Pill, Reveal, api, t, keep } from './common.jsx';
+import { Reveal, api, t, keep } from './common.jsx';
 import { copyText } from './copy-text.mjs';
-import { Actions, Feedback, Field, Hint, Section, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
+import { Feedback, Field, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
 import { SignInOnButton } from './SignInHandover.jsx';
 import { linkLine, parseLinkPaste } from './link-paste.mjs';
-import { ScopeLabel } from './ScopeLabel.jsx';
-import { LocalOnly } from './DeviceTarget.jsx';
+import { AddRow } from './SettingRows.jsx';
 import { codeGroups, countdownText, secondsLeft } from './plugins-model.mjs';
 import { LIST, readLinks } from './service-links-read.mjs';
 
-// "Link a device" in Settings → Connection (until the sheet was tidied up the group "Linked services"): two T-Agent services that see and operate each
+// Linking in "Devices" of Settings → Engines (Engines.jsx draws the list; here are its two rows that add a device and the dialogs): two T-Agent services that see and operate each
 // other's tasks, terminals and sessions. Service A generates a 6-digit code (POST /api/service-links/code), service B enters A's address and the code
 // (POST /api/service-links/join with confirm: true). A linked service is then an ordinary remote Engine in /api/remote-servers (its row is matched by
 // `remote_server_id`), so the rest of the page does not change. See "Settings, Devices and Update" in docs/design/page-files-and-settings.md. After a join or an unlink the task list is
@@ -43,8 +42,6 @@ const LINK_ERRORS = {
 };
 const linkError = error => (LINK_ERRORS[error.message] ? t(LINK_ERRORS[error.message]) : failure(error));
 
-const STATE = { online: 'Online', offline: 'Offline', revoked: 'Revoked' };
-const STATE_TONE = { online: 'success', offline: 'error', revoked: 'warning' };
 const isLoopback = hostname => hostname === 'localhost' || hostname === '[::1]' || /^127\./.test(hostname);
 
 // The code of this service, big, with a countdown. A new link in the list while it is open means the other service used the code. There is no way to cancel a
@@ -117,7 +114,7 @@ function CodeDialog({ open, onClose, onLinked }) {
         ) : null}
         {made && !linked ? (
           <>
-            <Typography variant="body2" color="text.secondary">{t('On the other service, open Settings → Connection → Link a device (Settings → Linked services on older versions) and enter this address and code.')}</Typography>
+            <Typography variant="body2" color="text.secondary">{t('On the other service, open Settings → Engines → Join another service (Settings → Connection → Link a device on older versions) and enter this address and code.')}</Typography>
             <Typography variant="body2" component="div" sx={{ overflowWrap: 'anywhere' }}>
               {t('Address of this service:')} <Box component="code" id="h5-link-address" translate="no" sx={{ userSelect: 'all' }}>{address}</Box>
             </Typography>
@@ -253,7 +250,7 @@ function JoinDialog({ state, ui, open, onClose, onJoined }) {
   );
 }
 
-// Ends a link, from the list below and from the device list. A link the other side already ended only has its row removed, so it says that instead.
+// Ends a link, from the device list. A link the other side already ended only has its row removed, so it says that instead.
 export function UnlinkDialog({ link, onClose, onDone }) {
   const last = useRef(null);
   if (link) last.current = link; // the text stays while the dialog closes
@@ -286,57 +283,17 @@ export function UnlinkDialog({ link, onClose, onDone }) {
   );
 }
 
-function LinkRow({ link, onUnlink }) {
-  const revoked = link.state === 'revoked';
-  const direction = t(link.role === 'initiator' ? 'This service generated the code' : 'Joined using a code');
-  return (
-    <Box component="li" className="h5-link-row" data-link={link.id} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, py: 1.5, listStyle: 'none' }}>
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-        {/* The engine name of the other service (the server keeps it current); a long one is cut, the full name is its title. */}
-        <Typography component="strong" variant="subtitle1" className="h5-link-name" translate="no" title={link.name} sx={{ fontWeight: 500, minWidth: 0, flex: '1 1 auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{link.name}</Typography>
-        <Pill className="h5-link-status" tone={STATE_TONE[link.state] || 'default'} label={t(STATE[link.state] || 'Unknown')} sx={{ flexShrink: 0 }} />
-      </Box>
-      <Typography className="h5-link-direction" variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{[direction, link.peer_url].filter(Boolean).join(' · ')}</Typography>
-      {revoked ? <Typography className="h5-link-revoked" variant="body2" sx={{ color: 'warning.main' }}>{t('The other service ended this link.')}</Typography> : null}
-      <Actions>
-        <Button size="small" color="error" className="h5-link-unlink" onClick={onUnlink}>{t(revoked ? 'Remove' : 'Unlink')}</Button>
-      </Actions>
-    </Box>
-  );
-}
-
-// `version` goes up after a change made here or in the device list above, which shows the same links; `opened` goes up each time the Connection group opens.
-export function ServiceLinksSection({ state, ui, version, opened, onChanged }) {
-  const [links, setLinks] = useState(null); // null: not read yet, or a server without linking; the part is then not drawn at all
+// The last two rows of "Devices" (Engines.jsx) add one: the linking code of this service, or joining with the code of another. `onChanged(key)` after a
+// link was made; `key` is the Engine whose terminals are reconnected.
+export function LinkAddRows({ state, ui, onChanged }) {
   const [generating, setGenerating] = useState(false);
   const [joining, setJoining] = useState(false);
-  const [unlinking, setUnlinking] = useState(null);
-  const [feedback, say] = useFeedback();
-  const load = async ({ keep = false } = {}) => {
-    try { setLinks(await readLinks()); if (!keep) say(''); }
-    catch (error) { say(failure(error), true); }
-  };
-  useEffect(() => { void load({ keep: true }); }, [version]); // eslint-disable-line react-hooks/exhaustive-deps -- read when the sheet opens, to know whether to draw the part
-  useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
-  const changed = async key => { onChanged(); if (ui.actions.enginesChanged) await ui.actions.enginesChanged(key); };
-  if (!links) return null;
   return (
-    <Section id="link" title="Link a device" aside={<ScopeLabel />}>
-      <LocalOnly id="h5-link-remote">
-        <Hint>{t('Linked services see and operate each other’s tasks, terminals and sessions. Generate a code on one and join with it on the other.')}</Hint>
-        <Box component="ul" id="h5-link-list" sx={{ display: 'flex', flexDirection: 'column', m: 0, p: 0, '& > li + li': { borderTop: 1, borderColor: 'divider' } }}>
-          {links.map(link => <LinkRow key={link.id} link={link} onUnlink={() => setUnlinking(link)} />)}
-        </Box>
-        {links.length ? null : <Hint id="h5-link-empty">{t('No linked devices yet')}</Hint>}
-        <Actions>
-          <Button id="h5-link-join" onClick={() => setJoining(true)}>{t('Join another service')}</Button>
-          <Button id="h5-link-generate" variant="contained" onClick={() => setGenerating(true)}>{t('Generate a linking code')}</Button>
-        </Actions>
-        <Feedback id="h5-link-feedback" feedback={feedback} />
-        <CodeDialog open={generating} onClose={() => setGenerating(false)} onLinked={() => void changed(null)} />
-        <JoinDialog state={state} ui={ui} open={joining} onClose={() => setJoining(false)} onJoined={link => void changed(linkEngineKey(link))} />
-        <UnlinkDialog link={unlinking} onClose={() => setUnlinking(null)} onDone={link => { setUnlinking(null); void changed(linkEngineKey(link)); say('Unlinked'); }} />
-      </LocalOnly>
-    </Section>
+    <>
+      <AddRow id="h5-link-generate" title={t('Generate a linking code')} desc={t('Shows a code. Enter it on the other device.')} onClick={() => setGenerating(true)} />
+      <AddRow id="h5-link-join" title={t('Join another service')} desc={t('Enter the address and the code shown on the other device.')} onClick={() => setJoining(true)} />
+      <CodeDialog open={generating} onClose={() => setGenerating(false)} onLinked={() => void onChanged(null)} />
+      <JoinDialog state={state} ui={ui} open={joining} onClose={() => setJoining(false)} onJoined={link => void onChanged(linkEngineKey(link))} />
+    </>
   );
 }

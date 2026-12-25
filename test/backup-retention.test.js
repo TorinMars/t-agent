@@ -64,6 +64,23 @@ test('the -wal and -shm files go with their backup and stay with a kept one', ()
   assert.deepEqual(remove, [day(1, 1), `${day(1, 1)}-wal`, `${day(1, 1)}-shm`]);
 });
 
+test('a protected backup stays whatever its time, and takes no place of the others', () => {
+  const names = [1, 2, 3, 4, 5, 6].map(hour => day(2, hour));
+  // The one just written by a machine whose clock went back.
+  const written = update('2020-01-01T00:00:00.000Z');
+  const { keep, remove } = planBackupPrune([...names, written, `${written}-wal`], { protect: [written] });
+  assert.deepEqual(sorted(keep), sorted([written, ...names.slice(1)]));
+  assert.deepEqual(remove, [names[0]]);
+});
+
+test('pruneBackups leaves a protected backup in place', t => {
+  const names = [1, 2, 3, 4, 5].map(hour => day(2, hour));
+  const written = update('2020-01-01T00:00:00.000Z');
+  const dir = folder(t, [...names, written]);
+  assert.deepEqual(pruneBackups(dir, { protect: [written] }).removed, []);
+  assert.ok(fs.existsSync(path.join(dir, written)));
+});
+
 test('an empty list gives an empty plan', () => {
   assert.deepEqual(planBackupPrune([]), { keep: [], remove: [] });
 });

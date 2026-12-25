@@ -11,7 +11,7 @@ for (const changed of ['public/js/mobile.js', 'services/engine-tasks.js']) {
   test(`update execution chooses restart correctly for ${changed}`, async () => {
     const commands = [], timers = [];
     let backups = 0;
-    const prunedAfter = [], logged = [];
+    const prunedAfter = [], protectedNames = [], logged = [];
     const remote = { ...require('../VERSION.json'), app_version: '99.0.0' };
     const mocks = {
       fs: { ...fs, mkdirSync() {} },
@@ -31,8 +31,9 @@ for (const changed of ['public/js/mobile.js', 'services/engine-tasks.js']) {
       runWithProgress: (label, run) => run(() => {}) },
       // The backup folder comes from the data folder; a test must never resolve the real ~/.tagent.
       '../lib/data-home': { prepare: () => ({ backupsDir: path.join(require('node:os').tmpdir(), 'update-no-restart-backups') }) },
-      '../lib/backup-retention': { pruneBackups: () => {
+      '../lib/backup-retention': { pruneBackups: (dir, options) => {
         prunedAfter.push(backups);
+        protectedNames.push(...options.protect);
         return { removed: ['a.sqlite', 'a.sqlite-wal', 'b.sqlite'], kept: ['c.sqlite'] };
       } },
       '../lib/git-update-workspace': { prepareWorkspace: async () => null, trackedChanges: async () => [], dirtyError: changes => Object.assign(new Error('WORKTREE_DIRTY'), { details: changes.join(',') }) },
@@ -45,6 +46,8 @@ for (const changed of ['public/js/mobile.js', 'services/engine-tasks.js']) {
     assert.equal(backups, 1);
     // Old backups are removed once, after the new one is written.
     assert.deepEqual(prunedAfter, [1]);
+    assert.deepEqual(protectedNames, [path.basename(state.backup_path)]);
+    assert.match(protectedNames[0], /^db-.+Z\.sqlite$/);
     assert.ok(logged.includes('Removed 2 older backups, kept 1'));
     assert.ok(commands.some(command => command[1] === 'merge'));
     const hot = changed.startsWith('public/');

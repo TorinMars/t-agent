@@ -396,6 +396,7 @@ async function checkSettings(browser, viewport, touch) {
   // Remove: the destructive confirmation (text button in the error colour after Cancel), then DELETE, and the answered list is drawn.
   await choose(page, touch, 'pk1', 'h5-passkey-remove');
   await page.locator('#h5-passkey-remove-text').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-passkey-remove-cancel', null, { timeout: 5000 }); // a destructive question starts on Cancel
   assert.equal(await page.locator('#h5-passkey-remove-title').textContent(), 'Remove iPhone?');
   assert.equal(await page.locator('#h5-passkey-remove-text').textContent(), 'This passkey will stop working on this address. You can still sign in with a code.');
   assert.deepEqual(await page.locator('#h5-passkey-remove .MuiDialogActions-root button').allTextContents(), ['Cancel', 'Remove']);

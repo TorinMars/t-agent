@@ -7,10 +7,10 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
 import Typography from '@mui/material/Typography';
 import IconButton from '@mui/material/IconButton';
+import { Icon } from './Icons.jsx';
 import { api, errorText, named, t, keep } from './common.jsx';
 import { Feedback, Hint, Section, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
-import CloseIcon from '@mui/icons-material/Close';
 
 // "Site library", a part of the Settings group "Plugin market" (`#h5-sec-browser-sites`): the site capability library (what the model has learnt
 // about each website; services/browser-sites.js, "Site library" in docs/design/site-library.md). It is read-only here plus delete; agents write it with `tcli site`.
@@ -40,7 +40,7 @@ function EntryDialog({ site, onClose, onDeleted, say }) {
     <Dialog open fullWidth maxWidth="sm" onClose={busy ? undefined : onClose} aria-labelledby="h5-site-entry-title" slotProps={{ paper: { className: 'h5-site-entry' } }}>
       <DialogTitle id="h5-site-entry-title" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, pr: 1 }}>
         <Box component="span" translate="no" sx={{ overflowWrap: 'anywhere', fontFamily: 'monospace' }}>{entry && entry.title ? entry.title : site}</Box>
-        <IconButton {...named(t('Close'))} edge="end" onClick={onClose} disabled={busy}><CloseIcon /></IconButton>
+        <IconButton {...named(t('Close'))} edge="end" onClick={onClose} disabled={busy}><Icon name="close" size={22} /></IconButton>
       </DialogTitle>
       <DialogContent dividers>
         {!entry ? <Hint id="h5-site-entry-loading">{t('Loading…')}</Hint> : (
@@ -79,7 +79,7 @@ function EntryDialog({ site, onClose, onDeleted, say }) {
         )}
       </DialogContent>
       <DialogActions>
-        <Button className="h5-site-delete" color="error" onClick={remove} disabled={busy || !entry}>{t('Delete')}</Button>
+        <Button className="h5-site-delete" color="error" onClick={remove} disabled={busy || !entry} sx={{ mr: 'auto' }}>{t('Delete')}</Button>
         <Button onClick={onClose} disabled={busy}>{t('Close')}</Button>
       </DialogActions>
     </Dialog>

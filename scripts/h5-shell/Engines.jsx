@@ -13,7 +13,6 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { DeviceName, Pill, Reveal, api, confirmAsk, deviceText, errorText, named, t, tfill, keep } from './common.jsx';
 import { Actions, EngineDialog, Feedback, Field, Group, Hint, Section, SubHeading, SwitchRow, digitsOnly, failure, useFeedback } from './Form.jsx';
 import { Icon } from './Icons.jsx';
@@ -484,7 +483,7 @@ function Advanced({ open, onToggle, children }) {
           sx={{ width: '100%', minHeight: 48, justifyContent: 'space-between', gap: 1, font: 'inherit', textAlign: 'left' }}
         >
           <Box component="span" sx={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 1, rowGap: 0.5, minWidth: 0 }}><span>{t('Advanced')}</span><ScopeLabel /></Box>
-          <ExpandMoreIcon aria-hidden="true" sx={{ color: 'text.secondary', transition: 'transform 150ms', transform: open ? 'rotate(180deg)' : 'none' }} />
+          <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary', transition: 'transform 150ms', transform: open ? 'rotate(180deg)' : 'none' }}><Icon name="down" size={16} /></Box>
         </ButtonBase>
       </SubHeading>
       <Reveal in={open} id="h5-devices-advanced" unmountOnExit={false}>

@@ -186,7 +186,7 @@ export function RemoveDialog({ browser, onClose, onDone }) {
         {error ? <Typography id="h5-browser-remove-error" role="alert" variant="body2" color="error">{error}</Typography> : null}
       </DialogContent>
       <DialogActions>
-        <Button id="h5-browser-remove-cancel" disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
+        <Button id="h5-browser-remove-cancel" autoFocus disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
         <Button id="h5-browser-remove-accept" color="error" disabled={busy} onClick={() => void remove()}>{t('Remove')}</Button>
       </DialogActions>
     </Dialog>

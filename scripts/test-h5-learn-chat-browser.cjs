@@ -431,6 +431,7 @@ const menuGone = page => page.waitForFunction(() => !document.querySelector('#h5
       const confirm = page.locator('#h5-learn-chat-delete-dialog');
       await confirm.waitFor({ state: 'visible' });
       assert.equal(await text(page, '#h5-learn-chat-delete-title'), 'Delete this chat?');
+      await page.waitForFunction(selector => { const el = document.activeElement; return Boolean(el && el.closest(selector) && el.textContent === 'Cancel'); }, '#h5-learn-chat-delete-dialog', { timeout: 5000 }); // a destructive question starts on Cancel
       assert.deepEqual(await confirm.locator('.MuiDialogActions-root button').allTextContents(), ['Cancel', 'Delete']);
       assert.ok((await page.locator('#h5-learn-chat-delete-confirm').getAttribute('class')).includes('MuiButton-colorError'), 'Delete in the error colour');
       await confirm.locator('.MuiDialogActions-root button', { hasText: 'Cancel' }).tap();

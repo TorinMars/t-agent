@@ -156,7 +156,7 @@ function ConfirmDialog({ id, open, title, text, action, busy, error, onClose, on
         {error ? <DialogError id={`${id}-error`}>{error}</DialogError> : null}
       </DialogContent>
       <DialogActions>
-        <Button id={`${id}-cancel`} disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
+        <Button id={`${id}-cancel`} autoFocus disabled={busy} onClick={onClose}>{t('Cancel')}</Button>
         <Button id={`${id}-confirm`} color="error" disabled={busy} onClick={onConfirm}>{action}</Button>
       </DialogActions>
     </Dialog>

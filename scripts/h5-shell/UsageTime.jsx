@@ -313,7 +313,7 @@ export function UsageTime({ ui, opened, shown, only = 'both' }) {
           <DialogContentText id="h5-usage-time-clear-text" variant="body2">{t('Every recorded time on the page and of the sessions is deleted, here and on the linked machines that keep the same data. This cannot be undone.')}</DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button id="h5-usage-time-clear-cancel" onClick={() => setConfirming(false)}>{t('Cancel')}</Button>
+          <Button id="h5-usage-time-clear-cancel" autoFocus onClick={() => setConfirming(false)}>{t('Cancel')}</Button>
           <Button id="h5-usage-time-clear-confirm" color="error" disabled={busy} onClick={() => void clear()}>{t('Clear')}</Button>
         </DialogActions>
       </Dialog>

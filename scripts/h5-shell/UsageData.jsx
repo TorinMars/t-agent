@@ -237,7 +237,7 @@ function UsageParts({ ui, opened }) {
           <DialogContentText id="h5-usage-clear-text" variant="body2">{t('Every recorded button press and the list of controls seen are deleted, here and on the linked machines that keep the same data. This cannot be undone.')}</DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button id="h5-usage-clear-cancel" onClick={() => setConfirming(false)}>{t('Cancel')}</Button>
+          <Button id="h5-usage-clear-cancel" autoFocus onClick={() => setConfirming(false)}>{t('Cancel')}</Button>
           <Button id="h5-usage-clear-confirm" color="error" disabled={busy} onClick={() => void clear()}>{t('Clear')}</Button>
         </DialogActions>
       </Dialog>

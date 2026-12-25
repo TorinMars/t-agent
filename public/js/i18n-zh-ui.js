@@ -4709,6 +4709,7 @@ I18n.add({
   "continue": "继续",
   // ---- Settings: T-Attention's page as rows, the notification rules as one table (NotifyRules.jsx) ----
   "to": "至",
+  "Set up a notifier": "设置通知插件",
   "When to tell me": "何时通知我",
   "Staying calm": "少打扰",
   "A task becomes": "任务变为",

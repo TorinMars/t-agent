@@ -64,7 +64,7 @@ export const PART_INFO = {
   'notifier-plugins': { title: 'Notifiers', keywords: ['notify', 'message', 'push', 'plugin'] },
   telegram: { title: 'Telegram', keywords: ['bot', 'chat', 'call', 'notify', 'login'] },
   'notify-rules': { title: 'When to tell me', keywords: ['notify', 'message', 'call', 'rules', 'Rules for all notifiers'] },
-  'attention-calm': { title: 'Staying calm', keywords: ['quiet hours', 'delay', 'limit', 'tcli notify', 'updates'] },
+  'attention-calm': { title: 'Staying calm', keywords: ['quiet hours', 'delay', 'limit', 'Updates from agents'] },
   'widget-enabled': { title: 'Show the desktop window', keywords: ['widget', 'floating window', 'Mac', 'desktop'] },
   'widget-language': { title: 'Window language', keywords: ['widget', 'language', 'desktop window'] },
   'attention-summary': { title: 'AI summary', keywords: ['summary', 'model', 'translate', 'T-Attention'] },

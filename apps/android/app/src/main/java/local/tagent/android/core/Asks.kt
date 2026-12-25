@@ -80,8 +80,11 @@ object Asks {
         AskActionId.SESSIONS -> AskWord.SHOW_SESSIONS
     }
 
+    /** The key the engine acts on: the relayed item's own ([Notice.actKey]), else the notice's when it is one; null when there is none. */
+    fun actKey(notice: Notice): String? = notice.actKey ?: notice.key?.takeIf { isPageKey(it) }
+
     /** True when the button does its action without opening the app: it needs a key the engine can act on. */
-    fun inBackground(notice: Notice, id: AskActionId): Boolean = id.inBackground && isPageKey(notice.key)
+    fun inBackground(notice: Notice, id: AskActionId): Boolean = id.inBackground && actKey(notice) != null
 
     /**
      * What a button that opens the app opens: the notice's own target for `open_link` (and for a notice whose key the page does not know), else the

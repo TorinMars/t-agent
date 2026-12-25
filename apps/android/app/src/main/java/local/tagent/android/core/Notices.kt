@@ -29,6 +29,8 @@ data class Notice(
     val quiet: Boolean = false,
     /** What an item asks of the person. */
     val ask: Ask? = null,
+    /** For an item relayed from another engine, whose [key] names nothing here: the key the buttons act by. */
+    val actKey: String? = null,
 )
 
 /** What one poll answered. */
@@ -160,6 +162,7 @@ object Notices {
             level = (map["level"] as? String)?.takeIf { it in LEVELS },
             quiet = map["quiet"] == true,
             ask = if (kind == "item") Asks.parse(map["ask"], ::lines) else null,
+            actKey = if (kind == "item") line(map["act_key"], KEY_MAX).takeIf { Asks.isPageKey(it) } else null,
         )
     }
 

@@ -82,6 +82,8 @@ function createAndroidNotifier(options = {}) {
       text: itemText(item),
       from,
       status: textOf(item.status) || null,
+      // `key` keeps one notification; a relayed item's is no item of this engine, so the buttons act by `act_key` (the key in this engine's window).
+      ...(relayed && textOf(origin.key) ? { act_key: textOf(origin.key) } : {}),
       key: Number.isSafeInteger(item.id) ? (relayed ? `${from || 'linked'}:${item.id}` : `local:${item.id}`) : null,
       target: itemTarget(item, relayed),
       scheduled: isReminder(item),

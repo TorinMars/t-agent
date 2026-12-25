@@ -15,6 +15,8 @@
 //   from       who sent it (a direct message's `from`, or the linked device), one line of at most 80 characters, or null
 //   status     the item status for kind 'item' (waiting_user, review, done, failed ...), else null
 //   key        what the notification is kept under for kind 'item' ('local:12'): the same key updates one notification instead of stacking; else null
+//   act_key    only for an item relayed from another engine that this one can name: `local:<id>` or `remote:<row>:<id>`, the key the app's buttons
+//              act by (routes/android-notices.js); left out otherwise. An older app ignores it.
 //   target     what a tap opens: a page path of the engine ('/...') or an absolute http(s) address without a user name or password, or null
 //   scheduled  true for a scheduled reminder that came due (the channel "Needs you"), else false
 //   mode       'message' (a notification) or 'call' (an alert that rings like an incoming call: the channel "Calls", a call screen); a notice of an older
@@ -48,6 +50,7 @@ const WAIT_MAX_SECONDS = 600;
 const DEVICES_MAX = 20;
 const DEVICE_FORGET_MS = 30 * 24 * 60 * 60 * 1000;
 const KINDS = ['item', 'direct', 'test'];
+const ACT_KEY = /^(?:local|remote:[1-9]\d{0,14}):[1-9]\d{0,14}$/;
 const MODES = ['message', 'call'];
 const LEVELS = ['ask', 'update', 'urgent'];
 const LIMITS = Object.freeze({ title: 200, text: 500, from: 80, status: 40, key: 64, target: 2000, device: 60, version: 20 });
@@ -99,6 +102,7 @@ function normalizeNotice(input = {}, { seq, at } = {}) {
     level: LEVELS.includes(input.level) ? input.level : null,
     quiet: input.quiet === true,
     ask: item ? cleanAsk(input.ask) : null,
+    ...(item && typeof input.act_key === 'string' && ACT_KEY.test(input.act_key) ? { act_key: input.act_key } : {}),
   };
 }
 

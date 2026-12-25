@@ -155,7 +155,7 @@ class Notifier(context: Context) {
         val background = Asks.inBackground(notice, button.id)
         val tap = if (background) {
             val intent = Intent(context, AskActionReceiver::class.java).setAction(AskActionReceiver.ACTION_ACT).setData(data)
-                .putExtra(AskActionReceiver.EXTRA_KEY, notice.key)
+                .putExtra(AskActionReceiver.EXTRA_KEY, Asks.actKey(notice))
                 .putExtra(AskActionReceiver.EXTRA_ACTION, button.id.wire)
                 .putExtra(AskActionReceiver.EXTRA_NOTIFICATION, id)
             PendingIntent.getBroadcast(context, id, intent, flags)

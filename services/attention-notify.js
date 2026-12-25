@@ -1137,12 +1137,15 @@ function createAttentionNotify(options) {
     if (typeof plugin.ready === 'function' && !plugin.ready(config)) return remember({ ...base, outcome: 'skipped', detail: 'not set up' });
     if (!counted(plugin.name, rules, message)) return remember({ ...base, outcome: 'rate_limited' });
     try {
-      await plugin.notify({
+      const result = await plugin.notify({
         reason: 'direct', mode: 'message', item: null, message: wireMessage(message), link: message.link || '',
         config, values: effectiveValues(schemaOf(plugin.name), readSettings(plugin.name, owner).values), log: (level, text) => log(level, `${plugin.name}: ${text}`),
         origin: origin ? { name: origin.name } : null, owner,
       });
-      return remember({ ...base, outcome: 'sent' });
+      // What the plugin says happened (the Android app: skipped, the app is older); one that says nothing has sent it.
+      const outcome = result && typeof result.outcome === 'string' && result.outcome ? result.outcome.slice(0, 40) : 'sent';
+      const detail = result && typeof result.detail === 'string' ? scrubSecrets(result.detail.slice(0, 300), secretsOf(plugin.name, owner)) : '';
+      return remember({ ...base, outcome, ...(detail ? { detail } : {}) });
     } catch (error) {
       return remember({ ...base, outcome: 'error', detail: scrubSecrets(safeError(error), secretsOf(plugin.name, owner)) });
     }
@@ -1153,6 +1156,8 @@ function createAttentionNotify(options) {
     try {
       const answer = await relay.send(target.peer, payload);
       if (answer.outcome === 'error') return remember({ ...base, outcome: 'relay_failed', detail: answer.detail || 'the sender could not send' });
+      // The Android app's engine says why it showed nothing (the app is older): the reason is kept, not only "skipped".
+      if (plugin.name === 'android' && answer.outcome === 'skipped' && answer.detail) return remember({ ...base, outcome: 'skipped', detail: answer.detail });
       return remember({ ...base, outcome: 'relayed', detail: answer.outcome });
     } catch (failure) {
       const offline = Boolean(failure && failure.offline);

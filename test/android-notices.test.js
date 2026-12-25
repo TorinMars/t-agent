@@ -434,6 +434,24 @@ test('server.js mounts the buttons of a notification behind the /api gate and be
   assert.ok(gate > 0 && mount > gate && attention > mount);
 });
 
+test('the key of a relayed notice is accepted by the buttons and changes the item on the engine that owns it', async t => {
+  const notices = queueLib.createAndroidNotices();
+  const plugin = createAndroidNotifier({ notices });
+  notices.begin('owner', { name: 'Pixel 8', version: '2.216.0' });
+  const item = { id: 5, title: 'On K01', status: 'waiting_user' };
+  await plugin.notify({ reason: 'status', mode: 'message', owner: 'owner', item, origin: { name: 'K01', key: 'remote:3:5' } });
+  await plugin.notify({ reason: 'status', mode: 'message', owner: 'owner', item, origin: { name: 'K01', key: null } });
+  await plugin.notify({ reason: 'status', mode: 'message', owner: 'owner', item });
+  const [relayed, unnamed, own] = notices.list('owner', 0).notices;
+  assert.deepEqual([relayed.key, relayed.act_key, relayed.target], ['K01:5', 'remote:3:5', '/']);
+  assert.deepEqual([Object.keys(unnamed), Object.keys(own), own.key], [KEYS, KEYS, 'local:5']);
+  const calls = [];
+  const items = await startItems(t, { rows: [{ id: 3 }], remoteCall: async (row, { method, path: pathname, body }) => { calls.push([row.id, method, pathname, body]); return method === 'GET' ? { item: { id: 5, status: 'waiting_user' } } : { id: 5, status: 'working' }; } });
+  assert.equal((await items.act(relayed.act_key, 'handled')).body.status, 'working');
+  assert.deepEqual(calls.map(call => call.slice(0, 3)), [[3, 'GET', '/5'], [3, 'PATCH', '/5']]);
+  assert.equal(items.updates.length, 0, 'nothing of this engine changed');
+});
+
 // ---- The notifier ----
 
 test('the manifest and the notifier: direct, message / call / off, ready only with a connected app', async () => {
@@ -636,6 +654,7 @@ function link(a, b, { online = true } = {}) {
     from.peersOf.push({ id: `link-${from.name}-${to.name}`, name: to.name, online, remoteServerId: from.peersOf.length + 1, instanceId: to.instanceId, baseUrl: to.url, token });
     to.links.push({ id: `link-${to.name}-${from.name}`, token, peer_instance_id: from.instanceId, name: from.name, revoked: false });
   }
+  for (const device of [a, b]) for (const record of device.links) record.remote_server_id = device.peersOf.find(peer => peer.name === record.name).remoteServerId;
 }
 const setOnline = (device, peerName, online) => { device.peersOf.find(peer => peer.name === peerName).online = online; device.serviceLinks.emit(`link-${device.name}-${peerName}`); };
 const relayPosts = device => device.received.filter(entry => entry.method === 'POST' && entry.path === '/v1/attention/notify-relay');
@@ -651,6 +670,8 @@ test('an item decided on an engine without an app is relayed to the linked engin
   const [notice] = noticesOf(other);
   assert.deepEqual([notice.kind, notice.title, notice.text, notice.status, notice.from, notice.key, notice.target, notice.scheduled],
     ['item', 'Item 7', 'Approve the command', 'waiting_user', 'A', 'A:7', '/', false]);
+  // The key B's own window gives the item: the buttons of the notification act by it.
+  assert.equal(notice.act_key, `remote:${other.links[0].remote_server_id}:7`);
   assert.equal(noticesOf(main).length, 0, 'A made no notice itself');
   assert.equal(relayPosts(other).length, 1, 'one delivery');
   assert.equal(JSON.parse(relayPosts(other)[0].raw).notifier, 'android');

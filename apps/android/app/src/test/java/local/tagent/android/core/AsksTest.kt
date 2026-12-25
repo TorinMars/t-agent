@@ -61,6 +61,12 @@ class AsksTest {
         val relayed = notice.copy(key = "K01:7", target = "/")
         assertEquals("a key the engine cannot act on opens the app", false, Asks.inBackground(relayed, AskActionId.CONFIRM))
         assertEquals("/", Asks.openTarget(relayed, AskActionId.CONFIRM))
+        val named = parse(full + ""","act_key":"remote:2:7"""").copy(key = "K01:7", target = "/")
+        assertEquals("remote:2:7", Asks.actKey(named))
+        assertTrue(Asks.inBackground(named, AskActionId.CONFIRM))
+        assertEquals("what opens stays", "/", Asks.openTarget(named, AskActionId.OPEN_SESSION))
+        assertNull(parse(full + ""","act_key":"K01:7"""").actKey)
+        assertEquals("local:12", Asks.actKey(parse(full)))
         assertEquals("https://t.example.com/api/attention/plugins/android/items/remote:3:7/act", Notices.actUrl("https://t.example.com/", "remote:3:7"))
     }
 

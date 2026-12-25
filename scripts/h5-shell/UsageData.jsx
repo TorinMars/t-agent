@@ -2,15 +2,10 @@ import { useContext, useEffect, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogContentText from '@mui/material/DialogContentText';
-import DialogTitle from '@mui/material/DialogTitle';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
-import { api, keep, t } from './common.jsx';
+import { api, keep, t, confirmAsk } from './common.jsx';
 import { REGISTRY } from './apps-registry.mjs';
 import { controlName, groupKey } from './usage-names.mjs';
 import { Feedback, Group, Hint, Section, SettingsNav, SubHeading, SwitchRow, failure, useFeedback } from './Form.jsx';
@@ -140,7 +135,6 @@ function UsageParts({ ui, opened }) {
   const [filter, setFilter] = useState('');
   const [summary, setSummary] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const [allUnused, setAllUnused] = useState(false);
   const [feedback, say] = useFeedback();
   const load = async (layout = filter) => {
@@ -167,9 +161,17 @@ function UsageParts({ ui, opened }) {
   const choose = (event, value) => { if (value === null) return; setFilter(value); void load(value); };
   const clear = async () => {
     setBusy(true);
-    try { await api('DELETE', '/api/ui-events'); setConfirming(false); await load(); say('Usage data cleared'); }
+    try { await api('DELETE', '/api/ui-events'); await load(); say('Usage data cleared'); }
     catch (error) { say(failure(error), true); }
     finally { setBusy(false); }
+  };
+  // The one confirm dialog: the focus on Cancel, Clear in the error colour.
+  const askClear = async () => {
+    const sure = await confirmAsk({
+      title: t('Clear usage data?'), body: [t('Every recorded button press and the list of controls seen are deleted, here and on the linked machines that keep the same data. This cannot be undone.')], confirmLabel: t('Clear'), destructive: true,
+      ids: { dialog: 'h5-usage-clear-dialog', title: 'h5-usage-clear-title', text: 'h5-usage-clear-text', cancel: 'h5-usage-clear-cancel', accept: 'h5-usage-clear-confirm' },
+    });
+    if (sure) await clear();
   };
   const top = summary ? mergeTop(summary.top) : [];
   const max = top.length ? top[0].count : 0;
@@ -225,22 +227,12 @@ function UsageParts({ ui, opened }) {
             {summary ? <Typography id="h5-usage-where" variant="body2" color="text.secondary">{whereText(summary.where)}</Typography> : null}
           </Box>
           <Box sx={{ display: 'flex', gap: 1, ml: 'auto' }}>
-            <Button id="h5-usage-clear" color="error" disabled={busy || !data || !data.count} onClick={() => setConfirming(true)}>{t('Clear')}</Button>
+            <Button id="h5-usage-clear" color="error" disabled={busy || !data || !data.count} onClick={() => void askClear()}>{t('Clear')}</Button>
             <Button id="h5-usage-export" component="a" href="/api/ui-events/export" download={`t-agent-usage-${day(Date.now())}.json`}>{t('Export JSON')}</Button>
           </Box>
         </Box>
         <Feedback id="h5-usage-feedback" feedback={feedback} />
       </Section>
-      <Dialog id="h5-usage-clear-dialog" open={confirming} onClose={() => setConfirming(false)} fullWidth maxWidth="xs" aria-labelledby="h5-usage-clear-title" aria-describedby="h5-usage-clear-text">
-        <DialogTitle id="h5-usage-clear-title">{t('Clear usage data?')}</DialogTitle>
-        <DialogContent>
-          <DialogContentText id="h5-usage-clear-text" variant="body2">{t('Every recorded button press and the list of controls seen are deleted, here and on the linked machines that keep the same data. This cannot be undone.')}</DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button id="h5-usage-clear-cancel" autoFocus onClick={() => setConfirming(false)}>{t('Cancel')}</Button>
-          <Button id="h5-usage-clear-confirm" color="error" disabled={busy} onClick={() => void clear()}>{t('Clear')}</Button>
-        </DialogActions>
-      </Dialog>
     </>
   );
 }

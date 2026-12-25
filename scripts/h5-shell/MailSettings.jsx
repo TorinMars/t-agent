@@ -6,6 +6,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import { DialogError, api, confirmAsk, errorText, t, keep } from './common.jsx';
+import { Held } from './held-dialog.jsx';
 import { Actions, Feedback, Field, Hint, Section, SwitchRow, useFeedback } from './Form.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs';
@@ -41,7 +42,7 @@ function AccountRow({ account, onEdit, onRemove, busy }) {
 }
 
 // Edit: the name, and a new code (empty keeps the saved one). The login is tried again when the code changes.
-function EditDialog({ account, onClose, onSaved }) {
+function EditDialog({ account, onClose, onSaved, held }) {
   const [label, setLabel] = useState(account.label === account.address ? '' : account.label);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -55,7 +56,7 @@ function EditDialog({ account, onClose, onSaved }) {
     } catch (failure) { setError(errorText(failure)); } finally { setBusy(false); }
   };
   return (
-    <Dialog open onClose={busy ? undefined : onClose} id="h5-mail-edit" fullWidth maxWidth="xs" aria-labelledby="h5-mail-edit-title">
+    <Dialog {...held} onClose={busy ? undefined : onClose} id="h5-mail-edit" fullWidth maxWidth="xs" aria-labelledby="h5-mail-edit-title">
       <DialogTitle translate="no" id="h5-mail-edit-title" component="h2" sx={{ overflowWrap: 'anywhere' }}>{account.address}</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '8px !important' }}>
         <Field id="h5-mail-edit-label" label="Name (optional)" value={label} onChange={event => setLabel(event.target.value)} />
@@ -173,7 +174,7 @@ export function MailSection({ ui, opened }) {
           {presets.unsupported.map(item => <Hint key={item.id} id={`h5-mail-unsupported-${item.id}`}>{`${t(item.label)}: ${t(item.reason)}`}</Hint>)}
         </Box>
       ) : null}
-      {editing ? <EditDialog account={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); say(t('Saved')); void load(); }} /> : null}
+      <Held value={editing}>{(account, held) => <EditDialog account={account} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); say(t('Saved')); void load(); }} held={held} />}</Held>
     </Section>
   );
 }

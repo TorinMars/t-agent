@@ -23,6 +23,7 @@ import { commandsFor } from './commands.mjs';
 import { orderCommands, usesFor } from './command-recency.mjs';
 import { contextPercent, tokens } from './chat/chat-format.mjs';
 import { ModeMenu } from './chat/ChatModelMenu.jsx';
+import { useBackSurface } from './use-back-surface.mjs';
 
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 const TOOL = { flex: '0 0 auto', width: 36, height: 36, mb: '3px', color: 'text.secondary', [TOUCH]: { width: 44, height: 44, my: '-1px' } };
@@ -169,6 +170,7 @@ function SlashSuggest({ ui }) {
     document.addEventListener('keydown', key, true);
     return () => document.removeEventListener('keydown', key, true);
   });
+  useBackSurface(open, () => { off.current = true; setTyped(null); }); // as Escape does: the list stays away until the box starts anew
   if (!open) return null;
   return (
     <Popper open anchorEl={box().closest('#h5-bottom[data-block="chat"] .h5-composer') || box().closest('#h5-bottom[data-block] #h5-translate') || box().closest('.h5-composer')} placement="top-start" sx={{ zIndex: theme => theme.zIndex.modal }}>

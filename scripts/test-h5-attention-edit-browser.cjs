@@ -260,6 +260,7 @@ async function testEdit(browser) {
   assert.equal(await page.locator('#h5-attention-discard-title').textContent(), 'Discard changes?');
   assert.equal(await page.locator('#h5-attention-discard-text').textContent(), 'Your edits to this task are not saved.');
   assert.deepEqual(await page.locator('#h5-attention-discard .MuiDialogActions-root button').allTextContents(), ['Keep editing', 'Discard']);
+  assert.ok((await page.locator('#h5-attention-discard-confirm').getAttribute('class')).includes('MuiButton-colorError'), 'the error colour');
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-attention-edit-discard.png') });
   await page.keyboard.press('Escape'); // Escape on this dialog keeps editing
   await page.locator('#h5-attention-discard').waitFor({ state: 'detached' });

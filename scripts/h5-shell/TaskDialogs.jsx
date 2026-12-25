@@ -11,6 +11,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import TextField from './TextField.jsx';
 import Typography from '@mui/material/Typography';
 import { DialogError, t, keep } from './common.jsx';
+import { Held } from './held-dialog.jsx';
 import { folderFollowsTitle, folderNameProblem, folderParts, joinFolder, titleToSlug } from './task-rename.mjs';
 import { MoveTaskDialog } from './MoveTask.jsx';
 
@@ -18,7 +19,7 @@ import { MoveTaskDialog } from './MoveTask.jsx';
 // (off by default) with the old path, the new name (the slug of the new title, as a new task gets, until the person edits it) and the new path. The checkbox is
 // shown at once when the folder still has its title's name; otherwise one tap on "Rename the folder too" shows it. A task with open terminals (`blocked`, the
 // server's TASK_BUSY) offers to close them and try again.
-function RenameTaskDialog({ dialog, ui, service, close }) {
+function RenameTaskDialog({ dialog, ui, service, close, held }) {
   const [title, setTitle] = useState(dialog.title);
   const [also, setAlso] = useState(false);
   const [shown, setShown] = useState(() => folderFollowsTitle(dialog.workDir, dialog.title));
@@ -37,7 +38,7 @@ function RenameTaskDialog({ dialog, ui, service, close }) {
   const blocked = dialog.blocked;
   const count = blocked ? blocked.terminals.length : 0;
   return (
-    <Dialog id="h5-task-dialog" open onClose={close} fullWidth maxWidth="sm" aria-labelledby="h5-task-dialog-title">
+    <Dialog id="h5-task-dialog" {...held} onClose={close} fullWidth maxWidth="sm" aria-labelledby="h5-task-dialog-title">
       <Box component="form" autoComplete="off" onSubmit={submit}>
         <DialogTitle id="h5-task-dialog-title">{t('Rename task')}</DialogTitle>
         <DialogContent>
@@ -95,11 +96,11 @@ function RenameTaskDialog({ dialog, ui, service, close }) {
 // saved with the time and this task and session (`ui.actions.rememberSave`: POST /api/memories). Cancel / Save of the one dialog pattern; the task
 // and session it belongs to are named under the caption (user content: never translated).
 const NOTE_MAX = 500;
-function RememberDialog({ dialog, ui, close }) {
+function RememberDialog({ dialog, ui, close, held }) {
   const [text, setText] = useState('');
   const where = [dialog.title, dialog.sessionTitle].filter(Boolean).join(' \u00B7 ');
   return (
-    <Dialog id="h5-task-dialog" className="h5-remember-dialog" open onClose={close} fullWidth maxWidth="xs" aria-labelledby="h5-task-dialog-title" aria-describedby="h5-remember-caption">
+    <Dialog id="h5-task-dialog" className="h5-remember-dialog" {...held} onClose={close} fullWidth maxWidth="xs" aria-labelledby="h5-task-dialog-title" aria-describedby="h5-remember-caption">
       <Box component="form" autoComplete="off" onSubmit={event => { event.preventDefault(); void ui.actions.rememberSave(text); }}>
         <DialogTitle id="h5-task-dialog-title">{t('Remember this')}</DialogTitle>
         <DialogContent>
@@ -123,7 +124,10 @@ function RememberDialog({ dialog, ui, close }) {
 // The dialogs of the task "⋯" menu (h5.js `ui.actions.taskMore`): the delete confirmation, with "Also delete the directory" (off by default;
 // the server refuses a protected or shared directory), the working directory of an existing task (the saved path is shown), and which linked machines can see a task.
 export function TaskDialog({ state, ui }) {
-  const dialog = state.taskDialog;
+  return <Held value={state.taskDialog}>{(dialog, held) => <TaskDialogView dialog={dialog} held={held} ui={ui} />}</Held>;
+}
+
+function TaskDialogView({ dialog, held, ui }) {
   const [alsoDir, setAlsoDir] = useState(false);
   const [dir, setDir] = useState('');
   const key = dialog ? `${dialog.kind}:${dialog.sourceKey}:${dialog.id}` : '';
@@ -131,13 +135,12 @@ export function TaskDialog({ state, ui }) {
   const service = dialog && dialog.service ? <Typography id="h5-task-dialog-service" variant="caption" component="p" color="text.secondary" translate="no" sx={{ mb: 1, overflowWrap: 'anywhere' }}>{dialog.service}</Typography> : null;
   useEffect(() => { setAlsoDir(false); setDir(dialog ? dialog.workDir : ''); }, [key]);
   const close = () => ui.actions.taskDialogClose();
-  const open = Boolean(dialog);
-  if (dialog && dialog.kind === 'move') return <MoveTaskDialog key={key} dialog={dialog} ui={ui} close={close} />;
-  if (dialog && dialog.kind === 'remember') return <RememberDialog key={key} dialog={dialog} ui={ui} close={close} />;
-  if (dialog && dialog.kind === 'rename') return <RenameTaskDialog key={key} dialog={dialog} ui={ui} service={service} close={close} />;
+  if (dialog && dialog.kind === 'move') return <MoveTaskDialog key={key} dialog={dialog} ui={ui} close={close} held={held} />;
+  if (dialog && dialog.kind === 'remember') return <RememberDialog key={key} dialog={dialog} ui={ui} close={close} held={held} />;
+  if (dialog && dialog.kind === 'rename') return <RenameTaskDialog key={key} dialog={dialog} ui={ui} service={service} close={close} held={held} />;
   if (dialog && dialog.kind === 'workdir') {
     return (
-      <Dialog id="h5-task-dialog" open={open} onClose={close} fullWidth maxWidth="sm" aria-labelledby="h5-task-dialog-title">
+      <Dialog id="h5-task-dialog" {...held} onClose={close} fullWidth maxWidth="sm" aria-labelledby="h5-task-dialog-title">
         <Box component="form" autoComplete="off" onSubmit={event => { event.preventDefault(); void ui.actions.taskWorkdirSave(dir); }}>
           <DialogTitle id="h5-task-dialog-title">{t('Edit working directory')}</DialogTitle>
           <DialogContent>
@@ -164,7 +167,7 @@ export function TaskDialog({ state, ui }) {
   }
   if (dialog && dialog.kind === 'archive') {
     return (
-      <Dialog id="h5-task-dialog" open={open} onClose={close} fullWidth maxWidth="xs" aria-labelledby="h5-task-dialog-title">
+      <Dialog id="h5-task-dialog" {...held} onClose={close} fullWidth maxWidth="xs" aria-labelledby="h5-task-dialog-title">
         <DialogTitle id="h5-task-dialog-title">{t('Archive this task?')}</DialogTitle>
         <DialogContent>
           {service}
@@ -189,7 +192,7 @@ export function TaskDialog({ state, ui }) {
     const ready = dialog.status === 'ready';
     const devices = ready ? dialog.devices : [];
     return (
-      <Dialog id="h5-task-dialog" open={open} onClose={close} fullWidth maxWidth="sm" aria-labelledby="h5-task-dialog-title">
+      <Dialog id="h5-task-dialog" {...held} onClose={close} fullWidth maxWidth="sm" aria-labelledby="h5-task-dialog-title">
         <DialogTitle id="h5-task-dialog-title">{t('Visible to')}</DialogTitle>
         <DialogContent>
           <DialogContentText id="h5-task-visibility-name" translate="no" sx={{ mb: 1, overflowWrap: 'anywhere' }}>{dialog.title}</DialogContentText>
@@ -220,7 +223,7 @@ export function TaskDialog({ state, ui }) {
     );
   }
   return (
-    <Dialog id="h5-task-dialog" open={open} onClose={close} fullWidth maxWidth="xs" aria-labelledby="h5-task-dialog-title">
+    <Dialog id="h5-task-dialog" {...held} onClose={close} fullWidth maxWidth="xs" aria-labelledby="h5-task-dialog-title">
       {dialog ? (
         <>
           <DialogTitle id="h5-task-dialog-title">{t('Delete task')}</DialogTitle>

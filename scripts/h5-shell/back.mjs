@@ -6,19 +6,29 @@
 // Layers are found in the page itself, so every sheet and dialog takes part without telling anyone: the open Material UI modals (each one is a
 // `.MuiModal-root` straight under <body>; a kept-mounted closed one has `.MuiModal-hidden`), plus `extra()` for a layer that is not a modal (the mind
 // maps, the session switcher). The top modal is closed the way Escape closes it (a modal that ignores Escape, the upload overlay, stays).
-export function createBackLayers({ win = window, doc = document, extra = () => [], closeTimeoutMs = 600, goTimeoutMs = 2000 } = {}) {
+//
+// `over()`: the small surfaces that are not modals (a menu drawn in place, a side panel; layer-subs.mjs `trackSurface`), oldest first. Each lies over the
+// modals that were open when it appeared and under one that opens later, and Back calls its own `close` instead of sending Escape anywhere.
+export function createBackLayers({ win = window, doc = document, extra = () => [], over = () => [], closeTimeoutMs = 600, goTimeoutMs = 2000 } = {}) {
   const history = win.history;
   let depth = 0; // the entries this page pushed that are still on the history
   let goes = 0; // history.go calls whose popstate has not arrived yet
   const closing = new Set(); // modals asked to close by a back press; they still exist during their exit animation
   let scheduled = false;
   let goTimer = null;
+  const under = new WeakMap(); // a surface -> the modals that were open when it appeared
 
   const isOpenModal = el => el.classList && el.classList.contains('MuiModal-root') && !el.classList.contains('MuiModal-hidden') && !closing.has(el);
   function layers() {
     for (const el of [...closing]) if (!el.isConnected || el.classList.contains('MuiModal-hidden')) closing.delete(el);
     const modals = [...doc.body.children].filter(isOpenModal).map(el => ({ el, close: () => closeModal(el) }));
-    return [...(extra() || []), ...modals];
+    const found = [...(extra() || []), ...modals];
+    for (const surface of over() || []) {
+      if (!under.has(surface)) under.set(surface, new Set(modals.map(layer => layer.el)));
+      const later = found.findIndex(layer => layer.el && !under.get(surface).has(layer.el));
+      found.splice(later === -1 ? found.length : later, 0, surface);
+    }
+    return found;
   }
   function closeModal(el) {
     closing.add(el);

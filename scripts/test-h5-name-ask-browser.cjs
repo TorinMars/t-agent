@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { closesWithExit } = require('./h5-exit-helper.cjs');
 const { settled } = require('./browser-test-wait.cjs');
 
 // A temporary data folder, so nothing here can reach the person's own data (the page itself only talks to the mocked routes).
@@ -133,13 +134,27 @@ async function checks(t) {
   await page.waitForFunction(name => (document.getElementById('h5-session-name') || {}).textContent === name, NAME, SHORT);
   assert.equal(await dialog(page).count(), 0, `${size}: the answered request does not come back`);
 
+  // A press outside: typed text is kept; with an empty field it closes the dialog as Skip does.
+  server.patches.length = 0;
+  server.naming.cl1 = request('aaaaaaaa-1111-4222-8333-444455556669');
+  await dialog(page).waitFor(SHORT);
+  await settled(page);
+  await page.locator('#h5-name-ask-input').fill('half a name');
+  await page.mouse.click(5, 5);
+  await page.waitForTimeout(400);
+  assert.equal(await page.locator('#h5-name-ask-input').inputValue(), 'half a name', `${size}: a press outside keeps what was typed`);
+  assert.deepEqual(server.patches, [], `${size}: and ends nothing`);
+  await page.locator('#h5-name-ask-input').fill('');
+  await page.mouse.click(5, 5);
+  await dialog(page).waitFor({ state: 'detached', ...SHORT });
+  assert.deepEqual(server.patches, [['cl1', { dismiss_naming: true }]], `${size}: a press outside an empty question skips it`);
+
   // 2. A newer request: Skip sends dismiss_naming; Escape does too; an empty name is a skip.
   server.patches.length = 0;
   server.naming.cl1 = request('aaaaaaaa-1111-4222-8333-444455556662');
   await dialog(page).waitFor(SHORT);
   await settled(page);
-  await press(page.locator('#h5-name-ask-skip'));
-  await dialog(page).waitFor({ state: 'detached', ...SHORT });
+  await closesWithExit(page, '#h5-name-ask-skip', '#h5-name-ask');
   assert.deepEqual(server.patches, [['cl1', { dismiss_naming: true }]], `${size}: Skip ends the request without a name`);
   server.patches.length = 0;
   server.naming.cl1 = request('aaaaaaaa-1111-4222-8333-444455556663');

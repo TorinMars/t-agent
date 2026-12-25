@@ -10,6 +10,7 @@
 // - 1440x900 with a mouse, 390x844 touch (tap to select then edit, 44px targets, the sheet) and the Chinese interface.
 // SCREENSHOTS=<dir> saves pictures of each step.
 const assert = require('node:assert/strict');
+const { backCloses } = require('./h5-back-helper.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -611,6 +612,10 @@ async function running(t, engine, nb) {
   assert.equal(nb.kernel.state, 'busy', 'Escape keeps the shell');
   await page.locator('#h5-header-more').click();
   await page.locator('#h5-header-more-menu .h5-notebook-action', { hasText: 'Restart shell' }).click();
+  await backCloses(page, '#nb-restart', '#h5-notebook');
+  assert.equal(nb.kernel.state, 'busy', 'Back keeps the shell');
+  await page.locator('#h5-header-more').click();
+  await page.locator('#h5-header-more-menu .h5-notebook-action', { hasText: 'Restart shell' }).click();
   await page.locator('#nb-restart button', { hasText: 'Restart' }).click();
   await waitResult(page, codeCell(page, 0), /^not finished/);
 
@@ -855,6 +860,9 @@ async function phone(browser, base, engine) {
   const sheet = await page.locator('.nb-menu').boundingBox();
   assert.ok(Math.abs(sheet.y + sheet.height - page.viewportSize().height) <= 1 && sheet.width === 390, `${label}: the sheet is at the bottom`);
   await shot(page, 'phone-menu.png');
+  await backCloses(page, '.nb-menu-layer', '#h5-notebook');
+  await cell.locator('.nb-more').tap();
+  await page.locator('.nb-menu-layer[data-sheet] .nb-menu').waitFor(WAIT);
   await pick(t, 'delete');
   await page.locator('.h5-notice', { hasText: 'Cell deleted' }).waitFor(WAIT);
   await shot(page, 'phone-deleted.png');

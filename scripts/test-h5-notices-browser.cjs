@@ -8,6 +8,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { backCloses } = require('./h5-back-helper.cjs');
 const root = path.resolve(__dirname, '..');
 const ORIGIN = 'http://h5.test';
 const TYPES = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' };
@@ -206,6 +207,10 @@ async function phone(browser) {
   await shot(page, 'phone-list');
   assert.deepEqual(await page.locator(`${banner} .h5-notice-title`).allTextContents(), ['Third event', 'Second event', 'First event']);
   assert.equal(await page.locator('.h5-notices [role="status"]').count(), 0, 'the list does not announce them again');
+  await backCloses(page, '.h5-notice-less', banner); // the system's Back closes the list, the notices stay
+  await page.locator('.h5-notice-more').tap();
+  await page.locator('.h5-notice-less').waitFor();
+  await settle(page);
   // Each banner of the list has its own swipe (aside) and tap.
   at = await rect(page, banner, 1);
   await drag(page, cdp, { x: 120, y: at.y + 30 }, { x: 320, y: at.y + 30 });

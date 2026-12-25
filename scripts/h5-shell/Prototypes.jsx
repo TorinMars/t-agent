@@ -1132,7 +1132,7 @@ function SessionPicker({ open, sessions, onClose, onChoose }) {
       </DialogContent>
       <DialogActions>
         <Button id="h5-proto-picker-cancel" onClick={onClose}>{t('Cancel')}</Button>
-        <Button id="h5-proto-picker-send" variant="contained" disabled={!chosen} onClick={() => onChoose(list.find(session => session.target === chosen))}>{t('Send')}</Button>
+        <Button id="h5-proto-picker-send" disabled={!chosen} onClick={() => onChoose(list.find(session => session.target === chosen))}>{t('Send')}</Button>
       </DialogActions>
     </Dialog>
   );

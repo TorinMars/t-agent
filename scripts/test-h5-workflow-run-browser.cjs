@@ -162,7 +162,7 @@ async function closeDialog(t) {
   await t.page.locator('#h5-workflow-run-root').waitFor({ state: 'detached', ...WAIT });
 }
 
-// The dialog pattern: an h6 title, text buttons at the bottom right with the dismissive one first, a contained Run, a phone keeps 16px at the sides.
+// The dialog pattern: an h6 title, text buttons at the bottom right with the dismissive one first, Run a text button too (it creates and saves nothing), a phone keeps 16px at the sides.
 async function checkPattern(t, label, buttons) {
   const { page } = t;
   assert.equal(await page.locator('#h5-workflow-run-title').evaluate(el => el.classList.contains('MuiTypography-h6')), true, `${label}: an h6 title`);
@@ -208,7 +208,7 @@ async function fromSession(t, label) {
   assert.equal(await page.locator('#h5-workflow-run-input-period').inputValue(), 'Last week');
   assert.equal(await page.locator('#h5-workflow-run-go').isDisabled(), false, `${label}: Run is on`);
   assert.deepEqual(mock.calls.map(call => call.path), ['/api/browser-workflows/targets'], `${label}: only this engine's targets are read`);
-  await checkPattern(t, label, [['Cancel', 'text'], ['Run', 'contained']]);
+  await checkPattern(t, label, [['Cancel', 'text'], ['Run', 'text']]);
   await shot(page, `frame8-from-session-${label}.png`);
   // Another workflow: its inputs; one without a default is required.
   await press(page.locator('#h5-workflow-run .h5-workflow-run-pick', { hasText: 'Post the standup note' }));
@@ -293,7 +293,7 @@ async function fromWorkflow(t, label) {
   assert.match(await dialogOf(page).innerText(), /K02 runs an older version without workflows\./, `${label}: K02 is named`);
   assert.equal(mock.calls.some(call => /remote-servers\/8/.test(call.path)), false, `${label}: K02 is not asked`);
   assert.match(await dialogOf(page).innerText(), /The session runs the steps in the browser paired with its device\./);
-  await checkPattern(t, label, [['Cancel', 'text'], ['Run', 'contained']]);
+  await checkPattern(t, label, [['Cancel', 'text'], ['Run', 'text']]);
   await shot(page, `${t.touch ? 'frame11' : 'frame5'}-run-${label}.png`);
 
   // A disabled row cannot be chosen; choosing another changes the target of the request (this engine, then K01 through the proxy).
@@ -357,7 +357,7 @@ async function fromWorkflow(t, label) {
   await page.locator('#h5-workflow-run-nobrowser').waitFor(WAIT);
   assert.equal((await page.locator('#h5-workflow-run-nobrowser').innerText()).replace(/\s+/g, ' '), 'No browser is connected. Open Chrome with the T-Agent extension on T01 or K01, then try again. K02 runs an older version without workflows.');
   assert.equal(await page.locator('#h5-workflow-run-go').isDisabled(), true);
-  await checkPattern(t, label, [['Cancel', 'text'], ['Check again', 'text'], ['Run', 'contained']]);
+  await checkPattern(t, label, [['Cancel', 'text'], ['Check again', 'text'], ['Run', 'text']]);
   await shot(page, `frame7-no-browser-${label}.png`);
   reset();
   mock.calls = [];

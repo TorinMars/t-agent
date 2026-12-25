@@ -6,7 +6,7 @@
 // textContent; Markdown goes through the page's safe renderer.
 import { canReadClipboard, copyText, el, icon, iconButton, lineNode, nameButton, saveFile, textButton, tr } from './dom.js';
 import { createDeferredDeletes } from './deletes.mjs';
-import { closeMenu, openMenu } from './menu.js';
+import { backSurface, closeMenu, openMenu } from './menu.js';
 import { applyEvent, createOpQueue, newCellId, normalCell, normalDoc, SOURCE_BYTES } from './ops.mjs';
 import { outputWindow, plainStyle, styleAfter } from './sgr.mjs';
 import {
@@ -1199,8 +1199,9 @@ export function mountView(host, options) {
   let dialog = null;
   function closeDialog() {
     if (!dialog) return;
-    const { layer, opener } = dialog;
+    const { layer, opener, release } = dialog;
     dialog = null;
+    release();
     layer.remove();
     if (opener && opener.isConnected) opener.focus({ preventScroll: true });
   }
@@ -1232,7 +1233,7 @@ export function mountView(host, options) {
     });
     cancel.addEventListener('click', closeDialog);
     confirm.addEventListener('click', () => { closeDialog(); void post('restart', {}, 'Could not restart the shell'); });
-    dialog = { layer, opener: document.activeElement };
+    dialog = { layer, opener: document.activeElement, release: backSurface(closeDialog) };
     document.body.append(layer);
     confirm.focus();
   }

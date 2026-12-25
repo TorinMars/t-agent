@@ -166,7 +166,7 @@ export function GitUrlDialog({ open, onClose, onContinue }) {
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('Cancel')}</Button>
-        <Button id="h5-market-git-next" variant="contained" disabled={!text.trim()} onClick={next}>{t('Check')}</Button>
+        <Button id="h5-market-git-next" disabled={!text.trim()} onClick={next}>{t('Check')}</Button>
       </DialogActions>
     </Dialog>
   );

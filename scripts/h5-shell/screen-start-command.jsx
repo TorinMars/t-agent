@@ -20,6 +20,7 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import TextField from './TextField.jsx';
 import { api, DialogError, errorText, t, useShared } from './common.jsx';
+import { Held } from './held-dialog.jsx';
 import { Icon } from './Icons.jsx';
 import { TOUCH } from './theme.mjs';
 import { COMMAND_MAX, START_COMMANDS_KEY, commandPreview, recentCommands, recordCommand } from './start-commands.mjs';
@@ -108,10 +109,10 @@ function CommandField({ helper, ...props }) {
 export function StartCommandDialog({ state, ui }) {
   const url = state.startCommandDialog;
   const close = () => ui.set({ startCommandDialog: null });
-  return url ? <EditStartCommand key={url} url={url} close={close} /> : null;
+  return <Held value={url}>{(shown, held) => <EditStartCommand key={shown} url={shown} close={close} held={held} />}</Held>;
 }
 
-function EditStartCommand({ url, close }) {
+function EditStartCommand({ url, close, held }) {
   const [stored, setStored] = useState(null);
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -142,9 +143,9 @@ function EditStartCommand({ url, close }) {
   };
   const dismiss = () => { if (!busy) close(); };
   return (
-    <Dialog id="h5-edit-start-command" open onClose={dismiss} fullWidth maxWidth="xs" aria-labelledby="h5-edit-start-command-title"
+    <Dialog id="h5-edit-start-command" {...held} onClose={dismiss} fullWidth maxWidth="xs" aria-labelledby="h5-edit-start-command-title"
       sx={{ bottom: 'auto', height: 'var(--h5-height, 100%)' }}
-      slotProps={{ paper: { component: 'form', onSubmit: event => { event.preventDefault(); void save(value); } } }}>
+      slotProps={{ ...held.slotProps, paper: { component: 'form', onSubmit: event => { event.preventDefault(); void save(value); } } }}>
       <DialogTitle id="h5-edit-start-command-title">{t('Start command')}</DialogTitle>
       <DialogContent>
         <CommandField id="h5-edit-start-command-input" inputRef={field} disabled={stored === null || busy} value={value}

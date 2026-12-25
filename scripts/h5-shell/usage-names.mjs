@@ -192,7 +192,7 @@ const LABELS = {
   'h5-viewer-zoom-out': 'Zoom out', 'h5-voice': 'Voice input', 'h5-voice-bubble': 'Voice input', 'h5-vscode-button': 'VS Code', 'h5-vscode-done': 'Done', 'h5-vscode-recheck': 'Check again',
   'h5-vscode-retry': 'Try again', 'h5-vscode-run': 'Run', 'h5-workdir-save': 'Save', 'h5-workflow-cancel': 'Cancel', 'h5-workflow-close': 'Close', 'h5-workflow-copy': 'Copy run prompt',
   'h5-workflow-delete': 'Delete', 'h5-workflow-dialog-run': 'Run', 'h5-workflow-new-back': 'Back', 'h5-workflow-new-cancel': 'Cancel', 'h5-workflow-new-create': 'Creating…',
-  'h5-workflow-new-next': 'Reading…', 'h5-workflow-run': 'Run', 'h5-workflow-run-again': 'Check again', 'h5-workflow-run-cancel': 'Cancel', 'h5-workflow-run-go': 'Run',
+  'h5-workflow-new-close': 'Close', 'h5-workflow-new-next': 'Reading…', 'h5-workflow-run': 'Run', 'h5-workflow-run-again': 'Check again', 'h5-workflow-run-cancel': 'Cancel', 'h5-workflow-run-go': 'Run',
   'h5-workflow-save': 'Saving…',
   'h5-backend-switch-go': 'Switch', 'h5-workflow-open': 'Open', 'action:attention': 'Attention', 'action:confirm': 'Confirm',
   'action:paste': 'Paste', 'action:all': 'All', 'action:reload': 'Reload', 'action:deleted': 'Deleted', 'action:clear': 'Clear',

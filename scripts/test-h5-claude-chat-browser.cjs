@@ -11,6 +11,7 @@
 //   address; a chat of this engine and of a linked one; a browser and the Mac app) open in place; every other link is as before.
 // SCREENSHOTS=<dir> saves the pictures.
 const assert = require('node:assert/strict');
+const { backCloses } = require('./h5-back-helper.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -416,6 +417,11 @@ async function computer(browser, base, engine) {
   await page.keyboard.press('Escape');
   await page.locator('#h5-chat-slash-suggest').waitFor({ state: 'detached', ...WAIT });
   assert.equal(await page.locator('#h5-translate-input').inputValue(), '/re');
+  await page.locator('#h5-translate-input').fill('');
+  await page.locator('#h5-translate-input').pressSequentially('/re');
+  await offered.first().waitFor(WAIT);
+  await backCloses(page, '#h5-chat-slash-suggest', '#h5-translate-input');
+  assert.equal(await page.locator('#h5-translate-input').inputValue(), '/re');
   await page.locator('#h5-translate-input').fill('a /');
   assert.equal(await offered.count(), 0, 'only at the start');
   await page.locator('#h5-translate-input').fill('');
@@ -618,6 +624,8 @@ async function parts(browser, base, engine, wide, width = 390) {
     await page.locator('.h5-chat-edit').first().click();
   } else {
     await page.locator('.h5-chat-bubble').first().tap();
+    await backCloses(page, '.h5-chat-pop', '.h5-chat-bubble');
+    await page.locator('.h5-chat-bubble').first().tap();
     await page.locator('.h5-chat-pop-edit').tap();
   }
   await page.waitForFunction(() => document.getElementById('h5-translate-input').value === 'One test fails. Find out why.', null, WAIT);
@@ -637,6 +645,20 @@ async function parts(browser, base, engine, wide, width = 390) {
     await until(async () => (await page.locator('#h5-terminal').boundingBox()).width <= session.width - 300, 'the session area is narrower');
     assert.equal((await panel.boundingBox()).width, 320);
   } else await settled(page);
+  if (wide) {
+    // The focus goes into the panel; Escape in the box stays the box's; Escape in the panel closes it and gives the focus back to the button that opened it.
+    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-chat-panel-close', null, WAIT);
+    await page.locator('#h5-translate-input').focus();
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+    assert.equal(await panel.count(), 1, 'Escape in the box leaves the panel');
+    await page.locator('#h5-chat-panel-close').focus();
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'detached', ...WAIT });
+    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-chat-panel-button', null, WAIT);
+    await page.locator('#h5-chat-panel-button').click();
+    await panel.waitFor(WAIT);
+  }
   await press(panel.getByRole('tab', { name: 'To-dos 2/4' }));
   assert.equal(await panel.locator('.h5-chat-todo').count(), 4);
   await press(panel.getByRole('tab', { name: 'Background tasks 1' }));
@@ -1069,6 +1091,7 @@ async function row(browser, base, engine, { wide, width = 390, zh = false, class
   assert.equal(await dialog.getByRole('heading').textContent(), zh ? '\u505c\u6b62\u5168\u90e8 3 \u4e2a\u4efb\u52a1\uff1f' : 'Stop all 3 tasks?');
   await shot(page, `row-${name}-stop-all.png`);
   await page.waitForFunction(() => document.activeElement === document.querySelector('.h5-chat-stop-all-dialog button'), null, WAIT); // a destructive question starts on Cancel
+  assert.ok((await dialog.locator('button').last().getAttribute('class')).includes('MuiButton-colorError'), 'Stop in the error colour');
   await press(dialog.locator('button').first()); // Cancel stands first
   await dialog.waitFor({ state: 'detached', ...WAIT });
   assert.equal(stops().length, asked);

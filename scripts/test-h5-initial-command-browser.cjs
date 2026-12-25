@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { closesWithExit } = require('./h5-exit-helper.cjs');
 const { settled } = require('./browser-test-wait.cjs');
 
 // A temporary data folder, so nothing here can reach the person's own data (the page itself only talks to the mocked routes).
@@ -297,8 +298,7 @@ async function editChecks({ page, server, press, openSheet, row, wide }) {
   assert.equal(server.commands['/api/tasks/1/terminals/default'], '');
   await openEdit('release-notes');
   assert.equal(await dialog.getByRole('button', { name: 'Remove' }).count(), 0);
-  await press(dialog.getByRole('button', { name: 'Cancel' }));
-  await dialog.waitFor({ state: 'hidden', ...SHORT });
+  await closesWithExit(page, '#h5-edit-start-command .MuiDialogActions-root button:nth-last-child(2)', '#h5-edit-start-command');
 
   for (const agent of ['claude', 'notebook']) {
     await openMenu('release-notes', agent);

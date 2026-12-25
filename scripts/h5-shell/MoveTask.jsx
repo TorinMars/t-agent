@@ -68,14 +68,14 @@ function phaseLine(progress) {
   }
 }
 
-function ProgressDialog({ dialog, ui, close }) {
+function ProgressDialog({ dialog, ui, close, held }) {
   const progress = dialog.progress || {};
   const target = progress.target ? progress.target.name : '';
   const ended = ['done', 'failed', 'cancelled'].includes(progress.phase);
   const value = progress.bytes_total ? Math.min(100, Math.round((100 * (progress.bytes_done || 0)) / progress.bytes_total)) : 0;
   const determinate = progress.phase === 'copying' || ended;
   return (
-    <Dialog id="h5-task-dialog" open onClose={close} fullWidth maxWidth="xs" aria-labelledby="h5-task-dialog-title">
+    <Dialog id="h5-task-dialog" {...held} onClose={close} fullWidth maxWidth="xs" aria-labelledby="h5-task-dialog-title">
       <DialogTitle id="h5-task-dialog-title" sx={{ overflowWrap: 'anywhere' }}>{t(`Moving “${keep(dialog.title)}” to ${keep(target)}`)}</DialogTitle>
       <DialogContent>
         {!ended ? (
@@ -101,14 +101,14 @@ function ProgressDialog({ dialog, ui, close }) {
   );
 }
 
-export function MoveTaskDialog({ dialog, ui, close }) {
+export function MoveTaskDialog({ dialog, ui, close, held }) {
   const preview = dialog.preview || null;
   const targets = preview ? orderDevices(preview.targets || [], item => ({ name: item.name, instanceId: item.instance_id })) : [];
   const usable = targets.filter(item => !item.refusal);
   const [target, setTarget] = useState('');
   const [ack, setAck] = useState(false);
   useEffect(() => { if (!target && usable.length) setTarget(usable[0].instance_id); }, [preview]);
-  if (dialog.stage === 'progress') return <ProgressDialog dialog={dialog} ui={ui} close={close} />;
+  if (dialog.stage === 'progress') return <ProgressDialog dialog={dialog} ui={ui} close={close} held={held} />;
   const chosen = targets.find(item => item.instance_id === target) || null;
   const self = preview ? preview.self : null;
   const crossTier = Boolean(chosen && self && chosen.company_computer !== null && Boolean(chosen.company_computer) !== Boolean(self.company_computer));
@@ -122,7 +122,7 @@ export function MoveTaskDialog({ dialog, ui, close }) {
     folder ? t(`${folder.files} files, ${formatBytes(folder.bytes)}.`) : null,
   ].filter(Boolean).join(' ');
   return (
-    <Dialog id="h5-task-dialog" open onClose={close} fullWidth maxWidth="xs" aria-labelledby="h5-task-dialog-title">
+    <Dialog id="h5-task-dialog" {...held} onClose={close} fullWidth maxWidth="xs" aria-labelledby="h5-task-dialog-title">
       <DialogTitle id="h5-task-dialog-title">{t('Move task')}</DialogTitle>
       <DialogContent>
         <Typography id="h5-move-text" variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
@@ -182,7 +182,7 @@ export function MoveTaskDialog({ dialog, ui, close }) {
       </DialogContent>
       <DialogActions>
         <Button id="h5-task-dialog-cancel" onClick={close} disabled={dialog.busy}>{t('Cancel')}</Button>
-        <Button id="h5-task-dialog-ok" variant="contained" disabled={!ready} onClick={() => void ui.actions.taskMoveStart({ target, tierAck: crossTier && ack })}>{t('Move')}</Button>
+        <Button id="h5-task-dialog-ok" disabled={!ready} onClick={() => void ui.actions.taskMoveStart({ target, tierAck: crossTier && ack })}>{t('Move')}</Button>
       </DialogActions>
     </Dialog>
   );

@@ -23,6 +23,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { backCloses } = require('./h5-back-helper.cjs');
 const { activityStreamMock } = require('./h5-activity-stream-mock.cjs');
 const { phoneGo, openAttention } = require('./h5-phone-nav.cjs');
 const root = path.resolve(__dirname, '..');
@@ -712,6 +713,7 @@ const termReady = async page => {
       const side = await page.locator('#h5-learn-listen').boundingBox();
       const bar = await page.locator('#h5-learn [data-layer-bar]').boundingBox();
       assert.equal(side.y, bar.y + bar.height, 'under the title row of the panel, touch input mode');
+      await backCloses(page, '#h5-learn-listen', '#h5-learn'); // the system's Back leaves the side panel, not Learn
       await context.close();
     }
 

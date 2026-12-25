@@ -3,11 +3,6 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import Chip from '@mui/material/Chip';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogContentText from '@mui/material/DialogContentText';
-import DialogTitle from '@mui/material/DialogTitle';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Table from '@mui/material/Table';
@@ -19,7 +14,7 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { api, t, keep } from './common.jsx';
+import { api, t, keep, confirmAsk } from './common.jsx';
 import { Feedback, Hint, MinorHeading, Section, SwitchRow, failure, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
 import { Icon } from './Icons.jsx';
@@ -110,7 +105,6 @@ export function UsageTime({ ui, opened, shown, only = 'both' }) {
   const [openTask, setOpenTask] = useState(null); // { task, rows }
   const [openDay, setOpenDay] = useState(null); // { day, rows }
   const [deviceMenu, setDeviceMenu] = useState(null);
-  const [confirming, setConfirming] = useState(false);
   const [feedback, say] = useFeedback();
   const seq = useRef(0);
   const load = async (nextRange = range, nextDevice = device) => {
@@ -158,9 +152,17 @@ export function UsageTime({ ui, opened, shown, only = 'both' }) {
   };
   const clear = async () => {
     setBusy(true);
-    try { await api('DELETE', '/api/usage-time?table=time'); setConfirming(false); setOpenTask(null); setOpenDay(null); await load(); say('Time data cleared'); }
+    try { await api('DELETE', '/api/usage-time?table=time'); setOpenTask(null); setOpenDay(null); await load(); say('Time data cleared'); }
     catch (error) { say(failure(error), true); }
     finally { setBusy(false); }
+  };
+  // The one confirm dialog: the focus on Cancel, Clear in the error colour.
+  const askClear = async () => {
+    const sure = await confirmAsk({
+      title: t('Clear time data?'), body: [t('Every recorded time on the page and of the sessions is deleted, here and on the linked machines that keep the same data. This cannot be undone.')], confirmLabel: t('Clear'), destructive: true,
+      ids: { dialog: 'h5-usage-time-clear-dialog', title: 'h5-usage-time-clear-title', text: 'h5-usage-time-clear-text', cancel: 'h5-usage-time-clear-cancel', accept: 'h5-usage-time-clear-confirm' },
+    });
+    if (sure) await clear();
   };
   const lookup = titleLookup(state);
   const choices = deviceChoices(summary, state.sources, t);
@@ -300,23 +302,13 @@ export function UsageTime({ ui, opened, shown, only = 'both' }) {
         <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
           <Typography variant="body2" color="text.secondary" sx={{ flex: '1 1 16rem', minWidth: 0 }}>{t('Kept per day for 2 years, on your own machines.')}</Typography>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, ml: 'auto' }}>
-            <Button id="h5-usage-time-clear" color="error" disabled={busy} onClick={() => setConfirming(true)}>{t('Clear')}</Button>
+            <Button id="h5-usage-time-clear" color="error" disabled={busy} onClick={() => void askClear()}>{t('Clear')}</Button>
             <Button id="h5-usage-time-export-csv" component="a" href="/api/usage-time/export?table=time&format=csv" download={`t-agent-time-${today()}.csv`}>{t('Export CSV')}</Button>
             <Button id="h5-usage-time-export" component="a" href="/api/usage-time/export?table=time&format=json" download={`t-agent-time-${today()}.json`}>{t('Export JSON')}</Button>
           </Box>
         </Box>
         <Feedback id="h5-usage-time-feedback" feedback={feedback} />
       </Section>
-      <Dialog id="h5-usage-time-clear-dialog" open={confirming} onClose={() => setConfirming(false)} fullWidth maxWidth="xs" aria-labelledby="h5-usage-time-clear-title" aria-describedby="h5-usage-time-clear-text">
-        <DialogTitle id="h5-usage-time-clear-title">{t('Clear time data?')}</DialogTitle>
-        <DialogContent>
-          <DialogContentText id="h5-usage-time-clear-text" variant="body2">{t('Every recorded time on the page and of the sessions is deleted, here and on the linked machines that keep the same data. This cannot be undone.')}</DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button id="h5-usage-time-clear-cancel" autoFocus onClick={() => setConfirming(false)}>{t('Cancel')}</Button>
-          <Button id="h5-usage-time-clear-confirm" color="error" disabled={busy} onClick={() => void clear()}>{t('Clear')}</Button>
-        </DialogActions>
-      </Dialog>
         </>
       ) : null}
     </>

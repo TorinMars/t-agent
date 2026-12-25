@@ -5,14 +5,12 @@ import { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
 import Portal from '@mui/material/Portal';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
-import { named, t, tfill, keep } from '../common.jsx';
+import { confirmAsk, named, t, tfill, keep } from '../common.jsx';
+import { openSurfaces } from '../layer-subs.mjs';
 import { BottomSheet } from '../BottomSheet.jsx';
 import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
@@ -88,10 +86,16 @@ function Body({ chat, cwd, stopTask, output, focus }) {
   const done = chat.todos.filter(todo => todo.status === 'completed').length;
   const [tab, setTab] = useState(() => (focus || running.length || !chat.todos.length ? 1 : 0));
   const [opened, setOpened] = useState(() => new Set(focus ? [focus.key] : []));
-  const [asking, setAsking] = useState(false);
   useEffect(() => { if (focus) { setTab(1); setOpened(was => new Set(was).add(focus.key)); } }, [focus]);
   const stoppable = chat.info && chat.info.stop_task ? running.filter(entry => entry.taskId) : [];
   const stop = stoppable.length ? stopTask : null;
+  const askStopAll = async () => {
+    const sure = await confirmAsk({
+      title: stoppable.length === 1 ? t('Stop the running task?') : tfill('Stop all {1} tasks?', stoppable.length), confirmLabel: t('Stop'), destructive: true,
+      ids: { className: 'h5-chat-stop-all-dialog' },
+    });
+    if (sure) for (const entry of stoppable) stopTask(entry.taskId);
+  };
   const toggle = key => setOpened(was => { const next = new Set(was); if (!next.delete(key)) next.add(key); return next; });
   const row = entry => (
     <TaskRow key={entry.key} entry={entry} cwd={cwd} open={opened.has(entry.key)} onToggle={() => toggle(entry.key)} stop={entry.taskId ? stop : null} output={output} focus={focus && focus.key === entry.key ? focus : null}
@@ -111,7 +115,7 @@ function Body({ chat, cwd, stopTask, output, focus }) {
             {running.length ? (
               <Box className="h5-chat-panel-head" sx={HEAD}>
                 <span>{tfill('Running {1}', running.length)}</span>
-                {stoppable.length ? <Button size="small" className="h5-chat-stop-all" onClick={() => setAsking(true)} sx={{ minWidth: 0, [TOUCH]: { minHeight: 44 } }}>{t('Stop all tasks')}</Button> : null}
+                {stoppable.length ? <Button size="small" className="h5-chat-stop-all" onClick={() => void askStopAll()} sx={{ minWidth: 0, [TOUCH]: { minHeight: 44 } }}>{t('Stop all tasks')}</Button> : null}
               </Box>
             ) : null}
             {running.map(row)}
@@ -125,18 +129,32 @@ function Body({ chat, cwd, stopTask, output, focus }) {
           </>
         ) : null}
       </Box>
-      <Dialog open={asking} onClose={() => setAsking(false)} fullWidth maxWidth="xs" className="h5-chat-stop-all-dialog">
-        <DialogTitle>{stoppable.length === 1 ? t('Stop the running task?') : tfill('Stop all {1} tasks?', stoppable.length)}</DialogTitle>
-        <DialogActions>
-          <Button autoFocus onClick={() => setAsking(false)}>{t('Cancel')}</Button>
-          <Button color="error" onClick={() => { setAsking(false); for (const entry of stoppable) stopTask(entry.taskId); }}>{t('Stop')}</Button>
-        </DialogActions>
-      </Dialog>
     </>
   );
 }
 
-export function ChatPanel({ open, phone, onClose, ...props }) {
+// Escape on a computer closes the side panel when the focus is in it, or when nothing else takes the key: no dialog, menu or small surface is open and
+// no field (the box, the terminal) has the focus.
+function useSidePanelEscape(active, onClose) {
+  useEffect(() => {
+    if (!active) return undefined;
+    const onKey = event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden), dialog[open]')) return;
+      const side = document.querySelector('aside#h5-chat-panel');
+      const at = document.activeElement;
+      if (!(side && side.contains(at)) && (openSurfaces().length || (at && at.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  });
+}
+
+export function ChatPanel({ open, phone, onClose, takeFocus, ...props }) {
+  useSidePanelEscape(open && !phone, onClose);
   useEffect(() => {
     if (!open || phone) return undefined;
     document.documentElement.setAttribute('data-chat-panel', '');
@@ -153,6 +171,7 @@ export function ChatPanel({ open, phone, onClose, ...props }) {
   return (
     <Portal>
       <Box component="aside" id="h5-chat-panel" className="h5-chat-panel" aria-label={t('Activity')}
+        ref={node => { if (node && takeFocus()) node.querySelector('button')?.focus({ preventScroll: true }); }}
         sx={theme => ({ position: 'fixed', top: 0, right: 0, bottom: 0, width: theme.chat.side, zIndex: theme.zIndex.appBar - 1, display: 'flex', flexDirection: 'column', bgcolor: theme.chat.code, borderLeft: 1, borderColor: 'divider', color: 'text.primary' })}>
         <Box data-window-drag sx={{ flex: '0 0 auto', height: 48, display: 'flex', alignItems: 'center', pl: 2, pr: 1, borderBottom: 1, borderColor: 'divider' }}>
           <Box component="b" sx={{ flex: '1 1 auto', fontSize: 16, fontWeight: 500 }}>{t('Activity')}</Box>

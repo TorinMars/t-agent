@@ -155,6 +155,12 @@ export function InTab({ part, children }) {
   return scope === 'shared' && !SELF_LOCKING.has(part) ? <CoreLock part={part}>{children}</CoreLock> : children;
 }
 
+// The same lock around a piece of a part that locks its own controls (SELF_LOCKING): the form of a row, so the row itself still opens.
+export function SharedLock({ part, children }) {
+  const { scope } = useSettingsTab();
+  return scope === 'shared' ? <CoreLock part={part}>{children}</CoreLock> : children;
+}
+
 // The note of a part that cannot be changed from another device.
 export function OwnPageNote({ id }) {
   const { name } = useDeviceTarget();

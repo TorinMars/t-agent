@@ -250,7 +250,10 @@ function HomeList({ sections, current, page = null, wide, compact, counts, onRow
     if (row.id === 'plugins') return counts ? <RowState className="h5-settings-row-count">{counts.installed}</RowState> : null;
     return notes[row.id] && notes[row.id].count ? <Badge count={notes[row.id].count} /> : null;
   };
-  return (
+  // A phone's one-line row leaves its description out: it is there for assistive technology, after the list, so that it is part of neither the row's own words nor the list's rows.
+  const aboutId = row => (!wide && rowText(row).summary ? `${rowId(row)}-about` : undefined);
+  const abouts = wide ? null : sections.flatMap(section => section.rows).map(row => (aboutId(row) ? <span key={row.key} id={aboutId(row)} hidden>{rowText(row).summary}</span> : null));
+  return (<>
     <List component="div" id="h5-settings-groups" role={wide ? 'tablist' : undefined} aria-orientation={wide ? 'vertical' : undefined} aria-label={t('Settings groups')} onKeyDown={moveFocus} disablePadding sx={{ flexShrink: 0, py: compact ? 0 : wide ? 1 : 0 }}>
       {sections.map(section => [
         <ListSubheader key={`${section.id}-title`} component="div" id={`h5-settings-section-${section.id}`} className="h5-settings-section" disableSticky sx={wide ? SUBHEADER : theme => ({ ...SUBHEADER, lineHeight: `${theme.settingsFrame.heading}px` })}>{t(section.title)}</ListSubheader>,
@@ -280,24 +283,22 @@ function HomeList({ sections, current, page = null, wide, compact, counts, onRow
               </ListItemButton>
             );
           }
-          // A one-line row leaves its description out: it is there for assistive technology.
-          const about = text.summary ? `${rowId(row)}-about` : undefined;
           return (
             <ListItemButton
               key={row.key} {...common} className={`h5-settings-row ${group ? 'h5-settings-group-item' : 'h5-settings-page-item'}`} data-group={group ? row.id : undefined}
-              aria-controls={group ? `h5-set-${row.id}` : undefined} aria-describedby={about} title={words || undefined} divider sx={theme => ({ height: theme.settingsFrame.row, py: 0, px: 2, gap: 1, boxSizing: 'border-box' })}
+              aria-controls={group ? `h5-set-${row.id}` : undefined} aria-describedby={aboutId(row)} title={words || undefined} divider sx={theme => ({ height: theme.settingsFrame.row, py: 0, px: 2, gap: 1, boxSizing: 'border-box' })}
             >
               {icon(row)}
               <ListItemText primary={text.title} sx={{ my: 0 }} slotProps={{ primary: { variant: 'body1', noWrap: true } }} />
               {aside(row, true)}
               <Chevron />
-              {about ? <span id={about} hidden>{text.summary}</span> : null}
             </ListItemButton>
           );
         }),
       ])}
     </List>
-  );
+    {abouts}
+  </>);
 }
 
 // The Settings page ("Settings page" in docs/design/page-files-and-settings.md, "The Settings home" in docs/design/apps-and-navigation.md). Opened by `state.settingsOpen`

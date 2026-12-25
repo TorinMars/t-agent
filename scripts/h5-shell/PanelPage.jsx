@@ -42,6 +42,9 @@ const focusTitle = node => { if (node) node.focus({ preventScroll: true }); };
 export function PanelPage({ page, titleId, title, translate, bodyClass, children }) {
   const { wide, live, leaving, covered, hasBack, backName, onBack, onExited } = useContext(PageFrame);
   const heading = useRef(null);
+  // A phone: the title takes the focus as soon as it is drawn, not when the slide ends: what opened the page is inert by then, and Escape must have somewhere to come from.
+  const arrived = useRef(false);
+  const arrive = node => { heading.current = node; if (node && !arrived.current) { arrived.current = true; if (!covered) focusTitle(node); } };
   const className = `h5-plugin-page${page.startsWith('app:') ? ' h5-app-page' : ''}`;
   const attributes = { id: `h5-page-${page.replace(/[^a-z0-9-]/g, '-')}`, className, 'data-page': page, 'data-name': page, 'data-surface': 'settings:page' };
   // A computer: a page that comes takes the focus on its title, and each page that has a way back is one step of Back (a phone's sub-page does both itself).
@@ -70,11 +73,11 @@ export function PanelPage({ page, titleId, title, translate, bodyClass, children
     );
   }
   return (
-    <LayerSub id={`${attributes.id}-sub`} open={!leaving} onExited={onExited} onEntered={() => focusTitle(heading.current)} labelledBy={titleId}>
+    <LayerSub id={`${attributes.id}-sub`} open={!leaving} onExited={onExited} labelledBy={titleId}>
       <Box {...attributes} inert={covered} sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <Box className="h5-layer-bar" data-layer-bar sx={SHEET_HEADER_SX}>
           <IconButton className="h5-plugin-page-back" onClick={onBack} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
-          <Typography ref={heading} id={titleId} className="h5-plugin-page-title" variant="h6" component="h2" noWrap tabIndex={-1} translate={translate} sx={{ flex: '1 1 auto', minWidth: 0, outline: 'none' }}>{title}</Typography>
+          <Typography ref={arrive} id={titleId} className="h5-plugin-page-title" variant="h6" component="h2" noWrap tabIndex={-1} translate={translate} sx={{ flex: '1 1 auto', minWidth: 0, outline: 'none' }}>{title}</Typography>
         </Box>
         <Box className={bodyClass} sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2, p: 2, pb: 4, '& > * > *': { flexShrink: 0 } }}>{body}</Box>
       </Box>

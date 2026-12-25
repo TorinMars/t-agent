@@ -19,7 +19,7 @@ const LEGACY_KIND = { 'main-engine': 'shared', security: 'shared', info: 'device
 const wideLayout = target => target.evaluate(() => Boolean(document.querySelector('#h5-settings[data-layout="wide"]')));
 const groupShown = (target, id) => target.evaluate(group => {
   const node = document.getElementById(`h5-set-${group}`);
-  if (!node || node.hidden) return false;
+  if (!node || node.hidden || document.querySelector('.h5-plugin-page')) return false; // a page opened from Settings stands in its place (or over it)
   const page = document.getElementById('h5-settings-page');
   return !page || !page.contains(node) || page.hasAttribute('data-open');
 }, GROUP_OF[id] || id);
@@ -61,6 +61,7 @@ async function openRow(target, sec) {
 // On a phone: back from a group's page to the group list (nothing to do when the list is shown, or on a computer).
 async function backToList(target) {
   if (await wideLayout(target)) return;
+  while (await target.locator('.h5-plugin-page').count()) await closePluginPage(target); // the pages opened from the list or from a group, one step each
   const open = await target.evaluate(() => { const page = document.getElementById('h5-settings-page'); return Boolean(page && page.hasAttribute('data-open')); });
   if (!open) return;
   await target.locator('#h5-settings-back').click();
@@ -150,11 +151,13 @@ async function openPluginPage(target, id) {
   await settled(pageOf(target));
   return page;
 }
-// Back from the page on top (to the page under it, or to the Plugin market).
+// Away from the page on top: its back line (to the page or the group under it). A computer's page with a row of its own has none: another row is chosen, "Apps and plugins".
 async function closePluginPage(target) {
   const count = await target.locator('.h5-plugin-page').count();
   if (!count) return;
-  await target.locator('.h5-plugin-page').last().locator('.h5-plugin-page-back').click();
+  const back = target.locator('.h5-plugin-page').last().locator('.h5-plugin-page-back');
+  if (await back.count()) await back.click();
+  else await target.locator('#h5-settings-group-plugins').click();
   await target.waitForFunction(before => document.querySelectorAll('.h5-plugin-page').length < before, count);
   await settled(pageOf(target));
 }

@@ -102,6 +102,12 @@ test('the question before unsaved edits are lost', async () => {
   assert.equal(leaveSettings({ confirm: () => assert.fail('saved') }), true);
   forget();
   assert.deepEqual(unsavedCards(), []);
+
+  // Only the cards of the pages that go away.
+  const forgetPage = registerCard({ title: 'Mailbox', group: 'app', page: 'app:mail', unsaved: () => true });
+  assert.equal(leaveSettings({ pages: ['app:browser'], confirm: () => assert.fail('another page') }), true);
+  assert.equal(await leaveSettings({ pages: ['app:mail'], confirm: () => false }), false);
+  forgetPage();
 });
 
 test('an address and a code pasted together are split, and Copy makes a line that is understood', async () => {

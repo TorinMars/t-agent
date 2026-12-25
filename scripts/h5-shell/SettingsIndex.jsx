@@ -7,15 +7,15 @@ import { t } from './common.jsx';
 import { prefersReducedMotion } from './motion.mjs';
 import { currentEntry, indexEntries } from './settings-index-model.mjs';
 
-// "On this page", at the right of a group's page on a computer ("The Settings home" in docs/design/apps-and-navigation.md): the headings of the shown
-// group's parts (its visible `h3` elements with an id; the `h4` of inner parts stay out). It is drawn only when the pane is wide enough for it beside
+// "On this page", at the right of a group's page, or of a page opened from Settings, on a computer ("The Settings home" in docs/design/apps-and-navigation.md): the
+// headings of its parts (its visible `h3` elements with an id; the `h4` of inner parts stay out). It is drawn only when the pane is wide enough for it beside
 // the column and the group has three or more such headings (theme.settingsFrame.index). A press scrolls the heading to the top of the pane and moves
-// the focus to it. The headings are read again when the group, or anything in it (a device tab, data that arrives), changes (a MutationObserver on the
-// group, no timer); the mark follows the scroll with one passive listener, once per frame.
+// the focus to it. The headings are read again when what the pane shows, or anything in it (a device tab, data that arrives), changes (a MutationObserver on the
+// pane, no timer); the mark follows the scroll with one passive listener, once per frame.
 const RELEASE = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
 const same = (a, b) => a.length === b.length && a.every((item, i) => item.id === b[i].id && item.text === b[i].text);
 
-export function SettingsIndex({ paneRef, group }) {
+export function SettingsIndex({ paneRef, group, page = 0 }) {
   const sizes = useTheme().settingsFrame.index;
   const [room, setRoom] = useState({ fits: false, height: 0 });
   const [entries, setEntries] = useState([]);
@@ -36,14 +36,16 @@ export function SettingsIndex({ paneRef, group }) {
   }, [paneRef, sizes]);
   useEffect(() => {
     const pane = paneRef.current;
-    const node = pane && group ? pane.querySelector(`section.h5-setting-group[data-group="${group}"]`) : null;
     pinned.current = '';
-    if (!node || !room.fits) { setEntries([]); return undefined; }
+    if (!pane || (!group && !page) || !room.fits) { setEntries([]); return undefined; }
+    // What the pane shows: the page that is open (it may come a moment later than the pane), else the chosen group.
+    const shown = () => (page ? [...pane.querySelectorAll('.h5-plugin-page')].find(node => node.getClientRects().length) : pane.querySelector(`section.h5-setting-group[data-group="${group}"]`));
     let list = [];
     let frame = 0;
     let changed = false;
     const read = () => {
-      list = indexEntries([...node.querySelectorAll('h3[id]')].map(heading => ({
+      const node = shown();
+      list = indexEntries([...(node ? node.querySelectorAll('h3[id]') : [])].map(heading => ({
         id: heading.id, text: heading.textContent.trim(),
         visible: !node.hidden && heading.getClientRects().length > 0 && getComputedStyle(heading).visibility !== 'hidden',
       })), sizes.minParts);
@@ -60,7 +62,7 @@ export function SettingsIndex({ paneRef, group }) {
     };
     const release = () => { pinned.current = ''; };
     const observer = new MutationObserver(() => { changed = true; later(); });
-    observer.observe(node, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class', 'style'] });
+    observer.observe(pane, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class', 'style'] });
     pane.addEventListener('scroll', later, { passive: true });
     for (const type of RELEASE) pane.addEventListener(type, release, { passive: true });
     read();
@@ -71,7 +73,7 @@ export function SettingsIndex({ paneRef, group }) {
       for (const type of RELEASE) pane.removeEventListener(type, release);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [paneRef, group, room.fits, sizes]);
+  }, [paneRef, group, page, room.fits, sizes]);
   const press = id => {
     const pane = paneRef.current;
     const heading = document.getElementById(id);

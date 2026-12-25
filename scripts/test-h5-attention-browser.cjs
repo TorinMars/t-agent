@@ -783,6 +783,7 @@ const editLayout = page => page.evaluate(() => {
       await backToList('rules');
       if (SHOTS) { await attention.locator('#h5-plugins-notifiers').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOTS, 'h5-attention-plugins-phone.png') }); }
       await closePluginPages(page);
+      await openGroup(page, 'plugins'); // T-Attention's page was asked for by its id: under it on a phone is the list, where its row is
       assert.equal(await page.locator('#h5-plugins-refresh').getAttribute('aria-label'), 'Refresh');
       assert.equal(await page.locator('#h5-plugins-refresh').getAttribute('title'), 'Refresh');
       await page.waitForFunction(() => document.getElementById('h5-plugins-panel').getAttribute('aria-busy') === 'false');
@@ -1287,12 +1288,11 @@ const editLayout = page => page.evaluate(() => {
       assert.equal(await page.locator('#h5-plugins-installed .h5-catalog-row[data-type="plugin"]').count(), 4, 'the built-in plugins and the others (the features are apps now)');
       const attentionPage = await openNotifierSettings(page);
       assert.equal(await attentionPage.locator('#h5-plugins-notifiers .h5-plugin').count(), 2, 'the notifiers');
-      // On a computer the plugin's page is the panel every app has, over the Settings page, and the rows and its close button work with the mouse.
+      // On a computer the plugin's page is drawn in Settings' pane, no second panel, and the rows and its back line work with the mouse.
       await attentionPage.locator('#h5-plugins-notifiers .h5-plugin-notifier[data-name="telegram"]').click();
       await page.locator('.h5-plugin-page[data-name="telegram"] #h5-plugin-config-telegram-callSeconds').waitFor();
-      await page.waitForFunction(() => !document.getAnimations().some(a => /^h5-motion:panel/.test(a.id) && a.playState !== 'finished')); // the panel has arrived
-      const pageBox = await pluginPage(page, 'telegram').locator('.h5-sheet-panel').boundingBox();
-      assert.deepEqual(pageBox, { x: 48, y: 0, width: 1392, height: 900 }, 'the panel right of the rail');
+      assert.equal(await page.locator('.h5-layer').count(), 1, 'no second panel');
+      assert.equal(await page.locator('.h5-settings-body .h5-plugin-page[data-name="telegram"]').count(), 1, 'the page is in the pane');
       assert.deepEqual(await pluginsFit(page), []);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-attention-plugin-detail.png') });
       await closePluginPage(page);

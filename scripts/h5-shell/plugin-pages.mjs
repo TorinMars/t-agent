@@ -1,6 +1,6 @@
-// The door to the pages that open over the Settings home ("The Settings home" in docs/design/apps-and-navigation.md): the page of an app (`app:<registry id>`, AppPage.jsx),
-// T-Attention's page (`feature:attention`) and the page of a plugin of the Plugin market. The stack of these pages lives in PluginMarketGroup.jsx (one stack
-// for all of them, over the page, closed together with Settings); a row of the home opens one through `openPluginPage`, as T-Attention's first-run guide does
+// The door to the pages that open from the Settings home ("The Settings home" in docs/design/apps-and-navigation.md): the page of an app (`app:<registry id>`, AppPage.jsx),
+// T-Attention's page (`feature:attention`) and the page of a plugin of the Plugin market. The stack of these pages lives in Settings.jsx (use-settings-pages.mjs, one stack
+// for all of them, inside Settings, gone together with it); a row of the home opens one through `openPluginPage`, as T-Attention's first-run guide does
 // (attention-slots.mjs). The older ids of an app's page (`feature:learn`, `feature:browser`, `feature:mail`) become the app's page.
 import { findApp } from './apps-registry.mjs';
 
@@ -19,7 +19,7 @@ export function pageIdOf(id) {
   return id;
 }
 
-// Opens a page over the home; false when the stack is not mounted (Settings is closed).
+// Opens a page from the home; false when the stack is not mounted (Settings is closed).
 export function openPluginPage(id) {
   const page = pageIdOf(id);
   return opener && page ? opener(page) : false;
@@ -27,7 +27,7 @@ export function openPluginPage(id) {
 
 export const isAppPage = id => typeof id === 'string' && /^app:[a-z][a-z0-9-]*$/.test(id);
 
-// The home reads its rows again when a page over it is closed (an app may have been turned on or off, pinned or unpinned there).
+// The home reads its rows again when a page opened from it is closed (an app may have been turned on or off, pinned or unpinned there).
 const listeners = new Set();
 export function onPagesChanged(listener) {
   listeners.add(listener);

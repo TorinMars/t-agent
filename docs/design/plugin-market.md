@@ -19,7 +19,7 @@ Code: the page in `scripts/h5-shell/PluginMarketGroup.jsx` (the group, its reads
 
 ## The plugin page
 
-`PluginPage.jsx`: a `Dialog` over the Settings page, full screen on a phone and a 600px dialog on a computer, with an app bar (Back, title). A page opened from a page (a notifier from T-Attention, the rules from a notifier) goes on top; Back returns to the one below; Escape and the phone's back button close the top one (`back.mjs` sees the modal). The pages close with the Settings page. While a page is open the engine states are read again every 4 s.
+`PluginPage.jsx`: a page drawn inside Settings, in the pane on a computer and as a sub-page of the layer on a phone ("A page opened from Settings" in [page-navigation.md](page-navigation.md)). A page opened from a page (a notifier from T-Attention, the rules from a notifier) goes on top; the back line or arrow, Escape and Back return to the one below. While a page is open the engine states are read again every 4 s.
 
 Sections (`pageSections`), top to bottom:
 

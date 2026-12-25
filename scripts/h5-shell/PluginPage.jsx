@@ -14,10 +14,10 @@ import { AppPage } from './AppPage.jsx';
 import { isAppPage } from './plugin-pages.mjs';
 import { KIND_TEXT, RULES_PAGE_ID, deviceRows, pageSections, pageTitle } from './plugin-catalog.mjs';
 
-// The page of one plugin of the Plugin market ("The plugin page" in docs/design/plugin-market.md), drawn over the Settings page: full screen on a phone,
-// a dialog on a computer, as its own modal (Escape and the phone's back button close it through back.mjs; the list keeps its tab and scroll position
-// underneath). No animation, so leaving ends what the page runs (the Telegram QR polling) at once. A page opened from a page (a notifier from T-Attention,
-// the rules from a notifier) goes on top, and Back returns to the one below. Its sections, top to bottom (plugin-catalog.mjs pageSections):
+// The page of one plugin of the Plugin market ("The plugin page" in docs/design/plugin-market.md), drawn inside Settings (PanelPage.jsx: in the pane on a
+// computer, a sub-page of the layer on a phone; the list keeps its tab and scroll position underneath). Leaving ends what the page runs (the Telegram QR
+// polling) at once. A page opened from a page (a notifier from T-Attention, the rules from a notifier) goes on top, and Back returns to the one below. Its
+// sections, top to bottom (plugin-catalog.mjs pageSections):
 //   About         what it is, its version and kind, its chips, and Install / Update / Remove; a built-in plugin says it cannot be removed.
 //   Settings      its settings, shared by every device unless a part says otherwise (each part keeps its id: a deep link or a search result scrolls to it).
 //   Every device  for a plugin each engine has: its state on every engine (installed with the version, installing, failed with the reason and Retry,
@@ -89,15 +89,15 @@ function EveryDevice({ entry, ctx }) {
 
 const SectionTitle = ({ id, children }) => <Typography id={id} variant="overline" component="h3" color="text.secondary" className="h5-plugin-section" sx={{ display: 'block', lineHeight: 2, mt: 1 }}>{children}</Typography>;
 
-export function PluginPage({ id, ctx, onBack, onOpen, open, onExited }) {
-  if (isAppPage(id)) return <AppPage id={id} ctx={ctx} onBack={onBack} onOpen={onOpen} open={open} onExited={onExited} />;
+export function PluginPage({ id, ctx, onOpen }) {
+  if (isAppPage(id)) return <AppPage id={id} ctx={ctx} onOpen={onOpen} />;
   const rules = id === RULES_PAGE_ID;
   const entry = rules ? null : ctx.entries.find(item => item.id === id) || null;
   const sections = pageSections(entry);
   const title = pageTitle(id, { t });
   const titleId = `h5-plugin-page-title-${id.replace(/[^a-z0-9-]/g, '-')}`;
   return (
-    <PanelPage wide={ctx.wide} page={id} titleId={titleId} title={title.text} translate={title.translate ? undefined : 'no'} onBack={onBack} open={open} onExited={onExited} bodyClass="h5-plugin-page-body">
+    <PanelPage page={id} titleId={titleId} title={title.text} translate={title.translate ? undefined : 'no'} bodyClass="h5-plugin-page-body">
         {rules ? <><ScopeLabel id="notify-rules" scope="shared" sx={{ alignSelf: 'flex-start' }} /><RulesContent onChanged={ctx.reload} /></> : null}
         {!rules && !entry ? <Hint>{ctx.loaded ? t('This plugin was not found on this Client.') : t('Loading…')}</Hint> : null}
         {entry ? (

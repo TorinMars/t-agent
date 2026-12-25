@@ -606,7 +606,7 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       await chooseInstalled(page, 'tap');
       const plugin = await openPluginPage(page, 'gitty');
       await plugin.locator('.h5-plugin-device[data-engine="3"][data-state="old"]').waitFor();
-      assert.equal(Math.round((await plugin.locator('.MuiDialog-paper').boundingBox()).width), 320, 'full screen on a phone');
+      assert.equal(Math.round((await plugin.boundingBox()).width), 320, 'the whole width of the layer on a phone');
       assert.deepEqual(await overflow(page), []);
       assert.deepEqual(await smallButtons(page, '.h5-plugin-page button'), []);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'h5-plugin-page-320.png') });
@@ -619,14 +619,15 @@ const smallButtons = (page, selector) => page.evaluate(sel => [...document.query
       await context.close();
     }
 
-    // ── Computer 1440x900, mouse: a page is the panel; an install through the confirmation ──
+    // ── Computer 1440x900, mouse: a page stands in Settings’ pane; an install through the confirmation ──
     {
       const { context, page, errors, calls } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false });
       await openMarket(page);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-plugin-market.png') });
       const plugin = await openPluginPage(page, 'gitty');
       await plugin.locator('.h5-plugin-device[data-engine="3"][data-state="old"]').waitFor();
-      assert.equal(Math.round((await plugin.locator('.h5-layer').boundingBox()).width), 1440 - 48, 'the panel on a computer');
+      assert.equal(await page.locator('#h5-settings .h5-settings-body .h5-plugin-page[data-page="gitty"]').count(), 1, 'the page is in the pane on a computer');
+      assert.equal(await page.locator('.h5-layer').count(), 1, 'no second panel');
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pc-1440-plugin-page.png') });
       await page.keyboard.press('Escape');
       await pluginPage(page, 'gitty').waitFor({ state: 'detached' });

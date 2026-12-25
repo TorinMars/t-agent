@@ -40,7 +40,7 @@ import { startAppsNav } from './apps-nav.mjs';
 import { ChatToolsScreen, ViewControlScreen, preloadOnIntent } from './lazy-screens.jsx';
 import { startUsageTracking } from './usage-track.mjs';
 import { startUsageTime } from './usage-time.mjs';
-import { leaveSettings } from './unsaved-cards.mjs';
+import { leaveSettings, registerCard } from './unsaved-cards.mjs';
 import { errorCode as backendErrorCode, failureText as backendFailure, keyMissingBackend as backendKeyMissing, switchRuns, forkRuns, forkDefault } from './agent-backend.mjs';
 import { switchView } from './backend-switch.mjs';
 import { onSubsChange, openSubs } from './layer-subs.mjs';
@@ -162,6 +162,8 @@ ui.undoableDelete = createUndoableDeletes({
 // Before the Settings page closes or a tab changes: `true` when no card has unsaved edits, else a promise of the answer to "Discard changes?"
 // (unsaved-cards.mjs). `group` limits it to the cards of one group.
 ui.settingsLeave = (options = {}) => leaveSettings({ ...options, t, confirm: ui.confirm });
+// A card with edits that is not one of the React tree's (and the browser tests): the same question covers it.
+ui.registerSettingsCard = registerCard;
 window.H5UI = ui;
 window.TAOwnLink = OwnLink; // links to this T-Agent's own pages (lib/own-link.js; h5.js reads them)
 // Voice input turned off (voice-input.js owns the setting, but runs after the first paint can happen): the microphone button must not show and then vanish.

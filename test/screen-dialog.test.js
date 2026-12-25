@@ -6,9 +6,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const DIR = path.join(__dirname, '..', 'scripts', 'h5-shell');
-// PanelPage.jsx: a page over Settings, which moves into Settings' own layer; it appears at once.
-const EXCEPTIONS = new Set(['PanelPage.jsx']);
-
 const strip = text => text.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map(line => line.replace(/(^|[^:'"`\\])\/\/.*$/, '$1')).join('\n');
 // The opening tags `<Dialog ...>` of a source: up to the first `>` outside braces.
 function dialogTags(source) {
@@ -44,7 +41,7 @@ test('every full-screen dialog uses the shared transition', () => {
   for (const name of files) {
     const source = fs.readFileSync(path.join(DIR, name), 'utf8');
     if (source.includes('...screenDialog(')) users += 1;
-    if (!EXCEPTIONS.has(name)) assert.deepEqual(problems(source), [], name);
+    assert.deepEqual(problems(source), [], name);
   }
   assert.ok(users >= 10, `the dialogs are found (${users})`);
 });

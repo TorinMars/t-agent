@@ -219,7 +219,7 @@ export function panelPlate(el, { switching = false } = {}) {
 
 // A panel is shown. It comes down from above the window, or from where it is seen when it was on its way up. The first panel of an opening belongs to the
 // plate's slide: while that runs it joins it at the same progress, and after it has ended it is shown in place, so the opening is seen once. A panel that takes
-// another's place (`switching`) or lies over one (a page over Settings) always slides. `inPlace`: it was held where it is (`panelUnhold`) and stays there.
+// another's place (`switching`) or lies over one always slides. `inPlace`: it was held where it is (`panelUnhold`) and stays there.
 export function panelIn(el, { switching = false, inPlace = false } = {}) {
   if (!el) return null;
   const mine = panelAnimations(el);

@@ -19,8 +19,8 @@ export const LOCAL_TAB = 'local';
 export const TAB_KEY = 't-agent.settings-tab';
 const OLD_KEY = 't-agent.settings-device'; // the device chosen in "Settings for" before the tabs (a row id)
 
-// Every part of the sheet: its group (settings-groups.mjs: a group page of the home, or the page of an app, `app:<id>`, or a page that opens over the home) and its scope
-// ('shared', 'telegram', 'device', or 'all' for a part drawn the same in every tab) and, for a part drawn in a page that opens over the home (T-Attention, an app, a plugin of the
+// Every part of the sheet: its group (settings-groups.mjs: a group page of the home, or the page of an app, `app:<id>`, or a page that opens from the home) and its scope
+// ('shared', 'telegram', 'device', or 'all' for a part drawn the same in every tab) and, for a part drawn in a page that opens from the home (T-Attention, an app, a plugin of the
 // Plugin market), the page it is drawn in. The scope says in which tab the part is drawn: the Shared tab draws 'shared', 'telegram' and 'all' parts, a device tab 'device' and
 // 'all' parts (a page without the tab row ignores the tab: its parts are all of its kind, settings-groups.mjs `kind`). The ids are the setting ids of GET /api/settings-sync where
 // there is one, and the part ids of settings-target.mjs (every one of those is here, so opening a part from code knows its page).
@@ -40,7 +40,7 @@ export const PARTS = {
   reminders: ['sound-vibration', 'device'],
   // The terminal's mouse handle (MouseHandleSettings.jsx): four choices kept in this browser.
   'mouse-handle': ['sound-vibration', 'device'],
-  // T-Attention (a core feature: its settings are in General, in a page that opens over the home, PluginPage.jsx with the id `feature:attention`).
+  // T-Attention (a core feature: its settings are in General, in a page that opens from the home, PluginPage.jsx with the id `feature:attention`).
   'attention-guide': ['t-attention', 'shared', 'feature:attention'], // whether the setup guide is shown or closed is one choice for every linked device (settings sync group attention-guide); its steps act on this machine
   'notifier-plugins': ['t-attention', 'shared', 'feature:attention'], // the notifiers of T-Attention, each a row that opens its own page
   'notify-rules': ['t-attention', 'shared', 'feature:attention'],
@@ -170,7 +170,7 @@ export function groupHolds(group, scope) {
 
 // The tab a target of `ui.actions.openSettings(id)` ({ group, section, page }, settings-target.mjs) needs, from the current tab. Only a group page that has the tab row
 // (settings-groups.mjs `tabs`) cares about the tab: a part: the tab that holds it (a per-device part opens on this device's tab, whichever device was shown; a part of every tab
-// stays); a whole group: the current tab when it draws something of that group, else Shared when the group has shared parts, else this device. A page that opens over the home
+// stays); a whole group: the current tab when it draws something of that group, else Shared when the group has shared parts, else this device. A page that opens from the home
 // (a plugin's, an app's, T-Attention's) and a group page without the tab row leave the tab as it is. Without a Shared tab, this device's tab holds what Shared would. No tabs: null.
 export function tabForTarget(target, current, { shared = true } = {}) {
   if (current === null || current === undefined) return null;

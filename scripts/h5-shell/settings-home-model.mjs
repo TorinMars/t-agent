@@ -31,7 +31,7 @@ export function statusOf(app) {
 
 // The rows of the four sections: [{ id, title, rows: [{ key, type, ... }] }]. A row is one of
 //   group     { id }                   a group page of the Settings page (settings-groups.mjs)
-//   page      { id, page }             T-Attention: a page that opens over the home
+//   page      { id, page }             T-Attention: a page opened from the home
 //   app       { id, page, icon, title, summary, status }   an app that is on (at most MAX_APP_ROWS)
 //   all-apps  { count }                "All apps (n)", only when more apps are on than rows are shown
 //   android   {}                       the line "Android-only apps", only on an Android phone's list

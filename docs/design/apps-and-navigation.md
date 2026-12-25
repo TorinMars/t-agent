@@ -129,6 +129,8 @@ The home is four sections (screen `settings` of each prototype). Its frame (the 
 - **Apps:** Apps and plugins (the one catalogue with its counts; since 2026-12-23, replacing the rows Manage apps and Plugins and market), then one row per enabled app (at most 5 rows, pinned first, then the most used; "All apps (n)" when there are more), the line "Android-only apps" on an Android phone's list.
 - **Advanced:** Connection details (public address, remote access, tunnels), Environment, Usage recording (button use and time: the switches stay here and recording does not stop when an app is off), Changes by agent sessions (what they changed with `tcli`, with Undo; [agent-settings.md](agent-settings.md)), Version and updates.
 
+A row of T-Attention or of an app shows its page where a group is shown, and a page opened from a page is drawn there too ("A page opened from Settings" in [page-navigation.md](page-navigation.md)).
+
 **An app's page** (screen `settings-app`) is the plugin page of task 301 with the app header on top (icon, name, a status line), **On** (the shared enable switch; its data stays when it is off), **Pin**, then **Settings** (its parts, each keeping its `#h5-sec-<part>` id), **Agent sessions** (its tcli group), **Every device** and **This device** (task 301), **Your use** (this week and 30 days) (the switch is the only turn-off control). The Shared and device tab row stays inside the group pages that have device parts.
 
 **Today's groups:** Main engine, Info and Connection go to Engines, Connection details, Environment and Version and updates; the cloud and provider groups to Keys and storage; Security to Account and security; Claude to New sessions; Apps to Phone and Mac apps; the Plugin market splits (apps' parts to app pages, the rest to Plugins and market); Usage data splits (Buttons to Advanced, Time and Memories to their apps).
@@ -188,7 +190,7 @@ A feature is added to `docs/design/apps-and-navigation.md` and the registry in t
 2. **A pinned place?** Default: **no**. Code never pins and never adds a fixed destination; the person pins, the registry only says whether pinning is allowed. An enabled app with a page is on the rail by itself, on a phone too (in the drawer), and in the Apps panel or sheet (the owner's decisions, 2026-12-22 and 2026-12-24). A title that does not fit under an icon gets `nav.short`.
 3. **Where are its settings?** Default: **its own page** (`settings` in the registry, part ids in `PARTS`). Never a new Settings group, never General; a service with no screen goes to Account and engines or Advanced.
 
-An app's screen uses the shared frame: on a computer the panel every app has (`TopLayer`, or `AppSheet` / `PanelPage` on top of it; "The panel" in [page-navigation.md](page-navigation.md)), never a size or position of its own (`test/app-frame.test.js`).
+An app's screen uses the shared frame: on a computer the panel every app has (`TopLayer`, or `AppSheet` on top of it, and a page of Settings is drawn inside Settings; "The panel" in [page-navigation.md](page-navigation.md)), never a size or position of its own (`test/app-frame.test.js`).
 
 And: platforms; default on or off (off for a niche or costly feature); tcli group and test area; a new setting is in the settings registry (`lib/settings-registry.js`, [agent-settings.md](agent-settings.md)) or listed there with its reason; text in both languages; data on the server with a shared scope.
 

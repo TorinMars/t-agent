@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
@@ -36,7 +36,11 @@ import { readPluginEntries } from './catalogue-read.mjs';
 import { catalogueCounts, catalogueItems } from './catalogue-model.mjs';
 import { homeSections } from './settings-home-model.mjs';
 import { androidAppHandler } from './phone-apps.mjs';
-import { onPagesChanged, openPluginPage } from './plugin-pages.mjs';
+import { onPagesChanged, openPluginPage, pageIdOf, setPluginPageOpener } from './plugin-pages.mjs';
+import { setAttentionPluginPageOpener } from './attention-slots.mjs';
+import { RULES_PAGE_ID, pageTitle } from './plugin-catalog.mjs';
+import { hasRow, isNotifierPage } from './settings-pages.mjs';
+import { useSettingsPages } from './use-settings-pages.mjs';
 import ListSubheader from '@mui/material/ListSubheader';
 import { refreshEnvironment, useEnvironmentSummary } from './EnvironmentCompare.jsx';
 import { usePresence } from './motion.mjs';
@@ -279,7 +283,7 @@ function SearchResults({ results, onPick, compact = false }) {
 
 // The home's list ("The Settings home" in docs/design/apps-and-navigation.md): four sections (General, Account and engines, Apps, Advanced), each under a list subheader.
 // A row is a group page of this page (`type` group: on a computer a vertical tab list's row, the chosen one in the primary colour with a bar at its left edge; on a phone a
-// row that opens the group's page), or a row that opens a page over the home (T-Attention, an app: `page`), "All apps" (All apps) or the line "Android-only apps" (inside
+// row that opens the group's page), or a row whose page is drawn like a group's (T-Attention, an app: `page`), "All apps" (All apps) or the line "Android-only apps" (inside
 // the Android app: it opens the app's own App settings, where the four apps are set up). Every row of a computer with a pointer and of a phone is one line. At its right:
 // an app's short state, the count of "Apps and plugins" and of "All apps", and the badge of a row's note (the Environment row: how many things differ or are missing);
 // the whole words are in the row's title and accessible name.
@@ -301,7 +305,7 @@ const RowState = ({ className, children }) => <Typography component="span" varia
 // "2 differences · 1 missing" as it is read aloud: "Environment, 2 differences, 1 missing".
 const spoken = (title, words) => [title, ...words.split(' · ')].join(', ');
 
-function HomeList({ sections, current, wide, compact, counts, onRow }) {
+function HomeList({ sections, current, page = null, wide, compact, counts, onRow }) {
   const notes = { environment: useEnvironmentSummary() };
   // "Apps and plugins" says how much there is, once it is read.
   const countLine = counts ? t(`${counts.installed} installed · ${counts.available} available`) : '';
@@ -333,7 +337,8 @@ function HomeList({ sections, current, wide, compact, counts, onRow }) {
         ...section.rows.map(row => {
           const text = rowText(row);
           const group = row.type === 'group';
-          const selected = group && current === row.id;
+          // The row of the group, or of the page with a row of its own, that the pane shows.
+          const selected = group ? current === row.id : Boolean(page) && row.page === page;
           const words = rowWords(row);
           const common = { id: rowId(row), 'data-row': row.id || row.type, onClick: event => onRow(row, event.currentTarget), 'aria-label': words ? spoken(text.title, words) : undefined };
           if (wide) {
@@ -343,26 +348,30 @@ function HomeList({ sections, current, wide, compact, counts, onRow }) {
               <ListItemButton
                 key={row.key} {...common} className={`h5-settings-row ${group ? 'h5-settings-group-item' : 'h5-settings-page-item'}`} data-group={group ? row.id : undefined}
                 role={group ? 'tab' : 'button'} aria-selected={group ? (selected ? 'true' : 'false') : undefined} aria-controls={group ? `h5-set-${row.id}` : undefined}
-                tabIndex={selected || (!current && row.key === sections[0].rows[0].key) ? 0 : -1} selected={selected}
+                aria-current={!group && selected ? 'page' : undefined} tabIndex={selected || (!current && !page && row.key === sections[0].rows[0].key) ? 0 : -1} selected={selected}
                 sx={theme => ({ ...(compact ? ONE_LINE : { minHeight: 48, px: 2, gap: 1 }), '&.Mui-selected': { color: 'primary.main', boxShadow: `inset 3px 0 0 ${theme.palette.primary.main}` } })}
                 title={title}
               >
                 {icon(row)}
                 <ListItemText primary={text.title} secondary={compact || group || row.type === 'all-apps' ? null : text.summary} sx={compact ? { my: 0 } : undefined} slotProps={{ primary: { variant: 'body2', noWrap: true, sx: { fontWeight: selected ? 500 : 400 } }, secondary: { variant: 'caption' } }} />
                 {aside(row, compact)}
-                {group ? null : <Chevron />}
+                {/* A page with a row of its own is drawn in the pane like a group: only "All apps" and the Android app's row lead elsewhere. */}
+                {group || row.page ? null : <Chevron />}
               </ListItemButton>
             );
           }
+          // A one-line row leaves its description out: it is there for assistive technology.
+          const about = text.summary ? `${rowId(row)}-about` : undefined;
           return (
             <ListItemButton
               key={row.key} {...common} className={`h5-settings-row ${group ? 'h5-settings-group-item' : 'h5-settings-page-item'}`} data-group={group ? row.id : undefined}
-              aria-controls={group ? `h5-set-${row.id}` : undefined} title={words || undefined} divider sx={theme => ({ height: theme.settingsFrame.row, py: 0, px: 2, gap: 1, boxSizing: 'border-box' })}
+              aria-controls={group ? `h5-set-${row.id}` : undefined} aria-describedby={about} title={words || undefined} divider sx={theme => ({ height: theme.settingsFrame.row, py: 0, px: 2, gap: 1, boxSizing: 'border-box' })}
             >
               {icon(row)}
               <ListItemText primary={text.title} sx={{ my: 0 }} slotProps={{ primary: { variant: 'body1', noWrap: true } }} />
               {aside(row, true)}
               <Chevron />
+              {about ? <span id={about} hidden>{text.summary}</span> : null}
             </ListItemButton>
           );
         }),
@@ -373,10 +382,10 @@ function HomeList({ sections, current, wide, compact, counts, onRow }) {
 
 // The Settings page ("Settings page" in docs/design/page-files-and-settings.md, "The Settings home" in docs/design/apps-and-navigation.md). Opened by `state.settingsOpen`
 // (`ui.actions.openSettings(id?)`, `ui.actions.closeSettings()`); `state.settingsTarget` ({ id, seq }, settings-target.mjs) shows one group and brings one part of it into view, or
-// opens a page over the home (the page of an app, T-Attention's, a plugin's), and moves to the tab that holds the part in a page that has the tab row. The home has
+// opens a page inside Settings (the page of an app, T-Attention's, a plugin's: use-settings-pages.mjs), and moves to the tab that holds the part in a page that has the tab row. The home has
 // four sections (settings-groups.mjs). The group pages: New sessions, Translation and voice input, Touch, sound and vibration (SettingsGroups.jsx); Engines, Connection details,
 // Environment (Engines.jsx); Keys and storage (SettingsGroups.jsx); Account and security (here); Phone and mac apps (AppsGroup.jsx); Apps and plugins (PluginMarketGroup.jsx, which
-// also holds the stack of the pages that open over the home); Usage recording (UsageData.jsx); Version and updates (VersionUpdates.jsx). Every group stays mounted while the page is
+// also draws the pages opened from Settings); Usage recording (UsageData.jsx); Version and updates (VersionUpdates.jsx). Every group stays mounted while the page is
 // open, so edits survive a change of group or device tab; each reads its data when it is shown. The Shared / device tab row is drawn inside the groups that have per-device parts
 // (`nav.tabs`, Form.jsx).
 // It is a layer (TopLayer.jsx, "The layers" in docs/design/page-navigation.md): pulled down from the top over the session page, which stays as it is under it.
@@ -438,13 +447,13 @@ function SettingsPage({ state, ui, open, done }) {
     setPlaced(request.seq);
   }, [request, tab, shared]); // eslint-disable-line react-hooks/exhaustive-deps -- `placed` only marks a request as done
   const passed = request && (tab === null || placed === request.seq) ? request : null;
-  const requestFor = group => (passed && passed.group === group ? passed : null);
+  const requestFor = group => (passed && !passed.page && passed.group === group ? passed : null); // a page's request is the stack's (below)
   const groups = GROUP_PAGES;
   // The group chosen by the person or by a request. A computer always shows one (the first one of the list until another is chosen); a phone shows the list while it is null.
   const [chosen, setChosen] = useState(null);
   const focusTitle = useRef(false);
-  // A request for a group page chooses it; a request for a page that opens over the home (an app's, T-Attention's) leaves the list as it is.
-  useEffect(() => { const info = passed ? groupInfo(passed.group) : null; if (info && info.type === 'group') { setChosen(passed.group); focusTitle.current = true; } }, [passed && passed.seq]); // eslint-disable-line react-hooks/exhaustive-deps -- a new request
+  // Each choice of a group from its row, also of the one that is chosen already under a page.
+  const [visit, setVisit] = useState(0);
   const fallback = groups.length ? groups[0].id : null;
   const current = chosen || (wide ? fallback : null);
   // The linked devices and the settings sync (whether a device is linked: the device tabs) are read each time the page opens.
@@ -473,19 +482,100 @@ function SettingsPage({ state, ui, open, done }) {
   };
   const search = { query, setQuery, results, tokens, pick };
   // A group page that has the tab row opens on a tab that has something of it (Shared for a page of shared parts, a device for the one of per-device parts).
-  const choose = id => {
-    focusTitle.current = true;
+  const showGroup = id => { focusTitle.current = true; setChosen(id); setVisit(count => count + 1); };
+  const choose = id => pages.clear({ done: () => {
     if (tab !== null && groupHasTabs(id)) { const wanted = tabForTarget({ group: id, section: '' }, tab, { shared }); if (wanted && wanted !== tab) chooseTab(wanted); }
-    setChosen(id);
-  };
+    showGroup(id);
+  } });
   // The home's rows: the apps and the usage of the last 30 days, then the four sections.
   const home = useHomeData(open);
   const sections = useMemo(() => homeSections({ data: home.data, usage: home.usage, android: Boolean(androidAppHandler()) }), [home.data, home.usage]);
+  // The pages opened from here (use-settings-pages.mjs): drawn inside Settings, in the pane on a computer and as sub-pages of the layer on a phone.
+  const pages = useSettingsPages({ ui, open, wide, sections, pane, onEmptied: list => { if (list && !wide) setChosen(null); } });
+  const { stack } = pages;
+  // A computer marks the row of the page at the bottom of the stack; on a phone a link to a page with a row of its own has the list under it.
+  const bottom = stack.pages.length ? stack.pages[0] : null;
+  const rootPage = wide && bottom && hasRow(sections, bottom.id) ? bottom.id : null;
+  const listUnder = !wide && Boolean(bottom && bottom.link && hasRow(sections, bottom.id));
+  const top = stack.pages.length ? stack.pages[stack.pages.length - 1] : null;
+  const topHasBack = Boolean(top) && (stack.pages.length > 1 || !rootPage);
+  const [host, setHost] = useState(null);
+  const api = useRef(pages);
+  api.current = pages;
+  // The rows of the home and the links inside a page open a page through this (plugin-pages.mjs), and T-Attention's first-run guide opens Telegram's (attention-slots.mjs).
+  useEffect(() => {
+    const openPage = id => {
+      if (!ui.get().settingsOpen) return false; // on its way out: the caller opens Settings on the page instead
+      api.current.push(pageIdOf(id), { outside: true });
+      return true;
+    };
+    const stopRows = setPluginPageOpener(openPage);
+    const stopGuide = setAttentionPluginPageOpener(page => {
+      const id = typeof page === 'string' ? page : page && page.kind === 'rules' ? RULES_PAGE_ID : page && page.name;
+      return id ? openPage(id) : false;
+    });
+    return () => { stopRows(); stopGuide(); };
+  }, [ui]);
+  // A request (settings-target.mjs): a page, or a part of one, is opened inside Settings; a group takes the place of the pages that are open.
+  const timers = useRef([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  const bringIntoView = section => {
+    const go = () => {
+      const node = document.getElementById(`h5-sec-${section}`);
+      const box = node && (wide ? pane.current : node.closest('.h5-plugin-page-body'));
+      if (box) box.scrollTop += node.getBoundingClientRect().top - box.getBoundingClientRect().top; // by hand: scrollIntoView would move the sliding layer too
+    };
+    timers.current.forEach(clearTimeout);
+    timers.current = [setTimeout(go, 150), setTimeout(go, 600)];
+  };
+  useEffect(() => {
+    if (!passed) return;
+    if (passed.page) {
+      const id = pageIdOf(passed.page);
+      // What is under the page: "Apps and plugins", and for a notifier's page or the rules T-Attention's page (on a phone: with the list under that).
+      pages.link(id, { done: () => { setChosen(!wide && (isNotifierPage(id) || hasRow(sections, id)) ? null : 'plugins'); if (passed.section) bringIntoView(passed.section); } });
+      return;
+    }
+    const info = groupInfo(passed.group);
+    if (info && info.type === 'group') pages.clear({ done: () => showGroup(passed.group) });
+  }, [passed && passed.seq]); // eslint-disable-line react-hooks/exhaustive-deps -- a new request
+  // On a computer a page that comes starts at its top; a step back gives the place and the focus of before.
+  const seen = useRef(0);
+  useLayoutEffect(() => {
+    if (!top || top.key <= seen.current) return;
+    seen.current = top.key;
+    if (wide && pane.current) pane.current.scrollTop = 0;
+  }, [top && top.key]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new page
+  useLayoutEffect(() => {
+    if (!stack.returned || !stack.back) return;
+    const { focus, scroll } = stack.back;
+    if (wide && pane.current) pane.current.scrollTop = scroll;
+    const usable = node => Boolean(node && node !== document.body && node.isConnected && node.getClientRects().length && !node.closest('[inert]'));
+    const title = top ? document.getElementById(`h5-plugin-page-title-${top.id.replace(/[^a-z0-9-]/g, '-')}`) : document.getElementById(wide ? `h5-set-${current}-title` : 'h5-settings-page-title');
+    const node = usable(focus) ? focus : title;
+    if (usable(node)) node.focus({ preventScroll: true });
+  }, [stack.returned]); // eslint-disable-line react-hooks/exhaustive-deps -- only a step back
+  // What PluginsGroup draws: the stack, and on a phone the pages still on their way out, in the order they came.
+  const drawn = [...stack.pages.map((entry, index) => ({ entry, index })), ...stack.leaving.map(entry => ({ entry, index: -1 }))]
+    .sort((a, b) => a.entry.key - b.entry.key)
+    .map(({ entry, index }) => {
+      const leaving = index < 0;
+      const under = index > 0 ? pageTitle(stack.pages[index - 1].id, { t }).text : '';
+      const info = current ? groupInfo(current) : null;
+      return {
+        id: entry.id, key: entry.key, link: entry.link,
+        frame: {
+          wide, leaving, live: open && !leaving, covered: !leaving && index < stack.pages.length - 1, hasBack: !leaving && (index > 0 || !rootPage),
+          backName: under || (info ? t(info.title) : ''), onBack: pages.pop, onExited: () => pages.forget(entry.key),
+        },
+      };
+    });
+  const pagesForGroup = { host, drawn, outside: stack.outside, popped: stack.popped, onOpen: id => pages.push(id), onNotifier: pages.under, onRemoved: pages.drop };
   const onRow = row => {
     if (row.type === 'group') choose(row.id);
     else if (row.type === 'all-apps') { if (ui.actions.openAllApps) ui.actions.openAllApps(); }
     else if (row.type === 'android') ui.actions.openSettings(); // posts `settings` to the Android app (h5.js openSettings)
-    else if (row.page) openPluginPage(row.page);
+    else if (row.page) { if (pane.current && wide) pane.current.scrollTop = 0; openPluginPage(row.page); }
   };
   // A newly chosen group starts at its top, and its title takes the focus when the person chose it (a screen reader reads where it is).
   useEffect(() => {
@@ -494,7 +584,7 @@ function SettingsPage({ state, ui, open, done }) {
     focusTitle.current = false;
     const title = document.getElementById(wide ? `h5-set-${current}-title` : 'h5-settings-page-title');
     if (title && wide) title.focus({ preventScroll: true });
-  }, [current]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new group
+  }, [current, visit]); // eslint-disable-line react-hooks/exhaustive-deps -- only a new showing of a group
   const nav = useMemo(() => ({ current, wide, scope, tabs: <SettingsTabs state={state} /> }), [current, wide, scope, state.sources]); // eslint-disable-line react-hooks/exhaustive-deps -- the row reads the device names of `state.sources`
   const tree = (
     <SettingsNav.Provider value={nav}>
@@ -505,28 +595,39 @@ function SettingsPage({ state, ui, open, done }) {
       <DeviceGroups state={state} ui={ui} request={requestFor('engines')} detailsRequest={requestFor('connection-details')} envRequest={requestFor('environment')} />
       <AccountGroup ui={ui} request={requestFor('account-security')} />
       <AppsGroup request={requestFor('phone-mac-apps')} />
-      <PluginsGroup state={state} ui={ui} request={requestFor('plugins')} pageRequest={passed && passed.page ? passed : null} />
+      <PluginsGroup state={state} ui={ui} request={requestFor('plugins')} pages={pagesForGroup} />
       <UsageRecordingGroup ui={ui} request={requestFor('usage-recording')} />
       <AgentChangesGroup request={requestFor('agent-changes')} />
       <VersionUpdatesGroup ui={ui} request={requestFor('version-updates')} />
     </SettingsNav.Provider>
   );
   const compact = wide && state.input === 'pointer';
-  const list = <HomeList sections={sections} current={current} wide={wide} compact={compact} counts={home.counts} onRow={onRow} />;
-  return wide ? <WidePage ui={ui} list={list} current={current} compact={compact} close={close} pane={pane} search={search} open={open} done={done}><DenseTheme on={compact}>{tree}</DenseTheme></WidePage>
-    : <PhonePage state={state} ui={ui} list={list} current={current} back={() => setChosen(null)} close={close} pane={pane} search={search} open={open} done={done}>{tree}</PhonePage>;
+  const list = <HomeList sections={sections} current={rootPage ? null : current} page={rootPage} wide={wide} compact={compact} counts={home.counts} onRow={onRow} />;
+  if (wide) {
+    return (
+      <WidePage ui={ui} list={list} current={current} compact={compact} close={close} pane={pane} search={search} open={open} done={done}
+        pageKey={top ? top.key : 0} step={topHasBack ? pages.pop : undefined} setHost={setHost}>
+        <DenseTheme on={compact}>{tree}</DenseTheme>
+      </WidePage>
+    );
+  }
+  return (
+    <PhonePage state={state} ui={ui} list={list} current={listUnder ? null : current} back={() => setChosen(null)} close={close} pane={pane} search={search} open={open} done={done}
+      covered={Boolean(top)} step={top ? pages.pop : undefined} setHost={setHost}>{tree}</PhonePage>
+  );
 }
 
-function WidePage({ ui, list, current, compact, close, pane, search, open, done, children }) {
+function WidePage({ ui, list, current, compact, close, pane, search, open, done, pageKey, step, setHost, children }) {
   const root = useRef(null);
   // The focus moves into the page (the chosen group of the list) and goes back to the button that opened it when the layer closes (the layer's own focus return does the second).
   useEffect(() => {
-    const tabNode = root.current && root.current.querySelector('.h5-settings-group-item[tabindex="0"]');
+    const tabNode = root.current && root.current.querySelector('.h5-settings-row[tabindex="0"]');
     if (tabNode && !root.current.contains(document.activeElement)) tabNode.focus({ preventScroll: true });
   }, []);
-  // The layer (TopLayer.jsx): the panel right of the rail, the rail still usable. Two panes keep the group pages in it (a sub-page is not a layer in a layer); Escape closes it (back.mjs too).
+  // The layer (TopLayer.jsx): the panel right of the rail, the rail still usable. Two panes keep the group pages and the pages opened from them in it; Escape takes one step back from a page that
+  // has a back line, else it closes the panel (back.mjs too).
   return (
-    <TopLayer id="h5-settings" surface="settings" open={open} wide onClose={close} onExited={done} title={t('Settings')} titleId="h5-settings-title" closeId="h5-close-settings" paperClassName="h5-settings-page">
+    <TopLayer id="h5-settings" surface="settings" open={open} wide onClose={close} onStep={step} onExited={done} title={t('Settings')} titleId="h5-settings-title" closeId="h5-close-settings" paperClassName="h5-settings-page">
       <Box ref={root} role="region" aria-labelledby="h5-settings-title" className="h5-settings-layout" data-layout="wide" sx={{ flex: '1 1 auto', minHeight: 0, display: 'flex' }}>
         <Box component="nav" aria-label={t('Settings')} className="h5-settings-list" sx={{ flex: '0 0 248px', width: 248, display: 'flex', flexDirection: 'column', minHeight: 0, borderRight: 1, borderColor: 'divider' }}>
           <SettingsSearch query={search.query} setQuery={search.setQuery} />
@@ -537,8 +638,12 @@ function WidePage({ ui, list, current, compact, close, pane, search, open, done,
         </Box>
         <Box ref={pane} className="h5-settings-body" sx={{ flex: '1 1 auto', minWidth: 0, overflowY: 'auto', px: 3, py: 2, ...dense({ paddingTop: '12px', paddingBottom: '12px' }) }}>
           <Box sx={{ display: 'flex', alignItems: 'flex-start' }}>
-            <Box className="h5-settings-column" sx={theme => ({ flex: `0 1 ${theme.settingsFrame.column}px`, minWidth: 0 })}>{children}</Box>
-            <SettingsIndex paneRef={pane} group={current} />
+            <Box className="h5-settings-column" sx={theme => ({ flex: `0 1 ${theme.settingsFrame.column}px`, minWidth: 0 })}>
+              {/* The groups stay mounted under an open page; the pages are drawn beside them (PluginMarketGroup.jsx). */}
+              <Box sx={{ display: pageKey ? 'none' : 'contents' }}>{children}</Box>
+              <Box ref={setHost} sx={{ display: 'contents' }} />
+            </Box>
+            <SettingsIndex paneRef={pane} group={current} page={pageKey} />
           </Box>
         </Box>
       </Box>
@@ -550,26 +655,28 @@ const AppTitle = ({ id, children, focusable = false }) => (
   <Typography id={id} variant="h6" component="h1" noWrap tabIndex={focusable ? -1 : undefined} sx={{ flex: '1 1 auto', minWidth: 0, outline: 'none' }}>{children}</Typography>
 );
 
-function PhonePage({ state, ui, list, current, back, close, pane, search, open, done, children }) {
+function PhonePage({ state, ui, list, current, back, close, pane, search, open, done, covered, step, setHost, children }) {
   const info = current ? groupInfo(current) : null;
   // The title of the group's page is what was last shown, so it does not go blank while the page slides away.
   const lastTitle = useRef('');
   if (info) lastTitle.current = info.title;
-  const entered = () => { const title = document.getElementById('h5-settings-page-title'); if (title) title.focus({ preventScroll: true }); };
+  const entered = () => { const title = document.getElementById('h5-settings-page-title'); if (title && !covered) title.focus({ preventScroll: true }); };
   // The layer (TopLayer.jsx): a top sheet with the list; a group opens as a sub-page that slides in inside it (LayerSub), with its own back arrow. Escape and the system's Back
   // go one step: the group first, then the layer.
   const sub = (
     <LayerSub id="h5-settings-page" surface="settings:group" open={Boolean(current)} keepMounted onEntered={entered} labelledBy="h5-settings-page-title">
+      <Box inert={covered} sx={{ display: 'contents' }}>
       <Box className="h5-layer-bar" data-layer-bar sx={SHEET_HEADER_SX}>
         <IconButton id="h5-settings-back" onClick={back} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>
         <AppTitle id="h5-settings-page-title" focusable>{lastTitle.current ? t(lastTitle.current) : ''}</AppTitle>
       </Box>
       <Box ref={pane} className="h5-settings-body" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', p: 2, pb: 4 }}>{children}</Box>
+      </Box>
     </LayerSub>
   );
   return (
-    <TopLayer id="h5-settings" surface="settings" open={open} onClose={close} onStep={current ? back : undefined} onExited={done} title={t('Settings')} titleId="h5-settings-title" closeId="h5-close-settings"
-      paperClassName="h5-settings-page" sub={sub}>
+    <TopLayer id="h5-settings" surface="settings" open={open} onClose={close} onStep={step || (current ? back : undefined)} onExited={done} title={t('Settings')} titleId="h5-settings-title" closeId="h5-close-settings"
+      paperClassName="h5-settings-page" sub={<>{sub}<Box ref={setHost} /></>}>
       <Box className="h5-settings-list" data-layout="phone" sx={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
         <SettingsSearch query={search.query} setQuery={search.setQuery} />
         {search.tokens.length ? <SearchResults results={search.results} onPick={search.pick} /> : (

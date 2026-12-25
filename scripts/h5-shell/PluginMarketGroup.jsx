@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
@@ -7,7 +8,6 @@ import { Feedback, Group, Hint, useFeedback } from './Form.jsx';
 import { BASE } from './attention-feed.mjs';
 import { InTab, deviceTargets, useDeviceTargets, useMainShared } from './DeviceTarget.jsx';
 import { devicePath } from './device-target.mjs';
-import { setAttentionPluginPageOpener } from './attention-slots.mjs';
 import { normalizePlugins } from './plugins-model.mjs';
 import { applyUpdates, normalizeMarket, updatesSummary } from './market-model.mjs';
 import { ConfirmInstallDialog, GitUrlDialog, LinkDialog, RemoveEverywhereDialog, SourcesDialog } from './MarketDialogs.jsx';
@@ -18,8 +18,8 @@ import { useAppActions } from './AppMenu.jsx';
 import { appsUrl } from './android-apps.mjs';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
 import { PluginPage } from './PluginPage.jsx';
-import { notePagesChanged, pageIdOf, setPluginPageOpener } from './plugin-pages.mjs';
-import { settingsTarget } from './settings-target.mjs';
+import { PageFrame } from './PanelPage.jsx';
+import { notePagesChanged } from './plugin-pages.mjs';
 
 // "Apps and plugins" (Settings › Apps; "Apps and plugins" in docs/design/plugin-market.md): one list of the apps of the registry and the plugins of the Plugin market
 // (CatalogueList.jsx draws it, catalogue-model.mjs makes it), and the page of each (AppPage.jsx, PluginPage.jsx). An app is turned on and off (PUT /api/apps/<id>); a plugin
@@ -36,8 +36,11 @@ import { settingsTarget } from './settings-target.mjs';
 const POLL_MS = 4000;
 const soft = promise => promise.then(value => value, error => (error && error.status === 404 ? null : Promise.reject(error)));
 
-export function PluginsGroup({ state, ui, request, pageRequest = null }) {
-  const [opened, setOpened] = useState(0);
+// `pages`: what Settings.jsx says about the stack of pages opened from it: { host (the element they are drawn in), drawn ([{ id, key, link, frame }]), outside and popped (counts of
+// pages asked for from outside and of steps back), onOpen(id), onNotifier(), onRemoved(id) }. The pages are drawn from here, because what they show is read here.
+export function PluginsGroup({ state, ui, request, pages }) {
+  const [groupOpened, setOpened] = useState(0);
+  const opened = groupOpened + pages.outside; // a page asked for from a row or a link reads again, also when the group was never shown (under that page it then reads once)
   const [tab, setTab] = useState('installed');
   const [local, setLocal] = useState(undefined); // undefined: not read; null: an older server
   const [list, setList] = useState(null);
@@ -46,7 +49,6 @@ export function PluginsGroup({ state, ui, request, pageRequest = null }) {
   const [statuses, setStatuses] = useState({});
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [pages, setPages] = useState([]); // the open pages, the last on top
   const [loggingIn, setLoggingIn] = useState(false); // a Telegram login was left half way: the row says so
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState('');
@@ -105,89 +107,40 @@ export function PluginsGroup({ state, ui, request, pageRequest = null }) {
     })).then(results => { if (live) setOldEngines(olderEngines(results)); });
     return () => { live = false; };
   }, [opened, targets.devices]);
+  const pageOpen = pages.drawn.some(page => !page.frame.leaving);
   // While a page is open the states of the engines are read again, so an install that runs elsewhere shows up.
   useEffect(() => {
-    if (!pages.length) return undefined;
+    if (!pageOpen) return undefined;
     const timer = setInterval(() => {
       void soft(api('GET', '/api/plugin-market/status')).then(value => { setLocal(value); setStatuses(current => ({ ...current, local: value || { failure: 'old' } })); }, () => {});
       void loadEngines();
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [pages.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps -- only whether a page is open
+  }, [pageOpen]); // eslint-disable-line react-hooks/exhaustive-deps -- only whether a page is open
   // A request for a view of the list (settings-target.mjs): the apps (the old "Manage apps"), what can be added ("Add or manage"), or the list as it is.
   const viewed = useRef(null);
   useEffect(() => {
     if (!request || request.page || viewed.current === request.seq) return;
     viewed.current = request.seq;
-    setPages([]);
     if (request.section === 'apps-manage') { setTab('installed'); setKind('app'); setQuery(''); }
     else if (request.section === 'apps-available') { setTab('available'); setKind(''); setQuery(''); }
     else if (request.section === 'plugin-market') { setTab('installed'); setKind(''); setQuery(''); }
   }, [request]);
-  // A page lives on top of the sheet: it cannot stay behind when the sheet closes by itself. On a computer it goes up with the sheet (PanelPage.jsx) and goes
-  // with its content; the stack is emptied if Settings is opened again before that.
-  useEffect(() => {
-    let was = Boolean(ui.get().settingsOpen);
-    return ui.subscribe(() => {
-      const { settingsOpen, wide } = ui.get();
-      const reopened = Boolean(settingsOpen) && !was;
-      was = Boolean(settingsOpen);
-      if (reopened || (!settingsOpen && !wide)) setPages(current => (current.length ? [] : current));
-    });
-  }, [ui]);
-  const openPages = useRef(0);
-  openPages.current = pages.length;
-  // A link from a page into a group of Settings ("Usage recording" on Usage time's page) opens that group under the pages: they close, so it is on top.
-  useEffect(() => {
-    let seen = ui.get().settingsTarget;
-    return ui.subscribe(() => {
-      const next = ui.get().settingsTarget;
-      if (next === seen) return;
-      seen = next;
-      const target = next && settingsTarget(next.id);
-      // With no page on top nothing closes, so there is nothing to ask about (a link to a part of the group that is shown keeps the cards as they are).
-      if (!target || target.page || !openPages.current) return;
-      const close = () => setPages(current => (current.length ? [] : current));
-      const leave = ui.settingsLeave ? ui.settingsLeave() : true;
-      if (leave === true) close(); else void leave.then(ok => { if (ok) close(); });
-    });
-  }, [ui]);
-  // A deep link to a part of a page, or to a page itself, opens that page (settings-target.mjs `page`): the page of a plugin, of an app or T-Attention's. The
-  // request is the one of any group (`pageRequest`), so the pages of the Apps section and of General open through the same stack. A part of the page is brought into view.
-  const placed = useRef(null);
-  useEffect(() => {
-    if (!pageRequest || !pageRequest.page || placed.current === pageRequest.seq) return undefined;
-    placed.current = pageRequest.seq;
-    setOpened(count => count + 1);
-    setPages([pageIdOf(pageRequest.page)]);
-    if (!pageRequest.section) return undefined;
-    const go = () => { const node = document.getElementById(`h5-sec-${pageRequest.section}`); if (node && node.scrollIntoView) node.scrollIntoView({ block: 'start' }); };
-    const first = setTimeout(go, 150);
-    const later = setTimeout(go, 600);
-    return () => { clearTimeout(first); clearTimeout(later); };
-  }, [pageRequest]);
-  // The rows of the home open a page through the same stack (plugin-pages.mjs).
-  useEffect(() => setPluginPageOpener(page => { setOpened(count => count + 1); setPages(current => [...current, page]); return true; }), []);
-  // T-Attention's first-run guide opens Telegram's page (attention-slots.mjs).
-  useEffect(() => setAttentionPluginPageOpener(page => {
-    const id = typeof page === 'string' ? page : page && page.kind === 'rules' ? RULES_PAGE_ID : page && page.name;
-    if (!id) return false;
-    setPages(current => [...current, id]);
-    return true;
-  }), []);
-
   const engines = useMemo(() => engineRows({ localName, devices: targets.devices || [], statuses }), [localName, targets.devices, statuses]);
   const entries = useMemo(() => catalogEntries({ local: local || null, overview, market, list, engines, learn: state.learnEnabled !== false, t }), [local, overview, market, list, engines, state.learnEnabled]);
   const items = useMemo(() => catalogueItems({ data: apps, entries, t }), [apps, entries]);
-  const open = id => setPages(current => [...current, id]);
-  // On a computer the page that was left stays drawn while it goes back up (PanelPage.jsx).
-  const [leaving, setLeaving] = useState(null); // { id, index }
-  const back = () => {
-    if (state.wide && pages.length) setLeaving({ id: pages[pages.length - 1], index: pages.length - 1 });
-    setPages(current => current.slice(0, -1));
+  // A step back reads the page under it again: an app or a plugin may have changed on the one that went.
+  const popped = useRef(pages.popped);
+  useEffect(() => {
+    if (popped.current === pages.popped) return;
+    popped.current = pages.popped;
     void load();
     notePagesChanged();
-  };
+  }, [pages.popped]); // eslint-disable-line react-hooks/exhaustive-deps -- only a step back
+  // A link to a notifier that is not one of the built-in ones is known for what it is once the plugins are read.
+  const linked = pages.drawn.length === 1 && pages.drawn[0].link ? pages.drawn[0].id : '';
+  const notifier = Boolean(linked && overview && overview.notifiers.some(item => item.name === linked));
+  useEffect(() => { if (notifier) pages.onNotifier(); }, [notifier]); // eslint-disable-line react-hooks/exhaustive-deps -- only when it turns out
   const leaveTab = value => { setKept(new Set()); setTab(value); };
 
   // ---- Install, update and remove ----
@@ -285,21 +238,23 @@ export function PluginsGroup({ state, ui, request, pageRequest = null }) {
   );
   return (
     <>
-    <Group id="plugins" title="Apps and plugins" onOpen={() => { setKept(new Set()); setOpened(count => count + 1); }} request={request}>
+    <Group id="plugins" title="Apps and plugins" onOpen={() => { setKept(new Set()); if (!pages.drawn.length || !pages.outside) setOpened(count => count + 1); }} request={request}>
       <InTab part="plugin-market">
         <Box id="h5-sec-plugin-market" sx={{ minWidth: 0, scrollMarginTop: 24 }}>
           <CatalogueList
             items={items} loaded={loaded} loading={loading} opened={opened} tab={tab} setTab={leaveTab} kind={kind} setKind={setKind} query={query} setQuery={setQuery} kept={kept}
             onRefresh={() => void load()} lockLine={main.locked ? t(main.line) : ''} appsFailed={appsFailed} busy={busy} locked={main.locked} pluginLocked={locked}
-            onOpen={open} onSwitch={(item, on) => void changeApp(item, on)} onTurnOn={item => void changeApp(item, true)} onInstall={item => void install(item.entry)}
+            onOpen={pages.onOpen} onSwitch={(item, on) => void changeApp(item, on)} onTurnOn={item => void changeApp(item, true)} onInstall={item => void install(item.entry)}
             errors={errors} tools={tools} notes={notes} feedback={<Feedback id="h5-plugins-feedback" feedback={feedback} />}
           />
         </Box>
       </InTab>
     </Group>
-      {(leaving && leaving.index === pages.length ? [...pages, leaving.id] : pages).map((id, index) => <PluginPage key={`${index}:${id}`} id={id} ctx={ctx} onBack={back} onOpen={open} open={index < pages.length} onExited={() => setLeaving(null)} />)}
+      {pages.host ? createPortal(pages.drawn.map(page => (
+        <PageFrame.Provider key={page.key} value={page.frame}><PluginPage id={page.id} ctx={ctx} onOpen={pages.onOpen} /></PageFrame.Provider>
+      )), pages.host) : null}
       <ConfirmInstallDialog request={confirming} onClose={() => setConfirming(null)} onInstalled={(result, request) => void installed(result, request)} />
-      <RemoveEverywhereDialog entry={removing} onClose={() => setRemoving(null)} onRemoved={entry => { setRemoving(null); setPages(current => current.filter(id => id !== entry.name)); say(`${entry.dev ? t('Unlinked') : t('Removed')}: ${entry.name}`); void load(); }} />
+      <RemoveEverywhereDialog entry={removing} onClose={() => setRemoving(null)} onRemoved={entry => { setRemoving(null); pages.onRemoved(entry.name); say(`${entry.dev ? t('Unlinked') : t('Removed')}: ${entry.name}`); void load(); }} />
       <GitUrlDialog open={dialog === 'git'} onClose={() => setDialog('')} onContinue={url => { setDialog(''); setConfirming({ mode: 'git', url }); }} />
       <LinkDialog open={dialog === 'link'} onClose={() => setDialog('')} onLinked={result => { setDialog(''); say(`${t('Linked')}: ${(result && result.plugin && result.plugin.name) || ''} · ${t('A linked folder stays on this device.')}`); void load(); }} />
       <SourcesDialog open={dialog === 'sources'} onClose={edited => { setDialog(''); if (edited) void load(); }} />

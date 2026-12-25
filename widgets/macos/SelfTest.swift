@@ -8,9 +8,20 @@ func runSelfTest() -> Never {
     app.setActivationPolicy(.prohibited)
     var failures = 0
     var passes = 0
+    var skips = 0
     func check(_ name: String, _ ok: Bool) {
         print((ok ? "ok   " : "FAIL ") + name)
         if ok { passes += 1 } else { failures += 1 }
+    }
+    /// A check that could not run here: neither passed nor failed.
+    func skip(_ name: String, _ reason: String) {
+        print("SKIP \(name): \(reason)")
+        skips += 1
+    }
+    /// A check of the real window's place on a real screen. With no display online there is none to place it on. The
+    /// names used with this are listed in test/attention-widget-swift.test.js.
+    func screenCheck(_ name: String, _ ok: Bool) {
+        if NSScreen.screens.isEmpty { skip(name, "no display") } else { check(name, ok) }
     }
     func it(_ key: String, _ status: String = "working", parent: String = "", order: Double = 0, title: String? = nil,
             custom: String = "", result: String = "", reason: String = "", pending: String = "", notes: String? = "",
@@ -898,11 +909,11 @@ func runSelfTest() -> Never {
           && bubbleStartFrame(shown, toLeft: false, reduceMotion: false).minX == 100 - bubbleSlide)
     check("place: reduced motion has no slide", bubbleStartFrame(shown, toLeft: true, reduceMotion: true) == shown)
     bubbles.testPlaceWidget(right: true)
-    check("place: the bubble sits left of a window at the right", bubbles.testBubbleFrame.maxX <= bubbles.testWidgetFrame.minX
+    screenCheck("place: the bubble sits left of a window at the right", bubbles.testBubbleFrame.maxX <= bubbles.testWidgetFrame.minX
           && abs(bubbles.testBubbleFrame.maxY - bubbles.testWidgetFrame.maxY) < 0.5)
     let leftOrigin = NSPoint(x: (NSScreen.screens.first?.visibleFrame.minX ?? 0), y: bubbles.testWidgetFrame.minY - 100)
     bubbles.testDragWidget(to: leftOrigin)
-    check("place: the bubble follows a drag to the other side", bubbles.testBubbleFrame.minX >= bubbles.testWidgetFrame.maxX
+    screenCheck("place: the bubble follows a drag to the other side", bubbles.testBubbleFrame.minX >= bubbles.testWidgetFrame.maxX
           && abs(bubbles.testBubbleFrame.maxY - bubbles.testWidgetFrame.maxY) < 0.5)
 
     // Clicks.
@@ -992,7 +1003,7 @@ func runSelfTest() -> Never {
     bubbles.testClearNotices()
 
     runActivitySelfTest(check)  // Part C
-    runPartBSelfTest(check)
+    runPartBSelfTest(check, screenCheck)
 
     partDSelfTest(check)
     linePointerSelfTest(check)
@@ -1003,7 +1014,7 @@ func runSelfTest() -> Never {
     runScheduleSelfTest(check)  // Part G
     check("no window was put on screen", !mouse.testOnScreen && !crud.testOnScreen && !empty.testOnScreen && !links.testOnScreen
           && !bubbles.testOnScreen)
-    print("\(passes) passed, \(failures) failed")
+    print("\(passes) passed, \(failures) failed" + (skips == 0 ? "" : ", \(skips) skipped"))
     exit(failures == 0 ? 0 : 1)
 }
 

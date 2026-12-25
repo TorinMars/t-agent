@@ -796,7 +796,7 @@ func renderPartBSamples(_ controller: WidgetController, dir: String, save: (Stri
 }
 
 /// --self-test, Part B: sessions, the bubble's buttons and reply field, Open session and the panel's reply.
-func runPartBSelfTest(_ check: (String, Bool) -> Void) {
+func runPartBSelfTest(_ check: (String, Bool) -> Void, _ screenCheck: (String, Bool) -> Void) {
     func session(_ engine: String = "local", _ task: String, live: Any = true, path: String? = nil) -> [String: Any] {
         ["engine": engine, "task_id": task, "terminal_id": "t1", "agent": "claude", "live": live,
          "open_path": path ?? "/?openTerminal=\(engine):\(task):t1"]
@@ -1094,7 +1094,7 @@ func runPartBSelfTest(_ check: (String, Bool) -> Void) {
     let shortHeight = window.testBubbleFrame.height
     check("bubble: a notice newer than the list has no buttons yet", window.testBubbleActions.isEmpty)
     window.testApply(decoded(board))
-    check("bubble: the next list brings them, the bubble grows and keeps its top", window.testBubbleActions == ["Handled", "Reply"]
+    screenCheck("bubble: the next list brings them, the bubble grows and keeps its top", window.testBubbleActions == ["Handled", "Reply"]
           && window.testBubbleFrame.height > shortHeight + 15 && abs(window.testBubbleFrame.maxY - window.testWidgetFrame.maxY) < 0.5)
 
     // The bubble's reply field.

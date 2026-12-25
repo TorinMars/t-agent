@@ -1247,6 +1247,8 @@ I18n.add({
   "Shows bubbles beside the desktop window": "在桌面浮窗旁边显示气泡",
   // The Android app notifier (plugins/notifiers/android).
   "No Android app is connected": "没有连接任何安卓应用",
+  "Not connected; notices are kept": "未连接；通知会保留",
+  "The phone is not connected": "手机未连接",
   "The Android app needs an update before it can ring": "安卓应用需要先更新，才能响铃",
   "Test call sent to the Android app": "测试电话已发送到安卓应用",
   "Test notification sent to the Android app": "测试通知已发送到安卓应用",

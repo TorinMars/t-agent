@@ -1350,6 +1350,7 @@ I18n.add({
   "Skipped: sent less than 10 minutes ago": "已跳过：10 分钟内已发送过",
   "Skipped: quiet hours": "已跳过：免打扰时段",
   "Skipped: hourly limit reached": "已跳过：已达每小时上限",
+  "Kept until the phone connects": "手机连上后补发",
   "Skipped: not set up": "已跳过：尚未设置",
   "Skipped: the session was open on screen": "已跳过：会话正显示在屏幕上",
   "Skipped: the same message was sent less than a minute ago": "已跳过：一分钟内已发送过相同的消息",

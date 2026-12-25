@@ -87,6 +87,7 @@ test('the queue keeps 200 notices and none older than 24 hours', () => {
   const time = clock();
   const queue = queueLib.createAndroidNotices({ now: time.fn });
   assert.deepEqual([queueLib.NOTICES_MAX, queueLib.NOTICE_MAX_AGE_MS], [200, 24 * 60 * 60 * 1000]);
+  queue.begin('me', { name: 'Pixel 8', version: '' }); // connected: nothing is held, so only the queue's own limits apply
   for (let index = 1; index <= 230; index += 1) queue.push('me', { kind: 'direct', text: `n${index}` });
   const all = queue.list('me', 0);
   assert.equal(all.seq, 230);
@@ -440,7 +441,7 @@ test('the key of a relayed notice is accepted by the buttons and changes the ite
   notices.begin('owner', { name: 'Pixel 8', version: '2.216.0' });
   const item = { id: 5, title: 'On K01', status: 'waiting_user' };
   await plugin.notify({ reason: 'status', mode: 'message', owner: 'owner', item, origin: { name: 'K01', key: 'remote:3:5' } });
-  await plugin.notify({ reason: 'status', mode: 'message', owner: 'owner', item, origin: { name: 'K01', key: null } });
+  await plugin.notify({ reason: 'status', mode: 'message', owner: 'owner', item: { ...item, id: 6 }, origin: { name: 'K01', key: null } });
   await plugin.notify({ reason: 'status', mode: 'message', owner: 'owner', item });
   const [relayed, unnamed, own] = notices.list('owner', 0).notices;
   assert.deepEqual([relayed.key, relayed.act_key, relayed.target], ['K01:5', 'remote:3:5', '/']);
@@ -757,7 +758,7 @@ test('a call relayed to an engine of a version before calls: it answers with a m
   main.bus.emit(change(item(7, 'waiting_user'), item(7, 'working')));
   await until(() => recentAndroid(main).some(entry => entry.outcome === 'relayed'), 'B answers');
   assert.equal(JSON.parse(relayPosts(other)[0].raw).mode, 'call', 'the mode was sent');
-  assert.deepEqual(noticesOf(other).map(notice => notice.mode), ['message', 'message'], 'the older engine shows messages only (its own fallback sends the notice again, with the same key)');
+  assert.deepEqual(noticesOf(other).map(notice => notice.mode), ['message'], 'the older engine shows messages only (its own fallback sends the notice again, with the same key: the newer one replaces it)');
   const relayed = recentAndroid(main).find(entry => entry.outcome === 'relayed');
   assert.deepEqual([relayed.mode, relayed.via, relayed.detail], ['call', 'B', 'fallback_sent']);
 });
@@ -922,12 +923,12 @@ test('the status of an engine tells whether its app is connected', async t => {
   const a = await makeDevice(t, 'A');
   link(a, b);
   const status = () => fetch(`${b.url}/v1/attention/notify-relay/status`, { headers: { authorization: `Bearer ${b.links[0].token}` } }).then(response => response.json());
-  assert.deepEqual((await status()).notifiers, { telegram: { ready: false }, android: { ready: false }, widget: { ready: false } });
+  assert.deepEqual((await status()).notifiers, { telegram: { ready: false }, android: { ready: false, holds: false, seen_at: null }, widget: { ready: false } });
   b.connect();
-  assert.deepEqual((await status()).notifiers.android, { ready: true });
+  assert.deepEqual((await status()).notifiers.android, { ready: true, holds: false, seen_at: b.clock.now });
   // Switched off in the plugin settings: not ready.
   b.service.savePluginConfig('android', 'owner', { enabled: false });
-  assert.deepEqual((await status()).notifiers.android, { ready: false });
+  assert.deepEqual((await status()).notifiers.android, { ready: false, holds: false, seen_at: b.clock.now });
 });
 
 test('the phone paired with the main engine: items of the main engine are shown on it with no relay at all', async t => {
@@ -978,4 +979,198 @@ test('the phones of the notifier card: connected now, last seen with its time, a
   const extra = fs.readFileSync(path.join(ROOT, 'public', 'js', 'i18n-zh-extra.js'), 'utf8');
   for (const word of ['Phones', 'App version', 'connected now', 'last seen just now', 'last seen yesterday']) assert.ok(ui.includes(`"${word}":`), word);
   for (const word of ['last seen {1} min ago', 'last seen {1} h ago', 'last seen {1} days ago']) assert.ok(extra.includes(`'${word}':`), word);
+});
+
+// ---- Kept notices ("Kept notices" in docs/design/attention-notifiers.md) ----
+
+const stateDb = () => {
+  const db = new Database(':memory:');
+  db.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
+  return db;
+};
+const PHONE = { name: 'Pixel 8', version: '2.300.0', quiet: true };
+// A queue over a saved state; a new one over the same db is the server after a restart.
+const keptQueue = (db, time, options = {}) => queueLib.createAndroidNotices({ now: time.fn, store: queueLib.createNoticesStore({ db, sessionSecret: SECRET }), ...options });
+// A phone that polled once and left: known, not connected.
+const leave = (queue, time, app = PHONE) => { queue.begin('owner', app)(); time.now += 3 * 60 * 1000; };
+const texts = answer => answer.notices.map(notice => notice.text);
+
+test('notices survive a restart: the old `after` gets them once, and not again after a second restart', () => {
+  const db = stateDb();
+  const time = clock();
+  const first = keptQueue(db, time);
+  first.begin('owner', PHONE)();
+  const seen = first.push('owner', { kind: 'direct', text: 'already shown' });
+  assert.ok(seen.seq > time.now && !('held' in seen), 'the numbers start at the time, and held is never shown');
+  time.now += 3 * 60 * 1000;
+  first.push('owner', { kind: 'direct', text: 'while away' });
+  first.push('owner', { kind: 'item', mode: 'call', title: 'a call', key: 'local:1' });
+  first.push('owner', { kind: 'test', title: 'a test' });
+
+  time.now += 1000;
+  const second = keptQueue(db, time);
+  assert.equal(second.connected(), false, 'a known phone is not connected until it polls, however short the restart');
+  assert.equal(second.holds(), true);
+  second.begin('owner', PHONE)();
+  const answer = second.list('owner', seen.seq);
+  assert.deepEqual(texts(answer), ['while away'], 'calls and tests are not saved');
+  assert.deepEqual(Object.keys(answer.notices[0]), KEYS);
+  assert.equal(answer.seq >= time.now - 1000, true);
+
+  time.now += 1000;
+  const third = keptQueue(db, time);
+  assert.deepEqual(texts(third.list('owner', answer.seq)), [], 'and not again');
+  assert.equal(third.list('owner', answer.seq).reset, undefined);
+  assert.ok(third.push('owner', { kind: 'direct', text: 'next' }).seq > answer.seq);
+  const raw = db.prepare("SELECT value FROM system_state WHERE key = 'android-notices:owner'").get().value;
+  assert.doesNotMatch(raw, /while away|Pixel/, 'encrypted');
+});
+
+test('a phone is known for 7 days, its saved time is written at most every 10 minutes, and a failing save breaks nothing', () => {
+  const time = clock();
+  const saves = [];
+  const queue = queueLib.createAndroidNotices({ now: time.fn, store: { load: () => null, save: (owner, value) => saves.push(value) } });
+  assert.equal(queue.holds(), false, 'no phone is known');
+  for (let minute = 0; minute < 25; minute += 1) { queue.begin('owner', PHONE)(); time.now += 60 * 1000; }
+  assert.equal(saves.length, 3, 'new, then after 10 and 20 minutes');
+  queue.begin('owner', { ...PHONE, version: '2.301.0' })();
+  assert.equal(saves.length, 4, 'a change is saved at once');
+  time.now += queueLib.KNOWN_PHONE_MS - 60 * 1000;
+  assert.equal(queue.holds(), true);
+  time.now += 2 * 60 * 1000;
+  assert.equal(queue.holds(), false);
+  const broken = queueLib.createAndroidNotices({ now: time.fn, store: { load: () => { throw new Error('broken'); }, save: () => { throw new Error('full'); } } });
+  broken.begin('owner', PHONE)();
+  assert.equal(broken.push('owner', { kind: 'direct', text: 'still pushed' }).text, 'still pushed');
+});
+
+test('held notices: the latest per key, at most 20 loud and 20 quiet, none older than 24 hours', () => {
+  const time = clock();
+  const queue = keptQueue(stateDb(), time);
+  leave(queue, time);
+  queue.push('owner', { kind: 'item', title: 'x', text: 'old state', status: 'waiting_user', key: 'local:1' });
+  queue.push('owner', { kind: 'item', title: 'x', text: 'new state', status: 'review', key: 'local:1' });
+  assert.deepEqual(texts(queue.list('owner', 0)), ['new state']);
+  for (let index = 1; index <= 25; index += 1) {
+    queue.push('owner', { kind: 'direct', text: `loud ${index}` });
+    queue.push('owner', { kind: 'direct', text: `quiet ${index}`, quiet: true });
+  }
+  const answer = queue.list('owner', 0);
+  assert.equal(queueLib.HELD_MAX, 20);
+  assert.deepEqual([answer.notices.filter(notice => !notice.quiet).length, answer.notices.filter(notice => notice.quiet).length], [20, 20]);
+  assert.equal(texts(answer)[0], 'loud 6');
+  time.now += 25 * 60 * 60 * 1000;
+  assert.deepEqual(texts(queue.list('owner', 0)), []);
+});
+
+test('a held notice of an item is left out once the item moved on, is gone or cannot be read; another engine\'s item is not checked', () => {
+  const time = clock();
+  const items = new Map([[1, { status: 'waiting_user' }], [2, { status: 'done' }], [4, { status: 'todo', schedule_state: 'due' }], [5, { status: 'todo', schedule_state: 'waiting' }]]);
+  const queue = keptQueue(stateDb(), time, { getItem: id => { if (id === 6) throw new Error('unreadable'); return items.get(id); } });
+  leave(queue, time);
+  const push = (id, status, extra = {}) => queue.push('owner', { kind: 'item', title: 'x', text: `item ${id}`, status, key: `local:${id}`, ...extra });
+  push(1, 'waiting_user');
+  push(2, 'waiting_user');
+  push(3, 'review');
+  push(4, 'todo', { scheduled: true });
+  push(5, 'todo', { scheduled: true });
+  push(6, 'failed');
+  queue.push('owner', { kind: 'item', title: 'x', text: 'linked', status: 'review', key: 'K01:2', from: 'K01' });
+  assert.deepEqual(texts(queue.list('owner', 0)), ['item 1', 'item 4', 'linked']);
+});
+
+test('the notifier holds for a known phone: held, a quiet update too, a call becomes a message, the test does not change', async () => {
+  const time = clock();
+  const queue = keptQueue(stateDb(), time);
+  const plugin = createAndroidNotifier({ notices: queue });
+  const direct = extra => plugin.notify({ reason: 'direct', owner: 'owner', message: { text: 'hi', ...extra } });
+  await assert.rejects(direct(), /No Android app is connected/);
+  assert.equal(plugin.holds(), false);
+  leave(queue, time);
+  assert.equal(plugin.ready(), false, 'ready still means connected');
+  assert.equal(plugin.holds(), true);
+  assert.deepEqual(plugin.status(), { configured: true, summary: 'Not connected; notices are kept' });
+  assert.deepEqual(await direct(), { outcome: 'held', detail: 'The phone is not connected' });
+  assert.deepEqual(await direct({ quiet: true }), { outcome: 'held', detail: 'The phone is not connected' }, 'not "the app is older"');
+  assert.deepEqual(await plugin.notify({ mode: 'call', reason: 'status', owner: 'owner', item: { id: 1, title: 'x', status: 'waiting_user' } }), { fallback: 'message', error: 'The phone is not connected' });
+  assert.deepEqual(await plugin.test({}, { owner: 'owner' }), { ok: false, message: 'No Android app is connected' });
+  // A phone whose app does not take quiet notices: skipped as before.
+  const older = keptQueue(stateDb(), time);
+  leave(older, time, { name: 'Old', version: '2.200.0' });
+  assert.deepEqual(await createAndroidNotifier({ notices: older }).notify({ reason: 'direct', owner: 'owner', message: { text: 'q', quiet: true } }), { outcome: 'skipped', detail: OLDER_APP });
+});
+
+test('an engine that does not serve the phone app never holds', async () => {
+  const time = clock();
+  const queue = keptQueue(stateDb(), time, { mayHold: () => false });
+  leave(queue, time);
+  const plugin = createAndroidNotifier({ notices: queue });
+  assert.equal(plugin.holds(), false);
+  await assert.rejects(plugin.notify({ reason: 'direct', owner: 'owner', message: { text: 'hi' } }), /No Android app is connected/);
+  assert.deepEqual(plugin.status(), { configured: false, summary: 'No Android app is connected' });
+});
+
+// A device whose phone left three minutes ago (`ago`: further back).
+const awayDevice = async (t, name, time, ago = 0) => {
+  const device = await makeDevice(t, name, { clock: time });
+  device.connect()();
+  time.now += 3 * 60 * 1000 + ago;
+  return device;
+};
+
+test('an item and a direct message for a phone that is away are recorded as held, once', async t => {
+  const time = clock();
+  const a = await awayDevice(t, 'A', time);
+  a.bus.emit(change(item(7, 'waiting_user'), item(7, 'working')));
+  await until(() => recentAndroid(a).length >= 1, 'held');
+  assert.deepEqual(recentAndroid(a).map(entry => [entry.mode, entry.outcome]), [['message', 'held']]);
+  const send = () => a.service.sendDirect({ owner: 'owner', title: 't', text: 'build done' });
+  assert.deepEqual((await send()).results.map(result => result.outcome), ['held']);
+  assert.deepEqual((await send()).results.map(result => result.outcome), ['duplicate']);
+  const status = await a.service.directStatus('owner');
+  assert.deepEqual(status.notifiers.map(row => [row.ready, row.holds]), [[false, true]]);
+  callRules(a);
+  a.bus.emit(change(item(8, 'waiting_user'), item(8, 'working')));
+  await until(() => recentAndroid(a).some(entry => entry.item_id === 8 && entry.outcome === 'held'), 'the call is kept as a message');
+  assert.deepEqual(noticesOf(a).map(notice => notice.mode), ['message', 'message', 'message']);
+});
+
+test('relay: a connected app comes before a holder, the holder seen last wins, and a test never goes to a holder', async t => {
+  const time = clock();
+  const main = await makeDevice(t, 'A', { clock: time });
+  const early = await awayDevice(t, 'B', time);
+  const late = await awayDevice(t, 'C', time);
+  link(main, early);
+  link(main, late);
+  main.bus.emit(change(item(7, 'waiting_user'), item(7, 'working')));
+  await until(() => recentAndroid(main).some(entry => entry.outcome === 'held'), 'held by C');
+  assert.equal(recentAndroid(main)[0].via, 'C');
+  assert.deepEqual([noticesOf(early).length, noticesOf(late).length], [0, 1]);
+  assert.equal(await main.relay.target('android'), null, 'a test chooses no holder');
+  await assert.rejects(main.relay.sendTest(main.peersOf[1], { notifier: 'android', kind: 'message' }), /NOT_SENDER/);
+  const direct = await main.service.sendDirect({ owner: 'owner', title: 't', text: 'hello' });
+  assert.deepEqual(direct.results.map(result => [result.outcome, result.via]), [['held', 'C']]);
+  // A connected app, even one that is not the newest phone, comes first.
+  early.connect();
+  time.now += 61 * 1000;
+  main.bus.emit(change(item(9, 'waiting_user'), item(9, 'working')));
+  await until(() => noticesOf(early).length === 1, 'shown by B');
+  assert.equal(noticesOf(late).length, 2);
+});
+
+test('relay: this engine holds itself when its phone was seen last; an engine that reports no holds is never a holder', async t => {
+  const time = clock();
+  const other = await awayDevice(t, 'B', time);
+  const main = await awayDevice(t, 'A', time);
+  link(main, other);
+  main.bus.emit(change(item(7, 'waiting_user'), item(7, 'working')));
+  await until(() => recentAndroid(main).some(entry => entry.outcome === 'held'), 'held here');
+  assert.deepEqual([noticesOf(main).length, noticesOf(other).length, relayPosts(other).length], [1, 0, 0]);
+
+  const lone = await makeDevice(t, 'C', { clock: time });
+  const old = await awayDevice(t, 'B', time);
+  old.service.localHolds = undefined; // the status of an older engine has no `holds`
+  link(lone, old);
+  await lone.relay.refreshStale();
+  assert.equal(await lone.relay.target('android', { holders: true }), null);
 });

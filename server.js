@@ -91,6 +91,13 @@ const attentionPluginStore = require('./lib/plugin-store');
 const attentionDataDir = dataHome.paths().root;
 // The updates of agent sessions (services/attention-updates.js), made on first use: it needs the home of personal data, set up further down.
 const attentionUpdates = () => require('./services/attention-updates').getAttentionUpdates();
+// The Android app's notices survive a restart and are kept for a phone that is not connected (services/android-notices.js); set up before their first use.
+const androidNotices = require('./services/android-notices');
+androidNotices.defaultNotices().configure({
+  store: androidNotices.createNoticesStore({ db, sessionSecret: config.sessionSecret }),
+  getItem: id => attentionService.get(id),
+  mayHold: () => !require('./middleware/phone-apps-main-only').appsMain(),
+});
 const attentionNotify = require('./services/attention-notify').start({
   updates: { add: input => attentionUpdates().add(input) },
   // For the ask of an item: its session can be opened, and takes a reply while its terminal runs here.

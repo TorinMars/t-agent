@@ -4,7 +4,7 @@ import ListItemButton from '@mui/material/ListItemButton';
 import { t } from './common.jsx';
 import { DeviceTag } from './TaskDrawer.jsx';
 import { safeLink, shortTime } from './attention-model.mjs';
-import { ASK_DEFAULT_TEXTS, askButtons } from './attention-ask-model.mjs';
+import { ASK_DEFAULT_TEXTS, cardButtons } from './attention-ask-model.mjs';
 import { TOUCH } from './theme.mjs';
 import { itemText, itemWords } from './keep.mjs';
 
@@ -35,8 +35,8 @@ function ActionButton({ button, item, busy, onAction, actionClass }) {
 
 // `openProps`: the props of the button the head and the text are in (class, click, names). `tag`: the device tag of the item's engine. `chip`: the session
 // chip. `notes`: small facts beside the title (parent, priority, due date). `lines`: what else the row says (queued, waiting, schedule), under the
-// detail. `extra`: more buttons after the ask's own. `actionClass` / `actionsClass`: the classes of the host's buttons.
-export function AskCard({ item, ask, openProps, tag, chip, notes, lines, extra, busy, onAction, actionClass, actionsClass, classes }) {
+// detail. `extra`: more buttons after the ask's own. `retry`: the label of a scheduled task's retry, drawn first and contained (`onAction` gets 'retry'). `actionClass` / `actionsClass`: the classes of the host's buttons.
+export function AskCard({ item, ask, openProps, tag, chip, notes, lines, extra, retry, busy, onAction, actionClass, actionsClass, classes }) {
   const title = itemText(item, item.title, t);
   const time = shortTime(item.updated_at);
   const detailClass = ['h5-ask-detail', ask.kind === 'review' ? classes.result : ''].filter(Boolean).join(' ');
@@ -74,7 +74,7 @@ export function AskCard({ item, ask, openProps, tag, chip, notes, lines, extra, 
         {lines}
       </ListItemButton>
       <Box className={`h5-ask-actions ${actionsClass}`} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mt: 0.5 }}>
-        {askButtons(ask).map(button => <ActionButton key={button.id} button={button} item={item} busy={busy} onAction={onAction} actionClass={actionClass} />)}
+        {cardButtons(ask, retry).map(button => <ActionButton key={button.id} button={button} item={item} busy={busy} onAction={onAction} actionClass={actionClass} />)}
         {extra}
       </Box>
     </Box>

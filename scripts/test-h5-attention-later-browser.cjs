@@ -299,7 +299,7 @@ async function testPhone(browser) {
   // "Send back…" asks for the reason first; the notice offers Undo.
   await row(page, 'local:2').locator('.h5-attention-action[data-action="reject"]').tap();
   await page.locator('#h5-attention-reject').waitFor();
-  assert.equal(await page.locator('#h5-attention-reject-confirm').isDisabled(), true, 'a reason is needed');
+  assert.equal(await page.locator('#h5-attention-reject-confirm').isDisabled(), false, 'the reason is optional');
   await page.locator('#h5-attention-reject-reason').fill('Too long');
   await page.locator('#h5-attention-reject-confirm').tap();
   await page.locator('#h5-attention-reject').waitFor({ state: 'detached' });

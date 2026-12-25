@@ -76,6 +76,10 @@ async function openPage(browser, { viewport, touch = false, items = freshItems()
     if (terminals && method === 'GET') return json(TERMINALS[terminals[1]] || []);
     if (/\/terminal\/(ack|control)$/.test(p)) return json({ success: true });
     if (p === '/api/attention' && method === 'GET') return json({ items: db.items, host: 'T01' });
+    if (/^\/api\/attention\/\d+\/run-now$/.test(p) && method === 'POST') {
+      calls.push({ method, path: p, body: {} });
+      return json({});
+    }
     const one = p.match(/^\/api\/attention\/(\d+)$/);
     if (one && method === 'PATCH') {
       const body = JSON.parse(route.request().postData() || '{}');
@@ -395,9 +399,11 @@ const ASK_ITEMS = () => [
   item(14, 'waiting_user', { title: 'New sign-in from Linux', source: 'access-log' }),
   item(15, 'waiting_user', { title: 'Build the app', context: { tagent: { task_id: '2', terminal_id: 'd1' }, pending: { kind: 'error', text: 'The build stopped: no space left on the device.' } } }),
   item(16, 'todo', { title: 'Pay the invoice', source: 'user', schedule_state: 'due', next_at: AT, notes: 'Invoice 42, due today' }),
+  item(17, 'waiting_user', { title: 'Nightly check', attention_reason: 'The session was busy at 02:00; the prompt was not sent', schedule_state: 'due', next_at: AT, schedule: { kind: 'repeat', freq: 'daily', time: '02:00' }, then_action: { kind: 'prompt', task_id: '2', terminal_id: 'd1', text: 'Run the checks' } }),
+  item(18, 'waiting_user', { title: 'Sessions were interrupted', source: 'restart', attention_reason: 'A restart interrupted 2 sessions.' }),
 ];
-const KINDS = { 11: 'question', 12: 'permission', 13: 'review', 14: 'signin', 15: 'error', 16: 'reminder' };
-const ASK_ACTIONS = { 11: ['open-session', 'handled'], 12: ['open-session', 'handled'], 13: ['confirm', 'reject', 'open-link'], 14: ['mark-as-done', 'security'], 15: ['open-session', 'handled'], 16: ['mark-as-done', 'later'] };
+const KINDS = { 11: 'question', 12: 'permission', 13: 'review', 14: 'signin', 15: 'error', 16: 'reminder', 17: 'error', 18: 'restart' };
+const ASK_ACTIONS = { 11: ['open-session', 'handled'], 12: ['open-session', 'handled'], 13: ['confirm', 'reject', 'open-link'], 14: ['mark-as-done', 'security'], 15: ['open-session', 'handled'], 16: ['mark-as-done', 'later'], 17: ['send-now', 'mark-as-done'], 18: ['sessions', 'mark-as-done'] };
 
 async function askChecks(browser, { viewport, touch = false, zh = false }) {
   const size = touch ? 390 : 1440;
@@ -426,8 +432,8 @@ async function askChecks(browser, { viewport, touch = false, zh = false }) {
   };
   if (touch) { await openNeeds(page); await still(page); } else await page.evaluate(() => window.H5UI.actions.openNeeds());
   await page.locator('#h5-needs-sheet .h5-needs-row[data-key="local:12"] .h5-ask-detail').waitFor();
-  assert.deepEqual((await rowIds(page)).sort((a, b) => a - b), [11, 12, 13, 14, 15, 16]);
-  for (const id of [11, 12, 13, 14, 15, 16]) await check(`#h5-needs-sheet .h5-needs-row[data-key="local:${id}"]`, id);
+  assert.deepEqual((await rowIds(page)).sort((a, b) => a - b), [11, 12, 13, 14, 15, 16, 17, 18]);
+  for (const id of [11, 12, 13, 14, 15, 16, 17, 18]) await check(`#h5-needs-sheet .h5-needs-row[data-key="local:${id}"]`, id);
   const command = page.locator('#h5-needs-sheet .h5-needs-row[data-key="local:12"] .h5-ask-detail');
   assert.equal(await command.getAttribute('data-detail'), 'command');
   assert.match(await command.getAttribute('title'), /test-name-pattern/);
@@ -445,7 +451,7 @@ async function askChecks(browser, { viewport, touch = false, zh = false }) {
   const listRow = id => `#h5-attention-sheet .h5-attention-row[data-id="${id}"]`;
   await page.locator(listRow(11)).waitFor();
   await page.waitForTimeout(500);
-  for (const id of zh ? [11, 12, 13, 14, 15] : [11, 12, 13, 15]) await check(listRow(id), id);
+  for (const id of zh ? [11, 12, 13, 14, 15, 17, 18] : [11, 12, 13, 15, 17, 18]) await check(listRow(id), id);
   assert.equal(await page.locator(`${listRow(16)} .h5-ask`).count(), 0, 'a due reminder stays in To do as before');
   await shot(page, `needs-group-asks-${suffix}.png`);
   await page.evaluate(() => { const body = document.querySelector('#h5-attention-body'); body.scrollTop = body.scrollHeight; });
@@ -462,6 +468,70 @@ async function askChecks(browser, { viewport, touch = false, zh = false }) {
   await context.close();
 }
 
+// The buttons of an ask that do not change the status at once, the retry of a scheduled task, and "Send back…" without a reason.
+async function retryChecks(browser) {
+  const sheetRow = id => `#h5-needs-sheet .h5-needs-row[data-key="local:${id}"]`;
+  const listRow = id => `#h5-attention-sheet .h5-attention-row[data-id="${id}"]`;
+  const retryShot = async (page, selector, name) => { await page.locator(selector).evaluate(node => node.scrollIntoView({ block: 'center' })); await page.waitForTimeout(300); await shot(page, name); };
+  const start = async (viewport, touch) => {
+    const made = await openPage(browser, { viewport, touch, items: ASK_ITEMS() });
+    await made.page.waitForFunction(() => window.H5UI && window.H5UI.get().attention.status === 'ready');
+    return made;
+  };
+  const sheet = async page => {
+    await openNeeds(page);
+    await still(page);
+  };
+
+  // A phone's sheet: "Send now" is the contained button and runs the task; "Later" opens the menu of times; "Show sessions" the restart list.
+  let made = await start({ width: 390, height: 844 }, true);
+  let { page, calls } = made;
+  await sheet(page);
+  await retryShot(page, sheetRow(17), 'needs-sheet-retry-390.png');
+  const retry = page.locator(`${sheetRow(17)} [data-action="send-now"]`);
+  assert.equal(await retry.textContent(), 'Send now');
+  assert.ok(await retry.evaluate(node => node.classList.contains('MuiButton-contained')));
+  assert.ok(await page.locator(`${sheetRow(17)} [data-action="mark-as-done"]`).evaluate(node => node.classList.contains('MuiButton-text')));
+  await retry.tap();
+  await page.waitForFunction(() => document.querySelector('.h5-notice')?.textContent.includes('Prompt sent'));
+  assert.deepEqual(calls.at(-1), { method: 'POST', path: '/api/attention/17/run-now', body: {} });
+  await page.locator(`${sheetRow(16)} [data-action="later"]`).tap();
+  await page.locator('.h5-attention-later-choice').first().waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.h5-attention-later-choice').first().waitFor({ state: 'detached' });
+  await page.locator(`${sheetRow(18)} [data-action="sessions"]`).tap();
+  await page.waitForFunction(() => window.H5UI.get().restartList && window.H5UI.get().restartList.open && !window.H5UI.get().needsOpen);
+  await made.context.close();
+
+  // "Not me" opens Settings at "Devices and sign-ins".
+  made = await start({ width: 1440, height: 900 }, false);
+  page = made.page;
+  await page.evaluate(() => window.H5UI.actions.openNeeds());
+  await page.locator(`${sheetRow(14)} [data-action="security"]`).click();
+  await page.locator('#h5-sec-access-devices').waitFor({ state: 'visible' });
+  assert.equal(await needsOpen(page), false);
+  await made.context.close();
+
+  // The list: the retry there too; "Send back" with no reason is sent without one and the row leaves Needs you.
+  made = await start({ width: 1440, height: 900 }, false);
+  ({ page, calls } = made);
+  await page.evaluate(() => window.H5UI.actions.openAttention());
+  await page.locator(listRow(17)).waitFor();
+  await page.waitForTimeout(500);
+  await retryShot(page, listRow(17), 'needs-group-retry-1440.png');
+  await page.locator(`${listRow(17)} [data-action="send-now"]`).click();
+  await page.waitForFunction(() => document.querySelector('.h5-notice')?.textContent.includes('Prompt sent'));
+  assert.equal(calls.at(-1).path, '/api/attention/17/run-now');
+  await page.locator(`${listRow(13)} [data-action="reject"]`).click();
+  assert.equal(await page.locator('#h5-attention-reject-confirm').isDisabled(), false, 'the reason is optional');
+  assert.match(await page.locator('#h5-attention-reject').textContent(), /What should change\? \(optional\)/);
+  assert.equal(await page.locator('#h5-attention-reject-reason').evaluate(node => node === document.activeElement), true);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => !document.querySelector('#h5-attention-sheet .h5-attention-group[data-group="needs_you"] .h5-attention-row[data-id="13"]'));
+  assert.deepEqual(patches(calls).at(-1), ['/api/attention/13', { status: 'working', attention_reason: null, activity: { kind: 'note', text: 'Rejected' } }]);
+  await made.context.close();
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -475,6 +545,8 @@ async function askChecks(browser, { viewport, touch = false, zh = false }) {
       for (const zh of [false, true]) await askChecks(browser, { viewport, touch, zh });
     }
     console.log('needs sheet, one ask of each kind: ok');
+    await retryChecks(browser);
+    console.log('needs sheet, retry and the other buttons: ok');
   } finally {
     await browser.close();
   }

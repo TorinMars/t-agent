@@ -18,7 +18,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import { Pill, api, deviceParts, deviceText, errorText, named, t, useShared, keep } from './common.jsx';
-import { VIEW_KEY, baseOf } from './attention-feed.mjs';
+import { VIEW_KEY } from './attention-feed.mjs';
 import { emptyUpdates } from './attention-updates-model.mjs';
 import { AttentionUpdates } from './AttentionUpdates.jsx';
 import { needsTotal, requestKey } from './attention-browser-requests.mjs';
@@ -36,7 +36,7 @@ import mapTaskLink from '../../lib/map-task-link.js';
 import {
   MAX_INDENT, PRIORITY_LABELS, STATUS_LABELS, buildTree, collapseId, contextOf, engineOf, groupItems, groupOf, hasTree, homeDetail, homeGroups,
   isShownSession, keyOf, moveLocal, overdue, parseKey, readCollapsed, safeLink, sessionOf, shortTime, statusOfGroup, statusesOfGroup,
-  SCHEDULE_CAPABILITY, SNOOZE_CAPABILITY, applyChange, engineHas, isDueReminder, localInstanceOf, localStamp, needsCount, tagItem, thenOf,
+  SCHEDULE_CAPABILITY, SNOOZE_CAPABILITY, engineHas, isDueReminder, localInstanceOf, localStamp, needsCount,
   timedSections, whenChoices, whenText,
 } from './attention-model.mjs';
 import { ASK_RUN, RejectDialog, useRowActions } from './attention-actions.jsx';
@@ -50,12 +50,12 @@ import { AttentionCalendar } from './AttentionCalendar.jsx';
 import { AttentionFab } from './AttentionFab.jsx';
 import { BottomSheet } from './BottomSheet.jsx';
 import { AttentionSearch } from './AttentionSearch.jsx';
-import { normalizeRun, wantLog } from './attention-runs.mjs';
+import { wantLog } from './attention-runs.mjs';
 import { DENSE_SIZES, FadeThrough, TOUCH } from './theme.mjs';
 import { REDUCED } from './motion.mjs';
 import { SessionChip, sessionName } from './AttentionSessionChip.jsx';
 import { AskCard } from './AskCard.jsx';
-import { pageAsk } from './attention-ask-model.mjs';
+import { pageAsk, retryOf } from './attention-ask-model.mjs';
 import { REASON_COLOR, SCHEDULE_DONE, SCHEDULE_FAILED, SCHEDULE_ROUTES, EditDialog, Words, hhmm, readsOf, scheduleCall, when } from './AttentionDialogs.jsx';
 import { itemText, itemWords } from './keep.mjs';
 
@@ -229,7 +229,8 @@ function Row({ item, node, ui, onOpen, fields, fold, act, onAsk, busy, hold, tag
   const ask = section === 'needs_you' ? pageAsk(item, { session, later: Boolean(later) }) : null;
   if (ask) {
     // What the row's own buttons had beside the ask's: a scheduled task's retry, pause and stop, and the note of a dropped change.
-    const extra = actions.filter(name => !['Confirm', 'Reject', 'Handled'].includes(name));
+    const retry = act ? retryOf(actions) : null;
+    const extra = actions.filter(name => !['Confirm', 'Reject', 'Handled', retry].includes(name));
     const note = (className, color, text, props) => <Box component="span" className={className} {...props} sx={{ display: 'block', mt: 0.25, typography: 'caption', color, overflowWrap: 'anywhere' }}>{text}</Box>;
     const source = !session && item.source && !['user', 'access-log', 'restart'].includes(item.source) ? item.source : null;
     const priority = item.priority && item.priority !== 'none' ? item.priority : null;
@@ -243,7 +244,7 @@ function Row({ item, node, ui, onOpen, fields, fold, act, onAsk, busy, hold, tag
         </IconButton>
         <Box sx={{ flex: '1 1 auto', minWidth: 0, pb: 0.5, pr: fold || linked || session || mapTarget ? 0 : 1.5 }}>
           <AskCard
-            item={item} ask={ask} tag={tag} busy={busy} openProps={{ ...openProps, title: [itemWords(item, item.title, t), ask.text, ask.detail].filter(Boolean).join('\n') }} onAction={(id, event) => onAsk(item, id, { session, later, event })}
+            item={item} ask={ask} tag={tag} busy={busy} retry={retry} openProps={{ ...openProps, title: [itemWords(item, item.title, t), ask.text, ask.detail].filter(Boolean).join('\n') }} onAction={(id, event) => onAsk(item, id, { session, later, event })}
             notes={(
               <>
                 {node && node.parent ? <Box component="span" className="h5-attention-parent-hint" translate="no" sx={{ minWidth: 0, maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis' }}>{'↳ '}{itemText(node.parent, node.parent.title, t)}</Box> : null}
@@ -890,7 +891,7 @@ export function AttentionPanel({ state, ui }) {
     const key = keyOf(entry);
     if (busyRef.current.has(key)) return;
     if (rows.run(entry, name)) return; // Confirm, Reject, Handled, Mark as done, Mark as not done
-    if (name === 'Send now' || name === 'Run again') void runNow(entry);
+    if (name === 'Send now' || name === 'Run again') void rows.runNow(entry);
     else if (SCHEDULE_ROUTES[name]) void changeSchedule(entry, name);
     else if (name === 'Open terminal') openScriptTerminal(entry);
     else if (name === 'View log') viewScriptLog(entry);
@@ -900,6 +901,7 @@ export function AttentionPanel({ state, ui }) {
     const leave = () => { setEditing(null); ui.actions.closeAttention(); };
     if (id === 'open_session') { if (session) jump(entry, session); }
     else if (id === 'later') { if (later) later(event); }
+    else if (id === 'retry') void rows.runNow(entry);
     else if (id === 'send_back') rows.sendBack(entry);
     else if (id === 'security') { leave(); ui.actions.openSettings('access-devices'); }
     else if (id === 'sessions') {
@@ -923,27 +925,6 @@ export function AttentionPanel({ state, ui }) {
     if (!where) { ui.notify(t('The terminal of this run is not in the task list'), 'error'); return; }
     if (!side) { setEditing(null); ui.actions.closeAttention(); }
     ui.actions.openRow(where.taskId, { kind: 'terminal', id: where.terminalId });
-  };
-  // "Send now" of a prompt task whose session was busy at its time, "Run again" of a failed script: POST <engine>/:id/run-now on the item's own
-  // engine (409 SESSION_BUSY when the session is still busy; the server's message says so). The answer's item, when there is one, replaces the row;
-  // the stream brings it too.
-  const runNow = async entry => {
-    const key = keyOf(entry);
-    const end = begin(key);
-    if (!end) return;
-    const engine = engineOf(entry);
-    try {
-      const data = await api('POST', `${baseOf(engine)}/${encodeURIComponent(entry.id)}/run-now`, {});
-      const raw = data && data.item ? data.item : data && data.id != null ? data : null;
-      if (raw) ui.actions.attentionShow(applyChange(now(), { kind: 'updated', item: tagItem(raw, engine) }));
-      // The Runs section of an open edit view of this task reads its records again (`run`: the record of this run, when the engine sent one).
-      window.dispatchEvent(new CustomEvent('h5-attention-run-now', { detail: { key, run: data && data.run ? normalizeRun(data.run) : null } }));
-      const script = thenOf(entry).kind === 'script';
-      ui.notify(t(script ? 'The script runs again' : 'Prompt sent'), 'success');
-    } catch (error) {
-      window.dispatchEvent(new CustomEvent('h5-attention-run-now', { detail: { key, run: null } })); // a refused run may still be recorded (busy)
-      ui.notify(`${t(thenOf(entry).kind === 'script' ? 'Could not run the script' : 'Could not send the prompt')}: ${errorText(error)}`, 'error');
-    } finally { end(); }
   };
   // The task whose Reject gets a reason ("Add a reason" of the Reject notice, attention-actions.jsx).
   const reasonItem = reasoning == null ? null : items.find(entry => keyOf(entry) === reasoning);

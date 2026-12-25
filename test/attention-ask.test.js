@@ -72,3 +72,16 @@ test('texts are cleaned and cut; an ask from another engine is checked again', (
   assert.equal(cleanAsk({ kind: 'question', label: 'a', text: 'b', actions: [{ id: 'run', label: 'x' }] }), null);
   assert.equal(cleanAsk(null), null);
 });
+
+test('a scheduled prompt that was not sent and a script that failed are errors, not questions', () => {
+  const due = extra => ({ status: 'waiting_user', schedule_state: 'due', attention_reason: 'The session was busy', ...extra });
+  for (const then_action of [{ kind: 'prompt' }, JSON.stringify({ kind: 'script' })]) {
+    const ask = askOf(due({ then_action }));
+    assert.deepEqual([ask.kind, ask.label, ask.text], ['error', 'Stopped with an error', 'The session was busy']);
+    assert.deepEqual(ids(ask), ['done!']);
+    assert.deepEqual(ids(askOf(due({ then_action, context: agent }), open)), ['open_session!', 'handled:quiet']);
+  }
+  assert.equal(askOf(due({ then_action: { kind: 'prompt' }, attention_reason: '' })).text, 'It stopped with an error.');
+  assert.equal(askOf(due({ then_action: { kind: 'notify' } })).kind, 'question');
+  assert.equal(askOf(due({ then_action: { kind: 'prompt' }, schedule_state: 'waiting' })).kind, 'question');
+});

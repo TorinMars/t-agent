@@ -8,7 +8,9 @@ import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import { api, errorText, t } from './common.jsx';
 import { Field } from './Form.jsx';
-import { keyOf, rollbackItems } from './attention-model.mjs';
+import { applyChange, engineOf, keyOf, rollbackItems, tagItem, thenOf } from './attention-model.mjs';
+import { baseOf } from './attention-feed.mjs';
+import { normalizeRun } from './attention-runs.mjs';
 import { requestKey, sendAnswer } from './attention-browser-requests.mjs';
 import { reasonBody, rejectBody } from './attention-undo.mjs';
 import { itemText } from './keep.mjs';
@@ -20,20 +22,20 @@ import { itemText } from './keep.mjs';
 
 // The reason of a Reject ("Reject in one tap" in docs/design/page-attention.md): Reject sends at once with no reason, and the notice's "Add a reason" opens
 // this form, which adds the reason as one more note of the task ("Rejected: <reason>"). A small form in the one dialog pattern: Enter saves, Escape and
-// Cancel leave the task as it is.
+// Cancel leave the task as it is. "Send back…" of an ask opens the same form first (`sendBack`), where the reason may stay empty.
 export function RejectDialog({ item, onCancel, onReject, sendBack = false }) {
   const [reason, setReason] = useState('');
   return (
     <Dialog open onClose={onCancel} fullWidth maxWidth="xs" aria-labelledby="h5-attention-reject-title" id="h5-attention-reject">
-      <Box component="form" onSubmit={event => { event.preventDefault(); if (reason.trim()) onReject(reason.trim()); }}>
+      <Box component="form" onSubmit={event => { event.preventDefault(); if (sendBack || reason.trim()) onReject(reason.trim()); }}>
         <DialogTitle id="h5-attention-reject-title">{t(sendBack ? 'Send back' : 'Add a reason')}</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
           <DialogContentText variant="body2" translate="no" sx={{ color: 'text.primary' }}>{itemText(item, item.title, t)}</DialogContentText>
-          <Box sx={{ mt: 1 }}><Field id="h5-attention-reject-reason" label="Reason" value={reason} onChange={event => setReason(event.target.value)} autoFocus htmlInput={{ maxLength: 400 }} /></Box>
+          <Box sx={{ mt: 1 }}><Field id="h5-attention-reject-reason" label={sendBack ? 'What should change? (optional)' : 'Reason'} value={reason} onChange={event => setReason(event.target.value)} autoFocus htmlInput={{ maxLength: 400 }} /></Box>
         </DialogContent>
         <DialogActions>
           <Button id="h5-attention-reject-cancel" onClick={onCancel}>{t('Cancel')}</Button>
-          <Button id="h5-attention-reject-confirm" type="submit" disabled={!reason.trim()}>{t(sendBack ? 'Send back' : 'Save')}</Button>
+          <Button id="h5-attention-reject-confirm" type="submit" disabled={!sendBack && !reason.trim()}>{t(sendBack ? 'Send back' : 'Save')}</Button>
         </DialogActions>
       </Box>
     </Dialog>
@@ -103,6 +105,27 @@ export function useRowActions(ui, { onAddReason = null } = {}) {
     else return false;
     return true;
   };
+  // "Send now" of a prompt task whose session was busy at its time, "Run again" of a failed script: POST <engine>/:id/run-now on the item's own
+  // engine (409 SESSION_BUSY when the session is still busy; the server's message says so). The answer's item, when there is one, replaces the row;
+  // the stream brings it too.
+  const runNow = async entry => {
+    const key = keyOf(entry);
+    const end = begin(key);
+    if (!end) return;
+    const engine = engineOf(entry);
+    try {
+      const data = await api('POST', `${baseOf(engine)}/${encodeURIComponent(entry.id)}/run-now`, {});
+      const raw = data && data.item ? data.item : data && data.id != null ? data : null;
+      if (raw) ui.actions.attentionShow(applyChange(now(), { kind: 'updated', item: tagItem(raw, engine) }));
+      // The Runs section of an open edit view of this task reads its records again (`run`: the record of this run, when the engine sent one).
+      window.dispatchEvent(new CustomEvent('h5-attention-run-now', { detail: { key, run: data && data.run ? normalizeRun(data.run) : null } }));
+      const script = thenOf(entry).kind === 'script';
+      ui.notify(t(script ? 'The script runs again' : 'Prompt sent'), 'success');
+    } catch (error) {
+      window.dispatchEvent(new CustomEvent('h5-attention-run-now', { detail: { key, run: null } })); // a refused run may still be recorded (busy)
+      ui.notify(`${t(thenOf(entry).kind === 'script' ? 'Could not run the script' : 'Could not send the prompt')}: ${errorText(error)}`, 'error');
+    } finally { end(); }
+  };
   // "Send back…" of an ask: the reason is asked for first.
   const sendBack = entry => { setSendingBack(true); setReason(keyOf(entry)); };
   const submitReason = async text => {
@@ -123,5 +146,5 @@ export function useRowActions(ui, { onAddReason = null } = {}) {
     finally { answeringRef.current.delete(key); setAnswering(new Set(answeringRef.current)); }
   };
   const answeringOf = request => answering.has(requestKey(request));
-  return { busy, busyRef, begin, optimistic, send, run, reasoning, setReasoning, sendingBack, sendBack, submitReason, answerRequest, answeringOf };
+  return { busy, busyRef, begin, optimistic, send, run, reasoning, setReasoning, sendingBack, sendBack, runNow, submitReason, answerRequest, answeringOf };
 }

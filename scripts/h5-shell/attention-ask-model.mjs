@@ -54,3 +54,14 @@ export function askButtons(ask) {
     quiet: entry.tone === 'quiet' && !entry.primary,
   }));
 }
+
+// A scheduled task's retry (retryActions, attention-schedule.mjs) is what the row asks for: the one contained button, first.
+const RETRY = new Set(['Send now', 'Run again']);
+export const retryOf = names => (names || []).find(name => RETRY.has(name)) || null;
+// The buttons of an ask's card: with a retry, that one is contained and the ask's own are all text.
+export function cardButtons(ask, retry = null) {
+  const own = askButtons(ask);
+  if (!retry) return own;
+  const lead = { id: 'retry', action: retry.toLowerCase().replace(/ /g, '-'), label: retry, variant: 'contained', color: 'primary', quiet: false };
+  return [lead, ...own.map(button => ({ ...button, variant: 'text' }))];
+}

@@ -48,7 +48,8 @@ export function NeedsSheet({ state, ui }) {
     } else if (id === 'later') {
       const box = event.currentTarget.getBoundingClientRect();
       ui.actions.attentionLater(row.key, { x: Math.round(box.right), y: Math.round(box.bottom), align: 'right' });
-    } else if (id === 'send_back') actions.sendBack(row.item);
+    } else if (id === 'retry') void actions.runNow(row.item);
+    else if (id === 'send_back') actions.sendBack(row.item);
     else if (id === 'security') { close(); ui.actions.openSettings('access-devices'); }
     else if (id === 'sessions') {
       close();

@@ -67,3 +67,14 @@ test('the default texts the page translates are the ones lib/attention-ask.mjs w
   const source = require('node:fs').readFileSync(path.join(__dirname, '..', 'lib', 'attention-ask.mjs'), 'utf8');
   for (const text of ASK_DEFAULT_TEXTS) assert.ok(source.includes(`'${text}'`), text);
 });
+
+test('a retry is the one contained button and stands first', async () => {
+  const { pageAsk, cardButtons, retryOf } = await load();
+  assert.equal(retryOf(['View log', 'Run again']), 'Run again');
+  assert.equal(retryOf(['Open terminal']), null);
+  assert.equal(retryOf([]), null);
+  const ask = pageAsk(item('waiting_user', { schedule_state: 'due', then_action: { kind: 'prompt' } }));
+  const buttons = cardButtons(ask, 'Send now');
+  assert.deepEqual(buttons.map(button => [button.action, button.variant]), [['send-now', 'contained'], ['mark-as-done', 'text']]);
+  assert.deepEqual(cardButtons(ask).map(button => button.variant), ['contained']);
+});

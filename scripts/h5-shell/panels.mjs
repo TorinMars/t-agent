@@ -18,6 +18,7 @@ export function startPanels(ui, { doc = document, later = run => setTimeout(run,
   let left = null; // the panel closed in this task: opening another one right away is a change of panel
   let last = null; // the control of the page the person was on: not of a panel or a dialog, and not a rail button that a mouse pressed
   let back = null; // where the focus goes when the panel closes: { node, session }
+  let apps = Boolean(ui.get().allApps); // the computer's All apps panel is open
   switching = false;
   ui.panelSwitching = isSwitching;
 
@@ -43,12 +44,12 @@ export function startPanels(ui, { doc = document, later = run => setTimeout(run,
   };
 
   const restore = () => {
-    if (!back || panelOf(ui.get()) || ui.get().needsOpen) return;
+    if (!back || panelOf(ui.get()) || ui.get().needsOpen || ui.get().allApps) return;
     const { node, session } = back;
     back = null;
     const active = doc.activeElement;
     // The person, or what closed the panel, has put the focus somewhere else meanwhile: it stays there.
-    if (active && active !== doc.body && !active.closest('.h5-layer, #h5-mindmap')) return;
+    if (active && active !== doc.body && !active.closest('.h5-layer, #h5-mindmap, #h5-all-apps')) return;
     const moved = session !== ui.get().shownTarget;
     if (!moved && node && node.isConnected && !node.closest('[inert]')) node.focus({ preventScroll: true });
     else if (ui.actions.focusTerminal) ui.actions.focusTerminal();
@@ -59,6 +60,14 @@ export function startPanels(ui, { doc = document, later = run => setTimeout(run,
     const before = parts;
     parts = flags(state);
     const next = panelOf(state);
+    // All apps on a computer, opened over the session page, gives the focus back by the same rule (AllApps.jsx turns MUI's own return off then). Over a panel it is
+    // MUI's. It comes a moment after the close (`later`): until the page has drawn the close, the dialog still holds the focus.
+    const listed = Boolean(state.allApps);
+    if (listed !== apps) {
+      apps = listed;
+      if (listed && state.wide && next === null) back = { node: last, session: state.shownTarget };
+      else if (!listed && state.wide && next === null) later(restore);
+    }
     if (next !== shown) {
       if (next === null) {
         switching = false;

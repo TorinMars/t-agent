@@ -484,6 +484,26 @@ async function focusReturn(browser) {
   await context.close();
 }
 
+// All apps gives the focus back by the same rule, as it starts to go up: to the terminal after a mouse press on the rail, to the rail button that was opened by key.
+async function appsFocus(browser) {
+  const { context, page } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
+  const list = page.locator('#h5-all-apps');
+  for (const how of ['escape', 'button', 'key']) {
+    await page.locator('.xterm').first().click();
+    if (how === 'key') { await page.locator('#h5-nav-apps').focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab'); await page.keyboard.press('Enter'); }
+    else await page.locator('#h5-nav-apps').click();
+    await page.locator('#h5-all-apps-grid').waitFor({ state: 'visible' });
+    await list.evaluate(node => { window.__inert = false; new MutationObserver(() => { if (node.inert) window.__inert = true; }).observe(node, { attributes: true, attributeFilter: ['inert'] }); });
+    if (how === 'button') await page.locator('#h5-all-apps-close').click(); else await page.keyboard.press('Escape');
+    const expected = how === 'key' ? 'h5-nav-apps' : 'xterm-helper-textarea';
+    await page.waitForFunction(want => document.activeElement.id === want || document.activeElement.classList.contains(want), expected);
+    await list.waitFor({ state: 'detached' });
+    assert.ok(await page.evaluate(want => document.activeElement.id === want || document.activeElement.classList.contains(want), expected), `All apps closed by ${how}: the focus is on ${expected}`);
+    assert.ok(await page.evaluate(() => window.__inert), 'All apps was inert on its way up');
+  }
+  await context.close();
+}
+
 // A screen whose code arrives late: the opening is still one slide. While the plate still moves the paper joins it; after it has arrived, the paper is there
 // in place.
 async function lateChunk(browser, arrived) {
@@ -548,6 +568,7 @@ async function phone(browser) {
     await motion(browser, true);
     await switching(browser);
     await focusReturn(browser);
+    await appsFocus(browser);
     for (const arrived of [false, true]) await lateChunk(browser, arrived);
     await phone(browser);
     assert.deepEqual(pageErrors, []);

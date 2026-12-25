@@ -320,15 +320,19 @@ async function testPhone(browser) {
   assert.deepEqual(moves(calls), [[15, { before: 14 }]]);
   assert.deepEqual(await idsIn(page, 'todo'), [15, 14]);
   // A parent dragged with its sub-task, among the siblings of its own status (To do) under Release 2.0: Changelog after Tag the release.
-  await page.locator('#h5-attention-body').evaluate(list => { list.scrollTop = 0; });
+  // The sheet is 88dvh high: bring the three rows into the middle of the list, so the finger ends inside it (near an edge the list scrolls by itself).
+  await row(page, 12).evaluate(node => node.scrollIntoView({ block: 'center' }));
   const changelog = await box(row(page, 11));
   const tagRow = await box(row(page, 12));
+  const list = await box(page.locator('#h5-attention-body'));
+  assert.ok(changelog.y >= list.y && tagRow.y + tagRow.height + 30 < list.y + list.height - 40, 'the rows and the place of the drop are inside the list');
   await f.holdDrag(at(changelog), { x: changelog.x + 120, y: tagRow.y + tagRow.height + 30 }, { release: false });
   assert.ok(await page.locator('.h5-attention-float .h5-attention-row[data-id="13"]').count(), 'the copy carries the sub-tasks');
   await f.touch('touchEnd');
   await settledDrag(page);
   assert.deepEqual(moves(calls).at(-1), [11, { after: 12 }]);
   assert.deepEqual(await idsIn(page, 'working'), [1, 10, 16, 12, 11, 13, 2, 3], 'the sub-task moved with its parent');
+  await page.locator('#h5-attention-body').evaluate(node => { node.scrollTop = 0; });
   // A drop on another section's title: Refactor login onto Needs you gives waiting_user, and its whole tree follows it into Needs you.
   await page.locator('#h5-attention-body').evaluate(list => { list.scrollTop = 0; });
   const needs = page.locator(`${SHEET} .h5-attention-drop[data-group="needs_you"]`);

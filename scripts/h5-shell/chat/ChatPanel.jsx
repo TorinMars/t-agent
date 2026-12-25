@@ -10,6 +10,7 @@ import Portal from '@mui/material/Portal';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import { confirmAsk, named, t, tfill, keep } from '../common.jsx';
+import { openSurfaces } from '../layer-subs.mjs';
 import { BottomSheet } from '../BottomSheet.jsx';
 import { Icon } from '../Icons.jsx';
 import { TOUCH } from '../theme.mjs';
@@ -132,7 +133,28 @@ function Body({ chat, cwd, stopTask, output, focus }) {
   );
 }
 
-export function ChatPanel({ open, phone, onClose, ...props }) {
+// Escape on a computer closes the side panel when the focus is in it, or when nothing else takes the key: no dialog, menu or small surface is open and
+// no field (the box, the terminal) has the focus.
+function useSidePanelEscape(active, onClose) {
+  useEffect(() => {
+    if (!active) return undefined;
+    const onKey = event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      if (document.querySelector('.MuiModal-root:not(.MuiModal-hidden), dialog[open]')) return;
+      const side = document.querySelector('aside#h5-chat-panel');
+      const at = document.activeElement;
+      if (!(side && side.contains(at)) && (openSurfaces().length || (at && at.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')))) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  });
+}
+
+export function ChatPanel({ open, phone, onClose, takeFocus, ...props }) {
+  useSidePanelEscape(open && !phone, onClose);
   useEffect(() => {
     if (!open || phone) return undefined;
     document.documentElement.setAttribute('data-chat-panel', '');
@@ -149,6 +171,7 @@ export function ChatPanel({ open, phone, onClose, ...props }) {
   return (
     <Portal>
       <Box component="aside" id="h5-chat-panel" className="h5-chat-panel" aria-label={t('Activity')}
+        ref={node => { if (node && takeFocus()) node.querySelector('button')?.focus({ preventScroll: true }); }}
         sx={theme => ({ position: 'fixed', top: 0, right: 0, bottom: 0, width: theme.chat.side, zIndex: theme.zIndex.appBar - 1, display: 'flex', flexDirection: 'column', bgcolor: theme.chat.code, borderLeft: 1, borderColor: 'divider', color: 'text.primary' })}>
         <Box data-window-drag sx={{ flex: '0 0 auto', height: 48, display: 'flex', alignItems: 'center', pl: 2, pr: 1, borderBottom: 1, borderColor: 'divider' }}>
           <Box component="b" sx={{ flex: '1 1 auto', fontSize: 16, fontWeight: 500 }}>{t('Activity')}</Box>

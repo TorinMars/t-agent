@@ -645,6 +645,20 @@ async function parts(browser, base, engine, wide, width = 390) {
     await until(async () => (await page.locator('#h5-terminal').boundingBox()).width <= session.width - 300, 'the session area is narrower');
     assert.equal((await panel.boundingBox()).width, 320);
   } else await settled(page);
+  if (wide) {
+    // The focus goes into the panel; Escape in the box stays the box's; Escape in the panel closes it and gives the focus back to the button that opened it.
+    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-chat-panel-close', null, WAIT);
+    await page.locator('#h5-translate-input').focus();
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+    assert.equal(await panel.count(), 1, 'Escape in the box leaves the panel');
+    await page.locator('#h5-chat-panel-close').focus();
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'detached', ...WAIT });
+    await page.waitForFunction(() => document.activeElement && document.activeElement.id === 'h5-chat-panel-button', null, WAIT);
+    await page.locator('#h5-chat-panel-button').click();
+    await panel.waitFor(WAIT);
+  }
   await press(panel.getByRole('tab', { name: 'To-dos 2/4' }));
   assert.equal(await panel.locator('.h5-chat-todo').count(), 4);
   await press(panel.getByRole('tab', { name: 'Background tasks 1' }));

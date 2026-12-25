@@ -49,13 +49,13 @@ async function openGroup(target, id, tab = null) {
   if (tab && (await target.locator(`#h5-set-${group} #h5-settings-tabs-row`).count())) await chooseDeviceTab(target, tab);
 }
 
-// A row of "Keys and storage" that opens its form (`cos`, `oss`, `deepseek`, `glm`): opened, unless it is open already. `force`: a phone's test may
+// A row of "Keys and storage" or "Translation and voice input" that opens its form (`cos`, `oss`, `deepseek`, `glm`, `translate`, `voice`): opened, unless it is open already. `force`: a phone's test may
 // have the row under a sticky bar.
 async function openRow(target, sec) {
-  const line = target.locator(`#h5-sec-${sec} .h5-row-line`);
+  const line = target.locator(`#h5-sec-${sec} .h5-row-line`).first(); // the part "voice" has a second row (the microphone) under its form row
   await line.waitFor({ state: 'visible' });
   if ((await line.getAttribute('aria-expanded')) !== 'true') await line.click();
-  await target.locator(`#h5-sec-${sec} .h5-row-form`).waitFor({ state: 'visible' });
+  await target.locator(`#h5-sec-${sec} .h5-row-form`).first().waitFor({ state: 'visible' });
 }
 
 // On a phone: back from a group's page to the group list (nothing to do when the list is shown, or on a computer).

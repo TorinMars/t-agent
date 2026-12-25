@@ -224,6 +224,7 @@ async function testThroughMain(browser) {
   let seen = await calls(page);
   assert.ok(seen.includes('GET /api/main-settings/translate/config'));
   assert.ok(!seen.includes('GET /api/translate/config'), 'the read does not go to this engine');
+  await openRow(page, 'translate');
   await page.fill('#h5-tr-model', 'new-model');
   await clearCalls(page);
   await page.locator('#h5-tr-save').tap();
@@ -290,6 +291,7 @@ async function testNotReachable(browser) {
   await openSheet(page);
   await openTranslate(page);
   await page.evaluate(() => { window.mainFail = { status: 502, error: 'REMOTE_OFFLINE' }; });
+  await openRow(page, 'translate');
   await page.fill('#h5-tr-model', 'x-model');
   await clearCalls(page);
   await page.locator('#h5-tr-save').tap();
@@ -311,6 +313,7 @@ async function testSelfAndNoTab(browser) {
   await openTranslate(page);
   assert.equal(await modelOf(page), 'local-model');
   assert.equal(await lockedCount(page), 0);
+  await openRow(page, 'translate');
   await page.fill('#h5-tr-model', 'mine');
   await page.locator('#h5-tr-save').tap();
   await page.waitForFunction(() => document.getElementById('h5-tr-feedback').textContent === 'Translation settings saved');

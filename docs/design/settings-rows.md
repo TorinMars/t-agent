@@ -2,7 +2,7 @@
 
 > Part of the T-Agent design document. The index of all parts is [DESIGN.md](../../DESIGN.md).
 
-The owner's request (2026-12-25, prototypes pr-dn7f52ia85 and pr-sxcmyw02at): Settings was long (New sessions was about 1700px on a computer and 2700px on a phone) because a setting was a full-width field in a card with paragraphs around it and often a Save button. It is now rows. Built so far: New sessions, Touch, sound and vibration, Keys and storage, and Account and security; the other groups still use `Section`, `SettingsCard` and `SwitchRow` of `Form.jsx` and move to these components later.
+The owner's request (2026-12-25, prototypes pr-dn7f52ia85 and pr-sxcmyw02at): Settings was long (New sessions was about 1700px on a computer and 2700px on a phone) because a setting was a full-width field in a card with paragraphs around it and often a Save button. It is now rows. Built so far: New sessions, Touch, sound and vibration, Keys and storage, Translation and voice input, and Account and security; the other groups still use `Section`, `SettingsCard` and `SwitchRow` of `Form.jsx` and move to these components later.
 
 ## The rules
 
@@ -52,6 +52,7 @@ What is quiet about a row (worth knowing, not worth a line) is not a `title`: a 
 - **Rules and skills on every device**: Shared rules (the line count and the Edit button; how the rules reach CLAUDE.md is said in the editor) and a switch per skill.
 - **Agent skills**: one line per skill and agent: name, "Claude Code · path", state, Install or Update. The row's details hold the description, the shared choice, the version, the last automatic update and the whole path; what needs a look is under the line.
 - **Keys and storage** (`SettingsGroups.jsx`): part "File storage" (Tencent Cloud COS and Alibaba Cloud OSS as form rows, `StorageSettings.jsx`, and the tcli switch) and part "Model providers" (DeepSeek, GLM and Bailian as form rows, `AgentBackends.jsx` and `BailianSettings.jsx`; Bailian's region is saved when chosen, inside its form). What a row says is in `keys-rows.mjs` (test/h5-keys-rows.test.js; the page: scripts/test-h5-settings-keys-browser.cjs).
+- **Translation and voice input** (`TranslateSettings.jsx`, `VoiceSettings.jsx`): part "Translation" (the form row "Translation service") and part "Voice input" (the switch "Enable voice input", the form row "Recognition" and the row "Microphone" with this device's readiness switches and start delays), in one `FormRows`. A row of a linked service says "Provided by ..." instead of its own setup. What a row says is in `translation-rows.mjs` (test/h5-translation-rows.test.js; the page: scripts/test-h5-settings-translation-browser.cjs).
 - **Touch, sound and vibration**: key vibration (a radio row per strength, or one row with "This device cannot vibrate"), "Play a short sound" and the four mouse handle switches.
 
 ## Lists of things

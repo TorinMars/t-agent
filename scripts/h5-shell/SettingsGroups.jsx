@@ -46,13 +46,16 @@ export function KeysStorageGroup({ request }) {
   );
 }
 
-// "Translation and voice input": the translation service, then voice input. Each says when a linked service provides it (SharedFrom).
+// "Translation and voice input": the translation service, then voice input, each a form row in one `FormRows`. Each says when a linked service provides it (SharedFrom).
+const TRANSLATION_PARTS = ['translate', 'voice'];
 export function TranslationGroup({ request }) {
   const [opened, setOpened] = useState(0);
   return (
     <Group id="translation" title="Translation and voice input" onOpen={() => setOpened(count => count + 1)} request={request}>
-      <InTab part="translate"><TranslateSection opened={opened} /></InTab>
-      <InTab part="voice"><VoiceSection opened={opened} /></InTab>
+      <FormRows keys={TRANSLATION_PARTS} request={request}>
+        <InTab part="translate"><TranslateSection opened={opened} /></InTab>
+        <InTab part="voice"><VoiceSection opened={opened} /></InTab>
+      </FormRows>
     </Group>
   );
 }

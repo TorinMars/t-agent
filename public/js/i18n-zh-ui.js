@@ -2986,7 +2986,6 @@ I18n.add({
   "Synced": "已同步",
   "Settings sync": "设置同步",
   "Linked devices use one set of settings. Each part below says whether a change is copied to the other devices or stays on this one.": "关联的设备共用一套设置。下面每一部分都标明了修改会复制到其他设备，还是只留在本机。",
-  "Voice input on or off": "语音输入开关",
   "Device names": "设备名称",
   "Setup guide shown or hidden": "设置向导的显示或隐藏",
   "On or off": "开关",
@@ -4113,6 +4112,11 @@ I18n.add({
   "Coding Plan key saved": "已保存 Coding Plan 密钥",
   "No key": "没有密钥",
   "Open or close a setting": "展开或收起设置",
+  // ---- Translation and voice input as form rows (TranslateSettings.jsx, VoiceSettings.jsx, translation-rows.mjs) ----
+  "{1} · review before sending": "{1} · 发送前先检查",
+  "{1} · sent at once": "{1} · 直接发送",
+  "Recognition": "识别",
+  "When off, the microphone buttons are hidden and the microphone is not used.": "关闭后麦克风按钮会隐藏，也不会使用麦克风。",
   // ---- Main engine (MainEngine.jsx, main-engine.mjs, core-fetch.mjs, the line under the tabs of SettingsTabs.jsx) ----
   "Main engine": "主引擎",
   "The engine that holds the shared settings. They are changed on it and sent to every engine.": "保存共享设置的引擎。共享设置在它上面修改，再发送给每个引擎。",

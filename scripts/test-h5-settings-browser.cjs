@@ -237,6 +237,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     // One key per provider: no key field; the line says where the key comes from and opens that group.
     assert.equal(await page.locator('#h5-sec-translate input[type="password"]').count(), 0, 'no API key field');
     assert.equal(await page.locator('#h5-tr-key').textContent(), 'Key from DeepSeek settings');
+    await openRow(page, 'translate');
     await page.fill('#h5-tr-model', 'deepseek-reasoner');
     await page.selectOption('#h5-tr-provider', 'glm');
     assert.equal(await page.inputValue('#h5-tr-model'), 'glm-4');
@@ -279,6 +280,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     assert.equal(await page.locator('#h5-sec-voice input[type="password"]').count(), 0, 'no API key field');
     assert.equal(await page.locator('#h5-vi-key').textContent(), 'No key yet. Add it in Alibaba Cloud › Bailian.');
     assert.equal(await page.locator('#h5-vi-effective').textContent(), 'Address in use: wss://cn.example/ws');
+    await openRow(page, 'voice');
     await page.selectOption('#h5-vi-region', 'intl');
     assert.equal(await page.locator('#h5-vi-effective').textContent(), 'Address in use: wss://intl.example/ws');
     await page.fill('#h5-vi-url', 'wss://mine.example/ws');
@@ -319,18 +321,22 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
     await page.waitForFunction(() => state.vi.region === 'cn' && document.getElementById('h5-vi-region').value === 'cn' && document.getElementById('h5-vi-noise').value === '');
 
     // Unsaved edits survive leaving a group and coming back (a card with edits is not read again); a card without edits is read again; "Saved" goes at the next edit.
+    await openRow(page, 'voice');
     await page.fill('#h5-vi-model', 'asr-edited');
+    await openRow(page, 'translate');
     await page.fill('#h5-tr-model', 'draft-model');
     await openGroup('connection-details');
     await openGroup('translation');
     assert.equal(await page.inputValue('#h5-vi-model'), 'asr-edited', 'voice edit kept');
     assert.equal(await page.inputValue('#h5-tr-model'), 'draft-model', 'translation edit kept');
+    await openRow(page, 'voice');
     await page.fill('#h5-vi-model', 'asr-1');
     await page.evaluate(() => { state.vi.model = 'asr-9'; });
     await openGroup('connection-details');
     await openGroup('translation');
     await page.waitForFunction(() => document.getElementById('h5-vi-model').value === 'asr-9');
     assert.equal(await page.inputValue('#h5-tr-model'), 'draft-model', 'the other card is still edited');
+    await openRow(page, 'voice');
     await page.fill('#h5-vi-model', 'asr-save');
     await page.click('#h5-vi-save');
     await page.waitForFunction(() => !document.getElementById('h5-vi-feedback').hidden);
@@ -369,6 +375,7 @@ const html = fs.readFileSync(path.join(root, 'public/h5.html'), 'utf8').replace(
       window.H5UI.actions.closeSettings = () => window.H5UI.set({ settingsOpen: false, settingsTarget: null });
     });
     await openGroup('translation');
+    await openRow(page, 'voice');
     await page.fill('#h5-vi-model', 'asr-edit-again');
     await backToList(page);
     await page.locator('#h5-close-settings').tap();

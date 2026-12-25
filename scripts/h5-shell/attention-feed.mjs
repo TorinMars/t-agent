@@ -22,7 +22,7 @@
 // `copy:<instance id>` for a device known only through another one); its actions go to the proxy as before, which answers from the copy while the owner
 // is offline (a queued change, shown at once with `pending`, or a refusal). An engine without copies (an older one, a plain remote) is read live.
 import { localGet, localSet } from './local-keys.mjs';
-import { MAIN_CAPABILITY, SNOOZE_CAPABILITY, applyChange, attentionEngines, descendantsOf, engineHas, engineOf, itemKey, keyOf, needsCount, parseKey, reminderFor, showsNotice, tagItem, whenText, NEEDS_NOTICE, isShownChatRequest, needsNoticeOver } from './attention-model.mjs';
+import { MAIN_CAPABILITY, SNOOZE_CAPABILITY, applyChange, attentionEngines, descendantsOf, engineHas, engineOf, itemKey, keyOf, needsCount, parseKey, reminderFor, showsNotice, tagItem, whenText, NEEDS_NOTICE, isShownChatRequest, needsNoticeOver, readOnlyOf } from './attention-model.mjs';
 import { donePlan, doneText, rejectUndo } from './attention-undo.mjs';
 import { itemWords, keep } from './keep.mjs';
 import { UPDATES_PAGE, emptyUpdates, markRead, takeFailure, takeNewest, takeOlder } from './attention-updates-model.mjs';
@@ -261,7 +261,7 @@ export function startAttentionFeed(ui, { t = text => text, api, EventSourceImpl,
     if (!copy && engineHas(ui.get().sources, engineOf(item), SNOOZE_CAPABILITY) !== false) {
       actions.push({ label: 'Later', run: () => ui.actions.attentionLater(key, { x: Math.round(window.innerWidth / 2), y: 72, align: 'center' }) });
     }
-    actions.push({ label: 'Done', run: () => { void ui.actions.attentionMarkDone(key); } });
+    if (!readOnlyOf(item)) actions.push({ label: 'Done', run: () => { void ui.actions.attentionMarkDone(key); } });
     return actions;
   }
 

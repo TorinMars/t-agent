@@ -40,8 +40,17 @@ function secondParts({ item, detail, detailColor, result, line, waiting, pending
   return parts;
 }
 
+// The circle of a read-only row: it shows the state and is no control (the box of the circle's button, so the rows stay in line).
+export function StillCheck({ done, size, sx }) {
+  return (
+    <Box component="span" className="h5-attention-check" data-readonly="true" aria-hidden="true" sx={{ flex: '0 0 auto', boxSizing: 'border-box', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 40, height: 40, color: done ? 'success.light' : 'text.disabled', ...sx }}>
+      <Icon name={done ? 'attentionDone' : 'attentionOpen'} size={size} />
+    </Box>
+  );
+}
+
 // `head`: { hint, frequency, session, source, priority, dueNow, due, late, time } facts of the title line; `actions`: the text buttons of the row;
-// `buttons`: the icon buttons at its end (link, mind map, details, fold); `check`: the circle's { label, done, onClick }.
+// `buttons`: the icon buttons at its end (link, mind map, details, fold); `check`: the circle's { label, done, onClick } (no onClick: read only).
 export function DenseRow({ rowProps, check, tag, status, title, struck, head, second, actions, buttons, openProps }) {
   const { item } = second;
   const parts = secondParts(second);
@@ -52,9 +61,11 @@ export function DenseRow({ rowProps, check, tag, status, title, struck, head, se
   const updated = shortTime(item.updated_at);
   return (
     <Box {...rowProps}>
-      <IconButton className="h5-attention-check" {...named(t(check.label))} aria-pressed={check.done} onClick={check.onClick} sx={{ flex: '0 0 auto', width: DENSE.button, height: DENSE.button, p: 0, mt: '1.5px', ml: 0.5, color: check.done ? 'success.light' : 'text.secondary' }}>
-        <Icon name={check.done ? 'attentionDone' : 'attentionOpen'} size={18} />
-      </IconButton>
+      {!check.onClick ? <StillCheck done={check.done} size={18} sx={{ width: DENSE.button, height: DENSE.button, mt: '1.5px', ml: 0.5 }} /> : (
+        <IconButton className="h5-attention-check" {...named(t(check.label))} aria-pressed={check.done} onClick={check.onClick} sx={{ flex: '0 0 auto', width: DENSE.button, height: DENSE.button, p: 0, mt: '1.5px', ml: 0.5, color: check.done ? 'success.light' : 'text.secondary' }}>
+          <Icon name={check.done ? 'attentionDone' : 'attentionOpen'} size={18} />
+        </IconButton>
+      )}
       <Box sx={{ flex: '1 1 auto', minWidth: 0, py: '1.5px' }}>
         <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
           <ListItemButton {...openProps} title={tooltip} sx={{ flex: '1 1 0', minWidth: 0, minHeight: lineHeight, py: 0, px: 0.5, gap: 0.75, '&:hover': { bgcolor: 'transparent' } }}>

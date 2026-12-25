@@ -7,7 +7,9 @@
 // - K01 goes offline (`kind: 'owners'` on the stream): the list is read again, K01's rows stay with "K01 is offline · Its tasks as of …", they are not
 //   dragged, Handled is queued ("Will be sent to K01"), Delete is refused with the server's note; a dropped change says so (a notice, a line and
 //   Dismiss, which deletes the note);
-// - a device known only through another one ("Far", no row in the task list) is listed with its tag and "Far is not linked to this device";
+// - a device known only through another one ("Far", no row in the task list) is listed with its tag and "Far is not linked to this device · … · Read
+//   only here"; its rows offer no change (no row buttons, a circle that is no control, no delete or Save in the edit view), in the list, the Needs
+//   you sheet, on touch and with a mouse, while an offline linked engine keeps its buttons;
 // - K01 hidden in the task list takes its copies away, shown again brings them back;
 // - the tasks are on the main engine and it is offline (503 ATTENTION_MAIN_OFFLINE): one line with its words and the changes that wait, no rows; back: the list returns;
 // - phone 390 (touch; screenshots attention-copy-*.png with H5_SHOT_DIR) and computer 1440 (mouse), Chinese.
@@ -51,7 +53,7 @@ const SERVERS = [
 function makeWorld() {
   return {
     hidden: [], calls: [], errors: [], mainOffline: false, k01Online: true, far: true, dismissed: [],
-    local: LOCAL_ITEMS(), k01: K01_ITEMS(), plain: [node(3, 'Plain task', 'todo', null, 3)],
+    local: LOCAL_ITEMS(), k01: K01_ITEMS(), farItems: FAR_ITEMS(), plain: [node(3, 'Plain task', 'todo', null, 3)],
   };
 }
 function owners(world) {
@@ -61,7 +63,7 @@ function owners(world) {
   ];
 }
 const copies = world => ({
-  items: [...world.k01.map(item => copy('inst-k01', 'remote:7', item)), ...(world.far ? FAR_ITEMS().map(item => copy('inst-far', null, item)) : [])],
+  items: [...world.k01.map(item => copy('inst-k01', 'remote:7', item)), ...(world.far ? world.farItems.map(item => copy('inst-far', null, item)) : [])],
   owners: owners(world),
 });
 
@@ -92,6 +94,8 @@ async function serve(world, route) {
     if (rest === '' && method === 'GET') return json({ items: world.local, host: 'mac', instance_id: 'inst-local', ...(url.searchParams.get('copies') === '1' ? { copies: copies(world) } : {}) });
     const dismiss = rest.match(/^\/copies\/queue\/(\d+)$/);
     if (dismiss && method === 'DELETE') { world.dismissed.push(Number(dismiss[1])); return route.fulfill({ status: 204, body: '' }); }
+    const far = rest.match(/^\/copies\/inst-far\/(\d+)$/);
+    if (far && method === 'GET') return json({ item: copy('inst-far', null, world.farItems.find(item => item.id === Number(far[1]))), events: [], copy: { owner: 'inst-far', as_of: AS_OF } });
     const one = rest.match(/^\/(\d+)$/);
     if (one && method === 'GET') return json({ item: world.local.find(item => item.id === Number(one[1])), events: [] });
     return json({ error: 'not mocked' }, 404);
@@ -204,7 +208,7 @@ async function testPhone(browser) {
   assert.equal(await attentionLabel(page), 'Attention (3)', 'the badge counts the copies');
   // A device known only through another one: listed with its own tag, read only.
   assert.equal(await row(page, 'copy:inst-far:5').locator('.h5-attention-engine .h5-device-tag').textContent(), 'Far');
-  assert.equal(await page.locator(`${SHEET} .h5-attention-offline[data-engine="copy:inst-far"]`).textContent(), 'Far is not linked to this device · Its tasks as of 11-05 22:05'.replace('22:05', await page.evaluate(at => { const d = new Date(at); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }, AS_OF)));
+  assert.equal(await page.locator(`${SHEET} .h5-attention-offline[data-engine="copy:inst-far"]`).textContent(), 'Far is not linked to this device · Its tasks as of 11-05 22:05 · Read only here'.replace('22:05', await page.evaluate(at => { const d = new Date(at); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }, AS_OF)));
 
   // A copy change on this machine's stream reminds with K01's name; a quiet one (history, a device back online) does not.
   const change = { kind: 'updated', copy: true, item: copy('inst-k01', 'remote:7', { ...K01_ITEMS()[2], status: 'waiting_user', attention_reason: 'Pick one', updated_at: '2026-11-06T00:00:00Z' }), previous: copy('inst-k01', 'remote:7', K01_ITEMS()[2]), event: { actor: 'claude', type: 'status' } };
@@ -323,6 +327,60 @@ async function testChinese(browser) {
   await context.close();
 }
 
+// A device that is not linked: its copies can only be read, so nothing that changes them is offered. An offline linked engine keeps its buttons.
+async function testReadOnly(browser, { touch }) {
+  const world = makeWorld();
+  world.farItems = [
+    node(5, 'Far away task', 'working', null, 9, { custom_status: 'Building' }),
+    node(6, 'Far review', 'review', null, 8, { result: 'Built' }),
+    node(7, 'Far question', 'waiting_user', null, 7, { attention_reason: 'Which one?' }),
+    node(8, 'Far later', 'todo', null, 6),
+  ];
+  const { context, page } = await openPage(browser, world, { viewport: touch ? { width: 390, height: 844 } : { width: 1440, height: 900 }, touch });
+  const how = touch ? 'tap' : 'click';
+  await openSheet(page, how);
+  await goOffline(page, world);
+  for (const id of [5, 6, 7, 8]) {
+    const far = row(page, `copy:inst-far:${id}`);
+    await far.waitFor();
+    assert.equal(await far.locator('.h5-attention-action, .h5-attention-later-button').count(), 0, `no row button on Far's ${id}`);
+    assert.equal(await far.locator('button.h5-attention-check').count(), 0, 'the circle is no button');
+    assert.equal(await far.locator('.h5-attention-check[data-readonly="true"]').count(), 1);
+    assert.equal(await page.locator(`#h5-attention-body .h5-attention-node[data-key="copy:inst-far:${id}"]`).getAttribute('data-movable'), null);
+  }
+  const writes = () => world.calls.filter(call => call.method !== 'GET');
+  await row(page, 'copy:inst-far:8').locator('.h5-attention-check').click({ force: true });
+  await page.waitForTimeout(150);
+  assert.deepEqual(writes(), [], 'the circle does nothing');
+  assert.equal(await row(page, 'copy:inst-far:8').getAttribute('data-status'), 'todo');
+  // The offline linked engine keeps its buttons: the change is queued there.
+  assert.ok(await row(page, 'remote:7:1').locator('.h5-attention-action[data-action="confirm"]').count(), 'K01 keeps Confirm');
+  assert.equal(await row(page, 'remote:7:1').locator('button.h5-attention-check').count(), 1);
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `attention-copy-read-only-${touch ? '390' : '1440'}.png`) });
+
+  // The row still opens, to read: every field is disabled; no Save, no Delete, no added sub-task.
+  await row(page, 'copy:inst-far:6').locator('.h5-attention-title').first()[how]();
+  const edit = page.locator('#h5-attention-edit .MuiDialog-paper');
+  await edit.waitFor({ state: 'visible' });
+  await page.locator('#h5-attention-history-elsewhere').waitFor();
+  assert.equal(await page.locator('#h5-attention-edit-name').isDisabled(), true);
+  assert.equal(await page.locator('#h5-attention-edit-status').isDisabled(), true);
+  assert.equal(await page.locator('#h5-attention-edit-notes').isDisabled(), true);
+  assert.equal(await page.locator('#h5-attention-edit-save, #h5-attention-edit-delete, #h5-attention-subtask-add').count(), 0);
+  assert.equal(await page.locator('#h5-attention-edit-cancel').textContent(), 'Close');
+  await page.locator('#h5-attention-edit-cancel')[how]();
+  await edit.waitFor({ state: 'hidden' });
+
+  // The Needs you sheet: Far's asks have no button, K01's keep theirs.
+  await page.evaluate(() => { window.H5UI.actions.closeAttention(); window.H5UI.actions.openNeeds(); });
+  await page.locator('.h5-needs-row[data-key="copy:inst-far:7"]').waitFor();
+  assert.equal(await page.locator('.h5-needs-row[data-key^="copy:inst-far:"] .h5-needs-action').count(), 0);
+  assert.ok(await page.locator('.h5-needs-row[data-key="remote:7:1"] .h5-needs-action').count());
+  assert.deepEqual(writes(), []);
+  assert.deepEqual(world.errors, []);
+  await context.close();
+}
+
 // The tasks are on the main engine and it is offline: the list is replaced by one line and the changes that wait ("Tasks on the main engine").
 async function testMainOffline(browser) {
   const world = makeWorld();
@@ -359,6 +417,8 @@ async function testMainOffline(browser) {
     console.log('  computer 1440 mouse: ok');
     await testChinese(browser);
     console.log('  Chinese: ok');
+    for (const touch of [true, false]) await testReadOnly(browser, { touch });
+    console.log('  not linked, read only: ok');
     await testMainOffline(browser);
     console.log('  main engine offline: ok');
     console.log('h5 attention copy browser test passed');

@@ -1,7 +1,7 @@
 // What the page does with the ask of an item (lib/attention-ask.mjs), as pure decisions (test/attention-ask-page.test.js): which ask a row has from what
 // the page knows of the item's session, and which buttons it draws ("The page" in docs/design/attention-updates.md). AskCard.jsx draws them.
 import { askOf, cleanAsk } from '../../lib/attention-ask.mjs';
-import { SNOOZE_CAPABILITY, engineHas, engineOf, isDueReminder, safeLink } from './attention-model.mjs';
+import { SNOOZE_CAPABILITY, engineHas, engineOf, isDueReminder, readOnlyOf, safeLink } from './attention-model.mjs';
 
 // The texts lib/attention-ask.mjs writes itself. Only these (and the restart task's, keep.mjs) are translated; every other text is the person's or the agent's.
 export const ASK_DEFAULT_TEXTS = Object.freeze([
@@ -12,6 +12,9 @@ export const ASK_DEFAULT_TEXTS = Object.freeze([
 const NOT_ON_PAGE = new Set(['reply']);
 // The actions that need the session: left out of an ask another engine made when the page does not find that session.
 const NEEDS_SESSION = new Set(['open_session', 'reply']);
+
+// What an ask of a read-only copy keeps: the actions that change nothing.
+const READS = new Set(['open_session', 'open_link']);
 
 // Later (the page's snooze of a due reminder): not for the copy of another device, nor on an engine without it.
 export const canLater = (item, sources) => Boolean(item && isDueReminder(item) && !item.copy && engineHas(sources, engineOf(item), SNOOZE_CAPABILITY) !== false);
@@ -36,7 +39,7 @@ export function pageAsk(item, { session = null, later = false } = {}) {
   // A due reminder that is not To do any more is still a row of the Needs you sheet.
   if (!ask && isDueReminder(item)) ask = askOf({ ...item, status: 'todo' });
   if (!ask) return null;
-  const actions = ask.actions.filter(action => !NOT_ON_PAGE.has(action.id)
+  const actions = ask.actions.filter(action => !NOT_ON_PAGE.has(action.id) && (READS.has(action.id) || !readOnlyOf(item))
     && (action.id !== 'later' || later) && (action.id !== 'open_link' || Boolean(safeLink(item.link_url))));
   return { ...ask, actions: withPrimary(actions) };
 }

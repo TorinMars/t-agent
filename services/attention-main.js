@@ -61,7 +61,7 @@ const fault = (code, statusCode) => Object.assign(new Error(code), { statusCode 
 const codeOf = error => (error && CODE.test(String(error.message || '')) ? error.message : 'FAILED');
 const isTemp = value => Number.isSafeInteger(Number(value)) && Number(value) >= TEMP_BASE;
 
-function createAttentionMain({ db, service, transfer, home, identity, now = () => new Date(), log = console, enabled = () => true, call = null, retryMs = MIGRATE_RETRY_MS, changesWaitS = CHANGES_WAIT_S }) {
+function createAttentionMain({ db, service, transfer, home, identity, now = () => new Date(), log = console, enabled = () => true, call = null, retryMs = MIGRATE_RETRY_MS, changesWaitS = CHANGES_WAIT_S, copies = () => null }) {
   const me = () => identity().instance_id;
   const stamp = () => now().toISOString();
 
@@ -436,7 +436,13 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
   }
 
   // ---- The main engine's own side of an import ----
-  function importBatch(body) { const result = transfer.importBatch(body); announce(); return result; }
+  function importBatch(body) {
+    const result = transfer.importBatch(body);
+    announce();
+    // The read copies of the tasks just taken over go at once ("Old rows" in docs/design/attention-copies.md). A failure leaves them to the next cleanup.
+    try { const copy = copies(); if (copy) copy.retireHandedOver(); } catch (error) { log.warn(`[attention-main] the old copies were not removed yet (${codeOf(error)})`); }
+    return result;
+  }
   const commit = ({ origin, ids }) => ({ missing: transfer.missing(origin, ids) });
 
   // ---- In-process writers (the access alert, the learning coach): the service itself, or the outbox while another engine is the main one ----
@@ -658,7 +664,7 @@ function getAttentionMain() {
   const service = require('./attention').defaultService();
   const identity = () => { const { engine_id: instanceId, name } = require('./engine-identity').getEngineIdentity(); return { instance_id: instanceId, name }; };
   const transfer = require('./attention-transfer').createTransfer({ db, instance: () => identity().instance_id, dataDir: () => require('../lib/data-home').paths().root });
-  singleton = createAttentionMain({ db, service, transfer, home: require('./personal-home').getPersonalHome(), identity });
+  singleton = createAttentionMain({ db, service, transfer, home: require('./personal-home').getPersonalHome(), identity, copies: () => require('./attention-copy').sharedCopy() });
   return singleton;
 }
 

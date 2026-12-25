@@ -22,7 +22,7 @@ import { DeviceTag } from './TaskDrawer.jsx';
 import { shortName } from './task-order.mjs';
 import { Field } from './Form.jsx';
 import { Icon } from './Icons.jsx';
-import { keyOf, engineOf, ruleTokens, scheduleOf, today, whenText } from './attention-model.mjs';
+import { keyOf, engineOf, readOnlyOf, ruleTokens, scheduleOf, today, whenText } from './attention-model.mjs';
 import { durationOn, onceDefault, scheduleForm, scheduleFromForm, subdailyOn, yearlyOn, yearlyWords } from './attention-schedule.mjs';
 import {
   WEEK, addDays, calendarEvents, comingUp, dayEvents, dayTitle, lunarOfDate, monthGrid, nextYearly, noDateItems, occasionText,
@@ -81,7 +81,7 @@ function AgendaRow({ event, tag, onOpen, act }) {
           </Box>
         </Box>
       </ListItemButton>
-      {event.kind === 'todo' ? (
+      {event.kind === 'todo' && !readOnlyOf(item) ? (
         <IconButton className="h5-cal-event-done" {...named(t('Mark as done'))} onClick={done} sx={{ flex: '0 0 auto', mr: 0.5, color: 'text.secondary' }}><Icon name="attentionOpen" size={22} /></IconButton>
       ) : null}
     </Box>

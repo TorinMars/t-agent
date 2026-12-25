@@ -22,6 +22,8 @@ const { createEngineAttentionCopyRouter } = require('../routes/attention-copy');
 const { createAttentionService } = require('../services/attention');
 const { createAttentionRoutes, createEngineAttentionRouter } = require('../routes/attention');
 const { copyEngine } = require('../routes/attention-widget');
+const { createAttentionMain } = require('../services/attention-main');
+const { createTransfer } = require('../services/attention-transfer');
 const { RemoteAttentionError } = require('../services/remote-attention');
 const { createSettingsSync } = require('../services/settings-sync');
 
@@ -508,4 +510,88 @@ test('the desktop window\'s engine of a copied device: reads the copies, writes 
   assert.deepEqual(sent, []);
   await assert.rejects(engine.remove(item.id), error => error instanceof RemoteAttentionError && error.statusCode === 409 && error.body.error === 'ATTENTION_OWNER_OFFLINE');
   assert.equal((await engine.get(item.id)).status, 'done', 'the copy as it will be');
+});
+
+// ---- Tasks handed over to this engine ----
+const alias = (side, origin, oldId, itemId) => side.db.prepare('INSERT INTO attention_aliases (origin, old_id, item_id, at) VALUES (?, ?, ?, ?)')
+  .run(origin.instanceId, oldId, itemId, new Date(NOW).toISOString());
+const rowOf = (side, owner, id) => side.db.prepare('SELECT deleted, item, rev, sync_seq FROM attention_copies WHERE owner = ? AND item_id = ?').get(owner.instanceId, id);
+
+// B has copies of A's tasks, and the link is gone (B knows A only as the owner of its rows).
+async function unlinkedCopies(t, titles) {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  const items = titles.map(title => A.add(title, { status: 'review' }));
+  await A.copy.syncAll();
+  A.copy.stop();
+  A.peers.length = 0;
+  B.peers.length = 0;
+  return { A, B, items };
+}
+
+test('copies of tasks handed over to this engine become tombstones at start and at a cleanup; the other copies of that owner stay', async t => {
+  const { A, B, items: [moved, later, kept] } = await unlinkedCopies(t, ['Moved', 'Moved later', 'Kept']);
+  const before = rowOf(B, A, moved.id);
+  alias(B, A, moved.id, B.add('Moved').id);
+  B.copy.stop();
+  B.copy.start();
+  const gone = rowOf(B, A, moved.id);
+  assert.deepEqual([gone.deleted, gone.item], [1, null]);
+  assert.ok(gone.rev > before.rev && gone.sync_seq > before.sync_seq);
+  assert.deepEqual((await B.copies()).items.map(item => item.title).sort(), ['Kept', 'Moved later']);
+
+  alias(B, A, later.id, B.add('Moved later').id);
+  B.copied.length = 0;
+  B.copy.prune();
+  assert.deepEqual(B.copied.map(change => change.kind), ['deleted', 'owners']);
+  assert.deepEqual((await B.copies()).items.map(item => item.title), ['Kept']);
+  B.copied.length = 0;
+  B.copy.prune();
+  assert.deepEqual(B.copied, [], 'once');
+
+  alias(B, A, kept.id, B.add('Kept').id);
+  B.copy.prune();
+  assert.deepEqual(await B.copies(), { items: [], owners: [] }, 'an owner with no copy left is not listed');
+});
+
+test('a hand-over import on the main engine removes the main\'s copies of those tasks at once, on the copy bus too', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  const item = A.add('Hand me over', { status: 'review' });
+  await A.copy.syncAll();
+  const transfer = createTransfer({ db: B.db, instance: () => B.instanceId });
+  const main = createAttentionMain({ db: B.db, service: B.service, transfer, home: {}, identity: () => ({ instance_id: B.instanceId, name: 'B' }), copies: () => B.copy, log: { warn() {}, info() {} } });
+  B.copied.length = 0;
+  main.importBatch({ origin: A.instanceId, items: createTransfer({ db: A.db }).batches([item.id], A.instanceId).flatMap(batch => batch.items) });
+  assert.equal(rowOf(B, A, item.id).deleted, 1);
+  assert.deepEqual(B.copied.filter(change => change.kind === 'deleted').map(change => change.item.title), ['Hand me over']);
+  assert.deepEqual((await B.copies()).items, []);
+});
+
+test('a peer\'s old copy of a handed-over task is not stored again, also after the tombstone is forgotten', async t => {
+  const { A, B, items: [item] } = await unlinkedCopies(t, ['Old']);
+  const stored = B.db.prepare('SELECT * FROM attention_copies WHERE owner = ? AND item_id = ?').get(A.instanceId, item.id);
+  alias(B, A, item.id, B.add('Old').id);
+  B.copy.prune();
+  const page = { rows: [{ owner: A.instanceId, id: item.id, rev: stored.rev + 10 * 365 * 24 * 3600 * 1000, deleted: false, item: JSON.parse(stored.item), event: null, at: stored.at }] };
+  assert.equal(B.copy.applyPage(page, A.instanceId), 0);
+  B.db.prepare('DELETE FROM attention_copies WHERE owner = ?').run(A.instanceId);
+  assert.equal(B.copy.applyPage(page, A.instanceId), 0);
+  assert.deepEqual((await B.copies()).items, []);
+});
+
+test('a change queued for a handed-over task is made on the task this engine owns, unless that changed the field meanwhile; the entry goes', async t => {
+  const { A, B } = await makeNetwork(t, ['A', 'B'], { links: [['A', 'B']] });
+  const items = ['Apply', 'Drop'].map(title => A.add(title, { status: 'review' }));
+  await A.copy.syncAll();
+  B.setOnline('A', false);
+  const [own, changed] = items.map(item => {
+    assert.equal(B.copy.offline({ serverId: 101, method: 'PATCH', itemId: item.id, body: { status: 'done' } }).status, 202);
+    const mine = B.add(item.title, { status: 'review' });
+    alias(B, A, item.id, mine.id);
+    return mine;
+  });
+  B.service.update(changed.id, { status: 'working' }, { actor: 'claude' });
+  B.copy.prune();
+  assert.equal(B.service.get(own.id).status, 'done');
+  assert.equal(B.service.get(changed.id).status, 'working', 'the newer change stays');
+  assert.deepEqual(queueRows(B), []);
 });

@@ -19,6 +19,8 @@
 // - Actions on a copy: while the owner is online they go to the owner (routes/remote-servers.js, routes/attention-widget.js); while it is offline
 //   the safe ones are queued here (attention_copy_queue), shown at once as pending, and applied in order when the owner is back, or dropped when
 //   the owner changed the same field meanwhile; the others are refused (`offline`).
+// - A copy of a task that was handed over to this engine (table attention_aliases) duplicates a task it owns: it becomes a tombstone
+//   (`retireHandedOver`).
 // - Copies never reach a notifier: their changes go out on this module's own bus (onChange), which only the page stream and the desktop window
 //   read, never on the attention service's bus that the notifiers, the AI summary and /v1/attention/stream follow. A notifier fires on the owner only.
 const os = require('os');
@@ -190,6 +192,8 @@ function createAttentionCopy(options) {
   const upsert = db.prepare(`INSERT INTO attention_copies (owner, item_id, rev, deleted, item, event, at, sync_seq) VALUES (@owner, @item_id, @rev, @deleted, @item, @event, @at, @sync_seq)
     ON CONFLICT(owner, item_id) DO UPDATE SET rev = excluded.rev, deleted = excluded.deleted, item = excluded.item, event = excluded.event, at = excluded.at, sync_seq = excluded.sync_seq`);
   const queueOf = db.prepare('SELECT * FROM attention_copy_queue WHERE owner = ? AND item_id = ? ORDER BY id');
+  // The task of this engine that an owner's task became when it was handed over (services/attention-transfer.js).
+  const aliasOf = db.prepare('SELECT item_id FROM attention_aliases WHERE origin = ? AND old_id = ?');
   const entryOf = row => ({ id: row.id, fields: parse(row.fields) || {}, activity: parse(row.activity), base: parse(row.base) || {}, at: row.created_at, state: row.state, reason: row.reason });
 
   // This engine's own item changed (the attention service's bus): its journal row, then a push soon.
@@ -326,6 +330,7 @@ function createAttentionCopy(options) {
       for (const raw of rows) {
         const row = merge.rowFromPeer(raw);
         if (!row || row.owner === self) continue; // this engine's own items are only ever its own
+        if (!row.deleted && aliasOf.get(row.owner, row.id)) continue; // handed over to this engine: a peer's old copy stays away
         const stored = selectRow.get(row.owner, row.id);
         if (!merge.wins(row, stored)) continue;
         upsert.run({ owner: row.owner, item_id: row.id, rev: row.rev, deleted: row.deleted ? 1 : 0, item: row.deleted ? null : JSON.stringify(row.item), event: row.event ? JSON.stringify(row.event) : null, at: row.at, sync_seq: nextSeq() });
@@ -605,8 +610,44 @@ function createAttentionCopy(options) {
   // The owners changed in a way the page shows (a link online or offline, a peer that gained or lost the copies): the stream tells the page.
   const emitOwners = () => emit({ kind: 'owners', owners: owners() });
 
+  // The changes queued for tasks that are now this engine's own go to those tasks, by the rule of `flush`. Applied or not, the entry is removed:
+  // the copy that would show a dropped one goes too.
+  function applyHandedOverQueue() {
+    const entries = db.prepare(`SELECT q.*, a.item_id AS own_id FROM attention_copy_queue q
+      JOIN attention_aliases a ON a.origin = q.owner AND a.old_id = q.item_id ORDER BY q.id`).all();
+    for (const raw of entries) {
+      if (raw.state === 'pending') {
+        try {
+          const decision = merge.resolveQueued(entryOf(raw), service.get(raw.own_id));
+          if (decision.apply) service.update(raw.own_id, decision.apply.body, { actor: 'user' });
+        } catch (error) { log.warn(`[attention-copy] a queued change of a handed-over task was not applied: ${errorCode(error)}`); }
+      }
+      db.prepare('DELETE FROM attention_copy_queue WHERE id = ?').run(raw.id);
+    }
+  }
+  // Copies of tasks that were handed over to this engine become tombstones, so the peers that copy from here drop theirs too and the old row cannot
+  // come back. Run at start, at each cleanup and after an import on the main engine. Returns how many copies went.
+  function retireHandedOver() {
+    if (!enabled()) return 0;
+    applyHandedOverQueue();
+    const rows = db.prepare(`SELECT c.* FROM attention_copies c JOIN attention_aliases a ON a.origin = c.owner AND a.old_id = c.item_id
+      WHERE c.owner != '' AND c.deleted = 0`).all();
+    if (!rows.length) return 0;
+    const at = iso(now());
+    const gone = rows.map(stored => ({ stored, row: { owner: stored.owner, id: stored.item_id, rev: merge.nextRev(stored.rev, now()), deleted: true, item: null, event: null, at } }));
+    db.transaction(() => {
+      for (const { row } of gone) upsert.run({ owner: row.owner, item_id: row.id, rev: row.rev, deleted: 1, item: null, event: null, at, sync_seq: nextSeq() });
+      saveClock();
+    })();
+    for (const { row, stored } of gone) publish(row, stored);
+    emitOwners(); // an owner with no copy left is no longer listed
+    schedulePush();
+    return gone.length;
+  }
+
   // Old rows: tombstones after 30 days, the copies of an owner nobody heard of for 30 days (an unlinked device), dropped changes after 7 days.
   function prune() {
+    retireHandedOver(); // before the rows of a forgotten owner go, their queued changes with them
     const cut = iso(now() - TOMBSTONE_MS);
     db.prepare('DELETE FROM attention_copies WHERE deleted = 1 AND at < ?').run(cut);
     const map = readOwners();
@@ -655,7 +696,7 @@ function createAttentionCopy(options) {
   }
 
   return {
-    start, stop, syncAll, syncPeer, reconcile, prune, journal, onChange, list, itemsOf, getCopy, owners, covers, coversOwner, peerOnline, offline, nudge, dismiss,
+    start, stop, syncAll, syncPeer, reconcile, prune, retireHandedOver, journal, onChange, list, itemsOf, getCopy, owners, covers, coversOwner, peerOnline, offline, nudge, dismiss,
     engineDescribe, enginePull, enginePush, exportPage, applyPage, peerStates: readPeers, flush,
   };
 }

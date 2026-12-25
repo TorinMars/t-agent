@@ -26,7 +26,7 @@ import TextField from './TextField.jsx';
 import { Icon } from './Icons.jsx';
 import { copyText } from './copy-text.mjs';
 import {
-  PRIORITIES, PRIORITY_LABELS, REMIND_STATUSES, STATUSES, STATUS_LABELS, childrenOf, contextFilePath, contextOf, engineOf, jumpBack, keyOf,
+  PRIORITIES, PRIORITY_LABELS, REMIND_STATUSES, STATUSES, STATUS_LABELS, childrenOf, contextFilePath, contextOf, engineOf, jumpBack, keyOf, readOnlyOf,
   onThisMachine, linkParts, safeLink, stepMove, timeline, WEEKDAYS, applyChange, isPaused, localInstanceOf, momentOf, momentTokens, tagItem, thenOf,
 } from './attention-model.mjs';
 import { undoOn } from './undoable-delete.mjs';
@@ -126,6 +126,7 @@ export function contextFileAction(ui, absolute, engine = 'local') {
 
 // The context card at the top of the edit view: what the task is, how far it got, what it needs, the AI summary, where it runs, and the way back.
 function ContextCard({ item, state, ui, onLeave }) {
+  const readOnly = readOnlyOf(item);
   const context = contextOf(item);
   const [asking, setAsking] = useState(false);
   const pending = context.pending && context.pending.text ? context.pending : null;
@@ -165,7 +166,7 @@ function ContextCard({ item, state, ui, onLeave }) {
         <Box id="h5-attention-context-summary">
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <Box sx={{ ...HEAD, flex: '1 1 auto', mb: 0 }}>{t('AI summary')}</Box>
-            <Button id="h5-attention-summary-refresh" size="small" disabled={asking} onClick={() => void refresh()}>{t('Refresh')}</Button>
+            {readOnly ? null : <Button id="h5-attention-summary-refresh" size="small" disabled={asking} onClick={() => void refresh()}>{t('Refresh')}</Button>}
           </Box>
           <Box sx={{ ...BODY, whiteSpace: 'pre-line' }}><Linked text={summary.text} /></Box>
           <Box sx={SMALL}>{when(summary.at)}{summary.model ? ' \u00b7 ' : ''}<span translate="no">{summary.model || ''}</span></Box>
@@ -593,6 +594,9 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
   );
 }
 
+// The fields of a read-only task: everything inside is disabled, the layout is as without it.
+const Locked = ({ on, children }) => (on ? <Box component="fieldset" disabled className="h5-attention-locked" sx={{ display: 'contents' }}>{children}</Box> : children);
+
 // The edit view of one task ("Edit view" in docs/design/page-attention.md). The form starts from the item; Save sends only the changed fields (PATCH).
 // The order: Title; Status, Priority and Due date; When / Then; Notes; "More" (folded: link, custom status, result, parent); Sub-tasks, Runs, History.
 // While the form has edits a press outside does nothing, and Escape, Close, Cancel and Back ask "Discard changes?". When the task changes on its engine
@@ -600,6 +604,7 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
 // `owner`: the engine entry of the item's engine; a read copy of an offline engine says since when it is as shown, and that its history is kept there.
 export function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui, onClose, onLeave, onOpen, onMove, held }) {
   const key = keyOf(item);
+  const readOnly = readOnlyOf(item); // read the task only: no Save, no Delete, nothing else that changes it
   // "When" and "Then" for an engine whose items carry a schedule (an older engine's edit view has neither).
   const timed = hasSchedule(items.filter(entry => engineOf(entry) === engineOf(item)));
   const shape = { timed, fields: Boolean(fields) };
@@ -639,7 +644,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
   };
   const save = async event => {
     if (event) event.preventDefault();
-    if (busy) return;
+    if (busy || readOnly) return;
     const made = timed ? scheduleFromForm(form) : null;
     if (made && made.error) { setError(t(made.error)); return; }
     const changes = editChanges(opened, form, timed);
@@ -754,7 +759,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
       <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 3 }}>
         <ContextCard item={item} state={state} ui={ui} onLeave={onLeave} />
         {/* A frequent prompt nobody has acknowledged yet: a notice that stays until "I understand" (the person's own acknowledgement; an agent's token cannot make it). */}
-        {timed && needsAck(item) ? (
+        {timed && !readOnly && needsAck(item) ? (
           <Box id="h5-attention-edit-frequent" role="alert" sx={{ p: 2, borderRadius: 1, border: 1, borderColor: 'warning.main', color: 'warning.light', display: 'flex', flexDirection: 'column', gap: 1, ...BODY }}>
             <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
               <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', mt: '2px' }}><Icon name="warning" size={18} /></Box>
@@ -766,6 +771,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
         {REMIND_STATUSES.includes(item.status) && item.attention_reason && !(contextOf(item).pending && contextOf(item).pending.text) ? (
           <Box id="h5-attention-edit-reason" sx={{ p: 2, borderRadius: 1, border: 1, borderColor: REASON_COLOR[item.status], color: REASON_COLOR[item.status], ...BODY, whiteSpace: 'pre-wrap' }}><Linked text={item.attention_reason} /></Box>
         ) : null}
+        <Locked on={readOnly}>
         <Field id="h5-attention-edit-name" label="Title" value={form.title} onChange={set('title')} htmlInput={{ maxLength: 300 }} />
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
           <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', '& > *': { flex: '1 1 140px' } }}>
@@ -788,8 +794,9 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
           </Box>
         ) : null}
         {/* A script's own permissions for tcli (and "Uses the permissions of its session" for a prompt); the state is read from the engine that runs the script. */}
-        {timed ? <AttentionGrant form={form} setForm={setForm} item={opened} saved={thenOf(opened).kind} base={baseOf(engineOf(item))} offline={Boolean(owner && owner.offline)} ui={ui} /> : null}
+        {timed && !readOnly ? <AttentionGrant form={form} setForm={setForm} item={opened} saved={thenOf(opened).kind} base={baseOf(engineOf(item))} offline={Boolean(owner && owner.offline)} ui={ui} /> : null}
         <Field id="h5-attention-edit-notes" label="Notes" value={form.notes} onChange={set('notes')} multiline minRows={3} maxRows={12} htmlInput={{ maxLength: 20000 }} />
+        </Locked>
         {mapTarget ? (
           <Button id="h5-attention-edit-map" variant="outlined" onClick={viewInMap} startIcon={<Icon name="mindmap" size={18} />} sx={{ justifyContent: 'flex-start', textAlign: 'left', gap: 0.5, flex: '0 0 auto' }}>
             <Box component="span" sx={{ flex: '0 0 auto' }}>{t('View in mind map')}</Box>
@@ -810,6 +817,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
           </ButtonBase>
           <Reveal in={moreOpen} unmountOnExit>
             <Box id="h5-attention-edit-more" sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1.5 }}>
+              <Locked on={readOnly}>
               {/* The link: an http(s) address or a page path of this app; the server checks it (a refusal shows its message in the error line). */}
               <Field
                 id="h5-attention-edit-link-url" label="Link" type="url" value={form.link_url} onChange={set('link_url')} placeholder={t('https://… or /path')}
@@ -858,6 +866,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
                   />
                 </>
               ) : null}
+              </Locked>
             </Box>
           </Reveal>
         </Box>
@@ -881,7 +890,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
                 </Box>
               ))}
             </Box>
-            {adding ? (
+            {readOnly ? null : adding ? (
               <Box sx={{ mt: 0.5 }}>
                 <OutlinedInput
                   id="h5-attention-subtask-input" size="small" fullWidth autoFocus value={subTitle} placeholder={t('Sub-task title')}
@@ -898,7 +907,7 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
           </Box>
         ) : null}
         {/* Runs ("Run records" in docs/design/page-attention.md): the saved task's execution records, on an engine that keeps them (`attention:runs`). */}
-        {timed && hasRuns(item) && runsOn(state.sources, engineOf(item)) !== false ? (
+        {timed && !readOnly && hasRuns(item) && runsOn(state.sources, engineOf(item)) !== false ? (
           <AttentionRuns item={item} itemKey={key} base={baseOf(engineOf(item))} offline={Boolean(owner && owner.offline)} ui={ui} />
         ) : null}
         <Typography variant="caption" color="text.secondary" component="div" id="h5-attention-edit-meta" sx={{ overflowWrap: 'anywhere' }}>
@@ -912,9 +921,9 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
         {error ? <DialogError id="h5-attention-edit-error" sx={{ mt: 0 }}>{error}</DialogError> : null}
       </DialogContent>
       <DialogActions>
-        <Button id="h5-attention-edit-delete" color="error" disabled={busy} onClick={() => { if (askFirst) setConfirming(true); else void removeNow(); }} sx={{ mr: 'auto' }}>{t('Delete')}</Button>
-        <Button id="h5-attention-edit-cancel" onClick={() => requestClose()}>{t('Cancel')}</Button>
-        <Button id="h5-attention-edit-save" type="submit" variant="contained" disabled={busy}>{t('Save')}</Button>
+        {readOnly ? null : <Button id="h5-attention-edit-delete" color="error" disabled={busy} onClick={() => { if (askFirst) setConfirming(true); else void removeNow(); }} sx={{ mr: 'auto' }}>{t('Delete')}</Button>}
+        <Button id="h5-attention-edit-cancel" onClick={() => requestClose()}>{t(readOnly ? 'Close' : 'Cancel')}</Button>
+        {readOnly ? null : <Button id="h5-attention-edit-save" type="submit" variant="contained" disabled={busy}>{t('Save')}</Button>}
       </DialogActions>
       <Dialog open={confirming} onClose={() => setConfirming(false)} fullWidth maxWidth="xs" aria-labelledby="h5-attention-delete-title" aria-describedby="h5-attention-delete-text" id="h5-attention-delete">
         <DialogTitle id="h5-attention-delete-title">{t('Delete this task?')}</DialogTitle>

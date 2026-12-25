@@ -14,9 +14,9 @@ test('a page with a row replaces the stack; another is pushed, or returned to', 
   assert.deepEqual(pushedIds(['feature:attention', 'telegram', 'rules'], 'telegram', false), ['feature:attention', 'telegram']);
 });
 
-test('a link with nothing under it stands over T-Attention for a notifier or the rules, else alone', async () => {
+test('a link with nothing under it stands over T-Attention for a notifier, else alone', async () => {
   const { linkedIds, isNotifierPage } = await load();
-  for (const id of ['telegram', 'email', 'android', 'widget', 'rules']) {
+  for (const id of ['telegram', 'email', 'android', 'widget']) {
     assert.equal(isNotifierPage(id), true, id);
     assert.deepEqual(linkedIds([], id, false), ['feature:attention', id]);
   }

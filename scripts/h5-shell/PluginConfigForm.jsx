@@ -102,7 +102,7 @@ export default function PluginConfigForm({ notifier, onChanged, onRules }) {
           <SwitchRow inputId={`h5-plugin-enabled-${name}`} label={form.enabled ? t('Turned on') : t('Turned off: sends nothing')} checked={form.enabled} disabled={busy} onChange={on => void save({ enabled: on })} />
           {schema.filter(field => fieldShown(field, form.values)).map(field => <ConfigField key={field.key} name={name} field={field} form={form} secretsSet={form.secretsSet} onValue={onValue} onClear={clear} busy={busy} />)}
           <Actions>
-            <Button className="h5-plugin-config-rules" onClick={onRules}>{t('Message and call rules')}</Button>
+            <Button className="h5-plugin-config-rules" onClick={onRules}>{t('When to tell me')}</Button>
             {config.test ? <Button className="h5-plugin-config-test" disabled={busy || !form.enabled} onClick={() => void test()}>{t('Test')}</Button> : null}
             {schema.length ? <Button variant="contained" className="h5-plugin-config-save" disabled={busy} onClick={saveForm}>{t('Save')}</Button> : null}
           </Actions>

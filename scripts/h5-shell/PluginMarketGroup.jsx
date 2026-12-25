@@ -11,7 +11,7 @@ import { devicePath } from './device-target.mjs';
 import { normalizePlugins } from './plugins-model.mjs';
 import { applyUpdates, normalizeMarket, updatesSummary } from './market-model.mjs';
 import { ConfirmInstallDialog, GitUrlDialog, LinkDialog, RemoveEverywhereDialog, SourcesDialog } from './MarketDialogs.jsx';
-import { RULES_PAGE_ID, catalogEntries, engineRows, listEntryFor } from './plugin-catalog.mjs';
+import { catalogEntries, engineRows, listEntryFor } from './plugin-catalog.mjs';
 import { CatalogueList } from './CatalogueList.jsx';
 import { catalogueItems, olderEngines } from './catalogue-model.mjs';
 import { useAppActions } from './AppMenu.jsx';

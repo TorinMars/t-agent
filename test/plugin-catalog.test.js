@@ -138,7 +138,7 @@ test('a page has its sections: features without Every device, built-in ones that
   assert.equal(pageOfPart('learn-enabled'), 'app:learn');
   assert.equal(pageOfPart('browser-ext'), 'app:browser');
   assert.equal(pageOfPart('workdir'), '');
-  assert.deepEqual(pageTitle('rules'), { text: 'Message and call rules', translate: true });
+  assert.deepEqual(pageTitle('feature:attention'), { text: 'T-Attention', translate: true }, 'the rules are a part of this page, not a page');
   assert.deepEqual(pageTitle('app:learn'), { text: 'Learn', translate: true }, 'the page of an app has the app\'s title');
   assert.deepEqual(pageTitle('word-count'), { text: 'word-count', translate: false });
 });

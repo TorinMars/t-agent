@@ -10,6 +10,7 @@ import { FIT, actualScale, clampFree, clampView, detailScale, maxScale, pinch, s
 import { REDUCED } from './motion.mjs';
 import { releaseSheet, velocityOf } from './sheet-drag.mjs';
 import { claimPull, pullFade, viewOfTransform } from './drag-model.mjs';
+import { screenDialog } from './screen-dialog.mjs';
 
 const PAD = 16; // px around a diagram at fit size
 const TAP_MOVE = 10; // px a finger may move and still tap
@@ -39,9 +40,13 @@ const naturalWidth = natural => (typeof natural === 'number' ? natural : (natura
 // a double tap (or double click) switches between fit and detail, the wheel or a trackpad pinch zooms at the pointer, a mouse drags. A tap on the black
 // background closes it while it is not zoomed; so do the close button, Escape and the back button (it is a MUI modal: back.mjs sees it).
 export function ImageViewer({ items, index = 0, onIndex, onClose }) {
-  const count = items ? items.length : 0;
-  const item = count ? items[Math.min(index, count - 1)] : null;
-  const open = Boolean(item);
+  const open = Boolean(items && items.length);
+  const last = useRef({ items: null, index: 0 }); // what is shown while the viewer goes up
+  if (open) last.current = { items, index };
+  const shownItems = open ? items : last.current.items;
+  const shownIndex = open ? index : last.current.index;
+  const count = shownItems ? shownItems.length : 0;
+  const item = count ? shownItems[Math.min(shownIndex, count - 1)] : null;
   const [hint, setHint] = useState(false); // touch: the chevrons are shown for a moment
   const [stage, setStage] = useState(null);
   const content = useRef(null);
@@ -77,7 +82,7 @@ export function ImageViewer({ items, index = 0, onIndex, onClose }) {
     return { x: event.clientX - r.left - r.width / 2, y: event.clientY - r.top - r.height / 2 };
   };
 
-  useEffect(() => { closer.current.cancel(); viewRef.current = FIT; setView(FIT); setSize({ natural: 0, shown: 0 }); setSmooth(false); gesture.current = { pointers: new Map(), pinch: null, tap: null, lastTap: null, multi: false, swipe: null, pull: null }; }, [item]);
+  useEffect(() => { closer.current.cancel(); if (!open) return; viewRef.current = FIT; setView(FIT); setSize({ natural: 0, shown: 0 }); setSmooth(false); gesture.current = { pointers: new Map(), pinch: null, tap: null, lastTap: null, multi: false, swipe: null, pull: null }; }, [item, open]);
   useEffect(() => () => closer.current.cancel(), []);
   // On a touch screen the chevrons show for a moment after the viewer opens and after each step (a pointer device shows them faintly all the time, in CSS).
   useEffect(() => {
@@ -289,7 +294,7 @@ export function ImageViewer({ items, index = 0, onIndex, onClose }) {
   const fading = { opacity: 1 - fade, transition: smooth ? 'opacity .2s ease-out' : 'none' };
   return (
     <Dialog
-      fullScreen open={open} onClose={onClose} disableScrollLock aria-label={t('Image viewer')}
+      {...screenDialog(true)} open={open} onClose={onClose} disableScrollLock aria-label={t('Image viewer')}
       slotProps={{ paper: { id: 'h5-viewer', sx: { bgcolor: 'transparent', backgroundImage: 'none', overflow: 'hidden' } } }}
     >
       {/* The black of the viewer is a layer of its own, so a pull down can fade it (opacity) and show the page behind. */}

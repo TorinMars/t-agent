@@ -19,6 +19,7 @@ import { TOUCH } from './theme.mjs';
 import { DENSE } from './attention-dense-sizes.mjs';
 import { StateChip, scheduleText } from './AttentionDense.jsx';
 import { itemText, itemWords } from './keep.mjs';
+import { screenDialog, useLeave } from './screen-dialog.mjs';
 
 // The search of T-Attention ("Search" in docs/design/page-attention-calendar.md), opened by the magnifier of the panel's header in the list and in
 // the calendar: a field, filter chips (All, Schedules, Birthdays, Anniversaries, To do; Include finished) and the results of every engine's items
@@ -112,6 +113,8 @@ export function AttentionSearch({ items, dense, wide, tagOf, onOpen, onClose }) 
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [finished, setFinished] = useState(false);
+  const sheet = useLeave(!wide);
+  const close = () => sheet.leave(onClose);
   const todayDate = today();
   const found = useMemo(() => searchItems(items, query, { filter, finished, today: todayDate, extra: lunarWords }), [items, query, filter, finished, todayDate]);
   const thisYear = todayDate.slice(0, 4);
@@ -123,12 +126,12 @@ export function AttentionSearch({ items, dense, wide, tagOf, onOpen, onClose }) 
   );
   return (
     <Dialog
-      open onClose={onClose} fullScreen={!wide} fullWidth maxWidth="sm" id="h5-attention-search-view" aria-label={t('Search')}
-      slotProps={{ paper: { sx: wide ? { height: 'min(720px, calc(100vh - 64px))' } : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
+      open={sheet.open} onClose={close} {...screenDialog(!wide)} fullWidth maxWidth="sm" id="h5-attention-search-view" aria-label={t('Search')}
+      slotProps={{ transition: { onExited: sheet.onExited }, paper: { sx: wide ? { height: 'min(720px, calc(100vh - 64px))' } : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
     >
       <Box sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 56, px: 1, borderBottom: 1, borderColor: 'divider' }}>
         {/* One way out, a back arrow at the left on both layouts; the only X is the field's Clear. */}
-        <IconButton id="h5-search-back" {...named(t('Back'))} onClick={onClose}><Icon name="back" size={22} /></IconButton>
+        <IconButton id="h5-search-back" {...named(t('Back'))} onClick={close}><Icon name="back" size={22} /></IconButton>
         <Box sx={theme => ({ flex: '1 1 auto', minWidth: 0, height: 40, [TOUCH]: { height: 44, borderRadius: '22px' }, display: 'flex', alignItems: 'center', gap: 1, pl: 1.5, pr: 0.5, borderRadius: '20px', bgcolor: alpha(theme.palette.common.white, 0.08) })}>
           <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', color: 'text.secondary' }}><Icon name="search" size={20} /></Box>
           <InputBase

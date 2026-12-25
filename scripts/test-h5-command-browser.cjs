@@ -361,6 +361,9 @@ async function phoneChecks(browser, reduced) {
   const centre = await page.locator('#h5-search').evaluate(el => { const r = el.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; });
   await page.evaluate(() => { window.headerClicks = 0; document.querySelector('#h5-search').addEventListener('click', () => { window.headerClicks += 1; }); });
   const ripples = () => page.locator('.h5-header .MuiTouchRipple-child').count();
+  // A bar closed just before gives the focus back to the search button, with its focus ripple: MUI lets go of the oldest ripple first, so start without that one.
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  await page.waitForFunction(() => !document.querySelector('.h5-header .MuiTouchRipple-child'), null, { timeout: 2000 });
   await finger.drag(centre, { x: centre.x, y: centre.y + 50 }, { steps: 6, hold: 220, up: false });
   assert.ok(await ripples() > 0, `the touch pressed the button${tag}`);
   await finger.up();

@@ -8,7 +8,7 @@ import Typography from '@mui/material/Typography';
 import { Pill, api, errorText, named, t, useShared, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './mail-icons.mjs'; // adds the envelope icons of the Mail app to the registry's icons ("UI icons" in docs/design/page-ui-icons.md)
-import { DENSE_SIZES, MotionSlide, TopSlide, TOUCH } from './theme.mjs';
+import { DENSE_SIZES, TopSlide, TOUCH } from './theme.mjs';
 import { useStoreKeys } from './use-store.mjs';
 import { APPS_RECENT_KEY, cleanRecent, noteAppOpened } from './apps-recent.mjs';
 import { actionOf, appRows, emptyState, moveRow, searchCommands, sessionEntries } from './command-index.mjs';
@@ -18,6 +18,7 @@ import { openApp, openAppSettings, showSessions } from './app-open.mjs';
 import { AppMenu, useAppActions, usePressMenu } from './AppMenu.jsx';
 import { PINNED_MARK } from './all-apps-model.mjs';
 import { cutTitleProps } from './cut-title.mjs';
+import { screenDialog } from './screen-dialog.mjs';
 
 // The search and command bar ("The search and command bar" and "Built in step 4" in docs/design/apps-built-steps-1-5.md): one field that finds apps, sessions, tasks and
 // settings by their names and titles (command-index.mjs), and, while the field is empty, the Recent apps and the grid of the apps that are on. Opened by the search icon
@@ -46,9 +47,8 @@ export function CommandBar({ state, ui }) {
   const touch = state.input !== 'pointer';
   return (
     <Dialog
-      id="h5-command-bar" open={open} onClose={close} fullScreen={!wide} maxWidth={false} disableRestoreFocus={!restore.current}
-      slots={{ transition: wide ? TopSlide : MotionSlide }}
-      slotProps={{ transition: wide ? {} : { direction: 'down' }, paper: { className: 'h5-command-paper', 'aria-label': t('Search'), sx: wide ? { ...WIDE_PAPER, width: touch ? WIDE_WIDTH : DENSE_WIDTH } : PHONE_PAPER } }}
+      id="h5-command-bar" open={open} onClose={close} {...screenDialog(!wide, { transition: TopSlide })} maxWidth={false} disableRestoreFocus={!restore.current}
+      slotProps={{ paper: { className: 'h5-command-paper', 'aria-label': t('Search'), sx: wide ? { ...WIDE_PAPER, width: touch ? WIDE_WIDTH : DENSE_WIDTH } : PHONE_PAPER } }}
       sx={wide ? { '& .MuiDialog-container': { alignItems: 'flex-start' } } : undefined}
     >
       <Body key={seq.current} ui={ui} wide={wide} touch={touch} close={close} chosen={() => { restore.current = false; }} />

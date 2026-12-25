@@ -276,45 +276,6 @@ export function usePresence(open) {
   return [open || (kept && !reduce), done];
 }
 
-// The motion of a destination page drawn as a plain element (not a MUI modal, which has its transition: theme.mjs `FadeThrough`), found by its id: it
-// fades through in when `open` turns on (also when first drawn open) and fades out when `open` turns off, then `done` takes it away. The state has
-// changed already; the page that goes is inert. Opened again while it goes, it comes back from where it is seen. `enabled: false` where the same page
-// is a MUI modal (a phone).
-export function usePageMotion(open, id, done, { scale = true, enabled = true } = {}) {
-  useLayoutEffect(() => {
-    if (!enabled) return undefined; // drawn as a MUI modal here (a phone): its transition does it
-    const el = typeof document !== 'undefined' ? document.getElementById(id) : null;
-    if (open) {
-      if (el) {
-        el.inert = false;
-        const out = running(el, 'page-out');
-        if (out) out.reverse(); // back to fully shown from where it is
-        else pageIn(el, { scale });
-      }
-      return undefined;
-    }
-    const animation = el ? pageOut(el) : null;
-    if (!animation) { done(); return undefined; }
-    el.inert = true;
-    let live = true;
-    animation.onfinish = () => { if (live) done(); };
-    // Opened again (then `done` changes nothing: it is open) or the page drawn another way meanwhile (the window got wide): it is not kept.
-    return () => { if (live) { live = false; done(); } };
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- `id`, `done` and `scale` are fixed for a page
-}
-
-// A page of a destination that lies over its first page (a group of Settings, a mode of Learn, on a phone): when the destination goes (`open` turns
-// off) it fades out with it, inert, instead of staying whole until the destination is taken away.
-export function useLeaveWith(open, ids) {
-  useLayoutEffect(() => {
-    if (open || typeof document === 'undefined') return;
-    for (const id of ids) {
-      const el = document.getElementById(id);
-      if (el && getComputedStyle(el).visibility !== 'hidden' && pageOut(el)) el.inert = true; // a page that is not open is left alone
-    }
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- the ids are fixed
-}
-
 // The plain scripts of the page (public/js/h5.js) ask through `window.TAMotion`: the shell module runs before them (h5.html). `pageIn` / `pageOut`
 // give the full-window mind map the destinations' motion.
 if (typeof window !== 'undefined') window.TAMotion = { reduced: prefersReducedMotion, subscribe: subscribeReducedMotion, pageIn, pageOut, layerIn, layerOut, panelIn, panelOut, panelHold, panelClear };

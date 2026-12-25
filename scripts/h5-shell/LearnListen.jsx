@@ -22,7 +22,7 @@ import { api, errorText, named, t, useShared } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import './learn-icons.mjs';
 import { readShared } from './shared-store.mjs';
-import { MotionSlide, TOUCH, dense, DENSE_SIZES } from './theme.mjs';
+import { TOUCH, dense, DENSE_SIZES } from './theme.mjs';
 import { BottomSheet } from './BottomSheet.jsx';
 import {
   MAX_WORDS, POSITION_KEY, RANGES, continueParts, decodePosition, formatTime, fromWhen, isToday, lineParts, makingText, mixSummary, nextIndex, normalizeSet,
@@ -31,6 +31,7 @@ import {
 import { listenError, readyProblem } from './learn-listen-api.mjs';
 import { act, engine, listenApi } from './learn-listen-engine.mjs';
 import { dock } from './listen-dock.mjs';
+import { screenDialog, useLeave } from './screen-dialog.mjs';
 
 // Listen, the recent-words radio of the Learn page (its own lazy chunk, screen-learn-listen.jsx, loaded when the Listen card of the Learn home is
 // tapped; "Listen" in docs/design/learn-english-page.md and "Listen on every page" in docs/design/learn-english-listen.md). The server writes
@@ -226,7 +227,8 @@ export function ListenPlayer({ phone, settings, setSettings, hush = false, onClo
   resumeRef.current = resume;
   useEffect(() => { if (autoResume) void resumeRef.current(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when opened by the Continue entry of Learn
 
-  const leave = onClose;
+  const gone = useLeave(phone); // the phone's page goes back up before its owner removes it
+  const leave = () => gone.leave(onClose);
   const leaveRef = useRef(leave);
   leaveRef.current = leave;
   // Computer: Escape leaves the side panel before Learn takes it.
@@ -269,8 +271,8 @@ export function ListenPlayer({ phone, settings, setSettings, hush = false, onClo
   if (phone) {
     return (
       <>
-        <Dialog id="h5-learn-listen" data-surface="learn:listen" open fullScreen onClose={leave} aria-labelledby="h5-learn-listen-title" sx={PHONE_ROOT}
-          slots={{ transition: MotionSlide }} slotProps={{ transition: { direction: 'up' }, paper: { className: 'h5-learn-listen-page', sx: PAPER } }}>
+        <Dialog id="h5-learn-listen" data-surface="learn:listen" open={gone.open} {...screenDialog(true)} onClose={leave} aria-labelledby="h5-learn-listen-title" sx={PHONE_ROOT}
+          slotProps={{ transition: { onExited: gone.onExited }, paper: { className: 'h5-learn-listen-page', sx: PAPER } }}>
           <AppBar position="static" color="default" enableColorOnDark elevation={0} sx={{ borderBottom: 1, borderColor: 'divider', flexShrink: 0 }}>
             <Toolbar disableGutters sx={{ minHeight: 56, px: 0.5, gap: 0.5 }}>
               <IconButton id="h5-learn-listen-back" onClick={leave} {...named(t('Back'))}><Icon name="back" size={22} /></IconButton>

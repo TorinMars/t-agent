@@ -521,7 +521,10 @@ async function phone(browser) {
   assert.ok(sheet.h < 844 && sheet.h > 600 && sheet.w === 390, `the phone keeps its sheet (${JSON.stringify(sheet)})`);
   await closeAll(page);
   await openApp(page, byKey('usage-time'));
-  await page.locator('#h5-usage-time-page .MuiDialog-paperFullScreen').waitFor({ state: 'visible' });
+  await page.locator('#h5-usage-time-page .h5-layer').waitFor({ state: 'visible' });
+  await settle(page);
+  const usage = await rect(page, '#h5-usage-time-page .h5-layer');
+  assert.ok(usage.h < 844 && usage.h > 600 && usage.w === 390, `an app page is the phone's layer too (${JSON.stringify(usage)})`);
   await closeAll(page);
   await openApp(page, byKey('attention'));
   // T-Attention is a destination's page: the menu button in place of a close button, and the drawer's Sessions leads out of it.

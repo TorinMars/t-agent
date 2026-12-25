@@ -330,10 +330,13 @@ export function layerBar() {
   }
   return null;
 }
+// Where the bar is at rest: its layout offsets, which a transform does not move, so the notices make room at once while the layer is still coming down.
 export function layerBarBottom() {
   const bar = layerBar();
-  const box = bar ? bar.getBoundingClientRect() : null;
-  return box && box.height > 0 ? Math.max(0, Math.round(box.bottom)) : 0;
+  if (!bar || !bar.offsetHeight) return 0;
+  let bottom = bar.offsetHeight;
+  for (let node = bar; node; node = node.offsetParent) bottom += node.offsetTop;
+  return Math.max(0, Math.round(bottom));
 }
 
 // The notices are drawn in a container of their own in <body>, not inside #h5-root: MUI marks every other child of <body> `aria-hidden` while a modal is open

@@ -7,25 +7,25 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
-import List from '@mui/material/List';
-import ListItem from '@mui/material/ListItem';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Typography from '@mui/material/Typography';
-import { DialogError, api, errorText, named, t, keep } from './common.jsx';
+import { DialogError, api, named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
-import { Actions, Feedback, Field, Hint, Section, useFeedback } from './Form.jsx';
+import { Feedback, Field, Hint, failure, useFeedback } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
-import { LocalOnly } from './DeviceTarget.jsx';
+import { OwnPageNote, useDeviceTarget } from './DeviceTarget.jsx';
+import { AddRow, ButtonRow, NoteRow, RowNotes, SettingsPart, ThingRow } from './SettingRows.jsx';
+import { pageLocale } from './ago.mjs';
 import { cancelled, supported } from './passkey-codec.mjs';
 import { addPasskey, listPasskeys, nameProblem, noLogin, passkeyErrorText, passkeyLine, removePasskey, renamePasskey } from './passkeys.mjs';
 
 // The words of a failed request: the passkey error codes in words, else what common.jsx makes of it.
-const failText = error => (passkeyErrorText(error) ? t(passkeyErrorText(error)) : errorText(error));
+const failText = error => (passkeyErrorText(error) ? t(passkeyErrorText(error)) : failure(error));
 
 // "Passkeys" of Settings → Account and security ("The page" in docs/design/passkey-login.md): the passkeys that sign in to this address beside the
 // 6-digit code, each with Rename and Remove, and "Add a passkey". A passkey belongs to the address of this server (its host name), so the part is this
-// device's own. Not drawn in local-access mode (there is no login). Read each time the group opens (`opened`, a count from AccountGroup).
+// device's own. Not drawn in local-access mode (there is no login). Read each time the group opens (`opened`, a count from AccountSecurityGroup.jsx).
 
 function RowMenu({ passkey, onRename, onRemove }) {
   const [anchor, setAnchor] = useState(null);
@@ -47,15 +47,12 @@ function RowMenu({ passkey, onRename, onRemove }) {
 
 function PasskeyRow({ passkey, onRename, onRemove }) {
   return (
-    <ListItem className="h5-passkey" data-passkey={passkey.id} disableGutters divider sx={{ alignItems: 'flex-start', gap: 2, py: 1, minHeight: 56 }}>
-      <Box sx={{ display: 'flex', color: 'text.secondary', pt: 0.25, flexShrink: 0 }}><Icon name="key" size={24} /></Box>
-      <Box sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
-        <Typography component="span" variant="subtitle1" className="h5-passkey-name" translate="no" sx={{ fontWeight: 500, overflowWrap: 'anywhere' }}>{passkey.name}</Typography>
-        <Typography variant="body2" color="text.secondary" className="h5-passkey-line" sx={{ overflowWrap: 'anywhere' }}>{passkeyLine(passkey, { t })}</Typography>
-        {passkey.backed_up ? <Typography variant="caption" color="text.secondary" className="h5-passkey-synced">{t('Synced passkey')}</Typography> : null}
-      </Box>
-      <RowMenu passkey={passkey} onRename={onRename} onRemove={onRemove} />
-    </ListItem>
+    <ThingRow
+      className="h5-passkey" data-passkey={passkey.id} role="listitem"
+      name={passkey.name} nameProps={{ className: 'h5-passkey-name' }} descProps={{ className: 'h5-passkey-line' }}
+      desc={<>{passkeyLine(passkey, { t, locale: pageLocale() })}{passkey.backed_up ? <span className="h5-passkey-synced">{` · ${t('Synced passkey')}`}</span> : null}</>}
+      menu={<RowMenu passkey={passkey} onRename={onRename} onRemove={onRemove} />}
+    />
   );
 }
 
@@ -123,6 +120,7 @@ function RemoveDialog({ passkey, busy, error, onClose, onConfirm }) {
 const hasList = answer => Boolean(answer && Array.isArray(answer.passkeys));
 
 export function PasskeysSection({ opened, local, ui }) {
+  const { remote: elsewhere } = useDeviceTarget();
   const [data, setData] = useState(null); // { passkeys, usable, reason }
   const [loadError, setLoadError] = useState('');
   const [hidden, setHidden] = useState(false); // the server says there is no login (PASSKEY_NO_LOGIN)
@@ -152,7 +150,7 @@ export function PasskeysSection({ opened, local, ui }) {
       else say('The passkey could not be added.', true);
     } finally { setBusy(false); }
   };
-  const remove = async () => {
+  const removeOne = async () => {
     if (!removing) return;
     setBusy(true);
     setRemoveError('');
@@ -163,26 +161,36 @@ export function PasskeysSection({ opened, local, ui }) {
   const usable = Boolean(data && data.usable);
   const canAdd = Boolean(data) && usable && browserCan && !busy;
   return (
-    <Section id="passkeys" title="Passkeys" aside={<ScopeLabel id="passkeys" />}>
-      <LocalOnly id="h5-passkeys-remote">
-        <Hint id="h5-passkeys-hint">{t('Sign in with Face ID, Touch ID, Windows Hello or a security key instead of typing a code. The 6-digit code keeps working.')}</Hint>
-        {loadError ? <Typography id="h5-passkeys-error" role="alert" variant="body2" color="error" sx={{ overflowWrap: 'anywhere' }}>{loadError}</Typography>
-          : !data ? <Hint id="h5-passkeys-loading">{t('Loading…')}</Hint>
+    <SettingsPart
+      sec="passkeys" title="Passkeys" aside={<ScopeLabel id="passkeys" />}
+      hint={elsewhere ? null : (
+        <>
+          {data && !usable ? <Hint id="h5-passkeys-unusable">{t(data.reason || 'Passkeys need a secure (https) address.')}</Hint> : null}
+          {data && usable && !browserCan ? <Hint id="h5-passkeys-unsupported">{t('This browser cannot use passkeys.')}</Hint> : null}
+        </>
+      )}
+    >
+      {elsewhere ? <NoteRow><OwnPageNote id="h5-passkeys-remote" /></NoteRow> : (
+        <>
+          {loadError ? (
+            <ButtonRow
+              title={<span id="h5-passkeys-error" role="alert">{loadError}</span>} buttonId="h5-passkeys-retry" buttonLabel={t('Retry')} onClick={() => { setLoadError(''); void load(); }}
+            />
+          ) : !data ? <NoteRow><Hint id="h5-passkeys-loading">{t('Loading…')}</Hint></NoteRow>
             : passkeys.length ? (
-              <List id="h5-passkeys" aria-labelledby="h5-sec-passkeys-title" disablePadding>
+              <Box id="h5-passkeys" role="list" aria-labelledby="h5-sec-passkeys-title">
                 {passkeys.map(passkey => <PasskeyRow key={passkey.id} passkey={passkey} onRename={setRenaming} onRemove={item => { setRemoveError(''); setRemoving(item); }} />)}
-              </List>
-            ) : <Hint id="h5-passkeys-empty">{t('No passkeys yet.')}</Hint>}
-        {data && !usable ? <Hint id="h5-passkeys-unusable">{t(data.reason || 'Passkeys need a secure (https) address.')}</Hint> : null}
-        {data && usable && !browserCan ? <Hint id="h5-passkeys-unsupported">{t('This browser cannot use passkeys.')}</Hint> : null}
-        <Actions>
-          {loadError ? <Button id="h5-passkeys-retry" onClick={() => { setLoadError(''); void load(); }}>{t('Retry')}</Button> : null}
-          <Button id="h5-passkey-add" variant="outlined" startIcon={<Icon name="key" size={20} />} disabled={!canAdd} onClick={() => void add()}>{t('Add a passkey')}</Button>
-        </Actions>
-        <Feedback id="h5-passkeys-feedback" feedback={feedback} />
-        <RenameDialog passkey={renaming} onClose={() => setRenaming(null)} onDone={answer => { setRenaming(null); take(answer); }} />
-        <RemoveDialog passkey={removing} busy={busy} error={removeError} onClose={() => setRemoving(null)} onConfirm={() => void remove()} />
-      </LocalOnly>
-    </Section>
+              </Box>
+            ) : <NoteRow><Hint id="h5-passkeys-empty">{t('No passkeys yet.')}</Hint></NoteRow>}
+          <AddRow
+            id="h5-passkey-add" title={t('Add a passkey')} desc={t('Face ID, Touch ID, Windows Hello or a security key. The 6-digit code keeps working.')}
+            disabled={!canAdd} onClick={() => void add()}
+          />
+          <RowNotes><Feedback id="h5-passkeys-feedback" feedback={feedback} /></RowNotes>
+          <RenameDialog passkey={renaming} onClose={() => setRenaming(null)} onDone={answer => { setRenaming(null); take(answer); }} />
+          <RemoveDialog passkey={removing} busy={busy} error={removeError} onClose={() => setRemoving(null)} onConfirm={() => void removeOne()} />
+        </>
+      )}
+    </SettingsPart>
   );
 }

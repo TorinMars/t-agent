@@ -7,22 +7,23 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
-import List from '@mui/material/List';
-import ListItem from '@mui/material/ListItem';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Typography from '@mui/material/Typography';
-import { DialogError, Pill, api, errorText, named, t, keep } from './common.jsx';
+import { DialogError, Pill, Reveal, api, named, t, keep } from './common.jsx';
 import { Icon } from './Icons.jsx';
-import { Feedback, Field, Hint, Section, SubHeading, SwitchRow, useFeedback } from './Form.jsx';
+import { Feedback, Field, Hint, failure, useFeedback } from './Form.jsx';
 import { ScopeLabel, SyncNote, useSyncAfterSave } from './ScopeLabel.jsx';
-import { LocalOnly } from './DeviceTarget.jsx';
-import { TOUCH } from './theme.mjs';
+import { OwnPageNote, useDeviceTarget } from './DeviceTarget.jsx';
+import { AddRow, LogRow, NoteRow, RowAnchor, RowNotes, SettingRow, SettingsPart, SubHead, SwitchSettingRow, ThingRow } from './SettingRows.jsx';
+import { clockWords, timeOf } from './ago.mjs';
+import { deviceLine } from './account-words.mjs';
+import { dense } from './theme.mjs';
 
 // "Devices and sign-ins" of Settings → Account and security (docs/design/page-files-and-settings.md): the devices that used this service (from the
 // `X-TA-Device` id of each browser, public/js/client-auth.js), the recent sign-in events, and the switch "Alert me about new devices". The log is
 // kept by this machine's own server (/api/access/*) and is not synced; the switch is a shared setting (settings sync group 'access-alerts').
-// Both parts read their data each time the group opens (`opened`, a count from AccountGroup in Settings.jsx).
+// Both parts read their data each time the group opens (`opened`, a count from AccountSecurityGroup.jsx).
 
 const IP_NOTES = {
   tunnel_no_forward: 'All visits come from the tunnel: the proxy does not pass the real address. Set X-Forwarded-For on the proxy (see the design note).',
@@ -32,28 +33,9 @@ const KINDS = {
   login_ok: 'Signed in', login_failed: 'Wrong code', new_device: 'New device', new_ip: 'New address', revoked: 'Signed out from Settings', blocked: 'Refused: signed out device',
   engine_exec: 'Command on a linked engine', engine_copy: 'File copy to or from a linked engine',
 };
-const DAY = 86400000;
-
-const dateText = at => (Number.isFinite(at) ? new Date(at).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) : '');
-const shortTime = at => (Number.isFinite(at) ? new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
-// "Just now", "5 min ago", "3 h ago", "2 days ago" within a week, the date after that.
-function seenText(at, now = Date.now()) {
-  if (!Number.isFinite(at)) return '';
-  const minutes = Math.max(0, Math.round((now - at) / 60000));
-  if (minutes < 1) return t('Just now');
-  if (minutes < 60) return t(`${minutes} min ago`);
-  if (minutes < 1440) return t(`${Math.round(minutes / 60)} h ago`);
-  if (now - at < 7 * DAY) return t(`${Math.round(minutes / 1440)} days ago`);
-  return dateText(at);
-}
-// A visit through the tunnel on this machine shows the loopback address: it is named so, except for this device on this machine itself.
-const ipText = device => (device.loopback && !device.current ? `${device.last_ip} ${t('(tunnel)')}` : device.last_ip || '');
-const deviceLine = device => [
-  `${t('First seen')} ${dateText(device.first_seen)}`,
-  `${t('Last seen')} ${seenText(device.last_seen)}`,
-  ipText(device),
-  device.ips_seen_count > 1 ? t(`${device.ips_seen_count} addresses`) : '',
-].filter(Boolean).join(' · ');
+const smallButton = { whiteSpace: 'nowrap', ...dense({ minHeight: 28, paddingTop: 0, paddingBottom: 0 }) };
+// The events shown before the list is opened.
+const FIRST_EVENTS = 3;
 
 // The "more" button of a device row and its menu (like the device rows of Settings → Connection). `actions`: [{ key, className, label, onClick, danger }].
 function RowMenu({ device, actions }) {
@@ -75,30 +57,31 @@ function RowMenu({ device, actions }) {
 }
 
 function DeviceRow({ device, canSignOut, busy, onConfirm, onRename, onSignOut, onForget }) {
+  const unconfirmed = device.confirmed === false;
+  const signable = canSignOut && !device.current && !device.revoked_at;
   const actions = [{ key: 'rename', className: 'h5-access-rename', label: t('Rename'), onClick: () => onRename(device) }];
-  if (canSignOut && !device.current && !device.revoked_at) actions.push({ key: 'revoke', className: 'h5-access-revoke', label: t('Sign out this device'), onClick: () => onSignOut(device), danger: true });
+  // A device that is not confirmed offers Sign out on its row.
+  if (signable && !unconfirmed) actions.push({ key: 'revoke', className: 'h5-access-revoke', label: t('Sign out this device'), onClick: () => onSignOut(device), danger: true });
   if (!device.current) actions.push({ key: 'forget', className: 'h5-access-forget', label: t('Forget'), onClick: () => onForget(device), danger: true });
   return (
-    <ListItem className="h5-access-device" data-device={device.id} disableGutters divider sx={{ alignItems: 'flex-start', gap: 1, py: 1, minHeight: 56 }}>
-      <Box sx={{ flex: '1 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, minWidth: 0 }}>
-          <Typography component="span" variant="subtitle1" className="h5-access-name" translate="no" sx={{ fontWeight: 500, minWidth: 0, overflowWrap: 'anywhere' }}>{device.name}</Typography>
-          {device.current ? <Pill className="h5-access-current" label={t('This device')} tone="primary" /> : null}
-          {device.revoked_at ? <Pill className="h5-access-revoked" label={t('Signed out')} tone="error" /> : null}
-        </Box>
-        <Typography variant="body2" color="text.secondary" className="h5-access-line" sx={{ overflowWrap: 'anywhere' }}>{deviceLine(device)}</Typography>
-        {device.confirmed === false ? (
-          <Box className="h5-access-unconfirmed" sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1, color: 'warning.main' }}>
-            <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
-              <Icon name="warning" size={18} />
-              <Typography component="span" variant="body2" color="warning.main">{t('Not confirmed yet')}</Typography>
-            </Box>
-            <Button className="h5-access-confirm" size="small" disabled={busy} onClick={() => onConfirm(device)} sx={{ [TOUCH]: { minHeight: 44 } }}>{t('It was me')}</Button>
-          </Box>
-        ) : null}
-      </Box>
-      <RowMenu device={device} actions={actions} />
-    </ListItem>
+    <ThingRow
+      className={['h5-access-device', unconfirmed ? 'h5-access-unconfirmed' : ''].filter(Boolean).join(' ')} data-device={device.id} role="listitem"
+      tone={unconfirmed ? 'warning' : null} icon={unconfirmed ? <Icon name="warning" size={18} /> : null}
+      name={device.name} nameProps={{ className: 'h5-access-name' }} desc={deviceLine(device, { t })} descProps={{ className: 'h5-access-line' }}
+      chips={(
+        <>
+          {device.current ? <Pill className="h5-access-current" label={t('This device')} tone="primary" sx={{ height: 20, fontSize: 12 }} /> : null}
+          {device.revoked_at ? <Pill className="h5-access-revoked" label={t('Signed out')} tone="error" sx={{ height: 20, fontSize: 12 }} /> : null}
+        </>
+      )}
+      stack actions={unconfirmed ? (
+        <>
+          <Button className="h5-access-confirm" disabled={busy} onClick={() => onConfirm(device)} sx={smallButton}>{t('It was me')}</Button>
+          {signable ? <Button className="h5-access-signout" color="error" disabled={busy} onClick={() => onSignOut(device)} sx={smallButton}>{t('Sign out')}</Button> : null}
+        </>
+      ) : null}
+      menu={<RowMenu device={device} actions={actions} />}
+    />
   );
 }
 
@@ -122,7 +105,7 @@ function RenameDialog({ device, onClose, onDone }) {
       await api('POST', `/api/access/devices/${encodeURIComponent(shown.id)}/rename`, { name });
       setBusy(false);
       onDone();
-    } catch (failed) { setError(errorText(failed)); setBusy(false); }
+    } catch (failed) { setError(failure(failed)); setBusy(false); }
   };
   return (
     <Dialog id="h5-access-rename" open={Boolean(device)} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm" aria-labelledby="h5-access-rename-title">
@@ -166,17 +149,51 @@ function ConfirmDialog({ id, open, title, text, action, busy, error, onClose, on
 function EventRow({ event }) {
   const what = [t(KINDS[event.kind] || event.kind || ''), event.detail ? t(event.detail) : ''].filter(Boolean).join(' · ');
   return (
-    <ListItem className="h5-access-event" data-event={event.id} data-kind={event.kind} disableGutters divider sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.25, py: 0.75 }}>
-      <Typography variant="body2" className="h5-access-event-what" sx={{ overflowWrap: 'anywhere' }}>{what}</Typography>
-      <Typography variant="caption" color="text.secondary" className="h5-access-event-meta" sx={{ overflowWrap: 'anywhere' }}>
-        {shortTime(event.at)}{' · '}<span translate="no">{event.device_name || t('Unknown device')}</span>{event.ip ? ` · ${event.ip}` : ''}
-      </Typography>
-    </ListItem>
+    <LogRow
+      className="h5-access-event" data-event={event.id} data-kind={event.kind} role="listitem" time={clockWords(timeOf(event.at))}
+      what={what} whatProps={{ className: 'h5-access-event-what' }}
+      who={<><span translate="no">{event.device_name || t('Unknown device')}</span>{event.ip ? ` · ${event.ip}` : ''}</>} whoProps={{ className: 'h5-access-event-meta' }}
+    />
   );
 }
 
+// The recent events inside the devices' surface: the three newest, then a row that opens the rest in place, with "Load more" at its end.
+function Events({ events, busy, onMore }) {
+  const [open, setOpen] = useState(false);
+  const rest = useRef(null);
+  const list = events ? events.list : [];
+  const hidden = list.length > FIRST_EVENTS;
+  const show = () => { setOpen(true); requestAnimationFrame(() => { if (rest.current) rest.current.focus({ preventScroll: true }); }); };
+  return (
+    <>
+      <SubHead id="h5-access-events-title">{t('Recent events')}</SubHead>
+      {!events ? <NoteRow><Hint>{t('Loading…')}</Hint></NoteRow> : list.length ? (
+        <Box id="h5-access-events" role="list" aria-labelledby="h5-access-events-title">
+          {list.slice(0, FIRST_EVENTS).map(event => <EventRow key={event.id} event={event} />)}
+          <Reveal in={open} id="h5-access-events-rest">
+            <Box ref={rest} tabIndex={-1} sx={{ outline: 'none' }}>
+              {list.slice(FIRST_EVENTS).map(event => <EventRow key={event.id} event={event} />)}
+              {events.more ? <AddLike><Button id="h5-access-events-more" disabled={busy} onClick={onMore} sx={smallButton}>{t('Load more')}</Button></AddLike> : null}
+            </Box>
+          </Reveal>
+        </Box>
+      ) : <NoteRow><Hint id="h5-access-events-empty">{t('No events yet.')}</Hint></NoteRow>}
+      {!open && (hidden || (events && events.more && list.length)) ? (
+        <AddLike>
+          <Button id="h5-access-events-all" aria-expanded="false" aria-controls="h5-access-events-rest" onClick={show} sx={smallButton}>
+            {events.more ? t('Show more events') : t('Show all {1} events').replace('{1}', String(list.length))}
+          </Button>
+        </AddLike>
+      ) : null}
+    </>
+  );
+}
+// A row that holds one text button at its left.
+const AddLike = ({ children }) => <NoteRow tight><Box sx={{ display: 'flex', ml: -1 }}>{children}</Box></NoteRow>;
+
 // The refusals of the tcli relays of this machine since it started (`GET /api/access/tcli-failures`, "tcli authorization failures" in docs/design/tcli.md):
 // a program that uses a terminal token whose terminal is gone (or a wrong one), or a scheduled task whose authorization was revoked. Never a token.
+// A row of "CLI tokens"; nothing is drawn when there is nothing to say.
 const FAILURE_HINT = 'A program is using an old terminal token: restart it in a terminal, or make it a scheduled task';
 const FAILURE_CODES = {
   TCLI_AUTH_INVALID: 'The terminal token is not valid', TCLI_AUTH_REQUIRED: 'No terminal token was sent', TCLI_GRANT_INVALID: 'A scheduled task authorization that is not known',
@@ -184,36 +201,41 @@ const FAILURE_CODES = {
 };
 function failureLine(entry) {
   const who = entry.grant_id ? (entry.schedule_title ? `${t('Scheduled task')}: ${entry.schedule_title}` : t('A scheduled task')) : entry.task_title ? `${t('Task')}: ${entry.task_title}` : entry.task_id ? `${t('Task')} ${entry.task_id}` : '';
-  return [shortTime(Date.parse(entry.at)), t(FAILURE_CODES[entry.code] || entry.code), entry.scope ? `${t('Scope')}: ${entry.scope}` : '', `${t('Relay')}: ${entry.relay}`, who].filter(Boolean).join(' · ');
+  return [clockWords(timeOf(entry.at)), t(FAILURE_CODES[entry.code] || entry.code), entry.scope ? `${t('Scope')}: ${entry.scope}` : '', `${t('Relay')}: ${entry.relay}`, who].filter(Boolean).join(' · ');
 }
-function TcliFailures({ opened }) {
+export function TcliFailures({ opened }) {
   const [data, setData] = useState(null);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!opened) return;
     api('GET', '/api/access/tcli-failures').then(setData, () => setData({ count: 0, recent: [], failed: true }));
   }, [opened]);
+  const listed = Boolean(data && data.recent && data.recent.length);
+  if (!data || (!data.failed && !listed)) return null;
   return (
-    <>
-      <SubHeading id="h5-access-tcli-title" level={4}>{t('tcli authorization failures')}</SubHeading>
-      {!data ? <Hint>{t('Loading…')}</Hint> : data.failed ? <Hint id="h5-access-tcli-error">{t('Could not read the failures')}</Hint> : data.recent && data.recent.length ? (
-        <>
-          <Hint id="h5-access-tcli-hint">{t(FAILURE_HINT)}</Hint>
-          <Hint id="h5-access-tcli-count">{t('{1} refusals since this machine started (the last {2} are listed)').replace('{1}', String(data.count)).replace('{2}', String(data.recent.length))}</Hint>
-          <List id="h5-access-tcli-failures" aria-labelledby="h5-access-tcli-title" disablePadding>
+    <SettingRow
+      className="h5-access-tcli" title={t('Refused tcli calls')} titleId="h5-access-tcli-title"
+      desc={data.failed ? <span id="h5-access-tcli-error">{t('Could not read the failures')}</span>
+        : <span id="h5-access-tcli-count">{t('{1} refusals since this machine started (the last {2} are listed)').replace('{1}', String(data.count)).replace('{2}', String(data.recent.length))}</span>}
+      control={listed ? <Button id="h5-access-tcli-show" aria-expanded={open} aria-controls="h5-access-tcli-detail" onClick={() => setOpen(value => !value)} sx={smallButton}>{t(open ? 'Hide' : 'Show')}</Button> : null}
+      extra={listed ? (
+        <Reveal in={open} id="h5-access-tcli-detail">
+          <Hint id="h5-access-tcli-hint" sx={{ mt: 0.5 }}>{t(FAILURE_HINT)}</Hint>
+          <Box id="h5-access-tcli-failures" role="list" aria-labelledby="h5-access-tcli-title">
             {data.recent.map((entry, index) => (
-              <ListItem key={`${entry.at}-${index}`} className="h5-access-tcli-failure" disableGutters divider sx={{ py: 0.5 }}>
-                <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{failureLine(entry)}</Typography>
-              </ListItem>
+              <Typography key={`${entry.at}-${index}`} role="listitem" variant="caption" component="p" color="text.secondary" className="h5-access-tcli-failure" sx={{ m: 0, mt: 0.5, overflowWrap: 'anywhere' }}>{failureLine(entry)}</Typography>
             ))}
-          </List>
-        </>
-      ) : <Hint id="h5-access-tcli-empty">{t('No refusals since this machine started.')}</Hint>}
-    </>
+          </Box>
+        </Reveal>
+      ) : null}
+    />
   );
 }
 
-// The device list and the recent events (`#h5-sec-access-devices`). In a linked device's tab: the note that this part is set on that device's own page.
+// "Devices and sign-ins" (`#h5-sec-access-devices`): the devices, then the recent events in the same surface. In a linked device's tab: the note that
+// this part is set on that device's own page.
 export function AccessDevicesSection({ opened }) {
+  const { remote } = useDeviceTarget();
   const [data, setData] = useState(null);
   const [events, setEvents] = useState(null); // { list, more }
   const [busy, setBusy] = useState(false);
@@ -226,7 +248,7 @@ export function AccessDevicesSection({ opened }) {
       const [devices, recent] = await Promise.all([api('GET', '/api/access/devices'), api('GET', '/api/access/events?limit=30')]);
       setData(devices);
       setEvents({ list: (recent && recent.events) || [], more: Boolean(recent && recent.more) });
-    } catch (error) { say(errorText(error), true); }
+    } catch (error) { say(failure(error), true); }
   };
   useEffect(() => { if (opened) void load(); }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- load only reads
   const more = async () => {
@@ -236,12 +258,12 @@ export function AccessDevicesSection({ opened }) {
     try {
       const next = await api('GET', `/api/access/events?before=${encodeURIComponent(list[list.length - 1].id)}&limit=30`);
       setEvents({ list: [...list, ...((next && next.events) || [])], more: Boolean(next && next.more) });
-    } catch (error) { say(errorText(error), true); } finally { setBusy(false); }
+    } catch (error) { say(failure(error), true); } finally { setBusy(false); }
   };
   const confirmDevice = async device => {
     setBusy(true);
     say('');
-    try { await api('POST', `/api/access/devices/${encodeURIComponent(device.id)}/confirm`); await load(); } catch (error) { say(errorText(error), true); } finally { setBusy(false); }
+    try { await api('POST', `/api/access/devices/${encodeURIComponent(device.id)}/confirm`); await load(); } catch (error) { say(failure(error), true); } finally { setBusy(false); }
   };
   const ask = (kind, device) => { setAskError(''); setAsking({ kind, device }); };
   const answer = async () => {
@@ -255,46 +277,47 @@ export function AccessDevicesSection({ opened }) {
       setAsking(null);
       say(kind === 'revoke' ? 'Signed out.' : 'Forgotten.');
       await load();
-    } catch (error) { setAskError(errorText(error)); } finally { setBusy(false); }
+    } catch (error) { setAskError(failure(error)); } finally { setBusy(false); }
   };
   const devices = (data && data.devices) || [];
   const canSignOut = Boolean(data && data.can_sign_out);
   const shownAsk = asking || { kind: 'revoke', device: { name: '' } };
   return (
-    <Section id="access-devices" title="Devices and sign-ins" aside={<ScopeLabel id="access-devices" />}>
-      <LocalOnly id="h5-access-devices-remote">
-        <Hint id="h5-access-devices-hint">{t('Every browser, phone and Mac app that uses this service, with the address it came from. Kept on this machine only.')}</Hint>
-        {data && !canSignOut ? <Hint id="h5-access-local-hint">{t('Local access only: there is no login, so devices are only logged and nothing can be signed out.')}</Hint> : null}
-        {!data ? <Hint id="h5-access-devices-loading">{t('Loading…')}</Hint> : devices.length ? (
-          <List id="h5-access-devices" aria-labelledby="h5-sec-access-devices-title" disablePadding>
-            {devices.map(device => (
-              <DeviceRow
-                key={device.id} device={device} canSignOut={canSignOut} busy={busy} onConfirm={item => void confirmDevice(item)}
-                onRename={setRenaming} onSignOut={item => ask('revoke', item)} onForget={item => ask('forget', item)}
-              />
-            ))}
-          </List>
-        ) : <Hint id="h5-access-devices-empty">{t('No devices yet.')}</Hint>}
-        {data && IP_NOTES[data.ip_note] ? <Typography id="h5-access-ip-note" variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{t(IP_NOTES[data.ip_note])}</Typography> : null}
-        <Feedback id="h5-access-devices-feedback" feedback={feedback} />
-        <SubHeading id="h5-access-events-title" level={4}>{t('Recent events')}</SubHeading>
-        {!events ? <Hint>{t('Loading…')}</Hint> : events.list.length ? (
-          <List id="h5-access-events" aria-labelledby="h5-access-events-title" disablePadding>
-            {events.list.map(event => <EventRow key={event.id} event={event} />)}
-          </List>
-        ) : <Hint id="h5-access-events-empty">{t('No events yet.')}</Hint>}
-        {events && events.more ? <Button id="h5-access-events-more" disabled={busy} onClick={() => void more()}>{t('Load more')}</Button> : null}
-        <TcliFailures opened={opened} />
-        <RenameDialog device={renaming} onClose={() => setRenaming(null)} onDone={() => { setRenaming(null); void load(); }} />
-        <ConfirmDialog
-          id={shownAsk.kind === 'revoke' ? 'h5-access-revoke-dialog' : 'h5-access-forget-dialog'} open={Boolean(asking)} busy={busy} error={askError}
-          title={shownAsk.kind === 'revoke' ? t(`Sign out ${keep(shownAsk.device.name)}?`) : t(`Forget ${keep(shownAsk.device.name)}?`)}
-          text={shownAsk.kind === 'revoke' ? t(`${keep(shownAsk.device.name)} must log in again with a code. Its open terminals close.`) : t('Its events are deleted too. If it visits again it shows up as a new device.')}
-          action={shownAsk.kind === 'revoke' ? t('Sign out') : t('Forget')}
-          onClose={() => setAsking(null)} onConfirm={() => void answer()}
-        />
-      </LocalOnly>
-    </Section>
+    <SettingsPart
+      sec="access-devices" title="Devices and sign-ins" aside={<ScopeLabel id="access-devices" />}
+      hint={remote ? null : (
+        <>
+          <Hint id="h5-access-devices-hint">{t('Every browser, phone and Mac app that uses this service, with the address it came from. Kept on this machine only.')}</Hint>
+          {data && !canSignOut ? <Hint id="h5-access-local-hint">{t('Local access only: there is no login, so devices are only logged and nothing can be signed out.')}</Hint> : null}
+          {data && IP_NOTES[data.ip_note] ? <Hint id="h5-access-ip-note">{t(IP_NOTES[data.ip_note])}</Hint> : null}
+        </>
+      )}
+    >
+      {remote ? <NoteRow><OwnPageNote id="h5-access-devices-remote" /></NoteRow> : (
+        <>
+          {!data ? <NoteRow><Hint id="h5-access-devices-loading">{t('Loading…')}</Hint></NoteRow> : devices.length ? (
+            <Box id="h5-access-devices" role="list" aria-labelledby="h5-sec-access-devices-title">
+              {devices.map(device => (
+                <DeviceRow
+                  key={device.id} device={device} canSignOut={canSignOut} busy={busy} onConfirm={item => void confirmDevice(item)}
+                  onRename={setRenaming} onSignOut={item => ask('revoke', item)} onForget={item => ask('forget', item)}
+                />
+              ))}
+            </Box>
+          ) : <NoteRow><Hint id="h5-access-devices-empty">{t('No devices yet.')}</Hint></NoteRow>}
+          <RowNotes><Feedback id="h5-access-devices-feedback" feedback={feedback} /></RowNotes>
+          <Events key={opened} events={events} busy={busy} onMore={() => void more()} />
+          <RenameDialog device={renaming} onClose={() => setRenaming(null)} onDone={() => { setRenaming(null); void load(); }} />
+          <ConfirmDialog
+            id={shownAsk.kind === 'revoke' ? 'h5-access-revoke-dialog' : 'h5-access-forget-dialog'} open={Boolean(asking)} busy={busy} error={askError}
+            title={shownAsk.kind === 'revoke' ? t(`Sign out ${keep(shownAsk.device.name)}?`) : t(`Forget ${keep(shownAsk.device.name)}?`)}
+            text={shownAsk.kind === 'revoke' ? t(`${keep(shownAsk.device.name)} must log in again with a code. Its open terminals close.`) : t('Its events are deleted too. If it visits again it shows up as a new device.')}
+            action={shownAsk.kind === 'revoke' ? t('Sign out') : t('Forget')}
+            onClose={() => setAsking(null)} onConfirm={() => void answer()}
+          />
+        </>
+      )}
+    </SettingsPart>
   );
 }
 
@@ -302,32 +325,30 @@ export function AccessDevicesSection({ opened }) {
 // devices by the settings sync, so it is in the Shared tab.
 export function AccessAlertsSection({ opened }) {
   const [enabled, setEnabled] = useState(null);
-  const [busy, setBusy] = useState(false);
   const [feedback, say] = useFeedback();
   const [synced, track, clearSync] = useSyncAfterSave('access-alerts');
   useEffect(() => {
     if (!opened) return;
-    api('GET', '/api/access/settings').then(data => setEnabled(Boolean(data && data.access_alerts)), error => say(errorText(error), true));
+    api('GET', '/api/access/settings').then(data => setEnabled(Boolean(data && data.access_alerts)), error => say(failure(error), true));
   }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps -- reads only
-  const change = async on => {
-    setBusy(true);
+  const save = async on => {
     say('');
     clearSync();
-    try {
-      const data = await api('PUT', '/api/access/settings', { access_alerts: on });
-      setEnabled(Boolean(data && data.access_alerts));
-      void track();
-    } catch (error) { say(errorText(error), true); } finally { setBusy(false); }
+    const data = await api('PUT', '/api/access/settings', { access_alerts: on });
+    setEnabled(Boolean(data && data.access_alerts));
+    void track();
   };
   return (
-    <Section id="access-alerts">
-      <SwitchRow
-        inputId="h5-access-alerts" label={t('Alert me about new devices')} checked={Boolean(enabled)} disabled={enabled === null || busy} onChange={on => void change(on)}
-        secondary={t('A T-Attention task asks you when a new device signs in, a known device signs in from a far address, or a code is entered wrong 5 times in 10 minutes. At most one alert per device per hour.')}
-        aside={<ScopeLabel id="access-alerts" scope="shared" />}
+    <RowAnchor sec="access-alerts">
+      <SwitchSettingRow
+        inputId="h5-access-alerts" title={t('Alert me about new devices')} titleId="h5-sec-access-alerts-title" checked={Boolean(enabled)} disabled={enabled === null} save={save}
+        desc={t('A T-Attention task asks you when a new device signs in, a known device signs in from a far address, or a code is entered wrong 5 times in 10 minutes. At most one alert per device per hour.')}
+        side={<ScopeLabel id="access-alerts" scope="shared" />}
       />
-      <Feedback id="h5-access-alerts-feedback" feedback={feedback} />
-      <SyncNote id="h5-access-alerts-sync" note={synced} />
-    </Section>
+      <RowNotes>
+        <Feedback id="h5-access-alerts-feedback" feedback={feedback} />
+        <SyncNote id="h5-access-alerts-sync" note={synced} />
+      </RowNotes>
+    </RowAnchor>
   );
 }

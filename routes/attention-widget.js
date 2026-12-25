@@ -18,6 +18,8 @@
 // ("The kept list" below): a tick in which nothing changed runs no query of the list and no remote request, apart from those ages. GET /items,
 // /notices, /activity and /prefs answer as before, for a window older than /tick; GET /items reads every part again each time.
 //
+// An item that waits for the person has `ask` (lib/attention-ask.mjs); /tick has `updates` (services/attention-updates.js). POST /updates/read marks
+// them read; POST /items/:key/later { until } is Later of a due reminder.
 // POST /open-terminal (Open session): tells the open T-Agent page of this machine seen last to show a terminal in place and asks the browser extension
 // to bring its tab to the front, instead of opening a new tab (see the route; services/page-channel.js). POST /open-item (a click on a task row or on
 // the bubble of a task) does the same for the task's details on the page (its `?openAttention=<key>` link).
@@ -35,6 +37,7 @@ const express = require('express');
 const { AttentionError } = require('../services/attention');
 const { RemoteAttentionError } = require('../services/remote-attention');
 const { WidgetError } = require('../services/attention-widget');
+const { askOf } = require('../lib/attention-ask.mjs');
 const { fromThisMachine } = require('../lib/terminal-relay-auth');
 const { ClipboardError } = require('../services/clipboard-store');
 const { createClipPanelRouter } = require('./clip-panel');
@@ -51,6 +54,8 @@ const MAIN_CAPABILITY = 'attention:main'; // an engine that lists it takes part 
 const ENGINES_TTL_MS = 30 * 1000; // which engines are listed, with their names and colours
 const AGENTS_TTL_MS = 60 * 1000; // the agents of this machine's terminals
 const PREFS_TTL_MS = 30 * 1000; // the window preferences
+const UPDATES_IN_TICK = 6;
+const UPDATES_TTL_MS = 60 * 1000; // a list on the main engine is read again at the latest after this
 const TICK_WAIT_MS = 250; // how long a tick waits for a remote read that only its TTL asked for; a slower one is in the next tick
 // How long the owner's answer to a change of a connected service's item stands in for that item in the list, until the list has caught up with it
 // (a copied engine's copies follow only after a background sync round). See "Fast actions on a connected service" in docs/design/attention-desktop-window.md.
@@ -206,11 +211,30 @@ function scheduleFields(engine, item) {
   };
 }
 
-// An item as the window reads it. `info`: see sessionOf.
-function widgetItem(engine, item, info = null) {
+// What the ask of an item is made from, kept beside the item the window gets (which has no notes, context or source).
+const askSources = new WeakMap();
+function askSourceOf(item) {
+  const context = jsonObject(item.context) || {};
+  return {
+    status: item.status, source: item.source, attention_reason: item.attention_reason, result: item.result, notes: item.notes, link_url: item.link_url,
+    schedule_state: item.schedule_state, context: { pending: context.pending, tagent: context.tagent },
+  };
+}
+// `out` with `ask` (lib/attention-ask.mjs), only for an item that waits for the person.
+function withAsk(out, source) {
+  const session = out.session ? { open: Boolean(out.session.open_path), live: out.session.live === true } : undefined;
+  const { ask: _old, ...rest } = out;
+  const ask = source ? askOf(source, { session }) : null;
+  const next = ask ? { ...rest, ask } : rest;
+  askSources.set(next, source);
+  return next;
+}
+
+// An item as the window reads it. `info`: see sessionOf. `asked`: the item the ask is made from, when `item` was stripped of its session.
+function widgetItem(engine, item, info = null, asked = item) {
   const pending = item.context && item.context.pending && typeof item.context.pending.text === 'string' && item.context.pending.text ? item.context.pending.text : null;
   const parent = Number.isSafeInteger(item.parent_id) ? item.parent_id : null;
-  return {
+  return withAsk({
     key: `${engine}:${item.id}`,
     engine,
     id: item.id,
@@ -231,7 +255,7 @@ function widgetItem(engine, item, info = null) {
     created_at: item.created_at ?? null,
     session: sessionOf(engine, item, info),
     ...scheduleFields(engine, item),
-  };
+  }, askSourceOf(asked));
 }
 
 const notSupported = () => { throw new WidgetError('SCHEDULES_UNSUPPORTED', 'This T-Agent has no scheduled tasks', 501); };
@@ -249,6 +273,7 @@ function localEngine(service, { runNow = notSupported, previewSchedule = notSupp
     async move(id, body) { service.move(id, body, actor); },
     async remove(id) { service.remove(id, actor); },
     async runNow(id) { return runNow(id, actor); },
+    async snooze(id, body) { return service.snooze(id, body, actor); },
     async preview(schedule) { return previewSchedule(schedule); },
   };
 }
@@ -288,6 +313,7 @@ function remoteEngine(remote, row, { readTimeoutMs, kinds = new Map() }) {
     async move(id, body) { await call('POST', `/${id}/move`, body); },
     async remove(id) { await call('DELETE', `/${id}`); },
     async runNow(id) { return call('POST', `/${id}/run-now`, {}); },
+    async snooze(id, body) { return call('POST', `/${id}/snooze`, body); },
     async preview(schedule) { return call('POST', '/schedule/preview', { schedule }); },
   };
 }
@@ -327,6 +353,7 @@ function copyEngine(engine, serverId, copy) {
     async remove(id) { await live('DELETE', id, '', undefined, () => engine.remove(id)); },
     // Not safe while the owner is offline: the copies refuse it there (409), as on the page.
     async runNow(id) { return live('POST', id, '/run-now', {}, () => engine.runNow(id)); },
+    async snooze(id, body) { return live('POST', id, '/snooze', body, () => engine.snooze(id, body)); },
     // A question, not a change: only the owner answers it (never queued).
     async preview(schedule) { return engine.preview(schedule); },
   };
@@ -450,6 +477,8 @@ function createAttentionWidgetRoutes({
   clips = () => require('../services/clip-bubbles').getClipBubbles(),
   // The clipboard history panel of the window (services/clip-panel.js).
   clipPanel = () => require('../services/clip-panel').getClipPanel(),
+  // The updates of agent sessions (services/attention-updates.js), or a function that gives them; without it the tick has none.
+  updates = null,
   // The read copies of linked engines (services/attention-copy.js), or null when they are off.
   copies = () => require('../services/attention-copy').sharedCopy(),
   remoteTtlMs = REMOTE_TTL_MS,
@@ -488,7 +517,7 @@ function createAttentionWidgetRoutes({
     const tagent = engine === 'local' && item && item.context && item.context.tagent;
     let given = item;
     if (tagent && typeof tagent === 'object' && tagent.instance && tagent.instance !== localInstanceId()) given = { ...item, context: { ...item.context, tagent: undefined } };
-    return widgetItem(engine, given, engine === 'local' ? terminalInfo : null);
+    return widgetItem(engine, given, engine === 'local' ? terminalInfo : null, item);
   };
   const remoteKinds = new Map(); // see remoteEngine
   const rowsOf = login => db.prepare('SELECT * FROM remote_servers WHERE owner_id = ? AND enabled = 1 ORDER BY created_at ASC, id ASC').all(login);
@@ -559,7 +588,9 @@ function createAttentionWidgetRoutes({
   };
   const touch = key => { if (parts.has(key)) parts.get(key).serial += 1; };
   const localBus = typeof service.onChange === 'function';
-  if (localBus) service.onChange(() => touch('local'));
+  let updatesStale = true; // the list on the main engine changed since it was read
+  if (localBus) service.onChange(change => { if (change && change.kind === 'updates') updatesStale = true; else touch('local'); });
+  const updatesOf = () => (typeof updates === 'function' ? updates() : updates);
   // A copied engine's part is read again after a change of its copies (their own bus), and every part when an owner went offline or came back.
   const copyBus = copies();
   if (copyBus) {
@@ -749,12 +780,30 @@ function createAttentionWidgetRoutes({
         const name = out.then_target.terminal_id ? sessions.names.get(sessionKey(out.then_target)) : sessions.tasks.get(String(out.then_target.task_id));
         next.then_target = { ...out.then_target, name: name || null };
       }
-      return next;
+      return withAsk(next, askSources.get(out));
     });
     const list = { items, engines: engineList, failed };
     const etag = crypto.createHash('sha1').update(JSON.stringify(list)).digest('base64url').slice(0, 22);
     memo = { key, list, etag };
     return memo;
+  }
+  // `updates` of a tick: { unread, items: the newest 6 as GET /api/attention/updates gives them }. A list kept here is read every time; one on the
+  // main engine only after a change or after UPDATES_TTL_MS, and meanwhile (or while that engine is away: `offline`) the last one is answered.
+  let updatesKept = { at: -Infinity, value: { unread: 0, items: [] }, reading: null };
+  async function updatesSummary() {
+    const service = updatesOf();
+    if (!service) return undefined;
+    const through = service.mode() === 'through';
+    if (!through || updatesStale || nowMs() - updatesKept.at >= UPDATES_TTL_MS) {
+      if (!updatesKept.reading) {
+        updatesStale = false;
+        updatesKept.reading = Promise.resolve().then(() => service.list({ limit: UPDATES_IN_TICK }))
+          .then(answer => { updatesKept.value = { unread: answer.unread, items: answer.updates }; }, () => { updatesKept.value = { ...updatesKept.value, offline: true }; })
+          .finally(() => { updatesKept.at = nowMs(); updatesKept.reading = null; });
+      }
+      await (through ? settledWithin(updatesKept.reading, tickWaitMs) : updatesKept.reading);
+    }
+    return updatesKept.value;
   }
   const listAnswer = ({ list }) => ({ ...list, host: os.hostname(), updated_at: now().toISOString() });
 
@@ -859,6 +908,26 @@ function createAttentionWidgetRoutes({
       })()));
     }));
   }
+
+  // Later for a due reminder: { until: ISO time } (the owner's POST /api/attention/:id/snooze) -> the item. Done is PATCH { status: 'done' }.
+  api.post('/items/:key/later', parseJson, handle(async (req, res) => {
+    const key = keyOf(req);
+    const { until } = objectBody(req);
+    if (typeof until !== 'string') throw invalid('until must be an ISO 8601 time');
+    const engine = engineOf(key.engine);
+    const item = await changing(key.engine, engine.snooze(key.id, { until }).then(answer => { remember(key.engine, key.id, answer); return answer; }));
+    res.json(itemOut(key.engine, item));
+  }));
+
+  // Read marks of the updates: { ids: [...] } or { all: true } -> { unread }.
+  api.post('/updates/read', parseJson, handle(async (req, res) => {
+    const service = updatesOf();
+    if (!service) throw new WidgetError('NOT_FOUND', 'Not found', 404);
+    let answer;
+    try { answer = await service.markRead(req.body); } catch (error) { throw new WidgetError(error.code || 'INTERNAL_ERROR', error.message, error.statusCode || 500); }
+    updatesStale = true;
+    res.json(answer);
+  }));
 
   // A reply to the agent of an item, typed in the window: sent to the item's terminal on this machine (routes/terminal.js sendToTerminal: a bracketed
   // paste, then Enter on its own) and noted on the item. Only for this machine's items whose terminal runs now.
@@ -1038,6 +1107,7 @@ function createAttentionWidgetRoutes({
       etag: kept.etag,
       list: kept.etag === known ? null : listAnswer(kept),
       notices: notices.list({ after }),
+      ...(updates ? { updates: await updatesSummary() } : {}),
       activity: req.query.activity === '0' ? null : tickActivity(),
       prefs: keptPrefs(),
       clips: { active: clipsActive(), app: Boolean(clips().appOn?.()) },

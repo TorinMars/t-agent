@@ -252,6 +252,17 @@ test('a request binds its session to the device; a signed-out device loses its l
   assert.equal(log.onRequest(req({ headers: {} }), again), 'seen');
 });
 
+test('an alert kept with a provisional id is confirmed when the task is done under its id on the main engine', () => {
+  const { log, attention } = setup();
+  let listener = null;
+  log.watchAttention({ onChange: given => { listener = given; return () => {}; } }, { idOf: id => Number(id) + 500 });
+  log.seen({ deviceId: D1, ip: '203.0.113.5', force: true });
+  log.seen({ deviceId: D2, ip: '198.51.100.9', userAgent: IPHONE, force: true });
+  const alert = attention.items.at(-1);
+  listener({ kind: 'updated', item: { id: alert.id + 500, source: 'access-log', status: 'done' } });
+  assert.equal(log.device(D2).confirmed, true);
+});
+
 test('in local access mode there is nothing to sign out', () => {
   const { log } = setup({ mode: 'local' });
   log.seen({ deviceId: D1, ip: '127.0.0.1', force: true });

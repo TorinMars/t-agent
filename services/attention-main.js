@@ -300,6 +300,8 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
     if (ring.length > RING) ring.shift();
     for (const wake of [...waiters]) wake();
   });
+  // A change that is not a task's (the updates list, services/attention-updates.js): the engines that go through this one hear of it too.
+  const publish = change => { seq += 1; ring.push({ seq, change }); if (ring.length > RING) ring.shift(); for (const wake of [...waiters]) wake(); };
   const announce = () => { seq += 1; ring.push({ seq, change: { kind: 'owners' } }); for (const wake of [...waiters]) wake(); };
   // -> { epoch, seq, changes: [{ seq, change }], reset } after `after`; waits up to `waitS` seconds for the first one.
   async function changes({ after, epoch: given, waitS = 0 }) {
@@ -472,6 +474,7 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
       update: (id, body, options) => (through() ? call('PATCH', `/${mapId(id)}`, body) : local.update(id, body, options)),
       move: (id, body, options) => (through() ? call('POST', `/${mapId(id)}/move`, body) : local.move(id, body, options)),
       remove: (id, options) => (through() ? call('DELETE', `/${mapId(id)}`).then(() => true) : local.remove(id, options)),
+      snooze: (id, body, options) => (through() ? call('POST', `/${mapId(id)}/snooze`, body) : local.snooze(id, body, options)),
       onChange: listener => {
         const own = typeof local.onChange === 'function' ? local.onChange(listener) : null;
         const main = onChange(change => { if (through()) listener(change); });
@@ -502,7 +505,7 @@ function createAttentionMain({ db, service, transfer, home, identity, now = () =
     for (const wake of [...waiters]) wake();
   }
 
-  return { mode, firesHere, status, handle, owns: ownsRequest, changes, onChange, writer, reader, importBatch, commit, resolve: transfer.resolve, mapId, start, stop, migrate, announce, pending: pendingList, where, FEATURE, CAPABILITY, PREFIX };
+  return { mode, firesHere, status, handle, owns: ownsRequest, changes, publish, onChange, writer, reader, importBatch, commit, resolve: transfer.resolve, mapId, start, stop, migrate, announce, pending: pendingList, where, FEATURE, CAPABILITY, PREFIX };
 }
 
 // The prompt of a scheduled task for a session on another engine (`then_action.instance`): this engine, as the main one, asks that engine to type it, over

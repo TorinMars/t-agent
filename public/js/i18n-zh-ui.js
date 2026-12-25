@@ -6261,6 +6261,7 @@ I18n.add({
   "Installing the new version": "正在安装新版本",
   // The Mac window: asks and the updates list (widgets/macos).
   "{1} new updates": "{1} 条新更新",
+  "1 new update": "1 条新更新",
   "In 10 minutes": "10 分钟后",
   "Tomorrow at 09:00": "明天 09:00",
   "Mark all read": "全部标为已读",

@@ -254,6 +254,9 @@ func runCalmSelfTest(_ check: (String, Bool) -> Void) {
     check("updates: a section with the count and Mark all read, a fourth segment", window.testLines.contains("Updates")
           && window.calm.markAll?.isEnabled == true && window.calm.rows.count == 4 && window.testLooks.count == 4 && window.testLooks.last == .updates
           && window.testTooltip.hasSuffix("2 new updates"))
+    window.setUpdates(sampleUpdates(unread: 1))
+    check("updates: one unread is counted in the singular", window.testTooltip.hasSuffix("1 new update"))
+    window.setUpdates(sampleUpdates())
     check("updates: one line each, a dot while unread", window.calm.rows.values.allSatisfy { $0.line.maximumNumberOfLines == 1 }
           && window.calm.rows[9]?.dot != nil && window.calm.rows[7]?.dot == nil && window.calm.rows[9]?.body == nil
           && window.calm.rows[9]?.toolTip?.contains("design index") == true)

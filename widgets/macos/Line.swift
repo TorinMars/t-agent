@@ -62,7 +62,7 @@ func lineSegments(_ counts: LineCounts) -> [SegmentLook] {
 func lineSpeech(_ counts: LineCounts) -> String {
     func exact(_ value: Int?) -> String { value.map { String(max($0, 0)) } ?? "\u{2013}" }
     let text = L("{1} open · {2} need you · {3} running", exact(counts.open), exact(counts.needs), exact(counts.running))
-    return counts.updates.map { text + " \u{00B7} " + L("{1} new updates", exact($0)) } ?? text
+    return counts.updates.map { text + " \u{00B7} " + ($0 == 1 ? L("1 new update") : L("{1} new updates", exact($0))) } ?? text
 }
 
 /// The segments' rectangles, top to bottom, in a box whose `edge` side is the screen's edge.

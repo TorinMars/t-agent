@@ -125,4 +125,5 @@ test('logins, alerts, the tunnel address and signing a device out, end to end', 
 test('/v1/info lists access:log (routes/engine-v1.js)', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'routes', 'engine-v1.js'), 'utf8');
   assert.match(source, /'access:log'/);
+  assert.match(source, /NOT_ME_CAPABILITY/);
 });

@@ -263,6 +263,110 @@ test('an alert kept with a provisional id is confirmed when the task is done und
   assert.equal(log.device(D2).confirmed, true);
 });
 
+const later = () => new Promise(resolve => setImmediate(resolve));
+const NOT_ME = { status: 'cancelled', result: 'Not me' };
+// A new device (D2) that signed in with a session of its own, and its alert.
+function alerted(options) {
+  const world = setup(options);
+  world.log.seen({ deviceId: D1, ip: '203.0.113.5', force: true });
+  world.log.seen({ deviceId: D2, ip: '198.51.100.9', userAgent: IPHONE, force: true });
+  session(world.db, 'sid-phone', { access: { deviceId: D2, boundAt: 1 } });
+  session(world.db, 'sid-me', { access: { deviceId: D1, boundAt: 1 } });
+  return { ...world, alert: world.attention.items.at(-1) };
+}
+
+test('"Not me" on the alert signs the device out, leaves it unconfirmed and writes the outcome once', async () => {
+  const { db, log, attention, alert, ended } = alerted();
+  const results = [];
+  attention.onChange(({ item }) => results.push(item.result));
+  log.watchAttention(attention);
+  attention.update(alert.id, NOT_ME);
+  assert.deepEqual(ended, ['sid-phone']);
+  assert.deepEqual(db.prepare('SELECT sid FROM sessions').pluck().all(), ['sid-me']);
+  assert.equal(log.device(D2).confirmed, false);
+  assert.ok(log.device(D2).revoked_at);
+  await later();
+  await later();
+  assert.equal(alert.result, 'Not me: signed out, 1 session ended');
+  assert.equal(alert.status, 'cancelled');
+  assert.deepEqual(results, ['Not me', 'Not me: signed out, 1 session ended'], 'the outcome follows the answer, and nothing loops');
+  attention.update(alert.id, NOT_ME);
+  await later();
+  assert.equal(events(db).filter(row => row.kind === 'revoked').length, 1, 'an alert is acted on once');
+});
+
+test('"done" still confirms; a plain "cancelled" does nothing to the device', async () => {
+  const one = alerted();
+  one.log.watchAttention(one.attention);
+  one.attention.update(one.alert.id, { status: 'cancelled' });
+  one.attention.update(one.alert.id, { status: 'cancelled', result: 'Not needed' });
+  await later();
+  assert.equal(one.log.device(D2).confirmed, false);
+  assert.equal(one.log.device(D2).revoked_at, null);
+  assert.deepEqual(one.ended, []);
+  one.attention.update(one.alert.id, { status: 'done' });
+  assert.equal(one.log.device(D2).confirmed, true);
+});
+
+test('"Not me" says when there is no login or the device is gone, and an older alert of a device still finds it', async () => {
+  const local = alerted();
+  local.log.watchAttention(local.attention);
+  local.state.mode = 'local';
+  local.attention.update(local.alert.id, NOT_ME);
+  await later();
+  assert.equal(local.alert.result, 'Not me: this service has no login, nothing to sign out');
+  assert.deepEqual(local.ended, []);
+
+  const gone = alerted();
+  gone.log.watchAttention(gone.attention);
+  gone.log.forget(D2);
+  gone.attention.update(gone.alert.id, NOT_ME);
+  await later();
+  assert.equal(gone.alert.result, 'Not me: the device is no longer listed');
+
+  const older = alerted();
+  older.log.watchAttention(older.attention);
+  older.clock.now += 2 * 60 * 60 * 1000;
+  older.log.seen({ deviceId: D2, ip: '192.0.2.1', force: true });
+  assert.equal(older.attention.items.length, 2);
+  older.attention.update(older.alert.id, NOT_ME);
+  await later();
+  assert.equal(older.alert.result, 'Not me: signed out, 1 session ended');
+});
+
+test('"Not me" on a task that is not an alert of this machine does nothing', async () => {
+  const world = alerted();
+  world.log.watchAttention(world.attention);
+  const foreign = world.attention.create({ title: 'New device signed in: Linux, IP 192.0.2.7. Was it you?', source: 'access-log', status: 'waiting_user' });
+  world.attention.update(foreign.id, NOT_ME);
+  await later();
+  assert.equal(foreign.result, 'Not me');
+  assert.deepEqual(world.ended, []);
+});
+
+test('an alert on the main engine is answered through its id there, also when the change was missed', async () => {
+  for (const missed of [false, true]) {
+    const world = alerted();
+    const written = [];
+    let listener = null;
+    const main = { id: world.alert.id + 500, title: world.alert.title, source: 'access-log', ...NOT_ME };
+    const service = {
+      onChange: given => { listener = given; return () => {}; },
+      get: async () => main,
+      update: async (id, body) => { written.push([id, body]); Object.assign(main, body); },
+    };
+    world.log.watchAttention(service, { idOf: id => Number(id) + 500 });
+    listener(missed ? { kind: 'owners' } : { kind: 'updated', item: { ...main } });
+    await later();
+    await later();
+    assert.deepEqual(written, [[world.alert.id, { result: 'Not me: signed out, 1 session ended' }]], `missed: ${missed}`);
+    assert.deepEqual(world.ended, ['sid-phone']);
+    listener({ kind: 'owners' });
+    await later();
+    assert.equal(written.length, 1);
+  }
+});
+
 test('in local access mode there is nothing to sign out', () => {
   const { log } = setup({ mode: 'local' });
   log.seen({ deviceId: D1, ip: '127.0.0.1', force: true });

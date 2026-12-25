@@ -51,7 +51,7 @@ export function NeedsSheet({ state, ui }) {
       ui.actions.attentionLater(row.key, { x: Math.round(box.right), y: Math.round(box.bottom), align: 'right' });
     } else if (id === 'retry') void actions.runNow(row.item);
     else if (id === 'send_back') actions.sendBack(row.item);
-    else if (id === 'security') { close(); ui.actions.openSettings('access-devices'); }
+    else if (id === 'security') void actions.notMe(row.item);
     else if (id === 'sessions') {
       close();
       if (ui.actions.openRestartList) ui.actions.openRestartList(); else ui.actions.openAttention({ item: row.key });

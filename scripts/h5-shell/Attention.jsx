@@ -175,7 +175,7 @@ function ScheduleLine({ line }) {
 function Row({ item, node, ui, onOpen, fields, fold, act, onAsk, busy, hold, tag, section, session, shown, onJump, ownerName, dismiss, line, later, dense }) {
   const done = item.status === 'done';
   const detail = homeDetail(item, section);
-  const second = fields && ['review', 'done'].includes(item.status) && item.result ? { kind: 'result', text: String(item.result) } : null;
+  const second = fields && (['review', 'done'].includes(item.status) || (item.status === 'cancelled' && item.source === 'access-log')) && item.result ? { kind: 'result', text: String(item.result) } : null;
   const updated = shortTime(item.updated_at);
   const late = overdue(item);
   const mark = done ? 'Mark as not done' : 'Mark as done';
@@ -328,7 +328,7 @@ function Row({ item, node, ui, onOpen, fields, fold, act, onAsk, busy, hold, tag
           {line ? <ScheduleLine line={line} /> : null}
           {/* A prompt that waits for its session to be idle: the engine's deadline in this device's time (`wait_until`). */}
           {item.wait_until ? <Box className="h5-attention-waiting" role="status" sx={{ mt: 0.25, typography: 'body2', color: 'info.light', overflowWrap: 'anywhere' }}>{waiting}</Box> : null}
-          {second ? <Box className="h5-attention-result" translate="no" sx={{ mt: 0.25, typography: 'body2', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{itemText(item, second.text, t)}</Box> : null}
+          {second ? <Box className="h5-attention-result" translate="no" sx={{ mt: 0.25, typography: 'body2', color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.source === 'access-log' ? t(second.text) : itemText(item, second.text, t)}</Box> : null}
           {/* A change made here while the item's device was offline: shown at once, sent when it is back (or not sent, when it was changed there first). */}
           {pending ? <Box className="h5-attention-pending" sx={{ mt: 0.25, typography: 'caption', color: 'info.light', overflowWrap: 'anywhere' }}>{t(`Will be sent to ${keep(ownerName)}`)}</Box> : null}
           {dropped ? <Box className="h5-attention-dropped" sx={{ mt: 0.25, typography: 'caption', color: 'warning.light', overflowWrap: 'anywhere' }}>{t(`Not sent: it was changed on ${keep(ownerName)} first`)}</Box> : null}
@@ -904,7 +904,7 @@ export function AttentionPanel({ state, ui }) {
     else if (id === 'later') { if (later) later(event); }
     else if (id === 'retry') void rows.runNow(entry);
     else if (id === 'send_back') rows.sendBack(entry);
-    else if (id === 'security') { leave(); ui.actions.openSettings('access-devices'); }
+    else if (id === 'security') void rows.notMe(entry);
     else if (id === 'sessions') {
       if (ui.actions.openRestartList) { if (!side) leave(); ui.actions.openRestartList(); } else setEditing(keyOf(entry));
     } else if (ASK_RUN[id]) act(entry, ASK_RUN[id]);

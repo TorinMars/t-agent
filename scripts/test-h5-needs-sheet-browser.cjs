@@ -88,6 +88,8 @@ async function openPage(browser, { viewport, touch = false, items = freshItems()
       const found = db.items.find(entry => entry.id === Number(one[1]));
       if (!found) return json({ error: 'NOT_FOUND' }, 404);
       Object.assign(found, body, { updated_at: new Date().toISOString() });
+      // The engine's access log signs the device out and writes the outcome (services/access-log.js).
+      if (body.status === 'cancelled' && body.result === 'Not me') found.result = 'Not me: signed out, 2 sessions ended';
       return json(found);
     }
     if (one && method === 'GET') return json({ item: db.items.find(entry => entry.id === Number(one[1])), events: [] });
@@ -441,7 +443,7 @@ async function askChecks(browser, { viewport, touch = false, zh = false }) {
   await shot(page, `needs-sheet-asks-${suffix}.png`);
   if (touch) { await page.evaluate(() => { const body = document.querySelector('#h5-needs-body'); body.scrollTop = body.scrollHeight; }); await shot(page, `needs-sheet-asks-end-${suffix}.png`); }
   if (!zh) {
-    // Send back asks for the reason first; "It was me" closes the sign-in; "Not me" opens the devices of Settings.
+    // Send back asks for the reason first; "It was me" closes the sign-in ("Not me": notMeChecks).
     await page.locator('#h5-needs-sheet .h5-needs-row[data-key="local:14"] [data-action="mark-as-done"]').click();
     await page.waitForFunction(() => !document.querySelector('#h5-needs-sheet .h5-needs-row[data-key="local:14"]'));
     assert.deepEqual(patches(calls).at(-1), ['/api/attention/14', { status: 'done' }]);
@@ -503,15 +505,6 @@ async function retryChecks(browser) {
   await page.waitForFunction(() => window.H5UI.get().restartList && window.H5UI.get().restartList.open && !window.H5UI.get().needsOpen);
   await made.context.close();
 
-  // "Not me" opens Settings at "Devices and sign-ins".
-  made = await start({ width: 1440, height: 900 }, false);
-  page = made.page;
-  await page.evaluate(() => window.H5UI.actions.openNeeds());
-  await page.locator(`${sheetRow(14)} [data-action="security"]`).click();
-  await page.locator('#h5-sec-access-devices').waitFor({ state: 'visible' });
-  assert.equal(await needsOpen(page), false);
-  await made.context.close();
-
   // The list: the retry there too; "Send back" with no reason is sent without one and the row leaves Needs you.
   made = await start({ width: 1440, height: 900 }, false);
   ({ page, calls } = made);
@@ -532,6 +525,68 @@ async function retryChecks(browser) {
   await made.context.close();
 }
 
+// "Not me" of a sign-in check, from the sheet and from the list: a question first (Cancel sends nothing), then one item update and the outcome the
+// engine wrote; nothing is opened in Settings. A wrong-codes alert and an engine that is too old get a notice and no request.
+async function notMeChecks(browser, { viewport, touch }) {
+  const size = touch ? 390 : 1440;
+  const items = [
+    item(14, 'waiting_user', { title: 'New sign-in from Linux', source: 'access-log' }),
+    item(19, 'waiting_user', { title: 'New sign-in from Windows', source: 'access-log' }),
+    item(20, 'waiting_user', { title: '5 wrong codes from IP 198.51.100.66 in 10 minutes', source: 'access-log' }),
+  ];
+  const { context, page, calls } = await openPage(browser, { viewport, touch, items });
+  await page.waitForFunction(() => window.H5UI && window.H5UI.get().attention.status === 'ready');
+  const press = locator => (touch ? locator.tap() : locator.click());
+  const sheetRow = id => `#h5-needs-sheet .h5-needs-row[data-key="local:${id}"]`;
+  const listRow = id => `#h5-attention-sheet .h5-attention-row[data-id="${id}"]`;
+  const noSettings = async () => assert.equal(await page.locator('#h5-sec-access-devices').count(), 0, 'Settings is not opened');
+  const ask = async (row, id, title, shotName) => {
+    await press(page.locator(`${row} [data-action="security"]`));
+    const dialog = page.locator('#h5-confirm');
+    await dialog.locator('#h5-confirm-title').waitFor();
+    assert.equal(await dialog.locator('#h5-confirm-title').textContent(), 'Sign this device out?');
+    assert.equal(await dialog.locator('#h5-confirm-body').textContent(), `${title}It must sign in again with a code.`);
+    assert.equal(await dialog.locator('#h5-confirm-accept').textContent(), 'Sign out');
+    assert.ok(await dialog.locator('#h5-confirm-accept').evaluate(node => node.classList.contains('MuiButton-colorError')));
+    await page.waitForTimeout(400);
+    if (shotName) await shot(page, shotName);
+    const before = patches(calls).length;
+    await press(dialog.locator('#h5-confirm-cancel'));
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(patches(calls).length, before, 'Cancel sends nothing');
+    await press(page.locator(`${row} [data-action="security"]`));
+    await press(page.locator('#h5-confirm-accept'));
+    await page.waitForFunction(() => [...document.querySelectorAll('.h5-notice')].some(node => node.textContent.includes('Not me: signed out, 2 sessions ended')));
+    assert.deepEqual(patches(calls).slice(before), [[`/api/attention/${id}`, { status: 'cancelled', result: 'Not me' }]]);
+    await noSettings();
+  };
+  if (touch) { await openNeeds(page); await still(page); } else await page.evaluate(() => window.H5UI.actions.openNeeds());
+  await page.locator(sheetRow(14)).waitFor();
+  await ask(sheetRow(14), 14, 'New sign-in from Linux', `not-me-dialog-${size}.png`);
+  await press(page.locator(`${sheetRow(20)} [data-action="security"]`));
+  await page.waitForFunction(() => [...document.querySelectorAll('.h5-notice')].some(node => node.textContent.includes('No device signed in with those codes')));
+  assert.equal(await page.locator('#h5-confirm').count(), 0);
+  assert.equal(patches(calls).length, 1, 'nothing is sent for wrong codes');
+  await page.evaluate(() => window.H5UI.actions.closeNeeds());
+  await page.waitForFunction(() => !document.querySelector('#h5-needs-sheet .h5-needs-row'));
+  await page.evaluate(() => window.H5UI.actions.openAttention());
+  await page.locator(listRow(19)).waitFor();
+  await page.waitForTimeout(500);
+  await ask(listRow(19), 19, 'New sign-in from Windows');
+
+  // An item of a linked engine that does not list `access:not-me`.
+  await page.route(`${ORIGIN}/api/remote-servers/9/attention*`, route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ items: [item(21, 'waiting_user', { title: 'New sign-in from Mac', source: 'access-log' })], host: 'K01' }) }));
+  await page.evaluate(() => window.H5UI.set({ sources: [{ key: 'local', label: 'This machine', name: 'T01', listed: true, capabilities: null }, { key: 'remote:9', label: 'K01', name: 'K01', listed: true, capabilities: ['attention:remote'] }] }));
+  const old = '#h5-attention-sheet .h5-attention-row[data-key="remote:9:21"]';
+  await page.locator(old).waitFor();
+  await press(page.locator(`${old} [data-action="security"]`));
+  await page.waitForFunction(() => [...document.querySelectorAll('.h5-notice')].some(node => node.textContent.includes('Update T-Agent on K01 to sign that device out from here')));
+  assert.equal(await page.locator('#h5-confirm').count(), 0);
+  assert.equal(patches(calls).length, 2);
+  await noSettings();
+  await context.close();
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -547,6 +602,9 @@ async function retryChecks(browser) {
     console.log('needs sheet, one ask of each kind: ok');
     await retryChecks(browser);
     console.log('needs sheet, retry and the other buttons: ok');
+    await notMeChecks(browser, { viewport: { width: 1440, height: 900 }, touch: false });
+    await notMeChecks(browser, { viewport: { width: 390, height: 844 }, touch: true });
+    console.log('needs sheet, "Not me": ok');
   } finally {
     await browser.close();
   }

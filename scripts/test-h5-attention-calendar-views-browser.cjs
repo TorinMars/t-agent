@@ -203,6 +203,13 @@ async function swipe(page, selector, dx) {
 }
 const shot = async (page, name) => { if (SHOTS) { await quiet(page); await page.screenshot({ path: path.join(SHOTS, name) }); } };
 
+// The dialog plays its exit: it is still in the page a moment after it is closed, and gone after ("One dialog pattern" in docs/design/page-dialogs.md).
+async function closesWithExit(page, button, dialog) {
+  const held = await page.evaluate(([press, box]) => { document.querySelector(press).click(); return new Promise(done => setTimeout(() => done(Boolean(document.querySelector(box))), 30)); }, [button, dialog]);
+  assert.ok(held, `${dialog} plays its exit`);
+  await page.locator(dialog).waitFor({ state: 'detached' });
+}
+
 async function testPhone(browser) {
   const world = makeWorld();
   const { context, page } = await openPage(browser, world, { viewport: { width: 390, height: 844 } });
@@ -341,8 +348,7 @@ async function testComputer(browser) {
   await cell(page, '2026-11-27').dblclick();
   await page.locator('#h5-cal-new').waitFor();
   assert.deepEqual([await page.locator('#h5-attention-once-date').inputValue(), await page.locator('#h5-attention-once-time').inputValue()], ['2026-11-27', '09:00']);
-  await page.locator('#h5-cal-new-cancel').click();
-  await page.locator('#h5-cal-new').waitFor({ state: 'hidden' });
+  await closesWithExit(page, '#h5-cal-new-cancel', '#h5-cal-new');
   await cell(page, '2026-11-26').click();
   await page.locator('#h5-cal-day-open').click();
   await page.locator('#h5-attention-calendar[data-view="day"]').waitFor();
@@ -423,8 +429,7 @@ async function testComputer(browser) {
   await page.locator('.h5-search-result[data-key="local:5"]').waitFor();
   assert.equal(await page.locator('.h5-search-result[data-key="local:5"] .h5-search-title').textContent(), 'Wedding anniversary · 9th anniversary');
   await shot(page, 'views-search-1440.png');
-  await page.keyboard.press('Escape');
-  await page.locator('#h5-attention-search-view').waitFor({ state: 'detached' });
+  await closesWithExit(page, '#h5-search-back', '#h5-attention-search-view');
   assert.equal(await page.locator(`${SHEET} .h5-attention-panel`).isVisible(), true, 'the panel stays');
   assert.deepEqual(world.errors, []);
   await context.close();

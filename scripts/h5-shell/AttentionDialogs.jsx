@@ -598,7 +598,7 @@ export function ScheduleFields({ form, setForm, item, state, fixed = false, year
 // While the form has edits a press outside does nothing, and Escape, Close, Cancel and Back ask "Discard changes?". When the task changes on its engine
 // meanwhile, a notice line offers Reload (the fields the person did not touch take the new values). The history is read when it opens.
 // `owner`: the engine entry of the item's engine; a read copy of an offline engine says since when it is as shown, and that its history is kept there.
-export function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui, onClose, onLeave, onOpen, onMove }) {
+export function EditDialog({ item, items, fields, movable, tag, owner, state, wide, ui, onClose, onLeave, onOpen, onMove, held }) {
   const key = keyOf(item);
   // "When" and "Then" for an engine whose items carry a schedule (an older engine's edit view has neither).
   const timed = hasSchedule(items.filter(entry => engineOf(entry) === engineOf(item)));
@@ -736,8 +736,8 @@ export function EditDialog({ item, items, fields, movable, tag, owner, state, wi
     // one-line field saves, Escape closes (asks first with edits); the title row has the close button, the actions row Delete (error colour, at the
     // start), Cancel and Save.
     <Dialog
-      open={sheet.open} onClose={requestClose} {...screenDialog(!wide)} fullWidth maxWidth="sm" aria-labelledby="h5-attention-edit-title" id="h5-attention-edit"
-      slotProps={{ transition: { onExited: sheet.onExited }, paper: { component: 'form', noValidate: true, onSubmit: event => void save(event), sx: wide ? null : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
+      open={sheet.open && held.open} onClose={requestClose} {...screenDialog(!wide)} fullWidth maxWidth="sm" aria-labelledby="h5-attention-edit-title" id="h5-attention-edit"
+      slotProps={{ transition: { onExited: () => { held.slotProps.transition.onExited(); sheet.onExited(); } }, paper: { component: 'form', noValidate: true, onSubmit: event => void save(event), sx: wide ? null : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
     >
       <DialogTitle component="div" sx={{ display: 'flex', alignItems: 'center', gap: 1, pr: 1, py: 1 }}>
         <Typography id="h5-attention-edit-title" variant="h6" component="h2" sx={{ flex: '0 1 auto' }}>{t('Edit task')}</Typography>

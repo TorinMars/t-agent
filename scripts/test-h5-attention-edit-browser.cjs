@@ -198,6 +198,13 @@ const openEdit = async (page, id) => {
 };
 const descendants = (items, id) => items.filter(entry => entry.parent_id === id).flatMap(entry => [entry.id, ...descendants(items, entry.id)]);
 
+// The dialog plays its exit: it is still in the page a moment after it is closed, and gone after ("One dialog pattern" in docs/design/page-dialogs.md).
+async function closesWithExit(page, button, dialog) {
+  const held = await page.evaluate(([press, box]) => { document.querySelector(press).click(); return new Promise(done => setTimeout(() => done(Boolean(document.querySelector(box))), 30)); }, [button, dialog]);
+  assert.ok(held, `${dialog} plays its exit`);
+  await page.locator(dialog).waitFor({ state: 'detached' });
+}
+
 async function testEdit(browser) {
   const { context, page, errors, calls, db } = await openPage(browser, { viewport: { width: 1440, height: 900 }, touch: false });
   await openSheet(page, 'click');
@@ -291,8 +298,7 @@ async function testEdit(browser) {
   // 5. Move up / down / to top are hidden for a scheduled task and shown for a plain one.
   await openEdit(page, 7);
   assert.equal(await page.locator('#h5-attention-edit-move').count(), 0, 'a scheduled task is listed by time');
-  await page.keyboard.press('Escape');
-  await edit.waitFor({ state: 'hidden' });
+  await closesWithExit(page, '#h5-attention-edit-close', '#h5-attention-edit');
   await openEdit(page, 5);
   assert.equal(await page.locator('#h5-attention-move-up').count(), 1);
 

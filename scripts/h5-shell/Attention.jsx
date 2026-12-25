@@ -1004,15 +1004,17 @@ export function AttentionPanel({ state, ui }) {
           />
         </BottomSheet>
       ) : null}
-      {searching ? <AttentionSearch items={items} dense={dense} wide={side} tagOf={tagOf} onOpen={key => { setSearching(false); setEditing(key); }} onClose={() => setSearching(false)} /> : null}
+      <Held value={searching}>{(shown, held) => <AttentionSearch items={items} dense={dense} wide={side} tagOf={tagOf} onOpen={key => { setSearching(false); setEditing(key); }} onClose={() => setSearching(false)} held={held} />}</Held>
       <Held value={reasonItem}>{(item, held) => <RejectDialog key={keyOf(item)} item={item} sendBack={rows.sendingBack} onCancel={() => setReasoning(null)} onReject={rows.submitReason} held={held} />}</Held>
       {/* onLeave: the user goes to a terminal or a file from the context card; the edit view closes, and on a phone the sheet too. */}
-      {item ? (
-        <EditDialog
-          key={keyOf(item)} item={item} items={items} fields={fieldsOf(engineOf(item))} movable={movableOf(engineOf(item))} tag={tagOf(engineOf(item))} owner={tags.get(engineOf(item)) || null} state={state} wide={side} ui={ui} onClose={() => setEditing(null)}
-          onLeave={() => { setEditing(null); ui.actions.closeAttention(); }} onOpen={setEditing} onMove={move}
-        />
-      ) : null}
+      <Held value={item}>
+        {(shown, held) => (
+          <EditDialog
+            key={keyOf(shown)} item={shown} items={items} fields={fieldsOf(engineOf(shown))} movable={movableOf(engineOf(shown))} tag={tagOf(engineOf(shown))} owner={tags.get(engineOf(shown)) || null} state={state} wide={side} ui={ui} onClose={() => setEditing(null)}
+            onLeave={() => { setEditing(null); ui.actions.closeAttention(); }} onOpen={setEditing} onMove={move} held={held}
+          />
+        )}
+      </Held>
     </>
   );
   if (side) {

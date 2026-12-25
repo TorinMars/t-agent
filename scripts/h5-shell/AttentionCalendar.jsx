@@ -240,7 +240,7 @@ const NO_DURATION = { duration: '', durationCustom: false, allDay: false, endInp
 // The dialog (the one pattern; full screen on a phone, a long form): chips One-off / Repeats / Birthday / Anniversary, then the fields of that kind,
 // and "on <engine>" when several engines take new items (the same choice as the list's quick add). Save: POST <engine> { title, schedule,
 // then_action }. Birthday and Anniversary only on an engine with `attention:yearly`; another one says "This computer needs an update first".
-function NewEventDialog({ ui, state, engines, date, slot, wide, onClose }) {
+function NewEventDialog({ ui, state, engines, date, slot, wide, onClose, held }) {
   const [kind, setKind] = useState('once');
   const [form, setForm] = useState(() => newForm(date, slotDefaults(date, slot)));
   const [initial] = useState(form); // the form as it opened: a different one has edits ("Discard changes?")
@@ -296,8 +296,8 @@ function NewEventDialog({ ui, state, engines, date, slot, wide, onClose }) {
   };
   return (
     <Dialog
-      open={sheet.open} onClose={requestClose} {...screenDialog(!wide)} fullWidth maxWidth="sm" aria-labelledby="h5-cal-new-title" id="h5-cal-new"
-      slotProps={{ transition: { onExited: sheet.onExited }, paper: { component: 'form', noValidate: true, onSubmit: event => void save(event), sx: wide ? null : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
+      open={sheet.open && held.open} onClose={requestClose} {...screenDialog(!wide)} fullWidth maxWidth="sm" aria-labelledby="h5-cal-new-title" id="h5-cal-new"
+      slotProps={{ transition: { onExited: () => { held.slotProps.transition.onExited(); sheet.onExited(); } }, paper: { component: 'form', noValidate: true, onSubmit: event => void save(event), sx: wide ? null : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
     >
       <DialogTitle component="div" sx={{ display: 'flex', alignItems: 'center', gap: 1, pr: 1, py: 1 }}>
         <Typography id="h5-cal-new-title" variant="h6" component="h2" sx={{ flex: '1 1 auto' }}>{t('New event')}</Typography>
@@ -569,7 +569,7 @@ export function AttentionCalendar({ ui, state, items, wide, open, tagOf, onOpen,
           <Icon name="add" size={24} />
         </Fab>
       )}
-      {adding ? <NewEventDialog ui={ui} state={state} engines={engines} date={adding.date} slot={adding.minutes} wide={wide} onClose={() => setAdding(null)} /> : null}
+      <Held value={adding}>{(shown, held) => <NewEventDialog ui={ui} state={state} engines={engines} date={shown.date} slot={shown.minutes} wide={wide} onClose={() => setAdding(null)} held={held} />}</Held>
       <Held value={undated}>{(shown, held) => <UndatedDialog items={noDate} tagOf={tagOf} onOpen={key => { setUndated(false); onOpen(key); }} onClose={() => setUndated(false)} held={held} />}</Held>
     </Box>
   );

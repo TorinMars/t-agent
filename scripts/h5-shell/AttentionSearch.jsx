@@ -109,7 +109,7 @@ function ResultRow({ result, query, tag, thisYear, onOpen, dense }) {
 }
 
 const CHIP_SX = theme => ({ height: 32, minWidth: 44, borderRadius: '16px', [TOUCH]: { height: 44, borderRadius: '22px' }, '&.h5-on': { bgcolor: alpha(theme.palette.primary.main, 0.16), borderColor: theme.palette.primary.main, color: theme.palette.primary.light } });
-export function AttentionSearch({ items, dense, wide, tagOf, onOpen, onClose }) {
+export function AttentionSearch({ items, dense, wide, tagOf, onOpen, onClose, held }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [finished, setFinished] = useState(false);
@@ -126,8 +126,8 @@ export function AttentionSearch({ items, dense, wide, tagOf, onOpen, onClose }) 
   );
   return (
     <Dialog
-      open={sheet.open} onClose={close} {...screenDialog(!wide)} fullWidth maxWidth="sm" id="h5-attention-search-view" aria-label={t('Search')}
-      slotProps={{ transition: { onExited: sheet.onExited }, paper: { sx: wide ? { height: 'min(720px, calc(100vh - 64px))' } : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
+      open={sheet.open && held.open} onClose={close} {...screenDialog(!wide)} fullWidth maxWidth="sm" id="h5-attention-search-view" aria-label={t('Search')}
+      slotProps={{ transition: { onExited: () => { held.slotProps.transition.onExited(); sheet.onExited(); } }, paper: { sx: wide ? { height: 'min(720px, calc(100vh - 64px))' } : { pt: 'env(safe-area-inset-top)', pb: 'env(safe-area-inset-bottom)' } } }}
     >
       <Box sx={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5, minHeight: 56, px: 1, borderBottom: 1, borderColor: 'divider' }}>
         {/* One way out, a back arrow at the left on both layouts; the only X is the field's Clear. */}

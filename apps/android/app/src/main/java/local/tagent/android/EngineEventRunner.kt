@@ -31,8 +31,6 @@ object EngineEventRunner {
                 EventAction.FETCH_APPS -> VpnSync.fetchApps(app, base) { changed -> if (changed) VpnApplier.newData(app, VpnApply.Pending.APPS) }
                 // SkipAdService reads the new copy at its next window change (SkipRulesFile.read sees the file's new time and size).
                 EventAction.FETCH_SKIP_RULES -> SkipRulesSync.fetch(app, base, force = true)
-                EventAction.APPLY_NODES -> EngineNodesRunner.onEvent(app, base, event)
-                EventAction.FETCH_FILES -> EngineFilesRunner.syncSoon(app)
                 EventAction.FETCH_CLIPBOARD -> ClipboardSync.receive(app, base)
                 EventAction.MESH_WAKE -> Live.background { MeshController.handleEvent(app, event) }
                 EventAction.CHECK_UPDATE -> {

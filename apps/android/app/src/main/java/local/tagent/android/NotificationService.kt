@@ -333,10 +333,9 @@ class NotificationService : Service() {
             val immediate = state != NotifyConnection.CONNECTED
             val asked = PollWait.askedWhen(!immediate, learning.askS(System.currentTimeMillis()))
             networkChanged = false
-            VpnRuntime.pollWaitMs = maxOf(asked, 0) * 1000L
             val started = SystemClock.elapsedRealtime()
             val poll = HttpCall(
-                "GET", Notices.pollUrl(base, NoticeSeq.after(saved), asked, vpn = VpnRuntime.running), cookie, agent,
+                "GET", Notices.pollUrl(base, NoticeSeq.after(saved), asked), cookie, agent,
                 mapOf("X-T-Agent-Device" to device), readTimeoutMs = PollWait.readTimeoutMs(asked),
             )
             call = poll
@@ -345,9 +344,8 @@ class NotificationService : Service() {
             call = null
             if (stopped) return
             val elapsed = SystemClock.elapsedRealtime() - started
-            // A poll that ended is a wake-up the phone has anyway: the nodes in use are told to the engine then ("Node tests" in
-            // docs/design/vpn-engine-core.md).
-            try { EngineNodesRunner.wake(this); EngineFilesRunner.wake(this) } catch (e: RuntimeException) { /* the notices go on */ }
+            // A poll that ended is a wake-up the phone has anyway: the VPN log is sent then, and an old profile is fetched.
+            try { VpnWake.wake(this) } catch (e: RuntimeException) { /* the notices go on */ }
             // The phone's network changed and the poll was ended for it: ask again at once on the new network (not a failure, and not a cut).
             if (networkChanged) {
                 networkChanged = false
@@ -438,7 +436,6 @@ class NotificationService : Service() {
     private fun handle(saved: Long?, answer: PollAnswer, bases: List<String>, base: String): Boolean {
         var shown = false
         if (answer is PollAnswer.Notices) {
-            answer.vpn?.let { EngineNodesRunner.pollInfo(it) }
             AppLocale.learn(this, answer.language) // the person's language of the page, as the engine keeps it
             val events = EngineEvents.fresh(saved, answer.events)
             if (events.isNotEmpty()) {

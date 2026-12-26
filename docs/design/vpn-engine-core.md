@@ -6,6 +6,8 @@
 
 ## What this is
 
+**2026-12-26:** since this change the Android app no longer asks for or applies the engine's node choices and no longer mirrors the engine's files. It runs the profile's groups as the profile says and asks the engine only for the profile ("The core's settings for power" in [android-vpn.md](android-vpn.md)). What the sections below say about "The phone" describes app versions up to v2.364.
+
 The phone's VPN core used to do all of the VPN's background work itself: the periodic delay tests of its url-test and fallback groups (a radio wake-up per group and interval, all day). Since v2.237 the **main engine** runs a *twin* of the phone's core: the same profile, no tunnel and no inbound at all. The twin tests the nodes with real proxy requests, and the phone only takes the result (the user's request, T-Attention task 315). Since the node watch of 2026-12-19 (T-Attention task 421) the twin runs **all the time** (not only while a phone's VPN is on) and tests **every node of the subscription one by one**, a full round a minute, so the engine knows which nodes work at every moment and tells the phone at once when the set of dead nodes changes. Since v2.238 the twin's downloads (the rule sets and node sets of the profile's http providers, and the geo databases) are mirrored to the phone too, so the phone's core does not fetch them itself. The phone's core still switches by itself when the chosen node fails for it: **the engine's result is a starting point, not a rule** (the VPN screen says so).
 
 Step 1 (v2.235) was the event channel on the app's long poll ("Events" in [android-app.md](android-app.md)); this is step 2.

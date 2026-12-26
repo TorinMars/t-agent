@@ -76,11 +76,12 @@ class EngineEventsTest {
         assertEquals(EventAction.FETCH_APPS, EngineEvents.actionFor("vpn-apps"))
         assertEquals(EventAction.FETCH_SKIP_RULES, EngineEvents.actionFor("skip-rules"))
         assertEquals(EventAction.CHECK_UPDATE, EngineEvents.actionFor("app-update"))
-        assertEquals(EventAction.APPLY_NODES, EngineEvents.actionFor("vpn-nodes"))
-        assertEquals(EventAction.FETCH_FILES, EngineEvents.actionFor("vpn-files"))
+        // Topics of the node choices and file mirror that an engine may still send: this phone ignores them.
+        assertNull(EngineEvents.actionFor("vpn-nodes"))
+        assertNull(EngineEvents.actionFor("vpn-files"))
         assertEquals(EventAction.MESH_WAKE, EngineEvents.actionFor("mesh-wake"))
         assertNull(EngineEvents.actionFor("core-test"))
-        assertEquals(listOf("vpn-profile", "vpn-apps", "skip-rules", "app-update", "vpn-nodes", "vpn-files", "mesh-wake", "clipboard"), EngineEvents.ACTIONS.keys.toList())
+        assertEquals(listOf("vpn-profile", "vpn-apps", "skip-rules", "app-update", "mesh-wake", "clipboard"), EngineEvents.ACTIONS.keys.toList())
         assertEquals("one action per topic", EventAction.values().toSet(), EngineEvents.ACTIONS.values.toSet())
     }
 

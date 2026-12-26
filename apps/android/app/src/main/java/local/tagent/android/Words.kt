@@ -9,7 +9,8 @@ import local.tagent.android.core.Capture
 import local.tagent.android.core.FanButton
 import local.tagent.android.core.FanGroup
 import local.tagent.android.core.GestureSlot
-import local.tagent.android.core.EngineNodes
+import local.tagent.android.core.Ago
+import local.tagent.android.core.AgoUnit
 import local.tagent.android.core.FetchFailure
 import local.tagent.android.core.FetchReason
 import local.tagent.android.core.GestureAction
@@ -19,7 +20,6 @@ import local.tagent.android.core.Notices
 import local.tagent.android.core.PairingError
 import local.tagent.android.core.PickOutcome
 import local.tagent.android.core.PickReport
-import local.tagent.android.core.SelectFailover
 import local.tagent.android.core.PlaylistImportException
 import local.tagent.android.core.SkipRulesTransfer
 import local.tagent.android.core.UnreachableLine
@@ -140,10 +140,10 @@ object Words {
     }
 
     /** "just now", "2 min ago", "3 h ago". */
-    fun ago(context: Context, ago: EngineNodes.Ago): String = when (ago.unit) {
-        EngineNodes.AgoUnit.NOW -> context.getString(R.string.ago_now)
-        EngineNodes.AgoUnit.MINUTES -> context.getString(R.string.ago_minutes, ago.count)
-        EngineNodes.AgoUnit.HOURS -> context.getString(R.string.ago_hours, ago.count)
+    fun ago(context: Context, ago: Ago): String = when (ago.unit) {
+        AgoUnit.NOW -> context.getString(R.string.ago_now)
+        AgoUnit.MINUTES -> context.getString(R.string.ago_minutes, ago.count)
+        AgoUnit.HOURS -> context.getString(R.string.ago_hours, ago.count)
     }
 
     /** The extra line under "Can't reach <engine>" in App settings › Notifications: "Last try 2 min ago: connection refused". */
@@ -164,51 +164,6 @@ object Words {
             UnreachableReason.Kind.BAD_ANSWER -> context.getString(R.string.unreachable_bad_answer)
             UnreachableReason.Kind.NO_LOGIN -> context.getString(R.string.unreachable_no_login)
             UnreachableReason.Kind.OTHER -> context.getString(R.string.unreachable_other)
-        },
-    )
-
-    /** The line of the engine's core on the VPN screen. */
-    fun engineCore(context: Context, line: EngineNodes.CoreLine): String = when (line.state) {
-        EngineNodes.CoreState.UNSUPPORTED -> context.getString(R.string.vpn_engine_core_unsupported)
-        EngineNodes.CoreState.OFF -> context.getString(R.string.vpn_engine_core_off)
-        EngineNodes.CoreState.DOWNLOADING -> context.getString(R.string.vpn_engine_core_downloading, line.detail.orEmpty())
-        EngineNodes.CoreState.FAILED -> context.getString(R.string.vpn_engine_core_failed, line.detail ?: context.getString(R.string.vpn_engine_core_download_failed))
-        EngineNodes.CoreState.READY -> context.getString(R.string.vpn_engine_core_ready, line.detail.orEmpty())
-        EngineNodes.CoreState.READY_RUNNING -> context.getString(R.string.vpn_engine_core_running, line.detail.orEmpty())
-        EngineNodes.CoreState.NOT_DOWNLOADED -> context.getString(R.string.vpn_engine_core_not_downloaded)
-    }
-
-    /** "Nodes tested 2 min ago by T01: Auto → HK 01 + 2 more". */
-    fun nodesTested(context: Context, tested: EngineNodes.Tested, engineName: String): String {
-        val choice = tested.choice
-        val first = context.getString(R.string.vpn_engine_choice, choice.group, choice.proxy)
-        val all = if (choice.more > 0) context.resources.getQuantityString(R.plurals.vpn_engine_choice_more, choice.more, first, choice.more) else first
-        return context.getString(R.string.vpn_engine_tested, ago(context, EngineNodes.ago(tested.agoMs)), engineName, all)
-    }
-
-    fun nodeHealth(context: Context, counts: SelectFailover.Counts, agoMs: Long): String =
-        context.getString(R.string.vpn_engine_health_value, counts.working, counts.dead, ago(context, EngineNodes.ago(agoMs)))
-
-    /** "GPT: switched from A to B (A not reachable from the engine)", or the return to the person's pick. */
-    fun selectSwitch(context: Context, switch: SelectFailover.Switch, phoneFailed: Boolean = false): String =
-        if (switch.back) context.getString(R.string.vpn_engine_switch_back, switch.group, switch.to, switch.from)
-        else context.getString(if (phoneFailed) R.string.vpn_engine_switch_failed else R.string.vpn_engine_switch_dead, switch.group, switch.from, switch.to)
-
-    /** The hint of a run in engine mode ([EngineMode.hint]): "T01 not reachable for 3 min: nodes are not being tested. Turn off ..."; [minutes] since the cause began. */
-    fun engineHint(context: Context, reason: local.tagent.android.core.EngineMode.Reason, engine: String, minutes: Long): String = context.getString(
-        when (reason) {
-            local.tagent.android.core.EngineMode.Reason.UNREACHABLE -> R.string.vpn_engine_hint_unreachable
-            local.tagent.android.core.EngineMode.Reason.STALE -> R.string.vpn_engine_hint_stale
-        },
-        engine, minutes.toInt(),
-    )
-
-    fun phoneLine(context: Context, line: EngineNodes.PhoneLine): String = context.getString(
-        when (line) {
-            EngineNodes.PhoneLine.STARTING_POINT -> R.string.vpn_engine_starting_point
-            EngineNodes.PhoneLine.CHOICE_OFF -> R.string.vpn_engine_phone_choice_off
-            EngineNodes.PhoneLine.SWITCH_OFF -> R.string.vpn_engine_phone_switch_off
-            EngineNodes.PhoneLine.NOT_ASKED -> R.string.vpn_engine_phone_not_asked
         },
     )
 

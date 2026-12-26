@@ -172,8 +172,8 @@ object Subscriptions {
 
     // ---- The running core changes subscription ("The profile on the phone" in docs/design/android-vpn.md) ----
 
-    /** The files of the core's folder that do not belong to one subscription: its cache of choices, the geo databases and the engine's mirror (checked by address). */
-    private val SHARED_FILES = setOf("cache.db", "engine", "Country.mmdb", "geoip.metadb", "geoip.db", "GeoIP.dat", "GeoSite.dat", "ASN.mmdb")
+    /** The files of the core's folder that do not belong to one subscription: its cache of choices and the geo databases. */
+    private val SHARED_FILES = setOf("cache.db", "Country.mmdb", "geoip.metadb", "geoip.db", "GeoIP.dat", "GeoSite.dat", "ASN.mmdb")
 
     fun keptInHome(name: String): Boolean = name in SHARED_FILES
 

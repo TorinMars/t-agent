@@ -52,7 +52,7 @@ Android's own Always-on starts the service at boot with the action `android.net.
 
 ## No network yet
 
-Starting needs no network: the profile is on the phone, the tunnel is set up locally, the core waits for its controller and not for the internet, and the question to the main engine about node tests gives up after at most 5 seconds (the phone then tests by itself). The first connections simply wait for a network like any app's. Only a core without its geo databases (a first start that never finished) needs the network to start. So when a restore's start fails while the phone has no network other than a VPN (`VpnRestorer.networkUp`), it waits once for one: a network callback registered only for that wait (`OnceWait`: the first network or 10 minutes, whichever comes first, then the callback is unregistered), and then the same rules decide again. Not on a timer, and at most once per process.
+Starting needs no network: the profile is on the phone, the tunnel is set up locally, the core waits for its controller and not for the internet, and the fetch of the profile at a start gives up after a few seconds (the copy on the phone is then used). The first connections simply wait for a network like any app's. Only a core without its geo databases (a first start that never finished) needs the network to start. So when a restore's start fails while the phone has no network other than a VPN (`VpnRestorer.networkUp`), it waits once for one: a network callback registered only for that wait (`OnceWait`: the first network or 10 minutes, whichever comes first, then the callback is unregistered), and then the same rules decide again. Not on a timer, and at most once per process.
 
 ## What the person sees
 

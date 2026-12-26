@@ -53,8 +53,7 @@ data class PowerCounts(
     /** The engine's events the live connection ran, per topic ("Events" in docs/design/android-app.md). */
     val events: Map<String, Long> = emptyMap(),
     /**
-     * More counts by name ([EXTRA_NAMES]): the engine's node choices applied and the phone's own test rounds ("Node tests" in
-     * docs/design/vpn-engine-core.md). A 16th field of the record; a record without it still reads.
+     * More counts by name (the names below, and those of PollEnds and VpnRestore). A 16th field of the record; a record without it still reads.
      */
     val extra: Map<String, Long> = emptyMap(),
     /** The last [PollFailureRecord.KEEP] failed polls, oldest first. A 17th field of the record; a record without it still reads. */
@@ -93,13 +92,6 @@ data class PowerCounts(
         private const val FIELDS = 14
         private val TOPIC = Regex("^[a-z0-9-]{1,40}$")
         /** The names of [extra]. */
-        const val NODES_APPLIED = "nodes-applied"
-        const val OWN_TEST_ROUNDS = "own-test-rounds"
-        /** Switches of a select group the app made because its node was not reachable from the engine (and the returns to the person's pick). */
-        const val SELECT_SWITCHES = "select-switches"
-        /** Files mirrored from the engine, and their bytes by the network they came over (`file-bytes-wifi`, `-cellular`, `-other`). */
-        const val FILES_MIRRORED = "files-mirrored"
-        const val FILE_BYTES = "file-bytes-"
         /** Failed polls that did not make a cut (the first of two, a 502, a read time-out, a quick failure): the others are in `pollCuts`. */
         const val POLL_FAILS_NOT_CUT = "poll-fails-not-cut"
         /** Changed profiles that the running VPN core took in place, without a restart ("Applying a change" in docs/design/android-vpn.md). */
@@ -157,23 +149,6 @@ object PowerReport {
         val total = events.values.sum()
         if (total == 0L) return "Engine events: none"
         return "Engine events: $total (" + events.toSortedMap().filterValues { it > 0 }.entries.joinToString(", ") { "${it.key} ${it.value}" } + ")"
-    }
-
-    /** "VPN node tests: 3 choices of the engine applied, 1 test round of this phone": what the engine's tests saved and what the phone still did. */
-    fun nodesLine(extra: Map<String, Long>): String {
-        val applied = extra[PowerCounts.NODES_APPLIED] ?: 0L
-        val own = extra[PowerCounts.OWN_TEST_ROUNDS] ?: 0L
-        val switches = extra[PowerCounts.SELECT_SWITCHES] ?: 0L
-        val tail = if (switches > 0) ", $switches select-group ${if (switches == 1L) "switch" else "switches"}" else ""
-        return "VPN node tests: $applied ${if (applied == 1L) "choice" else "choices"} of the engine applied, $own test ${if (own == 1L) "round" else "rounds"} of this phone$tail"
-    }
-
-    /** "VPN files from the engine: 3, 1.2 MB over wifi, 0.0 MB over cellular". */
-    fun filesLine(extra: Map<String, Long>): String {
-        val files = extra[PowerCounts.FILES_MIRRORED] ?: 0L
-        val mb = { type: String -> "%.1f MB over %s".format(java.util.Locale.ROOT, (extra[PowerCounts.FILE_BYTES + type] ?: 0L) / 1_048_576.0, type) }
-        val other = extra[PowerCounts.FILE_BYTES + "other"] ?: 0L
-        return "VPN files from the engine: $files, ${mb("wifi")}, ${mb("cellular")}" + if (other > 0) ", ${mb("other")}" else ""
     }
 
     /** "VPN restored: 3 (boot 1, update 1, restart 1)": the VPN came back by itself (docs/design/android-vpn-coming-back.md; the names of VpnRestore.Reason). */
@@ -242,8 +217,6 @@ object PowerReport {
             "Page timers paused in the background: ${counts.pagePauses}",
             "Screen off: ${duration(counts.screenOffMs + screenOffNowMs)}",
             eventsLine(counts.events),
-            nodesLine(counts.extra),
-            filesLine(counts.extra),
             restoredLine(counts.extra),
         )
     }

@@ -87,7 +87,6 @@ class MihomoApiTest {
     fun pathsEncodeNamesWithSpacesSlashesAndNonAscii() {
         assertEquals("/proxies/node%20one", MihomoApi.selectPath("node one"))
         assertEquals("/proxies/a%2Fb", MihomoApi.selectPath("a/b"))
-        assertTrue(MihomoApi.delayPath("\u8282 \u70b9").startsWith("/proxies/%E8%8A%82%20%E7%82%B9/delay?timeout=5000&url=https%3A%2F%2F"))
         assertTrue(MihomoApi.groupDelayPath("Auto").startsWith("/group/Auto/delay?"))
         assertEquals("http://127.0.0.1:9091", MihomoApi.base(9091))
     }
@@ -96,5 +95,11 @@ class MihomoApiTest {
     fun bodies() {
         assertEquals("""{"mode":"global"}""", MihomoApi.modeBody("global"))
         assertEquals("""{"name":"a \"b\""}""", MihomoApi.selectBody("a \"b\""))
+    }
+
+    @Test
+    fun theAutomaticGroupsAreTheOnesAStartUnpins() {
+        val groups = listOf("URLTest", "Selector", "Fallback", "LoadBalance").map { MihomoApi.Group(it, it, null, emptyList()) }
+        assertEquals(listOf("URLTest", "Fallback"), MihomoApi.automaticGroups(groups))
     }
 }

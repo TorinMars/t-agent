@@ -16,7 +16,7 @@ object MihomoApi {
 
     /**
      * A group of proxies: `now` is the chosen one; only a Selector can be changed by the person. `testUrl` is the group's test address (url-test, fallback,
-     * load-balance); `fixed` the proxy a url-test or fallback group is pinned to (the main engine's choice), or null.
+     * load-balance); `fixed` the proxy a url-test or fallback group is pinned to, or null.
      */
     class Group(val name: String, val type: String, val now: String?, val proxies: List<Proxy>, val testUrl: String? = null, val fixed: String? = null) {
         val selectable: Boolean get() = type == "Selector"
@@ -34,7 +34,6 @@ object MihomoApi {
     fun reloadPath(): String = "/configs?force=false"
     fun reloadBody(config: String): String = Json.write(mapOf("payload" to config))
     fun selectPath(group: String): String = "/proxies/${encode(group)}"
-    fun delayPath(proxy: String): String = "/proxies/${encode(proxy)}/delay?timeout=$DELAY_TIMEOUT_MS&url=${encode(DELAY_TEST_URL)}"
     fun groupDelayPath(group: String, url: String = DELAY_TEST_URL): String = "/group/${encode(group)}/delay?timeout=$DELAY_TIMEOUT_MS&url=${encode(url)}"
 
     fun modeBody(mode: String): String = Json.write(mapOf("mode" to mode))
@@ -71,6 +70,12 @@ object MihomoApi {
         val rank = order.filterIsInstance<String>().withIndex().associate { it.value to it.index }
         return groups.filter { it.name != "GLOBAL" }.sortedBy { rank[it.name] ?: Int.MAX_VALUE } + groups.filter { it.name == "GLOBAL" }
     }
+
+    /**
+     * The url-test and fallback groups: a start drops the pin of each (`DELETE /proxies/<group>`), because `profile.store-selected` keeps in the core's
+     * cache what an older version of the app pinned.
+     */
+    fun automaticGroups(groups: List<Group>): List<String> = groups.filter { it.type == "URLTest" || it.type == "Fallback" }.map { it.name }
 
     /** The delay of a delay test (a number of milliseconds), or null when the proxy did not answer in time. */
     fun parseDelay(text: String): Int? =

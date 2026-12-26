@@ -43,8 +43,6 @@ sealed class PollAnswer {
         val seq: Long,
         val notices: List<Notice>,
         val events: List<EngineEvent> = emptyList(),
-        /** For a poll with `vpn=1`: whether the engine tests the nodes and how long ago it did ([EngineNodes.PollInfo]); null from an older engine. */
-        val vpn: EngineNodes.PollInfo? = null,
         /** The person's language of the page (`lang`, "en" or "zh"); null while the person never chose, and from an older engine ([AppLanguages.decide]). */
         val language: AppLanguage? = null,
         /** How many entries of `notices` and `events` could not be read and were left out (the Battery section's "Poll ends": [PollEnds]). */
@@ -101,11 +99,10 @@ object Notices {
     /**
      * The long poll's address: `<base>/api/android-notices?wait=<s>&events=1&quiet=1` with `after` once a seq is known; the service asks the wait of [PollWait].
      * `events=1` asks for the engine's events too ("Events" in docs/design/android-app.md); an older engine ignores it. `quiet=1` says the app knows
-     * quiet notices: the engine hands them only to a poll that says so. `vpn=1` while the VPN is on: the
-     * engine runs its twin core and tests the nodes for this phone ("Lifecycle" in docs/design/vpn-engine-core.md); an older engine ignores it.
+     * quiet notices: the engine hands them only to a poll that says so.
      */
-    fun pollUrl(base: String, after: Long?, waitSeconds: Int = 25, vpn: Boolean = false): String =
-        base.trimEnd('/') + "/api/android-notices?" + (if (after != null) "after=$after&" else "") + "wait=$waitSeconds&events=1&quiet=1" + (if (vpn) "&vpn=1" else "")
+    fun pollUrl(base: String, after: Long?, waitSeconds: Int = 25): String =
+        base.trimEnd('/') + "/api/android-notices?" + (if (after != null) "after=$after&" else "") + "wait=$waitSeconds&events=1&quiet=1"
 
     /** The address of the engine's own test of the Android notifier (the Settings button of the page does the same). */
     fun testUrl(base: String): String = base.trimEnd('/') + "/api/attention/plugins/android/test"
@@ -136,7 +133,7 @@ object Notices {
         val rawEvents = (map["events"] as? List<*>)?.take(EngineEvents.MAX_EVENTS) ?: emptyList()
         val events = rawEvents.mapNotNull { EngineEvents.parseOne(it, ::wholeNumber) }
         val skipped = (rawNotices.size - notices.size) + (rawEvents.size - events.size)
-        return PollAnswer.Notices(seq, notices, events, EngineNodes.parsePollInfo(map["vpn"]), AppLanguage.parse(map["lang"] as? String), skipped)
+        return PollAnswer.Notices(seq, notices, events, AppLanguage.parse(map["lang"] as? String), skipped)
     }
 
     private fun notice(map: Map<*, *>): Notice? {

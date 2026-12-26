@@ -194,13 +194,6 @@ export const money = value => (value > 0 ? `$${value < 0.01 ? '<0.01' : value.to
 // The working folder, short: under a home folder as "~/...".
 export const folderLabel = path => str(path).replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, '~').replace(/\/+$/, '') || str(path);
 export const folderName = path => folderLabel(path).split('/').pop() || folderLabel(path);
-// The path in the two parts a narrow place shortens differently: what comes before the last part, which is cut, and the last part with its slash.
-export function folderSplit(path) {
-  const label = folderLabel(path);
-  const at = label.lastIndexOf('/');
-  return at > 0 && at < label.length - 1 ? [label.slice(0, at), label.slice(at)] : ['', label];
-}
-
 export function clip(text, lines = PREVIEW_LINES) {
   const all = str(text).replace(/\n$/, '').split('\n');
   return all.length > lines ? { text: all.slice(0, lines).join('\n'), hidden: all.length - lines } : { text: all.join('\n'), hidden: 0 };
@@ -305,9 +298,8 @@ export const shortModel = info => modelLabel(info).replace(/\s*\(.*\)$/, '');
 export const contextPercent = info => (info && info.context && info.context.total > 0 ? Math.round((info.context.used / info.context.total) * 100) : null);
 
 // ── The status row under the composer ──
-// What the row shortens in `width` px, in this order: the folder's name, the branch's name to its icon, the model to its name without the remark, the mode to an icon.
+// What the row shortens in `width` px, in this order: the model to its name without the remark, the branch's name to its icon, the mode to an icon.
 export const statusShape = width => ({
-  folder: width >= 520 ? 'full' : 'short',
   branch: width >= 460 ? 'name' : 'icon',
   model: width >= 520 ? 'full' : 'short',
   mode: width >= 300 ? 'name' : 'icon',

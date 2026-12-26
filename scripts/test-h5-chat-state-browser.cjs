@@ -319,8 +319,12 @@ async function headers(browser, at, { width, height, touch, zh }) {
       await page.locator('.h5-header[data-collapsed]').waitFor({ state: 'detached' });
     }
   }
-  // The plan's usage is known and far from the limit: its figure alone ends the model's line of the chat.
-  assert.match(await page.locator('#h5-chat-selector .h5-chat-limit:not([data-near])').textContent(), /^\d+%$/, `the plan's usage in the model's line at ${name}`);
+  // The plan's usage is known and far from the limit: the model's line draws no figure and no bullet, the button's title says it, and the context's figure
+  // is the row's only percentage.
+  assert.equal(await page.locator('.h5-chat-limit').count(), 0, `no plan figure in the model's line at ${name}`);
+  assert.match(await page.locator('#h5-chat-selector').getAttribute('title'), /\d+%/, `the plan's usage in the title at ${name}`);
+  const row = await page.locator('.h5-chat-footer-info').innerText();
+  assert.ok((row.match(/%/g) || []).length <= 1 && !row.includes('\u2022'), `one percentage at most at ${name}: ${row}`);
   assert.deepEqual(seen.chat, seen.terminal, `the header at ${name}`);
   assert.deepEqual(seen['chat typing'], seen['terminal typing'], `the header at ${name} with the keyboard up`);
   // More differs only by what a chat cannot have: the width of a terminal.

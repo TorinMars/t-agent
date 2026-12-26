@@ -298,7 +298,7 @@ async function computer(browser, base, engine) {
   await page.locator('.h5-chat-selector', { hasText: 'Sonnet 5.6' }).waitFor(WAIT);
   assert.equal(await page.locator('#h5-chat-selector').getAttribute('aria-label'), 'Model and effort: Sonnet 5.6 \u00b7 Medium');
   assert.equal(await page.locator('.h5-chat-context').getAttribute('data-percent'), '38');
-  assert.match(await page.locator('#h5-chat-folder').textContent(), /self/);
+  assert.equal(await page.locator('#h5-chat-folder').textContent(), CWD.split('/').pop());
   await until(() => calls(engine, '/presence').some(call => call.body.visible === true && typeof call.body.client === 'string'), 'presence');
 
   // A turn: streamed answer, then the final block in its place.
@@ -882,13 +882,13 @@ async function classicLine({ engine, page, name, wide, width, zh, composer }) {
   const boxes = await status.locator('#h5-chat-folder, .h5-chat-branch, .h5-chat-context-ring, #h5-chat-selector, #h5-chat-mode').evaluateAll(nodes => nodes.map(node => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right }; }));
   assert.equal(boxes.length, wide ? 5 : 3); // a phone says no context ring and not the default mode
   for (let i = 0; i < boxes.length; i += 1) assert.ok(boxes[i].left >= -0.5 && boxes[i].right <= (wide ? 1440 : width) + 0.5 && (!i || boxes[i].left >= boxes[i - 1].right - 0.5), `in a row ${JSON.stringify(boxes)}`);
-  if (wide) assert.equal(await status.getAttribute('data-shape'), 'full name full name');
+  if (wide) assert.equal(await status.getAttribute('data-shape'), 'name full name');
   // The model with its version; a narrow row leaves out only the remark, the title has it all.
   const { models, model } = engine.chat.info;
   setInfo(engine, { models: [listed('sonnet[1m]', 'Sonnet (1M context)', SONNET, 'claude-sonnet-5-6')], model: 'sonnet[1m]' });
   const chip = status.locator('#h5-chat-selector');
   await until(async () => (await chip.getAttribute('title')).replace(/\u2063/g, '').startsWith('Sonnet 5.6 (1M context)'), 'the version in the title');
-  const narrow = (await status.getAttribute('data-shape')).split(' ')[2] === 'short';
+  const narrow = (await status.getAttribute('data-shape')).split(' ')[1] === 'short';
   assert.ok(wide ? !narrow : narrow || width > 360, `the shape at ${width}`);
   assert.equal(await chip.locator('[translate="no"]').textContent(), narrow ? 'Sonnet 5.6' : 'Sonnet 5.6 (1M context)');
   await shot(page, `row-${name}-model.png`);
@@ -896,7 +896,7 @@ async function classicLine({ engine, page, name, wide, width, zh, composer }) {
   await until(async () => !(await chip.getAttribute('title')).includes('1M'), 'the model again');
   assert.equal((await page.locator('.h5-chat-branch').getAttribute('aria-label')).replace(/\u2063/g, ''), `${zh ? 'Git \u5206\u652f' : 'Git branch'} feat/chat-status-row`);
   await shot(page, `row-${name}-idle.png`);
-  // A long path: the folder's own name stays whole, what comes before it is cut in the middle, the title has it all.
+  // A long path: the folder says its own name alone, the title has it all.
   const long = '/private/var/folders/vw/j4v6qzld161abcdefgh0000gn/T/ta-chat-check-AbC123/work';
   setInfo(engine, { cwd: long });
   const folder = status.locator('#h5-chat-folder');
@@ -904,9 +904,8 @@ async function classicLine({ engine, page, name, wide, width, zh, composer }) {
   await settled(page);
   const fits = locator => locator.evaluate(node => node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().right <= node.closest('button').getBoundingClientRect().right + 0.5);
   const tail = folder.locator('.h5-chat-folder-name');
-  assert.equal(await tail.textContent(), wide ? '/work' : 'work');
+  assert.equal(await tail.textContent(), 'work');
   assert.ok(await fits(tail), 'the name is whole');
-  if (wide) assert.ok(await folder.locator('.h5-chat-folder-head').evaluate(node => node.clientWidth > 20 && node.scrollWidth > node.clientWidth), 'the start is cut');
   await shot(page, `row-${name}-long-folder.png`);
   setInfo(engine, { cwd: CWD });
   await until(async () => (await folder.getAttribute('title')).replace(/\u2063/g, '') !== long, 'the folder again');

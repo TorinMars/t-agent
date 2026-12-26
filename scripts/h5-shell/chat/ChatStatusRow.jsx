@@ -1,7 +1,7 @@
 // The status line above a Claude chat's classic composer (the input row switched off; with the row the footer rows of ChatFooter.jsx take its place;
 // "The status line" in docs/design/claude-chat-page.md): what goes on now, or, when nothing does, the
 // working folder and its git branch; then the warning about the usage limit, the context ring (a computer), the model and the permission mode. One
-// line, no surface of its own but its hairline; `statusShape` shortens the folder, the branch and the model's name, and when the parts still do not
+// line, no surface of its own but its hairline; `statusShape` shortens the branch and the model's name, and when the parts still do not
 // fit `fitStatus` gives them up one by one. A control looks 28px high and takes a finger on 44px.
 import { useLayoutEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
@@ -12,7 +12,7 @@ import { Icon } from '../Icons.jsx';
 import { usePlanFigure } from '../PlanUsage.jsx';
 import { TOUCH } from '../theme.mjs';
 import { useStore } from '../use-store.mjs';
-import { AGENT_TOOLS, contextPercent, folderLabel, folderName, folderSplit, inBackground, statusShape, taskList, workingWords } from './chat-format.mjs';
+import { AGENT_TOOLS, contextPercent, folderLabel, folderName, inBackground, statusShape, taskList, workingWords } from './chat-format.mjs';
 import { errorSentence } from './chat-api.mjs';
 import { isActive } from './chat-state.mjs';
 import { ModeControl, Selector } from './ChatModelMenu.jsx';
@@ -87,18 +87,14 @@ export function activity(chat, view, Busy = Spinner, apart = false) {
 }
 
 // The working folder; a tap opens the documents of the folder (and from there its files).
-function Folder({ ui, cwd, short }) {
+function Folder({ ui, cwd }) {
   if (!cwd) return null;
-  // The folder's own name is the useful part: it stays whole while there is room for it, and what comes before it is cut.
-  const [head, tail] = short ? ['', folderName(cwd)] : folderSplit(cwd);
+  // The folder's own name alone; the title and the label have the whole path.
   return (
     <ButtonBase id="h5-chat-folder" className="h5-chat-folder" aria-label={`${t('Working directory')} ${keep(folderLabel(cwd))}`} title={keep(folderLabel(cwd))} onClick={() => ui.actions.openDesign()}
       sx={{ ...CONTROL, flex: '0 1 auto', minWidth: 44, gap: 0.5 }}>
       <Box component="span" sx={{ display: 'inline-flex', flex: '0 0 auto' }}><Icon name="folder" size={14} /></Box>
-      <Box component="span" translate="no" sx={{ display: 'flex', minWidth: 0, maxWidth: 220, overflow: 'hidden', whiteSpace: 'nowrap' }}>
-        {head ? <Box component="span" className="h5-chat-folder-head" sx={{ ...ELLIPSIS, flex: '0 1 auto', minWidth: head.length > 2 ? '1.5em' : 'auto' }}>{head}</Box> : null}
-        <Box component="span" className="h5-chat-folder-name" sx={{ ...ELLIPSIS, flex: head ? '0 0 auto' : '0 1 auto', maxWidth: head ? 'calc(100% - 1.5em)' : '100%' }}>{tail}</Box>
-      </Box>
+      <Box component="span" className="h5-chat-folder-name" translate="no" sx={{ ...ELLIPSIS, maxWidth: 220 }}>{folderName(cwd)}</Box>
     </ButtonBase>
   );
 }
@@ -135,7 +131,8 @@ export function useLimit(ui, chat, wide) {
   if (!near(figure, chat) || (wide && figure)) return null;
   return { words: nearWords(usedOf(figure, chat)), color: figure && figure.level === 'error' ? 'error.light' : 'warning.light' };
 }
-// The plan's usage in the model's line of the footer: "29%" whenever it is known, "Limit 83%" in the warning or the error colour near the limit.
+// The plan's usage for the model's line of the footer: "29%" whenever it is known (the selector's title says it), "Limit 83%" in the warning or the error
+// colour near the limit, the only case the line draws it.
 export function useFooterLimit(ui, chat) {
   const figure = usePlanFigure(ui);
   const used = usedOf(figure, chat);
@@ -179,7 +176,7 @@ export function ChatStatusRow({ ui, chat, view, phone, onPanel }) {
   const mode = info.permission_mode || 'default';
   const control = { info, running: isActive(chat.state) };
   return (
-    <Box ref={row} className="h5-chat-statusrow" data-shape={`${shape.folder} ${shape.branch} ${shape.model} ${shape.mode}`}
+    <Box ref={row} className="h5-chat-statusrow" data-shape={`${shape.branch} ${shape.model} ${shape.mode}`}
       sx={theme => ({
         position: 'relative', zIndex: 4, flex: '0 0 auto', borderTop: 1, borderColor: 'divider', fontSize: 12, color: 'text.secondary', whiteSpace: 'nowrap', ...DROPPED,
         '& > div': { display: 'flex', alignItems: 'center', gap: 0.5, width: '100%', maxWidth: theme.chat.column, minHeight: theme.chat.status, mx: 'auto', px: 1.5, boxSizing: 'border-box' },
@@ -196,7 +193,7 @@ export function ChatStatusRow({ ui, chat, view, phone, onPanel }) {
             </>
           ) : (
             <>
-              <Folder ui={ui} cwd={info.cwd} short={shape.folder === 'short'} />
+              <Folder ui={ui} cwd={info.cwd} />
               <Branch name={info.branch} icon={shape.branch === 'icon'} />
             </>
           )}

@@ -71,8 +71,9 @@ function useSource(path) {
   const files = useContext(ChatFilesContext);
   const [found, setFound] = useState(null);
   useEffect(() => {
+    if (!path) return undefined; // nothing to ask for
     let live = true;
-    void Promise.resolve(files && path ? files.source(path) : null).then(value => { if (live) setFound(value || { error: MISSING }); });
+    void Promise.resolve(files ? files.source(path) : null).then(value => { if (live) setFound(value || { error: MISSING }); });
     return () => { live = false; };
   }, [files && files.source, path]); // eslint-disable-line react-hooks/exhaustive-deps
   return found;

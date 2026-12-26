@@ -79,6 +79,8 @@ function createEngine() {
   app.all('/api/system/*', (req, res) => res.json({ status: 'current', is_update_admin: false }));
   app.get('/api/tasks/1/terminals', (req, res) => res.json([{ terminal_id: 't1', title: 'Chat one', agent: 'claude', ui: 'chat', session_id: 'sess-1', work_dir: dir }]));
   app.post('/api/tasks/1/terminal/ack', (req, res) => res.json({ success: true }));
+  // The file viewer reads a file inside the working directory through the task file API.
+  app.get('/api/tasks/1/files/content', (req, res) => res.json({ content: fs.readFileSync(path.join(dir, String(req.query.path)), 'utf8') }));
   chat.mount(app, '/api/tasks/1/terminals/t1/chat', express);
   app.use((req, res) => res.status(404).json({ error: 'not mocked' }));
   return { app, chat };

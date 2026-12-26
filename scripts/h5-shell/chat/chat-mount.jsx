@@ -17,7 +17,7 @@ const ahead = createAhead();
 // The person is about to open this session (h5.js: the press or the hover on its row).
 export const prefetch = base => ahead.ask(base);
 
-export function createChatView(host, { ui, base, onStatus, openFile, openChange, openLink, onGone, onSwitched, notify, edit }) {
+export function createChatView(host, { ui, base, onStatus, openFile, fileSource, openChange, openLink, onGone, onSwitched, notify, edit }) {
   const kept = cache.get(base);
   // What the view keeps for itself: the lines that are open and the place in the conversation (ChatView.jsx, ChatList.jsx).
   const memory = { ...(kept && kept.view) };
@@ -52,7 +52,7 @@ export function createChatView(host, { ui, base, onStatus, openFile, openChange,
   };
   const root = createRoot(host);
   // Drawn now, not in a later turn of the event loop: a kept conversation is there in the frame of the click.
-  flushSync(() => root.render(<PageTheme><PartBoundary ui={ui} inline><ChatView ui={ui} controller={controller} openFile={openFile} openChange={openChange} openLink={openLink} onStatus={onStatus} edit={edit} panel={panel} memory={memory} /></PartBoundary></PageTheme>));
+  flushSync(() => root.render(<PageTheme><PartBoundary ui={ui} inline><ChatView ui={ui} controller={controller} openFile={openFile} fileSource={fileSource} openChange={openChange} openLink={openLink} onStatus={onStatus} edit={edit} panel={panel} memory={memory} /></PartBoundary></PageTheme>));
   // Presence: the notifiers send nothing for a session a page shows. Told when the value changes and again while visible (the server forgets it
   // after 50 s); `keepalive` when the page is left.
   let shown = null;

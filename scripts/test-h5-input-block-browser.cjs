@@ -785,6 +785,32 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await drawShell(page);
       await modeIs(page, 'open');
       assert.equal((await resizesOf(page)).length, resizes, 'no PTY resize');
+      // Voice by Ctrl+' with the row folded: the row opens, the listening line shows and the recording's message is in the row.
+      await page.locator('#h5-translate-input').click();
+      await page.keyboard.press('Escape');
+      await modeIs(page, 'collapsed');
+      await focusIs(page, 'terminal');
+      await page.keyboard.press("Control+'");
+      await modeIs(page, 'open');
+      await page.waitForFunction(() => document.querySelector('.h5-ib-caption[data-kind="listening"]'), null, { timeout: 5000 });
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.getElementById('h5-voice').voiceInput.state === 'idle' && !document.querySelector('.h5-ib-caption'), null, { timeout: 10000 });
+      await page.keyboard.press('Escape');
+      await modeIs(page, 'collapsed');
+      await focusIs(page, 'terminal');
+      await page.evaluate(() => { window.VoiceInput.setStayReady(false); window.denyMic = true; });
+      await page.keyboard.press("Control+'");
+      await modeIs(page, 'open');
+      await page.locator('.h5-ib-caption[data-kind="error"]').waitFor({ state: 'visible' });
+      // While a command runs no row is drawn: the message is the page's own notice.
+      await runCommand(page);
+      await modeIs(page, 'none');
+      await focusIs(page, 'terminal');
+      await page.keyboard.press("Control+'");
+      await page.getByText('Microphone', { exact: false }).locator('visible=true').first().waitFor();
+      await page.evaluate(() => { window.denyMic = false; });
+      await drawShell(page);
+      await modeIs(page, 'open');
       // The Claude session has its own state: open; folding it there leaves the shell's row open.
       await page.locator('#h5-tasks .h5-terminal-main', { hasText: 'Claude 1' }).click();
       await page.waitForFunction(() => document.getElementById('h5-session-name').textContent === 'Claude 1');

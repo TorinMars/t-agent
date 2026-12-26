@@ -66,6 +66,12 @@ async function openPage(browser, device) {
   await page.locator('.h5-task-item', { hasText: 'Fix login' }).click();
   await page.locator('#h5-tasks .h5-terminal-list[aria-label="Fix login"] .h5-terminal-main', { hasText: 'Terminal 1' }).click();
   await page.waitForFunction(() => window.sockets.length > 0 && window.sockets.at(-1).readyState === 1 && document.querySelector('.h5-xterm:not([hidden]) .xterm-rows')?.textContent.includes('$'));
+  // A shell's row starts folded on a computer: opened as the person does it, with Ctrl+;.
+  if (!device.hasTouch) {
+    await page.waitForFunction(() => document.getElementById('h5-bottom').getAttribute('data-block') === 'collapsed');
+    await page.keyboard.press('Control+;');
+    await page.waitForFunction(() => document.getElementById('h5-bottom').getAttribute('data-block') === 'open');
+  }
   return { context, page, input: page.locator('#h5-translate-input') };
 }
 

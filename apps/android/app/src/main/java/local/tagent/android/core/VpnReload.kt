@@ -1,8 +1,5 @@
 package local.tagent.android.core
 
-import org.snakeyaml.engine.v2.api.Load
-import org.snakeyaml.engine.v2.api.LoadSettings
-
 /**
  * Taking a changed profile into a running core without restarting it ("Applying a change" in docs/design/android-vpn.md). A restart sets the tunnel up again and
  * drops every connection; most changes of a subscription are only a few proxies, groups, rules or providers, and mihomo can take those while it runs
@@ -57,7 +54,7 @@ object VpnReload {
 
     @Suppress("UNCHECKED_CAST")
     private fun read(text: String): Map<String, Any?>? = try {
-        (Load(LoadSettings.builder().setMaxAliasesForCollections(100).setAllowDuplicateKeys(true).setAllowRecursiveKeys(false).build()).loadFromString(text) as? Map<Any?, Any?>)
+        (YamlRead.load(text) { setMaxAliasesForCollections(100).setAllowDuplicateKeys(true).setAllowRecursiveKeys(false) } as? Map<Any?, Any?>)
             ?.entries?.mapNotNull { (key, value) -> (key as? String)?.let { it to value } }?.toMap()
     } catch (e: RuntimeException) {
         null

@@ -10,7 +10,8 @@ import local.tagent.android.core.VpnLogEvents
 /**
  * The phone's own fetches of the profile ([ProfilePickup], "Applying a change" in docs/design/android-vpn.md): the engine does not send `vpn-profile` for a quiet
  * change (only the servers of proxies moved), so the phone takes it at a start, before it acts on a dial failure, and at a wake-up it has anyway when its copy is
- * old. Nothing here runs on a timer or wakes the phone. Every fetch is recorded in the VPN log (`profile`).
+ * old. Nothing here runs on a timer or wakes the phone. Every answered fetch is recorded in the VPN log (`profile`),
+ * and so are the fetches of an engine event and of the VPN screen that brought a new text ([record]).
  */
 object ProfilePickupRunner {
     /** What the last poll said of the engine's unsent quiet change, and when the phone heard it. */
@@ -74,16 +75,24 @@ object ProfilePickupRunner {
         return pick(app, base, ProfilePickup.Why.DIAL_FAILURE, 15_000)
     }
 
+    /** Writes the VPN log's `profile` event of a fetch, if it has one ([ProfilePickup.logged]). */
+    fun record(app: Context, why: ProfilePickup.Why, result: VpnEngine.ProfileResult) {
+        val line = ProfilePickup.logged(why, result, VpnRuntime.running) ?: return
+        VpnLog.record(app, VpnLogEvents.profile(System.currentTimeMillis(), why.word, line.changed, line.applied))
+    }
+
     /** One fetch with the ETag; true when the engine had a newer profile. A newer one goes to the running core by the rule of [VpnApplier]. */
     private fun pick(app: Context, base: String, why: ProfilePickup.Why, timeoutMs: Int): Boolean {
         if (!busy.compareAndSet(false, true)) return false
         try {
             val result = VpnSync.fetchProfileNow(app, base, timeoutMs = timeoutMs)
-            if (result is VpnEngine.ProfileResult.Failed) return false
+            if (result is VpnEngine.ProfileResult.Failed) {
+                record(app, why, result)
+                return false
+            }
             quietS = null // the engine counts what a fetch of the phone took as sent
             val changed = result is VpnEngine.ProfileResult.Updated
-            val running = VpnRuntime.running
-            VpnLog.record(app, VpnLogEvents.profile(System.currentTimeMillis(), why.word, changed, ProfilePickup.applied(why, changed, running)))
+            record(app, why, result)
             if (changed && why != ProfilePickup.Why.START) {
                 reloadedAtMs = System.currentTimeMillis()
                 Live.post { VpnApplier.newData(app, VpnApply.Pending.PROFILE) }

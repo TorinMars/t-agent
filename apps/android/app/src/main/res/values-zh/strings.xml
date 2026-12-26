@@ -775,6 +775,7 @@
     <string name="vpn_profile_error_sign_in">请在 T-Agent 中重新登录来更新配置。</string>
     <string name="vpn_profile_error_unreachable">无法连接引擎。</string>
     <string name="vpn_profile_error_other">引擎没有提供配置。</string>
+    <string name="vpn_profile_error_unreadable">这部手机无法读取新的配置。仍在使用上一份配置。</string>
     <string name="vpn_profile_error_main_only">请登录主引擎 %1$s 来更新配置。</string>
     <string name="vpn_profile_copy_used">%1$s 正在使用已保存的配置。</string>
 

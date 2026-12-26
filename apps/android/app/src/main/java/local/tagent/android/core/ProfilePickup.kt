@@ -19,7 +19,10 @@ object ProfilePickup {
     const val START_TIMEOUT_MS = 4000
 
     /** Why a fetch is made; [word] is the `why` of the log's `profile` event. */
-    enum class Why(val word: String) { START("start"), DIAL_FAILURE("dial-failure"), AGE("age") }
+    enum class Why(val word: String) { START("start"), DIAL_FAILURE("dial-failure"), AGE("age"), EVENT("event"), UPDATE("update") }
+
+    /** What the log's `profile` event says of a fetch. */
+    data class Logged(val changed: Boolean, val applied: String)
 
     /**
      * Whether a wake-up fetches the profile: the VPN is on, the copy is older than [AGE_MS] (or there is none, or the clock went back) or the engine's [quietS]
@@ -51,4 +54,14 @@ object ProfilePickup {
      * running core takes it in place; a refused reload ends in a restart, which the phone's own log says).
      */
     fun applied(why: Why, changed: Boolean, vpnRunning: Boolean): String = if (why == Why.START || !changed || !vpnRunning) "none" else "reload"
+
+    /**
+     * The `profile` event of a fetch that ended in [result]; null when no line is written: a fetch that brought no answer to use, and an unchanged profile at an
+     * event or an update of the screen (the pickups of the phone's own accord are all written). A text the phone cannot read is "refused".
+     */
+    fun logged(why: Why, result: VpnEngine.ProfileResult, vpnRunning: Boolean): Logged? = when (result) {
+        is VpnEngine.ProfileResult.Updated -> Logged(true, applied(why, true, vpnRunning))
+        VpnEngine.ProfileResult.NotModified -> if (why == Why.EVENT || why == Why.UPDATE) null else Logged(false, "none")
+        is VpnEngine.ProfileResult.Failed -> if (result.reason == VpnEngine.Failure.UNREADABLE) Logged(true, "refused") else null
+    }
 }

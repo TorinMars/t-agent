@@ -37,7 +37,16 @@ class VpnStore(context: Context) {
         temp.renameTo(profileFile)
         if (etag == null) prefs.remove(ETAG) else prefs.putString(ETAG, etag)
         fetchedMs = System.currentTimeMillis()
+        refusedMs = null
     }
+
+    /**
+     * When the engine last gave a profile this phone could not read; null once a profile is kept or the engine answers that the kept one is current. The VPN
+     * screen says so while it is set. Per phone: it is about what this phone's app can read.
+     */
+    var refusedMs: Long?
+        get() = prefs.getString(REFUSED)?.toLongOrNull()
+        set(value) = if (value == null) prefs.remove(REFUSED) else prefs.putString(REFUSED, value.toString())
 
     /** Which subscription the saved profile is of (the engine says with the profile), and which one the core's folder and choices were last made for. */
     var profileSubscription: String
@@ -142,6 +151,7 @@ class VpnStore(context: Context) {
         const val CORE_SUBSCRIPTION = "core_subscription"
         const val SUBSCRIPTION_PICKS = "subscription_picks"
         const val FETCHED = "profile_fetched_ms"
+        const val REFUSED = "profile_refused_ms"
         const val MODE = "mode"
         const val APPS = "apps"
         const val APPS_DIRTY = "apps_dirty"

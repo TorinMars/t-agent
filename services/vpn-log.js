@@ -46,7 +46,7 @@ const PHONE_KINDS = Object.freeze({
   apply: { groups: 'n', changed: CHANGED },
   'select-switch': { group: 's', from: 's', to: 's', why: ['engine-dead', 'back', 'dial-failure'] },
   'dial-fail': { node: 's', targets: 'n', local_test: ['ok', 'fail'], ms: 'n' },
-  profile: { why: ['start', 'dial-failure', 'age'], changed: 'b', applied: ['reload', 'restart', 'none'] },
+  profile: { why: ['start', 'dial-failure', 'age', 'event', 'update'], changed: 'b', applied: ['reload', 'restart', 'none', 'refused'] },
   'bad-expire': { node: 's', retest: ['ok', 'fail'] },
   hint: { shown: 'b', reason: 's', for_s: 'n' },
   'mode-switch': { to: ['engine', 'self'] },

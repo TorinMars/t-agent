@@ -7,8 +7,7 @@ import local.tagent.android.core.EngineFiles
 import local.tagent.android.core.Json
 import local.tagent.android.core.MihomoApi
 import local.tagent.android.core.PowerCounts
-import org.snakeyaml.engine.v2.api.Load
-import org.snakeyaml.engine.v2.api.LoadSettings
+import local.tagent.android.core.YamlRead
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -116,7 +115,7 @@ object EngineFilesRunner {
         File(store.dir, "$LIST.tmp").apply { writeText(answer.body) }.renameTo(listFile)
 
         val profileText = store.profile ?: ""
-        val root = (try { Load(LoadSettings.builder().setMaxAliasesForCollections(100).build()).loadFromString(profileText) } catch (e: Exception) { null }) as? Map<Any?, Any?> ?: emptyMap()
+        val root = (try { YamlRead.load(profileText) { setMaxAliasesForCollections(100) } } catch (e: Exception) { null }) as? Map<Any?, Any?> ?: emptyMap()
         val (unmetered, type) = network(context)
         var mirrored = 0
         var waiting = 0

@@ -7,6 +7,7 @@ import android.os.PowerManager
 import local.tagent.android.core.EngineEvent
 import local.tagent.android.core.EngineEvents
 import local.tagent.android.core.EventAction
+import local.tagent.android.core.ProfilePickup
 import local.tagent.android.core.VersionCompare
 import local.tagent.android.core.VpnApply
 import local.tagent.android.core.VpnEngine
@@ -24,6 +25,7 @@ object EngineEventRunner {
             PowerCounters.engineEvent(event.topic)
             when (action) {
                 EventAction.FETCH_PROFILE -> VpnSync.fetchProfile(app, base) { result ->
+                    ProfilePickupRunner.record(app, ProfilePickup.Why.EVENT, result)
                     if (result is VpnEngine.ProfileResult.Updated) VpnApplier.newData(app, VpnApply.Pending.PROFILE)
                 }
                 EventAction.FETCH_APPS -> VpnSync.fetchApps(app, base) { changed -> if (changed) VpnApplier.newData(app, VpnApply.Pending.APPS) }

@@ -126,6 +126,11 @@ class VpnReloadTest {
         assertEquals(a, b)
     }
 
+    @Test
+    fun aFlagInAProxyNameDoesNotMakeAReloadARestart() {
+        for ((where, text, _) in flagSweep()) assertEquals(where, VpnReload.Kind.NOTHING, VpnReload.plan(text, text).kind)
+    }
+
     // ---- The choices of the groups ----
 
     private fun group(name: String, type: String, now: String?, vararg members: String) = MihomoApi.Group(name, type, now, members.map { MihomoApi.Proxy(it, "Shadowsocks", null) })

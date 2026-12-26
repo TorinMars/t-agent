@@ -62,6 +62,21 @@ class ProfilePickupTest {
         assertEquals("none", ProfilePickup.applied(ProfilePickup.Why.AGE, true, false))
         assertEquals("reload", ProfilePickup.applied(ProfilePickup.Why.AGE, true, true))
         assertEquals("reload", ProfilePickup.applied(ProfilePickup.Why.DIAL_FAILURE, true, true))
-        assertEquals(listOf("start", "dial-failure", "age"), ProfilePickup.Why.values().map { it.word })
+        assertEquals(listOf("start", "dial-failure", "age", "event", "update"), ProfilePickup.Why.values().map { it.word })
+    }
+
+    @Test
+    fun aRefusedProfileIsAlwaysLoggedAndAnUnchangedEventOrUpdateIsNot() {
+        val updated = VpnEngine.ProfileResult.Updated("proxies: []", null)
+        val refused = VpnEngine.ProfileResult.Failed(VpnEngine.Failure.UNREADABLE)
+        for (why in ProfilePickup.Why.values()) {
+            assertEquals(ProfilePickup.Logged(true, "refused"), ProfilePickup.logged(why, refused, true))
+            assertNull(ProfilePickup.logged(why, VpnEngine.ProfileResult.Failed(VpnEngine.Failure.UNREACHABLE), true))
+        }
+        assertEquals(ProfilePickup.Logged(true, "reload"), ProfilePickup.logged(ProfilePickup.Why.EVENT, updated, true))
+        assertEquals(ProfilePickup.Logged(true, "none"), ProfilePickup.logged(ProfilePickup.Why.UPDATE, updated, false))
+        assertNull(ProfilePickup.logged(ProfilePickup.Why.EVENT, VpnEngine.ProfileResult.NotModified, true))
+        assertNull(ProfilePickup.logged(ProfilePickup.Why.UPDATE, VpnEngine.ProfileResult.NotModified, true))
+        assertEquals(ProfilePickup.Logged(false, "none"), ProfilePickup.logged(ProfilePickup.Why.AGE, VpnEngine.ProfileResult.NotModified, true))
     }
 }

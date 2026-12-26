@@ -14,7 +14,7 @@ object VpnEngine {
     fun appsUrl(base: String): String = base.trimEnd('/') + "/api/android-app/vpn-apps"
 
     /** Why the engine gave no profile. MAIN_ENGINE_ONLY: the engine is not the main one and refuses the app ([MainEngineOnly]). */
-    enum class Failure { NO_SUBSCRIPTION, UNAVAILABLE, SIGN_IN, UNREACHABLE, OTHER, MAIN_ENGINE_ONLY }
+    enum class Failure { NO_SUBSCRIPTION, UNAVAILABLE, SIGN_IN, UNREACHABLE, OTHER, MAIN_ENGINE_ONLY, UNREADABLE }
 
     sealed class ProfileResult {
         /** A new copy: `etag` is the header as the engine sent it (with its quotes). */

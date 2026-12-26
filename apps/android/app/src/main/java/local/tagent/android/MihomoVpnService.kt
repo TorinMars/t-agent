@@ -73,6 +73,19 @@ class MihomoVpnService : VpnService() {
     }
 
     companion object {
+        private val logLock = Any()
+
+        /** Adds the app's own line to the core's log (the VPN screen shows that log), in the core's format. */
+        fun appLog(store: VpnStore, level: String, message: String) {
+            synchronized(logLock) {
+                try {
+                    FileOutputStream(store.log, true).use { it.write(LogTail.appLine(level, message, OffsetDateTime.now().toString()).toByteArray(Charsets.UTF_8)) }
+                } catch (e: Exception) {
+                    // no log: the VPN works without it
+                }
+            }
+        }
+
         const val ACTION_START = "local.tagent.android.vpn.START"
         const val ACTION_STOP = "local.tagent.android.vpn.STOP"
         const val ACTION_RESTART = "local.tagent.android.vpn.RESTART"
@@ -190,7 +203,6 @@ class MihomoVpnService : VpnService() {
     @Volatile private var epoch = 0
     private var uidServer: UidServer? = null
     private var protectServer: ProtectServer? = null
-    private val logLock = Any()
     /** Why the start that runs now was made without the person (a restore), or null; only on the commands thread. */
     private var restoring: VpnRestore.Reason? = null
 
@@ -476,17 +488,6 @@ class MihomoVpnService : VpnService() {
         appLog(store, "warning", getString(R.string.vpn_self_outside_phone) + " Starting the VPN again with T-Agent outside the tunnel.")
         stopCore()
         startCore()
-    }
-
-    /** Adds the app's own line to the core's log (the VPN screen shows that log), in the core's format. */
-    private fun appLog(store: VpnStore, level: String, message: String) {
-        synchronized(logLock) {
-            try {
-                FileOutputStream(store.log, true).use { it.write(LogTail.appLine(level, message, OffsetDateTime.now().toString()).toByteArray(Charsets.UTF_8)) }
-            } catch (e: Exception) {
-                // no log: the VPN works without it
-            }
-        }
     }
 
     private fun tryApp(add: () -> Unit) {

@@ -5,7 +5,7 @@
 // times, the pace line and the lines of K01; Escape closes it; Refresh posts; the GET every 5 minutes, every 60 s while a Claude session of
 // the shown engine runs, about 10 s after it stops (at most one in 30 s), at once when the page is shown again after more than 60 s; the states not
 // read yet, offline (dimmed) and no answer (hidden).
-// 390x844 touch: the bars without the number (Claude's row, bars of 3 x 14px) in one 48px button with a 44px target; not read yet:
+// 390x844 touch: the bars without the number (Claude's row, bars of 3 x 14px) in one 40px button with a 44px target; not read yet:
 // one centred row (outlined); the bottom sheet with the rows, closed by back.
 // SHOTS=<folder> saves screenshots.
 const { chromium } = require('playwright');
@@ -291,7 +291,7 @@ async function phone(browser) {
   assert.equal(await button.locator('.h5-usage-figure').textContent(), '92%', 'the phone shows just the percent under the bars');
   assert.equal(await button.locator('.h5-usage-bar[data-low="true"]').count(), 1, 'the low bar is still in the warning colour');
   const hit = await button.boundingBox();
-  assert.ok(hit.height >= 44 && hit.width === 48, JSON.stringify(hit));
+  assert.ok(hit.height >= 44 && hit.width === 40, JSON.stringify(hit));
   // Claude's row centred in the button; bars of 3 x 14px.
   const rows = () => button.locator('.h5-usage-agent').evaluateAll(nodes => nodes.map(node => { const box = node.getBoundingClientRect(); return { agent: node.dataset.agent, top: box.top, bottom: box.bottom, centre: box.left + box.width / 2 }; }));
   const stacked = await rows();
@@ -320,7 +320,7 @@ async function phone(browser) {
   const middle = (hit.y + hit.height / 2);
   assert.ok(Math.abs((one[0].top + one[0].bottom) / 2 - middle) < 1.5 && Math.abs(one[0].centre - (hit.x + hit.width / 2)) < 1.5, `one row, centred (${JSON.stringify([one, hit])})`);
   assert.equal(await button.locator('.h5-usage-fill').count(), 0, 'outlined, not read yet');
-  assert.equal((await button.boundingBox()).width, 48, 'still 48px wide');
+  assert.equal((await button.boundingBox()).width, 40, 'still 40px wide');
   // Back closes the sheet (back.mjs).
   await page.goBack();
   await details.waitFor({ state: 'detached' });

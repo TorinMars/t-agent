@@ -337,7 +337,9 @@ async function headers(browser, at, { width, height, touch, zh }) {
       const box = seen.chat[selector];
       if (!box) continue;
       const [, , w, h] = box.split(' ').map(Number);
-      assert.ok(w >= 44 && h >= 44, `${selector} at ${name}: ${box}`);
+      // The buttons at the right stand side by side: 36px wide, Plan usage 40 ("Touch targets" in docs/design/page-bundles-and-tests.md).
+      const wide = { '#h5-open-tasks': 44, '#h5-usage': 40 }[selector] || 36;
+      assert.ok(w >= wide && h >= 44, `${selector} at ${name}: ${box}`);
     }
     assert.equal(Boolean(seen.chat['#h5-header-new-session']), width >= 360);
     assert.ok(Number(seen.chat['#h5-task-name'].split(' ')[2]) >= 40, `the task's name keeps a few characters at ${name}`);

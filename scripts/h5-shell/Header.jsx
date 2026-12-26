@@ -265,7 +265,7 @@ export function Header({ ui }) {
 // The buttons at the right end. On a phone they are one group, side by side (theme.mjs `SIDE_BY_SIDE_HEADER`); a computer's header has them in the bar.
 function HeaderActions({ wide, alone = false, children }) {
   if (wide) return children;
-  return <Box className="h5-header-actions" sx={[{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5 }, alone ? null : SIDE_BY_SIDE_HEADER]}>{children}</Box>;
+  return <Box className="h5-header-actions" sx={[{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5 }, alone ? null : SIDE_BY_SIDE_HEADER, LONE_MORE]}>{children}</Box>;
 }
 
 // A computer's header is 40px: its icon buttons are 32px (the icons as they are), the plan usage button and the Terminal / Chat switch shrink with it.
@@ -282,6 +282,8 @@ const COLLAPSED_HEADER = { '& #h5-usage, & #h5-search, & #h5-header-new-session'
 // Below this width the header has no room for New session and Search; More has them.
 const TINY_QUERY = '(max-width: 359.98px)';
 const HIDDEN_WHEN_TINY = { [`@media ${TINY_QUERY}`]: { display: 'none' } };
+// Below `TINY_QUERY` More can be left alone (no plan usage, no links): it keeps a button's full width then.
+const LONE_MORE = { [`@media ${TINY_QUERY}`]: { [TOUCH]: { '& > #h5-header-more:not(#h5-usage ~ *):not(#h5-header-links ~ *)': { width: 44, minWidth: 44 } } } };
 // On a phone 360 to 429px wide the four buttons leave the status line little room for both the session name and "· running" / "· needs you": the words step
 // aside (the coloured dot before the tag says the state). Below 360px New session and Search are hidden and the words are back.
 const NARROW_SUBLINE = { '@media (min-width: 360px) and (max-width: 429.98px)': { '& .h5-header-state': { display: 'none' } } };

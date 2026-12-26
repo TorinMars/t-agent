@@ -133,10 +133,10 @@ const shot = async (page, name, selector) => {
 const resizes = page => page.evaluate(() => window.sockets.flatMap(ws => ws.sent).map(item => { try { return JSON.parse(item); } catch { return null; } }).filter(item => item && item.type === 'resize').map(item => item.cols));
 const widthPref = page => page.evaluate(() => { const width = window.H5UI.get().terminalWidth; return width ? `${width.mode}${width.mode === 'wide' ? ` ${width.cols}` : ''}` : null; });
 
-// The header's right buttons: each one's box and the centre of its icon, and the room after the last.
+// The header's right buttons: each one's box and the centre of its icon (the button's own when its mark is not drawn), and the room after the last.
 const group = page => page.evaluate(() => {
   const buttons = ['h5-header-links', 'h5-header-new-session', 'h5-search', 'h5-usage', 'h5-header-more'].map(id => document.getElementById(id)).filter(node => node && node.getBoundingClientRect().width)
-    .map(node => { const r = node.getBoundingClientRect(); const icon = node.querySelector('svg').getBoundingClientRect(); return { id: node.id, left: r.left, right: r.right, width: r.width, height: r.height, icon: icon.left + icon.width / 2 }; });
+    .map(node => { const r = node.getBoundingClientRect(); const icon = (node.querySelector('svg') || node).getBoundingClientRect(); return { id: node.id, left: r.left, right: r.right, width: r.width, height: r.height, icon: icon.left + icon.width / 2 }; });
   return { buttons, end: document.querySelector('.h5-header').getBoundingClientRect().right - buttons.at(-1).right };
 });
 function checkGroup({ buttons, end }, label, want) {

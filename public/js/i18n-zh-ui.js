@@ -4840,7 +4840,6 @@ I18n.add({
   "Could not fetch the subscription this engine uses": "无法获取这台引擎使用的订阅",
   "Subscription for this engine": "这台引擎的订阅",
   "The default subscription is the one the Android app uses. Each engine chooses its own.": "默认订阅是 Android 应用使用的那个。每台引擎可以选择自己的订阅。",
-  "While this engine uses another subscription, it does not test nodes or mirror files for the phone.": "这台引擎使用其他订阅时，不会为手机测试节点或同步文件。",
   "A deleted subscription": "已删除的订阅",
   "Manage subscriptions": "管理订阅",
   "Add subscription": "添加订阅",

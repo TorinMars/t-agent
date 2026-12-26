@@ -61,7 +61,7 @@ The person's request (2026-12-16, T-Attention task 413): each engine chooses its
 - **The phones' subscription** ("Several subscriptions" in [android-vpn.md](android-vpn.md)) decides only the folder. When the phones take or leave the chosen subscription, the core restarts in the other folder. Before `home` gets another subscription it is emptied except the geo databases (a marker file `home/subscription` says whose files it holds).
 - **The pid file** of a core in `home-proxy` also names that folder (`home`), and the leftover check compares the exact command of that folder; a pid file of the default folder keeps the old shape.
 - **A missing choice is never replaced.** A deleted (or never existing) subscription gives `no_profile` + `PROXY_SUBSCRIPTION_MISSING` and no core runs: not with the default, not with another subscription. A chosen added subscription never fetched on this engine is `starting` while its one fetch runs (`ensureProfile`), then the core starts; a failed first fetch is `failed` with `PROXY_SUBSCRIPTION_FAILED` (the timer retries within the hour).
-- **Status.** `proxy.subscription: { id, name (null: deleted), proxies, groups }` (the counts of the cached profile of that subscription) and `proxy.twin_paused` (always false: it told that the phone's node tests were paused, and the engine has none; the field stays for the page); no address and no key.
+- **Status.** `proxy.subscription: { id, name (null: deleted), proxies, groups }` (the counts of the cached profile of that subscription); no address and no key.
 - **Not verified on a real machine**: a real core with a second profile, and the switch from one subscription to another while traffic flows (the unit tests use a fake process).
 
 ### Where the traffic goes

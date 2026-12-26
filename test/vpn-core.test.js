@@ -297,7 +297,6 @@ test('the lifecycle: while the proxy is on the core runs with the proxy port, it
   assert.equal(h.core.status().twin, 'running');
   assert.equal(h.core.status().proxy.state, 'ready');
   assert.deepEqual(Object.keys(h.core.status()), ['supported', 'core', 'twin', 'error', 'proxy']);
-  assert.equal(h.core.status().proxy.twin_paused, false);
   h.advance(3 * 60 * 60_000);
   await h.core.tick();
   assert.ok(h.core.state.run, 'it keeps running without any phone');

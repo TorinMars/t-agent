@@ -2,7 +2,7 @@
 // The route of the engine's mihomo core for the page ("Routes" in docs/design/vpn-engine-core.md), mounted at /api/vpn/engine-core behind the page's login
 // (no main-engine gate: any engine runs its own proxy).
 //   GET  /   the status: { supported, core: { state, version, percent?, error? }, twin, error, proxy }, whose `proxy` is { available, enabled, state, port,
-//            error, since, profile, subscription: { id, name, proxies, groups }, twin_paused, other, mode, system_proxy, tun }
+//            error, since, profile, subscription: { id, name, proxies, groups }, other, mode, system_proxy, tun }
 //   PUT  /   { proxy_enabled?: boolean, proxy_mode?: 'process' | 'system' | 'tun', proxy_subscription?: <id>, force?: boolean } (POST too): `proxy_enabled`
 //            is the switch of the engine proxy of this engine ("The engine proxy" in docs/design/vpn-engine-proxy.md, 409 VPN_PROXY_UNAVAILABLE when this
 //            engine cannot run it); `proxy_subscription`: the subscription of the shared list this engine's proxy starts with ("The chosen subscription"

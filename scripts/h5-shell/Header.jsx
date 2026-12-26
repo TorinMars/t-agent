@@ -20,7 +20,7 @@ import { Icon } from './Icons.jsx';
 import { HeaderTile, useShownKind, useShownOpen, useShownState } from './StateDot.jsx';
 import { keep } from './keep.mjs';
 import { overlay } from './overlay.mjs';
-import { COMPACT, TOUCH, isCompact } from './theme.mjs';
+import { COMPACT, SIDE_BY_SIDE_HEADER, TOUCH, isCompact } from './theme.mjs';
 import { AGENT_NAMES, STATE_WORDS, WAITING_WORDS, stateWord } from './session-state.mjs';
 import { DeviceTag, NEW_SESSION_KEYS } from './TaskDrawer.jsx';
 import { PlanUsageButton } from './PlanUsage.jsx';
@@ -247,16 +247,25 @@ export function Header({ ui }) {
         ) : null}
         {/* "Terminal" and "Chat" of a Claude session. A phone has its button in the terminal's tool row (Terminal.jsx) and, in a chat, in the composer's plus menu. */}
         {state.viewSwitch && !collapsed && wide ? <ViewControlScreen state={state} ui={ui} icons={iconSwitch} /> : null}
-        {/* The phone's Links button (TaskLinks.jsx): a computer has the link bar under the header. */}
-        {!wide && !collapsed ? <HeaderLinksButton ui={ui} info={state.links} /> : null}
-        <NewSessionButton ui={ui} touch={state.touch} />
-        {narrowBar ? null : <SearchButton ui={ui} />}
-        <PlanUsageButton ui={ui} phone={!wide} compact={narrowBar} />
-        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : width} remember={state.hasTarget}
-          offerNew={!wide && tiny} offerSearch={narrowBar || (!wide && tiny)} links={state.links} />
+        {/* A collapsed phone header shows More alone, which keeps its full width. */}
+        <HeaderActions wide={wide} alone={collapsed}>
+          {/* The phone's Links button (TaskLinks.jsx): a computer has the link bar under the header. */}
+          {!wide && !collapsed ? <HeaderLinksButton ui={ui} info={state.links} /> : null}
+          <NewSessionButton ui={ui} touch={state.touch} />
+          {narrowBar ? null : <SearchButton ui={ui} />}
+          <PlanUsageButton ui={ui} phone={!wide} compact={narrowBar} />
+          <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} width={wide ? null : width} remember={state.hasTarget}
+            offerNew={!wide && tiny} offerSearch={narrowBar || (!wide && tiny)} links={state.links} />
+        </HeaderActions>
       </Toolbar>
     </AppBar>
   );
+}
+
+// The buttons at the right end. On a phone they are one group, side by side (theme.mjs `SIDE_BY_SIDE_HEADER`); a computer's header has them in the bar.
+function HeaderActions({ wide, alone = false, children }) {
+  if (wide) return children;
+  return <Box className="h5-header-actions" sx={[{ flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 0.5 }, alone ? null : SIDE_BY_SIDE_HEADER, LONE_MORE]}>{children}</Box>;
 }
 
 // A computer's header is 40px: its icon buttons are 32px (the icons as they are), the plan usage button and the Terminal / Chat switch shrink with it.
@@ -273,6 +282,8 @@ const COLLAPSED_HEADER = { '& #h5-usage, & #h5-search, & #h5-header-new-session'
 // Below this width the header has no room for New session and Search; More has them.
 const TINY_QUERY = '(max-width: 359.98px)';
 const HIDDEN_WHEN_TINY = { [`@media ${TINY_QUERY}`]: { display: 'none' } };
+// Below `TINY_QUERY` More can be left alone (no plan usage, no links): it keeps a button's full width then.
+const LONE_MORE = { [`@media ${TINY_QUERY}`]: { [TOUCH]: { '& > #h5-header-more:not(#h5-usage ~ *):not(#h5-header-links ~ *)': { width: 44, minWidth: 44 } } } };
 // On a phone 360 to 429px wide the four buttons leave the status line little room for both the session name and "· running" / "· needs you": the words step
 // aside (the coloured dot before the tag says the state). Below 360px New session and Search are hidden and the words are back.
 const NARROW_SUBLINE = { '@media (min-width: 360px) and (max-width: 429.98px)': { '& .h5-header-state': { display: 'none' } } };
@@ -378,11 +389,13 @@ function NotebookHeader({ ui, state, wide, docked, fold, device, tiny }) {
             {stateText('h5-notebook-chip', { flex: '0 1 auto', minWidth: 0, px: 0.5 })}
           </>
         ) : null}
-        <NewSessionButton ui={ui} touch={state.touch} />
-        <SearchButton ui={ui} />
-        <PlanUsageButton ui={ui} phone={!wide} />
-        {!wide ? <HeaderLinksButton ui={ui} info={state.links} /> : null}
-        <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} notebook={wide ? true : { busy, code: nb.code }} offerNew={!wide && tiny} offerSearch={!wide && tiny} links={state.links} />
+        <HeaderActions wide={wide}>
+          <NewSessionButton ui={ui} touch={state.touch} />
+          <SearchButton ui={ui} />
+          <PlanUsageButton ui={ui} phone={!wide} />
+          {!wide ? <HeaderLinksButton ui={ui} info={state.links} /> : null}
+          <MoreMenu ui={ui} phone={!wide} updateDot={state.updateDot} notebook={wide ? true : { busy, code: nb.code }} offerNew={!wide && tiny} offerSearch={!wide && tiny} links={state.links} />
+        </HeaderActions>
       </Toolbar>
     </AppBar>
   );

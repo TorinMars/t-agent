@@ -197,7 +197,10 @@ test('the first message starts Claude as a terminal would: its folder, environme
   assert.ok(options.env.TA_HOOK_TOKEN);
   assert.equal(options.env.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS, '1');
   assert.ok(options.settings && typeof options.settings === 'object');
-  assert.deepEqual(options.systemPrompt, { type: 'preset', preset: 'claude_code' });
+  // The preset is kept, with the chat view's paragraph about files appended ("Files shown in the chat" in docs/design/claude-chat.md).
+  const { append, ...preset } = options.systemPrompt;
+  assert.deepEqual(preset, { type: 'preset', preset: 'claude_code' });
+  assert.ok(typeof append === 'string' && append.includes('![short caption](/absolute/path/to/picture.png)') && append.includes('[name](/absolute/path/to/file.mp4)'), 'the files text names both forms');
   assert.equal(options.permissionMode, 'default');
 
   query.init();

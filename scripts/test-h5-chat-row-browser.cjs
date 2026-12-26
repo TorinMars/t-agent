@@ -123,7 +123,7 @@ const geometryOf = page => page.evaluate(() => {
   return {
     window: { width: innerWidth, height: innerHeight }, bar: r(one('#h5-bottom')), area: r(one('#h5-terminal')), box: r(card),
     column: r(one('.h5-chat-scroll [data-rows]')), answer: r(all('.h5-chat-md').at(-1)).left, message: r(all('.h5-chat-bubble').at(-1)).right,
-    text: r(input).left + parseFloat(is.paddingLeft), field: r(input), font: is.fontFamily, size: is.fontSize, color: is.color, caret: is.caretColor, hint: getComputedStyle(input, '::placeholder').color,
+    text: r(input).left + parseFloat(is.paddingLeft), field: r(input), font: is.fontFamily, size: is.fontSize, line: getComputedStyle(one('#h5-translate-input')).lineHeight, color: is.color, caret: is.caretColor, hint: getComputedStyle(input, '::placeholder').color,
     words: input.placeholder, fits: input.scrollWidth <= input.clientWidth + 1, page: getComputedStyle(document.body).fontFamily,
     rows, parts, model: r(one('.h5-chat-model-name')).left, mode: r(one('.h5-chat-mode-words')).left,
     prompts: all('#h5-chat-prompt').length, inBox: card.querySelectorAll('#h5-chat-selector, #h5-chat-mode, #h5-chat-footer').length,
@@ -153,7 +153,7 @@ async function geometry(page, view, name) {
   }
   near(g.rows[1].top - g.rows[0].top, touch ? 20 : 18, 1, `two rows, ${what}`);
   near(g.rows[0].top - g.box.bottom, touch ? 4 : 6, 1, `the gap under the box, ${what}`);
-  assert.deepEqual([g.font, g.size, g.caret], [g.page, '14px', g.color], `the chat's typography and caret, ${what}`);
+  assert.deepEqual([g.font, g.size, g.line, g.caret], [g.page, touch ? '12px' : '13px', touch ? '18px' : '20px', g.color], `the chat's typography and caret, ${what}`);
   assert.ok(g.fits, `the hint fits, ${what}`);
   g.parts.forEach((part, i) => assert.ok(part.left >= -0.5 && part.right <= view.width + 0.5 && (!i || part.left >= g.parts[i - 1].right - 0.5), `in a row, ${what}`));
   assert.ok(g.parts[0].name === 'model' && g.parts.some(part => part.name === 'folder'), `the model first, ${what}`);
@@ -195,7 +195,7 @@ async function look(browser, base, engine, view) {
   if (touch) await page.touchscreen.tap(empty.x, empty.y); else await page.mouse.click(empty.x, empty.y);
   await until(() => page.evaluate(() => document.activeElement.id === 'h5-translate-input'), 'the focus in the field');
 
-  // A long draft grows upward, 21px a line; the rows under it stay.
+  // A long draft grows upward, 20px a line (18px to touch); the rows under it stay.
   const input = page.locator('#h5-translate-input');
   const under = async () => (await rect(page, '.h5-chat-footer-info')).top;
   const before = { under: await under(), box: await rect(page, '#h5-bottom .h5-composer') };
@@ -203,7 +203,7 @@ async function look(browser, base, engine, view) {
   await until(async () => (await rect(page, '#h5-bottom .h5-composer')).height > before.box.height + 30, `${name}: it grows`);
   await settled(page);
   const grown = { box: await rect(page, '#h5-bottom .h5-composer'), area: await rect(page, '#h5-terminal'), bar: await rect(page, '#h5-bottom'), end: await rect(page, '#h5-line-mic') };
-  near(grown.box.height, before.box.height + 42, 1.5, `${name}: three lines`);
+  near(grown.box.height, before.box.height + (touch ? 36 : 40), 1.5, `${name}: three lines`);
   near(grown.box.bottom, before.box.bottom, 1, `${name}: upward`);
   near(await under(), before.under, 1, `${name}: the rows stay`);
   near(grown.box.bottom - grown.end.bottom, touch ? 1 : 8, 1.5, `${name}: the controls on the last line`);

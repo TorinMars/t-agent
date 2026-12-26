@@ -28,6 +28,7 @@ export function ChatList({ rows, renderRow, onReachTop, sends = 0, memory = {} }
   const content = useRef(null);
   const follow = useRef(!back);
   const last = useRef(0); // the scroll position at the last scroll event: smaller now means the person went up
+  const height = useRef(0); // the content's height at that time
   const anchor = useRef(null); // { node, top }: the row at the top of the view and where it was in the content
   const window_ = useRef({ start: back ? -1 : 0, key: back ? back.key : null }); // the first row drawn
   const seen = useRef(null); // the keys already shown once: a new one at the end fades in
@@ -53,6 +54,7 @@ export function ChatList({ rows, renderRow, onReachTop, sends = 0, memory = {} }
     while (low < high) { const mid = (low + high) >> 1; if (list[mid].offsetTop + list[mid].offsetHeight > node.scrollTop) high = mid; else low = mid + 1; }
     anchor.current = low < list.length ? { node: list[low], top: list[low].offsetTop } : null;
     last.current = node.scrollTop;
+    height.current = node.scrollHeight;
     if (anchor.current && node.clientHeight) memory.place = { follow: follow.current, key: list[low].dataset.key, offset: list[low].offsetTop - node.scrollTop, left: left.current };
   };
   // After anything changed what is drawn or how tall it is, before it is painted: to the end while following; else the remembered row stays put.
@@ -113,8 +115,9 @@ export function ChatList({ rows, renderRow, onReachTop, sends = 0, memory = {} }
     const was = follow.current;
     const node = box.current;
     const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
-    // Any step up leaves the end at once, so that following never pulls against a finger; coming down to the end takes it up again.
-    if (node.scrollTop < last.current && distance > 1) follow.current = false;
+    // Any step up leaves the end at once, so that following never pulls against a finger; coming down to the end takes it up again. A position that is
+    // smaller because the content got shorter (code colours that arrive change a block's height) is the browser's step, not the person's.
+    if (node.scrollTop < last.current && distance > 1 && node.scrollHeight >= height.current) follow.current = false;
     else if (distance < AT_END) follow.current = true;
     if (was && !follow.current) left.current = rows.length ? rows[rows.length - 1].key : null;
     remember();
@@ -156,7 +159,7 @@ export function ChatList({ rows, renderRow, onReachTop, sends = 0, memory = {} }
         <Button size="small" variant="contained" color="inherit" className="h5-chat-latest" onClick={jump} startIcon={<Icon name="arrowDown" size={16} />} data-count={fresh || undefined}
           sx={theme => ({
             position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 12, height: 36, px: 2, whiteSpace: 'nowrap', borderRadius: `${theme.chat.radius.chip}px`, bgcolor: theme.chat.raised,
-            color: 'text.primary', boxShadow: theme.shadows[4], fontSize: 13, '&:hover': { bgcolor: theme.chat.raised }, [TOUCH]: { bottom: 16, height: 44, minHeight: 44, borderRadius: '22px' },
+            color: 'text.primary', boxShadow: theme.shadows[4], fontSize: 12, '&:hover': { bgcolor: theme.chat.raised }, [TOUCH]: { bottom: 16, height: 44, minHeight: 44, borderRadius: '22px' },
           })}>{fresh ? `${t('Jump to latest')} · ${tfill('{1} new', fresh)}` : t('Jump to latest')}</Button>
       ) : null}
     </Box>

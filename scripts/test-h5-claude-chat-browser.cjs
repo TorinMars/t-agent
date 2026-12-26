@@ -252,6 +252,26 @@ async function selectorMenu(engine, page) {
   await page.locator('#h5-chat-selector[aria-label="Model and effort: Opus 5.6 \u00b7 High"]').waitFor(WAIT);
 }
 
+// The chat's text is the terminal's: 13px with a pointer, 12px to touch, computed on the page in an answer of every kind of part and on a step row.
+async function textSizes(page, engine, id, text) {
+  engine.chat.push({ type: 'sdk', message: fx.assistant(id, [fx.text('## Sizes heading\n\n### Part `with code`\n\nProse with `inline` code.\n\n```js\nconst a = 1;\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n')]) });
+  const answer = page.locator('.h5-chat-md', { hasText: 'Sizes heading' });
+  await answer.locator('pre code .hljs-keyword').waitFor(WAIT);
+  const sizes = await answer.evaluate(node => {
+    const of = (selector, root = node) => getComputedStyle(selector ? root.querySelector(selector) : root);
+    const size = selector => parseFloat(of(selector).fontSize);
+    return {
+      prose: size(), line: parseFloat(of().lineHeight), h2: size('h2'), h3: size('h3'), headingCode: Math.round(size('h3 code') * 10) / 10,
+      inline: size('p code'), block: size('pre'), blockCode: size('pre code'), blockLine: parseFloat(of('pre').lineHeight), table: size('table'),
+      step: parseFloat(of('.h5-chat-fold', document).fontSize),
+    };
+  });
+  assert.deepEqual(sizes, {
+    prose: text, line: text * 1.5, h2: text + 1, h3: text + 1, headingCode: Math.round((text + 1) * 9) / 10,
+    inline: 12, block: text, blockCode: text, blockLine: 20, table: 12, step: 12,
+  });
+}
+
 async function computer(browser, base, engine) {
   const t = await openPage(browser, base, true);
   const { page } = t;
@@ -268,7 +288,7 @@ async function computer(browser, base, engine) {
   assert.ok(Math.abs((bubble.x + bubble.width) - (columnBox.x + columnBox.width - 16)) < 2 && bubble.width <= columnBox.width * 0.86, 'the message is on the right');
   assert.ok(Math.abs(answer.x - (columnBox.x + 16)) < 2, 'the answer starts at the left');
   assert.equal(await page.locator('.h5-chat-bubble').first().evaluate(node => getComputedStyle(node).borderTopLeftRadius), '8px');
-  assert.equal(await page.locator('.h5-chat-md').first().evaluate(node => getComputedStyle(node).fontSize), '14px');
+  assert.equal(await page.locator('.h5-chat-md').first().evaluate(node => getComputedStyle(node).fontSize), '13px');
   assert.equal(await page.locator('#h5-terminal .h5-xterm').count(), 0, 'no terminal');
   assert.equal(await page.locator('#h5-keys').count(), 0, 'no key row');
   assert.equal(await page.locator('#h5-term-width').count(), 0, 'no Wide terminal');
@@ -288,6 +308,7 @@ async function computer(browser, base, engine) {
   await page.locator('.h5-chat-answer[data-streaming]', { hasText: 'I will add the check.' }).waitFor(WAIT);
   engine.chat.push({ type: 'sdk', message: fx.assistant('m-live2', [fx.text('I will add the **check** to the build.')]) });
   await page.locator('.h5-chat-answer strong', { hasText: 'check' }).waitFor(WAIT);
+  await textSizes(page, engine, 'm-sizes', 13);
   assert.equal(await page.locator('.h5-chat-answer', { hasText: 'I will add' }).count(), 1);
   engine.chat.push({ type: 'sdk', message: fx.assistant('m-live3', [fx.toolUse('toolu_l2', 'Bash', { command: 'node scripts/build-page-bundles.js --check' })]) });
   await page.locator('.h5-chat-status', { hasText: 'Working\u2026' }).waitFor(WAIT);
@@ -494,6 +515,7 @@ async function phone(browser, base, engine) {
   await turn(engine);
   engine.chat.push({ type: 'sdk', message: fx.assistant('m-p', [fx.text('I will add the check to `scripts/build-page-bundles.js` and run it.')]) });
   await page.getByText('run it.').waitFor(WAIT);
+  await textSizes(page, engine, 'm-sizes-touch', 12);
   // The turn's two steps are one folded line; opened, its rows are 44px to touch.
   const folded = page.locator('.h5-chat-fold').last();
   assert.match(await folded.textContent(), /2 steps.*Thought.*Read/);

@@ -13,7 +13,7 @@ import { confirmAsk, named, t, tfill, keep } from '../common.jsx';
 import { openSurfaces } from '../layer-subs.mjs';
 import { BottomSheet } from '../BottomSheet.jsx';
 import { Icon } from '../Icons.jsx';
-import { TOUCH } from '../theme.mjs';
+import { CHAT_TEXT, TOUCH } from '../theme.mjs';
 import { Since } from './Since.jsx';
 import { duration, taskList, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
 import { Output, Spinner, TodoItem } from './chat-rows.jsx';
@@ -40,7 +40,7 @@ function Done({ entry, steps, cwd, output }) {
   return (
     <Box className="h5-chat-panel-done" sx={{ px: 1.5, pb: 1 }}>
       {steps.map(step => (
-        <Box key={step.key} sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 24, fontSize: 13, color: 'text.secondary' }}>
+        <Box key={step.key} sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 24, fontSize: 12, color: 'text.secondary' }}>
           <Box component="span" sx={{ flex: '0 0 auto' }}>{toolKind(step.name).verb ? t(toolKind(step.name).verb) : keep(toolLabel(step.name))}</Box>
           <Box component="code" translate="no" sx={{ typography: 'chatMono', ...ELLIPSIS }}>{toolSummary(step.name, step.input, cwd).text}</Box>
         </Box>
@@ -62,7 +62,7 @@ function TaskRow({ entry, steps, cwd, open, onToggle, stop, output, focus }) {
   return (
     <Box ref={node} className="h5-chat-panel-card" data-state={entry.state} data-kind={entry.kind} sx={theme => ({ mx: 1.5, mt: 1, borderRadius: `${theme.chat.radius.card}px`, bgcolor: running ? theme.chat.card : 'transparent' })}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: running ? 40 : 32, pr: running ? 0.5 : 1.5, [TOUCH]: { minHeight: 44 } }}>
-        <ButtonBase className="h5-chat-panel-name" aria-expanded={open} title={keep(name)} onClick={onToggle} sx={{ flex: '1 1 auto', minWidth: 0, alignSelf: 'stretch', justifyContent: 'flex-start', gap: 1, pl: 1.5, textAlign: 'left', fontSize: 14, borderRadius: 'inherit' }}>
+        <ButtonBase className="h5-chat-panel-name" aria-expanded={open} title={keep(name)} onClick={onToggle} sx={{ flex: '1 1 auto', minWidth: 0, alignSelf: 'stretch', justifyContent: 'flex-start', gap: 1, pl: 1.5, textAlign: 'left', ...CHAT_TEXT, borderRadius: 'inherit' }}>
           {running ? <Spinner /> : <Box component="span" role="img" aria-label={t(label)} title={t(label)} sx={{ display: 'inline-flex', flex: '0 0 auto', color }}><Icon name={icon} size={14} /></Box>}
           <Box component="span" translate="no" sx={{ fontWeight: running ? 500 : 400, color: running ? 'text.primary' : 'text.secondary', ...ELLIPSIS }}>{name}</Box>
           <Box component="span" aria-hidden="true" sx={{ display: 'inline-flex', flex: '0 0 auto', color: 'text.disabled', transform: open ? 'none' : 'rotate(-90deg)' }}><Icon name="down" size={14} /></Box>

@@ -31,7 +31,7 @@ import { commandsFor } from './commands.mjs';
 import { orderCommands, recordUse, usedLabel, usesFor } from './command-recency.mjs';
 import { TerminalKeyboard, keyTick } from './Osk.jsx';
 import { KEY, KEYS, KeyButtons, MORE_KEYS, useKeyPress, OskKeys } from './key-pad.jsx';
-import { DENSE_SIZES, LAYER, TOUCH } from './theme.mjs';
+import { CHAT_SIZE, DENSE_SIZES, LAYER, TOUCH } from './theme.mjs';
 import { columnStatus } from './session-state.mjs';
 import { DURATION, EASING, play } from './motion.mjs';
 import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, inputRowKind, isOpenShortcut, onPromptRow, promptTap, requestPlace, rightInset, rowMode, rowOwner, QUESTION_SETTLE_MS, reopenAfterQuestion, clampBottom, createAwayGate, followWanted, tapBand } from './input-block.mjs';
@@ -520,7 +520,7 @@ const BLOCK_SURFACE = theme => ({
     '&[data-request]': { pt: 0, [TOUCH]: { pt: 0 } },
     '& #h5-translate': { ...ROW_FORM(theme), flex: '0 0 auto', alignSelf: 'stretch', minHeight: theme.chat.box.line, [TOUCH]: { minHeight: theme.chat.box.lineTouch } },
     // The room above and below the text is the field's, not the textarea's: a box that scrolls then clips at the edge of a line.
-    '& #h5-translate .h5-translate-input': { py: `${(theme.chat.box.line - theme.chat.box.textLine) / 2}px`, [TOUCH]: { py: `${(theme.chat.box.lineTouch - theme.chat.box.textLine) / 2}px` } },
+    '& #h5-translate .h5-translate-input': { py: `${(theme.chat.box.line - theme.chat.box.textLine) / 2}px`, [TOUCH]: { py: `${(theme.chat.box.lineTouch - theme.chat.box.textLineTouch) / 2}px` } },
     '& #h5-translate .h5-translate-input textarea': { caretColor: 'currentColor' },
     // Where the draft came from is said just above the box; the upload row, when both are there, stands above that line.
     '& #h5-draft-note': { bottom: `calc(100% + ${theme.chat.box.padY + 1}px)`, mb: 0.5 },
@@ -620,8 +620,8 @@ export function BottomArea({ ui }) {
   const theme = useTheme();
   // A chat's box is the page's own, not the terminal's: its font, its colours and a line of its text.
   const lineVars = block && state.chat ? {
-    '--h5-ib-row': `${theme.chat.box.textLine}px`, '--h5-ib-bg': theme.chat.code, '--h5-ib-fg': theme.chat.body,
-    '--h5-ib-font': theme.typography.fontFamily, '--h5-ib-size': theme.typography.chat.fontSize,
+    '--h5-ib-row': `${pointer ? theme.chat.box.textLine : theme.chat.box.textLineTouch}px`, '--h5-ib-bg': theme.chat.code, '--h5-ib-fg': theme.chat.body,
+    '--h5-ib-font': theme.typography.fontFamily, '--h5-ib-size': `${pointer ? CHAT_SIZE.pointer : CHAT_SIZE.touch}px`,
   } : block ? {
     '--h5-ib-row': `${size.height}px`,
     ...(look ? { '--h5-ib-bg': look.background, '--h5-ib-fg': look.foreground, '--h5-ib-font': look.font, '--h5-ib-size': `${look.size}px` } : {}),
@@ -964,7 +964,7 @@ function OskFloat({ ui, children }) {
 function ChatImages({ images, ui, row = false }) {
   if (!images || !images.length) return null;
   return (
-    <Box id="h5-chat-images" sx={{ order: -2, display: 'flex', flexWrap: 'wrap', gap: 1, px: 1, pt: 1, flex: '1 0 100%', ...(row ? { flex: '0 0 auto', px: 0, pt: '3px', pb: theme => `${theme.chat.box.thumbGap - (theme.chat.box.line - theme.chat.box.textLine) / 2}px`, [TOUCH]: { gap: 2, pt: 1.5, pb: theme => `${theme.chat.box.thumbGap - (theme.chat.box.lineTouch - theme.chat.box.textLine) / 2}px` } } : null) }}>
+    <Box id="h5-chat-images" sx={{ order: -2, display: 'flex', flexWrap: 'wrap', gap: 1, px: 1, pt: 1, flex: '1 0 100%', ...(row ? { flex: '0 0 auto', px: 0, pt: '3px', pb: theme => `${theme.chat.box.thumbGap - (theme.chat.box.line - theme.chat.box.textLine) / 2}px`, [TOUCH]: { gap: 2, pt: 1.5, pb: theme => `${theme.chat.box.thumbGap - (theme.chat.box.lineTouch - theme.chat.box.textLineTouch) / 2}px` } } : null) }}>
       {images.map(image => (
         <Box key={image.id} className="h5-chat-image" sx={row ? theme => ({ position: 'relative', width: theme.chat.box.thumb, height: theme.chat.box.thumb }) : { position: 'relative', width: 48, height: 48 }}>
           <Box component="img" src={image.url} alt={keep(image.name)} sx={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 1, display: 'block' }} />

@@ -9,7 +9,7 @@ import IconButton from '@mui/material/IconButton';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { named, t, tfill } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
-import { TOUCH } from '../theme.mjs';
+import { CHAT_TEXT, TOUCH } from '../theme.mjs';
 import { ChatList, column } from './ChatList.jsx';
 import { ChatPanel } from './ChatPanel.jsx';
 import { ChatRequest } from './ChatRequest.jsx';
@@ -25,7 +25,7 @@ const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', wh
 // A line of the view's own with Retry: the history that could not be read, or a session that was switched to the terminal.
 function Line({ name, text, retry }) {
   return (
-    <Box className={name} role="status" sx={theme => ({ ...column(theme), py: 0.5, fontSize: 14, color: 'error.main', display: 'flex', alignItems: 'center', gap: 1 })}>
+    <Box className={name} role="status" sx={[theme => ({ ...column(theme), py: 0.5, color: 'error.main', display: 'flex', alignItems: 'center', gap: 1 }), CHAT_TEXT]}>
       <span>{t(text)}</span>
       <Button size="small" onClick={retry}>{t('Retry')}</Button>
     </Box>
@@ -51,7 +51,7 @@ function Loading({ view, retry }) {
     : view.failed ? t(view.failed) : '';
   if (!text) return null;
   return (
-    <Box className="h5-chat-empty" sx={theme => ({ ...column(theme), py: 1.5, fontSize: 14, color: view.failed || view.unsupported ? 'error.main' : 'text.secondary', display: 'flex', alignItems: 'center', gap: 1 })}>
+    <Box className="h5-chat-empty" sx={[theme => ({ ...column(theme), py: 1.5, color: view.failed || view.unsupported ? 'error.main' : 'text.secondary', display: 'flex', alignItems: 'center', gap: 1 }), CHAT_TEXT]}>
       <span>{text}</span>
       {view.failed ? <Button size="small" onClick={retry}>{t('Retry')}</Button> : null}
     </Box>
@@ -72,7 +72,7 @@ function Queue({ items, takeBack }) {
   return (
     <Box className="h5-chat-queue" sx={theme => ({ ...column(theme), display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5, pb: 1, [TOUCH]: { ...column(theme)[TOUCH], pb: 2 }, maxHeight: '30%', overflow: 'auto' })}>
       {items.map(item => (
-        <Box key={item.id} className="h5-chat-queued" sx={theme => ({ display: 'flex', alignItems: 'center', gap: 1, maxWidth: '100%', minHeight: 32, pl: 1.5, borderRadius: `${theme.chat.radius.card + 4}px`, bgcolor: theme.chat.bubble, fontSize: 13, [TOUCH]: { minHeight: 44, borderRadius: '22px' } })}>
+        <Box key={item.id} className="h5-chat-queued" sx={theme => ({ display: 'flex', alignItems: 'center', gap: 1, maxWidth: '100%', minHeight: 32, pl: 1.5, borderRadius: `${theme.chat.radius.card + 4}px`, bgcolor: theme.chat.bubble, fontSize: 12, [TOUCH]: { minHeight: 44, borderRadius: '22px' } })}>
           <Box component="span" sx={{ flex: '0 0 auto', color: 'primary.main', fontWeight: 600 }}>{t('Queued')}</Box>
           <Box component="span" translate="no" sx={ELLIPSIS}>{item.text || tfill('{1} images', item.images)}</Box>
           <IconButton size="small" className="h5-chat-take-back" {...named(t('Take back'))} onClick={() => takeBack(item.id)} sx={{ flex: '0 0 auto', color: 'text.secondary' }}><Icon name="close" size={15} /></IconButton>

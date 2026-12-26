@@ -200,27 +200,32 @@ const HANDLE_FAN = {
 };
 
 // Claude chat ("The look" in docs/design/claude-chat-page.md; the owner's approved design "Quiet", 2026-12-24): a reading column in the middle of the
-// session area, the person's message in a small block on the right, answers as plain text. `chat` is the prose (14px on 1.5), `chatMono` code, tool
-// lines and paths. `theme.chat`: the column, the room at its sides (`gutterTouch` in touch input mode), the dark surfaces of the chat (page, code,
+// session area, the person's message in a small block on the right, answers as plain text. `chat` is the prose (on 1.5), `chatMono` code, tool
+// lines and paths (on a 20px line); both are the size of the terminal's text, `CHAT_SIZE` (the owner's request, 2026-12-26). `theme.chat`: the column, the room at its sides (`gutterTouch` in touch input mode), the dark surfaces of the chat (page, code,
 // cards, the person's message), the hairline of the request card, the radii, the height of a step row, and the `accent` dot of a request that waits (its halo is
 // `notice.main`). The chat's bottom is its input box and the two rows under it (`box`; "The input box and the rows under it" there). The box takes
 // `code`, `line`, `lineFocus`, `shadow` and `radius.composer` (`radius.card` in touch input mode); only the classic composer (the switch "Input line over
 // the prompt" off) uses `radius.composerTouch` and `status`.
 // The family the terminal draws with (h5.js `TERMINAL_FONT_FAMILY`, the same literal).
 const TERMINAL_FONT = 'Menlo, Monaco, "Courier New", monospace';
+// The size of the chat's text with a pointer and in touch input mode: the same numbers as h5.js `terminalFontSize`, so that a terminal session and a
+// chat session have text of one size (test/chat-text-size.test.js keeps them equal). `CHAT_TEXT` is that size as a style, for a part of the chat that
+// sets no typography variant.
+export const CHAT_SIZE = { pointer: 13, touch: 12 };
+export const CHAT_TEXT = { fontSize: `${CHAT_SIZE.pointer}px`, [TOUCH]: { fontSize: `${CHAT_SIZE.touch}px` } };
 const CHAT_TYPE = {
-  chat: { fontSize: '14px', lineHeight: 1.5, letterSpacing: 0, fontWeight: 400 },
-  chatMono: { fontFamily: TERMINAL_FONT, fontSize: '12px', lineHeight: '20px', letterSpacing: 0, fontWeight: 400 },
+  chat: { ...CHAT_TEXT, lineHeight: 1.5, letterSpacing: 0, fontWeight: 400 },
+  chatMono: { fontFamily: TERMINAL_FONT, ...CHAT_TEXT, lineHeight: '20px', letterSpacing: 0, fontWeight: 400 },
 };
 // The chat's input box and the two rows under it ("The input box and the rows under it" in docs/design/claude-chat-page.md). The `Touch` values are for
 // touch input mode. `side`: the room beside the box on a session area narrower than the column; `padY` / `padRight`: inside the box (its left side is
-// computed, so the draft stands on the conversation's text); `textLine`: a line of the draft; `line`: the height of one line of the field; `control` /
+// computed, so the draft stands on the conversation's text); `textLine` / `textLineTouch`: a line of the draft; `line`: the height of one line of the field; `control` /
 // `icon`: "+" and the microphone (`controlWidth`: their width to touch); `mark` / `markIcon`: the round send and Stop, `markGap` the room left of them;
 // `tap`: the least tap area; `thumb`: a waiting image, `thumbGap` under them; `rowFont` / `row`: the two rows' text and height; `rowGap` between the
 // box and the rows, `above` the box, `below` the rows (`belowKeyboard` while the soft keyboard is up); `requestSide`: the room beside a request card
 // on a narrow touch screen.
 const CHAT_BOX = {
-  side: 8, sideTouch: 4, padY: 7, padYTouch: 0, padRight: 9, padRightTouch: 2, textLine: 21, line: 28, lineTouch: 36,
+  side: 8, sideTouch: 4, padY: 7, padYTouch: 0, padRight: 9, padRightTouch: 2, textLine: 20, textLineTouch: 18, line: 28, lineTouch: 36,
   control: 28, controlWidthTouch: 40, controlGap: 2, controlGapTouch: 4, icon: 18, iconTouch: 20, mark: 28, markIcon: 16, markGap: 2, tap: 44,
   thumb: 56, thumbGap: 8, rowFont: 12, row: 18, rowTouch: 20, rowGap: 6, rowGapTouch: 4, above: 4, aboveTouch: 2, below: 8, belowKeyboard: 4, requestSide: 12,
 };

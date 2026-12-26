@@ -4,8 +4,8 @@ import java.math.BigInteger
 import java.util.Base64
 
 // The phone as a member of the private network ("The phone as a member" in docs/design/private-network.md): the rules that need no Android class. The Android side is
-// MeshVpnService.kt (the VPN and the helper process), MeshBeside.kt (the helper beside the T-Agent VPN), MeshController.kt (starting and the engine's wake requests), MeshStore.kt (what is kept) and MeshActivity.kt (the
-// screen). Covered by MeshTest.
+// MeshVpnService.kt (the VPN and the helper process), MeshBeside.kt (the helper beside the T-Agent VPN), MeshController.kt (starting and the engine's wake requests), MeshStore.kt (what is kept) and VpnMeshPart.kt (the
+// part of the VPN screen). Covered by MeshTest.
 
 /** X25519 (RFC 7748), for the phone's WireGuard key pair: Android's own provider has it only from API 33, the app supports 26. The private half never leaves the phone. */
 object Curve25519 {
@@ -287,6 +287,14 @@ object MeshWake {
 
     /** Whether this phone is the member the request names (the id is `phone:<device id>`). */
     fun isForDevice(request: Request, deviceId: String): Boolean = request.member == "phone:$deviceId"
+}
+
+/** What the closed row "Details and settings" of a joined phone says: its address and the idle choice. */
+data class MeshBrief(val address: String, val idleMinutes: Int) {
+    companion object {
+        /** Null while the phone has not joined: the row then has no second line. */
+        fun of(registration: MeshRegistration?, idleMinutes: Int): MeshBrief? = registration?.let { MeshBrief(it.address, idleMinutes) }
+    }
 }
 
 /** What the screen's state line says. */

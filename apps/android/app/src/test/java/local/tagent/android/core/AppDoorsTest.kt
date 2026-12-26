@@ -13,7 +13,10 @@ class AppDoorsTest {
         assertEquals(SettingsItem.SKIP_ADS, AppDoors.screenOf("skip-ads"))
         assertEquals(SettingsItem.FLOAT_BALL, AppDoors.screenOf("floating-ball"))
         assertEquals(SettingsItem.REMOTE_ADB, AppDoors.screenOf("remote-adb"))
-        assertEquals(SettingsItem.MESH, AppDoors.screenOf("mesh"))
+        assertEquals(SettingsItem.VPN, AppDoors.screenOf("mesh"))
+        assertEquals(ScreenPart.PRIVATE_NETWORK, AppDoors.partOf("mesh"))
+        assertNull(AppDoors.partOf("vpn"))
+        assertNull(AppDoors.partOf(null))
         assertEquals(listOf("mesh", "clipboard", "music", "vpn", "skip-ads", "floating-ball", "remote-adb", "bluetooth-battery"), AppDoors.SCREENS.keys.toList())
     }
 
@@ -21,7 +24,9 @@ class AppDoorsTest {
     fun theScreensAreItemsOfAppSettings() {
         for (item in AppDoors.SCREENS.values) assertTrue("$item is not an item of App settings", item in AppSettings.ITEMS)
         // Notifications, Account, Service settings and About are screens of App settings, not apps: they have no door.
-        assertEquals(AppDoors.SCREENS.size, AppDoors.SCREENS.values.toSet().size)
+        // No two doors lead to the same place: a screen is shared only by a door to a part of it.
+        assertEquals(AppDoors.SCREENS.size, AppDoors.SCREENS.keys.map { AppDoors.screenOf(it) to AppDoors.partOf(it) }.toSet().size)
+        assertTrue(AppDoors.SCREENS.keys.containsAll(AppDoors.PARTS.keys))
     }
 
     @Test

@@ -4,7 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import local.tagent.android.core.MeshWay
 
-/** What the private network is doing now, for its screens ([MeshVpnService] writes it in its own VPN, [MihomoVpnService] beside the T-Agent VPN; [MeshActivity] reads it). In memory only: a restarted app starts with the tunnel off. */
+/** What the private network is doing now, for its screens ([MeshVpnService] writes it in its own VPN, [MihomoVpnService] beside the T-Agent VPN; [VpnMeshPart] reads it). In memory only: a restarted app starts with the tunnel off. */
 object MeshRuntime {
     enum class Status { OFF, STARTING, UP, STOPPING }
 

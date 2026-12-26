@@ -57,6 +57,7 @@ import local.tagent.android.core.ReachabilityAction
 import local.tagent.android.core.ReachabilityController
 import local.tagent.android.core.ReachabilityState
 import local.tagent.android.core.SavedEngine
+import local.tagent.android.core.ScreenPart
 import local.tagent.android.core.SettingsItem
 import local.tagent.android.core.Urls
 import kotlin.math.max
@@ -583,7 +584,7 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
             Log.w("TAgent", "The page asked to open an unknown app: $id")
             return
         }
-        openAppSettings(item, direct = true)
+        openAppSettings(item, direct = true, part = AppDoors.partOf(id))
     }
 
     /** The page's language, the person's choice: the app's own language follows it ("The Android app" in docs/design/interface-language.md). */
@@ -611,8 +612,8 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
         offlineInfo?.let { configureOffline(it) } ?: offlineView.findViewById<TextView>(R.id.offline_try_again).setText(R.string.offline_try_again)
     }
 
-    /** App settings (its first level), and on top of it the screen of [item] when one is given. */
-    private fun openAppSettings(item: SettingsItem?, direct: Boolean = false) {
+    /** App settings (its first level), and on top of it the screen of [item] when one is given, at its [part] when one is given. */
+    private fun openAppSettings(item: SettingsItem?, direct: Boolean = false, part: ScreenPart? = null) {
         if (lockView.visibility == View.VISIBLE) return
         val engine = controller?.target ?: store.engine
         val connected = (controller?.state as? ReachabilityState.Showing)?.url
@@ -621,7 +622,8 @@ class MainActivity : AppCompatActivity(), WebPage.Host {
                 .putExtra(SettingsActivity.EXTRA_ENGINE, engine?.let { SavedEngine.encode(it) })
                 .putExtra(SettingsActivity.EXTRA_CONNECTED, connected)
                 .putExtra(SettingsActivity.EXTRA_OPEN, item?.name)
-                .putExtra(SettingsActivity.EXTRA_DIRECT, direct),
+                .putExtra(SettingsActivity.EXTRA_DIRECT, direct)
+                .putExtra(SettingsActivity.EXTRA_PART, part?.name),
         )
     }
 

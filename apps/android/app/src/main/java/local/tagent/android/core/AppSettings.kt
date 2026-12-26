@@ -4,7 +4,7 @@ package local.tagent.android.core
  * The first level of App settings ("The settings tree" in docs/design/android-app-settings.md): the items in their order and the one line under each, which says the
  * item's current state. Pure: the screen gathers [SettingsState] and turns each [Summary] into its string (SettingsActivity.kt).
  */
-enum class SettingsItem { VPN, SKIP_ADS, FLOAT_BALL, REMOTE_ADB, BLUETOOTH_BATTERY, MESH, CLIPBOARD, MUSIC, NOTIFICATIONS, ACCOUNT, SERVICE, ABOUT }
+enum class SettingsItem { VPN, SKIP_ADS, FLOAT_BALL, REMOTE_ADB, BLUETOOTH_BATTERY, CLIPBOARD, MUSIC, NOTIFICATIONS, ACCOUNT, SERVICE, ABOUT }
 
 /** What T-Music's row says: playing a song, the number of songs, or that the music permission is not given yet. */
 enum class MusicRowState { NOT_ALLOWED, SONGS, PLAYING }
@@ -36,7 +36,7 @@ data class SettingsState(
     /** Remote ADB: the switch is on, and whether Wireless debugging was found (the line says it waits for it when not). */
     val adbOn: Boolean = false,
     val adbDebuggingFound: Boolean = false,
-    /** The private network: the tunnel is up, or this phone is registered (a line for each). */
+    /** The private network: the tunnel is up, and this phone is registered (the VPN line says it too). */
     val meshUp: Boolean = false,
     val meshRegistered: Boolean = false,
     /** The shared clipboard as last heard from the engine: the app is on, and this phone's switch. */
@@ -57,7 +57,7 @@ enum class SummaryKey {
     BALL_SHOWN, BALL_HIDDEN, BALL_OFF,
     ADB_OFF, ADB_WAITING, ADB_ON,
     BT_BATTERY_OFF, BT_BATTERY_ON, BT_BATTERY_NOT_ALLOWED,
-    MESH_NOT_JOINED, MESH_OFF, MESH_UP,
+    MESH_ON,
     CLIPBOARD_APP_OFF, CLIPBOARD_PAUSED, CLIPBOARD_ON,
     MUSIC_NOT_ALLOWED, MUSIC_SONGS, MUSIC_PLAYING,
     NOTIFY_OFF, NOTIFY_BLOCKED, NOTIFY_SIGN_IN, NOTIFY_MAIN_ONLY, NOTIFY_CONNECTED, NOTIFY_CONNECTING, NOTIFY_UNREACHABLE, NOTIFY_TOO_OLD,
@@ -66,13 +66,13 @@ enum class SummaryKey {
     ABOUT_VERSION, ABOUT_READY,
 }
 
-/** One line under an item: a string of the app ([key]) with its arguments. */
-data class Summary(val key: SummaryKey, val args: List<String> = emptyList())
+/** One line under an item: a string of the app ([key]) with its arguments, and what the line says after it ([also]), if anything. */
+data class Summary(val key: SummaryKey, val args: List<String> = emptyList(), val also: SummaryKey? = null)
 
 object AppSettings {
     /** The items of the first level, in the order of the screen. */
     val ITEMS: List<SettingsItem> = listOf(
-        SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.REMOTE_ADB, SettingsItem.BLUETOOTH_BATTERY, SettingsItem.MESH, SettingsItem.CLIPBOARD, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT,
+        SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.REMOTE_ADB, SettingsItem.BLUETOOTH_BATTERY, SettingsItem.CLIPBOARD, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT,
         SettingsItem.SERVICE, SettingsItem.ABOUT,
     )
 
@@ -80,13 +80,7 @@ object AppSettings {
     fun itemNamed(name: String?): SettingsItem? = SettingsItem.entries.firstOrNull { it.name == name && it != SettingsItem.SERVICE }
 
     fun summary(item: SettingsItem, state: SettingsState): Summary = when (item) {
-        SettingsItem.VPN -> when (state.vpn) {
-            VpnState.NOT_AVAILABLE -> Summary(SummaryKey.VPN_NOT_AVAILABLE)
-            VpnState.OFF -> Summary(if (state.vpnHasProfile) SummaryKey.VPN_OFF else SummaryKey.VPN_OFF_NO_PROFILE)
-            VpnState.STARTING -> Summary(SummaryKey.VPN_STARTING)
-            VpnState.ON -> Summary(SummaryKey.VPN_ON)
-            VpnState.STOPPING -> Summary(SummaryKey.VPN_STOPPING)
-        }
+        SettingsItem.VPN -> vpnSummary(state)
         SettingsItem.SKIP_ADS -> when {
             !state.skipServiceOn -> Summary(SummaryKey.SKIP_OFF)
             state.skipRules > 0 -> Summary(SummaryKey.SKIP_ON_RULES, listOf(state.skipRules.toString()))
@@ -106,11 +100,6 @@ object AppSettings {
             !state.batteryOn -> Summary(SummaryKey.BT_BATTERY_OFF)
             !state.batteryAllowed -> Summary(SummaryKey.BT_BATTERY_NOT_ALLOWED)
             else -> Summary(SummaryKey.BT_BATTERY_ON, listOf(state.batteryThreshold.toString()))
-        }
-        SettingsItem.MESH -> when {
-            state.meshUp -> Summary(SummaryKey.MESH_UP)
-            state.meshRegistered -> Summary(SummaryKey.MESH_OFF)
-            else -> Summary(SummaryKey.MESH_NOT_JOINED)
         }
         SettingsItem.CLIPBOARD -> when {
             !state.clipboardOn -> Summary(SummaryKey.CLIPBOARD_APP_OFF)
@@ -146,6 +135,18 @@ object AppSettings {
             if (ready != null && VersionCompare.isNewer(ready, state.version)) Summary(SummaryKey.ABOUT_READY, listOf(state.version, ready))
             else Summary(SummaryKey.ABOUT_VERSION, listOf(state.version))
         }
+    }
+
+    /** The VPN's own line; while the private network of a joined phone is on, it says that too. */
+    private fun vpnSummary(state: SettingsState): Summary {
+        val key = when (state.vpn) {
+            VpnState.NOT_AVAILABLE -> SummaryKey.VPN_NOT_AVAILABLE
+            VpnState.OFF -> if (state.vpnHasProfile) SummaryKey.VPN_OFF else SummaryKey.VPN_OFF_NO_PROFILE
+            VpnState.STARTING -> SummaryKey.VPN_STARTING
+            VpnState.ON -> SummaryKey.VPN_ON
+            VpnState.STOPPING -> SummaryKey.VPN_STOPPING
+        }
+        return Summary(key, also = if (state.meshUp && state.meshRegistered) SummaryKey.MESH_ON else null)
     }
 
     // ---- Service settings: the page's own Settings sheet in the web view ----

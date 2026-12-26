@@ -223,7 +223,8 @@ class MeshVpnService : VpnService() {
             .setMtu(reg.mtu)
             .setMetered(false)
             .addAddress(reg.address, 32)
-            .setConfigureIntent(PendingIntent.getActivity(this, 0, Intent(this, MeshActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            // The action keeps it apart from the T-Agent VPN's own configure intent, which opens the same screen (extras do not).
+            .setConfigureIntent(PendingIntent.getActivity(this, 0, Intent(this, VpnActivity::class.java).setAction(VpnActivity.EXTRA_MESH).putExtra(VpnActivity.EXTRA_MESH, true), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         for (route in reg.vpnRoutes()) {
             val (address, bits) = MeshRegistration.cidr(route) ?: continue
             builder.addRoute(address, bits)

@@ -277,10 +277,6 @@
             android:name=".MeshVpnService"
             android:exported="true"
             android:permission="android.permission.BIND_VPN_SERVICE" />
-        <activity
-            android:name=".MeshActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
 
         <service
             android:name=".VpnTile"

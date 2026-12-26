@@ -20,7 +20,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/core/Urls.kt` | Pure. Parsing of http(s) addresses, origins, the form the app keeps addresses in, the typed address, page paths, local network or remote |
 | `app/src/main/java/local/tagent/android/core/Pairing.kt` | Pure. The pairing link `t-agent://pair?d=...` (strict checks of every field, a refusal as a `PairingError`), the countdown, the sign-in address |
 | `app/src/main/java/local/tagent/android/core/OpenLink.kt` | Pure. The app-first link `t-agent://open?to=<page path>` of the engine's handoff page (`GET /open`): the page path it carries and the rule that only a page path of the engine is used |
-| `app/src/main/java/local/tagent/android/core/AppDoors.kt` | Pure. The doors from the page's All apps and search to the native screens of the Android-only apps (T-Music, VPN, Skip ads, Floating ball): the registry id of an `openApp:<id>` message and the App settings item that holds it |
+| `app/src/main/java/local/tagent/android/core/AppDoors.kt` | Pure. The doors from the page's All apps and search to the native screens of the Android-only apps (T-Music, VPN, Skip ads, Floating ball): the registry id of an `openApp:<id>` message and the App settings item (and the part of its screen) that holds it |
 | `app/src/main/java/local/tagent/android/core/EdgeDrawer.kt` | Pure. "Left edge opens the task list": the exclusion strip, the edge of a Back, the order between the system's word and the touch guard, the scripts run in the page |
 | `app/src/main/java/local/tagent/android/core/UrlPolicy.kt` | Pure. What stays in the web view and what opens in the browser, the seven page messages and who may send them, the camera and microphone rule, download names |
 | `app/src/main/java/local/tagent/android/core/EngineStore.kt` | Pure. The saved engine (name, id, addresses; the main engine, the only one the app works with), its "Sign in to the main engine" flag and the lock and update switch settings over a tiny key-value interface |
@@ -160,7 +160,6 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/MeshRestorer.kt` | Brings the private network back when it was up, or posts "Tap to turn the private network back on" |
 | `app/src/main/java/local/tagent/android/MeshRuntime.kt` | The live state of the tunnel, shared by the service, the controller and the screen |
 | `app/src/main/java/local/tagent/android/MeshBeside.kt` | The private network's helper beside the T-Agent VPN (owned by the VPN service): starts it without a tun device, asks it for its status, watches the phone's networks and stops it |
-| `app/src/main/java/local/tagent/android/MeshActivity.kt` | The Private network screen: state, address, last handshake, start and stop, idle time, "Allow waking over another VPN" |
 | `app/src/main/java/local/tagent/android/ClipboardSync.kt` | The shared clipboard: the fetch on the engine's event, writing the clipboard (text and pictures), the send, this install's id and the phone's switch |
 | `app/src/main/java/local/tagent/android/ClipboardSendActivity.kt` | The one-tap send (a windowless activity) and the share target "Shared clipboard" |
 | `app/src/main/java/local/tagent/android/ClipboardTile.kt` | The Quick Settings tile "Send clipboard" |
@@ -171,6 +170,7 @@ Files of `core/` are plain Kotlin with no `android.*` or `androidx.*` import and
 | `app/src/main/java/local/tagent/android/NativeLauncher.kt` | The JNI face of `src/main/cpp/launcher.c`: starts the core as a process of its own with the tun descriptor open, polls it while it starts, waits for its end, stops it (SIGTERM, then SIGKILL after 2 s) |
 | `app/src/main/java/local/tagent/android/SubscriptionDialog.kt` | The form of a subscription: name, address (masked until the eye button), Update every |
 | `app/src/main/java/local/tagent/android/VpnActivity.kt` | The VPN screen: the switch, the mode, the profile and its update, the apps, then the traffic (read only while the screen is shown), the proxy groups, the log and Detailed log |
+| `app/src/main/java/local/tagent/android/VpnMeshPart.kt` | The part "Private network" of the VPN screen: the switch and state, and "Details and settings" (address, last handshake, idle time, "Allow waking over another VPN") |
 | `app/src/main/java/local/tagent/android/AppsActivity.kt` | The apps the VPN carries: the three modes, the installed apps with icon, label and package, search and a switch for system apps; the overflow menu pastes and copies the list (Paste app list asks before it replaces the choice) |
 | `app/src/main/java/local/tagent/android/VpnTile.kt` | The Quick Settings tile of the VPN |
 | `app/src/main/java/local/tagent/android/OpenSourceActivity.kt` | Open source notices: the core's licence (GPL-3.0 text), its version and source addresses |

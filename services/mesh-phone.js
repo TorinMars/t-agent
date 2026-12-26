@@ -30,7 +30,7 @@ const KEEPALIVE = 25;
 
 const cleanName = value => [...String(value || '').replace(/[\u0000-\u001f\u007f]/g, '').trim()].slice(0, NAME_MAX).join('');
 const REASONS = Object.freeze({
-  'needs-consent': 'The VPN permission was never given on the phone: open Private network in the T-Agent app once',
+  'needs-consent': 'The VPN permission was never given on the phone: turn Private network on once in the VPN screen of the T-Agent app',
   'busy-vpn': 'The phone is busy with another VPN and is set not to replace it',
   'not-registered': 'The phone is not registered as a member',
   'no-answer': 'The phone did not answer: it is off, or its connection to this engine is down',

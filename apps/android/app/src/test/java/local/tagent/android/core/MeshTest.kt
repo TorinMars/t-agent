@@ -53,6 +53,12 @@ class MeshTest {
     }
 
     @Test
+    fun theClosedDetailsRowSaysTheAddressAndTheIdleChoiceOfAJoinedPhone() {
+        assertEquals(MeshBrief("10.8.8.20", 10), MeshBrief.of(MeshRegistration.parse(answer), 10))
+        assertNull(MeshBrief.of(null, 10))
+    }
+
+    @Test
     fun cidrIsParsedStrictly() {
         assertEquals("192.168.1.0" to 24, MeshRegistration.cidr("192.168.1.0/24"))
         assertNull(MeshRegistration.cidr("300.1.1.1/24"))

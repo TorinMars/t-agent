@@ -50,6 +50,16 @@
         android:indeterminate="true"
         android:visibility="gone" />
 
+    <!-- The mark at the end of a row that opens in place. -->
+    <ImageView
+        android:id="@+id/row_mark"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="8dp"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
     <com.google.android.material.button.MaterialButton
         android:id="@+id/row_action"
         style="@style/Widget.TAgent.Button.Text"

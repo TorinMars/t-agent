@@ -83,7 +83,6 @@ test('the proxy with the default subscription: one core in the default folder wi
   assert.ok(h.spawned[0].config['mixed-port']);
   const status = h.core.status();
   assert.equal(status.proxy.state, 'ready');
-  assert.equal(status.proxy.twin_paused, false);
   assert.deepEqual(status.proxy.subscription, { id: 'default', name: 'Default', proxies: 0, groups: 0 });
   assert.equal(JSON.parse(fs.readFileSync(path.join(h.dir, 'twin.pid'), 'utf8')).home, undefined, 'the pid file of the default folder has the old shape');
 });
@@ -100,7 +99,6 @@ test('a chosen subscription: the core runs ITS profile in its own folder, nothin
   const status = h.core.status();
   assert.equal(status.proxy.state, 'ready');
   assert.deepEqual(status.proxy.subscription, { id: 'work', name: 'Work', proxies: 1, groups: 1 });
-  assert.equal(status.proxy.twin_paused, false, 'there are no phone tests to pause');
   assert.equal(status.twin, 'running');
   assert.deepEqual(h.applied, [run.config['mixed-port']], 'the engine\'s traffic goes through the chosen core');
   assert.equal(JSON.parse(fs.readFileSync(path.join(h.dir, 'twin.pid'), 'utf8')).home, path.join(h.dir, 'home-proxy'));

@@ -30,7 +30,7 @@ const json = (route, body, status = 200) => route.fulfill({ status, contentType:
 const proxy = (state, extra = {}) => ({
   available: true, enabled: ['starting', 'ready', 'failed'].includes(state), state, port: state === 'ready' ? 41080 : null, error: null, since: state === 'off' ? null : '2026-12-12T09:59:00.000Z', profile: state !== 'no_profile', ...extra,
 });
-// The twin status the route answered before the proxy existed, with `proxy` beside it.
+// The status of the engine's core, with `proxy` beside it.
 const twin = world => ({ supported: true, state: 'running', ...(world.noProxyField ? {} : { proxy: world.proxy }) });
 
 async function open(browser, world, viewport) {
@@ -61,7 +61,7 @@ async function open(browser, world, viewport) {
         if (world.putError) return json(route, { error: world.putError }, 500);
         if (body.proxy_subscription) {
           const item = world.subs.find(entry => entry.id === body.proxy_subscription);
-          world.proxy = { ...world.proxy, subscription: { id: body.proxy_subscription, name: item ? item.name : null, proxies: item ? item.proxies : 0, groups: 2 }, twin_paused: body.proxy_subscription !== 'default' };
+          world.proxy = { ...world.proxy, subscription: { id: body.proxy_subscription, name: item ? item.name : null, proxies: item ? item.proxies : 0, groups: 2 } };
         } else if (body.proxy_mode) {
           if (world.inUse && !body.force) return json(route, { error: 'SYSTEM_PROXY_IN_USE', message: 'Another network proxy is set' }, 409);
           world.proxy = { ...world.proxy, mode: body.proxy_mode };
@@ -327,7 +327,7 @@ async function computer(browser) {
   world.inUse = false;
   world.proxy = proxy('off');
 
-  // The subscription of this engine: a select with the names, the default first; a choice sends { proxy_subscription }; the phone's parts pause while another one is used.
+  // The subscription of this engine: a select with the names, the default first; a choice sends { proxy_subscription }.
   world.proxy = proxy('ready');
   await closeApp(page);
   await openApp(page);
@@ -336,12 +336,10 @@ async function computer(browser) {
   await page.waitForFunction(() => document.querySelectorAll('#h5-engine-proxy-subscription option').length === 3);
   assert.deepEqual(await select.locator('option').allInnerTexts(), ['Default', 'Work rules', 'Broken']);
   assert.equal(await select.inputValue(), 'default');
-  assert.equal(await page.locator('#h5-engine-proxy-paused').count(), 0);
   await select.selectOption('work1');
   await waitUntil(() => puts(world).some(call => call.body && call.body.proxy_subscription === 'work1'), 'the PUT of the subscription');
   assert.deepEqual(puts(world).at(-1).body, { proxy_subscription: 'work1' });
-  await page.locator('#h5-engine-proxy-paused').waitFor();
-  assert.equal(await select.inputValue(), 'work1');
+  await page.waitForFunction(() => document.querySelector('#h5-engine-proxy-subscription').value === 'work1' && !document.querySelector('#h5-engine-proxy-subscription').disabled);
   // A deleted choice: a disabled option that names it, the error line, never another subscription selected.
   world.subs = world.subs.filter(item => item.id !== 'work1');
   world.proxy = proxy('no_profile', { enabled: true, error: 'PROXY_SUBSCRIPTION_MISSING', subscription: { id: 'work1', name: null, proxies: 0, groups: 0 } });

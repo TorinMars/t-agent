@@ -1,6 +1,6 @@
 // The two rows under a Claude chat's input box ("The input box and the rows under it" in docs/design/claude-chat-page.md): what Claude Code's own footer
-// says in a terminal, in the page's font at 12px. The first: the model, the effort and the plan's usage, bold, one button for the menu of the model; at
-// its right end, dim, the working folder, its git branch and the context used. The second: the permission mode in Claude Code's words, the background
+// says in a terminal, in the page's font at 12px. The first: the model and the effort (and the plan's usage near its limit), bold, one button for the menu
+// of the model; at its right end, dim, the working folder's own name, its git branch and the context used. The second: the permission mode in Claude Code's words, the background
 // tasks at work, and what goes on now (the turn, what Claude waits for, an error). Drawn by the chat view into the bottom area (`#h5-chat-footer`,
 // Terminal.jsx `BottomArea`), which gives them their column, their font and their height (`--h5-ib-row`).
 import { useLayoutEffect, useRef, useState } from 'react';
@@ -10,7 +10,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 import { keep, t, tfill } from '../common.jsx';
 import { TOUCH } from '../theme.mjs';
 import { useStore } from '../use-store.mjs';
-import { contextPercent, folderLabel, folderName, folderSplit, inBackground, statusShape, taskList, workingWords } from './chat-format.mjs';
+import { contextPercent, folderLabel, folderName, inBackground, statusShape, taskList, workingWords } from './chat-format.mjs';
 import { isActive } from './chat-state.mjs';
 import { ModeControl, Selector } from './ChatModelMenu.jsx';
 import { activity, useFooterLimit } from './ChatStatusRow.jsx';
@@ -58,17 +58,11 @@ export function fitFooter(line) {
   }
 }
 
-// The folder's own name stays whole while there is room for it; what comes before it is cut. With a pointer a click opens the folder's documents; on a touch
-// screen that is "Docs" of the floating window, so the words are only words there and the taps of the row belong to its other parts.
-function Folder({ ui, cwd, short, touch }) {
-  const [head, tail] = short ? ['', folderName(cwd)] : folderSplit(cwd);
+// The folder's own name, whole while there is room for it (else cut at its end); the title has the whole path. With a pointer a click opens the folder's
+// documents; on a touch screen that is "Docs" of the floating window, so the words are only words there and the taps of the row belong to its other parts.
+function Folder({ ui, cwd, touch }) {
   const words = keep(folderLabel(cwd));
-  const text = (
-    <Box component="span" translate="no" sx={{ display: 'flex', minWidth: 0 }}>
-      {head ? <Box component="span" className="h5-chat-folder-head" sx={{ ...CUT, flex: '0 1 auto' }}>{head}</Box> : null}
-      <Box component="span" className="h5-chat-folder-name" sx={{ ...CUT, flex: head ? '0 0 auto' : '0 1 auto', maxWidth: '100%' }}>{tail}</Box>
-    </Box>
-  );
+  const text = <Box component="span" className="h5-chat-folder-name" translate="no" sx={{ ...CUT, display: 'block' }}>{folderName(cwd)}</Box>;
   const place = { flex: '0 1 auto', minWidth: 'var(--h5-chat-folder-least)', maxWidth: '40ch' };
   return touch ? <Box component="span" id="h5-chat-folder" className="h5-chat-folder" title={words} sx={{ ...CUT, ...place }}>{text}</Box> : (
     <ButtonBase id="h5-chat-folder" className="h5-chat-folder" aria-label={`${t('Working directory')} ${words}`} title={words} onClick={() => ui.actions.openDesign()} sx={[control(true), place]}>{text}</ButtonBase>
@@ -103,13 +97,13 @@ export function ChatFooter({ ui, chat, view, phone, onPanel }) {
   const percent = contextPercent(info);
   const context = percent === null ? '' : tfill('{1} of the context used', `${percent}%`);
   const parts = [
-    info.cwd ? ['folder', <Folder ui={ui} cwd={info.cwd} short={shape.folder === 'short'} touch={touch} />] : null,
+    info.cwd ? ['folder', <Folder ui={ui} cwd={info.cwd} touch={touch} />] : null,
     info.branch ? ['branch', <Box component="span" className="h5-chat-branch" translate="no" title={`${t('Git branch')} ${keep(info.branch)}`} sx={{ ...CUT, maxWidth: '24ch' }}>{info.branch}</Box>] : null,
     context ? ['context', <Box component="span" className="h5-chat-context" title={context} data-percent={percent} sx={percent >= 80 ? { color: 'warning.light' } : undefined}>{`${t('Context')} ${percent}%`}</Box>] : null,
   ].filter(Boolean);
   return (
     <Box className="h5-chat-footer" sx={{ isolation: 'isolate', color: theme => theme.inputRow.footer }}>
-      <Box ref={line} className="h5-chat-footer-info" style={{ '--h5-chat-folder-least': `${Math.min(6, folderName(info.cwd || '').length)}ch` }} data-shape={`${shape.folder} ${shape.model}`}
+      <Box ref={line} className="h5-chat-footer-info" style={{ '--h5-chat-folder-least': `${Math.min(6, folderName(info.cwd || '').length)}ch` }} data-shape={shape.model}
         sx={{ ...LINE, '& > [data-part]': { display: 'flex', flex: '0 0 auto', minWidth: 0 }, '& > [data-part="folder"]': { flex: '0 1 auto', minWidth: 'calc(var(--h5-chat-folder-least) + 2ch)' }, '&[data-drop~="branch"] > [data-part="branch"], &[data-drop~="context"] > [data-part="context"]': { display: 'none' }, '&[data-drop~="model"] > [data-part="model"]': { flex: '0 1 auto' } }}>
         <Box component="span" data-part="model">
           <Selector ui={ui} chat={chosen} phone={!wide} short={shape.model === 'short'} line limit={limit} sx={[control(true), theme => ({ color: theme.inputRow.model, fontWeight: 700, '@media (hover: hover)': { '&:hover': { color: theme.inputRow.model, textDecoration: 'underline', textUnderlineOffset: '2px' } } })]} />

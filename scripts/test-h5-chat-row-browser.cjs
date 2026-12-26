@@ -64,7 +64,7 @@ async function until(check, message, timeout = 10000) {
 const pages = [];
 const shot = async (page, name) => { if (SHOTS) { await settled(page); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
 
-async function openPage(browser, base, { width, height, touch = false, zh = false, storage = {} }) {
+async function openPage(browser, base, { width, height, touch = false, zh = false, storage = {}, usage = null }) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: SHOTS ? (touch ? 3 : 2) : 1, ...(touch ? { isMobile: true, hasTouch: true } : {}), ...(zh ? { locale: 'zh-CN' } : {}) });
   const page = await context.newPage();
   const errors = [];
@@ -99,6 +99,12 @@ async function openPage(browser, base, { width, height, touch = false, zh = fals
     };
     window.WebSocket.OPEN = 1; window.WebSocket.CONNECTING = 0;
   }, { 'h5-chat-swipe-tip': '1', ...(zh ? { 'ta-lang': 'zh' } : {}), ...storage });
+  // The plan's usage, when a check needs it known: the reading of the engine's agents (`used` percent of the closest window).
+  if (usage !== null) {
+    const windows = [{ id: '5h', label: '5h', usedPercent: usage, resetsAt: Date.now() + 3 * 3600000 }];
+    const body = { engine: { instance_id: 'x', name: 'T01' }, agents: [{ agent: 'claude', state: 'ok', account: 'aaaaaaaaaaaa', read_at: Date.now(), windows }] };
+    await page.route('**/api/agent-usage**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) }));
+  }
   await page.goto(`${base}/h5?openTerminal=local:1:t1`);
   await page.waitForFunction(() => window.H5UI && window.H5UI.get().shownTarget?.terminalId === 't1' && window.H5UI.get().chat, null, WAIT);
   await page.locator('#h5-terminal .h5-chat-root').waitFor(WAIT);
@@ -136,6 +142,8 @@ async function geometry(page, view, name) {
   const touch = Boolean(view.touch);
   assert.equal(g.prompts, 0, `no mark in a chat's box, ${what}`);
   assert.equal(g.inBox, 0, `the model and the mode are not in the box, ${what}`);
+  // The field paints no surface: its square corners would show past the box's rounded ones.
+  assert.equal(await page.locator('#h5-translate').evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)', `the field is see-through, ${what}`);
   near(g.box.height, touch ? 38 : 44, 1, `one line, ${what}`);
   // The box is the reading column, with a small margin on a narrow session area.
   const side = touch ? 4 : 8;
@@ -537,6 +545,37 @@ async function others(browser, base, engine, view) {
   await t.context.close();
 }
 
+// One percentage in the model's line, the context's; the plan's usage is drawn there only near its limit. The folder says its own name, the title its path.
+async function percents(browser, base, engine, view, used) {
+  const near = used >= 80;
+  const name = `${view.touch ? `phone-${view.width}` : 'computer'}-${near ? 'near-limit' : 'far-from-limit'}`;
+  const cwd = '/Users/someone/data/SELF-CHAT';
+  engine.reset();
+  engine.chat.info.cwd = cwd;
+  const t = await openPage(browser, base, { ...view, usage: used });
+  const { page } = t;
+  await rowOn(page);
+  await said(page);
+  await until(async () => (await page.locator('#h5-chat-selector').getAttribute('title')).includes(`${used}%`), `${name}: the usage in the selector's title`);
+  if (near) await page.locator('.h5-chat-footer-info .h5-chat-limit', { hasText: `Limit ${used}%` }).waitFor(WAIT);
+  await settled(page);
+  const row = await page.locator('.h5-chat-footer-info').innerText();
+  // At 320 wide near the limit the context is given up, as the narrow row's order has it (`fitFooter`): the limit is the one percentage then.
+  const given = (await page.locator('.h5-chat-footer-info').getAttribute('data-drop')).includes('context');
+  assert.ok(!given || (near && view.width < 360), `${name}: the context stays`);
+  assert.equal((row.match(/%/g) || []).length, near && !given ? 2 : 1, `${name}: ${row}`);
+  assert.equal(await page.locator('.h5-chat-limit').count(), near ? 1 : 0, `${name}: the limit`);
+  assert.equal(row.includes('\u2022'), near, `${name}: the bullet goes with the limit`);
+  assert.equal(await page.locator('.h5-chat-context').textContent(), 'Context 38%', name);
+  const folder = page.locator('#h5-chat-folder');
+  assert.equal(await folder.textContent(), 'SELF-CHAT', `${name}: the folder's own name`);
+  assert.equal((await folder.getAttribute('title')).replace(/\u2063/g, ''), '~/data/SELF-CHAT', `${name}: the whole path in the title`);
+  assert.ok(await page.locator('.h5-chat-footer-info').evaluate(node => node.scrollWidth <= node.clientWidth + 1), `${name}: it fits`);
+  await shot(page, name);
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+}
+
 (async () => {
   const engine = createEngine();
   const server = await new Promise(resolve => { const s = engine.app.listen(0, '127.0.0.1', () => resolve(s)); });
@@ -551,6 +590,10 @@ async function others(browser, base, engine, view) {
     await look(browser, base, engine, { width: 390, height: 844, touch: true, zh: true });
     await look(browser, base, engine, { width: 320, height: 640, touch: true, zh: true });
     await look(browser, base, engine, { width: 1440, height: 900, zh: true });
+    for (const view of [{ width: 390, height: 844, touch: true }, { width: 1440, height: 900 }, { width: 320, height: 640, touch: true }]) {
+      await percents(browser, base, engine, view, 29);
+      await percents(browser, base, engine, view, 83);
+    }
     await fingers(browser, base, engine);
     await others(browser, base, engine, { width: 390, height: 844, touch: true });
     await others(browser, base, engine, { width: 1440, height: 900 });

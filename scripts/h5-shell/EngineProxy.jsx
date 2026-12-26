@@ -18,7 +18,7 @@ import { Held } from './held-dialog.jsx';
 import { Icon } from './Icons.jsx';
 import { Hint, Section, SwitchRow } from './Form.jsx';
 import { ScopeLabel } from './ScopeLabel.jsx';
-import { ENGINE_CORE_URL, EXPLANATION, SUBSCRIPTIONS_MANAGE, SUBSCRIPTIONS_URL, SUBSCRIPTION_HELP, SUBSCRIPTION_LABEL, SUBSCRIPTION_NAME_MAX, SUBSCRIPTION_PAUSED, normalizeSubscriptions, subscriptionChoices, subscriptionRowText, IN_USE_BODY, IN_USE_CONFIRM, IN_USE_TITLE, MODES, MODE_HELP, MODE_LABEL, MODE_TITLE, PROFILE_NOTE, SWITCH_LABEL, TUN_WARNING, UNREADABLE_TEXT, isUnavailable, modeAvailable, modeLine, normalizeProxy, otherLine, pollDelay, showModes, statusLine, switchDisabled } from './engine-proxy-model.mjs';
+import { ENGINE_CORE_URL, EXPLANATION, SUBSCRIPTIONS_MANAGE, SUBSCRIPTIONS_URL, SUBSCRIPTION_HELP, SUBSCRIPTION_LABEL, SUBSCRIPTION_NAME_MAX, normalizeSubscriptions, subscriptionChoices, subscriptionRowText, IN_USE_BODY, IN_USE_CONFIRM, IN_USE_TITLE, MODES, MODE_HELP, MODE_LABEL, MODE_TITLE, PROFILE_NOTE, SWITCH_LABEL, TUN_WARNING, UNREADABLE_TEXT, isUnavailable, modeAvailable, modeLine, normalizeProxy, otherLine, pollDelay, showModes, statusLine, switchDisabled } from './engine-proxy-model.mjs';
 import { DIALOG_SIDE } from './theme.mjs';
 
 // The switch of the Engine proxy app ("Engine proxy" in docs/design/apps-and-navigation.md): the engine the page is open on runs its mihomo core as a local proxy, and while this
@@ -242,7 +242,6 @@ function SubscriptionChoice({ proxy, busy, change, ui, active }) {
       >
         {choices.options.map(option => <option key={option.id} value={option.id} disabled={option.disabled}>{option.disabled ? t(option.label) : option.label}</option>)}
       </TextField>
-      {proxy.twinPaused ? <Hint id="h5-engine-proxy-paused">{t(SUBSCRIPTION_PAUSED)}</Hint> : null}
       <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
         <Button id="h5-engine-proxy-subscriptions-manage" size="small" onClick={() => setOpen(true)}>{t(SUBSCRIPTIONS_MANAGE)}</Button>
       </Box>

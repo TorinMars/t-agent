@@ -574,10 +574,8 @@ function createVpnCore({
       error: view.error,
       since: state.proxySince === null ? null : new Date(state.proxySince).toISOString(),
       profile: view.profile,
-      // The subscription this engine's proxy uses (a short id and its name; null name: it was deleted) and the counts of its profile. `twin_paused` is always false: it
-      // told that the phone's node tests were off meanwhile, and there are none; the field stays for the page.
+      // The subscription this engine's proxy uses (a short id and its name; null name: it was deleted) and the counts of its profile.
       subscription: { id: view.subscriptionId, name: view.chosen.name, proxies: counts.proxies, groups: counts.groups },
-      twin_paused: false,
       other: otherProxy ? (() => { try { return otherProxy.kind() || null; } catch { return null; } })() : null,
       mode: modeNow(),
       system_proxy: systemView(),

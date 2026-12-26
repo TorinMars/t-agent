@@ -491,12 +491,12 @@ test('every time span is worded by one function, in English and in Chinese', asy
 
 test('the status row, the time of a message, what runs behind the answer, and the files a turn changed', async () => {
   const { statusShape, clockTime, taskList, workingWords, changedFiles } = await import('../scripts/h5-shell/chat/chat-format.mjs');
-  // Shortened in this order: the folder's name, the branch's name, the model, the mode.
-  assert.deepEqual(statusShape(760), { folder: 'full', branch: 'name', model: 'full', mode: 'name' });
-  assert.deepEqual(statusShape(500), { folder: 'short', branch: 'name', model: 'short', mode: 'name' });
-  assert.deepEqual(statusShape(370), { folder: 'short', branch: 'icon', model: 'short', mode: 'name' });
-  assert.deepEqual(statusShape(340), { folder: 'short', branch: 'icon', model: 'short', mode: 'name' });
-  assert.deepEqual(statusShape(299), { folder: 'short', branch: 'icon', model: 'short', mode: 'icon' });
+  // Shortened as the line narrows: the model's name, the branch's name, the mode.
+  assert.deepEqual(statusShape(760), { branch: 'name', model: 'full', mode: 'name' });
+  assert.deepEqual(statusShape(500), { branch: 'name', model: 'short', mode: 'name' });
+  assert.deepEqual(statusShape(370), { branch: 'icon', model: 'short', mode: 'name' });
+  assert.deepEqual(statusShape(340), { branch: 'icon', model: 'short', mode: 'name' });
+  assert.deepEqual(statusShape(299), { branch: 'icon', model: 'short', mode: 'icon' });
 
   const now = new Date(2026, 4, 3, 15, 0).getTime();
   assert.equal(clockTime(new Date(2026, 4, 3, 9, 5).getTime(), 'en', now), '09:05');
@@ -529,12 +529,14 @@ test('the status row, the time of a message, what runs behind the answer, and th
   ]), { files: [{ path: '/w/a', plus: 3, minus: 1 }], commands: true });
 });
 
-test('the status row splits a path so that the folder name stays whole', async () => {
-  const { folderSplit } = await import('../scripts/h5-shell/chat/chat-format.mjs');
-  assert.deepEqual(folderSplit('/private/var/folders/T/work'), ['/private/var/folders/T', '/work']);
-  assert.deepEqual(folderSplit('/Users/someone/code/app/'), ['~/code', '/app']);
-  assert.deepEqual(folderSplit('/Users/someone'), ['', '~']);
-  assert.deepEqual(folderSplit('/work'), ['', '/work']);
+test('a chat says the working folder by its own name, with the whole path for its title', async () => {
+  const { folderName, folderLabel } = await import('../scripts/h5-shell/chat/chat-format.mjs');
+  assert.equal(folderName('/Users/someone/data/SELF-CHAT'), 'SELF-CHAT');
+  assert.equal(folderName('/private/var/folders/T/work'), 'work');
+  assert.equal(folderName('/Users/someone/code/app/'), 'app');
+  assert.equal(folderName('/Users/someone'), '~');
+  assert.equal(folderName('/work'), 'work');
+  assert.equal(folderLabel('/Users/someone/data/SELF-CHAT'), '~/data/SELF-CHAT');
 });
 
 // ── Coming back to a session ──

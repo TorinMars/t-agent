@@ -134,7 +134,7 @@ test('the states: off, starting, ready (the core answers and the port accepts), 
   const h = harness();
   await h.core.tick();
   let proxy = h.core.proxyStatus();
-  assert.deepEqual({ ...proxy, since: typeof proxy.since }, { available: true, enabled: false, state: 'off', port: null, error: null, since: 'string', profile: true, subscription: { id: 'default', name: 'Default', proxies: 0, groups: 0 }, twin_paused: false, other: null, mode: 'process', system_proxy: { state: 'unsupported', error: null }, tun: { state: 'unsupported', error: null } });
+  assert.deepEqual({ ...proxy, since: typeof proxy.since }, { available: true, enabled: false, state: 'off', port: null, error: null, since: 'string', profile: true, subscription: { id: 'default', name: 'Default', proxies: 0, groups: 0 }, other: null, mode: 'process', system_proxy: { state: 'unsupported', error: null }, tun: { state: 'unsupported', error: null } });
   assert.equal(h.spawned.length, 0, 'the switch off and no phone: nothing runs');
 
   h.core.setProxyEnabled(true);
@@ -318,7 +318,7 @@ test('the status: the contract of the page, no secret, path or address; `other` 
   await h.core.tick();
   h.other.value = 'env';
   const status = h.core.status();
-  assert.deepEqual(Object.keys(status.proxy).sort(), ['available', 'enabled', 'error', 'mode', 'other', 'port', 'profile', 'since', 'state', 'subscription', 'system_proxy', 'tun', 'twin_paused']);
+  assert.deepEqual(Object.keys(status.proxy).sort(), ['available', 'enabled', 'error', 'mode', 'other', 'port', 'profile', 'since', 'state', 'subscription', 'system_proxy', 'tun']);
   assert.equal(status.proxy.other, 'env');
   assert.equal(typeof status.proxy.available, 'boolean');
   assert.match(status.proxy.since, /^\d{4}-\d\d-\d\dT/);

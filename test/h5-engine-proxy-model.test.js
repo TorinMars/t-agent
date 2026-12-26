@@ -16,9 +16,9 @@ test('an answer without a proxy (an older engine) is an engine with nothing to o
     assert.deepEqual([proxy.state, proxy.available, proxy.enabled, isUnavailable(proxy)], ['unsupported', false, false, true]);
   }
   const proxy = normalizeProxy({ supported: true, proxy: { available: true, enabled: true, state: 'bogus', port: 70000, error: 'SOMETHING', since: 5, profile: 'yes' } });
-  assert.deepEqual(proxy, { available: true, enabled: true, state: 'off', port: null, error: null, since: null, profile: false, subscription: DEF, twinPaused: false, other: null, mode: 'process', systemProxy: { state: 'unsupported', error: null }, tun: { state: 'unsupported', error: null } });
+  assert.deepEqual(proxy, { available: true, enabled: true, state: 'off', port: null, error: null, since: null, profile: false, subscription: DEF, other: null, mode: 'process', systemProxy: { state: 'unsupported', error: null }, tun: { state: 'unsupported', error: null } });
   assert.deepEqual(normalizeProxy({ proxy: { available: true, enabled: true, state: 'ready', port: 41080, error: null, since: '2026-12-12T09:59:00.000Z', profile: true } }),
-    { available: true, enabled: true, state: 'ready', port: 41080, error: null, since: '2026-12-12T09:59:00.000Z', profile: true, subscription: DEF, twinPaused: false, other: null, mode: 'process', systemProxy: { state: 'unsupported', error: null }, tun: { state: 'unsupported', error: null } });
+    { available: true, enabled: true, state: 'ready', port: 41080, error: null, since: '2026-12-12T09:59:00.000Z', profile: true, subscription: DEF, other: null, mode: 'process', systemProxy: { state: 'unsupported', error: null }, tun: { state: 'unsupported', error: null } });
 });
 
 test('another proxy of the computer: a known kind gives one sentence, a missing or unknown kind none', async () => {
@@ -116,8 +116,7 @@ test('the subscription this engine uses: the default for an older engine, a bad 
   const { normalizeProxy, statusLine, ERROR_TEXT } = await load();
   assert.deepEqual(normalizeProxy({ proxy: status('off') }).subscription, DEF, 'an engine that sends none');
   assert.deepEqual(normalizeProxy({ proxy: status('off', { subscription: { id: '../x', name: 'n' } }) }).subscription, DEF);
-  assert.deepEqual(normalizeProxy({ proxy: status('off', { subscription: { id: 'work1', name: 'Work', proxies: 7, groups: 2 }, twin_paused: true }) }).subscription, { id: 'work1', name: 'Work', proxies: 7, groups: 2 });
-  assert.equal(normalizeProxy({ proxy: status('off', { twin_paused: true }) }).twinPaused, true);
+  assert.deepEqual(normalizeProxy({ proxy: status('off', { subscription: { id: 'work1', name: 'Work', proxies: 7, groups: 2 } }) }).subscription, { id: 'work1', name: 'Work', proxies: 7, groups: 2 });
   assert.equal(normalizeProxy({ proxy: status('off', { subscription: { id: 'work1', name: null } }) }).subscription.name, null);
   const missing = normalizeProxy({ proxy: status('no_profile', { enabled: true, error: 'PROXY_SUBSCRIPTION_MISSING', subscription: { id: 'work1', name: null } }) });
   assert.equal(missing.error, 'PROXY_SUBSCRIPTION_MISSING');

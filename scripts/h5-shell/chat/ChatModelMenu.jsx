@@ -141,8 +141,8 @@ export function Selector({ ui, chat, phone, short = false, bare = false, line = 
         onClick={event => { setView(null); setSub(null); setAnchor(event.currentTarget); }} sx={line ? sx : [PLAIN, { flex: '0 1 auto', color: 'text.primary' }, sx || {}]}>
         <Box component="span" className="h5-chat-model-name" translate="no" sx={ELLIPSIS}>{short ? shortModel(info) || t('Model') : model}</Box>
         {line && effort ? <Box component="span" className="h5-chat-model-effort" sx={theme => ({ flex: '0 0 auto', whiteSpace: 'pre', color: theme.inputRow.effort })}>{` ${effort}`}</Box> : null}
-        {line && limit ? <Box component="span" aria-hidden="true" sx={theme => ({ flex: '0 0 auto', whiteSpace: 'pre', fontWeight: 400, color: theme.inputRow.footer })}>{' \u2022 '}</Box> : null}
-        {line && limit ? <Box component="span" className="h5-chat-limit" data-near={limit.near ? '' : undefined} sx={{ flex: '0 0 auto', ...(limit.color ? { color: limit.color } : null) }}>{limit.words}</Box> : null}
+        {line && limit && limit.near ? <Box component="span" aria-hidden="true" sx={theme => ({ flex: '0 0 auto', whiteSpace: 'pre', fontWeight: 400, color: theme.inputRow.footer })}>{' \u2022 '}</Box> : null}
+        {line && limit && limit.near ? <Box component="span" className="h5-chat-limit" sx={{ flex: '0 0 auto', ...(limit.color ? { color: limit.color } : null) }}>{limit.words}</Box> : null}
         {effort && !bare && !line ? <Box component="span" sx={{ flex: '0 0 auto', color: 'text.secondary' }}>{effort}</Box> : null}
       </ButtonBase>
       {phone ? (

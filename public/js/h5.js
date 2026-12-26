@@ -3216,7 +3216,8 @@
         ui,
         base,
         notify: message => tell(message, 'error'),
-        openFile: path => openChatFile(mine, path),
+        openFile: (path, line) => openChatFile(mine, path, line),
+        fileSource: path => chatFileSource(mine, path),
         openChange: path => openChatChange(mine, path),
         openLink: (event, url) => ui.actions.openChatLink(event, url),
         // "Edit" of an earlier message: its text goes into the box again; nothing of the conversation changes.
@@ -3360,16 +3361,35 @@
   // The commands of the chat's session for the composer's slash menu; before the first turn the server knows those of the folder.
   ui.actions.chatCommands = () => (chat && chat.view ? chat.view.commands().then(answer => (answer && answer.commands) || [], () => []) : Promise.resolve([]));
   // A path of a tool line opens in the file viewer: inside the working directory, or anywhere on an Engine that reads any path.
-  function openChatFile(mine, path) {
+  function openChatFile(mine, path, line = null) {
     if (chat !== mine || !task || typeof TerminalFileLinks === 'undefined') return;
     const row = terminals.find(item => item.terminal_id === mine.terminalId);
     const root = (row && row.work_dir) || taskDir(task);
     const cwd = (mine.status && mine.status.info && mine.status.info.cwd) || root;
     const target = TerminalFileLinks.locatePath(path, root, cwd, { anyPath: readsAnyPath(mine.source) });
     if (!target) { tell(`Outside the working directory: ${path}`, 'error'); return; }
-    if (target.absolute) { void openFileSheet(target.absolute, { link: true, absolute: true, from: mine.source }); return; }
+    if (target.absolute) { void openFileSheet(target.absolute, { link: true, line, absolute: true, from: mine.source }); return; }
     const elsewhere = row && row.work_dir && row.work_dir !== taskDir(task) ? mine.terminalId : null;
-    void openFileSheet(target.relative || '.', { link: true, directory: !target.relative, terminal: elsewhere, terminalDir: row && row.work_dir });
+    void openFileSheet(target.relative || '.', { link: true, line, directory: !target.relative, terminal: elsewhere, terminalDir: row && row.work_dir });
+  }
+
+  // The addresses of a file an answer shows as a thumbnail or a chip, by the rule of `openChatFile`: anywhere on an Engine that reads any path
+  // (`{fs}/image|raw?path=`), else the task file API inside the working directory.
+  async function chatFileSource(mine, path) {
+    const from = mine.source;
+    if (from.key !== 'local' && !Array.isArray(from.capabilities)) await readInfo(from).catch(() => { /* an older or offline Engine */ });
+    if (chat !== mine || !task || typeof TerminalFileLinks === 'undefined') return null;
+    const row = terminals.find(item => item.terminal_id === mine.terminalId);
+    const root = (row && row.work_dir) || taskDir(task);
+    const cwd = (mine.status && mine.status.info && mine.status.info.cwd) || root;
+    const target = TerminalFileLinks.locatePath(path, root, cwd, { anyPath: true });
+    if (!target) return { error: 'File not found' };
+    const urls = (files, query) => ({ image: `${files}/image?${query}`, raw: `${files}/raw?${query}` });
+    const absolute = target.absolute || (String(root || '').startsWith('/') ? `${String(root).replace(/\/+$/, '')}/${target.relative}` : null);
+    if (readsAnyPath(from) && absolute) return urls(fsBase(from), `path=${encodeURIComponent(absolute)}`);
+    if (target.relative == null) return { error: 'Outside the working directory' };
+    const scope = row && row.work_dir && row.work_dir !== taskDir(task) ? `terminal=${encodeURIComponent(mine.terminalId)}&` : '';
+    return urls(`${from.tasksBase}/${mine.taskId}/files`, `${scope}path=${encodeURIComponent(target.relative)}`);
   }
 
   // A file of "View changes": in the Editor, with its changes against git when it has some; outside the Editor's folder, in the file viewer.

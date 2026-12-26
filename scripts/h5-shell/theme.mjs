@@ -45,9 +45,14 @@ export const CUT_FIRST = {
   text: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', '@container (max-width: 32px)': { display: 'none' } },
 };
 const FINGER = { [TOUCH]: { minWidth: 44, minHeight: 44 } };
-// The touch target rule for icon buttons that stand side by side in one row (the owner's decision, 2026-12-27): 32px wide, their 44px height kept,
-// next to each other with no gap and no overlap. For the `sx` of the row that holds them: `sx={[own, SIDE_BY_SIDE]}`.
-export const SIDE_BY_SIDE = { [TOUCH]: { gap: 0, '& > .MuiIconButton-root': { width: 32, minWidth: 32 } } };
+// The touch target rule for icon buttons that stand side by side in one row (the owner's decision, 2026-12-27): from 32px wide, their 44px height
+// kept, next to each other with no gap and no overlap. About 14 to 16px lie between two of their icons, so the box follows the icon: 16px icons in
+// 32px boxes, 22px icons in 36px boxes. For the `sx` of the row that holds them: `sx={[own, SIDE_BY_SIDE]}`.
+const sideBySide = (width, others = null) => ({ [TOUCH]: { gap: 0, '& > .MuiIconButton-root': { width, minWidth: width }, ...others } });
+export const SIDE_BY_SIDE = sideBySide(32);
+// The right group of a phone's session header (22px icons). Its two buttons that are not icon buttons follow: Plan usage, 40px for its bars and
+// percentage, and Links, which grows with a long count.
+export const SIDE_BY_SIDE_HEADER = sideBySide(36, { '& > #h5-usage': { width: 40, minWidth: 40 }, '& > #h5-header-links': { minWidth: 36, paddingLeft: 0, paddingRight: 0, gap: '2px' } });
 // A control that keeps a smaller look gets a 44px tall hit area centred on it: a `::after` that the browser counts as part of the control for a tap.
 // Measured on the page by scripts/test-h5-phone-targets-browser.cjs ("Phone touch targets" in docs/design/page-bundles-and-tests.md).
 export const HIT_44 = { position: 'relative', '&::after': { content: '""', position: 'absolute', left: 0, right: 0, top: 'calc(50% - 22px)', bottom: 'calc(50% - 22px)' } };
@@ -238,6 +243,9 @@ const CHAT = {
   code: '#1e1e1e', card: '#232323', bubble: '#2c2c2c', raised: '#333333', line: 'rgba(255, 255, 255, 0.16)', lineFocus: 'rgba(255, 255, 255, 0.32)',
   body: 'rgba(255, 255, 255, 0.9)', codeInline: '#c5ddf5', accent: blue[400], shadow: '0 2px 10px rgba(0, 0, 0, 0.35)',
   radius: { message: 8, composer: 14, composerTouch: 8, request: 16, card: 12, inner: 8, chip: 18 },
+  // A referenced file of an answer ("Files in an answer" in docs/design/claude-chat-page.md): the thumbnail's fixed height and least width, the
+  // space between files, and a file chip's height.
+  file: { thumb: 120, thumbMin: 80, gap: 8, chip: 32, chipTouch: 44 },
   step: 32, status: 28, // the height of a step row, and of the classic composer's status line (its 1px hairline is on top of it)
 };
 

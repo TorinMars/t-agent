@@ -346,7 +346,10 @@ async function phone(browser) {
   assert.equal(await button.textContent(), '6');
   assert.equal(await page.locator('#h5-tasklink-bar').count(), 0, 'a phone has no bar');
   const box = await button.boundingBox();
-  assert.ok(box.width >= 44 && box.height >= 44, JSON.stringify(box));
+  // In the header's side-by-side group ("Touch targets" in docs/design/page-bundles-and-tests.md): 36px wide, touching New session.
+  assert.ok(box.width === 36 && box.height === 44, JSON.stringify(box));
+  const next = await page.locator('#h5-header-new-session').boundingBox();
+  assert.ok(Math.abs(next.x - box.x - box.width) < 0.5, `beside New session, no gap: ${JSON.stringify([box, next])}`);
   const more = await page.locator('#h5-header-more').boundingBox();
   assert.ok(box.x + box.width <= more.x, 'left of More');
   assert.ok((await page.locator('#h5-task-name').boundingBox()).width >= 60, 'the task name keeps its room');

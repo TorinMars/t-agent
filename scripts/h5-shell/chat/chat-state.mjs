@@ -4,7 +4,7 @@ import { AGENT_TOOLS, LIVE_TASKS, changedFiles } from './chat-format.mjs';
 
 export function createChat() {
   return {
-    items: [], held: [], queue: [], pending: [], orphans: {}, gone: [],
+    items: [], held: [], queue: [], sendNow: false, pending: [], orphans: {}, gone: [],
     state: 'none', error: null, turnStartedAt: null, info: null, sessionId: null,
     lastSeq: 0, historyNext: null, loaded: false, reset: 0,
     todos: [], tasks: [], usage: null, // the session's to-do list, background tasks and last turn (the server's `todos`, `tasks`, `usage`)
@@ -198,7 +198,7 @@ function queueEvent(state, event) {
   const held = state.held.filter(item => queued.has(item.id) || !before.has(item.id));
   const known = new Set([...held, ...state.items].map(item => item.id));
   // A message that another device sent and that waits.
-  return { ...state, queue, held: [...held, ...queue.filter(entry => !known.has(entry.id) && !state.gone.includes(entry.id)).map(heldItem)] };
+  return { ...state, queue, sendNow: Boolean(event.send_now), held: [...held, ...queue.filter(entry => !known.has(entry.id) && !state.gone.includes(entry.id)).map(heldItem)] };
 }
 
 // The calls whose sub-calls go on after the turn: the sub-agents that work in the background, and the sub-agents they started.
@@ -282,7 +282,7 @@ export function reduce(state, action) {
       let next = setState({ ...state, tasks }, snap.state && typeof snap.state === 'object' ? snap.state : { state: snap.state, error: snap.error, turn_started_at: snap.turn_started_at });
       next = { ...next, info: snap.info || next.info, sessionId: snap.session_id || next.sessionId, lastSeq: Number(snap.last_seq) || 0, pending: Array.isArray(snap.pending) ? snap.pending : [], todos: Array.isArray(snap.todos) ? snap.todos : [], usage: snap.usage || null };
       const queue = Array.isArray(snap.queue) ? snap.queue : [];
-      return { ...next, queue, held: queue.map(heldItem) };
+      return { ...next, queue, sendNow: Boolean(snap.send_now), held: queue.map(heldItem) };
     }
     case 'history': return history(state, action);
     case 'event': {

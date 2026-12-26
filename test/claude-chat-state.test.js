@@ -232,6 +232,18 @@ test('the calls of a background sub-agent go on after the turn, until its task e
   assert.equal(status('c1'), 'stopped');
 });
 
+test('the offer to send a queued message now comes with the queue and the snapshot; an older engine says nothing', async () => {
+  const h = await harness();
+  h.status('running');
+  const items = [{ id: 'a', text: 'x', images: 0, priority: 'next' }];
+  h.event({ type: 'queue', items, send_now: true });
+  assert.equal(h.state.sendNow, true);
+  h.event({ type: 'queue', items });
+  assert.equal(h.state.sendNow, false);
+  h.do({ type: 'snapshot', snapshot: { state: 'running', queue: items, send_now: true, last_seq: 9 } });
+  assert.equal(h.state.sendNow, true);
+});
+
 test('tool lines and header words', async () => {
   const { F } = await harness();
   const cwd = '/work/demo';

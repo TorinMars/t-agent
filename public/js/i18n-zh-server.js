@@ -65,6 +65,8 @@ I18n.add({
   "The task has ended already": "这个任务已经结束",
   "This task cannot be stopped": "这个任务无法停止",
   "MESSAGE_NOT_QUEUED": "这条消息已经被读取，无法撤回",
+  "CHAT_NOTHING_TO_MOVE": "没有可以转到后台的步骤，消息继续排队",
+  "No running step can go to the background. The message stays queued.": "没有可以转到后台的步骤，消息继续排队。",
   "CHAT_MESSAGE_INVALID": "消息无效",
   "CHAT_MESSAGE_TOO_LARGE": "消息太大（最多 200000 个字符、10 张图片，每张 5 MB）",
   "CHAT_QUEUE_FULL": "排队的消息太多",

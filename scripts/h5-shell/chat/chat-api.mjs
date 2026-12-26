@@ -46,6 +46,7 @@ export function createChatApi(base, fetcher = (...args) => fetch(...args)) {
     history: (before, signal) => call('GET', `/history?limit=50${before ? `&before=${encodeURIComponent(before)}` : ''}`, undefined, { signal }),
     send: body => call('POST', '/messages', body),
     takeBack: id => call('DELETE', `/queue/${encodeURIComponent(id)}`),
+    sendNow: id => call('POST', `/queue/${encodeURIComponent(id)}/now`, {}),
     interrupt: () => call('POST', '/interrupt', {}),
     commands: () => call('GET', '/commands'),
     stopTask: id => call('POST', `/tasks/${encodeURIComponent(id)}/stop`, {}),
@@ -189,6 +190,10 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
   }
   const patch = next => { view = { ...view, ...next }; emit(); };
   const stop = () => { run += 1; clearTimeout(timer); timer = 0; if (abort) abort.abort(); abort = null; };
+  // A message that could not be taken back or sent is with Claude: the queue is read again; the `user` event shows the message.
+  const readQueue = async () => {
+    try { const snap = await api.snapshot(); dispatch({ type: 'event', event: { type: 'queue', items: snap.queue, send_now: snap.send_now } }); } catch { /* the stream brings it */ }
+  };
   const fatal = error => {
     if (error.code === 'CHAT_UNSUPPORTED' || error.status === 501) { patch({ unsupported: true, loading: false }); return true; }
     if (error.code === 'CHAT_NOT_CHAT' || error.status === 404) { onGone(); return true; }
@@ -306,8 +311,16 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
       try { await api.takeBack(id); dispatch({ type: 'takenBack', id }); }
       catch (error) {
         if (error.code !== 'MESSAGE_NOT_QUEUED') { notify(errorSentence(error)); return; }
-        // Too late: Claude has it. The queue is read again; the `user` event shows the message.
-        try { dispatch({ type: 'event', event: { type: 'queue', items: (await api.snapshot()).queue } }); } catch { /* the stream brings it */ }
+        // Too late: Claude has it.
+        await readQueue();
+      }
+    },
+    // The step that runs goes to the background and the waiting messages go to Claude; the stream says what came of it.
+    async sendNow(id) {
+      try { await api.sendNow(id); }
+      catch (error) {
+        if (error.code === 'MESSAGE_NOT_QUEUED') await readQueue();
+        else notify(errorSentence(error));
       }
     },
     async interrupt() {

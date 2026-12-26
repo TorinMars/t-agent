@@ -272,6 +272,39 @@ async function textSizes(page, engine, id, text) {
   });
 }
 
+// "Send now" on the first queued chip, only while the server says it is possible.
+async function sendNowButton(page, engine, name) {
+  const posts = () => engine.chat.calls.filter(call => call.method === 'POST' && call.path.endsWith('/now'));
+  const before = posts().length;
+  const button = page.locator('.h5-chat-send-now');
+  engine.chat.push({ type: 'sdk', message: fx.assistant(`m-now-${name}`, [fx.toolUse(`toolu_now_${name}`, 'Bash', { command: 'sleep 30' })]) });
+  engine.chat.setQueue([{ id: 'n1', text: 'First now', images: 0, priority: 'next' }, { id: 'n2', text: 'Second now', images: 0, priority: 'next' }]);
+  await page.locator('.h5-chat-queued', { hasText: 'Second now' }).waitFor(WAIT);
+  assert.equal(await button.count(), 0, 'no button without the field');
+  engine.chat.offerSendNow();
+  await button.waitFor(WAIT);
+  assert.equal(await button.count(), 1);
+  assert.equal(await page.locator('.h5-chat-queued').first().locator('.h5-chat-send-now').count(), 1, 'on the first chip');
+  assert.equal(await button.textContent(), 'Send now');
+  assert.equal(await button.getAttribute('aria-label'), 'Send now: the step that runs goes to the background');
+  const box = await button.boundingBox();
+  const close = await page.locator('.h5-chat-take-back').first().boundingBox();
+  assert.ok(box.x + box.width <= close.x + 1, 'before the take-back button');
+  if (name === 'phone') assert.ok(box.height >= 44, `a touch target (${box.height})`);
+  else assert.ok(box.height <= 32, `the chip keeps its height (${box.height})`);
+  if (SHOTS) await shot(page, `send-now-${name}.png`);
+  await button.click();
+  await until(() => posts().length === before + 1, 'send now');
+  assert.equal(posts().at(-1).path.endsWith('/queue/n1/now'), true);
+  engine.chat.offerSendNow(false);
+  engine.chat.push({ type: 'sdk', message: fx.userResult(`toolu_now_${name}`, 'moved to the background') });
+  engine.chat.handOver('n1');
+  engine.chat.handOver('n2');
+  await page.locator('.h5-chat-user', { hasText: 'Second now' }).waitFor(WAIT);
+  assert.equal(await page.locator('.h5-chat-queued').count(), 0);
+  assert.equal(posts().length, before + 1);
+}
+
 async function computer(browser, base, engine) {
   const t = await openPage(browser, base, true);
   const { page } = t;
@@ -366,6 +399,7 @@ async function computer(browser, base, engine) {
   engine.chat.handOver(engine.chat.queue[0].id);
   await page.locator('.h5-chat-user', { hasText: 'Then run the tests.' }).waitFor(WAIT);
   assert.equal(await page.locator('.h5-chat-queued').count(), 0);
+  await sendNowButton(page, engine, 'computer');
 
   // Requests, one after another.
   engine.chat.setState('waiting');
@@ -528,6 +562,7 @@ async function phone(browser, base, engine) {
   await fingertips(page, 'a turn');
   await shot(page, 'chat-phone.png');
   await page.locator('#h5-translate-input').fill('');
+  await sendNowButton(page, engine, 'phone');
   await page.locator('#h5-chat-selector').tap();
   // The sheet shows a row's list in place, under a back arrow; Back returns to the first list; a choice closes the sheet.
   await page.locator('#h5-chat-effort').tap();

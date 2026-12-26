@@ -1,8 +1,10 @@
 // Markdown of an answer and of a plan, drawn as the page's other documents are (Design.jsx): the shipped marked and the highlighter of
 // markdown-view-entry.js, loaded the first time they are needed. The text is shown, not trusted: raw HTML is text, only http(s) links are live and no
-// picture is fetched.
+// picture is fetched here: a picture or file an answer references becomes an empty placeholder that ChatFiles.jsx fills ("Files in an answer" in
+// docs/design/claude-chat-page.md).
 import { useEffect, useState } from 'react';
 import { PARAMS, findAddresses } from '../../../lib/own-link.js';
+import { fileTarget } from './chat-files.mjs';
 
 const MARKED_SRC = '/vendor/marked/marked-15.0.12.min.js'; // keep in step with scripts/vendor-libs.json
 let ready = null;
@@ -54,21 +56,47 @@ const AFTER_LONG = /(<code class="h5-chat-long">[^<]*<\/code>)([\u3001\u3002\uff
 
 const anchor = (href, inner) => `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
 
-export function renderChatMarkdown(source, highlight, copyLabel) {
+// The placeholder of a referenced file. Everything from the answer's text is escaped.
+const ref = data => `<span class="h5-chat-ref" ${Object.entries(data).map(([name, value]) => `data-${name}="${escapeHtml(value)}"`).join(' ')}></span>`;
+const REF = /<span class="h5-chat-ref" [^>]*><\/span>/g;
+const plain = text => String(text || '').replace(/[`*]/g, '').trim();
+// The placeholder of a Markdown image (`image` true) or link whose target is a file, else null. A web address is a placeholder only when it is a
+// picture; other web links stay links.
+function fileRef(href, label, cwd, image) {
+  const target = fileTarget(href, cwd);
+  if (!target) return null;
+  const words = plain(label);
+  const caption = words === href || (!target.web && words === target.path) ? '' : words;
+  if (target.web) return image || target.kind === 'image' ? ref({ type: 'web', src: target.url, name: target.host, caption }) : null;
+  if (target.kind === 'image') return ref({ type: 'picture', src: target.path, name: target.name, caption });
+  return ref({ type: 'file', src: target.path, name: caption || target.name, kind: target.kind });
+}
+
+export function renderChatMarkdown(source, highlight, copyLabel, cwd = '') {
   const marked = new window.marked.Marked({
     renderer: {
+      // A paragraph of files only is a row of them that wraps.
+      paragraph({ tokens }) {
+        const inner = this.parser.parseInline(tokens);
+        const rest = inner.replace(REF, '');
+        if (rest !== inner && !rest.replace(/<br\s*\/?>|\s/g, '')) return `<div class="h5-chat-files">${inner.replace(/<br\s*\/?>/g, '')}</div>\n`;
+        return `<p>${inner}</p>\n`;
+      },
       html({ text }) { return escapeHtml(text); },
-      link({ href, tokens, raw }) {
+      link({ href, tokens, raw, text }) {
         // A bare address runs on into Chinese text or full-width punctuation for marked: a page link ends where the terminal ends it.
         if (HTTP.test(raw || '') && findAddresses(raw).some(({ url }) => url !== raw && PAGE_LINK.test(url))) {
           return splitAddresses(raw).map(part => (part.url ? anchor(part.url, escapeHtml(part.url)) : escapeHtml(part.text))).join('');
         }
         const inner = this.parser.parseInline(tokens);
+        // A picture inside a link keeps its own placeholder; the address follows it.
+        if (tokens.some(token => token.type === 'image')) return HTTP.test(href || '') ? `${inner} ${anchor(href, escapeHtml(href))}` : inner;
+        const file = String(raw).startsWith('[') ? fileRef(href, text, cwd, false) : null;
+        if (file) return file;
         return HTTP.test(href || '') ? anchor(href, inner) : inner;
       },
       image({ href, text }) {
-        const label = escapeHtml(text || href || '');
-        return HTTP.test(href || '') ? anchor(href, label) : label;
+        return fileRef(href, text, cwd, true) || escapeHtml(text || href || '');
       },
       codespan({ text }) { return text.length > LONG_CODE ? `<code class="h5-chat-long">${escapeHtml(text)}</code>` : false; },
       code({ text, lang }) {

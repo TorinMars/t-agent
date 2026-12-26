@@ -94,7 +94,12 @@ test('the first message starts the query with the session id, the launch environ
   assert.equal(options.cwd, '/work');
   assert.equal(options.env.CLAUDE_CONFIG_DIR, '/home/claude');
   assert.equal(options.env.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS, '1');
-  assert.deepEqual(options.systemPrompt, { type: 'preset', preset: 'claude_code' });
+  // The chat view's paragraph about files is appended ("Files shown in the chat" in docs/design/claude-chat.md).
+  const { append, ...preset } = options.systemPrompt;
+  assert.deepEqual(preset, { type: 'preset', preset: 'claude_code' });
+  assert.match(append, /^This conversation is shown in T-Agent's chat view/);
+  assert.ok(append.includes('![short caption](/absolute/path/to/picture.png)') && append.includes('[name](/absolute/path/to/file.mp4)'));
+  assert.match(append, /A web address is not loaded until the person taps it\.$/);
   assert.equal(options.includePartialMessages, true);
   assert.equal(options.forwardSubagentText, true);
   assert.equal(options.permissionMode, 'default');

@@ -1173,6 +1173,9 @@ I18n.add({
   "Could not show the file": "无法显示该文件",
   "Folders cannot be shown on the phone": "手机端无法显示文件夹",
   // File sheet viewers by file kind (scripts/h5-shell/Design.jsx, FileViewers.jsx)
+  "Show picture from {1}": "显示来自 {1} 的图片",
+  "File not found": "找不到文件",
+  "Outside the working directory": "在工作目录之外",
   "The image is larger than 20 MB": "图片超过 20 MB",
   "This image type cannot be shown": "无法显示此图片类型",
   "This image cannot be shown": "无法显示此图片",

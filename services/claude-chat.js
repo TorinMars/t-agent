@@ -82,6 +82,9 @@ const STDERR_LINES = 6;
 const STDERR_CHARS = 4000;
 const STOPPED_MESSAGE = 'Claude stopped. The next message continues the session.';
 
+// Appended to Claude Code's system prompt for chat processes only: the chat view shows referenced files, a terminal would show the Markdown as text
+// ("Files shown in the chat" in docs/design/claude-chat.md).
+const CHAT_FILES_PROMPT = "This conversation is shown in T-Agent's chat view, which displays files that you reference in your answer. To show the person a picture, write a Markdown image with the file's absolute path: ![short caption](/absolute/path/to/picture.png). To hand over a video, an audio file, a PDF or any other file, write a Markdown link with its absolute path: [name](/absolute/path/to/file.mp4). Pictures appear as thumbnails that open full screen; other files open in the viewer. Use this when seeing is clearer than a description, for example a screenshot of a result, a before and after pair, or a chart. The file must exist when the person looks at it, so do not point to a file you are about to delete, and do not show files that hold secrets. A web address is not loaded until the person taps it.";
 const fail = (code, statusCode, detail) => Object.assign(new Error(code), { code, statusCode, ...(detail ? { detail } : {}) });
 
 // A short piece of an error for a person: no paths, addresses or long token-like strings.
@@ -441,7 +444,7 @@ function createClaudeChatHost({
       cwd: launch.cwd,
       env: { ...launch.env, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' },
       ...(launch.executable ? { pathToClaudeCodeExecutable: launch.executable } : {}),
-      systemPrompt: { type: 'preset', preset: 'claude_code' },
+      systemPrompt: { type: 'preset', preset: 'claude_code', append: CHAT_FILES_PROMPT },
       // Over stdin, so that neither is on a command line that others on the machine can read; only an older program gets them as flags.
       ...(launch.settings ? { settings: launch.settings, settingsDelivery: olderThan(version, SETTINGS_STDIN_VERSION) ? 'argv' : 'initialize' } : {}),
       ...(launch.mcpServers ? { mcpServers: launch.mcpServers, mcpServersDelivery: olderThan(version, MCP_STDIN_VERSION) ? 'argv' : 'initialize' } : {}),

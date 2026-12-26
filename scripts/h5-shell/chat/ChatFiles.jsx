@@ -1,0 +1,206 @@
+// The thumbnails and file chips of an answer ("Files in an answer" in docs/design/claude-chat-page.md). chat-markdown.mjs writes an empty
+// placeholder for each referenced file; the Markdown component (chat-rows.jsx) draws these into them.
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import Box from '@mui/material/Box';
+import ButtonBase from '@mui/material/ButtonBase';
+import { t, tfill } from '../common.jsx';
+import { Icon } from '../Icons.jsx';
+import { ImageViewer } from '../ImageViewer.jsx';
+import { TOUCH } from '../theme.mjs';
+import { onStorage, sizeWords, storageHost } from './chat-files.mjs';
+
+// `source(path)`: the addresses of a file of the session's machine, { image, raw, content } or { error } (h5.js chatFileSource); `open(path)`: the
+// page's file viewer.
+export const ChatFilesContext = createContext(null);
+
+const HEADERS = { 'X-Requested-With': 'XMLHttpRequest' };
+const MISSING = 'File not found';
+const EXISTS = new Set(['FILE_UNSUPPORTED', 'FILE_TOO_LARGE', 'IS_DIRECTORY']);
+const ICONS = { video: 'videoFile', audio: 'musicNote', pdf: 'pdfFile', other: 'file', image: 'image' };
+
+// Why an address cannot be read: { error } in words, else { size } (from a one-byte range). The body of a good answer is not read.
+async function probe(url, { range = false, picture = false } = {}) {
+  const abort = new AbortController();
+  try {
+    const res = await fetch(url, { headers: range ? { ...HEADERS, Range: 'bytes=0-0' } : HEADERS, signal: abort.signal });
+    if (res.ok || res.status === 416) {
+      const total = /\/(\d+)$/.exec(res.headers.get('content-range') || '');
+      abort.abort();
+      return { size: total ? Number(total[1]) : undefined };
+    }
+    let data = null;
+    try { data = await res.json(); } catch { /* a plain answer */ }
+    const code = (data && data.error) || '';
+    if (!picture && EXISTS.has(code)) return {};
+    if (res.status === 404 || code === 'NOT_FOUND' || code === 'FILE_NOT_FOUND') return { error: MISSING };
+    return { error: (data && data.message) || MISSING };
+  } catch {
+    return picture ? { error: MISSING } : {};
+  }
+}
+
+let storage = null; // the upload storage's host, asked once, and only when an answer holds a web picture
+const uploadHost = () => {
+  if (!storage) storage = fetch('/api/oss/config', { headers: HEADERS }).then(res => (res.ok ? res.json() : null)).then(storageHost).catch(() => null);
+  return storage;
+};
+
+// The element is near the view (at once where the browser cannot tell).
+function useSeen(ref) {
+  const [seen, setSeen] = useState(() => typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (seen || !ref.current) return undefined;
+    const observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) setSeen(true); }, { rootMargin: '200px' });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [ref, seen]);
+  return seen;
+}
+
+// The address of a picture or file of the session's machine: null until known.
+function useSource(path) {
+  const files = useContext(ChatFilesContext);
+  const [found, setFound] = useState(null);
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve(files && path ? files.source(path) : null).then(value => { if (live) setFound(value || { error: MISSING }); });
+    return () => { live = false; };
+  }, [files && files.source, path]); // eslint-disable-line react-hooks/exhaustive-deps
+  return found;
+}
+
+const stop = event => event.stopPropagation(); // an older answer opens its menu on a tap
+
+const LINE = theme => ({ border: 1, borderColor: theme.chat.line, borderRadius: `${theme.chat.radius.inner}px`, boxSizing: 'border-box' });
+
+const Chip = ({ children, sx, ...props }) => (
+  <ButtonBase {...props} sx={theme => ({
+    ...LINE(theme), display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-start', gap: 1, height: theme.chat.file.chip, maxWidth: '100%', minWidth: 0,
+    px: 1.25, typography: 'chat', color: 'text.primary', verticalAlign: 'middle', textAlign: 'left', [TOUCH]: { height: theme.chat.file.chipTouch },
+    '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main' }, '&.Mui-disabled': { color: 'text.disabled' }, '@media (hover: hover)': { '&:hover': { bgcolor: 'action.hover' } }, ...sx,
+  })}>{children}</ButtonBase>
+);
+const Words = ({ children, ...props }) => <Box component="span" {...props} sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', ...props.sx }}>{children}</Box>;
+
+function FileChip({ data }) {
+  const files = useContext(ChatFilesContext);
+  const ref = useRef(null);
+  const seen = useSeen(ref);
+  const source = useSource(seen ? data.src : '');
+  const [state, setState] = useState({});
+  useEffect(() => {
+    if (!seen || !source) return undefined;
+    if (source.error) { setState({ error: source.error }); return undefined; }
+    let live = true;
+    const raw = data.kind === 'video' || data.kind === 'audio' || data.kind === 'pdf';
+    // A picture is never a chip, so anything else is read as the file viewer reads it: raw bytes for media and PDF, else text.
+    void probe(raw ? source.raw : source.content, { range: raw }).then(result => { if (live) setState(result); });
+    return () => { live = false; };
+  }, [seen, source, data.kind]);
+  return (
+    <Chip ref={ref} className="h5-chat-file" data-kind={data.kind} data-missing={state.error ? '' : undefined} disabled={Boolean(state.error)} title={data.src}
+      onClick={event => { stop(event); if (files) files.open(data.src); }} onKeyDown={stop}>
+      <Icon name={ICONS[data.kind] || 'file'} size={16} />
+      <Words translate="no" sx={{ flex: '0 1 auto' }}>{data.name}</Words>
+      {state.error ? <Words className="h5-chat-file-error" sx={{ flex: '0 0 auto' }}>{t(state.error)}</Words> : null}
+      {!state.error && state.size !== undefined ? <Box component="span" className="h5-chat-file-size" sx={{ flex: '0 0 auto', typography: 'caption', color: 'text.disabled' }}>{sizeWords(state.size)}</Box> : null}
+    </Chip>
+  );
+}
+
+// A thumbnail: its height is fixed before the picture arrives, only its width follows the picture's ratio.
+function Picture({ url, name, caption, error, onOpen }) {
+  const [width, setWidth] = useState(null);
+  const [failed, setFailed] = useState('');
+  useEffect(() => { setFailed(''); setWidth(null); }, [url]);
+  const problem = error || failed;
+  return (
+    <Box component="span" className="h5-chat-pic" sx={{ display: 'inline-grid', gridTemplateColumns: 'auto', maxWidth: '100%', verticalAlign: 'top' }}>
+      <ButtonBase
+        className="h5-chat-frame" data-picture={url && !problem ? url : undefined} data-name={caption || name} data-missing={problem ? '' : undefined} disabled={Boolean(problem) || !url}
+        title={name} onClick={event => { stop(event); onOpen(event.currentTarget); }} onKeyDown={stop}
+        style={problem ? undefined : width ? { width } : undefined}
+        sx={theme => ({
+          ...LINE(theme), height: theme.chat.file.thumb, maxWidth: '100%', minWidth: theme.chat.file.thumbMin, overflow: 'hidden', justifySelf: 'start',
+          width: problem ? 'auto' : theme.chat.file.thumbMin, px: problem ? 1 : 0, typography: 'caption', color: 'text.disabled', '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main' },
+        })}
+      >
+        {problem ? <Box component="span" className="h5-chat-file-error">{t(problem)}</Box> : null}
+        {!problem && url ? (
+          <Box component="img" src={url} alt={caption || name} loading="lazy" decoding="async" draggable={false}
+            onLoad={event => { const image = event.currentTarget; if (image.naturalHeight) setWidth(Math.round((image.offsetHeight * image.naturalWidth) / image.naturalHeight) + 2); }}
+            onError={() => { void probe(url, { picture: true }).then(result => setFailed(result.error || MISSING)); }}
+            sx={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }} />
+        ) : null}
+      </ButtonBase>
+      {caption ? <Words className="h5-chat-caption" translate="no" sx={{ width: 0, minWidth: '100%', typography: 'caption', color: 'text.disabled' }}>{caption}</Words> : null}
+    </Box>
+  );
+}
+
+function LocalPicture({ data, onOpen }) {
+  const source = useSource(data.src);
+  return <Picture url={source && !source.error ? source.image : ''} error={source && source.error} name={data.name} caption={data.caption} onOpen={onOpen} />;
+}
+
+// A web address is asked for only after a tap, except on the owner's own upload storage.
+function WebPicture({ data, onOpen }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void uploadHost().then(host => { if (live && onStorage(data.src, host)) setShown(true); });
+    return () => { live = false; };
+  }, [data.src]);
+  if (shown) return <Picture url={data.src} name={data.name} caption={data.caption} onOpen={onOpen} />;
+  return (
+    <Chip className="h5-chat-web" title={data.src} onClick={event => { stop(event); setShown(true); }} onKeyDown={stop}>
+      <Icon name="image" size={16} />
+      <Words>{tfill('Show picture from {1}', data.name)}</Words>
+    </Chip>
+  );
+}
+
+const TYPES = { picture: LocalPicture, web: WebPicture, file: FileChip };
+
+// Draws the files into the placeholders of `root` (the answer's Markdown, `html` its current text). An element of its own per file is moved into the
+// new placeholder when the text grows, so a picture is not asked for again while an answer streams.
+export function AnswerFiles({ root, html }) {
+  const hosts = useRef(new Map());
+  const [list, setList] = useState([]);
+  const [viewer, setViewer] = useState(undefined); // undefined: never opened
+  useLayoutEffect(() => {
+    const seen = new Map();
+    const next = [];
+    for (const slot of root.current ? root.current.querySelectorAll('.h5-chat-ref') : []) {
+      const data = { ...slot.dataset };
+      const id = `${data.type}\n${data.src}\n${data.caption || data.name}`;
+      const count = seen.get(id) || 0;
+      seen.set(id, count + 1);
+      const key = `${id}\n${count}`;
+      let host = hosts.current.get(key);
+      if (!host) { host = document.createElement('span'); host.style.display = 'contents'; hosts.current.set(key, host); }
+      slot.append(host);
+      next.push({ key, host, data });
+    }
+    setList(was => (was.length === next.length && was.every((item, index) => item.key === next[index].key) ? was : next));
+  }, [root, html]);
+  const open = frame => {
+    const frames = [...root.current.querySelectorAll('[data-picture]')];
+    const items = frames.map(node => {
+      const image = node.querySelector('img');
+      return { kind: 'img', src: node.dataset.picture, alt: node.dataset.name, natural: image && image.naturalWidth ? { w: image.naturalWidth, h: image.naturalHeight } : undefined };
+    });
+    setViewer({ items, index: Math.max(0, frames.indexOf(frame)) });
+  };
+  return (
+    <>
+      {list.map(({ key, host, data }) => { const Part = TYPES[data.type]; return Part ? createPortal(<Part data={data} onOpen={open} />, host, key) : null; })}
+      {viewer !== undefined ? (
+        <Box component="span" onClick={stop} onKeyDown={stop}>
+          <ImageViewer items={viewer ? viewer.items : null} index={viewer ? viewer.index : 0} onIndex={index => setViewer(current => (current ? { ...current, index } : current))} onClose={() => setViewer(null)} />
+        </Box>
+      ) : null}
+    </>
+  );
+}

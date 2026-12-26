@@ -14,6 +14,7 @@ import { ChatList, column } from './ChatList.jsx';
 import { ChatPanel } from './ChatPanel.jsx';
 import { ChatRequest } from './ChatRequest.jsx';
 import { ChatRow } from './chat-rows.jsx';
+import { ChatFilesContext } from './ChatFiles.jsx';
 import { ChatFooter } from './ChatFooter.jsx';
 import { ChatStatusRow } from './ChatStatusRow.jsx';
 import { blockEnabled, footerSlot, subscribe as subscribeBlock } from '../input-block-state.mjs';
@@ -83,7 +84,7 @@ function Queue({ items, takeBack }) {
 }
 
 // `memory`: kept by chat-mount.jsx while the session is not shown (`open`, `more`, `place`).
-export function ChatView({ ui, controller, openFile, openChange, openLink, onStatus, edit, panel, memory = {} }) {
+export function ChatView({ ui, controller, openFile, fileSource, openChange, openLink, onStatus, edit, panel, memory = {} }) {
   const touch = useStore(ui, state => state.input === 'touch');
   const view = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const panelOpen = useSyncExternalStore(panel.subscribe, panel.get);
@@ -117,6 +118,7 @@ export function ChatView({ ui, controller, openFile, openChange, openLink, onSta
   const cwd = (info && info.cwd) || '';
   const retry = useCallback(text => { controller.send({ text }).catch(error => controller.notify(error.message)); }, [controller]);
   const ctx = useMemo(() => ({ open, more, toggle, showMore, cwd, openFile, takeBack: id => controller.takeBack(id), edit, retry, openChange, openInPanel: panel.show, touch }), [open, more, toggle, showMore, cwd, openFile, controller, edit, retry, openChange, panel, touch]);
+  const files = useMemo(() => ({ source: fileSource, open: openFile, cwd }), [fileSource, openFile, cwd]);
   const stopTask = useCallback(id => { void controller.stopTask(id); }, [controller]);
   const output = useCallback(id => controller.api.output(id), [controller]);
   const older = useCallback(() => { void controller.older(); }, [controller]);
@@ -127,16 +129,18 @@ export function ChatView({ ui, controller, openFile, openChange, openLink, onSta
     if (link && openLink) openLink(event, link.getAttribute('href'));
   };
   return (
-    <Box ref={root} onClick={click} className="h5-chat-root" data-state={chat.state} data-empty={empty || undefined} sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, color: 'text.primary' }}>
-      <Loading view={view} retry={() => controller.retry()} />
-      {view.olderFailed ? <Line name="h5-chat-history-failed" text={view.olderFailed} retry={() => { void controller.retryOlder(); }} /> : null}
-      {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
-      {empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} memory={memory} />}
-      <Queue items={queued} takeBack={id => controller.takeBack(id)} />
-      {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />, footer)
-        : inRow ? null : <ChatStatusRow ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />}
-      <ChatRequest row={inRow} pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />
-      <ChatPanel open={panelOpen} takeFocus={panel.takeFocus} phone={phone} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
-    </Box>
+    <ChatFilesContext.Provider value={files}>
+      <Box ref={root} onClick={click} className="h5-chat-root" data-state={chat.state} data-empty={empty || undefined} sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, color: 'text.primary' }}>
+        <Loading view={view} retry={() => controller.retry()} />
+        {view.olderFailed ? <Line name="h5-chat-history-failed" text={view.olderFailed} retry={() => { void controller.retryOlder(); }} /> : null}
+        {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
+        {empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} memory={memory} />}
+        <Queue items={queued} takeBack={id => controller.takeBack(id)} />
+        {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />, footer)
+          : inRow ? null : <ChatStatusRow ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />}
+        <ChatRequest row={inRow} pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />
+        <ChatPanel open={panelOpen} takeFocus={panel.takeFocus} phone={phone} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />
+      </Box>
+    </ChatFilesContext.Provider>
   );
 }

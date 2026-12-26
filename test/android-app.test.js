@@ -241,13 +241,21 @@ test('the Android-only apps: the registry, the Kotlin doors (core/AppDoors.kt) a
     assert.ok(items.includes(item) && listed.includes(item), `${id} -> ${item} is not an item of App settings`);
     assert.match(read(path.join(KOTLIN, 'SettingsActivity.kt')), new RegExp(`SettingsItem\\.${item} ->`), `${item} has no screen in SettingsActivity`);
   }
-  assert.equal(new Set(pairs.map(pair => pair[1])).size, pairs.length, 'two apps open the same screen');
+  // Two apps share a screen only when one of them leads to a part of it (AppDoors.PARTS): the private network is a part of the VPN screen.
+  const parts = new Map([...doors.matchAll(/"([a-z][a-z0-9-]*)" to ScreenPart\.([A-Z_]+)/g)].map(match => [match[1], match[2]]));
+  assert.deepEqual([...parts], [['mesh', 'PRIVATE_NETWORK']]);
+  assert.equal(new Set(pairs.map(pair => `${pair[1]} ${parts.get(pair[0]) || ''}`)).size, pairs.length, 'two apps open the same place');
+  assert.match(read(path.join(KOTLIN, 'SettingsActivity.kt')), /VpnActivity\.EXTRA_MESH, part == ScreenPart\.PRIVATE_NETWORK/);
+  // Everything that leads to the private network opens the VPN screen.
+  assert.match(read(path.join(KOTLIN, 'Notifier.kt')), /Notices\.ID_MESH_RESTORE,[\s\S]{0,400}VpnActivity\.EXTRA_MESH_START, true/);
+  assert.match(read(path.join(KOTLIN, 'MeshVpnService.kt')), /setConfigureIntent\([^\n]*VpnActivity\.EXTRA_MESH, true/);
+  assert.match(read(path.join(KOTLIN, 'VpnActivity.kt')), /mesh\.addTo\(list\)/);
   // The message: the page posts `openApp:<id>` only to an app that says `T-AgentApps/1` in its user agent; the app takes the same prefix.
   assert.match(doors, /const val PREFIX = "openApp:"/);
   const h5 = read(path.join(ROOT, 'public', 'js', 'h5.js'));
   assert.match(h5, /app\.postMessage\(`openApp:\$\{id\}`\)/);
   assert.match(h5, /T-AgentApps\\\/\\d\+/);
-  assert.match(read(path.join(KOTLIN, 'MainActivity.kt')), /override fun onOpenAppRequested\(id: String\) \{\s+val item = AppDoors\.screenOf\(id\)\s+if \(item == null\) \{\s+Log\.w\([^)]*\)\s+return\s+\}\s+openAppSettings\(item, direct = true\)/);
+  assert.match(read(path.join(KOTLIN, 'MainActivity.kt')), /override fun onOpenAppRequested\(id: String\) \{\s+val item = AppDoors\.screenOf\(id\)\s+if \(item == null\) \{\s+Log\.w\([^)]*\)\s+return\s+\}\s+openAppSettings\(item, direct = true, part = AppDoors\.partOf\(id\)\)/);
   assert.match(read(path.join(FOLDER, 'README.md')), /\| `tagentApp` \| `openApp:<id>` \(/);
   assert.match(read(path.join(FOLDER, 'README.md')), /core\/AppDoors\.kt`/);
 });

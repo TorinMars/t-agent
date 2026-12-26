@@ -10,6 +10,7 @@ import local.tagent.android.core.MusicRowState
 import local.tagent.android.core.MusicSettings
 import local.tagent.android.core.NotifyConnection
 import local.tagent.android.core.NotifyState
+import local.tagent.android.core.ScreenPart
 import local.tagent.android.core.SettingsItem
 import local.tagent.android.core.SettingsState
 import local.tagent.android.core.SummaryKey
@@ -17,7 +18,7 @@ import local.tagent.android.core.VpnState
 
 /**
  * App settings, the first level ("The settings tree" in docs/design/android-app-settings.md): one row per item, with its icon, its title and one line that says its
- * state now (core/AppSettings.kt), in this order: VPN, Skip ads, Floating ball, Music, Notifications, Account and security, Service settings, About. Each row opens
+ * state now (core/AppSettings.kt), in this order: VPN (which holds the private network too), Skip ads, Floating ball, Music, Notifications, Account and security, Service settings, About. Each row opens
  * its own screen; "Service settings" closes App settings and opens the page's own Settings in the web view (MainActivity). The page's Settings button and the
  * Not reachable view open this screen. The lines are read again each time the screen comes back ([onResume]).
  */
@@ -28,6 +29,9 @@ class SettingsActivity : SettingsScreen() {
 
         /** A screen to open at once on top of this one (a [SettingsItem] name): the permanent notification's "Turn off" opens Notifications. */
         const val EXTRA_OPEN = "local.tagent.android.SETTINGS_OPEN"
+
+        /** With [EXTRA_OPEN]: the part of that screen to show (a [ScreenPart] name). */
+        const val EXTRA_PART = "local.tagent.android.SETTINGS_PART"
 
         /** With [EXTRA_OPEN]: the screen was asked for by the page (an Android-only app of All apps); App settings closes when that screen does, so Back returns to the page. */
         const val EXTRA_DIRECT = "local.tagent.android.SETTINGS_DIRECT"
@@ -60,7 +64,7 @@ class SettingsActivity : SettingsScreen() {
         if (savedInstanceState == null) {
             AppSettings.itemNamed(intent.getStringExtra(EXTRA_OPEN))?.let {
                 direct = intent.getBooleanExtra(EXTRA_DIRECT, false)
-                open(it)
+                open(it, ScreenPart.entries.firstOrNull { part -> part.name == intent.getStringExtra(EXTRA_PART) })
             }
         }
     }
@@ -94,7 +98,6 @@ class SettingsActivity : SettingsScreen() {
                 SettingsItem.FLOAT_BALL -> R.string.settings_float_ball to R.drawable.ic_ball_normal
                 SettingsItem.REMOTE_ADB -> R.string.settings_remote_adb to R.drawable.ic_settings_remote_adb
                 SettingsItem.BLUETOOTH_BATTERY -> R.string.bt_battery_title to R.drawable.ic_settings_bluetooth_battery
-                SettingsItem.MESH -> R.string.settings_mesh to R.drawable.ic_settings_mesh
                 SettingsItem.CLIPBOARD -> R.string.settings_clipboard to R.drawable.ic_clipboard
                 SettingsItem.MUSIC -> R.string.settings_music to R.drawable.ic_music_note
                 SettingsItem.NOTIFICATIONS -> R.string.settings_notifications to R.drawable.ic_settings_notifications
@@ -103,18 +106,21 @@ class SettingsActivity : SettingsScreen() {
                 SettingsItem.ABOUT -> R.string.settings_about to R.drawable.ic_settings_about
             }
             val summary = AppSettings.summary(item, state)
-            withIcon(row(getString(title), summaryText(summary.key, summary.args)) { open(item) }, icon)
+            val line = summaryText(summary.key, summary.args)
+            val also = summary.also?.let { getString(R.string.settings_line_also, line, summaryText(it, emptyList())) }
+            withIcon(row(getString(title), also ?: line) { open(item) }, icon)
         }
     }
 
-    private fun open(item: SettingsItem) {
+    private fun open(item: SettingsItem, part: ScreenPart? = null) {
         when (item) {
-            SettingsItem.VPN -> startActivity(Intent(this, VpnActivity::class.java).putExtra(VpnActivity.EXTRA_BASE, engineBase()))
+            SettingsItem.VPN -> startActivity(
+                Intent(this, VpnActivity::class.java).putExtra(VpnActivity.EXTRA_BASE, engineBase()).putExtra(VpnActivity.EXTRA_MESH, part == ScreenPart.PRIVATE_NETWORK),
+            )
             SettingsItem.SKIP_ADS -> startActivity(forward(SkipAdsActivity::class.java))
             SettingsItem.FLOAT_BALL -> startActivity(forward(FloatBallActivity::class.java))
             SettingsItem.REMOTE_ADB -> startActivity(forward(AdbActivity::class.java))
             SettingsItem.BLUETOOTH_BATTERY -> startActivity(forward(BluetoothBatteryActivity::class.java))
-            SettingsItem.MESH -> startActivity(forward(MeshActivity::class.java))
             SettingsItem.CLIPBOARD -> startActivity(forward(ClipboardActivity::class.java))
             SettingsItem.MUSIC -> {
                 // The person is past the main screen's lock: T-Music's screens do not ask again ("Entry points" in docs/design/android-music.md).
@@ -220,9 +226,7 @@ class SettingsActivity : SettingsScreen() {
             SummaryKey.BT_BATTERY_OFF -> getString(R.string.bt_battery_line_off)
             SummaryKey.BT_BATTERY_NOT_ALLOWED -> getString(R.string.bt_battery_line_not_allowed)
             SummaryKey.BT_BATTERY_ON -> getString(R.string.bt_battery_line_on, args[0].toInt())
-            SummaryKey.MESH_NOT_JOINED -> getString(R.string.mesh_line_not_joined)
-            SummaryKey.MESH_OFF -> getString(R.string.mesh_line_off)
-            SummaryKey.MESH_UP -> getString(R.string.mesh_line_up)
+            SummaryKey.MESH_ON -> getString(R.string.settings_vpn_line_mesh_on)
             SummaryKey.MUSIC_NOT_ALLOWED -> getString(R.string.settings_music_not_allowed)
             SummaryKey.MUSIC_SONGS -> arg(0).toIntOrNull()?.let { resources.getQuantityString(R.plurals.music_songs, it, it) } ?: getString(R.string.settings_music_line)
             SummaryKey.MUSIC_PLAYING -> getString(R.string.settings_music_playing, arg(0))

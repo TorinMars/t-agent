@@ -9,9 +9,12 @@ import android.net.VpnService
 import android.os.Bundle
 import android.text.format.DateUtils
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,6 +46,7 @@ import java.net.HttpURLConnection
  * the list of subscriptions with the one in use, each added, edited, updated and deleted here; the profile address for other Clash apps), the profile and its update,
  * the apps the VPN carries, then, while it is on, the traffic, the proxy groups (choose a proxy, test the delays) and the core's log, and the open source notices.
  * The subscription, the profile and the apps come from the engine ([VpnSync]); the state comes from [VpnRuntime]; the running core is asked through [VpnController].
+ * The part "Private network" after the profile and the apps is [VpnMeshPart].
  * The subscription's address is never logged and never kept on the phone: it lives in this screen's memory while the screen is open.
  * The speed is read here, from the core's `GET /traffic` stream, only while the screen is shown (started in onStart, ended in onStop): nothing else reads
  * it, and the ongoing notification shows no speed (the user, 2026-12-10, to save power).
@@ -52,6 +56,10 @@ class VpnActivity : AppCompatActivity() {
         const val EXTRA_BASE = "local.tagent.android.vpn.BASE"
         /** The Quick Settings tile (and a shortcut) open this screen to ask for Android's consent, then start. */
         const val EXTRA_START = "local.tagent.android.vpn.START_NOW"
+        /** Opens the screen at the part "Private network" with its details open (Android's VPN settings, the page's door). */
+        const val EXTRA_MESH = "local.tagent.android.vpn.MESH"
+        /** As [EXTRA_MESH], and the private network starts as its switch does (the notification "Tap to turn the private network back on"). */
+        const val EXTRA_MESH_START = "local.tagent.android.vpn.MESH_START"
         /** The lines of the log shown on the screen itself; View log shows the last 200. */
         private const val LOG_LINES_SHORT = 6
         /** How many of the engine's recorded changes of the profile the screen lists. */
@@ -69,6 +77,11 @@ class VpnActivity : AppCompatActivity() {
     private var stateView: TextView? = null
     private var logText: TextView? = null
     private var testing = false
+    private val mesh = VpnMeshPart(this) { base }
+    private var meshBox: View? = null
+    /** Asked to show the private network's part: it is held in view while what is above it is still being read. */
+    private var meshPinned = false
+    private val pinMesh = ViewTreeObserver.OnGlobalLayoutListener { scrollToMesh() }
 
     // The subscription as the engine answered (with its full address), or why it could not be read; null and null while it is being read.
     private var subscription: Subscription.View? = null
@@ -121,6 +134,13 @@ class VpnActivity : AppCompatActivity() {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             WindowInsetsCompat.CONSUMED
         }
+        mesh.restore(savedInstanceState)
+        // A screen made again keeps the intent it was started with: what it asked for was done.
+        if (savedInstanceState != null) {
+            intent.removeExtra(EXTRA_MESH)
+            intent.removeExtra(EXTRA_MESH_START)
+        }
+        list.viewTreeObserver.addOnGlobalLayoutListener(pinMesh)
         build()
         if (intent.getBooleanExtra(EXTRA_START, false) && !VpnRuntime.running) turnOn()
         syncWithEngine()
@@ -132,13 +152,51 @@ class VpnActivity : AppCompatActivity() {
         VpnRuntime.listen(changed)
         shown = true
         build()
+        mesh.start()
+        takeMeshIntent()
         syncTraffic()
         list.postDelayed(ticker, 500)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        takeMeshIntent()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        mesh.save(outState)
+    }
+
+    /** Once per intent ([EXTRA_MESH], [EXTRA_MESH_START]): not again when the screen comes back. */
+    private fun takeMeshIntent() {
+        val start = intent.getBooleanExtra(EXTRA_MESH_START, false)
+        if (!start && !intent.getBooleanExtra(EXTRA_MESH, false)) return
+        intent.removeExtra(EXTRA_MESH)
+        intent.removeExtra(EXTRA_MESH_START)
+        meshPinned = true
+        mesh.open(start)
+    }
+
+    private fun scrollToMesh() {
+        if (!meshPinned) return
+        val box = meshBox ?: return
+        (list.parent as? ScrollView)?.scrollTo(0, box.top)
+        // The subscription above was the last thing that could still move the part.
+        if (subscription != null || subscriptionError != null) list.postDelayed({ meshPinned = false }, 500)
+    }
+
+    /** The person's own touch ends the holding. */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) meshPinned = false
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onStop() {
         VpnRuntime.unlisten(changed)
         list.removeCallbacks(ticker)
+        mesh.stop()
         shown = false
         syncTraffic()
         super.onStop()
@@ -235,6 +293,8 @@ class VpnActivity : AppCompatActivity() {
             row(getString(R.string.vpn_not_available), getString(R.string.vpn_error_no_core))
             // The subscription still serves other Clash apps (the profile address), so it is edited here too.
             addSubscriptionBox()
+            // The private network's own way needs no core.
+            meshBox = mesh.addTo(list)
             section(R.string.vpn_section_about)
             row(getString(R.string.vpn_open_source), getString(R.string.vpn_open_source_detail)) { startActivity(Intent(this, OpenSourceActivity::class.java)) }
             return
@@ -295,6 +355,8 @@ class VpnActivity : AppCompatActivity() {
         row(getString(R.string.capture_title), getString(if (VpnRuntime.captureOn) R.string.capture_row_on else R.string.capture_row_off)) {
             startActivity(Intent(this, CaptureActivity::class.java))
         }
+
+        meshBox = mesh.addTo(list)
 
         if (status == VpnRuntime.Status.ON) {
             section(R.string.vpn_section_traffic)

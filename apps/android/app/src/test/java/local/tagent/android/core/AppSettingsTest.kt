@@ -18,7 +18,7 @@ class AppSettingsTest {
     @Test
     fun theItemsInTheirOrder() {
         assertEquals(
-            listOf(SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.REMOTE_ADB, SettingsItem.BLUETOOTH_BATTERY, SettingsItem.MESH, SettingsItem.CLIPBOARD, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT, SettingsItem.SERVICE, SettingsItem.ABOUT),
+            listOf(SettingsItem.VPN, SettingsItem.SKIP_ADS, SettingsItem.FLOAT_BALL, SettingsItem.REMOTE_ADB, SettingsItem.BLUETOOTH_BATTERY, SettingsItem.CLIPBOARD, SettingsItem.MUSIC, SettingsItem.NOTIFICATIONS, SettingsItem.ACCOUNT, SettingsItem.SERVICE, SettingsItem.ABOUT),
             AppSettings.ITEMS,
         )
         assertEquals(SettingsItem.entries.toSet(), AppSettings.ITEMS.toSet())
@@ -44,6 +44,17 @@ class AppSettingsTest {
     }
 
     @Test
+    fun theVpnLineSaysWhenThePrivateNetworkIsOn() {
+        val on = base.copy(meshRegistered = true, meshUp = true)
+        assertEquals(Summary(SummaryKey.VPN_OFF, also = SummaryKey.MESH_ON), line(SettingsItem.VPN, on))
+        assertEquals(Summary(SummaryKey.VPN_ON, also = SummaryKey.MESH_ON), line(SettingsItem.VPN, on.copy(vpn = VpnState.ON)))
+        // The private network's own way needs no core.
+        assertEquals(Summary(SummaryKey.VPN_NOT_AVAILABLE, also = SummaryKey.MESH_ON), line(SettingsItem.VPN, on.copy(vpn = VpnState.NOT_AVAILABLE)))
+        assertEquals("joined and off", Summary(SummaryKey.VPN_OFF), line(SettingsItem.VPN, base.copy(meshRegistered = true)))
+        assertEquals("not joined", Summary(SummaryKey.VPN_OFF), line(SettingsItem.VPN, base.copy(meshUp = true)))
+    }
+
+    @Test
     fun skipAndBallLines() {
         assertEquals(Summary(SummaryKey.SKIP_ON), line(SettingsItem.SKIP_ADS))
         assertEquals(Summary(SummaryKey.SKIP_ON_RULES, listOf("12")), line(SettingsItem.SKIP_ADS, base.copy(skipRules = 12)))
@@ -58,9 +69,6 @@ class AppSettingsTest {
         assertEquals(Summary(SummaryKey.BT_BATTERY_ON, listOf("30")), line(SettingsItem.BLUETOOTH_BATTERY, base.copy(batteryOn = true, batteryThreshold = 30)))
         assertEquals(Summary(SummaryKey.ADB_WAITING), line(SettingsItem.REMOTE_ADB, base.copy(adbOn = true)))
         assertEquals(Summary(SummaryKey.ADB_ON), line(SettingsItem.REMOTE_ADB, base.copy(adbOn = true, adbDebuggingFound = true)))
-        assertEquals(Summary(SummaryKey.MESH_NOT_JOINED), line(SettingsItem.MESH))
-        assertEquals(Summary(SummaryKey.MESH_OFF), line(SettingsItem.MESH, base.copy(meshRegistered = true)))
-        assertEquals(Summary(SummaryKey.MESH_UP), line(SettingsItem.MESH, base.copy(meshRegistered = true, meshUp = true)))
         assertEquals(Summary(SummaryKey.MUSIC_NOT_ALLOWED), line(SettingsItem.MUSIC))
         assertEquals(Summary(SummaryKey.MUSIC_SONGS, listOf("120")), line(SettingsItem.MUSIC, base.copy(music = MusicRowState.SONGS, musicDetail = "120")))
         assertEquals(Summary(SummaryKey.MUSIC_PLAYING, listOf("Song")), line(SettingsItem.MUSIC, base.copy(music = MusicRowState.PLAYING, musicDetail = "Song")))

@@ -242,6 +242,8 @@
     <string name="settings_service">服务设置</string>
     <string name="settings_about">关于</string>
     <string name="settings_vpn_line_no_profile">关闭 · 还没有配置</string>
+    <string name="settings_vpn_line_mesh_on">私有网络已开启</string>
+    <string name="settings_line_also">%1$s · %2$s</string>
     <string name="settings_skip_line_rules">开启 · %1$s 条规则</string>
     <string name="settings_ball_line_shown">开启 · 显示</string>
     <string name="settings_ball_line_hidden">开启 · 隐藏</string>
@@ -881,12 +883,10 @@
     <string name="notify_with_adb_on">远程 ADB 已开启</string>
     <string name="notify_turn_off_adb">关闭远程 ADB</string>
     <!-- Private network -->
-    <string name="settings_mesh">私有网络</string>
-    <string name="mesh_line_not_joined">未加入</string>
-    <string name="mesh_line_off">已加入 · 未开启</string>
-    <string name="mesh_line_up">已开启</string>
     <string name="mesh_intro">让这部手机加入你的私有网络：手机上的应用可以访问你的其他设备和家里的网络。你打开它，或别的设备需要这部手机时启动。</string>
     <string name="mesh_switch">私有网络</string>
+    <string name="mesh_details">详情与设置</string>
+    <string name="mesh_details_brief">%1$s · %2$s</string>
     <string name="mesh_state_not_registered">打开后加入主引擎的网络</string>
     <string name="mesh_state_off">未开启。你打开它，或别的设备需要这部手机时会自动启动。</string>
     <string name="mesh_state_starting">正在启动…</string>
@@ -901,17 +901,15 @@
     <string name="mesh_not_main">只有主引擎为手机提供服务。</string>
     <string name="mesh_join_failed">引擎无法把这部手机加入网络。请确认它有中心节点的控制密钥，然后再试一次。</string>
     <string name="mesh_problem_establish">Android 没有允许私有网络启动 VPN。可能有别的 App 占着 VPN（始终开启的 VPN），或者权限已被收回。</string>
-    <string name="mesh_problem_refused">Android 不允许 App 在后台启动 VPN。请打开这个页面并手动开启。</string>
+    <string name="mesh_problem_refused">Android 不允许 App 在后台启动 VPN。请打开 T-Agent VPN 页面并手动开启。</string>
     <string name="mesh_problem_helper">网络程序已停止。请把开关关掉再打开。</string>
     <string name="mesh_problem_no_helper">这个版本的 App 里缺少网络程序。</string>
-    <string name="mesh_section_state">这部手机</string>
     <string name="mesh_address">地址</string>
     <string name="mesh_name">名称</string>
     <string name="mesh_handshake">最近一次握手</string>
     <string name="mesh_handshake_off">未开启</string>
     <string name="mesh_handshake_none">还没有</string>
     <string name="mesh_routes">可访问的网络</string>
-    <string name="mesh_section_settings">设置</string>
     <string name="mesh_idle">空闲时停止</string>
     <string name="mesh_idle_never">从不</string>
     <string name="mesh_idle_via_vpn">你打开的：一直开着。别的设备启动的：过了这段时间后停止。</string>

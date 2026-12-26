@@ -471,6 +471,20 @@ test('the Engine API and the forwarding of the Client; an Engine without the cap
   const gone = await call('POST', `${proxyBase}/requests/nothing`, { decision: 'allow' });
   assert.deepEqual([gone.status, gone.body.error], [409, 'REQUEST_GONE']);
   assert.equal((await call('DELETE', `${proxyBase}/queue/nothing`)).body.error, 'MESSAGE_NOT_QUEUED');
+  for (const base of [chatUrl(task.id, id), proxyBase]) {
+    const refused = await call('POST', `${base}/queue/nothing/now`, {});
+    assert.deepEqual([refused.status, refused.body.error], [409, 'MESSAGE_NOT_QUEUED']);
+  }
+  // A message that waits while there is no call to move: the sentence comes through the proxy too.
+  query.state('running');
+  await waitFor(async () => (await call('GET', proxyBase)).body.state === 'running', 'running');
+  assert.equal((await call('POST', `${proxyBase}/messages`, { id: 'r2', text: 'soon' })).body.queued, true);
+  for (const base of [chatUrl(task.id, id), proxyBase]) {
+    const refused = await call('POST', `${base}/queue/r2/now`, {});
+    assert.deepEqual([refused.status, refused.body.error, refused.body.message], [409, 'CHAT_NOTHING_TO_MOVE', 'No running step can go to the background. The message stays queued.']);
+  }
+  assert.deepEqual((await call('DELETE', `${proxyBase}/queue/r2`)).body, { ok: true });
+  query.state('idle');
 
   // Phase 2, the same way on the three mounts.
   for (const capability of ['switch', 'commands', 'search', 'export', 'files', 'progress', 'stop-task']) assert.ok(info.capabilities.includes(`terminal:claude-chat-${capability}`), capability);

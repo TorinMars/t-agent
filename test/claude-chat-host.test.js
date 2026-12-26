@@ -410,6 +410,94 @@ test('while the main thread waits for a sub-agent in the foreground, a message s
   t.host.dispose();
 });
 
+// A main-thread call as Claude Code tells it: the tool_use, then a foreground task of it when it can go to the background (at once for a sub-agent,
+// some seconds later for a shell command, never for an MCP tool).
+const foreground = (query, toolUseId, type = 'local_bash') => query.emit({ type: 'system', subtype: 'task_started', task_id: `task_${toolUseId}`, task_type: type, description: 'x', tool_use_id: toolUseId, is_backgrounded: false });
+async function inACall() {
+  const t = setup();
+  const events = t.watch();
+  await t.say('work', 'a', { id: 'one' });
+  const query = t.sdk.last();
+  query.init();
+  query.state('running');
+  query.toolUse('Bash', { command: 'sleep 30' }, 'toolu_1');
+  await until(() => snapshotState(t) === 'running', 'running');
+  return { t, events, query };
+}
+const offered = t => t.host.snapshot(1, 'a').send_now;
+const nothing = { message: 'CHAT_NOTHING_TO_MOVE', statusCode: 409 };
+
+test('send now: offered after two seconds of a call that can go to the background, moves it and hands the next messages over', async () => {
+  const { t, events, query } = await inACall();
+  await t.say('two', 'a', { id: 'two' });
+  await t.say('later', 'a', { id: 'late', priority: 'later' });
+  await t.say('three', 'a', { id: 'three' });
+  t.clock.advance(3000);
+  assert.equal(offered(t), false, 'no task of the call yet: it cannot be moved');
+  await assert.rejects(t.host.sendNow(1, 'a', 'two'), nothing);
+  foreground(query, 'toolu_1');
+  await until(() => offered(t), 'the offer');
+  assert.equal(of(events, 'queue').at(-1).send_now, true);
+  await assert.rejects(t.host.sendNow(1, 'a', 'late'), nothing);
+  await assert.rejects(t.host.sendNow(1, 'a', 'nothing'), { message: 'MESSAGE_NOT_QUEUED', statusCode: 409 });
+  const [first, second] = await Promise.all([t.host.sendNow(1, 'a', 'two'), t.host.sendNow(1, 'a', 'two')]);
+  assert.deepEqual([first, second], [{ ok: true }, { ok: true }]);
+  await until(() => query.received.length === 3, 'the messages');
+  assert.deepEqual(query.calls.filter(call => call[0] === 'backgroundTasks'), [['backgroundTasks', 'toolu_1']]);
+  assert.deepEqual(query.received.slice(1).map(message => message.message.content), ['two', 'three']);
+  assert.deepEqual(t.host.snapshot(1, 'a').queue.map(item => item.id), ['late']);
+  assert.equal(offered(t), false);
+  assert.deepEqual(of(events, 'user').map(event => event.id), ['one', 'two', 'three']);
+  query.toolResult('toolu_1', 'Command was manually backgrounded');
+  await tick(); await tick();
+  assert.equal(query.received.length, 3, 'nothing is sent twice');
+  await assert.rejects(t.host.sendNow(1, 'a', 'two'), { message: 'MESSAGE_NOT_QUEUED' });
+  t.host.dispose();
+});
+
+test('send now: not before two seconds, and no longer once the call has ended', async () => {
+  const { t, events, query } = await inACall();
+  foreground(query, 'toolu_1', 'local_agent');
+  await t.say('two', 'a', { id: 'two' });
+  t.clock.advance(1999);
+  assert.equal(offered(t), false);
+  t.clock.advance(1);
+  assert.equal(offered(t), true);
+  assert.equal(of(events, 'queue').at(-1).send_now, true);
+  t.host.takeBack(1, 'a', 'two');
+  assert.equal(offered(t), false, 'nothing waits');
+  await t.say('again', 'a', { id: 'again' });
+  assert.equal(offered(t), true);
+  query.toolResult('toolu_1');
+  await until(() => query.received.length === 2, 'the boundary');
+  assert.equal(offered(t), false);
+  t.host.dispose();
+});
+
+test('send now: refused by Claude Code, the message stays queued; an open request and a call that cannot move take the offer away', async () => {
+  const { t, query } = await inACall();
+  foreground(query, 'toolu_1');
+  await t.say('two', 'a', { id: 'two' });
+  t.clock.advance(2000);
+  query.refuses = true;
+  await assert.rejects(t.host.sendNow(1, 'a', 'two'), nothing);
+  assert.deepEqual(t.host.snapshot(1, 'a').queue.map(item => item.id), ['two']);
+  assert.equal(query.received.length, 1);
+  query.refuses = false;
+  const promise = query.ask('Write', { file_path: '/work/a' });
+  await until(() => t.host.snapshot(1, 'a').pending.length === 1, 'the request');
+  assert.equal(offered(t), false);
+  await assert.rejects(t.host.sendNow(1, 'a', 'two'), nothing);
+  t.host.answer(1, 'a', t.host.snapshot(1, 'a').pending[0].id, { decision: 'allow' });
+  await promise;
+  assert.equal(offered(t), true);
+  // A second call beside it that cannot move: moving one would not let the message in.
+  query.toolUse('mcp__slow__wait', {}, 'toolu_2');
+  await until(() => !offered(t), 'no offer');
+  t.host.takeBack(1, 'a', 'two');
+  t.host.dispose();
+});
+
 test('a message is checked: size, images, id', async () => {
   const t = setup();
   const send = body => () => t.host.submit(1, 'a', body);

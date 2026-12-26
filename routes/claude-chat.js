@@ -41,6 +41,7 @@ function createClaudeChatRouter({ service = null, terminal = null, authenticate 
   router.get('/history', handle((taskId, id, req) => host().history(taskId, id, { before: typeof req.query.before === 'string' && req.query.before ? req.query.before : null, limit: req.query.limit })));
   router.post('/messages', express.json({ limit: MESSAGE_BODY_LIMIT }), handle((taskId, id, req) => host().submit(taskId, id, req.body || {}, 'page'), 202));
   router.delete('/queue/:messageId', handle((taskId, id, req) => host().takeBack(taskId, id, req.params.messageId)));
+  router.post('/queue/:messageId/now', handle((taskId, id, req) => host().sendNow(taskId, id, req.params.messageId)));
   router.post('/interrupt', handle((taskId, id) => host().interrupt(taskId, id)));
   router.post('/requests/:requestId', small, handle((taskId, id, req) => host().answer(taskId, id, req.params.requestId, req.body || {})));
   router.post('/settings', small, handle((taskId, id, req) => host().settings(taskId, id, req.body || {})));

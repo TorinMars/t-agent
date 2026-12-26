@@ -68,7 +68,12 @@ const Hello = () => (
 );
 
 // What waits in the server's queue: a chip per message, above the composer.
-function Queue({ items, takeBack }) {
+function Queue({ items, takeBack, sendNowId, sendNow }) {
+  const [sending, setSending] = useState(false);
+  const now = async id => {
+    setSending(true);
+    try { await sendNow(id); } finally { setSending(false); }
+  };
   if (!items.length) return null;
   return (
     <Box className="h5-chat-queue" sx={theme => ({ ...column(theme), display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.5, pb: 1, [TOUCH]: { ...column(theme)[TOUCH], pb: 2 }, maxHeight: '30%', overflow: 'auto' })}>
@@ -76,6 +81,10 @@ function Queue({ items, takeBack }) {
         <Box key={item.id} className="h5-chat-queued" sx={theme => ({ display: 'flex', alignItems: 'center', gap: 1, maxWidth: '100%', minHeight: 32, pl: 1.5, borderRadius: `${theme.chat.radius.card + 4}px`, bgcolor: theme.chat.bubble, fontSize: 12, [TOUCH]: { minHeight: 44, borderRadius: '22px' } })}>
           <Box component="span" sx={{ flex: '0 0 auto', color: 'primary.main', fontWeight: 600 }}>{t('Queued')}</Box>
           <Box component="span" translate="no" sx={ELLIPSIS}>{item.text || tfill('{1} images', item.images)}</Box>
+          {item.id === sendNowId ? (
+            <Button size="small" variant="text" className="h5-chat-send-now" disabled={sending} {...named(t('Send now: the step that runs goes to the background'))} onClick={() => { void now(item.id); }}
+              sx={{ flex: '0 0 auto', minWidth: 0, px: 1, fontSize: 12, mr: -0.5, [TOUCH]: { minHeight: 44 } }}>{t('Send now')}</Button>
+          ) : null}
           <IconButton size="small" className="h5-chat-take-back" {...named(t('Take back'))} onClick={() => takeBack(item.id)} sx={{ flex: '0 0 auto', color: 'text.secondary' }}><Icon name="close" size={15} /></IconButton>
         </Box>
       ))}
@@ -99,6 +108,8 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
   memory.more = more;
   const rows = useMemo(() => toRows(chat, open), [chat, open]);
   const queued = useMemo(() => queuedMessages(chat), [chat.queue]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The first `next` message has the button: it sends all of them.
+  const sendNowId = chat.sendNow ? (chat.queue.find(item => item.priority !== 'later') || {}).id : undefined;
   const root = useRef(null);
   const [height, setHeight] = useState(0);
   useEffect(() => {
@@ -135,7 +146,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
         {view.olderFailed ? <Line name="h5-chat-history-failed" text={view.olderFailed} retry={() => { void controller.retryOlder(); }} /> : null}
         {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
         {empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} memory={memory} />}
-        <Queue items={queued} takeBack={id => controller.takeBack(id)} />
+        <Queue items={queued} takeBack={id => controller.takeBack(id)} sendNowId={sendNowId} sendNow={id => controller.sendNow(id)} />
         {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />, footer)
           : inRow ? null : <ChatStatusRow ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />}
         <ChatRequest row={inRow} pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />

@@ -81,7 +81,10 @@ const REQUEST_LOST_MESSAGE = 'The request was lost with the restart. The turn wa
 const STDERR_LINES = 6;
 const STDERR_CHARS = 4000;
 const STOPPED_MESSAGE = 'Claude stopped. The next message continues the session.';
+const NOTHING_TO_MOVE_MESSAGE = 'No running step can go to the background. The message stays queued.';
 
+// How long a call of the main thread has run before "Send now" is offered, so that the button does not flash during a row of short calls.
+const SEND_NOW_AFTER_MS = 2000;
 // Appended to Claude Code's system prompt for chat processes only: the chat view shows referenced files, a terminal would show the Markdown as text
 // ("Files shown in the chat" in docs/design/claude-chat.md).
 const CHAT_FILES_PROMPT = "This conversation is shown in T-Agent's chat view, which displays files that you reference in your answer. To show the person a picture, write a Markdown image with the file's absolute path: ![short caption](/absolute/path/to/picture.png). To hand over a video, an audio file, a PDF or any other file, write a Markdown link with its absolute path: [name](/absolute/path/to/file.mp4). Pictures appear as thumbnails that open full screen; other files open in the viewer. Use this when seeing is clearer than a description, for example a screenshot of a result, a before and after pair, or a chart. The file must exist when the person looks at it, so do not point to a file you are about to delete, and do not show files that hold secrets. A link to a file inside a sentence stays a link that opens the file; one that stands by itself, as a paragraph or a list item of its own, is shown as a file. A path that contains spaces is written in angle brackets: [name](</path with spaces/file.pdf>) and ![caption](</path with spaces/picture.png>). A web address is not loaded until the person taps it.";
@@ -180,7 +183,7 @@ function createClaudeChatHost({
       key, taskId: Number(taskId), terminalId: String(terminalId), log: createEventLog({ now, ...logLimits }), listeners: new Set(), closers: new Set(),
       gen: 0, query: null, input: null, starting: false, launch: null, heard: false, signedOut: false,
       state: 'none', error: null, opened: false, turnStartedAt: null, turnActive: false, stateEvents: false,
-      stderr: createStderrTail(), pending: new Map(), queue: [], sent: new Set(), sentQueue: '[]', background: new Map(), info: null, costBase: 0, resumable: false,
+      stderr: createStderrTail(), pending: new Map(), queue: [], sent: new Set(), sentQueue: '[]', calls: new Map(), sendNow: false, sendNowTimer: null, moving: null, background: new Map(), info: null, costBase: 0, resumable: false,
       recycleTimer: null, delta: null, deltaTimer: null, messageIds: new Map(), lastActive: now(),
       usage: null, todos: null, tasks: createTasks(now), commandInfo: { terminal: [], skills: [] }, commandList: null, child: null, leaf: null, leafTimer: null,
     };
@@ -298,13 +301,44 @@ function createClaudeChatHost({
 
   // ---- queue and turns ----
   const queueView = entry => entry.queue.map(item => ({ id: item.id, text: item.text, images: item.images.length, priority: item.priority, ...(item.files?.length ? { files: fileView(item.files) } : {}) }));
+  const queueEvent = entry => ({ type: 'queue', items: queueView(entry), send_now: entry.sendNow });
   function queueChanged(entry) {
-    const items = queueView(entry);
-    const text = JSON.stringify(items);
-    if (text === entry.sentQueue) return;
+    const text = JSON.stringify(queueView(entry));
+    if (text === entry.sentQueue) return refreshSendNow(entry);
     entry.sentQueue = text;
     try { adapter.saveQueue?.(entry.taskId, entry.terminalId, entry.queue); } catch (error) { log.warn(`[claude-chat] the waiting messages could not be kept: ${cleanMessage(error)}`); }
-    emit(entry, { type: 'queue', items });
+    entry.sendNow = offersSendNow(entry);
+    emit(entry, queueEvent(entry));
+  }
+
+  // "Send now" ("Messages and the queue" in docs/design/claude-chat.md): a `next` message waits and each call the main thread is inside can go to the
+  // background, which Claude Code says with a foreground task of it (`movable`). One of them has run for SEND_NOW_AFTER_MS; until then a timer asks again.
+  function offersSendNow(entry) {
+    cancelTimer(entry.sendNowTimer);
+    entry.sendNowTimer = null;
+    if (!entry.query || typeof entry.query.backgroundTasks !== 'function' || !entry.turnActive || entry.pending.size) return false;
+    const calls = [...entry.calls.values()];
+    if (!calls.length || !calls.every(call => call.movable) || !entry.queue.some(item => item.priority === 'next')) return false;
+    const wait = Math.min(...calls.map(call => call.at)) + SEND_NOW_AFTER_MS - now();
+    if (wait <= 0) return true;
+    entry.sendNowTimer = later(wait, () => refreshSendNow(entry));
+    return false;
+  }
+  // The pages are told when the offer alone changes.
+  function refreshSendNow(entry) {
+    const offered = offersSendNow(entry);
+    if (offered === entry.sendNow) return;
+    entry.sendNow = offered;
+    emit(entry, queueEvent(entry));
+  }
+  // The main thread's calls that have started and have no result yet.
+  function noteCalls(entry, message) {
+    if (message.parent_tool_use_id) return;
+    const content = message.message && Array.isArray(message.message.content) ? message.message.content : [];
+    for (const block of content) {
+      if (message.type === 'assistant' && block && block.type === 'tool_use') entry.calls.set(block.id, { at: now(), movable: false });
+      else if (message.type === 'user' && block && block.type === 'tool_result') entry.calls.delete(block.tool_use_id);
+    }
   }
 
   // What the turn does, for the server to continue it after a restart: 'running', 'waiting' or null; `final` when the person ended it.
@@ -329,6 +363,7 @@ function createClaudeChatHost({
     if (!entry.turnActive) return;
     entry.turnActive = false;
     entry.turnStartedAt = null;
+    entry.calls.clear();
     entry.lastActive = now();
     entry.tracker.report('stop');
     note(entry, null);
@@ -343,6 +378,7 @@ function createClaudeChatHost({
     cancelTimer(entry.leafTimer);
     entry.leafTimer = later(LEAF_AFTER_MS, () => { if (!entry.turnActive) noteLeaf(entry); });
     flushQueue(entry, 'idle');
+    refreshSendNow(entry);
     armRecycle(entry);
   }
 
@@ -413,6 +449,8 @@ function createClaudeChatHost({
     entry.turnStartedAt = null;
     entry.stateEvents = false;
     entry.background = new Map();
+    entry.calls.clear();
+    refreshSendNow(entry);
     entry.messageIds = new Map();
     if (entry.info) entry.costBase = entry.info.cost_usd || 0;
     if (had) adapter.release(entry.taskId, entry.terminalId);
@@ -512,6 +550,7 @@ function createClaudeChatHost({
         if (entry.gen !== gen) return;
         try { handle(entry, gen, message); } catch (error) { log.warn(`[claude-chat] a message of Claude could not be read: ${cleanMessage(error)}`); }
         if (entry.gen !== gen) return;
+        refreshSendNow(entry);
       }
     } catch (error) { failure = error || new Error('failed'); }
     if (entry.gen !== gen) return;
@@ -570,7 +609,9 @@ function createClaudeChatHost({
         send(entry, entry.log.clear({ type: 'reset', reason: 'conversation_reset', session_id: id }));
         emit(entry, { type: 'info', info: shownInfo(entry) });
         emit(entry, stateEvent(entry));
-        if (entry.queue.length) emit(entry, { type: 'queue', items: queueView(entry) });
+        entry.calls.clear();
+        entry.sendNow = offersSendNow(entry);
+        if (entry.queue.length) emit(entry, queueEvent(entry));
       }
       return;
     }
@@ -591,10 +632,12 @@ function createClaudeChatHost({
         entry.resumable = true;
         if (message.error === 'authentication_failed' || message.error === 'oauth_org_not_allowed') entry.signedOut = true;
         if (!message.parent_tool_use_id) beginTurn(entry);
+        noteCalls(entry, message);
         setState(entry);
         break;
       case 'user': {
         const content = message.message && message.message.content;
+        noteCalls(entry, message);
         if (!message.parent_tool_use_id && Array.isArray(content) && content.some(block => block && block.type === 'tool_result')) flushQueue(entry, 'boundary');
         break;
       }
@@ -623,6 +666,11 @@ function createClaudeChatHost({
     const tasks = entry.tasks.read(message);
     if (tasks) emit(entry, { type: 'tasks', tasks });
     switch (message.subtype) {
+      case 'task_started': {
+        const call = message.is_backgrounded === false && entry.calls.get(message.tool_use_id);
+        if (call) call.movable = true;
+        break;
+      }
       case 'init': {
         entry.resumable = true;
         const commands = Array.isArray(message.slash_commands) && !entry.info.commands.length
@@ -675,6 +723,7 @@ function createClaudeChatHost({
     entry.pending.delete(id);
     if (pending.signal) pending.signal.removeEventListener('abort', pending.onAbort);
     emit(entry, { type: 'request_resolved', id, outcome });
+    refreshSendNow(entry);
     pending.resolve(result);
     if (entry.pending.size) return;
     if (entry.turnActive) { entry.tracker.report('start'); note(entry, 'running'); }
@@ -699,6 +748,7 @@ function createClaudeChatHost({
       // A background sub-agent that asks after the main thread has finished starts no turn: no result of the main thread would end it.
       if (!(request.agent_id && onlyBackground(entry))) beginTurn(entry);
       emit(entry, { type: 'request', request });
+      refreshSendNow(entry);
       setState(entry);
       note(entry, 'waiting');
       entry.tracker.report('attention', { kind: kind === 'question' ? 'select' : 'accept', tool: kind !== 'permission' });
@@ -853,7 +903,7 @@ function createClaudeChatHost({
     return {
       ui: 'chat', session_id: entry.info.session_id || row.sessionId, live: Boolean(entry.query || entry.starting), state: entry.state,
       ...(entry.error ? { error: entry.error } : {}), ...(entry.turnStartedAt ? { turn_started_at: entry.turnStartedAt } : {}),
-      info: shownInfo(entry), pending: [...entry.pending.values()].map(item => item.request), queue: queueView(entry),
+      info: shownInfo(entry), pending: [...entry.pending.values()].map(item => item.request), queue: queueView(entry), send_now: entry.sendNow,
       usage: usageView(entry), todos: entry.todos.list(), tasks: entry.tasks.list(),
       first_seq: entry.log.firstSeq(), last_seq: entry.log.lastSeq(),
     };
@@ -991,6 +1041,42 @@ function createClaudeChatHost({
     return { ok: true };
   }
 
+  // Moves what the main thread waits for to the background (Ctrl+B in the terminal) and hands the waiting `next` messages over as a tool boundary does.
+  // Nothing is handed over unless every call went.
+  async function moveCalls(entry, item) {
+    const { query, gen } = entry;
+    const ids = [...entry.calls.keys()];
+    let moved = true;
+    for (const id of ids) {
+      try { moved = await query.backgroundTasks(id) === true; } catch (error) {
+        moved = false;
+        log.warn(`[claude-chat] a call could not be moved to the background: ${cleanMessage(error)}`);
+      }
+      if (!moved || entry.gen !== gen) break;
+    }
+    if (entry.gen !== gen || !moved) {
+      // The call ended by itself meanwhile and took the message along.
+      if (entry.gen === gen && !entry.queue.includes(item)) return { ok: true };
+      throw nothingToMove();
+    }
+    for (const id of ids) entry.calls.delete(id);
+    flushQueue(entry, 'boundary');
+    refreshSendNow(entry);
+    return { ok: true };
+  }
+  const nothingToMove = () => fail('CHAT_NOTHING_TO_MOVE', 409, NOTHING_TO_MOVE_MESSAGE);
+  async function sendNow(taskId, terminalId, messageId) {
+    rowOf(taskId, terminalId);
+    const entry = known(taskId, terminalId);
+    const item = entry && entry.queue.find(one => one.id === messageId);
+    if (!item) throw fail('MESSAGE_NOT_QUEUED', 409);
+    if (entry.moving) return entry.moving;
+    if (item.priority !== 'next' || !offersSendNow(entry)) { refreshSendNow(entry); throw nothingToMove(); }
+    adapter.input(entry.taskId, entry.terminalId);
+    entry.moving = moveCalls(entry, item).finally(() => { entry.moving = null; });
+    return entry.moving;
+  }
+
   async function interrupt(taskId, terminalId) {
     rowOf(taskId, terminalId);
     const entry = known(taskId, terminalId);
@@ -1002,6 +1088,8 @@ function createClaudeChatHost({
     setState(entry);
     // Nothing is suggested from a reply that was cut off.
     if (entry.turnActive) entry.interrupted = true;
+    entry.calls.clear();
+    refreshSendNow(entry);
     const { query, gen } = entry;
     try { await query.interrupt(); } catch (error) {
       if (entry.gen === gen) log.warn(`[claude-chat] interrupt failed: ${cleanMessage(error)}`);
@@ -1153,6 +1241,7 @@ function createClaudeChatHost({
       cancelTimer(entry.recycleTimer);
       cancelTimer(entry.deltaTimer);
       cancelTimer(entry.leafTimer);
+      cancelTimer(entry.sendNowTimer);
       for (const close of [...entry.closers]) { try { close(); } catch { /* gone */ } }
       entry.listeners.clear();
     }
@@ -1183,7 +1272,7 @@ function createClaudeChatHost({
   }
 
   return {
-    snapshot, subscribe, commands, search, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, interrupt, answer, settings, history, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
+    snapshot, subscribe, commands, search, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       const background = entry ? [...entry.background.values()] : [];

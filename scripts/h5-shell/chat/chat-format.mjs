@@ -315,7 +315,7 @@ export function clockTime(at, lang = 'en', now = Date.now()) {
 }
 
 // ── What goes on behind the answer ──
-const LIVE_TASKS = new Set(['running', 'pending', 'paused']);
+export const LIVE_TASKS = new Set(['running', 'pending', 'paused']);
 // The sub-agents and background commands of a conversation, from the calls in it and the server's task list:
 // [{ key, taskId, kind: 'agent' | 'command', item, task, state: 'running' | 'done' | 'failed' | 'stopped', startedAt, endedAt }].
 // A command that runs in the foreground is the running step itself, not a task. The line above the composer and the panel both read this.

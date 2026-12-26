@@ -183,6 +183,8 @@ A request is a card that sits on the top edge of the composer, with a dot in the
 
 ## Sending and queueing
 
+- With only background sub-agents and commands left, the chat is not running: no "Working…", no Stop, and a message is not queued ("State" in
+  claude-chat.md). The calls of a background sub-agent stay shown as running until its task ends.
 - A send that fails keeps the text. A sent message is a message at once; when the server queues it, it is a chip above the status line ("Queued", with a button to take it back) until the `user` event says Claude was handed it. A take-back that comes too late reads the queue again.
 - Images picked, pasted or dropped wait as thumbnails in the composer (per session, on this page only): at most 10, 5 MiB each; types other than PNG, JPEG, GIF and WebP are drawn again as JPEG. Other files are uploaded and their links go into the box.
 - A saved command is sent as a message; the "Keys" list and "Paste text" are left out.

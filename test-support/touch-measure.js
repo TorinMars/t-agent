@@ -33,10 +33,14 @@ function measure(min) {
     // A fingertip is round: the centre, four points on a 44px circle and four on its diagonals. 1.5px is kept free for the browser's rounding of points.
     const r = min / 2 - 1.5;
     const d = r * Math.SQRT1_2;
+    // The rule for icon buttons side by side (SIDE_BY_SIDE in theme.mjs; the owner's decision, 2026-12-27): 32px wide is enough beside another one.
+    const icon = node => Boolean(node) && node.matches('.MuiIconButton-root');
+    const beside = icon(control) && box.width >= 31.5 && box.height >= min - 0.5 && (icon(control.previousElementSibling) || icon(control.nextElementSibling));
+    const across = beside ? Math.min(1, (32 / 2 - 1.5) / r) : 1;
     const misses = [];
     for (const [dx, dy] of [[0, 0], [-r, 0], [r, 0], [0, -r], [0, r], [-d, -d], [d, -d], [-d, d], [d, d]]) {
       {
-        const x = cx + dx;
+        const x = cx + dx * across;
         const y = cy + dy;
         if (x < clip.left || x > clip.right || y < clip.top || y > clip.bottom) continue;
         const hit = document.elementFromPoint(x, y);

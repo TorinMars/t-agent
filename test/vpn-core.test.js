@@ -1,8 +1,8 @@
-// The VPN core on the main engine (docs/design/vpn-engine-core.md): the pin of the mihomo program, its download (resume, the checksums, a system without
-// an asset), the twin's config derived from the profile (no inbound, the controller and its secret, the same removed keys as the app's VpnConfig.kt),
-// the lifecycle with a fake clock and a fake process (a phone's VPN on and off, a crash and its pause, the server's exit, a twin left by an earlier
-// run), the node tests and the push rule, and the routes. Made-up profiles and temporary folders only; nothing here starts a real core (that is
-// test/vpn-core-real.test.js, opt-in).
+// The mihomo core of an engine (docs/design/vpn-engine-core.md): the pin of the program, its download (resume, the checksums, a system without an
+// asset), the core's config derived from the profile (the controller and its secret, the same removed keys as the app's VpnConfig.kt), the lifecycle
+// with a fake clock and a fake process (nothing while the engine proxy is off, a crash and its pause, the server's exit, a core left by an earlier run),
+// the old `engine_core` value of the vpn setting, and the real server (the removed app routes, the poll, the page's route). Made-up profiles and
+// temporary folders only; nothing here starts a real core (that is test/vpn-core-real.test.js, opt-in).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
@@ -13,7 +13,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
-const express = require('express');
+const { spawn: spawnProcess } = require('node:child_process');
 const Database = require('better-sqlite3');
 const YAML = require('yaml');
 
@@ -21,14 +21,13 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 't-agent-vpn-core-'));
 process.env.T_AGENT_DATA_DIR = process.env.T_AGENT_DATA_DIR || path.join(root, 'data');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-const { twinConfig, readProfile, testedGroups, DROPPED } = require('../services/vpn-core-config');
+const { twinConfig, readProfile, DROPPED } = require('../services/vpn-core-config');
 const { createCoreBinary, downloadCore, assetFor, readPin } = require('../services/vpn-core-binary');
-const { createVpnCore, decidePush, LIMITS } = require('../services/vpn-core');
-const { createVpnEngineCoreRouter, createVpnNodesRouter, createVpnInUseRouter, createVpnNodeFailedRouter, createVpnTestNowRouter } = require('../routes/vpn-engine-core');
-const { createAndroidNoticesRouter } = require('../routes/android-notices');
-const { createPhoneAppsMainOnly } = require('../middleware/phone-apps-main-only');
+const { createVpnCore, LIMITS } = require('../services/vpn-core');
+const { memoryProxySetting } = require('../services/vpn-core-proxy-setting');
 const { createVpn } = require('../services/vpn');
-const events = require('../services/engine-events');
+const { serverEnv } = require('../test-support/agent-homes');
+const { totp } = require('../services/client-auth');
 
 const SECRET_PASSWORD = 'hunter2-node-secret';
 const PROFILE = [
@@ -186,7 +185,7 @@ test('the program: downloaded on demand, its failure in the status and tried aga
 
 // ---- The config ----
 
-test('the twin\'s config: no inbound and no other way in, the controller on 127.0.0.1 with the secret, the profile\'s nodes, providers and rules unchanged', () => {
+test('the core\'s config: no inbound of the profile and no other way in, the controller on 127.0.0.1 with the secret, the profile\'s nodes, providers and rules unchanged', () => {
   const secret = 'a'.repeat(64);
   const doc = YAML.parse(twinConfig(PROFILE, { port: 41234, secret }));
   for (const key of ['port', 'socks-port', 'mixed-port', 'redir-port', 'tproxy-port', 'listeners', 'tunnels', 'tun', 'authentication', 'bind-address', 'external-controller-unix', 'external-ui', 'interface-name', 'keep-alive-interval']) {
@@ -221,51 +220,21 @@ test('the removed keys are the same list as the app\'s VpnConfig.kt', () => {
   assert.deepEqual(names.slice().sort(), DROPPED.slice().sort());
 });
 
-test('the tested groups: url-test and fallback with their address, interval (300 s unset, at least 60 s) and timeout; load-balance is left to the phone', () => {
-  const groups = testedGroups(readProfile(PROFILE));
-  assert.deepEqual(groups, [
-    { name: 'Auto', type: 'url-test', url: 'http://test.example/204', interval: 60, timeout: 5000, tolerance: 50 },
-    { name: 'Backup', type: 'fallback', url: 'https://www.gstatic.com/generate_204', interval: 300, timeout: 2000, tolerance: 0 },
-    { name: 'More', type: 'url-test', url: 'http://hc.example/204', interval: 300, timeout: 5000, tolerance: 0 },
-  ]);
-});
-
-// ---- The push rule ----
-
-test('the push: only a changed choice, at most every 10 minutes, unless the node sent before is dead now', () => {
-  const at = 1_000_000;
-  assert.deepEqual(decidePush({ current: { Auto: 'HK' }, sent: null, alive: {}, now: at }), { push: true, reason: 'first' });
-  const sent = { groups: { Auto: 'HK' }, at };
-  assert.equal(decidePush({ current: { Auto: 'HK' }, sent, alive: { Auto: ['HK'] }, now: at + 60_000 }).push, false, 'a test round with the same choice pushes nothing');
-  assert.equal(decidePush({ current: { Auto: 'HK' }, sent, alive: {}, now: at + 86_400_000 }).push, false, 'nothing changed: nothing, however long');
-  assert.deepEqual(decidePush({ current: { Auto: 'JP' }, sent, alive: { Auto: ['HK', 'JP'] }, now: at + 60_000 }), { push: false, reason: 'too soon' });
-  assert.deepEqual(decidePush({ current: { Auto: 'JP' }, sent, alive: { Auto: ['JP'] }, now: at + 60_000 }), { push: true, reason: 'dead' });
-  assert.deepEqual(decidePush({ current: { Auto: 'JP' }, sent, alive: { Auto: ['HK', 'JP'] }, now: at + LIMITS.pushGapMs }), { push: true, reason: 'changed' });
-  assert.equal(decidePush({ current: {}, sent, alive: {}, now: at + LIMITS.pushGapMs }).push, true, 'a group that left is a change');
-});
-
 // ---- The lifecycle ----
 
-// A fake mihomo: a process that answers the controller as the script says.
-function harness({ enabled = true, serves = true, supported = true, profile = { text: PROFILE, sha256: 'p1' } } = {}) {
+// A fake mihomo: a process that answers the controller as the script says. `on`: the engine proxy's switch.
+function harness({ on = true, supported = true, profile = { text: PROFILE, sha256: 'p1' } } = {}) {
   const dir = fs.mkdtempSync(path.join(root, 'core-'));
   const clock = { now: Date.parse('2026-12-10T10:00:00Z') };
   const spawned = [];
-  const emitted = [];
   const killed = [];
   const logs = [];
   const laters = [];
   const noted = [];
-  const world = {
-    enabled, serves, profile, version: true, calls: [], nodeDelay: { 'HK 01': 100, 'JP 01': 120 },
-    proxies: {
-      'HK 01': { type: 'Shadowsocks' }, 'JP 01': { type: 'Shadowsocks' }, COMPATIBLE: { type: 'Compatible' },
-      Proxy: { type: 'Selector', all: ['Auto', 'HK 01', 'JP 01'] },
-      Auto: { type: 'URLTest', all: ['HK 01', 'JP 01'], now: 'JP 01' }, // mihomo's own `now` is not read
-      Backup: { type: 'Fallback', all: ['JP 01', 'HK 01'] },
-      More: { type: 'URLTest', all: ['COMPATIBLE', 'HK 01'] },
-    },
-  };
+  const asked = [];
+  const proxySetting = memoryProxySetting();
+  proxySetting.write({ enabled: on });
+  const world = { profile, version: true, listening: true, calls: [] };
   const spawn = (binaryPath, args, options) => {
     const child = new EventEmitter();
     child.pid = 40000 + spawned.length;
@@ -280,27 +249,26 @@ function harness({ enabled = true, serves = true, supported = true, profile = { 
     world.calls.push(`${method} ${urlPath}`);
     if (method === 'PUT' && urlPath.startsWith('/configs')) { world.reloads = (world.reloads || []).concat([options.body]); return world.reloadAnswer === undefined ? { status: 204, json: null } : world.reloadAnswer; }
     if (urlPath === '/version') return world.version ? { status: 200, json: { version: 'v1.19.34' } } : null;
-    if (urlPath === '/proxies') return world.proxies ? { status: 200, json: { proxies: world.proxies } } : { status: 404, json: null };
-    const nodeDelay = /^\/proxies\/([^/?]+)\/delay\?/.exec(urlPath);
-    if (nodeDelay) {
-      const delay = world.nodeDelay[decodeURIComponent(nodeDelay[1])];
-      return delay ? { status: 200, json: { delay } } : { status: 504, json: { message: 'Timeout' } };
-    }
     return { status: 404, json: null };
   };
-  const binary = { supported, path: path.join(dir, 'mihomo-1.19.34'), ready: async () => true, ensure: () => null, status: () => ({ state: supported ? 'ready' : 'unsupported', version: '1.19.34' }) };
+  const binary = {
+    supported,
+    path: path.join(dir, 'mihomo-1.19.34'),
+    ready: async () => { asked.push('ready'); return true; },
+    ensure: () => { asked.push('ensure'); return null; },
+    status: () => ({ state: supported ? 'ready' : 'unsupported', version: '1.19.34' }),
+  };
   const log = { warn: message => logs.push(String(message)), log: message => logs.push(String(message)), error: message => logs.push(String(message)) };
   const core = createVpnCore({
     dir, binary,
     profile: () => world.profile,
-    owner: () => 'me',
-    enabled: () => world.enabled,
-    servesApps: () => world.serves,
-    emit: (topic, options) => emitted.push({ topic, ...options }),
+    proxySetting,
     now: () => clock.now,
     timers: { setInterval: () => ({}), clearInterval: () => {} },
     spawn, controller,
     freePort: async () => 45678,
+    portFree: async () => true,
+    portAccepts: async () => world.listening,
     commandOf: pid => world.commands && world.commands[pid],
     kill: (pid, signal) => killed.push([pid, signal]),
     log,
@@ -310,103 +278,65 @@ function harness({ enabled = true, serves = true, supported = true, profile = { 
   });
   const advance = ms => { clock.now += ms; };
   const settle = () => new Promise(resolve => setImmediate(resolve));
-  const runLaters = () => { for (const timer of laters.splice(0)) timer.fn(); };
-  return { core, dir, clock, advance, spawned, emitted, killed, logs, world, settle, laters, runLaters, noted };
+  return { core, dir, clock, advance, spawned, killed, logs, world, settle, laters, noted, asked, proxySetting };
 }
 
-test('the lifecycle: the twin runs all the time (no phone needed), its tests push the choice once, a phone only counts in the status', async () => {
+test('the lifecycle: while the proxy is on the core runs with the proxy port, its config 0600 and a clean environment; switched off it stops', async () => {
   const h = harness();
   await h.core.tick();
-  assert.equal(h.spawned.length, 1, 'no phone needed: the twin starts by itself');
+  assert.equal(h.spawned.length, 1);
   const run = h.spawned[0];
   assert.deepEqual(run.args.slice(0, 2), ['-d', path.join(h.dir, 'home')]);
   assert.equal(run.mode, 0o600, 'the config holds node credentials: 0600');
   assert.ok(run.config.includes('127.0.0.1:45678'));
+  assert.equal(YAML.parse(run.config)['mixed-port'], 17890);
   assert.deepEqual(Object.keys(run.options.env).sort(), ['HOME', 'PATH'], 'a clean environment: no CLASH_* override of the engine reaches it');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(h.dir, 'twin.pid'), 'utf8')), { pid: 40000, binary: path.join(h.dir, 'mihomo-1.19.34') });
   assert.equal(h.core.status().twin, 'starting');
-  assert.equal(h.core.status().phone_vpn_on, false);
-
-  await h.core.tick(); // ready: the first node round starts
-  await h.core.nodesIdle();
+  await h.core.tick(); // ready
   assert.equal(h.core.status().twin, 'running');
-  assert.deepEqual(h.world.calls.filter(call => call.startsWith('GET /group/')), [], 'the groups are not tested on their own: every member that is a node is tested by the round');
-  assert.deepEqual(h.emitted, [{ topic: 'vpn-nodes', owner: 'me', data: { groups: { Auto: 'HK 01', Backup: 'JP 01', More: 'HK 01' }, dead: [], at: '2026-12-10T10:00:00.000Z' } }],
-    'url-test: the lowest delay (mihomo\'s `now` of JP 01 is not read), fallback: the first alive in order, the built-in COMPATIBLE is never picked for url-test');
-  assert.deepEqual(h.core.nodes().groups, { Auto: 'HK 01', Backup: 'JP 01', More: 'HK 01' });
-  assert.deepEqual(h.core.pollInfo(), { testing: true, tested_ago_s: 0, round_s: 60, twin_started_s: 0, profile_quiet_s: null });
-
-  // The next tick within the round tests nothing.
-  const before = h.world.calls.length;
-  h.advance(15_000);
-  await h.core.tick();
-  await h.core.nodesIdle();
-  assert.equal(h.world.calls.length, before, 'no node is due');
-  assert.equal(h.core.pollInfo().tested_ago_s, 15, 'the age grows between rounds');
-  assert.equal(h.core.pollInfo().twin_started_s, 15);
-
-  // Another node gets faster than the one chosen: nothing moves (not by 50 ms and 30 %).
-  h.world.nodeDelay['JP 01'] = 60;
-  h.advance(45_000);
-  await h.core.tick();
-  await h.core.nodesIdle();
-  assert.equal(h.core.nodes().groups.Auto, 'HK 01');
-  assert.equal(h.emitted.length, 1, 'the same choice again pushes nothing');
-  assert.equal(h.core.pollInfo().tested_ago_s, 0, 'the age is the last finished round');
-
-  // The node sent before dies (two failed tests): the choice moves to the other one and is pushed at once.
-  h.world.nodeDelay['HK 01'] = 0;
-  h.advance(60_000);
-  await h.core.tick();
-  await h.core.nodesIdle(); // the first failure keeps the old state
-  assert.equal(h.emitted.length, 1);
-  h.advance(10_000);
-  h.runLaters();
-  await h.core.tick();
-  await h.core.nodesIdle();
-  assert.equal(h.emitted.length, 2);
-  assert.equal(h.emitted[1].data.groups.Auto, 'JP 01');
-  assert.deepEqual(h.emitted[1].data.dead, ['HK 01']);
-  assert.equal(h.core.pollInfo().testing, true);
-  assert.equal(h.core.pollInfo().tested_ago_s, 0);
-
-  // A phone's VPN is only noted; hours without a phone stop nothing.
-  h.core.phoneVpn();
-  assert.equal(h.core.status().phone_vpn_on, true);
-  h.advance(11 * 60_000);
-  assert.equal(h.core.status().phone_vpn_on, false);
+  assert.equal(h.core.status().proxy.state, 'ready');
+  assert.deepEqual(Object.keys(h.core.status()), ['supported', 'core', 'twin', 'error', 'proxy']);
+  assert.equal(h.core.status().proxy.twin_paused, false);
   h.advance(3 * 60 * 60_000);
   await h.core.tick();
-  assert.ok(h.core.state.run, 'the twin still runs');
-  assert.deepEqual(run.child.killed, []);
-  h.core.stop();
+  assert.ok(h.core.state.run, 'it keeps running without any phone');
+  assert.deepEqual(h.world.calls.filter(call => !call.startsWith('GET /version')), [], 'the engine tests no node and reads no group');
+  h.proxySetting.write({ enabled: false });
+  await h.core.tick();
+  assert.equal(h.core.state.run, null);
   assert.deepEqual(run.child.killed, ['SIGTERM']);
-  assert.ok(!fs.existsSync(path.join(h.dir, 'home', 'twin.yaml')), 'the config is removed with the twin');
+  assert.ok(!fs.existsSync(path.join(h.dir, 'home', 'twin.yaml')), 'the config is removed with the core');
   assert.ok(!fs.existsSync(path.join(h.dir, 'twin.pid')));
   await h.settle();
 });
 
-test('the lifecycle: off, not the main engine, no profile or an unsupported system start nothing; turning it off stops a running twin', async () => {
-  for (const options of [{ enabled: false }, { serves: false }, { profile: null }, { supported: false }]) {
-    const h = harness(options);
-    h.core.phoneVpn();
-    await h.core.tick();
-    assert.equal(h.spawned.length, 0, JSON.stringify(options));
-    assert.equal(h.core.nodes().testing, false);
+test('the lifecycle: while the proxy is off no core runs and the program is not asked for, whatever the old node test switch said', async () => {
+  const { service } = makeVpn();
+  for (const engine_core of [true, false, undefined]) {
+    service.importFromSync('me', { subscription_url: 'https://sub.example/a', apps: { mode: 'all', packages: [] }, ...(engine_core === undefined ? {} : { engine_core }) });
+    const h = harness({ on: false });
+    h.core.start();
+    for (let index = 0; index < 3; index += 1) { await h.core.tick(); h.advance(60_000); }
+    assert.equal(h.spawned.length, 0);
+    assert.deepEqual(h.asked, [], 'the program is neither checked nor downloaded');
+    assert.equal(h.core.status().twin, 'off');
+    assert.equal(h.core.status().proxy.state, 'off');
+    h.core.stop();
   }
-  const h = harness();
-  h.core.phoneVpn();
-  await h.core.tick();
-  h.world.enabled = false;
-  await h.core.tick();
-  assert.equal(h.core.state.run, null);
-  assert.deepEqual(h.spawned[0].child.killed, ['SIGTERM']);
-  await h.settle();
 });
 
-test('the lifecycle: a crash is restarted after a growing pause, a new profile restarts the twin, the server\'s exit kills it', async () => {
+test('the lifecycle: no profile or an unsupported system start nothing and fetch no program', async () => {
+  for (const options of [{ profile: null }, { supported: false }]) {
+    const h = harness(options);
+    await h.core.tick();
+    assert.equal(h.spawned.length, 0, JSON.stringify(options));
+    assert.deepEqual(h.asked, [], JSON.stringify(options));
+  }
+});
+
+test('the lifecycle: a crash is restarted after a growing pause, a new profile restarts the core, the server\'s exit kills it', async () => {
   const h = harness();
-  h.core.phoneVpn();
   await h.core.tick();
   h.spawned[0].child.stderr.write('level=error msg="something broke"\n');
   await h.settle();
@@ -416,7 +346,6 @@ test('the lifecycle: a crash is restarted after a growing pause, a new profile r
   await h.core.tick();
   assert.equal(h.spawned.length, 1, 'not again at once');
   h.advance(5_000);
-  h.core.phoneVpn();
   await h.core.tick();
   assert.equal(h.spawned.length, 2, 'again after 5 s');
   h.spawned[1].child.emit('exit', 1, null);
@@ -430,7 +359,7 @@ test('the lifecycle: a crash is restarted after a growing pause, a new profile r
   await h.core.tick(); // ready
   h.world.profile = { text: PROFILE.replace('interval: 30', 'interval: 90'), sha256: 'p2' };
   await h.core.tick();
-  assert.deepEqual(h.spawned[2].child.killed, ['SIGTERM'], 'a new profile stops the twin ...');
+  assert.deepEqual(h.spawned[2].child.killed, ['SIGTERM'], 'a new profile stops the core ...');
   await h.settle();
   await h.core.tick();
   assert.equal(h.spawned.length, 4, '... and starts it with the new one');
@@ -441,9 +370,8 @@ test('the lifecycle: a crash is restarted after a growing pause, a new profile r
   await h.settle();
 });
 
-test('the lifecycle: a profile whose text changed but not its content key (a comment, dns) keeps the twin; another key restarts it', async () => {
+test('the lifecycle: a profile whose text changed but not its content key (a comment, dns) keeps the core; another key restarts it', async () => {
   const h = harness({ profile: { text: PROFILE, sha256: 'p1', content_key: 'k1' } });
-  h.core.phoneVpn();
   await h.core.tick();
   assert.equal(h.spawned.length, 1);
   await h.core.tick(); // ready
@@ -451,7 +379,7 @@ test('the lifecycle: a profile whose text changed but not its content key (a com
   await h.core.tick();
   await h.settle();
   await h.core.tick();
-  assert.deepEqual(h.spawned[0].child.killed, [], 'the same content key: the twin keeps running');
+  assert.deepEqual(h.spawned[0].child.killed, [], 'the same content key: the core keeps running');
   assert.equal(h.spawned.length, 1);
   h.world.profile = { text: PROFILE.replace('interval: 30', 'interval: 90'), sha256: 'p3', content_key: 'k2' };
   await h.core.tick();
@@ -464,33 +392,30 @@ test('the lifecycle: a profile whose text changed but not its content key (a com
   await h.settle();
 });
 
-test('the lifecycle: a quiet change of the profile is taken by a reload in place (no restart, the node states stay); a refused reload falls back to the restart', async () => {
+test('the lifecycle: a quiet change of the profile is taken by a reload in place (no restart); a refused reload falls back to the restart', async () => {
   const h = harness({ profile: { text: PROFILE, sha256: 'p1', content_key: 'k1' } });
-  h.core.phoneVpn();
   await h.core.tick();
   await h.core.tick(); // ready
   const run = h.core.state.run;
   assert.equal(h.spawned.length, 1);
   const moved = PROFILE.replace('server: 1.2.3.4', 'server: 1.2.3.9');
-  h.world.profile = { text: moved, sha256: 'p2', content_key: 'k2', quiet: true, quiet_since: h.clock.now };
+  h.world.profile = { text: moved, sha256: 'p2', content_key: 'k2', quiet: true };
   await h.core.tick();
   assert.equal(h.spawned.length, 1, 'no new process');
-  assert.deepEqual(h.spawned[0].child.killed, [], 'the twin is not stopped');
+  assert.deepEqual(h.spawned[0].child.killed, [], 'the core is not stopped');
   assert.equal(h.core.state.run, run, 'the same run');
   assert.deepEqual(h.world.calls.filter(call => call.startsWith('PUT')), ['PUT /configs?force=false']);
-  const body = h.world.reloads[0];
-  assert.equal(body.path, run.configPath);
-  assert.ok(fs.readFileSync(run.configPath, 'utf8').includes('1.2.3.9'), 'the config file holds the new servers');
+  assert.equal(h.world.reloads[0].path, run.configPath);
+  const written = fs.readFileSync(run.configPath, 'utf8');
+  assert.ok(written.includes('1.2.3.9'), 'the config file holds the new servers');
+  assert.equal(YAML.parse(written)['mixed-port'], run.proxyPort, 'the proxy port stays');
   assert.equal(run.sha, 'k2');
-  assert.equal(h.core.pollInfo().profile_quiet_s, 0, 'the age of the unsent quiet change is in the poll');
-  h.advance(7 * 3600_000);
-  assert.equal(h.core.pollInfo().profile_quiet_s, 7 * 3600);
   await h.core.tick();
   assert.equal(h.world.calls.filter(call => call.startsWith('PUT')).length, 1, 'the same key is not loaded again');
 
-  // The controller refuses the reload: the restart of today.
+  // The controller refuses the reload: the restart.
   h.world.reloadAnswer = { status: 400, json: { message: 'bad' } };
-  h.world.profile = { text: moved.replace('server: 1.2.3.5', 'server: 1.2.3.8'), sha256: 'p3', content_key: 'k3', quiet: true, quiet_since: h.clock.now };
+  h.world.profile = { text: moved.replace('server: 1.2.3.5', 'server: 1.2.3.8'), sha256: 'p3', content_key: 'k3', quiet: true };
   await h.core.tick();
   assert.deepEqual(h.spawned[0].child.killed, ['SIGTERM'], 'a refused reload ends in the restart');
   await h.settle();
@@ -502,18 +427,17 @@ test('the lifecycle: a quiet change of the profile is taken by a reload in place
   await h.core.tick(); // ready
   h.world.reloadAnswer = undefined;
   const before = h.world.calls.filter(call => call.startsWith('PUT')).length;
-  h.world.profile = { text: PROFILE.replace('interval: 30', 'interval: 90'), sha256: 'p4', content_key: 'k4', quiet: false, quiet_since: null };
+  h.world.profile = { text: PROFILE.replace('interval: 30', 'interval: 90'), sha256: 'p4', content_key: 'k4', quiet: false };
   await h.core.tick();
   assert.deepEqual(h.spawned[1].child.killed, ['SIGTERM']);
   assert.equal(h.world.calls.filter(call => call.startsWith('PUT')).length, before, 'no reload for a normal change');
-  assert.equal(h.core.pollInfo().profile_quiet_s, null);
-  const twinLines = h.noted.filter(line => line.kind === 'twin').map(line => `${line.event}${line.ok === undefined ? '' : `:${line.ok}`}${line.fallback ? ':fallback' : ''}`);
-  assert.deepEqual(twinLines.filter(line => line.startsWith('reload')), ['reload:true', 'reload:false:fallback'], 'the log tells the reload and the fallback');
+  const coreLines = h.noted.filter(line => line.kind === 'twin').map(line => `${line.event}${line.ok === undefined ? '' : `:${line.ok}`}${line.fallback ? ':fallback' : ''}`);
+  assert.deepEqual(coreLines.filter(line => line.startsWith('reload')), ['reload:true', 'reload:false:fallback'], 'the log tells the reload and the fallback');
   h.core.shutdownSync();
   await h.settle();
 });
 
-test('the lifecycle: a twin left by an earlier run is killed when its command is our program, and only then', () => {
+test('the lifecycle: a core left by an earlier run is killed when its command is our program, and only then', () => {
   const h = harness();
   const binaryPath = path.join(h.dir, 'mihomo-1.19.34');
   fs.writeFileSync(path.join(h.dir, 'twin.pid'), JSON.stringify({ pid: 777, binary: binaryPath }));
@@ -571,14 +495,13 @@ test('credentials never reach a log: a whole run with a profile whose nodes have
   for (const name of Object.keys(original)) console[name] = (...args) => lines.push(args.map(String).join(' '));
   try {
     const h = harness();
-    h.core.phoneVpn();
     await h.core.tick();
     h.spawned[0].child.stdout.write('level=warning msg="test"\n');
     await h.core.tick();
     h.spawned[0].child.emit('exit', 2, null);
-    h.advance(LIMITS.stopAfterMs);
+    h.advance(LIMITS.restartMaxMs);
     await h.core.tick();
-    lines.push(...h.logs, JSON.stringify(h.core.status()), JSON.stringify(h.emitted));
+    lines.push(...h.logs, JSON.stringify(h.core.status()), JSON.stringify(h.noted));
     const secret = h.spawned[0].config.match(/secret: (\S+)/)[1];
     for (const line of lines) {
       assert.ok(!line.includes(SECRET_PASSWORD), `no node password: ${line}`);
@@ -587,391 +510,89 @@ test('credentials never reach a log: a whole run with a profile whose nodes have
   } finally { Object.assign(console, original); }
 });
 
-// ---- The switch in the vpn setting ----
+// ---- The old node test switch in the vpn setting ----
 
 function makeVpn() {
   const db = new Database(':memory:');
   db.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
-  const changed = [];
-  return { service: createVpn({ db, sessionSecret: 'session-secret', settingChanged: group => changed.push(group), owner: () => 'me', event: () => {}, log: { warn() {} } }), changed };
+  return { db, service: createVpn({ db, sessionSecret: 'session-secret', settingChanged: () => {}, owner: () => 'me', event: () => {}, log: { warn() {} } }) };
 }
 
-test('the switch: on by default, stored in the vpn setting only while off, carried by the settings sync', () => {
-  const { service, changed } = makeVpn();
-  assert.equal(service.engineCoreEnabled('me'), true);
-  assert.equal(service.exportForSync('me'), null, 'the default writes nothing');
-  assert.equal(service.setEngineCore('me', false), false);
-  assert.deepEqual(changed, ['vpn']);
-  assert.equal(service.engineCoreEnabled('me'), false);
-  assert.deepEqual(service.exportForSync('me'), { subscription_url: '', apps: { mode: 'all', packages: [] }, engine_core: false });
-  assert.throws(() => service.setEngineCore('me', 'yes'), { code: 'VPN_ENGINE_CORE_INVALID' });
-  service.setEngineCore('me', true);
-  assert.equal(service.exportForSync('me'), null);
-  // A peer's value: without the field (an older engine) it is on; false turns it off; anything else is refused.
-  service.importFromSync('me', { subscription_url: '', update_hours: 24, apps: { mode: 'all', packages: [] }, engine_core: false });
-  assert.equal(service.engineCoreEnabled('me'), false);
-  service.importFromSync('me', { subscription_url: '', update_hours: 24, apps: { mode: 'deny', packages: ['com.a.b'] } });
-  assert.equal(service.engineCoreEnabled('me'), true);
-  assert.throws(() => service.importFromSync('me', { subscription_url: '', engine_core: 'no' }), /INVALID_SYNC_VALUE/);
-  assert.equal(service.cachedProfile('me'), null, 'no profile without a subscription');
-});
-
-// ---- The routes ----
-
-async function listen(app) {
-  const server = http.createServer(app);
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  return { base: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }) };
-}
-const APP_AGENT = 'Mozilla/5.0 (Linux; Android 14) T-AgentAndroid/2.236.0';
-
-test('the routes: the status, the switch (a write needs X-Requested-With), the nodes; the login and the main-engine gate apply', async () => {
-  const h = harness();
+test('the old switch: a stored or synced `engine_core` is accepted and dropped, whatever it says', () => {
+  for (const engine_core of [false, true, 'no']) {
+    const { service } = makeVpn();
+    service.importFromSync('me', { subscription_url: 'https://sub.example/a', apps: { mode: 'deny', packages: ['com.a.b'] }, engine_core });
+    const exported = service.exportForSync('me');
+    assert.equal(exported.engine_core, undefined, String(engine_core));
+    assert.deepEqual(exported.apps, { mode: 'deny', packages: ['com.a.b'] }, 'the rest of the value is taken');
+  }
+  // A value that only said "off" is the empty setting.
   const { service } = makeVpn();
-  let signedIn = true;
-  let main = null;
-  const app = express();
-  app.use((req, res, next) => { req.session = signedIn ? { user: { login: 'me' } } : {}; next(); });
-  app.use('/api/android-app', createPhoneAppsMainOnly({ mainEngine: () => ({ appsMain: () => main }), authenticated: req => Boolean(req.session.user) }));
-  const requireAuth = (req, res, next) => (req.session.user ? next() : res.status(404).json({ error: 'NOT_FOUND' }));
-  app.use('/api/android-app/vpn-engine-core', createVpnEngineCoreRouter({ core: h.core, service, requireAuth }));
-  app.use('/api/android-app/vpn-nodes', createVpnNodesRouter({ core: h.core, requireAuth }));
-  const server = await listen(app);
-  const call = async (method, route, body, headers = {}) => {
-    const response = await fetch(`${server.base}${route}`, { method, headers: { 'User-Agent': APP_AGENT, ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
-    return { status: response.status, body: await response.json() };
-  };
-  try {
-    const status = await call('GET', '/api/android-app/vpn-engine-core');
-    assert.equal(status.status, 200);
-    assert.equal(status.body.enabled, true);
-    assert.equal(status.body.core.state, 'ready');
-    assert.equal(status.body.twin, 'off');
-    assert.deepEqual((await call('GET', '/api/android-app/vpn-nodes')).body, { enabled: true, testing: true, groups: {}, at: null, tested_ago_s: null, round_s: 60, twin_started_s: null, profile_quiet_s: null, nodes: {}, nodes_at: null });
-    assert.deepEqual(status.body.nodes.total, 0);
-    assert.equal(status.body.nodes.at, null);
-    assert.equal((await call('PUT', '/api/android-app/vpn-engine-core', { enabled: false })).status, 403, 'a write without X-Requested-With is refused');
-    const off = await call('POST', '/api/android-app/vpn-engine-core', { enabled: false }, { 'X-Requested-With': 'XMLHttpRequest' });
-    assert.equal(off.status, 200);
-    assert.equal(service.engineCoreEnabled('me'), false);
-    const bad = await call('PUT', '/api/android-app/vpn-engine-core', { enabled: 1 }, { 'X-Requested-With': 'XMLHttpRequest' });
-    assert.equal(bad.status, 400);
-    assert.equal(bad.body.error, 'VPN_ENGINE_CORE_INVALID');
-    main = { instance_id: 'k01', name: 'K01', url: null };
-    const refused = await call('GET', '/api/android-app/vpn-nodes');
-    assert.equal(refused.status, 409);
-    assert.equal(refused.body.error, 'APP_MAIN_ENGINE_ONLY');
-    main = null;
-    signedIn = false;
-    assert.equal((await call('GET', '/api/android-app/vpn-engine-core')).status, 404, 'no login: the gate\'s 404');
-    assert.equal((await call('GET', '/api/android-app/vpn-nodes')).status, 404);
-  } finally { await server.close(); }
+  service.importFromSync('me', { subscription_url: '', apps: { mode: 'all', packages: [] }, engine_core: false });
+  assert.equal(service.exportForSync('me'), null);
+  assert.equal(typeof service.setEngineCore, 'undefined');
+  assert.equal(typeof service.engineCoreEnabled, 'undefined');
 });
 
-test('the in-use route: a list of node names (a write needs X-Requested-With, the login and the main-engine gate apply), kept 10 minutes', async () => {
-  const h = harness();
-  let signedIn = true;
-  let main = null;
-  const app = express();
-  app.use((req, res, next) => { req.session = signedIn ? { user: { login: 'me' } } : {}; next(); });
-  app.use('/api/android-app', createPhoneAppsMainOnly({ mainEngine: () => ({ appsMain: () => main }), authenticated: req => Boolean(req.session.user) }));
-  const requireAuth = (req, res, next) => (req.session.user ? next() : res.status(404).json({ error: 'NOT_FOUND' }));
-  app.use('/api/android-app/vpn-in-use', createVpnInUseRouter({ core: h.core, requireAuth }));
-  const server = await listen(app);
-  const post = async (body, headers = { 'X-Requested-With': 'XMLHttpRequest' }) => {
-    const response = await fetch(`${server.base}/api/android-app/vpn-in-use`, { method: 'POST', headers: { 'User-Agent': APP_AGENT, 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
-    return response.status;
-  };
-  try {
-    assert.equal(h.core.inUseNames(), null);
-    assert.equal(await post({ nodes: ['A', 'B'] }, {}), 403, 'no X-Requested-With');
-    assert.equal(await post({ nodes: ['A', 'B'] }), 204);
-    assert.deepEqual(h.core.inUseNames(), ['A', 'B']);
-    assert.equal(await post({ nodes: ['C'], device: 'other' }), 204);
-    assert.deepEqual(h.core.inUseNames().sort(), ['A', 'B', 'C'], 'another phone adds its own');
-    assert.equal(await post({ nodes: ['Z'] }), 204);
-    assert.deepEqual(h.core.inUseNames().sort(), ['C', 'Z'], 'the same phone replaces its list');
-    assert.equal(await post({ nodes: 'A' }), 400);
-    assert.equal(await post({}), 400);
-    assert.equal(await post({ nodes: Array.from({ length: 65 }, (_, index) => `n${index}`) }), 400);
-    assert.equal(await post({ nodes: ['x'.repeat(201)] }), 400);
-    assert.equal(await post('{bad'), 400);
-    assert.deepEqual(h.core.inUseNames().sort(), ['C', 'Z'], 'a refused list changes nothing');
-    h.advance(10 * 60_000);
-    assert.equal(h.core.inUseNames(), null, 'expired after 10 minutes');
-    main = { instance_id: 'k01', name: 'K01', url: null };
-    assert.equal(await post({ nodes: ['A'] }), 409);
-    main = null;
-    signedIn = false;
-    assert.equal(await post({ nodes: ['A'] }), 404);
-  } finally { await server.close(); }
-});
+// ---- The real server ----
 
-test('the node-failed route: a node name (a write needs X-Requested-With, the login and the main-engine gate apply), 10 a minute per phone, the core tests the node', async () => {
-  const seenNodes = [];
-  const fake = { nodeFailed: async name => { seenNodes.push(name); return { known: true, alive: true }; } };
-  const clock = { now: 1_000_000 };
-  let signedIn = true;
-  let main = null;
-  const app = express();
-  app.use((req, res, next) => { req.session = signedIn ? { user: { login: 'me' } } : {}; next(); });
-  app.use('/api/android-app', createPhoneAppsMainOnly({ mainEngine: () => ({ appsMain: () => main }), authenticated: req => Boolean(req.session.user) }));
-  const requireAuth = (req, res, next) => (req.session.user ? next() : res.status(404).json({ error: 'NOT_FOUND' }));
-  app.use('/api/android-app/vpn-node-failed', createVpnNodeFailedRouter({ core: fake, requireAuth, now: () => clock.now }));
-  const server = await listen(app);
-  const post = async (body, headers = { 'X-Requested-With': 'XMLHttpRequest' }) => {
-    const response = await fetch(`${server.base}/api/android-app/vpn-node-failed`, { method: 'POST', headers: { 'User-Agent': APP_AGENT, 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
-    return response.status;
-  };
-  try {
-    assert.equal(await post({ node: 'A' }, {}), 403, 'no X-Requested-With');
-    assert.equal(await post({}), 400);
-    assert.equal(await post({ node: 5 }), 400);
-    assert.equal(await post({ node: 'x'.repeat(201) }), 400);
-    assert.equal(await post({ node: 'A' }), 202);
-    assert.deepEqual(seenNodes, ['A']);
-    for (let index = 0; index < 9; index += 1) assert.equal(await post({ node: `N${index}` }), 202);
-    assert.equal(await post({ node: 'late' }), 429, 'the 11th in a minute');
-    assert.equal(seenNodes.includes('late'), false, 'a refused report tests nothing');
-    assert.equal(await post({ node: 'other phone', device: 'tablet' }), 202, 'the limit is per phone');
-    clock.now += 61_000;
-    assert.equal(await post({ node: 'again' }), 202, 'a minute later');
-    main = { instance_id: 'k01', name: 'K01', url: null };
-    assert.equal(await post({ node: 'A' }), 409);
-    main = null;
-    signedIn = false;
-    assert.equal(await post({ node: 'A' }), 404);
-  } finally { await server.close(); }
-});
+const APP_AGENT = 'Mozilla/5.0 (Linux; Android 14) T-AgentAndroid/2.364.5';
 
-test('the test-now route: 200 with the fresh result, 202 while the round runs, the login and the main-engine gate apply', async () => {
-  const answers = [{ enabled: true, nodes: {}, fresh: true }, { running: true }, { enabled: true, fresh: false }];
-  const fake = { phoneVpn: () => {}, testNow: async () => answers.shift() };
-  let signedIn = true;
-  let main = null;
-  const app = express();
-  app.use((req, res, next) => { req.session = signedIn ? { user: { login: 'me' } } : {}; next(); });
-  app.use('/api/android-app', createPhoneAppsMainOnly({ mainEngine: () => ({ appsMain: () => main }), authenticated: req => Boolean(req.session.user) }));
-  const requireAuth = (req, res, next) => (req.session.user ? next() : res.status(404).json({ error: 'NOT_FOUND' }));
-  app.use('/api/android-app/vpn-test-now', createVpnTestNowRouter({ core: fake, requireAuth }));
-  const server = await listen(app);
-  const post = async headers => {
-    const response = await fetch(`${server.base}/api/android-app/vpn-test-now`, { method: 'POST', headers: { 'User-Agent': APP_AGENT, ...headers } });
-    return { status: response.status, body: await response.json().catch(() => null) };
-  };
-  try {
-    assert.equal((await post({})).status, 403, 'no X-Requested-With');
-    const ok = await post({ 'X-Requested-With': 'XMLHttpRequest' });
-    assert.deepEqual([ok.status, ok.body.fresh], [200, true]);
-    const running = await post({ 'X-Requested-With': 'XMLHttpRequest' });
-    assert.deepEqual([running.status, running.body], [202, { running: true }]);
-    assert.equal((await post({ 'X-Requested-With': 'XMLHttpRequest' })).body.fresh, false);
-    main = { instance_id: 'k01', name: 'K01', url: null };
-    assert.equal((await post({ 'X-Requested-With': 'XMLHttpRequest' })).status, 409);
-    main = null;
-    signedIn = false;
-    assert.equal((await post({ 'X-Requested-With': 'XMLHttpRequest' })).status, 404);
-  } finally { await server.close(); }
-});
-
-test('the poll: `vpn=1` counts the phone\'s VPN as on and adds { testing, tested_ago_s }; without it nothing changes', async () => {
-  const seen = [];
-  const vpnCore = { phoneVpn: () => seen.push('vpn'), pollInfo: () => ({ testing: true, tested_ago_s: 42 }) };
-  const notices = require('../services/android-notices').createAndroidNotices();
-  const app = express();
-  app.use('/api/android-notices', createAndroidNoticesRouter({ notices, vpnCore, appPolled: () => {}, clientOrigin: (req, res, next) => next(), requireAuth: (req, res, next) => { req.session = { user: { login: 'me' } }; next(); } }));
-  const server = await listen(app);
-  try {
-    const get = async query => { const response = await fetch(`${server.base}/api/android-notices${query}`, { headers: { 'User-Agent': APP_AGENT } }); return { status: response.status, body: await response.json() }; };
-    const on = await get('?after=0&wait=0&events=1&vpn=1');
-    assert.deepEqual(on.body.vpn, { testing: true, tested_ago_s: 42 });
-    assert.deepEqual(seen, ['vpn', 'vpn'], 'at the poll\'s start and at its end');
-    const plain = await get('?after=0&wait=0&events=1');
-    assert.equal(plain.body.vpn, undefined);
-    assert.equal((await get('?after=0&wait=0&events=1&vpn=2')).status, 400);
-    assert.equal(seen.length, 2);
-  } finally { await server.close(); }
-});
-
-test('the topic vpn-nodes is a person topic', () => {
-  assert.equal(events.TOPICS['vpn-nodes'], 'person');
-});
-
-test('the engine\'s own proxy: a TUN default route, system proxy settings and proxy programs are seen, read-only, and our twin is not counted', () => {
-  const { detectHostProxy, createHostProxyCheck } = require('../services/vpn-core-host');
-  const calls = [];
-  const mac = (answers) => (command, args) => { calls.push([command, ...args].join(' ')); return answers[command] || ''; };
-  const ours = '/data/vpn-core/mihomo-1.19.34';
-  const verge = detectHostProxy({
-    platform: 'darwin', ownPrograms: [ours],
-    run: mac({
-      scutil: '<dictionary> {\n  HTTPEnable : 1\n  HTTPPort : 7897\n  SOCKSEnable : 0\n}',
-      route: '   route to: default\ndestination: default\n    gateway: 192.168.1.1\n  interface: en5\n',
-      ps: `/sbin/launchd\n/Applications/Clash Verge.app/Contents/MacOS/verge-mihomo\n${ours}\n/usr/bin/vim\n`,
-    }),
+test('the real server: the removed app routes are 404, a poll with vpn=1 is answered without a vpn part, a write with only `enabled` is refused', async t => {
+  const temp = fs.mkdtempSync(path.join(root, 'server-'));
+  const env = serverEnv({ HOST: '127.0.0.1', PORT: '0', NODE_ENV: 'test', SESSION_SECRET: 'vpn-core-test-secret-'.repeat(3), T_AGENT_DATA_DIR: temp,
+    T_AGENT_DB_PATH: path.join(temp, 'agent.db'), TASKS_BASE_DIR: path.join(temp, 'tasks'), SINGLE_USER_ID: 'local', UPDATE_CHECK_ENABLED: 'false', TRUSTED_PROXY: 'on' });
+  const child = spawnProcess(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env, stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(() => new Promise(resolve => {
+    if (child.exitCode !== null || child.signalCode !== null) return resolve();
+    child.once('exit', resolve);
+    child.kill('SIGKILL');
+  }));
+  let output = '';
+  const port = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`no start: ${output}`)), 30_000);
+    const read = chunk => { output += chunk; const found = /Server running at http:\/\/localhost:(\d+)/.exec(output); if (found) { clearTimeout(timer); resolve(Number(found[1])); } };
+    child.stdout.on('data', read);
+    child.stderr.on('data', read);
+    child.once('exit', () => { clearTimeout(timer); reject(new Error(`the server ended: ${output}`)); });
   });
-  assert.equal(verge.detected, true);
-  assert.deepEqual(verge.kinds, ['system-proxy', 'proxy-process']);
-  assert.deepEqual(verge.processes, ['verge-mihomo'], 'our own twin is not a foreign proxy');
-  assert.deepEqual(calls, ['scutil --proxy', 'route -n get 1.1.1.1', 'route -n get default', 'ps -Ao comm='], 'only read-only commands');
-
-  const tun = detectHostProxy({ platform: 'darwin', run: mac({ route: '  interface: utun4\n', scutil: '  HTTPEnable : 0\n  ProxyAutoConfigEnable : 0\n' }) });
-  assert.deepEqual(tun.kinds, ['tun']);
-  const clean = detectHostProxy({ platform: 'darwin', run: mac({ route: '  interface: en0\n', scutil: '  HTTPEnable : 0\n', ps: '/sbin/launchd\n/usr/bin/vim\n' }) });
-  assert.deepEqual(clean, { detected: false, kinds: [], processes: [], checked_at: clean.checked_at });
-
-  // Clash Verge's TUN on macOS: the default route stays on en0, the split routes (1/8 ... 128.0/1) take a public address to utun4.
-  const routeGet = (defaultIface, probeIface) => (command, args) => {
-    if (command === 'route') return `   route to: ${args[2]}\ndestination: ${args[2] === 'default' ? 'default' : '1.0.0.0'}\n       mask: 255.0.0.0\n    gateway: ${args[2] === 'default' ? '192.168.1.1' : '198.18.0.1'}\n  interface: ${args[2] === 'default' ? defaultIface : probeIface}\n      flags: <UP,GATEWAY,DONE,STATIC>\n`;
-    return command === 'scutil' ? '  HTTPEnable : 0\n' : '';
+  const base = `http://127.0.0.1:${port}`;
+  const ajax = { 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/json' };
+  const start = await fetch(`${base}/torin/hide/login/setup/start`, { method: 'POST', headers: ajax, body: '{}' });
+  const secret = (await start.json()).secret;
+  let cookie = start.headers.get('set-cookie').split(';')[0];
+  const confirm = await fetch(`${base}/torin/hide/login/setup/confirm`, { method: 'POST', headers: { ...ajax, Cookie: cookie }, body: JSON.stringify({ code: totp(secret, Math.floor(Date.now() / 30000)) }) });
+  assert.equal(confirm.status, 200);
+  if (confirm.headers.get('set-cookie')) cookie = confirm.headers.get('set-cookie').split(';')[0];
+  const call = async (method, route, body) => {
+    const response = await fetch(`${base}${route}`, { method, headers: { ...ajax, 'User-Agent': APP_AGENT, Cookie: cookie }, body: body ? JSON.stringify(body) : undefined, redirect: 'manual' });
+    const text = await response.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { json = null; }
+    return { status: response.status, body: json };
   };
-  const split = detectHostProxy({ platform: 'darwin', run: routeGet('en0', 'utun4') });
-  assert.deepEqual(split.kinds, ['tun'], 'default on en0, but a public address leaves through utun4');
-  const plain = detectHostProxy({ platform: 'darwin', run: routeGet('en0', 'en0') });
-  assert.equal(plain.detected, false, 'both routes on en0: no tunnel');
 
-  const header = 'Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n';
-  const row = (iface, dest, mask) => `${iface}\t${dest}\t00000000\t0001\t0\t0\t0\t${mask}\t0\t0\t0\n`;
-  const splitTable = header + row('eth0', '00000000', '00000000') + row('Meta', '00000000', '00000080') + row('Meta', '00000080', '00000080') + row('eth0', '0002A8C0', '00FFFFFF');
-  const linuxSplit = detectHostProxy({ platform: 'linux', env: {}, read: file => (file === '/proc/net/route' ? splitTable : ''), run: () => '' });
-  assert.deepEqual(linuxSplit.kinds, ['tun'], 'the /1 pair on a tunnel interface');
-  const halfTable = header + row('eth0', '00000000', '00000000') + row('tun0', '00000000', '00000080');
-  assert.equal(detectHostProxy({ platform: 'linux', env: {}, read: file => (file === '/proc/net/route' ? halfTable : ''), run: () => '' }).detected, false, 'one half alone does not cover the address space');
-  const plainTable = header + row('eth0', '00000000', '00000000') + row('eth0', '0002A8C0', '00FFFFFF');
-  assert.equal(detectHostProxy({ platform: 'linux', env: {}, read: file => (file === '/proc/net/route' ? plainTable : ''), run: () => '' }).detected, false, 'only eth routes');
-  const ethSplit = header + row('eth0', '00000000', '00000080') + row('eth0', '00000080', '00000080');
-  assert.equal(detectHostProxy({ platform: 'linux', env: {}, read: file => (file === '/proc/net/route' ? ethSplit : ''), run: () => '' }).detected, false, 'split routes on a normal interface are not a tunnel');
+  // The login works: a route the app still uses answers.
+  assert.equal((await call('GET', '/api/android-app/vpn-apps')).status, 200);
+  for (const [method, route, body] of [
+    ['GET', '/api/android-app/vpn-engine-core'], ['PUT', '/api/android-app/vpn-engine-core', { enabled: true }],
+    ['GET', '/api/android-app/vpn-nodes'], ['POST', '/api/android-app/vpn-in-use', { nodes: [] }],
+    ['POST', '/api/android-app/vpn-node-failed', { node: 'A' }], ['POST', '/api/android-app/vpn-test-now'],
+    ['GET', '/api/android-app/vpn-files'], ['GET', '/api/android-app/vpn-file?name=geoip.metadb'],
+  ]) assert.equal((await call(method, route, body)).status, 404, `${method} ${route}`);
 
-  const table = 'Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\nMeta\t00000000\t00000000\t0001\t0\t0\t0\t00000000\neth0\t0002A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\n';
-  const linux = detectHostProxy({ platform: 'linux', env: { HTTPS_PROXY: 'http://127.0.0.1:7890' }, read: file => (file === '/proc/net/route' ? table : ''), run: () => '' });
-  assert.ok(linux.kinds.includes('tun') && linux.kinds.includes('system-proxy'));
-  assert.equal(detectHostProxy({ platform: 'win32' }).detected, false);
+  const poll = await call('GET', '/api/android-notices?after=0&wait=0&events=1&vpn=1');
+  assert.equal(poll.status, 200);
+  assert.equal(poll.body.vpn, undefined);
+  assert.equal((await call('GET', '/api/android-notices?after=0&wait=0&vpn=2')).status, 400);
 
-  let looks = 0;
-  let at = 0;
-  const check = createHostProxyCheck({ platform: 'darwin', run: () => { looks += 1; return ''; }, now: () => at });
-  check(); check();
-  assert.equal(looks, 4, 'one look (four commands) for two asks');
-  at += 10 * 60 * 1000;
-  check();
-  assert.equal(looks, 8, 'looked again after 10 minutes');
-
-  const h = harness();
-  assert.equal(h.core.status().host_proxy, null, 'nothing known without a check');
-  const fakeBinary = { supported: true, path: path.join(h.dir, 'mihomo-1.19.34'), ready: async () => true, ensure: () => null, status: () => ({ state: 'ready', version: '1.19.34' }) };
-  const seen = createVpnCore({ dir: h.dir, binary: fakeBinary, profile: () => null, owner: () => 'me', hostProxy: () => verge, timers: { setInterval: () => null, clearInterval: () => {} } });
-  assert.deepEqual(seen.status().host_proxy.kinds, ['system-proxy', 'proxy-process']);
-});
-
-// ---- Files (release B: the provider files and geo databases the phone mirrors) ----
-
-const FILES_PROFILE = (() => {
-  const doc = readProfile(PROFILE);
-  doc['proxy-providers'] = {
-    sub: { type: 'http', url: 'https://sub.example/nodes', path: './providers/sub.yaml', interval: 3600 },
-    outside: { type: 'http', url: 'https://sub.example/x', path: '/etc/passwd' },
-    local: { type: 'file', path: './mine.yaml' },
-  };
-  doc['rule-providers'] = {
-    ads: { type: 'http', behavior: 'domain', url: 'https://rules.example/ads.yaml', interval: 86400 },
-    broken: { type: 'http', behavior: 'domain', url: 'https://rules.example/broken.yaml' },
-  };
-  for (const group of doc['proxy-groups']) delete group.use;
-  return YAML.stringify(doc);
-})();
-
-test('files: the http providers and geo databases that exist in the twin\'s folder, by name and hash, nothing outside it', () => {
-  const { providerFile } = require('../services/vpn-core-files');
-  assert.equal(providerFile('proxy', { type: 'http', url: 'u', path: './providers/sub.yaml' }), 'providers/sub.yaml');
-  assert.equal(providerFile('rule', { type: 'http', url: 'https://r.example/a' }), `rules/${crypto.createHash('md5').update('https://r.example/a').digest('hex')}`);
-  assert.equal(providerFile('proxy', { type: 'http', url: 'u', path: '../../etc/passwd' }), null);
-  assert.equal(providerFile('proxy', { type: 'http', url: 'u', path: '/etc/passwd' }), null);
-  assert.equal(providerFile('proxy', { type: 'file', path: './mine.yaml' }), null, 'a file provider is the person\'s own file');
-
-  const h = harness({ profile: { text: FILES_PROFILE, sha256: 'f1' } });
-  const home = path.join(h.dir, 'home');
-  const adsName = `rules/${crypto.createHash('md5').update('https://rules.example/ads.yaml').digest('hex')}`;
-  fs.mkdirSync(path.join(home, 'providers'), { recursive: true });
-  fs.mkdirSync(path.join(home, 'rules'), { recursive: true });
-  fs.writeFileSync(path.join(home, 'providers', 'sub.yaml'), 'proxies: []\n');
-  fs.writeFileSync(path.join(home, adsName), 'payload: [a.example]\n');
-  fs.writeFileSync(path.join(home, 'geoip.metadb'), Buffer.alloc(2048, 7));
-  fs.writeFileSync(path.join(home, 'mine.yaml'), 'proxies: []\n');
-  fs.writeFileSync(path.join(home, 'twin.yaml'), 'secret: x\n');
-  const sha = text => crypto.createHash('sha256').update(text).digest('hex');
-  assert.deepEqual(h.core.files(), [
-    { name: 'providers/sub.yaml', kind: 'proxy-provider', key: 'sub', sha256: sha('proxies: []\n'), size: 12, source: sha('https://sub.example/nodes') },
-    { name: adsName, kind: 'rule-provider', key: 'ads', sha256: sha('payload: [a.example]\n'), size: 21, source: sha('https://rules.example/ads.yaml') },
-    { name: 'geoip.metadb', kind: 'geo', key: 'geoip.metadb', sha256: sha(Buffer.alloc(2048, 7)), size: 2048 },
-  ], 'the broken provider (no file: the engine could not load it), the file provider and the twin\'s config are not offered');
-  assert.equal(h.core.file('twin.yaml'), null);
-  assert.equal(h.core.file('../twin.pid'), null);
-  assert.equal(h.core.file('mine.yaml'), null);
-  assert.equal(h.core.file('geoip.metadb').path, path.join(home, 'geoip.metadb'));
-  assert.equal(h.core.status().files, 3);
-  h.world.enabled = false;
-  assert.deepEqual(h.core.files(), [], 'the switch off: nothing is offered');
-});
-
-test('files: a changed list is told as vpn-files (no data), at most every 10 minutes', async () => {
-  const h = harness({ profile: { text: FILES_PROFILE, sha256: 'f1' } });
-  const home = path.join(h.dir, 'home');
-  fs.mkdirSync(path.join(home, 'providers'), { recursive: true });
-  fs.writeFileSync(path.join(home, 'providers', 'sub.yaml'), 'proxies: []\n');
-  h.core.phoneVpn();
-  await h.core.tick();
-  await h.core.tick();
-  assert.equal(h.core.status().twin, 'running');
-  const filesEvents = () => h.emitted.filter(event => event.topic === 'vpn-files');
-  assert.equal(filesEvents().length, 0, 'the first look only remembers the list');
-  fs.writeFileSync(path.join(home, 'providers', 'sub.yaml'), 'proxies: [] # new\n');
-  h.advance(15_000);
-  h.core.phoneVpn();
-  await h.core.tick();
-  assert.deepEqual(filesEvents(), [{ topic: 'vpn-files', owner: 'me' }], 'the first change is told at once');
-  fs.writeFileSync(path.join(home, 'providers', 'sub.yaml'), 'proxies: [] # newer\n');
-  h.advance(15_000);
-  h.core.phoneVpn();
-  await h.core.tick();
-  assert.equal(filesEvents().length, 1, 'the next change waits for the gap of 10 minutes');
-  h.advance(10 * 60 * 1000);
-  h.core.phoneVpn();
-  await h.core.tick();
-  assert.equal(filesEvents().length, 2);
-
-  h.core.stop();
-});
-
-test('files: the routes list the files and serve one by name with Range and its hash as the ETag; any other name is 404', async () => {
-  const { createVpnFilesRouter, createVpnFileRouter } = require('../routes/vpn-engine-core');
-  const h = harness({ profile: { text: FILES_PROFILE, sha256: 'f1' } });
-  const home = path.join(h.dir, 'home');
-  fs.mkdirSync(path.join(home, 'providers'), { recursive: true });
-  fs.writeFileSync(path.join(home, 'providers', 'sub.yaml'), 'proxies: []\n');
-  const app = express();
-  app.use((req, res, next) => { req.session = { user: { login: 'me' } }; next(); });
-  const requireAuth = (req, res, next) => next();
-  app.use('/api/android-app/vpn-files', createVpnFilesRouter({ core: h.core, requireAuth }));
-  app.use('/api/android-app/vpn-file', createVpnFileRouter({ core: h.core, requireAuth }));
-  const server = await listen(app);
-  try {
-    const list = await (await fetch(`${server.base}/api/android-app/vpn-files`, { headers: { 'User-Agent': APP_AGENT } })).json();
-    assert.deepEqual(list.files.map(file => file.name), ['providers/sub.yaml']);
-    const sha = list.files[0].sha256;
-    const whole = await fetch(`${server.base}/api/android-app/vpn-file?name=${encodeURIComponent('providers/sub.yaml')}`, { headers: { 'User-Agent': APP_AGENT } });
-    assert.equal(whole.status, 200);
-    assert.equal(whole.headers.get('etag'), `"${sha}"`);
-    assert.equal(await whole.text(), 'proxies: []\n');
-    const part = await fetch(`${server.base}/api/android-app/vpn-file?name=${encodeURIComponent('providers/sub.yaml')}`, { headers: { 'User-Agent': APP_AGENT, Range: 'bytes=4-', 'If-Range': `"${sha}"` } });
-    assert.equal(part.status, 206);
-    assert.equal(await part.text(), 'ies: []\n');
-    const stale = await fetch(`${server.base}/api/android-app/vpn-file?name=${encodeURIComponent('providers/sub.yaml')}`, { headers: { 'User-Agent': APP_AGENT, Range: 'bytes=4-', 'If-Range': '"old"' } });
-    assert.equal(stale.status, 200, 'a changed file is sent whole');
-    await stale.text();
-    for (const name of ['twin.yaml', '../twin.pid', '', 'providers/none.yaml']) {
-      const refused = await fetch(`${server.base}/api/android-app/vpn-file?name=${encodeURIComponent(name)}`, { headers: { 'User-Agent': APP_AGENT } });
-      assert.equal(refused.status, 404, name);
-      await refused.text();
-    }
-  } finally { await server.close(); }
+  const status = await call('GET', '/api/vpn/engine-core');
+  assert.equal(status.status, 200);
+  assert.deepEqual(Object.keys(status.body), ['supported', 'core', 'twin', 'error', 'proxy']);
+  assert.equal(status.body.twin, 'off');
+  assert.equal(status.body.proxy.enabled, false);
+  const refused = await call('PUT', '/api/vpn/engine-core', { enabled: true });
+  assert.equal(refused.status, 400);
+  assert.equal(refused.body.error, 'VPN_PROXY_INVALID');
+  assert.ok(!fs.existsSync(path.join(temp, 'vpn-core', 'home')), 'no core folder was made');
 });

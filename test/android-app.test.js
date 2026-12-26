@@ -1241,13 +1241,12 @@ test('the VPN: the pinned official core, its notice, the fd launcher, the servic
 });
 
 test('events of the engine: the app knows the same topics as the engine, asks for them, runs each with the fetch of its screen, and adds no timer', () => {
-  // The topic lists of both sides are the same, in both directions, but for the two the app ignores: it chooses its own nodes and fetches its own files.
+  // The topic lists of both sides are the same, in both directions.
   const { TOPICS } = require('../services/engine-events');
-  const ignored = ['vpn-nodes', 'vpn-files'];
   const core = read(path.join(CORE, 'EngineEvents.kt'));
   const table = core.slice(core.indexOf('val ACTIONS'), core.indexOf(')', core.indexOf('linkedMapOf(')));
   const appTopics = [...table.matchAll(/"([a-z0-9-]+)" to EventAction\./g)].map(match => match[1]);
-  assert.deepEqual(appTopics.slice().sort(), Object.keys(TOPICS).filter(topic => !ignored.includes(topic)).sort(), 'core/EngineEvents.kt ACTIONS and services/engine-events.js TOPICS name the same topics');
+  assert.deepEqual(appTopics.slice().sort(), Object.keys(TOPICS).sort(), 'core/EngineEvents.kt ACTIONS and services/engine-events.js TOPICS name the same topics');
   // The poll asks for events; the answer's events are run through the one table.
   assert.match(read(path.join(CORE, 'Notices.kt')), /wait=\$waitSeconds&events=1/);
   const service = read(path.join(KOTLIN, 'NotificationService.kt'));

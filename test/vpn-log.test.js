@@ -1,5 +1,5 @@
 // The VPN log ("The VPN log" in docs/design/vpn-log.md): the writer with a fake clock (days, the 14-day cleanup, the daily cap), the privacy rule, the
-// hooks of the twin core, the phone's upload route (validation, gate, limits, rate), the read route and `tcli vpn` on a fixture. No real core, no network.
+// hooks of the engine's core, the phone's upload route (validation, gate, limits, rate), the read route and `tcli vpn` on a fixture. No real core, no network.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -18,6 +18,7 @@ test.after(() => { for (const server of servers) { server.closeAllConnections();
 
 const { createVpnLog, createUploadLimiter, parseSince, LIMITS } = require('../services/vpn-log');
 const { createVpnCore } = require('../services/vpn-core');
+const { memoryProxySetting } = require('../services/vpn-core-proxy-setting');
 const { createVpnLogUploadRouter, createVpnLogReadRouter, createVpnLogRelayRouter } = require('../routes/vpn-log');
 const tcliVpn = require('../scripts/tcli-vpn');
 const tcli = require('../scripts/tcli');
@@ -35,26 +36,27 @@ test('lines go to one file per local day, mode 0600, with time, source and kind;
   const clock = { now: local(2026, 12, 19, 23, 59) };
   const dir = fresh();
   const log = createVpnLog({ dir, now: () => clock.now, log: silent });
-  assert.equal(log.engine('round', { ms: 800, total: 10, alive: 9, dead: 1, retests: 2, secret: 'x'.repeat(10) }), true);
+  assert.equal(log.engine('twin', { event: 'start', proxy: true, secret: 'x'.repeat(10) }), true);
   clock.now = local(2026, 12, 20, 0, 1);
-  assert.equal(log.engine('push', { urgent: true, reason: 'dead', bytes: 120, with_data: true, dead_count: 1 }), true);
+  assert.equal(log.engine('profile', { quiet: true, sections: 1 }), true);
   assert.equal(log.engine('nonsense', { a: 1 }), false);
+  assert.equal(log.engine('round', { ms: 1 }), false, 'a kind of the removed node tests is not written any more');
   assert.deepEqual(fs.readdirSync(dir).sort(), ['vpn-2026-12-19.jsonl', 'vpn-2026-12-20.jsonl']);
   if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(dir, 'vpn-2026-12-19.jsonl')).mode & 0o777, 0o600);
-  const [round] = lines(path.join(dir, 'vpn-2026-12-19.jsonl'));
-  assert.deepEqual(Object.keys(round), ['t', 'src', 'kind', 'ms', 'total', 'alive', 'dead', 'retests'], 'an unknown field is dropped');
-  assert.equal(round.src, 'engine');
-  assert.equal(Date.parse(round.t), local(2026, 12, 19, 23, 59));
+  const [first] = lines(path.join(dir, 'vpn-2026-12-19.jsonl'));
+  assert.deepEqual(Object.keys(first), ['t', 'src', 'kind', 'event', 'proxy'], 'an unknown field is dropped');
+  assert.equal(first.src, 'engine');
+  assert.equal(Date.parse(first.t), local(2026, 12, 19, 23, 59));
 });
 
 test('a string is cut to 200 characters and a number that is not finite is dropped', () => {
   const dir = fresh();
   const log = createVpnLog({ dir, now: () => local(2026, 12, 20), log: silent });
-  log.engine('node', { node: 'n'.repeat(500), from: 'alive', to: 'dead', delay: Number.NaN, fails: 2 });
+  log.engine('twin', { event: 'exit', reason: 'n'.repeat(500), code: Number.NaN, proxy: true });
   const [line] = lines(path.join(dir, 'vpn-2026-12-20.jsonl'));
-  assert.equal(line.node.length, 200);
-  assert.equal(line.delay, undefined);
-  assert.equal(line.fails, 2);
+  assert.equal(line.reason.length, 200);
+  assert.equal(line.code, undefined);
+  assert.equal(line.proxy, true);
 });
 
 test('files older than 14 days are deleted at the first write and once a day after that', () => {
@@ -77,7 +79,7 @@ test('the daily cap: past it only a dropped line counts, the first and every 100
   const dir = fresh();
   const log = createVpnLog({ dir, now: () => local(2026, 12, 20), log: silent, limits: { dayBytes: 600, droppedEvery: 3 } });
   let written = 0;
-  for (let index = 0; index < 20; index += 1) if (log.engine('round', { ms: index, total: 5, alive: 5, dead: 0, retests: 0 })) written += 1;
+  for (let index = 0; index < 20; index += 1) if (log.engine('twin', { event: 'start', code: index })) written += 1;
   assert.ok(written >= 3 && written < 20);
   const all = lines(path.join(dir, 'vpn-2026-12-20.jsonl'));
   const dropped = all.filter(line => line.kind === 'dropped');
@@ -86,16 +88,16 @@ test('the daily cap: past it only a dropped line counts, the first and every 100
   assert.ok(fs.statSync(path.join(dir, 'vpn-2026-12-20.jsonl')).size < 600 + 100 * dropped.length, 'the file stays near the cap: only the dropped lines go past it');
   // The cap is per day: the next day writes again.
   const next = createVpnLog({ dir, now: () => local(2026, 12, 21), log: silent, limits: { dayBytes: 600 } });
-  assert.equal(next.engine('round', { ms: 1, total: 1, alive: 1, dead: 0, retests: 0 }), true);
+  assert.equal(next.engine('twin', { event: 'start' }), true);
 });
 
 test('the size of the day is read from the file after a restart', () => {
   const dir = fresh();
   const make = () => createVpnLog({ dir, now: () => local(2026, 12, 20), log: silent, limits: { dayBytes: 300 } });
   const first = make();
-  while (first.engine('round', { ms: 1, total: 1, alive: 1, dead: 0, retests: 0 })) { /* until the cap */ }
+  while (first.engine('twin', { event: 'start' })) { /* until the cap */ }
   const size = fs.statSync(path.join(dir, 'vpn-2026-12-20.jsonl')).size;
-  assert.equal(make().engine('round', { ms: 1, total: 1, alive: 1, dead: 0, retests: 0 }), false, 'a new process knows the day is full');
+  assert.equal(make().engine('twin', { event: 'start' }), false, 'a new process knows the day is full');
   assert.ok(fs.statSync(path.join(dir, 'vpn-2026-12-20.jsonl')).size >= size);
 });
 
@@ -103,19 +105,22 @@ test('read: since, source, kind and limit; the newest lines when there are more'
   const clock = { now: local(2026, 12, 19, 10) };
   const dir = fresh();
   const log = createVpnLog({ dir, now: () => clock.now, log: silent });
-  log.engine('round', { ms: 1, total: 4, alive: 4, dead: 0, retests: 0 });
+  log.engine('twin', { event: 'start' });
   clock.now = local(2026, 12, 20, 10);
-  log.engine('push', { urgent: false, reason: 'batch', bytes: 10, with_data: true, dead_count: 0 });
+  log.engine('profile', { quiet: false, sections: 1 });
   log.phone([{ t: new Date(local(2026, 12, 20, 9)).toISOString(), kind: 'net', type: 'wifi' }], 'Pixel 8');
   assert.equal(log.read().length, 3);
-  assert.deepEqual(log.read().map(line => line.kind), ['round', 'net', 'push'], 'in the order of time');
-  assert.deepEqual(log.read({ since: local(2026, 12, 20, 0) }).map(line => line.kind), ['net', 'push']);
-  assert.deepEqual(log.read({ since: local(2026, 12, 20, 9, 30) }).map(line => line.kind), ['push']);
+  assert.deepEqual(log.read().map(line => line.kind), ['twin', 'net', 'profile'], 'in the order of time');
+  assert.deepEqual(log.read({ since: local(2026, 12, 20, 0) }).map(line => line.kind), ['net', 'profile']);
+  assert.deepEqual(log.read({ since: local(2026, 12, 20, 9, 30) }).map(line => line.kind), ['profile']);
   assert.deepEqual(log.read({ src: 'phone' }).map(line => line.kind), ['net']);
-  assert.deepEqual(log.read({ kind: 'round' }).map(line => line.src), ['engine']);
-  assert.deepEqual(log.read({ limit: 1 }).map(line => line.kind), ['push']);
+  assert.deepEqual(log.read({ kind: 'twin' }).map(line => line.src), ['engine']);
+  assert.deepEqual(log.read({ limit: 1 }).map(line => line.kind), ['profile']);
   assert.deepEqual(createVpnLog({ dir: fresh(), now: () => clock.now, log: silent }).read(), [], 'no folder: nothing');
 });
+
+// A line of an earlier version in the file of its day, as the engine wrote it then.
+const writeOld = (dir, ms, fields) => { const d = new Date(ms); const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; fs.mkdirSync(dir, { recursive: true }); fs.appendFileSync(path.join(dir, `vpn-${day}.jsonl`), `${JSON.stringify({ t: new Date(ms).toISOString(), src: 'engine', ...fields })}\n`); };
 
 test('phone events are checked one by one: kind, types, strings; the device and the upload time are added', () => {
   const clock = { now: local(2026, 12, 20, 10) };
@@ -235,8 +240,9 @@ test('the phone route: login, X-Requested-With, 500 events, 256 KB, the rate; th
 
 test('the read route: filters, errors, and 409 on an engine that does not serve the phone apps', async () => {
   const clock = { now: local(2026, 12, 20, 10) };
-  const log = createVpnLog({ dir: fresh(), now: () => clock.now, log: silent });
-  log.engine('round', { ms: 5, total: 3, alive: 3, dead: 0, retests: 0 });
+  const dir = fresh();
+  writeOld(dir, clock.now - 1000, { kind: 'round', ms: 5, total: 3 });
+  const log = createVpnLog({ dir, now: () => clock.now, log: silent });
   log.phone([{ t: new Date(clock.now).toISOString(), kind: 'net', type: 'cell' }], 'Pixel 8');
   const base = urlOf(await listen(app({ log, now: () => clock.now })));
   const all = await call(base, 'GET', '/api/vpn/log?since=24h');
@@ -254,152 +260,62 @@ test('the read route: filters, errors, and 409 on an engine that does not serve 
   assert.equal(refused.body.error, 'APP_MAIN_ENGINE_ONLY');
 });
 
-// ---- The hooks of the twin core ----
+// ---- The hooks of the engine's core ----
 
 const SECRET_PROFILE = [
   'proxies:',
   '  - { name: Alpha, type: ss, server: secret-host-1.example, port: 8443, cipher: aes-128-gcm, password: hunter2-password }',
   '  - { name: Beta, type: vmess, server: secret-host-2.example, port: 9443, uuid: 11111111-2222-3333-4444-555555555555, cipher: auto }',
-  '  - { name: Gamma, type: ss, server: secret-host-3.example, port: 7443, cipher: aes-128-gcm, password: another-password }',
   'proxy-groups:',
   '  - { name: Auto, type: url-test, proxies: [Alpha, Beta], url: "http://test.example/204", interval: 60 }',
-  '  - { name: Proxy, type: select, proxies: [Auto, Gamma] }',
   'rules:',
-  '  - MATCH,Proxy',
+  '  - MATCH,Auto',
   '',
 ].join('\n');
-const LIST = {
-  DIRECT: { type: 'Direct' }, Alpha: { type: 'Shadowsocks' }, Beta: { type: 'Vmess' }, Gamma: { type: 'Shadowsocks' },
-  Auto: { type: 'URLTest', all: ['Alpha', 'Beta'] }, Proxy: { type: 'Selector', all: ['Auto', 'Gamma'] },
-};
 
-function harness() {
+test('the engine core writes its start, exit and stop; the log never holds a server, a port, a password, a uuid or profile text', async () => {
   const dir = fs.mkdtempSync(path.join(root, 'core-'));
-  const logDir = path.join(dir, 'logs');
   const clock = { now: local(2026, 12, 20, 10) };
-  const log = createVpnLog({ dir: logDir, now: () => clock.now, log: silent });
-  const world = { delay: { Alpha: 100, Beta: 200, Gamma: 300 }, now: 'Alpha', alive: { Alpha: 100, Beta: 200 } };
-  const laters = [];
-  const emitted = [];
+  const log = createVpnLog({ dir: path.join(dir, 'logs'), now: () => clock.now, log: silent });
+  const spawned = [];
   const spawn = () => {
     const child = new EventEmitter();
-    child.pid = 51000;
+    child.pid = 51000 + spawned.length;
     child.stdout = new PassThrough();
     child.stderr = new PassThrough();
     child.kill = signal => { setImmediate(() => child.emit('exit', null, signal)); return true; };
+    spawned.push(child);
     return child;
   };
-  const controller = async (run, method, urlPath) => {
-    if (urlPath === '/version') return { status: 200, json: { version: 'v1' } };
-    if (urlPath === '/proxies') return { status: 200, json: { proxies: LIST } };
-    const delay = /^\/proxies\/([^/?]+)\/delay\?/.exec(urlPath);
-    if (delay) { const value = world.delay[decodeURIComponent(delay[1])]; return value ? { status: 200, json: { delay: value } } : { status: 504, json: null }; }
-    if (/^\/group\/[^/?]+\/delay\?/.test(urlPath)) return { status: 200, json: world.alive };
-    if (/^\/proxies\/[^/?]+$/.test(urlPath)) return { status: 200, json: { now: world.now } };
-    return { status: 404, json: null };
-  };
-  const binary = { supported: true, path: path.join(dir, 'mihomo-1.19.34'), ready: async () => true, ensure: () => null, status: () => ({ state: 'ready' }) };
   const core = createVpnCore({
-    dir, binary, profile: () => ({ text: SECRET_PROFILE, sha256: 'abcdef0123456789', content_key: 'key-0123456789abcdef' }), owner: () => 'me', enabled: () => true, servesApps: () => true,
-    emit: (topic, options) => emitted.push({ topic, ...options }), now: () => clock.now, timers: { setInterval: () => ({}), clearInterval: () => {} },
-    spawn, controller, freePort: async () => 45679, commandOf: () => null, kill: () => {}, log: silent, kick: () => {},
-    later: (fn, ms) => { const timer = { fn, ms }; laters.push(timer); return timer; }, vpnLog: log,
+    dir,
+    binary: { supported: true, path: path.join(dir, 'mihomo-1.19.34'), ready: async () => true, ensure: () => null, status: () => ({ state: 'ready' }) },
+    profile: () => ({ text: SECRET_PROFILE, sha256: 'abcdef0123456789', content_key: 'key-0123456789abcdef' }),
+    proxySetting: memoryProxySetting({ enabled: true }),
+    now: () => clock.now, timers: { setInterval: () => ({}), clearInterval: () => {} },
+    spawn, controller: async () => ({ status: 200, json: {} }), freePort: async () => 45679, portFree: async () => true, portAccepts: async () => true,
+    commandOf: () => null, kill: () => {}, log: silent, kick: () => {}, later: () => {}, vpnLog: log,
   });
-  const round = async () => { await core.tick(); await core.nodesIdle(); };
-  return { core, clock, world, log, round, emitted, advance: ms => { clock.now += ms; } };
-}
-const kindsOf = h => h.log.read().map(line => line.kind);
-
-test('the twin core writes its rounds, pushes, choice changes, node changes, in-use changes, reports and test-now', async () => {
-  const h = harness();
-  await h.core.tick(); // the twin starts
-  await h.round(); // the first round: all alive, the first push
-  let all = h.log.read();
-  const twin = all.find(line => line.kind === 'twin');
-  assert.deepEqual([twin.event, twin.profile, twin.proxy], ['start', 'key-0123', false], 'the content key prefix only');
-  const round = all.find(line => line.kind === 'round');
-  assert.deepEqual([round.total, round.alive, round.dead, round.retests], [3, 3, 0, 0]);
-  assert.ok(Number.isFinite(round.ms));
-  const push = all.find(line => line.kind === 'push');
-  assert.deepEqual([push.urgent, push.reason, push.with_data, push.dead_count], [false, 'first', true, 0]);
-  assert.ok(push.bytes > 0 && push.bytes < 3500);
-  assert.equal(all.some(line => line.kind === 'node'), false, 'a node that answers the first time is not news');
-
-  // A phone says it uses Alpha: in-use. Then Alpha dies (two failed tests) and the group moves to Beta: node, choice, an urgent push.
-  assert.equal(h.core.setInUse('me\u0000Pixel 8', ['Alpha']), true);
-  assert.equal(h.core.setInUse('me\u0000Pixel 8', ['Alpha']), true, 'the same list again is no change');
-  h.world.delay.Alpha = 0;
-  h.world.alive = { Beta: 200 };
-  h.world.now = 'Beta';
-  h.advance(61_000); await h.round(); // the first failure keeps the old state
-  h.advance(11_000); await h.round(); // the second makes it dead
-  all = h.log.read();
-  assert.deepEqual(all.filter(line => line.kind === 'in-use').map(line => [line.count, line.added, line.removed]), [[1, ['Alpha'], []]]);
-  const node = all.find(line => line.kind === 'node');
-  assert.deepEqual([node.node, node.from, node.to, node.fails], ['Alpha', 'alive', 'dead', 2]);
-  const choice = all.find(line => line.kind === 'choice');
-  assert.deepEqual([choice.group, choice.from, choice.to, choice.reason], ['Auto', 'Alpha', 'Beta', 'dead']);
-  const urgent = all.filter(line => line.kind === 'push' && line.urgent);
-  assert.deepEqual(urgent.map(line => [line.reason, line.dead_count]), [['dead', 1]], 'the node died and the choice left it in the same round: one urgent push with the dead list');
-  assert.equal(all.filter(line => line.kind === 'round').length >= 3, true);
-  assert.ok(all.some(line => line.kind === 'round' && line.retests >= 1), 'the retest of the failed node is counted');
-  assert.deepEqual(all.find(line => line.kind === 'round').stability, { stable: 0, flapping: 0 }, 'the round line has the stability counts (nothing is stable after one round)');
-  assert.ok(all.filter(line => line.kind === 'round').every(line => line.stability && Number.isFinite(line.stability.stable)));
-
-  // A phone's report: the engine tests the node at once and agrees (dead) or not (alive).
-  const failedDead = await h.core.nodeFailed('Alpha');
-  assert.equal(failedDead.alive, false);
-  h.world.delay.Beta = 200;
-  const failedAlive = await h.core.nodeFailed('Beta');
-  assert.equal(failedAlive.alive, true);
-  const unknown = await h.core.nodeFailed('Nope');
-  assert.equal(unknown.known, false);
-  const reports = h.log.read({ kind: 'node-failed' });
-  assert.deepEqual(reports.map(line => [line.node, line.retest]), [['Alpha', 'dead'], ['Beta', 'alive'], ['Nope', 'error']]);
-
-  // Recovery: three good tests in a row bring it back (node line), the push waits for the batch (a push-held line, once).
-  h.world.delay.Alpha = 100;
-  for (let index = 0; index < 3; index += 1) { h.advance(61_000); await h.round(); }
-  assert.ok(h.log.read({ kind: 'node' }).some(line => line.node === 'Alpha' && line.from === 'dead' && line.to === 'alive'));
-  assert.ok(h.log.read({ kind: 'push-held' }).length >= 1);
-
-  // Test now: a forced round, then one inside the 30 s that is answered at once.
-  h.advance(31_000);
-  const forced = await h.core.testNow();
-  assert.equal(forced.fresh, true);
-  const quick = await h.core.testNow();
-  assert.equal(quick.fresh, false);
-  const tests = h.log.read({ kind: 'test-now' });
-  assert.deepEqual(tests.map(line => [line.fresh, line.joined]), [[true, false], [false, false]]);
-});
-
-test('the twin core writes its switch and stop; the log never holds a server, a port, a password, a uuid or profile text', async () => {
-  const h = harness();
-  await h.core.tick();
-  await h.round();
-  h.world.delay.Beta = 0;
-  for (let index = 0; index < 3; index += 1) { h.advance(61_000); await h.round(); }
-  h.core.setInUse('k', ['Alpha', 'Beta']);
-  await h.core.nodeFailed('Beta');
-  await h.core.testNow();
-  h.core.stop();
-  const files = fs.readdirSync(h.log.dir).map(name => fs.readFileSync(path.join(h.log.dir, name), 'utf8')).join('\n');
-  assert.ok(files.includes('"kind":"twin"') && files.includes('"event":"stop"'));
-  for (const secret of ['secret-host', 'hunter2', 'another-password', '8443', '9443', '7443', '11111111-2222', 'aes-128-gcm', 'proxy-groups', 'http://test.example', 'abcdef0123456789', 'key-0123456789abcdef']) {
+  await core.tick();
+  await core.tick();
+  spawned[0].emit('exit', 1, null);
+  clock.now += 60_000;
+  await core.tick();
+  core.stop();
+  const twin = log.read({ kind: 'twin' });
+  assert.deepEqual(twin.map(line => line.event), ['start', 'exit', 'start', 'stop']);
+  assert.deepEqual([twin[0].profile, twin[0].proxy], ['key-0123', true], 'the content key prefix only');
+  assert.equal(twin[1].code, 1);
+  assert.equal(twin[3].reason, 'stop');
+  const files = fs.readdirSync(log.dir).map(name => fs.readFileSync(path.join(log.dir, name), 'utf8')).join('\n');
+  for (const secret of ['secret-host', 'hunter2', '8443', '9443', '11111111-2222', 'aes-128-gcm', 'proxy-groups', 'http://test.example', 'abcdef0123456789', 'key-0123456789abcdef']) {
     assert.ok(!files.includes(secret), `the log does not hold "${secret}"`);
   }
-  for (const line of files.split('\n').filter(Boolean)) {
-    const parsed = JSON.parse(line);
-    assert.ok(['engine', 'phone'].includes(parsed.src));
-    assert.ok(Number.isFinite(Date.parse(parsed.t)));
-  }
 });
 
-test('a core with no log (null) works as before', async () => {
-  const h = harness();
-  const quiet = createVpnCore({ dir: fs.mkdtempSync(path.join(root, 'core-')), binary: { supported: true, path: '/x/mihomo-1.19.34', ready: async () => true, status: () => ({}) }, profile: () => null, owner: () => 'me', log: silent, vpnLog: null });
+test('a core with no log (null) works as before', () => {
+  const quiet = createVpnCore({ dir: fs.mkdtempSync(path.join(root, 'core-')), binary: { supported: true, path: '/x/mihomo-1.19.34', ready: async () => true, status: () => ({}) }, profile: () => null, log: silent, vpnLog: null });
   assert.equal(typeof quiet.status().twin, 'string');
-  assert.deepEqual(kindsOf(h), []);
 });
 
 // ---- tcli vpn ----
@@ -445,73 +361,41 @@ const FIXTURE = [
   { t: at(47), src: 'phone', dev: 'Pixel 8', kind: 'profile', why: 'dial-failure', changed: false, applied: 'none', up: at(50) },
 ];
 
-test('tcli vpn summary report on the fixture: every part of the report', () => {
+test('tcli vpn summary on a fixture with old and new lines: what is still written is reported, the old kinds are left out', () => {
   const report = tcliVpn.summarize(FIXTURE, { sinceMs: T0, endMs: T0 + 2 * 3_600_000 });
   assert.equal(report.lines.total, FIXTURE.length);
   assert.deepEqual([report.lines.engine, report.lines.phone], [21, 15]);
-  assert.deepEqual([report.pushes.total, report.pushes.urgent, report.pushes.batched, report.pushes.held, report.pushes.with_data], [2, 1, 1, 1, 1]);
-  assert.equal(report.period.hours, 1.2, 'the rates divide by the span the lines cover (minute 0 to minute 71), not by the 2 hours asked for');
-  assert.equal(report.pushes.per_hour, 1.7, '2 pushes in 71 minutes');
-  assert.deepEqual(report.pushes.reasons, { 'urgent:dead': 1, 'batch:batch': 1 });
-  assert.deepEqual(report.pushes.busiest_hour.pushes, 1);
-  assert.deepEqual(report.rounds, { total: 2, avg_ms: 1000, avg_alive: 9.5, avg_dead: 0.5, retests: 1 });
-  assert.deepEqual(report.flapping_nodes[0], { node: 'HK-1', changes: 3, dead_s: (2 + 114) * 60, still_dead: true }, 'dead from minute 3 to 5, then from minute 6 to the end of the period (120)');
-  assert.deepEqual(report.flapping_nodes[1], { node: 'US-2', changes: 1, dead_s: 113 * 60, still_dead: true });
-  assert.deepEqual(report.choices, { Auto: { changes: 2, reasons: { dead: 1, faster: 1 } } });
-  assert.equal(report.in_use_changes, 1);
-  assert.deepEqual(report.node_failed, { total: 2, engine_agreed: 1, engine_disagreed: 1, error: 0 });
-  assert.deepEqual(report.test_now, { total: 1, fresh: 1, joined: 0, avg_ms: 4000 });
+  assert.equal(report.period.hours, 1.2, 'the span the lines cover (minute 0 to minute 71), not the 2 hours asked for');
+  assert.deepEqual(Object.keys(report), ['period', 'lines', 'twin', 'profile_changes', 'twin_reloads', 'phone', 'crashes', 'upload_gap_s']);
   assert.deepEqual(report.twin, { start: 1, reload: 2 });
   assert.deepEqual(report.profile_changes, { total: 3, quiet: 2, normal: 1 }, 'the engine\'s profile lines only');
   assert.deepEqual(report.twin_reloads, { total: 2, ok: 1, fell_back_to_restart: 1 });
+  assert.deepEqual(Object.keys(report.phone), ['starts', 'stops', 'profile_pickups', 'net', 'poll', 'devices']);
   assert.deepEqual(report.phone.profile_pickups, { total: 3, by_why: { start: 1, age: 1, 'dial-failure': 1 }, changed: 2, by_applied: { none: 2, reload: 1 }, refused: 0 });
-  assert.deepEqual(report.phone.starts, { total: 2, by_mode: { engine: 1, self: 1 }, by_reason: { 'engine-fresh': 1, unreachable: 1 }, test_now: { fresh: 1, timeout: 1 } });
+  assert.deepEqual(report.phone.starts, { total: 2, by_mode: { engine: 1, self: 1 }, by_reason: { 'engine-fresh': 1, unreachable: 1 } });
   assert.deepEqual(report.phone.stops, { total: 1, by_reason: { off: 1 }, avg_run_s: 600 });
-  assert.deepEqual(report.phone.select_switches, { total: 1, by_why: { 'dial-failure': 1 }, by_node: { 'JP-1': 1 } });
-  assert.deepEqual(report.phone.dial_failures, { total: 2, by_node: { 'HK-1': 2 }, local_test: { fail: 1, ok: 1 }, bad_expired: { ok: 1 } });
-  assert.deepEqual(report.phone.hint, { shown: 1, seconds: 600 });
-  assert.deepEqual(report.phone.mode_switches, { self: 1 });
   assert.deepEqual(report.phone.net, { cell: 1 });
   assert.deepEqual(report.phone.poll, { reports: 1, polls: 12, events: 5, wait_s: 3000, cuts: 1 });
   assert.deepEqual(report.phone.devices, { 'Pixel 8': 15 });
   assert.equal(report.upload_gap_s.events, 15);
   assert.equal(report.upload_gap_s.max, 8 * 60);
   const text = tcliVpn.formatSummary(report);
-  for (const part of ['Pushes of vpn-nodes', '2 in all: 1 urgent, 1 batched', 'Node rounds', 'HK-1: 3 changes, dead for 1h56m (still dead)', 'Auto: 2 changes (dead 1, faster 1)', 'the engine agreed 1 times', 'starts 2: by mode engine 1, self 1',
-    'dial failures 2', 'profile changes 3: 2 quiet (servers only, no event), 1 normal', 'twin reloads in place 2: 1 ok, 1 fell back to a restart', 'profile pickups 3: by reason', 'hint shown 1 times, 10m00s in all', 'Upload delay']) assert.ok(text.includes(part), `the text has "${part}":\n${text}`);
+  for (const part of ['Engine core (the engine proxy)', 'reload 2, start 1', 'starts 2: by mode engine 1, self 1', 'profile changes 3: 2 quiet (servers only, no event), 1 normal', 'reloads in place 2: 1 ok, 1 fell back to a restart', 'profile pickups 3: by reason', 'Upload delay']) assert.ok(text.includes(part), `the text has "${part}":\n${text}`);
+  for (const gone of ['Pushes', 'Node rounds', 'change state most', 'dial failures', 'hint shown', 'test now']) assert.ok(!text.includes(gone), `the text has no "${gone}"`);
   console.log(`\n--- sample of tcli vpn summary on the fixture ---\n${text}\n---`);
-});
-
-test('tcli vpn summary: pushes per hour use the span of the lines, also for a log shorter than the asked window', () => {
-  const lines = [0, 10, 20, 30].map(minute => ({ t: at(minute), src: 'engine', kind: 'push', urgent: false, reason: 'batch', bytes: 100, with_data: true, dead_count: 0 }));
-  lines.push({ t: at(60), src: 'engine', kind: 'round', ms: 900, total: 5, alive: 5, dead: 0, retests: 0 });
-  const week = tcliVpn.summarize(lines, { sinceMs: T0 - 7 * 86_400_000, endMs: T0 + 3_600_000 });
-  assert.equal(week.period.hours, 1);
-  assert.equal(week.pushes.per_hour, 4, '4 pushes in the hour the log covers, not in 8 days');
-});
-
-test('tcli vpn summary counts the `steadier` reason and the log keeps it', () => {
-  const lines = [
-    { t: at(1), src: 'engine', kind: 'choice', group: 'Auto', from: 'A', to: 'B', reason: 'steadier' },
-    { t: at(40), src: 'engine', kind: 'choice', group: 'Auto', from: 'B', to: 'C', reason: 'faster' },
-    { t: at(80), src: 'engine', kind: 'choice', group: 'Auto', from: 'C', to: 'D', reason: 'steadier' },
-  ];
-  const report = tcliVpn.summarize(lines, { sinceMs: T0, endMs: T0 + 2 * 3_600_000 });
-  assert.deepEqual(report.choices, { Auto: { changes: 3, reasons: { steadier: 2, faster: 1 } } });
-  assert.ok(tcliVpn.formatSummary(report).includes('Auto: 3 changes (steadier 2, faster 1)'));
 });
 
 test('tcli vpn summary on an empty log is a short report, not an error', () => {
   const text = tcliVpn.formatSummary(tcliVpn.summarize([], { sinceMs: T0, endMs: T0 + 3_600_000 }));
   assert.ok(text.includes('lines 0 (engine 0, phone 0)'));
-  assert.ok(text.includes('flapping') || text.includes('Nodes that change state most\n  none'));
+  assert.ok(text.includes('Engine core (the engine proxy)\n  none'));
 });
 
 test('tcli vpn log and summary talk to /api/tcli/vpn/log with the terminal credential and print what they get', async () => {
   const clock = { now: local(2026, 12, 20, 10) };
   const log = createVpnLog({ dir: fresh(), now: () => clock.now, log: silent });
-  log.engine('push', { urgent: true, reason: 'dead', bytes: 99, with_data: true, dead_count: 1 });
-  log.engine('node', { node: 'HK-1', from: 'alive', to: 'dead', fails: 2 });
+  log.engine('twin', { event: 'start', proxy: true });
+  log.engine('profile', { quiet: true, sections: 1 });
   log.phone([{ t: new Date(clock.now - 1000).toISOString(), kind: 'start', mode: 'engine', reason: 'engine-fresh', test_now: 'none' }], 'Pixel 8');
   const db = new Database(':memory:');
   db.exec('CREATE TABLE system_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)');
@@ -532,15 +416,15 @@ test('tcli vpn log and summary talk to /api/tcli/vpn/log with the terminal crede
   const raw = await run(['log', '--since', '24h', '--src', 'engine']);
   assert.equal(raw.code, 0, raw.err);
   const printed = raw.out.split('\n').filter(Boolean).map(line => JSON.parse(line));
-  assert.deepEqual(printed.map(line => line.kind), ['push', 'node']);
+  assert.deepEqual(printed.map(line => line.kind), ['twin', 'profile']);
   const kind = await run(['log', '--kind', 'start']);
   assert.deepEqual(kind.out.split('\n').filter(Boolean).map(line => JSON.parse(line).src), ['phone']);
   const summary = await run(['summary']);
   assert.equal(summary.code, 0, summary.err);
-  assert.ok(summary.out.includes('1 in all: 1 urgent, 0 batched'));
+  assert.ok(summary.out.includes('profile changes 1: 1 quiet'));
   assert.ok(summary.out.includes('starts 1: by mode engine 1'));
   const json = await run(['summary', '--json']);
-  assert.equal(JSON.parse(json.out).pushes.urgent, 1);
+  assert.deepEqual(JSON.parse(json.out).twin, { start: 1 });
   assert.equal((await run(['log', '--since', 'soon'])).code, 1, 'a bad --since is a usage error');
   assert.equal((await run(['log', '--src', 'cloud'])).code, 1);
   assert.equal((await run(['nope'])).code, 1);

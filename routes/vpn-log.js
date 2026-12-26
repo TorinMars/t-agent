@@ -9,7 +9,7 @@
 //     GET ?since=24h|7d|30m|<ISO>&src=engine|phone&kind=<kind>&limit=<n, at most 20000>  ->  { lines: [...], count, since }. On an engine that does not serve the
 //     phone apps the answer is 409 APP_MAIN_ENGINE_ONLY: the log is on the main engine.
 const express = require('express');
-const { parseSince, createUploadLimiter, LIMITS, ENGINE_KINDS, PHONE_KINDS } = require('../services/vpn-log');
+const { parseSince, createUploadLimiter, LIMITS, ENGINE_KINDS, OLD_ENGINE_KINDS, PHONE_KINDS } = require('../services/vpn-log');
 
 const defaultLog = () => require('../services/vpn-log').sharedVpnLog();
 const resolve = value => (typeof value === 'function' ? value() : value);
@@ -50,7 +50,7 @@ function readHandler({ log = defaultLog, servesApps = () => !require('../middlew
       const since = parseSince(q.since, now());
       if (Number.isNaN(since)) return fail(res, 400, 'VPN_LOG_INVALID', 'since is a time like 24h, 7d or 30m, or an ISO date');
       if (q.src !== undefined && !['engine', 'phone'].includes(q.src)) return fail(res, 400, 'VPN_LOG_INVALID', 'src is engine or phone');
-      if (q.kind !== undefined && !(typeof q.kind === 'string' && (ENGINE_KINDS[q.kind] || PHONE_KINDS[q.kind]))) return fail(res, 400, 'VPN_LOG_INVALID', 'Unknown kind');
+      if (q.kind !== undefined && !(typeof q.kind === 'string' && (ENGINE_KINDS[q.kind] || PHONE_KINDS[q.kind] || OLD_ENGINE_KINDS.includes(q.kind)))) return fail(res, 400, 'VPN_LOG_INVALID', 'Unknown kind');
       const limit = q.limit === undefined ? LIMITS.readLimit : Number(q.limit);
       if (!Number.isInteger(limit) || limit < 1) return fail(res, 400, 'VPN_LOG_INVALID', 'limit is a whole number of 1 or more');
       const lines = resolve(log).read({ since, src: q.src || null, kind: q.kind || null, limit });

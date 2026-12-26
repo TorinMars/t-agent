@@ -22,7 +22,7 @@ const { memoryProxySetting, createProxySetting } = require('../services/vpn-core
 const { createSystemProxy, EXCLUSIONS } = require('../services/vpn-core-system-proxy');
 const { createTunCore, collectExcludes, startScript, prepareScript, stopScript } = require('../services/vpn-core-tun');
 const { tunActiveMac, physicalInterfaceMac } = require('../services/vpn-core-host');
-const { createVpnEngineCoreRouter } = require('../routes/vpn-engine-core');
+const { createVpnPageEngineCoreRouter } = require('../routes/vpn-engine-core');
 
 const PROFILE = [
   'dns: { enable: true, "enhanced-mode": fake-ip }',
@@ -63,7 +63,7 @@ test('the TUN config: a tun section, the private ranges and the linked addresses
   assert.equal(gvisor.tun.stack, 'gvisor');
 });
 
-test('the config without a tun option has no tun section; a twin next to a TUN binds to the real interface', () => {
+test('the config without a tun option has no tun section; a core next to a TUN binds to the real interface', () => {
   const plain = YAML.parse(twinConfig(PROFILE, { port: 41234, secret: SECRET, proxyPort: 17890 }));
   assert.equal(plain.tun, undefined);
   assert.equal(plain['interface-name'], undefined);
@@ -477,7 +477,7 @@ function lifecycle({ setting = {}, withSystem = true, withTun = true, network, t
   }) : null;
   const proxySetting = memoryProxySetting(setting);
   const core = createVpnCore({
-    dir, binary, profile: () => ({ text: PROFILE, sha256: 'p1' }), owner: () => 'me', enabled: () => false, servesApps: () => true,
+    dir, binary, profile: () => ({ text: PROFILE, sha256: 'p1' }),
     now: () => clock.now, timers: { setInterval: () => ({}), clearInterval: () => {} }, spawn, controller,
     freePort: (() => { let next = 45678; return async () => next++; })(), portFree: async () => true, portAccepts: async () => world.accepts,
     commandOf: () => null, kill: () => {}, log: { warn: () => {}, log: () => {}, error: () => {} }, kick: () => {}, later: () => {},
@@ -543,7 +543,7 @@ test('the system mode: the core ending restores at once; a crash is recovered at
   assert.notDeepEqual(snapshot(k.fake.net), prior);
   const fresh = createSystemProxy({ dir: k.dir, run: k.fake.run, platform: 'darwin' });
   const restarted = createVpnCore({
-    dir: k.dir, binary: k.binary, profile: () => ({ text: PROFILE, sha256: 'p1' }), owner: () => 'me', enabled: () => false, servesApps: () => true,
+    dir: k.dir, binary: k.binary, profile: () => ({ text: PROFILE, sha256: 'p1' }),
     timers: { setInterval: () => ({}), clearInterval: () => {} }, commandOf: () => null, kick: () => {}, log: { warn: () => {} },
     proxySetting: memoryProxySetting({ enabled: true, mode: 'system' }), systemProxy: fresh,
   });
@@ -584,7 +584,7 @@ test('the system mode: a failing networksetup is `failed` with a short code and 
   assert.equal(h.core.proxyStatus().system_proxy.state, 'on');
 });
 
-test('the TUN mode: the engine\'s own variables stay unchanged, the twin binds to the real interface, the core starts when the proxy core is ready and stops with the mode', async () => {
+test('the TUN mode: the engine\'s own variables stay unchanged, the core binds to the real interface, the core starts when the proxy core is ready and stops with the mode', async () => {
   const h = lifecycle();
   h.core.setProxy({ enabled: true, mode: 'tun' });
   assert.equal(h.core.proxyStatus().tun.state, 'off', 'the prompt is not shown by the request, only by the next look');
@@ -598,7 +598,7 @@ test('the TUN mode: the engine\'s own variables stay unchanged, the twin binds t
   assert.equal(status.state, 'ready');
   assert.deepEqual(status.tun, { state: 'ready', error: null });
   assert.equal(h.world.prompts.length, 1);
-  assert.equal(h.spawned[0].config['interface-name'], 'en0', 'the twin\'s node tests leave through the real interface');
+  assert.equal(h.spawned[0].config['interface-name'], 'en0', 'the core\'s own connections leave through the real interface');
   assert.equal(h.spawned[0].config.tun, undefined, 'the twin has no tun: it is not root');
   assert.deepEqual(h.applied.filter(Boolean), [], 'the tunnel carries the engine\'s traffic: its variables are not changed');
   assert.deepEqual(Object.keys(status.tun).sort(), ['error', 'state']);
@@ -671,10 +671,9 @@ test('the setting: mode is stored with the row, a missing mode is process, and p
 
 test('the route: { proxy_mode, force } is passed on and the refusals are 409 with their codes', async () => {
   const h = lifecycle({ network: fakeNetwork({ initial: { Ethernet: { web: { enabled: true, server: '10.9.9.9', port: 3128 } } } }) });
-  const service = { setEngineCore: () => {} };
   const app = express();
   app.use((req, res, next) => { req.session = { user: { login: 'me' } }; next(); });
-  app.use('/api/vpn/engine-core', createVpnEngineCoreRouter({ core: h.core, service, requireAuth: (req, res, next) => next() }));
+  app.use('/api/vpn/engine-core', createVpnPageEngineCoreRouter({ core: h.core, requireAuth: (req, res, next) => next() }));
   const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   const call = async body => {
     const response = await fetch(`http://127.0.0.1:${server.address().port}/api/vpn/engine-core`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify(body) });

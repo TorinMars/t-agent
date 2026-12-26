@@ -46,6 +46,15 @@ test('no page source touches localStorage, sessionStorage or indexedDB except th
   assert.deepEqual(found, [], `Browser storage is used outside ${REGISTRY}. ${RULE}`);
 });
 
+// A Claude session has one view on every device ("One view on every device" in docs/design/claude-chat-page.md): the keys of the per-device memory
+// are gone, so no source (the registry included) names them.
+test('nothing reads or writes the retired keys of a device\'s view of a Claude session', () => {
+  for (const key of ['h5-session-views', 'h5-claude-view-default', 'h5-claude-view-offered']) {
+    assert.equal(registry.declared(key), null, key);
+    assert.deepEqual([...sources(), REGISTRY].filter(file => fs.readFileSync(path.join(ROOT, file), 'utf8').includes(key)), [], key);
+  }
+});
+
 // ---- Every key used through the registry is declared ----
 // A key expression as a pattern: a string as it is, a template with `*` for each `${...}`; a name: the string or template it is set to in the same
 // file; a call of a key builder: its pattern. null when it cannot be read (the call passes a key it got from its caller: a wrapper).

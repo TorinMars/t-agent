@@ -1049,7 +1049,6 @@
     let rows;
     try { rows = knownAgents(await api('GET', `${from.tasksBase}/${current.id}/terminals`)); } catch { return; }
     if (current !== task || !Array.isArray(rows)) return;
-    forgetViews(from, current.id, rows);
     const fresh = new Map(rows.map(row => [row.terminal_id, row]));
     let changed = false;
     let flipped = false; // the session shown runs the other way now (switched elsewhere): its view follows
@@ -2225,7 +2224,6 @@
     heldRows = null;
     terminals = Array.isArray(rows) ? rows : [];
     terminalsAt = askedAt;
-    if (Array.isArray(rows)) forgetViews(from, current.id, rows);
     const listed = id => terminals.some(row => row.terminal_id === id);
     // A terminal of this task that is no longer listed was ended elsewhere: its views here go too (the shown one included, so its socket does not linger).
     closeWarm(item => item.source === from && String(item.task.id) === String(current.id) && !listed(item.terminalId));
@@ -3270,12 +3268,7 @@
   }
 
   // ── "Terminal" and "Chat", the two views of one Claude session (scripts/h5-shell/view-switch.mjs; "One kind, two views" in docs/design/claude-chat-page.md) ──
-  const viewIdent = (from, taskId, id) => {
-    const shared = sharedEntry({ sourceKey: from.key, taskId: String(taskId), terminalId: String(id), title: '' });
-    const instance = shared && shared.instance;
-    return instance && !String(instance).startsWith('~') ? `${instance}|${shared.task}|${shared.terminal}` : '';
-  };
-  const viewTarget = (from, taskId, row) => ({ key: warmKey(from, taskId, row.terminal_id), ident: viewIdent(from, taskId, row.terminal_id), from, taskId, terminalId: row.terminal_id, row });
+  const viewTarget = (from, taskId, row) => ({ key: warmKey(from, taskId, row.terminal_id), from, taskId, terminalId: row.terminal_id, row });
   const shownViewTarget = () => {
     const row = task && terminalId ? terminals.find(entry => entry.terminal_id === terminalId) : null;
     return row ? viewTarget(source, task.id, row) : null;
@@ -3297,14 +3290,7 @@
     capable: from => from.key === 'local' || !Array.isArray(from.capabilities) || from.capabilities.includes('terminal:claude-chat-switch'),
     gated: from => from.key === 'local' || (Array.isArray(from.capabilities) && from.capabilities.includes('terminal:claude-chat-switch-gate')),
     engineName: from => sourceName(from),
-    phone: () => !isWide(),
     say: message => tell(message, 'error'),
-    offer: view => {
-      const chatted = view === 'chat';
-      ui.notify(tr(chatted ? 'Use chat on this phone?' : 'Use the terminal on this computer?'), 'info', {
-        action: { label: 'Always', run: () => viewer.memory.setDefault(view) }, ms: 10000,
-      });
-    },
     // The server switched it: every view of the old way ends, the new one is shown, and what waited to be sent goes back to its draft.
     switched: async (target, to, answer) => {
       const { from, taskId, terminalId: id } = target;
@@ -3327,13 +3313,8 @@
   ui.actions.viewConfirm = () => viewer.confirm();
   ui.actions.viewCancel = () => viewer.cancel();
   ui.actions.viewDismiss = () => viewer.dismiss();
-  // The page came to the foreground: the list is read again (another device may have switched), then this device's wish applies.
+  // The page came to the foreground: the list is read again (another device may have switched), and the session is shown as it runs.
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') viewer.foreground(); });
-  // What this device kept for sessions that are gone is forgotten when their task's list is read.
-  const forgetViews = (from, taskId, rows) => {
-    const ident = viewIdent(from, taskId, '_');
-    if (ident) viewer?.memory.keepTask(ident.slice(0, -2), new Set(rows.map(row => String(row.terminal_id))));
-  };
   // The menu item of a session row: the other view of this Claude session.
   const viewStep = (from, item, row) => {
     if (row.agent !== 'claude' || row.terminal_id === 'default') return [];
@@ -4551,7 +4532,7 @@
       }
       if (Object.keys(tasks).length) all[from.key] = tasks;
     }
-    if (JSON.stringify(all) !== JSON.stringify(ui.get().terminalActivity || {})) { ui.set({ terminalActivity: all }); viewer?.activity(); }
+    if (JSON.stringify(all) !== JSON.stringify(ui.get().terminalActivity || {})) { ui.set({ terminalActivity: all }); }
     noteShownRun(all);
     // The terminals whose process runs, { sourceKey: { taskId: [terminalId] } }: the header's and the Recent list's green dot (session-look.mjs).
     const live = {};

@@ -1,4 +1,4 @@
-// Terminal and chat, the two views of one Claude session ("One kind, two views" and "Each device remembers its view" in
+// Terminal and chat, the two views of one Claude session ("One kind, two views" and "One view on every device" in
 // docs/design/claude-chat-page.md): the real server of this checkout with temporary data and agent homes, the scripted stand-in in the place of the
 // Agent SDK and fake shells (the preload of scripts/claude-chat-real-check.js), and the real page in headless Chromium, a computer and a phone.
 // Claude is never started. SCREENSHOTS=<dir> saves pictures.
@@ -186,6 +186,15 @@ const ask = view => view.page.locator('#h5-view-ask');
 const bar = view => view.page.locator('#h5-view-bar');
 const foreground = view => view.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 const stored = (view, key) => view.page.evaluate(name => localStorage.getItem(name), key);
+// What a browser may still hold from the per-device view memory, which the page no longer has: it would ask for the chat on every session.
+const RETIRED = { 'h5-claude-view-default': 'chat', 'h5-claude-view-offered': '1', 'h5-session-views': '{}' };
+const untouched = async view => { for (const [key, value] of Object.entries(RETIRED)) assert.equal(await stored(view, key), value, `${key} is left alone`); };
+// Every switch a page asks for.
+const watch = view => {
+  const sent = [];
+  view.page.on('request', request => { if (/\/chat\/switch$/.test(request.url())) sent.push(request.postDataJSON()); });
+  return sent;
+};
 
 // A long task and session name: the computer's header at its narrower widths, then a phone's chat header at 390 and 360, plan usage shown.
 async function narrowHeader(browser) {
@@ -400,17 +409,30 @@ async function switching(browser) {
   await view.context.close();
 }
 
-// Two devices with their own wishes on one session: each is applied when the person comes to the session there, and a change made elsewhere is followed.
+// A computer and a phone on one session: it is shown as it runs on both, and only the person's switch changes it, for both.
 async function devices(browser) {
   const shared = await newChat('Shared');
   const other = await newChat('Other');
-  const computer = await openPage(browser, true);
-  const phone = await openPage(browser, false);
+  const computer = await openPage(browser, true, { store: RETIRED });
+  const phone = await openPage(browser, false, { store: RETIRED });
+  const computerSent = watch(computer);
+  const phoneSent = watch(phone);
   await select(computer, shared);
   await chatShown(computer);
   await select(phone, shared);
   await chatShown(phone);
   const stays = async view => { await sleep(1500); assert.equal(await uiOf(shared), view, 'nothing switches it back'); };
+
+  await test('a chat session opened on a computer page stays a chat: by selecting it and from the background', async () => {
+    await select(computer, other);
+    await chatShown(computer);
+    await select(computer, shared);
+    await chatShown(computer);
+    await foreground(computer);
+    await stays('chat');
+    assert.equal(await bar(computer).count(), 0);
+    assert.deepEqual(computerSent, []);
+  });
 
   await test('the computer chooses the terminal; the phone follows it with a bar and does not switch back', async () => {
     await choose(computer, 'terminal');
@@ -421,18 +443,29 @@ async function devices(browser) {
     await stays('terminal');
   });
 
-  await test('the phone chooses the chat (one tap), is offered it as this device\'s way; the computer follows', async () => {
-    assert.equal(await phone.page.evaluate(() => window.H5UI.get().viewSwitch.view), 'terminal');
+  await test('a terminal session opened on a phone page stays a terminal: by selecting it and from the background', async () => {
+    await select(phone, other);
+    await chatShown(phone);
+    await select(phone, shared);
+    await terminalShown(phone);
+    await foreground(phone);
+    await phone.page.reload();
+    await select(phone, shared);
+    await terminalShown(phone);
+    await stays('terminal');
+    assert.deepEqual(phoneSent, []);
+    assert.equal(phone.sockets.filter(url => url.includes('takeover=1')).length, 0, 'the page never presses "Use this terminal here"');
     await shot(phone, 'control-phone-390-terminal.png');
-    // The computer holds the terminal: the phone's terminal says so, under the bar. The bar's action wins and the notice goes with the terminal view.
-    const owned = phone.page.locator('.terminal-owner-prompt');
-    await owned.waitFor();
-    await bar(phone).waitFor();
-    await shot(phone, 'bar-phone-owned.png');
-    await phone.page.locator('#h5-view-bar-switch').tap();
+  });
+
+  await test('the phone chooses the chat (one tap), offered nothing; the computer follows with a bar', async () => {
+    assert.equal(await phone.page.evaluate(() => window.H5UI.get().viewSwitch.view), 'terminal');
+    // The computer holds the terminal, and the phone's prompt says so over the whole terminal area: the person takes it here first.
+    await phone.page.locator('.terminal-owner-prompt button').tap();
+    await phone.page.locator('.terminal-owner-prompt').waitFor({ state: 'detached' });
+    await choose(phone, 'chat');
     await uiIs(shared, 'chat');
     await chatShown(phone);
-    assert.equal(await owned.count(), 0);
     // The order of the tools the plus opens: the switch, the upload, the commands, the rest.
     await phone.page.locator('#h5-line-tools').tap();
     await phone.page.locator('#h5-float-keys [data-tool="view"]').waitFor();
@@ -446,80 +479,24 @@ async function devices(browser) {
     await phone.page.setViewportSize({ width: 360, height: 740 });
     await plusShot(phone, 'control-phone-360-chat.png');
     await phone.page.setViewportSize({ width: 390, height: 844 });
-    const offer = phone.page.locator('.h5-notice', { hasText: 'Use chat on this phone?' });
-    await offer.waitFor();
-    await offer.getByRole('button', { name: 'Always' }).tap();
-    assert.equal(await stored(phone, 'h5-claude-view-default'), 'chat');
+    assert.equal(await phone.page.locator('.h5-notice', { hasText: 'on this phone' }).count(), 0, 'no offer of a default');
     await chatShown(computer);
     await bar(computer).waitFor();
     assert.match(await bar(computer).textContent(), /Switched to chat on another device\./);
     await shot(computer, 'bar-computer.png');
     await stays('chat');
+    assert.deepEqual(phoneSent, [{ ui: 'chat' }]);
+    assert.deepEqual(computerSent, [{ ui: 'terminal' }]);
+    await untouched(computer);
+    await untouched(phone);
   });
 
-  await test('each device applies its own wish when the person comes to the session again', async () => {
-    await select(computer, other);
-    await chatShown(computer);
-    await select(computer, shared);
-    await uiIs(shared, 'terminal');
-    await terminalShown(phone);
-    await bar(phone).waitFor();
-    await stays('terminal');
-    await foreground(phone);
-    await uiIs(shared, 'chat');
-    await chatShown(computer);
-    await shot(computer, 'bar-computer-chat.png');
-    await stays('chat');
-    // Again by selecting it, with the terminal held by the computer: the phone switches to chat, and never takes the terminal over.
-    await select(computer, other);
-    await chatShown(computer);
-    await select(computer, shared);
-    await uiIs(shared, 'terminal');
-    await terminalShown(computer);
-    await select(phone, other);
-    await chatShown(phone);
-    await select(phone, shared);
-    await uiIs(shared, 'chat');
-    await chatShown(phone);
-    assert.equal(await phone.page.locator('.terminal-owner-prompt').count(), 0);
-    assert.deepEqual(phone.sockets.filter(url => url.includes('takeover=1')), [], 'the page never presses "Use this terminal here"');
-  });
-
-  await test('a busy session is not forced: the bar says where it runs, and it switches when it is idle', async () => {
-    fs.rmSync(release, { force: true });
-    await select(computer, other);
-    await chatShown(computer);
-    await sendByApi(shared, 'Delegate one search to a sub-agent.');
-    await until(async () => (await snapshot(shared)).state === 'running', 'the running turn');
-    await select(computer, shared);
-    await bar(computer).waitFor();
-    assert.match(await bar(computer).textContent(), /This session runs in the chat view\./);
-    assert.equal(await ask(computer).count(), 0, 'no question by itself');
-    await stays('chat');
-    await computer.page.locator('#h5-view-bar-switch').click();
-    await ask(computer).waitFor();
-    await computer.page.locator('#h5-view-ask-cancel').click();
-    await ask(computer).waitFor({ state: 'detached' });
-    assert.equal(await uiOf(shared), 'chat');
-    fs.writeFileSync(release, '');
-    await uiIs(shared, 'terminal');
-    await terminalShown(computer);
-  });
-
-  await test('the device\'s default applies to a session it has no record of', async () => {
-    const fresh = await newChat('Fresh');
-    await api('POST', `${chatUrl(fresh)}/switch`, { ui: 'terminal' });
-    await phone.page.reload();
-    await select(phone, fresh);
-    await uiIs(fresh, 'chat');
-    await chatShown(phone);
-  });
   assert.deepEqual([computer.errors, phone.errors], [[], []]);
   await computer.context.close();
   await phone.context.close();
 }
 
-// The phone in Chinese: the question (running and waiting), the bar, the switching state, New session and the setting.
+// The phone in Chinese: the question (running and waiting), the bar, the switching state and the menus.
 async function chinese(browser) {
   const id = await newChat('Chinese');
   const view = await openPage(browser, false, { zh: true });
@@ -572,14 +549,6 @@ async function chinese(browser) {
     await shot(view, 'menu-phone-zh.png');
     await page.keyboard.press('Escape');
   });
-  await test('the setting of this device', async () => {
-    await page.goto(`${base}/h5`);
-    await page.waitForFunction(() => Boolean(window.H5UI?.actions?.openSettings));
-    await page.evaluate(() => window.H5UI.actions.openSettings('session-view'));
-    const setting = page.locator('#h5-sec-session-view');
-    await setting.scrollIntoViewIfNeeded();
-    await shot(view, 'setting-phone-zh.png');
-  });
   assert.deepEqual(view.errors, []);
   await view.context.close();
 }
@@ -600,11 +569,6 @@ async function everyEntryAsks(browser) {
     const folder = path.join(home, 'projects', fs.realpathSync(work).replace(/[^A-Za-z0-9]/g, '-'));
     fs.mkdirSync(folder, { recursive: true });
     fs.appendFileSync(path.join(folder, `${sessionId}.jsonl`), `\n${JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { content: [{ type: 'tool_result', content: 'started' }] }, toolUseResult: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bshell001' } })}\n`);
-  };
-  const watch = view => {
-    const sent = [];
-    view.page.on('request', request => { if (/\/chat\/switch$/.test(request.url())) sent.push(request.postDataJSON()); });
-    return sent;
   };
   async function asked(view, id, sent, what) {
     await ask(view).waitFor();
@@ -652,23 +616,6 @@ async function everyEntryAsks(browser) {
       await view.context.close();
     });
   }
-
-  await test('the device\'s own way (the default, "Always") never forces: on selecting and in the foreground the session stays, with the bar', async () => {
-    const { id, sessionId } = await terminalSession('Default way');
-    background(sessionId);
-    const view = await openPage(browser, false, { store: { 'h5-claude-view-default': 'chat' } });
-    const sent = watch(view);
-    await select(view, id);
-    await bar(view).waitFor();
-    assert.match(await bar(view).textContent(), /This session runs in the terminal view\./);
-    await foreground(view);
-    await until(() => sent.length >= 2, 'the second try');
-    await sleep(500);
-    assert.equal(sent.some(body => body.force), false);
-    assert.equal(await ask(view).count(), 0, 'no question by itself');
-    assert.equal(await uiOf(id), 'terminal');
-    await view.context.close();
-  });
 
   await test('a page without activity data asks, because the server refuses', async () => {
     const { id } = await terminalSession('No activity');

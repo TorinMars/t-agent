@@ -775,6 +775,7 @@
     <string name="vpn_profile_error_sign_in">Sign in again in T-Agent to update the profile.</string>
     <string name="vpn_profile_error_unreachable">The engine is not reachable.</string>
     <string name="vpn_profile_error_other">The engine did not give a profile.</string>
+    <string name="vpn_profile_error_unreadable">This phone cannot read the new profile. The last one stays in use.</string>
     <string name="vpn_profile_error_main_only">Sign in to the main engine %1$s to update the profile.</string>
     <string name="vpn_profile_copy_used">%1$s The saved profile is used.</string>
 

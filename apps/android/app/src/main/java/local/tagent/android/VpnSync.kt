@@ -43,10 +43,13 @@ object VpnSync {
                 store.profileSubscription = Subscriptions.idOfHeader(answer?.subscription)
                 result
             } catch (e: VpnConfigException) {
-                VpnEngine.ProfileResult.Failed(VpnEngine.Failure.OTHER)
+                store.refusedMs = System.currentTimeMillis()
+                MihomoVpnService.appLog(store, "warning", "The new profile cannot be read on this phone; the last one stays")
+                VpnEngine.ProfileResult.Failed(VpnEngine.Failure.UNREADABLE)
             }
         } else if (result is VpnEngine.ProfileResult.NotModified) {
             store.fetchedMs = System.currentTimeMillis()
+            store.refusedMs = null
             store.profileSubscription = Subscriptions.idOfHeader(answer?.subscription) // two subscriptions may hold the same text
         }
         return result

@@ -284,4 +284,49 @@ class VpnConfigTest {
             }
         }
     }
+
+    // snakeyaml-engine 2.8 throws when a surrogate pair lies across the end of its 1024-character buffer (YamlRead.kt).
+    @Test
+    fun aFlagInAProxyNameIsReadWhereverItFalls() {
+        for ((where, text, name) in flagSweep()) {
+            val built = try {
+                VpnConfig.build(text, options)
+            } catch (e: VpnConfigException) {
+                throw AssertionError("refused with $where", e)
+            }
+            @Suppress("UNCHECKED_CAST")
+            val proxies = (YamlRead.load(built) as Map<String, Any?>)["proxies"] as List<Map<String, Any?>>
+            assertEquals(where, name, proxies.single()["name"])
+        }
+    }
+
+    @Test
+    fun aTextThatIsNotYamlIsStillRefused() {
+        for (text in listOf("proxies: [unclosed", "# " + "x".repeat(3000) + "\nproxies: [unclosed")) {
+            try {
+                VpnConfig.build(text, options)
+                fail("accepted")
+            } catch (e: VpnConfigException) {
+                assertEquals("The profile is not valid YAML", e.message)
+            }
+        }
+    }
+}
+
+/**
+ * Profiles with one flag-named proxy in which each of the flag's four chars falls at, and around, each of the first three ends of a 1024-character buffer:
+ * (where, the text, the name).
+ */
+internal fun flagSweep(): List<Triple<String, String, String>> {
+    val name = "\uD83C\uDDED\uD83C\uDDF0 HK"
+    val head = "# "
+    val middle = "\nproxies:\n  - { name: \""
+    val tail = "\", type: ss, server: example.com, port: 8388, cipher: aes-128-gcm, password: \"p\" }\nrules:\n  - MATCH,DIRECT\n"
+    return buildList {
+        for (boundary in listOf(1024, 2048, 3072)) for (shift in 0..4) for (char in 0..3) {
+            val padding = boundary - shift - char - head.length - middle.length
+            val text = head + "x".repeat(padding) + middle + name + tail
+            add(Triple("char $char of the flag at ${boundary - shift}", text, name))
+        }
+    }
 }

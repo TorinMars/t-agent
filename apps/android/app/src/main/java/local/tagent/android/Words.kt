@@ -129,6 +129,7 @@ object Words {
     fun vpnProfile(context: Context, reason: VpnEngine.Failure, hasCopy: Boolean, main: String? = null): String {
         val text = when (reason) {
             VpnEngine.Failure.NO_SUBSCRIPTION -> return context.getString(R.string.vpn_profile_error_no_subscription)
+            VpnEngine.Failure.UNREADABLE -> return context.getString(R.string.vpn_profile_error_unreadable) // it says itself that the last copy stays
             VpnEngine.Failure.UNAVAILABLE -> context.getString(R.string.vpn_profile_error_unavailable)
             VpnEngine.Failure.SIGN_IN -> context.getString(R.string.vpn_profile_error_sign_in)
             VpnEngine.Failure.UNREACHABLE -> context.getString(R.string.vpn_profile_error_unreachable)

@@ -156,11 +156,16 @@ test('the profile kinds: the engine\'s quiet mark and reload fields, the phone\'
     { t, kind: 'profile', why: 'timer', changed: true, applied: 'reload' },
     { t, kind: 'profile', why: 'start', changed: 'yes', applied: 'none' },
     { t, kind: 'profile', why: 'start', changed: false, applied: 'restart' },
-  ], 'Pixel 8'), { accepted: 2, rejected: 2 });
+    { t, kind: 'profile', why: 'event', changed: true, applied: 'refused' },
+    { t, kind: 'profile', why: 'update', changed: true, applied: 'reload' },
+  ], 'Pixel 8'), { accepted: 4, rejected: 2 });
   const got = lines(path.join(dir, 'vpn-2026-12-20.jsonl'));
   assert.deepEqual(got[0], { t: new Date(clock.now).toISOString(), src: 'engine', kind: 'profile', quiet: true, sections: 1 });
   assert.equal(got[1].ok, false);
   assert.equal(got[1].fallback, true);
+  const report = tcliVpn.summarize(got, { since: '24h' });
+  assert.equal(report.phone.profile_pickups.refused, 1);
+  assert.ok(tcliVpn.formatSummary(report).includes('refused (the phone could not read it) 1'));
 });
 
 test('the upload limiter allows 30 calls a minute per phone', () => {
@@ -459,7 +464,7 @@ test('tcli vpn summary report on the fixture: every part of the report', () => {
   assert.deepEqual(report.twin, { start: 1, reload: 2 });
   assert.deepEqual(report.profile_changes, { total: 3, quiet: 2, normal: 1 }, 'the engine\'s profile lines only');
   assert.deepEqual(report.twin_reloads, { total: 2, ok: 1, fell_back_to_restart: 1 });
-  assert.deepEqual(report.phone.profile_pickups, { total: 3, by_why: { start: 1, age: 1, 'dial-failure': 1 }, changed: 2, by_applied: { none: 2, reload: 1 } });
+  assert.deepEqual(report.phone.profile_pickups, { total: 3, by_why: { start: 1, age: 1, 'dial-failure': 1 }, changed: 2, by_applied: { none: 2, reload: 1 }, refused: 0 });
   assert.deepEqual(report.phone.starts, { total: 2, by_mode: { engine: 1, self: 1 }, by_reason: { 'engine-fresh': 1, unreachable: 1 }, test_now: { fresh: 1, timeout: 1 } });
   assert.deepEqual(report.phone.stops, { total: 1, by_reason: { off: 1 }, avg_run_s: 600 });
   assert.deepEqual(report.phone.select_switches, { total: 1, by_why: { 'dial-failure': 1 }, by_node: { 'JP-1': 1 } });

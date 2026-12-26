@@ -32,6 +32,7 @@ import local.tagent.android.core.EngineNodes
 import local.tagent.android.core.EngineStore
 import local.tagent.android.core.Json
 import local.tagent.android.core.MihomoApi
+import local.tagent.android.core.ProfilePickup
 import local.tagent.android.core.SelfRoute
 import local.tagent.android.core.Subscription
 import local.tagent.android.core.Subscriptions
@@ -493,6 +494,7 @@ class VpnActivity : AppCompatActivity() {
 
     private fun profileText(): String {
         profileNote?.let { return it }
+        if (store.refusedMs != null) return Words.vpnProfile(this, VpnEngine.Failure.UNREADABLE, store.profile != null)
         if (store.profile == null) return getString(R.string.vpn_profile_none)
         val at = store.fetchedMs ?: return getString(R.string.vpn_profile_saved)
         val ago = DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
@@ -876,6 +878,7 @@ class VpnActivity : AppCompatActivity() {
         build()
         VpnSync.fetchProfile(this, address, refresh) { result ->
             updating = false
+            ProfilePickupRunner.record(applicationContext, ProfilePickup.Why.UPDATE, result)
             // In place when the core can take it, otherwise a restart now (the person is on this screen and asked).
             if (result is VpnEngine.ProfileResult.Updated && VpnRuntime.running) MihomoVpnService.reload(this, restartIfFails = true)
             profileNote = when (result) {

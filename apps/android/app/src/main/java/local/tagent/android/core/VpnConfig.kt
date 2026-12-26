@@ -2,8 +2,6 @@ package local.tagent.android.core
 
 import org.snakeyaml.engine.v2.api.Dump
 import org.snakeyaml.engine.v2.api.DumpSettings
-import org.snakeyaml.engine.v2.api.Load
-import org.snakeyaml.engine.v2.api.LoadSettings
 import org.snakeyaml.engine.v2.common.FlowStyle
 
 class VpnConfigException(message: String) : Exception(message)
@@ -168,7 +166,7 @@ object VpnConfig {
     @Suppress("UNCHECKED_CAST")
     private fun read(profile: String): MutableMap<Any?, Any?> {
         val loaded = try {
-            Load(LoadSettings.builder().setMaxAliasesForCollections(100).setAllowDuplicateKeys(true).setAllowRecursiveKeys(false).build()).loadFromString(profile)
+            YamlRead.load(profile) { setMaxAliasesForCollections(100).setAllowDuplicateKeys(true).setAllowRecursiveKeys(false) }
         } catch (e: RuntimeException) {
             throw VpnConfigException("The profile is not valid YAML")
         }

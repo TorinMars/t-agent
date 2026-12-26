@@ -941,6 +941,16 @@ test('history comes from the transcript in pages, without what a rewind left beh
   assert.deepEqual(historyPage(null, {}), { messages: [], next: null });
 });
 
+test('history carries who Claude Code says a user entry is from', () => {
+  const file = path.join(root, 'history-origin.jsonl');
+  const line = (uuid, parentUuid, type, text, extra = {}) => JSON.stringify({ uuid, parentUuid, type, timestamp: '2026-01-01T00:00:00Z', message: { role: type, content: text }, ...extra });
+  fs.writeFileSync(file, [
+    line('u1', null, 'user', 'one', { origin: { kind: 'human' } }), line('a1', 'u1', 'assistant', 'first', { origin: { kind: 'human' } }),
+    line('u2', 'a1', 'user', '<task-notification></task-notification>', { origin: { kind: 'task-notification', producer: 'x' } }), line('u3', 'u2', 'user', 'old'),
+  ].join('\n'));
+  assert.deepEqual(historyPage(file, {}).messages.map(message => [message.uuid, message.origin]), [['u1', 'human'], ['a1', undefined], ['u2', 'task-notification'], ['u3', undefined]]);
+});
+
 const openOf = (t, id = 'a') => t.host.sessions().find(item => item.terminalId === id)?.open;
 function countedSetup() {
   const told = { count: 0 };

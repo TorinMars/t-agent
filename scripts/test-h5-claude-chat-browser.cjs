@@ -1514,12 +1514,40 @@ async function dated(browser, base, engine, { width, zh }) {
   await t.context.close();
 }
 
+// A background task's end notice in the history, and one that arrives live: a note, never a block of the person's ("History" in claude-chat.md).
+async function taskNotice(browser, base, engine, wide) {
+  const notice = '<task-notification>\n<task-id>t9</task-id>\n<output-file>/tmp/x/t9.output</output-file>\n<status>completed</status>\n<summary>Agent "Count the files" finished</summary>\n<result>Nine.</result>\n</task-notification>';
+  const entry = (n, type, message, extra = {}) => ({ uuid: fx.uuid(980 + n), type, parent_tool_use_id: null, timestamp: new Date(fx.at(n)).toISOString(), message, ...extra });
+  const answer = (n, text) => entry(n, 'assistant', { id: `tn${n}`, role: 'assistant', content: [fx.text(text)] });
+  Object.assign(engine.chat, { history: [entry(1, 'user', { role: 'user', content: 'Count the files.' }, { origin: 'human' }), answer(2, 'A sub-agent counts them.'),
+    entry(3, 'user', { role: 'user', content: notice }, { origin: 'task-notification' }), answer(4, 'There are nine files.')],
+    events: [], pending: [], queue: [], todos: [], tasks: [], usage: null, state: 'idle', info: { ...fx.INFO, cwd: CWD } });
+  const t = await openPage(browser, base, wide);
+  const { page } = t;
+  await openChat(t);
+  const notes = page.locator('.h5-chat-note');
+  await notes.first().waitFor(WAIT);
+  assert.deepEqual(await notes.allTextContents(), ['Agent "Count the files" finished']);
+  assert.equal(await page.locator('.h5-chat-user').count(), 1);
+  assert.doesNotMatch(await page.locator('.h5-chat-scroll').innerText(), /<task-notification>|task-id|\.output/);
+  if (SHOTS) await shot(page, `task-notice-${wide ? 'computer-1440' : 'phone-390'}.png`);
+  engine.chat.push({ type: 'sdk', message: { type: 'system', subtype: 'task_notification', uuid: fx.uuid(999), task_id: 't10', status: 'failed', summary: '' } });
+  await until(async () => (await notes.count()) === 2, 'the live note');
+  assert.equal(await notes.last().textContent(), 'Background task failed');
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+}
+
 (async () => {
   const engine = createEngine();
   const server = await new Promise(resolve => { const s = engine.app.listen(0, '127.0.0.1', () => resolve(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch();
   try {
+    await taskNotice(browser, base, engine, true);
+    await taskNotice(browser, base, engine, false);
+    engine.chat.history = fx.historyMessages(CWD);
+    engine.chat.events = [];
     await computer(browser, base, engine);
     await phone(browser, base, engine);
     await chinese(browser, base, engine);

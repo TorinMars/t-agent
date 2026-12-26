@@ -25,10 +25,10 @@ const stamp = value => {
   return Number.isFinite(number) && number > 0 ? number : null;
 };
 
-// Text the transcript keeps as a "user" message that the person never typed: reminders and command wrappers.
-function userText(raw) {
+// Text the transcript keeps as a "user" message that the person never typed: reminders and command wrappers. `human`: Claude Code says the person sent it.
+function userText(raw, human = false) {
   let text = String(raw).replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
-  if (!text || text.startsWith('Caveat:') || text.startsWith('<local-command')) return { skip: true };
+  if (!text || text.startsWith('Caveat:') || text.startsWith('<local-command') || /^<bash-std(out|err)>[\s\S]*<\/bash-std(out|err)>$/.test(text)) return { skip: true };
   if (text.startsWith('[Request interrupted')) return { note: 'Interrupted' };
   if (text.startsWith('This session is being continued from a previous conversation')) return { divider: 'Context compacted' };
   const command = /<command-name>([\s\S]*?)<\/command-name>/.exec(text);
@@ -36,7 +36,48 @@ function userText(raw) {
     const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(text);
     text = [command[1].trim(), args ? args[1].trim() : ''].filter(Boolean).join(' ');
   }
+  const bash = /^<bash-input>([\s\S]*)<\/bash-input>$/.exec(text); // a `!` command of the terminal view
+  if (bash) text = `! ${bash[1].trim()}`;
+  // Claude Code wraps what the person pasted in tags; the paste is theirs, the tags are not.
+  if (human) text = text.replace(/<\/?pasted_content(?: id="[^"<>]*")?>/g, '').trim();
   return { text };
+}
+
+// ── Background task notices ──
+// When a background task ends, Claude Code writes a `user` entry that holds a <task-notification> element ("History" in docs/design/claude-chat.md).
+// The conversation shows one dim note for it, never the person's message.
+const NOTICE = /<task-notification>[\s\S]*?<\/task-notification>/g;
+// For an entry without an origin: the message as a whole is one such element (a message that only names the tag is the person's).
+const WHOLE_NOTICE = /^<task-notification>(?:(?!<\/task-notification>)[\s\S])*<\/task-notification>$/;
+const tagOf = (xml, name) => { const found = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(xml); return found ? found[1].trim() : ''; };
+const ENTITIES = { '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&amp;': '&' };
+function noticeNote(status, summary) {
+  const said = String(summary || '').replace(/&(?:lt|gt|quot|apos|amp);/g, entity => ENTITIES[entity]).replace(/\s+/g, ' ').trim().slice(0, 300);
+  const failed = status === 'failed';
+  const text = said || (failed ? 'Background task failed' : status === 'stopped' || status === 'killed' ? 'Background task stopped' : 'Background task finished');
+  return { text, tone: failed ? 'error' : 'dim', raw: Boolean(said) }; // `raw`: Claude Code's own words, shown untranslated
+}
+// History and the live event can both tell of one end of a task: the same task within this time is one note.
+const SAME_END_MS = 60000;
+const sameEnd = (a, b) => a.task && a.task === b.task && (!a.at || !b.at || Math.abs(a.at - b.at) < SAME_END_MS);
+
+function historyNotices(state, text, ctx) {
+  const elements = text.match(NOTICE) || [''];
+  return elements.reduce((next, xml, n) => append(next, {
+    kind: 'note', key: `n:task:${ctx.uuid}:${n}`, detail: null, tag: null, task: tagOf(xml, 'task-id') || null, at: ctx.at,
+    ...noticeNote(tagOf(xml, 'status'), tagOf(xml, 'summary')),
+  }), state);
+}
+
+// The live stream says the end of a task as a system event. Claude Code starts a turn for it, whose first entry is the notice, only when no turn runs:
+// one that ends during a turn is handed to that turn and history has no entry of its own for it, so live shows none either. The ends of what a
+// sub-agent started, ambient tasks and tasks closed at a resume have no notice in the conversation.
+function liveNotice(state, message, at) {
+  if (isActive(state.state) || message.skip_transcript || message.reason) return state;
+  const call = state.items.find(item => item.kind === 'tool' && item.id === message.tool_use_id);
+  if (call && call.parent) return state;
+  const item = { kind: 'note', key: `n:task:live:${message.uuid || `${message.task_id}:${at}`}`, detail: null, tag: null, task: message.task_id || null, at, ...noticeNote(message.status, message.summary) };
+  return state.items.some(entry => entry.key === item.key || (entry.kind === 'note' && sameEnd(entry, item))) ? state : append(state, item);
 }
 
 // ── Items ──
@@ -115,13 +156,18 @@ function assistant(state, message, ctx) {
 }
 
 // A `user` message of the SDK or of the transcript: tool results, or (from the history only) what the person wrote.
-function userMessage(state, message, ctx, extra, fromHistory) {
+function userMessage(state, message, ctx, extra, fromHistory, origin = null) {
   const content = message && message.content;
   const results = Array.isArray(content) ? content.filter(block => block && block.type === 'tool_result') : [];
   if (results.length) return results.reduce((next, block) => toolResult(next, block, results.length === 1 ? extra : null, ctx.at), state);
   if (!fromHistory || ctx.parent) return state;
-  const read = userText(textOf(content));
+  const said = textOf(content);
+  const bare = said.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim();
+  if (origin === 'task-notification' || (!origin && WHOLE_NOTICE.test(bare))) return historyNotices(state, bare, ctx);
+  const read = userText(said, origin === 'human');
   const images = imagesOf(content);
+  // Any other origin than the person: only what Claude Code's own text stands for is shown.
+  if (origin && origin !== 'human' && !read.note && !read.divider) return state;
   if (read.skip && !images) return state;
   if (read.note) return addNote(state, read.note);
   if (read.divider) return append(state, { kind: 'divider', key: `d:${ctx.uuid}`, text: read.divider });
@@ -168,6 +214,7 @@ function sdk(state, message, at) {
   }
   if (message.type === 'auth_status') return message.error ? addNote(state, 'Sign-in problem', 'error', 'auth', String(message.error).slice(0, 300)) : state;
   if (message.type !== 'system') return state; // unknown types are ignored
+  if (message.subtype === 'task_notification') return liveNotice(state, message, at);
   if (message.subtype === 'compact_boundary') return append(state, { kind: 'divider', key: `d:${message.uuid || (notes += 1)}`, text: 'Context compacted' });
   if (message.subtype === 'api_retry') return addNote(state, 'Retrying the API request', 'dim', 'retry', `${message.attempt}/${message.max_retries}`);
   if (message.subtype === 'model_refusal_fallback') return addNote(state, 'Claude declined; answering with another model', 'dim', 'refusal', message.fallback_model || null);
@@ -260,14 +307,15 @@ function history(state, action) {
     const at = stamp(entry.timestamp);
     const ctx = { at, startedAt: null, parent: entry.parent_tool_use_id || null, uuid: entry.uuid };
     if (entry.type === 'assistant') page = assistant(page, entry.message, ctx);
-    else if (entry.type === 'user') page = userMessage(page, entry.message, ctx, entry.tool_use_result, true);
+    else if (entry.type === 'user') page = userMessage(page, entry.message, ctx, entry.tool_use_result, true, entry.origin || null);
   }
   // Results of the newer page that had no call yet.
   const keys = new Set(state.items.map(item => item.key));
   const users = new Set([...state.items, ...state.held].filter(item => item.kind === 'user').map(item => item.id));
   const blocks = new Set(state.items.filter(item => item.messageId && item.kind !== 'tool').map(item => `${item.messageId}|${item.kind}|${item.text}`));
   const stopped = cut([...page.items, ...state.items], state.tasks);
-  const older = page.items.filter(item => !keys.has(item.key) && !(item.kind === 'user' && users.has(item.id)) && !(item.messageId && blocks.has(`${item.messageId}|${item.kind}|${item.text}`)))
+  const ended = state.items.filter(item => item.kind === 'note' && item.task);
+  const older = page.items.filter(item => !keys.has(item.key) && !(item.kind === 'note' && ended.some(note => sameEnd(note, item))) && !(item.kind === 'user' && users.has(item.id)) && !(item.messageId && blocks.has(`${item.messageId}|${item.kind}|${item.text}`)))
     .map(item => (!isActive(state.state) && stopped(item) ? { ...item, status: 'stopped' } : item));
   const added = new Set(older.filter(item => item.kind === 'tool').map(item => item.id));
   const orphans = Object.fromEntries(Object.entries(page.orphans).filter(([id]) => !added.has(id)));

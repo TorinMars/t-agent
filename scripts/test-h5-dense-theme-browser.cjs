@@ -24,6 +24,7 @@ async function serve(route) {
   if (/^\/(js|css|vendor)\//.test(pathname)) return route.fulfill({ contentType: TYPES[path.extname(pathname)] || 'text/plain', body: fs.readFileSync(path.join(root, 'public', pathname)) });
   if (pathname === '/api/system/version') return json({ app_version: '2.101.0', boot_id: 'boot-a', engine_name: 'MacBook' });
   if (pathname === '/api/remote-servers') return json([]);
+  if (pathname === '/api/agent-config') return json({ schema: { claude: [] }, defaults: { claude: {} }, overrides: {}, status: {}, servers: [] });
   if (pathname === '/api/service-links') return json({ supported: true, links: [] });
   if (pathname === '/auth/me') return json({ effective_work_dir: '/home/me/tasks' });
   if (pathname === '/api/tasks') return json([{ id: 1, title: 'Alpha', status: 'doing', work_dir: '/home/me/tasks/Alpha' }]);
@@ -120,11 +121,11 @@ async function run(browser, phone) {
   await shot('header-more');
   await closeMenu('#h5-header-more-menu');
 
-  // A select's menu in Settings (New sessions: how a Claude session opens on this device).
+  // A select's menu in Settings (New sessions: the default thinking effort of a new session).
   await page.evaluate(() => window.H5UI.set({ settingsOpen: true, settingsTarget: null }));
   await openGroup(page, 'new-sessions');
   await settled(page);
-  await press(page.locator('#h5-session-view [role="combobox"], [role="combobox"]#h5-session-view, #h5-session-view').first());
+  await press(page.locator('#h5-session-defaults-effort [role="combobox"], [role="combobox"]#h5-session-defaults-effort, #h5-session-defaults-effort').first());
   await page.locator('[id^="menu-"] .MuiMenu-paper [role="option"]').first().waitFor();
   await settled(page);
   result.select = await menuLook(page, '[id^="menu-"] .MuiMenu-paper');

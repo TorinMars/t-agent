@@ -23,7 +23,7 @@ import OwnLink from '../../lib/own-link.js';
 import { createUndoableDeletes } from './undoable-delete.mjs';
 import { onShared, readShared, writeShared } from './shared-store.mjs';
 import { localForget, localGet, localSet } from './local-keys.mjs';
-import { createViewMemory, createViewSwitch } from './view-switch.mjs';
+import { createViewSwitch } from './view-switch.mjs';
 import { RAW_KINDS, kindOf } from './file-kinds.mjs';
 import { arrangeTasks, mergeOrder, moveKey, sameOrder, stepTarget } from './task-order.mjs';
 import { orderDevices } from './device-order.mjs';
@@ -89,8 +89,8 @@ ui.waiting = { track: trackWaiting }; // when each waiting session was first see
 ui.backendSwitch = { errorCode: backendErrorCode, failureText: backendFailure, keyMissingBackend: backendKeyMissing, pairRuns, switchRuns, forkRuns, forkDefault, switchView };
 // The prompt schedules bound to a session or a task, asked before a delete (bound-schedules.mjs; "Deleting a session" in docs/design/attention-prompt-schedules.md), for h5.js `deleteTerminal`, `taskDelete` and `taskArchive`.
 ui.boundSchedules = { BOUND_LIMIT_MS, PAUSE_REASON, sessionKey, taskKey, boundPath, mergeBound, boundQuestion, pausedNote };
-// The two views of a Claude session and what this device wants (view-switch.mjs): h5.js makes the controller with its own requests and sessions.
-ui.createViewSwitch = deps => createViewSwitch(deps, createViewMemory(window.TALocalKeys.storage()));
+// The two views of a Claude session (view-switch.mjs): h5.js makes the controller with its own requests and sessions.
+ui.createViewSwitch = createViewSwitch;
 ui.recent = { max: RECENT_MAX, key: recentKey, note: noteRecent, prune: pruneRecent, parse: parseRecent, edit: editRecent, replaced: replacedEntry }; // parse: the old per-browser list, imported once (h5.js)
 // Claude sessions on another backend (agent-backend.mjs, new-session-backend.mjs; "Agent backends" in docs/design/agent-backends.md), for h5.js: the New session chips and rows,
 // the create and resume bodies, the refusals.

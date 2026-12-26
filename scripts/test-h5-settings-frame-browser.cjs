@@ -124,7 +124,7 @@ async function testRowsAndColumn(browser) {
 }
 
 async function testIndex(browser) {
-  const { context, page, errors } = await openPage(browser, { height: 600 });
+  const { context, page, errors } = await openPage(browser, { height: 520 }) /* short: the second heading can scroll to the top */;
   await page.locator('#h5-settings-index').waitFor();
   const names = await entries(page);
   assert.ok(names.length >= 3, `entries: ${names}`);
@@ -142,7 +142,7 @@ async function testIndex(browser) {
   await page.waitForFunction(id => { const pane_ = document.querySelector('.h5-settings-body'); const top = document.getElementById(id).getBoundingClientRect().top - pane_.getBoundingClientRect().top; return Math.abs(top - 12) < 2 && document.activeElement.id === id; }, ids[1]);
   assert.deepEqual(await marked(page), [names[1]]);
   assert.equal(Math.round((await box(page, '#h5-settings-index')).top), Math.round(index.top), 'it stays in place');
-  await shot(page, 'frame-index-600');
+  await shot(page, 'frame-index-520');
   // The person scrolls: the mark follows.
   await page.mouse.move(pane.left + 100, pane.top + 100);
   await page.mouse.wheel(0, -5000);
@@ -156,10 +156,10 @@ async function testIndex(browser) {
   await openGroup(page, 'new-sessions');
   await page.locator('#h5-settings-index').waitFor();
   // A pane under 1040px has none, and it comes back with the room.
-  await page.setViewportSize({ width: 1300, height: 600 });
+  await page.setViewportSize({ width: 1300, height: 520 });
   await page.waitForFunction(() => !document.getElementById('h5-settings-index'));
   assert.equal(Math.round((await box(page, '.h5-settings-column')).width) <= 768, true);
-  await page.setViewportSize({ width: 1440, height: 600 });
+  await page.setViewportSize({ width: 1440, height: 520 });
   await page.locator('#h5-settings-index').waitFor();
   assert.deepEqual(errors, []);
   await context.close();

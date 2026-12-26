@@ -13,7 +13,6 @@ import { SkillsEverywhereHint, SkillsEverywhereSection } from './WantedSkills.js
 import { SharedRulesHint, SharedRulesSection } from './SharedRules.jsx';
 import { RestartContinueSection } from './RestartContinueSettings.jsx';
 import { AgentSkillsSection } from './AgentSkillsSettings.jsx';
-import { SessionViewSection } from './SessionViewSettings.jsx';
 import { Reminders } from './AttentionSettings.jsx';
 import { KeyHapticsSection } from './KeyboardSettings.jsx';
 import { MouseHandleSection } from './MouseHandleSettings.jsx';
@@ -69,7 +68,6 @@ export function NewSessionsGroup({ state, request }) {
       <InTab part="agent-config"><SessionDefaultsSection opened={opened} /></InTab>
       <SettingsPart name="sessions" title="Sessions">
         <InTab part="restart-continue"><RestartContinueSection opened={opened} /></InTab>
-        <InTab part="session-view"><SessionViewSection /></InTab>
       </SettingsPart>
       <SettingsPart
         name="rules-skills" title="Rules and skills on every device"

@@ -436,6 +436,7 @@ router.get(`${CHAT_ROUTE}/events`, async (req, res) => {
 });
 router.post(`${CHAT_ROUTE}/messages`, express.json({ limit: '72mb' }), forwardChat(req => `${chatPath(req)}/messages`, { success: 202 }));
 router.delete(`${CHAT_ROUTE}/queue/:messageId`, forwardChat(req => `${chatPath(req)}/queue/${encodeURIComponent(req.params.messageId)}`));
+router.post(`${CHAT_ROUTE}/queue/:messageId/now`, smallBody, forwardChat(req => `${chatPath(req)}/queue/${encodeURIComponent(req.params.messageId)}/now`));
 router.post(`${CHAT_ROUTE}/interrupt`, smallBody, forwardChat(req => `${chatPath(req)}/interrupt`));
 router.post(`${CHAT_ROUTE}/requests/:requestId`, smallBody, forwardChat(req => `${chatPath(req)}/requests/${encodeURIComponent(req.params.requestId)}`));
 router.post(`${CHAT_ROUTE}/settings`, smallBody, forwardChat(req => `${chatPath(req)}/settings`));

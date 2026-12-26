@@ -107,8 +107,17 @@ answer.
 
 While the main thread waits inside one tool call (a sub-agent in the foreground, a long command), a message waits for that call to end: Claude Code holds
 a message it is given during a call until the call ends, whatever its `priority` (`now` instead interrupts the call and ends the sub-agent), so handing
-it over earlier would only take away the take-back. The SDK's `backgroundTasks(toolUseId)` (Ctrl+B in the terminal) moves the call to the background
-and lets the message in; the host does not call it.
+it over earlier would only take away the take-back.
+
+**Send now.** The person can end that wait: `POST …/chat/queue/<id>/now` moves each call the main thread is inside to the background with the SDK's
+`backgroundTasks(toolUseId)` (Ctrl+B in the terminal) and then hands over the waiting `next` messages as a tool boundary does: all of them, in order.
+`later` messages stay. The host keeps the main thread's calls without a result. A call can be moved when Claude Code has said `task_started` with
+`is_backgrounded: false` for its id, so the host has no list of tools: seen with 2.1.358, a sub-agent has that at once, a shell command about 3 s after
+the call, an MCP tool never (`backgroundTasks` answers false). `send_now` (in the `queue` event and the snapshot) is true while a turn runs, a `next`
+message waits, no request is open, every running main-thread call can be moved and one of them has run for 2 s (`SEND_NOW_AFTER_MS`); a call that
+cannot move keeps the message waiting whatever else is moved. Without it, for a `later` message, and when Claude Code refuses or fails, the answer is
+409 `CHAT_NOTHING_TO_MOVE` and the message stays queued, with take-back. An engine without the route never says `send_now`, so the page needs no
+capability.
 
 ### Restart and update
 
@@ -147,11 +156,12 @@ On `/api/tasks`, `/v1/tasks` (token scope `terminal:execute`, the token's own ta
 
 | Call | Body and answer |
 | --- | --- |
-| `GET` | `{ ui: 'chat', session_id, live, state, error?, turn_started_at?, info, pending, queue, usage, todos, tasks, first_seq, last_seq }` |
+| `GET` | `{ ui: 'chat', session_id, live, state, error?, turn_started_at?, info, pending, queue, send_now, usage, todos, tasks, first_seq, last_seq }` |
 | `GET /events?after=<seq>` | Server-Sent Events, each `data` one `{ seq, at, type, … }`; `: ping` every 20 s |
 | `GET /history?before=<uuid>&limit=<n>` | `{ messages: [{ uuid, type, message, parent_tool_use_id, timestamp, tool_use_result? }], next }`, limit 100 (at most 500) |
 | `POST /messages` | `{ id, text, images?: [{ media_type, data }], files?: [{ name, media_type, data } \| { path }], priority?: 'next' \| 'later' }` -> 202 `{ id, queued }`; 200,000 characters, "Attachments", 50 queued and 64 MiB of attachments in the queue |
 | `DELETE /queue/<id>` | `{ ok: true }`, 409 `MESSAGE_NOT_QUEUED` |
+| `POST /queue/<id>/now` | `{ ok: true }`, "Send now"; 409 `MESSAGE_NOT_QUEUED` or `CHAT_NOTHING_TO_MOVE` (with `message`) |
 | `POST /interrupt` | `{ ok: true }`; the queue stays |
 | `POST /requests/<id>` | `{ decision: 'allow' \| 'deny', remember?, message?, answers?, mode_after? }` -> `{ ok: true }`; 409 `REQUEST_GONE`, 400 `INVALID_REQUEST_ANSWER` |
 | `POST /settings` | `{ model?, permission_mode?, effort? }` -> `{ info }`; 400 `INVALID_CHAT_SETTINGS`, 409 `CHAT_MODE_NOT_ALLOWED`, 502 `CHAT_SETTINGS_FAILED` |
@@ -172,7 +182,7 @@ runs the conversation), `TASK_ARCHIVED`, `CHAT_MESSAGE_INVALID`, `CHAT_MESSAGE_T
 
 `sdk` (`message`: the SDK message unchanged, unknown types included), `delta` (`message_id`, `index`, `kind` text, thinking or tool_input, `text`,
 `parent_tool_use_id`; merged to one per 50 ms and block, main thread only), `user` (`id`, `text`, `images` count, `files?` `[{ name, kind }]`,
-`source` page, session, schedule, widget or restart), `request`, `request_resolved` (`id`, `outcome`), `state` (`state`, `error?`, `turn_started_at?`), `queue` (`items`), `info` (`info`), `reset`
+`source` page, session, schedule, widget or restart), `request`, `request_resolved` (`id`, `outcome`), `state` (`state`, `error?`, `turn_started_at?`), `queue` (`items`, `send_now`), `info` (`info`), `reset`
 (`reason`, `session_id`: drop everything, read the snapshot and the history again), `usage` (`usage`), `todos` (`todos`), `tasks` (`tasks`),
 `switched` (`ui`). Queue items have `files?` too.
 

@@ -506,7 +506,8 @@ const BLOCK_SURFACE = theme => ({
     fontFeatureSettings: 'normal', pt: `${theme.chat.box.above}px`, [TOUCH]: { pt: `${theme.chat.box.aboveTouch}px` },
     // A request card stands on the box itself.
     '&[data-request]': { pt: 0, [TOUCH]: { pt: 0 } },
-    '& #h5-translate': { ...ROW_FORM(theme), flex: '0 0 auto', alignSelf: 'stretch', minHeight: theme.chat.box.line, [TOUCH]: { minHeight: theme.chat.box.lineTouch } },
+    // The field paints nothing of its own: the card is its surface. The row's background with its square corners would cover the card's rounded ones.
+    '& #h5-translate': { ...ROW_FORM(theme), bgcolor: 'transparent', flex: '0 0 auto', alignSelf: 'stretch', minHeight: theme.chat.box.line, [TOUCH]: { minHeight: theme.chat.box.lineTouch } },
     // The room above and below the text is the field's, not the textarea's: a box that scrolls then clips at the edge of a line.
     '& #h5-translate .h5-translate-input': { py: `${(theme.chat.box.line - theme.chat.box.textLine) / 2}px`, [TOUCH]: { py: `${(theme.chat.box.lineTouch - theme.chat.box.textLineTouch) / 2}px` } },
     '& #h5-translate .h5-translate-input textarea': { caretColor: 'currentColor' },

@@ -142,6 +142,8 @@ async function geometry(page, view, name) {
   const touch = Boolean(view.touch);
   assert.equal(g.prompts, 0, `no mark in a chat's box, ${what}`);
   assert.equal(g.inBox, 0, `the model and the mode are not in the box, ${what}`);
+  // The field paints no surface: its square corners would show past the box's rounded ones.
+  assert.equal(await page.locator('#h5-translate').evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)', `the field is see-through, ${what}`);
   near(g.box.height, touch ? 38 : 44, 1, `one line, ${what}`);
   // The box is the reading column, with a small margin on a narrow session area.
   const side = touch ? 4 : 8;

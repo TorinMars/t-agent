@@ -161,12 +161,12 @@ async function phoneChecks(browser, reduced) {
   const finger = fingers(page, context);
   const tag = reduced ? ' (reduced motion)' : '';
 
-  // The search icon: named, a 44px target, in the header.
+  // The search icon: named, in the header, a target 44px high and 36px wide (side by side with its neighbours; "UI design" in AGENTS.md).
   const icon = page.locator('#h5-search');
   assert.equal(await icon.getAttribute('aria-label'), 'Search');
   assert.equal(await icon.getAttribute('title'), 'Search');
   const box = await icon.boundingBox();
-  assert.ok(box.width >= 44 && box.height >= 44, `the icon is a 44px target: ${box.width}x${box.height}`);
+  assert.ok(box.width >= 36 && box.height >= 44, `the icon is a target at least 36px wide (side by side) and 44px high: ${box.width}x${box.height}`);
   assert.ok(await page.locator('.h5-header #h5-search').count(), 'it is in the header');
   // The names keep a usable width beside the new button.
   const nameWidth = await page.evaluate(() => document.getElementById('h5-title-switch').getBoundingClientRect().width);

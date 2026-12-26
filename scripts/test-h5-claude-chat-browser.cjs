@@ -277,6 +277,7 @@ async function sendNowButton(page, engine, name) {
   const posts = () => engine.chat.calls.filter(call => call.method === 'POST' && call.path.endsWith('/now'));
   const before = posts().length;
   const button = page.locator('.h5-chat-send-now');
+  engine.chat.push({ type: 'sdk', message: fx.assistant(`m-now-${name}`, [fx.toolUse(`toolu_now_${name}`, 'Bash', { command: 'sleep 30' })]) });
   engine.chat.setQueue([{ id: 'n1', text: 'First now', images: 0, priority: 'next' }, { id: 'n2', text: 'Second now', images: 0, priority: 'next' }]);
   await page.locator('.h5-chat-queued', { hasText: 'Second now' }).waitFor(WAIT);
   assert.equal(await button.count(), 0, 'no button without the field');
@@ -296,6 +297,7 @@ async function sendNowButton(page, engine, name) {
   await until(() => posts().length === before + 1, 'send now');
   assert.equal(posts().at(-1).path.endsWith('/queue/n1/now'), true);
   engine.chat.offerSendNow(false);
+  engine.chat.push({ type: 'sdk', message: fx.userResult(`toolu_now_${name}`, 'moved to the background') });
   engine.chat.handOver('n1');
   engine.chat.handOver('n2');
   await page.locator('.h5-chat-user', { hasText: 'Second now' }).waitFor(WAIT);

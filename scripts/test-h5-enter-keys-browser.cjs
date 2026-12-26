@@ -24,7 +24,7 @@ async function openPage(browser, { viewport, touch }) {
   await page.addInitScript(() => {
     window.sockets = [];
     window.WebSocket = class {
-      constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
+      constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); this.onmessage?.({ data: '$ ' }); }, 0); /* a shell's prompt: the input row lies on it */ }
       send(data) { this.sent.push(typeof data === 'string' ? data : new TextDecoder().decode(data)); }
       close() { this.readyState = 3; }
     };

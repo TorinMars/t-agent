@@ -52,7 +52,7 @@ async function openPage(browser, { touch = true, viewport = { width: 390, height
     window.__vibrations = [];
     Object.defineProperty(navigator, 'vibrate', { configurable: true, value: ms => { window.__vibrations.push(ms); return true; } });
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.resolve(), readText: () => Promise.resolve('') } });
-  }, { 'h5-handle-fade': 'off', 'h5-handle-fan-opens': '3', ...(zh ? { 'ta-lang': 'zh' } : {}), ...storage });
+  }, { 'h5-input-block': 'off', /* this window is measured over the classic bar: with the input row, a shell's lies on its prompt or a small key group stands in */ 'h5-handle-fade': 'off', 'h5-handle-fan-opens': '3', ...(zh ? { 'ta-lang': 'zh' } : {}), ...storage });
   await page.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });

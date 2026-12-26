@@ -16,20 +16,18 @@ const handleAt = (side, bottomFromArea) => {
   return { left, right: left + 44, top: bottom - 56, bottom };
 };
 
-test('a terminal session gets the row on a phone and on a computer: over the prompt for Claude, docked for any other terminal', async () => {
+test('a terminal session gets the row on a phone and on a computer: over the prompt, a shell as Claude', async () => {
   const { inputRowKind } = await load();
-  assert.equal(inputRowKind({ shown: true, agent: 'claude' }), 'prompt');
-  assert.equal(inputRowKind({ shown: true, agent: null }), 'dock', 'a plain shell');
-  assert.equal(inputRowKind({ shown: true, agent: 'codex' }), 'dock', 'a terminal without Claude\'s prompt row');
-  assert.equal(inputRowKind({ shown: false, agent: 'claude' }), null, 'nothing is shown');
-  assert.equal(inputRowKind({ shown: true, agent: 'claude', chat: true }), 'chat', 'a Claude chat: the same row under the conversation');
-  assert.equal(inputRowKind({ shown: true, agent: 'claude', chat: true, enabled: false }), null, 'the switch is off: the classic composer');
-  assert.equal(inputRowKind({ shown: true, agent: 'claude', enabled: false }), null, 'the switch is off: the classic bar');
-  assert.equal(inputRowKind({ shown: true, agent: null, enabled: false }), null);
+  assert.equal(inputRowKind({ shown: true }), 'prompt', 'every terminal: its input line, Claude\'s or a shell\'s');
+  assert.equal(inputRowKind({ shown: false }), null, 'nothing is shown');
+  assert.equal(inputRowKind({ shown: true, chat: true }), 'chat', 'a Claude chat: the same row under the conversation');
+  assert.equal(inputRowKind({ shown: true, chat: true, enabled: false }), null, 'the switch is off: the classic composer');
+  assert.equal(inputRowKind({ shown: true, enabled: false }), null, 'the switch is off: the classic bar');
+  assert.equal(inputRowKind({ shown: true, enabled: false }), null);
   assert.equal(inputRowKind(), null);
 });
 
-test('what is drawn: our row, the folded mark, nothing for a question or before a prompt row was seen, the docked row', async () => {
+test('what is drawn: our row, the folded mark, nothing for a question or before a prompt row was seen', async () => {
   const { rowMode } = await load();
   assert.equal(rowMode({ kind: null }), null);
   assert.equal(rowMode({ kind: 'prompt', open: true, placed: true }), 'open');
@@ -37,25 +35,21 @@ test('what is drawn: our row, the folded mark, nothing for a question or before 
   assert.equal(rowMode({ kind: 'prompt', open: true, placed: false }), 'none', 'no prompt row seen yet');
   assert.equal(rowMode({ kind: 'prompt', open: true, placed: true, question: true }), 'none', 'Claude asks');
   assert.equal(rowMode({ kind: 'prompt', open: false, placed: true, question: true }), 'none');
-  assert.equal(rowMode({ kind: 'dock', open: false, placed: false, question: true }), 'dock', 'a docked row is always there');
   assert.equal(rowMode({ kind: 'prompt' }), 'none', 'a new page: open, not placed yet');
   assert.equal(rowMode({ kind: 'prompt', open: true, placed: true, away: true }), 'none', 'another screen is in the prompt\'s place');
   assert.equal(rowMode({ kind: 'prompt', open: false, placed: true, away: true }), 'none', 'no folded mark either');
-  assert.equal(rowMode({ kind: 'dock', away: true }), 'dock');
   assert.equal(rowMode({ kind: 'chat', open: false, placed: false, question: true }), 'chat', 'a chat\'s row is always there, never folded, also while a request waits');
 });
 
-test('only the row on the prompt lies over the terminal', async () => {
+test('a terminal\'s row lies over the terminal, a chat\'s does not', async () => {
   const { rowOverTerminal } = await load();
-  assert.deepEqual(['open', 'collapsed', 'none', 'dock', 'chat', null].map(mode => rowOverTerminal(mode)), [true, true, true, false, false, false]);
+  assert.deepEqual(['open', 'collapsed', 'none', 'chat', null].map(mode => rowOverTerminal(mode)), [true, true, true, false, false]);
 });
 
-test('whose input the prompt mark shows', async () => {
+test('whose input the button on the mark hands over', async () => {
   const { rowOwner } = await load();
   assert.equal(rowOwner({ mode: 'open' }), 'ours');
-  assert.equal(rowOwner({ mode: 'collapsed', focused: true }), 'terminal');
-  assert.equal(rowOwner({ mode: 'dock', focused: true }), 'ours');
-  assert.equal(rowOwner({ mode: 'dock', focused: false }), 'idle');
+  assert.equal(rowOwner({ mode: 'collapsed' }), 'terminal');
   assert.equal(rowOwner({ mode: 'none' }), null);
   assert.equal(rowOwner(), null);
 });
@@ -75,11 +69,6 @@ test('a tap on the prompt mark hands the row over; a keyboard that is up is swap
   assert.deepEqual(promptTap({ mode: 'collapsed', touch: true, keyboard: 'terminal' }), { open: true, focus: 'field', keyboard: 'system' });
   // The terminal's keyboard up over our open row (shown from the floating window): folding keeps it.
   assert.deepEqual(promptTap({ mode: 'open', touch: true, keyboard: 'terminal' }), { open: false, focus: null, keyboard: 'terminal' });
-  // A docked row is never folded: the tap moves the focus between the field and the terminal.
-  assert.deepEqual(promptTap({ mode: 'dock', focused: true }), { open: true, focus: 'terminal', keyboard: null });
-  assert.deepEqual(promptTap({ mode: 'dock', focused: false }), { open: true, focus: 'field', keyboard: null });
-  assert.deepEqual(promptTap({ mode: 'dock', touch: true, focused: true }), { open: true, focus: 'terminal', keyboard: 'terminal' });
-  assert.deepEqual(promptTap({ mode: 'dock', touch: true, focused: false }), { open: true, focus: 'field', keyboard: 'system' });
   assert.deepEqual(promptTap({ mode: 'none', touch: true, keyboard: 'terminal' }), { open: true, focus: null, keyboard: 'terminal' }, 'nothing is drawn: nothing changes');
 });
 
@@ -159,7 +148,7 @@ test('the shortcut is Ctrl+; and nothing else', async () => {
 test('the browser request card keeps clear of the open row: at the bottom, under a row with a tall footer below it, above it, or on top in a window too short for both', async () => {
   const { requestPlace, REQUEST_GAP } = await load();
   assert.equal(REQUEST_GAP, 8);
-  // No open row (folded, docked, the classic bar): the card keeps 8px from the bottom and is not on top.
+  // No open row (folded, the classic bar): the card keeps 8px from the bottom and is not on top.
   assert.deepEqual(requestPlace({ areaHeight: 600, cardHeight: 150, box: null }), { bottom: 8, over: false });
   assert.deepEqual(requestPlace({ areaHeight: 600, cardHeight: 0, box: { bottom: 96, top: 152 } }), { bottom: 8, over: false }, 'a card not measured yet changes nothing');
   // The box at its default place (96px, 56px high): the card is above it, 8px clear.
@@ -295,4 +284,13 @@ test('the prompt is gone only after a settle time without it at the live bottom,
   gate.reset(); // another session is shown
   timers.run(1000);
   assert.deepEqual(heard, [true, false], 'the wait ends with its session');
+});
+
+test('without the row a touch screen keeps the terminal\'s keyboard: in a shell always, in Claude only after a prompt was seen', async () => {
+  const { keysWhenAway } = await load();
+  assert.equal(keysWhenAway({ away: false, had: true, agent: null }), false);
+  assert.equal(keysWhenAway({ away: true, had: false, agent: null }), true, 'a shell whose prompt is never recognised');
+  assert.equal(keysWhenAway({ away: true, had: false, agent: 'claude' }), false, 'a Claude session that is starting');
+  assert.equal(keysWhenAway({ away: true, had: true, agent: 'claude' }), true);
+  assert.equal(keysWhenAway(), false);
 });

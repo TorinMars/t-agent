@@ -44,7 +44,7 @@ export function activeInput({ row = null, hollow = false, typedIn = 'terminal' }
   if (row === 'chat') return 'field';
   if (row === 'open') return hollow ? 'terminal' : 'field';
   if (row === 'collapsed' || row === 'none') return 'terminal';
-  return typedIn === 'field' ? 'field' : 'terminal'; // the docked row and the classic bar: both inputs are there
+  return typedIn === 'field' ? 'field' : 'terminal'; // the classic bar: both inputs are there
 }
 
 // 'field' (our input, at its caret), 'terminal' (pasted into the upload's own terminal) or 'retain' (kept on screen for copying). `shown`: the session shown is

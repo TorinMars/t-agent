@@ -2152,7 +2152,6 @@ I18n.add({
   "Use the terminal's own input": "改用终端自己的输入",
   "Use the input line": "改用输入行",
   "The dialog field is not there any more; the text was not sent": "对话框里的输入框已经不在了，文字没有发送",
-  "Type in the input line": "在输入行里输入",
   "Terminal's input": "终端的输入框",
   "Hear the sentence": "听这句话",
   "Show first letter": "显示首字母",

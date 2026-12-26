@@ -1,6 +1,6 @@
 // The input row over the prompt ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md): in a terminal session, on a phone and on a
-// computer, the page's own draft input is ONE terminal row. In a Claude terminal it lies exactly on Claude's prompt row and follows it; in any other terminal it is
-// docked as one row under the terminal. The prompt mark at its left says whose input the row is and folds it. Pure: no React, no DOM, no storage
+// computer, the page's own draft input is ONE terminal row. It lies exactly on the input line of the program in the terminal (Claude's prompt, a shell's
+// prompt) and follows it. The button on the program's mark says whose input the row is and folds it. Pure: no React, no DOM, no storage
 // (test/input-block.test.js). The state around it (the switch, the open row, the mouse handle's box) is in input-block-state.mjs, the drawing in Terminal.jsx and
 // InputLine.jsx.
 //
@@ -19,44 +19,44 @@ export function boxSize(cell) {
   return { height: measured ? cell : BLOCK.ROW_FALLBACK, measured };
 }
 
-// Which row a session gets: 'prompt' (a Claude terminal: over Claude's prompt row), 'dock' (any other terminal: one row under it), 'chat' (a Claude chat: the
-// same row at the bottom of the page, between two rules, with footer rows of the page's own under it), or null (no session shown, or the device switch off:
-// the classic bottom bar or composer). The same on a phone and on a computer, at any width.
-export function inputRowKind({ shown = false, agent = null, chat = false, enabled = true } = {}) {
+// Which row a session gets: 'prompt' (a terminal, Claude's or a plain shell: over the program's input line), 'chat' (a Claude chat: a chat's input box at the
+// bottom of the page), or null (no session shown, or the device switch off: the classic bottom bar or composer). The same on a phone and on a computer, at any width.
+export function inputRowKind({ shown = false, chat = false, enabled = true } = {}) {
   if (!shown || enabled === false) return null;
-  if (chat) return 'chat';
-  return agent === 'claude' ? 'prompt' : 'dock';
+  return chat ? 'chat' : 'prompt';
 }
 
-// What `#h5-bottom` draws (`data-block`). Over the prompt: 'open' (our row), 'collapsed' (folded: only the prompt mark, over Claude's own), or 'none' while there
-// is no prompt row to lie on (Claude asks a question, the live screen shows something else in the prompt's place (`away`), or no prompt row was ever seen in this
-// session). Docked and in a chat the row is always there.
+// What `#h5-bottom` draws (`data-block`). Over the prompt: 'open' (our row), 'collapsed' (folded: only the button on the program's mark), or 'none' while there
+// is no prompt row to lie on (Claude asks a question, the live screen shows something else in the prompt's place (`away`: in a shell, a running command or a
+// full-screen program too), or no prompt row was ever seen in this session). In a chat the row is always there.
 export function rowMode({ kind = null, open = true, placed = false, question = false, away = false } = {}) {
   if (!kind) return null;
-  if (kind === 'dock' || kind === 'chat') return kind;
+  if (kind === 'chat') return kind;
   if (question || away || !placed) return 'none';
   return open ? 'open' : 'collapsed';
 }
 
-// Does the row lie inside the terminal area, over the terminal? Docked and in a chat it is a row of the page under that area.
-export const rowOverTerminal = mode => Boolean(mode) && mode !== 'dock' && mode !== 'chat';
+// Does the row lie inside the terminal area, over the terminal? In a chat it is part of the page under that area.
+export const rowOverTerminal = mode => Boolean(mode) && mode !== 'chat';
 
-// Whose input the prompt mark shows: 'ours' (green: the page's row), 'terminal' (red: the program's own input), or 'idle' (dim: a docked row without the focus).
-export function rowOwner({ mode = null, focused = false } = {}) {
+// Whose input the button on the program's mark hands over: 'ours' (the page's row) or 'terminal' (the program's own input).
+export function rowOwner({ mode = null } = {}) {
   if (mode === 'open') return 'ours';
   if (mode === 'collapsed') return 'terminal';
-  if (mode === 'dock') return focused ? 'ours' : 'idle';
   return null;
 }
 
-// A tap on the prompt mark (`touch`: touch input mode; `keyboard`: which keyboard is up there, 'system', 'terminal' or null; `focused`: the field has the focus).
+// Does a touch screen without the row still give the terminal's own keyboard (a tap on the terminal) and the small group of keys? `away`: no input line on the
+// screen; `had`: this terminal showed one before. A Claude session that is starting shows neither; any other terminal may never show a prompt we know (or
+// start inside a program), and must still be typed in.
+export const keysWhenAway = ({ away = false, had = false, agent = null } = {}) => Boolean(away && (had || agent !== 'claude'));
+// How long a tap on a shell's screen waits before it shows or hides the terminal's keyboard, so that a double tap copies instead.
+export const AWAY_TAP_MS = 400; // h5.js MULTI_TAP_MS
+
+// A tap on the button on the program's mark (`touch`: touch input mode; `keyboard`: which keyboard is up there, 'system', 'terminal' or null; `focused`: the field has the focus).
 // -> { open, focus, keyboard }: the row's next open state, where the focus goes ('field', 'terminal' or null: it stays) and, on a touch screen, the keyboard
 // that is up afterwards. A keyboard that is up is swapped for the other side's; none comes by itself. With a mouse the focus always follows.
 export function promptTap({ mode, touch = false, keyboard = null, focused = false } = {}) {
-  if (mode === 'dock') {
-    if (focused) return { open: true, focus: 'terminal', keyboard: touch ? 'terminal' : null };
-    return { open: true, focus: 'field', keyboard: touch ? 'system' : null };
-  }
   if (mode === 'open') {
     const up = touch && (keyboard === 'system' || focused);
     return { open: false, focus: touch ? null : 'terminal', keyboard: touch ? (up ? 'terminal' : keyboard) : null };

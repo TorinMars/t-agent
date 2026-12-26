@@ -119,7 +119,7 @@ async function session(browser, learn, options) {
       const box = document.getElementById('h5-terminal').getBoundingClientRect();
       const bar = document.getElementById('h5-bottom');
       const vv = window.visualViewport;
-      const bottom = Math.min(box.bottom, vv.offsetTop + vv.height, bar ? bar.getBoundingClientRect().top : Infinity);
+      const bottom = Math.min(box.bottom, vv.offsetTop + vv.height, bar && !bar.hasAttribute('data-block') ? bar.getBoundingClientRect().top : Infinity);
       return { left: Math.max(box.left, 0) + 8, top: Math.max(box.top, 0) + 8, right: Math.min(box.right, vv.width) - 8, bottom: bottom - 8 };
     }),
     stored: () => page.evaluate(key => localStorage.getItem(key), KEY),

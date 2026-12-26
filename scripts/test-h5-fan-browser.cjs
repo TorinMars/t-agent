@@ -48,7 +48,7 @@ async function openPage(browser, { touch = true, viewport = { width: 390, height
     if (url.pathname === '/api/tasks') return json([{ id: 1, title: 'Fix login', status: 'doing', work_dir: '/work/fix-login' }]);
     if (url.pathname === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
     if (url.pathname === '/api/tasks/terminal-activity' || url.pathname === '/api/tasks/terminal-subagents') return json({});
-    if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'h5-default', title: 'Terminal 1' }]);
+    if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'h5-default', title: 'Terminal 1', agent: 'claude' }]);
     if (url.pathname === '/api/oss/config') return json({ enabled: false });
     // The Learn deck of the study bubble (the Study button of the column): the setting is on (`studyOn`), nothing is due.
     // The Learn app on or off (`learnOn`); an older server has no `study_with_handle` in its settings (`noStudyField`).
@@ -117,7 +117,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       const box = document.getElementById('h5-terminal').getBoundingClientRect();
       const vv = window.visualViewport;
       const bottom = document.getElementById('h5-bottom');
-      const top = bottom ? bottom.getBoundingClientRect().top : Infinity;
+      const top = bottom && !bottom.hasAttribute('data-block') ? bottom.getBoundingClientRect().top : Infinity;
       return { left: Math.max(box.left, vv.offsetLeft), top: Math.max(box.top, vv.offsetTop), right: Math.min(box.right, vv.offsetLeft + vv.width), bottom: Math.min(box.bottom, vv.offsetTop + vv.height, top >= box.bottom ? Infinity : top) };
     });
     const openFan = async at => {
@@ -613,7 +613,7 @@ const EXPECTED = { // the action each lift runs: [name, ...args]
       const dcalls = () => dp.evaluate(() => window.__fan.splice(0));
       const point = () => dp.evaluate(() => { const b = document.querySelector('#h5-mouse-handle .h5-mouse-handle-bar').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
       const dbuttons = () => dp.evaluate(() => Object.fromEntries([...document.querySelectorAll('#h5-handle-fan .h5-fan-button')].map(el => { const r = el.getBoundingClientRect(); return [el.dataset.fanButton, { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }]; })));
-      const darea = () => dp.evaluate(() => { const box = document.getElementById('h5-terminal').getBoundingClientRect(); const bottom = document.getElementById('h5-bottom'); const top = bottom ? bottom.getBoundingClientRect().top : Infinity; return { left: box.left, top: box.top, right: box.right, bottom: Math.min(box.bottom, top >= box.bottom ? Infinity : top) }; });
+      const darea = () => dp.evaluate(() => { const box = document.getElementById('h5-terminal').getBoundingClientRect(); const bottom = document.getElementById('h5-bottom'); const top = bottom && !bottom.hasAttribute('data-block') ? bottom.getBoundingClientRect().top : Infinity; return { left: box.left, top: box.top, right: box.right, bottom: Math.min(box.bottom, top >= box.bottom ? Infinity : top) }; });
       const start1 = await point();
       await dp.mouse.move(start1.x, start1.y);
       await dp.mouse.down();

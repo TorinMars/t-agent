@@ -346,11 +346,10 @@ const SEND_SX = [TAP, theme => ({
 })];
 
 // The button that hands the row over (`#h5-row-prompt`). Whose input it is, is told by the cursor alone: ours has the green caret on an opaque row, the
-// terminal's own shows with its own cursor and no row. Over the program's input (`zone`) the button draws nothing: it lies on the program's own marker, the two
-// cells left of the text (`--h5-ib-mark`, Terminal.jsx `useRowPlace`), 44px high in touch input mode. Under a plain shell the docked row draws its mark: the
-// prompt glyph, green with the focus, dim without (`owner`: input-block.mjs `rowOwner`; the theme's `inputRow`). A click or tap folds our row away or brings it
-// back; with a pointer a drag that starts on the zone is given to the terminal, which selects text.
-const OWNER_NAME = { ours: 'Use the terminal\'s own input', terminal: 'Use the input line', idle: 'Type in the input line' };
+// terminal's own shows with its own cursor and no row. The button draws nothing: it lies on the program's own marker, the two cells left of the text
+// (`--h5-ib-mark`, Terminal.jsx `useRowPlace`), 44px high in touch input mode. A click or tap folds our row away or brings it back; with a pointer a drag
+// that starts on it is given to the terminal, which selects text.
+const OWNER_NAME = { ours: 'Use the terminal\'s own input', terminal: 'Use the input line' };
 const DRAG_SLOP = 4;
 // A press that moves is a selection, not a click: the button steps out of the way and the terminal under it gets the press where it began.
 function passDrag(event) {
@@ -367,29 +366,21 @@ function passDrag(event) {
   window.addEventListener('pointermove', move, true);
   window.addEventListener('pointerup', stop, true);
 }
-export function RowPrompt({ owner, zone = false, onTap }) {
+export function RowPrompt({ owner, onTap }) {
   const name = t(OWNER_NAME[owner] || OWNER_NAME.ours);
   return (
     <ButtonBase
-      className="h5-ib-prompt" id="h5-row-prompt" data-owner={owner || undefined} data-zone={zone ? '' : undefined} aria-label={name} title={owner === 'terminal' ? `${name} (${SHORTCUT_LABEL})` : owner === 'ours' ? `${name} (Esc)` : name}
-      aria-pressed={owner === 'ours'} aria-controls="h5-translate" onClick={onTap} onMouseDown={event => event.preventDefault()} onPointerDown={zone ? passDrag : undefined} sx={zone ? ZONE : PROMPT}
-    >
-      {zone ? null : <span className="h5-ib-glyph" aria-hidden="true">{'\u276f\u00a0'}</span>}
-    </ButtonBase>
+      className="h5-ib-prompt" id="h5-row-prompt" data-owner={owner || undefined} aria-label={name} title={owner === 'terminal' ? `${name} (${SHORTCUT_LABEL})` : owner === 'ours' ? `${name} (Esc)` : name}
+      aria-pressed={owner === 'ours'} aria-controls="h5-translate" onClick={onTap} onMouseDown={event => event.preventDefault()} onPointerDown={passDrag} sx={ZONE}
+    />
   );
 }
-const TAP_AREA = theme => ({ content: '""', position: 'absolute', left: -4, right: 0, top: `calc((var(--h5-ib-row) - ${theme.inputRow.tapTouch}px) / 2)`, height: theme.inputRow.tapTouch });
-const PROMPT = theme => ({
-  position: 'relative', flex: '0 0 auto', alignSelf: 'flex-start', display: 'block', height: 'var(--h5-ib-row)', p: 0, m: 0, borderRadius: 0, font: 'inherit', lineHeight: 'var(--h5-ib-row)', whiteSpace: 'pre', textAlign: 'left',
-  bgcolor: 'var(--h5-ib-bg, var(--h5-bg))', color: theme.inputRow.idle, overflow: 'visible', '@media (pointer: fine)': { cursor: 'pointer' },
-  '&[data-owner="ours"]': { color: theme.inputRow.ours },
-  [TOUCH]: { '&::after': TAP_AREA(theme) },
-});
+const TAP_AREA = theme => ({ content: '""', position: 'absolute', left: 0, right: 0, top: `calc((var(--h5-ib-row) - ${theme.inputRow.tapTouch}px) / 2)`, height: theme.inputRow.tapTouch });
 // On the first row of the program's input (a draft of ours grows above it).
 const ZONE = theme => ({
   position: 'absolute', right: '100%', bottom: 'calc((var(--h5-ib-lines, 1) - 1) * var(--h5-ib-row))', width: 'var(--h5-ib-mark, 2ch)', height: 'var(--h5-ib-row)', minWidth: 0, p: 0, m: 0, borderRadius: 0, overflow: 'visible',
   '@media (pointer: fine)': { cursor: 'pointer' },
-  [TOUCH]: { '&::after': { ...TAP_AREA(theme), left: 0 } },
+  [TOUCH]: { '&::after': TAP_AREA(theme) },
 });
 
 // The caption "Terminal's input" after a fold on a touch screen: at the right end of the folded row, or on the rule above it when the terminal's own input

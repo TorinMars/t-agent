@@ -93,7 +93,7 @@ async function openPage(browser, server, { viewport, touch = false, lang = 'en',
   await page.waitForFunction(() => window.sockets.length && window.sockets.at(-1).readyState === 1 && document.querySelector('.h5-xterm:not([hidden]) .xterm-rows'));
   // A Claude session has Claude's prompt between its two rules low on the screen: the input row lies on it.
   const claude = `${'\r\n'.repeat(14)}${'\u2500'.repeat(40)}\r\n\u276f\u00a0\r\n${'\u2500'.repeat(40)}\r\n  auto mode on\x1b[2A\r\x1b[2C`; // the cursor on the prompt row, as Claude Code leaves it
-  await page.evaluate(data => window.sockets.at(-1).emit(JSON.stringify({ type: 'history', data, cols: 80, rows: 24 })), terminal === 'Claude 1' ? claude : 'ready $ ');
+  await page.evaluate(data => window.sockets.at(-1).emit(JSON.stringify({ type: 'history', data, cols: 80, rows: 24 })), terminal === 'Claude 1' ? claude : `${'\r\n'.repeat(22)}ready $ `);
   await page.waitForTimeout(400);
   return { context, page, cdp: touch ? await context.newCDPSession(page) : null };
 }

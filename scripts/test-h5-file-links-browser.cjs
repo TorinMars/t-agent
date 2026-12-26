@@ -450,6 +450,9 @@ async function serve(route) {
           await remotePage.touchscreen.tap(p.x, p.y);
           await remotePage.waitForTimeout(700);
           assert.equal(await remoteSheet.isVisible(), false, `${text} is no link on an older Engine`);
+          // No link and no input line: the tap showed the terminal's keyboard, which moves the text. Put it away before the next tap.
+          await remotePage.evaluate(() => window.H5UI.actions.rowKeyboard(null));
+          await remotePage.waitForFunction(() => document.querySelector('.h5-xterm:not([hidden]) .xterm-rows > div').getBoundingClientRect().top > 0);
         }
         liveCwd = { cwd: '/elsewhere', relative: null };
         const p = await remotePoint('R3 ', 'x.js');

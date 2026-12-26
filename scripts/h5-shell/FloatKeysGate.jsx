@@ -9,6 +9,7 @@
 import { useLayoutEffect, useSyncExternalStore } from 'react';
 import { FloatKeysScreen } from './lazy-screens.jsx';
 import { askShown, floatShown, subscribe, toggleFloat } from './float-keys-state.mjs';
+import { keysWhenAway } from './input-block.mjs';
 import { columnStatus } from './session-state.mjs';
 import { isApp, shallowEqual } from './store.mjs';
 import { useStore } from './use-store.mjs';
@@ -19,7 +20,7 @@ const GATE = state => ({
   touch: state.input !== 'pointer',
   chat: Boolean(state.chat),
   question: columnStatus({ target: state.shownTarget }, { activity: state.terminalActivity }).kind || '',
-  away: Boolean(state.promptAway && state.terminalPromptHad),
+  away: keysWhenAway({ away: state.promptAway, had: state.terminalPromptHad, agent: state.terminalAgent }),
 });
 
 export function FloatKeysGate({ ui }) {

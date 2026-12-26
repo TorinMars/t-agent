@@ -50,7 +50,7 @@ function instrument() {
   };
   window.sockets = [];
   window.WebSocket = class {
-    constructor(url) { this.url = url; this.readyState = 0; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
+    constructor(url) { this.url = url; this.readyState = 0; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); this.onmessage?.({ data: '$ ' }); }, 0); /* a shell's prompt: the input row lies on it */ }
     send() {}
     close() { this.readyState = 3; }
   };

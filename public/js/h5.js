@@ -336,7 +336,7 @@
     if (ui.actions.placeInputRow) ui.actions.placeInputRow(); // the input row goes with its prompt row (Terminal.jsx `useRowPlace`)
   }
   ui.actions.holdTerminal = holdTerminalSize; // the floating keyboard came, changed its height or went (Terminal.jsx `OskFloat`)
-  // The input row lies over the terminal on a touch screen (`data-block` without the docked row): there the terminal's own keyboard floats.
+  // The input row lies over the terminal on a touch screen (`data-block` of a terminal): there the terminal's own keyboard floats.
   const rowFloats = () => !pointerMode() && ['open', 'collapsed', 'none'].includes(bottomArea.getAttribute('data-block'));
   const oskFloats = () => Boolean(ui.get().osk) && rowFloats();
   function oskCover() {
@@ -3644,10 +3644,12 @@
     const dots = window.devicePixelRatio || 1;
     ui.set({ terminalCell: Math.ceil(high * dots) / dots, terminalLook: { ...TERMINAL_THEME, font: TERMINAL_FONT_FAMILY, size } });
   }
-  // Where Claude's input line is on the shown terminal's screen, as the rows under it (`state.terminalPromptRow`), for the input row that follows it. Only while the
+  // Where the program's input line is on the shown terminal's screen, as the rows under it (`state.terminalPromptRow`), for the input row that follows it. Only while the
   // line mode is on (the shell then sets `ui.actions.followPrompt`), after a redraw of the screen (xterm's `onRender`, at most once a frame, so the row moves in the
-  // frame that shows the new rows). The recogniser is public/js/terminal-input-line.js, asked only about agent programs: a shell's prompt is not Claude's.
-  // `terminalPromptGone`: true, the live screen has no input line of the program; false, it has one; null, not read (scrolled back, or it cannot be told).
+  // frame that shows the new rows). The recogniser is public/js/terminal-input-line.js. A Claude session asks about agent programs only (a shell's prompt is not Claude's); every other terminal
+  // asks about all, agent ones first, so that a `claude` started by hand is found too, else the shell's own input line.
+  // `terminalPromptGone`: true, the live screen has no input line of the program; false, it has one; null, not read (scrolled back; for Claude also when it
+  // cannot be told: in a shell that is a running command, and the row goes). A shell's prompt on the alternate screen (a full-screen program's text) is none.
   // `terminalPromptHad`: this terminal has shown one before. The input is Claude's prompt or the text field of an option in one of its dialogs
   // (`terminalPromptKind`, 'prompt' | 'option'); `terminalPromptRow` counts the rows under its last one, `terminalPromptLines` its rows, `terminalPromptLeft`
   // is where its text begins and `terminalPromptCell` one column, both as shares of the width (the row covers the text's cells only). All but the row are kept
@@ -3660,8 +3662,10 @@
     let gone = null;
     if (!ui.actions.followPrompt && optionBox) leaveOptionBox(true); // the row no longer lies over a field
     if (ui.actions.followPrompt && window.TerminalInputLine && buffer.viewportY === buffer.baseY) {
-      const profiles = TerminalInputLine.PROFILES.filter(profile => profile.family === 'agent');
-      const found = TerminalInputLine.recognise(buffer, { cursorVisible: s.cursor.visible(), profiles });
+      const claude = ui.get().terminalAgent === 'claude';
+      const profiles = claude ? TerminalInputLine.PROFILES.filter(profile => profile.family === 'agent') : TerminalInputLine.PROFILES;
+      let found = TerminalInputLine.recognise(buffer, { cursorVisible: s.cursor.visible(), profiles });
+      if (found.profile === 'shell' && buffer.type === 'alternate') found = { state: 'none' };
       // `text`: does Claude's own input hold text (its grey suggestion is none)? The row's prompt mark says so while the row covers it.
       if (found.state === 'input' && found.kind !== 'search') {
         row = s.term.rows - 1 - found.lastRow;
@@ -3671,7 +3675,7 @@
         s.field = { kind: found.kind, lines: found.lastRow - found.firstRow + 1, left: found.column / s.term.cols, cell: 1 / s.term.cols };
         if (found.kind === 'option') enterOptionBox(s);
         else { s.optionDraft = null; if (optionBox && optionBox.s === s) leaveOptionBox(false); } // the dialog is over
-      } else if (found.state !== 'unknown') gone = true;
+      } else if (found.state !== 'unknown' || !claude) gone = true;
     }
     const had = Boolean(s.promptSeen);
     const kind = s.field ? s.field.kind : null;
@@ -3872,7 +3876,7 @@
     TerminalIme.attach(term, data => s.imePairs.forward(data)); // the Apple Chinese keyboard's spaces and punctuation, which xterm drops
     term.onResize(() => { if (!s.paused && !s.sync) sendResize(s); requestAnimationFrame(() => layoutWide(s)); }); // only the shown one (sendResize)
     term.onWriteParsed(() => { if (s.follow && session === s) followCursor(s); }); // the wide terminal keeps the cursor in view
-    term.onRender(() => readPromptRow(s)); // the input line follows Claude's prompt row
+    term.onRender(() => readPromptRow(s)); // the input line follows the program's prompt row
     let cursorFrame = 0;
     term.onCursorMove(() => { // the cursor decides how far the terminal is shifted while the keyboard is open
       if (!keyboardOpen || cursorFrame) return;
@@ -3890,7 +3894,7 @@
   }
   // With a keyboard (a computer, or a tablet with a hardware keyboard) the terminal that was just shown takes the focus, so typing goes there at once;
   // not when the person is typing somewhere else or a dialog is open. On a touch screen without a keyboard nothing is focused (no on-screen keyboard).
-  // While our input row lies open over Claude's prompt row it is where typing goes, so it takes the focus in the terminal's place; `own` asks for the
+  // While our input row lies open over the prompt row it is where typing goes, so it takes the focus in the terminal's place; `own` asks for the
   // terminal itself (the row was just handed to it).
   function focusTerminalSoon(s, own = false) {
     if (!deskKeys()) return;
@@ -6085,10 +6089,8 @@
     // layout, so only the growth beyond one line covers the terminal (the terminal is moved for it, never resized while typing).
     // The input row (`data-block`, Terminal.jsx): the bar floats over the terminal and keeps no room in the layout, and the terminal is never moved for it:
     // the row covers what it covers, the terminal does not change ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md).
-    // The docked row (`data-block="dock"`) keeps one row in the layout: what a draft of several lines grows beyond it lies over the terminal's last rows,
-    // and the terminal is not moved for it either.
     const block = bottomArea.getAttribute('data-block');
-    const overlap = block === 'dock' ? Math.max(0, translateInput.offsetHeight - oneLineInput) : block || chat ? 0 : pointerMode() ? Math.max(0, translateInput.offsetHeight - oneLineInput) : height;
+    const overlap = block || chat ? 0 : pointerMode() ? Math.max(0, translateInput.offsetHeight - oneLineInput) : height;
     const extra = block ? 0 : Math.max(0, overlap);
     if (overlap !== barOverlap) bottomArea.style.setProperty('--h5-bar-extra', `${overlap}px`);
     barOverlap = overlap;

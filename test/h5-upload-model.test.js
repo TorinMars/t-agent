@@ -89,7 +89,7 @@ test('the active input: our row unless it is folded, gone or drawing nothing; th
   assert.equal(activeInput({ row: 'collapsed', typedIn: 'field' }), 'terminal');
   assert.equal(activeInput({ row: 'none', typedIn: 'field' }), 'terminal');
   assert.equal(activeInput({ row: 'chat' }), 'field');
-  for (const row of ['dock', null]) {
+  for (const row of [null]) {
     assert.equal(activeInput({ row, typedIn: 'field' }), 'field');
     assert.equal(activeInput({ row, typedIn: 'terminal' }), 'terminal');
     assert.equal(activeInput({ row }), 'terminal', 'a person who was in neither: the terminal');

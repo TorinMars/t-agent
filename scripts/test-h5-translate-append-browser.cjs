@@ -110,7 +110,7 @@ async function press(page, input, button, text) {
 const translate = (page, input, text = 'one') => press(page, input, '#h5-translate-button', text);
 // The PTY size the page asked for last.
 const ptySize = page => page.evaluate(() => JSON.parse(window.sockets.at(-1).sent.filter(item => item.startsWith('{"type":"resize"')).at(-1)));
-// Uploads a picture with the row's "Upload image or file" and returns what the page typed for it.
+// Uploads a picture with the row's "Upload image or file", returns what the field got for it and empties the field.
 async function uploadImage(page) {
   const before = (await typedToTerminal(page)).length;
   // A computer: the row's tools menu; a phone: the handle's floating window of keys and tools.
@@ -118,13 +118,15 @@ async function uploadImage(page) {
   if (phone) await page.evaluate(() => window.H5UI.actions.toggleKeysTools());
   const pick = async () => { if (!phone) await page.locator('#h5-line-tools').click(); await page.locator(phone ? '#h5-float-keys [data-tool="image"]' : '#h5-line-image').click(); };
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), pick()]);
-  // The person is back in the terminal when the link arrives (the tools' menu puts the focus into the box), so it is typed there.
-  await page.evaluate(() => document.querySelector('.h5-xterm:not([hidden]) textarea').focus());
   await chooser.setFiles({ name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a', 'hex') });
-  await page.waitForFunction(count => window.sockets.at(-1).sent.filter(item => !item.startsWith('{')).length > count, before);
+  // The input row lies on the shown input line, so the link goes into our field, as in a Claude terminal.
+  await page.waitForFunction(() => document.getElementById('h5-translate-input').value.length > 0);
   await page.locator('.h5-upload-overlay').waitFor({ state: 'detached' });
+  const link = await page.locator('#h5-translate-input').inputValue();
+  await page.locator('#h5-translate-input').fill('');
   if (phone) await page.evaluate(() => window.H5UI.actions.toggleKeysTools());
-  return (await typedToTerminal(page)).slice(before);
+  assert.equal((await typedToTerminal(page)).length, before, 'nothing is typed into the terminal');
+  return link;
 }
 // Claude Code's input box holding the pasted link: the pointer and a no-break space, the link and its trailing space broken over rows of the terminal
 // width minus 4 (Claude Code's text column), the caret drawn inverse after the space. Returns the rows and the caret position.
@@ -142,7 +144,7 @@ async function imageLinkFlow(browser, device, label) {
   const { context, page, input } = await openPage(browser, device);
   const { cols } = await ptySize(page);
   await draw(page, ['previous answer', '─'.repeat(cols), `${CLAUDE}${NBSP}\x1b[7mT\x1b[27m\x1b[2mry "fix lint errors"\x1b[22m`, '─'.repeat(cols), '  \x1b[2m? for shortcuts\x1b[22m'], [2, 2], true);
-  assert.deepEqual(await uploadImage(page), [`\x1b[200~${LINK} \x1b[201~`], `${label}: the link and a trailing space go in as one bracketed paste, no Enter`);
+  assert.equal((await uploadImage(page)).trim(), LINK, `${label}: the link goes into the field, nothing is sent`);
   const { rows, caret } = claudeWithLink(cols);
   if (device === PHONE) assert.ok(rows.length > 5, `${label}: at ${cols} columns the link takes more than one row`);
   await draw(page, rows, caret, true);

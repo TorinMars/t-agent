@@ -85,7 +85,8 @@ async function draw(page, rows) {
   await page.evaluate(([x, y]) => window.sockets.at(-1).emit(`\r\x1b[2K\x1b[${y + 1};${x + 1}H`), [5, rows.length - 1]);
   await page.waitForFunction(text => !document.querySelector('.h5-xterm:not([hidden]) .xterm-rows').textContent.includes(text), sentinel);
 }
-const fill = async (input, text) => { await input.click(); await input.fill(text); };
+// Escape in the box folds the input row away, so it is opened again first.
+const fill = async (input, text) => { await input.page().evaluate(() => window.H5UI.actions.openInputRow?.()); await input.click(); await input.fill(text); };
 const pressTranslate = page => page.locator('#h5-translate-input').press('Alt+Enter');
 const pressSendArrow = page => page.locator('#h5-translate-send').click(); // the plain send, as typed
 const waitFor = async (check, label) => { for (let i = 0; i < 100; i += 1) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 50)); } throw new Error(`Timed out: ${label}`); };

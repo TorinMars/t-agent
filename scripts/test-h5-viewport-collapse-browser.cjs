@@ -89,7 +89,8 @@ const measure = page => page.evaluate(() => {
   const resizes = window.sockets.at(-1).sent.map(item => { try { return JSON.parse(item); } catch { return null; } }).filter(item => item && item.type === 'resize');
   return {
     pageHeight: document.documentElement.style.getPropertyValue('--h5-height'),
-    app: rect('.h5-app'), header: rect('.h5-header'), terminal: rect('.h5-terminal'), keys: rect('#h5-bottom'),
+    app: rect('.h5-app'), header: rect('.h5-header'), terminal: rect('.h5-terminal'), keys: rect('#h5-bottom'), floats: document.getElementById('h5-bottom').hasAttribute('data-block'), // the input row reserves nothing
+
     pinnedHeight: el.style.height, shift: el.style.transform, screen: Math.round(el.querySelector('.xterm-screen').getBoundingClientRect().height),
     resizes: resizes.length, lastResize: resizes.at(-1) || null, rowsSent: resizes.map(item => item.rows),
     focused: document.activeElement === document.getElementById('h5-translate-input'),
@@ -100,13 +101,15 @@ const measure = page => page.evaluate(() => {
 // The page's follow-up measurements run on its own timers, so the wait is a span of the page clock: it runs those timers at once, in order, instead of sleeping.
 const settle = async (page, ms = 300) => { await page.clock.runFor(ms); await page.waitForTimeout(150); }; // (the rest is real work: layout, the terminal's resize observer)
 const setReadings = (page, readings, fire = true) => page.evaluate(([r, f]) => window.setReadings(r, f), [readings, fire]);
+// The height the bottom bar takes from the terminal: none when the input row floats over it.
+const under = state => (state.floats ? 0 : state.keys.height);
 const describe = (name, state) => console.log(`  ${name}: page ${state.app.height}, terminal ${state.terminal.height}, header bottom ${state.header.bottom}, keys ${state.keys.top}-${state.keys.bottom}, last resize ${JSON.stringify(state.lastResize)}, ${state.resizes} sent`);
 // What a healthy full-height page looks like.
 function fullPage(state, what) {
   check(near(state.app.height, HEIGHT), `${what}: the page is full height (${state.app.height})`);
   check(state.terminal.height > 400, `${what}: the terminal box is usable (${state.terminal.height})`);
   check(near(state.keys.bottom, HEIGHT - state.bar), `${what}: the keys sit at the bottom, (${state.keys.bottom}, kept free ${state.bar})`);
-  if (!state.focused) check(state.keys.top >= state.terminal.bottom - 1, `${what}: the keys are under the terminal`); // a focused draft bar grows over the terminal
+  if (!state.focused && !state.floats) check(state.keys.top >= state.terminal.bottom - 1, `${what}: the keys are under the terminal`); // a focused draft bar grows over the terminal
   check(state.keys.top > state.header.bottom + 100, `${what}: the keys are not right under the header (${state.keys.top}, header ${state.header.bottom})`);
   check(state.pinnedHeight === '', `${what}: the terminal is not pinned`);
 }
@@ -127,7 +130,7 @@ async function runCase(browser, name, options, body) {
       describe('before', before);
       fullPage(before, 'at start');
       // Chromium has no safe areas here, so the header and the keys take 155px together; on the iPhone the same two boxes come to about 195 to 228px with the safe areas.
-      for (const reading of [before.header.height + before.keys.height, 200]) {
+      for (const reading of [before.header.height + under(before), 200]) {
         await setReadings(page, { visual: reading });
         await settle(page);
         const state = await measure(page);
@@ -155,7 +158,7 @@ async function runCase(browser, name, options, body) {
 
     await runCase(browser, 'a small reading that leaves the terminal box a few pixels', {}, async page => {
       const before = await measure(page);
-      const reading = before.header.height + before.keys.height + 30;
+      const reading = before.header.height + under(before) + 30;
       await setReadings(page, { visual: reading });
       await settle(page);
       const state = await measure(page);
@@ -304,7 +307,7 @@ async function runCase(browser, name, options, body) {
       const before = await measure(page);
       const collapse = height => page.evaluate(value => document.documentElement.style.setProperty('--h5-height', `${value}px`), height);
       for (const room of [0, 20, 40]) {
-        await collapse(before.header.height + before.keys.height + before.bar + room);
+        await collapse(before.header.height + under(before) + before.bar + room);
         await settle(page);
         const state = await measure(page);
         describe(`terminal box ${room}`, state);
@@ -312,7 +315,7 @@ async function runCase(browser, name, options, body) {
         check(state.resizes === before.resizes, `box of ${room}px: no PTY resize (rows sent: ${state.rowsSent.join(', ')})`);
       }
       // The terminal connects again while the box is collapsed: no size now, and the right one afterwards.
-      await collapse(before.header.height + before.keys.height + before.bar + 20);
+      await collapse(before.header.height + under(before) + before.bar + 20);
       await settle(page, 100);
       await page.evaluate(() => window.sockets.at(-1).onopen());
       await settle(page, 100);

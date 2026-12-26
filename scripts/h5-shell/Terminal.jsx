@@ -34,7 +34,7 @@ import { KEY, KEYS, KeyButtons, MORE_KEYS, useKeyPress, OskKeys } from './key-pa
 import { CHAT_SIZE, DENSE_SIZES, LAYER, TOUCH } from './theme.mjs';
 import { columnStatus } from './session-state.mjs';
 import { DURATION, EASING, play } from './motion.mjs';
-import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, inputRowKind, isOpenShortcut, onPromptRow, promptTap, requestPlace, rightInset, rowMode, rowOwner, QUESTION_SETTLE_MS, reopenAfterQuestion, clampBottom, createAwayGate, followWanted, tapBand } from './input-block.mjs';
+import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, inputRowKind, isOpenShortcut, onPromptRow, promptTap, requestPlace, rightInset, rowMode, rowOwner, QUESTION_SETTLE_MS, reopenAfterQuestion, clampBottom, createAwayGate, followWanted, keysWhenAway, tapBand, AWAY_TAP_MS } from './input-block.mjs';
 import { FoldNote, LineEnd, RowPrompt, RowStop, focusBox, inBar, useLineVoice } from './InputLine.jsx';
 import { OPTIONS_EVENT, fanOn, handleShown } from './handle-options.mjs';
 import { useTheme } from '@mui/material/styles';
@@ -330,10 +330,9 @@ const SINGLE_ROW = { boxSizing: 'border-box', height: 57, display: 'flex', align
 // ── The input row over the prompt ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md) ──
 // In a terminal session, on a phone and on a computer, the same `#h5-bottom` tree (nothing is remounted: h5.js and voice-input.js hold its elements) is restyled
 // with `data-block` (input-block.mjs `rowMode`):
-// - 'open': our row, one terminal row over Claude's prompt row, from the terminal's first text column to the right edge (InputLine.jsx);
-// - 'collapsed': folded, only the prompt mark, over Claude's own mark: the terminal's input shows;
-// - 'none': nothing is drawn (Claude asks a question, another screen is in the prompt's place, or no prompt row was seen yet);
-// - 'dock': a terminal without Claude's prompt: one row under the terminal, in the page layout;
+// - 'open': our row, one terminal row over the program's prompt row (Claude's or a shell's), from the terminal's first text column to the right edge (InputLine.jsx);
+// - 'collapsed': folded, only the button on the program's mark: the terminal's input shows;
+// - 'none': nothing is drawn (Claude asks a question, another screen is in the prompt's place, a shell runs a command, or no prompt row was seen yet);
 // - 'chat': a Claude chat ("The composer" in docs/design/claude-chat-page.md): the same row at the bottom of the page. What Claude Code draws around the row in
 //   a terminal is the page's here: a rule above and below it (one cell high each, the line in the middle) and the footer rows (chat/ChatFooter.jsx).
 // Over the prompt it is taken out of the page layout (`position: absolute`), so the terminal keeps the whole height and typing, growing and folding never resize
@@ -359,7 +358,7 @@ function drawnRow(screen, under) {
   return box && box.height > 0 ? box : null;
 }
 
-// Places the row over Claude's prompt row. `floating`: the row is over the terminal (not docked); `promptRow`: the rows under Claude's prompt row (h5.js
+// Places the row over the prompt row. `floating`: the row is over the terminal (a terminal session's); `promptRow`: the rows under that prompt row (h5.js
 // `readPromptRow`), null while it is not known; `session`: the one shown, so a place is never kept from another session.
 function useRowPlace(root, ui, floating, mode, cell, promptRow, field, session) {
   const now = useRef({});
@@ -441,7 +440,7 @@ function useRowShown(root, mode, session, pointer, opening) {
   }, [mode, session, pointer, root, opening]);
 }
 
-// Is Claude's prompt gone from the live screen (input-block.mjs `createAwayGate`)? The settled answer is shared as `state.promptAway` (FloatKeysGate.jsx).
+// Is the program's prompt gone from the live screen (input-block.mjs `createAwayGate`)? The settled answer is shared as `state.promptAway` (FloatKeysGate.jsx).
 function usePromptAway(ui, floating, session, gone) {
   const gate = useRef(null);
   if (!gate.current) gate.current = createAwayGate({ onChange: promptAway => ui.set({ promptAway }) });
@@ -472,7 +471,7 @@ const BLOCK_SURFACE = theme => ({
   color: 'var(--h5-ib-fg, var(--h5-text))', fontFamily: 'var(--h5-ib-font, monospace)', fontSize: 'var(--h5-ib-size, 13px)', fontWeight: 400, lineHeight: ROW, letterSpacing: 0, fontVariantLigatures: 'none',
   '& #h5-actions': { position: 'absolute', left: 0, bottom: 0, width: '1px', height: '1px', overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none', p: 0 },
   // Over xterm's helper layer (z-index 5): its hidden textarea is one cell wide at the program's cursor, which is where the row begins.
-  '&:not([data-block="dock"]):not([data-block="chat"])': { position: 'absolute', zIndex: LAYER.row },
+  '&:not([data-block="chat"])': { position: 'absolute', zIndex: LAYER.row },
   '&[data-block="collapsed"], &[data-block="none"]': {
     width: 'auto', height: ROW,
     '& #h5-translate': { width: 0, minWidth: 0, flex: '0 0 0', ...COLLAPSED },
@@ -498,17 +497,6 @@ const BLOCK_SURFACE = theme => ({
     // (Under `#h5-translate`: the row's own colours for the hint, `ROW_FORM`, would otherwise win and print it over the program's text.)
     '& #h5-translate #h5-translate-input, & #h5-translate .h5-translate-input textarea': { caretColor: 'transparent', '&::placeholder': { color: 'transparent' } },
     '& .h5-ib-end': { visibility: 'hidden' },
-  },
-  // Docked under a terminal without Claude's prompt: one row of the page layout in the terminal's colours. A draft of several lines grows upward over the
-  // terminal (`--h5-bar-extra`, h5.js `syncBar`), which is not resized for it; the terminal's own keyboard (touch) takes its room under the row.
-  '&[data-block="dock"]': {
-    position: 'relative', flex: '0 0 auto', flexWrap: 'wrap', alignItems: 'flex-start', bgcolor: 'var(--h5-ib-bg, var(--h5-bg))',
-    pl: `${theme.inputRow.dockPad}px`, pt: `${theme.inputRow.dockPad}px`,
-    '& .h5-ib-prompt, & #h5-translate': { mb: `${theme.inputRow.dockPad}px` },
-    // (A draft of several lines lies over the terminal: the column above the mark is covered with it.)
-    '& .h5-ib-prompt': { alignSelf: 'flex-end', '&::before': { content: '""', position: 'absolute', left: -theme.inputRow.dockPad, right: 0, bottom: '100%', height: 'var(--h5-bar-extra, 0px)', bgcolor: 'var(--h5-ib-bg, var(--h5-bg))' } },
-    '& #h5-translate': { ...ROW_FORM(theme), mt: 'calc(var(--h5-bar-extra, 0px) * -1)' },
-    '& #h5-osk': { flex: '1 0 100%' },
   },
   // A chat, in the page layout ("The input box and the rows under it" in docs/design/claude-chat-page.md): the input box, a card as wide as the
   // conversation's reading column (`CHAT_CARD`: the images that wait, the draft and its controls), under it the two rows of facts and, in an empty chat,
@@ -586,7 +574,7 @@ export function BottomArea({ ui }) {
   const pointer = state.input === 'pointer'; // a computer: a real keyboard and a mouse
   const enabled = useSyncExternalStore(subscribeBlock, blockEnabled, () => true);
   const open = useSyncExternalStore(subscribeBlock, blockOpen, () => true);
-  const kind = inputRowKind({ shown: Boolean(state.shown) && !state.idle, agent: state.terminalAgent, chat: state.chat, enabled });
+  const kind = inputRowKind({ shown: Boolean(state.shown) && !state.idle, chat: state.chat, enabled });
   const block = Boolean(kind);
   const floating = kind === 'prompt';
   // A prompt row was seen in this session: the row has a place (kept while the terminal is scrolled back into its history).
@@ -607,13 +595,15 @@ export function BottomArea({ ui }) {
   const opening = useRef(null);
   useRowPlace(root, ui, floating, mode, state.terminalCell, state.terminalPromptRow, { left: state.terminalPromptLeft, column: state.terminalPromptCell, lines: state.terminalPromptLines, option }, state.shown);
   useRowShown(root, mode, state.shown, pointer, opening);
-  // While the row lies over the prompt h5.js looks for Claude's prompt row after each redraw of the terminal; it is told so here.
+  // While the row lies over the prompt h5.js looks for the program's prompt row after each redraw of the terminal; it is told so here.
   useLayoutEffect(() => {
     if (!floating) return undefined;
     ui.actions.followPrompt = true;
     if (ui.actions.readPromptRow) ui.actions.readPromptRow();
     return () => { delete ui.actions.followPrompt; if (ui.actions.readPromptRow) ui.actions.readPromptRow(); };
   }, [ui, floating]);
+  // Which programs are asked about follows the session's kind, which may be known only after its screen was drawn: read again then.
+  useLayoutEffect(() => { if (floating && ui.actions.readPromptRow) ui.actions.readPromptRow(); }, [ui, floating, state.terminalAgent, state.shown]);
   // The row is one terminal row in the terminal's own look (h5.js measures the cell and publishes the colours and font): the variables of `BLOCK_SURFACE`.
   const size = boxSize(state.terminalCell);
   const look = state.terminalLook;
@@ -628,7 +618,7 @@ export function BottomArea({ ui }) {
   } : undefined;
   useLayoutEffect(() => { if (block && ui.actions.refitDraft) ui.actions.refitDraft(); }, [ui, block, mode, size.height, look]); // the draft's rows are measured again
   const chatRow = mode === 'chat';
-  const lineOn = boxOpen || mode === 'dock' || chatRow; // our row is drawn
+  const lineOn = boxOpen || chatRow; // our row is drawn
   // (A chat asks with its own card, and what is sent meanwhile waits: its row takes everything.)
   const voice = useLineVoice(ui, { block, open: lineOn, question: chatRow || option ? '' : state.question || (away ? 'away' : ''), target: state.shown, fixed: chatRow });
   // The tools of the row with a mouse: its right click menu (CompactTools), opened where the pointer is. A touch screen keeps the long press for the
@@ -654,14 +644,11 @@ export function BottomArea({ ui }) {
   // The row is handed to the other side (input-block.mjs `promptTap`): the open state, the focus and, on a touch screen, the keyboard (h5.js `rowKeyboard`
   // swaps the two in place).
   const hand = useCallback(next => {
-    const { mode: from } = modeNow.current;
-    if (from !== 'dock') {
-      if (next.open) opening.current = { focus: next.focus === 'field' };
-      setBlockOpen(next.open);
-    }
+    if (next.open) opening.current = { focus: next.focus === 'field' };
+    setBlockOpen(next.open);
     const active = document.activeElement;
     if (next.focus !== 'field' && active && active.blur && root.current && root.current.contains(active)) active.blur();
-    if (next.focus === 'field' && (from === 'dock' || blockOpen())) focusBox();
+    if (next.focus === 'field' && blockOpen()) focusBox();
     if (next.focus === 'terminal' && ui.actions.focusTerminal) ui.actions.focusTerminal(true);
     if (!modeNow.current.pointer && ui.actions.rowKeyboard) ui.actions.rowKeyboard(next.keyboard);
   }, [ui]);
@@ -679,7 +666,7 @@ export function BottomArea({ ui }) {
     if (now.mode !== 'open') return;
     hand(promptTap({ mode: 'open', touch: !now.pointer, keyboard: now.keyboardUp, focused: document.activeElement === document.getElementById('h5-translate-input') }));
   }, [hand]);
-  // A touch screen, folded: a tap on the terminal's own input (Claude's prompt row) shows the terminal's keyboard, and a second one hides it. The terminal
+  // A touch screen, folded: a tap on the terminal's own input (the prompt row) shows the terminal's keyboard, and a second one hides it. The terminal
   // itself is not covered: the tap is heard on the terminal area, and everything else of it stays the terminal's.
   useEffect(() => {
     if (mode !== 'collapsed' || pointer) return undefined;
@@ -706,9 +693,9 @@ export function BottomArea({ ui }) {
     return () => { delete ui.actions.onFoldedPrompt; };
   }, [ui, mode, pointer, state.terminalPromptRow, state.terminalCell, state.terminalPromptLines]);
   const [tapped, setTapped] = useState(false); // our empty row over typed text was tapped (`hollow`)
-  // A touch screen, our row drawn (over the program's input or docked; a chat's input box is its own target, `CARD_EVENTS`): a tap near its line is a tap on it (input-block.mjs `tapBand`). Nothing is
+  // A touch screen, our row drawn (over the program's input; a chat's input box is its own target, `CARD_EVENTS`): a tap near its line is a tap on it (input-block.mjs `tapBand`). Nothing is
   // added to the page, so a drag, a long press and every control keep what they do; only a tap on the terminal or on the empty room around the row is taken.
-  const banded = !pointer && (mode === 'open' || mode === 'dock');
+  const banded = !pointer && mode === 'open';
   useEffect(() => {
     if (!banded) return undefined;
     const taken = event => {
@@ -716,7 +703,7 @@ export function BottomArea({ ui }) {
       if (!target || target.closest('button, a, input, textarea, label, summary, [role="button"], [role="menu"], [role="dialog"], .MuiCard-root')) return false;
       const bar = root.current;
       if (!bar || !(target === bar || target.closest('.h5-xterm'))) return false;
-      const line = (mode === 'open' ? bar : document.getElementById('h5-translate')).getBoundingClientRect();
+      const line = bar.getBoundingClientRect();
       const band = tapBand({ top: line.top, bottom: line.bottom });
       return Boolean(band) && event.clientY >= band.top && event.clientY < band.bottom;
     };
@@ -729,25 +716,35 @@ export function BottomArea({ ui }) {
       focusBox();
     };
     document.addEventListener('mousedown', press, true);
-    document.addEventListener('click', tap, true);
-    return () => { document.removeEventListener('mousedown', press, true); document.removeEventListener('click', tap, true); };
+    // After the terminal's own click handler (h5.js: a double tap selects a word): the focus taken before it would blur xterm, which draws its rows anew, and
+    // the click's target would be gone. In a shell the line above the input is output a person taps to copy.
+    document.addEventListener('click', tap);
+    return () => { document.removeEventListener('mousedown', press, true); document.removeEventListener('click', tap); };
   }, [banded, mode, state.terminalCell]);
-  // Another screen in the prompt's place, on a touch screen: a tap on the terminal shows the terminal's keyboard, and a second one hides it (the small group of
-  // keys for the list is FloatKeysGate.jsx's).
-  const tapForKeys = away && !pointer && !state.question && state.terminalPromptHad;
+  // Another screen in the prompt's place (in a shell: a command, a full-screen program, no prompt seen), on a touch screen: a tap on the terminal shows the
+  // terminal's keyboard, and a second one hides it (the small group of keys is FloatKeysGate.jsx's).
+  const tapForKeys = !pointer && !state.question && keysWhenAway({ away, had: state.terminalPromptHad, agent: state.terminalAgent });
   useEffect(() => {
     if (!tapForKeys) return undefined;
     const area = document.getElementById('h5-terminal');
     if (!area) return undefined;
+    const toggle = () => { if (ui.actions.rowKeyboard) ui.actions.rowKeyboard(modeNow.current.keyboardUp === 'terminal' ? null : 'terminal'); };
+    let waiting = 0;
     const tap = event => {
       if (event.target.closest && event.target.closest('#h5-bottom, #h5-osk-float, #h5-float-ask, #h5-session-request, #h5-lost-banner, button, a, [role="button"]')) return;
       const selection = window.getSelection && window.getSelection();
       if (selection && !selection.isCollapsed) return;
-      if (ui.actions.rowKeyboard) ui.actions.rowKeyboard(modeNow.current.keyboardUp === 'terminal' ? null : 'terminal');
+      if (state.terminalAgent === 'claude') { toggle(); return; }
+      // A shell: a tap on a link (xterm marks its element while one is under the pointer) only opens it, and a second tap within the wait is a double
+      // tap, which copies; the keyboard would move the text under both.
+      const second = waiting;
+      clearTimeout(waiting);
+      waiting = 0;
+      if (!second && !area.querySelector('.h5-xterm:not([hidden]) .xterm-cursor-pointer')) waiting = setTimeout(() => { waiting = 0; toggle(); }, AWAY_TAP_MS);
     };
     area.addEventListener('click', tap);
-    return () => area.removeEventListener('click', tap);
-  }, [ui, tapForKeys]);
+    return () => { clearTimeout(waiting); area.removeEventListener('click', tap); };
+  }, [ui, tapForKeys, state.terminalAgent]);
   // Claude's question, or another screen in its prompt's place, hides an open row and remembers it; when both are over the row comes back, with the focus
   // (input-block.mjs `reopenAfterQuestion`): not after a change of session, not with the focus when that moved outside the terminal area and the row (a dialog,
   // the search field), and after another screen only if the row had it.
@@ -786,7 +783,7 @@ export function BottomArea({ ui }) {
     }, Math.max(0, asked.current.over + QUESTION_SETTLE_MS - Date.now()));
     return () => clearTimeout(timer);
   }, [state.question, away, held]);
-  // h5.js folds the row with Esc in the draft field (it also moves the focus to the terminal there). A docked row only lets the focus go. `openInputRow`:
+  // h5.js folds the row with Esc in the draft field (it also moves the focus to the terminal there). `openInputRow`:
   // a folded row comes back with the focus (the "Draft keyboard" key of the handle's floating window, h5.js `toggleDraftKeyboard`).
   useEffect(() => {
     ui.actions.collapseInputBlock = () => { if (modeNow.current.mode === 'open') setBlockOpen(false); };
@@ -874,7 +871,7 @@ export function BottomArea({ ui }) {
   // Typing in the draft box with the phone's own keyboard up (the user's rule, 2026-11-20): the function key row and the tools row step aside, so only
   // the draft box and its send actions sit above the keyboard. They are hidden with CSS, never unmounted (h5.js and voice-input.js hold their elements).
   const typing = !rowTree && state.keyboard === 'draft' && state.softKeyboard;
-  const owner = rowOwner({ mode, focused: state.keyboard === 'draft' });
+  const owner = rowOwner({ mode });
   // The "+" of our row: on a computer the tools' menu, opened at the button (the right click opens the same); on a touch screen only while the handle is
   // hidden, its fan is off, or no handle is drawn at all (a chat never has one), where it shows the handle's floating window of keys and tools (built with the handle: only when that action is there).
   const handleOptions = useSyncExternalStore(subscribeHandleOptions, handleOptionsNow, () => 'on');
@@ -900,12 +897,12 @@ export function BottomArea({ ui }) {
       data-idle={state.idle ? '' : undefined}
       data-chat={state.chat ? '' : undefined} data-request={chatRow && state.chatView && state.chatView.request ? '' : undefined}
       // A chat's bar with the row switched off is its classic composer: a rounded field in the middle of the column (`CHAT_BAR`).
-      sx={block ? [BAR_SURFACE, BLOCK_SURFACE, chatRow ? chatFoot(pointer, state.softKeyboard) : null, mode === 'dock' && !pointer && !state.softKeyboard && !state.osk ? { pb: 'env(safe-area-inset-bottom)' } : null] : state.chat ? [CHAT_BAR, { pt: state.chatView && state.chatView.request ? 0 : 0.5, pb: pointer || state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)' }] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', ...DRAFT_ON, ...TYPING_HIDES_ROWS }}
+      sx={block ? [BAR_SURFACE, BLOCK_SURFACE, chatRow ? chatFoot(pointer, state.softKeyboard) : null] : state.chat ? [CHAT_BAR, { pt: state.chatView && state.chatView.request ? 0 : 0.5, pb: pointer || state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)' }] : pointer ? { ...BAR_SURFACE, ...SINGLE_ROW } : { ...BAR_SURFACE, pb: state.softKeyboard ? 0 : 'env(safe-area-inset-bottom)', marginTop: 'calc(var(--h5-bar-extra, 0px) * -1)', ...DRAFT_ON, ...TYPING_HIDES_ROWS }}
     >
       {list}
       <UploadRow ui={ui} />
-      {/* A chat has no mark: its input box is its own. Over the program's input the mark is the program's own, with an invisible button on it; a docked row draws its mark; a dialog's field has none. */}
-      {!chatRow && block && !option ? <RowPrompt owner={owner} zone={floating} onTap={tapPrompt} /> : null}
+      {/* A chat has no mark: its input box is its own. Over the program's input the mark is the program's own, with an invisible button on it; a dialog's field has none. */}
+      {floating && !option ? <RowPrompt owner={owner} onTap={tapPrompt} /> : null}
       {block && mode === 'collapsed' ? <FoldNote onRule={state.promptText} since={foldedAt} ms={theme.inputRow.noteMs} /> : null}
       {/* The composer of a chat; for a terminal the wrapper is not there for the layout (`display: contents`). It stays in the tree, so that the
           elements h5.js and voice-input.js hold are never remounted. */}
@@ -921,7 +918,7 @@ export function BottomArea({ ui }) {
       {chatRow ? <Box id="h5-chat-footer" ref={setFooterSlot} sx={CHAT_FOOTER} /> : null}
       {/* An empty chat: the composer stands in the middle of the column, the rows and the suggestions under it. */}
       {state.chat && state.chatView.empty && !state.softKeyboard ? <Box className="h5-chat-under" sx={[{ flex: '0 0 auto', width: '100%', height: { xs: '26vh', md: '36vh' } }, block ? CHAT_UNDER : null]}><ChatSuggestionsScreen state={state} ui={ui} /></Box> : null}
-      {/* The terminal's own keyboard: in the layout under the bar or the docked row; over the terminal while the row lies over the prompt. */}
+      {/* The terminal's own keyboard: in the layout under the bar; over the terminal while the row lies over the prompt. */}
       {osk && floating ? <OskFloat ui={ui}>{osk}</OskFloat> : osk}
     </Paper>
   );

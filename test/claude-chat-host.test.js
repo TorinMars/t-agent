@@ -286,6 +286,123 @@ test('messages queue while a turn runs: next goes in after a tool, later after t
   t.host.dispose();
 });
 
+// The order of Claude Code 2.1.358 with a sub-agent in the background: the main thread's result comes at once, 'idle' only when the sub-agent has ended.
+async function behindBackground() {
+  const t = setup();
+  const events = t.watch();
+  await t.say('delegate', 'a', { id: 'one' });
+  const query = t.sdk.last();
+  query.state('running');
+  query.init();
+  query.toolUse('Agent', { run_in_background: true }, 'toolu_1');
+  query.emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'a1', task_type: 'local_agent' }] });
+  query.emit({ type: 'system', subtype: 'task_started', task_id: 'a1', task_type: 'local_agent', description: 'Wait', tool_use_id: 'toolu_1', is_backgrounded: true });
+  query.toolResult('toolu_1', 'Async agent launched successfully.');
+  query.toolUse('Read', { file_path: '/work/a' }, 'toolu_2');
+  query.toolResult('toolu_2');
+  query.text('It runs in the background.');
+  return { t, events, query };
+}
+const subCall = query => query.emit({ type: 'assistant', parent_tool_use_id: 'toolu_1', message: { id: 'msg_sub', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_s', name: 'Bash', input: { command: 'sleep 120' } }] } });
+const snapshotState = t => t.host.snapshot(1, 'a').state;
+
+test('a turn is over at its result when only background tasks run: a message goes to Claude at once', async () => {
+  const { t, events, query } = await behindBackground();
+  await until(() => snapshotState(t) === 'running', 'running');
+  await t.say('before the result', 'a', { id: 'two' });
+  await t.say('take me back', 'a', { id: 'gone' });
+  assert.equal(query.received.length, 1, 'held while the main thread works');
+  t.host.takeBack(1, 'a', 'gone');
+  query.result();
+  await until(() => query.received.length === 2, 'the waiting message, at the result');
+  assert.equal(query.received[1].message.content, 'before the result');
+  assert.equal(snapshotState(t), 'running');
+  query.init();
+  query.text('pong');
+  query.result();
+  await until(() => snapshotState(t) === 'idle', 'the turn ended without idle');
+  assert.equal(t.host.get(1, 'a').turn, false);
+  assert.equal(t.host.get(1, 'a').busy, true, 'the process stays for the sub-agent');
+  assert.equal(t.host.sessions()[0].subagents, 1);
+  assert.equal(t.host.get(1, 'a').activity.state(), 'done');
+  // The sub-agent goes on working: nothing of it starts a turn.
+  subCall(query);
+  query.state('running');
+  await tick(); await tick();
+  assert.equal(snapshotState(t), 'idle');
+  // A message now is handed over at once and starts a turn.
+  await t.say('are you there', 'a', { id: 'three' });
+  assert.deepEqual(t.host.snapshot(1, 'a').queue, []);
+  await until(() => query.received.length === 3, 'the message');
+  assert.equal(snapshotState(t), 'running');
+  await t.say('are you there', 'a', { id: 'three' });
+  query.init();
+  query.result();
+  await until(() => snapshotState(t) === 'idle', 'idle again');
+  // Stop with no turn: the SDK is asked, the sub-agent goes on.
+  await t.host.interrupt(1, 'a');
+  assert.deepEqual(query.calls.at(-1), ['interrupt']);
+  assert.deepEqual(t.host.snapshot(1, 'a').tasks.map(task => task.status), ['running']);
+  // The sub-agent ends: Claude Code starts a turn of its own, shown as one, and then says idle.
+  query.emit({ type: 'system', subtype: 'task_notification', task_id: 'a1', status: 'completed', output_file: '', summary: '' });
+  query.emit({ type: 'system', subtype: 'background_tasks_changed', tasks: [] });
+  query.init();
+  query.stream(['It finished.']);
+  await until(() => snapshotState(t) === 'running', 'the notification turn');
+  query.text('It finished.');
+  query.result();
+  await tick();
+  assert.equal(snapshotState(t), 'running', 'without background tasks the turn ends at idle');
+  query.state('idle');
+  await until(() => snapshotState(t) === 'idle', 'idle');
+  assert.equal(query.received.length, 3, 'nothing was sent twice');
+  assert.deepEqual(of(events, 'user').map(event => event.id), ['one', 'two', 'three']);
+  t.host.dispose();
+});
+
+test('a background sub-agent that asks after the main thread finished starts no turn', async () => {
+  const { t, query } = await behindBackground();
+  query.result();
+  await until(() => snapshotState(t) === 'idle', 'the turn ended');
+  const promise = query.ask('Bash', { command: 'make' }, { agentID: 'a1' });
+  await until(() => snapshotState(t) === 'waiting', 'the request');
+  await t.say('meanwhile', 'a', { id: 'two' });
+  assert.equal(query.received.length, 1, 'an open request holds messages back');
+  t.host.answer(1, 'a', t.host.snapshot(1, 'a').pending[0].id, { decision: 'allow' });
+  await promise;
+  await until(() => query.received.length === 2, 'the message');
+  query.init();
+  query.result();
+  await until(() => snapshotState(t) === 'idle', 'idle');
+  const again = query.ask('Bash', { command: 'make' }, { agentID: 'a1' });
+  await until(() => snapshotState(t) === 'waiting', 'the second request');
+  t.host.answer(1, 'a', t.host.snapshot(1, 'a').pending[0].id, { decision: 'allow' });
+  await again;
+  await until(() => snapshotState(t) === 'idle', 'no turn after the answer');
+  assert.equal(t.host.get(1, 'a').turn, false);
+  assert.equal(t.host.get(1, 'a').activity.awaitingAnswer(), false);
+  t.host.dispose();
+});
+
+test('while the main thread waits for a sub-agent in the foreground, a message stays in the queue until the call ends', async () => {
+  const t = setup();
+  await t.say('delegate', 'a', { id: 'one' });
+  const query = t.sdk.last();
+  query.init();
+  query.state('running');
+  query.toolUse('Agent', { run_in_background: false }, 'toolu_1');
+  query.emit({ type: 'system', subtype: 'task_started', task_id: 'a1', task_type: 'local_agent', description: 'Wait', tool_use_id: 'toolu_1', is_backgrounded: false });
+  subCall(query);
+  query.emit({ type: 'user', parent_tool_use_id: 'toolu_1', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_s', content: 'ok' }] } });
+  await t.say('two', 'a', { id: 'two' });
+  t.clock.advance(60 * 1000);
+  assert.equal(query.received.length, 1);
+  assert.deepEqual(t.host.snapshot(1, 'a').queue.map(item => item.id), ['two']);
+  query.toolResult('toolu_1', 'finished');
+  await until(() => query.received.length === 2, 'the message');
+  t.host.dispose();
+});
+
 test('a message is checked: size, images, id', async () => {
   const t = setup();
   const send = body => () => t.host.submit(1, 'a', body);

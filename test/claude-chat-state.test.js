@@ -213,6 +213,25 @@ test('a turn that ends leaves nothing running', async () => {
   assert.equal(h.state.items[1].streaming, false);
 });
 
+test('the calls of a background sub-agent go on after the turn, until its task ends', async () => {
+  const h = await harness();
+  const task = { id: 'k1', tool_use_id: 'a1', type: 'local_agent', status: 'running', background: true };
+  h.status('running');
+  h.sdk(fx.assistant('m1', [fx.toolUse('a1', 'Agent', { description: 'Wait' })]));
+  h.event({ type: 'tasks', tasks: [task] });
+  h.sdk(fx.userResult('a1', 'Async agent launched successfully.'));
+  h.sdk(fx.assistant('m2', [fx.toolUse('c1', 'Bash', { command: 'sleep 120' })], { parent_tool_use_id: 'a1' }));
+  h.sdk(fx.assistant('m3', [fx.toolUse('t1', 'Bash', { command: 'ls' })]));
+  const status = id => h.state.items.find(item => item.id === id).status;
+  h.status('idle');
+  assert.deepEqual([status('c1'), status('t1')], ['running', 'stopped']);
+  // A page that loads now draws the same.
+  h.do({ type: 'snapshot', snapshot: { state: 'idle', tasks: [task], last_seq: 20 } });
+  assert.equal(status('c1'), 'running');
+  h.do({ type: 'event', event: { seq: 21, type: 'tasks', tasks: [{ ...task, status: 'stopped' }] } });
+  assert.equal(status('c1'), 'stopped');
+});
+
 test('tool lines and header words', async () => {
   const { F } = await harness();
   const cwd = '/work/demo';

@@ -1,6 +1,6 @@
 // The pure state of a Claude chat view ("Reducer" in docs/design/claude-chat-page.md): it turns the snapshot, the history and the events of the
 // contract into the items of the transcript, and `toRows` turns those into the rows that are drawn. No DOM, no requests: test/claude-chat-state.test.js.
-import { AGENT_TOOLS, changedFiles } from './chat-format.mjs';
+import { AGENT_TOOLS, LIVE_TASKS, changedFiles } from './chat-format.mjs';
 
 export function createChat() {
   return {
@@ -201,9 +201,22 @@ function queueEvent(state, event) {
   return { ...state, queue, held: [...held, ...queue.filter(entry => !known.has(entry.id) && !state.gone.includes(entry.id)).map(heldItem)] };
 }
 
+// The calls whose sub-calls go on after the turn: the sub-agents that work in the background, and the sub-agents they started.
+function behind(tasks, items) {
+  const ids = new Set(tasks.filter(task => task.background && LIVE_TASKS.has(task.status) && task.tool_use_id).map(task => task.tool_use_id));
+  if (ids.size) for (const item of items) if (item.kind === 'tool' && ids.has(item.parent)) ids.add(item.id);
+  return ids;
+}
+// A call that still looks as if it ran, though neither the turn nor a background sub-agent can end it any more.
+function cut(items, tasks) {
+  const goOn = behind(tasks, items);
+  return item => item.kind === 'tool' && item.status === 'running' && !goOn.has(item.parent);
+}
+
 function finish(state) {
-  if (!state.items.some(item => item.streaming || (item.kind === 'tool' && item.status === 'running'))) return state;
-  return { ...state, items: state.items.map(item => (item.streaming ? { ...item, streaming: false } : item.kind === 'tool' && item.status === 'running' ? { ...item, status: 'stopped' } : item)) };
+  const stopped = cut(state.items, state.tasks);
+  if (!state.items.some(item => item.streaming || stopped(item))) return state;
+  return { ...state, items: state.items.map(item => (item.streaming ? { ...item, streaming: false } : stopped(item) ? { ...item, status: 'stopped' } : item)) };
 }
 
 function setState(state, next) {
@@ -227,7 +240,11 @@ function applyEvent(state, event) {
     case 'state': return setState(state, event);
     case 'queue': return queueEvent(state, event);
     case 'todos': return { ...state, todos: Array.isArray(event.todos) ? event.todos : [] };
-    case 'tasks': return { ...state, tasks: Array.isArray(event.tasks) ? event.tasks : [] };
+    case 'tasks': {
+      const out = { ...state, tasks: Array.isArray(event.tasks) ? event.tasks : [] };
+      // A background sub-agent that ended after the turn takes its open calls with it.
+      return isActive(out.state) ? out : finish(out);
+    }
     case 'usage': return { ...state, usage: event.usage || null };
     case 'info': return { ...state, info: { ...state.info, ...event.info }, sessionId: (event.info && event.info.session_id) || state.sessionId };
     default: return state;
@@ -249,8 +266,9 @@ function history(state, action) {
   const keys = new Set(state.items.map(item => item.key));
   const users = new Set([...state.items, ...state.held].filter(item => item.kind === 'user').map(item => item.id));
   const blocks = new Set(state.items.filter(item => item.messageId && item.kind !== 'tool').map(item => `${item.messageId}|${item.kind}|${item.text}`));
+  const stopped = cut([...page.items, ...state.items], state.tasks);
   const older = page.items.filter(item => !keys.has(item.key) && !(item.kind === 'user' && users.has(item.id)) && !(item.messageId && blocks.has(`${item.messageId}|${item.kind}|${item.text}`)))
-    .map(item => (item.kind === 'tool' && item.status === 'running' && !isActive(state.state) ? { ...item, status: 'stopped' } : item));
+    .map(item => (!isActive(state.state) && stopped(item) ? { ...item, status: 'stopped' } : item));
   const added = new Set(older.filter(item => item.kind === 'tool').map(item => item.id));
   const orphans = Object.fromEntries(Object.entries(page.orphans).filter(([id]) => !added.has(id)));
   return { ...state, items: [...older, ...state.items], orphans, historyNext: action.next || null, loaded: true };
@@ -260,8 +278,9 @@ export function reduce(state, action) {
   switch (action.type) {
     case 'snapshot': {
       const snap = action.snapshot || {};
-      let next = setState(state, snap.state && typeof snap.state === 'object' ? snap.state : { state: snap.state, error: snap.error, turn_started_at: snap.turn_started_at });
-      next = { ...next, info: snap.info || next.info, sessionId: snap.session_id || next.sessionId, lastSeq: Number(snap.last_seq) || 0, pending: Array.isArray(snap.pending) ? snap.pending : [], todos: Array.isArray(snap.todos) ? snap.todos : [], tasks: Array.isArray(snap.tasks) ? snap.tasks : [], usage: snap.usage || null };
+      const tasks = Array.isArray(snap.tasks) ? snap.tasks : [];
+      let next = setState({ ...state, tasks }, snap.state && typeof snap.state === 'object' ? snap.state : { state: snap.state, error: snap.error, turn_started_at: snap.turn_started_at });
+      next = { ...next, info: snap.info || next.info, sessionId: snap.session_id || next.sessionId, lastSeq: Number(snap.last_seq) || 0, pending: Array.isArray(snap.pending) ? snap.pending : [], todos: Array.isArray(snap.todos) ? snap.todos : [], usage: snap.usage || null };
       const queue = Array.isArray(snap.queue) ? snap.queue : [];
       return { ...next, queue, held: queue.map(heldItem) };
     }

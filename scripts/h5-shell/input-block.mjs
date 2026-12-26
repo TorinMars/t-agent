@@ -50,6 +50,11 @@ export function rowOwner({ mode = null } = {}) {
 // screen; `had`: this terminal showed one before. A Claude session that is starting shows neither; any other terminal may never show a prompt we know (or
 // start inside a program), and must still be typed in.
 export const keysWhenAway = ({ away = false, had = false, agent = null } = {}) => Boolean(away && (had || agent !== 'claude'));
+// Does the row's field take the focus when the row comes (`pointer`: a mouse; `agent`: the terminal's; `how`: how this opening was asked for, { focus }, or
+// null when nothing asked: a session was opened or shown, or the prompt is there; `inBar`: the focus is in the terminal, the row or nowhere)? A shell on a
+// computer keeps the keyboard in the terminal (completion, history, Ctrl keys): only an opening the person asks for, or the return of a row that left while
+// the field had the focus, gives it to the field. A Claude session's row takes it.
+export const rowTakesFocus = ({ pointer = false, agent = null, how = null, inBar = false } = {}) => Boolean(how ? how.focus : pointer && agent === 'claude' && inBar);
 // How long a tap on a shell's screen waits before it shows or hides the terminal's keyboard, so that a double tap copies instead.
 export const AWAY_TAP_MS = 400; // h5.js MULTI_TAP_MS
 

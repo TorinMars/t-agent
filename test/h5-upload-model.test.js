@@ -89,6 +89,10 @@ test('the active input: our row unless it is folded, gone or drawing nothing; th
   assert.equal(activeInput({ row: 'collapsed', typedIn: 'field' }), 'terminal');
   assert.equal(activeInput({ row: 'none', typedIn: 'field' }), 'terminal');
   assert.equal(activeInput({ row: 'chat' }), 'field');
+  // A shell's row on a computer leaves the keyboard to the terminal: the input typed in last counts.
+  assert.equal(activeInput({ row: 'open', both: true, typedIn: 'terminal' }), 'terminal');
+  assert.equal(activeInput({ row: 'open', both: true, typedIn: 'field' }), 'field');
+  assert.equal(activeInput({ row: 'open', both: true, hollow: true, typedIn: 'field' }), 'terminal');
   for (const row of [null]) {
     assert.equal(activeInput({ row, typedIn: 'field' }), 'field');
     assert.equal(activeInput({ row, typedIn: 'terminal' }), 'terminal');

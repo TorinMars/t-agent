@@ -39,12 +39,14 @@ export function imageFilesOf(data) {
 
 // Where the link of an uploaded file goes ("Where an uploaded file's link goes" in docs/design/page-terminal-and-bottom-bar.md): to the input that is active
 // when the upload is delivered. `row` is the `data-block` of `#h5-bottom` (input-block.mjs `rowMode`; null: the classic bar), `hollow` its `data-hollow`
-// (our empty row draws nothing over text typed into the terminal), `typedIn` which of the two inputs the person was last in, 'field' or 'terminal'.
-export function activeInput({ row = null, hollow = false, typedIn = 'terminal' } = {}) {
+// (our empty row draws nothing over text typed into the terminal), `typedIn` which of the two inputs the person was last in, 'field' or 'terminal'; `both`: the row leaves the keyboard to the terminal
+// (a shell on a computer), so the last one typed in counts.
+export function activeInput({ row = null, hollow = false, typedIn = 'terminal', both = false } = {}) {
   if (row === 'chat') return 'field';
-  if (row === 'open') return hollow ? 'terminal' : 'field';
+  if (row === 'open' && hollow) return 'terminal';
+  if (row === 'open' && !both) return 'field';
   if (row === 'collapsed' || row === 'none') return 'terminal';
-  return typedIn === 'field' ? 'field' : 'terminal'; // the classic bar: both inputs are there
+  return typedIn === 'field' ? 'field' : 'terminal'; // both inputs are in use: the classic bar, a shell's row on a computer
 }
 
 // 'field' (our input, at its caret), 'terminal' (pasted into the upload's own terminal) or 'retain' (kept on screen for copying). `shown`: the session shown is

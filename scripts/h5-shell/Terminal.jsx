@@ -34,7 +34,7 @@ import { KEY, KEYS, KeyButtons, MORE_KEYS, useKeyPress, OskKeys } from './key-pa
 import { CHAT_SIZE, DENSE_SIZES, LAYER, TOUCH } from './theme.mjs';
 import { columnStatus } from './session-state.mjs';
 import { DURATION, EASING, play } from './motion.mjs';
-import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, inputRowKind, isOpenShortcut, onPromptRow, promptTap, requestPlace, rightInset, rowMode, rowOwner, QUESTION_SETTLE_MS, reopenAfterQuestion, clampBottom, createAwayGate, followWanted, keysWhenAway, tapBand, AWAY_TAP_MS } from './input-block.mjs';
+import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, inputRowKind, isOpenShortcut, onPromptRow, promptTap, requestPlace, rightInset, rowMode, rowOwner, QUESTION_SETTLE_MS, reopenAfterQuestion, clampBottom, createAwayGate, followWanted, keysWhenAway, tapBand, AWAY_TAP_MS, rowTakesFocus } from './input-block.mjs';
 import { FoldNote, LineEnd, RowPrompt, RowStop, focusBox, inBar, useLineVoice } from './InputLine.jsx';
 import { OPTIONS_EVENT, fanOn, handleShown } from './handle-options.mjs';
 import { useTheme } from '@mui/material/styles';
@@ -421,9 +421,9 @@ function useRowPlace(root, ui, floating, mode, cell, promptRow, field, session) 
 
 // Our row comes (unfolded, the first prompt row of a session, another session, the end of a question): who gets the focus, and a short fade when it was folded
 // (motion.mjs: opacity only; the terminal itself never animates). `opening`: how this opening takes the focus, set by whoever opens it ({ focus, end }: `end`
-// puts the caret after the draft); without it a computer's row takes the focus when the focus is in the terminal or nowhere, and a touch screen's does not
-// (no keyboard comes by itself).
-function useRowShown(root, mode, session, pointer, opening) {
+// puts the caret after the draft). `rowTakesFocus` decides: without an asked opening only a Claude session's row on a computer takes the focus, when it
+// is in the terminal or nowhere; a touch screen's never does (no keyboard comes by itself).
+function useRowShown(root, mode, session, pointer, agent, opening) {
   const was = useRef({ mode: null, session: '' });
   useLayoutEffect(() => {
     const before = was.current;
@@ -434,10 +434,10 @@ function useRowShown(root, mode, session, pointer, opening) {
     opening.current = null;
     const line = node.querySelector('#h5-translate');
     if (line && before.mode === 'collapsed') play(line, 'input-block-open', [{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.arrive, easing: EASING.standard });
-    if (how ? how.focus : pointer && inBar(document.activeElement)) focusBox();
+    if (rowTakesFocus({ pointer, agent, how, inBar: inBar(document.activeElement) })) focusBox();
     const field = how && how.end ? document.getElementById('h5-translate-input') : null;
     if (field) field.setSelectionRange(field.value.length, field.value.length);
-  }, [mode, session, pointer, root, opening]);
+  }, [mode, session, pointer, root, opening]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 // Is the program's prompt gone from the live screen (input-block.mjs `createAwayGate`)? The settled answer is shared as `state.promptAway` (FloatKeysGate.jsx).
@@ -594,7 +594,7 @@ export function BottomArea({ ui }) {
   const boxOpen = mode === 'open';
   const opening = useRef(null);
   useRowPlace(root, ui, floating, mode, state.terminalCell, state.terminalPromptRow, { left: state.terminalPromptLeft, column: state.terminalPromptCell, lines: state.terminalPromptLines, option }, state.shown);
-  useRowShown(root, mode, state.shown, pointer, opening);
+  useRowShown(root, mode, state.shown, pointer, state.terminalAgent, opening);
   // While the row lies over the prompt h5.js looks for the program's prompt row after each redraw of the terminal; it is told so here.
   useLayoutEffect(() => {
     if (!floating) return undefined;

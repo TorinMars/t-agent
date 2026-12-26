@@ -734,11 +734,26 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       near(row.b.right, row.a.right, 1, 'to the right edge');
       assert.deepEqual(await around(page), { left: 'mark', above: 'terminal', below: 'terminal' });
       assert.equal(await page.evaluate(() => { const b = document.getElementById('h5-bottom').getBoundingClientRect(); return Boolean(document.elementFromPoint(b.left + 30, b.top + b.height / 2)?.closest('#h5-translate')); }), true, 'our field lies on the input line');
-      await focusIs(page, 'field', 'our row takes the focus, as on Claude\'s prompt');
+      // The keyboard stays the terminal's (completion, history, Ctrl keys): the row does not take it by itself.
+      await focusIs(page, 'terminal');
+      let from = (await sentOf(page)).length;
+      await page.keyboard.press('x');
+      await page.waitForFunction(count => window.sockets.at(-1).sent.slice(count).includes('x'), from);
+      // The shell echoes it: our empty row draws nothing over text typed into the terminal.
+      await page.evaluate(() => new Promise(done => window.terms.at(-1).write('x', done)));
+      await page.waitForFunction(() => document.getElementById('h5-bottom').hasAttribute('data-hollow'), null, { timeout: 3000 });
+      await runCommand(page);
+      await modeIs(page, 'none');
+      await drawShell(page);
+      await modeIs(page, 'open');
+      await onPrompt(page, under);
+      await focusIs(page, 'terminal');
       assert.equal((await promptOf(page)).label, 'Use the terminal\'s own input');
       await shot(page, 'shell-row');
+      await page.locator('#h5-translate-input').click();
+      await focusIs(page, 'field');
       await page.keyboard.type('git status');
-      let from = (await sentOf(page)).length;
+      from = (await sentOf(page)).length;
       await page.keyboard.press('Enter');
       await page.waitForFunction(count => window.sockets.at(-1).sent.slice(count).includes('\r'), from);
       assert.deepEqual((await sentOf(page)).slice(from).filter(item => !item.startsWith('{')), ['git status', '\r']);

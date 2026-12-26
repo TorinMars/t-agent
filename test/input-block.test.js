@@ -294,3 +294,15 @@ test('without the row a touch screen keeps the terminal\'s keyboard: in a shell 
   assert.equal(keysWhenAway({ away: true, had: true, agent: 'claude' }), true);
   assert.equal(keysWhenAway(), false);
 });
+
+test('a shell on a computer keeps the keyboard in the terminal', async () => {
+  const { rowTakesFocus } = await load('input-block.mjs');
+  const desk = { pointer: true, inBar: true };
+  assert.equal(rowTakesFocus({ ...desk, agent: null }), false, 'a session opened or shown, or its prompt back');
+  assert.equal(rowTakesFocus({ ...desk, agent: 'codex' }), false, 'every terminal that is not Claude\'s');
+  assert.equal(rowTakesFocus({ ...desk, agent: null, how: { focus: true } }), true, 'asked for, or the field had the focus when the row left');
+  assert.equal(rowTakesFocus({ ...desk, agent: null, how: { focus: false } }), false);
+  assert.equal(rowTakesFocus({ ...desk, agent: 'claude' }), true);
+  assert.equal(rowTakesFocus({ ...desk, agent: 'claude', inBar: false }), false, 'the focus is elsewhere');
+  assert.equal(rowTakesFocus({ pointer: false, agent: 'claude', inBar: true }), false, 'no keyboard comes by itself on a touch screen');
+});

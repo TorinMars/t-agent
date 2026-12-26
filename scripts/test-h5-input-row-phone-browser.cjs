@@ -418,6 +418,13 @@ async function shellRow(browser, width) {
   await page.locator('#h5-float-ask').waitFor({ state: 'visible' });
   await page.waitForTimeout(400);
   await shot(page, `phone-${width}-shell-running`);
+  // The group of a shell: Ctrl+C first, 44px targets, inside the screen.
+  const group = await page.evaluate(() => [...document.querySelectorAll('#h5-float-ask button')].map(button => { const r = button.getBoundingClientRect(); return { id: button.dataset.shortcut || button.dataset.key, left: r.left, right: r.right, width: r.width, height: r.height }; }));
+  assert.deepEqual(group.map(key => key.id), ['ctrl-c', 'ArrowUp', 'ArrowDown', 'Enter', 'Escape'], label);
+  for (const key of group) assert.ok(key.width >= 43.5 && key.height >= 43.5 && key.left >= 0 && key.right <= width, `${label}: a 44px key on the screen (${JSON.stringify(key)})`);
+  const before = (await sentOf(page)).length;
+  await page.locator('#h5-float-ask [data-shortcut="ctrl-c"]').tap();
+  await page.waitForFunction(count => window.sockets.at(-1).sent.slice(count).includes('\x03'), before);
   const tapTerminal = async () => { const at = await rect(page, '#h5-terminal'); await page.touchscreen.tap(width / 3, at.top + 100); };
   await tapTerminal();
   await oskIs(page, true);

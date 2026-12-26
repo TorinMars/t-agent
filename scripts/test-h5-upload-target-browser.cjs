@@ -120,6 +120,12 @@ async function overPrompt(browser, touch, terminal) {
     'Paste with a picture': () => clipboardPaste(page, 'image'),
     'Paste sheet': () => clipboardPaste(page, 'deny'),
   };
+  // A shell on a computer leaves the keyboard to the terminal: the link goes where the person typed last, the terminal until our field is used.
+  if (!touch && terminal === 'Shell 1') {
+    await setBox(page, 'look  now', 5);
+    intoTerminal(await delivered(page, service, ways.picker), `${label}, row open, the terminal typed in last`);
+    await page.locator('#h5-translate-input').focus();
+  }
   for (const [name, run] of Object.entries(ways)) {
     await setBox(page, 'look  now', 5);
     const result = await delivered(page, service, run);

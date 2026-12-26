@@ -216,8 +216,8 @@
   // The shell notebook shown instead of a terminal ({ key, source, taskId, terminalId, view, status }), see `showNotebook`; null when none is.
   let notebook = null;
   let chat = null; // the Claude chat session shown (`showChat`)
-  // Which of the two inputs of a terminal session the person was last in, 'field' (the draft box) or 'terminal': where both are on the screen (the docked
-  // row, the classic bar), an uploaded file's link goes there (`runUpload`).
+  // Which of the two inputs of a terminal session the person was last in, 'field' (the draft box) or 'terminal': where both are in use (the classic bar,
+  // a shell's row on a computer), an uploaded file's link goes there (`runUpload`).
   let typedIn = 'terminal';
   let chatCodeAsked = false; // the chat view's code was asked for (`preloadChatCode`)
   let chatModule = null; // the chat view's code once it is there: from then on a view is made in the click that asks for it
@@ -6481,7 +6481,7 @@
   // continue, and no Enter is sent.
   function deliverLinks(target, text, intoBox) {
     const to = ui.uploads.linkDestination({
-      active: ui.uploads.activeInput({ row: bottomArea.getAttribute('data-block'), hollow: bottomArea.hasAttribute('data-hollow'), typedIn }),
+      active: ui.uploads.activeInput({ row: bottomArea.getAttribute('data-block'), hollow: bottomArea.hasAttribute('data-hollow'), typedIn, both: pointerMode() && ui.get().terminalAgent !== 'claude' }),
       shown: chat ? chat.key === target.key : target === session,
       connected: connected(target),
       intoBox,

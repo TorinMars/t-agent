@@ -79,7 +79,10 @@ process was allowed to at its start (409 `CHAT_MODE_NOT_ALLOWED`). `info.allow_b
 
 `none` (no process yet, nothing sent), `starting`, `idle`, `running`, `waiting` (a request is open), `stopped` (ended by a control, a crash or a
 shutdown; `error.code` `CHAT_STOPPED` after a crash), `error` (`CHAT_START_FAILED`, `CHAT_SIGNED_OUT`). A turn ends at `session_state_changed: idle`, or
-at `result` for a program that sends no state events. Error events carry a fixed message and a `detail`: the cleaned first line of the error and the last lines the program wrote to stderr
+at `result` for a program that sends no state events and whenever background tasks run (`background_tasks_changed`): Claude Code says `idle` only after
+the background sub-agents have ended, so without this the turn, "Working…", Stop and the queue would last as long as they do. Until the next turn
+starts, a `running` state event starts none, and neither does a permission request of a background sub-agent (the state is `waiting` while it is open).
+When a background task ends, Claude Code starts a turn by itself, which shows as `running` again. Error events carry a fixed message and a `detail`: the cleaned first line of the error and the last lines the program wrote to stderr
 (at most 6 lines, 800 characters; no paths, addresses, long token-like strings or values of its environment). A service running as root reads the stderr of
 the child it spawns itself.
 
@@ -102,7 +105,14 @@ approved plan sets the mode for the session.
 
 The host holds the queue itself, so a message can be taken back until Claude reads it. A free session takes it at once. During a turn, `next` messages go
 in after the next tool result of the main thread (or at the turn's end), `later` ones one per turn end. The `user` event is sent when the message is
-handed to Claude, not when it is accepted; the `queue` event lists what waits. A repeated `id` is answered without a second send.
+handed to Claude, not when it is accepted; the `queue` event lists what waits. A repeated `id` is answered without a second send. Where only
+background tasks run, no turn runs ("State"), so a message goes in at once; one that waited for a request of a background sub-agent goes in with the
+answer.
+
+While the main thread waits inside one tool call (a sub-agent in the foreground, a long command), a message waits for that call to end: Claude Code holds
+a message it is given during a call until the call ends, whatever its `priority` (`now` instead interrupts the call and ends the sub-agent), so handing
+it over earlier would only take away the take-back. The SDK's `backgroundTasks(toolUseId)` (Ctrl+B in the terminal) moves the call to the background
+and lets the message in; the host does not call it.
 
 ### Restart and update
 
@@ -259,7 +269,8 @@ Capability `terminal:claude-chat-stop-task`. `POST …/chat/tasks/<id>/stop` sto
 no process), 409 `CHAT_TASK_NOT_STOPPABLE` (the SDK refuses it). `info.stop_task: true` says that the engine can do it.
 
 **Stop of a turn and background tasks.** The SDK option `perTaskStopAffordance` is declared, so Stop of a turn ends the turn only, as Esc does in the
-terminal: background sub-agents and commands go on. The line above the box keeps saying what runs ("2 subagents working"), and the panel stops them one
+terminal: background sub-agents and commands go on. With only background tasks left there is no turn and so no Stop button; the interrupt route then
+changes nothing. The line above the box keeps saying what runs ("2 subagents working"), and the panel stops them one
 at a time or all ("Stop all tasks"). The SDK allows this only where a `stop_task` can be delivered (it still ends the tasks of a run whose input is
 closed); the host's input is a stream that stays open as long as the process. The process is not ended for being idle while a task runs. What ends the
 process (closing or restarting the session, switching it to the terminal) still ends its tasks.

@@ -322,6 +322,9 @@ function createClaudeChatHost({
     entry.tracker.report('start');
     note(entry, 'running');
   }
+  // The main thread has had its result and only background tasks run. The SDK says 'idle' when they have ended too, so for the queue and for what
+  // the page shows the turn is over at that result ("State" in docs/design/claude-chat.md).
+  const onlyBackground = entry => entry.answered && entry.background.size > 0;
   function endTurn(entry, gen) {
     if (!entry.turnActive) return;
     entry.turnActive = false;
@@ -607,8 +610,8 @@ function createClaudeChatHost({
         const failed = message.is_error || message.subtype !== 'success';
         const text = failed ? [message.result, ...(Array.isArray(message.errors) ? message.errors : [])].filter(Boolean).join(' ') : '';
         if (entry.signedOut || (failed && text && classifyUsageError(text) === USAGE_SIGNED_OUT)) return signedOutNow(entry);
-        // With session state events the turn is over at 'idle', which follows.
-        if (!entry.stateEvents) endTurn(entry, gen);
+        // With session state events the turn is over at 'idle', which follows, unless background tasks hold that back until they end.
+        if (!entry.stateEvents || onlyBackground(entry)) endTurn(entry, gen);
         break;
       }
       default:
@@ -642,7 +645,7 @@ function createClaudeChatHost({
       }
       case 'session_state_changed':
         entry.stateEvents = true;
-        if (message.state === 'running') { beginTurn(entry); setState(entry); } else if (message.state === 'idle') endTurn(entry, gen);
+        if (message.state === 'running') { if (!onlyBackground(entry)) beginTurn(entry); setState(entry); } else if (message.state === 'idle') endTurn(entry, gen);
         break;
       case 'status':
         if (message.permissionMode && message.permissionMode !== entry.info.permission_mode) {
@@ -675,7 +678,10 @@ function createClaudeChatHost({
     pending.resolve(result);
     if (entry.pending.size) return;
     if (entry.turnActive) { entry.tracker.report('start'); note(entry, 'running'); }
+    else if (entry.query) { entry.tracker.report('stop'); note(entry, null); }
     adapter.attention({ sessionId: entry.info.session_id, state: outcome === 'cancelled' ? 'review' : 'working', request: pending.request });
+    // With no turn running, no tool result and no end of a turn would take what waited for the answer.
+    flushQueue(entry, 'idle');
   }
 
   function canUseTool(entry, gen, toolName, input, options = {}) {
@@ -690,7 +696,8 @@ function createClaudeChatHost({
       const pending = { request, resolve, signal: options.signal || null, onAbort: null };
       entry.pending.set(request.id, pending);
       cancelTimer(entry.recycleTimer);
-      beginTurn(entry);
+      // A background sub-agent that asks after the main thread has finished starts no turn: no result of the main thread would end it.
+      if (!(request.agent_id && onlyBackground(entry))) beginTurn(entry);
       emit(entry, { type: 'request', request });
       setState(entry);
       note(entry, 'waiting');

@@ -1308,6 +1308,7 @@ async function reviewed(browser, base, engine, { width, height, zh = false, clas
 
 async function ownLinks(browser, { wide, app = false, linkedSession = false }) {
   const engine = createEngine({ instanceId: 'vps-id', linkedChat: linkedSession });
+  if (!app && !linkedSession) engine.state.terminals.push({ terminal_id: 't2', title: 'Chat two', agent: 'claude', ui: 'chat', session_id: 'sess-2', work_dir: CWD });
   const service = createPrototypeService({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'ta-chat-protos-')), log: () => {} });
   engine.protos.use(createPrototypeRouter({ backend: createPrototypeBackend({ service }) }));
   const server = await new Promise(resolve => { const s = engine.app.listen(0, '127.0.0.1', () => resolve(s)); });
@@ -1388,10 +1389,88 @@ async function ownLinks(browser, { wide, app = false, linkedSession = false }) {
     await until(() => popups.length === 2, 'a new tab for a Cmd or Ctrl click');
     assert.equal(await page.locator('#h5-protos').count(), 0);
   }
+  await offeredLinks({ t, engine, own, popups, app, wide, linkedSession });
   assert.deepEqual(t.errors, []);
   await context.close();
   server.closeAllConnections();
   server.close();
+}
+
+// A link a program of the chat opened, offered on the chat's stream ("Links opened by programs" in docs/design/open-links.md): the same page rules
+// as for a terminal, answered with a request of the chat's routes.
+async function offeredLinks({ t, engine, own, popups, app, wide, linkedSession }) {
+  const { page, context } = t;
+  const name = `${wide ? '1440' : '390'}${app ? '-app' : ''}${linkedSession ? '-linked' : ''}`;
+  const results = () => calls(engine, '/open-link-result').map(call => [call.body.id, call.body.shown]);
+  const offer = async (id, url) => {
+    const before = results().length;
+    engine.chat.offer(id, url);
+    await until(() => results().length > before, `an answer to ${id}`);
+    return results().at(-1);
+  };
+  const quiet = async () => {
+    await page.waitForTimeout(400);
+    assert.equal(await page.locator('#h5-protos').count(), 0, 'no prototype opens');
+    assert.equal(await page.locator('#h5-open-link-bar').count(), 0, 'no bar');
+  };
+  const outside = popups.length;
+  const opened = app ? await page.evaluate(() => window.appOpened.length) : 0;
+  if (await page.locator('#h5-protos').count()) throw new Error('a prototype is still open');
+
+  // An own page opens in place, as for a terminal: at once in the Mac app, from the link bar's Open in a browser.
+  assert.deepEqual(await offer('o1', own), ['o1', true]);
+  if (!app) {
+    await page.locator('#h5-open-link-bar').waitFor(WAIT);
+    await settled(page);
+    await (wide ? page.locator('#h5-open-link-open').click() : page.locator('#h5-open-link-open').tap());
+  }
+  await page.locator('#h5-proto-viewer #h5-proto-back').waitFor(WAIT);
+  await page.waitForTimeout(400);
+  await page.evaluate(() => history.back());
+  await page.waitForFunction(() => !document.querySelector('#h5-protos') && window.H5UI.get().app === null);
+  await settled(page);
+  if (linkedSession) assert.ok(calls(engine, '/open-link-result').at(-1).path.startsWith('/api/remote-servers/7/'), 'answered through the linked engine');
+
+  // Another address: the Mac app opens it at once, a browser shows the link bar.
+  const foreign = 'https://example.com/pr/42';
+  assert.deepEqual(await offer('o2', foreign), ['o2', true]);
+  if (app) await until(async () => (await page.evaluate(() => window.appOpened.length)) === opened + 1, 'handed to the app');
+  else {
+    await page.locator('#h5-open-link-bar').waitFor(WAIT);
+    await settled(page);
+    assert.equal(await page.locator('#h5-open-link-url').textContent(), foreign);
+    assert.match(await page.locator('#h5-open-link-title').textContent(), /^Claude wants to open a link$/);
+    // The bar is over the chat, not under it.
+    assert.ok(await page.locator('#h5-open-link-open').evaluate(node => { const r = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }), 'the bar is on top');
+    await shot(page, `open-link-${name}.png`);
+    await (wide ? page.locator('#h5-open-link-dismiss').click() : page.locator('#h5-open-link-dismiss').tap());
+    await page.locator('#h5-open-link-bar').waitFor({ state: 'detached', ...WAIT });
+  }
+
+  // Another page was first: nothing opens here.
+  engine.chat.taken = false;
+  assert.deepEqual(await offer('o3', own), ['o3', true]);
+  await quiet();
+  assert.deepEqual(await offer('o4', foreign), ['o4', true]);
+  await quiet();
+  engine.chat.taken = true;
+
+  // A page nobody used lately says it does not show the session.
+  await page.evaluate(() => { window.__tAgentActivity.at = 0; });
+  assert.deepEqual(await offer('o5', own), ['o5', false]);
+  await quiet();
+  await page.evaluate(() => { window.__tAgentActivity.at = Date.now(); });
+  assert.equal(popups.length, outside, 'nothing opened in a new tab');
+  if (app) assert.equal(await page.evaluate(() => window.appOpened.length), opened + 1);
+
+  // Its waiting links go away when another session is shown, and the chat that is left has no stream any more.
+  if (!app && !linkedSession) {
+    assert.deepEqual(await offer('o6', foreign), ['o6', true]);
+    await page.locator('#h5-open-link-bar').waitFor(WAIT);
+    await page.evaluate(() => window.H5UI.actions.openTerminalLink({ sourceKey: 'local', taskId: 1, terminalId: 't2' }));
+    await until(() => page.evaluate(() => Boolean(window.H5UI.get().chat && window.H5UI.get().chat.key.endsWith('|t2'))), 'the other chat');
+    await page.locator('#h5-open-link-bar').waitFor({ state: 'detached', ...WAIT });
+  }
 }
 
 // A chat last written on an earlier day: the person's message shows the date before the time, and that row of actions is wide enough to reach the

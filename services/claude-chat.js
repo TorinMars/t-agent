@@ -909,6 +909,44 @@ function createClaudeChatHost({
     };
   }
 
+  // ---- links opened by programs ("Links opened by programs" in docs/design/open-links.md; routes/terminal.js offerLink) ----
+  // The offer is sent to every page that reads this session's stream, and is not kept in the log: a page that connects later must not open an old link.
+  // The first "shown" takes it (`linkResult` answers it { taken: true }); a later one gets { taken: false } and opens nothing. It is not taken when
+  // every page that got it said no, or when none answered in time.
+  const linkOffers = new Map(); // id -> { entry, waiting (pages that have not said no), done(shown, reason) }
+  function offerLink(taskId, terminalId, url, { timeoutMs = 2000 } = {}) {
+    const entry = known(taskId, terminalId);
+    if (!entry || !entry.listeners.size) return Promise.resolve({ delivered: false, reason: 'no-viewer' });
+    const id = `c${crypto.randomBytes(8).toString('hex')}`;
+    return new Promise(resolve => {
+      const offer = {
+        entry,
+        waiting: entry.listeners.size,
+        done(shown, reason = 'not-shown') {
+          if (linkOffers.get(id) !== offer) return;
+          linkOffers.delete(id);
+          cancelTimer(offer.timer);
+          resolve(shown ? { delivered: true } : { delivered: false, reason });
+        },
+      };
+      offer.timer = later(timeoutMs, () => offer.done(false, 'no-answer'));
+      linkOffers.set(id, offer);
+      flushDelta(entry);
+      send(entry, JSON.stringify({ at: now(), type: 'open-link', id, url, agent: 'claude' }));
+    });
+  }
+  function linkResult(taskId, terminalId, body) {
+    rowOf(taskId, terminalId);
+    const { id, shown } = body && typeof body === 'object' ? body : {};
+    if (typeof id !== 'string' || typeof shown !== 'boolean') throw fail('INVALID_LINK_RESULT', 400);
+    const offer = linkOffers.get(id);
+    if (!offer || offer.entry !== known(taskId, terminalId)) return { taken: false };
+    if (shown) { offer.done(true); return { taken: true }; }
+    offer.waiting -= 1;
+    if (offer.waiting <= 0) offer.done(false);
+    return { taken: false };
+  }
+
   // `listener(text)` gets each event as its JSON text; `close()` is called when the host ends the stream. Returns { replay: [text], unsubscribe }.
   function subscribe(taskId, terminalId, after, listener, close = () => {}) {
     const row = rowOf(taskId, terminalId);
@@ -1272,7 +1310,7 @@ function createClaudeChatHost({
   }
 
   return {
-    snapshot, subscribe, commands, search, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
+    snapshot, subscribe, offerLink, linkResult, commands, search, exportAs, taskOutput, stopTask, resumeQueue, handOver, submit, takeBack, sendNow, interrupt, answer, settings, history, stop, forget, closeTask, releaseSession, dispose, sessions, interrupted, recycle, holds, rename,
     get: (taskId, terminalId) => {
       const entry = known(taskId, terminalId);
       const background = entry ? [...entry.background.values()] : [];

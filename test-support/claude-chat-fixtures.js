@@ -113,6 +113,9 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
       chat.push({ type: 'user', id, text: item.text, images: item.images, source: 'page' });
     },
     drop() { for (const res of chat.streams) res.end(); chat.streams.clear(); },
+    // A program opened a link: the host sends it to the streams without a `seq` and keeps no copy. `taken: false`: another page answered first.
+    taken: true,
+    offer(id, url) { for (const res of chat.streams) res.write(`data: ${JSON.stringify({ at: Date.now(), type: 'open-link', id, url, agent: 'claude' })}\n\n`); },
     reset(reason = 'conversation_reset') { chat.push({ type: 'reset', reason, session_id: chat.info.session_id }); },
     mount(app, path, express) {
       const json = express.json({ limit: '60mb' });
@@ -162,6 +165,7 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
         chat.push({ type: 'tasks', tasks: chat.tasks });
       });
       app.get(`${path}/tasks/:id/output`, (req, res) => { note(req); res.json({ id: req.params.id, output: 'line one\nline two\n', truncated: false }); });
+      app.post(`${path}/open-link-result`, json, (req, res) => { note(req); res.json({ taken: req.body.shown && chat.taken }); });
       app.post(`${path}/interrupt`, json, (req, res) => { note(req); res.json({ ok: true }); });
       app.post(`${path}/requests/:id`, json, (req, res) => {
         note(req);

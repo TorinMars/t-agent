@@ -439,6 +439,7 @@ router.delete(`${CHAT_ROUTE}/queue/:messageId`, forwardChat(req => `${chatPath(r
 router.post(`${CHAT_ROUTE}/queue/:messageId/now`, smallBody, forwardChat(req => `${chatPath(req)}/queue/${encodeURIComponent(req.params.messageId)}/now`));
 router.post(`${CHAT_ROUTE}/interrupt`, smallBody, forwardChat(req => `${chatPath(req)}/interrupt`));
 router.post(`${CHAT_ROUTE}/requests/:requestId`, smallBody, forwardChat(req => `${chatPath(req)}/requests/${encodeURIComponent(req.params.requestId)}`));
+router.post(`${CHAT_ROUTE}/open-link-result`, smallBody, forwardChat(req => `${chatPath(req)}/open-link-result`));
 router.post(`${CHAT_ROUTE}/settings`, smallBody, forwardChat(req => `${chatPath(req)}/settings`));
 // The Engine tells pages apart by `client`, so two browsers of this server do not overwrite each other's presence.
 const namePage = (req, res, next) => {

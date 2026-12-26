@@ -17,11 +17,11 @@ const ahead = createAhead();
 // The person is about to open this session (h5.js: the press or the hover on its row).
 export const prefetch = base => ahead.ask(base);
 
-export function createChatView(host, { ui, base, onStatus, openFile, fileSource, openChange, openLink, onGone, onSwitched, notify, edit }) {
+export function createChatView(host, { ui, base, onStatus, openFile, fileSource, openChange, openLink, offerLink, onGone, onSwitched, notify, edit }) {
   const kept = cache.get(base);
   // What the view keeps for itself: the lines that are open and the place in the conversation (ChatView.jsx, ChatList.jsx).
   const memory = { ...(kept && kept.view) };
-  const controller = createChatController({ base, client: CLIENT, onGone, onSwitched, notify, cached: kept && kept.state, ahead: ahead.take(base) });
+  const controller = createChatController({ base, client: CLIENT, onGone, onSwitched, notify, onOpenLink: offerLink, cached: kept && kept.state, ahead: ahead.take(base) });
   controller.notify = notify;
   // Whether the side panel (a phone's sheet) is open: the header's button and the running line change it.
   const listeners = new Set();

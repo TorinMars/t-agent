@@ -3220,6 +3220,7 @@
         fileSource: path => chatFileSource(mine, path),
         openChange: path => openChatChange(mine, path),
         openLink: (event, url) => ui.actions.openChatLink(event, url),
+        offerLink: (message, answer) => void takeLink(mine, message, answer),
         // "Edit" of an earlier message: its text goes into the box again; nothing of the conversation changes.
         edit: text => { if (chat !== mine) return; setBox(text); translateInput.focus({ preventScroll: true }); },
         // The row was deleted or became a terminal: the list is read again, which shows what is there.
@@ -3340,6 +3341,7 @@
   function closeChat() {
     if (!chat) return;
     const { view, el } = chat;
+    dropLinks(chat); // its links waiting on the link bar go away with it
     chat = null;
     if (view) view.destroy();
     el.remove();
@@ -5512,9 +5514,10 @@
   };
 
   // ── Links opened by programs (docs/design/open-links.md; routes/open-link.js and offerLink in routes/terminal.js) ──
-  // A program in a terminal opened a web link; the server offers it to this page as { type: 'open-link', id, url, agent }. The page takes it
-  // only when that terminal is in the foreground (the one shown, the page visible and used lately: the presence rule) and answers
-  // { type: 'open-link-result', id, shown } at once; when it says no, the engine opens the link as before. The Mac app opens a taken link at
+  // A program in a terminal or a chat session opened a web link; the server offers it to this page as { type: 'open-link', id, url, agent }: a
+  // terminal on its socket, a chat on its event stream. The page takes it only when that session is in the foreground (the one shown, the page
+  // visible and used lately: the presence rule) and answers { id, shown } at once; when it says no, the engine opens the link as before. A chat
+  // may be shown by several pages, so there the page acts only when the server says it was the first ({ taken }). The Mac app opens a taken link at
   // once (OpenLink); elsewhere the link bar (`state.openLink`) waits for Open, which opens inside its click. Links in a row queue (at most
   // LINK_QUEUE_MAX, the bar shows the first and "+N"); the bar of a link goes away after LINK_TTL_MS like Dismiss (held while a mouse is
   // over it or the focus is in it), and the links of a terminal that is hidden go away with it.
@@ -5536,17 +5539,23 @@
     links = links.filter(item => item.s !== s);
     showLinks();
   }
-  async function offerLink(s, ws, message) {
-    const answer = shown => { try { TerminalProtocol.send(ws, { type: 'open-link-result', id: message.id, shown }); } catch { /* closing */ } };
+  // A terminal's offer, answered on its socket: the one page attached takes what it says it shows.
+  function offerLink(s, ws, message) {
+    return takeLink(s, message, shown => { try { TerminalProtocol.send(ws, { type: 'open-link-result', id: message.id, shown }); } catch { /* closing */ } return true; });
+  }
+  // `s` is a terminal session or the chat (`showChat`); `answer(shown)` tells the server, and gives true (or a promise of it) when the link is ours.
+  const linkShownNow = s => (s.term ? foregroundOf(s) : !pageLeft && chat === s && document.visibilityState === 'visible' && activeNow());
+  async function takeLink(s, message, answer) {
     if (typeof OpenLink === 'undefined' || !OpenLink.valid(message.url)) return answer(false);
     if (tapped.s === s && tapped.url === message.url && Date.now() - tapped.at < TAPPED_MS) return answer(true); // the tap opened it already
-    if (!foregroundOf(s)) return answer(false);
+    if (!linkShownNow(s)) return answer(false);
     refreshOwnAddresses();
     let own = ownLinkOf(message.url, s);
-    if (own && own.engine !== 'local') { if (!await ownLinkThere(own)) own = null; if (!foregroundOf(s)) return answer(false); }
+    if (own && own.engine !== 'local') { if (!await ownLinkThere(own)) own = null; if (!linkShownNow(s)) return answer(false); }
     // A loopback link that cannot open in place here only works on its engine: refused, so the engine opens it.
     if (!own && OwnLink.isLoopbackLink(message.url)) return answer(false);
-    answer(true);
+    const taken = answer(true);
+    if (taken !== true && (!await taken || chat !== s)) return; // another page was first, or the chat is not shown any more
     const env = OpenLink.environment();
     if (env.app) { if (own) openOwnLink(own); else OpenLink.open(message.url, env); return; }
     links = [...links, { id: ++linkIds, s, own, url: message.url, program: OpenLink.programName(message.agent) }].slice(-LINK_QUEUE_MAX);
@@ -5556,7 +5565,7 @@
   ui.actions.openLinkOpen = () => {
     const item = links[0];
     dropLink(item);
-    if (item && item.s === session && !item.s.disposed) { if (item.own) openOwnLink(item.own); else OpenLink.open(item.url); }
+    if (item && (item.s === chat || (item.s === session && !item.s.disposed))) { if (item.own) openOwnLink(item.own); else OpenLink.open(item.url); }
   };
   ui.actions.openLinkCopy = () => {
     const item = links[0];

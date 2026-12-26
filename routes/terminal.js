@@ -2253,7 +2253,8 @@ function handleWs(ws, req, sessionUser, requestedTaskId = null, requestedTermina
 // to the page attached to this terminal (one socket at a time; a page on another device attached through a service link has its socket
 // end here too). The page answers { type: 'open-link-result', id, shown }: shown is true when this terminal is the one it shows and the
 // person is using the page, and then the page opens the link or shows its bar. No page, an old page, a page that says no or no answer
-// within LINK_OFFER_MS: { delivered: false }, and the shim opens the link on this machine as before.
+// within LINK_OFFER_MS: { delivered: false }, and the shim opens the link on this machine as before. A chat session gets the same offer on its
+// event stream and answers it with a request of the chat's routes.
 const LINK_OFFER_MS = 2000;
 const linkOffers = new Map(); // id -> { ws, done(shown), timer }
 let linkOfferIds = 0;
@@ -2268,6 +2269,8 @@ function dropLinkOffers(ws) {
 function offerLink(taskId, requestedTerminalId, url, { timeoutMs = LINK_OFFER_MS } = {}) {
   let id;
   try { id = terminalId(requestedTerminalId); } catch { return Promise.resolve({ delivered: false, reason: 'no-viewer' }); }
+  // A chat session has no terminal socket: its pages read the chat's event stream (services/claude-chat.js offerLink).
+  if (chatHost && isChatRow(taskId, id)) return chatHost.offerLink(Number(taskId), id, url, { timeoutMs });
   const s = sessions.get(sessionKey(taskId, id));
   const control = s && s.linkControl;
   if (!control || s.ws !== control.ws || control.ws.readyState !== 1 || !s.ready || !s.authorized || !s.authorized()) {

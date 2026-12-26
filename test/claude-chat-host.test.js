@@ -1013,3 +1013,53 @@ test('closing, a failed start and the hand-over to a terminal end an open chat, 
   assert.equal(openOf(t, 'c'), undefined);
   t.host.dispose();
 });
+
+test('a link a program opened is offered to the pages of the stream: the first "shown" takes it, every "no" or no answer leaves it to the engine', async () => {
+  const t = setup();
+  const offer = () => t.host.offerLink(1, 'a', 'https://example.com/pr/1', { timeoutMs: 2000 });
+  assert.deepEqual(await offer(), { delivered: false, reason: 'no-viewer' }, 'a session nobody asked for');
+  t.host.snapshot(1, 'a');
+  assert.deepEqual(await offer(), { delivered: false, reason: 'no-viewer' }, 'no page reads the stream');
+
+  const one = t.watch();
+  const seq = t.host.snapshot(1, 'a').last_seq;
+  const taken = offer();
+  const [event] = of(one, 'open-link');
+  assert.deepEqual([event.url, event.agent, typeof event.id, event.seq], ['https://example.com/pr/1', 'claude', 'string', undefined]);
+  assert.equal(t.host.snapshot(1, 'a').last_seq, seq, 'not kept in the log');
+  assert.equal(of(t.watch('a'), 'open-link').length, 0, 'a page that connects later does not get it');
+  assert.deepEqual(t.host.linkResult(1, 'a', { id: 'other', shown: true }), { taken: false });
+  assert.deepEqual(t.host.linkResult(1, 'b', { id: event.id, shown: true }), { taken: false }, 'the offer of another session');
+  assert.deepEqual(t.host.linkResult(1, 'a', { id: event.id, shown: true }), { taken: true });
+  assert.deepEqual(await taken, { delivered: true });
+  assert.deepEqual(t.host.linkResult(1, 'a', { id: event.id, shown: true }), { taken: false }, 'a second "shown"');
+  assert.throws(() => t.host.linkResult(1, 'a', { id: event.id }), /INVALID_LINK_RESULT/);
+});
+
+test('a link offer with two pages: one "no" leaves it open for the other, both "no" end it, silence ends it', async () => {
+  const t = setup();
+  const one = t.watch();
+  const two = t.watch();
+  const offer = () => t.host.offerLink(1, 'a', 'https://example.com/', { timeoutMs: 2000 });
+  const idOf = list => of(list, 'open-link').at(-1).id;
+
+  const second = offer();
+  assert.equal(idOf(one), idOf(two));
+  assert.deepEqual(t.host.linkResult(1, 'a', { id: idOf(one), shown: false }), { taken: false });
+  assert.deepEqual(t.host.linkResult(1, 'a', { id: idOf(two), shown: true }), { taken: true });
+  assert.deepEqual(await second, { delivered: true });
+
+  const refused = offer();
+  t.host.linkResult(1, 'a', { id: idOf(one), shown: false });
+  t.host.linkResult(1, 'a', { id: idOf(two), shown: false });
+  assert.deepEqual(await refused, { delivered: false, reason: 'not-shown' });
+
+  const silent = offer();
+  t.clock.advance(2000);
+  assert.deepEqual(await silent, { delivered: false, reason: 'no-answer' });
+  assert.deepEqual(t.host.linkResult(1, 'a', { id: idOf(one), shown: true }), { taken: false }, 'too late: the engine opened it');
+
+  one.stop();
+  two.stop();
+  assert.deepEqual(await offer(), { delivered: false, reason: 'no-viewer' });
+});

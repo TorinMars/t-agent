@@ -109,7 +109,7 @@ async function run(browser, touch) {
   assert.equal(look.openBg, 'rgb(255, 255, 255)', `${mode}: Open is the white filled button`);
   assert.match(look.font, /monospace|Menlo/);
   assert.deepEqual(look.labels, ['Copy', 'Dismiss', 'Open']);
-  assert.ok(look.inside && look.icon && look.role === 'toolbar' && look.label === 'Open a link from the terminal', JSON.stringify(look));
+  assert.ok(look.inside && look.icon && look.role === 'toolbar' && look.label === 'Open a link from the session', JSON.stringify(look));
   if (touch) assert.ok(look.sizes.every(([w, h]) => w >= 44 && h >= 44), `${mode}: 44px targets ${JSON.stringify(look.sizes)}`);
   if (SHOTS) {
     await page.waitForTimeout(1300); // the slide-in and the pulse are over

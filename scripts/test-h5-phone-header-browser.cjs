@@ -1,7 +1,8 @@
 // The room in the phone's session header ("Session header" in docs/design/page-navigation.md), in real Chromium with every route mocked: this machine
 // with an instance id and a task order (so the header shows its engine tag), one task with a running Claude session whose name is long, and plan usage
 // for Claude.
-// - 390x844 (touch): the 56px app bar holds Tasks, the names, "Plan usage" (one 48px button with Claude's bars) and More; no "Wide terminal"
+// - 390x844 (touch): the 56px app bar holds Tasks, the names, and side by side New session, Search, "Plan usage" (one 40px button with Claude's bars)
+//   and More (36 x 44px icon buttons, the last 4px from the edge); no "Wide terminal"
 //   in the bar. The engine tag is not shrunk and does not overlap the session name, which ends with an ellipsis; "· running" is left out from 360 to
 //   429px (the tile's border says it) and is back at 430px. More starts with the terminal width ("Terminal width: Fit to screen" with a ›): it replaces the menu with the width choices (Fit to
 //   screen, 200, 500, 1000, 2000 columns, the current one ticked) and a Back row; a choice sizes the PTY (2000 columns reach the socket) and the screen.
@@ -132,6 +133,20 @@ const shot = async (page, name, selector) => {
 const resizes = page => page.evaluate(() => window.sockets.flatMap(ws => ws.sent).map(item => { try { return JSON.parse(item); } catch { return null; } }).filter(item => item && item.type === 'resize').map(item => item.cols));
 const widthPref = page => page.evaluate(() => { const width = window.H5UI.get().terminalWidth; return width ? `${width.mode}${width.mode === 'wide' ? ` ${width.cols}` : ''}` : null; });
 
+// The header's right buttons: each one's box and the centre of its icon, and the room after the last.
+const group = page => page.evaluate(() => {
+  const buttons = ['h5-header-links', 'h5-header-new-session', 'h5-search', 'h5-usage', 'h5-header-more'].map(id => document.getElementById(id)).filter(node => node && node.getBoundingClientRect().width)
+    .map(node => { const r = node.getBoundingClientRect(); const icon = node.querySelector('svg').getBoundingClientRect(); return { id: node.id, left: r.left, right: r.right, width: r.width, height: r.height, icon: icon.left + icon.width / 2 }; });
+  return { buttons, end: document.querySelector('.h5-header').getBoundingClientRect().right - buttons.at(-1).right };
+});
+function checkGroup({ buttons, end }, label, want) {
+  assert.deepEqual(buttons.map(item => [item.id, item.width, item.height]), want.map(([id, width]) => [id, width, 44]), `${label}: the boxes`);
+  assert.deepEqual(buttons.slice(1).map((item, i) => Math.abs(item.left - buttons[i].right) < 0.5), buttons.slice(1).map(() => true), `${label}: side by side, no gap, no overlap`);
+  // The icon buttons' icons are 36px apart (Plan usage has bars, not an icon, in the middle of its 40px).
+  for (const [i, item] of buttons.entries()) if (i && item.id !== 'h5-usage' && buttons[i - 1].id !== 'h5-usage') assert.ok(Math.abs(item.icon - buttons[i - 1].icon - 36) < 0.5, `${label}: icons 36px apart`);
+  assert.equal(end, 4, `${label}: 4px at the right`);
+}
+
 // The phone's line of the names: the tag whole and before the name, the name cut with an ellipsis, "· running" whole and after it, all on the line.
 // The number of the Plan usage button (`.h5-usage-figure`): the percent used of the closer window, whole and inside the button.
 async function checkFigure(page, label, { text, color }) {
@@ -175,7 +190,7 @@ function checkLine(g, label, { words = true } = {}) {
       console.log(`390px: the title block is ${g.title.width}px wide`);
       assert.equal(g.bar.height, 56, 'a 56px app bar');
       assert.equal(g.width, null, 'no "Wide terminal" in the phone app bar');
-      assert.deepEqual(await page.evaluate(() => [...document.querySelector('.h5-header .MuiToolbar-root').children].map(node => node.id || node.className.split(' ')[0])).then(ids => ids.filter(id => /^h5-/.test(id))),
+      assert.deepEqual(await page.evaluate(() => [...document.querySelector('.h5-header .MuiToolbar-root').children].flatMap(node => (node.classList.contains('h5-header-actions') ? [...node.children] : [node])).map(node => node.id || node.className.split(' ')[0])).then(ids => ids.filter(id => /^h5-/.test(id))),
         ['h5-open-tasks', 'h5-title-switch', 'h5-header-new-session', 'h5-search', 'h5-usage', 'h5-header-more'], 'Tasks, the names (a button that opens Recent sessions), New session, Search, Plan usage and More');
       assert.ok(g.title.width >= 134, `the names get at least 134px (${g.title.width})`); // 230px before the Search button (48px) came into the bar, 182px before the Layers button (44px)
       checkLine(g, '390', { words: false });
@@ -184,8 +199,8 @@ function checkLine(g, label, { words = true } = {}) {
       // New session: the first of the group, a 44px target, the dialog of the task shown; hidden with the collapsed header.
       const add = page.locator('#h5-header-new-session');
       const box = await add.boundingBox();
-      assert.ok(box.width >= 44 && box.height >= 44, `a 44px target (${JSON.stringify(box)})`);
-      assert.ok(g.title.right <= box.x + 0.5 && box.x + box.width <= g.usage.left - 40, 'after the names, before Search and Plan usage');
+      checkGroup(await group(page), '390', [['h5-header-new-session', 36], ['h5-search', 36], ['h5-usage', 40], ['h5-header-more', 36]]);
+      assert.ok(g.title.right <= box.x + 0.5 && box.x + box.width * 2 <= g.usage.left + 0.5, 'after the names, before Search and Plan usage');
       assert.equal(await add.getAttribute('aria-label'), 'New session');
       assert.equal(await add.getAttribute('title'), 'New session', 'no shortcut in touch input mode');
       await press(add);
@@ -201,8 +216,8 @@ function checkLine(g, label, { words = true } = {}) {
       await page.evaluate(() => { document.activeElement.blur(); window.setKeyboard(0); });
       await add.waitFor();
       await settle(page);
-      // Plan usage: one 48px button (44px high), Claude's row centred, bars of 3 x 14px (an agent the page does not have is left out).
-      assert.equal(g.usage.width, 48, `Plan usage is 48px wide (${g.usage.width})`);
+      // Plan usage: one 40px button (44px high), Claude's row centred, bars of 3 x 14px (an agent the page does not have is left out).
+      assert.equal(g.usage.width, 40, `Plan usage is 40px wide (${g.usage.width})`);
       assert.ok(g.usage.height >= 44, `a 44px target (${g.usage.height})`);
       assert.deepEqual(g.rows.map(item => item.agent), ['claude']);
       for (const item of g.rows) assert.ok(item.left >= g.usage.left && item.right <= g.usage.right && Math.abs((item.left + item.right) / 2 - (g.usage.left + g.usage.right) / 2) < 1.5, `${item.agent}: centred in the button`);
@@ -285,7 +300,8 @@ function checkLine(g, label, { words = true } = {}) {
       const narrow = await header(page);
       console.log(`320px: the title block is ${narrow.title.width}px wide`);
       checkLine(narrow, '320');
-      assert.equal(narrow.usage.width, 48, 'Plan usage stays 48px at 320');
+      assert.equal(narrow.usage.width, 40, 'Plan usage stays 40px at 320');
+      checkGroup(await group(page), '320', [['h5-usage', 40], ['h5-header-more', 36]]);
       await checkFigure(page, '320', { text: '44%' });
       // The figure follows the reading: 85% used is the warning colour, 97% the error colour, 100% still fits the button.
       for (const [used, level, text] of [[85, 'warning', '85%'], [97, 'error', '97%'], [100, 'error', '100%']]) {
@@ -311,6 +327,9 @@ function checkLine(g, label, { words = true } = {}) {
       await page.locator('#h5-command-input').waitFor();
       await page.keyboard.press('Escape');
       await page.locator('#h5-command-input').waitFor({ state: 'hidden' });
+      await page.setViewportSize({ width: 350, height: 640 });
+      await page.waitForTimeout(200);
+      checkGroup(await group(page), '350', [['h5-usage', 40], ['h5-header-more', 36]]);
       await page.setViewportSize({ width: 360, height: 640 });
       await page.waitForTimeout(200);
       const small = await header(page);
@@ -333,6 +352,13 @@ function checkLine(g, label, { words = true } = {}) {
       const g = await header(page);
       assert.equal(g.bar.height, 40, 'the 40px bar');
       assert.ok(g.width, '"Wide terminal" is in the bar');
+      // A computer's header is not the phone's group: 32px buttons, 8px apart, the last 8px from the edge.
+      assert.equal(await page.locator('.h5-header-actions').count(), 0);
+      const wideGroup = await group(page);
+      assert.deepEqual(wideGroup.buttons.map(item => [item.id, item.height]), [['h5-header-new-session', 32], ['h5-search', 32], ['h5-usage', 30], ['h5-header-more', 32]]);
+      assert.deepEqual(wideGroup.buttons.filter(item => item.id !== 'h5-usage').map(item => item.width), [32, 32, 32]);
+      assert.deepEqual(wideGroup.buttons.slice(1).map((item, i) => Math.round(item.left - wideGroup.buttons[i].right)), [8, 8, 8]);
+      assert.equal(wideGroup.end, 8);
       assert.equal(await page.evaluate(() => [document.getElementById('h5-term-width').nextElementSibling.id, document.getElementById('h5-header-new-session').nextElementSibling.id, document.getElementById('h5-search').nextElementSibling.id, document.getElementById('h5-usage').nextElementSibling.id].join(' ')), 'h5-header-new-session h5-search h5-usage h5-header-more',
         'Wide terminal, New session, Search, Plan usage, More');
       assert.match(await page.locator('#h5-header-new-session').getAttribute('title'), /^New session \((⌘⇧O|Ctrl\+Shift\+O)\)$/, 'the shortcut in its title on a computer');

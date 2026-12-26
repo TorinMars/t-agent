@@ -33,9 +33,16 @@ function measure(min) {
     // A fingertip is round: the centre, four points on a 44px circle and four on its diagonals. 1.5px is kept free for the browser's rounding of points.
     const r = min / 2 - 1.5;
     const d = r * Math.SQRT1_2;
-    // The rule for icon buttons side by side (SIDE_BY_SIDE in theme.mjs; the owner's decision, 2026-12-27): 32px wide is enough beside another one.
-    const icon = node => Boolean(node) && node.matches('.MuiIconButton-root');
-    const beside = icon(control) && box.width >= 31.5 && box.height >= min - 0.5 && (icon(control.previousElementSibling) || icon(control.nextElementSibling));
+    // The rule for icon buttons side by side (SIDE_BY_SIDE in theme.mjs; the owner's decision, 2026-12-27): 32px wide is enough beside another one that
+    // touches it. Plan usage (bars and a number) and Links (icon and count) of the header are icon buttons in all but their class.
+    const icon = node => Boolean(node) && node.matches('.MuiIconButton-root, #h5-usage, #h5-header-links');
+    const touches = step => {
+      let node = control[step];
+      while (node && !node.getBoundingClientRect().width) node = node[step];
+      const other = icon(node) && node.getBoundingClientRect();
+      return Boolean(other) && Math.min(Math.abs(other.left - box.right), Math.abs(box.left - other.right)) < 0.5;
+    };
+    const beside = icon(control) && box.width >= 31.5 && box.height >= min - 0.5 && (touches('previousElementSibling') || touches('nextElementSibling'));
     const across = beside ? Math.min(1, (32 / 2 - 1.5) / r) : 1;
     const misses = [];
     for (const [dx, dy] of [[0, 0], [-r, 0], [r, 0], [0, -r], [0, r], [-d, -d], [d, -d], [-d, d], [d, d]]) {

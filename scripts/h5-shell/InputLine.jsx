@@ -313,12 +313,12 @@ const CHAT_TRANSLATE = theme => ({
 export function RowStop({ onStop, chat = false }) {
   return <ButtonBase id="h5-chat-stop" className="h5-ib-stop" type="button" aria-label={t('Stop')} title={t('Stop')} onClick={onStop} onMouseDown={event => event.preventDefault()} sx={chat ? [...STOP_SX, CHAT_CONTROL, CHAT_STOP] : STOP_SX}><Icon name="stopSquare" size={12} /></ButtonBase>;
 }
-// A control of the row is drawn 14px in a box one row high; in touch input mode the box is 44px wide and its tap area reaches 44px high around the row
-// (`::after`, which takes the tap and draws nothing). Where that meets the area of a chat's footer words under the row, the row's control wins (`zIndex`).
+// A control of the row is drawn 14px in a box one row high; in touch input mode the box is 32px wide (`theme.inputRow.widthTouch`: the controls stand side by
+// side with no gap) and its tap area reaches 44px high around the row (`::after`, which takes the tap and draws nothing). Where that meets the area of a chat's footer words under the row, the row's control wins (`zIndex`).
 const TAP = theme => ({
   position: 'relative', flex: '0 0 auto', width: theme.inputRow.tap, height: 'var(--h5-ib-row)', p: 0, color: 'text.secondary', userSelect: 'none',
   '&:hover': { color: 'text.primary' },
-  [TOUCH]: { width: theme.inputRow.tapTouch, minHeight: 0, zIndex: 1, '&::after': { content: '""', position: 'absolute', left: 0, right: 0, top: `calc((var(--h5-ib-row) - ${theme.inputRow.tapTouch}px) / 2)`, height: theme.inputRow.tapTouch } },
+  [TOUCH]: { width: theme.inputRow.widthTouch, minHeight: 0, zIndex: 1, '&::after': { content: '""', position: 'absolute', left: 0, right: 0, top: `calc((var(--h5-ib-row) - ${theme.inputRow.tapTouch}px) / 2)`, height: theme.inputRow.tapTouch } },
 });
 const END = { flex: '0 1 auto', minWidth: 0, alignSelf: 'flex-end', display: 'flex', alignItems: 'center', height: 'var(--h5-ib-row)', pl: 1, pr: 0.5, fontFamily: theme => theme.typography.fontFamily };
 const CAPTION = { minWidth: 0, mr: 0.5, typography: 'caption', lineHeight: 'var(--h5-ib-row)', color: 'text.secondary', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };

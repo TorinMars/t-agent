@@ -251,8 +251,9 @@ const SESSION_STATE = {
 };
 
 // The input row over the prompt ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md): no mark of its own over a program's input;
-// the caret says whose input it is: ours is a thin caret of the open session's green (`ours`). `hint`: the row's placeholder. `send`: the send arrow. `icon`: the size of the row's controls, drawn in a `tap` wide box (`tapTouch` in touch
-// input mode, where the box is also that high around the row). `noteMs`: how long the caption "Terminal's input" stays after a fold on a touch screen.
+// the caret says whose input it is: ours is a thin caret of the open session's green (`ours`). `hint`: the row's placeholder. `send`: the send arrow. `icon`: the size of the row's controls, drawn in a `tap` wide box with a pointer. In touch
+// input mode a control's tap area is `tapTouch` high around the row and `widthTouch` wide: the controls are icon buttons side by side in one row, which may be
+// 32px wide, their 44px height kept, next to each other with no gap and no overlap (the owner's decision, 2026-12-27; `AGENTS.md`, "UI design"). `noteMs`: how long the caption "Terminal's input" stays after a fold on a touch screen.
 // `rule`: the rule a grown draft draws over the prompt. Also read by a chat's rows under its input box
 // ("The input box and the rows under it" in docs/design/claude-chat-page.md): `footer`: their text; `model` (and the plan's usage), `effort`, `tasks` and
 // `mode`: the parts Claude Code colours there (a mode that is not named is in the colour of the row).
@@ -264,7 +265,7 @@ const SESSION_STATE = {
 export const LAYER = { row: 6, handle: 7, overHandle: 8 };
 const INPUT_ROW = {
   ours: SESSION_STATE.open, hint: base.palette.text.disabled, send: base.palette.primary.main,
-  icon: 14, tap: 24, tapTouch: 44, noteMs: 1600,
+  icon: 14, tap: 24, tapTouch: 44, widthTouch: 32, noteMs: 1600,
   rule: '#888888', footer: '#999999', model: base.palette.warning.light, effort: grey[200], tasks: base.palette.info.main,
   mode: { auto: base.palette.warning.main, bypassPermissions: base.palette.error.main },
 };

@@ -125,7 +125,7 @@ async function phone(browser, width, zh) {
   assert.ok(look.fits, `${label}: the hint fits the row (${look.placeholder})`);
   if (zh) assert.ok(/[\u4e00-\u9fff]/.test(look.placeholder) && /[\u4e00-\u9fff]/.test(mark.label), `${label}: Chinese words`);
   else assert.ok(['Hold Send: new line', 'Chinese → English'].includes(look.placeholder), look.placeholder);
-  near(look.micWidth, 44, 0.5, `${label}: the mic's box is 44px wide`);
+  near(look.micWidth, 32, 0.5, `${label}: the mic's box is 32px wide`);
   near(look.micHeight, screen.cell, 0.6, `${label}: and drawn one row high`);
   assert.deepEqual([look.micAbove, look.micBelow, look.markAbove, look.markBelow, look.markRight], ['h5-line-mic', 'h5-line-mic', 'h5-row-prompt', 'h5-row-prompt', ''], `${label}: the tap areas of the mic and the mark are 44px high around the row; the field begins right after the mark`);
   assert.deepEqual([look.plus, look.send], [1, 0], `${label}: the plus, and no send arrow while empty`);
@@ -151,7 +151,7 @@ async function phone(browser, width, zh) {
   assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('h5-translate-input')).caretColor), GREEN, `${label}: a green caret`);
   await page.keyboard.type(zh ? '\u5148\u770b\u4e00\u4e0b\u8d39\u7528' : 'Also check the fee');
   const arrow = await rect(page, '#h5-translate-send');
-  near(arrow.width, 44, 0.5, `${label}: the send arrow's box is 44px wide`);
+  near(arrow.width, 32, 0.5, `${label}: the send arrow's box is 32px wide`);
   assert.ok((await rect(page, '#h5-line-mic')).right <= arrow.left + 0.5, `${label}: the mic is left of the arrow`);
   await shot(page, `${tag}-typing`);
   // "Translate and send" is there only while the text holds Chinese: a short label between the mic and the arrow.
@@ -163,7 +163,9 @@ async function phone(browser, width, zh) {
   }
   assert.deepEqual([await translate.textContent(), await translate.getAttribute('aria-label'), await translate.getAttribute('title')], zh ? ['\u8bd1', '\u7ffb\u8bd1\u5e76\u53d1\u9001', '\u7ffb\u8bd1\u5e76\u53d1\u9001'] : ['EN', 'Translate and send', 'Translate and send'], `${label}: its label and name`);
   const boxes = await Promise.all(['#h5-line-mic', '#h5-line-translate', '#h5-translate-send'].map(id => rect(page, id)));
-  near(boxes[1].width, 44, 0.5, `${label}: 44px wide`);
+  near(boxes[1].width, 32, 0.5, `${label}: 32px wide`);
+  near(boxes[0].right, boxes[1].left, 0.5, `${label}: no gap before EN`);
+  near(boxes[1].right, boxes[2].left, 0.5, `${label}: no gap after EN`);
   assert.ok(boxes[0].right <= boxes[1].left + 0.5 && boxes[1].right <= boxes[2].left + 0.5, `${label}: mic, translate, arrow`);
   near(boxes[1].top, boxes[2].top, 0.5, `${label}: on the row's line`);
   assert.ok((await rect(page, '#h5-translate-input')).right <= boxes[0].left + 0.5, `${label}: the controls do not lie on the text`);
@@ -608,9 +610,9 @@ async function plusOnTouch(browser, terminal, label, storage = {}) {
   await plus.waitFor({ state: 'visible' });
   const box = await rect(page, '#h5-line-tools');
   const mic = await rect(page, '#h5-line-mic');
-  near(box.width, 44, 0.5, `${label}: the plus is 44px wide`);
+  near(box.width, 32, 0.5, `${label}: the plus is 32px wide`);
   near(box.height, mic.height, 0.5, `${label}: as high as the mic`);
-  assert.ok(box.right <= mic.left + 0.5, `${label}: left of the mic`);
+  near(box.right, mic.left, 0.5, `${label}: left of the mic, with no gap`);
   assert.equal(await page.evaluate(() => Boolean(window.H5UI.get().keysTools)), false);
   await page.locator('#h5-translate-input').tap();
   await focusIs(page, 'field');

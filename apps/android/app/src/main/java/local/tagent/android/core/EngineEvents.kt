@@ -5,7 +5,7 @@ package local.tagent.android.core
 // matching screen runs. An event is never shown. The Android side is EngineEventRunner.kt; the parsing is in Notices.parse. No android.* import:
 // covered by EngineEventsTest.
 
-/** One event of a poll's answer: `{ seq, at, topic, data? }`. [data] is the small JSON object of the engine (`version` of `app-update`, `groups` of `vpn-nodes`). */
+/** One event of a poll's answer: `{ seq, at, topic, data? }`. [data] is the small JSON object of the engine (`version` of `app-update`). */
 data class EngineEvent(val seq: Long, val topic: String, val data: Map<String, Any?> = emptyMap())
 
 /** What the app does for a topic. */
@@ -22,15 +22,6 @@ enum class EventAction {
     /** `app-update`: Updater.check(force = true); the download and install rules of "Updates" apply unchanged. */
     CHECK_UPDATE,
 
-    /**
-     * `vpn-nodes`: the engine's twin core chose another node in a url-test or fallback group; the choice (its `data`, or `GET /api/android-app/vpn-nodes`
-     * when the data did not fit) is pinned in the running core without a restart (EngineNodesRunner).
-     */
-    APPLY_NODES,
-
-    /** `vpn-files`: the engine's provider files or geo databases changed; the mirror is brought up to date (EngineFilesRunner.sync). */
-    FETCH_FILES,
-
     /** `mesh-wake`: the engine asks this phone to bring the private network's tunnel up (or says it was removed): MeshController.handleEvent. */
     MESH_WAKE,
 
@@ -41,15 +32,14 @@ enum class EventAction {
 object EngineEvents {
     /**
      * The topics this app knows, with what it does for each: the same list as `TOPICS` of services/engine-events.js (test/android-app.test.js checks
-     * both). A topic of a later engine that is not here is ignored. Step 2 (the core on the engine) adds its topics here and in the engine's list.
+     * both). A topic of a later engine that is not here is ignored, and so are `vpn-nodes` and `vpn-files` of an engine that still sends them: this phone
+     * chooses its own nodes and fetches its own files.
      */
     val ACTIONS: Map<String, EventAction> = linkedMapOf(
         "vpn-profile" to EventAction.FETCH_PROFILE,
         "vpn-apps" to EventAction.FETCH_APPS,
         "skip-rules" to EventAction.FETCH_SKIP_RULES,
         "app-update" to EventAction.CHECK_UPDATE,
-        "vpn-nodes" to EventAction.APPLY_NODES,
-        "vpn-files" to EventAction.FETCH_FILES,
         "mesh-wake" to EventAction.MESH_WAKE,
         "clipboard" to EventAction.FETCH_CLIPBOARD,
     )

@@ -47,10 +47,10 @@ class UnreachableReasonTest {
     fun theLineSaysHowLongAgo() {
         assertNull(UnreachableLine.of(null, 1_000L))
         val last = LastFailure(UnreachableReason.http(502), 1_000_000L)
-        assertEquals(UnreachableLine(EngineNodes.Ago(EngineNodes.AgoUnit.NOW, 0), UnreachableReason.http(502)), UnreachableLine.of(last, 1_030_000L))
-        assertEquals(EngineNodes.Ago(EngineNodes.AgoUnit.MINUTES, 2), UnreachableLine.of(last, 1_000_000L + 125_000L)?.ago)
-        assertEquals(EngineNodes.Ago(EngineNodes.AgoUnit.HOURS, 3), UnreachableLine.of(last, 1_000_000L + 3 * 3_600_000L)?.ago)
+        assertEquals(UnreachableLine(Ago(AgoUnit.NOW, 0), UnreachableReason.http(502)), UnreachableLine.of(last, 1_030_000L))
+        assertEquals(Ago(AgoUnit.MINUTES, 2), UnreachableLine.of(last, 1_000_000L + 125_000L)?.ago)
+        assertEquals(Ago(AgoUnit.HOURS, 3), UnreachableLine.of(last, 1_000_000L + 3 * 3_600_000L)?.ago)
         // A clock that went back does not give a negative time.
-        assertEquals(EngineNodes.AgoUnit.NOW, UnreachableLine.of(last, 500_000L)?.ago?.unit)
+        assertEquals(AgoUnit.NOW, UnreachableLine.of(last, 500_000L)?.ago?.unit)
     }
 }

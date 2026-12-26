@@ -153,7 +153,7 @@ class VpnReloadTest {
     fun onlySelectGroupsAreSet() {
         val before = listOf(group("Fast", "URLTest", "one", "one", "two"), group("Fallback", "Fallback", "two", "one", "two"), group("Auto", "Selector", null, "one", "two"))
         val after = listOf(group("Fast", "URLTest", "two", "one", "two"), group("Fallback", "Fallback", "one", "one", "two"), group("Auto", "Selector", "one", "one", "two"))
-        assertEquals("url-test and fallback pins are the engine's; a group without a choice has nothing to keep", emptyMap<String, String>(), VpnReload.selectionsToKeep(before, after))
+        assertEquals("url-test and fallback groups choose by themselves; a group without a choice has nothing to keep", emptyMap<String, String>(), VpnReload.selectionsToKeep(before, after))
         // A group that became another type is not set either.
         assertEquals(emptyMap<String, String>(), VpnReload.selectionsToKeep(listOf(group("Auto", "Selector", "two", "one", "two")), listOf(group("Auto", "URLTest", "one", "one", "two"))))
     }

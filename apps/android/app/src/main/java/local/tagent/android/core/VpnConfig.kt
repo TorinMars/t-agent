@@ -47,23 +47,13 @@ object VpnConfig {
         /** "Detailed log" on the VPN screen: the profile's own level (info when it has none) instead of [QUIET_LOG_LEVEL]. */
         val detailedLog: Boolean = false,
         /**
-         * The main engine tests the nodes for this run ("Node tests" in docs/design/vpn-engine-core.md): the periodic checks of the url-test and fallback
-         * groups become select groups and the providers' health checks are turned off ([EngineNodes.convertGroups]); the engine's choice is set after the start.
-         * [onEngineGroups] gets the names of the groups that were turned into select groups.
+         * "Test nodes less often" on the VPN screen ("The core's settings for power" in docs/design/android-vpn.md): the url-test, fallback and load-balance
+         * groups and the providers' health checks are tested only while in use and at most every [RARE_TEST_S].
          */
-        val engineTests: Boolean = false,
-        val onEngineGroups: ((List<String>) -> Unit)? = null,
+        val testLessOften: Boolean = false,
         /** The private network carried by this core ("Together with the T-Agent VPN" in docs/design/private-network.md): its proxy and first rules ([MeshConfig]). */
         val mesh: MeshCarry? = null,
         val onMeshName: ((String) -> Unit)? = null,
-        /**
-         * The provider files mirrored from the main engine ("Files" in docs/design/vpn-engine-core.md): `"proxy-provider/<key>"` or `"rule-provider/<key>"`
-         * to the mirror's path in the core's folder and the SHA-256 of its provider's url ([EngineFiles.rewrite]); [engineGeo]: the engine's geo databases
-         * are in the core's folder, so `geo-auto-update` is off. [onEngineFiles] gets the providers that were rewritten.
-         */
-        val engineFiles: Map<String, Pair<String, String?>> = emptyMap(),
-        val engineGeo: Boolean = false,
-        val onEngineFiles: ((Set<String>) -> Unit)? = null,
         /**
          * The config is for a core that already runs (`PUT /configs`, "Applying a change" in docs/design/android-vpn.md): its `tun` block says `enable: false`.
          * The core opens the tun itself on the VpnService's descriptor (main.go, tunhook), so mihomo must not open a second one on it, exactly as main.go
@@ -71,6 +61,10 @@ object VpnConfig {
          */
         val reload: Boolean = false,
     )
+
+    /** The shortest time between the periodic tests of a group or a provider while "Test nodes less often" is on. */
+    const val RARE_TEST_S = 600
+    private val TESTED_TYPES = setOf("url-test", "fallback", "load-balance")
 
     /** The level of the core's log while "Detailed log" is off: warnings and errors only (the app's own `protect:` lines are written whatever the level). */
     const val QUIET_LOG_LEVEL = "warning"
@@ -120,14 +114,8 @@ object VpnConfig {
             "inet6-address" to listOf(TUN_ADDRESS_V6),
             "dns-hijack" to listOf("any:53", "tcp://any:53"),
         )
-        if (options.engineTests) options.onEngineGroups?.invoke(EngineNodes.convertGroups(root)) ?: EngineNodes.convertGroups(root)
-        if (options.engineFiles.isNotEmpty() || options.engineGeo) {
-            val done = EngineFiles.rewrite(root, options.engineFiles, options.engineGeo) { text ->
-                java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-            }
-            options.onEngineFiles?.invoke(done)
-        }
-        // After the engine's changes to the groups: our proxy is in none of them.
+        if (options.testLessOften) testLessOften(root)
+        // After the changes to the groups: our proxy is in none of them.
         options.mesh?.let { carry -> MeshConfig.add(root, carry).also { options.onMeshName?.invoke(it) } }
         val profileBlock = (root["profile"] as? MutableMap<Any?, Any?>) ?: linkedMapOf<Any?, Any?>().also { root["profile"] = it }
         profileBlock["store-selected"] = true
@@ -144,6 +132,28 @@ object VpnConfig {
             }
         }
         return Dump(DumpSettings.builder().setDefaultFlowStyle(FlowStyle.BLOCK).setWidth(Int.MAX_VALUE).build()).dumpToString(root)
+    }
+
+    /**
+     * "Test nodes less often": every url-test, fallback and load-balance group gets `lazy: true` and an `interval` of at least [RARE_TEST_S] (that when it has
+     * none), and so does the health check of every proxy provider where it is on. Nothing else changes.
+     */
+    @Suppress("UNCHECKED_CAST")
+    private fun testLessOften(root: MutableMap<Any?, Any?>) {
+        fun rarely(map: MutableMap<Any?, Any?>) {
+            val own = map["interval"]
+            val seconds = (own as? Number)?.toLong() ?: (own as? String)?.trim()?.toLongOrNull()
+            if (seconds == null || seconds < RARE_TEST_S) map["interval"] = RARE_TEST_S
+            map["lazy"] = true
+        }
+        for (item in root["proxy-groups"] as? List<*> ?: emptyList<Any?>()) {
+            val group = item as? MutableMap<Any?, Any?> ?: continue
+            if (group["type"] in TESTED_TYPES) rarely(group)
+        }
+        for (item in (root["proxy-providers"] as? Map<*, *>)?.values ?: emptyList<Any?>()) {
+            val check = (item as? Map<*, *>)?.get("health-check") as? MutableMap<Any?, Any?> ?: continue
+            if (check["enable"] == true || check["enable"] == "true") rarely(check)
+        }
     }
 
     /** The `log-level` a profile asks for (for the VPN screen when "Detailed log" is turned on while the VPN runs); null when it is not readable. */

@@ -3,7 +3,6 @@ package local.tagent.android
 import android.content.Context
 import android.os.Build
 import local.tagent.android.core.DeviceName
-import local.tagent.android.core.EngineMode
 import local.tagent.android.core.VpnLogEvents
 import java.io.File
 
@@ -21,7 +20,6 @@ object VpnLog {
     @Volatile private var unsupported = false
     @Volatile private var uploading = false
     @Volatile private var lastUploadMs: Long? = null
-    private val hint = VpnLogEvents.HintTracker()
     private var summaryAtMs: Long? = null
     private var summaryBase: local.tagent.android.core.PowerCounts? = null
     private val device = DeviceName.of(Build.MANUFACTURER, Build.MODEL)
@@ -60,18 +58,14 @@ object VpnLog {
         } catch (e: RuntimeException) { /* the log is optional */ }
     }
 
-    fun record(context: Context, events: List<VpnLogEvents.Event>) { events.forEach { record(context, it) } }
-
     /**
-     * A wake-up the app has anyway (a poll ended, the screen turned on): the hint is looked at, the hourly summary is made when it is due, and the events are
+     * A wake-up the app has anyway (a poll ended, the screen turned on): the hourly summary is made when it is due, and the events are
      * sent when some wait. Cheap when nothing changed.
      */
     fun wake(context: Context, force: Boolean = false) {
         try {
             val app = context.applicationContext
             val now = System.currentTimeMillis()
-            val hintNow = EngineMode.hint(VpnRuntime.engineTests && VpnRuntime.status == VpnRuntime.Status.ON, now, VpnRuntime.engineReport, VpnRuntime.startedMs, VpnRuntime.engineCantReachSinceMs, VpnRuntime.pollWaitMs, VpnRuntime.awakeSinceMs)
-            record(app, hint.update(hintNow, now))
             summary(app, now)
             upload(app, force)
         } catch (e: RuntimeException) { /* the log is optional */ }
@@ -97,9 +91,9 @@ object VpnLog {
     fun sendNow(context: Context, batch: List<String>): Boolean {
         try {
             val app = context.applicationContext
-            val base = EngineNodesRunner.engineBase(app) ?: return false
+            val base = VpnSync.engineBase(app) ?: return false
             val answer = HttpCall(
-                "POST", base.trimEnd('/') + "/api/android-app/vpn-log", EngineNodesRunner.cookieOf(base), "T-AgentAndroid/" + BuildConfig.VERSION_NAME,
+                "POST", base.trimEnd('/') + "/api/android-app/vpn-log", VpnSync.cookieOf(base), "T-AgentAndroid/" + BuildConfig.VERSION_NAME,
                 mapOf("X-Requested-With" to "XMLHttpRequest", "X-T-Agent-Device" to device), readTimeoutMs = 2_000, maxBytes = 4 * 1024, jsonBody = VpnLogEvents.body(batch),
             ).execute() ?: return false
             if (answer.status == 400 || answer.status == 413) return true
@@ -119,14 +113,14 @@ object VpnLog {
         val now = System.currentTimeMillis()
         val waiting = synchronized(lock) { lines.orEmpty().toList() }
         if (!VpnLogEvents.uploadDue(waiting.size, lastUploadMs, now, force)) return
-        val base = EngineNodesRunner.engineBase(app) ?: return
+        val base = VpnSync.engineBase(app) ?: return
         uploading = true
         lastUploadMs = now
         Live.background {
             try {
                 for (batch in VpnLogEvents.batches(waiting)) {
                     val answer = HttpCall(
-                        "POST", base.trimEnd('/') + "/api/android-app/vpn-log", EngineNodesRunner.cookieOf(base), "T-AgentAndroid/" + BuildConfig.VERSION_NAME,
+                        "POST", base.trimEnd('/') + "/api/android-app/vpn-log", VpnSync.cookieOf(base), "T-AgentAndroid/" + BuildConfig.VERSION_NAME,
                         mapOf("X-Requested-With" to "XMLHttpRequest", "X-T-Agent-Device" to device), readTimeoutMs = 10_000, maxBytes = 4 * 1024, jsonBody = VpnLogEvents.body(batch),
                     ).execute() ?: break
                     MainEngineFlag.note(app, answer)

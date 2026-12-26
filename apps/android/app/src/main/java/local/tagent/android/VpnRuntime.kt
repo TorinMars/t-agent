@@ -43,39 +43,8 @@ object VpnRuntime {
         Live.post { listeners.forEach { it() } }
     }
 
-    // ---- The main engine's node tests ("Node tests" in docs/design/vpn-engine-core.md; EngineNodesRunner) ----
-
-    /** This run uses the engine's tests: the url-test and fallback groups are select groups the engine chooses for (decided at the start of the core). */
-    @Volatile var engineTests = false
-    /** When the engine's tests were last known to be current (the phone's clock); null while unknown. Kept across runs of this process. */
-    @Volatile var engineFreshMs: Long? = null
-    /** What the engine's last answer reported (a poll's `vpn` part, a fetch, an event), for the hint ([local.tagent.android.core.EngineMode.hint]); null while unknown or when the engine does not test. */
-    @Volatile var engineReport: local.tagent.android.core.EngineMode.Report? = null
-    /** The wait of the poll now open, in ms (NotificationService): no answer for longer than this plus two minutes means the engine is not reachable. */
-    @Volatile var pollWaitMs: Long = 60_000L
-    /** The engine's choice last pinned in the running core, and when (for the VPN screen). */
-    @Volatile var engineChoices: Map<String, String> = emptyMap()
-    @Volatile var engineChoicesMs: Long? = null
-    /** The engine's count of nodes that work and that do not, and when the phone learned it (for the VPN screen); null before the first answer with `nodes`. */
-    @Volatile var engineNodeCounts: local.tagent.android.core.SelectFailover.Counts? = null
-    @Volatile var engineNodeCountsMs: Long? = null
-    /** The last switch of a select group the app made because of a node the engine says is dead (or the return to the person's pick). */
-    @Volatile var lastSelectSwitch: local.tagent.android.core.SelectFailover.LastSwitch? = null
     /** Since when the live connection is in "Can't reach" (the phone's clock), null while it is not (NotificationService). */
     @Volatile var engineCantReachSinceMs: Long? = null
-    /** When the phone last became interactive (screen on, the phone's clock), null while the screen is off (EngineNodesRunner.watchScreen). */
-    @Volatile var awakeSinceMs: Long? = null
-    /** The state of the "Test now" action of the VPN screen's engine section. */
-    @Volatile var testNow: local.tagent.android.core.EngineNodes.TestNow = local.tagent.android.core.EngineNodes.TestNow.IDLE
-    /** The groups this run turned into select groups for the engine's choices (VpnConfig's `onEngineGroups`). */
-    @Volatile var engineGroups: Set<String> = emptySet()
-    /** The person turned "Let the engine choose nodes" off while this run was in engine mode, so the groups came back as the profile has them (a reload; MihomoVpnService.reloadNow drops the choices the cache kept). */
-    @Volatile var engineReverted = false
-    /** The engine's files ("Files" in docs/design/vpn-engine-core.md): how many the phone has as listed, how many wait for Wi-Fi (EngineFilesRunner). */
-    @Volatile var engineFilesMirrored = 0
-    @Volatile var engineFilesWaiting = 0
-    /** The providers this run's config reads from their mirror (`"<kind>/<key>"`): a changed mirror of one is reloaded in the running core. */
-    @Volatile var engineFilesInRun: Set<String> = emptySet()
 
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
 
@@ -83,7 +52,7 @@ object VpnRuntime {
 
     fun unlisten(listener: () -> Unit) { listeners.remove(listener) }
 
-    /** Tells the listeners (the VPN screen) that something they show changed, such as the engine's choice. */
+    /** Tells the listeners (the VPN screen) that something they show changed. */
     fun notifyChanged() {
         Live.post { listeners.forEach { it() } }
     }

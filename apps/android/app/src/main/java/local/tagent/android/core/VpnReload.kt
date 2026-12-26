@@ -64,7 +64,7 @@ object VpnReload {
      * The choices to put back after a reload: for each select group that the core had and still has, the proxy it was on, when that proxy is still a member and
      * the group is on another one now. mihomo restores the choices of its cache itself (`profile.store-selected`); this covers a choice that the cache does
      * not hold (a group on its default member, a member that was on only because it came first) so that the proxy a connection was using stays the one in use.
-     * Only a Selector can be set; the pins of url-test and fallback groups are the engine's ("Node tests" in docs/design/vpn-engine-core.md).
+     * Only a Selector is set: url-test and fallback groups choose by themselves.
      */
     fun selectionsToKeep(before: List<MihomoApi.Group>, after: List<MihomoApi.Group>): Map<String, String> {
         val now = after.associateBy { it.name }

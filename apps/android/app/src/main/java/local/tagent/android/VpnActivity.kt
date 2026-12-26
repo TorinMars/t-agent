@@ -26,11 +26,6 @@ import local.tagent.android.core.SlotStep
 import local.tagent.android.core.VpnPath
 import local.tagent.android.core.VpnSlot
 import local.tagent.android.core.LogTail
-import local.tagent.android.core.EngineFiles
-import local.tagent.android.core.EngineMode
-import local.tagent.android.core.EngineNodes
-import local.tagent.android.core.EngineStore
-import local.tagent.android.core.Json
 import local.tagent.android.core.MihomoApi
 import local.tagent.android.core.ProfilePickup
 import local.tagent.android.core.SelfRoute
@@ -87,11 +82,6 @@ class VpnActivity : AppCompatActivity() {
     private var updateAgain = false
     private val afterUpdate = ArrayList<() -> Unit>()
 
-    // The main engine's twin core ("The VPN screen" in docs/design/vpn-engine-core.md): its status as the engine answered; null while unknown, or when the
-    // engine has no such route (an older engine: the section is left out and the phone does everything itself).
-    private var engineCore: EngineNodes.Status? = null
-    private var engineBusy = false
-
     private val ticker = object : Runnable {
         override fun run() {
             tick()
@@ -141,7 +131,6 @@ class VpnActivity : AppCompatActivity() {
         super.onStart()
         VpnRuntime.listen(changed)
         shown = true
-        loadEngineCore()
         build()
         syncTraffic()
         list.postDelayed(ticker, 500)
@@ -282,6 +271,12 @@ class VpnActivity : AppCompatActivity() {
             line.action.setOnClickListener { VpnApplier.applyNow(this) }
         }
         buildMode()
+        val lessOften = row(getString(R.string.vpn_test_less), getString(R.string.vpn_test_less_detail))
+        lessOften.toggle.visibility = View.VISIBLE
+        lessOften.toggle.contentDescription = getString(R.string.vpn_test_less)
+        lessOften.toggle.isChecked = store.testLessOften
+        lessOften.view.setOnClickListener { lessOften.toggle.performClick() }
+        lessOften.toggle.setOnClickListener { setTestLessOften(lessOften.toggle.isChecked) }
         addSubscriptionBox()
 
         section(R.string.vpn_section_profile)
@@ -311,8 +306,6 @@ class VpnActivity : AppCompatActivity() {
             buildGroups()
             loadGroups()
         }
-
-        buildEngineCore()
 
         section(R.string.vpn_section_log)
         val log = row(getString(R.string.vpn_log), null) { showLog() }
@@ -352,87 +345,11 @@ class VpnActivity : AppCompatActivity() {
         row(getString(R.string.vpn_open_source), getString(R.string.vpn_open_source_detail)) { startActivity(Intent(this, OpenSourceActivity::class.java)) }
     }
 
-    private fun engineCoreUrl(address: String) = address.trimEnd('/') + "/api/android-app/vpn-engine-core"
-
-    /** `GET /api/android-app/vpn-engine-core`: the section shows what the engine answers; an older engine (404) or no answer leaves it out. */
-    private fun loadEngineCore() {
-        val address = base ?: return
-        VpnSync.config(this, address, "GET", engineCoreUrl(address), null) { answer ->
-            if (isFinishing || isDestroyed) return@config
-            engineCore = if (answer?.status == 200) EngineNodes.parseStatus(answer.body) else null
-            build()
-        }
-    }
-
-    /** The switch "Test nodes and download rule sets on the main engine" (shared by every engine through the vpn setting); a running VPN takes it at its next start. */
-    private fun setEngineCore(on: Boolean) {
-        val address = base ?: return
-        engineBusy = true
+    /** Saves "Test nodes less often"; a running core takes it in place like a new profile (a no-op while the VPN is off: the next start reads it). */
+    private fun setTestLessOften(on: Boolean) {
+        store.testLessOften = on
         build()
-        VpnSync.config(this, address, "POST", engineCoreUrl(address), Json.write(mapOf("enabled" to on))) { answer ->
-            engineBusy = false
-            if (isFinishing || isDestroyed) return@config
-            val status = if (answer?.status == 200) EngineNodes.parseStatus(answer.body) else null
-            if (status != null) engineCore = status else Toast.makeText(this, R.string.vpn_engine_failed, Toast.LENGTH_LONG).show()
-            build()
-        }
-    }
-
-    private fun buildEngineCore() {
-        val status = engineCore ?: return
-        val name = EngineStore(PrefsStore(this)).engine?.name ?: getString(R.string.vpn_engine_unnamed)
-        section(R.string.vpn_section_engine)
-        val switch = row(getString(R.string.vpn_engine_switch), getString(R.string.vpn_engine_switch_detail, name))
-        switch.toggle.visibility = View.VISIBLE
-        switch.toggle.contentDescription = getString(R.string.vpn_engine_switch)
-        switch.toggle.isChecked = status.enabled
-        switch.toggle.isEnabled = !engineBusy
-        if (engineBusy) switch.progress.visibility = View.VISIBLE
-        switch.view.setOnClickListener { if (!engineBusy) switch.toggle.performClick() }
-        switch.toggle.setOnClickListener { setEngineCore(switch.toggle.isChecked) }
-        val choose = row(getString(R.string.vpn_engine_choose), getString(R.string.vpn_engine_choose_detail))
-        choose.toggle.visibility = View.VISIBLE
-        choose.toggle.contentDescription = getString(R.string.vpn_engine_choose)
-        choose.toggle.isChecked = store.engineChooses
-        choose.view.setOnClickListener { choose.toggle.performClick() }
-        choose.toggle.setOnClickListener { val on = choose.toggle.isChecked; Live.background { EngineNodesRunner.setChooses(this, on) } }
-        row(getString(R.string.vpn_engine_core), Words.engineCore(this, EngineNodes.coreLine(status)))
-        if (status.enabled && status.supported) {
-            // The choice the phone pinned last (current), else what the engine answered with its status.
-            val now = System.currentTimeMillis()
-            val pinned = VpnRuntime.engineChoicesMs?.takeIf { VpnRuntime.engineTests && VpnRuntime.engineChoices.isNotEmpty() }
-            val tested = if (pinned != null) EngineNodes.tested((now - pinned) / 1000, VpnRuntime.engineChoices) else EngineNodes.tested(status.testedAgoS, status.groups)
-            row(getString(R.string.vpn_engine_nodes), tested?.let { Words.nodesTested(this, it, name) } ?: getString(R.string.vpn_engine_nodes_none))
-            val counts = VpnRuntime.engineNodeCounts
-            val countsMs = VpnRuntime.engineNodeCountsMs
-            if (counts != null && countsMs != null) row(getString(R.string.vpn_engine_health), Words.nodeHealth(this, counts, now - countsMs))
-            val testing = VpnRuntime.testNow
-            row(
-                getString(R.string.vpn_engine_test_now),
-                getString(when (testing) {
-                    EngineNodes.TestNow.RUNNING -> R.string.vpn_engine_test_now_running
-                    EngineNodes.TestNow.SLOW -> R.string.vpn_engine_test_now_slow
-                    EngineNodes.TestNow.FAILED -> R.string.vpn_engine_test_now_failed
-                    EngineNodes.TestNow.IDLE -> R.string.vpn_engine_test_now_hint
-                }),
-            ) { if (testing != EngineNodes.TestNow.RUNNING) Live.background { EngineNodesRunner.testNow(this) } }
-            VpnRuntime.lastSelectSwitch?.let { row(getString(R.string.vpn_engine_switch_last), Words.selectSwitch(this, it.switch, it.phoneFailed)) }
-            if (EngineNodes.hostProxy(status)) row(getString(R.string.vpn_engine_host_proxy, name), null)
-            val (mirrored, waiting) = VpnRuntime.engineFilesMirrored to VpnRuntime.engineFilesWaiting
-            if (EngineFiles.shown(mirrored, waiting)) {
-                row(getString(R.string.vpn_engine_files), if (waiting == 0) getString(R.string.vpn_engine_files_value, mirrored) else getString(R.string.vpn_engine_files_waiting, mirrored, waiting))
-            }
-        }
-        val nowMs = System.currentTimeMillis()
-        EngineNodes.phoneLine(VpnRuntime.status == VpnRuntime.Status.ON, VpnRuntime.engineTests, store.engineChooses, status.enabled)
-            ?.let { row(getString(R.string.vpn_engine_phone), Words.phoneLine(this, it)) }
-        // A hint only, never an action: the engine looks gone, so the person may turn the switch off.
-        if (VpnRuntime.status == VpnRuntime.Status.ON) {
-            EngineMode.hint(VpnRuntime.engineTests, nowMs, VpnRuntime.engineReport, VpnRuntime.startedMs, VpnRuntime.engineCantReachSinceMs, VpnRuntime.pollWaitMs, VpnRuntime.awakeSinceMs)?.let {
-                row(getString(R.string.vpn_engine_phone), Words.engineHint(this, it.reason, name, ((nowMs - it.sinceMs) / 60_000L).coerceAtLeast(0L)))
-            }
-        }
-        if (status.enabled && VpnRuntime.status != VpnRuntime.Status.ON) row(getString(R.string.vpn_engine_phone), getString(R.string.vpn_engine_starting_point))
+        MihomoVpnService.reload(this, restartIfFails = true)
     }
 
     /** Saves "Detailed log" and, while the VPN runs, gives the running core the level at once (`PATCH /configs`); the next start writes it in the config anyway. */

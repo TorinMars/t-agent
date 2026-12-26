@@ -2,6 +2,7 @@ package local.tagent.android
 
 import android.content.Context
 import android.webkit.CookieManager
+import local.tagent.android.core.EngineStore
 import local.tagent.android.core.Subscriptions
 import local.tagent.android.core.VpnApps
 import local.tagent.android.core.VpnConfig
@@ -19,6 +20,15 @@ import local.tagent.android.core.VpnEngine
 object VpnSync {
     private fun userAgent() = "T-AgentAndroid/" + BuildConfig.VERSION_NAME
 
+    /** The engine's address for a call made without a screen: the live connection's, else the VPN screen's last, else the saved engine's. */
+    fun engineBase(context: Context): String? {
+        val engines = EngineStore(PrefsStore(context.applicationContext))
+        return engines.notifyBase ?: VpnStore(context).base ?: engines.engine?.primaryUrl
+    }
+
+    /** The web view's login cookie of [base]; a WebView problem is "no cookie", not a crash. */
+    fun cookieOf(base: String): String? = try { CookieManager.getInstance().getCookie(base) } catch (e: Throwable) { null }
+
     /** `refresh`: the engine asks the subscription first (Update); otherwise it answers from its copy. A new profile the core cannot use is not kept. */
     fun fetchProfile(context: Context, base: String, refresh: Boolean = false, then: (VpnEngine.ProfileResult) -> Unit) {
         Live.background {
@@ -30,7 +40,7 @@ object VpnSync {
     /** The fetch of [fetchProfile] on the calling thread (blocking, at most [timeoutMs] of reading); the answer is kept the same way. */
     fun fetchProfileNow(context: Context, base: String, refresh: Boolean = false, timeoutMs: Int = 40_000): VpnEngine.ProfileResult {
         val store = VpnStore(context)
-        val cookie = EngineNodesRunner.cookieOf(base) // a WebView problem is "no cookie", not a crash
+        val cookie = cookieOf(base)
         val headers = store.etag?.let { mapOf("If-None-Match" to it) } ?: emptyMap()
         val answer = HttpCall("GET", VpnEngine.profileUrl(base, refresh), cookie, userAgent(), headers, readTimeoutMs = timeoutMs, maxBytes = VpnEngine.PROFILE_MAX_BYTES).execute()
         MainEngineFlag.note(context, answer)

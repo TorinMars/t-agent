@@ -108,7 +108,7 @@ class SubscriptionsTest {
 
     @Test
     fun whatTheCoresFolderKeeps() {
-        for (name in listOf("cache.db", "engine", "Country.mmdb", "GeoSite.dat")) assertTrue(name, Subscriptions.keptInHome(name))
+        for (name in listOf("cache.db", "Country.mmdb", "GeoSite.dat")) assertTrue(name, Subscriptions.keptInHome(name))
         for (name in listOf("proxies", "rules", "set.yaml")) assertFalse(name, Subscriptions.keptInHome(name))
     }
 

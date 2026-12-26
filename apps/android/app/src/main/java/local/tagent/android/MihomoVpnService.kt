@@ -35,7 +35,6 @@ import local.tagent.android.core.VpnApps
 import local.tagent.android.core.VpnConfig
 import local.tagent.android.core.VpnLogEvents
 import local.tagent.android.core.VpnConfigException
-import local.tagent.android.core.EngineNodes
 import local.tagent.android.core.VpnReload
 import local.tagent.android.core.VpnRestore
 import java.io.File
@@ -294,7 +293,7 @@ class MihomoVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         PowerCounters.init(this)
-        EngineNodesRunner.watchScreen(this)
+        VpnWake.watchScreen(this)
     }
 
     override fun onRevoke() {
@@ -324,14 +323,14 @@ class MihomoVpnService : VpnService() {
         val mine = epoch
         val store = VpnStore(this)
         killStale(store)
+        store.dropEngineLeftovers()
         // This start reads the profile and the apps as they are now: a change that waited for it is taken ("Applying a change" in docs/design/android-vpn.md).
         VpnRuntime.setPendingApply(null)
         VpnRuntime.set(VpnRuntime.Status.STARTING)
         showNotification() // a restart while on shows "starting" again
         val binary = core(this)
         if (!binary.isFile) return fail(getString(R.string.vpn_error_no_core))
-        // The profile of this start is the engine's newest: a quiet change of it is not sent as an event ("Applying a change" in docs/design/android-vpn.md). The
-        // fetch runs beside the engine's node choices (below), so an engine that cannot be reached costs the longer wait, not both.
+        // The profile of this start is the engine's newest: a quiet change of it is not sent as an event ("Applying a change" in docs/design/android-vpn.md).
         val pickup = try { ProfilePickupRunner.beginStart(this) } catch (e: Throwable) { null }
         val capture = VpnRuntime.captureOn && captureSupported()
         val captureSettings = CaptureStore(this).settings
@@ -342,8 +341,6 @@ class MihomoVpnService : VpnService() {
         val scope = if (selfOutside) SelfRoute.outside(chosen, packageName) else chosen
         val selfInside = SelfRoute.inside(scope, packageName)
         if (scope.empty) return fail(getString(R.string.vpn_error_no_apps))
-        // Whether the main engine tests the nodes for this run ("Node tests" in docs/design/vpn-engine-core.md): asked before the tunnel is up (at most 5 s).
-        val engine = EngineNodesRunner.decideAtStart(this)
         ProfilePickupRunner.finishStart(pickup)
         if (epoch != mine) return
         val profile = store.profile ?: return fail(getString(R.string.vpn_error_no_profile))
@@ -389,14 +386,11 @@ class MihomoVpnService : VpnService() {
         if (carries && !startBeside()) meshFailed()
         if (epoch != mine) return
         val text = try {
-            // The provider files and geo databases mirrored from the main engine ("Files" in docs/design/vpn-engine-core.md): read from the mirror.
-            val mirror = EngineFilesRunner.startOptions(store)
             VpnConfig.build(
                 profile,
                 VpnConfig.Options(
-                    controllerPort = port, secret = secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, engineTests = engine.use, onEngineGroups = { VpnRuntime.engineGroups = it.toSet() },
+                    controllerPort = port, secret = secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, testLessOften = store.testLessOften,
                     mesh = beside.carry, onMeshName = { MihomoApi.hidden = it },
-                    engineFiles = mirror.providers, engineGeo = mirror.geo, onEngineFiles = { VpnRuntime.engineFilesInRun = it },
                 ),
             )
         } catch (e: VpnConfigException) {
@@ -421,7 +415,6 @@ class MihomoVpnService : VpnService() {
         // Inside the tunnel the core ends with CoreProtect.EXIT_NOT_OUTSIDE when its protected connections get no answer.
         if (selfInside) args += "-self-inside"
         appLog(store, "info", if (selfInside) "T-Agent itself is inside the tunnel; its core's sockets are protected" else if (selfOutside) "T-Agent itself is kept outside the tunnel on this phone (remembered for this version of the app)" else "T-Agent itself is outside the tunnel (the choice of apps)")
-        appLog(store, "info", if (engine.use) "The main engine tests the nodes: this core's periodic checks of url-test and fallback groups are off" else "This phone tests the nodes itself")
         widened?.routing?.let { routing ->
             val uids = routing.packages.mapNotNull { name -> try { packageManager.getApplicationInfo(name, 0).uid } catch (e: PackageManager.NameNotFoundException) { null } }
             args += listOf("-routing", Json.write(mapOf("mode" to routing.mode, "uids" to uids.distinct().sorted())))
@@ -457,9 +450,9 @@ class MihomoVpnService : VpnService() {
         if (epoch != mine) return
         if (switched) restorePicks(store)
         store.coreSubscription = store.profileSubscription
-        // The engine's choice pinned, or the pins of an earlier run dropped when this phone tests by itself.
-        EngineNodesRunner.afterStart(this, engine)
-        EngineFilesRunner.syncSoon(this)
+        // url-test and fallback groups start free: a pin an older version made stays in the core's cache otherwise.
+        for (name in MihomoApi.automaticGroups(groups().orEmpty())) VpnController.call("DELETE", MihomoApi.selectPath(name))
+        VpnLog.record(this, VpnLogEvents.start(System.currentTimeMillis()))
         // Capture is kept on across a restart of the core (the apps, the profile or capture itself changed): the core gets the saved settings again.
         VpnRuntime.captureProblem = null
         if (capture) {
@@ -554,13 +547,11 @@ class MihomoVpnService : VpnService() {
     }
 
     /**
-     * Before the core takes the profile: when it is of another subscription than the one the core last ran, the old one's provider files go and what is known of
-     * its nodes is dropped. The caller then sets the choices ([restorePicks]) and notes the subscription.
+     * Before the core takes the profile: when it is of another subscription than the one the core last ran, the old one's provider files go. The caller then sets the choices ([restorePicks]) and notes the subscription.
      */
     private fun followSubscription(store: VpnStore): Boolean {
         if (store.profileSubscription == store.coreSubscription) return false
         store.home.listFiles()?.filterNot { Subscriptions.keptInHome(it.name) }?.forEach { it.deleteRecursively() }
-        EngineNodesRunner.subscriptionChanged()
         return true
     }
 
@@ -578,12 +569,9 @@ class MihomoVpnService : VpnService() {
         if (VpnRuntime.status != VpnRuntime.Status.ON || pid <= 0 || device == null) return "the VPN is not running"
         val profile = store.profile ?: return "no profile"
         val running = try { store.config.readText() } catch (e: Exception) { null }
-        // The options of the core that runs: its controller, its descriptor, the engine's tests of this run and the mirror as it is now.
-        val mirror = EngineFilesRunner.startOptions(store)
-        var inRun: Set<String> = emptySet()
+        // The options of the core that runs: its controller and its descriptor, and the person's settings as they are now.
         fun options(reload: Boolean) = VpnConfig.Options(
-            controllerPort = VpnRuntime.port, secret = VpnRuntime.secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, engineTests = VpnRuntime.engineTests, onEngineGroups = { VpnRuntime.engineGroups = it.toSet() },
-            engineFiles = mirror.providers, engineGeo = mirror.geo, onEngineFiles = { inRun = it }, reload = reload,
+            controllerPort = VpnRuntime.port, secret = VpnRuntime.secret, tunFd = device.fd, mode = store.mode, detailedLog = store.detailedLog, testLessOften = store.testLessOften, reload = reload,
             mesh = beside.carry, onMeshName = { MihomoApi.hidden = it },
         )
         val text = try { VpnConfig.build(profile, options(false)) } catch (e: VpnConfigException) { return "the profile cannot be used" }
@@ -605,18 +593,15 @@ class MihomoVpnService : VpnService() {
         followSubscription(store)
         val answer = VpnController.call("PUT", MihomoApi.reloadPath(), MihomoApi.reloadBody(payload), timeoutMs = RELOAD_TIMEOUT_MS) ?: return "the core did not answer"
         if (answer.status !in 200..299) return "the core refused it (status ${answer.status})"
-        // The core runs the new config: the file says so, and the providers it reads from the mirror are the new ones.
+        // The core runs the new config: the file says so.
         store.config.writeText("")
         store.config.setReadable(false, false)
         store.config.setReadable(true, true)
         store.config.writeText(text)
-        VpnRuntime.engineFilesInRun = inRun
         PowerCounters.count(PowerCounts.VPN_PROFILE_RELOADS)
         // mihomo restored the choices of its cache; the proxy a group was on stays the one in use when it is still a member.
         val after = groups()
         var kept = 0
-        // The engine went quiet and the groups are the profile's again: a choice the cache kept for them while they were select groups is dropped.
-        if (after != null && VpnRuntime.engineReverted && !VpnRuntime.engineTests) for (name in EngineNodes.unpins(after)) VpnController.call("DELETE", MihomoApi.selectPath(name))
         if (switching) {
             restorePicks(store)
             store.coreSubscription = store.profileSubscription
@@ -628,8 +613,6 @@ class MihomoVpnService : VpnService() {
         }
         appLog(store, "info", "The profile was applied to the running core without a restart (changed: ${plan.changed?.sorted()?.joinToString(", ")}; $kept choices of groups put back)")
         VpnRuntime.notifyChanged()
-        // A run in engine mode: the select groups get the engine's choices again (the reload put them on their first member or their cached choice).
-        if (VpnRuntime.engineTests) Live.background { EngineNodesRunner.afterReload(this) }
         return null
     }
 
@@ -870,8 +853,6 @@ class MihomoVpnService : VpnService() {
     private fun stopAll(problem: String?, revoked: Boolean = false) {
         epoch++
         logStop(if (problem != null) "error" else "off")
-        VpnRuntime.engineTests = false
-        VpnRuntime.engineReverted = false
         VpnRuntime.set(VpnRuntime.Status.STOPPING)
         stopCore()
         VpnRuntime.set(VpnRuntime.Status.OFF, problem)

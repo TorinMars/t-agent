@@ -110,21 +110,27 @@ class VpnStore(context: Context) {
         set(value) = prefs.putBoolean(DETAILED_LOG, value)
 
     /**
-     * The picks of select groups the app switched because their node was dead ("Node tests" in docs/design/vpn-engine-core.md): per profile content (a text
-     * that carries the profile's key), so a changed profile starts clean. Per phone: it describes this phone's core and what its person had chosen there.
+     * "Test nodes less often" on the VPN screen ("The core's settings for power" in docs/design/android-vpn.md), on by default: automatic groups are tested
+     * only while in use and at most every 10 minutes. Per phone, like the mode Rule/Global/Direct: it describes how this phone runs its own core, so it is
+     * not synced.
      */
-    var selectPicks: Map<String, local.tagent.android.core.SelectFailover.Pick>
-        get() = local.tagent.android.core.SelectFailover.decodePicks(prefs.getString(SELECT_PICKS), local.tagent.android.core.SelectFailover.profileKey(profile))
-        set(value) = if (value.isEmpty()) prefs.remove(SELECT_PICKS) else prefs.putString(SELECT_PICKS, local.tagent.android.core.SelectFailover.encodePicks(local.tagent.android.core.SelectFailover.profileKey(profile), value))
+    var testLessOften: Boolean
+        get() = prefs.getBoolean(TEST_LESS_OFTEN, true)
+        set(value) = prefs.putBoolean(TEST_LESS_OFTEN, value)
 
     /**
-     * "Let the engine choose nodes" on the VPN screen: on (the default) = the url-test and fallback groups are select groups the main engine chooses for, off = the
-     * profile's own groups and the phone's own tests. Per phone, like the mode Rule/Global/Direct: it describes how this phone runs its core, not what the person
-     * does, so it is not synced. A run still starts in self mode when the engine gives no fresh answer ([EngineNodes.useEngine]).
+     * What versions up to v2.364 kept while the main engine chose nodes and mirrored files: the mirrored provider files, their list and two settings.
+     * Deleted at a start; the geo databases stay, the core uses them.
      */
-    var engineChooses: Boolean
-        get() = prefs.getBoolean(ENGINE_CHOOSES, true)
-        set(value) = prefs.putBoolean(ENGINE_CHOOSES, value)
+    fun dropEngineLeftovers() {
+        File(home, "engine").deleteRecursively()
+        for (name in listOf("engine-files.json", "engine-files.json.tmp")) {
+            File(home, name).delete()
+            File(dir, name).delete()
+        }
+        prefs.remove("select_picks")
+        prefs.remove("engine_chooses")
+    }
 
     var corePid: Int
         get() = pidFile.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull() ?: 0
@@ -158,8 +164,7 @@ class VpnStore(context: Context) {
         const val BASE = "base"
         const val SELF_OUTSIDE = "self_outside_version"
         const val DETAILED_LOG = "detailed_log"
-        const val SELECT_PICKS = "select_picks"
-        const val ENGINE_CHOOSES = "engine_chooses"
+        const val TEST_LESS_OFTEN = "test_less_often"
         const val WANTED = "wanted_on"
         const val RESTARTS = "restart_times"
     }

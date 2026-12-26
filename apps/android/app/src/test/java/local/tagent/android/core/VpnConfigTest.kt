@@ -285,6 +285,54 @@ class VpnConfigTest {
         }
     }
 
+    private val automatic = """
+        proxies:
+          - { name: "one", type: ss, server: 192.0.2.1, port: 8388, cipher: aes-128-gcm, password: "p" }
+        proxy-providers:
+          often: { type: http, url: "https://example.com/a", health-check: { enable: true, url: "https://example.com/204", interval: 60 } }
+          rarely: { type: http, url: "https://example.com/b", health-check: { enable: true, interval: 3600, lazy: false } }
+          off: { type: http, url: "https://example.com/c", health-check: { enable: false, interval: 60 } }
+          none: { type: http, url: "https://example.com/d" }
+        proxy-groups:
+          - { name: Fast, type: url-test, proxies: ["one"], url: "https://example.com/204", interval: 180, lazy: false, tolerance: 50 }
+          - { name: Spare, type: fallback, proxies: ["one"], timeout: 2000, max-failed-times: 3, expected-status: 204 }
+          - { name: Spread, type: load-balance, use: [often], interval: "900", strategy: round-robin }
+          - { name: Pick, type: select, proxies: ["one"], interval: 60, lazy: false }
+        rules:
+          - MATCH,Fast
+    """.trimIndent()
+
+    @Suppress("UNCHECKED_CAST")
+    private fun groupsOf(config: Map<String, Any?>) = (config["proxy-groups"] as List<Map<String, Any?>>).associateBy { it["name"] as String }
+
+    @Test
+    fun testNodesLessOftenMakesTheTestedGroupsAndProvidersLazyAndRare() {
+        val plain = built(automatic)
+        val rare = built(automatic, VpnConfig.Options(controllerPort = 9091, secret = "s3cret", tunFd = 17, mode = "rule", testLessOften = true))
+        val groups = groupsOf(rare)
+        val before = groupsOf(plain)
+        assertEquals(before.getValue("Fast") + mapOf("lazy" to true, "interval" to 600), groups.getValue("Fast"))
+        assertEquals("a group without an interval gets one", before.getValue("Spare") + mapOf("lazy" to true, "interval" to 600), groups.getValue("Spare"))
+        assertEquals("a longer interval of its own stays, as written", before.getValue("Spread") + mapOf("lazy" to true), groups.getValue("Spread"))
+        assertEquals("a select group is not tested by itself", before.getValue("Pick"), groups.getValue("Pick"))
+        val providers = map(rare["proxy-providers"])
+        val checkOf = { name: String -> map(map(providers[name])["health-check"]) }
+        assertEquals(600, checkOf("often")["interval"])
+        assertEquals(true, checkOf("often")["lazy"])
+        assertEquals("https://example.com/204", checkOf("often")["url"])
+        assertEquals(3600, checkOf("rarely")["interval"])
+        assertEquals(true, checkOf("rarely")["lazy"])
+        assertEquals(map(plain["proxy-providers"])["off"], providers["off"])
+        assertEquals(map(plain["proxy-providers"])["none"], providers["none"])
+    }
+
+    @Test
+    fun withTestNodesLessOftenOffGroupsAndProvidersAreAsTheProfileSays() {
+        val plain = built(automatic)
+        assertEquals(parse(automatic)["proxy-groups"], plain["proxy-groups"])
+        assertEquals(parse(automatic)["proxy-providers"], plain["proxy-providers"])
+    }
+
     // snakeyaml-engine 2.8 throws when a surrogate pair lies across the end of its 1024-character buffer (YamlRead.kt).
     @Test
     fun aFlagInAProxyNameIsReadWhereverItFalls() {

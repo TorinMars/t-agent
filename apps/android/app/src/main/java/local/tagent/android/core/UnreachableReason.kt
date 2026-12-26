@@ -111,9 +111,9 @@ class UnreachableReason private constructor(val kind: Kind, val status: Int? = n
 data class LastFailure(val reason: UnreachableReason, val atMs: Long)
 
 /** The extra line under "Can't reach <engine>": how long ago the last attempt was ([ago], as "just now", "2 min ago", "3 h ago") and why it failed. */
-data class UnreachableLine(val ago: EngineNodes.Ago, val reason: UnreachableReason) {
+data class UnreachableLine(val ago: Ago, val reason: UnreachableReason) {
     companion object {
         /** The line at [nowMs]; null when no failure is known (an engine that was never tried since the app started). */
-        fun of(last: LastFailure?, nowMs: Long): UnreachableLine? = last?.let { UnreachableLine(EngineNodes.ago(nowMs - it.atMs), it.reason) }
+        fun of(last: LastFailure?, nowMs: Long): UnreachableLine? = last?.let { UnreachableLine(Ago.of(nowMs - it.atMs), it.reason) }
     }
 }

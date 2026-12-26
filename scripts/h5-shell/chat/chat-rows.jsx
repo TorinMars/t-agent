@@ -1,7 +1,7 @@
 // The rows of the transcript of a Claude chat ("The look" in docs/design/claude-chat-page.md): the person's message in a small block on the right,
 // answers as plain text, and what Claude did folded into one line that opens in place. Sizes and colours are the theme's `chat` variants and
 // `theme.chat`.
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -17,6 +17,7 @@ import { CHAT_SIZE, CHAT_TEXT, SIDE_BY_SIDE, TOUCH } from '../theme.mjs';
 import { PREVIEW_LINES, agentType, clip, clockTime, duration, money, relativePath, resultNote, stepsSpan, tokens, toolDetail, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
 import { copyText, renderChatMarkdown, splitAddresses, useMarkdown } from './chat-markdown.mjs';
 import { Since } from './Since.jsx';
+import { AnswerFiles, ChatFilesContext } from './ChatFiles.jsx';
 import { useBackSurface } from '../use-back-surface.mjs';
 
 const WRAP = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
@@ -47,11 +48,16 @@ const heading = step => ({ fontSize: `${CHAT_SIZE.pointer + step}px`, [TOUCH]: {
 export const MARKDOWN_SX = theme => ({
   ...theme.typography.chat, color: theme.chat.body, minWidth: 0, overflowWrap: 'anywhere',
   '& > :first-of-type': { mt: 0 }, '& > :last-child': { mb: 0 },
-  '& p, & ul, & ol, & blockquote, & table, & .h5-chat-code': { mt: 0, mb: 1 },
+  '& p, & ul, & ol, & blockquote, & table, & .h5-chat-code, & .h5-chat-files': { mt: 0, mb: 1 },
+  // Referenced files (ChatFiles.jsx): side by side and wrapping.
+  '& .h5-chat-files': { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: `${theme.chat.file.gap}px` },
+  '& .h5-chat-ref': { display: 'inline-block', maxWidth: '100%', minWidth: 0, verticalAlign: 'top' },
   '& h1, & h2, & h3, & h4, & h5, & h6': { ...heading(1), lineHeight: 1.4, fontWeight: 600, color: theme.palette.text.primary, mt: 1.5, mb: 1 },
   '& h1': heading(2),
   '& ul, & ol': { pl: 2 }, '& ol': { pl: 2.75 }, '& li': { my: 0.25 }, '& li > p': { my: 0 }, '& li::marker': { color: theme.palette.text.disabled },
   '& a': { color: theme.palette.primary.main },
+  // A file link in a sentence (no `href`). To touch, its padding makes the tap area taller and leaves the line's height alone.
+  '& a.h5-chat-filelink': { cursor: 'pointer', textDecoration: 'underline', borderRadius: '2px', '&:focus-visible': { outline: `2px solid ${theme.palette.primary.main}` }, [TOUCH]: { py: '6px' } },
   '& blockquote': { mx: 0, pl: 1.5, borderLeft: 2, borderColor: 'divider', color: 'text.secondary' },
   '& hr': { border: 0, borderTop: 1, borderColor: 'divider', my: 1.5 },
   // Inline code: a monospace face reads larger than the page's font at one size, so it is 12px in the text, and relative in a heading.
@@ -88,8 +94,22 @@ export const MARKDOWN_SX = theme => ({
 
 export const Markdown = memo(function Markdown({ text }) {
   const highlight = useMarkdown();
-  const html = useMemo(() => (highlight ? renderChatMarkdown(text, highlight, t('Copy')) : null), [text, highlight]);
+  const files = useContext(ChatFilesContext);
+  const cwd = (files && files.cwd) || '';
+  const html = useMemo(() => (highlight ? renderChatMarkdown(text, highlight, t('Copy'), cwd) : null), [text, highlight, cwd]);
+  const inner = useMemo(() => ({ __html: html }), [html]); // one object per text: React must not write the text again
+  const root = useRef(null);
+  const openFileLink = event => {
+    const link = event.target.closest && event.target.closest('.h5-chat-filelink');
+    if (!link || !files) return false;
+    event.preventDefault();
+    event.stopPropagation(); // an older answer opens its menu on a tap
+    files.open(link.dataset.file, Number(link.dataset.line) || null);
+    return true;
+  };
+  const keyDown = event => { if (event.key === 'Enter') openFileLink(event); };
   const click = event => {
+    if (openFileLink(event)) return;
     const button = event.target.closest && event.target.closest('.h5-chat-copy');
     if (!button) return;
     void copyText(button.closest('.h5-chat-code').querySelector('pre code').textContent).then(ok => {
@@ -99,7 +119,12 @@ export const Markdown = memo(function Markdown({ text }) {
   };
   if (html === null) return <Box className="h5-chat-md" translate="no" sx={{ typography: 'chat', color: theme => theme.chat.body, ...WRAP }}>{text}</Box>;
   // eslint-disable-next-line react/no-danger
-  return <Box className="h5-chat-md" translate="no" onClick={click} sx={MARKDOWN_SX} dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    <>
+      <Box ref={root} className="h5-chat-md" translate="no" onClick={click} onKeyDown={keyDown} sx={MARKDOWN_SX} dangerouslySetInnerHTML={inner} />
+      <AnswerFiles root={root} html={inner} />
+    </>
+  );
 });
 
 function Mono({ children, sx, ...props }) {

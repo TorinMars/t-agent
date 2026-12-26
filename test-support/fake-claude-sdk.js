@@ -37,6 +37,8 @@ function createQuery({ prompt, options }, sdk) {
       query.calls.push(['stopTask', id]);
       query.emit({ type: 'system', subtype: 'task_notification', task_id: id, status: 'stopped', output_file: '', summary: '' });
     },
+    // As the real one for a call with a foreground task; `refuses` makes it answer as for a call that cannot go to the background.
+    async backgroundTasks(toolUseId) { query.calls.push(['backgroundTasks', toolUseId]); return !query.refuses; },
     async setModel(model) { query.calls.push(['setModel', model]); },
     async setPermissionMode(mode) { query.calls.push(['setPermissionMode', mode]); },
     async applyFlagSettings(settings) { query.calls.push(['applyFlagSettings', settings]); },

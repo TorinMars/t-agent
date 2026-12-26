@@ -415,9 +415,13 @@ async function shellRow(browser, width) {
   // A running command: no row; the small group of keys, and a tap on the terminal for its keyboard.
   await runCommand(page);
   await modeIs(page, 'none');
-  await page.locator('#h5-float-ask').waitFor({ state: 'visible' });
+  // The group comes only after a second without an input line.
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('#h5-float-ask').count(), 0, `${label}: no group for a short command`);
+  await page.locator('#h5-float-ask').waitFor({ state: 'visible', timeout: 3000 });
   await page.waitForTimeout(400);
   await shot(page, `phone-${width}-shell-running`);
+  await atTop(page, label);
   // The group of a shell: Ctrl+C first, 44px targets, inside the screen.
   const group = await page.evaluate(() => [...document.querySelectorAll('#h5-float-ask button')].map(button => { const r = button.getBoundingClientRect(); return { id: button.dataset.shortcut || button.dataset.key, left: r.left, right: r.right, width: r.width, height: r.height }; }));
   assert.deepEqual(group.map(key => key.id), ['ctrl-c', 'ArrowUp', 'ArrowDown', 'Enter', 'Escape'], label);
@@ -428,9 +432,11 @@ async function shellRow(browser, width) {
   const tapTerminal = async () => { const at = await rect(page, '#h5-terminal'); await page.touchscreen.tap(width / 3, at.top + 100); };
   await tapTerminal();
   await oskIs(page, true);
+  await page.locator('#h5-float-ask').waitFor({ state: 'detached' }); // the keyboard's own row has the keys
   await page.waitForTimeout(400);
   await tapTerminal();
   await oskIs(page, false);
+  await page.locator('#h5-float-ask').waitFor({ state: 'visible' });
   await drawShell(page);
   await modeIs(page, 'open');
   await onPrompt(page, under);
@@ -446,14 +452,39 @@ async function shellRow(browser, width) {
   await tapTerminal();
   await oskIs(page, false);
   assert.equal((await resizesOf(page)).length, resizes, `${label}: no PTY resize`);
+  // The shell's row folded leaves the Claude session's row open: each kind of terminal has its own state.
+  await page.evaluate(() => new Promise(done => window.terms.at(-1).write('\x1b[?1049l', done)));
+  await drawShell(page);
+  await modeIs(page, 'open');
+  await page.locator('#h5-row-prompt').tap();
+  await modeIs(page, 'collapsed');
+  await page.evaluate(() => window.H5UI.actions.openTasks());
+  await page.locator('#h5-tasks .h5-terminal-main', { hasText: 'Claude 1' }).tap();
+  await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.getElementById('h5-session-name').textContent === 'Claude 1' && window.sockets.at(-1).readyState === 1);
+  await page.evaluate(() => window.sockets.at(-1).emit(JSON.stringify({ type: 'history', data: 'ready $ ', cols: 80, rows: 24 })));
+  await page.waitForTimeout(300);
+  await ontoPrompt(page);
   await context.close();
 }
+// The small group of a shell stands in the top third of the terminal area and clear of the mouse handle.
+async function atTop(page, label) {
+  const area = await rect(page, '#h5-terminal');
+  const box = await rect(page, '#h5-float-ask');
+  const handle = await rect(page, '#h5-mouse-handle .h5-mouse-handle-bar');
+  assert.ok(box.left >= area.left && box.right <= area.right && box.top >= area.top && box.bottom <= area.top + (area.bottom - area.top) / 3, `${label}: the group at the top: ${JSON.stringify(box)} in ${JSON.stringify(area)}`);
+  assert.ok(box.right <= handle.left || box.left >= handle.right || box.bottom <= handle.top || box.top >= handle.bottom, `${label}: clear of the handle: ${JSON.stringify(box)} and ${JSON.stringify(handle)}`);
+}
 // A shell that never showed a prompt the page knows (or a session that starts inside a program) can still be typed in.
-async function shellUnseen(browser) {
+async function shellUnseen(browser, width) {
   const server = { translations: [], question: null };
-  const { context, page } = await openPage(browser, server, { viewport: { width: 390, height: 760 }, touch: true, storage: CLEAR, terminal: 'Shell 1', history: 'Password: ' });
+  // The mouse handle at its default place.
+  const { context, page } = await openPage(browser, server, { viewport: { width, height: width < 390 ? 640 : 760 }, touch: true, storage: {}, terminal: 'Shell 1', history: 'Password: ' });
   await modeIs(page, 'none');
   await page.locator('#h5-float-ask').waitFor({ state: 'visible' });
+  await page.locator('#h5-mouse-handle .h5-mouse-handle-bar').waitFor({ state: 'visible' });
+  await page.waitForTimeout(400);
+  await atTop(page, `a shell never seen at ${width}px`);
   const at = await screenOf(page);
   // A double tap copies; the keyboard would move the text under it, so none comes.
   await page.touchscreen.tap(130, at.top + 80);
@@ -771,7 +802,8 @@ async function returns(browser) {
     // ── A plain shell on a phone: the same row on the shell's prompt, the same two keyboards ──
     await shellRow(browser, 390);
     await shellRow(browser, 320);
-    await shellUnseen(browser);
+    await shellUnseen(browser, 390);
+    await shellUnseen(browser, 320);
 
     // ── The handle is hidden, or its fan is off: the row has a plus that shows and hides the floating window "Keys and tools" ──
     for (const key of ['h5-mouse-handle-shown', 'h5-handle-fan']) {

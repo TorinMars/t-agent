@@ -381,7 +381,7 @@ async function phone(browser, { width, height, zh = false, name }) {
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#h5-float-ask button')].map(el => el.dataset.shortcut || el.dataset.key)), ['ctrl-c', 'ArrowUp', 'ArrowDown', 'Enter', 'Escape']); // a terminal that is not Claude's: Ctrl+C first
   const group = await assertInside(page, '#h5-float-ask', `${name}: the keys while Claude asks`);
   assert.ok(group.rect.right > width * 0.7, `on the right: ${JSON.stringify(group.rect)}`); // five keys nearly span a 320px phone, so its centre may be left of the middle
-  assert.ok(group.area.bottom - group.rect.bottom < 0.5 * (group.area.bottom - group.area.top), 'near the bottom');
+  assert.ok(group.rect.top - group.area.top < 0.2 * (group.area.bottom - group.area.top), 'near the top: a terminal that is not Claude\'s');
   assert.equal(Math.round(group.rect.width), 230);
   for (const size of await page.evaluate(() => [...document.querySelectorAll('#h5-float-ask button')].map(el => { const r = el.getBoundingClientRect(); return [r.width, r.height]; }))) assert.ok(size[0] >= 43.5 && size[1] >= 43.5);
   assert.equal((await ours(page, 'float-ask')).length, 1);

@@ -295,14 +295,19 @@ test('without the row a touch screen keeps the terminal\'s keyboard: in a shell 
   assert.equal(keysWhenAway(), false);
 });
 
-test('a shell on a computer keeps the keyboard in the terminal', async () => {
-  const { rowTakesFocus } = await load('input-block.mjs');
-  const desk = { pointer: true, inBar: true };
-  assert.equal(rowTakesFocus({ ...desk, agent: null }), false, 'a session opened or shown, or its prompt back');
-  assert.equal(rowTakesFocus({ ...desk, agent: 'codex' }), false, 'every terminal that is not Claude\'s');
-  assert.equal(rowTakesFocus({ ...desk, agent: null, how: { focus: true } }), true, 'asked for, or the field had the focus when the row left');
-  assert.equal(rowTakesFocus({ ...desk, agent: null, how: { focus: false } }), false);
-  assert.equal(rowTakesFocus({ ...desk, agent: 'claude' }), true);
-  assert.equal(rowTakesFocus({ ...desk, agent: 'claude', inBar: false }), false, 'the focus is elsewhere');
-  assert.equal(rowTakesFocus({ pointer: false, agent: 'claude', inBar: true }), false, 'no keyboard comes by itself on a touch screen');
+test('the row is folded and opened per kind of terminal, and a shell starts folded on a computer', async () => {
+  const { foldKind, startsOpen, rowTakesFocus, ASK_DELAY_MS } = await load('input-block.mjs');
+  assert.equal(foldKind('claude'), 'claude');
+  assert.equal(foldKind(null), 'other');
+  assert.equal(foldKind('codex'), 'other', 'every terminal that is not Claude\'s');
+  assert.equal(startsOpen({ agent: 'claude', pointer: true }), true);
+  assert.equal(startsOpen({ agent: 'claude', pointer: false }), true);
+  assert.equal(startsOpen({ agent: null, pointer: true }), false, 'a shell on a computer keeps its own keys');
+  assert.equal(startsOpen({ agent: null, pointer: false }), true, 'on a touch screen it starts open');
+  assert.equal(rowTakesFocus({ pointer: true, inBar: true }), true);
+  assert.equal(rowTakesFocus({ pointer: true, inBar: false }), false, 'the focus is elsewhere');
+  assert.equal(rowTakesFocus({ pointer: true, inBar: true, how: { focus: false } }), false);
+  assert.equal(rowTakesFocus({ pointer: false, inBar: true }), false, 'no keyboard comes by itself on a touch screen');
+  assert.equal(rowTakesFocus({ pointer: false, how: { focus: true } }), true, 'asked for');
+  assert.equal(ASK_DELAY_MS, 1000);
 });

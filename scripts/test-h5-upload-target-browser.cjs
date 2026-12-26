@@ -38,8 +38,9 @@ async function start(browser, { touch = false, terminal = 'Claude 1', classic = 
   }
   if (!classic && terminal === 'Shell 1') {
     const under = await drawShell(page);
-    await modeIs(page, 'open');
-    await onPrompt(page, under);
+    // A shell's row starts folded on a computer.
+    await modeIs(page, touch ? 'open' : 'collapsed');
+    if (touch) await onPrompt(page, under);
   }
   return { context, page, service };
 }
@@ -120,11 +121,12 @@ async function overPrompt(browser, touch, terminal) {
     'Paste with a picture': () => clipboardPaste(page, 'image'),
     'Paste sheet': () => clipboardPaste(page, 'deny'),
   };
-  // A shell on a computer leaves the keyboard to the terminal: the link goes where the person typed last, the terminal until our field is used.
+  // A shell on a computer starts folded: the link goes into the terminal until the row is opened.
   if (!touch && terminal === 'Shell 1') {
-    await setBox(page, 'look  now', 5);
-    intoTerminal(await delivered(page, service, ways.picker), `${label}, row open, the terminal typed in last`);
-    await page.locator('#h5-translate-input').focus();
+    await modeIs(page, 'collapsed');
+    intoTerminal(await delivered(page, service, ways.picker), `${label}, row folded on a new page`);
+    await page.keyboard.press('Control+;');
+    await modeIs(page, 'open');
   }
   for (const [name, run] of Object.entries(ways)) {
     await setBox(page, 'look  now', 5);

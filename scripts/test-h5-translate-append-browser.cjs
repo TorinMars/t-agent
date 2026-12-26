@@ -85,6 +85,8 @@ async function draw(page, rows, [column, row], bracketed) {
   await page.waitForFunction(text => document.querySelector('.h5-xterm:not([hidden]) .xterm-rows').textContent.includes(text), sentinel);
   await page.evaluate(([x, y]) => window.sockets.at(-1).emit(`\r\x1b[2K\x1b[${y + 1};${x + 1}H`), [column, row]);
   await page.waitForFunction(text => !document.querySelector('.h5-xterm:not([hidden]) .xterm-rows').textContent.includes(text), sentinel);
+  // A shell's row starts folded on a computer: open it, as the person does with Ctrl+;.
+  await page.evaluate(() => window.H5UI.actions.openInputRow?.());
 }
 // Translate and send, the owner's decision of 2026-12-24 (the plain send is as typed): Option/Alt+Enter on a computer; on a touch screen the row's "Translate and send"
 // button, which is there only for a text with Chinese, so another text is translated by the action behind it.
@@ -110,7 +112,7 @@ async function press(page, input, button, text) {
 const translate = (page, input, text = 'one') => press(page, input, '#h5-translate-button', text);
 // The PTY size the page asked for last.
 const ptySize = page => page.evaluate(() => JSON.parse(window.sockets.at(-1).sent.filter(item => item.startsWith('{"type":"resize"')).at(-1)));
-// Uploads a picture with the row's "Upload image or file", returns { field, typed }: what our field got (emptied then) and what the terminal got.
+// Uploads a picture with the row's "Upload image or file", returns what the field got for it and empties the field.
 async function uploadImage(page) {
   const before = (await typedToTerminal(page)).length;
   // A computer: the row's tools menu; a phone: the handle's floating window of keys and tools.
@@ -118,16 +120,15 @@ async function uploadImage(page) {
   if (phone) await page.evaluate(() => window.H5UI.actions.toggleKeysTools());
   const pick = async () => { if (!phone) await page.locator('#h5-line-tools').click(); await page.locator(phone ? '#h5-float-keys [data-tool="image"]' : '#h5-line-image').click(); };
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), pick()]);
-  // A shell on a computer keeps the keyboard in the terminal, so the link goes where the person typed last: here the terminal. On a touch screen the
-  // row is the input, and the link goes into our field.
-  if (!phone) await page.evaluate(() => document.querySelector('.h5-xterm:not([hidden]) textarea').focus());
   await chooser.setFiles({ name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a', 'hex') });
-  await page.waitForFunction(count => document.getElementById('h5-translate-input').value.length > 0 || window.sockets.at(-1).sent.filter(item => !item.startsWith('{')).length > count, before);
+  // The input row lies on the shown input line, so the link goes into our field, as in a Claude terminal.
+  await page.waitForFunction(() => document.getElementById('h5-translate-input').value.length > 0);
   await page.locator('.h5-upload-overlay').waitFor({ state: 'detached' });
-  const field = await page.locator('#h5-translate-input').inputValue();
-  if (field) await page.locator('#h5-translate-input').fill('');
+  const link = await page.locator('#h5-translate-input').inputValue();
+  await page.locator('#h5-translate-input').fill('');
   if (phone) await page.evaluate(() => window.H5UI.actions.toggleKeysTools());
-  return { field, typed: (await typedToTerminal(page)).slice(before) };
+  assert.equal((await typedToTerminal(page)).length, before, 'nothing is typed into the terminal');
+  return link;
 }
 // Claude Code's input box holding the pasted link: the pointer and a no-break space, the link and its trailing space broken over rows of the terminal
 // width minus 4 (Claude Code's text column), the caret drawn inverse after the space. Returns the rows and the caret position.
@@ -145,9 +146,7 @@ async function imageLinkFlow(browser, device, label) {
   const { context, page, input } = await openPage(browser, device);
   const { cols } = await ptySize(page);
   await draw(page, ['previous answer', '─'.repeat(cols), `${CLAUDE}${NBSP}\x1b[7mT\x1b[27m\x1b[2mry "fix lint errors"\x1b[22m`, '─'.repeat(cols), '  \x1b[2m? for shortcuts\x1b[22m'], [2, 2], true);
-  const got = await uploadImage(page);
-  if (device === PHONE) assert.deepEqual([got.field.trim(), got.typed], [LINK, []], `${label}: the link goes into the field, nothing is sent`);
-  else assert.deepEqual(got, { field: '', typed: [`\x1b[200~${LINK} \x1b[201~`] }, `${label}: the link and a trailing space go in as one bracketed paste, no Enter`);
+  assert.equal((await uploadImage(page)).trim(), LINK, `${label}: the link goes into the field, nothing is sent`);
   const { rows, caret } = claudeWithLink(cols);
   if (device === PHONE) assert.ok(rows.length > 5, `${label}: at ${cols} columns the link takes more than one row`);
   await draw(page, rows, caret, true);

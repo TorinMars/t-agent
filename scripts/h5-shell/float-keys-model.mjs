@@ -112,12 +112,14 @@ export function floatPlaceFor(centre, free, size) {
 // The height the window's body may take: a window taller than the free area scrolls inside.
 export const fitHeight = (free, size) => Math.max(0, Math.min(size.height, free.bottom - free.top));
 
-// The temporary group of `askKeys` while Claude asks or a shell's line is away: one row, at the bottom right of the free area (above the rows of the prompt and the footer), left of the
+// The temporary group of `askKeys` while Claude asks or a shell's line is away: one row, at the right of the free area (`askCentre`), left of the
 // mouse handle's default place when there is room.
 export function askSize(touch, count = ASK_KEYS.length) {
   const s = sizesFor(touch);
   return { width: count * s.cell + 2 * (FLOAT.PAD + FLOAT.LINE), height: s.row + 2 * (FLOAT.PAD + FLOAT.LINE) };
 }
-export function askCentre(free, size) {
-  return clampCentre({ x: free.right - FLOAT.HANDLE_ROOM - size.width / 2, y: free.bottom - FLOAT.ASK_GAP - size.height / 2 }, free, size.width, size.height);
+// Claude's stands at the bottom, by its question; another terminal's at the top, since a shell's newest output and a program's status line are at the bottom.
+export function askCentre(free, size, agent = null) {
+  const y = agent === 'claude' ? free.bottom - FLOAT.ASK_GAP - size.height / 2 : free.top + FLOAT.ASK_GAP + size.height / 2;
+  return clampCentre({ x: free.right - FLOAT.HANDLE_ROOM - size.width / 2, y }, free, size.width, size.height);
 }

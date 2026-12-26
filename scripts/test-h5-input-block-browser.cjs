@@ -717,14 +717,33 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await context.close();
     }
 
-    // ── A plain shell: the same row on the shell's own prompt ──
+    // ── A plain shell: folded on a new page, so it works as a plain terminal; opened, the same row on the shell's own prompt ──
     {
       const server = { translations: [], question: null };
       const { context, page } = await openPage(browser, server, { terminal: 'Shell 1', storage: CLEAR });
       await claudeOn(page);
       const resizes = (await resizesOf(page)).length;
       const under = await drawShell(page);
+      await modeIs(page, 'collapsed');
+      const hit = () => page.evaluate(() => { const b = document.getElementById('h5-bottom').getBoundingClientRect(); return document.elementFromPoint(b.left + 30, b.top + b.height / 2)?.closest('#h5-translate') ? 'field' : 'terminal'; });
+      assert.equal(await hit(), 'terminal', 'no row and no hint are drawn');
+      await focusIs(page, 'terminal');
+      let from = (await sentOf(page)).length;
+      await page.keyboard.press('x');
+      await page.keyboard.press('Tab');
+      await page.waitForFunction(count => window.sockets.at(-1).sent.slice(count).join('|') === 'x|\t', from);
+      await shot(page, 'shell-folded');
+      // A command comes and goes: still folded, the keyboard still the terminal's.
+      await runCommand(page);
+      await modeIs(page, 'none');
+      await drawShell(page);
+      await modeIs(page, 'collapsed');
+      await focusIs(page, 'terminal');
+      assert.equal((await promptOf(page)).label, 'Use the input line');
+      // Ctrl+; opens the row with the focus in the field.
+      await page.keyboard.press('Control+;');
       await modeIs(page, 'open');
+      await focusIs(page, 'field');
       await onPrompt(page, under);
       const screen = await screenOf(page);
       const cell = (screen.right - screen.left) / await page.evaluate(() => window.terms.at(-1).cols);
@@ -732,38 +751,14 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       near(row.b.height, screen.cell, 0.6, 'one terminal row');
       near(row.b.left, screen.left + SHELL_PROMPT.length * cell, 1, 'where the shell\'s input begins');
       near(row.b.right, row.a.right, 1, 'to the right edge');
-      assert.deepEqual(await around(page), { left: 'mark', above: 'terminal', below: 'terminal' });
-      assert.equal(await page.evaluate(() => { const b = document.getElementById('h5-bottom').getBoundingClientRect(); return Boolean(document.elementFromPoint(b.left + 30, b.top + b.height / 2)?.closest('#h5-translate')); }), true, 'our field lies on the input line');
-      // The keyboard stays the terminal's (completion, history, Ctrl keys): the row does not take it by itself.
-      await focusIs(page, 'terminal');
-      let from = (await sentOf(page)).length;
-      await page.keyboard.press('x');
-      await page.waitForFunction(count => window.sockets.at(-1).sent.slice(count).includes('x'), from);
-      // The shell echoes it: our empty row draws nothing over text typed into the terminal.
-      await page.evaluate(() => new Promise(done => window.terms.at(-1).write('x', done)));
-      await page.waitForFunction(() => document.getElementById('h5-bottom').hasAttribute('data-hollow'), null, { timeout: 3000 });
-      await runCommand(page);
-      await modeIs(page, 'none');
-      await drawShell(page);
-      await modeIs(page, 'open');
-      await onPrompt(page, under);
-      await focusIs(page, 'terminal');
-      assert.equal((await promptOf(page)).label, 'Use the terminal\'s own input');
+      assert.equal(await hit(), 'field', 'our field lies on the input line');
+      await page.waitForTimeout(600); // the row has faded in
       await shot(page, 'shell-row');
-      await page.locator('#h5-translate-input').click();
-      await focusIs(page, 'field');
       await page.keyboard.type('git status');
       from = (await sentOf(page)).length;
       await page.keyboard.press('Enter');
       await page.waitForFunction(count => window.sockets.at(-1).sent.slice(count).includes('\r'), from);
       assert.deepEqual((await sentOf(page)).slice(from).filter(item => !item.startsWith('{')), ['git status', '\r']);
-      // The mark hands over to the shell's own input; Ctrl+; brings our row back.
-      await page.locator('#h5-row-prompt').click();
-      await modeIs(page, 'collapsed');
-      await focusIs(page, 'terminal');
-      await page.keyboard.press('Control+;');
-      await modeIs(page, 'open');
-      await focusIs(page, 'field');
       // A command that is back at once does not make the row blink.
       await page.evaluate(() => { window.modes = []; new MutationObserver(() => window.modes.push(document.getElementById('h5-bottom').getAttribute('data-block'))).observe(document.getElementById('h5-bottom'), { attributes: true, attributeFilter: ['data-block'] }); });
       await runCommand(page);
@@ -771,7 +766,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await drawShell(page);
       await page.waitForTimeout(350);
       assert.equal(await page.evaluate(() => window.modes.includes('none')), false, 'no blink');
-      // A command that runs takes the row away; the keys are the terminal's, and the row comes back with the prompt.
+      // A command that runs takes the row away; the keys are the terminal's, and the row comes back open with the focus in the field.
       await runCommand(page);
       await modeIs(page, 'none');
       await focusIs(page, 'terminal');
@@ -790,7 +785,7 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await drawShell(page);
       await modeIs(page, 'open');
       assert.equal((await resizesOf(page)).length, resizes, 'no PTY resize');
-      // Back in the Claude session the row is on Claude's prompt.
+      // The Claude session has its own state: open; folding it there leaves the shell's row open.
       await page.locator('#h5-tasks .h5-terminal-main', { hasText: 'Claude 1' }).click();
       await page.waitForFunction(() => document.getElementById('h5-session-name').textContent === 'Claude 1');
       await page.waitForFunction(() => window.sockets.at(-1).readyState === 1);
@@ -798,6 +793,25 @@ const typeInPrompt = (page, under, text) => page.evaluate(([rows, value]) => new
       await page.waitForTimeout(300);
       await ontoPrompt(page);
       await focusIs(page, 'field');
+      await page.locator('#h5-row-prompt').click();
+      await modeIs(page, 'collapsed');
+      await page.locator('#h5-tasks .h5-terminal-main', { hasText: 'Shell 1' }).click();
+      await modeIs(page, 'open');
+      // Esc folds the shell's row and the focus is in the terminal.
+      await page.locator('#h5-translate-input').click();
+      await page.keyboard.press('Escape');
+      await modeIs(page, 'collapsed');
+      await focusIs(page, 'terminal');
+      // And the other way round: Claude's row opened again, the shell's stays folded, never drawn open on the way.
+      await page.locator('#h5-tasks .h5-terminal-main', { hasText: 'Claude 1' }).click();
+      await modeIs(page, 'collapsed');
+      await page.locator('#h5-row-prompt').click();
+      await modeIs(page, 'open');
+      await page.evaluate(() => { window.modes = []; new MutationObserver(() => window.modes.push(document.getElementById('h5-bottom').getAttribute('data-block'))).observe(document.getElementById('h5-bottom'), { attributes: true, attributeFilter: ['data-block'] }); });
+      await page.locator('#h5-tasks .h5-terminal-main', { hasText: 'Shell 1' }).click();
+      await modeIs(page, 'collapsed');
+      await page.waitForTimeout(400);
+      assert.equal(await page.evaluate(() => window.modes.includes('open')), false, 'no frame of the Claude session\'s open row');
       await context.close();
     }
 

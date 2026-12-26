@@ -116,6 +116,8 @@ function instrument() {
     await page.locator('#h5-translate-input').waitFor();
     await settle();
     await page.waitForTimeout(300);
+    await page.waitForFunction(() => ['open', 'collapsed'].includes(document.getElementById('h5-bottom').getAttribute('data-block')));
+    await page.evaluate(() => window.H5UI.actions.openInputRow?.()); // a shell's row starts folded on a computer
     await page.locator('#h5-translate-input').click();
     await settle();
     await reset();

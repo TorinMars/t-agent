@@ -50,13 +50,19 @@ export function rowOwner({ mode = null } = {}) {
 // screen; `had`: this terminal showed one before. A Claude session that is starting shows neither; any other terminal may never show a prompt we know (or
 // start inside a program), and must still be typed in.
 export const keysWhenAway = ({ away = false, had = false, agent = null } = {}) => Boolean(away && (had || agent !== 'claude'));
-// Does the row's field take the focus when the row comes (`pointer`: a mouse; `agent`: the terminal's; `how`: how this opening was asked for, { focus }, or
-// null when nothing asked: a session was opened or shown, or the prompt is there; `inBar`: the focus is in the terminal, the row or nowhere)? A shell on a
-// computer keeps the keyboard in the terminal (completion, history, Ctrl keys): only an opening the person asks for, or the return of a row that left while
-// the field had the focus, gives it to the field. A Claude session's row takes it.
-export const rowTakesFocus = ({ pointer = false, agent = null, how = null, inBar = false } = {}) => Boolean(how ? how.focus : pointer && agent === 'claude' && inBar);
+// Open or folded is kept per kind of terminal: Claude's sessions have one state, every other terminal another (`foldKind`). Until the person folds or opens,
+// the row starts as `startsOpen` says: Claude's open; the others' open on a touch screen and folded with a pointer, where a shell keeps its completion,
+// history and control keys (`pointer`: of the moment).
+export const foldKind = agent => (agent === 'claude' ? 'claude' : 'other');
+export const startsOpen = ({ agent = null, pointer = false } = {}) => foldKind(agent) === 'claude' || !pointer;
+// Does the row's field take the focus when the row comes (`pointer`: a mouse; `how`: how this opening was asked for, { focus }, or null when nothing asked;
+// `inBar`: the focus is in the terminal, the row or nowhere)?
+export const rowTakesFocus = ({ pointer = false, how = null, inBar = false } = {}) => Boolean(how ? how.focus : pointer && inBar);
 // How long a tap on a shell's screen waits before it shows or hides the terminal's keyboard, so that a double tap copies instead.
 export const AWAY_TAP_MS = 400; // h5.js MULTI_TAP_MS
+// In a terminal that is not Claude's the small group of keys comes only when the input line has been away this long without a break, so that a short command
+// does not make it flash.
+export const ASK_DELAY_MS = 1000;
 
 // A tap on the button on the program's mark (`touch`: touch input mode; `keyboard`: which keyboard is up there, 'system', 'terminal' or null; `focused`: the field has the focus).
 // -> { open, focus, keyboard }: the row's next open state, where the focus goes ('field', 'terminal' or null: it stays) and, on a touch screen, the keyboard

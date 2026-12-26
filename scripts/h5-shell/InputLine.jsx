@@ -10,7 +10,7 @@ import ButtonBase from '@mui/material/ButtonBase';
 import { t, tfill } from './common.jsx';
 import { Icon } from './Icons.jsx';
 import { SHORTCUT_LABEL, clockText, isVoiceShortcut } from './input-block.mjs';
-import { blockOpen, setBlockOpen } from './input-block-state.mjs';
+import { blockOpen, foldOf, setBlockOpen } from './input-block-state.mjs';
 import { DURATION, EASING, play } from './motion.mjs';
 import { TOUCH } from './theme.mjs';
 import { keyTick } from './Osk.jsx';
@@ -31,7 +31,8 @@ export const inBar = node => node === document.body || node === document.documen
 // `block`: the mode is on; `open`: the line is open; `question`: Claude waits for a choice; `target`: the session shown, as a string. Returns the voice state the
 // line draws and what the mic, the menu and the keys do. `fixed`: a row that is never folded (a chat's), whatever the terminal's row is. The press on the mic, its bubbles and the outcome of a release are voice-hold.mjs.
 export function useLineVoice(ui, { block, open, question, target, fixed = false }) {
-  const isOpen = useCallback(() => fixed || blockOpen(), [fixed]);
+  const isOpen = useCallback(() => fixed || blockOpen(foldOf(ui.get())), [fixed, ui]);
+  const openRow = useCallback(() => setBlockOpen(foldOf(ui.get()), true), [ui]);
   const [state, setState] = useState('idle'); // the state of voice-input.js: idle, connecting, listening, stopping
   const [message, setMessage] = useState(''); // why it could not start, or why nothing was heard
   const hold = useVoiceHold(); // the held mic, the hands-free recording and the send that waits for the last words
@@ -59,7 +60,7 @@ export function useLineVoice(ui, { block, open, question, target, fixed = false 
     const changed = event => {
       setState(event.detail.state);
       // Started while folded (the menu of the mouse handle): the line opens, so the recording is seen.
-      if (now.current.block && event.detail.state === 'connecting' && !isOpen()) setBlockOpen(true);
+      if (now.current.block && event.detail.state === 'connecting' && !isOpen()) openRow();
     };
     const failed = event => {
       const { denied, notConfigured, silent, message: said } = event.detail;
@@ -103,7 +104,7 @@ export function useLineVoice(ui, { block, open, question, target, fixed = false 
       if (isVoiceShortcut(event)) {
         if (!inBar(event.target) || !control || !control.enabled) return;
         take(event);
-        if (!isOpen()) setBlockOpen(true);
+        if (!isOpen()) openRow();
         focusBox();
         toggle();
         return;

@@ -293,7 +293,7 @@ function AskKeys({ ui, state }) {
   const press = useKeyPress(ui);
   const keys = askKeys(state.agent);
   const size = askSize(state.touch, keys.length);
-  usePlacing(node, size, askCentre, state, [state.touch, keys.length]);
+  usePlacing(node, size, (free, box) => askCentre(free, box, state.agent), state, [state.touch, keys.length, state.agent]);
   useArrive(node, 'float-ask');
   return inPage(
     <Paper ref={node} id="h5-float-ask" role="group" aria-label={t(state.agent === 'claude' ? 'Keys to answer Claude' : 'Terminal keys')} elevation={6} sx={SURFACE} onMouseDown={event => event.preventDefault()}>

@@ -84,6 +84,8 @@ async function draw(page, rows) {
   await page.waitForFunction(text => document.querySelector('.h5-xterm:not([hidden]) .xterm-rows').textContent.includes(text), sentinel);
   await page.evaluate(([x, y]) => window.sockets.at(-1).emit(`\r\x1b[2K\x1b[${y + 1};${x + 1}H`), [5, rows.length - 1]);
   await page.waitForFunction(text => !document.querySelector('.h5-xterm:not([hidden]) .xterm-rows').textContent.includes(text), sentinel);
+  // A shell's row starts folded on a computer: open it, as the person does with Ctrl+;.
+  await page.evaluate(() => window.H5UI.actions.openInputRow?.());
 }
 // Escape in the box folds the input row away, so it is opened again first.
 const fill = async (input, text) => { await input.page().evaluate(() => window.H5UI.actions.openInputRow?.()); await input.click(); await input.fill(text); };

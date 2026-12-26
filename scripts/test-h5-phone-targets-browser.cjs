@@ -218,6 +218,16 @@ function measure({ min, allowed }) {
     const w = walk(-1, 0) + 1 + walk(1, 0);
     const h = walk(0, -1) + 1 + walk(0, 1);
     if (w >= min && h >= min) continue;
+    // Icon buttons side by side may be 32px wide, their height kept (SIDE_BY_SIDE in theme.mjs; the owner's decision, 2026-12-27): the same rule as
+    // test-support/touch-measure.js. Plan usage and Links of the header are icon buttons in all but their class.
+    const icon = node => Boolean(node) && node.matches('.MuiIconButton-root, #h5-usage, #h5-header-links');
+    const touches = step => {
+      let node = control[step];
+      while (node && !node.getBoundingClientRect().width) node = node[step];
+      const other = icon(node) && node.getBoundingClientRect();
+      return Boolean(other) && Math.min(Math.abs(other.left - box.right), Math.abs(box.left - other.right)) < 0.5;
+    };
+    if (w >= 32 && h >= min && icon(control) && (touches('previousElementSibling') || touches('nextElementSibling'))) continue;
     if (allow.some(entry => entry.test(control))) continue;
     const name = control.getAttribute('aria-label') || control.getAttribute('title') || control.textContent.trim().replace(/\s+/g, ' ').slice(0, 40) || control.id || control.className.toString().split(' ')[0];
     out.push(`"${name}"${control.id ? ` #${control.id}` : ''} ${w}x${h}`);

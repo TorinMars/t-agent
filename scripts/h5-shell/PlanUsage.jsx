@@ -109,7 +109,7 @@ export function PlanUsageButton({ ui, phone, compact = false }) {
       <ButtonBase id="h5-usage" ref={anchor} aria-label={label} title={label} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? 'h5-usage-details' : undefined}
         data-offline={model.offline ? 'true' : undefined} data-engine={model.key} onClick={() => ui.actions.openPlanUsage()}
         sx={theme => ({
-          // Phone: one 48px column, an agent per row (an agent left out leaves its row out, so one agent is one centred row).
+          // Phone: one 48px column (40px in the header's side-by-side group, theme.mjs `SIDE_BY_SIDE_HEADER`), an agent per row (an agent left out leaves its row out, so one agent is one centred row).
           flex: '0 0 auto', height: small ? 44 : 36, minWidth: 44, ...(small ? { width: 48, px: 0, flexDirection: 'column', justifyContent: 'center', gap: '3px' } : { px: 1, gap: 1 }),
           borderRadius: 1, display: 'inline-flex', alignItems: 'center',
           bgcolor: small ? 'transparent' : alpha('#fff', 0.06), opacity: model.offline ? 0.38 : 1,

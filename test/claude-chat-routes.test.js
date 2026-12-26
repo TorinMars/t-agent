@@ -559,3 +559,40 @@ test("a reply typed in the desktop window reaches the chat of its item as a mess
   await waitFor(() => events.list.some(event => event.type === 'user' && event.source === 'widget' && event.text === 'Go on, please.'), 'the user event');
   events.close();
 });
+
+test("a link a chat's program opens: the shims and the hook token are in its environment, the relay offers it on the stream, here and through a linked engine", async () => {
+  const task = newTask('Links');
+  const chat = await newChat(task.id);
+  const id = chat.terminal_id;
+  const relayApp = express();
+  relayApp.use('/api/tcli', require('../routes/open-link').createOpenLinkRelayRouter({ db, verifyToken: terminal.verifyHookToken, offer: terminal.offerLink, port: () => 1 }));
+  const relay = await listen(relayApp);
+  const bases = [chatUrl(task.id, id), `${proxy}/api/remote-servers/${remoteId}/tasks/${task.id}/terminals/${id}/chat`];
+  const count = sdk.queries.length;
+  assert.equal((await call('POST', `${bases[0]}/messages`, { id: 'l1', text: 'open it' })).status, 202);
+  const query = await started(count);
+  const { env } = query.options;
+  assert.ok(env.PATH.split(':')[0].endsWith(path.join('scripts', 'clipboard-shims')), 'the link shims come first');
+  assert.ok(env.BROWSER.endsWith('ta-browser'));
+  assert.equal(env.TA_CLIPBOARD_OSC52, '1');
+  const headers = { 'X-T-Agent-Task': String(task.id), 'X-T-Agent-Terminal': id, 'X-T-Agent-Token': env.TA_HOOK_TOKEN };
+  const open = url => call('POST', `${relay}/api/tcli/open-link`, { url }, headers);
+  assert.deepEqual((await open('https://example.com/none')).body, { delivered: false, reason: 'no-viewer' });
+
+  for (const base of bases) {
+    const stream = await follow(`${base}/events?after=0`);
+    await waitFor(() => stream.list.length, 'the replay');
+    const url = `https://example.com/${stream.list.length}`;
+    const answer = open(url);
+    await waitFor(() => stream.list.some(event => event.type === 'open-link'), 'the offer');
+    const offer = stream.list.find(event => event.type === 'open-link');
+    assert.deepEqual([offer.url, offer.agent], [url, 'claude']);
+    assert.deepEqual((await call('POST', `${base}/open-link-result`, { id: offer.id, shown: true })).body, { taken: true });
+    assert.deepEqual((await answer).body, { delivered: true });
+    assert.deepEqual((await call('POST', `${base}/open-link-result`, { id: offer.id, shown: true })).body, { taken: false });
+    assert.equal((await call('POST', `${base}/open-link-result`, { id: offer.id })).body.error, 'INVALID_LINK_RESULT');
+    stream.close();
+    await new Promise(resolve => setTimeout(resolve, 100)); // the server notices that the page left
+  }
+  query.state('idle');
+});

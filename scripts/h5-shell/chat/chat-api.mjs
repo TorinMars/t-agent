@@ -53,6 +53,7 @@ export function createChatApi(base, fetcher = (...args) => fetch(...args)) {
     output: id => call('GET', `/tasks/${encodeURIComponent(id)}/output`),
     respond: (id, body) => call('POST', `/requests/${encodeURIComponent(id)}`, body),
     settings: body => call('POST', '/settings', body),
+    linkResult: (id, shown) => call('POST', '/open-link-result', { id, shown }),
     presence: (visible, client, keepalive = false) => call('POST', '/presence', client ? { visible, client } : { visible }, keepalive ? { keepalive: true } : {}),
     // Reads the event stream until it ends; `onEvent` per event. Resolves when the server closes it.
     async events(after, onEvent, signal, onOpen) {
@@ -141,10 +142,11 @@ export function covers(state, other) {
 // The state worth keeping for the next visit: without the messages whose send has no answer yet (the replay brings those the server took).
 export const keptState = state => ({ ...state, held: state.held.filter(item => !item.pending) });
 
+// `onOpenLink(event, answer)`: a program of the session opened a web link; `answer(shown)` tells the server and resolves whether this page took it.
 // `onGone`: the row is no longer there (or is a terminal now). `onSwitched`: the server is moving it to a terminal. `notify(message)`: a notice.
 // `cached`: the state this page kept of the session: it is drawn at once and brought up to date. `ahead`: a `readChat` asked before the view was
 // made (a promise).
-export function createChatController({ base, fetcher, client, onGone = () => {}, onSwitched = () => {}, notify = () => {}, now = () => Date.now(), retryMin = RETRY_MIN, cached = null, ahead = null }) {
+export function createChatController({ base, fetcher, client, onGone = () => {}, onSwitched = () => {}, notify = () => {}, onOpenLink = () => {}, now = () => Date.now(), retryMin = RETRY_MIN, cached = null, ahead = null }) {
   const api = createChatApi(base, fetcher);
   let state = cached || createChat();
   let view = { connected: true, loading: !cached, unsupported: false, failed: '', older: false, olderFailed: '', switched: false };
@@ -213,6 +215,11 @@ export function createChatController({ base, fetcher, client, onGone = () => {},
           if (mine !== run || view.switched) return;
           // The session is a terminal from now on: this stream ends for good, and the page follows when the list says so.
           if (event.type === 'switched' && event.ui === 'terminal') { patch({ switched: true, connected: true }); abort.abort(); onSwitched(); return; }
+          // Not part of the conversation and not replayed (no `seq`): the page's own link handling takes it.
+          if (event.type === 'open-link') {
+            onOpenLink(event, shown => api.linkResult(event.id, shown).then(answer => Boolean(answer && answer.taken), () => false));
+            return;
+          }
           dispatch({ type: 'event', event });
           if (event.type === 'reset') { restart = true; abort.abort(); }
         }, abort.signal, () => { delay = retryMin; patch({ connected: true }); });

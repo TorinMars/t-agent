@@ -166,6 +166,7 @@ On `/api/tasks`, `/v1/tasks` (token scope `terminal:execute`, the token's own ta
 | `POST /requests/<id>` | `{ decision: 'allow' \| 'deny', remember?, message?, answers?, mode_after? }` -> `{ ok: true }`; 409 `REQUEST_GONE`, 400 `INVALID_REQUEST_ANSWER` |
 | `POST /settings` | `{ model?, permission_mode?, effort? }` -> `{ info }`; 400 `INVALID_CHAT_SETTINGS`, 409 `CHAT_MODE_NOT_ALLOWED`, 502 `CHAT_SETTINGS_FAILED` |
 | `POST /presence` | `{ visible, client? }` -> `{ ok: true }`; repeat it every 15 s while the chat is visible (it holds 50 s) |
+| `POST /open-link-result` | `{ id, shown }` -> `{ taken }`, a page's answer to the `open-link` event; 400 `INVALID_LINK_RESULT` |
 
 **Models and effort.** `info.models` is `{ id, name, efforts, description?, resolved? }` from the SDK's `supportedModels` (`efforts` empty: the model
 has no effort; `description`: its one line, trimmed, at most 120 characters, left out when empty; `resolved`: the full id an alias stands for, the
@@ -185,6 +186,9 @@ runs the conversation), `TASK_ARCHIVED`, `CHAT_MESSAGE_INVALID`, `CHAT_MESSAGE_T
 `source` page, session, schedule, widget or restart), `request`, `request_resolved` (`id`, `outcome`), `state` (`state`, `error?`, `turn_started_at?`), `queue` (`items`, `send_now`), `info` (`info`), `reset`
 (`reason`, `session_id`: drop everything, read the snapshot and the history again), `usage` (`usage`), `todos` (`todos`), `tasks` (`tasks`),
 `switched` (`ui`). Queue items have `files?` too.
+
+One event is not part of the log: `open-link` (`id`, `url`, `agent`, no `seq`), a web link a program of the session opened. It goes to the pages
+connected at that moment and is never replayed ("Links opened by programs" in [open-links.md](open-links.md)).
 
 The log is in memory, at most 5,000 events or 20 MB (the oldest go); deltas of a finished message are removed. Sequence numbers of a run start at the
 time of its start times 1000, so a cursor of an earlier run is told apart: `reset` with `restarted`. A cursor older than the log gets `log_truncated`.

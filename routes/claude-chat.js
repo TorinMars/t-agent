@@ -44,6 +44,8 @@ function createClaudeChatRouter({ service = null, terminal = null, authenticate 
   router.post('/queue/:messageId/now', handle((taskId, id, req) => host().sendNow(taskId, id, req.params.messageId)));
   router.post('/interrupt', handle((taskId, id) => host().interrupt(taskId, id)));
   router.post('/requests/:requestId', small, handle((taskId, id, req) => host().answer(taskId, id, req.params.requestId, req.body || {})));
+  // A page's answer to the `open-link` event of the stream ("Links opened by programs" in docs/design/open-links.md): { id, shown } -> { taken }.
+  router.post('/open-link-result', small, handle((taskId, id, req) => host().linkResult(taskId, id, req.body || {})));
   router.post('/settings', small, handle((taskId, id, req) => host().settings(taskId, id, req.body || {})));
   router.get('/commands', handle((taskId, id) => host().commands(taskId, id)));
   router.get('/search', handle((taskId, id, req) => host().search(taskId, id, {

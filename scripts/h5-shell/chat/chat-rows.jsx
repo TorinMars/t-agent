@@ -13,7 +13,7 @@ import Paper from '@mui/material/Paper';
 import Popper from '@mui/material/Popper';
 import { keep, named, t, tfill } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
-import { CHAT_SIZE, CHAT_TEXT, TOUCH } from '../theme.mjs';
+import { CHAT_SIZE, CHAT_TEXT, SIDE_BY_SIDE, TOUCH } from '../theme.mjs';
 import { PREVIEW_LINES, agentType, clip, clockTime, duration, money, relativePath, resultNote, stepsSpan, tokens, toolDetail, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
 import { copyText, renderChatMarkdown, splitAddresses, useMarkdown } from './chat-markdown.mjs';
 import { Since } from './Since.jsx';
@@ -526,10 +526,10 @@ function AnswerRow({ row, ctx }) {
       ) : null}
       {older && ctx.touch ? <MessageMenu anchor={anchor} onClose={close} actions={[{ name: 'copy', label: 'Copy', icon: 'copy', run: () => { void copyText(row.foot); } }]} /> : null}
       {row.lastFoot ? (
-        <Box className="h5-chat-foot" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ml: -0.75, minHeight: 32, [TOUCH]: { ml: -1.5, minHeight: 32, '& .MuiIconButton-root': { my: -0.5 } } }}>
+        <Box className="h5-chat-foot" sx={[{ display: 'flex', alignItems: 'center', gap: 0.5, ml: -0.75, minHeight: 32, [TOUCH]: { ml: -1, minHeight: 32, '& .MuiIconButton-root': { my: -0.5 } } }, SIDE_BY_SIDE]}>
           <CopyButton className="h5-chat-copy-answer" text={row.foot} size={16} />
           {row.retry ? <IconButton size="small" className="h5-chat-retry" {...named(t('Retry'))} onClick={() => ctx.retry(row.retry)} sx={{ color: 'text.secondary' }}><Icon name="reload" size={16} /></IconButton> : null}
-          {row.spent ? <Box component="span" className="h5-chat-spent" sx={{ typography: 'caption', color: 'text.disabled', ml: 0.5, ...ELLIPSIS }}>{spentWords(row.spent)}</Box> : null}
+          {row.spent ? <Box component="span" className="h5-chat-spent" sx={{ typography: 'caption', color: 'text.disabled', ml: 0.5, [TOUCH]: { ml: 1 }, ...ELLIPSIS }}>{spentWords(row.spent)}</Box> : null}
         </Box>
       ) : null}
     </Box>

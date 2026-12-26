@@ -1630,7 +1630,7 @@ I18n.add({
   "MESH_BAD_NAME": "名称不能为空",
   "MESH_NO_EVENT": "无法发出唤醒请求",
   "The phone did not answer: it is off, or its connection to this engine is down": "手机没有应答：它可能已关机，或与这个引擎的连接已断开",
-  "The VPN permission was never given on the phone: open Private network in the T-Agent app once": "手机上还没有给过 VPN 权限：请在 T-Agent 应用里打开一次“私有网络”",
+  "The VPN permission was never given on the phone: turn Private network on once in the VPN screen of the T-Agent app": "手机上还没有给过 VPN 权限：请在 T-Agent 应用的 VPN 页里打开一次“私有网络”",
   "The phone is busy with another VPN and is set not to replace it": "手机正被另一个 VPN 占用，并且设置为不顶替它",
   "The phone is not registered as a member": "手机还没有注册为成员",
   "Stopped after the idle time": "空闲时间已到，已停止",

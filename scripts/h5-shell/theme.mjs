@@ -45,6 +45,9 @@ export const CUT_FIRST = {
   text: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', '@container (max-width: 32px)': { display: 'none' } },
 };
 const FINGER = { [TOUCH]: { minWidth: 44, minHeight: 44 } };
+// The touch target rule for icon buttons that stand side by side in one row (the owner's decision, 2026-12-27): 32px wide, their 44px height kept,
+// next to each other with no gap and no overlap. For the `sx` of the row that holds them: `sx={[own, SIDE_BY_SIDE]}`.
+export const SIDE_BY_SIDE = { [TOUCH]: { gap: 0, '& > .MuiIconButton-root': { width: 32, minWidth: 32 } } };
 // A control that keeps a smaller look gets a 44px tall hit area centred on it: a `::after` that the browser counts as part of the control for a tap.
 // Measured on the page by scripts/test-h5-phone-targets-browser.cjs ("Phone touch targets" in docs/design/page-bundles-and-tests.md).
 export const HIT_44 = { position: 'relative', '&::after': { content: '""', position: 'absolute', left: 0, right: 0, top: 'calc(50% - 22px)', bottom: 'calc(50% - 22px)' } };

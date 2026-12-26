@@ -560,7 +560,7 @@ function RowBody({ row, ctx }) {
     case 'thinking': return <ThinkingRow row={row} ctx={ctx} />;
     case 'note': return (
       <Box className="h5-chat-note" sx={{ fontSize: 12, lineHeight: '20px', py: 0.5, color: item.tone === 'error' ? 'error.main' : 'text.secondary', ...WRAP }}>
-        {t(item.text)}{item.detail ? <Box component="span" translate="no">{` · ${item.detail}`}</Box> : null}
+        {item.raw ? <Box component="span" translate="no">{item.text}</Box> : t(item.text)}{item.detail ? <Box component="span" translate="no">{` · ${item.detail}`}</Box> : null}
       </Box>
     );
     case 'divider': return (

@@ -75,6 +75,8 @@ their words.
 - The session's `todos`, `tasks` and `usage` come with the snapshot and as events of those names.
 - A turn that is no longer running leaves nothing marked as running.
 - One line each: a failed `result` (error colour), an interrupted turn, `compact_boundary` (a divider), a rate limit that is refused (a warning that the limit is close is no line: the rows under the box say it), `auth_status` with an error, an API retry (the line is updated, not repeated), a refusal. Unknown types are ignored.
+- The end of a background task is one dim note in the conversation (never the person's message): Claude Code's `<summary>` as it is (not translated), else "Background task finished", "… failed" (error colour) or "… stopped". History makes it from the notice entry ("History" in claude-chat.md); live it comes from the `system` `task_notification` event while no turn runs, the same moments at which history has such an entry. Ends of what a sub-agent started have none.
+- History also reads a `!` command of the terminal (`<bash-input>`) as `! command`, leaves out its output, and takes the `<pasted_content>` tags off the person's pasted text.
 
 ## The look
 

@@ -204,6 +204,13 @@ history; live events have `parent_tool_use_id` from the SDK. `limit` counts main
 `next` stays a uuid of the main thread. The SDK's `getSessionMessages` is not used: it reads the Claude home of
 the server process, not the session's.
 
+A `user` entry carries `origin` in the answer when Claude Code recorded one (`origin.kind`: `human`, `task-notification`, `peer`, ...). Only `human`, or no
+origin, is the person's message. When a background task ends, Claude Code writes a `user` entry that holds a `<task-notification>` element; the view
+shows a dim note instead of it (also for an entry without an origin whose whole text is that element). A notice that arrives during a turn is not a
+`user` entry (it is an attachment of the running turn) and has no note. Any other non-human origin is left out unless it stands for an interruption or a
+compaction. Search and the Markdown export leave such text out; the JSON export keeps it with its `origin` (`notThePersons` in
+`lib/claude-transcript.js`).
+
 ## Switching between terminal and chat
 
 Capability `terminal:claude-chat-switch`. `POST …/chat/switch { ui: 'terminal' | 'chat', force?: boolean }` on any Claude session row, whichever way it

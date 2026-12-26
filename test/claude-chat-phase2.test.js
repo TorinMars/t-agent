@@ -175,6 +175,24 @@ test('search and export over the whole transcript, sub-agents included', async (
   assert.equal(await code(() => host.exportAs(task.id, id, { format: 'pdf' })), 'CHAT_EXPORT_INVALID');
 });
 
+test('a background task notice is not found or exported as something the person said', async () => {
+  const id = newChat();
+  const sessionId = row(id).agent_session_id;
+  const text = '<task-notification>\n<task-id>t1</task-id>\n<status>completed</status>\n<summary>Agent "Count zebras" finished</summary>\n</task-notification>';
+  write(sessionId, [
+    entryOf('user', 'Count the zebras', { origin: { kind: 'human' } }),
+    entryOf('user', text, { origin: { kind: 'task-notification' } }),
+    entryOf('user', text.replace('Count', 'Old count')),
+    entryOf('assistant', [{ type: 'text', text: 'Seven zebras.' }]),
+  ]);
+  const found = await host.search(task.id, id, { q: 'zebras' });
+  assert.deepEqual(found.matches.map(match => match.kind), ['assistant', 'user']);
+  const md = await host.exportAs(task.id, id, { format: 'md' });
+  assert.ok(md.body.includes('Count the zebras') && !md.body.includes('task-notification'));
+  const json = JSON.parse((await host.exportAs(task.id, id, { format: 'json' })).body);
+  assert.deepEqual(json.messages.map(message => message.origin), ['human', 'task-notification', undefined, undefined]);
+});
+
 test('a conversation written from outside is read again: the next message starts a new process', async () => {
   const id = newChat();
   const sessionId = row(id).agent_session_id;

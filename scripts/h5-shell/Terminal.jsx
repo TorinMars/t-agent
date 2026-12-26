@@ -36,7 +36,6 @@ import { columnStatus } from './session-state.mjs';
 import { DURATION, EASING, play } from './motion.mjs';
 import { BLOCK, VOICE_SHORTCUT_LABEL, boxSize, inputRowKind, isOpenShortcut, onPromptRow, promptTap, requestPlace, rightInset, rowMode, rowOwner, QUESTION_SETTLE_MS, reopenAfterQuestion, clampBottom, createAwayGate, followWanted, keysWhenAway, tapBand, AWAY_TAP_MS, rowTakesFocus } from './input-block.mjs';
 import { FoldNote, LineEnd, RowPrompt, RowStop, focusBox, inBar, useLineVoice } from './InputLine.jsx';
-import { OPTIONS_EVENT, fanOn, handleShown } from './handle-options.mjs';
 import { useTheme } from '@mui/material/styles';
 import { blockEnabled, blockOpen, boxRange, foldOf, handleBox, setBlockOpen, setBoxRange, setFooterSlot, subscribe as subscribeBlock, subscribeHandle, subscribeRange } from './input-block-state.mjs';
 import { shallowEqual } from './store.mjs';
@@ -875,17 +874,14 @@ export function BottomArea({ ui }) {
   // the draft box and its send actions sit above the keyboard. They are hidden with CSS, never unmounted (h5.js and voice-input.js hold their elements).
   const typing = !rowTree && state.keyboard === 'draft' && state.softKeyboard;
   const owner = rowOwner({ mode });
-  // The "+" of our row: on a computer the tools' menu, opened at the button (the right click opens the same); on a touch screen only while the handle is
-  // hidden, its fan is off, or no handle is drawn at all (a chat never has one), where it shows the handle's floating window of keys and tools (built with the handle: only when that action is there).
-  const handleOptions = useSyncExternalStore(subscribeHandleOptions, handleOptionsNow, () => 'on');
-  const noHandle = useNoHandle(block && !chatRow && !pointer && state.keyboard !== 'draft' && !state.osk);
-  const floatTools = !pointer && (chatRow || handleOptions === 'off' || (noHandle && typeof ui.actions.toggleKeysTools === 'function'));
+  // The "+" of our row: on a computer the tools' menu, opened at the button (the right click opens the same); on a touch screen, in a terminal as in a chat,
+  // it shows and hides the handle's floating window of keys and tools (FloatKeysGate.jsx, part of the first screen, registers the action).
   const rowTools = !block ? null : pointer ? anchor => {
     const box = anchor.getBoundingClientRect();
     focusBox();
     lineAt.current = Math.max(0, Math.round(box.right - root.current.getBoundingClientRect().left - 336));
     setLineMenu(at => (at ? null : { left: Math.round(box.right), top: Math.round(box.top) }));
-  } : floatTools ? () => { if (typeof ui.actions.toggleKeysTools === 'function') ui.actions.toggleKeysTools(); } : null;
+  } : () => { if (typeof ui.actions.toggleKeysTools === 'function') ui.actions.toggleKeysTools(); };
   // Our row is empty and the program's own input holds text: the row draws nothing (`BLOCK_SURFACE`), until a tap on it, a draft or a recording.
   useEffect(() => { if (!state.promptText) setTapped(false); }, [state.promptText]);
   const hollow = floating && mode === 'open' && state.promptText && !state.draftHeld && !tapped && !state.translating && voice.state === 'idle' && !voice.message;
@@ -925,26 +921,6 @@ export function BottomArea({ ui }) {
       {osk && floating ? <OskFloat ui={ui}>{osk}</OskFloat> : osk}
     </Paper>
   );
-}
-// Is the handle there with its fan (handle-options.mjs)? Without either, a touch screen's row gets the "+" for the floating window.
-const subscribeHandleOptions = listener => { window.addEventListener(OPTIONS_EVENT, listener); return () => window.removeEventListener(OPTIONS_EVENT, listener); };
-const handleOptionsNow = () => (handleShown() && fanOn() ? 'on' : 'off');
-// No handle on the page for a while although the row is shown (its part could not load, or a host without one). The wait keeps the "+" from flashing while the
-// handle's code is still loading; a keyboard that is up may push the handle away, so it is only judged at rest, and the answer stays until the handle is drawn.
-const NO_HANDLE_MS = 2500;
-function useNoHandle(watch) {
-  const [gone, setGone] = useState(false);
-  useEffect(() => {
-    let timer = 0;
-    const look = () => {
-      if (handleBox()) { clearTimeout(timer); timer = 0; setGone(false); return; }
-      if (watch && !timer) timer = setTimeout(() => { timer = 0; if (!handleBox()) setGone(true); }, NO_HANDLE_MS);
-    };
-    look();
-    const stop = subscribeHandle(look);
-    return () => { stop(); clearTimeout(timer); };
-  }, [watch]);
-  return gone;
 }
 // The floating keyboard tells h5.js its height when it comes, changes and goes, so the terminal is moved by it (`ui.actions.holdTerminal`).
 function OskFloat({ ui, children }) {

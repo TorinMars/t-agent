@@ -6,7 +6,7 @@
 // grows upward to four rows; a tap on the mark folds it (the red hollow mark, the caption "Terminal's input" for a moment) and a tap again brings it back
 // with the draft; a keyboard that is up is swapped in place: the terminal's own keyboard floats over the terminal, which is moved and not resized, at its
 // own height, so the row stands directly above whichever keyboard is up; the keys of its top row and its Hide key; a tap on the terminal's own prompt row shows and hides the terminal's keyboard; Claude's question
-// hides the row; with the handle hidden or its fan off the row has a plus for the floating window of keys and tools; a pull up on the row opens Recent sessions, a swipe
+// hides the row; the row always has a plus, left of the mic, for the floating window of keys and tools (handle shown or not); a pull up on the row opens Recent sessions, a swipe
 // to the right the drawer, the send arrow held makes a new line; Return of the system keyboard sends and a text with Chinese has its Translate button; footers of different heights; a plain shell has the same row and keyboards on its own prompt, gone while a command runs or a full-screen program shows; the switch off keeps the classic
 // bar with its key row and tools row. First: the mouse handle lies over the row (keyboard down and up) and under the drawer, Recent sessions, a menu and
 // the saved commands list. H5_SHOT_DIR=<dir> saves screenshots (3x).
@@ -128,7 +128,7 @@ async function phone(browser, width, zh) {
   near(look.micWidth, 44, 0.5, `${label}: the mic's box is 44px wide`);
   near(look.micHeight, screen.cell, 0.6, `${label}: and drawn one row high`);
   assert.deepEqual([look.micAbove, look.micBelow, look.markAbove, look.markBelow, look.markRight], ['h5-line-mic', 'h5-line-mic', 'h5-row-prompt', 'h5-row-prompt', ''], `${label}: the tap areas of the mic and the mark are 44px high around the row; the field begins right after the mark`);
-  assert.deepEqual([look.plus, look.send], [0, 0], `${label}: no plus on a phone with its handle, no send arrow while empty`);
+  assert.deepEqual([look.plus, look.send], [1, 0], `${label}: the plus, and no send arrow while empty`);
   await shot(page, `${tag}-ours`);
 
   // Near the line is on the line.
@@ -594,21 +594,38 @@ async function fingers(browser, terminal) {
   await context.close();
 }
 
-// No handle at all (its code does not load): after a moment the row has the plus, when the page has the floating window to show; never while the handle is there.
-async function noHandle(browser) {
-  const { context, page } = await openPage(browser, { translations: [], question: null }, { viewport: { width: 390, height: 760 }, touch: true, storage: CLEAR });
-  await ontoPrompt(page);
-  await page.waitForTimeout(3200);
-  assert.equal(await page.locator('#h5-line-tools').count(), 0, 'the handle is drawn: no plus');
+// The plus of a terminal's row (a Claude session and a shell), whatever the handle does: left of the mic, it shows and hides the floating window "Keys and
+// tools", and the field keeps the focus. `storage`: the handle hidden or its fan off; `label` also names the screenshot.
+async function plusOnTouch(browser, terminal, label, storage = {}) {
+  const shell = terminal === 'Shell 1';
+  const { context, page } = await openPage(browser, { translations: [], question: null }, { viewport: { width: 390, height: 760 }, touch: true, storage: { ...CLEAR, ...storage }, terminal });
+  const under = shell ? await ontoShell(page) : (await ontoPrompt(page), await drawFooter(page, 0));
+  await modeIs(page, 'open');
+  await onPrompt(page, under);
+  const hidden = storage['h5-mouse-handle-shown'] === 'off';
+  if (!hidden) await page.locator('#h5-mouse-handle').waitFor({ state: 'visible' });
+  const plus = page.locator('#h5-line-tools');
+  await plus.waitFor({ state: 'visible' });
+  const box = await rect(page, '#h5-line-tools');
+  const mic = await rect(page, '#h5-line-mic');
+  near(box.width, 44, 0.5, `${label}: the plus is 44px wide`);
+  near(box.height, mic.height, 0.5, `${label}: as high as the mic`);
+  assert.ok(box.right <= mic.left + 0.5, `${label}: left of the mic`);
+  assert.equal(await page.evaluate(() => Boolean(window.H5UI.get().keysTools)), false);
+  await page.locator('#h5-translate-input').tap();
+  await focusIs(page, 'field');
+  await plus.tap();
+  await page.waitForFunction(() => window.H5UI.get().keysTools === true);
+  await page.locator('#h5-float-keys').waitFor({ state: 'visible' });
+  await focusIs(page, 'field', `${label}: the field keeps the focus`);
+  await page.waitForTimeout(400);
+  await shot(page, `phone-plus-${label.replace(/\W+/g, '-')}`);
+  await onPrompt(page, under);
+  await plus.tap();
+  await page.waitForFunction(() => window.H5UI.get().keysTools === false);
+  await page.locator('#h5-float-keys').waitFor({ state: 'detached' });
+  await focusIs(page, 'field', `${label}: and after it`);
   await context.close();
-  const second = await openPage(browser, { translations: [], question: null }, { viewport: { width: 390, height: 760 }, touch: true, storage: CLEAR, abort: /screen-mouse-ball/ });
-  await ontoPrompt(second.page);
-  await second.page.evaluate(() => { window.toggled = 0; window.H5UI.actions.toggleKeysTools = () => { window.toggled += 1; }; });
-  assert.equal(await second.page.locator('#h5-mouse-handle').count(), 0);
-  await second.page.locator('#h5-line-tools').waitFor({ timeout: 6000 });
-  await second.page.locator('#h5-line-tools').tap();
-  assert.equal(await second.page.evaluate(() => window.toggled), 1, 'the plus shows the floating window');
-  await second.context.close();
 }
 
 // The mouse handle lies over the page's bottom layer ("Layers" in docs/design/page-terminal-mouse-ball.md): put just above the row, where the mic's 44px tap
@@ -797,7 +814,6 @@ async function returns(browser) {
     await dialog(browser);
     await fingers(browser, 'Claude 1');
     await fingers(browser, 'Shell 1');
-    await noHandle(browser);
 
     // ── A plain shell on a phone: the same row on the shell's prompt, the same two keyboards ──
     await shellRow(browser, 390);
@@ -805,29 +821,10 @@ async function returns(browser) {
     await shellUnseen(browser, 390);
     await shellUnseen(browser, 320);
 
-    // ── The handle is hidden, or its fan is off: the row has a plus that shows and hides the floating window "Keys and tools" ──
-    for (const key of ['h5-mouse-handle-shown', 'h5-handle-fan']) {
-      const server = { translations: [], question: null };
-      const { context, page } = await openPage(browser, server, { viewport: { width: 390, height: 760 }, touch: true, storage: { ...CLEAR, [key]: 'off' } });
-      await claudeOn(page);
-      const under = await drawFooter(page, 0);
-      await modeIs(page, 'open');
-      await onPrompt(page, under);
-      const plus = page.locator('#h5-line-tools');
-      await plus.waitFor({ state: 'visible' });
-      const box = await rect(page, '#h5-line-tools');
-      near(box.width, 44, 0.5, `${key}: the plus is 44px wide`);
-      assert.ok(box.right <= (await rect(page, '#h5-line-mic')).left + 0.5, 'left of the mic');
-      assert.equal(await page.evaluate(() => Boolean(window.H5UI.get().keysTools)), false);
-      await plus.tap();
-      await page.waitForFunction(() => window.H5UI.get().keysTools === true);
-      await page.waitForTimeout(400);
-      await shot(page, `phone-plus-${key === 'h5-handle-fan' ? 'fan-off' : 'handle-hidden'}`);
-      await onPrompt(page, under);
-      await plus.tap();
-      await page.waitForFunction(() => window.H5UI.get().keysTools === false);
-      await context.close();
-    }
+    // ── The plus: with the handle shown and its fan on, hidden, or its fan off ──
+    for (const terminal of ['Claude 1', 'Shell 1']) await plusOnTouch(browser, terminal, `${terminal}, handle on`);
+    await plusOnTouch(browser, 'Claude 1', 'handle hidden', { 'h5-mouse-handle-shown': 'off' });
+    await plusOnTouch(browser, 'Claude 1', 'fan off', { 'h5-handle-fan': 'off' });
 
     // ── A taller footer: the row is on the prompt wherever it is ──
     {

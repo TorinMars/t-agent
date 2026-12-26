@@ -1,5 +1,5 @@
 'use strict';
-// The VPN log ("The VPN log" in docs/design/vpn-log.md): JSON lines of what the engine's node tests and the phone's VPN did, to find out later whether the
+// The VPN log ("The VPN log" in docs/design/vpn-log.md): JSON lines of what the engine's core and the phone's VPN did, to find out later whether the
 // VPN works normally and where it can be better. Files: <data home>/vpn-core/logs/vpn-YYYY-MM-DD.jsonl (the local date; mode 0600), kept 14 days, at most 20 MB a day
 // (after that only counted: a `dropped` line). A line is { t: ISO, src: 'engine' | 'phone', dev?, kind, ...fields }; a phone's line also has `up` (when the engine
 // got it). PRIVACY: only node and group NAMES, counts and times are written, never the subscription address, a server address, a port, a password, a uuid, the
@@ -24,20 +24,14 @@ const LIMITS = Object.freeze({
 // { group, from, to }. A field with another type makes the whole event invalid (phone) or is dropped (engine).
 const NAMES = 'names';
 const CHANGED = 'changed';
-const STABILITY = 'stability'; // { stable, flapping }: counts
 const ENGINE_KINDS = Object.freeze({
-  round: { ms: 'n', total: 'n', alive: 'n', dead: 'n', retests: 'n', stability: STABILITY },
-  node: { node: 's', from: 's', to: 's', delay: 'n', fails: 'n', oks: 'n' },
-  choice: { group: 's', from: 's', to: 's', reason: ['dead', 'unstable', 'faster', 'steadier', 'recovered'] },
-  push: { urgent: 'b', reason: 's', bytes: 'n', with_data: 'b', dead_count: 'n' },
-  'push-held': { reason: 's' },
-  'in-use': { count: 'n', added: NAMES, removed: NAMES },
-  'node-failed': { node: 's', retest: ['dead', 'alive', 'error'], ms: 'n' },
-  'test-now': { fresh: 'b', ms: 'n', joined: 'b' },
-  twin: { event: 's', reason: 's', profile: 's', code: 'n', on: 'b', proxy: 'b', ok: 'b', fallback: 'b' },
+  twin: { event: 's', reason: 's', profile: 's', code: 'n', proxy: 'b', ok: 'b', fallback: 'b' },
   profile: { quiet: 'b', sections: 'n' },
   dropped: { count: 'n' },
 });
+// Kinds the engine wrote while it tested the phone's nodes: no longer written, but lines of them may be in the files (kept 14 days), so the read route takes
+// them in its `kind` filter.
+const OLD_ENGINE_KINDS = Object.freeze(['round', 'node', 'choice', 'push', 'push-held', 'in-use', 'node-failed', 'test-now']);
 // A string field with its own cut (the `crash` kind: a message and a trace are longer than the usual 200 characters).
 const long = chars => Object.freeze({ str: chars });
 const PHONE_KINDS = Object.freeze({
@@ -67,10 +61,6 @@ function clean(value, spec) {
   if (Array.isArray(spec)) return typeof value === 'string' && spec.includes(value) ? value : undefined;
   if (spec && typeof spec === 'object' && spec.str) return typeof value === 'string' ? value.slice(0, spec.str) : undefined;
   if (spec === NAMES) return Array.isArray(value) && value.length <= 64 && value.every(item => typeof item === 'string') ? value.map(clip) : undefined;
-  if (spec === STABILITY) {
-    if (!value || typeof value !== 'object' || ![value.stable, value.flapping].every(part => Number.isFinite(part))) return undefined;
-    return { stable: value.stable, flapping: value.flapping };
-  }
   if (spec === CHANGED) {
     if (!Array.isArray(value) || value.length > LIMITS.changedMax) return undefined;
     const list = [];
@@ -248,4 +238,4 @@ function parseSince(value, now = Date.now()) {
   return Number.isFinite(at) ? at : Number.NaN;
 }
 
-module.exports = { createVpnLog, createUploadLimiter, sharedVpnLog, setSharedVpnLog, parseSince, dayOf, LIMITS, ENGINE_KINDS, PHONE_KINDS };
+module.exports = { createVpnLog, createUploadLimiter, sharedVpnLog, setSharedVpnLog, parseSince, dayOf, LIMITS, ENGINE_KINDS, OLD_ENGINE_KINDS, PHONE_KINDS };

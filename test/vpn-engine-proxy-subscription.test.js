@@ -1,7 +1,6 @@
 // The engine proxy with a chosen subscription ("The chosen subscription" in docs/design/vpn-engine-proxy.md): one core process at a time; while the proxy uses a
-// subscription other than the default the core runs that profile for the proxy alone (its own folder) and the phone's twin duties pause; a deleted choice is
-// `no_profile` with PROXY_SUBSCRIPTION_MISSING and never another subscription; the proxy runs on an engine that is not the main one. Fake process, fake
-// controller, fake clock, made-up profiles; no real core, no network.
+// subscription other than the one the phones use the core runs that profile in its own folder; a deleted choice is `no_profile` with
+// PROXY_SUBSCRIPTION_MISSING and never another subscription. Fake process, fake controller, fake clock, made-up profiles; no real core, no network.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -31,13 +30,13 @@ const profileOf = (node, extra = '') => [
 const DEFAULT_PROFILE = { text: profileOf('default-node'), sha256: 'd1', content_key: 'kd1' };
 const WORK_PROFILE = { text: profileOf('work-node'), sha256: 'w1', content_key: 'kw1' };
 
-function harness({ serves = true, setting = {}, subscriptions = { work: { id: 'work', name: 'Work', copy: WORK_PROFILE, failed: false, proxies: 1, groups: 1 } }, twinEnabled = true, tun = null } = {}) {
+function harness({ setting = {}, subscriptions = { work: { id: 'work', name: 'Work', copy: WORK_PROFILE, failed: false, proxies: 1, groups: 1 } }, tun = null } = {}) {
   const dir = fs.mkdtempSync(path.join(root, 'core-'));
   const clock = { now: Date.parse('2026-12-16T10:00:00Z') };
   const spawned = [];
   const applied = [];
   const ensured = [];
-  const world = { serves, defaultProfile: DEFAULT_PROFILE, subscriptions, twinEnabled, calls: [], accepts: true };
+  const world = { defaultProfile: DEFAULT_PROFILE, subscriptions, accepts: true };
   const spawn = (binaryPath, args) => {
     const child = new EventEmitter();
     child.pid = 60000 + spawned.length;
@@ -47,26 +46,15 @@ function harness({ serves = true, setting = {}, subscriptions = { work: { id: 'w
     spawned.push({ args, child, config: YAML.parse(fs.readFileSync(args[3], 'utf8')), configPath: args[3] });
     return child;
   };
-  const controller = async (run, method, urlPath) => {
-    world.calls.push(`${method} ${urlPath.split('?')[0]}`);
-    if (urlPath === '/version') return { status: 200, json: { version: 'v1.19.34' } };
-    if (urlPath === '/proxies') return { status: 200, json: { proxies: { 'default-node': { type: 'Shadowsocks' }, 'work-node': { type: 'Shadowsocks' }, Auto: { type: 'URLTest', all: ['default-node', 'work-node'], now: 'default-node' } } } };
-    if (/^\/proxies\/[^/?]+\/delay/.test(urlPath)) return { status: 200, json: { delay: 50 } };
-    return { status: 404, json: null };
-  };
+  const controller = async (run, method, urlPath) => (urlPath === '/version' ? { status: 200, json: { version: 'v1.19.34' } } : { status: 404, json: null });
   const binary = { supported: true, canDownload: true, path: path.join(dir, 'mihomo-1.19.34'), ready: async () => true, ensure: () => null, status: () => ({ state: 'ready', version: '1.19.34' }) };
   const proxySetting = memoryProxySetting(setting);
-  const emitted = [];
   const core = createVpnCore({
     dir, binary,
     profile: () => (world.phone === 'default' || !world.phone ? world.defaultProfile : (world.subscriptions[world.phone] || {}).copy || null),
     phoneSubscription: () => world.phone || 'default',
     subscription: id => world.subscriptions[id] || null,
     ensureProfile: id => { ensured.push(id); return Promise.resolve(false); },
-    owner: () => 'me',
-    enabled: () => world.twinEnabled,
-    servesApps: () => world.serves,
-    emit: (topic, options) => emitted.push(topic),
     now: () => clock.now,
     timers: { setInterval: () => ({}), clearInterval: () => {} },
     spawn, controller,
@@ -83,15 +71,11 @@ function harness({ serves = true, setting = {}, subscriptions = { work: { id: 'w
     tun,
   });
   const settle = () => new Promise(resolve => setImmediate(resolve));
-  return { core, dir, clock, advance: ms => { clock.now += ms; }, spawned, applied, ensured, world, proxySetting, emitted, settle };
+  return { core, dir, clock, advance: ms => { clock.now += ms; }, spawned, applied, ensured, world, proxySetting, settle };
 }
 const ticks = async (h, count = 3) => { for (let i = 0; i < count; i += 1) { await h.core.tick(); await h.settle(); } };
-// The node tests of the phone's duties start with a look at the controller's list of proxies (the groups are not tested on their own any more).
-const nodeTestCalls = h => h.world.calls.filter(call => call === 'GET /proxies');
-
-test('the proxy with the default subscription is what it was: one core in the default folder with the twin\'s profile, the phone\'s tests on', async () => {
+test('the proxy with the default subscription: one core in the default folder with that profile', async () => {
   const h = harness({ setting: { enabled: true } });
-  h.core.phoneVpn();
   await ticks(h);
   assert.equal(h.spawned.length, 1);
   assert.equal(h.spawned[0].args[1], path.join(h.dir, 'home'));
@@ -101,38 +85,30 @@ test('the proxy with the default subscription is what it was: one core in the de
   assert.equal(status.proxy.state, 'ready');
   assert.equal(status.proxy.twin_paused, false);
   assert.deepEqual(status.proxy.subscription, { id: 'default', name: 'Default', proxies: 0, groups: 0 });
-  assert.ok(nodeTestCalls(h).length > 0, 'the phone\'s node tests run in the same core');
-  assert.equal(status.nodes.testing, true);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(h.dir, 'twin.pid'), 'utf8')).home, undefined, 'the pid file of the default folder has the old shape');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(h.dir, 'twin.pid'), 'utf8')).home, undefined, 'the pid file of the default folder has the old shape');
 });
 
-test('a chosen subscription: the core runs ITS profile in its own folder for the proxy alone, the phone\'s twin duties pause and nothing of the phone\'s profile is in it', async () => {
+test('a chosen subscription: the core runs ITS profile in its own folder, nothing of the phones\' profile is in it', async () => {
   const h = harness({ setting: { enabled: true, subscription: 'work' } });
-  h.core.phoneVpn();
   await ticks(h);
   assert.equal(h.spawned.length, 1);
   const run = h.spawned[0];
-  assert.equal(run.args[1], path.join(h.dir, 'home-proxy'), 'its own folder: provider files never mix with the ones the phone mirrors');
+  assert.equal(run.args[1], path.join(h.dir, 'home-proxy'), 'its own folder: provider files never mix');
   assert.ok(run.config.proxies.some(proxy => proxy.name === 'work-node'));
-  assert.ok(!JSON.stringify(run.config).includes('default-node'), 'never the phone\'s profile');
+  assert.ok(!JSON.stringify(run.config).includes('default-node'), 'never the phones\' profile');
   assert.ok(run.config['mixed-port']);
   const status = h.core.status();
   assert.equal(status.proxy.state, 'ready');
   assert.deepEqual(status.proxy.subscription, { id: 'work', name: 'Work', proxies: 1, groups: 1 });
-  assert.equal(status.proxy.twin_paused, true);
+  assert.equal(status.proxy.twin_paused, false, 'there are no phone tests to pause');
   assert.equal(status.twin, 'running');
-  assert.equal(status.nodes.testing, false, 'the phone tests by itself meanwhile');
-  assert.deepEqual(h.core.files(), []);
-  assert.deepEqual(nodeTestCalls(h), [], 'no node test for the phone');
-  assert.deepEqual(h.emitted, [], 'and nothing is pushed');
   assert.deepEqual(h.applied, [run.config['mixed-port']], 'the engine\'s traffic goes through the chosen core');
   assert.equal(JSON.parse(fs.readFileSync(path.join(h.dir, 'twin.pid'), 'utf8')).home, path.join(h.dir, 'home-proxy'));
   assert.ok(!fs.existsSync(path.join(h.dir, 'home')), 'the default folder was never used');
 });
 
-test('changing the choice restarts the core with the other profile; going back to the default gives the phone\'s duties back', async () => {
+test('changing the choice restarts the core with the other profile and folder; going back to the default too', async () => {
   const h = harness({ setting: { enabled: true } });
-  h.core.phoneVpn();
   await ticks(h);
   assert.equal(h.spawned.length, 1);
   h.core.setProxy({ subscription: 'work' });
@@ -149,8 +125,6 @@ test('changing the choice restarts the core with the other profile; going back t
   assert.ok(h.spawned[2].config.proxies.some(proxy => proxy.name === 'default-node'));
   const status = h.core.status();
   assert.equal(status.proxy.state, 'ready');
-  assert.equal(status.proxy.twin_paused, false);
-  assert.equal(status.nodes.testing, true);
   assert.ok(!fs.existsSync(h.spawned[1].configPath), 'the other folder\'s config is removed');
   // Another subscription with the same content key still restarts (the id is part of the identity).
   h.world.subscriptions.other = { id: 'other', name: 'Other', copy: { ...WORK_PROFILE }, failed: false, proxies: 1, groups: 1 };
@@ -165,8 +139,8 @@ test('changing the choice restarts the core with the other profile; going back t
   assert.equal(h.spawned.length, 6);
 });
 
-test('a deleted subscription is `no_profile` with PROXY_SUBSCRIPTION_MISSING: nothing for the proxy runs, never the default or another one in its place', async () => {
-  const h = harness({ setting: { enabled: true, subscription: 'work' }, twinEnabled: false });
+test('a deleted subscription is `no_profile` with PROXY_SUBSCRIPTION_MISSING: nothing runs, never the default or another one in its place', async () => {
+  const h = harness({ setting: { enabled: true, subscription: 'work' } });
   await ticks(h);
   assert.equal(h.spawned.length, 1);
   assert.equal(h.core.status().proxy.state, 'ready');
@@ -179,24 +153,17 @@ test('a deleted subscription is `no_profile` with PROXY_SUBSCRIPTION_MISSING: no
   assert.deepEqual(proxy.subscription, { id: 'work', name: null, proxies: 0, groups: 0 });
   assert.equal(h.spawned.length, 1, 'no other core was started in its place');
   assert.equal(h.spawned[0].child.killedWith, 'SIGTERM');
+  assert.equal(h.core.status().twin, 'off');
   assert.equal(h.applied.at(-1), null, 'the engine\'s traffic is direct again');
-  // with the phone's twin wanted, only the plain twin (no proxy port, the default profile) runs
-  h.world.twinEnabled = true;
-  h.core.phoneVpn();
-  await ticks(h, 3);
-  const twin = h.spawned.at(-1);
-  assert.equal(twin.config['mixed-port'], undefined);
-  assert.ok(twin.config.proxies.some(item => item.name === 'default-node'));
-  assert.equal(h.core.status().proxy.state, 'no_profile');
   // a subscription id that never existed
-  const never = harness({ setting: { enabled: true, subscription: 'ghost' }, twinEnabled: false }); // with the twin on it would run the default profile at once, without a phone
+  const never = harness({ setting: { enabled: true, subscription: 'ghost' } });
   await ticks(never);
   assert.equal(never.core.status().proxy.error, 'PROXY_SUBSCRIPTION_MISSING');
   assert.equal(never.spawned.length, 0);
 });
 
 test('a subscription that was never fetched here is fetched once (`starting`); a failed first fetch is PROXY_SUBSCRIPTION_FAILED; the profile arriving starts the core', async () => {
-  const h = harness({ setting: { enabled: true, subscription: 'work' }, subscriptions: { work: { id: 'work', name: 'Work', copy: null, failed: false, proxies: 0, groups: 0 } }, twinEnabled: false });
+  const h = harness({ setting: { enabled: true, subscription: 'work' }, subscriptions: { work: { id: 'work', name: 'Work', copy: null, failed: false, proxies: 0, groups: 0 } } });
   await ticks(h, 2);
   assert.equal(h.core.status().proxy.state, 'starting');
   assert.ok(h.ensured.includes('work'));
@@ -207,24 +174,6 @@ test('a subscription that was never fetched here is fetched once (`starting`); a
   h.world.subscriptions.work = { id: 'work', name: 'Work', copy: WORK_PROFILE, failed: false, proxies: 1, groups: 1 };
   await ticks(h, 3);
   assert.equal(h.core.status().proxy.state, 'ready');
-});
-
-test('an engine that is not the main one runs the proxy with the chosen subscription; the phone\'s parts stay off', async () => {
-  const h = harness({ serves: false, setting: { enabled: true, subscription: 'work' } });
-  h.core.phoneVpn();
-  await ticks(h);
-  assert.equal(h.core.status().proxy.available, true);
-  assert.equal(h.core.status().proxy.state, 'ready');
-  assert.equal(h.core.status().serves_apps, false);
-  assert.equal(h.core.status().nodes.testing, false);
-  assert.deepEqual(nodeTestCalls(h), []);
-  const plain = harness({ serves: false, setting: { enabled: true } });
-  await ticks(plain);
-  assert.equal(plain.core.status().proxy.state, 'ready', 'also with the default subscription');
-  const off = harness({ serves: false });
-  off.core.phoneVpn();
-  await ticks(off);
-  assert.equal(off.spawned.length, 0, 'switched off: nothing runs');
 });
 
 test('the setting: the choice is stored only when it is not the default, and a damaged one is the default', () => {
@@ -265,7 +214,7 @@ test('the route: { proxy_subscription } alone chooses and answers the status; th
   const h = harness();
   const app = express();
   app.use((req, res, next) => { req.session = { user: { login: 'me' } }; next(); });
-  app.use('/api/vpn/engine-core', createVpnPageEngineCoreRouter({ core: h.core, service: { setEngineCore() {} }, requireAuth: (req, res, next) => next(), clientOrigin: (req, res, next) => next() }));
+  app.use('/api/vpn/engine-core', createVpnPageEngineCoreRouter({ core: h.core, requireAuth: (req, res, next) => next(), clientOrigin: (req, res, next) => next() }));
   const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   const call = async body => {
     const response = await fetch(`http://127.0.0.1:${server.address().port}/api/vpn/engine-core`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -293,7 +242,7 @@ test('a core of the chosen subscription left by an earlier run is recognised by 
   fs.writeFileSync(path.join(h.dir, 'twin.pid'), JSON.stringify({ pid: 777, binary: binaryPath, home }));
   const killed = [];
   const make = command => createVpnCore({
-    dir: h.dir, binary: { supported: true, path: binaryPath, ready: async () => true, ensure: () => null, status: () => ({}) }, profile: () => null, owner: () => 'me',
+    dir: h.dir, binary: { supported: true, path: binaryPath, ready: async () => true, ensure: () => null, status: () => ({}) }, profile: () => null,
     commandOf: () => command, kill: (pid, signal) => killed.push([pid, signal]), log: { warn() {}, log() {}, error() {} }, timers: { setInterval: () => ({}), clearInterval() {} },
   });
   make(`/usr/bin/other -d ${home}`).start();
@@ -303,42 +252,32 @@ test('a core of the chosen subscription left by an earlier run is recognised by 
   assert.deepEqual(killed, [[777, 'SIGKILL']]);
 });
 
-test('the twin follows the subscription the phones use: restarted with its profile, its files and everything known of the old nodes dropped', async () => {
-  const h = harness();
-  h.core.phoneVpn();
+test('the core follows the folder of the phones\' subscription: restarted in `home` with the old provider files gone', async () => {
+  const h = harness({ setting: { enabled: true, subscription: 'work' } });
   await ticks(h);
   assert.equal(h.spawned.length, 1);
+  assert.equal(h.spawned[0].args[1], path.join(h.dir, 'home-proxy'));
   const home = path.join(h.dir, 'home');
   fs.mkdirSync(path.join(home, 'proxies'), { recursive: true });
   fs.writeFileSync(path.join(home, 'proxies', 'set.yaml'), 'old');
   fs.writeFileSync(path.join(home, 'Country.mmdb'), 'geo');
-  h.core.setInUse('phone', ['default-node']);
-  await h.core.nodesIdle();
-  assert.ok(Object.keys(h.core.nodes().nodes).length > 0);
-  h.world.phone = 'work';
-  const after = h.core.nodes();
-  assert.deepEqual([after.groups, after.nodes, after.at], [{}, {}, null], 'nothing of the old subscription is told for the new one');
-  assert.equal(h.core.inUseNames(), null);
+  h.world.phone = 'work'; // the phones now use the chosen subscription
   await ticks(h, 4);
   assert.equal(h.spawned[0].child.killedWith, 'SIGTERM');
   const run = h.spawned.at(-1);
-  assert.equal(run.args[1], home, 'the phone\'s folder');
+  assert.equal(run.args[1], home, 'the phones\' folder');
   assert.ok(run.config.proxies.some(proxy => proxy.name === 'work-node'));
-  assert.ok(!JSON.stringify(run.config).includes('default-node'));
   assert.ok(!fs.existsSync(path.join(home, 'proxies', 'set.yaml')), 'the old provider files are gone');
   assert.ok(fs.existsSync(path.join(home, 'Country.mmdb')), 'the geo database stays');
-  assert.equal(h.core.status().nodes.testing, true);
 });
 
-test('the proxy on the default while the phones use another subscription: the core runs the default for the proxy alone and the phone\'s duties pause', async () => {
+test('the proxy on the default while the phones use another subscription: the core runs the default in the other folder', async () => {
   const h = harness({ setting: { enabled: true } });
   h.world.phone = 'work';
   h.world.subscriptions.default = { id: 'default', name: 'Default', copy: DEFAULT_PROFILE, failed: false, proxies: 1, groups: 1 };
-  h.core.phoneVpn();
   await ticks(h);
   assert.equal(h.spawned.length, 1);
   assert.equal(h.spawned[0].args[1], path.join(h.dir, 'home-proxy'));
   assert.ok(h.spawned[0].config.proxies.some(proxy => proxy.name === 'default-node'));
-  assert.equal(h.core.status().proxy.twin_paused, true);
   assert.equal(h.core.status().proxy.subscription.id, 'default');
 });

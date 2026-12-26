@@ -1,5 +1,5 @@
 'use strict';
-// The mihomo program of the engine's twin core ("The program" in docs/design/vpn-engine-core.md): the official release asset of the same version as the
+// The mihomo program of the engine's core, the engine proxy ("The program" in docs/design/vpn-engine-core.md): the official release asset of the same version as the
 // phone's core, pinned in scripts/vpn-core.json (file, size and SHA-256 of the asset, size and SHA-256 of the program inside it), fetched on demand from
 // GitHub into <data home>/vpn-core/. It is a separate GPL-3.0 program run as its own process; nothing of it is in this repository.
 //
@@ -165,7 +165,7 @@ function createCoreBinary({ dir = null, pin = readPin(), platform = process.plat
   const asset = assetFor(pin, platform, arch);
   const target = dir && asset ? path.join(dir, `mihomo-${pin.version}`) : null;
   // failed: { code, message, at }; progress: { received, total }; pauseMs: the wait before the next automatic attempt; verified: the program was checked
-  // in this process (its hash is read once per process, not at every start of the twin).
+  // in this process (its hash is read once per process, not at every start of the core).
   const state = { running: null, failed: null, progress: null, pauseMs: RETRY_FIRST_MS, retryAt: 0, cancelRetry: null, verified: false };
 
   // Whether the program is in place: its size, and once per process its SHA-256 (a file that differs is deleted and downloaded again).
@@ -180,7 +180,7 @@ function createCoreBinary({ dir = null, pin = readPin(), platform = process.plat
     return true;
   }
 
-  // The program's size matches (the status; a start of the twin checks its hash through ready() first).
+  // The program's size matches (the status; a start of the core checks its hash through ready() first).
   function readySync() {
     if (!target) return false;
     try { const stat = fs.statSync(target); return stat.isFile() && stat.size === asset.binary_size; } catch { return false; }

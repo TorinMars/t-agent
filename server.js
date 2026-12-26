@@ -395,16 +395,8 @@ app.use('/api/android-app/vpn-apps', require('./routes/vpn').createVpnAppsRouter
 // The subscription itself, edited in the Android app (Settings › VPN; routes/vpn.js createVpnAppConfigRouter): read whole, saved, the profile address for other
 // Clash apps. Behind the login and the main-engine gate of /api/android-app above.
 app.use('/api/android-app/vpn-config', require('./routes/vpn').createVpnAppConfigRouter());
-// The VPN core on the main engine (services/vpn-core.js, docs/design/vpn-engine-core.md): its status and switch, and the node choices of its tests, for the
-// Android app; behind the login and the main-engine gate of /api/android-app above.
-app.use('/api/android-app/vpn-engine-core', require('./routes/vpn-engine-core').createVpnEngineCoreRouter());
-app.use('/api/android-app/vpn-nodes', require('./routes/vpn-engine-core').createVpnNodesRouter());
-app.use('/api/android-app/vpn-in-use', require('./routes/vpn-engine-core').createVpnInUseRouter());
-app.use('/api/android-app/vpn-node-failed', require('./routes/vpn-engine-core').createVpnNodeFailedRouter());
-app.use('/api/android-app/vpn-test-now', require('./routes/vpn-engine-core').createVpnTestNowRouter());
+// The phone's events for the VPN log (docs/design/vpn-log.md), behind the login and the main-engine gate of /api/android-app above.
 app.use('/api/android-app/vpn-log', require('./routes/vpn-log').createVpnLogUploadRouter());
-app.use('/api/android-app/vpn-files', require('./routes/vpn-engine-core').createVpnFilesRouter());
-app.use('/api/android-app/vpn-file', require('./routes/vpn-engine-core').createVpnFileRouter());
 app.use('/api/browser-workflows', require('./routes/browser-workflows').createBrowserWorkflowsRouter({ bridge: () => browserBridge, recordings: () => browserRecordings }));
 app.use('/api/environment', require('./routes/environment').createEnvironmentRouter());
 app.use('/api/translate', require('./routes/translate').createTranslateRouter());
@@ -1019,7 +1011,7 @@ server.listen(config.port, config.host, () => {
   if (process.env.NODE_ENV !== 'test' && !process.env.NODE_TEST_CONTEXT) require('./lib/claude-managed-update').shared().start();
   // The update of the VPN profile every few hours (services/vpn.js).
   require('./services/vpn').getVpn().start();
-  // The twin of the phone's VPN core (services/vpn-core.js): removes a twin left by an earlier run; it starts when a phone's VPN polls.
+  // The mihomo core of the engine proxy (services/vpn-core.js): removes a core left by an earlier run; it runs only while the proxy is on.
   require('./services/vpn-core').sharedVpnCore().start();
   // The private network member: runs only while the app Private network is on (services/mesh.js).
   require('./services/mesh').sharedMesh().start();

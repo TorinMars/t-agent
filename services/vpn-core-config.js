@@ -1,9 +1,8 @@
 'use strict';
-// The config of the engine's twin core, derived from the profile the engine already holds ("The config" in docs/design/vpn-engine-core.md). Pure: no
-// file system, no clock. The twin is the phone's core without a tunnel: the same proxies, proxy providers, groups, rule providers, rules and geo
-// settings, so it downloads and tests exactly what the phone's core would; it has no way in at all except the controller on 127.0.0.1 with a secret
-// made for each start. The keys it removes are those apps/android/.../core/VpnConfig.kt removes (`DROPPED`, compared by test/vpn-core.test.js), and it
-// completes the DNS block the same way, so both cores resolve names alike.
+// The config of the engine's mihomo core (the engine proxy), derived from the profile the engine already holds ("The config" in docs/design/vpn-engine-core.md). Pure:
+// no file system, no clock. It keeps the profile's proxies, proxy providers, groups, rule providers, rules and geo settings, and has no way in except the
+// controller on 127.0.0.1 with a secret made for each start and the proxy port. The keys it removes are those apps/android/.../core/VpnConfig.kt removes
+// (`DROPPED`, compared by test/vpn-core.test.js), and it completes the DNS block the same way, so this core and the phone's resolve names alike.
 const YAML = require('yaml');
 
 // Removed from the profile: every inbound (proxy ports, listeners, tunnels, the tun, LAN access), every other way to the controller or a UI, the
@@ -24,16 +23,6 @@ const defaultDns = () => ({
   nameserver: ['https://dns.alidns.com/dns-query', 'https://doh.pub/dns-query'],
 });
 
-// mihomo's default test address (constant.DefaultTestURL) and timeout, and the interval of a url-test or fallback group without one
-// (adapter/outboundgroup/parser.go: 0 becomes 300 for a group that lists proxies).
-const DEFAULT_TEST_URL = 'https://www.gstatic.com/generate_204';
-const DEFAULT_TIMEOUT_MS = 5000;
-const DEFAULT_INTERVAL_S = 300;
-const MIN_INTERVAL_S = 60;
-// The groups the engine tests and the phone may be told the choice of: mihomo lets a url-test and a fallback group be pinned (`PUT /proxies/<group>`,
-// outboundgroup.SelectAble); a load-balance group cannot be pinned, so the phone keeps testing it itself.
-const TESTED_TYPES = Object.freeze(['url-test', 'fallback']);
-
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 class TwinConfigError extends Error {
@@ -49,15 +38,15 @@ function readProfile(text) {
   return JSON.parse(JSON.stringify(doc));
 }
 
-// The twin's config as YAML text. `port`: the controller's port on 127.0.0.1; `secret`: the controller's secret (never logged). `proxyPort` (optional): the
+// The core's config as YAML text. `port`: the controller's port on 127.0.0.1; `secret`: the controller's secret (never logged). `proxyPort` (optional): the
 // engine proxy ("The engine proxy" in docs/design/vpn-engine-proxy.md) adds one inbound, a `mixed-port` (HTTP and SOCKS) on 127.0.0.1 only, with no
-// authentication; everything else stays as the twin has it. Without it the config has no inbound at all (the phone's parity).
+// authentication. Without it the config has no inbound at all (the TUN core's).
 //
 // TUN mode ("The three modes" in docs/design/vpn-engine-proxy.md): `tun` = { cidrs, hosts, stack } adds a `tun` section, so the traffic of the whole computer
 // goes through the core's rules. `cidrs` (addresses of linked engines, tunnel servers, the connections of `ssh`) and the private ranges are put in
 // `route-exclude-address` (they never enter the device) and in rules before the profile's own (DIRECT); `hosts` are DIRECT by rule and answer with their
-// real address (`fake-ip-filter`). The core's own connections use the real interface (`auto-detect-interface`). `interfaceName` (the non-root twin that
-// runs next to a TUN) binds the twin's own connections to the real interface, so its node tests do not enter the tunnel.
+// real address (`fake-ip-filter`). The core's own connections use the real interface (`auto-detect-interface`). `interfaceName` (the non-root core that
+// runs next to a TUN) binds its own connections to the real interface, so they do not enter the tunnel.
 function twinConfig(text, { port, secret, proxyPort = null, tun = null, interfaceName = null }) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new TypeError('port');
   if (proxyPort !== null && (!Number.isInteger(proxyPort) || proxyPort < 1 || proxyPort > 65535 || proxyPort === port)) throw new TypeError('proxyPort');
@@ -75,10 +64,9 @@ function twinConfig(text, { port, secret, proxyPort = null, tun = null, interfac
   doc['find-process-mode'] = 'off';
   doc['log-level'] = 'warning';
   doc['disable-keep-alive'] = true;
-  // The phone runs `rule` unless the person picks another mode on its VPN screen; the twin follows the rules too, so a provider is fetched the way the
-  // phone's core would fetch it.
+  // The rules of the profile always apply, whatever mode the profile names.
   doc.mode = 'rule';
-  // The twin never pins a choice, and keeps none in its cache between runs.
+  // No choice is pinned, and none is kept in the cache between runs.
   doc.profile = { ...(isObject(doc.profile) ? doc.profile : {}), 'store-selected': false, 'store-fake-ip': false };
   // Never the engine's own clock.
   if (isObject(doc.ntp)) doc.ntp['write-to-system'] = false;
@@ -126,37 +114,4 @@ function applyTun(doc, { cidrs = [], hosts = [], stack = 'mixed' }) {
   }
 }
 
-// The groups the engine tests: [{ name, type, url, interval (s), timeout (ms), tolerance (ms) }] in the profile's order. `interval` is the group's own (300 s when unset,
-// never under 60 s); `url` is the group's, else the first health-check address of its providers, else mihomo's default (parser.go does the same).
-function testedGroups(doc) {
-  const providers = isObject(doc['proxy-providers']) ? doc['proxy-providers'] : {};
-  const groups = Array.isArray(doc['proxy-groups']) ? doc['proxy-groups'] : [];
-  const out = [];
-  const seen = new Set();
-  for (const group of groups) {
-    if (!isObject(group) || typeof group.name !== 'string' || !group.name || seen.has(group.name)) continue;
-    if (!TESTED_TYPES.includes(group.type)) continue;
-    seen.add(group.name);
-    let url = typeof group.url === 'string' && group.url.trim() ? group.url.trim() : '';
-    if (!url && Array.isArray(group.use)) {
-      for (const name of group.use) {
-        const check = isObject(providers[name]) && isObject(providers[name]['health-check']) ? providers[name]['health-check'] : null;
-        if (check && typeof check.url === 'string' && check.url.trim()) { url = check.url.trim(); break; }
-      }
-    }
-    const interval = Number(group.interval);
-    const timeout = Number(group.timeout);
-    const tolerance = Number(group.tolerance);
-    out.push({
-      name: group.name,
-      type: group.type,
-      url: url || DEFAULT_TEST_URL,
-      interval: Number.isFinite(interval) && interval > 0 ? Math.max(MIN_INTERVAL_S, Math.floor(interval)) : DEFAULT_INTERVAL_S,
-      timeout: Number.isFinite(timeout) && timeout > 0 ? Math.floor(timeout) : DEFAULT_TIMEOUT_MS,
-      tolerance: Number.isFinite(tolerance) && tolerance > 0 ? Math.floor(tolerance) : 0,
-    });
-  }
-  return out;
-}
-
-module.exports = { twinConfig, TUN_PRIVATE_RANGES, readProfile, testedGroups, defaultDns, DROPPED, TESTED_TYPES, DEFAULT_TEST_URL, DEFAULT_TIMEOUT_MS, DEFAULT_INTERVAL_S, MIN_INTERVAL_S, TwinConfigError };
+module.exports = { twinConfig, TUN_PRIVATE_RANGES, readProfile, defaultDns, DROPPED, TwinConfigError };

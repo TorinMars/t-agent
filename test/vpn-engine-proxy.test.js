@@ -19,7 +19,7 @@ test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 const { twinConfig } = require('../services/vpn-core-config');
 const { createVpnCore } = require('../services/vpn-core');
 const { createProxySetting, memoryProxySetting, STATE_KEY, DEFAULT_PORT } = require('../services/vpn-core-proxy-setting');
-const { createVpnEngineCoreRouter, createVpnPageEngineCoreRouter } = require('../routes/vpn-engine-core');
+const { createVpnPageEngineCoreRouter } = require('../routes/vpn-engine-core');
 
 const SECRET_PASSWORD = 'hunter2-node-secret';
 const PROFILE = [
@@ -33,7 +33,7 @@ const PROFILE = [
   'rules:', '  - MATCH,Proxy', '',
 ].join('\n');
 
-test('the config: a proxy port adds one mixed-port on 127.0.0.1 and nothing else; without it the twin has no inbound at all', () => {
+test('the config: a proxy port adds one mixed-port on 127.0.0.1 and nothing else; without it the config has no inbound at all', () => {
   const secret = 'a'.repeat(64);
   const twin = YAML.parse(twinConfig(PROFILE, { port: 41234, secret }));
   const proxy = YAML.parse(twinConfig(PROFILE, { port: 41234, secret, proxyPort: 17890 }));
@@ -45,7 +45,7 @@ test('the config: a proxy port adds one mixed-port on 127.0.0.1 and nothing else
   assert.equal(proxy.authentication, undefined, 'no authentication: loopback only, like the person\'s own proxy app');
   for (const key of ['port', 'socks-port', 'redir-port', 'tproxy-port', 'listeners', 'tunnels', 'tun', 'skip-auth-prefixes', 'lan-allowed-ips']) assert.equal(proxy[key], undefined, key);
   assert.equal(proxy['external-controller'], '127.0.0.1:41234');
-  // everything else is the twin's
+  // everything else is the same
   const rest = doc => { const copy = { ...doc }; delete copy['mixed-port']; delete copy['bind-address']; return copy; };
   assert.deepEqual(rest(proxy), twin);
   assert.equal(proxy.mode, 'rule');
@@ -79,12 +79,12 @@ test('the setting: system_state vpn_engine_proxy_v1, off by default, no row whil
 });
 
 // ---- The lifecycle ----
-function harness({ serves = true, supported = true, profile = { text: PROFILE, sha256: 'p1' }, twinEnabled = false, setting = {}, busy = [], download = 'ready' } = {}) {
+function harness({ supported = true, profile = { text: PROFILE, sha256: 'p1' }, setting = {}, busy = [], download = 'ready' } = {}) {
   const dir = fs.mkdtempSync(path.join(root, 'core-'));
   const clock = { now: Date.parse('2026-12-12T10:00:00Z') };
   const spawned = [];
   const applied = [];
-  const world = { serves, profile, twinEnabled, busy: new Set(busy), version: true, accepts: true, download, binaryOk: true, canDownload: true };
+  const world = { profile, busy: new Set(busy), version: true, accepts: true, download, binaryOk: true, canDownload: true };
   const spawn = (binaryPath, args) => {
     const child = new EventEmitter();
     child.pid = 50000 + spawned.length;
@@ -112,9 +112,6 @@ function harness({ serves = true, supported = true, profile = { text: PROFILE, s
   const core = createVpnCore({
     dir, binary,
     profile: () => world.profile,
-    owner: () => 'me',
-    enabled: () => world.twinEnabled,
-    servesApps: () => world.serves,
     now: () => clock.now,
     timers: { setInterval: () => ({}), clearInterval: () => {} },
     spawn, controller,
@@ -207,14 +204,12 @@ test('the states: no_profile, unsupported (another engine, another system) and a
   await h.core.tick();
   assert.equal(h.spawned.length, 1, 'the profile arrives: it starts');
 
-  // An engine that does not serve the phone apps (not the main engine) runs the proxy too: only the phone's duties stay on the main engine.
-  h = harness({ serves: false, setting: { enabled: true } });
+  h = harness({ setting: { enabled: true } });
   await h.core.tick();
   proxy = h.core.proxyStatus();
   assert.equal(proxy.available, true);
   assert.equal(proxy.state, 'starting');
-  assert.equal(h.spawned.length, 1, 'a non-main engine starts the proxy core');
-  assert.equal(h.core.status().nodes.testing, false, 'but it tests no nodes for a phone');
+  assert.equal(h.spawned.length, 1);
   h.core.setProxyEnabled(false);
   assert.equal(h.core.proxyStatus().enabled, false);
 
@@ -278,44 +273,33 @@ test('the states: a failed download, a program that is not there and cannot be f
   assert.equal(h.core.proxyStatus().state, 'ready');
 });
 
-test('the lifecycle: the core runs when the proxy is on OR the twin is wanted; the switches restart it with the other config; the profile key restarts it', async () => {
-  const h = harness({ twinEnabled: true });
-  h.core.phoneVpn();
+test('the lifecycle: the core runs only while the proxy is on; switching it off and on stops and starts it; the profile key restarts it', async () => {
+  const h = harness();
   await h.core.tick();
-  assert.equal(h.spawned.length, 1);
-  assert.equal(h.spawned[0].config['mixed-port'], undefined, 'the twin alone has no inbound');
-  await h.core.tick();
-  assert.equal(h.core.status().twin, 'running');
-  assert.equal(h.core.proxyStatus().state, 'off');
+  assert.equal(h.spawned.length, 0, 'nothing runs while the proxy is off');
+  assert.equal(h.core.status().twin, 'off');
 
-  // The proxy on while the twin runs: it starts again with the port (once the old one has ended).
   h.core.setProxyEnabled(true);
   await h.core.tick();
-  await h.settle();
-  assert.equal(h.spawned[0].child.killedWith, 'SIGTERM');
-  await h.core.tick();
-  assert.equal(h.spawned.length, 2);
-  assert.equal(h.spawned[1].config['mixed-port'], DEFAULT_PORT);
+  assert.equal(h.spawned.length, 1);
+  assert.equal(h.spawned[0].config['mixed-port'], DEFAULT_PORT);
   await h.core.tick();
   assert.equal(h.core.proxyStatus().state, 'ready');
 
-  // The proxy off while a phone still needs the twin: it goes on without the port.
+  // Off: stopped, and nothing runs in its place.
   h.core.setProxyEnabled(false);
   await h.core.tick();
   await h.settle();
   await h.core.tick();
-  assert.equal(h.spawned.length, 3);
-  assert.equal(h.spawned[2].config['mixed-port'], undefined);
-  assert.equal(h.core.status().twin, 'starting');
+  assert.equal(h.spawned[0].child.killedWith, 'SIGTERM');
+  assert.equal(h.spawned.length, 1);
+  assert.equal(h.core.status().twin, 'off');
   assert.equal(h.applied.at(-1), null);
 
-  // The proxy alone (no phone, the twin's switch off) runs and tests nothing for a phone.
-  const solo = harness({ twinEnabled: false, setting: { enabled: true } });
+  const solo = harness({ setting: { enabled: true } });
   await solo.core.tick();
   await solo.core.tick();
-  assert.equal(solo.core.proxyStatus().state, 'ready');
-  assert.equal(solo.core.nodes().testing, false);
-  // A profile with another content key restarts it, the proxy included.
+  // A profile with another content key restarts it.
   solo.world.profile = { text: PROFILE.replace('8388', '8389'), sha256: 'p2', content_key: 'k2' };
   await solo.core.tick();
   await solo.settle();
@@ -344,21 +328,15 @@ test('the status: the contract of the page, no secret, path or address; `other` 
   assert.ok(!/secret/i.test(JSON.stringify(status.proxy)));
   assert.ok(!/https?:\/\/|socks5/i.test(JSON.stringify(status.proxy)), 'no proxy address');
   for (const kind of [null, 'env', 'local_app', 'system']) { h.other.value = kind; assert.equal(h.core.status().proxy.other, kind); }
-  // the older fields stay for the phone
-  for (const key of ['enabled', 'serves_apps', 'supported', 'has_profile', 'core', 'twin', 'phone_vpn_on', 'error', 'nodes', 'files', 'host_proxy']) assert.ok(key in status, key);
+  assert.deepEqual(Object.keys(status), ['supported', 'core', 'twin', 'error', 'proxy']);
 });
 
-test('the routes: GET and PUT of the page and of the app give the status with `proxy`; { proxy_enabled } and { enabled } alone or together', async () => {
+test('the route: GET and PUT of the page give the status with `proxy`; a body without a proxy field is refused', async () => {
   const h = harness();
-  const calls = [];
-  const service = { setEngineCore: (login, on) => { if (typeof on !== 'boolean') throw Object.assign(new Error('enabled must be true or false'), { name: 'VpnError' }); calls.push([login, on]); } };
-  const { VpnError } = require('../services/vpn');
-  service.setEngineCore = (login, on) => { if (typeof on !== 'boolean') throw new VpnError('VPN_ENGINE_CORE_INVALID', 'enabled must be true or false'); calls.push([login, on]); };
   const app = express();
   app.use((req, res, next) => { req.session = { user: { login: 'me' } }; next(); });
   const requireAuth = (req, res, next) => next();
-  app.use('/api/vpn/engine-core', createVpnPageEngineCoreRouter({ core: h.core, service, requireAuth }));
-  app.use('/api/android-app/vpn-engine-core', createVpnEngineCoreRouter({ core: h.core, service, requireAuth }));
+  app.use('/api/vpn/engine-core', createVpnPageEngineCoreRouter({ core: h.core, requireAuth }));
   const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   const base = `http://127.0.0.1:${server.address().port}`;
   const call = async (method, route, body, headers = { 'X-Requested-With': 'XMLHttpRequest' }) => {
@@ -366,32 +344,23 @@ test('the routes: GET and PUT of the page and of the app give the status with `p
     return { status: response.status, body: await response.json() };
   };
   try {
-    for (const route of ['/api/vpn/engine-core', '/api/android-app/vpn-engine-core']) {
-      const got = await call('GET', route, null, {});
-      assert.equal(got.status, 200, route);
-      assert.equal(got.body.proxy.state, 'off');
-      assert.equal(got.body.proxy.available, true);
-    }
+    const got = await call('GET', '/api/vpn/engine-core', null, {});
+    assert.equal(got.status, 200);
+    assert.equal(got.body.proxy.state, 'off');
+    assert.equal(got.body.proxy.available, true);
     assert.equal((await call('PUT', '/api/vpn/engine-core', { proxy_enabled: true }, {})).status, 403, 'a write needs X-Requested-With');
     const on = await call('PUT', '/api/vpn/engine-core', { proxy_enabled: true });
     assert.equal(on.status, 200);
     assert.equal(on.body.proxy.enabled, true);
     assert.equal(on.body.proxy.state, 'starting');
-    assert.deepEqual(calls, [], 'the twin\'s switch is not touched by { proxy_enabled } alone');
-    const both = await call('POST', '/api/vpn/engine-core', { enabled: false, proxy_enabled: false });
-    assert.equal(both.body.proxy.enabled, false);
-    assert.equal(both.body.enabled, h.world.twinEnabled);
-    assert.deepEqual(calls, [['me', false]]);
-    const twin = await call('PUT', '/api/android-app/vpn-engine-core', { enabled: true });
-    assert.equal(twin.status, 200, 'the app\'s call as before');
-    assert.deepEqual(calls.at(-1), ['me', true]);
-    assert.equal(h.proxySetting.read().enabled, false, 'and it leaves the proxy alone');
+    const off = await call('POST', '/api/vpn/engine-core', { proxy_enabled: false, enabled: true });
+    assert.equal(off.body.proxy.enabled, false, 'an `enabled` next to it means nothing');
     assert.equal((await call('PUT', '/api/vpn/engine-core', { proxy_enabled: 'yes' })).body.error, 'VPN_PROXY_INVALID');
-    assert.equal((await call('PUT', '/api/vpn/engine-core', {})).body.error, 'VPN_ENGINE_CORE_INVALID', 'neither switch: refused as before');
-    h.world.serves = false;
-    const nonMain = await call('PUT', '/api/vpn/engine-core', { proxy_enabled: true });
-    assert.equal(nonMain.status, 200, 'a non-main engine can switch the proxy on');
-    assert.equal(nonMain.body.proxy.available, true);
-    await call('PUT', '/api/vpn/engine-core', { proxy_enabled: false });
+    for (const body of [{}, { enabled: true }, { enabled: false }]) {
+      const refused = await call('PUT', '/api/vpn/engine-core', body);
+      assert.equal(refused.status, 400, JSON.stringify(body));
+      assert.equal(refused.body.error, 'VPN_PROXY_INVALID');
+    }
+    assert.equal(h.proxySetting.read().enabled, false);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });

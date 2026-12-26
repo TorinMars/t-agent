@@ -116,7 +116,7 @@ const ptySize = page => page.evaluate(() => JSON.parse(window.sockets.at(-1).sen
 async function uploadImage(page) {
   const before = (await typedToTerminal(page)).length;
   // A computer: the row's tools menu; a phone: the handle's floating window of keys and tools.
-  const phone = !(await page.locator('#h5-line-tools').count());
+  const phone = await page.evaluate(() => document.documentElement.dataset.input === 'touch');
   if (phone) await page.evaluate(() => window.H5UI.actions.toggleKeysTools());
   const pick = async () => { if (!phone) await page.locator('#h5-line-tools').click(); await page.locator(phone ? '#h5-float-keys [data-tool="image"]' : '#h5-line-image').click(); };
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), pick()]);

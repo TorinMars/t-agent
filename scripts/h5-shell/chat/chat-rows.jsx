@@ -13,7 +13,7 @@ import Paper from '@mui/material/Paper';
 import Popper from '@mui/material/Popper';
 import { keep, named, t, tfill } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
-import { TOUCH } from '../theme.mjs';
+import { CHAT_SIZE, CHAT_TEXT, TOUCH } from '../theme.mjs';
 import { PREVIEW_LINES, agentType, clip, clockTime, duration, money, relativePath, resultNote, stepsSpan, tokens, toolDetail, toolKind, toolLabel, toolSummary } from './chat-format.mjs';
 import { copyText, renderChatMarkdown, splitAddresses, useMarkdown } from './chat-markdown.mjs';
 import { Since } from './Since.jsx';
@@ -28,7 +28,7 @@ const REACH = { position: 'relative', '&::after': { content: '""', position: 'ab
 // A step (a thought, a call, the folded line of several): one 32px row (30px with a pointer), in the normal font. In an opened run a row is 44px to
 // touch (`depth`).
 const stepSx = depth => theme => ({
-  ...LINE, minHeight: theme.chat.step - 2, fontSize: 13, lineHeight: '20px', color: 'text.secondary',
+  ...LINE, minHeight: theme.chat.step - 2, fontSize: 12, lineHeight: '20px', color: 'text.secondary',
   [TOUCH]: depth ? { minHeight: 44 } : { minHeight: theme.chat.step, ...REACH },
 });
 const ELLIPSIS = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
@@ -40,19 +40,23 @@ export const Spinner = () => <CircularProgress size={14} thickness={5} aria-labe
 // The box of output, diffs and prompts.
 export const BOXED = theme => ({ bgcolor: theme.chat.code, border: 1, borderColor: 'divider', borderRadius: `${theme.chat.radius.inner}px`, px: 1.5, py: 1, my: 0.5, overflow: 'auto' });
 
-// The Markdown of an answer. Headings at most 16px bold, paragraphs 8px apart, tight lists, tables that wrap; a code block scrolls inside itself. Inline
+// A heading of an answer: `step` pixels over the chat's text.
+const heading = step => ({ fontSize: `${CHAT_SIZE.pointer + step}px`, [TOUCH]: { fontSize: `${CHAT_SIZE.touch + step}px` } });
+// The Markdown of an answer. Headings bold and at most 2px over the text, paragraphs 8px apart, tight lists, tables that wrap; a code block scrolls inside itself. Inline
 // code is tinted and has no block of its own; a long piece of it takes its own line on a narrow screen and scrolls sideways there.
 export const MARKDOWN_SX = theme => ({
   ...theme.typography.chat, color: theme.chat.body, minWidth: 0, overflowWrap: 'anywhere',
   '& > :first-of-type': { mt: 0 }, '& > :last-child': { mb: 0 },
   '& p, & ul, & ol, & blockquote, & table, & .h5-chat-code': { mt: 0, mb: 1 },
-  '& h1, & h2, & h3, & h4, & h5, & h6': { fontSize: '15px', lineHeight: 1.4, fontWeight: 600, color: theme.palette.text.primary, mt: 1.5, mb: 1 },
-  '& h1': { fontSize: '16px' },
+  '& h1, & h2, & h3, & h4, & h5, & h6': { ...heading(1), lineHeight: 1.4, fontWeight: 600, color: theme.palette.text.primary, mt: 1.5, mb: 1 },
+  '& h1': heading(2),
   '& ul, & ol': { pl: 2 }, '& ol': { pl: 2.75 }, '& li': { my: 0.25 }, '& li > p': { my: 0 }, '& li::marker': { color: theme.palette.text.disabled },
   '& a': { color: theme.palette.primary.main },
   '& blockquote': { mx: 0, pl: 1.5, borderLeft: 2, borderColor: 'divider', color: 'text.secondary' },
   '& hr': { border: 0, borderTop: 1, borderColor: 'divider', my: 1.5 },
-  '& code': { fontFamily: theme.typography.chatMono.fontFamily, fontSize: '0.9em', color: theme.chat.codeInline },
+  // Inline code: a monospace face reads larger than the page's font at one size, so it is 12px in the text, and relative in a heading.
+  '& code': { fontFamily: theme.typography.chatMono.fontFamily, fontSize: '12px', color: theme.chat.codeInline },
+  '& :is(h1, h2, h3, h4, h5, h6) code': { fontSize: '0.9em' },
   [theme.breakpoints.down('sm')]: {
     '& :is(p, li) code.h5-chat-long': {
       ...theme.typography.chatMono, display: 'block', overflowX: 'auto', whiteSpace: 'nowrap', my: 0.5, px: 1, py: 0.5, color: theme.chat.body, bgcolor: theme.chat.code,
@@ -63,7 +67,7 @@ export const MARKDOWN_SX = theme => ({
   '& pre': { m: 0, px: 1.5, py: 1, overflow: 'auto', ...theme.typography.chatMono },
   '& pre code': { p: 0, color: 'inherit', fontSize: 'inherit' },
   // A wide table scrolls inside itself; words are not broken to squeeze it into a phone. Rows are parted by lines only.
-  '& table': { display: 'block', width: 'max-content', minWidth: '100%', maxWidth: '100%', overflowX: 'auto', borderCollapse: 'collapse', fontSize: '13px' },
+  '& table': { display: 'block', width: 'max-content', minWidth: '100%', maxWidth: '100%', overflowX: 'auto', borderCollapse: 'collapse', fontSize: '12px' },
   '& th, & td': { borderBottom: 1, borderColor: 'divider', px: 1, py: 0.5, textAlign: 'left', verticalAlign: 'top', overflowWrap: 'normal', wordBreak: 'normal' },
   '& th': { whiteSpace: 'nowrap', fontWeight: 500, color: 'text.secondary' },
   // A code block: a card with a header (the language and Copy).
@@ -293,7 +297,7 @@ function FoldRow({ row, ctx }) {
     const earlier = Math.max(0, row.tools.length - LIVE_ROWS);
     return (
       <ButtonBase className="h5-chat-fold h5-chat-live" aria-expanded={false} data-failed={failed || undefined} onClick={toggle}
-        sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', width: '100%', borderRadius: 1, textAlign: 'left', fontSize: 13, lineHeight: '20px', color: 'text.secondary', ...HOVER }}>
+        sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', width: '100%', borderRadius: 1, textAlign: 'left', fontSize: 12, lineHeight: '20px', color: 'text.secondary', ...HOVER }}>
         {earlier ? <Box component="span" sx={{ height: 24, lineHeight: '24px', pl: 3, color: 'text.disabled' }}>{tfill('{1} earlier steps', earlier)}</Box> : null}
         {row.tools.slice(earlier).map(step => <LiveStep key={step.key} step={step} ctx={ctx} />)}
       </ButtonBase>
@@ -322,7 +326,7 @@ function ThinkingRow({ row, ctx }) {
         {item.streaming ? <Since at={item.at} /> : null}
         <Chevron open={row.open} />
       </ButtonBase>
-      {row.open && item.text ? <Box translate="no" sx={{ ml: 1, pl: 1.5, mb: 1, borderLeft: 1, borderColor: 'divider', fontSize: 13, lineHeight: 1.5, color: 'text.secondary', ...WRAP }}>{item.text}</Box> : null}
+      {row.open && item.text ? <Box translate="no" sx={{ ml: 1, pl: 1.5, mb: 1, borderLeft: 1, borderColor: 'divider', fontSize: 12, lineHeight: 1.5, color: 'text.secondary', ...WRAP }}>{item.text}</Box> : null}
     </Box>
   );
 }
@@ -332,7 +336,7 @@ const TODO_ICONS = { completed: ['check', 'success.light', 'Done'], in_progress:
 export function TodoItem({ status, text }) {
   const [icon, color, label] = TODO_ICONS[status] || TODO_ICONS.pending;
   return (
-    <Box className="h5-chat-todo" data-status={status} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, py: 0.25, fontSize: 14, lineHeight: '22px', color: status === 'completed' ? 'text.disabled' : status === 'in_progress' ? 'text.primary' : 'text.secondary' }}>
+    <Box className="h5-chat-todo" data-status={status} sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, py: 0.25, ...CHAT_TEXT, lineHeight: '22px', color: status === 'completed' ? 'text.disabled' : status === 'in_progress' ? 'text.primary' : 'text.secondary' }}>
       <Box component="span" role="img" aria-label={t(label)} title={t(label)} sx={{ flex: '0 0 16px', height: 22, display: 'inline-flex', alignItems: 'center', color }}>
         {icon ? <Icon name={icon} size={16} /> : <Box sx={{ width: '10px', height: '10px', mx: '3px', boxSizing: 'border-box', borderRadius: '50%', border: '2px solid currentColor', bgcolor: status === 'in_progress' ? 'currentColor' : 'transparent' }} />}
       </Box>
@@ -346,7 +350,7 @@ function TodosRow({ row, ctx }) {
   const current = todos.find(([status]) => status === 'in_progress') || todos.find(([status]) => status === 'pending');
   return (
     <Box className="h5-chat-todos" sx={theme => ({ border: 1, borderColor: 'divider', borderRadius: `${theme.chat.radius.card}px`, mt: 0.5, mb: 1, px: 1.5, pb: row.open || current ? 0.75 : 0 })}>
-      <ButtonBase className="h5-chat-todos-head" aria-expanded={row.open} onClick={() => ctx.toggle(row.key)} sx={{ ...LINE, minHeight: 44, fontSize: 14 }}>
+      <ButtonBase className="h5-chat-todos-head" aria-expanded={row.open} onClick={() => ctx.toggle(row.key)} sx={{ ...LINE, minHeight: 44, ...CHAT_TEXT, [TOUCH]: { ...LINE[TOUCH], ...CHAT_TEXT[TOUCH] } }}>
         <Mark name="chatList" />
         <Box component="span" sx={{ flex: '0 0 auto' }}>{`${t('To-dos')} ${done}/${todos.length}`}</Box>
         <Box component="span" sx={{ flex: '1 1 auto', display: 'flex', justifyContent: 'flex-end' }}>
@@ -462,7 +466,7 @@ function Changes({ row, ctx }) {
   );
   return (
     <Box className="h5-chat-changes" sx={theme => ({ mt: 0.5, mb: 0.5, border: 1, borderColor: 'divider', borderRadius: `${theme.chat.radius.inner}px`, overflow: 'hidden' })}>
-      <ButtonBase className="h5-chat-changes-head" aria-expanded={open} title={note} onClick={() => ctx.toggle(key)} sx={{ ...LINE, ...HOVER, borderRadius: 0, px: 1.5, fontSize: 14 }}>
+      <ButtonBase className="h5-chat-changes-head" aria-expanded={open} title={note} onClick={() => ctx.toggle(key)} sx={{ ...LINE, ...HOVER, borderRadius: 0, px: 1.5, ...CHAT_TEXT, [TOUCH]: { ...LINE[TOUCH], ...CHAT_TEXT[TOUCH] } }}>
         <Box component="span" sx={{ flex: '0 0 auto' }}>{t('View changes')}</Box>
         <Box component="span" sx={{ flex: '0 1 auto', fontSize: 12, color: 'text.secondary', ...ELLIPSIS }}>{data.files.length === 1 ? t('1 file') : tfill('{1} files', data.files.length)}</Box>
         {counts(sum('plus'), sum('minus'))}
@@ -530,7 +534,7 @@ function RowBody({ row, ctx }) {
     case 'result': return <ResultRow row={row} ctx={ctx} />;
     case 'thinking': return <ThinkingRow row={row} ctx={ctx} />;
     case 'note': return (
-      <Box className="h5-chat-note" sx={{ fontSize: 13, lineHeight: '20px', py: 0.5, color: item.tone === 'error' ? 'error.main' : 'text.secondary', ...WRAP }}>
+      <Box className="h5-chat-note" sx={{ fontSize: 12, lineHeight: '20px', py: 0.5, color: item.tone === 'error' ? 'error.main' : 'text.secondary', ...WRAP }}>
         {t(item.text)}{item.detail ? <Box component="span" translate="no">{` · ${item.detail}`}</Box> : null}
       </Box>
     );

@@ -10,23 +10,23 @@ import OutlinedInput from '@mui/material/OutlinedInput';
 import Radio from '@mui/material/Radio';
 import { keep, t, tfill } from '../common.jsx';
 import { Icon } from '../Icons.jsx';
-import { TOUCH } from '../theme.mjs';
+import { CHAT_TEXT, TOUCH } from '../theme.mjs';
 import { column } from './ChatList.jsx';
 import { Markdown, ToolDetail } from './chat-rows.jsx';
 import { toolDetail, toolLabel, toolSummary } from './chat-format.mjs';
 
-const BUTTON = { minHeight: 36, py: 0, px: 1.75, fontSize: 14, fontWeight: 500, [TOUCH]: { minHeight: 44, px: 1.5 } };
+const BUTTON = { minHeight: 36, py: 0, px: 1.75, ...CHAT_TEXT, fontWeight: 500, [TOUCH]: { ...CHAT_TEXT[TOUCH], minHeight: 44, px: 1.5 } };
 const OUTLINED = { borderColor: theme => theme.chat.line };
-const INPUT = { fontSize: 14, py: 0.5, px: 1.25, [TOUCH]: { minHeight: 44, py: 1 } };
+const INPUT = { ...CHAT_TEXT, py: 0.5, px: 1.25, [TOUCH]: { ...CHAT_TEXT[TOUCH], minHeight: 44, py: 1 } };
 const Actions = ({ children, sx = null }) => <Box className="h5-chat-actions" sx={[{ flex: '0 0 auto', display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 1, mt: 1.25 }, sx]}>{children}</Box>;
 // The four answers of a permission stay in one row on a phone from 360px; under that they take two.
 const FOUR = {
   '@media (max-width: 419.98px)': { gap: 0.5, '& > button.MuiButton-root.MuiButtonBase-root': { px: 0.75, minWidth: 0, [TOUCH]: { minWidth: 44 } } },
-  '@media (min-width: 340px) and (max-width: 379.98px)': { '& > button.MuiButton-root.MuiButtonBase-root': { fontSize: 13, px: 0.5 } },
+  '@media (min-width: 340px) and (max-width: 379.98px)': { '& > button.MuiButton-root.MuiButtonBase-root': { px: 0.5 } },
 };
 // The card's header: the dot with its halo, what Claude wants, then which request of how many.
 const Title = ({ text, count, action }) => (
-  <Box className="h5-chat-request-head" sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 44, fontSize: 14, fontWeight: 500 }}>
+  <Box className="h5-chat-request-head" sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 44, ...CHAT_TEXT, fontWeight: 500 }}>
     <Box component="span" aria-hidden="true" sx={theme => ({ flex: '0 0 auto', width: 10, height: 10, borderRadius: '50%', bgcolor: theme.chat.accent, boxShadow: `0 0 0 3px ${theme.palette.notice.main}` })} />
     <Box component="span" sx={{ flex: '1 1 auto', minWidth: 0 }}>{text}</Box>
     {count ? <Box component="span" className="h5-chat-request-count" sx={{ typography: 'caption', color: 'text.secondary', fontWeight: 400 }}>{count}</Box> : null}
@@ -59,7 +59,7 @@ function Permission({ request, count, respond, cwd }) {
       )}
       {detail ? (
         <Box className="h5-chat-detail" sx={{ ml: 1, pl: 2, borderLeft: 1, borderColor: 'divider' }}>
-          {request.reason || request.blocked_path ? <Box translate="no" sx={{ fontSize: 13, color: 'text.secondary', overflowWrap: 'anywhere' }}>{[request.reason, request.blocked_path].filter(Boolean).join(' \u00b7 ')}</Box> : null}
+          {request.reason || request.blocked_path ? <Box translate="no" sx={{ fontSize: 12, color: 'text.secondary', overflowWrap: 'anywhere' }}>{[request.reason, request.blocked_path].filter(Boolean).join(' \u00b7 ')}</Box> : null}
           <ToolDetail name={request.tool_name} input={request.input || {}} result={null} more={more} onMore={part => setMore(new Set([...more, part]))} />
         </Box>
       ) : null}
@@ -85,7 +85,7 @@ function Option({ multi, on, other = false, onChange, children }) {
     <Box component="label" className={other ? 'h5-chat-option h5-chat-option-other' : 'h5-chat-option'} data-on={on || undefined}
       sx={theme => ({ display: 'flex', alignItems: 'center', gap: 1.25, cursor: 'pointer', minHeight: 44, px: 1.25, py: 0.5, mb: 0.75, border: 1, borderColor: on ? 'primary.main' : 'divider', bgcolor: on ? 'action.selected' : 'transparent', borderRadius: `${theme.chat.radius.inner}px`, 'html[data-input="pointer"] &': { minHeight: theme.dense.row, paddingTop: '2px', paddingBottom: '2px', marginBottom: '4px' } })}>
       <Control size="small" checked={on} onChange={onChange} sx={{ p: 0, flex: '0 0 auto' }} />
-      <Box component="span" sx={{ fontSize: 14, lineHeight: '20px', minWidth: 0, overflowWrap: 'anywhere' }}>{children}</Box>
+      <Box component="span" sx={{ ...CHAT_TEXT, lineHeight: '20px', minWidth: 0, overflowWrap: 'anywhere' }}>{children}</Box>
     </Box>
   );
 }

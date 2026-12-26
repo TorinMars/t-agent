@@ -32,12 +32,37 @@ test('a local picture, a relative path and a file:// address become pictures of 
 });
 
 test('video, audio, PDF and other links become file chips with their kind', () => {
-  const html = render('[demo](/tmp/demo.mp4) [talk](/tmp/talk.mp3) [report](/tmp/report.pdf) [log](/tmp/run.log) [code](src/a.js:42)');
+  const html = render('[demo](/tmp/demo.mp4) [talk](/tmp/talk.mp3)\n[report](/tmp/report.pdf) **[log](/tmp/run.log)** [code](src/a.js:42)');
   assert.deepEqual(refs(html).map(item => [item.type, item.kind, item.src, item.name]), [
     ['file', 'video', '/tmp/demo.mp4', 'demo'], ['file', 'audio', '/tmp/talk.mp3', 'talk'], ['file', 'pdf', '/tmp/report.pdf', 'report'],
     ['file', 'other', '/tmp/run.log', 'log'], ['file', 'other', '/work/demo/src/a.js', 'code'],
   ]);
   assert.equal(refs(render('![clip](/tmp/clip.mov)'))[0].type, 'file');
+  assert.equal(refs(html)[4].line, '42');
+});
+
+test('a file link inside a sentence stays a link; alone in its paragraph or list item it is a chip', () => {
+  const sentence = render('See [chat-rows.jsx:516](scripts/a.jsx:516) for the row, and [the shot](/tmp/s.png).');
+  assert.equal(refs(sentence).length, 0);
+  assert.match(sentence, /<a class="h5-chat-filelink" role="link" tabindex="0" data-file="\/work\/demo\/scripts\/a\.jsx" data-line="516" title="[^"]*">chat-rows\.jsx:516<\/a>/);
+  assert.doesNotMatch(sentence, /href=|<img| src=/);
+  assert.match(sentence, /data-file="\/tmp\/s\.png" title/);
+  const list = render('- [a](/tmp/a.zip)\n- see [b](/tmp/b.zip)\n\n- [c](/tmp/c.zip)');
+  assert.deepEqual(refs(list).map(item => item.name), ['a', 'c']);
+  assert.match(list, /see <a class="h5-chat-filelink"/);
+  assert.deepEqual(refs(render('- [a](/tmp/a.zip)\n- two')).map(item => item.name), ['a']);
+  for (const source of ['# [a](/tmp/a.zip)', '| x |\n| - |\n| [a](/tmp/a.zip) |', 'Text:\n[a](/tmp/a.zip)', '[a](/tmp/a.zip).']) assert.equal(refs(render(source)).length, 0, source);
+  // A picture stays a thumbnail inside a sentence; a web picture link there stays a web link.
+  assert.equal(refs(render('See ![a](/a.png) here'))[0].type, 'picture');
+  const web = render('See [logo](https://example.com/logo.png) here');
+  assert.equal(refs(web).length, 0);
+  assert.match(web, /<a href="https:\/\/example.com\/logo.png"/);
+});
+
+test('a path with spaces in angle brackets reaches the renderer whole', () => {
+  assert.deepEqual(refs(render('![cap](</tmp/my shots/a b.png>)')).map(item => [item.type, item.src]), [['picture', '/tmp/my shots/a b.png']]);
+  assert.deepEqual(refs(render('[name](</tmp/my docs/the file.pdf>)')).map(item => [item.kind, item.src]), [['pdf', '/tmp/my docs/the file.pdf']]);
+  assert.match(render('open [it](<docs/a b.md>) now'), /data-file="\/work\/demo\/docs\/a b\.md"/);
 });
 
 test('a web address is never a source in the output; a picture is a placeholder, other links stay links', () => {

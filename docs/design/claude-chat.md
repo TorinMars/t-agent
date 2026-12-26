@@ -56,8 +56,8 @@ the executable is `TA_CLAUDE_BIN` or the one `lib/claude-sdk.js` names; a sessio
 child as the terminal user (`spawnClaudeCodeProcess` with `uid` and `gid`).
 
 **Files shown in the chat.** A paragraph is appended to the preset system prompt (`append`; `CHAT_FILES_PROMPT` in `services/claude-chat.js`): the chat
-view shows a picture written as a Markdown image and hands over a file written as a Markdown link, both with absolute paths ("Files in an answer" in
-`claude-chat-page.md`). Only a chat process gets it: a terminal shows such Markdown as text.
+view shows a picture written as a Markdown image and hands over a file written as a Markdown link, both with absolute paths; a link inside a sentence
+stays a link, and a path with spaces is written in angle brackets ("Files in an answer" in `claude-chat-page.md`). Only a chat process gets it: a terminal shows such Markdown as text.
 
 ### Defaults and the flag mapping
 

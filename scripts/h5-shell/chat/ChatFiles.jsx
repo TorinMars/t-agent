@@ -10,33 +10,41 @@ import { ImageViewer } from '../ImageViewer.jsx';
 import { TOUCH } from '../theme.mjs';
 import { onStorage, sizeWords, storageHost } from './chat-files.mjs';
 
-// `source(path)`: the addresses of a file of the session's machine, { image, raw, content } or { error } (h5.js chatFileSource); `open(path)`: the
+// `source(path)`: the addresses of a file of the session's machine, { image, raw } or { error } (h5.js chatFileSource); `open(path, line)`: the
 // page's file viewer.
 export const ChatFilesContext = createContext(null);
 
 const HEADERS = { 'X-Requested-With': 'XMLHttpRequest' };
 const MISSING = 'File not found';
-const EXISTS = new Set(['FILE_UNSUPPORTED', 'FILE_TOO_LARGE', 'IS_DIRECTORY']);
+const REASONS = { 403: 'Permission denied: the terminal user cannot read this file', 404: MISSING, 501: 'This Engine cannot show this file type' };
+const CHECKED = new Set(['video', 'audio', 'pdf']); // the kinds the raw read serves, which answers HEAD
 const ICONS = { video: 'videoFile', audio: 'musicNote', pdf: 'pdfFile', other: 'file', image: 'image' };
 
-// Why an address cannot be read: { error } in words, else { size } (from a one-byte range). The body of a good answer is not read.
-async function probe(url, { range = false, picture = false } = {}) {
+// Why a picture that did not load cannot be shown, in words. Asked only after its load failed.
+async function whyNot(url) {
   const abort = new AbortController();
   try {
-    const res = await fetch(url, { headers: range ? { ...HEADERS, Range: 'bytes=0-0' } : HEADERS, signal: abort.signal });
-    if (res.ok || res.status === 416) {
-      const total = /\/(\d+)$/.exec(res.headers.get('content-range') || '');
-      abort.abort();
-      return { size: total ? Number(total[1]) : undefined };
-    }
-    let data = null;
-    try { data = await res.json(); } catch { /* a plain answer */ }
-    const code = (data && data.error) || '';
-    if (!picture && EXISTS.has(code)) return {};
-    if (res.status === 404 || code === 'NOT_FOUND' || code === 'FILE_NOT_FOUND') return { error: MISSING };
-    return { error: (data && data.message) || MISSING };
+    const res = await fetch(url, { headers: HEADERS, signal: abort.signal });
+    if (res.ok) { abort.abort(); return MISSING; } // it is there, but it is not a picture the browser can draw
+    const data = await res.json().catch(() => null);
+    return res.status === 404 ? MISSING : (data && data.message) || MISSING;
   } catch {
-    return picture ? { error: MISSING } : {};
+    return MISSING;
+  }
+}
+
+// Whether a video, audio file or PDF is there, and its size: a HEAD request, so no body is read or sent. A HEAD answer holds no words, so its
+// status says why. { size }, { error } or {} when it cannot be told.
+async function head(url) {
+  try {
+    const res = await fetch(url, { method: 'HEAD', headers: HEADERS });
+    if (res.ok) {
+      const length = res.headers.get('content-length');
+      return { size: length === null ? undefined : Number(length) };
+    }
+    return REASONS[res.status] ? { error: REASONS[res.status] } : {};
+  } catch {
+    return {};
   }
 }
 
@@ -83,24 +91,23 @@ const Chip = ({ children, sx, ...props }) => (
 );
 const Words = ({ children, ...props }) => <Box component="span" {...props} sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', ...props.sx }}>{children}</Box>;
 
+// Only a video, an audio file and a PDF are checked before the tap: there is no read of another file without its body.
 function FileChip({ data }) {
   const files = useContext(ChatFilesContext);
   const ref = useRef(null);
   const seen = useSeen(ref);
-  const source = useSource(seen ? data.src : '');
+  const source = useSource(seen && CHECKED.has(data.kind) ? data.src : '');
   const [state, setState] = useState({});
   useEffect(() => {
-    if (!seen || !source) return undefined;
+    if (!source) return undefined;
     if (source.error) { setState({ error: source.error }); return undefined; }
     let live = true;
-    const raw = data.kind === 'video' || data.kind === 'audio' || data.kind === 'pdf';
-    // A picture is never a chip, so anything else is read as the file viewer reads it: raw bytes for media and PDF, else text.
-    void probe(raw ? source.raw : source.content, { range: raw }).then(result => { if (live) setState(result); });
+    void head(source.raw).then(result => { if (live) setState(result); });
     return () => { live = false; };
-  }, [seen, source, data.kind]);
+  }, [source]);
   return (
     <Chip ref={ref} className="h5-chat-file" data-kind={data.kind} data-missing={state.error ? '' : undefined} disabled={Boolean(state.error)} title={data.src}
-      onClick={event => { stop(event); if (files) files.open(data.src); }} onKeyDown={stop}>
+      onClick={event => { stop(event); if (files) files.open(data.src, Number(data.line) || null); }} onKeyDown={stop}>
       <Icon name={ICONS[data.kind] || 'file'} size={16} />
       <Words translate="no" sx={{ flex: '0 1 auto' }}>{data.name}</Words>
       {state.error ? <Words className="h5-chat-file-error" sx={{ flex: '0 0 auto' }}>{t(state.error)}</Words> : null}
@@ -130,7 +137,7 @@ function Picture({ url, name, caption, error, onOpen }) {
         {!problem && url ? (
           <Box component="img" src={url} alt={caption || name} loading="lazy" decoding="async" draggable={false}
             onLoad={event => { const image = event.currentTarget; if (image.naturalHeight) setWidth(Math.round((image.offsetHeight * image.naturalWidth) / image.naturalHeight) + 2); }}
-            onError={() => { void probe(url, { picture: true }).then(result => setFailed(result.error || MISSING)); }}
+            onError={() => { void whyNot(url).then(setFailed); }}
             sx={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }} />
         ) : null}
       </ButtonBase>
@@ -174,7 +181,7 @@ export function AnswerFiles({ root, html }) {
     const next = [];
     for (const slot of root.current ? root.current.querySelectorAll('.h5-chat-ref') : []) {
       const data = { ...slot.dataset };
-      const id = `${data.type}\n${data.src}\n${data.caption || data.name}`;
+      const id = `${data.type}\n${data.src}\n${data.caption || data.name}\n${data.line || ''}`;
       const count = seen.get(id) || 0;
       seen.set(id, count + 1);
       const key = `${id}\n${count}`;

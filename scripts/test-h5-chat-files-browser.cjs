@@ -46,12 +46,16 @@ const BEFORE = file('before.png', png(360, 240, [66, 165, 245]));
 file('after.png', png(120, 240, [102, 187, 106]));
 const VIDEO = file('demo.mp4', Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(300000)]));
 const PDF = file('report.pdf', Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(2000)]));
+fs.mkdirSync(path.join(dir, 'my notes'));
+const NOTES = file('my notes/run log.txt', 'line\n'.repeat(5000));
+const CODE = file('chat-rows.jsx', 'x\n'.repeat(600));
 const WEB = 'https://pictures.example.com/cat.png?q=1';
 const OWN = 'https://files.example.com/uploads/shot.png';
 const ANSWER = [
   'Here is the change.', '',
   `![Before](${BEFORE})`, '![After](after.png)', '',
-  `[The recording](${VIDEO}) [The report](${PDF}) [Gone](${dir}/gone.zip)`, '',
+  `The row is drawn in [chat-rows.jsx:516](${CODE}:516), and the list keeps its place when it does.`, '',
+  `[The recording](${VIDEO}) [The report](${PDF}) [Gone](${dir}/gone.mp4) [The log](<${NOTES}>)`, '',
   `![Lost](${dir}/lost.png)`, '',
   `![A cat](${WEB})`,
 ].join('\n');
@@ -102,7 +106,9 @@ async function check(browser, base, wide) {
   const page = await context.newPage();
   const errors = [];
   const web = [];
+  const reads = [];
   page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => { if (request.url().includes('/api/fs/')) reads.push(`${request.method()} ${request.url().split('/api/fs/')[1].split('?')[0]} ${decodeURIComponent(request.url().split('path=')[1] || '')}`); });
   // The web pictures are answered here, and every request for them is counted.
   await context.route(/^https:\/\/(pictures|files)\.example\.com\//, route => { web.push(route.request().url()); return route.fulfill({ contentType: 'image/png', body: png(200, 100, [239, 83, 80]) }); });
   // The local pictures are held back, to measure the frames before they arrive.
@@ -113,7 +119,7 @@ async function check(browser, base, wide) {
   await openChat(page, wide);
   const answer = page.locator('#h5-terminal .h5-chat-answer').first();
   const frames = answer.locator('.h5-chat-frame');
-  await answer.locator('.h5-chat-file').nth(2).waitFor(WAIT);
+  await answer.locator('.h5-chat-file').nth(3).waitFor(WAIT);
   await answer.locator('.h5-chat-web').waitFor(WAIT);
   await answer.locator('img').first().waitFor({ state: 'attached', ...WAIT });
   await settled(page);
@@ -139,11 +145,28 @@ async function check(browser, base, wide) {
   const chips = answer.locator('.h5-chat-file');
   await answer.locator('.h5-chat-file[data-missing]').waitFor(WAIT);
   await answer.locator('.h5-chat-file-size').nth(1).waitFor(WAIT);
-  assert.deepEqual(await chips.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height)), Array(3).fill(wide ? 32 : 44));
+  assert.deepEqual(await chips.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().height)), Array(4).fill(wide ? 32 : 44));
   assert.match(await chips.nth(0).textContent(), /The recording293 KB/);
   assert.match(await chips.nth(1).textContent(), /The report2 KB/);
   assert.match(await chips.nth(2).textContent(), /Gone(File not found|File does not exist)/);
   assert.ok(await chips.nth(2).isDisabled());
+  assert.equal(await chips.nth(3).textContent(), 'The log');
+  // What was asked: a HEAD for each video, audio and PDF chip, nothing for another file or for a link in a sentence.
+  assert.deepEqual(reads.filter(read => !read.includes(' image ')).sort(), [`HEAD raw ${dir}/gone.mp4`, `HEAD raw ${VIDEO}`, `HEAD raw ${PDF}`].sort());
+  // The link in the sentence is text of its paragraph: the lines keep their height.
+  const link = answer.locator('a.h5-chat-filelink');
+  assert.equal(await link.count(), 1);
+  const lines = await link.evaluate(node => {
+    const block = node.closest('p');
+    const written = block.innerHTML;
+    const height = block.getBoundingClientRect().height;
+    const line = parseFloat(getComputedStyle(block).lineHeight);
+    node.replaceWith(node.textContent);
+    const bare = block.getBoundingClientRect().height;
+    block.innerHTML = written;
+    return { height, bare, line };
+  });
+  assert.ok(Math.abs(lines.height - lines.bare) < 0.5 && lines.height % lines.line < 0.5, JSON.stringify(lines));
   assert.ok(Math.abs(await rowHeight() - tall) < 1, 'the row did not change its height');
   // The web picture: nothing left the page yet.
   assert.deepEqual(web, []);
@@ -172,6 +195,14 @@ async function check(browser, base, wide) {
   await press(chips.nth(0));
   await page.locator('#h5-design-title').waitFor(WAIT);
   assert.equal(await page.locator('#h5-design-title').textContent(), 'demo.mp4');
+  // A tap on the link in the sentence opens its file, at its line.
+  await page.reload();
+  await openChat(page, wide);
+  await press(answer.locator('a.h5-chat-filelink'));
+  await page.locator('#h5-design-title').waitFor(WAIT);
+  assert.equal(await page.locator('#h5-design-title').textContent(), 'chat-rows.jsx');
+  await page.locator('#h5-design-body .h5-file-line.is-target').waitFor(WAIT);
+  assert.equal(await page.locator('#h5-design-body .h5-file-line.is-target').getAttribute('data-line'), '516');
   assert.deepEqual(errors, []);
   await context.close();
 }

@@ -99,6 +99,8 @@ test('the first message starts the query with the session id, the launch environ
   assert.deepEqual(preset, { type: 'preset', preset: 'claude_code' });
   assert.match(append, /^This conversation is shown in T-Agent's chat view/);
   assert.ok(append.includes('![short caption](/absolute/path/to/picture.png)') && append.includes('[name](/absolute/path/to/file.mp4)'));
+  assert.match(append, /A link to a file inside a sentence stays a link that opens the file/);
+  assert.ok(append.includes('[name](</path with spaces/file.pdf>)'));
   assert.match(append, /A web address is not loaded until the person taps it\.$/);
   assert.equal(options.includePartialMessages, true);
   assert.equal(options.forwardSubagentText, true);

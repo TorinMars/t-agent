@@ -187,13 +187,18 @@ placeholder when a streaming answer grows, so a picture is not asked for again; 
 - **A picture of the session's machine**: a thumbnail 120px high whose height is set before the picture arrives (only the width follows the ratio, 80px
   to the reading column), `object-fit: contain`, loaded lazily, with its caption on one dim line under it. Pictures of one paragraph stand side by side
   and wrap, 8px apart. A tap (or Enter) opens the full-screen picture viewer (`ImageViewer.jsx`) on all pictures of that answer.
-- **A video, audio file, PDF or other file**: a chip (32px, 44px to touch) with an icon, the name and, for media and PDF, the size. A tap opens the
-  file viewer. There is no player in the answer.
-- **The address**: that of the file viewer, by the rule of a path in a tool line (`h5.js` `chatFileSource`): `{fs}/image|raw|content?path=` (local
+- **A link to a file inside a sentence** stays a link in the answer's link style: no icon, no size and no request until it is tapped, which opens the
+  file viewer, at the line when the target names one (`a.js:42`, `a.js#L42`). It keeps the line's height; to touch, padding makes its tap area a
+  little taller (not 44px; web links in an answer have no extra area). A link is drawn as a file only when its block (a paragraph or a list item's
+  text) holds nothing but file links and pictures. A Markdown image is a thumbnail wherever it is.
+- **A video, audio file, PDF or other file that stands by itself**: a chip (32px, 44px to touch) with an icon, the name and, for video, audio and
+  PDF, the size. A tap opens the file viewer. There is no player in the answer.
+- **The address**: that of the file viewer, by the rule of a path in a tool line (`h5.js` `chatFileSource`): `{fs}/image|raw?path=` (local
   `/api/fs`, a linked engine `/api/remote-servers/:id/fs`); an engine without `fs:read-any` is read through the task file API, inside the working
   directory only.
 - **A file that is not there, cannot be read, or whose engine cannot serve it**: the same frame or chip, disabled, with "File not found" or the API's
-  reason. A chip finds this out when it comes near the view: one byte of a media file or PDF, the headers of the text read for any other file.
+  reason. A picture learns it from its own load. A video, audio or PDF chip asks with `HEAD` on the raw read when it comes near the view, so no body
+  is read. A chip of any other kind is not checked (there is no read of it without its body): the viewer says so when it is opened.
 - **A web address** is never loaded by itself: loading it tells that website that it was opened, and the address itself can carry text, so the page
   asks first. A picture is a chip "Show picture from <host>"; a tap loads it into the same frame. Other web files stay links. One exception, loaded
   like a local picture: an `https` address on the host the owner uploads to (the public address of the upload service, else its bucket's own, from

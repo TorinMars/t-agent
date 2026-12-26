@@ -56,6 +56,8 @@ export const MARKDOWN_SX = theme => ({
   '& h1': heading(2),
   '& ul, & ol': { pl: 2 }, '& ol': { pl: 2.75 }, '& li': { my: 0.25 }, '& li > p': { my: 0 }, '& li::marker': { color: theme.palette.text.disabled },
   '& a': { color: theme.palette.primary.main },
+  // A file link in a sentence (no `href`). To touch, its padding makes the tap area taller and leaves the line's height alone.
+  '& a.h5-chat-filelink': { cursor: 'pointer', textDecoration: 'underline', borderRadius: '2px', '&:focus-visible': { outline: `2px solid ${theme.palette.primary.main}` }, [TOUCH]: { py: '6px' } },
   '& blockquote': { mx: 0, pl: 1.5, borderLeft: 2, borderColor: 'divider', color: 'text.secondary' },
   '& hr': { border: 0, borderTop: 1, borderColor: 'divider', my: 1.5 },
   // Inline code: a monospace face reads larger than the page's font at one size, so it is 12px in the text, and relative in a heading.
@@ -97,7 +99,17 @@ export const Markdown = memo(function Markdown({ text }) {
   const html = useMemo(() => (highlight ? renderChatMarkdown(text, highlight, t('Copy'), cwd) : null), [text, highlight, cwd]);
   const inner = useMemo(() => ({ __html: html }), [html]); // one object per text: React must not write the text again
   const root = useRef(null);
+  const openFileLink = event => {
+    const link = event.target.closest && event.target.closest('.h5-chat-filelink');
+    if (!link || !files) return false;
+    event.preventDefault();
+    event.stopPropagation(); // an older answer opens its menu on a tap
+    files.open(link.dataset.file, Number(link.dataset.line) || null);
+    return true;
+  };
+  const keyDown = event => { if (event.key === 'Enter') openFileLink(event); };
   const click = event => {
+    if (openFileLink(event)) return;
     const button = event.target.closest && event.target.closest('.h5-chat-copy');
     if (!button) return;
     void copyText(button.closest('.h5-chat-code').querySelector('pre code').textContent).then(ok => {
@@ -109,7 +121,7 @@ export const Markdown = memo(function Markdown({ text }) {
   // eslint-disable-next-line react/no-danger
   return (
     <>
-      <Box ref={root} className="h5-chat-md" translate="no" onClick={click} sx={MARKDOWN_SX} dangerouslySetInnerHTML={inner} />
+      <Box ref={root} className="h5-chat-md" translate="no" onClick={click} onKeyDown={keyDown} sx={MARKDOWN_SX} dangerouslySetInnerHTML={inner} />
       <AnswerFiles root={root} html={inner} />
     </>
   );

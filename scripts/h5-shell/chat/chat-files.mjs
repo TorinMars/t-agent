@@ -4,7 +4,7 @@ import { kindOf } from '../file-kinds.mjs';
 
 const WEB = /^https?:\/\//i;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
-const POSITION = /(:\d+(:\d+)?|#L\d+(-L?\d+)?)$/; // "src/a.js:42", "a.js#L3-L9": the line is not part of the file's name
+const POSITION = /(?::(\d+)(?::\d+)?|#L(\d+)(?:-L?\d+)?)$/; // "src/a.js:42", "a.js#L3-L9": the line is not part of the file's name
 const SHOWN = new Set(['image', 'video', 'audio', 'pdf']);
 
 // The kind of a file by its extension (the file viewer's table): image, video, audio, pdf or other.
@@ -22,7 +22,7 @@ const fold = path => {
 export const baseName = path => String(path).replace(/\/+$/, '').split('/').pop() || String(path);
 
 // What a Markdown link or image target names: { web: true, url, host, kind } for an http(s) address, { path, name, kind } for a file of the
-// session's machine (a relative path is taken from `cwd` when it is known), else null.
+// session's machine (a relative path is taken from `cwd` when it is known; `line` when the target names one), else null.
 export function fileTarget(href, cwd = '') {
   const value = String(href || '').trim();
   if (!value || /[\u0000-\u001f]/.test(value)) return null;
@@ -32,11 +32,14 @@ export function fileTarget(href, cwd = '') {
     return { web: true, url: value, host: url.host, kind: fileKindOf(decode(url.pathname)) };
   }
   let path;
+  let position;
   if (/^file:\/\//i.test(value)) {
     const match = /^file:\/\/([^/]*)(\/.*)$/i.exec(value);
     if (!match || (match[1] && match[1].toLowerCase() !== 'localhost')) return null;
+    position = POSITION.exec(match[2]);
     path = decode(match[2].replace(POSITION, ''));
   } else {
+    position = POSITION.exec(value);
     const plain = value.replace(POSITION, '');
     if (plain.startsWith('#') || plain.startsWith('?') || plain.startsWith('//') || SCHEME.test(plain)) return null;
     path = decode(plain);
@@ -45,7 +48,8 @@ export function fileTarget(href, cwd = '') {
     if (!path.startsWith('/') && !path.startsWith('~/') && String(cwd).startsWith('/')) path = `${String(cwd).replace(/\/+$/, '')}/${path}`;
   }
   if (path.startsWith('/')) path = fold(path);
-  return path && path !== '/' ? { path, name: baseName(path), kind: fileKindOf(path) } : null;
+  const line = Number(position && (position[1] || position[2])) || 0;
+  return path && path !== '/' ? { path, name: baseName(path), kind: fileKindOf(path), ...(line ? { line } : {}) } : null;
 }
 
 // The host of the storage the owner uploads to, from GET /api/oss/config: the public address when one is set, else the bucket's own.

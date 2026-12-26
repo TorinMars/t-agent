@@ -27,6 +27,8 @@ export const MAIN_KEYS = Object.freeze(['Escape', 'Tab', 'ArrowUp', 'Backspace',
 export const CHAT_KEYS = Object.freeze(['Escape', 'ArrowUp', 'ArrowDown', 'Enter']);
 // The keys of the temporary group while Claude asks: move in the list, accept, refuse.
 export const ASK_KEYS = Object.freeze(['ArrowUp', 'ArrowDown', 'Enter', 'Escape']);
+// The keys of the small group by the terminal's agent: Claude's answer keys; in a shell Ctrl+C first, to stop what runs.
+export const askKeys = agent => (agent === 'claude' ? ASK_KEYS : Object.freeze(['ctrl-c', ...ASK_KEYS]));
 // The ids of the key row's keys that are not in the first two rows, in the key row's order: the "more keys" of the window (whatever the key row has).
 export const moreKeys = all => all.filter(id => !MAIN_KEYS.includes(id));
 
@@ -110,12 +112,14 @@ export function floatPlaceFor(centre, free, size) {
 // The height the window's body may take: a window taller than the free area scrolls inside.
 export const fitHeight = (free, size) => Math.max(0, Math.min(size.height, free.bottom - free.top));
 
-// The temporary group of ASK_KEYS while Claude asks: one row, at the bottom right of the free area (above the rows of the prompt and the footer), left of the
+// The temporary group of `askKeys` while Claude asks or a shell's line is away: one row, at the right of the free area (`askCentre`), left of the
 // mouse handle's default place when there is room.
-export function askSize(touch) {
+export function askSize(touch, count = ASK_KEYS.length) {
   const s = sizesFor(touch);
-  return { width: ASK_KEYS.length * s.cell + 2 * (FLOAT.PAD + FLOAT.LINE), height: s.row + 2 * (FLOAT.PAD + FLOAT.LINE) };
+  return { width: count * s.cell + 2 * (FLOAT.PAD + FLOAT.LINE), height: s.row + 2 * (FLOAT.PAD + FLOAT.LINE) };
 }
-export function askCentre(free, size) {
-  return clampCentre({ x: free.right - FLOAT.HANDLE_ROOM - size.width / 2, y: free.bottom - FLOAT.ASK_GAP - size.height / 2 }, free, size.width, size.height);
+// Claude's stands at the bottom, by its question; another terminal's at the top, since a shell's newest output and a program's status line are at the bottom.
+export function askCentre(free, size, agent = null) {
+  const y = agent === 'claude' ? free.bottom - FLOAT.ASK_GAP - size.height / 2 : free.top + FLOAT.ASK_GAP + size.height / 2;
+  return clampCentre({ x: free.right - FLOAT.HANDLE_ROOM - size.width / 2, y }, free, size.width, size.height);
 }

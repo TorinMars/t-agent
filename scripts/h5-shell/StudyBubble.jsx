@@ -275,7 +275,7 @@ function EmptyView({ state, session }) {
 // bubble moved over the handle never covers it, so the handle (the wheel, the hint tap, the long press) is always reachable. A finger on a quiet part of it never
 // scrolls the page below (`touch-action: none`), and its text is not selected by the long press.
 const BUBBLE_SX = theme => ({
-  position: 'fixed', left: 0, top: 0, zIndex: 1, boxSizing: 'border-box', p: `${BUBBLE.PAD}px`, borderRadius: `${theme.notices.radius.card}px`, color: 'text.primary',
+  position: 'fixed', left: 0, top: 0, zIndex: 2, boxSizing: 'border-box', p: `${BUBBLE.PAD}px`, borderRadius: `${theme.notices.radius.card}px`, color: 'text.primary',
   bgcolor: theme.notices.surface, backdropFilter: theme.notices.blur, WebkitBackdropFilter: theme.notices.blur, border: `1px solid ${theme.notices.border}`, boxShadow: theme.notices.shadow,
   touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', outline: 'none', '&:focus, &:focus-visible': { outline: 'none' },
   // A mouse sees the hand that can move the bubble (the quiet parts; the buttons keep their own cursor) and the closed hand while it carries it.

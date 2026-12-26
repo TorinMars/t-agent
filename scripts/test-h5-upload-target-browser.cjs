@@ -1,9 +1,9 @@
 // Where an uploaded file's link goes ("Where an uploaded file's link goes" in docs/design/page-terminal-and-bottom-bar.md) in real headless Chromium, on a
-// phone (touch, 390px) and on a computer: into our input while it is the active one (the row over the prompt, the docked row or the classic draft box the
+// phone (touch, 390px) and on a computer: into our input while it is the active one (the row over Claude's or a shell's prompt, or the classic draft box the
 // person was last in), else into the terminal; for the picker, a paste, a drop and the Paste sheet; decided when the upload is delivered, never into another
 // session's field. The kit is scripts/h5-input-row-kit.cjs; the upload service is a stand-in and the clipboard a stub in the page.
 const assert = require('node:assert/strict');
-const { CLEAR, pageErrors, useOrigin, openPage, focusOf, drawFooter, onPrompt, modeIs, claudeOn, launch } = require('./h5-input-row-kit.cjs');
+const { CLEAR, pageErrors, useOrigin, openPage, focusOf, drawFooter, onPrompt, modeIs, claudeOn, launch, drawShell } = require('./h5-input-row-kit.cjs');
 useOrigin('http://localhost:4621');
 
 const PNG = [137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4];
@@ -35,6 +35,12 @@ async function start(browser, { touch = false, terminal = 'Claude 1', classic = 
     const under = await drawFooter(page, 0);
     await modeIs(page, 'open');
     await onPrompt(page, under);
+  }
+  if (!classic && terminal === 'Shell 1') {
+    const under = await drawShell(page);
+    // A shell's row starts folded on a computer.
+    await modeIs(page, touch ? 'open' : 'collapsed');
+    if (touch) await onPrompt(page, under);
   }
   return { context, page, service };
 }
@@ -104,10 +110,10 @@ const intoTerminal = (result, label) => {
   assert.ok(result.sent[0].includes(`${result.url} `), `${label}: with the link and a space`);
 };
 
-// The row over Claude's prompt: ours, then handed to the terminal.
-async function overPrompt(browser, touch) {
-  const label = touch ? 'phone' : 'computer';
-  const { context, page, service } = await start(browser, { touch });
+// The row over the prompt (Claude's, a shell's): ours, then handed to the terminal.
+async function overPrompt(browser, touch, terminal) {
+  const label = `${touch ? 'phone' : 'computer'}, ${terminal}`;
+  const { context, page, service } = await start(browser, { touch, terminal });
   const ways = {
     picker: () => pick(page),
     'paste into the terminal': () => gesture(page, 'paste', TERMINAL_INPUT),
@@ -115,6 +121,13 @@ async function overPrompt(browser, touch) {
     'Paste with a picture': () => clipboardPaste(page, 'image'),
     'Paste sheet': () => clipboardPaste(page, 'deny'),
   };
+  // A shell on a computer starts folded: the link goes into the terminal until the row is opened.
+  if (!touch && terminal === 'Shell 1') {
+    await modeIs(page, 'collapsed');
+    intoTerminal(await delivered(page, service, ways.picker), `${label}, row folded on a new page`);
+    await page.keyboard.press('Control+;');
+    await modeIs(page, 'open');
+  }
   for (const [name, run] of Object.entries(ways)) {
     await setBox(page, 'look  now', 5);
     const result = await delivered(page, service, run);
@@ -128,10 +141,10 @@ async function overPrompt(browser, touch) {
   await context.close();
 }
 
-// A shell: the docked row, both inputs on the screen; the classic bar (the switch off): the draft box. The one the person was last in.
-async function lastOfTwo(browser, touch, classic) {
-  const label = `${touch ? 'phone' : 'computer'}, ${classic ? 'classic bar' : 'docked row'}`;
-  const { context, page, service } = await start(browser, { touch, terminal: classic ? 'Claude 1' : 'Shell 1', classic });
+// The classic bar (the switch off), both inputs on the screen: the one the person was last in.
+async function lastOfTwo(browser, touch) {
+  const label = `${touch ? 'phone' : 'computer'}, classic bar`;
+  const { context, page, service } = await start(browser, { touch, classic: true });
   await focusBox(page);
   await setBox(page, 'see');
   await blur(page);
@@ -185,9 +198,9 @@ async function atDelivery(browser) {
   const browser = await launch();
   try {
     for (const touch of [true, false]) {
-      await overPrompt(browser, touch);
-      await lastOfTwo(browser, touch, false);
-      await lastOfTwo(browser, touch, true);
+      await overPrompt(browser, touch, 'Claude 1');
+      await overPrompt(browser, touch, 'Shell 1');
+      await lastOfTwo(browser, touch);
     }
     await atDelivery(browser);
   } finally {

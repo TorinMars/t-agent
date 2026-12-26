@@ -20,7 +20,7 @@ async function openPage(browser, options) {
   await page.addInitScript(() => {
     window.sockets = [];
     window.WebSocket = class {
-      constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
+      constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); this.onmessage?.({ data: '$ ' }); }, 0); /* a shell's prompt: the input row lies on it */ }
       send(data) { this.sent.push(typeof data === 'string' ? data : new TextDecoder().decode(data)); }
       close() { this.readyState = 3; }
     };
@@ -113,6 +113,8 @@ async function computer(browser) {
   await expectSent(page, ['a'], () => page.keyboard.press('a'), 'body: a letter forwarded once');
 
   // Typing in the draft box stays there; back in the terminal, one space again.
+  await page.waitForFunction(() => ['open', 'collapsed'].includes(document.getElementById('h5-bottom').getAttribute('data-block')));
+  await page.evaluate(() => window.H5UI.actions.openInputRow?.()); // a shell's row starts folded on a computer
   await page.locator('#h5-translate-input').click();
   await expectSent(page, [], () => page.keyboard.press('Space'), 'draft box: Space stays in the box');
   assert.equal(await page.locator('#h5-translate-input').inputValue(), ' ');

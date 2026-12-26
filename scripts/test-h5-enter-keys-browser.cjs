@@ -24,7 +24,7 @@ async function openPage(browser, { viewport, touch }) {
   await page.addInitScript(() => {
     window.sockets = [];
     window.WebSocket = class {
-      constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
+      constructor(url) { this.url = url; this.readyState = 0; this.sent = []; window.sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); this.onmessage?.({ data: '$ ' }); }, 0); /* a shell's prompt: the input row lies on it */ }
       send(data) { this.sent.push(typeof data === 'string' ? data : new TextDecoder().decode(data)); }
       close() { this.readyState = 3; }
     };
@@ -58,6 +58,8 @@ async function openPage(browser, { viewport, touch }) {
   await page.locator('.h5-task-item', { hasText: 'Fix login' }).click();
   await page.locator('#h5-tasks .h5-terminal-list[aria-label="Fix login"] .h5-terminal-main', { hasText: 'Terminal 1' }).click();
   await page.waitForFunction(() => window.sockets.length > 0 && window.sockets.at(-1).readyState === 1 && document.querySelector('.h5-xterm:not([hidden]) .xterm-rows'));
+  await page.waitForFunction(() => ['open', 'collapsed'].includes(document.getElementById('h5-bottom').getAttribute('data-block')));
+  await page.evaluate(() => window.H5UI.actions.openInputRow?.()); // a shell's row starts folded on a computer
   await page.evaluate(() => {
     window.enterEvents = [];
     window.addEventListener('keydown', event => { if (event.key === 'Enter') window.enterEvents.push({ isComposing: event.isComposing, keyCode: event.keyCode, prevented: event.defaultPrevented }); });

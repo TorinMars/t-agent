@@ -166,11 +166,19 @@ test('while Claude asks: four keys at the bottom right, only in touch input mode
   assert.equal(askShown({ touch: true, chat: false, question: 'select', shown: true }), false, 'the window has the keys already');
   assert.equal(askShown({ touch: false, chat: false, question: 'select', shown: false }), false, 'a computer has a keyboard');
   assert.equal(askShown({ touch: true, chat: true, question: 'select', shown: false }), false, 'a chat asks with its own card');
+  const { askKeys, ASK_KEYS } = await load('float-keys-model.mjs');
+  assert.deepEqual(askKeys('claude'), ASK_KEYS, 'Claude asks: its answer keys');
+  assert.deepEqual(askKeys(null), ['ctrl-c', 'ArrowUp', 'ArrowDown', 'Enter', 'Escape'], 'a shell has Ctrl+C first');
   const size = askSize(true);
   assert.deepEqual(size, { width: 186, height: 54 });
+  const five = askSize(true, 5);
+  assert.ok(five.width > size.width && five.width <= 320 - 8, `five keys fit a 320px phone: ${five.width}`);
   for (const area of [PHONE, NARROW]) {
     const free = freeArea(area, { cell: 17 });
-    const at = askCentre(free, size);
+    const at = askCentre(free, size, 'claude');
+    const high = askCentre(free, five, null);
+    assert.ok(high.y - five.height / 2 >= free.top && high.y + five.height / 2 < free.top + (free.bottom - free.top) / 3, 'another terminal: at the top');
+    assert.ok(high.x + five.width / 2 <= free.right && high.x - five.width / 2 >= free.left);
     assert.ok(at.x + size.width / 2 <= free.right && at.x - size.width / 2 >= free.left && at.y + size.height / 2 <= free.bottom, 'inside, above the kept rows');
     assert.ok(at.x > (free.left + free.right) / 2, 'on the right half');
   }

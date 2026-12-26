@@ -366,6 +366,41 @@ test('a shell: its input line is reported, a running command cannot be told, a f
   }
 });
 
+test('a shell: the prompts of zsh, bash and root, a continuation line and Python, empty and with text', async () => {
+  const prompts = ['user@host dir % ', 'host% ', 'TM1% ', 'mac-2024% ', 'torin@mac ~ 2024 % ', 'user@host:~$ ', 'root@box:/# ', '# ', 'db=# ', '$ ', '\u276f ', '> ', '>>> '];
+  for (const prompt of prompts) {
+    for (const draft of ['', 'echo hi']) {
+      const { term, see } = await screen(`output\r\n${prompt}${draft}`);
+      const found = see(PROFILES);
+      assert.deepEqual([found.state, found.profile, found.row, found.column, found.hasText], ['input', 'shell', 1, prompt.length, Boolean(draft)], JSON.stringify(prompt + draft));
+      term.dispose();
+    }
+  }
+  // The cursor at the start of the draft (Ctrl+A) is still in the input.
+  const { term, see } = await screen(`me % echo hi${at(0, 5)}`);
+  assert.equal(see(PROFILES).state, 'input');
+  term.dispose();
+});
+
+test('a shell: a line of output is not a prompt because the cursor stands on it', async () => {
+  const lines = [
+    'Downloading 45%', 'Downloading 45% ', '[####    ] 45%', '[####    ] 45% ', '[#       ] 8%', '|#####     | 50% done ', '######              30% ',
+    '50% done', 'CPU 99.5% idle', 'Total: $5', 'Password: ', 'Continue? [y/N] ', 'Enter a value: ', '>>>>>>> branch ', 'quoted > text ',
+  ];
+  for (const line of lines) {
+    const { term, see } = await screen(`output\r\n${line}`);
+    assert.deepEqual(see(PROFILES), { ...none, state: 'unknown' }, JSON.stringify(line));
+    assert.deepEqual(read(term.buffer.active), { known: false, hasText: false }, `translate-and-send: ${JSON.stringify(line)}`);
+    term.dispose();
+  }
+  // A prompt-like line with the cursor before its marker, or right on the blank after it, is not the input either.
+  for (const data of [`price $ 4${at(0, 2)}`, 'me %\x1b[1;5H']) {
+    const { term, see } = await screen(data);
+    assert.equal(see(PROFILES).state, 'unknown', JSON.stringify(data));
+    term.dispose();
+  }
+});
+
 test('a Claude session asks about agent programs only: a shell prompt after it is left takes no row', async () => {
   const { term, see } = await screen(`${box([`${P}/exit`], 5)}${at(12, 0)}Resume this session with:\r\nempty % `);
   assert.deepEqual(see(), none);

@@ -1,6 +1,7 @@
 // The small state of the input row ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md), shared by the parts of the shell that
 // meet over it: the More menu's switch (Header.jsx), the bottom area (Terminal.jsx) and the mouse handle (MouseBall.jsx). One module, so every chunk of the page sees
 // the same values. The rules are in input-block.mjs (pure); this file only holds the values and tells who listens.
+import { foldKind, startsOpen } from './input-block.mjs';
 import { localGet, localSet } from './local-keys.mjs';
 
 const listeners = new Set();
@@ -23,14 +24,17 @@ export function setBlockEnabled(on) {
   tell();
 }
 
-// Is the row ours (open) or folded away, so that the terminal's own input shows? A page state, not kept: a new page starts with our row open.
-let open = true;
-export const blockOpen = () => open;
-export function setBlockOpen(next) {
-  if (open === Boolean(next)) return;
-  open = Boolean(next);
+// Is the row ours (open) or folded away, so that the terminal's own input shows? A page state, not kept, one per kind of terminal (input-block.mjs
+// `foldKind`); unset until the person folds or opens, so `startsOpen` follows the input mode of the moment. `fold`: { agent, pointer } of the session shown.
+const chosen = { claude: null, other: null };
+export const blockOpen = fold => chosen[foldKind(fold.agent)] ?? startsOpen(fold);
+export function setBlockOpen(fold, next) {
+  if (blockOpen(fold) === Boolean(next)) return;
+  chosen[foldKind(fold.agent)] = Boolean(next);
   tell();
 }
+// The `fold` of the page's state.
+export const foldOf = state => ({ agent: state.terminalAgent, pointer: state.input === 'pointer' });
 
 // Where a chat's footer rows are drawn: the element under the row (Terminal.jsx `BottomArea`), or null while the chat has the classic composer. The chat view
 // draws into it from its own root (chat/ChatView.jsx), since it holds what the rows say.
@@ -59,7 +63,7 @@ export function subscribeHandle(listener) {
 }
 
 // The open row's vertical range { bottom, top } as distances in px from the bottom of the terminal area, or null while the row is not open over the terminal (folded,
-// only the prompt mark is drawn; docked, it is under the terminal). `useRowPlace` (Terminal.jsx) publishes it wherever it places the row; the browser request card of the session
+// only the button on the mark is there). `useRowPlace` (Terminal.jsx) publishes it wherever it places the row; the browser request card of the session
 // (`SessionRequest`) reads it to stay clear of it (`requestPlace` in input-block.mjs).
 let range = null;
 const rangeListeners = new Set();

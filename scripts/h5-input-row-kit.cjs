@@ -17,7 +17,7 @@ const useOrigin = origin => { ORIGIN = origin; };
 // The terminals of the one task: a Claude session and a plain shell. `server.question` is the state of the Claude session: null, 'select' or 'accept'.
 // `requests`: the page's pushed activity stream (scripts/h5-activity-stream-mock.cjs) and the engine's identity, for the browser request card of the session shown;
 // `server.answers` lists the answers posted to /api/browser-approvals/<id>/answer.
-async function openPage(browser, server, { viewport = { width: 1280, height: 720 }, touch = false, storage = {}, reduced = false, terminal = 'Claude 1', requests = false, locale = undefined, shell = '', abort = null, scale = 0 } = {}) {
+async function openPage(browser, server, { viewport = { width: 1280, height: 720 }, touch = false, storage = {}, reduced = false, terminal = 'Claude 1', requests = false, locale = undefined, shell = '', abort = null, scale = 0, history = 'ready $ ' } = {}) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: scale || (SHOTS ? (touch ? 3 : 2) : 1), reducedMotion: reduced ? 'reduce' : 'no-preference', ...(locale ? { locale } : {}), ...(touch ? { isMobile: true, hasTouch: true } : {}) });
   const page = await context.newPage();
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -118,10 +118,20 @@ async function openPage(browser, server, { viewport = { width: 1280, height: 720
     await row.click();
   }
   await page.waitForFunction(name => document.getElementById('h5-session-name').textContent === name && window.sockets.length && window.sockets.at(-1).readyState === 1 && document.querySelector('.h5-xterm:not([hidden]) .xterm-rows'), terminal);
-  await page.evaluate(() => window.sockets.at(-1).emit(JSON.stringify({ type: 'history', data: 'ready $ ', cols: 80, rows: 24 })));
+  await page.evaluate(data => window.sockets.at(-1).emit(JSON.stringify({ type: 'history', data, cols: 80, rows: 24 })), history);
   await page.waitForTimeout(400);
   return { context, page };
 }
+// A plain shell's prompt with some output above it, at the bottom of the screen but one row, the cursor shown after the prompt (and `draft`, text typed into
+// the shell's own line). -> the rows under the prompt row; the prompt is 16 cells wide (`SHELL_PROMPT`).
+const SHELL_PROMPT = 'user@host app % ';
+const drawShell = (page, draft = '') => page.evaluate(([prompt, text]) => new Promise(done => {
+  const term = window.terms.at(-1);
+  const rows = ['$ ls', 'README.md  build.log', prompt + text];
+  term.write(`\x1b[2J\x1b[${term.rows - rows.length};1H${rows.join('\r\n')}\x1b[?25h`, () => done(1));
+}), [SHELL_PROMPT, draft]);
+// The command of the drawn shell runs: the cursor leaves the prompt for an empty row and its output.
+const runCommand = page => page.evaluate(() => new Promise(done => window.terms.at(-1).write('\r\ncompiling...\r\n', done)));
 
 const rect = (page, selector) => page.evaluate(sel => {
   const node = document.querySelector(sel);
@@ -172,23 +182,18 @@ const drawPrompt = (page, first) => page.evaluate(top => {
 const screenOf = page => page.evaluate(() => { const r = document.querySelector('.h5-xterm:not([hidden]) .xterm-screen').getBoundingClientRect(); const count = window.terms.at(-1).rows; return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, cell: r.height / count, count }; });
 const onRow = (screen, y) => Math.abs((y - screen.top) / screen.cell - Math.round((y - screen.top) / screen.cell)) * screen.cell;
 // A draft of several lines hides the terminal where its text is. Over the prompt the row's own opaque box covers the text's cells, one program row per line, and
-// the marker's button stays on the program's row (the last one); docked, the column above the mark is covered as well.
-const columnCovered = (page, docked) => page.evaluate(dock => {
+// the marker's button stays on the program's row (the last one).
+const columnCovered = page => page.evaluate(() => {
   const bar = document.getElementById('h5-bottom');
   const mark = document.getElementById('h5-row-prompt');
   const form = document.getElementById('h5-translate').getBoundingClientRect();
   const at = mark.getBoundingClientRect();
   const line = at.height;
   const inRow = (x, y) => { const hit = document.elementFromPoint(x, y); return Boolean(hit) && bar.contains(hit); };
-  const seen = (node, part) => { const c = getComputedStyle(node, part).backgroundColor; return c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)'; };
-  if (!dock) {
-    const box = bar.getBoundingClientRect();
-    return inRow(box.left + 3, form.top + line * 1.5) && inRow(box.left + 3, form.bottom - line / 2) && Math.abs(at.bottom - form.bottom) <= 1 && seen(bar, null) && Math.abs(box.height - form.height) < 1.5 && !document.querySelector('.h5-ib-glyph');
-  }
-  if (!inRow(at.left + 3, form.bottom - line / 2) || Math.abs(at.bottom - form.bottom) > 1 || document.querySelectorAll('.h5-ib-glyph').length !== 1) return false;
-  const cover = getComputedStyle(mark, '::before');
-  return seen(mark, '::before') && Math.abs(parseFloat(cover.height) + at.height - form.height) < 1.5;
-}, docked);
+  const colour = getComputedStyle(bar).backgroundColor;
+  const box = bar.getBoundingClientRect();
+  return inRow(box.left + 3, form.top + line * 1.5) && inRow(box.left + 3, form.bottom - line / 2) && Math.abs(at.bottom - form.bottom) <= 1 && colour !== 'transparent' && colour !== 'rgba(0, 0, 0, 0)' && Math.abs(box.height - form.height) < 1.5;
+});
 // What a pointer meets around the row over the prompt: left of its text (the program's marker), and on the rows above and below it, 20px in from its left edge
 // (the tap areas of the controls at the right end reach further). 'terminal', 'mark' (the button on the program's marker) or 'row'.
 const around = page => page.evaluate(() => {
@@ -369,7 +374,7 @@ async function focusIs(page, want, message) {
 }
 // `args`: more of Chromium's switches.
 const launch = (args = []) => chromium.launch({ headless: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', ...args], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
-// The button on the prompt mark (over the program's own marker it draws nothing; a docked row's draws the mark): whose input the row is, and its box.
+// The button on the prompt mark (it lies on the program's own marker and draws nothing): whose input the row is, and its box.
 const promptOf = page => page.evaluate(() => {
   const node = document.getElementById('h5-row-prompt');
   if (!node) return null;
@@ -428,4 +433,4 @@ async function grownChecks(page, counts, { label = '', shoot = null } = {}) {
   assert.deepEqual(await look(), { rows: 1, added: [], input: 'mark', rule: 'terminal', above: 'terminal', drawsRule: false, grown: null }, `${label}: the rows are the terminal's again`);
   await page.locator('#h5-translate-input').fill('');
 }
-module.exports = { grownChecks, tapBandChecks, ontoPrompt, focusIs, SHOTS, CLEAR, columnCovered, around, STREAM, near, pageErrors, useOrigin, openPage, rect, area, place, sentOf, resizesOf, focusOf, shot, drawPrompt, screenOf, onRow, drawFooter, drawBoxed, drawDialog, dialogField, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, cellOf, centre, reload, cardKit, launch, promptOf };
+module.exports = { SHELL_PROMPT, drawShell, runCommand, grownChecks, tapBandChecks, ontoPrompt, focusIs, SHOTS, CLEAR, columnCovered, around, STREAM, near, pageErrors, useOrigin, openPage, rect, area, place, sentOf, resizesOf, focusOf, shot, drawPrompt, screenOf, onRow, drawFooter, drawBoxed, drawDialog, dialogField, drawList, onPrompt, openMenu, inputIs, caption, settle, modeIs, claudeOn, cellOf, centre, reload, cardKit, launch, promptOf };

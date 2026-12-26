@@ -90,7 +90,7 @@ async function session(browser, learn, options) {
       const box = document.getElementById('h5-terminal').getBoundingClientRect();
       const bar = document.getElementById('h5-bottom');
       const vv = window.visualViewport;
-      const bottom = Math.min(box.bottom, vv.offsetTop + vv.height, bar ? bar.getBoundingClientRect().top : Infinity);
+      const bottom = Math.min(box.bottom, vv.offsetTop + vv.height, bar && !bar.hasAttribute('data-block') ? bar.getBoundingClientRect().top : Infinity);
       return { left: Math.max(box.left, 0) + 8, top: Math.max(box.top, 0) + 8, right: Math.min(box.right, vv.width) - 8, bottom: bottom - 8 };
     }),
     stored: () => page.evaluate(key => localStorage.getItem(key), KEY),
@@ -354,6 +354,8 @@ const inside = (free, b, message) => assert.ok(b.left >= free.left - 0.5 && b.to
       for (let i = 0; i < 8; i += 1) {
         const state = await page.evaluate(() => (document.getElementById('h5-study-end') ? 'end' : document.getElementById('h5-study-slots')?.dataset.state || 'none'));
         if (state === 'end') break;
+        // A tap on a shell with no input line showed the terminal's keyboard, which floats over the bubble: put it away.
+        await page.evaluate(() => window.H5UI.actions.rowKeyboard(null));
         if (state === 'playing') await page.locator('#h5-study-idk').tap();
         else if (state === 'revealed') await page.locator('#h5-study-next-word').tap();
         await page.waitForFunction(() => document.getElementById('h5-study-end') || ['playing', 'revealed'].includes(document.getElementById('h5-study-slots')?.dataset.state), null, { timeout: 6000 }).catch(() => {});

@@ -6,9 +6,10 @@
 // chunk is not asked for, while neither holds: a page that never shows the window never loads it.
 // For the other parts of the page (the input row's plus, where the handle is hidden): `ui.actions.toggleKeysTools()` shows or hides the window, as the fan's
 // button does, and `ui.get().keysTools` says whether it is shown on this device.
-import { useLayoutEffect, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { FloatKeysScreen } from './lazy-screens.jsx';
 import { askShown, floatShown, subscribe, toggleFloat } from './float-keys-state.mjs';
+import { ASK_DELAY_MS, foldKind, keysWhenAway } from './input-block.mjs';
 import { columnStatus } from './session-state.mjs';
 import { isApp, shallowEqual } from './store.mjs';
 import { useStore } from './use-store.mjs';
@@ -19,8 +20,24 @@ const GATE = state => ({
   touch: state.input !== 'pointer',
   chat: Boolean(state.chat),
   question: columnStatus({ target: state.shownTarget }, { activity: state.terminalActivity }).kind || '',
-  away: Boolean(state.promptAway && state.terminalPromptHad),
+  away: keysWhenAway({ away: state.promptAway, had: state.terminalPromptHad, agent: state.terminalAgent }),
+  claude: foldKind(state.terminalAgent) === 'claude',
+  gone: Boolean(state.terminalPromptGone),
+  osk: Boolean(state.osk),
+  target: state.shownTarget ? [state.shownTarget.sourceKey, state.shownTarget.taskId, state.shownTarget.terminalId].join('/') : '',
 });
+
+// Has the input line of the session shown (`target`) been away for ASK_DELAY_MS without a break?
+function useGoneLong(gone, target) {
+  const [long, setLong] = useState('');
+  useEffect(() => {
+    setLong('');
+    if (!gone) return undefined;
+    const timer = setTimeout(() => setLong(target), ASK_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [gone, target]);
+  return gone && long === target;
+}
 
 export function FloatKeysGate({ ui }) {
   const gate = useStore(ui, GATE, shallowEqual);
@@ -31,6 +48,9 @@ export function FloatKeysGate({ ui }) {
   }, [ui]);
   useLayoutEffect(() => { ui.set({ keysTools: shown }); }, [ui, shown]);
   const window = gate.session && shown;
-  const ask = gate.session && askShown({ touch: gate.touch, chat: gate.chat, question: gate.question, away: gate.away, shown });
+  // Outside Claude's sessions the group waits for a line that stays away, and leaves while the terminal's own keyboard, which has the keys, is up.
+  const long = useGoneLong(gate.gone, gate.target);
+  const away = gate.away && (gate.claude || long);
+  const ask = gate.session && (gate.claude || !gate.osk) && askShown({ touch: gate.touch, chat: gate.chat, question: gate.question, away, shown });
   return <FloatKeysScreen ui={ui} shown={window} ask={ask} />;
 }

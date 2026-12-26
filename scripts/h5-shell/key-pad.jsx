@@ -93,7 +93,7 @@ export function useKeyPress(ui) {
 }
 
 // The row of terminal keys on top of the terminal's own keyboard (Osk.jsx `TerminalKeyboard`), drawn where the key row of the bottom bar is not on
-// screen (a touch screen with the input row over the prompt or docked): Esc, Tab, Ctrl, Alt, the arrows and "Hide keyboard". Text and icons without a
+// screen (a touch screen with the input row over the prompt): Esc, Tab, Ctrl, Alt, the arrows and "Hide keyboard". Text and icons without a
 // fill, sharing the width (under 44px wide on a phone, as the owner's design; 44px high with the `::after`). The keys, the latches and the repeat of a
 // held arrow are this file's, so they send what the key row sends.
 // Tab is the key's name here, in every language (the dictionary's "Tab" is a browser tab): `translate: 'no'`.

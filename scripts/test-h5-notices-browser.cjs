@@ -22,7 +22,7 @@ async function openPage(browser, { viewport, touch, reducedMotion }) {
   await page.addInitScript(() => {
     window.sockets = []; // every socket the page opened, so a case can drop one and watch the page reconnect
     window.WebSocket = class {
-      constructor() { window.sockets.push(this); this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 0); }
+      constructor() { window.sockets.push(this); this.readyState = 0; setTimeout(() => { this.readyState = 1; this.onopen?.(); this.onmessage?.({ data: '$ ' }); }, 0); /* a shell's prompt: the input row lies on it */ }
       send() {}
       close() { this.readyState = 3; }
     };

@@ -32,7 +32,7 @@ import { TOUCH } from './theme.mjs';
 import { useStore } from './use-store.mjs';
 import { rowOverTerminal } from './input-block.mjs';
 import { subscribeRange } from './input-block-state.mjs';
-import { ASK_KEYS, CHAT_KEYS, FLOAT, MAIN_KEYS, areaBesideRow, askCentre, askSize, fitHeight, floatPlaceFor, floatTools, freeArea, moreKeys, toolsEnv, windowCentre, windowSize } from './float-keys-model.mjs';
+import { CHAT_KEYS, FLOAT, MAIN_KEYS, areaBesideRow, askCentre, askKeys, askSize, fitHeight, floatPlaceFor, floatTools, freeArea, moreKeys, toolsEnv, windowCentre, windowSize } from './float-keys-model.mjs';
 import { floatPlace, setFloatPlace, setFloatShown } from './float-keys-state.mjs';
 
 const NAME = 'Keys and tools';
@@ -43,7 +43,7 @@ const SWITCH_TO = { chat: 'Switch to chat', terminal: 'Switch to terminal' }; //
 
 // What the window draws of the page's state.
 const PICK = state => ({
-  input: state.input, touch: state.input !== 'pointer', chat: Boolean(state.chat), mods: state.mods, viewSwitch: state.viewSwitch, viewBusy: Boolean(state.viewBusy),
+  input: state.input, touch: state.input !== 'pointer', chat: Boolean(state.chat), agent: state.terminalAgent, mods: state.mods, viewSwitch: state.viewSwitch, viewBusy: Boolean(state.viewBusy),
   cell: state.terminalCell, promptRow: state.terminalPromptRow, osk: Boolean(state.osk), keyboard: state.keyboard, designOpen: Boolean(state.design && state.design.open),
 });
 
@@ -287,16 +287,17 @@ function FloatWindow({ ui, state }) {
   );
 }
 
-// The group while Claude asks: one row of the keys that answer a choice list or a permission prompt.
+// The small group, while Claude asks or a shell's line is away: one row of the keys that answer a choice list or a permission prompt, in a shell with Ctrl+C.
 function AskKeys({ ui, state }) {
   const node = useRef(null);
   const press = useKeyPress(ui);
-  const size = askSize(state.touch);
-  usePlacing(node, size, askCentre, state, [state.touch]);
+  const keys = askKeys(state.agent);
+  const size = askSize(state.touch, keys.length);
+  usePlacing(node, size, (free, box) => askCentre(free, box, state.agent), state, [state.touch, keys.length, state.agent]);
   useArrive(node, 'float-ask');
   return inPage(
-    <Paper ref={node} id="h5-float-ask" role="group" aria-label={t('Keys to answer Claude')} elevation={6} sx={SURFACE} onMouseDown={event => event.preventDefault()}>
-      <Box {...press} sx={{ display: 'flex', p: `${FLOAT.PAD}px` }}><KeyButtons items={itemsOf(ASK_KEYS)} state={state} ui={ui} sx={CELL_KEY} /></Box>
+    <Paper ref={node} id="h5-float-ask" role="group" aria-label={t(state.agent === 'claude' ? 'Keys to answer Claude' : 'Terminal keys')} elevation={6} sx={SURFACE} onMouseDown={event => event.preventDefault()}>
+      <Box {...press} sx={{ display: 'flex', p: `${FLOAT.PAD}px` }}><KeyButtons items={itemsOf(keys)} state={state} ui={ui} sx={CELL_KEY} /></Box>
     </Paper>,
   );
 }

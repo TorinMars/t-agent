@@ -148,7 +148,21 @@ const TerminalInputLine = (() => {
     }
     return null;
   }
-  // An input without a frame (a shell's): the cursor's line, soft-wrapped rows included, which must hold a marker.
+  // A marker inside output is not a prompt: the "%" of a percentage ("45%", not "host2% ") and a "#" of a progress bar ("[####    ]", "|#    |").
+  const PERCENT = /(?:^|[\s()[\]{}:=|,~/<>+*'"])\d+(?:[.,]\d+)*$/;
+  function drawing(line, i) {
+    const before = i > 0 ? line[i - 1].ch : '';
+    if (line[i].ch === '#') return before === '#' || before === '[' || before === '|';
+    return line[i].ch === '%' && PERCENT.test(textOf(line.slice(0, i)));
+  }
+  // The marker at the start of a line: one of `startMarkers` and a blank; ">>>" (Python) counts as ">".
+  function startMarker(profile, inner) {
+    if (!inner.length || !(profile.startMarkers || []).includes(inner[0].ch)) return -1;
+    let last = 0;
+    if (inner[0].ch === '>' && inner.length > 2 && inner[1].ch === '>' && inner[2].ch === '>') last = 2;
+    return last + 1 >= inner.length || blank(inner[last + 1]) ? last : -1;
+  }
+  // An input without a frame (a shell's): the cursor's line, soft-wrapped rows included, which must hold a marker with the cursor behind it and its blank.
   function lineAtCursor(buffer, profile, y, base) {
     if (isBorder(rowText(buffer, y) || '')) return null;
     let top = y;
@@ -160,12 +174,17 @@ const TerminalInputLine = (() => {
     const inner = unbox(line);
     let marker = null;
     let content = null;
-    if (inner.length && (profile.startMarkers || []).includes(inner[0].ch) && (inner.length === 1 || blank(inner[1]))) {
-      marker = inner[0];
-      content = inner.slice(1);
+    const columns = buffer.getLine(y).length;
+    const cursor = (y - top) * columns + buffer.cursorX;
+    // The cursor of a prompt is behind the marker and its blank; on a line of output that ends in a marker it is right after the marker, or before it.
+    const behind = cell => cursor >= (cell.y - top) * columns + cell.end + 1;
+    const first = startMarker(profile, inner);
+    if (first >= 0 && behind(inner[first])) {
+      marker = inner[first];
+      content = inner.slice(first + 1);
     }
     for (let i = 0; !marker && i < line.length - 1; i++) {
-      if (profile.anywhere && profile.markers.includes(line[i].ch) && blank(line[i + 1])) { marker = line[i]; content = line.slice(i + 1); }
+      if (profile.anywhere && profile.markers.includes(line[i].ch) && blank(line[i + 1]) && !drawing(line, i) && behind(line[i])) { marker = line[i]; content = line.slice(i + 1); }
     }
     if (!marker) return null;
     const hasText = typed(withoutRightPrompt(content, buffer.getLine(bottom).length, bottom), profile.dimPlaceholder);

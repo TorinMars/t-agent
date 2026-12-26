@@ -289,6 +289,8 @@ test('a sender that is offline: relay_offline, one retry after 30 s, and never a
   setOnline(b, 'A', true);
   b.timers.fire();
   await until(() => a.calls.length === 1, 'the retry was sent by A');
+  // B records the retry only once A's answer is back, which is after A has sent.
+  await until(() => b.service.recent()[0].outcome === 'relayed', 'B recorded the relayed retry');
   assert.equal(a.calls[0].item.id, 6);
   assert.equal(b.service.recent()[0].outcome, 'relayed');
 });
@@ -819,6 +821,8 @@ test('two real services over a service-link tunnel: an item on B that needs you 
   assert.deepEqual(onA[0].origin, { name: nameOfB });
   assert.match(onA[0].text, new RegExp(`From ${nameOfB.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
   assert.equal(b.deliveries().length, 0, 'B sent nothing itself');
+  // B records the delivery only once A's answer is back, which can be after A has delivered.
+  await until(async () => (await b.call('GET', '/api/attention-notify/config')).body.recent[0]?.outcome === 'relayed', 'B recorded the relayed delivery', 10000);
   const recentB = (await b.call('GET', '/api/attention-notify/config')).body.recent;
   assert.equal(recentB[0].outcome, 'relayed');
   assert.equal(recentB[0].via, nameOfA);

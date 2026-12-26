@@ -248,10 +248,9 @@ const SESSION_STATE = {
 };
 
 // The input row over the prompt ("The input row over the prompt" in docs/design/page-terminal-and-bottom-bar.md): no mark of its own over a program's input;
-// the caret says whose input it is: ours is a thin caret of the open session's green (`ours`, also the mark of a docked row with the focus; without it the mark
-// is dim, `idle`). `hint`: the row's placeholder. `send`: the send arrow. `icon`: the size of the row's controls, drawn in a `tap` wide box (`tapTouch` in touch
+// the caret says whose input it is: ours is a thin caret of the open session's green (`ours`). `hint`: the row's placeholder. `send`: the send arrow. `icon`: the size of the row's controls, drawn in a `tap` wide box (`tapTouch` in touch
 // input mode, where the box is also that high around the row). `noteMs`: how long the caption "Terminal's input" stays after a fold on a touch screen.
-// `dockPad`: the room above and below a docked row. `rule`: the rule a grown draft draws over the prompt. Also read by a chat's rows under its input box
+// `rule`: the rule a grown draft draws over the prompt. Also read by a chat's rows under its input box
 // ("The input box and the rows under it" in docs/design/claude-chat-page.md): `footer`: their text; `model` (and the plan's usage), `effort`, `tasks` and
 // `mode`: the parts Claude Code colours there (a mode that is not named is in the colour of the row).
 // The layers of the page's own parts that lie over the terminal, in the stacking context of `#h5-app` ("Layers" in docs/design/page-terminal-mouse-ball.md; the
@@ -261,8 +260,8 @@ const SESSION_STATE = {
 // on another device" (+2, h5.css), the view switch over it (+3). MUI's own layers (1100 and up) are far above.
 export const LAYER = { row: 6, handle: 7, overHandle: 8 };
 const INPUT_ROW = {
-  ours: SESSION_STATE.open, idle: base.palette.text.disabled, hint: base.palette.text.disabled, send: base.palette.primary.main,
-  icon: 14, tap: 24, tapTouch: 44, noteMs: 1600, dockPad: 4,
+  ours: SESSION_STATE.open, hint: base.palette.text.disabled, send: base.palette.primary.main,
+  icon: 14, tap: 24, tapTouch: 44, noteMs: 1600,
   rule: '#888888', footer: '#999999', model: base.palette.warning.light, effort: grey[200], tasks: base.palette.info.main,
   mode: { auto: base.palette.warning.main, bypassPermissions: base.palette.error.main },
 };

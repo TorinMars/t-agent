@@ -28,7 +28,7 @@ const RECORD = () => {
   Element.prototype.animate = function record(...args) { const animation = animate.apply(this, args); window.__animations.push({ animation, frames: args[0], options: args[1] }); return animation; };
 };
 
-async function openPage(browser, { touch = true, viewport = { width: 390, height: 844 }, storage = {}, zh = false, reduced = false } = {}) {
+async function openPage(browser, { touch = true, viewport = { width: 390, height: 844 }, storage = {}, zh = false, reduced = false, agent = null } = {}) {
   const context = await browser.newContext({ viewport, reducedMotion: reduced ? 'reduce' : 'no-preference', ...(touch ? { isMobile: true, hasTouch: true } : {}), deviceScaleFactor: SHOTS ? 3 : 1, ...(zh ? { locale: 'zh-CN' } : {}) });
   const page = await context.newPage();
   const errors = [];
@@ -52,7 +52,7 @@ async function openPage(browser, { touch = true, viewport = { width: 390, height
     window.__vibrations = [];
     Object.defineProperty(navigator, 'vibrate', { configurable: true, value: ms => { window.__vibrations.push(ms); return true; } });
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: () => Promise.resolve(), readText: () => Promise.resolve('') } });
-  }, { 'h5-handle-fade': 'off', 'h5-handle-fan-opens': '3', ...(zh ? { 'ta-lang': 'zh' } : {}), ...storage });
+  }, { 'h5-input-block': 'off', /* this window is measured over the classic bar: with the input row, a shell's lies on its prompt or a small key group stands in */ 'h5-handle-fade': 'off', 'h5-handle-fan-opens': '3', ...(zh ? { 'ta-lang': 'zh' } : {}), ...storage });
   await page.route(`${ORIGIN}/**`, async route => {
     const url = new URL(route.request().url());
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -62,7 +62,7 @@ async function openPage(browser, { touch = true, viewport = { width: 390, height
     if (url.pathname === '/api/tasks') return json([{ id: 1, title: 'Shop backend', status: 'doing', work_dir: '/work/shop' }]);
     if (url.pathname === '/api/task-groups') return json([{ key: 'doing', name: 'In progress', sort_order: 1 }]);
     if (url.pathname === '/api/tasks/terminal-activity' || url.pathname === '/api/tasks/terminal-subagents') return json({});
-    if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'h5-default', title: 'Checkout totals' }]);
+    if (url.pathname === '/api/tasks/1/terminals') return json([{ terminal_id: 'h5-default', title: 'Checkout totals', ...(agent ? { agent } : {}) }]);
     if (url.pathname === '/api/oss/config') return json({ enabled: false });
     if (url.pathname === '/api/learn/enabled') return json({ enabled: false });
     if (url.pathname === '/api/system/check-update' || url.pathname === '/api/system/update-status') return json({ status: 'up_to_date', local_version: '1.0.0' });
@@ -378,11 +378,11 @@ async function phone(browser, { width, height, zh = false, name }) {
   const ask = page.locator('#h5-float-ask');
   await ask.waitFor({ state: 'visible' });
   await arrived(page);
-  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#h5-float-ask button')].map(el => el.dataset.key)), ['ArrowUp', 'ArrowDown', 'Enter', 'Escape']);
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#h5-float-ask button')].map(el => el.dataset.shortcut || el.dataset.key)), ['ctrl-c', 'ArrowUp', 'ArrowDown', 'Enter', 'Escape']); // a terminal that is not Claude's: Ctrl+C first
   const group = await assertInside(page, '#h5-float-ask', `${name}: the keys while Claude asks`);
-  assert.ok(group.rect.left + group.rect.width / 2 > width / 2, 'on the right');
-  assert.ok(group.area.bottom - group.rect.bottom < 0.5 * (group.area.bottom - group.area.top), 'near the bottom');
-  assert.equal(Math.round(group.rect.width), 186);
+  assert.ok(group.rect.right > width * 0.7, `on the right: ${JSON.stringify(group.rect)}`); // five keys nearly span a 320px phone, so its centre may be left of the middle
+  assert.ok(group.rect.top - group.area.top < 0.2 * (group.area.bottom - group.area.top), 'near the top: a terminal that is not Claude\'s');
+  assert.equal(Math.round(group.rect.width), 230);
   for (const size of await page.evaluate(() => [...document.querySelectorAll('#h5-float-ask button')].map(el => { const r = el.getBoundingClientRect(); return [r.width, r.height]; }))) assert.ok(size[0] >= 43.5 && size[1] >= 43.5);
   assert.equal((await ours(page, 'float-ask')).length, 1);
   await shot(page, `${name}-ask`);
@@ -528,6 +528,33 @@ async function chat(browser) {
   } finally { await server.stop(); }
 }
 
+// The window over the input row: a Claude session whose input box is on the screen, the row on it. The window stands above the row or below it,
+// never over it, and its keys reach the terminal.
+async function overRow(browser, { width, height, name }) {
+  const { context, page, errors } = await openPage(browser, { viewport: { width, height }, agent: 'claude', storage: { 'h5-input-block': 'on' } });
+  const { choose } = finger(context, page);
+  await openTerminal(page);
+  const rows = await page.evaluate(() => document.querySelectorAll('.h5-xterm:not([hidden]) .xterm-rows > div').length);
+  // Claude Code's box: a rule, the prompt, a rule, the footer; the cursor in the box.
+  const rule = '\u2500'.repeat(30);
+  await page.evaluate(text => window.sockets.at(-1).emit(text), `${SCREEN}\x1b[${rows - 3};1H${rule}\r\n\u276f\u00a0\r\n${rule}\r\n  ? for shortcuts\x1b[${rows - 2};3H`);
+  await page.waitForFunction(() => document.getElementById('h5-bottom').getAttribute('data-block') === 'open', null, { timeout: 5000 });
+  await choose('float');
+  await page.locator('#h5-float-keys').waitFor({ state: 'visible', timeout: 5000 });
+  await arrived(page);
+  const bar = await rectOf(page, '#h5-bottom');
+  const box = await rectOf(page, '#h5-float-keys');
+  const area = await areaOf(page);
+  assert.ok(box.bottom <= bar.top + 1 || box.top >= bar.bottom - 1, `${name}: beside the row, not over it: ${JSON.stringify(box)} and ${JSON.stringify(bar)}`);
+  assert.ok(box.left >= area.left + 3 && box.right <= area.right - 3 && box.top >= area.top + 3 && box.bottom <= area.bottom + 1, `${name}: inside the free area: ${JSON.stringify(box)} in ${JSON.stringify(area)}`);
+  const before = (await typed(page)).length;
+  await page.locator('#h5-float-keys [data-key="ArrowUp"]').tap();
+  assert.deepEqual(await typedSince(page, before), [await encode(page, 'ArrowUp')], `${name}: a key of the window reaches the terminal`);
+  await shot(page, `${name}-over-row`);
+  assert.deepEqual(errors, []);
+  await context.close();
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   try {
@@ -537,6 +564,9 @@ async function chat(browser) {
     console.log('floating keys, a phone of 320 px: ok');
     await phone(browser, { width: 390, height: 844, zh: true, name: 'phone-390-zh' });
     console.log('floating keys, Chinese: ok');
+    await overRow(browser, { width: 390, height: 844, name: 'phone-390' });
+    await overRow(browser, { width: 320, height: 640, name: 'phone-320' });
+    console.log('floating keys, over the input row: ok');
     await reduced(browser);
     console.log('floating keys, reduced motion: ok');
     await computer(browser);

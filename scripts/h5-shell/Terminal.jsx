@@ -226,7 +226,7 @@ function OpenLinkBar({ bar, ui }) {
   const hover = value => event => { if (event.pointerType === 'mouse') hold('hover', value); };
   return (
     <Paper
-      className="h5-clipboard-bar h5-open-link-bar" id="h5-open-link-bar" role="toolbar" aria-label={t('Open a link from the terminal')} elevation={8}
+      className="h5-clipboard-bar h5-open-link-bar" id="h5-open-link-bar" role="toolbar" aria-label={t('Open a link from the session')} elevation={8}
       data-holding={bar.holding ? 'true' : undefined} onMouseDown={event => event.preventDefault()} sx={CLIPBOARD_BAR}
       onPointerEnter={hover(true)} onPointerLeave={hover(false)}
       onFocus={() => hold('focus', true)} onBlur={event => hold('focus', event.currentTarget.contains(event.relatedTarget))}

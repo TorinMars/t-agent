@@ -134,7 +134,7 @@ I18n.add({
   "Copy request from the terminal": "终端请求复制",
   "Claude wants to open a link": "Claude 想打开一个链接",
   "A program wants to open a link": "有程序想打开一个链接",
-  "Open a link from the terminal": "打开终端里的链接",
+  "Open a link from the session": "打开会话里的链接",
   "More links are waiting": "还有链接在等待",
   "Link copied": "链接已复制",
   "Links": "链接",

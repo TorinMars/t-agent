@@ -90,7 +90,7 @@ const PLAN = { id: 'req-3', kind: 'plan', tool_name: 'ExitPlanMode', tool_use_id
 // read what the page sent.
 function createChatStub({ history = historyMessages(), info = INFO, state = 'idle', pageSize = 100 } = {}) {
   const chat = {
-    seq: 0, events: [], streams: new Set(), calls: [], history, info: { ...info }, state, pending: [], queue: [], opened: 0, unsupported: false, turnStartedAt: null,
+    seq: 0, events: [], streams: new Set(), calls: [], history, info: { ...info }, state, pending: [], queue: [], sendNow: false, refuseSendNow: false, opened: 0, unsupported: false, turnStartedAt: null,
     todos: [], tasks: [], usage: null, commands: [{ name: 'review', description: 'Review the change', argument_hint: '' }, { name: 'test', description: 'Run the tests', argument_hint: '' }],
     push(event) {
       const full = { seq: (chat.seq += 1), at: event.at || Date.now(), ...event };
@@ -105,7 +105,8 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
     },
     ask(request) { chat.pending.push(request); chat.push({ type: 'request', request }); },
     resolve(id, outcome = 'allowed') { chat.pending = chat.pending.filter(entry => entry.id !== id); chat.push({ type: 'request_resolved', id, outcome }); },
-    setQueue(items) { chat.queue = items; chat.push({ type: 'queue', items }); },
+    setQueue(items) { chat.queue = items; chat.push({ type: 'queue', items, send_now: chat.sendNow && items.length > 0 }); },
+    offerSendNow(value = true) { chat.sendNow = value; chat.setQueue(chat.queue); },
     handOver(id) {
       const item = chat.queue.find(entry => entry.id === id);
       chat.setQueue(chat.queue.filter(entry => entry !== item));
@@ -116,7 +117,7 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
     mount(app, path, express) {
       const json = express.json({ limit: '60mb' });
       const note = (req, extra) => chat.calls.push({ method: req.method, path: req.path, body: req.body, ...extra });
-      app.get(path, (req, res) => (chat.unsupported ? res.status(501).json({ error: 'CHAT_UNSUPPORTED' }) : res.json({ ui: 'chat', session_id: chat.info.session_id, live: true, state: chat.state, turn_started_at: chat.turnStartedAt, info: chat.info, pending: chat.pending, queue: chat.queue, todos: chat.todos, tasks: chat.tasks, usage: chat.usage, first_seq: chat.seq + 1, last_seq: chat.seq })));
+      app.get(path, (req, res) => (chat.unsupported ? res.status(501).json({ error: 'CHAT_UNSUPPORTED' }) : res.json({ ui: 'chat', session_id: chat.info.session_id, live: true, state: chat.state, turn_started_at: chat.turnStartedAt, info: chat.info, pending: chat.pending, queue: chat.queue, send_now: chat.sendNow, todos: chat.todos, tasks: chat.tasks, usage: chat.usage, first_seq: chat.seq + 1, last_seq: chat.seq })));
       app.get(`${path}/commands`, (req, res) => { note(req); res.json({ commands: chat.commands, known: 'session' }); });
       app.get(`${path}/history`, (req, res) => {
         note(req, { before: req.query.before || null });
@@ -148,6 +149,11 @@ function createChatStub({ history = historyMessages(), info = INFO, state = 'idl
         if (!chat.queue.some(item => item.id === req.params.id)) return res.status(409).json({ error: 'MESSAGE_NOT_QUEUED' });
         res.json({ ok: true });
         chat.setQueue(chat.queue.filter(item => item.id !== req.params.id));
+      });
+      app.post(`${path}/queue/:id/now`, json, (req, res) => {
+        note(req);
+        if (chat.refuseSendNow) return res.status(409).json({ error: 'CHAT_NOTHING_TO_MOVE', message: 'No running step can go to the background. The message stays queued.' });
+        res.json({ ok: true });
       });
       app.post(`${path}/tasks/:id/stop`, json, (req, res) => {
         note(req);

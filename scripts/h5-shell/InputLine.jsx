@@ -39,7 +39,7 @@ export function useLineVoice(ui, { block, open, question, target, fixed = false 
   const sending = hold.sending;
   const mode = hold.phase === 'hold' ? 'hold' : 'free';
   const now = useRef({});
-  now.current = { block, question, target, sending };
+  now.current = { block, question, target, sending, drawn: open };
 
   // Nothing is sent into Claude's question or from a folded line.
   useEffect(() => (block ? addVoiceGuard(() => !now.current.question && isOpen()) : undefined), [block, isOpen]);
@@ -64,7 +64,8 @@ export function useLineVoice(ui, { block, open, question, target, fixed = false 
     };
     const failed = event => {
       const { denied, notConfigured, silent, message: said } = event.detail;
-      if (!now.current.block || !isOpen() || !(denied || notConfigured || silent)) return; // the page's own notice
+      // A row that is not drawn (a command runs, the screen has no input line) has no place for words: they are the page's notice.
+      if (!now.current.block || !now.current.drawn || !isOpen() || !(denied || notConfigured || silent)) return; // the page's own notice
       event.preventDefault();
       setMessage(denied ? BLOCKED : silent ? said : NOT_SET_UP); // a recording without any sound brings its own words
     };

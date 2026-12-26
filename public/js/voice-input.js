@@ -732,7 +732,8 @@ const VoiceInput = (() => {
     function sayNoSound() {
       const detail = { message: NO_SOUND, silent: true, notConfigured: false, denied: false }; // the page shell may word the message
       if (tellParts('voice-fail', detail)) return; // shown where the person speaks
-      tell(detail.message, 'error');
+      // Translated whole here: the notice cuts a title off at ": ", and the halves of a sentence have no translation of their own.
+      tell(typeof I18n !== 'undefined' ? I18n.t(detail.message) : detail.message, 'error');
     }
     function fail(message) {
       reset(false, false, 'fail');

@@ -58,7 +58,7 @@ import { AskCard } from './AskCard.jsx';
 import { pageAsk, retryOf } from './attention-ask-model.mjs';
 import { REASON_COLOR, SCHEDULE_DONE, SCHEDULE_FAILED, SCHEDULE_ROUTES, EditDialog, Words, hhmm, readsOf, scheduleCall, when } from './AttentionDialogs.jsx';
 import { itemText, itemWords } from './keep.mjs';
-import { AssigneeColumn, AssigneeFact, JoinedMark, NotSent, assigneeKeys } from './AttentionAssignees.jsx';
+import { AssigneeColumn, AssigneeFact, NotSent, assigneeKeys } from './AttentionAssignees.jsx';
 import { isUnsent, assigneeIdOf } from './attention-assignees-model.mjs';
 
 // T-Attention: the tasks agents and services report (through listener plugins, the `t-attention` CLI) and the user's own, in one list
@@ -262,7 +262,7 @@ function Row({ item, node, ui, onOpen, fields, fold, act, onAsk, busy, hold, tag
                 {priority ? <Box component="span" className="h5-attention-priority" sx={{ color: PRIORITY_COLOR[priority] }}>{t(PRIORITY_LABELS[priority])}</Box> : null}
                 {item.due_date ? <Box component="span" className="h5-attention-due" data-late={late || undefined} sx={{ color: late ? 'error.light' : 'text.secondary' }}>{`${t('Due')} ${item.due_date}`}</Box> : null}
                 {source ? <Box component="span" className="h5-attention-source" translate="no" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{source}</Box> : null}
-                {assignee ? <AssigneeFact ui={ui} id={assignee} /> : null}
+                {assignee ? <AssigneeFact ui={ui} id={assignee} itemKeyName={keyOf(item)} /> : null}
               </>
             )}
             chip={session ? <SessionChip session={session} shown={shown} dense /> : null}
@@ -300,7 +300,7 @@ function Row({ item, node, ui, onOpen, fields, fold, act, onAsk, busy, hold, tag
           hint: node && node.parent ? `↳ ${itemWords(node.parent, node.parent.title, t)}` : null, dueNow: isDueReminder(item), frequency: <FrequencyMark item={item} />,
           session: session ? <SessionChip session={session} shown={shown} dense /> : null, sessionName: session ? sessionName(session) : null,
           source: item.source && item.source !== 'user' ? item.source : null, priority, priorityColor: PRIORITY_COLOR[item.priority],
-          due: item.due_date ? `${t('Due')} ${item.due_date}` : null, late, assignee: assignee ? <AssigneeFact ui={ui} id={assignee} /> : null,
+          due: item.due_date ? `${t('Due')} ${item.due_date}` : null, late, assignee: assignee ? <AssigneeFact ui={ui} id={assignee} itemKeyName={keyOf(item)} /> : null,
         }}
         second={{
           item, detail, detailColor: detail ? DETAIL_COLOR[detail.kind] || REASON_COLOR[item.status] : null, result: second ? second.text : null, line, waiting,
@@ -352,7 +352,7 @@ function Row({ item, node, ui, onOpen, fields, fold, act, onAsk, busy, hold, tag
               {isDueReminder(item) ? <Pill className="h5-attention-due-now" label={t('Due now')} tone="warning" sx={PILL_SX} /> : null}
               <FrequencyMark item={item} />
               {session ? <SessionChip session={session} shown={shown} /> : null}
-              {assignee ? <AssigneeFact ui={ui} id={assignee} /> : null}
+              {assignee ? <AssigneeFact ui={ui} id={assignee} itemKeyName={keyOf(item)} /> : null}
               {updated ? <Box component="span" className="h5-attention-updated" title={when(item.updated_at)} sx={{ fontVariantNumeric: 'tabular-nums' }}>{updated}</Box> : null}
               {item.source && item.source !== 'user' ? <Pill className="h5-attention-source" label={item.source} translate="no" sx={{ height: 20, typography: 'caption', px: 1 }} /> : null}
               {item.priority && item.priority !== 'none' ? <Box component="span" className="h5-attention-priority" sx={{ color: PRIORITY_COLOR[item.priority] }}>{t(PRIORITY_LABELS[item.priority])}</Box> : null}
@@ -390,7 +390,6 @@ function Node({ node, group, ctx }) {
   const session = ctx.sessionOf(item);
   return (
     <Box className="h5-attention-node" data-id={item.id} data-key={keyOf(item)} data-engine={engine} data-group={group} data-status={item.status} data-sgroup={groupOf(item)} data-movable={movable ? 'true' : undefined} role="listitem" sx={{ position: 'relative' }}>
-      <JoinedMark ui={ctx.ui} itemKeyName={keyOf(item)} />
       <Row
         item={item} node={node} ui={ctx.ui} onOpen={ctx.onOpen} fields={ctx.fields(engine)} fold={fold} act={ctx.act} onAsk={ctx.ask} busy={ctx.busy.has(keyOf(item))} hold={movable ? ctx.hold() : null}
         tag={ctx.tagOf(engine)} section={group} session={session} shown={Boolean(session) && ctx.shownOf(item)} onJump={ctx.jump}

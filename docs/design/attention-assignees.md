@@ -58,3 +58,21 @@ Changes of tasks are on the change feed (`GET /api/attention/stream`) as usual; 
 ## The command line
 
 `t-attention join <id> <into>` (ids or `ref:<ref>`) is for the session that got a command which continues one of its open tasks.
+
+## The page
+
+Code: `scripts/h5-shell/AttentionAssignees.jsx` (what is drawn), `attention-assignees-model.mjs` (the pure rules: whose task a task is, the state of a tile, the capsule's words), `attention-assignees-feed.mjs` (the store and the requests), `assignee-voice.mjs` (the recorder). Sizes are `theme.assignees`. The Chinese words for it are in `public/js/i18n-zh-ui.js`.
+
+**The column.** 48px at the left of the T-Attention page, on a computer and on a phone, in every view. A tile is 28px (32px in touch input mode) with the short label, in a 48 x 44px button, and draws its session's state as the task list does (`TileState`): needs you, running, open, not running. A count at its corner is the assignee's tasks that need the person; then the tile shows "needs you" even while the session runs. The accessible name and tooltip say the name, the state and how to use it. The last button adds an assignee. The column is not drawn while the server has no assignee routes (an older engine), and a press in it does not open the navigation drawer (`data-no-edge-swipe`). With the keyboard, 1 to 9 open the box of that assignee (not in the Calendar view, where the digits have other uses).
+
+**The command box.** A click or tap opens it: a popover beside the tile with a pointer, a bottom sheet in touch input mode. It has the title, the session's task and name, a menu (Edit, Open session, Move up, Move down, Remove), the tags (one at a time), "File under" (Auto, New task, or one of the assignee's open tasks, newest first, at most 20), the text and Send. Enter sends and Shift+Enter makes a line with a pointer. The draft, the tag and the choice are kept per assignee while the page is open. A refusal keeps the box open and shows the server's sentence. Open session closes T-Attention.
+
+**Hold to speak.** A press of 400ms records instead of opening the box; release sends with `via: "voice"` and the tag chosen in the draft. Sliding 60px away, Escape or a hidden page cancels. A box says who listens and for how long. Nothing heard, or voice input not set up, says so in a capsule and records nothing. The recorder is the page's voice input (`public/js/voice-input.js`) on a hidden field; `prime()` opens the audio context inside the press, which iOS requires for a recording that starts 400ms later.
+
+**After sending.** A capsule says whether the session has the command or it waits for the session to be free, and whether it is a new task or was added to one. "File under…" (a new task) joins it to another task; "Make it a new task" (an instruction) splits it off; Undo is offered only while the delivery waits. The page follows the run with `GET /assignees/runs/:runId`; after a restart of the server the run is unknown and the row says "Not sent yet".
+
+**Rows.** A task of an assignee carries the assignee's name; "+1" follows it for a moment after a command was added to that task. A command the session does not have says "Not sent yet" with "Send now"; the button is left out while this page's own delivery still waits.
+
+**Removing.** The server has no restore, so the page hides the assignee at once and sends the DELETE when the Undo time of the capsule ends (8s), or when the page is left. Until then other devices still list it, and a page that is closed by the system in that time may keep the assignee.
+
+Tests: `test/attention-assignees-model.test.js`, `scripts/test-h5-attention-assignees-browser.cjs` (the real server with the scripted stand-in for the Agent SDK; computer and phone; the speech service is a stand-in too).

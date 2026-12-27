@@ -56,7 +56,7 @@ export function AskCard({ item, ask, openProps, tag, chip, notes, lines, extra, 
             component="span" className={classes.title} translate="no" title={itemWords(item, item.title, t)}
             sx={theme => ({ ...CUT, flex: '1 1 0', typography: 'body2', fontWeight: 500, color: 'text.primary', [narrowQuery(theme)]: { order: 3, flexBasis: '100%' } })}
           >{title}</Box>
-          <Box component="span" className="h5-attention-meta h5-ask-meta" sx={theme => ({ flex: '0 1 auto', minWidth: 0, display: 'flex', alignItems: 'center', gap: 1, typography: 'caption', color: 'text.secondary', whiteSpace: 'nowrap', [narrowQuery(theme)]: { flex: '1 1 160px' } })}>
+          <Box component="span" className="h5-attention-meta h5-ask-meta" sx={theme => ({ flex: '0 1 auto', minWidth: 0, display: 'flex', alignItems: 'center', gap: 1, typography: 'caption', color: 'text.secondary', whiteSpace: 'nowrap', [narrowQuery(theme)]: { flex: '1 1 240px' } })}>
             {notes}
             {chip}
             {time ? <Box component="span" className={classes.time} sx={{ flex: '0 0 auto', ml: 'auto', fontVariantNumeric: 'tabular-nums' }}>{time}</Box> : null}

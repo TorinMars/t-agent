@@ -59,10 +59,17 @@ function useLinks(links) {
 const sessionLine = found => (found && found.item ? [found.item.title, found.item.name].filter((part, index, all) => part && all.indexOf(part) === index).join(' · ') : '');
 
 // ---- What a row of the list says (Attention.jsx) ----
-export function AssigneeFact({ ui, id }) {
+// The assignee's name, with "+1" after it for a while on the task a command was just filed under.
+export function AssigneeFact({ ui, id, itemKeyName }) {
   const [state] = useAssignees(ui);
   const assignee = id && state.list ? state.list.find(entry => entry.id === id) : null;
-  return assignee ? <Box component="span" className="h5-attention-assignee" translate="no" sx={{ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', typography: 'caption', color: 'text.secondary' }}>{assignee.name}</Box> : null;
+  if (!assignee) return null;
+  return (
+    <Box component="span" className="h5-attention-assignee" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, flex: '0 1 auto', minWidth: 0, typography: 'caption', color: 'text.secondary' }}>
+      <Box component="span" translate="no" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{assignee.name}</Box>
+      {state.joined[itemKeyName] ? <Box component="span" className="h5-attention-joined" role="status" sx={{ flex: '0 0 auto', fontWeight: 600, color: 'primary.light' }}>+1</Box> : null}
+    </Box>
+  );
 }
 // A command the session does not have: "Not sent yet" and "Send now". While this page's own delivery waits for a busy session the button is left out.
 export function NotSent({ ui, item, itemKeyName, sx }) {
@@ -77,12 +84,6 @@ export function NotSent({ ui, item, itemKeyName, sx }) {
     </Box>
   );
 }
-// The "+1" of a task something was just added to: it lies over the row's corner, so nothing moves.
-export function JoinedMark({ ui, itemKeyName }) {
-  const [state] = useAssignees(ui);
-  return state.joined[itemKeyName] ? <Box component="span" className="h5-attention-joined" role="status" sx={{ position: 'absolute', right: 8, top: 0, zIndex: 1, typography: 'caption', fontWeight: 600, color: 'primary.light', pointerEvents: 'none' }}>+1</Box> : null;
-}
-
 // ---- The column ----
 export function AssigneeColumn({ ui, state: page, items, open, dense }) {
   const [state, store] = useAssignees(ui);
@@ -469,17 +470,17 @@ function AssigneeDialog({ store, state, links, assignee, held, onClose }) {
       <Box component="form" id="h5-assignee-dialog" onSubmit={submit} noValidate>
         <DialogTitle id="h5-assignee-dialog-title">{t(assignee ? 'Edit assignee' : 'Add an assignee')}</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pt: '8px !important' }}>
-          <TextField id="h5-assignee-name" label={t('Name')} value={name} autoFocus={!assignee} onChange={event => setName(event.target.value)} size="small" fullWidth slotProps={{ htmlInput: { maxLength: limits.name } }} {...help('name')} />
-          <TextField id="h5-assignee-short" label={t('Short label')} value={shown} onChange={event => setShort(event.target.value)} size="small" fullWidth slotProps={{ htmlInput: { maxLength: limits.short } }} {...help('short')} />
+          <TextField id="h5-assignee-name" label={t('Name')} value={name} autoFocus={!assignee} onChange={event => { setName(event.target.value); setError(null); }} size="small" fullWidth slotProps={{ htmlInput: { maxLength: limits.name } }} {...help('name')} />
+          <TextField id="h5-assignee-short" label={t('Short label')} value={shown} onChange={event => { setShort(event.target.value); setError(null); }} size="small" fullWidth slotProps={{ htmlInput: { maxLength: limits.short } }} {...help('short')} />
           <Autocomplete
-            id="h5-assignee-session-field" size="small" options={options} value={value} onChange={(event, next) => setSession(next ? next.ref : null)}
+            id="h5-assignee-session-field" size="small" options={options} value={value} onChange={(event, next) => { setSession(next ? next.ref : null); setError(null); }}
             groupBy={entry => entry.title} getOptionLabel={entry => entry.name} isOptionEqualToValue={(a, b) => refKey(a.ref) === refKey(b.ref)}
             renderOption={(props, entry) => { const { key, ...rest } = props; return <li key={refKey(entry.ref)} {...rest}><span translate="no">{entry.name}</span></li>; }}
             noOptionsText={t('No agent sessions')} renderInput={params => <TextField {...params} label={t('Session')} {...help('session')} />}
           />
           <Box>
             <TextField
-              id="h5-assignee-tag-field" label={t('Tags')} value={tag} size="small" fullWidth onChange={event => setTag(event.target.value)}
+              id="h5-assignee-tag-field" label={t('Tags')} value={tag} size="small" fullWidth onChange={event => { setTag(event.target.value); setError(null); }}
               onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); addTag(); } }}
               slotProps={{ htmlInput: { maxLength: limits.tag, enterKeyHint: 'enter' } }} {...help('tags')}
               helperText={error && error.field === 'tags' ? error.text : t('Type a tag and press Enter')}

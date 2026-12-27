@@ -3,9 +3,9 @@ package local.tagent.android.core
 import java.time.Instant
 
 // The phone's part of the VPN log ("The VPN log" in docs/design/vpn-log.md): the events the app records about its own VPN (starts, stops, profile fetches,
-// crashes, the network type, an hourly summary of the wake-ups) and
-// how they are kept and sent. The engine writes them to its log files with `src: "phone"`. Pure, no android.* import: covered by VpnLogEventsTest. The file, the
-// upload and the hooks are in VpnLog.kt.
+// crashes, the network type, an hourly summary of the wake-ups) and the breaks of the notifications' live connection (also while the VPN is off), and how
+// they are kept and sent. The engine writes them to its log files with `src: "phone"`. Pure, no android.* import: covered by VpnLogEventsTest and
+// LinkTrailTest. The file, the upload and the hooks are in VpnLog.kt.
 //
 // Privacy: only node and group NAMES, counts, seconds and a few fixed words. Never the subscription address, a server address or port, a password, a uuid, the
 // controller's secret, an SSID or an IP address. Every string is cut to [STRING_CHARS] and a number that is not finite is left out.
@@ -63,6 +63,13 @@ object VpnLogEvents {
     fun net(atMs: Long, type: String) = make(atMs, "net", "type" to type)
 
     fun poll(atMs: Long, polls: Long, events: Long, waitS: Long, cuts: Long) = make(atMs, "poll", "polls" to polls, "events" to events, "wait_s" to waitS, "cuts" to cuts)
+
+    /** A break of the notifications' live connection that ended ([LinkTrail]); dated by when it began. Also recorded while the VPN is off. */
+    fun linkBreak(ended: LinkBreak) = make(
+        ended.atMs, "break", "dur_s" to ended.durationS, "first" to ended.first, "last" to ended.last, "tries" to ended.tries, "poll_s" to ended.pollS,
+        "net" to ended.net, "net_changed" to ended.netChanged, "screen" to ended.screenOn, "orange" to ended.orange, "start" to ended.start, "end" to ended.end,
+        "skipped" to ended.skipped.takeIf { it > 0 },
+    )
 
     // ---- Words ----
 

@@ -87,6 +87,9 @@ export const DURATION = {
   pageOut: 90, // a destination page that goes (MD2 fade through: the outgoing part)
   layerIn: 225, // a top layer that is pulled down (MD2: a sheet enters with the decelerate curve)
   layerOut: 195, // a top layer that goes back up (the accelerate curve)
+  boxOpen: 200, // a chat's input box opens to two rows (chat-box-rows.mjs)
+  boxClose: 150, // and goes back to one
+  boxFade: 120, // its controls that come at a new place
 };
 export const PAGE_SCALE = 0.92; // MD2 fade through: the incoming page grows from 92%
 export const ROW_SHIFT_PX = 4; // a row that comes starts this far above its place

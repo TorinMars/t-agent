@@ -88,7 +88,7 @@ async function openPage(browser, viewport) {
       await page.locator('#h5-tasks .h5-terminal-list[aria-label="Fix login"] .h5-terminal-main', { hasText: 'Terminal 1' }).tap();
       await page.locator('#h5-tasks').waitFor({ state: 'hidden' });
       const main = await check('main');
-      // Row 2 at rest: six buttons (Recent sessions is a swipe up from the rows, T-Attention is on the drawer's rail), every one at least 44px wide, inside the screen, none on top of another.
+      // Row 2 at rest: six buttons (Recent sessions is the Recent row, T-Attention is on the drawer's rail), every one at least 44px wide, inside the screen, none on top of another.
       const row2 = await page.evaluate(() => [...document.querySelectorAll('#h5-actions > button, #h5-actions > label')].map(b => b.getBoundingClientRect()).filter(b => b.width > 0).map(b => ({ left: b.left, right: b.right, width: b.width, height: b.height })));
       const count = 6;
       assert.equal(row2.length, count, `${viewport.width}px: ${count} buttons in row 2`);

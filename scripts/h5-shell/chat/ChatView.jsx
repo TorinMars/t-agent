@@ -150,7 +150,7 @@ export function ChatView({ ui, controller, openFile, fileSource, openChange, ope
         {view.switched ? <Line name="h5-chat-switched" text="This session is a terminal session now" retry={() => controller.retry()} /> : null}
         {empty ? <Hello /> : view.unsupported ? null : <ChatList rows={rows} sends={chat.sends} renderRow={renderRow} onReachTop={older} memory={memory} />}
         <Queue items={queued} takeBack={id => controller.takeBack(id)} sendNowId={sendNowId} sendNow={id => controller.sendNow(id)} />
-        {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />, footer)
+        {view.unsupported || view.failed ? null : footer ? createPortal(<ChatFooter ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} onTask={panel.show} selected={panelOpen && panelFocus ? panelFocus.key : null} />, footer)
           : inRow ? null : <ChatStatusRow ui={ui} chat={chat} view={view} phone={phone} onPanel={panel.toggle} />}
         <ChatRequest row={inRow} pending={chat.pending} cwd={cwd} viewHeight={height} respond={(id, body) => controller.respond(id, body)} />
         <ChatPanel open={panelOpen} takeFocus={panel.takeFocus} phone={phone || embedded} chat={chat} cwd={cwd} onClose={panel.close} focus={panelFocus} stopTask={stopTask} output={output} />

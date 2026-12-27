@@ -5,8 +5,12 @@
 //   height and growth, the fonts, the tap areas;
 // - typing and sending (translated; the arrow held for half a second: a new line), a long draft that grows upward, Stop while Claude works, a request card
 //   on the box, images in the box, the model, mode and limit of the rows;
+// - the two rows: one row at rest, the draft over the controls with the focus or a draft, "+" at the left, nothing shifting sideways while typing,
+//   reduced motion, the conversation staying over the box;
 // - the tools: a phone's plus opens the floating window (the commands, an image, Docs), a computer's plus and a right click the dense menu;
 // - a pull up on the box and on the rows opens nothing; the microphone held and released sends as spoken;
+// - the rows of the background tasks under them ("Background task rows" there): the three kinds, their alignment, five and "+1 more", what gives way at
+//   320px, a press opens the panel on its task, an ended task's row goes, none while a phone's keyboard is up, the conversation does not jump;
 // - the switch "Input line over the prompt" off brings the classic composer and its status line back, and on again the box.
 // SCREENSHOTS=<dir> saves the pictures.
 'use strict';
@@ -202,6 +206,8 @@ async function look(browser, base, engine, view) {
   const empty = { x: card.left + 4, y: (card.top + card.bottom) / 2 };
   if (touch) await page.touchscreen.tap(empty.x, empty.y); else await page.mouse.click(empty.x, empty.y);
   await until(() => page.evaluate(() => document.activeElement.id === 'h5-translate-input'), 'the focus in the field');
+  await rowsAre(page, true);
+  await settled(page);
 
   // A long draft grows upward, 20px a line (18px to touch); the rows under it stay.
   const input = page.locator('#h5-translate-input');
@@ -220,7 +226,7 @@ async function look(browser, base, engine, view) {
   await input.fill(Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n'));
   await settled(page);
   const most = await rect(page, '#h5-bottom .h5-composer');
-  assert.ok(most.height <= (view.height / 2) + 24 && (await rect(page, '#h5-bottom')).bottom <= view.height + 0.5, `${name}: at most a part of the page (${most.height})`);
+  assert.ok(most.height <= (view.height / 2) + 54 && (await rect(page, '#h5-bottom')).bottom <= view.height + 0.5, `${name}: at most a part of the page (${most.height})`);
   await input.fill('');
   await until(async () => Math.abs((await rect(page, '#h5-bottom .h5-composer')).height - before.box.height) < 1, `${name}: one line again`);
 
@@ -267,8 +273,8 @@ async function look(browser, base, engine, view) {
   engine.chat.tasks = [];
   engine.chat.push({ type: 'tasks', tasks: [] });
   await page.locator('#h5-chat-tasks').waitFor({ state: 'detached', ...WAIT });
-  const [stop, line] = [await rect(page, '#h5-chat-stop'), await rect(page, '#h5-translate')];
-  assert.ok(stop.left > width / 2 && stop.right <= width + 0.5 && Math.abs((stop.top + stop.bottom) / 2 - (line.top + line.bottom) / 2) <= 1, `${name}: Stop at the row's end ${JSON.stringify(stop)}`);
+  const [stop, mic] = [await rect(page, '#h5-chat-stop'), await rect(page, '#h5-line-mic')];
+  assert.ok(stop.left > width / 2 && stop.right <= width + 0.5 && Math.abs((stop.top + stop.bottom) / 2 - (mic.top + mic.bottom) / 2) <= 1, `${name}: Stop at the row's end ${JSON.stringify(stop)}`);
   await shot(page, `${name}-working`);
   await t.press(page.locator('#h5-chat-stop'));
   await until(() => calls(engine, '/interrupt').length === 1, 'interrupt');
@@ -376,7 +382,8 @@ async function look(browser, base, engine, view) {
   await settled(page);
   const [pictures, form, holder] = [await rect(page, '#h5-chat-images'), await rect(page, '#h5-translate'), await rect(page, '#h5-bottom .h5-composer')];
   assert.ok(pictures.top >= holder.top && pictures.bottom <= form.top + 0.5 && pictures.left >= holder.left && pictures.right <= holder.right, `${name}: the pictures are in the box, over the text`);
-  near(form.height, touch ? 36 : 28, 1, `${name}: the line keeps its height`);
+  near((await rect(page, '#h5-translate .h5-translate-input')).height, touch ? 36 : 28, 1, `${name}: the line keeps its height`);
+  near(form.height, touch ? 76 : 58, 1, `${name}: images make it two rows`);
   near((await rect(page, '#h5-chat-images .h5-chat-image')).left, (await geometryOf(page)).answer, 1.5, `${name}: the pictures start at the text`);
   await shot(page, `${name}-images`);
 
@@ -416,6 +423,154 @@ async function look(browser, base, engine, view) {
     await page.keyboard.press('Enter');
     await page.locator('.h5-chat-queued', { hasText: 'later' }).waitFor(WAIT);
     await shot(page, `${name}-queued`);
+  }
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+}
+
+// The box's parts, measured.
+const boxOf = page => page.evaluate(() => {
+  const r = selector => { const node = document.querySelector(selector); if (!node || getComputedStyle(node).visibility === 'hidden') return null; const b = node.getBoundingClientRect(); return b.width ? { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height } : null; };
+  const last = [...document.querySelectorAll('.h5-chat-scroll [data-rows] > *')].at(-1);
+  const composer = document.querySelector('#h5-bottom .h5-composer');
+  return {
+    two: composer.hasAttribute('data-two'), box: r('#h5-bottom .h5-composer'), field: r('#h5-translate .h5-translate-input'), plus: r('#h5-line-tools'), mic: r('#h5-line-mic'),
+    send: r('#h5-translate-send'), stop: r('#h5-chat-stop'), translate: r('#h5-line-translate'),
+    sendOff: document.querySelector('#h5-translate-send').getAttribute('aria-disabled'),
+    icon: r('#h5-line-tools svg'), text: document.querySelector('#h5-translate-input').getBoundingClientRect().left,
+    // How far the conversation's last line is above the box.
+    above: composer.getBoundingClientRect().top - last.getBoundingClientRect().bottom,
+  };
+});
+const rowsAre = (page, two) => until(async () => (await boxOf(page)).two === two, two ? 'two rows' : 'one row');
+
+// One row at rest, two with the focus: the draft over "+", the microphone and send.
+async function twoRows(browser, base, engine, view) {
+  const { touch, reduced } = view;
+  const name = `two-rows-${touch ? 'phone' : 'computer'}${reduced ? '-reduced' : ''}`;
+  engine.reset();
+  const t = await openPage(browser, base, view);
+  const { page } = t;
+  if (reduced) await page.emulateMedia({ reducedMotion: 'reduce' });
+  await rowOn(page);
+  await said(page);
+  const input = page.locator('#h5-translate-input');
+  const blur = () => page.evaluate(() => document.activeElement.blur());
+  // A conversation longer than the view, so it is at its end.
+  engine.chat.push({ type: 'user', id: 'long', text: Array.from({ length: 80 }, (_, i) => `line ${i + 1}`).join('\n'), images: 0, source: 'page' });
+  await page.waitForFunction(() => { const list = document.querySelector('.h5-chat-scroll'); return list.scrollHeight > list.clientHeight + 100; }, null, WAIT);
+  await page.mouse.move(2, 200);
+  await blur();
+  await rowsAre(page, false);
+  await settled(page);
+  const rest = await boxOf(page);
+  near(rest.box.height, touch ? 38 : 44, 1, `${name}: one row at rest`);
+  assert.equal(rest.send, null, `${name}: no send mark at rest`);
+  assert.ok(rest.plus.left > view.width / 2 && Math.abs(rest.plus.bottom - rest.mic.bottom) < 1, `${name}: the controls at the right ${JSON.stringify(rest)}`);
+
+  // The motion of the opening: transform and opacity only, ending where the layout is.
+  await page.evaluate(() => {
+    window.moves = [];
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) { if (this.closest('.h5-composer')) window.moves.push(...[].concat(frames).flatMap(frame => Object.keys(frame))); return animate.call(this, frames, options); };
+  });
+  await input.focus();
+  await rowsAre(page, true);
+  await settled(page);
+  const open = await boxOf(page);
+  const what = `${name}: ${JSON.stringify(open)}`;
+  near(open.box.height, touch ? 78 : 74, 1, `two rows, ${what}`);
+  near(open.box.bottom, rest.box.bottom, 1, `it grows upward, ${what}`);
+  near(open.field.width, open.box.width - 2 - (open.field.left - open.box.left - 1) - (touch ? 2 : 9), 1.5, `the draft has the whole row, ${what}`);
+  assert.ok(open.field.bottom <= open.plus.top + 0.5, `the controls are under it, ${what}`);
+  near(open.icon.left, open.text, 1, `"+" at the left, on the draft's edge, ${what}`);
+  assert.ok(open.plus.left < view.width / 2 && open.send.right > open.box.right - 14 && open.mic.right <= open.send.left + 0.5, `microphone and send at the right, ${what}`);
+  for (const part of ['plus', 'mic', 'send']) assert.deepEqual([open[part].width, open[part].height].map(Math.round), touch ? [40, 36] : [28, 28], `${part}, ${what}`);
+  near(open.mic.bottom, rest.mic.bottom, 1, `the microphone keeps its height on the page, ${what}`);
+  assert.equal(open.sendOff, 'true', `send waits, dim, ${what}`);
+  // The list goes to its end again before the next frame is painted.
+  await until(async () => Math.abs((await boxOf(page)).above - rest.above) <= 1, `the conversation's last line stays over the box, ${what}`);
+  const moved = await page.evaluate(() => window.moves);
+  assert.ok(moved.every(key => key === 'transform' || key === 'opacity'), `${name}: ${moved}`);
+  assert.equal(moved.includes('transform'), !reduced, `${name}: nothing moves with reduced motion ${moved}`);
+  await shot(page, `${name}-open`);
+
+  // The dim mark does nothing and keeps the focus.
+  const ring = kit.centre(await rect(page, '#h5-translate-send')); // by its place: it says it is disabled
+  if (touch) await page.touchscreen.tap(ring.x, ring.y); else await page.mouse.click(ring.x, ring.y);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-translate-input', `${name}: the focus stays`);
+  assert.equal(calls(engine, '/messages').length, 0);
+  // Typing moves nothing sideways; "Translate and send" and Stop come left of the microphone.
+  await input.pressSequentially('look');
+  await until(async () => (await boxOf(page)).sendOff === null, 'send is ready');
+  const typed = await boxOf(page);
+  for (const part of ['plus', 'mic', 'send']) near(typed[part].left, open[part].left, 0.5, `${name}: ${part} keeps its place`);
+  if (touch) {
+    await input.fill('\u518d\u770b');
+    await page.locator('#h5-line-translate').waitFor(WAIT);
+    const chinese = await boxOf(page);
+    for (const part of ['plus', 'mic', 'send']) near(chinese[part].left, open[part].left, 0.5, `${name}: ${part} with Translate`);
+    assert.ok(chinese.translate.right <= chinese.mic.left + 0.5, `${name}: Translate left of the microphone`);
+  }
+  engine.chat.setState('running');
+  await page.locator('#h5-chat-stop').waitFor(WAIT);
+  await settled(page);
+  const busy = await boxOf(page);
+  for (const part of ['plus', 'mic', 'send']) near(busy[part].left, open[part].left, 0.5, `${name}: ${part} with Stop`);
+  assert.ok(busy.stop.right <= busy.mic.left + 0.5 && Math.abs(busy.stop.top - busy.mic.top) < 1, `${name}: Stop left of the microphone`);
+  await shot(page, `${name}-busy`);
+  engine.chat.setState('idle');
+  await page.locator('#h5-chat-stop').waitFor({ state: 'detached', ...WAIT });
+
+  // A draft keeps the box open without the focus, all its lines shown.
+  await input.fill('one\ntwo\nthree');
+  await settled(page);
+  const lines = await boxOf(page);
+  near(lines.box.height, open.box.height + (touch ? 36 : 40), 1.5, `${name}: three lines`);
+  await blur();
+  await settled(page);
+  const left = await boxOf(page);
+  assert.equal(left.two, true, `${name}: a draft keeps two rows`);
+  near(left.box.height, lines.box.height, 1, `${name}: and its lines`);
+  await input.fill('');
+  await blur();
+  await rowsAre(page, false);
+  await settled(page);
+  near((await boxOf(page)).box.height, rest.box.height, 1, `${name}: one row again`);
+
+  // A press on the box's own room opens it; a press outside closes it once the pointer is let go.
+  const card = await rect(page, '#h5-bottom .h5-composer');
+  if (touch) await page.touchscreen.tap(card.left + 4, (card.top + card.bottom) / 2); else await page.mouse.click(card.left + 4, (card.top + card.bottom) / 2);
+  await rowsAre(page, true);
+  const two = await boxOf(page);
+  if (touch) await page.touchscreen.tap(two.box.left + two.box.width / 2, two.plus.top + 4);
+  else {
+    await page.mouse.click(two.box.left + two.box.width / 2, two.plus.top + 4);
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'h5-translate-input', `${name}: the second row's room keeps the focus`);
+    // A menu from "+" leaves the box as it is.
+    await page.locator('#h5-line-tools').click();
+    await page.locator('#h5-chat-add-docs').waitFor(WAIT);
+    await settled(page);
+    assert.equal((await boxOf(page)).two, true, `${name}: two rows under the menu`);
+    await page.keyboard.press('Escape');
+    await page.locator('#h5-chat-add-docs').waitFor({ state: 'hidden', ...WAIT });
+    await blur();
+    await rowsAre(page, false);
+    // "+" of the resting box: the box does not move under the pointer.
+    await page.locator('#h5-line-tools').click();
+    await page.locator('#h5-chat-add-docs').waitFor(WAIT);
+    await settled(page);
+    assert.equal((await boxOf(page)).two, false, `${name}: still one row`);
+    await page.keyboard.press('Escape');
+    await page.locator('#h5-chat-add-docs').waitFor({ state: 'hidden', ...WAIT });
+    await input.focus();
+    await rowsAre(page, true);
+    await page.mouse.move(view.width / 2, 200);
+    await page.mouse.down();
+    await page.waitForTimeout(100);
+    assert.equal((await boxOf(page)).two, true, `${name}: not under a pressed pointer`);
+    await page.mouse.up();
+    await rowsAre(page, false);
   }
   assert.deepEqual(t.errors, []);
   await t.context.close();
@@ -574,6 +729,129 @@ async function percents(browser, base, engine, view, used) {
   await t.context.close();
 }
 
+// The tasks of the rows' checks, of the shape of the server's records.
+const background = (id, extra = {}) => ({ id, tool_use_id: `toolu_${id}`, type: 'local_bash', description: id, status: 'running', background: true, summary: null, output_file: null, ended_at: null, started_at: Date.now() - 60000, ...extra });
+const threeTasks = () => [
+  background('m1', { description: 'CI run of main', monitor: true, started_at: Date.now() - 370000, last_event_at: Date.now() - 40000 }),
+  background('a1', { type: 'local_agent', agent_type: 'general-purpose', description: 'Reading test helpers', tokens: 315200, started_at: Date.now() - 135000 }),
+  background('s1', { description: 'npm run test:quick -- test/chat.test.js', started_at: Date.now() - 74000 }),
+];
+const sixTasks = () => [...threeTasks(),
+  background('a2', { type: 'local_agent', agent_type: 'Explore', description: 'Searching for taskList callers', tokens: 800, started_at: Date.now() - 30000 }),
+  background('s2', { description: 'Build the Android app', started_at: Date.now() - 20000 }),
+  background('m2', { description: 'tail -f server.log | grep ERROR', monitor: true, started_at: Date.now() - 10000 }),
+];
+const setTasks = (engine, tasks) => { engine.chat.tasks = tasks; engine.chat.push({ type: 'tasks', tasks }); };
+const taskRowsOf = page => page.locator('#h5-chat-footer .h5-chat-taskrow').evaluateAll(nodes => nodes.map(node => {
+  const box = node.getBoundingClientRect();
+  const shown = selector => { const part = node.querySelector(selector); return part && getComputedStyle(part).display !== 'none' ? part.textContent : ''; };
+  const time = node.querySelector('.h5-chat-since');
+  const middle = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return {
+    kind: node.dataset.kind, type: shown('.h5-chat-task-type'), words: shown('.h5-chat-task-words'), extra: shown('.h5-chat-task-extra'), time: time.textContent,
+    top: box.top, height: box.height, left: node.firstElementChild.getBoundingClientRect().left, right: time.parentElement.getBoundingClientRect().right,
+    typeLeft: node.querySelector('.h5-chat-task-type').getBoundingClientRect().left, own: Boolean(middle) && node.contains(middle), name: node.textContent,
+  };
+}));
+const listAt = page => page.evaluate(() => { const node = document.querySelector('.h5-chat-scroll'); return { top: node.scrollTop, left: node.scrollHeight - node.scrollTop - node.clientHeight }; });
+
+async function taskRows(browser, base, engine, view) {
+  const { width, touch, zh } = view;
+  const name = `tasks-${touch ? `phone-${width}` : 'computer'}${zh ? '-zh' : ''}`;
+  engine.reset({ history: [...fx.historyMessages(CWD), ...Array.from({ length: 30 }, (_, i) => fx.assistant(`long${i}`, [fx.text(`Line ${i}.`)]))] });
+  const t = await openPage(browser, base, view);
+  const { page } = t;
+  await rowOn(page);
+  await said(page);
+  assert.equal(await page.locator('.h5-chat-taskrows').count(), 0, `${name}: nothing runs, no rows`);
+  setTasks(engine, threeTasks());
+  await page.locator('.h5-chat-taskrow').nth(2).waitFor(WAIT);
+  await settled(page);
+  const g = await geometryOf(page);
+  const rows = await taskRowsOf(page);
+  const what = `${name}: ${JSON.stringify(rows)}`;
+  assert.deepEqual(rows.map(row => [row.kind, row.type]), [['monitor', 'monitor'], ['agent', 'general-purpose'], ['shell', 'shell']], `the oldest first, ${what}`);
+  for (const row of rows) {
+    near(row.height, touch ? 20 : 18, 0.6, what);
+    near(row.left, g.answer, 1, `the mark on the answer's text, ${what}`);
+    near(row.right, g.message, 1, `the time ends with the folder, ${what}`);
+    near(row.typeLeft, rows[0].typeLeft, 0.5, `the types in a column, ${what}`);
+    assert.ok(row.time && row.own, `the time stays and the row is pressed where it stands, ${what}`);
+  }
+  near(rows[1].top - rows[0].top, rows[0].height, 0.6, `no gap and no overlap, ${what}`);
+  near(rows[0].top, g.rows[1].bottom, 1, `under the two rows, ${what}`);
+  if (width >= 390) {
+    assert.match(rows[0].extra, zh ? /\u524d\u6709\u4e8b\u4ef6/ : /^ \u00b7 event \d+s ago$/, what);
+    assert.equal(rows[1].extra, ` \u00b7 \u2193 315.2k${touch ? '' : ' tokens'}`, what);
+  } else assert.deepEqual(rows.map(row => row.extra), ['', '', ''], `320px: the tokens and the last event give way, ${what}`);
+  await shot(page, `${name}-3`);
+
+  setTasks(engine, sixTasks());
+  await page.locator('.h5-chat-taskmore').waitFor(WAIT);
+  await settled(page);
+  assert.equal((await taskRowsOf(page)).length, 5, name);
+  assert.equal(await page.locator('.h5-chat-taskmore').textContent(), zh ? '\u8fd8\u6709 1 \u6761' : '+1 more', name);
+  assert.equal(await page.locator('#h5-chat-tasks').getAttribute('data-count'), '6', name);
+  assert.ok((await listAt(page)).left < 2, `${name}: the end stays in view`);
+  await shot(page, `${name}-6`);
+
+  // A press opens the panel on that task; "+1 more" opens it with none opened.
+  const opened = () => page.locator('#h5-chat-panel .h5-chat-panel-name[aria-expanded="true"]').evaluateAll(nodes => nodes.map(node => node.textContent));
+  const close = async () => {
+    if (touch) await page.keyboard.press('Escape'); else await page.locator('#h5-chat-panel-close').click();
+    await page.locator('#h5-chat-panel').waitFor({ state: 'detached', ...WAIT });
+    await settled(page);
+  };
+  await t.press(page.locator('.h5-chat-taskmore'));
+  await page.locator('#h5-chat-panel .h5-chat-panel-card').first().waitFor(WAIT);
+  assert.deepEqual(await opened(), [], `${name}: none opened`);
+  await close();
+  await t.press(page.locator('.h5-chat-taskrow[data-key="task:s1"]'));
+  await page.locator('#h5-chat-panel .h5-chat-panel-name[aria-expanded="true"]').waitFor(WAIT);
+  const open = await opened();
+  assert.ok(open.length === 1 && open[0].includes('npm run test:quick') && open[0].startsWith('shell'), `${name}: ${open}`);
+  await page.locator('#h5-chat-panel .h5-chat-panel-done', { hasText: 'line two' }).waitFor(WAIT);
+  await settled(page);
+  if (!touch) assert.equal(await page.locator('.h5-chat-taskrow[data-selected]').getAttribute('data-key'), 'task:s1', name);
+  await shot(page, `${name}-panel`);
+  await close();
+
+  // A task that ends loses its row at once.
+  setTasks(engine, sixTasks().slice(1).map(task => (task.id === 'a1' ? { ...task, status: 'completed' } : task)));
+  await page.locator('.h5-chat-taskmore').waitFor({ state: 'detached', ...WAIT });
+  assert.equal(await page.locator('.h5-chat-taskrow').count(), 4, name);
+  assert.equal(await page.locator('.h5-chat-taskrow[data-key="task:a1"]').count(), 0, name);
+
+  if (touch) {
+    // The keyboard: the field has the focus and the visible height is much smaller.
+    await page.locator('#h5-translate-input').tap();
+    await page.setViewportSize({ width, height: 420 });
+    await page.locator('.h5-chat-taskrows').waitFor({ state: 'detached', ...WAIT });
+    assert.equal(await page.locator('#h5-chat-tasks').getAttribute('data-count'), '4', `${name}: the count stays`);
+    await shot(page, `${name}-keyboard`);
+    await page.evaluate(() => document.activeElement.blur());
+    await page.setViewportSize({ width, height: view.height });
+    await page.locator('.h5-chat-taskrow').nth(3).waitFor(WAIT);
+  }
+
+  // Read further up, the place stays when the rows come and go.
+  await page.locator('.h5-chat-scroll').evaluate(node => { node.scrollTop = Math.max(0, node.scrollTop - 400); });
+  await page.locator('.h5-chat-latest').waitFor(WAIT); // the list knows the person left the end
+  await settled(page);
+  const before = await listAt(page);
+  assert.ok(before.left > 200, `${name}: up from the end ${JSON.stringify(before)}`);
+  setTasks(engine, []);
+  await page.locator('.h5-chat-taskrows').waitFor({ state: 'detached', ...WAIT });
+  await settled(page);
+  near((await listAt(page)).top, before.top, 1, `${name}: the place as the rows go`);
+  setTasks(engine, sixTasks());
+  await page.locator('.h5-chat-taskmore').waitFor(WAIT);
+  await settled(page);
+  near((await listAt(page)).top, before.top, 1, `${name}: and as they come`);
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+}
+
 (async () => {
   const engine = createEngine();
   const server = await new Promise(resolve => { const s = engine.app.listen(0, '127.0.0.1', () => resolve(s)); });
@@ -592,6 +870,10 @@ async function percents(browser, base, engine, view, used) {
       await percents(browser, base, engine, view, 29);
       await percents(browser, base, engine, view, 83);
     }
+    for (const view of [{ width: 390, height: 844, touch: true }, { width: 1440, height: 900 }, { width: 390, height: 844, touch: true, reduced: true }]) {
+      await twoRows(browser, base, engine, view);
+    }
+    for (const view of [{ width: 390, height: 844, touch: true }, { width: 1440, height: 900 }, { width: 320, height: 640, touch: true }, { width: 390, height: 844, touch: true, zh: true }]) await taskRows(browser, base, engine, view);
     await fingers(browser, base, engine);
     await others(browser, base, engine, { width: 390, height: 844, touch: true });
     await others(browser, base, engine, { width: 1440, height: 900 });

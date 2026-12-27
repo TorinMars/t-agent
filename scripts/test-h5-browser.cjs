@@ -1847,7 +1847,7 @@ async function openPage(browser, { remoteTerminals, viewport, touch = !viewport 
       const row2 = () => small.page.evaluate(() => [...document.querySelectorAll('#h5-actions button, #h5-actions [role="button"]')].map(b => b.getBoundingClientRect()).filter(box => box.width > 0).map(box => ({ left: box.left, right: box.right, width: box.width, height: box.height })));
       const resting = await row2();
       if (process.env.H5_SHOT_DIR && viewport.width === 320) await small.page.screenshot({ path: path.join(process.env.H5_SHOT_DIR, 'h5-row2-320-rest.png') });
-      const restCount = 6; // the six tools (Recent sessions is a swipe up, T-Attention is on the drawer's rail) fit from 320px
+      const restCount = 6; // the six tools (Recent sessions is the Recent row, T-Attention is on the drawer's rail) fit from 320px
       assert.ok(resting.length === restCount && resting.every((box, i) => box.left >= 0 && box.right <= innerWidthOf(viewport) && box.width >= 40 && box.height >= 40 && (i === 0 || resting[i - 1].right <= box.left + 0.5)), `row 2 at rest: ${restCount} buttons of at least 40px at ${viewport.width}px`);
       await small.page.locator('#h5-translate-input').focus();
       await small.page.waitForFunction(() => !document.getAnimations().some(a => a.playState === 'running') && !document.querySelector('.h5-bar-moving'), null, { timeout: 3000 });

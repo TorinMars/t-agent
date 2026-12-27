@@ -235,7 +235,7 @@ const CHAT_TYPE = {
 const CHAT_BOX = {
   side: 8, sideTouch: 4, padY: 7, padYTouch: 0, padRight: 9, padRightTouch: 2, textLine: 20, textLineTouch: 18, line: 28, lineTouch: 36,
   control: 28, controlWidthTouch: 40, controlGap: 2, controlGapTouch: 4, icon: 18, iconTouch: 20, mark: 28, markIcon: 16, markGap: 2, tap: 44,
-  thumb: 56, thumbGap: 8, rowFont: 12, row: 18, rowTouch: 20, rowGap: 6, rowGapTouch: 4, above: 4, aboveTouch: 2, below: 8, belowKeyboard: 4, requestSide: 12,
+  thumb: 56, thumbGap: 8, rowsGap: 2, rowsGapTouch: 4, rowFont: 12, row: 18, rowTouch: 20, rowGap: 6, rowGapTouch: 4, above: 4, aboveTouch: 2, below: 8, belowKeyboard: 4, requestSide: 12,
 };
 const CHAT = {
   box: CHAT_BOX,
@@ -247,6 +247,10 @@ const CHAT = {
   // of a very wide picture's frame, the least width of a caption, the space between files, and a file chip's height.
   file: { thumb: 120, thumbMin: 80, thumbLow: 24, captionMin: 120, gap: 8, chip: 32, chipTouch: 44 },
   step: 32, status: 28, // the height of a step row, and of the classic composer's status line (its 1px hairline is on top of it)
+  // The rows of the background tasks under the chat's two rows ("Background task rows" in docs/design/claude-chat-page.md): at most `limit`; the
+  // mark's column and the mark; the type column's widest (`type`) and, when descriptions have under `least` px, narrowed width, in characters; the
+  // type's colour, the colour of what follows the time, and the highlight of a row.
+  taskRows: { limit: 5, mark: 14, dot: 7, type: 16, typeNarrow: 9, least: 105, name: '#cccccc', extra: '#777777', hover: 'rgba(255, 255, 255, 0.08)' },
 };
 
 // The state of a session ("The state of a session" in docs/design/page-task-list.md): the colours of its border: the open line, the turning arc (its

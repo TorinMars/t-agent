@@ -32,7 +32,7 @@ export const askKeys = agent => (agent === 'claude' ? ASK_KEYS : Object.freeze([
 // The ids of the key row's keys that are not in the first two rows, in the key row's order: the "more keys" of the window (whatever the key row has).
 export const moreKeys = all => all.filter(id => !MAIN_KEYS.includes(id));
 
-// The tools, in the order of the bottom tools row (Recent sessions is not here: it is a swipe). `needs` names what the page must have (`toolsEnv`); a tool the
+// The tools, in the order of the bottom tools row (Recent sessions is not here: a phone has the Recent row). `needs` names what the page must have (`toolsEnv`); a tool the
 // page does not have now is left out, never greyed. `action`: what FloatKeys.jsx runs (the same call the row's button makes).
 export const TOOL_ITEMS = Object.freeze([
   { id: 'view', icon: null, label: null, needs: 'view' }, // Switch to chat / Switch to terminal: the label and icon follow the view shown

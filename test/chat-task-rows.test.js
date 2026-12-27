@@ -1,0 +1,106 @@
+// The background tasks of a chat, one row each ("Background task rows" in docs/design/claude-chat-page.md): what the server keeps of the SDK's
+// messages (a sub-agent's type and tokens, a monitor and its last event) and the pure rules of the rows. The messages have the shape of the SDK
+// 0.3.355 (Claude Code 2.1.355).
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createTasks } = require('../lib/chat-progress');
+const { readMonitorEvents } = require('../lib/chat-monitor-events');
+
+const format = () => import('../scripts/h5-shell/chat/chat-format.mjs');
+const started = (task_id, extra) => ({ type: 'system', subtype: 'task_started', task_id, tool_use_id: `toolu_${task_id}`, description: task_id, is_backgrounded: true, task_type: 'local_bash', ...extra });
+const monitorCall = id => ({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id, name: 'Monitor', input: {} }] } });
+
+test('a sub-agent keeps its type and tokens, a monitor is told by its call', () => {
+  const tasks = createTasks(() => 1000);
+  tasks.read(started('a', { task_type: 'local_agent', subagent_type: 'general-purpose' }));
+  assert.equal(tasks.list()[0].tokens, undefined);
+  tasks.read({ subtype: 'task_progress', task_id: 'a', description: 'Reading', subagent_type: 'general-purpose', usage: { total_tokens: 11705, tool_uses: 1 } });
+  assert.deepEqual([tasks.list()[0].agent_type, tasks.list()[0].tokens, tasks.list()[0].description], ['general-purpose', 11705, 'Reading']);
+  tasks.read({ subtype: 'task_notification', task_id: 'a', status: 'completed', usage: { total_tokens: 13937 } });
+  assert.equal(tasks.list()[0].tokens, 13937);
+  tasks.note(monitorCall('toolu_m'));
+  tasks.read(started('m'));
+  tasks.read(started('s'));
+  assert.deepEqual(tasks.list().map(task => Boolean(task.monitor)), [false, true, false]);
+  assert.deepEqual(tasks.monitors(), ['m']);
+  assert.equal(tasks.event('s', 2000), null);
+  assert.equal(tasks.event('m', 2000).find(task => task.id === 'm').last_event_at, 2000);
+  assert.equal(tasks.event('m', 1500), null, 'an older event changes nothing');
+  tasks.ended();
+  assert.deepEqual(tasks.monitors(), []);
+});
+
+test('a monitor\'s last event is read from the lines the transcript gained', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ta-monitor-')), 's.jsonl');
+  const notice = (id, body) => `<task-notification>\n<task-id>${id}</task-id>\n<summary>Monitor event: "x"</summary>\n${body}\n</task-notification>`;
+  const queued = (content, timestamp) => JSON.stringify({ type: 'queue-operation', operation: 'enqueue', timestamp, content });
+  fs.writeFileSync(file, `${queued(notice('m', '<event>tick1</event>'), '2026-12-27T17:43:11.000Z')}\n${queued(notice('e', '<status>completed</status>\n<event>x</event>'), '2026-12-27T17:43:12.000Z')}\n`);
+  const first = readMonitorEvents(file);
+  assert.deepEqual([...first.events], [['m', Date.parse('2026-12-27T17:43:11.000Z')]]);
+  const half = queued(notice('m', '<event>tick2</event>'), '2026-12-27T17:43:17.000Z');
+  fs.appendFileSync(file, half.slice(0, 20));
+  const second = readMonitorEvents(file, first.offset);
+  assert.deepEqual([second.offset, second.events.size], [first.offset, 0], 'a line still being written waits');
+  fs.appendFileSync(file, `${half.slice(20)}\n${JSON.stringify({ type: 'user', origin: { kind: 'task-notification' }, timestamp: '2026-12-27T17:43:23.000Z', message: { content: notice('n', '<event>y</event>') } })}\n`);
+  assert.deepEqual([...readMonitorEvents(file, second.offset).events], [['m', Date.parse('2026-12-27T17:43:17.000Z')], ['n', Date.parse('2026-12-27T17:43:23.000Z')]]);
+  assert.equal(readMonitorEvents(`${file}.none`, 5).offset, 5);
+});
+
+const task = (id, extra = {}) => ({ id, tool_use_id: `toolu_${id}`, type: 'local_bash', description: id, status: 'running', background: true, started_at: 1000, ...extra });
+const call = (id, name, input) => ({ kind: 'tool', key: `k${id}`, id: `toolu_${id}`, name, input, status: 'done' });
+
+test('the rows: the three kinds mixed, the oldest first, at most the limit and how many more', async () => {
+  const { taskList, taskRows } = await format();
+  const list = taskList([call('mon', 'Monitor', { command: 'gh run watch' })], [
+    task('ag', { type: 'local_agent', agent_type: 'Explore', tokens: 315200, started_at: 3000 }),
+    task('mon', { started_at: 1000, monitor: true, last_event_at: 1500 }),
+    task('sh', { started_at: 2000 }),
+    task('over', { status: 'completed' }),
+    task('fore', { background: false }),
+    task('d', { started_at: 4000 }), task('e', { started_at: 5000 }), task('f', { started_at: 6000 }),
+  ]);
+  const { rows, more } = taskRows(list, 5);
+  assert.deepEqual(rows.map(row => [row.type, row.description]), [['monitor', 'mon'], ['shell', 'sh'], ['Explore', 'ag'], ['shell', 'd'], ['shell', 'e']]);
+  assert.equal(more, 1);
+  assert.deepEqual([rows[0].lastEventAt, rows[0].tokens, rows[2].tokens, rows[1].tokens], [1500, '', '315.2k', '']);
+  assert.deepEqual(taskRows(taskList([], []), 5), { rows: [], more: 0 });
+});
+
+test('the rows of an engine that sends none of the new fields', async () => {
+  const { taskList, taskRows } = await format();
+  const items = [call('mon', 'Monitor', { command: 'tail -f log' }), call('ag', 'Agent', { subagent_type: 'Plan', description: 'Plan it' }), call('sh', 'Bash', { command: 'npm test' })];
+  const { rows } = taskRows(taskList(items, [task('mon', { description: '' }), task('ag', { type: 'local_agent', description: '' }), task('sh', { description: '' }),
+    task('gone', { type: 'local_agent', started_at: 2000 }), task('mcp', { type: 'mcp_task', started_at: 3000 })]), 5);
+  assert.deepEqual(rows.map(row => [row.type, row.description, row.tokens, row.lastEventAt]),
+    [['monitor', 'tail -f log', '', null], ['Plan', 'Plan it', '', null], ['shell', 'npm test', '', null], ['agent', 'gone', '', null], ['mcp', 'mcp', '', null]]);
+});
+
+test('tokens as Claude Code writes them', async () => {
+  const { tokenCount } = await format();
+  assert.deepEqual([undefined, 0, 800, 1000, 315200, 999999, 1250000].map(tokenCount), ['', '', '800', '1.0k', '315.2k', '1.0M', '1.3M']);
+});
+
+test('what gives way: the extras (the tokens of all sub-agents or none), then the type column; the time stays', async () => {
+  const { giveWay } = await format();
+  const kinds = ['monitor', 'agent', 'agent', 'shell'];
+  const run = cramped => { const out = giveWay(kinds, cramped); return [[...out.bare].sort(), out.narrow]; };
+  assert.deepEqual(run(() => []), [[], false]);
+  assert.deepEqual(run(({ bare }) => (bare.size ? [] : [0])), [[0], false], 'a monitor alone loses its last event');
+  assert.deepEqual(run(({ bare }) => (bare.size ? [] : [2])), [[1, 2], false], 'one cramped sub-agent takes the tokens of all');
+  assert.deepEqual(run(({ narrow }) => (narrow ? [] : [3])), [[3], true], 'still no room: the type column shortens');
+});
+
+test('beside the rows there is one count of the background work: what goes on now counts nothing, also for tasks not marked as background', async () => {
+  const { inBackground, taskList, turnWords } = await format();
+  // Five tasks in the background, and two commands the SDK does not mark as background whose calls the page does not have (a sub-agent's own steps).
+  const list = taskList([], [...['a', 'b', 'c', 'd', 'e'].map(id => task(id)), task('x', { background: false }), task('y', { background: false })]);
+  assert.equal(list.filter(inBackground).length, 5);
+  const rest = list.filter(entry => !inBackground(entry));
+  assert.equal(rest.length, 2);
+  assert.deepEqual(turnWords(rest, true), [], 'the footer: the turn only');
+  assert.deepEqual(turnWords(list, false), [['{1} background tasks running', 7]], 'the classic line has no other count');
+});

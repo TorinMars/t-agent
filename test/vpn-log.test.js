@@ -366,7 +366,7 @@ test('tcli vpn summary on a fixture with old and new lines: what is still writte
   assert.equal(report.lines.total, FIXTURE.length);
   assert.deepEqual([report.lines.engine, report.lines.phone], [21, 15]);
   assert.equal(report.period.hours, 1.2, 'the span the lines cover (minute 0 to minute 71), not the 2 hours asked for');
-  assert.deepEqual(Object.keys(report), ['period', 'lines', 'twin', 'profile_changes', 'twin_reloads', 'phone', 'crashes', 'upload_gap_s']);
+  assert.deepEqual(Object.keys(report), ['period', 'lines', 'twin', 'profile_changes', 'twin_reloads', 'phone', 'breaks', 'crashes', 'upload_gap_s']);
   assert.deepEqual(report.twin, { start: 1, reload: 2 });
   assert.deepEqual(report.profile_changes, { total: 3, quiet: 2, normal: 1 }, 'the engine\'s profile lines only');
   assert.deepEqual(report.twin_reloads, { total: 2, ok: 1, fell_back_to_restart: 1 });
@@ -383,6 +383,28 @@ test('tcli vpn summary on a fixture with old and new lines: what is still writte
   for (const part of ['Engine core (the engine proxy)', 'reload 2, start 1', 'starts 2: by mode engine 1, self 1', 'profile changes 3: 2 quiet (servers only, no event), 1 normal', 'reloads in place 2: 1 ok, 1 fell back to a restart', 'profile pickups 3: by reason', 'Upload delay']) assert.ok(text.includes(part), `the text has "${part}":\n${text}`);
   for (const gone of ['Pushes', 'Node rounds', 'change state most', 'dial failures', 'hint shown', 'test now']) assert.ok(!text.includes(gone), `the text has no "${gone}"`);
   console.log(`\n--- sample of tcli vpn summary on the fixture ---\n${text}\n---`);
+});
+
+test('the break kind: the connection\'s breaks are taken with their fields, a wrong word or type is refused, and summary reports them', () => {
+  const clock = { now: local(2026, 12, 20, 15) };
+  const dir = fresh();
+  const log = createVpnLog({ dir, now: () => clock.now, log: silent });
+  const t = new Date(local(2026, 12, 20, 14, 20)).toISOString();
+  const good = { t, kind: 'break', dur_s: 75, first: 'read_timeout', last: 'http_502', tries: 4, poll_s: 339, net: 'wifi', net_changed: false, screen: false, orange: true, start: false, end: 'back' };
+  assert.deepEqual(log.phone([
+    good,
+    { t, kind: 'break', dur_s: 0, tries: 0, net_changed: false, screen: true, orange: false, start: true, end: 'back', skipped: 3, host: 'must not pass' },
+    { ...good, end: 'gone' },
+    { ...good, dur_s: '75' },
+  ], 'Pixel 8'), { accepted: 2, rejected: 2 });
+  const got = log.read({ kind: 'break' });
+  assert.deepEqual(got[0], { ...good, src: 'phone', dev: 'Pixel 8', up: new Date(clock.now).toISOString() });
+  assert.equal(got[1].host, undefined);
+  const report = tcliVpn.summarize(got, {});
+  assert.deepEqual(report.breaks, { total: 2, orange: 1, start: 1, screen_off: 1, skipped: 3, by_reason: { read_timeout: 1 }, longest: { t, dur_s: 75, first: 'read_timeout', last: 'http_502' } });
+  const text = tcliVpn.formatSummary(report);
+  for (const part of ['Connection breaks (the notifications)', '2: 1 turned the line orange, 1 from a start of the service, 1 began with the screen off, 3 more left out', 'first reason: read_timeout 1', `longest: 1m15s from ${t} (read_timeout, then http_502)`]) assert.ok(text.includes(part), `the text has "${part}":\n${text}`);
+  assert.ok(tcliVpn.formatSummary(tcliVpn.summarize([], {})).includes('Connection breaks (the notifications)\n  none'));
 });
 
 test('tcli vpn summary on an empty log is a short report, not an error', () => {

@@ -432,7 +432,7 @@ class FloatBallService : AccessibilityService(), FloatBallHub.Listener {
     private fun syncStatus() {
         val wanted = view != null && settings.statusEdge
         if (wanted && statusWatch == null) {
-            statusWatch = BallStatusWatch(this) { status = it; showStatus() }.also { it.start() }
+            statusWatch = BallStatusWatch(this, calm = true) { status = it; showStatus() }.also { it.start() }
         } else if (wanted) {
             showStatus() // the person may have chosen other parts to show
         } else {

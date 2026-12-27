@@ -464,3 +464,4 @@ The older "Recent versions" lines of `DESIGN.md`, one per release, oldest first.
 > v2.362.2 Small fixes: the Tab key's own name in Chinese, a notifier's state line translated, T-Attention's edit, New event and search dialogs play their exit, stale usage names removed, a shorter tcli skill file
 > v2.362.3 End a session's wait when a question is stopped with Esc (Interrupt and PermissionDenied hooks); the Android app closes a cancelled connection off the main thread when its notification service stops
 > v2.363.0 Notices for the phone are kept until the Android app connects: saved across restarts, shown when the app is back (outcome held), finished items left out; a linked engine that knows the phone keeps them for it
+> v2.364.0 "Not me" on a sign-in check asks first and then signs that device out on the engine that raised it, for an item of this engine, a linked one or one kept on the main engine; an older engine is never told "It was me"

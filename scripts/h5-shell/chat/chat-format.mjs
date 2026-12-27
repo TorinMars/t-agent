@@ -71,6 +71,8 @@ export function toolSummary(name, input = {}, cwd = '') {
 export const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
 export const AGENT_TOOLS = new Set(['Agent', 'Task']);
 // The sub-agent's type, shown on its call's line.
+// A sub-agent's result without the note Claude Code can put before it for the main Claude ("[harness: subagent output matched ...]").
+export const agentReport = text => String(text || '').replace(/^\s*\[harness: subagent output matched [^\]]*\]\s*/, '');
 export const agentType = (name, input) => (AGENT_TOOLS.has(name) ? str(input && input.subagent_type) : '');
 
 // The options of a search that its line does not show, in words: { words, arg } (a label of the dictionaries with `{1}`), or { raw } for one with no words.

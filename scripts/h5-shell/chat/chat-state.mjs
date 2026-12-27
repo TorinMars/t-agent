@@ -1,6 +1,6 @@
 // The pure state of a Claude chat view ("Reducer" in docs/design/claude-chat-page.md): it turns the snapshot, the history and the events of the
 // contract into the items of the transcript, and `toRows` turns those into the rows that are drawn. No DOM, no requests: test/claude-chat-state.test.js.
-import { AGENT_TOOLS, LIVE_TASKS, changedFiles } from './chat-format.mjs';
+import { AGENT_TOOLS, LIVE_TASKS, agentReport, changedFiles } from './chat-format.mjs';
 
 export function createChat() {
   return {
@@ -52,7 +52,7 @@ const WHOLE_NOTICE = /^<task-notification>(?:(?!<\/task-notification>)[\s\S])*<\
 const tagOf = (xml, name) => { const found = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(xml); return found ? found[1].trim() : ''; };
 const ENTITIES = { '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&amp;': '&' };
 function noticeNote(status, summary) {
-  const said = String(summary || '').replace(/&(?:lt|gt|quot|apos|amp);/g, entity => ENTITIES[entity]).replace(/\s+/g, ' ').trim().slice(0, 300);
+  const said = String(summary || '').replace(/&(?:lt|gt|quot|apos|amp);/g, entity => ENTITIES[entity]).replace(/\s+/g, ' ').trim();
   const failed = status === 'failed';
   const text = said || (failed ? 'Background task failed' : status === 'stopped' || status === 'killed' ? 'Background task stopped' : 'Background task finished');
   return { text, tone: failed ? 'error' : 'dim', raw: Boolean(said) }; // `raw`: Claude Code's own words, shown untranslated
@@ -69,14 +69,31 @@ function historyNotices(state, text, ctx) {
   }), state);
 }
 
+// Live, the `summary` of a sub-agent's end can be its report, which is for Claude and not for the person: the note says Claude Code's sentence, as
+// history has it. A command's or monitor's summary is that sentence already. Of a task nothing is known about, only such a sentence is taken.
+const AGENT_SENTENCE = /^Agent "[^\n]*" (?:finished|is waiting on its own background work|was stopped by (?:Claude|user)|failed(?:: [^\n]*)?)$/;
+const TASK_SENTENCE = /^(?:Agent|Background|Monitor|Dynamic workflow)\b[^\n]*$/;
+const AGENT_ENDS = { failed: 'failed', stopped: 'was stopped', killed: 'was stopped' };
+function liveSummary(message, task, call) {
+  const summary = String(message.summary || '').trim();
+  const agent = (call && AGENT_TOOLS.has(call.name)) || /agent/i.test((task && task.type) || '');
+  if (!agent) return call || (task && task.type) || TASK_SENTENCE.test(summary) ? summary : '';
+  if (AGENT_SENTENCE.test(summary)) return summary;
+  // The call's description first: a record's one follows what the sub-agent does.
+  const description = String((call && call.input.description) || (task && task.description) || '').trim();
+  return description ? `Agent "${description}" ${AGENT_ENDS[message.status] || 'finished'}` : '';
+}
+
 // The live stream says the end of a task as a system event. Claude Code starts a turn for it, whose first entry is the notice, only when no turn runs:
 // one that ends during a turn is handed to that turn and history has no entry of its own for it, so live shows none either. The ends of what a
 // sub-agent started, ambient tasks and tasks closed at a resume have no notice in the conversation.
 function liveNotice(state, message, at) {
   if (isActive(state.state) || message.skip_transcript || message.reason) return state;
-  const call = state.items.find(item => item.kind === 'tool' && item.id === message.tool_use_id);
+  const task = state.tasks.find(entry => entry.id === message.task_id);
+  const use = message.tool_use_id || (task && task.tool_use_id);
+  const call = state.items.find(item => item.kind === 'tool' && item.id === use);
   if (call && call.parent) return state;
-  const item = { kind: 'note', key: `n:task:live:${message.uuid || `${message.task_id}:${at}`}`, detail: null, tag: null, task: message.task_id || null, at, ...noticeNote(message.status, message.summary) };
+  const item = { kind: 'note', key: `n:task:live:${message.uuid || `${message.task_id}:${at}`}`, detail: null, tag: null, task: message.task_id || null, at, ...noticeNote(message.status, liveSummary(message, task, call)) };
   return state.items.some(entry => entry.key === item.key || (entry.kind === 'note' && sameEnd(entry, item))) ? state : append(state, item);
 }
 
@@ -108,7 +125,7 @@ function resultOf(block, extra) {
     error, exit: exit ? Number(exit[1]) : null, images: imagesOf(block.content),
   };
 }
-const applyResult = (tool, result, at) => ({ ...tool, status: result.error ? 'error' : 'done', result, endedAt: at || tool.endedAt || null });
+const applyResult = (tool, result, at) => ({ ...tool, status: result.error ? 'error' : 'done', result: AGENT_TOOLS.has(tool.name) ? { ...result, text: agentReport(result.text) } : result, endedAt: at || tool.endedAt || null });
 
 function toolResult(state, block, extra, at) {
   const result = resultOf(block, extra);

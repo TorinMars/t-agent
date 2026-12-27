@@ -75,7 +75,7 @@ their words.
 - The session's `todos`, `tasks` and `usage` come with the snapshot and as events of those names.
 - A turn that is no longer running leaves nothing marked as running.
 - One line each: a failed `result` (error colour), an interrupted turn, `compact_boundary` (a divider), a rate limit that is refused (a warning that the limit is close is no line: the rows under the box say it), `auth_status` with an error, an API retry (the line is updated, not repeated), a refusal. Unknown types are ignored.
-- The end of a background task is one dim note in the conversation (never the person's message): Claude Code's `<summary>` as it is (not translated), else "Background task finished", "… failed" (error colour) or "… stopped". History makes it from the notice entry ("History" in claude-chat.md); live it comes from the `system` `task_notification` event while no turn runs, the same moments at which history has such an entry. Ends of what a sub-agent started have none.
+- The end of a background task is one dim note in the conversation (never the person's message): Claude Code's `<summary>` as it is (not translated), else "Background task finished", "… failed" (error colour) or "… stopped". It is one line, cut by CSS, the whole text as its title. The live event of a sub-agent can carry its report as `summary`: the note then says `Agent "<description>" finished` (`failed`, `was stopped`), with the description of the call, else of the task record, and the general words without one; never the report. A command's or monitor's end keeps Claude Code's sentence. The report may be read in the panel's opened card and as the sub-agent's result, without the "[harness: subagent output matched …]" note Claude Code can put at its start. History makes it from the notice entry ("History" in claude-chat.md); live it comes from the `system` `task_notification` event while no turn runs, the same moments at which history has such an entry. Ends of what a sub-agent started have none.
 - History also reads a `!` command of the terminal (`<bash-input>`) as `! command`, leaves out its output, and takes the `<pasted_content>` tags off the person's pasted text.
 
 ## The look
@@ -189,9 +189,17 @@ text is not guessed. How a chat process is told this: "Files shown in the chat" 
 The renderer (`chat-markdown.mjs`) writes an empty, escaped placeholder; `ChatFiles.jsx` draws into it. The element it draws into is moved to the new
 placeholder when a streaming answer grows, so a picture is not asked for again; an unfinished `![...](...` is only text.
 
-- **A picture of the session's machine**: a thumbnail 120px high whose height is set before the picture arrives (only the width follows the ratio, 80px
-  to the reading column), `object-fit: contain`, loaded lazily, with its caption on one dim line under it. Pictures of one paragraph stand side by side
-  and wrap, 8px apart. A tap (or Enter) opens the full-screen picture viewer (`ImageViewer.jsx`) on all pictures of that answer.
+- **A picture of the session's machine**: a thumbnail 120px high whose height is set before the picture arrives (only the width follows the ratio, at
+  least 80px), loaded lazily, with its caption on one dim line under it. A tap (or Enter) opens the full-screen picture viewer (`ImageViewer.jsx`) on
+  all pictures of that answer. The numbers are `theme.chat.file`. A frame is never wider than the reading column and always shows the whole picture,
+  never drawn larger than its own size (`object-fit: scale-down`); the owner's report of 2026-12-28, where a 780 x 96 strip ran off a phone's screen
+  and a caption was cut at its thumbnail's 80px.
+  - A picture too wide for the column at 120px high gets, once it has loaded, a frame as wide as the column (or as the picture, when that is
+    narrower) and as high as its ratio gives, at least 24px. It is the one case where a frame changes its height; the list keeps the end in view, or
+    the place of a reader further up ("Windowing"; on WebKit, which has no scroll anchoring, a row's own lines under such a picture can still move up).
+  - A picture that stands alone in its paragraph or list item gives its caption the column's width. Pictures of one paragraph stand side by side and
+    wrap, 8px apart, each caption as wide as its thumbnail or 120px, whichever is more. The whole caption is the thumbnail's title (the file's name
+    when there is none).
 - **A link to a file inside a sentence** stays a link in the answer's link style: no icon, no size and no request until it is tapped, which opens the
   file viewer, at the line when the target names one (`a.js:42`, `a.js#L42`). It keeps the line's height; to touch, padding makes its tap area a
   little taller (not 44px; web links in an answer have no extra area). A link is drawn as a file only when its block (a paragraph or a list item's
